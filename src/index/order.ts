@@ -6,7 +6,7 @@
 // Rows are compared by one number, made of the sorted number and the start of the id; only those
 // around the page are compared in full.
 
-import { soughtWords } from "../stash/browse-match.ts";
+import { soughtWords } from "../browse/browse-match.ts";
 import { parseFieldSort } from "../stash/field-sort.ts";
 import type { Matches } from "./match.ts";
 import type { NumberOf, Part } from "./part.ts";

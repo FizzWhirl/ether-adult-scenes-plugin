@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { KindItemInput } from "../src/host.ts";
-import { facetTest } from "../src/stash/browse-match.ts";
+import { facetTest } from "../src/browse/browse-match.ts";
 import type { EtherFacets } from "../src/testing/ether-facets.ts";
 import { facetFilter } from "../src/testing/memory-host.ts";
 

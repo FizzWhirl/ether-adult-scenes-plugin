@@ -4,7 +4,7 @@
 import type { Host } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { plain } from "../matching/fold-name.ts";
-import { wordsIn } from "../stash/browse-match.ts";
+import { wordsIn } from "../browse/browse-match.ts";
 import { LISTED_FIELDS, type ListedField } from "./row.ts";
 import { personKept, termOf, type Term } from "./terms.ts";
 

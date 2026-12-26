@@ -16,7 +16,7 @@ import { twinKeys } from "../src/index/twins.ts";
 import { whatToImport } from "../src/index/what-to-import.ts";
 import { localSceneItem } from "../src/local/scenes.ts";
 import type { LocalFileRecord } from "../src/local/store.ts";
-import { etherShape, textMatches } from "../src/stash/browse-match.ts";
+import { etherShape, textMatches } from "../src/browse/browse-match.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { chance, importFrom, marksFrom, queryFrom, sceneMaker, type Chance } from "../src/testing/index-cases.ts";

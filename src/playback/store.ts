@@ -24,6 +24,7 @@
 // record's search part and keeps the rest (`Searched`), and `update` makes any other change. No
 // caller writes a whole record it read earlier.
 
+import { fnvBucket } from "../fnv.ts";
 import type { Host, KvService } from "../host.ts";
 import type { WhyCounts } from "../matching/rule-f.ts";
 import { RELEASES, trim } from "../making-room.ts";
@@ -117,12 +118,7 @@ const MAX_HINT_NAMES = 5;
  * all begin `01`: every recent Scene shared one key, which sat at `RELEASE_BUCKET_BYTES` and kept
  * dropping Available Scenes' records (54 of 429 on live) while the other 194 keys held about 1 KiB.
  */
-export function bucketOf(sceneId: string): string {
-  const id = sceneId.toLowerCase();
-  let h = 0x811c9dc5;
-  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 0x01000193);
-  return RELEASES + ((h >>> 0) & 0xff).toString(16).padStart(2, "0");
-}
+export const bucketOf = (sceneId: string): string => RELEASES + fnvBucket(sceneId.toLowerCase());
 
 /**
  * Whether a Scene's Releases start at once (`startsAtOnce`, `readiness.ts`), which is what Available

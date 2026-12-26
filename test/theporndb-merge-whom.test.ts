@@ -126,7 +126,7 @@ describe("whom the Merge run asks ThePornDB about", () => {
         const twin = strictTwin(scene, (await stashDbHolds(w.h, [scene], Date.now())).matches.get(scene.id));
         if (twin) (twins[twin.id] ??= []).push(scene.id);
       }
-      const { fnv1a } = await import("../src/local/store.ts");
+      const { fnv1a } = await import("../src/fnv.ts");
       for (let k = 0; k < 64; k++) await w.h.kv.put(`theporndb/merge/twins/${k}`, JSON.stringify(Object.fromEntries(Object.entries(twins).filter(([to]) => fnv1a(to) % 64 === k))));
       await w.h.kv.put("theporndb/merge/pass", JSON.stringify({ v: 1, phase: "propose", merged: 0, startedAt: Date.now(), cursor: half, ...counts }));
       const before = w.tpdb.received.length;

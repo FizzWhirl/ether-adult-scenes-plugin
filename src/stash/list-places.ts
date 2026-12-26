@@ -17,7 +17,7 @@
 // (`answeredPage`): an empty page would tell the app that the list has ended.
 
 import type { Host } from "../host.ts";
-import { fnvBucket } from "../local/store.ts";
+import { fnvBucket } from "../fnv.ts";
 import { sha256Hex } from "../playback/sha256.ts";
 import { readJSON } from "../storage.ts";
 

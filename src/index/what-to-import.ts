@@ -4,7 +4,7 @@
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { GENDERS } from "../catalogue/item.ts";
 import type { KindBrowseQuery } from "../host.ts";
-import { writeRange } from "../stash/number-range.ts";
+import { writeRange } from "../browse/number-range.ts";
 import { ALL_AGE_FIELDS, BORN_AFTER } from "./row.ts";
 
 /** A gender as the `genders` field spells it. */

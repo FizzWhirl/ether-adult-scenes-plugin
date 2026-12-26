@@ -40,6 +40,7 @@
 // (`usenet.ts`), and checking again costs Ether's 20 checks a minute that Plays share. No search runs here: a Scene
 // no longer Available is searched again when next played or prewarmed.
 
+import { fnv1a } from "../fnv.ts";
 import { plural } from "../actions.ts";
 import { countsSentence, endJobRun } from "../job-reply.ts";
 import { kvRecords } from "../kv-records.ts";
@@ -118,11 +119,7 @@ const zero = (): RecheckCounts => ({ checked: 0, dropped: 0, probed: 0, wrong: 0
 const startState = (now: number): RecheckState => ({ v: 1, since: now, next: 0, freshSeen: now, unmark: [], lastAt: 0, cycle: { ...zero(), startedAt: now } });
 
 /** Where in the week a Scene with no recheck yet falls due: a fraction of it from its id. */
-export function spreadOf(id: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
-  return (h >>> 0) / 4294967296;
-}
+export const spreadOf = (id: string): number => fnv1a(id) / 2 ** 32;
 
 /**
  * When an Available Scene is next due: a week after its last recheck; else a week after its

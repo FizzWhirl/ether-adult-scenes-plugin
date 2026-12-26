@@ -31,7 +31,7 @@ import { isKeyed, kvRecords } from "../kv-records.ts";
 import { PLUGIN_ID } from "../plugin-id.ts";
 import { APP_SERVED, noteSetup } from "../status/setup.ts";
 import { readThrough, sweepDuePages, type DueList, type DueRead } from "./due.ts";
-import { fnv1a } from "../local/store.ts";
+import { fnv1a } from "../fnv.ts";
 import { dayOf } from "./seen.ts";
 
 /** One of 16 keys by an FNV-1a hash of the whole id: StashDB's time-ordered ids share their first digits. */

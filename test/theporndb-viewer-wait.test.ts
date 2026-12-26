@@ -373,7 +373,7 @@ describe("ThePornDB within the Viewer's request: its time, the pool's lanes and 
     const w = install();
     const ids = kvIds(w.h.kv);
     // Every number into one key: keys that share an FNV bucket are found by trying.
-    const { fnvBucket } = await import("../src/local/store.ts");
+    const { fnvBucket } = await import("../src/fnv.ts");
     const same = Array.from({ length: 80_000 }, (_, i) => `sites/u${i}`).filter((k) => fnvBucket(k) === fnvBucket("sites/u0")).slice(0, NUMBERS_A_KEY + 20);
     for (const [i, k] of same.entries()) await ids.put(k, i);
     const held = JSON.parse((await w.h.kv.get(`theporndb/n/${fnvBucket("sites/u0")}`))!) as Record<string, number>;

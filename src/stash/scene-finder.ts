@@ -5,6 +5,7 @@
 // the networks, the Featured genders) and, for a page, the Group the criteria name. The Scene index
 // answers the page (`index-list.ts`).
 
+import { twinContext } from "./scene-context.ts";
 import { listedForViewer } from "../catalogue/filters.ts";
 import { readTrending } from "../catalogue/trending.ts";
 import type { Host, KindItemInput } from "../host.ts";
@@ -12,14 +13,11 @@ import { sceneIndex, type IndexView } from "../index/scene-index.ts";
 import type { SearchWords } from "../lookups/lookups.ts";
 import { preparesAhead, queueItemsForPrewarm } from "../playback/prewarm-queue.ts";
 import type { StashDB } from "../stashdb/client.ts";
-import { performerTwins } from "../theporndb/performer-pair-store.ts";
-import { studioTwins } from "../theporndb/stashdb-lists.ts";
-import { queryMatches } from "./browse-match.ts";
+import { queryMatches } from "../browse/browse-match.ts";
 import { groupById, groupMembers, groupsAsked, listGroups, withinGroups, type GroupContext } from "./groups.ts";
 import { indexedPage, type IndexedPage } from "./index-list.ts";
 import { namesListed } from "./scene-orders.ts";
 import { featuredGenders, sceneQuery, type FindFilter, type NameLookup, type SceneContext, type ScenePlan } from "./scenes.ts";
-import { otherNamesOf } from "./tag-ids.ts";
 import { isTitleOf } from "./title-search.ts";
 import type { Understood } from "./understand.ts";
 import type { Watched } from "./viewer-state.ts";
@@ -79,9 +77,7 @@ interface WithinGroups {
 export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown = {}): SceneFinder {
   const contextOf = async (extra: Pick<SceneContext, "listed" | "unlisted" | "understand">, index: () => Promise<IndexView>): Promise<SceneContext> => ({
     names: viewer.names,
-    performerTwins: (ids: string[]) => performerTwins(host.kv, ids),
-    studioTwins: (ids: string[]) => studioTwins(host.kv, ids),
-    otherTagNames: (id: string) => otherNamesOf(host, id),
+    ...twinContext(host),
     ...(viewer.favouritePerformers ? { favouritePerformers: viewer.favouritePerformers } : {}),
     ...(viewer.history ? { history: viewer.history } : {}),
     trending: async () => (await readTrending(host.kv)).ids,

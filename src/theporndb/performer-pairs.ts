@@ -36,6 +36,7 @@ import { PERFORMERS_BY_ID } from "../stashdb/client.ts";
 import { httpParts } from "../http-parts.ts";
 import { requestsLeft } from "../lookups/lookups.ts";
 import { StashDBError, type NamedPerformer, type StashPerformerRef, type StashScene } from "../stashdb/client.ts";
+import { readApiKey } from "../stashdb/key.ts";
 import { personName } from "../matching/fold-name.ts";
 import { ensureTwin, readPair, writePair, type PerformerPair } from "./performer-pair-store.ts";
 
@@ -228,4 +229,13 @@ export function withStashDbPerformers(scene: StashScene, twins: Map<string, Stas
     return [named];
   });
   return { ...scene, performers };
+}
+
+/** Performers already paired with StashDB's named as those are, as a Scene kept in Ether has them. No new pairing is looked for: that asks StashDB for each. */
+export async function withKnownPairs(host: Host, scenes: StashScene[]): Promise<StashScene[]> {
+  if (!(await readApiKey(host))) return scenes;
+  const ids = [...new Set(scenes.flatMap((s) => s.performers.map(({ performer }) => performer.id)))];
+  const pairs = await Promise.all(ids.map((id) => readPair(host.kv, id)));
+  const twins = new Map<string, StashPerformerRef>(pairs.flatMap((pair, i) => (pair?.stashdb ? [[ids[i]!, pair.stashdb] as const] : [])));
+  return scenes.map((s) => withStashDbPerformers(s, twins));
 }

@@ -21,7 +21,8 @@ import { LIBRARY_KEY, type Cached } from "../stash/images.ts";
 import { faultCode } from "../words/model.ts";
 import { bestFirst, cardStamp, imageBeside, localPicture } from "./pictures.ts";
 import { foldersOf } from "./roots.ts";
-import { fnvBucket, LocalFileStore, parse, type LocalFileRecord } from "./store.ts";
+import { LocalFileStore, parse, type LocalFileRecord } from "./store.ts";
+import { fnvBucket } from "../fnv.ts";
 
 const FRAMES = "local/frames/";
 const FRAME_WIDTH = 640;

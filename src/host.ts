@@ -411,7 +411,7 @@ export interface BrowseFacetAlt {
 /**
  * An Age in the Scene asked of the Performers of some genders: what a list asks, before it is
  * written as filters of fields. A query carries these as they were asked (`KindBrowseQuery.ages`), and
- * `writeAges` (`stash/age-query.ts`) writes them.
+ * `writeAges` (`browse/age-query.ts`) writes them.
  */
 export interface AgesAsked {
   /** StashDB's genders (`AGE_FIELDS`' keys, `catalogue/item.ts`) whose Performers are asked. */
@@ -471,7 +471,7 @@ export interface KindBrowseQuery {
    */
   anyOf?: BrowseFacetAlt[][];
   /**
-   * Ages in the Scene asked of the Performers' numbers, as they were asked (`stash/age-query.ts`).
+   * Ages in the Scene asked of the Performers' numbers, as they were asked (`browse/age-query.ts`).
    * The plugin's own: `writeAges` writes them as `empty`, any-of groups and `excludeFacets`.
    */
   ages?: AgesAsked[];

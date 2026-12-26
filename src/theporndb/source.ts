@@ -20,7 +20,7 @@ import { thePornDbId, sourceOfId, thePornDBUuidOf } from "../catalogue/scene-id.
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host, KvService } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
-import { fnvBucket } from "../local/store.ts";
+import { fnvBucket } from "../fnv.ts";
 import { readJSON } from "../storage.ts";
 import type { ScenePage, StashImage, StashScene } from "../stashdb/client.ts";
 import { productCode } from "../matching/product-code.ts";

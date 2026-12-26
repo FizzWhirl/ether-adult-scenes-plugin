@@ -18,16 +18,14 @@
 
 import { indexWalked } from "../catalogue/index-writes.ts";
 import type { Host, KvService } from "../host.ts";
-import type { StashPerformerRef, StashScene } from "../stashdb/client.ts";
-import { readApiKey } from "../stashdb/key.ts";
+import type { StashScene } from "../stashdb/client.ts";
 import { LAST_PAGE, PER_PAGE, RESULT_CAP, ThePornDBError, type ThePornDB, type TpdbScene } from "./client.ts";
 import { readList, writeList, type SceneList } from "./index-sites.ts";
 import type { Rounds, ThePornDBIndex } from "./index-state.ts";
 import { forgetPages, noteCreatorsOwn, sortStudios, type Walked } from "./index-studios.ts";
 import { besides, leaveOutPage } from "./left-out.ts";
 import { mergedInto } from "./merged.ts";
-import { withStashDbPerformers } from "./performer-pairs.ts";
-import { readPair } from "./performer-pair-store.ts";
+import { withKnownPairs } from "./performer-pairs.ts";
 import { namedAfterItsPerformer, oneCreatorIn } from "./single-creator.ts";
 import { sceneFromThePornDB, TPDB_QUERY } from "./source.ts";
 import { withStashDbTags } from "./tags.ts";
@@ -180,13 +178,4 @@ export async function indexThePornDBScenes(host: Host, scenes: StashScene[], now
   const kept = studios.filter((s) => !merged.has(s.id.toLowerCase()));
   if (kept.length > 0) await indexWalked(host, "theporndb", await withKnownPairs(host, await withStashDbTags(host, kept, now)));
   return kept.length;
-}
-
-/** Performers already paired with StashDB's named as those are, as a Scene kept in Ether has them. No new pairing is looked for: that asks StashDB for each. */
-export async function withKnownPairs(host: Host, scenes: StashScene[]): Promise<StashScene[]> {
-  if (!(await readApiKey(host))) return scenes;
-  const ids = [...new Set(scenes.flatMap((s) => s.performers.map(({ performer }) => performer.id)))];
-  const pairs = await Promise.all(ids.map((id) => readPair(host.kv, id)));
-  const twins = new Map<string, StashPerformerRef>(pairs.flatMap((pair, i) => (pair?.stashdb ? [[ids[i]!, pair.stashdb] as const] : [])));
-  return scenes.map((s) => withStashDbPerformers(s, twins));
 }

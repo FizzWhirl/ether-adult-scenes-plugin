@@ -23,7 +23,7 @@ import type { KvService, Host } from "../host.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
 import { isToken, releaseToken, sourceOfToken, tokenOfSource } from "../playback/choice.ts";
 import { isLocalSourceId, localFileSources } from "../local/sources.ts";
-import { fnv1a } from "../local/store.ts";
+import { fnv1a } from "../fnv.ts";
 import { storedReleases } from "./stash-scene.ts";
 
 const PREFIX = "versions/";

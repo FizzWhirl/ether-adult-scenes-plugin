@@ -34,7 +34,7 @@ import { removalRows } from "../rolling-window/status.ts";
 import type { Host } from "../host.ts";
 import { SYNC_DUE_MS } from "../catalogue/job.ts";
 import { indexProgress, waitsForOwner, type IndexProgress } from "../catalogue/index-state.ts";
-import { stashDbWalking } from "../catalogue/index-task.ts";
+import { stashDbWalking } from "../catalogue/index-keeping.ts";
 import { readState, type CatalogueState } from "../catalogue/state.ts";
 import { isSaved } from "../secret.ts";
 import { readApiKey } from "../stashdb/key.ts";

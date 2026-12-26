@@ -10,7 +10,7 @@ import type { HeadRef, TwinSide } from "./part-write.ts";
 import { inKeyOrder, Part } from "./part.ts";
 import { ALL, both, countBits, isList, NONE, setBits, union, wordsFor, type Counted, type Rows } from "./rows.ts";
 import { tagWords, type TagWords } from "./tag-words.ts";
-import type { SoughtWord } from "../stash/browse-match.ts";
+import type { SoughtWord } from "../browse/browse-match.ts";
 import type { IndexSource } from "./scene-index.ts";
 import { TWIN, TWIN_HELD, type Term } from "./terms.ts";
 

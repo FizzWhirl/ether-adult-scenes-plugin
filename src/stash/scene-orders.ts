@@ -15,13 +15,14 @@
 // - **How:** a step takes one share of the values, and keeps it as a blob (`NEXT_KEY` says how far it
 //   is); the last puts them together. All of one order is of one state of the index.
 
+import type { NameKind } from "../catalogue/kind.ts";
 import { isThePornDbId, sourceOfId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import { readIndexState } from "../catalogue/index-state.ts";
 import { stashDbToAsk } from "../catalogue/source-asked.ts";
 import type { IndexSource, ListedField } from "../index/scene-index.ts";
 import { plain, withoutWebEnding } from "../matching/fold-name.ts";
-import { asciiJson, asciiOf } from "../playback/pack-store.ts";
+import { asciiJson, asciiOf } from "../ascii-json.ts";
 import { toBytes } from "../sources/bytes.ts";
 import { readJSON } from "../storage.ts";
 import { allThePornDBNames, thePornDBNames } from "../theporndb/names.ts";
@@ -30,13 +31,13 @@ import { allStudioTwins } from "../theporndb/stashdb-lists.ts";
 import { UPKEEP } from "../work/chooser.ts";
 import { stopped, wantedAs, type Task, type TaskStep } from "../work/task.ts";
 import { blobRef, LIBRARY_KEY } from "./images.ts";
-import { indexCounts, type IndexCounts, type Kind } from "./index-counts.ts";
+import { indexCounts, type IndexCounts } from "./index-counts.ts";
 import { IN_USE_MS, makeOrder, ordersOf, standingOrder, type Numbered, type SceneOrder } from "./kept-order.ts";
 import { renamedTags } from "./tag-ids.ts";
 import { thePornDBAnswersDirectory } from "./theporndb-directory.ts";
 
-const KINDS: readonly Kind[] = ["studio", "tag", "performer"];
-const WORDS: Record<Kind, string> = { studio: "Studios", tag: "Tags", performer: "Performers" };
+const KINDS: readonly NameKind[] = ["studio", "tag", "performer"];
+const WORDS: Record<NameKind, string> = { studio: "Studios", tag: "Tags", performer: "Performers" };
 const HOUR = 3_600_000;
 /** An order someone used this lately is made again each hour. */
 const USED_LATELY_MS = 7 * 24 * HOUR;
@@ -61,7 +62,7 @@ const STASHDB: IndexSource[] = ["stashdb"];
 const OTHERS: IndexSource[] = ["theporndb", "held"];
 
 /** With a StashDB key, a name is StashDB's when its own Scenes have it, so those are gone through apart; an id says so itself. */
-function passesOf(kind: Kind, thePornDB: boolean): Pass[] {
+function passesOf(kind: NameKind, thePornDB: boolean): Pass[] {
   if (kind === "performer") return [{ field: "performerIds", sources: [...STASHDB, ...OTHERS] }];
   const fields: ListedField[] = kind === "studio" ? ["studio", "network"] : ["tags"];
   return fields.flatMap((field) => (thePornDB ? [{ field, sources: [...STASHDB, ...OTHERS] }] : [{ field, sources: STASHDB }, { field, sources: OTHERS }]));
@@ -90,7 +91,7 @@ async function otherNames(host: Host, kind: "studio" | "tag", names: ReadonlySet
 }
 
 /** The rows of an order from its shares, read one after another. */
-async function rowsOf(host: Host, kind: Kind, thePornDB: boolean, shares: (() => Promise<Share>)[], isStashDb: (share: number) => boolean): Promise<Numbered[]> {
+async function rowsOf(host: Host, kind: NameKind, thePornDB: boolean, shares: (() => Promise<Share>)[], isStashDb: (share: number) => boolean): Promise<Numbered[]> {
   if (kind === "performer") {
     if (thePornDB) return (await Promise.all(shares.map((read) => read()))).flatMap(({ values, counts }) => values.flatMap((key, i) => (isThePornDbId(key) ? [{ key, n: counts[i]! }] : [])));
     // No Scene names a Performer by two of their ids: its source names each once.
@@ -131,7 +132,7 @@ async function rowsOf(host: Host, kind: Kind, thePornDB: boolean, shares: (() =>
 }
 
 /** What an order is of, and the key of the one as things are now. */
-const keysOf = (kind: Kind, thePornDB: boolean, counts: IndexCounts) => {
+const keysOf = (kind: NameKind, thePornDB: boolean, counts: IndexCounts) => {
   const of = `${kind}:${thePornDB ? "theporndb" : "stashdb"}`;
   return { of, key: JSON.stringify([of, counts.ask]) };
 };
@@ -139,7 +140,7 @@ const keysOf = (kind: Kind, thePornDB: boolean, counts: IndexCounts) => {
 const forAll = (host: Host, mark?: string) => indexCounts(host, async () => [], undefined, mark);
 
 /** Every row of a kind in order of its Scenes, for a page of a list (`first`: its first). Null until Background work has made one. */
-export async function sceneOrder(host: Host, kind: Kind, thePornDB: boolean, first: boolean): Promise<SceneOrder | null> {
+export async function sceneOrder(host: Host, kind: NameKind, thePornDB: boolean, first: boolean): Promise<SceneOrder | null> {
   const counts = await forAll(host);
   const { of, key } = keysOf(kind, thePornDB, counts);
   return standingOrder(host, of, key, first);
@@ -156,7 +157,7 @@ export async function namesListed(host: Host, kind: "studio" | "tag"): Promise<s
 }
 
 interface Todo {
-  kind: Kind;
+  kind: NameKind;
   thePornDB: boolean;
   of: string;
   key: string;

@@ -13,19 +13,15 @@
 // **Tokens are the Release's identity, not its rank:** a short hash of its key (and its file, for
 // a Scene inside a pack), so a menu loaded before a re-rank still plays what it showed.
 
+import { fnv1a } from "../fnv.ts";
 import type { Candidate } from "./search.ts";
 import { debridTorrent, releaseKey } from "./search.ts";
 
 /** A Release's token: six hex digits, the same whatever its rank. */
 export function releaseToken(c: Candidate): string {
   const key = releaseKey(c) + (c.file ? `|${c.file}` : "");
-  // FNV-1a, 32 bits; the top 24 kept.
-  let h = 0x811c9dc5;
-  for (let i = 0; i < key.length; i++) {
-    h ^= key.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return ((h >>> 8) & 0xffffff).toString(16).padStart(6, "0");
+  // The top 24 bits.
+  return (fnv1a(key) >>> 8).toString(16).padStart(6, "0");
 }
 
 const TOKEN = /^[0-9a-f]{6}$/;

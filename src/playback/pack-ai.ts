@@ -34,6 +34,7 @@
 // sure, or its pick was refused), so a later Play neither asks again nor waits. A failed call
 // (timeout, `invalid_output` twice, unreadable, rate limit) is not an answer and is not remembered.
 
+import { fnv1a } from "../fnv.ts";
 import { PACK_WINDOW_MS } from "./pack-leads.ts";
 import type { Host, ReleaseFile } from "../host.ts";
 import type { SceneFacts } from "../matching/rule-f.ts";
@@ -111,11 +112,7 @@ interface AnswerBucket {
 
 const ANSWER_PREFIX = "pack-ai/";
 
-function hash(text: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
-  return h.toString(36);
-}
+const hash = (text: string): string => fnv1a(text).toString(36);
 
 /** The model's answers per Scene and pack, in 16 small keys by Scene. A cache: a failed write is skipped. */
 export class AnswerMemory {
@@ -125,7 +122,7 @@ export class AnswerMemory {
   }
 
   private static bucketOf(sceneId: string): string {
-    return ANSWER_PREFIX + (parseInt(hash(sceneId), 36) % 16).toString(16);
+    return ANSWER_PREFIX + (fnv1a(sceneId) % 16).toString(16);
   }
 
   private static keyOf(sceneId: string, pack: string): string {

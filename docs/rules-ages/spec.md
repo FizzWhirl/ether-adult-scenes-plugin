@@ -134,7 +134,7 @@ The app's Performer age filter
 - An age above the oldest a filter can name (120) passes no filter: what lies above the top is
   always left out, so "over 40" lists no one recorded as 174.
 - With all six genders listed, "at least one is present" is the any-group over six fields: timed
-  on live no slower than one "has a value" on the text ages (`src/stash/age-query.ts`).
+  on live no slower than one "has a value" on the text ages (`src/browse/age-query.ts`).
 - Known: where the Performers screens list everyone, a Performer StashDB gives no gender is a
   Featured Performer, and has no gender's numbers to be in. Such a Performer's Age in the Scene
   neither lists a Scene under the filter nor rules one out ("is empty" and "is set" still count
@@ -269,7 +269,7 @@ exclusion of that gender's numbers overlapping it, and Scenes without the gender
 - A list with an age sorted by Performer age, Performer count or Tag count is newest first: those
   sorts name a field's values in `facets` and count each, which beside an age's exclusions Ether
   does not answer in time.
-- How a list with an age is asked (`src/stash/age-query.ts` has the live timings): never with an
+- How a list with an age is asked (`src/browse/age-query.ts` has the live timings): never with an
   exact total; with nothing beside the age, or leftover text, Ether lists it; with a Tag,
   Performer or Studio beside it, Ether lists it when the tally of what is beside the age is at
   most the walk threshold, and above it the library is walked and the age applied in the plugin.
@@ -284,7 +284,7 @@ Test doubles
   `empty: {f: false}` with number-range exclusions as Ether does, including that a range never
   matches an item without the field, and that a stored 0 is a number like any other (a range that
   holds 0 finds it; "has a value" counts it). The walk, the saved-filter check and the double read
-  a range through one function (`src/stash/number-range.ts`).
+  a range through one function (`src/browse/number-range.ts`).
 
 ## Testing Decisions
 

@@ -17,11 +17,10 @@
 //   oldest. The changes go on. With room again, so does the walk.
 // - **Off while ThePornDB's card is off or its token gone:** what was read stays, and the walk goes on from there.
 
-import { NO_ROOM, hasRoom, stashDbWalking } from "../catalogue/index-task.ts";
+import { hasRoom, houseStep, NO_ROOM, stashDbWalking } from "../catalogue/index-keeping.ts";
 import { sourceAsked } from "../catalogue/source-asked.ts";
 import { reasonOf } from "../ether-error.ts";
 import type { Host } from "../host.ts";
-import { sceneIndex } from "../index/scene-index.ts";
 import { n } from "../numbers.ts";
 import { FIRST, QUEUE, type Level } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
@@ -79,14 +78,13 @@ const progressOf = ({ studios, rounds, read, walked }: ThePornDBIndex): string =
 
 export async function thePornDBIndexStep(host: Host, now: number, options: { tpdb?: ThePornDB } = {}): Promise<TaskStep> {
   if (!(await asksThePornDB(host))) return { done: true, progress: "ThePornDB is not asked for Scenes." };
-  const index = sceneIndex(host);
-  if (await index.upkeep()) return { done: false, progress: "Tidying the Scene index", continueInMs: 0 };
-  let state = await readThePornDBIndex(host);
-  if (state.read > 0 && (await index.status()).rows.theporndb === 0) {
-    // Lost from Ether's storage: read again from its source.
+  const kept = await houseStep(host, async (rows) => {
+    if (rows.theporndb > 0 || (await readThePornDBIndex(host)).read === 0) return null;
     await changeThePornDBIndex(host, ({ begun }) => ({ v: 1, read: 0, platforms: {}, ...(begun ? { begun } : {}) }));
-    return { done: false, progress: "The Scene index is gone from Ether's storage: reading ThePornDB again", continueInMs: 0 };
-  }
+    return "reading ThePornDB again";
+  });
+  if (kept) return kept;
+  let state = await readThePornDBIndex(host);
   const changes = changesDue(state, now);
   if (!changes) {
     if (hasEvery(state) || (atRounds(state) && (await stashDbWalking(host)))) return { done: true, progress: "ThePornDB's Scenes in the Scene index are up to date." };

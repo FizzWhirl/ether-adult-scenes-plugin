@@ -24,6 +24,7 @@
 // nothing is saved. **Confirm** (`localConfirmAction`) clears every Guessed mark without changing
 // a value. A remembered Scene that left the library (removed, folded) is refused and forgotten.
 
+import type { NameKind } from "../catalogue/kind.ts";
 import { KEY_PLACE } from "../catalogue/integration.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { isLocalSceneId, isStashDbId, isThePornDbId } from "../catalogue/scene-id.ts";
@@ -158,15 +159,14 @@ function idOf(value: string): string | null {
 }
 
 /** The Catalogue records a Local Scene's details name, and the editor form field that picks each (`pickers.ts`). */
-export type CatalogueKind = "studio" | "performer" | "tag";
-export const CATALOGUE_KINDS: Record<CatalogueKind, { field: "studio" | "performers" | "tags"; label: string }> = {
+export const CATALOGUE_KINDS: Record<NameKind, { field: "studio" | "performers" | "tags"; label: string }> = {
   studio: { field: "studio", label: "Studio" },
   performer: { field: "performers", label: "Performer" },
   tag: { field: "tags", label: "Tag" },
 };
 
 /** Each picked id as its Catalogue record, or the first id the Catalogue does not have. */
-async function fromCatalogue(db: StashDB, kind: CatalogueKind, ids: string[]): Promise<{ ok: true; value: Named[] } | { ok: false; reason: string }> {
+async function fromCatalogue(db: StashDB, kind: NameKind, ids: string[]): Promise<{ ok: true; value: Named[] } | { ok: false; reason: string }> {
   const out: Named[] = [];
   for (const id of ids) {
     const found = !looksLikeId(id) ? null : kind === "studio" ? await db.studio(id) : kind === "performer" ? await db.performer(id) : await db.tag(id);
@@ -293,7 +293,7 @@ async function recordChanges(
   const newIds = [...(studioChanged && studioId ? [studioId] : []), ...(["performer", "tag"] as const).flatMap((k) => (changed(k) ? lists[k]! : []))].filter((id) => !known.has(id));
   const db = newIds.length > 0 ? await stashdbOf(host, stashdb) : null;
   if (newIds.length > 0 && !db) return { ok: false, reason: `Add your StashDB API key on ${KEY_PLACE} first: Studio, Performers and Tags are looked up there.` };
-  const resolve = async (kind: CatalogueKind, ids: string[]) => {
+  const resolve = async (kind: NameKind, ids: string[]) => {
     const out: Named[] = [];
     for (const id of ids) {
       const had = known.get(id);

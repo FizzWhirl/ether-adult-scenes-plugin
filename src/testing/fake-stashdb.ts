@@ -1,6 +1,7 @@
 // An in-memory StashDB with offset paging, newest first, like the real one: optional
 // server-side page cap, an Ether over-size refusal, and filters. Shared by the tests.
 
+import type { NameKind } from "../catalogue/kind.ts";
 import {
   createStashDB, StashDBError, type DirectoryQuery, type EditPage, type FingerprintQuery, type EditStream, type RowScene, type SceneFilter, type SceneDays, type StashDB, type StashPerformer,
   type StashScene, type StudioDay, type StudioLike, type StashStudio, type StashTag,
@@ -275,7 +276,7 @@ export class FakeStashDB implements StashDB {
   }
 
   /** Names by id, from the Scenes' own Performers, Studios and Tags. */
-  async names(kind: "performer" | "studio" | "tag", ids: string[]) {
+  async names(kind: NameKind, ids: string[]) {
     const all = new Map<string, string>();
     for (const s of this.scenes) {
       if (kind === "studio" && s.studio) all.set(s.studio.id, s.studio.name);

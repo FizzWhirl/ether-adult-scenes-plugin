@@ -12,7 +12,7 @@ import type { SearchedScene, StashDB, StashScene } from "../stashdb/client.ts";
 import { asStashDbNames } from "../theporndb/shown-names.ts";
 import { trendingWord } from "./scenes.ts";
 import { readLearned } from "../words/learned.ts";
-import { mayMatch, searchedWords, searchTokens, textMatches } from "./browse-match.ts";
+import { mayMatch, searchedWords, searchTokens, textMatches } from "../browse/browse-match.ts";
 import { nameReader, NoCatalogueSource, phrasesAsked, type NameReader } from "./directory.ts";
 import { isModifier, isQuietWord, MAX_RUN, tagFamily, understand, wordsOf, type Phrase, type PhraseAnswer, type PhraseLookup, type Understood } from "./understand.ts";
 

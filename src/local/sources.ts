@@ -5,7 +5,8 @@
 import type { Host } from "../host.ts";
 import { humanSize } from "../playback/choice.ts";
 import { absolutePath } from "./roots.ts";
-import { fileDigits, fnv1a, LocalFileStore, type LocalFileRecord } from "./store.ts";
+import { fileDigits, LocalFileStore, type LocalFileRecord } from "./store.ts";
+import { fnv1a } from "../fnv.ts";
 
 /**
  * Each of a Scene's Local files' source ids (a Release's is `r-<token>`): `l-` and six hex digits.

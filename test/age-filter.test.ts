@@ -12,7 +12,7 @@ import { emptyState } from "../src/catalogue/state.ts";
 import type { EtherBrowseQuery, KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { indexItems } from "../src/testing/work.ts";
 import { answer } from "../src/stash/graphql.ts";
-import { etherShape, matcher, queryMatches } from "../src/stash/browse-match.ts";
+import { etherShape, matcher, queryMatches } from "../src/browse/browse-match.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, T0 } from "../src/testing/fake-stashdb.ts";

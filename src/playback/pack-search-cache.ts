@@ -10,6 +10,7 @@
 // keep none: Ether answers them from its own saved results and asks no indexer (`SearchState.savedOnly`),
 // so one kept would stand in for a Play's real search.
 
+import { fnv1a } from "../fnv.ts";
 import { skippedIndexers } from "./indexers.ts";
 import type { Host } from "../host.ts";
 import { candidatesOf, FIRST_RESULTS, noIndexerAnswered, type Candidate } from "./search.ts";
@@ -32,14 +33,7 @@ interface Entry {
 type Bucket = Record<string, Entry>;
 
 /** FNV-1a of the query, as searched (lowercase, spaces collapsed): one of 16 keys. */
-export function packSearchKey(query: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < query.length; i++) {
-    h ^= query.charCodeAt(i);
-    h = Math.imul(h, 0x01000193) >>> 0;
-  }
-  return PACK_SEARCH_PREFIX + (h % 16).toString(16);
-}
+export const packSearchKey = (query: string): string => PACK_SEARCH_PREFIX + (fnv1a(query) % 16).toString(16);
 
 const normal = (query: string) => query.trim().toLowerCase().replace(/\s+/g, " ");
 const fresh = (e: Entry | undefined, now: number): e is Entry =>

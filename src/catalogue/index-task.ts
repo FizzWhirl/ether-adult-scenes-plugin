@@ -21,7 +21,7 @@
 
 import { reasonOf } from "../ether-error.ts";
 import type { Host } from "../host.ts";
-import { sceneIndex } from "../index/scene-index.ts";
+import { sceneIndex, type IndexStatus } from "../index/scene-index.ts";
 import { n } from "../numbers.ts";
 import { noteKeyAnswer } from "../status/setup.ts";
 import { StashDBError, type StashDB } from "../stashdb/client.ts";
@@ -32,11 +32,11 @@ import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task
 import { changeIndexState, readIndexState, type IndexState, type StashDbWalk } from "./index-state.ts";
 import { noteHeldCounts } from "./count-held.ts";
 import { markedHeld } from "./index-held.ts";
+import { hasRoom, houseStep, NO_ROOM, stashDbWalkLeft } from "./index-keeping.ts";
 import { anyMissed, indexHeld, indexStashDbScenes, takeMissed } from "./index-writes.ts";
 import { SCENE_LEVEL } from "./item.ts";
 import { KIND } from "./kind.ts";
 import { changedSince, everWritten } from "./scene-writes.ts";
-import { sourceAsked } from "./source-asked.ts";
 
 /** Held Scenes read a step: `kinds.items`' most. */
 const HELD_PAGE = 1_000;
@@ -45,31 +45,11 @@ const MISSED_A_STEP = 100;
 /** Pause between StashDB requests, as the sync's. */
 const REQUEST_GAP_MS = 1_000;
 const UPKEEP_EVERY_MS = 60 * 60_000;
-/** Of the durable quota, what Packs and the rest keep (docs/scene-index/spec.md, "Its size"). */
-export const KEPT_FOR_OTHERS = 256 * 1024 * 1024;
 /** A page's last Scenes, one of which the next must hold: more than one, as one may be deleted meanwhile. */
 const TAIL = 5;
 
-export const NO_ROOM = "Ether's storage for the plugin has no room for more";
-
 /** Changes how far the filling a step is of has come: nothing, once the index has begun again since the step read `of`. */
 const change = (host: Host, of: IndexState, to: (state: IndexState) => IndexState) => changeIndexState(host, (state) => (state.begun === of.begun ? to(state) : null));
-
-/** Whether the index is within its share of the durable quota. */
-export async function hasRoom(host: Host): Promise<boolean> {
-  if (!host.cache) return true;
-  const { quotaBytes } = await host.cache.usage({ durable: true });
-  return (await sceneIndex(host).status()).bytes < quotaBytes - KEPT_FOR_OTHERS;
-}
-
-/** StashDB can be walked, and is not walked yet. */
-const walkLeft = async (host: Host, { stashdb }: IndexState): Promise<boolean> => stashdb?.cursor !== null && (await sourceAsked(host, "stashdb"));
-
-/** StashDB's walk is getting on: there is more of it, and it does not stand still (its key rejected, no answer, no room). ThePornDB's waits for it (`theporndb/index-task.ts`). */
-export async function stashDbWalking(host: Host): Promise<boolean> {
-  const state = await readIndexState(host);
-  return state.waits === undefined && (await walkLeft(host, state));
-}
 
 /** The index had Scenes as far as this state knows. */
 const hadRows = ({ upkept, stashdb }: IndexState): boolean => (upkept?.rows ?? 0) > 0 || (stashdb?.walked ?? 0) > 0;
@@ -83,7 +63,7 @@ async function indexWanted(host: Host, now: number): Promise<Level | null> {
   const state = await readIndexState(host);
   // On an install with no Scene yet there is nothing to take in: a walk's first step says so.
   if (state.held === "in" ? await anyMissed(host) : await everWritten(host)) return UPKEEP;
-  if ((await walkLeft(host, state)) && (await hasRoom(host))) return QUEUE;
+  if ((await stashDbWalkLeft(host, state)) && (await hasRoom(host))) return QUEUE;
   return (await upkeepDue(host, state, now)) ? UPKEEP : null;
 }
 
@@ -156,19 +136,19 @@ export async function indexStep(host: Host, now: number, options: { stashdb?: St
     await takeMissed(host, MISSED_A_STEP);
     return { done: false, progress: "Putting right Scenes the Scene index missed", continueInMs: 0 };
   }
-  const index = sceneIndex(host);
-  if (await index.upkeep()) return { done: false, progress: "Tidying the Scene index", continueInMs: 0 };
-  const rows = Object.values((await index.status()).rows).reduce((a, b) => a + b, 0);
-  if (rows === 0 && hadRows(state)) {
-    // Lost from Ether's storage: built again from its sources.
+  const rowsOf = (rows: IndexStatus["rows"]) => Object.values(rows).reduce((a, b) => a + b, 0);
+  const kept = await houseStep(host, async (rows) => {
+    if (rowsOf(rows) > 0 || !hadRows(state)) return null;
     await change(host, state, ({ begun }) => ({ v: 1, held: { after: "" }, ...(begun ? { begun } : {}) }));
-    return { done: false, progress: "The Scene index is gone from Ether's storage: building it again", continueInMs: 0 };
-  }
+    return "building it again";
+  });
+  if (kept) return kept;
   if (await upkeepDue(host, state, now)) {
+    const rows = rowsOf((await sceneIndex(host).status()).rows);
     await change(host, state, (had) => ({ ...had, upkept: { at: now, rows } }));
     await noteHeldCounts(host, now);
   }
-  if (!(await walkLeft(host, state))) return { done: true, progress: "The Scene index is up to date." };
+  if (!(await stashDbWalkLeft(host, state))) return { done: true, progress: "The Scene index is up to date." };
   if (!(await hasRoom(host))) {
     await stand(host, state, NO_ROOM);
     return { done: true, progress: `StashDB's walk stands still: ${NO_ROOM}.` };

@@ -20,7 +20,8 @@ import type { Host } from "../host.ts";
 import { blobRef, cachedImage, LIBRARY_KEY, rememberImage, type Cached } from "../stash/images.ts";
 import { placeholderCard } from "./card.ts";
 import { absolutePath } from "./roots.ts";
-import { fileDigits, fnv1a, LocalFileStore, type LocalFileRecord } from "./store.ts";
+import { fileDigits, LocalFileStore, type LocalFileRecord } from "./store.ts";
+import { fnv1a } from "../fnv.ts";
 
 const IMAGE_TYPES: [string, string][] = [
   ["jpg", "image/jpeg"],

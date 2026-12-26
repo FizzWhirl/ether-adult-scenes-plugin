@@ -10,15 +10,16 @@
 //
 // The route has Ether's 2 s for a view: one StashDB search.
 
+import type { NameKind } from "../catalogue/kind.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { MAX_OPTIONS, ranked, type Option } from "../catalogue/import-options.ts";
 import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
-import { CATALOGUE_KINDS, pickerValue, type CatalogueKind } from "./edit.ts";
+import { CATALOGUE_KINDS, pickerValue } from "./edit.ts";
 
 /** The Catalogue kind a picker's form field key picks, or null. */
-const kindOfField = (key: string): CatalogueKind | null =>
-  (Object.keys(CATALOGUE_KINDS) as CatalogueKind[]).find((k) => CATALOGUE_KINDS[k].field === key) ?? null;
+const kindOfField = (key: string): NameKind | null =>
+  (Object.keys(CATALOGUE_KINDS) as NameKind[]).find((k) => CATALOGUE_KINDS[k].field === key) ?? null;
 
 
 const normalise = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
@@ -44,7 +45,7 @@ async function withExact<T extends { id: string }>(search: Promise<T[]>, named: 
   return exact && !list.some((x) => x.id === exact.id) ? [exact, ...list] : list;
 }
 
-async function catalogueOptions(db: StashDB, kind: CatalogueKind, text: string): Promise<Option[]> {
+async function catalogueOptions(db: StashDB, kind: NameKind, text: string): Promise<Option[]> {
   const input = { page: 1, per_page: MAX_OPTIONS, sort: "NAME", direction: "ASC" as const, names: text };
   const top = (list: Option[]) => ranked(text, list).slice(0, MAX_OPTIONS);
   const words = normalise(text);

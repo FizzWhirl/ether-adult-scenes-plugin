@@ -13,6 +13,7 @@
 // (galleries, images, markers, jobs), plus each Viewer's watch history and favourites
 // (`viewer-state.ts`), saved filters, and the plugin's own Groups (`groups.ts`).
 
+import type { NameKind } from "../catalogue/kind.ts";
 import { viewerWords } from "../plain-failure.ts";
 import { kodiAsked, noteSetup } from "../status/setup.ts";
 import type { Host } from "../host.ts";
@@ -27,7 +28,7 @@ import { indexCounts, type IndexCounts } from "./index-counts.ts";
 import { NoCatalogueSource, findPerformer, findPerformers, findStudio, findStudios, findTag, findTags, heldTag, keptRow, keptSizes, MAX_DIRECTORY_PAGE, nameLookup, searchReader, stashDbSizes, stashdbOf, stats, studioLogos } from "./directory.ts";
 import { isTagName, readTagIds, tagNamed, withTagIds } from "./tag-ids.ts";
 import { stashIdOf } from "./stash-ids.ts";
-import { etherStateOf, PresetRefused, ViewerState, type FavouriteKind, type Favourites, type Preset } from "./viewer-state.ts";
+import { etherStateOf, PresetRefused, ViewerState, type Favourites, type Preset } from "./viewer-state.ts";
 import type { FindFilter, NameLookup } from "./scenes.ts";
 import { findScene } from "./scene-browse.ts";
 import type { IndexedPage } from "./index-list.ts";
@@ -223,7 +224,7 @@ function rateOnly(v: Record<string, unknown>, kind: "performer" | "studio", root
   };
 }
 
-function star(kind: FavouriteKind, root: string, type: string, favorite: unknown): Personal {
+function star(kind: NameKind, root: string, type: string, favorite: unknown): Personal {
   return async (s, id) => {
     await s.setFavourite(kind, id, favorite === true);
     return { [root]: { __typename: type, id, favorite: favorite === true } };
@@ -460,9 +461,9 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
     // The rows' Scene counts, as this Viewer's lists have them.
     let counts: Promise<IndexCounts> | undefined;
     const counted = () => (counts ??= indexCounts(host, names, async () => Object.keys((await state?.history()) ?? {})));
-    const mine = async <K extends FavouriteKind>(kind: K) => ({ starred: favourites[kind], ...(kind === "tag" ? {} : { ratings: ratings[kind as "performer" | "studio"] }), indexed: await counted() });
+    const mine = async <K extends NameKind>(kind: K) => ({ starred: favourites[kind], ...(kind === "tag" ? {} : { ratings: ratings[kind as "performer" | "studio"] }), indexed: await counted() });
     /** One of StashDB's by its id: as StashDB has it, or by its kept name while StashDB is down or has no key. */
-    const orKept = async <K extends FavouriteKind, T>(kind: K, id: string, find: (host: Host, db: StashDB, id: string, own: Awaited<ReturnType<typeof mine<K>>>) => Promise<T>) => {
+    const orKept = async <K extends NameKind, T>(kind: K, id: string, find: (host: Host, db: StashDB, id: string, own: Awaited<ReturnType<typeof mine<K>>>) => Promise<T>) => {
       const own = await mine(kind);
       try {
         return await find(host, await stashdbOf(boundedBy(host, (options.answerBy ?? viewerAnswerBy(undefined, Date.now())) - KEPT_ROW_MS), options.stashdb), id, own);

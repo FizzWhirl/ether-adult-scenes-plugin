@@ -2,7 +2,7 @@
 // together (`Plan`), then taken in each part. The rules are Ether's (`testing/ether-facets.ts` says them in full).
 
 import type { BrowseFacetAlt, Host, KindBrowseQuery } from "../host.ts";
-import { etherShape, soughtWords, type SoughtWord } from "../stash/browse-match.ts";
+import { etherShape, soughtWords, type SoughtWord } from "../browse/browse-match.ts";
 import { keptAnswers } from "./kept.ts";
 import { AS_ITS_ITEM, DEBUTS, LISTED_FIELDS, showsLooks, type ListedField } from "./row.ts";
 import { ALL, among, both, NONE, overlap, toBits, union, type Counted, type Rows } from "./rows.ts";
