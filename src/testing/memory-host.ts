@@ -387,7 +387,8 @@ export class MemoryHost implements Host {
       read: (ref, range) => {
         checkRange(range);
         const data = this.blobOrDurable(ref);
-        if (!data) throw new Error(`no such blob: ${ref}`);
+        // Ether's own words (`blobcache.ErrNotFound`, `internal/blobcache/blobcache.go`, v0.4.2-beta.10): the Scene index goes by them.
+        if (!data) throw new Error("blobcache: blob not found");
         return data.subarray(range.offset, range.offset + range.length);
       },
       rasterize: (libraryKey, name, source, options) => this.rasterizeBlob(libraryKey, name, source, options),

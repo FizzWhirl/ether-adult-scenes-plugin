@@ -2002,3 +2002,14 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **`keptNames`** (`stash/known-names.ts`): names without StashDB. `writeScenes` and the sync's `apply` note them. `tag-ids.ts` imports nothing of the directory, or `catalogue/` would load in a circle.
 - **Status:** `indexProgress` says a walk waits for its key or card; the panel shows from the key on.
 - Tests: `test/lists-with-rules.test.ts`, `test/names-held.test.ts`, and in the feed's, set-up's and settings' own. No kind item field or manifest permission added.
+## #243 Faults of the Scene index with several instances at it (2026-12-27)
+
+- **`Planner`** (`index/durable-index.ts`): a change is a function from a state to what changes in it, asked before the turn and again in it when the state is another. `IndexState` is made with the state before it and looks only at the parts that came since (`Looked`). `writeBody` stores a part but for its statements; `end` stores those with the head (`PartHead.apart`).
+- **`sceneIndex(host, until)`**: when a change gives up waiting for the turn (`TurnTaken`). `call-kind.ts` says whether the call is a step of Background work, noted by `handle`; a test's call outside `handle` is one. Only `orNote` (`index-writes.ts`) gives a limit.
+- **Misses:** `scene-index/missed/<time>-<random>`, one a miss, and `scene-index/any-missed` while there are some, as `kv.list` looks at every key the plugin has (`kvList`, Ether's `internal/plugins/store.go`): a page must not ask for a list of keys. `keepScroll` looks for keys its record does not name once an hour an instance, for the same reason.
+- **`put(source, scenes, marksOf)`**: the mark of the state from before the marks were read.
+- **`IndexStatus.begun`** names the filling. `readIndexState` and `readThePornDBIndex` read a state of another filling as a fresh one, one storage read more each: a list's page has 28, the Status page 13. A step that began before the index did changes nothing (`change`, `index-task.ts`).
+- **`BlobGone`** goes by Ether's words ("not found"); `MemoryHost` now says them.
+- **`anotherInstance(host, before)`** (`src/testing/instances.ts`): a second instance over a test's storage, told of each call before it is made. `test/scene-index-together.test.ts` has four of them change the index at once, some dying: 12 seeds, under 2 s. Three of the faults showed only so.
+- **Left:** a note of a Scene whose row is there puts right its marks, not what else changed of it, until a sync brings it; the files a crash left, and those of a part whose head is the file lost, are deleted by nobody; a lost `scene-index/parts/<list>` record (not a file) is not found out; the step of upkeep a crowded index asks of whoever puts is still done by a Viewer's request.
+- No kind item field or manifest permission added.

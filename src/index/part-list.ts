@@ -10,11 +10,21 @@
 //     the blobs stored so far: whoever comes after one that stopped deletes them.
 //
 // Blobs are written before the state that names them, and deleted after no state can be asked that does.
+//
+// **A turn is a record whoever holds it wrote and read back,** as storage has no write on a condition. Two may
+// both find it free and write theirs: the later write holds, and the other sees that before it writes the state
+// (`switchTo`), as long as that other write has landed by then (`Turn.settled`). So a write of the state must land before the
+// turn it was made in is over: one that hung for longer (`WRITING_MS`) could undo the change of whoever came next.
+//
+// **A part whose blob Ether no longer has** ends the index: it begins again, empty (`beginAgain`), and what fills it reads
+// its sources anew, told by the name of the filling (`begun`).
 
+import { reasonOf } from "../ether-error.ts";
 import type { Host, KvService } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { pause } from "../lookups/wait.ts";
-import type { BlobRef } from "./bytes.ts";
+import { BlobGone, hasBlob, type BlobRef } from "./bytes.ts";
+import { Part } from "./part.ts";
 import { INDEX_SOURCES, MARK_KEPT_MS } from "./scene-index.ts";
 import { forgetParts, IndexState, partsAt, readPart, type LeftEntry, type PartEntry, type PartList } from "./state.ts";
 
@@ -32,6 +42,8 @@ interface StateRecord {
   /** Which list has the other parts; empty: there is none. */
   base: string;
   parts: Stored[];
+  /** Names the filling, once the index began again. */
+  begun?: string;
 }
 interface PartsRecord {
   parts: Stored[];
@@ -45,11 +57,18 @@ const entryOf = ([p, source, n, blob, at, length, bytes, says, from]: Stored | [
 export interface Read {
   raw: string;
   base: string;
+  /** Which filling of the index this is: another once it began again, empty. */
+  begun: string;
   /** How many of the parts are in the first record. */
   recent: number;
   list: PartList;
+  /** Those made of it, and the last of the list before. */
   states: Map<number, IndexState>;
+  /** The state the list before stood at. */
+  before?: IndexState;
 }
+/** States taken over from the list before: what they were asked need not be looked for again. */
+const STATES_KEPT = 2;
 const lastRead = instanceMemory<{ read?: Read; parts?: { base: string; record: PartsRecord } }>(() => ({}));
 
 /** The list of parts as it stands. */
@@ -75,7 +94,12 @@ export async function readList(host: Host): Promise<Read> {
       floor,
     };
     forgetParts(host, list);
-    return (memory.read = { raw, base: state.base, recent: state.parts.length, list, states: new Map() });
+    const { read } = memory;
+    return (memory.read = {
+      raw, base: state.base, begun: state.begun ?? "", recent: state.parts.length, list,
+      states: new Map([...(read?.states ?? [])].filter(([rev]) => rev < list.rev).slice(-STATES_KEPT)),
+      before: read?.states.get(read.list.rev),
+    });
   }
 }
 
@@ -84,7 +108,8 @@ export function stateAt(host: Host, read: Read, rev = read.list.rev): IndexState
   const parts = partsAt(read.list, rev);
   if (!parts) return stateAt(host, read);
   let state = read.states.get(rev);
-  if (!state) read.states.set(rev, (state = new IndexState(host, rev, parts)));
+  if (state?.entries.length === parts.length && state.entries.every((e, i) => e.head[0] === parts[i]!.head[0])) return state;
+  read.states.set(rev, (state = new IndexState(host, rev, parts, rev === read.list.rev ? read.before : undefined)));
   return state;
 }
 
@@ -98,18 +123,28 @@ export interface PartsChange {
   out?: Set<number>;
   /** Parts that left before, and whose blobs are deleted. */
   drop?: Set<number>;
+  /** The index begins again: no state before this one can be asked. */
+  begins?: true;
 }
 
-/** Make a change the index's: its blobs are stored. Throws, with nothing changed, when another has written meanwhile. */
+/** Storage failed as the state was written: it may be the index's or not, so no blob of it is deleted. */
+export class MaybeSwitched extends Error {
+  constructor(cause: unknown) {
+    super(reasonOf(cause), { cause });
+  }
+}
+
+/** Make a change the index's: its blobs are stored. Throws, with nothing changed, when another has written meanwhile (`LostTurn`) or storage fails, but for `MaybeSwitched`. */
 export async function switchTo(host: Host, turn: Turn, before: Read, change: PartsChange): Promise<void> {
   const { kv } = host;
   const { list } = before;
   const rev = list.rev + 1;
   const add = change.add.map((e, i): PartEntry => ({ ...e, p: list.next + i, from: rev }));
-  let state: StateRecord = { v: 1, rev, next: list.next + add.length, base: before.base, parts: [...list.parts.slice(list.parts.length - before.recent), ...add].map(stored) };
+  const begun = change.begins ? turn.token : before.begun;
+  let state: StateRecord = { v: 1, rev, next: list.next + add.length, base: before.base, parts: [...list.parts.slice(list.parts.length - before.recent), ...add].map(stored), ...(begun ? { begun } : {}) };
   const whole = change.out !== undefined || change.drop !== undefined || state.parts.length > RECENT;
   if (whole) {
-    const until = Date.now() + MARK_KEPT_MS;
+    const until = Date.now() + (change.begins ? 0 : MARK_KEPT_MS);
     const left = [...list.left.filter((l) => !change.drop?.has(l.p)), ...list.parts.filter((p) => change.out?.has(p.p)).map((p) => ({ ...p, to: rev, until }))];
     const record: PartsRecord = {
       parts: [...list.parts.filter((p) => !change.out?.has(p.p)), ...add].map(stored),
@@ -119,12 +154,43 @@ export async function switchTo(host: Host, turn: Turn, before: Read, change: Par
     state = { ...state, base: `${rev}-${turn.token}`, parts: [] };
     await kv.put(PARTS + state.base, JSON.stringify(record));
   }
+  await turn.settled();
+  await turn.renew();
   if (!(await turn.isOurs()) || ((await kv.get(STATE)) || "") !== before.raw) {
     if (whole) await kv.delete(PARTS + state.base);
     throw new LostTurn();
   }
-  await kv.put(STATE, JSON.stringify(state));
-  if (whole && before.base) await kv.delete(PARTS + before.base);
+  try {
+    await kv.put(STATE, JSON.stringify(state));
+  } catch (caught) {
+    throw new MaybeSwitched(caught);
+  }
+  try {
+    if (whole && before.base) await kv.delete(PARTS + before.base);
+  } catch {
+    // The change is made. Upkeep deletes it (`deleteOldLists`).
+  }
+}
+
+/** Empty the index when a blob of a part it lists is gone. */
+export async function beginAgain(host: Host, until: number): Promise<void> {
+  const { begun, list } = await readList(host);
+  if (list.parts.every((e) => isThere(host, e))) return;
+  await inTurn(host, until, async (turn) => {
+    const read = await readList(host);
+    if (read.begun !== begun) return;
+    await switchTo(host, turn, read, { add: [], out: new Set(read.list.parts.map((e) => e.p)), begins: true });
+    host.log?.("A file of the Scene index is gone from Ether's storage: the index begins again");
+  });
+}
+/** Whether Ether has every blob of a part, whatever is in memory of it. */
+function isThere(host: Host, entry: PartEntry): boolean {
+  try {
+    return new Part(host, entry.head).head.blobs.every((blob) => hasBlob(host, blob));
+  } catch (caught) {
+    if (caught instanceof BlobGone) return false;
+    throw caught;
+  }
 }
 
 /** Delete the lists a stop left behind, in the writer's turn. */
@@ -138,7 +204,8 @@ export async function deleteBlobs(host: Host, left: LeftEntry[]): Promise<void> 
     let blobs: BlobRef[] = [];
     try {
       ({ blobs } = readPart(host, entry).head);
-    } catch {
+    } catch (caught) {
+      if (!(caught instanceof BlobGone)) throw caught;
       // Its head is deleted last, so the rest is gone.
       continue;
     }
@@ -168,7 +235,11 @@ export class Turn {
   private readonly kv: KvService;
   private readonly key: string;
   private readonly ms: number;
-  private readonly made: BlobRef[] = [];
+  private made: BlobRef[] = [];
+  /** When it was taken, and how long that write took. */
+  private at = 0;
+  private wrote = 0;
+  private until = 0;
   constructor(host: Host, key: string, ms: number) {
     this.kv = host.kv;
     this.key = key;
@@ -178,38 +249,84 @@ export class Turn {
     const raw = (await this.kv.get(this.key)) || null;
     return raw ? (JSON.parse(raw) as TurnRecord) : null;
   }
-  /** Say that it goes on, and what it has stored. */
-  async write(made?: BlobRef): Promise<void> {
-    if (made) this.made.push(made);
-    const record: TurnRecord = { token: this.token, until: Date.now() + this.ms, ...(this.made.length > 0 ? { made: this.made } : {}) };
+  /** Take it; `made`: the blobs of the one who held it and stopped. Answers whether it is ours. */
+  async take(made: BlobRef[] = []): Promise<boolean> {
+    this.made = made;
+    const from = Date.now();
+    await this.write();
+    this.at = Date.now();
+    this.wrote = this.at - from;
+    return this.isOurs();
+  }
+  private async write(): Promise<void> {
+    this.until = Date.now() + this.ms;
+    const record: TurnRecord = { token: this.token, until: this.until, ...(this.made.length > 0 ? { made: this.made } : {}) };
     await this.kv.put(this.key, JSON.stringify(record));
+  }
+  /** Say that it goes on, and what it has stored. Throws when another took it, as one that seemed to have stopped. */
+  async goOn(made?: BlobRef): Promise<void> {
+    if (made) this.made.push(made);
+    if (!(await this.isOurs())) throw new LostTurn();
+    await this.write();
+  }
+  /** Have most of the turn left, for a write that must land in it. */
+  async renew(): Promise<void> {
+    if (this.until - Date.now() < (2 / 3) * this.ms) await this.goOn();
+  }
+  /**
+   * Waits until any write that was under way as this turn was taken has landed: the turn of one who found it free too, or the state of
+   * one this turn was taken from. A write is taken to need no more than twice what this turn's own did. The blob a change
+   * stores in its turn has nearly always taken longer.
+   */
+  async settled(): Promise<void> {
+    const left = this.at + 2 * this.wrote - Date.now();
+    if (left > 0) await pause.idle(left);
   }
   async isOurs(): Promise<boolean> {
     return (await this.read())?.token === this.token;
+  }
+  /** Delete what is stored under this turn, unless its part has become the index's. */
+  async dropMade(host: Host): Promise<void> {
+    const { made } = this;
+    this.made = [];
+    if (made.length === 0) return;
+    const { list } = await readList(host);
+    if ([...list.parts, ...list.left].some((p) => made.includes(p.head[0]))) return;
+    for (const blob of made) await host.cache!.delete(blob);
   }
   async end(): Promise<void> {
     if (await this.isOurs()) await this.kv.delete(this.key);
   }
 }
 
-/** A change is a second or so; one that stopped keeps the others waiting for no longer than this. */
-const WRITING_MS = 30_000;
-const WAIT_MS = 50;
+/** The turn was held for longer than the caller waits. */
+export class TurnTaken extends Error {
+  constructor() {
+    super("the Scene index is being changed by another");
+  }
+}
 
-/** Do this while nobody else changes the state; again, from the state there is then, when the turn was lost on the way. */
-export async function inTurn<T>(host: Host, work: (turn: Turn) => Promise<T>): Promise<T> {
-  for (let tries = 0; ; tries++) {
+/** A turn is part of a second, a few seconds when much came meanwhile; one that stopped keeps the others waiting for no longer than this. */
+const WRITING_MS = 10_000;
+const WAIT_MS = 50;
+/** Times the turn may be lost on the way: each time another has made a change. */
+const MOST_LOST = 20;
+
+/** Do this while nobody else changes the state; again, from the state there is then, when the turn was lost on the way. Throws `TurnTaken` when it is not free by `until` (ms). */
+export async function inTurn<T>(host: Host, until: number, work: (turn: Turn) => Promise<T>): Promise<T> {
+  for (let lost = 0; ; ) {
     const turn = new Turn(host, WRITING, WRITING_MS);
     const held = await turn.read();
     if (held && held.until > Date.now()) {
+      if (Date.now() >= until) throw new TurnTaken();
       await pause.idle(WAIT_MS);
       continue;
     }
-    await turn.write();
     try {
-      if (await turn.isOurs()) return await work(turn);
+      if (await turn.take()) return await work(turn);
     } catch (caught) {
-      if (!(caught instanceof LostTurn) || tries > 20) throw caught;
+      if (!(caught instanceof LostTurn) || ++lost > MOST_LOST) throw caught;
+      if (Date.now() >= until) throw new TurnTaken();
     } finally {
       await turn.end();
     }
@@ -219,21 +336,22 @@ export async function inTurn<T>(host: Host, work: (turn: Turn) => Promise<T>): P
 /** Longer than the longest stretch of a merge between two blobs. */
 const UPKEEP_MS = 3 * 60_000;
 
-/** Do this while nobody else does upkeep; null, with nothing done, while somebody does. */
+/** Do this while nobody else does upkeep; null, with nothing done, while somebody does, and when the turn to write did not come. */
 export async function whileUpkeep<T>(host: Host, work: (turn: Turn) => Promise<T>): Promise<T | null> {
   const turn = new Turn(host, UPKEEP, UPKEEP_MS);
   const held = await turn.read();
   if (held && held.until > Date.now()) return null;
-  if (held?.made) await deleteUnused(host, held.made);
-  await turn.write();
-  if (!(await turn.isOurs())) return null;
-  const done = await work(turn);
-  await turn.end();
-  return done;
-}
-/** The blobs of a merge that stopped: deleted, unless its part had become the index's. */
-async function deleteUnused(host: Host, made: BlobRef[]): Promise<void> {
-  const { list } = await readList(host);
-  if ([...list.parts, ...list.left].some((p) => made.includes(p.head[0]))) return;
-  for (const blob of made) await host.cache!.delete(blob);
+  // The blobs of a merge that stopped are deleted once the turn is ours, and still named by it: if it goes on after all, it finds that out first.
+  if (!(await turn.take(held?.made))) return null;
+  await turn.dropMade(host);
+  try {
+    const done = await work(turn);
+    await turn.end();
+    return done;
+  } catch (caught) {
+    if (!(caught instanceof LostTurn || caught instanceof TurnTaken)) throw caught;
+    await turn.dropMade(host);
+    await turn.end();
+    return null;
+  }
 }

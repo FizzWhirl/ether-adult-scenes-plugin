@@ -7,57 +7,89 @@
 // date, and a Scene is put without a look at where it belongs. The list of parts is `part-list.ts`'s.
 
 import type { Host } from "../host.ts";
+import { BlobGone, Unnamed } from "./bytes.ts";
 import { countsOf, matchesOf, valuesOf } from "./match.ts";
 import { pageOf } from "./order.ts";
 import { contentOf, draftOf, markTerms, twinSide, type Draft } from "./part-build.ts";
-import { deleteBlobs, deleteOldLists, inTurn, readList, stateAt, switchTo, whileUpkeep, type PartsChange, type Turn } from "./part-list.ts";
+import { beginAgain, deleteBlobs, deleteOldLists, inTurn, MaybeSwitched, readList, stateAt, switchTo, whileUpkeep, type PartsChange, type Read, type Turn } from "./part-list.ts";
 import { changesOf, mergedContent, withoutKnown, type MergeInput } from "./part-merge.ts";
-import { countChanges, noChanges, PART_ROWS, writePart, type Changes } from "./part-write.ts";
+import { countChanges, noChanges, PART_ROWS, writeBody, writePart, type Changes, type MarkedRow, type PartBody } from "./part-write.ts";
 import { INDEX_SOURCES, type IndexSource, type IndexStatus, type IndexView, type KnownScene, type SceneIndex } from "./scene-index.ts";
 import { putValues } from "./put-values.ts";
 import { readPart, type IndexState, type PartEntry } from "./state.ts";
 import { HELD, LISTED_ALL_THE_SAME, TWIN, TWIN_HELD, type Term } from "./terms.ts";
 
-export function durableIndex(host: Host): SceneIndex {
+/** What a reader waits at most for the turn, to begin an index again that lost a blob. */
+const READER_WAITS_MS = 2_000;
+
+/** `until`: when a change gives up waiting for the turn (ms). */
+export function durableIndex(host: Host, until = Infinity): SceneIndex {
+  const now = async () => stateAt(host, await readList(host));
+  const changed = (plan: Planner) => sound(host, until, () => change(host, until, plan));
   return {
-    put: async (source, scenes) => {
+    put: async (source, scenes, marksOf) => {
       const drafts = new Map<string, Draft>();
       const values = putValues(host);
       for (const scene of scenes) {
         const draft = draftOf(scene, values);
         drafts.set(draft.id, draft);
       }
-      if ((await change(host, (state) => putting(state, source, [...drafts.values()]))) > CROWDED) await upkeep(host);
+      const plan = putting(host, source, [...drafts.values()], marksOf === undefined ? undefined : Number(marksOf));
+      if ((await changed(plan)) > CROWDED) await sound(host, until, () => upkeep(host, until));
     },
-    mark: async (marks) => void (await change(host, (state) => marking(state, marks))),
+    mark: async (marks) => void (await changed(marking(marks))),
     remove: async (ids, only) =>
-      void (await change(host, (state) => {
+      void (await changed(({ state }) => {
         const plan = noPlan();
         state.find(ids, (_, i, row) => (!only || state.entries[i]!.source === only) && addRow(plan.gone, i, row));
         return plan;
       })),
-    at: async (mark) => viewOf(host, stateAt(host, await readList(host), mark === undefined ? undefined : Number(mark))),
-    upkeep: () => upkeep(host),
-    status: async () => {
-      const read = await readList(host);
-      const state = stateAt(host, read);
+    at: (mark) => sound(host, Date.now() + READER_WAITS_MS, async () => viewOf(host, stateAt(host, await readList(host), mark === undefined ? undefined : Number(mark)))),
+    upkeep: () => sound(host, until, () => upkeep(host, until)),
+    status: () => sound(host, Date.now() + READER_WAITS_MS, async () => {
+      const state = await now();
+      const { list, begun } = await readList(host);
       const rows: IndexStatus["rows"] = { stashdb: 0, theporndb: 0, held: 0 };
       state.entries.forEach((e, i) => (rows[e.source] += e.n - state.goneCount(i)));
-      return { rows, bytes: [...read.list.parts, ...read.list.left].reduce((n, p) => n + p.bytes, 0) };
-    },
+      return { rows, bytes: [...list.parts, ...list.left].reduce((n, p) => n + p.bytes, 0), begun };
+    }),
+    begun: async () => (await readList(host)).begun,
   };
 }
 
-function viewOf(host: Host, state: IndexState): IndexView {
+/** Does this, and once more when a blob of the index is gone: of the index begun again, by this or by another meanwhile. */
+async function sound<T>(host: Host, until: number, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (caught) {
+    if (!(caught instanceof BlobGone)) throw caught;
+    await beginAgain(host, until);
+    return work();
+  }
+}
+
+function viewOf(host: Host, first: IndexState): IndexView {
+  let state = first;
+  /** Asks the view's state; once a blob of it is gone, the index begun again. */
+  const ask = <T>(of: () => T): Promise<T> => {
+    let asked = false;
+    return sound(host, Date.now() + READER_WAITS_MS, async () => {
+      if (asked) state = stateAt(host, await readList(host));
+      asked = true;
+      return of();
+    });
+  };
   return {
-    mark: String(state.rev),
-    page: async (ask) => {
-      const matches = matchesOf(host, state, ask);
-      return { ids: pageOf(state, matches, ask), count: matches.count };
+    get mark() {
+      return String(state.rev);
     },
-    counts: async (groups, ask) => countsOf(state, matchesOf(host, state, ask), groups, ask.listed),
-    values: async (field, ask, from = 0) => valuesOf(state, matchesOf(host, state, ask), field, from),
-    known: async (ids) => {
+    page: (asked) => ask(() => {
+      const matches = matchesOf(host, state, asked);
+      return { ids: pageOf(state, matches, asked), count: matches.count };
+    }),
+    counts: (groups, asked) => ask(() => countsOf(state, matchesOf(host, state, asked), groups, asked.listed)),
+    values: (field, asked, from = 0) => ask(() => valuesOf(state, matchesOf(host, state, asked), field, from)),
+    known: (ids) => ask(() => {
       const asked = [...new Set(ids)];
       const rows = new Map<number, [id: string, row: number][]>();
       state.find(asked, (at, i, row) => rows.set(i, [...(rows.get(i) ?? []), [asked[at]!, row]]));
@@ -68,7 +100,7 @@ function viewOf(host: Host, state: IndexState): IndexView {
         for (const [id, row] of own) out.set(id, { source: state.entries[i]!.source, released: part.releasedAt(row), duration: length(row) });
       }
       return out;
-    },
+    }),
   };
 }
 
@@ -96,24 +128,47 @@ function setMarks(plan: Plan, i: number, row: number, marks: Term[]): void {
 const given = (marks: Term[]): Term[] => marks.filter((t) => t !== TWIN && t !== TWIN_HELD);
 const sameMarks = (a: Term[], b: Term[]): boolean => a.length === b.length && a.every((t, i) => t === b[i]);
 
-function putting(state: IndexState, source: IndexSource, drafts: Draft[]): Plan {
-  const plan = noPlan();
-  const have = drafts.map((): [i: number, row: number][] => []);
-  state.find(drafts.map((d) => d.id), (at, i, row) => have[at]!.push([i, row]));
-  drafts.forEach((draft, at) => {
-    const rows = have[at]!;
-    // A walk's row stays the walk's when a held Scene is written again.
-    const walk = rows.map(([i]) => state.entries[i]!.source).find((s) => s !== "held");
-    const own = source === "held" ? (walk ?? source) : source;
-    const [i, row] = rows[0] ?? [-1, -1];
-    if (rows.length === 1 && state.entries[i]!.source === own && state.parts[i]!.sign(row) === draft.sign && sameMarks(given(state.marksOf(i, row)), given(draft.marks))) return;
-    plan.fresh.push({ source: own, draft });
-    for (const [part, r] of rows) addRow(plan.gone, part, r);
-  });
-  return plan;
+/**
+ * What a change comes to in a state of the index. It is asked again, in the writer's turn, when another change came first;
+ * `written`: the rows its part has by then.
+ */
+type Planner = (of: { state: IndexState; read: Read; written?: ReadonlySet<Draft> }) => Plan;
+
+/** `marksOf`: the state as of which the marks given were read. A row marked since keeps what it has now. */
+function putting(host: Host, source: IndexSource, drafts: Draft[], marksOf?: number): Planner {
+  const asked = drafts.map((d) => d.marks);
+  return ({ state, read, written }) => {
+    const plan = noPlan();
+    const have = drafts.map((): [i: number, row: number][] => []);
+    const ids = drafts.map((d) => d.id);
+    state.find(ids, (at, i, row) => have[at]!.push([i, row]));
+    const marksAt = (at: number): Term[] | null => (have[at]![0] ? given(state.marksOf(...have[at]![0])) : null);
+    const earlier = marksOf === undefined ? state : stateAt(host, read, marksOf);
+    const before = new Map<number, Term[]>();
+    if (earlier !== state) earlier.find(ids, (at, i, row) => before.set(at, given(earlier.marksOf(i, row))));
+    drafts.forEach((draft, at) => {
+      const rows = have[at]!;
+      const now = marksAt(at);
+      draft.marks = asked[at]!;
+      if (earlier !== state) {
+        const had = before.get(at);
+        if (now && !(had && sameMarks(had, now))) draft.marks = now;
+        // Taken out since, as its item was removed.
+        else if (!now && had) draft.marks = draft.marks.filter((t) => t !== HELD);
+      }
+      // A walk's row stays the walk's when a held Scene is written again.
+      const walk = rows.map(([i]) => state.entries[i]!.source).find((s) => s !== "held");
+      const own = source === "held" ? (walk ?? source) : source;
+      const [i, row] = rows[0] ?? [-1, -1];
+      if (!written?.has(draft) && rows.length === 1 && state.entries[i]!.source === own && state.parts[i]!.sign(row) === draft.sign && sameMarks(now!, given(draft.marks))) return;
+      plan.fresh.push({ source: own, draft });
+      for (const [part, r] of rows) addRow(plan.gone, part, r);
+    });
+    return plan;
+  };
 }
 
-function marking(state: IndexState, marks: Map<string, Record<string, unknown>>): Plan {
+const marking = (marks: Map<string, Record<string, unknown>>): Planner => ({ state }) => {
   const plan = noPlan();
   const ids = [...marks.keys()];
   state.find(ids, (at, i, row) => {
@@ -121,7 +176,7 @@ function marking(state: IndexState, marks: Map<string, Record<string, unknown>>)
     if (!sameMarks(given(state.marksOf(i, row)), now)) setMarks(plan, i, row, now);
   });
   return plan;
-}
+};
 
 /**
  * Settle which ThePornDB rows are not listed for a StashDB twin (`twins.ts`), and whether that one is held: of the rows
@@ -155,14 +210,15 @@ function settleTwins(state: IndexState, plan: Plan): void {
     if (changed.length > 0) for (const keys of state.parts[i]!.twinKeysOf("stashdb", changed).values()) keys.forEach((k) => touched.add(k));
   }
   // ThePornDB's rows to look at again: those marked, and those a StashDB row came or went beside.
-  const sorted = [...touched].sort((a, b) => a - b);
-  state.parts.forEach((part, i) => {
-    const rows = new Set<number>(plan.marks.get(i)?.keys() ?? []);
-    if (sorted.length > 0) part.findTwins("theporndb", sorted, (_, row) => isGone(i, row) || rows.add(row));
-    for (const [row, keys] of part.twinKeysOf("theporndb", [...rows])) theirs.push({ keys, at: [i, row] });
+  const again = new Map([...plan.marks].map(([i, rows]) => [i, new Set(rows.keys())]));
+  state.findTwins("theporndb", touched, (_, i, row) => {
+    if (isGone(i, row)) return;
+    const rows = again.get(i);
+    if (rows) rows.add(row);
+    else again.set(i, new Set([row]));
   });
-  const asked = [...new Set(theirs.flatMap((t) => t.keys))].sort((a, b) => a - b);
-  if (asked.length > 0) state.parts.forEach((part, i) => part.findTwins("stashdb", asked, (at, row) => isGone(i, row) || addStash(asked[at]!, `${i}/${row}`, marksOf(i, row).includes(HELD))));
+  for (const [i, rows] of again) for (const [row, keys] of state.parts[i]!.twinKeysOf("theporndb", [...rows])) theirs.push({ keys, at: [i, row] });
+  state.findTwins("stashdb", theirs.flatMap((t) => t.keys), (key, i, row) => isGone(i, row) || addStash(key, `${i}/${row}`, marksOf(i, row).includes(HELD)));
   for (const { keys, draft, at } of theirs) {
     const twins = new Map(keys.flatMap((k) => [...(stash.get(k) ?? [])]));
     const twin = twins.size !== 1 ? [] : [...twins.values()][0] ? [TWIN, TWIN_HELD] : [TWIN];
@@ -177,36 +233,123 @@ function settleTwins(state: IndexState, plan: Plan): void {
   }
 }
 
-/** Change the index as `plan` says of a state of it, and say how many of the smallest parts it has then. One that changes nothing writes nothing. */
-async function change(host: Host, plan: (state: IndexState) => Plan): Promise<number> {
-  const before = await readList(host);
-  const first = plan(stateAt(host, before));
-  if (isNothing(first)) return 0;
-  return inTurn(host, async (turn) => {
-    const read = await readList(host);
-    const state = stateAt(host, read);
-    const made = read === before ? first : plan(state);
-    if (isNothing(made)) return 0;
-    settleTwins(state, made);
-    const rev = read.list.rev + 1;
-    const numbers = state.entries.map((e) => e.p);
-    let changes: Changes = {
-      gone: new Map([...made.gone].map(([i, rows]) => [numbers[i]!, Uint16Array.from(new Set(rows)).sort()])),
-      marked: new Map([...made.marks].map(([i, rows]) => [numbers[i]!, [...rows].map(([row, marks]) => ({ row, at: rev, marks })).sort((a, b) => a.row - b.row)])),
-    };
-    const add: PartsChange["add"] = [];
-    const sources = INDEX_SOURCES.filter((s) => made.fresh.some((f) => f.source === s));
-    for (const source of sources.length > 0 ? sources : (["held"] as const)) {
-      const drafts = made.fresh.filter((f) => f.source === source).map((f) => f.draft);
-      for (let from = 0; from === 0 || from < drafts.length; from += PART_ROWS) {
-        const own = drafts.slice(from, from + PART_ROWS);
-        add.push({ source, n: own.length, says: countChanges(changes), ...(await writePart(host, contentOf(source, own, changes))) });
-        changes = noChanges();
-      }
-    }
-    await switchTo(host, turn, read, { add });
-    return read.list.parts.filter(isTiny).length + add.length;
+/** A part of a change, stored but for what it says of others. */
+interface ReadyPart {
+  source: IndexSource;
+  drafts: Draft[];
+  /** The marks its rows are written with. */
+  marks: Term[][];
+  body: PartBody;
+}
+/** A change worked out of the state `read` stands at. */
+interface Ready {
+  read: Read;
+  plan: Plan;
+  parts: ReadyPart[];
+}
+
+async function partOf(host: Host, source: IndexSource, own: Draft[], stored: Unnamed): Promise<ReadyPart> {
+  const { drafts, ...content } = contentOf(source, own);
+  return { source, drafts, marks: drafts.map((d) => d.marks), body: await writeBody(host, content, stored.add) };
+}
+async function partsOf(host: Host, fresh: Plan["fresh"], stored: Unnamed): Promise<ReadyPart[]> {
+  const parts: ReadyPart[] = [];
+  for (const source of INDEX_SOURCES) {
+    const drafts = fresh.filter((f) => f.source === source).map((f) => f.draft);
+    for (let from = 0; from < drafts.length; from += PART_ROWS) parts.push(await partOf(host, source, drafts.slice(from, from + PART_ROWS), stored));
+  }
+  return parts;
+}
+
+/** Work a change out of a state, and store its rows; null when it changes nothing. */
+async function readied(host: Host, read: Read, planner: Planner, stored: Unnamed): Promise<Ready | null> {
+  const state = stateAt(host, read);
+  const plan = planner({ state, read });
+  if (isNothing(plan)) return null;
+  settleTwins(state, plan);
+  return { read, plan, parts: await partsOf(host, plan.fresh, stored) };
+}
+
+/** The same change of the state there is now, with the rows stored already; null when it changes nothing any more. */
+async function readiedAgain(host: Host, { parts }: Ready, read: Read, planner: Planner, stored: Unnamed): Promise<Ready | null> {
+  const state = stateAt(host, read);
+  const sources = new Map(parts.flatMap((p) => p.drafts.map((d) => [d, p.source] as const)));
+  const plan = planner({ state, read, written: new Set(sources.keys()) });
+  // A walk has come to a Scene put as held: its row is to be with the walk's.
+  if (plan.fresh.some(({ source, draft }) => (sources.get(draft) ?? source) !== source)) {
+    await stored.drop(host);
+    return readied(host, read, planner, stored);
+  }
+  if (isNothing(plan)) return null;
+  settleTwins(state, plan);
+  return { read, plan, parts: [...parts, ...(await partsOf(host, plan.fresh.filter((f) => !sources.has(f.draft)), stored))] };
+}
+
+/** What a change says of the rows there are, and of its own whose marks are no more those they were written with. */
+function saidBy({ read, plan, parts }: Ready, state: IndexState): Changes {
+  const at = read.list.rev + 1;
+  const numbers = state.entries.map((e) => e.p);
+  const marked = new Map([...plan.marks].map(([i, rows]) => [numbers[i]!, [...rows].map(([row, marks]): MarkedRow => ({ row, at, marks })).sort((a, b) => a.row - b.row)]));
+  parts.forEach(({ drafts, marks }, k) => {
+    const own = drafts.flatMap((d, row): MarkedRow[] => (sameMarks(d.marks, marks[row]!) ? [] : [{ row, at, marks: d.marks }]));
+    if (own.length > 0) marked.set(read.list.next + k, own);
   });
+  return { gone: new Map([...plan.gone].map(([i, rows]) => [numbers[i]!, Uint16Array.from(new Set(rows)).sort()])), marked };
+}
+
+/** Switch the index to what `work` makes of the list as it is; the blobs it stores are deleted when that does not come about. */
+async function switching(host: Host, turn: Turn, stored: Unnamed, work: (read: Read, stored: Unnamed) => Promise<PartsChange | null>): Promise<PartsChange | null> {
+  const last = new Unnamed();
+  try {
+    const read = await readList(host);
+    const to = await work(read, last);
+    if (!to) return null;
+    await switchTo(host, turn, read, to);
+    stored.keep();
+    return to;
+  } catch (caught) {
+    if (caught instanceof MaybeSwitched) stored.keep();
+    else await last.drop(host);
+    throw caught;
+  }
+}
+
+/**
+ * Change the index as `plan` says of a state of it, and say how many of the smallest parts it has then. One that changes nothing writes nothing.
+ *
+ * The change is worked out and its rows are stored before the turn is taken, as that is nearly all of the work. In the turn it is looked at
+ * again only when another change came first, and then only for what that one brought (`IndexState.find`).
+ */
+async function change(host: Host, until: number, plan: Planner): Promise<number> {
+  const rows = new Unnamed();
+  try {
+    let ready = await readied(host, await readList(host), plan, rows);
+    if (!ready) return 0;
+    return await inTurn(host, until, async (turn) => {
+      let tiny = 0;
+      const done = await switching(host, turn, rows, async (read, stored) => {
+        if (ready && read.raw !== ready.read.raw) {
+          ready = await readiedAgain(host, ready, read, plan, rows);
+          await turn.renew();
+        }
+        if (!ready) return null;
+        const says = saidBy(ready, stateAt(host, read));
+        const parts = ready.parts.length > 0 ? ready.parts : [await partOf(host, "held", [], rows)];
+        const add: PartsChange["add"] = [];
+        for (const { source, drafts, body } of parts) {
+          const own = add.length === 0 ? says : noChanges();
+          add.push({ source, n: drafts.length, says: countChanges(own), ...(await body.end(own, stored.add)) });
+        }
+        tiny = read.list.parts.filter(isTiny).length + add.length;
+        return { add };
+      });
+      if (!done) await rows.drop(host);
+      return done ? tiny : 0;
+    });
+  } catch (caught) {
+    await rows.drop(host);
+    throw caught;
+  }
 }
 
 // ---- upkeep ----
@@ -229,19 +372,19 @@ const MOST_CHANGES = 100_000;
 const DELETE_AT_ONCE = 64;
 const DELETE_AFTER_MS = 5 * 60_000;
 
-async function upkeep(host: Host): Promise<boolean> {
+async function upkeep(host: Host, until: number): Promise<boolean> {
   const more = await whileUpkeep(host, async (turn) => {
     const { list } = await readList(host);
     const now = Date.now();
     const due = list.left.filter((l) => l.until <= now);
     if (due.length >= DELETE_AT_ONCE || due.some((l) => l.until + DELETE_AFTER_MS <= now)) {
       await deleteBlobs(host, due);
-      await inTurn(host, async (writing) => {
+      await inTurn(host, until, async (writing) => {
         const read = await readList(host);
         await deleteOldLists(host, read);
         await switchTo(host, writing, read, { add: [], drop: new Set(due.map((l) => l.p)) });
       });
-    } else await merge(host, turn);
+    } else await merge(host, until, turn);
     return toMerge(stateAt(host, await readList(host))) !== null;
   });
   return more ?? false;
@@ -270,7 +413,7 @@ function toMerge(state: IndexState): PartEntry[] | null {
 }
 
 /** Write some parts as one, without the rows gone and with the marks they have now. */
-async function merge(host: Host, turn: Turn): Promise<void> {
+async function merge(host: Host, until: number, turn: Turn): Promise<void> {
   const built = stateAt(host, await readList(host));
   const inputs = toMerge(built);
   if (!inputs) return;
@@ -283,20 +426,26 @@ async function merge(host: Host, turn: Turn): Promise<void> {
   });
   const says = changesOf(inputs.filter((e) => e.says > 0).map((e) => readPart(host, e).changes), (p) => others.has(p));
   const source = withRows[0]?.source ?? "held";
-  const { content, maps } = mergedContent(source, merged, says, built.tags());
+  const { content, maps } = mergedContent(source, merged, inputs.map((e) => built.parts[built.entries.indexOf(e)]!), built.tags());
   const large = (n: number): boolean => n >= LARGE;
   if (large(content.n)) content.names = withoutKnown(content.names, built.entries.flatMap((e, i) => (others.has(e.p) && large(e.n) ? [built.parts[i]!] : [])));
   const add: PartsChange["add"] = [];
   // One with no row left may have names that others count on it for.
-  if (content.n > 0 || countChanges(says) > 0 || [...content.names.values()].some((l) => l.names.length > 0)) add.push({ source, n: content.n, says: countChanges(says), ...(await writePart(host, content, (blob) => turn.write(blob))) });
-  await inTurn(host, async (writing) => {
-    const read = await readList(host);
+  if (content.n > 0 || countChanges(says) > 0 || [...content.names.values()].some((l) => l.names.length > 0)) add.push({ source, n: content.n, says: countChanges(says), ...(await writePart(host, content, says, (blob) => turn.goOn(blob))) });
+  // From here on it is not taken for one that stopped, whose blobs are deleted.
+  await turn.goOn();
+  const done = await inTurn(host, until, (writing) => switching(host, writing, new Unnamed(), async (read, stored) => {
+    // Another merged them meanwhile, or the index began again.
+    const listed = new Set(read.list.parts.map((e) => e.p));
+    if (!(await turn.isOurs()) || inputs.some((e) => !listed.has(e.p))) return null;
     // What was said of the inputs while they were merged is said of the new part.
     const since = read.list.parts.filter((e) => e.from > built.rev && e.says > 0).map((e) => readPart(host, e).changes);
     const now = translated(since, withRows.map((e) => e.p), maps, read.list.next);
-    const beside: PartsChange["add"] = countChanges(now) > 0 ? [{ source: "held", n: 0, says: countChanges(now), ...(await writePart(host, contentOf("held", [], now))) }] : [];
-    await switchTo(host, writing, read, { add: [...add, ...beside], out });
-  });
+    if (countChanges(now) === 0) return { add, out };
+    const { drafts: _, ...none } = contentOf("held", []);
+    return { add: [...add, { source: "held", n: 0, says: countChanges(now), ...(await writePart(host, none, now, stored.add)) }], out };
+  }));
+  if (!done) await turn.dropMade(host);
 }
 
 /** What some parts say of the rows of others, said of the part those became. */

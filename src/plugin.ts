@@ -13,6 +13,7 @@
 // - **A response that serves a blob carries no `body` key at all.**
 
 import { TEST_ROUTE } from "./catalogue/integration.ts";
+import { noteCall } from "./call-kind.ts";
 import { fitJobReply, prepareJobLabel } from "./job-reply.ts";
 import { syncNowAction } from "./catalogue/sync-now.ts";
 import { etherHost, type Host } from "./host.ts";
@@ -323,7 +324,7 @@ export async function handle(request: RawRequest, host?: Host): Promise<EtherAns
   try {
     // Awaited inside the try, so a rejected route becomes an error response instead of
     // escaping the handler.
-    const response = await route(method, path, adapter, () => host ?? etherHost(), request.body, queryOf(request), request.headers ?? {});
+    const response = await route(method, path, adapter, () => noteCall(host ?? etherHost(), path), request.body, queryOf(request), request.headers ?? {});
     const answer = forEther(path, adapter, withoutBodyWhenBlob(response));
     if (adapter || typeof answer.body !== "object") return answer;
     return { ...answer, body: withJobLabel(answer.body, request.body) };

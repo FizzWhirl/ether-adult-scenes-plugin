@@ -1,0 +1,295 @@
+// The Scene index changed by several instances at once, as Ether runs the plugin: a change that comes too
+// late, one that stopped, and the index after many of them at once, some of whose instances died.
+
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, describe, it, mock } from "node:test";
+
+import type { Host } from "../src/host.ts";
+import { MARK_KEPT_MS, sceneIndex, TurnTaken, type IndexSource, type SceneIndex } from "../src/index/scene-index.ts";
+import { rowOf } from "../src/index/row.ts";
+import { twinsNotListed } from "../src/index/twins.ts";
+import { pause } from "../src/lookups/wait.ts";
+import type { StashScene } from "../src/stashdb/client.ts";
+import { chance, marksFrom, sceneMaker } from "../src/testing/index-cases.ts";
+import { anotherInstance } from "../src/testing/instances.ts";
+import { MemoryHost } from "../src/testing/memory-host.ts";
+
+const MINUTE = 60_000;
+const idle = pause.idle;
+beforeEach(() => {
+  mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 1) });
+  pause.idle = async (ms) => mock.timers.tick(ms);
+});
+afterEach(() => {
+  mock.timers.reset();
+  pause.idle = idle;
+});
+
+const WRITING = "scene-index/writing";
+const ALL = { query: { sort: "released:desc" }, offset: 0, limit: 100_000 };
+const listed = async (host: MemoryHost) => (await (await sceneIndex(anotherInstance(host)).at()).page(ALL)).ids.sort();
+const files = (host: MemoryHost) => host.cache.usage({ durable: true }) as { files: number; bytes: number };
+async function tidied(index: SceneIndex): Promise<void> {
+  for (let steps = 0; await index.upkeep(); steps++) assert.ok(steps < 300, "upkeep comes to an end");
+}
+/** Every part that left is deleted. */
+async function emptied(host: MemoryHost): Promise<void> {
+  for (let i = 0; i < 3; i++) {
+    mock.timers.tick(MARK_KEPT_MS + 10 * MINUTE);
+    await tidied(sceneIndex(anotherInstance(host)));
+  }
+}
+/** An index of `parts` parts of a few Scenes. */
+async function indexOf(parts: number, rows = 5) {
+  const host = new MemoryHost();
+  const make = sceneMaker(3);
+  for (let i = 0; i < parts; i++) await sceneIndex(host).put("stashdb", Array.from({ length: rows }, () => make()));
+  return { host, make };
+}
+const keep = (host: MemoryHost, key: string, value: unknown) => host.kv.put(key, JSON.stringify(value));
+
+describe("the Scene index with several instances at it", () => {
+  it("keeps the names others count on a part for, once that part has no row left", async () => {
+    const { host, make } = await indexOf(0);
+    const index = sceneIndex(host);
+    const of = (n: number, name: string) => Array.from({ length: n }, (): StashScene => ({ ...make(), studio: { id: "s", name, parent: null } }) as unknown as StashScene);
+    const [first, second] = [of(4200, "Red Door"), of(5700, "Red Door")];
+    await index.put("stashdb", first);
+    await index.put("theporndb", second);
+    // Written anew without a quarter of its rows, the second leaves the name to the first.
+    await index.remove(second.slice(0, 1500).map((s) => s.id));
+    await tidied(index);
+    await index.remove(first.map((s) => s.id));
+    await tidied(index);
+    for (let i = 0; i < 33; i++) await index.put("stashdb", of(1, "Blue Lamp"));
+    await tidied(index);
+    assert.deepEqual((await (await index.at()).values("studio", { query: {} })).values.sort(), ["Blue Lamp", "Red Door"]);
+  });
+
+  for (const [what, stops] of [["was merged by another meanwhile", 1], ["was taken for one that stopped, just before its end", 2]] as const) {
+    it(`changes nothing by a merge whose work ${what}`, async () => {
+      const { host } = await indexOf(33);
+      const before = await listed(host);
+      let blobs = 0;
+      let ends = 0;
+      const slow = anotherInstance(host, async (call, key) => {
+        // At the first blob it stores, or as it takes the turn to end.
+        const now = stops === 1 ? call === "blob" && ++blobs === 1 : call === "put" && key === WRITING && ++ends === 1;
+        if (!now) return;
+        mock.timers.tick(4 * MINUTE);
+        await sceneIndex(anotherInstance(host)).upkeep();
+      });
+      await sceneIndex(slow).upkeep();
+      assert.deepEqual(await listed(host), before);
+      await emptied(host);
+      assert.deepEqual(await listed(host), before);
+      assert.equal(files(host).files, 1, "one part, and no file of the other's");
+    });
+  }
+
+  it("leaves no file of a change that failed or came to nothing", async () => {
+    const { host, make } = await indexOf(1);
+    const inTurn = async () => Boolean(await host.kv.get(WRITING));
+    const many = Array.from({ length: 400 }, () => make());
+    const stored = files(host).files;
+    let last = false;
+    const failing = anotherInstance(host, async (call, key) => {
+      if (last && call === "get" && key === "scene-index/state") throw new Error("storage is out");
+      last ||= call === "blob" && (await inTurn());
+    });
+    await assert.rejects(sceneIndex(failing).put("stashdb", many), /storage is out/);
+    assert.equal(files(host).files, stored);
+    mock.timers.tick(MINUTE);
+    // Another puts the same first, as this one's turn is over.
+    let late = false;
+    const slow = anotherInstance(host, async (call) => {
+      if (late || call !== "blob" || !(await inTurn())) return;
+      late = true;
+      mock.timers.tick(MINUTE);
+      await sceneIndex(anotherInstance(host)).put("stashdb", many);
+    });
+    await sceneIndex(slow).put("stashdb", many);
+    assert.ok(late);
+    await emptied(host);
+    const { bytes } = await sceneIndex(anotherInstance(host)).status();
+    assert.equal(files(host).bytes, bytes + 8 * files(host).files, "every file is a listed part's");
+  });
+
+  it("does not take waiting for losing its turn", async () => {
+    const { host, make } = await indexOf(1);
+    const had = await listed(host);
+    await keep(host, WRITING, { token: "another", until: Date.now() + 5_000 });
+    const mine = make();
+    let lost = false;
+    const late = anotherInstance(host, async (call) => {
+      if (call !== "blob" || lost || !JSON.stringify(await host.kv.get(WRITING))?.includes("token") || JSON.parse(String(await host.kv.get(WRITING))).token === "another") return;
+      lost = true;
+      mock.timers.tick(20_000);
+      await sceneIndex(anotherInstance(host)).mark(new Map([[had[0]!, { availability: "yes" }]]));
+    });
+    await sceneIndex(late).put("stashdb", [mine]);
+    assert.ok(lost);
+    assert.deepEqual(await listed(host), [...had, mine.id].sort());
+  });
+
+  it("goes on after a writer that stopped within some 10 seconds, and gives up after what it is told to wait", async () => {
+    const { host, make } = await indexOf(1);
+    let dead = false;
+    void sceneIndex(anotherInstance(host, (call, key) => (dead ||= call === "put" && key === "scene-index/state") ? new Promise(() => {}) : undefined)).put("stashdb", [make()]);
+    while (!dead) await new Promise((r) => setImmediate(r));
+    const from = Date.now();
+    await assert.rejects(sceneIndex(anotherInstance(host), from + 2_000).put("stashdb", [make()]), TurnTaken);
+    assert.ok(Date.now() - from <= 2_100);
+    await sceneIndex(anotherInstance(host)).put("stashdb", [make()]);
+    assert.ok(Date.now() - from <= 11_000, `${Date.now() - from} ms`);
+  });
+
+  it("lets a merge go that does not get the turn in the time it is given", async () => {
+    const { host } = await indexOf(33);
+    const [before, stored] = [await listed(host), files(host).files];
+    await keep(host, WRITING, { token: "another", until: Date.now() + 9_000 });
+    const from = Date.now();
+    await sceneIndex(anotherInstance(host), from + 2_000).upkeep();
+    assert.ok(Date.now() - from <= 2_100, `${Date.now() - from} ms`);
+    assert.equal(files(host).files, stored);
+    mock.timers.tick(8_000);
+    await tidied(sceneIndex(anotherInstance(host)));
+    await emptied(host);
+    assert.deepEqual([await listed(host), files(host).files], [before, 1]);
+  });
+
+  it("works out before its turn what does not need it, and stores one small file in it", async () => {
+    const { host, make } = await indexOf(2);
+    const inTurn: number[] = [];
+    let before = 0;
+    const put = host.cache.put.bind(host.cache);
+    host.cache.put = async (...args) => {
+      const bytes = Math.round((String((args[0] as { body?: unknown }).body ?? args[0]).length * 3) / 4);
+      if (await host.kv.get(WRITING)) inTurn.push(bytes);
+      else before++;
+      return put(...args);
+    };
+    await sceneIndex(host).put("stashdb", Array.from({ length: 1500 }, () => make()));
+    assert.deepEqual([before > 0, inTurn.length], [true, 1]);
+    assert.ok(inTurn[0]! < 20_000, `${inTurn[0]} bytes`);
+  });
+
+  it("begins again, empty, when a file of it is gone, and says so", async () => {
+    const { host, make } = await indexOf(3);
+    const index = () => sceneIndex(anotherInstance(host));
+    const open = await index().at();
+    for (const ref of [...(host as unknown as { durable: Map<string, unknown> }).durable.keys()].slice(1, 2)) await host.cache.delete(ref);
+    assert.equal(await index().begun(), "");
+    assert.deepEqual((await (await index().at()).page(ALL)).ids, []);
+    const begun = await index().begun();
+    assert.notEqual(begun, "");
+    assert.deepEqual((await open.page(ALL)).count, 0);
+    const scene = make();
+    await index().put("stashdb", [scene]);
+    assert.deepEqual([await listed(host), await index().begun()], [[scene.id], begun]);
+    await emptied(host);
+    assert.equal(files(host).files, 1, "the old parts are deleted");
+  });
+});
+
+/**
+ * Four instances put, mark, remove and tidy at once, each Scenes of its own, their calls of storage ending in any
+ * order; an instance may die in a call, and another does the same change again.
+ */
+async function together(seed: number): Promise<void> {
+  const c = chance(seed);
+  const host = new MemoryHost();
+  const make = sceneMaker(seed * 7 + 1);
+  const waiting: (() => void)[] = [];
+  const turn = () => new Promise<void>((go) => waiting.push(go));
+  /** Writes of the state under way: Ether's storage does not hang on one for as long as a turn lasts. */
+  let states = 0;
+  pause.idle = async (ms) => {
+    mock.timers.tick(ms);
+    await turn();
+  };
+  type Row = { source: IndexSource; scene: StashScene; marks: Record<string, unknown> };
+  const taken = new Set<string>();
+  const marks = () => ({ ...marksFrom(c), ...(c.odds(0.5) ? { held: "yes" } : {}) });
+  let running = 4;
+  const actor = async (own: Map<string, Row>): Promise<void> => {
+    let life = { over: false };
+    const born = (): SceneIndex => {
+      const mine = (life = { over: false });
+      const own: Host = anotherInstance(host, async (call, key) => {
+        const isState = call === "put" && key === "scene-index/state";
+        if (isState) states++;
+        await turn();
+        if (isState) states--;
+        if (mine.over) await new Promise(() => {});
+      });
+      return sceneIndex(own);
+    };
+    let index = born();
+    for (let i = 0; i < 14; i++) {
+      const [what, ids] = [c.under(10), [...own.keys()]];
+      let change: () => Promise<unknown>;
+      if (what < 5 || ids.length === 0) {
+        const source = c.one<IndexSource>(["stashdb", "theporndb", "held"]);
+        const scenes = Array.from({ length: 1 + c.under(20) }, () => make(ids.length > 0 && c.odds(0.3) ? c.one(ids) : undefined)).filter((s) => own.has(s.id) || !taken.has(s.id));
+        const rows = scenes.map((scene): Row => ({ source, scene, marks: c.odds(0.4) ? marks() : {} }));
+        for (const { scene } of rows) taken.add(scene.id);
+        change = () => index.put(source, rows.map(({ scene, marks: fields }) => ({ scene, fields })));
+        for (const row of rows) {
+          const had = own.get(row.scene.id)?.source;
+          own.set(row.scene.id, { ...row, source: source === "held" ? (had ?? source) : source });
+        }
+      } else if (what < 7) {
+        const to = new Map(c.some(ids, 8).map((id) => [id, marks()]));
+        change = () => index.mark(to);
+        for (const [id, m] of to) own.set(id, { ...own.get(id)!, marks: m });
+      } else if (what < 8) {
+        const gone = c.some(ids, 6);
+        change = () => index.remove(gone);
+        for (const id of gone) own.delete(id);
+      } else change = () => index.upkeep();
+      if (c.odds(0.15)) {
+        const mine = life;
+        void change().catch(() => undefined);
+        for (let calls = c.under(9); calls > 0; calls--) await turn();
+        mine.over = true;
+        index = born();
+      }
+      await change();
+    }
+    running--;
+  };
+  const owns = Array.from({ length: 4 }, () => new Map<string, Row>());
+  const all = Promise.all(owns.map(actor));
+  while (running > 0) {
+    await new Promise((r) => setImmediate(r));
+    if (waiting.length === 0) continue;
+    if (c.odds(0.02) && states === 0) mock.timers.tick(20_000);
+    waiting.splice(c.under(waiting.length), 1)[0]!();
+  }
+  await all;
+  pause.idle = async (ms) => mock.timers.tick(ms);
+
+  const world = owns.flatMap((own) => [...own.values()]);
+  const rows = world.map(({ scene, marks: fields }) => rowOf({ scene, fields }));
+  const off = twinsNotListed(rows);
+  const want = (shown: (id: string) => boolean) => rows.map((r) => r.id).filter((id) => !off.has(id) && shown(id)).sort();
+  const available = new Set(world.filter((r) => r.marks.availability === "yes").map((r) => r.scene.id));
+  const check = async (when: string) => {
+    const index = sceneIndex(anotherInstance(host));
+    assert.deepEqual(await listed(host), want(() => true), `seed ${seed}, ${when}`);
+    const marked = await (await index.at()).page({ ...ALL, query: { facets: { availability: ["yes"] } } });
+    assert.deepEqual(marked.ids.sort(), want((id) => available.has(id)), `seed ${seed}, ${when}`);
+    const studios = new Set(world.flatMap((r) => (off.has(r.scene.id) || !r.scene.studio ? [] : [r.scene.studio.name])));
+    assert.deepEqual((await (await index.at()).values("studio", { query: {} })).values.sort(), [...studios].sort(), `seed ${seed}, ${when}`);
+  };
+  await check("at the end");
+  await emptied(host);
+  await check("tidied");
+}
+
+describe("the Scene index after many changes at once", () => {
+  it("has what every instance put, marked and removed, though some died", async () => {
+    for (let seed = 1; seed <= 12; seed++) await together(seed);
+  });
+});

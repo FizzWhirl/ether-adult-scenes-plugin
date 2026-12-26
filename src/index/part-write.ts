@@ -102,7 +102,6 @@ export interface PartContent {
   names: Map<ListedField, Names>;
   /** Every Tag the index knows, by the words of its name; not needed of a part too small to have any word's Tags in it. */
   tags?: TagWords;
-  changes: Changes;
 }
 
 export const TWIN_SIDES = ["stashdb", "theporndb"] as const;
@@ -167,6 +166,8 @@ export interface PartHead {
   twins: Record<TwinSide, { count: number; hashes: number; rows: number }>;
   /** By listed field, in blocks of `NAME_BLOCK`, each a JSON list; or, of ids alone, each its shape and 16 bytes. */
   names: Partial<Record<ListedField, { count: number; terms: number; starts: number; data: number; ids: boolean }>>;
+  /** What it says of other parts lies in the head's blob, before the head (`PartBody`); absent: with the rest. */
+  apart?: true;
   gone: [part: number, count: number][];
   goneRows: number;
   marked: [part: number, count: number][];
@@ -375,15 +376,66 @@ const same = (a: Float64Array | undefined, of: (row: number) => number, n: numbe
 };
 export const yearOf = (released: number): number => (released === 0 ? NaN : new Date(released * 1000).getUTCFullYear());
 
+type Made = (ref: BlobRef) => Promise<void>;
+/** A part written, as its entry in the list of parts has it. */
+export interface PartWritten {
+  head: HeadRef;
+  bytes: number;
+}
+/** A part but for what it says of others, which is known last: `end` writes that and its head, one small blob. */
+export interface PartBody {
+  end(changes: Changes, made: Made): Promise<PartWritten>;
+}
+const putter = (file: FileWriter) => async (data: ArrayBufferView): Promise<number> => {
+  const at = await file.align();
+  await file.write(data);
+  return at;
+};
+/** A body up to this size goes into its head's blob. One written whole: half a blob, a file less. One ended in the writer's turn: little, as a blob is encoded there. */
+const SHORT = 1 << 20;
+const SHORT_IN_TURN = 32 << 10;
+
 /** Writes a part. `made` is told of each blob as it is stored; the part is not the index's until its head is in the list of parts. */
-export async function writePart(host: Host, c: PartContent, made: (ref: BlobRef) => Promise<void> = async () => {}): Promise<{ head: HeadRef; bytes: number }> {
-  const { n } = c;
+export async function writePart(host: Host, c: PartContent, changes: Changes, made: Made): Promise<PartWritten> {
   const file = new FileWriter(host, made);
-  const put = async (data: ArrayBufferView): Promise<number> => {
-    const at = await file.align();
-    await file.write(data);
-    return at;
+  const head = await writeRows(file, c);
+  await writeChanges(changes, head, putter(file));
+  if (file.size < SHORT) return writeHead(file, head);
+  const { blobs, size } = await file.end();
+  Object.assign(head, { blobs, size });
+  return writeHead(new FileWriter(host, made), head);
+}
+
+/** Writes all of a part that needs no look at the index as it is. */
+export async function writeBody(host: Host, c: PartContent, made: Made): Promise<PartBody> {
+  const file = new FileWriter(host, made);
+  const rows = await writeRows(file, c);
+  const short = file.size < SHORT_IN_TURN ? file.unstored.slice() : null;
+  if (!short) Object.assign(rows, await file.end());
+  return {
+    end: async (changes, madeLast) => {
+      const own = new FileWriter(host, madeLast);
+      if (short) await own.write(short);
+      const head: PartHead = { ...rows, apart: true };
+      await writeChanges(changes, head, putter(own));
+      return writeHead(own, head);
+    },
   };
+}
+
+/** A part's head, at the end of the file it is in: with a body that is in no blob of its own, or alone. */
+async function writeHead(file: FileWriter, head: PartHead): Promise<PartWritten> {
+  const at = await file.align();
+  if (head.blobs.length === 0) head.size = at;
+  const json = jsonBytes(head);
+  await file.write(json);
+  const { blobs: [blob], size } = await file.end();
+  return { head: [blob!, at, json.length], bytes: size + (head.blobs.length === 0 ? 0 : head.size) };
+}
+
+async function writeRows(file: FileWriter, c: PartContent): Promise<PartHead> {
+  const { n } = c;
+  const put = putter(file);
   // Asked of every list, so together at the start.
   const released = await writeColumn(file, c.released);
   let dated = n;
@@ -415,22 +467,7 @@ export async function writePart(host: Host, c: PartContent, made: (ref: BlobRef)
   await writeTerms(file, c, head, put);
   await writeTwins(c, head, put);
   await writeNames(c, head, put);
-  await writeChanges(c.changes, head, put);
-  // The head names the body's blobs, so it is one of its own; but for a body that fills none, which it is put after.
-  if (file.isShort) {
-    const at = await file.align();
-    head.size = at;
-    const json = jsonBytes(head);
-    await file.write(json);
-    const { blobs: [blob], size } = await file.end();
-    return { head: [blob!, at, json.length], bytes: size };
-  }
-  const { blobs, size } = await file.end();
-  Object.assign(head, { blobs, size });
-  const own = new FileWriter(host, made);
-  await own.write(jsonBytes(head));
-  const { blobs: [blob], size: length } = await own.end();
-  return { head: [blob!, 0, length], bytes: size + length };
+  return head;
 }
 
 async function writeTwins(c: PartContent, head: PartHead, put: (data: ArrayBufferView) => Promise<number>): Promise<void> {
@@ -642,6 +679,7 @@ async function writeChanges(changes: Changes, head: PartHead, put: (data: ArrayB
   if (marked.length > 0) {
     const all = marked.flatMap(([, rows]) => rows);
     const sets = new Map<string, number>();
+    head.changedSets = [];
     const set = all.map(({ marks }) => {
       const key = marks.join();
       if (!sets.has(key)) {

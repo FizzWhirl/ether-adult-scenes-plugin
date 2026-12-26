@@ -1,6 +1,7 @@
 // Numbers and blobs as the Scene index keeps them: columns as narrow as their values, and a file of
 // sections written as blobs of a bounded size and read by ranges.
 
+import { reasonOf } from "../ether-error.ts";
 import { utf8Encode } from "../sources/bytes.ts";
 import type { Host } from "../host.ts";
 import { blobRef } from "../stash/images.ts";
@@ -27,10 +28,50 @@ const decoder = (() => {
 })();
 export const textOf = (bytes: Uint8Array): string => (bytes.length === 0 ? "" : decoder(bytes));
 
+/** Ether has no such blob: no failure that passes. */
+export class BlobGone extends Error {}
+/** Ether's words for it (`blobcache.ErrNotFound`, `internal/blobcache/blobcache.go`; `plugins.ErrNotFound`, v0.4.2-beta.10). */
+const NOT_THERE = /\bnot found\b/;
+
 /** Bytes of a durable blob, in a buffer of their own. At once, not awaited: a page reads hundreds of ranges. */
 function readBlob(host: Host, ref: BlobRef, offset: number, length: number): Uint8Array {
-  if (guest.__ether_host_binary) return new Uint8Array(guest.__ether_host_binary("cache.read", `["${ref}",{"offset":${offset},"length":${length}}]`));
-  return (host.cache!.read(ref, { offset, length }) as Uint8Array).slice();
+  try {
+    if (guest.__ether_host_binary) return new Uint8Array(guest.__ether_host_binary("cache.read", `["${ref}",{"offset":${offset},"length":${length}}]`));
+    return (host.cache!.read(ref, { offset, length }) as Uint8Array).slice();
+  } catch (caught) {
+    throw NOT_THERE.test(reasonOf(caught)) ? new BlobGone(`a file of the Scene index is gone: ${reasonOf(caught)}`) : caught;
+  }
+}
+/** Whether Ether still has a blob. */
+export function hasBlob(host: Host, ref: BlobRef): boolean {
+  try {
+    readBlob(host, ref, 0, 1);
+    return true;
+  } catch (caught) {
+    if (caught instanceof BlobGone) return false;
+    throw caught;
+  }
+}
+
+/** Blobs stored and in no state yet: deleted if they come to be in none. */
+export class Unnamed {
+  private refs: BlobRef[] = [];
+  readonly add = async (ref: BlobRef): Promise<void> => void this.refs.push(ref);
+  /** They are the index's now. */
+  keep(): void {
+    this.refs = [];
+  }
+  async drop(host: Host): Promise<void> {
+    const refs = this.refs;
+    this.refs = [];
+    for (const ref of refs) {
+      try {
+        await host.cache!.delete(ref);
+      } catch {
+        // It stays for good, which costs its bytes and nothing else.
+      }
+    }
+  }
 }
 
 const B64 = (() => {
@@ -103,9 +144,9 @@ export class FileWriter {
     this.made = made;
     this.chunk = new Uint8Array(4096);
   }
-  /** Whether what is written so far is in no blob yet, with room after it. */
-  get isShort(): boolean {
-    return this.size < CHUNK / 2;
+  /** What is written so far, while it is in no blob yet. */
+  get unstored(): Uint8Array {
+    return this.chunk.subarray(MARK_BYTES, this.used);
   }
   async write(data: ArrayBufferView): Promise<void> {
     let bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);

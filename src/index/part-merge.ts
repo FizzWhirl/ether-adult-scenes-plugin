@@ -94,7 +94,8 @@ export function changesOf(all: Changes[], still: (part: number) => boolean): Cha
   return { gone, marked };
 }
 
-export function mergedContent(source: IndexSource, inputs: MergeInput[], changes: Changes, tags: TagWords): { content: PartContent; maps: RowMaps } {
+/** `named`: the parts whose names it takes over, those with no row left too. */
+export function mergedContent(source: IndexSource, inputs: MergeInput[], named: Part[], tags: TagWords): { content: PartContent; maps: RowMaps } {
   // The rows kept, one input after another, then in the new part's order.
   let n = 0;
   const starts: number[] = [];
@@ -172,10 +173,10 @@ export function mergedContent(source: IndexSource, inputs: MergeInput[], changes
   return {
     maps,
     content: {
-      source, n, keys, shapes, low: new Uint8Array(low.buffer), odd, byId, released, signs, words, marks, markSets: sets.sets, byTitle, changes, tags,
+      source, n, keys, shapes, low: new Uint8Array(low.buffer), odd, byId, released, signs, words, marks, markSets: sets.sets, byTitle, tags,
       numbers: numbersOf(inputs, maps, n),
       twins: { stashdb: twinsOf(inputs, maps, "stashdb"), theporndb: twinsOf(inputs, maps, "theporndb") },
-      names: namesOf(inputs),
+      names: namesOf(named),
       titleAt: (at) => titles[at]!,
       nextTerm: termsOf(inputs, maps, rows),
       nextWord: wordsOf(inputs, maps, rows, new Gathered(n)),
@@ -223,10 +224,10 @@ function twinsOf(inputs: MergeInput[], maps: RowMaps, side: TwinSide): TwinRows 
   return twinRows(hashes.subarray(0, count), rows.subarray(0, count));
 }
 
-/** Every name of the inputs once. A name with no row left stays: another part may count on this one for it. */
-function namesOf(inputs: MergeInput[]): PartContent["names"] {
+/** Every name of the parts once. A name with no row left stays: another part may count on this one for it. */
+function namesOf(parts: Part[]): PartContent["names"] {
   return new Map(LISTED_FIELDS.map((field) => {
-    const lists = inputs.map(({ part }) => part.names(field)).filter((l) => l.names.length > 0);
+    const lists = parts.map((part) => part.names(field)).filter((l) => l.names.length > 0);
     if (lists.length === 1) return [field, lists[0]!];
     const all = new Map<Term, string>();
     for (const { terms, names } of lists) for (let i = 0; i < names.length; i++) all.set(terms[i]!, names[i]!);

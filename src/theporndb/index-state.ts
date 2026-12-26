@@ -87,11 +87,21 @@ export interface ThePornDBIndex {
   asked?: true;
   /** Why it stands still, as the Status page says it, and whether something is wrong; absent while it goes on. */
   waits?: { why: string; wrong: boolean };
+  /** The filling of the index this is of (`IndexStatus.begun`); absent: the first. */
+  begun?: string;
 }
 
 const thePornDBIndexes = kvRecords<ThePornDBIndex>((v) => v.v === 1, () => ({ v: 1, read: 0, platforms: {} }));
-export const changeThePornDBIndex = (host: Host, to: (state: ThePornDBIndex) => ThePornDBIndex): Promise<void> => thePornDBIndexes.change(host.kv, THEPORNDB_INDEX_KEY, to);
-export const readThePornDBIndex = (host: Host): Promise<ThePornDBIndex> => thePornDBIndexes.read(host.kv, THEPORNDB_INDEX_KEY);
+/** Of an index that began again since (`SceneIndex.begun`), as one nothing was read into. What a step made of the state before that is of that one, and so is read as nothing too. */
+const ofFilling = (begun: string) => (state: ThePornDBIndex): ThePornDBIndex => ((state.begun ?? "") === begun ? state : { v: 1, read: 0, platforms: {}, begun });
+export async function changeThePornDBIndex(host: Host, to: (state: ThePornDBIndex) => ThePornDBIndex): Promise<void> {
+  const now = ofFilling(await sceneIndex(host).begun());
+  await thePornDBIndexes.change(host.kv, THEPORNDB_INDEX_KEY, (state) => to(now(state)));
+}
+export async function readThePornDBIndex(host: Host): Promise<ThePornDBIndex> {
+  const [begun, state] = [await sceneIndex(host).begun(), await thePornDBIndexes.read(host.kv, THEPORNDB_INDEX_KEY)];
+  return ofFilling(begun)(state);
+}
 
 /** ThePornDB's days to import or its walk begin: what it changes from now on is brought in. */
 export const begin = (host: Host, now: number): Promise<void> => changeThePornDBIndex(host, (state) => (state.changedFrom === undefined ? { ...state, changedFrom: now } : state));
@@ -105,7 +115,7 @@ export const hasEvery = ({ walked, studios, rounds, owed }: ThePornDBIndex): boo
 /**
  * Whether the Scene index has every studio Scene of ThePornDB, so that a list need not ask ThePornDB
  * itself for those. Once so it stays so, through a gap being caught up, an outage or a token removed.
- * False while the walk goes on, when it stopped for want of room, and when storage fails. One storage read.
+ * False while the walk goes on, when it stopped for want of room, and when storage fails. Two storage reads.
  */
 export async function thePornDBWalked(host: Host): Promise<boolean> {
   return (await readThePornDBIndex(host).catch(() => null))?.walked === true;

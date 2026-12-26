@@ -412,7 +412,7 @@ describe("the set-up checklist", () => {
     put(h, "catalogue/state", { version: 1, scenesSince: null, editsSince: null, lastFinished: null, lastError: null, run: null });
     const before = reads.get;
     await page(h);
-    assert.ok(reads.get - before <= 12, `${reads.get - before} reads`);
+    assert.ok(reads.get - before <= 13, `${reads.get - before} reads`);
     assert.equal(reads.list, 0);
   });
 });

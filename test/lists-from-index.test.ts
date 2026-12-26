@@ -8,6 +8,7 @@ import { describe, it, mock } from "node:test";
 
 import { markedHeld } from "../src/catalogue/index-held.ts";
 import { INDEX_STATE_KEY } from "../src/catalogue/index-state.ts";
+import { indexStep } from "../src/catalogue/index-task.ts";
 import { indexHeld, indexStashDbScenes } from "../src/catalogue/index-writes.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { KIND } from "../src/catalogue/kind.ts";
@@ -24,6 +25,7 @@ import type { StashScene } from "../src/stashdb/client.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
+import { anotherInstance } from "../src/testing/instances.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { runBackgroundWork, STASH_GRAPHQL, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 
@@ -200,6 +202,20 @@ describe("a page of the Scene index's Scenes", () => {
   }));
 });
 
+describe("what the plugin keeps of lists scrolled", () => {
+  it("is of the newest alone, though several are begun side by side", withClock(T0, async () => {
+    const t = await install(harbour(5), { held: harbour(5) });
+    const kept = () => (t.w.h.kv.list("stash/index-list/") as string[]).length;
+    for (let day = 0; day < 20; day++) {
+      // A home screen's rows, each asked of an instance of its own.
+      await Promise.all([0, 1, 2, 3].map((k) => find({ ...t, w: { h: anotherInstance(t.w.h, () => new Promise((r) => setImmediate(r))) as MemoryHost } }, { sort: `random_${day * 4 + k}`, page: 1 })));
+      mock.timers.setTime(Date.now() + DAY);
+    }
+    await find(t, { sort: "random_99", page: 1 });
+    assert.equal(kept(), 64);
+  }));
+});
+
 /** Counts an install's calls to Ether from here on, by service and name. */
 function countCalls(t: Install): Record<string, number> {
   const calls: Record<string, number> = {};
@@ -226,8 +242,8 @@ describe("what a page costs, as Ether runs its calls one after another", () => {
     const { "kv.get": reads = 0, "kv.put": writes = 0, ...rest } = calls;
     // The delete ends the Scene index's turn to say which Scenes are held now.
     assert.deepEqual(rest, { "kinds.browse": 2, "http.fetch": 1, "kinds.upsert": 1, "kv.delete": 1 });
-    // Ten of the reads are the index's: its list of parts as it stands, and whose turn it is to change it.
-    assert.ok(reads <= 26 && writes <= 5, `${reads} reads and ${writes} writes of the plugin's storage`);
+    // Twelve of the reads are the index's: its list of parts as it stands, and whose turn it is to change it.
+    assert.ok(reads <= 28 && writes <= 5, `${reads} reads and ${writes} writes of the plugin's storage`);
   }));
 
   it("does not show in what is kept: a Scene Available or with a Local file though not held is written so", withClock(T0, async () => {
@@ -240,6 +256,24 @@ describe("what a page costs, as Ether runs its calls one after another", () => {
     await studio(t, 1);
     const files = t.w.h.storedItems(KIND).filter((i) => i.fields?.localFile === "yes").map((i) => i.id);
     assert.deepEqual(files.sort(), [uuid(3), uuid(4)]);
+  }));
+
+  it("is not held up by others changing the index for longer than some 2 seconds, whose Scenes the index is told of later", withClock(T0, async () => {
+    const t = await install(harbour(60));
+    await t.w.h.kv.put("scene-index/writing", JSON.stringify({ token: "a walk's page", until: T0 + 20_000 }));
+    assert.deepEqual(numbers(await studio(t, 1)), upTo(40));
+    assert.ok(Date.now() - T0 <= 2_500, `${Date.now() - T0} ms`);
+    assert.equal((await markedHeld(t.w.h, upTo(40).map(uuid))).size, 0);
+    await indexStep(t.w.h, Date.now());
+    assert.equal((await markedHeld(t.w.h, upTo(40).map(uuid))).size, 40);
+  }));
+
+  it("is no error when a file of the index is gone, and comes from the source", withClock(T0, async () => {
+    const t = await install(harbour(60));
+    const { h } = t.w;
+    for (const file of [...(h as unknown as { durable: Map<string, unknown> }).durable.keys()]) await h.cache.delete(file);
+    restartInstanceForTest(h);
+    assert.deepEqual(numbers(await studio(t, 1)), upTo(40));
   }));
 
   it("shows a Scene the index wrongly has as held, and puts that right", withClock(T0, async () => {

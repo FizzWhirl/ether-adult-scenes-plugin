@@ -29,7 +29,7 @@ import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { ROWS_PAGE_SIZE, rowsStep, startWalk, type WalkCursor } from "../stashdb/sync.ts";
 import { QUEUE, UPKEEP, type Level } from "../work/chooser.ts";
 import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task.ts";
-import { INDEX_STATE_KEY, indexStates, readIndexState, type IndexState, type StashDbWalk } from "./index-state.ts";
+import { changeIndexState, readIndexState, type IndexState, type StashDbWalk } from "./index-state.ts";
 import { noteHeldCounts } from "./count-held.ts";
 import { markedHeld } from "./index-held.ts";
 import { anyMissed, indexHeld, indexStashDbScenes, takeMissed } from "./index-writes.ts";
@@ -52,7 +52,8 @@ const TAIL = 5;
 
 export const NO_ROOM = "Ether's storage for the plugin has no room for more";
 
-const change = (host: Host, to: (state: IndexState) => IndexState) => indexStates.change(host.kv, INDEX_STATE_KEY, to);
+/** Changes how far the filling a step is of has come: nothing, once the index has begun again since the step read `of`. */
+const change = (host: Host, of: IndexState, to: (state: IndexState) => IndexState) => changeIndexState(host, (state) => (state.begun === of.begun ? to(state) : null));
 
 /** Whether the index is within its share of the durable quota. */
 export async function hasRoom(host: Host): Promise<boolean> {
@@ -86,13 +87,13 @@ async function indexWanted(host: Host, now: number): Promise<Level | null> {
   return (await upkeepDue(host, state, now)) ? UPKEEP : null;
 }
 
-async function heldStep(host: Host, after: string): Promise<TaskStep> {
+async function heldStep(host: Host, of: IndexState, after: string): Promise<TaskStep> {
   const page = await host.kinds!.items(KIND, after, HELD_PAGE);
   const marked = await markedHeld(host, page.items.map((i) => i.id));
   const missing = page.items.filter((i) => (i.level ?? SCENE_LEVEL) === SCENE_LEVEL && !marked.has(i.id));
   if (missing.length > 0) await indexHeld(host, missing);
   const last = page.items.at(-1)?.id;
-  await change(host, (state) => ({ ...state, held: page.nextCursor && last !== undefined ? { after: last } : "in" }));
+  await change(host, of, (state) => ({ ...state, held: page.nextCursor && last !== undefined ? { after: last } : "in" }));
   return { done: false, progress: "Putting the Catalogue's Scenes in the Scene index", continueInMs: 0 };
 }
 
@@ -112,9 +113,9 @@ export function overlapping(cursor: WalkCursor): WalkCursor {
 const fromTheTop = (pageSize = ROWS_PAGE_SIZE): WalkCursor => ({ ...startWalk("scenes", null, pageSize), byDate: true });
 
 /** One page of StashDB's walk. */
-async function walkPage(host: Host, db: StashDB, walk: StashDbWalk): Promise<TaskStep> {
+async function walkPage(host: Host, db: StashDB, of: IndexState, walk: StashDbWalk): Promise<TaskStep> {
   const cursor = walk.cursor!;
-  const save = (next: StashDbWalk) => change(host, ({ waits: _, ...state }) => ({ ...state, stashdb: next }));
+  const save = (next: StashDbWalk) => change(host, of, ({ waits: _, ...state }) => ({ ...state, stashdb: next }));
   const step = await rowsStep(db, overlapping(cursor));
   const scenes = step.changes;
   // The size to ask for is the walk's own, unless Ether or StashDB made this page smaller.
@@ -143,14 +144,14 @@ async function walkPage(host: Host, db: StashDB, walk: StashDbWalk): Promise<Tas
 const walkLine = ({ walked, total }: StashDbWalk) => `Reading StashDB into the Scene index: ${n(walked)}${total === null ? "" : ` of ${n(total)}`} Scenes`;
 
 /** The walk stands still, and why: the Status page says it. */
-async function stand(host: Host, waits: string): Promise<void> {
-  await change(host, (state) => ({ ...state, waits }));
+async function stand(host: Host, of: IndexState, waits: string): Promise<void> {
+  await change(host, of, (state) => ({ ...state, waits }));
 }
 
 export async function indexStep(host: Host, now: number, options: { stashdb?: StashDB } = {}): Promise<TaskStep> {
   const state = await readIndexState(host);
   if (!host.kinds) return { done: true, progress: "Nothing to index." };
-  if (state.held !== "in") return heldStep(host, state.held.after);
+  if (state.held !== "in") return heldStep(host, state, state.held.after);
   if (await anyMissed(host)) {
     await takeMissed(host, MISSED_A_STEP);
     return { done: false, progress: "Putting right Scenes the Scene index missed", continueInMs: 0 };
@@ -160,30 +161,30 @@ export async function indexStep(host: Host, now: number, options: { stashdb?: St
   const rows = Object.values((await index.status()).rows).reduce((a, b) => a + b, 0);
   if (rows === 0 && hadRows(state)) {
     // Lost from Ether's storage: built again from its sources.
-    await change(host, () => ({ v: 1, held: { after: "" } }));
+    await change(host, state, ({ begun }) => ({ v: 1, held: { after: "" }, ...(begun ? { begun } : {}) }));
     return { done: false, progress: "The Scene index is gone from Ether's storage: building it again", continueInMs: 0 };
   }
   if (await upkeepDue(host, state, now)) {
-    await change(host, (had) => ({ ...had, upkept: { at: now, rows } }));
+    await change(host, state, (had) => ({ ...had, upkept: { at: now, rows } }));
     await noteHeldCounts(host, now);
   }
   if (!(await walkLeft(host, state))) return { done: true, progress: "The Scene index is up to date." };
   if (!(await hasRoom(host))) {
-    await stand(host, NO_ROOM);
+    await stand(host, state, NO_ROOM);
     return { done: true, progress: `StashDB's walk stands still: ${NO_ROOM}.` };
   }
   const db = options.stashdb ?? stashdbFor(host, (await readApiKey(host))!);
   // The sync brings in what changed from here on once the last page is in.
   const walk = state.stashdb ?? { since: new Date(now).toISOString(), cursor: fromTheTop(), tail: [], walked: 0, total: null };
   try {
-    const step = await walkPage(host, db, walk);
+    const step = await walkPage(host, db, state, walk);
     await noteKeyAnswer(host, true);
     return step;
   } catch (caught) {
     if (!(caught instanceof StashDBError)) throw caught;
     const refused = caught.failure === "key_rejected";
     if (refused) await noteKeyAnswer(host, false);
-    await stand(host, refused ? "StashDB rejected the API key" : "StashDB did not answer; it is asked again every 15 minutes");
+    await stand(host, state, refused ? "StashDB rejected the API key" : "StashDB did not answer; it is asked again every 15 minutes");
     return { done: true, failed: true, progress: `StashDB's walk stopped, and carries on from here: ${reasonOf(caught)}` };
   }
 }
@@ -201,7 +202,7 @@ export const sceneIndexTask: Task = {
   step: (host, now) => indexStep(host, now).catch(stopped("Filling the Scene index")),
   runNow: async (host, now) => {
     if (!host.kinds) return false;
-    await change(host, ({ upkept: _, ...state }) => state);
+    await changeIndexState(host, ({ upkept: _, ...state }) => state);
     return (await indexWanted(host, now)) !== null;
   },
 };
