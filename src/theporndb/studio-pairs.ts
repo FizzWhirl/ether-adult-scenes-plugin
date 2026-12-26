@@ -29,7 +29,7 @@ import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
 import { askInGroups } from "../http-many.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
-import { requestsLeft } from "../lookups/lookups.ts";
+import { requestsLeft } from "../lookups/answer-time.ts";
 import { fnvBucket } from "../fnv.ts";
 import { plain, withoutWebEnding } from "../matching/fold-name.ts";
 import { httpParts } from "../http-parts.ts";

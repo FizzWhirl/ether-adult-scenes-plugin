@@ -68,33 +68,8 @@ import { thePornDBNames } from "./names.ts";
 import { stashDbTagPairs } from "./tags.ts";
 import type { Host } from "../host.ts";
 import { sceneIndex } from "../index/scene-index.ts";
-import {
-  askNamed,
-  askStepEnd,
-  BACKGROUND_SCENES,
-  boundedBy,
-  changeAsk,
-  frontierOn,
-  KEEP_MS,
-  leaveForBackground,
-  searchWithin,
-  openAsks,
-  settledOf,
-  withPage,
-  WRITE_MS,
-  writeAsk,
-  type Ask,
-  type AskRecord,
-  isOpen,
-  type Lacks,
-  type LookupAdapter,
-  type PageKept,
-  type RequestsLeft,
-  type SearchAhead,
-  type SearchWords,
-  type UnpairedPage,
-  type ViewersPage,
-} from "../lookups/lookups.ts";
+import { askNamed, askStepEnd, BACKGROUND_SCENES, changeAsk, frontierOn, leaveForBackground, searchWithin, openAsks, settledOf, withPage, writeAsk, type Ask, type AskRecord, isOpen, type Lacks, type LookupAdapter, type PageKept, type SearchAhead, type SearchWords, type UnpairedPage, type ViewersPage } from "../lookups/lookups.ts";
+import { boundedBy, KEEP_MS, WRITE_MS, type RequestsLeft } from "../lookups/answer-time.ts";
 import { StashDBError, type ScenePage, type StashScene } from "../stashdb/client.ts";
 import { count } from "../numbers.ts";
 import { FIRST } from "../work/chooser.ts";

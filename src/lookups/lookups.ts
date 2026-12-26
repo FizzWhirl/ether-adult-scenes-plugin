@@ -15,7 +15,7 @@
 //
 // - **The time:** StashFlow gives up on a GraphQL request 15 s after sending it
 //   (`graphqlRequestTimeout`), Ether 30 s after taking it. Ether's `X-Ether-Deadline` says when it
-//   took it, so time queued for a lane counts (`viewerAnswerBy`): the answer is due 13 s from then,
+//   took it, so time queued for a lane counts (`viewerAnswerBy`, `answer-time.ts`): the answer is due 13 s from then,
 //   the source asked until 2 s before that (`KEEP_MS`). Each request of the source, and of StashDB
 //   by a keep, ends by the answer's time (the adapter's pace, `boundedBy`). An ask beside another
 //   source's list ends `BESIDE_EARLIER_MS` sooner when what is held fills the page.
@@ -62,13 +62,14 @@ import { SHOW_UPCOMING_SETTING } from "../catalogue/upcoming.ts";
 import { idsOf } from "../stash/criteria.ts";
 import { JAV_SETTING, MOVIES_SETTING } from "../theporndb/jav-movies.ts";
 import { CREATOR_SITES_SETTING } from "../theporndb/keep.ts";
-import type { Host, HostFetchManyResult, HostFetchRequest } from "../host.ts";
+import type { Host } from "../host.ts";
 import { sha256Hex } from "../playback/sha256.ts";
-import { takingAlong, type Asking } from "../http-many.ts";
+import { takingAlong } from "../http-many.ts";
 import { count } from "../numbers.ts";
 import type { ScenePage, SearchedScene, StashDB, StashScene } from "../stashdb/client.ts";
 import type { TaskStep } from "../work/task.ts";
 import { LEAST_FETCH_MS, pause } from "./wait.ts";
+import { type RequestsLeft, viewerAnswerBy, withHttp, KEEP_MS } from "./answer-time.ts";
 
 export const ASK_PREFIX = "lookups/ask/";
 /** What StashDB finds for a search, beside its ask (`stashdb/found.ts`). */
@@ -277,13 +278,6 @@ interface LookupConnection {
   laterLists?(): Promise<string[]>;
 }
 
-/** The requests that may still be sent, shared by whoever sends them (`boundedBy`). */
-export interface RequestsLeft extends Asking {
-  left: number;
-  /** One sent now is waited for until then, or `SLOW_ASK_MS`, whichever is later: a search given longer does not spend it on a source that hangs. */
-  patientTo?: number;
-}
-
 /** A search's first page as its source answered it, and the numbers its Scenes name (`ThePornDBPage`). */
 export interface SearchAhead extends ScenePage {
   numbers: [string, number][];
@@ -472,12 +466,6 @@ export interface FoundScenesAsked extends Known {
   narrowed?: true;
 }
 
-/** StashFlow's GraphQL timeout: it gives up on an answer this long after sending the request. */
-const STASHFLOW_WAITS_MS = 15_000;
-/** Ether's deadline for an adapter request, from when it took it: `X-Ether-Deadline` is that moment plus this. */
-const ETHER_DEADLINE_MS = 30_000;
-/** Kept back from StashFlow's 15 s: the rest of the answer, and its way back. */
-const ANSWER_MARGIN_MS = 2_000;
 /**
  * Kept back from the answer's end by an ask beside another source's list when the Scenes held fill
  * the page already, so a slow ThePornDB must not take it near StashFlow's 15 s (up to 16.3 s on live, #149).
@@ -485,32 +473,10 @@ const ANSWER_MARGIN_MS = 2_000;
  * of its pages and StashDB's checks, 7 s, and a first page without them leaves ThePornDB out of the whole list.
  */
 const BESIDE_EARLIER_MS = 2_000;
-/** Kept back from the answer's end for keeping the last page fetched (with StashDB's key, asking StashDB which it holds). */
-export const KEEP_MS = 2_000;
-/** What Ether takes to write a Scene, about (measured 2026-12-25). */
-export const WRITE_MS = 30;
 /** A Viewer's request that asked the source for pages is not repeated for the same pages this soon (the same words sent again, or another request still fetching them). */
 const TRY_AGAIN_MS = 10_000;
-/** The most a request of a search given longer waits once the time it had before is over (`RequestsLeft.patientTo`). */
-const SLOW_ASK_MS = 3_000;
-/** The longest a request that asks about many is waited for (`Asking.trying`): StashDB answers one in 0.3 to 1.8 s, and what is left is for asking about fewer. */
-const LARGE_ASK_MS = 3_000;
 /** Until when large requests are not tried, as they failed where smaller ones were answered. */
 const SMALLER_KEY = "lookups/ask-smaller";
-
-/**
- * When a Viewer's answer must be on its way: StashFlow's 15 s from when Ether took the request,
- * less a margin. Ether's deadline header (`X-Ether-Deadline`, RFC 3339) is 30 s after it took the
- * request, so time queued for a lane counts: on an adapter request Ether does not move the header
- * by a lane wait (only a resolve's, `wasm.go` `CallDetailed`). Its whole seconds put the moment up
- * to a second early, never late. Without the header, from `startedAt`.
- */
-export function viewerAnswerBy(header: string | undefined, startedAt: number): number {
-  const end = header ? Date.parse(header) : NaN;
-  if (!Number.isFinite(end)) return startedAt + STASHFLOW_WAITS_MS - ANSWER_MARGIN_MS;
-  const arrived = Math.min(startedAt, end - ETHER_DEADLINE_MS);
-  return Math.min(end, arrived + STASHFLOW_WAITS_MS) - ANSWER_MARGIN_MS;
-}
 
 /** What the Catalogue holds of the list asked for, read as it is now. */
 export interface Held {
@@ -672,13 +638,6 @@ async function besideTheFirst(host: Host, [first, second]: LookupAdapter[], sear
   } catch {
     return null;
   }
-}
-
-/** The host with this HTTP. */
-export function withHttp(host: Host, http: Host["http"]): Host {
-  const view = Object.create(host) as Host;
-  Object.defineProperty(view, "http", { value: http });
-  return view;
 }
 
 /** Notes what one ask did; `asked` null: the source could not be asked. */
@@ -1135,40 +1094,4 @@ async function fetchAndKeep(adapter: LookupAdapter, reader: LookupReader, reach:
     out.failure = caught;
   }
   return out;
-}
-
-const requestsOf = new WeakMap<Host, RequestsLeft>();
-
-/** The requests a host may still send for one answer (`boundedBy`); a host bounded by none has its own each time. */
-export const requestsLeft = (host: Host): RequestsLeft => requestsOf.get(host) ?? { left: Infinity };
-
-/**
- * The host with every HTTP request ending by `until` (a StashDB request of a Viewer's keep): none
- * sent once it has passed, and each given at most the time left. Of `requests` no more are sent than
- * are left, the count shared by every host given it; those past it fail unsent, each alone, so what the others of a round answered counts.
- */
-export function boundedBy(host: Host, until: number, requests: RequestsLeft = { left: Infinity }): Host {
-  const http = host.http;
-  const spent = "The most requests one answer may send were sent";
-  const send = (request: HostFetchRequest) => {
-    const sent = bound(request);
-    if (requests.left < 1) throw new Error(spent);
-    requests.left--;
-    return http.fetch(sent);
-  };
-  const sendMany = async (given: HostFetchRequest[], options?: { concurrency?: number }) => {
-    const sent = given.map(bound).slice(0, requests.left);
-    requests.left -= sent.length;
-    const answers = sent.length > 0 ? await http.fetchMany(sent, options) : [];
-    return [...answers, ...given.slice(sent.length).map(() => ({ error: { code: "limit", message: spent } }))] as HostFetchManyResult[];
-  };
-  const bound = (request: HostFetchRequest): HostFetchRequest => {
-    const now = Date.now();
-    const time = Math.min(until - now, requests.patientTo === undefined ? Infinity : Math.max(requests.patientTo - now, SLOW_ASK_MS), requests.trying ? LARGE_ASK_MS : Infinity);
-    if (time < 1) throw new Error("The Viewer's time ran out");
-    return { ...request, timeoutMs: Math.min(request.timeoutMs ?? time, time) };
-  };
-  const bounded = withHttp(host, { ...http, fetch: send, fetchMany: sendMany });
-  requestsOf.set(bounded, requests);
-  return bounded;
 }
