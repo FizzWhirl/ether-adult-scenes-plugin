@@ -1,6 +1,6 @@
 // Some of ThePornDB's Scenes asked for by a task, whole, in one request (`scenes-by-id.ts`). ThePornDB may
 // fail on one of them every time, and then on the request: it is asked again for half as many, down to one,
-// and that one is left out (`left-out.ts`) while the others go on.
+// and that one is left out (`left-out.ts`) while the others go on; `index-changes.ts` asks for it again a day later.
 
 import { thePornDbId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
@@ -13,7 +13,7 @@ import { graphScenes, type ScenesById } from "./scenes-by-id.ts";
 /** What ThePornDB answered; or to ask for so many at most; or the one asked for was left out; or the step to answer while it is tried again. */
 export type GraphAsked = ScenesById | { most: number } | "out" | { step: TaskStep };
 
-export async function askScenes(host: Host, tpdb: ThePornDB, task: "index" | "window", uuids: string[], now: number): Promise<GraphAsked> {
+export async function askScenes(host: Host, tpdb: ThePornDB, uuids: string[], now: number): Promise<GraphAsked> {
   try {
     const got = await graphScenes(tpdb, uuids);
     if (uuids.length === 1 && got.failed.length > 0) throw new ThePornDBError("bad_response", "ThePornDB's GraphQL answered an error for this Scene");
@@ -25,7 +25,7 @@ export async function askScenes(host: Host, tpdb: ThePornDB, task: "index" | "wi
     const item = await keptThePornDBItem(host, thePornDbId(uuid));
     // One held as it is held, for the Merge: ThePornDB may say otherwise now, and cannot be read (`merge.ts`, `mayBeTwin`).
     const again = { scene: uuid, ...(item ? { held: true, ...titleAndDay(item) } : {}) };
-    const left = await leaveOut(host, task, { id: `scene/${uuid}`, what: `the changed Scene ${item?.title ? `"${item.title}"` : uuid}`, again }, caught, now, () => answersAnotherScene(tpdb, uuid, now));
+    const left = await leaveOut(host, "index", { id: `scene/${uuid}`, what: `the Scene ${item?.title ? `"${item.title}"` : uuid}`, again }, caught, now, () => answersAnotherScene(tpdb, uuid, now));
     if (left === null) throw caught;
     return left === "out" ? "out" : { step: left };
   }

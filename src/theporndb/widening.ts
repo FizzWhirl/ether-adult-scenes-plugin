@@ -145,6 +145,8 @@ interface Choosing {
   upTo?: string;
   /** Those asked for already that may be found again: a Scene not kept is still in the index. */
   skip: string[];
+  /** Those ThePornDB failed on among others, to be asked for one by one before the rest. */
+  alone?: string[];
   /** Scenes to ask for at once, while ThePornDB fails on more. */
   most?: number;
   /** Those held are asked for again too. */
@@ -426,7 +428,8 @@ async function chooseStep(host: Host, token: string, days: string[], choose: Cho
   const oldest = days.at(-1)!;
   const from = choose.from > oldest ? choose.from : oldest;
   const upTo = choose.upTo ?? dayOf(now);
-  const ids = await chosenNext(host, { ...choose, from, upTo });
+  const [single, ...singles] = choose.alone ?? [];
+  const ids = single !== undefined ? [single] : await chosenNext(host, { ...choose, from, upTo });
   /** Unless they were asked to be chosen anew meanwhile. */
   const goOn = (next: Choosing | undefined) => windowKept.change(host.kv, WINDOW_KEY, (had) => (JSON.stringify(had.choose) === JSON.stringify(choose) ? { ...had, choose: next } : null));
   const doing = "Importing ThePornDB's Scenes of the days to import from the Scene index";
@@ -436,8 +439,11 @@ async function chooseStep(host: Host, token: string, days: string[], choose: Cho
   }
   let next: Choosing;
   try {
-    const got = await askScenes(host, thePornDBFor(host, token), "window", ids.map(thePornDBUuidOf), now);
-    if (got === "out") next = { ...choose, skip: [...choose.skip, ...ids] };
+    const got = await askScenes(host, thePornDBFor(host, token), ids.map(thePornDBUuidOf), now);
+    const { alone: _, most, ...rest } = choose;
+    const left = singles.length > 0 ? { alone: singles } : {};
+    // The reader of the changes asks for it again a day later (`index-changes.ts`).
+    if (got === "out") next = { ...rest, ...left, ...(most ? { most } : {}), skip: [...choose.skip, ...ids] };
     else if ("step" in got) return got.step;
     else if ("most" in got) next = { ...choose, most: got.most };
     else {
@@ -448,9 +454,9 @@ async function chooseStep(host: Host, token: string, days: string[], choose: Cho
       // Their rows as they are now, or one whose date changed would be chosen again and again.
       await indexThePornDBScenes(host, scenes, now);
       await keepChanged(host, scenes, now);
-      const later = scenes.map((s) => s.release_date ?? "").filter((d) => d >= from && d <= upTo).sort()[0] ?? upTo;
-      const { most, ...rest } = choose;
-      next = { ...rest, upTo: later, skip: [...(later === upTo ? choose.skip : []), ...ids], ...(most && most * 2 < GRAPH_SCENES ? { most: most * 2 } : {}) };
+      const later = scenes.map((s) => s.release_date ?? "").filter((d) => single === undefined && d >= from && d <= upTo).sort()[0] ?? upTo;
+      const failed = got.failed.map(thePornDbId);
+      next = { ...rest, ...left, ...(failed.length > 0 ? { alone: failed } : {}), upTo: later, skip: [...(later === upTo ? choose.skip : []), ...ids], ...(most && most * 2 < GRAPH_SCENES ? { most: most * 2 } : {}) };
     }
   } catch (caught) {
     const later = refused(caught, doing);
@@ -616,7 +622,7 @@ const windowWanted = async (host: Host, now: number): Promise<boolean> => (await
 export const thePornDBWideningTask: Task = {
   id: "theporndb-new-releases",
   name: "New Scenes from ThePornDB",
-  does: "Imports ThePornDB's days to import, then each new day",
+  does: "Imports ThePornDB's days to import, the newest first",
   sources: ["theporndb"],
   periodMs: QUEUE_PERIOD_MS,
   wanted: windowLevel,
