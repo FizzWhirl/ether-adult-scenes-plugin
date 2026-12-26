@@ -32,7 +32,8 @@ _Avoid_: import range, subset, window (alone), mode
 **Scene index**:
 The plugin's own compact record of every Scene a list can show: what a list is filtered, searched and sorted
 by, and nothing a Scene is shown with. It holds all of StashDB, ThePornDB's studio Scenes walked so far, and
-every Scene held. A Scene in it alone is not held: it is fetched when a page first shows it (ADR-0010).
+every Scene held. A Scene in it alone is not held: it is fetched when a page first shows it or a
+new Release Matches it (ADR-0010).
 _Avoid_: cache, database, local copy, Catalogue (everything known to exist)
 
 **Walk**:
