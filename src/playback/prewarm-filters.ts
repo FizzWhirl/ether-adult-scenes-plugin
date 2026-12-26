@@ -24,7 +24,8 @@
 
 import type { Host, KvService } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
-import { nameLookup, searchReader } from "../stash/directory.ts";
+import { searchReader } from "../stash/name-reader.ts";
+import { nameLookup } from "../stash/known-names.ts";
 import type { FindFilter } from "../stash/scenes.ts";
 import { sceneFinder } from "../stash/scene-finder.ts";
 import { isSet } from "../stash/criteria.ts";

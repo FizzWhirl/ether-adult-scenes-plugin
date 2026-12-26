@@ -10,12 +10,11 @@ import { describe, it, mock } from "node:test";
 import { handle } from "../src/plugin.ts";
 import type { HostFetchRequest } from "../src/host.ts";
 import { httpOf } from "../src/testing/memory-host.ts";
-import { PACE_KEY, VIEWER_WAIT_KEY } from "../src/theporndb/client.ts";
+import { PACE_KEY, VIEWER_WAIT_KEY, type TpdbScene, type TpdbSite } from "../src/theporndb/client.ts";
 import { kvIds, NUMBERS_A_KEY } from "../src/theporndb/source.ts";
 import { tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { runBackgroundWork, STASH_GRAPHQL, stashGraphQL, thePornDBInstall, withClock, type ThePornDBInstall } from "../src/testing/theporndb-install.ts";
 import { walksStandStill } from "../src/testing/work.ts";
-import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 
 const T0 = Date.parse("2026-12-18T10:00:00Z");
 

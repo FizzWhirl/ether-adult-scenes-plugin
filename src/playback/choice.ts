@@ -14,8 +14,7 @@
 // a Scene inside a pack), so a menu loaded before a re-rank still plays what it showed.
 
 import { fnv1a } from "../fnv.ts";
-import type { Candidate } from "./search.ts";
-import { debridTorrent, releaseKey } from "./search.ts";
+import { debridTorrent, releaseKey, type Candidate } from "./search.ts";
 
 /** A Release's token: six hex digits, the same whatever its rank. */
 export function releaseToken(c: Candidate): string {

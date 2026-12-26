@@ -63,7 +63,7 @@ import { countsSentence, endJobRun } from "../job-reply.ts";
 import { pressRunNow } from "../work/routes.ts";
 import { readFilters } from "../catalogue/filters.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
-import { type FolderEntry, type Host } from "../host.ts";
+import type { FolderEntry, Host } from "../host.ts";
 import { fingerprintQuery, lookUpFingerprints, lookUpOnThePornDB, sceneOf, thePornDBQuery, type FingerprintFile, type Fingerprints, type FingerprintVerdict } from "./fingerprint.ts";
 import { ThePornDBError } from "../theporndb/client.ts";
 import { faultCode } from "../words/model.ts";

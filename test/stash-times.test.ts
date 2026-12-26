@@ -3,7 +3,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { toStashScene } from "../src/stash/stash-scene.ts";
-import { toStashPerformer, toStashStudio, toStashTag } from "../src/stash/directory.ts";
+import { toStashPerformer, toStashStudio, toStashTag } from "../src/stash/directory-rows.ts";
 import type { StashPerformer, StashStudio, StashTag } from "../src/stashdb/client.ts";
 
 describe("Stash times", () => {

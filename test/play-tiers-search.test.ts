@@ -11,7 +11,7 @@ import { describe, it } from "node:test";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import { resolve } from "../src/playback/resolve.ts";
-import { type PrepareStep } from "../src/playback/prepare.ts";
+import type { PrepareStep } from "../src/playback/prepare.ts";
 import type { Candidate } from "../src/playback/search.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 import { CheckLedger, USENET_CHECKS_KEPT_PER_MINUTE } from "../src/playback/usenet.ts";

@@ -17,28 +17,7 @@
 // This module is Node-only on purpose. It imports `node:crypto` and `node:zlib`,
 // neither of which exists in the guest.
 
-import {
-  type AIService,
-  type ArchiveMember,
-  type ArchiveService,
-  type CacheService,
-  type DataRange,
-  type FetchCacheRequest,
-  type FetchCacheResult,
-  type FoldersService,
-  type FrontendService,
-  type Host,
-  type HostFetchRequest,
-  type HostFetchResponse,
-  type HttpService,
-  type KindItemInput,
-  type KindsService,
-  type KvService,
-  type RasterizeOptions,
-  type RasterizeResult,
-  type ReleaseFile,
-  type HostFetchManyResult,
-} from "../host.ts";
+import type { AIService, ArchiveMember, ArchiveService, CacheService, DataRange, FetchCacheRequest, FetchCacheResult, FoldersService, FrontendService, Host, HostFetchRequest, HostFetchResponse, HttpService, KindItemInput, KindsService, KvService, RasterizeOptions, RasterizeResult, ReleaseFile, HostFetchManyResult } from "../host.ts";
 import { etherBrowse } from "./ether-browse.ts";
 import { etherFacetTest, type EtherFacets } from "./ether-facets.ts";
 import { base64Decode, utf8Encode } from "../sources/bytes.ts";

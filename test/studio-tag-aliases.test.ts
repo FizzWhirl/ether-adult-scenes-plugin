@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { HostFetchRequest } from "../src/host.ts";
-import { toStashStudio, toStashTag } from "../src/stash/directory.ts";
+import { toStashStudio, toStashTag } from "../src/stash/directory-rows.ts";
 import { createStashDB, type StashStudio, type StashTag } from "../src/stashdb/client.ts";
 
 const studio: StashStudio = {

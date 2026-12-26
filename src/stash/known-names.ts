@@ -6,22 +6,26 @@
 // - a **Studio's** from a store of its own (`stash/names/studio/<hex>`): no Scene, held or indexed, can be asked for
 //   by a Studio's id.
 //
-// They change by a StashDB rename, whose Scenes the sync reads again and notes here (`noteNamesOf`).
+// They change by a StashDB rename, whose Scenes the sync reads again and notes here (`noteNamesOf`). A name not kept is asked of
+// StashDB (`nameLookup`).
 
-import type { NameKind } from "../catalogue/kind.ts";
-import { sourceOfId } from "../catalogue/scene-id.ts";
-import { KIND } from "../catalogue/kind.ts";
+import { KIND, type NameKind } from "../catalogue/kind.ts";
+import { sourceOfId, isStashDbId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
-import type { StashScene } from "../stashdb/client.ts";
+import type { StashScene, StashDB } from "../stashdb/client.ts";
 import { noteTagIds, tagNameOf } from "./tag-ids.ts";
+import { readApiKey, stashdbFor } from "../stashdb/key.ts";
+import { readThePornDBKey } from "../theporndb/key.ts";
+import type { NameLookup } from "./scenes.ts";
+import { thePornDBNames } from "../theporndb/names.ts";
 
 
 const MAX_NAMES = 20_000;
 
 /** Names by `<kind>:<id>`. */
-export const namesOf = instanceMemory(() => new Map<string, string>());
+const namesOf = instanceMemory(() => new Map<string, string>());
 
 export function remember(host: Host, kind: NameKind, id: string, name: string): void {
   const names = namesOf(host);
@@ -88,4 +92,43 @@ async function storedName(host: Host, kind: NameKind, id: string): Promise<strin
   const held = await host.kinds?.browse?.(KIND, { facets: { performerIds: [id] }, limit: 1, total: "none" });
   const { stash } = (held?.items[0]?.hints ?? {}) as { stash?: { performers?: { id: string; name: string }[] } };
   return stash?.performers?.find((p) => p.id === id)?.name;
+}
+
+/** No StashDB key is saved to list from: words an app may show. `thePornDB`: its token is, beside StashDB's Scenes whose key was removed. */
+export class NoCatalogueSource extends Error {
+  constructor(thePornDB: boolean) {
+    super(`Performers, Studios and Tags cannot be listed: this server has no StashDB key${thePornDB ? " any more" : " and no ThePornDB token"}. Ask the person who runs it to add ${thePornDB ? "it again" : "one"}.`);
+    this.name = "NoCatalogueSource";
+  }
+}
+
+/** The StashDB to read, from the saved key; tests hand one in. */
+export async function stashdbOf(host: Host, given?: StashDB): Promise<StashDB> {
+  if (given) return given;
+  const key = await readApiKey(host);
+  if (!key) throw new NoCatalogueSource((await readThePornDBKey(host)) !== null);
+  return stashdbFor(host, key);
+}
+
+/** Names by id, from what is kept (`keptNames`), else StashDB in one request. An id of no source (a bare name) is left out. */
+export function nameLookup(host: Host, given?: StashDB): NameLookup {
+  return async (kind, ids) => {
+    const names = namesOf(host);
+    // ThePornDB's ids are named by what kept Scenes said (`theporndb/keep.ts`), never by StashDB.
+    const tpdb = ids.filter((id) => sourceOfId(id) === "theporndb" && !names.has(`${kind}:${id}`));
+    if (tpdb.length > 0) for (const [id, name] of await thePornDBNames(host, kind, tpdb)) remember(host, kind, id, name);
+    await keptNames(host, kind, ids.filter((id) => !names.has(`${kind}:${id}`)));
+    const missing = ids.filter((id) => !names.has(`${kind}:${id}`) && sourceOfId(id) === "stashdb");
+    if (missing.length > 0) {
+      // No key is needed for bare names alone: the client leaves them out unasked.
+      const db = given ?? (missing.some(isStashDbId) ? await stashdbOf(host) : null);
+      // `names` leaves unknown ids out, so ask one at a time to keep ids and names paired.
+      const found = await Promise.all(missing.map(async (id) => [id, (await db?.names(kind, [id]))?.[0]] as const));
+      for (const [id, name] of found) if (name) remember(host, kind, id, name);
+    }
+    return ids.flatMap((id) => {
+      const name = names.get(`${kind}:${id}`);
+      return name ? [name] : [];
+    });
+  };
 }

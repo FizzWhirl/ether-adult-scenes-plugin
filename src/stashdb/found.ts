@@ -6,8 +6,7 @@
 //
 // An answer read in part, as StashDB is slow, is gone on with by the next ask.
 
-import { FOUND_PREFIX } from "../lookups/lookups.ts";
-import type { SearchWithin, SearchWords } from "../lookups/lookups.ts";
+import { FOUND_PREFIX, type SearchWithin, type SearchWords } from "../lookups/lookups.ts";
 import type { Host } from "../host.ts";
 import { askTogether } from "../http-many.ts";
 import { readJSON } from "../storage.ts";

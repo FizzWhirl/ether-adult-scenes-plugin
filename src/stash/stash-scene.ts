@@ -5,7 +5,7 @@
 // (`local-<md5>`, `catalogue/scene-id.ts`), which has no `stash_ids`. Stash's GraphQL `ID` is a
 // string; whether StashFlow ever needs it to be numeric is checked against the app itself.
 
-import { type StashHints } from "../catalogue/item.ts";
+import type { StashHints } from "../catalogue/item.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { releaseLabel, releaseToken, resolutionOf } from "../playback/choice.ts";
 import { containerOf, localMenuLabel, type LocalSource } from "../local/sources.ts";

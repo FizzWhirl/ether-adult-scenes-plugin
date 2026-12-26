@@ -25,7 +25,11 @@ import { thePornDBAnswersDirectory, thePornDBSizes, thePornDBPerformer, thePornD
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
 import { withArguments } from "./arguments.ts";
 import { indexCounts, type IndexCounts } from "./index-counts.ts";
-import { NoCatalogueSource, findPerformer, findPerformers, findStudio, findStudios, findTag, findTags, heldTag, keptRow, keptSizes, MAX_DIRECTORY_PAGE, nameLookup, searchReader, stashDbSizes, stashdbOf, stats, studioLogos } from "./directory.ts";
+import { findPerformer, findPerformers, findStudio, findStudios, findTag, findTags, heldTag, keptRow, MAX_DIRECTORY_PAGE } from "./directory.ts";
+import { keptSizes, stashDbSizes, stats } from "./stats.ts";
+import { studioLogos } from "./directory-rows.ts";
+import { searchReader } from "./name-reader.ts";
+import { NoCatalogueSource, nameLookup, stashdbOf } from "./known-names.ts";
 import { isTagName, readTagIds, tagNamed, withTagIds } from "./tag-ids.ts";
 import { stashIdOf } from "./stash-ids.ts";
 import { etherStateOf, PresetRefused, ViewerState, type Favourites, type Preset } from "./viewer-state.ts";

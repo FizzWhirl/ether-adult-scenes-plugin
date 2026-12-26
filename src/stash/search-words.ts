@@ -13,7 +13,8 @@ import { asStashDbNames } from "../theporndb/shown-names.ts";
 import { trendingWord } from "./scenes.ts";
 import { readLearned } from "../words/learned.ts";
 import { mayMatch, searchedWords, searchTokens, textMatches } from "../browse/browse-match.ts";
-import { nameReader, NoCatalogueSource, phrasesAsked, type NameReader } from "./directory.ts";
+import { nameReader, phrasesAsked, type NameReader } from "./name-reader.ts";
+import { NoCatalogueSource } from "./known-names.ts";
 import { isModifier, isQuietWord, MAX_RUN, tagFamily, understand, wordsOf, type Phrase, type PhraseAnswer, type PhraseLookup, type Understood } from "./understand.ts";
 
 type Answers = Map<string, PhraseAnswer>;
