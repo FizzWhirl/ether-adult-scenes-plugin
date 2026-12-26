@@ -111,7 +111,10 @@ export const searchTokens = (text: string): string[] => runs(goLower(text.normal
  * SQLite takes accents off them; PostgreSQL's parser does not, and keeps some joined by a dot, each of which starts one of these.
  */
 export function searchedWords(item: BrowseItem): string[] {
-  const given = [item.title, ...["tags", "studio", "performers"].flatMap((f) => itemValues(item, f))].join("\n");
+  return wordsIn([item.title, ...["tags", "studio", "performers"].flatMap((f) => itemValues(item, f))].join("\n"));
+}
+/** The same of one text. */
+export function wordsIn(given: string): string[] {
   // Most Scenes: letter by letter, 100 of a source's took 0.7 s in Ether's engine (2026-12-25).
   if (/^[\n\x20-\x7e]*$/.test(given)) return [...new Set(given.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean))];
   const text = goLower(given.normalize("NFC"));

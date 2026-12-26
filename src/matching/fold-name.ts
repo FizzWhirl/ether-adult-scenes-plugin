@@ -5,7 +5,9 @@
 
 /** A name with case, accents, spaces and punctuation aside: `Only-BBC` is `onlybbc`. */
 export const plain = (s: string | null | undefined) =>
-  (s ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  // Most names, at a fraction of the work in Ether's engine.
+  !s || ASCII.test(s) ? (s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "") : s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+const ASCII = /^[\x00-\x7f]*$/;
 
 /**
  * A Studio's name without the web ending it is written with (`Nubiles.net` is `Nubiles`). Only one after a

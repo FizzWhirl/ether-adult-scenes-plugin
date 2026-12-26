@@ -1,15 +1,16 @@
 // Scenes as a new part of the Scene index: each as its terms, numbers and words (`Draft`), then all
 // of them in the part's order.
 
-import { searchedWords } from "../stash/browse-match.ts";
+import { wordsIn } from "../stash/browse-match.ts";
 import { digitsOf, idKey, ODD, shapeOf, type Shape } from "./ids.ts";
 import { sortedBy, sortedById, type Changes, type PartContent, type TwinRows, type TwinSide } from "./part-write.ts";
-import { AS_ITS_ITEM, DEBUTS, ITEM_ONLY, LISTED_FIELDS, LOOKS, rowOf, type ListedField } from "./row.ts";
+import { AS_ITS_ITEM, DEBUTS, ITEM_ONLY, LISTED_FIELDS, LOOKS, rowOf, type IndexRow, type ListedField } from "./row.ts";
 import type { IndexSource, SceneToIndex } from "./scene-index.ts";
 import { sortTitle } from "./sort-title.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import { twinKeys } from "./twins.ts";
-import { forGender, genderKept, HIGH, NUMBERS, OWN_STASH_ID_NOT, personKept, termOf, Terms, TEXTS, type Term } from "./terms.ts";
+import { PutValues, textOf } from "./put-values.ts";
+import { forGender, genderKept, HIGH, LISTED_SPAN, NUMBERS, OWN_STASH_ID_NOT, termOf, TEXTS, type Term } from "./terms.ts";
 
 export interface Draft {
   id: string;
@@ -22,72 +23,91 @@ export interface Draft {
   numbers: Map<string, number>;
   /** `twinKeys`, as a part takes them. */
   twins: number[];
-  names: Map<Term, [ListedField, string]>;
+  /** Values of the listed fields by their terms: those of all the Scenes put with it, and of others. */
+  names: ReadonlyMap<Term, [ListedField, string]>;
   /** The same for the same Scene, its marks apart. */
   sign: number;
 }
 
-const textsOf = (value: unknown): string[] => (Array.isArray(value) ? value : [value]).map((v) => (typeof v === "object" && v !== null ? String((v as { name?: unknown }).name ?? "") : String(v ?? "")));
-
-/** The terms of a text field's values, and that it has any. */
-function textTerms(terms: Terms, field: string, value: unknown, kept: (v: string) => string = (v) => v): Term[] {
-  const values = textsOf(value).filter((v) => v !== "");
-  return values.length === 0 ? [] : [terms.of("any", field), ...values.map((v) => terms.of(field, kept(v)))];
+/** What a field holds, but for the marks, which are kept apart. */
+const KINDS: ReadonlyMap<string, "number" | "text" | "id"> = new Map([
+  ...[...NUMBERS].map((field) => [field, "number"] as const),
+  ...[...TEXTS].filter((field) => !(ITEM_ONLY as readonly string[]).includes(field)).map((field) => [field, field === "stashId" ? "id" : "text"] as const),
+]);
+export function markTerms(fields: Record<string, unknown>, values = new PutValues()): Term[] {
+  const out = new Set<Term>();
+  for (const key of ITEM_ONLY) if (fields[key] !== undefined) values.into(out, key, fields[key]);
+  return [...out].sort((a, b) => a - b);
 }
 
-const ownMarks: ReadonlySet<string> = new Set(ITEM_ONLY);
-export const markTerms = (fields: Record<string, unknown>): Term[] => [...new Set(ITEM_ONLY.flatMap((key) => (fields[key] === undefined ? [] : textTerms(new Terms(), key, fields[key]))))].sort((a, b) => a - b);
-
-/** `known`: the terms of the Scenes put with it. */
-export function draftOf(given: SceneToIndex, known = new Terms()): Draft {
+/** `known`: what is worked out already, of the Scenes put with it and before it. */
+export function draftOf(given: SceneToIndex, known = new PutValues()): Draft {
   const row = rowOf(given);
   const { fields } = row;
   const terms = new Set<Term>();
-  const add = (list: Term[]) => list.forEach((t) => terms.add(t));
-  const names: Draft["names"] = new Map();
   const numbers = new Map<string, number>([["added", row.added], ["index", row.length]]);
   if (row.year) numbers.set("year", row.year);
-  for (const [field, value] of Object.entries(fields)) {
-    if (value === undefined || value === null || ownMarks.has(field)) continue;
-    if (NUMBERS.has(field)) {
+  for (const field in fields) {
+    const value = fields[field];
+    if (value === undefined || value === null) continue;
+    const kind = KINDS.get(field);
+    if (kind === "number") {
       const n = Number(value);
       if (Number.isFinite(n)) numbers.set(field, n);
-    } else if (field === "stashId") {
+    } else if (kind === "id") {
       // Every Scene the plugin writes has its own id there, which its id finds.
-      terms.add(known.of("any", field));
-      if (value !== row.id) add([OWN_STASH_ID_NOT, termOf(field, String(value))]);
-    } else if (TEXTS.has(field)) {
-      add(textTerms(known, field, value));
-      if (isListed(field)) for (const v of textsOf(value)) if (v !== "") names.set(known.of(field, v), [field, v]);
-    }
+      terms.add(known.any(field));
+      if (value !== row.id) terms.add(OWN_STASH_ID_NOT).add(termOf(field, String(value)));
+    } else if (kind === "text") known.into(terms, field, value);
   }
-  for (const [given, looks] of row.looks) {
+  for (const [given, { values, debut }] of row.looks) {
     const gender = genderKept(given);
-    for (const key of LOOKS) if (looks.values[key]) add(textTerms(known, forGender(key, gender), looks.values[key], key === "featured" ? personKept : undefined));
-    if (looks.debut) terms.add(known.of(forGender(DEBUTS, gender), "yes"));
+    for (const key of LOOKS) if (values[key]) known.into(terms, forGender(key, gender), values[key], key === "featured");
+    if (debut) terms.add(known.of(forGender(DEBUTS, gender), "yes"));
     // Of a Scene the Featured Performers of all genders are its Performers; an item may say otherwise.
-    if (given === AS_ITS_ITEM) add(textTerms(known, "performers", fields.performers, personKept));
+    if (given === AS_ITS_ITEM && fields.performers) known.into(terms, "performers", fields.performers, true);
   }
-  if (row.saysDebuts) terms.add(known.of("any", DEBUTS));
-  const inTitle = searchedWords({ title: row.title });
-  const had = new Set([...inTitle, ...searchedWords({ title: "", fields: { tags: fields.tags } })]);
+  if (row.saysDebuts) terms.add(known.any(DEBUTS));
+  // The words of `searchedWords`, name by name.
+  const inTitle = wordsIn(row.title);
+  const had = new Set(inTitle);
+  const tags = listOf(fields.tags);
+  for (let i = 0; i < tags.length; i++) {
+    const words = known.wordsOf(tags[i]!);
+    for (let w = 0; w < words.length; w++) had.add(words[w]!);
+  }
   // A word of a Tag is had from the Tag (`tag-words.ts`).
-  const named = searchedWords({ title: "", fields: { ...fields, tags: undefined } }).filter((w) => !had.has(w));
-  const count = had.size + named.length;
-  let sign = termOf("title", row.title) % 0x7fffffff | 0;
-  const mix = (high: number, low: number) => (sign = (sign + Math.imul(high, 0x9e3779b1) + Math.imul(low ^ (low >>> 15), 0x85ebca6b)) | 0);
-  for (const t of terms) mix(Math.floor(t / HIGH), t % HIGH);
-  // Each number with its field's own multiplier, so that two that trade places do not come to the same.
-  const number = (field: string, v: number) => {
-    const by = known.of("number", field) % HIGH | 1;
-    mix(Math.imul(v % 2 ** 32, by), Math.imul(Math.floor(v / 2 ** 32) + 1, by));
+  const elsewhere: string[] = [];
+  for (const name of [...listOf(fields.studio), ...listOf(fields.performers)]) for (const w of known.wordsOf(name)) if (!had.has(w) && !elsewhere.includes(w)) elsewhere.push(w);
+  const own = [...terms];
+  return {
+    id: row.id, released: row.released, title: sortTitle(row.title), words: { inTitle, elsewhere, count: had.size + elsewhere.length }, terms: own, marks: markTerms(fields, known),
+    numbers, twins: twinKeys(row, known.plain).map((key) => twinKeyOf(key, row.released)), names: known.names, sign: signOf(row, own, numbers),
   };
+}
+const listOf = (value: unknown): string[] => (value === undefined || value === null ? [] : Array.isArray(value) ? (value.every((v) => typeof v === "string") ? value : value.map(textOf)) : [textOf(value)]);
+
+/** The order its terms and numbers come in does not count. */
+function signOf(row: Pick<IndexRow, "title" | "released">, terms: Term[], numbers: Draft["numbers"]): number {
+  let sign = termOf("title", row.title) | 0;
+  // A term as its upper 32 bits and its lower 32, which share some.
+  for (let i = 0; i < terms.length; i++) {
+    const t = terms[i]!;
+    const low = t | 0;
+    sign = (sign + Math.imul(t / HIGH, 0x9e3779b1) + Math.imul(low ^ (low >>> 15), 0x85ebca6b)) | 0;
+  }
+  // Each number with its field's own multiplier, so that two that trade places do not come to the same.
+  const number = (field: string, v: number) => (sign = (sign + Math.imul(Math.imul(v, 0x9e3779b1) ^ Math.imul(v / 2 ** 32 + 1, 0x85ebca6b), byField(field))) | 0);
   for (const [field, v] of numbers) number(field, v);
   number("released", row.released);
-  return { id: row.id, released: row.released, title: sortTitle(row.title), words: { inTitle, elsewhere: named, count }, terms: [...terms], marks: markTerms(fields), numbers, twins: twinKeys(row).map((key) => twinKeyOf(key, row.released)), names, sign: sign >>> 0 };
+  return sign >>> 0;
 }
-
-const isListed = (field: string): field is ListedField => (LISTED_FIELDS as readonly string[]).includes(field);
+const multipliers = new Map<string, number>();
+function byField(field: string): number {
+  let by = multipliers.get(field);
+  if (by === undefined) multipliers.set(field, (by = termOf("number", field) | 1));
+  return by;
+}
 
 /** Twin keys by whose rows they are, in the order a part keeps them. */
 export function twinRows(hashes: Uint32Array, rows: Uint16Array): TwinRows {
@@ -114,10 +134,19 @@ function twinsOf(drafts: Draft[], side: TwinSide): TwinRows {
   return twinRows(Uint32Array.from(keys, (k) => k[0]), Uint16Array.from(keys, (k) => k[1]));
 }
 function namesOf(drafts: Draft[]): PartContent["names"] {
-  const all = new Map<Term, [ListedField, string]>(drafts.flatMap((d) => [...d.names]));
-  return new Map(LISTED_FIELDS.map((field) => {
-    const own = [...all].filter(([, [f]]) => f === field).sort((a, b) => a[0] - b[0]);
-    return [field, { terms: Float64Array.from(own, ([term]) => term), names: own.map(([, [, name]]) => name) }] as const;
+  // Of the Scenes put, only those written count.
+  const written = new Set<Term>();
+  for (const { terms } of drafts) for (const term of terms) if (term < LISTED_SPAN * LISTED_FIELDS.length) written.add(term);
+  const known = [...new Set(drafts.map((d) => d.names))];
+  const own = new Map(LISTED_FIELDS.map((field) => [field, new Map<Term, string>()]));
+  for (const term of written) {
+    // A field's having any value is a term too, and no value's.
+    const of = known.find((names) => names.has(term))?.get(term);
+    if (of) own.get(of[0])!.set(term, of[1]);
+  }
+  return new Map([...own].map(([field, names]) => {
+    const terms = Float64Array.from(names.keys()).sort();
+    return [field, { terms, names: Array.from(terms, (term) => names.get(term)!) }];
   }));
 }
 

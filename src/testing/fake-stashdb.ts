@@ -2,12 +2,23 @@
 // server-side page cap, an Ether over-size refusal, and filters. Shared by the tests.
 
 import {
-  createStashDB, StashDBError, type DirectoryQuery, type EditPage, type FingerprintQuery, type EditStream, type SceneFilter, type SceneScope, type StashDB, type StashPerformer,
+  createStashDB, StashDBError, type DirectoryQuery, type EditPage, type FingerprintQuery, type EditStream, type RowScene, type SceneFilter, type SceneScope, type StashDB, type StashPerformer,
   type StashScene, type StudioDay, type StudioLike, type StashStudio, type StashTag, type WordStudio,
 } from "../stashdb/client.ts";
 import type { HostFetchRequest, HostFetchResponse, HttpService } from "../host.ts";
 import { isoMs } from "../stashdb/sync.ts";
 import type { Phrase, PhraseAnswer } from "../stash/understand.ts";
+
+const rowOfScene = (s: StashScene): RowScene => ({
+  id: s.id, title: s.title, code: s.code, release_date: s.release_date, production_date: s.production_date, duration: s.duration, created: s.created,
+  ...(s.duration ? {} : { fingerprints: s.fingerprints ?? [] }),
+  studio: s.studio && { name: s.studio.name, parent: s.studio.parent && { name: s.studio.parent.name } },
+  performers: s.performers.map(({ performer: p }) => ({ performer: {
+    id: p.id, name: p.name, gender: p.gender, birth_date: p.birth_date ?? null, ethnicity: p.ethnicity ?? null, country: p.country ?? null,
+    hair_color: p.hair_color ?? null, eye_color: p.eye_color ?? null, breast_type: p.breast_type ?? null, career_start_year: p.career_start_year ?? null,
+  } })),
+  tags: s.tags.map((t) => ({ name: t.name })),
+});
 
 /** An in-memory StashDB with offset paging, newest first, like the real one. */
 export class FakeStashDB implements StashDB {
@@ -65,6 +76,11 @@ export class FakeStashDB implements StashDB {
     const scenes = this.slice(all, page, perPage);
     this.afterPage?.(page);
     return { count: all.length, scenes };
+  }
+  /** What a row is made of and nothing else, as the plugin's own request asks it (`QUERY_ROWS`). */
+  async rowsByDate(page: number, perPage: number) {
+    const { count, scenes } = await this.scenesByDate(page, perPage);
+    return { count, scenes: scenes.map(rowOfScene) };
   }
   async scenesByUpdated(page: number, perPage: number, filter?: SceneFilter, scope?: SceneScope) {
     if (scope) this.scopesAsked.push(scope);
@@ -499,6 +515,13 @@ export function stashdbFetch(db: FakeStashDB): HttpService["fetch"] {
     } else if (query.startsWith("query StudioScenesOn(")) {
       // s0: queryScenes(input: $s0) …, each a Studio's one day.
       data = Object.fromEntries(Object.entries(variables).map(([k, input]) => [k, { scenes: db.studiosDay(input.date.value, input.studios.value, input.page, input.per_page) }]));
+    } else if (query.startsWith("query QueryRows(")) {
+      const got = await db.rowsByDate(variables.input.page, variables.input.per_page);
+      // The fingerprints are asked by themselves.
+      data = { queryScenes: { ...got, scenes: got.scenes.map(({ fingerprints: _, ...s }) => s) } };
+    } else if (query.startsWith("query RowLengths(")) {
+      // s0: findScene(id: $i0) …, one id each.
+      data = Object.fromEntries(await Promise.all(Object.entries(variables).map(async ([k, id]) => [`s${k.slice(1)}`, { fingerprints: (await db.scene(String(id)))?.fingerprints ?? [] }])));
     } else if (query.includes("queryScenes") && variables.input?.date && variables.input?.studios) {
       const from: string = variables.input.date.value;
       const date = new Date(Date.parse(`${from}T00:00:00Z`) + 3 * 86_400_000).toISOString().slice(0, 10);

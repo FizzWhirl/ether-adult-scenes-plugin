@@ -176,3 +176,15 @@ export async function readJSON<T>(kv: Pick<KvService, "get">, key: string, fits:
     return null;
   }
 }
+
+/** From this many keys, one listing is asked which of them are there at all. */
+const MANY_KEYS = 64;
+/**
+ * Those of these keys, all under `prefix`, to read. A page of a walk's Scenes is in every bucket of a
+ * store, most of which a new install does not have yet, and a read is 10 ms in a job on a Mac (2026-12-27).
+ */
+export async function keysToRead(kv: Pick<KvService, "list">, prefix: string, keys: string[]): Promise<string[]> {
+  if (keys.length < MANY_KEYS) return keys;
+  const there = new Set((await kv.list(prefix)) ?? []);
+  return keys.filter((key) => there.has(key));
+}

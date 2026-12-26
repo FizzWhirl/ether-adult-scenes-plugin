@@ -27,7 +27,7 @@
 import type { Host, KvService } from "../host.ts";
 import type { WhyCounts } from "../matching/rule-f.ts";
 import { RELEASES, trim } from "../making-room.ts";
-import { isQuotaError, RELEASE_BUCKET_BYTES } from "../storage.ts";
+import { isQuotaError, keysToRead, RELEASE_BUCKET_BYTES } from "../storage.ts";
 import { PackStore, type ReadPack } from "./pack-store.ts";
 import { PutAside } from "./put-aside.ts";
 import { debridTorrent, hashText, keptKeyOf, type Candidate } from "./search.ts";
@@ -476,7 +476,8 @@ export class ReleaseStore {
       else byBucket.set(key, [id]);
     }
     const available = new Set<string>();
-    for (const [key, ids] of byBucket) {
+    for (const key of await keysToRead(this.kv, RELEASES, [...byBucket.keys()])) {
+      const ids = byBucket.get(key)!;
       // Most Scenes an import writes were never searched: a bucket that names none of them as a
       // key is not parsed (up to 128 KiB each, 0.2–6 s a page in QuickJS, measured 2026-11-21).
       const raw = await this.kv.get(key);

@@ -16,26 +16,29 @@ import { sourceOfId } from "../catalogue/scene-id.ts";
 import { plain, withoutWebEnding } from "../matching/fold-name.ts";
 import type { IndexRow } from "./row.ts";
 
-/** Two FNV-1a hashes of a text, 32 bits each, as 16 hex digits. */
-function hash64(text: string): string {
-  let [a, b] = [0x811c9dc5, 0x9e3779b9];
+/** Two FNV-1a hashes of a text, 32 bits each, going on from those of the text before it. */
+function hashed(text: string, [a, b]: [number, number] = [0x811c9dc5, 0x9e3779b9]): [number, number] {
+  const { imul } = Math;
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i);
-    a = Math.imul(a ^ c, 0x01000193);
-    b = Math.imul(b ^ c, 0x01000193) + 0x5bd1e995;
+    a = imul(a ^ c, 0x01000193);
+    b = imul(b ^ c, 0x01000193) + 0x5bd1e995;
   }
-  return [a, b].map((h) => (h >>> 0).toString(16).padStart(8, "0")).join("");
+  return [a, b];
 }
+const hexOf = (hash: [number, number]): string => hash.map((h) => (h >>> 0).toString(16).padStart(8, "0")).join("");
 
 /**
  * A row's keys: each of its Performers' names with its day, title and Studio, as 16 hex digits (8
- * bytes); none for a row that lacks one of the four, or a Local Scene's.
+ * bytes); none for a row that lacks one of the four, or a Local Scene's. `folded`: `plain`, of a Studio's or Performer's name.
  */
-export function twinKeys({ id, title, released, fields }: Pick<IndexRow, "id" | "title" | "released" | "fields">): string[] {
-  const [name, studio] = [title === UNTITLED_SCENE ? "" : plain(title), plain(withoutWebEnding(String(fields.studio ?? "")))];
+export function twinKeys({ id, title, released, fields }: Pick<IndexRow, "id" | "title" | "released" | "fields">, folded: (name: string) => string = plain): string[] {
+  const [name, studio] = [title === UNTITLED_SCENE ? "" : plain(title), folded(withoutWebEnding(String(fields.studio ?? "")))];
   if (released === 0 || name === "" || studio === "" || sourceOfId(id) === "local") return [];
-  const performers = ((fields.performers as (string | { name: string })[] | undefined) ?? []).map((p) => plain(typeof p === "string" ? p : p.name)).filter((p) => p !== "");
-  return [...new Set(performers)].map((p) => hash64(`${Math.floor(released / 86_400)}|${name}|${studio}|${p}`));
+  const performers = ((fields.performers as (string | { name: string })[] | undefined) ?? []).map((p) => folded(typeof p === "string" ? p : p.name)).filter((p) => p !== "");
+  if (performers.length === 0) return [];
+  const scene = hashed(`${Math.floor(released / 86_400)}|${name}|${studio}|`);
+  return [...new Set(performers)].map((p) => hexOf(hashed(p, scene)));
 }
 
 /** Whether a row is listed whatever StashDB holds, by its marks. */

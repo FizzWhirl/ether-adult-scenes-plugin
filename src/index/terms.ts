@@ -29,27 +29,18 @@ export function termOf(field: string, value: string): Term {
   let start = begun.get(field);
   if (!start) begun.set(field, (start = begin(field)));
   let [a, b] = start;
+  // A turn is dear in Ether's engine, and finding `Math.imul` a fifth of it.
+  const { imul } = Math;
   for (let i = 0; i < value.length; i++) {
     const c = value.charCodeAt(i);
-    a = Math.imul(a ^ c, 16777619);
-    b = Math.imul(b ^ c, 0x5bd1e995);
+    a = imul(a ^ c, 16777619);
+    b = imul(b ^ c, 0x5bd1e995);
     b ^= b >>> 15;
   }
   a = Math.imul(a ^ (a >>> 16) ^ b, 0x85ebca6b);
   b = Math.imul(b ^ (b >>> 13) ^ a, 0xc2b2ae35);
   const high = (a ^ (a >>> 13)) >>> 0;
   return (start[2] + (high >>> start[3])) * HIGH + ((b ^ (b >>> 16)) >>> 11);
-}
-/** `termOf`, remembered: Scenes put together have most of their Tags, genders and looks from a few. */
-export class Terms {
-  private readonly known = new Map<string, Map<string, Term>>();
-  of(field: string, value: string): Term {
-    let values = this.known.get(field);
-    if (!values) this.known.set(field, (values = new Map()));
-    let term = values.get(value);
-    if (term === undefined) values.set(value, (term = termOf(field, value)));
-    return term;
-  }
 }
 /** The terms of a field whose values can be listed are together, before all others, so `values` can go through them alone: 2^50 for each field. */
 export const LISTED_SPAN = 2 ** 50;

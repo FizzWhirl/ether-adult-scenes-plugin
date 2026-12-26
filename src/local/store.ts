@@ -17,6 +17,7 @@
 import type { KvService } from "../host.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { localSceneId } from "../catalogue/scene-id.ts";
+import { keysToRead } from "../storage.ts";
 import type { Fingerprints } from "./fingerprint.ts";
 
 /** A file's place in the library. */
@@ -332,7 +333,8 @@ export class LocalFileStore {
       const record = files.get(key)![fileKey(root, path)];
       return record !== undefined && of(record) === sceneId;
     };
-    for (const [key, ids] of byBucket) {
+    for (const key of await keysToRead(this.kv, index, [...byBucket.keys()])) {
+      const ids = byBucket.get(key)!;
       const raw = await this.kv.get(key);
       // Most Scenes have no Local file: a key that names none of them is not parsed.
       if (!raw || !ids.some((id) => raw.includes(`"${id}":`))) continue;

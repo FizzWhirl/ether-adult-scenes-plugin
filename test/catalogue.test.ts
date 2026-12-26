@@ -630,6 +630,9 @@ describe("StashDB trouble", () => {
     async scenesByDate(): Promise<never> {
       return this.scenesByUpdated();
     }
+    async rowsByDate(): Promise<never> {
+      return this.scenesByUpdated();
+    }
     async scenesByCreated(): Promise<never> {
       throw new StashDBError(this.failure, "down");
     }

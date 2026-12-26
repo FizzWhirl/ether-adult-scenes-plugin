@@ -428,25 +428,51 @@ export class Part {
   /** The rows of some ids, each with its place in `ids`; `keys` are the ids' `idKey`, in order. */
   findIds(ids: string[], keys: number[], found: (at: number, row: number) => void): void {
     const [high, byId] = [this.high(), this.rowsById()];
+    let zone = -1;
+    let [lo, hi, last, dense, wide] = [0, 0, 0, 0, 0];
+    // The first row that may have the next id: none before it does, as both are in order.
+    let reached = 0;
     for (let i = 0; i < ids.length; i++) {
       const start = Math.floor(keys[i]! / SPAN);
-      const [lo, hi] = [this.head.zones[start]!, this.head.zones[start + 1]!];
-      if (lo === hi) continue;
-      const want = keys[i]! % SPAN;
-      // Ids are spread evenly: looked for around where it would be.
-      const near = lo + Math.floor(((hi - lo) * want) / SPAN);
-      let [a, b] = [lo, hi];
-      for (let step = 256; ; step *= 4) {
-        const [from, to] = [near - step, near + step];
-        if (from > a && high[byId[from]!]! < want) a = from + 1;
-        if (to < b && high[byId[to]!]! >= want) b = to;
-        if ((a > lo || from <= lo) && (b < hi || to >= hi)) break;
+      if (start !== zone) {
+        zone = start;
+        [lo, hi, last] = [this.head.zones[start]!, this.head.zones[start + 1]!, 0];
+        reached = lo;
+        dense = (hi - lo) / SPAN;
+        wide = 2 + Math.floor(Math.sqrt((hi - lo) / ids.length));
+      }
+      if (reached === hi) continue;
+      const want = keys[i]! - start * SPAN;
+      // Ids are spread evenly: looked for as far after the last as it would be, and from there in growing steps.
+      const near = Math.min(hi - 1, reached + Math.floor((want - last) * dense));
+      last = want;
+      let a = reached;
+      let b = hi;
+      if (high[byId[near]!]! < want) {
+        a = near + 1;
+        for (let step = wide; a + step < hi; step *= 2) {
+          if (high[byId[a + step]!]! >= want) {
+            b = a + step;
+            break;
+          }
+          a += step + 1;
+        }
+      } else {
+        b = near;
+        for (let step = wide; b - step > a; step *= 2) {
+          if (high[byId[b - step]!]! < want) {
+            a = b - step + 1;
+            break;
+          }
+          b -= step;
+        }
       }
       while (a < b) {
         const mid = (a + b) >>> 1;
         if (high[byId[mid]!]! < want) a = mid + 1;
         else b = mid;
       }
+      reached = a;
       // Those that begin alike are in order of the whole id: mostly there is one, but ids counted up all do.
       const like = (at: number): boolean => at < hi && high[byId[at]!] === want;
       if (like(a + 1)) {

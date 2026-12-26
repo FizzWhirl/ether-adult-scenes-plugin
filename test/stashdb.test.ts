@@ -67,6 +67,19 @@ describe("StashDB client", () => {
     assert.equal(page.scenes.length, 3);
   });
 
+  it("asks of a page for the Scene index only what a row is made of, and fingerprints only of a Scene without a length", async () => {
+    const scenes = [{ id: "a", duration: 1200 }, { id: "b", duration: null }, { id: "c", duration: 900 }, { id: "gone", duration: null }];
+    const fingerprints = [{ duration: 1500, submissions: 3, reports: 0 }];
+    const { fetch, sent } = fakeFetch((op) => ok(JSON.stringify({ data: op === "QueryRows" ? { queryScenes: { count: 9, scenes } } : { s0: { fingerprints }, s1: null } })));
+    const page = await createStashDB({ fetch, apiKey: "k" }).rowsByDate(2, 4);
+    assert.deepEqual(sent.map((x) => x.op), ["QueryRows", "RowLengths"]);
+    assert.deepEqual(sent[0]!.variables.input, { page: 2, per_page: 4, sort: "DATE", direction: "DESC" });
+    assert.doesNotMatch(sent[0]!.request.body!, /fingerprints|images|details|urls|aliases/);
+    assert.deepEqual(sent[1]!.variables, { i0: "b", i1: "gone" });
+    assert.equal(page.count, 9);
+    assert.deepEqual(page.scenes.map((s) => s.fingerprints), [undefined, fingerprints, undefined, []]);
+  });
+
   it("asks for a parent Studio's Studios once, only for a Studio named after its parent", async () => {
     const page = JSON.parse(scenesPage);
     const [first, second, third] = page.data.queryScenes.scenes;

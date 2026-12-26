@@ -13,7 +13,7 @@ import { listsPerformer, NO_FILTERS, type CatalogueFilters } from "./filters.ts"
 import type { KindItemInput } from "../host.ts";
 import { creditedAs, performerNames, studioAliases } from "../matching/facts.ts";
 import { countryName } from "./countries.ts";
-import type { StashScene } from "../stashdb/client.ts";
+import type { RowPerformer, RowScene, StashScene } from "../stashdb/client.ts";
 
 export const SCENE_LEVEL = "scene";
 
@@ -105,8 +105,17 @@ export function withoutControls(scene: StashScene): StashScene {
     !dirty(scene.title) && !dirty(scene.details) && !dirty(scene.code) && !dirty(scene.director) &&
     !named(scene.studio) && !named(scene.studio?.parent) && !scene.tags.some((t) => dirty(t.name)) &&
     !scene.performers.some((p) => dirty(p.as) || named(p.performer)) && !scene.urls.some((u) => dirty(u.url));
-  if (clean) return scene;
-  return JSON.parse(JSON.stringify(scene), (_k, v) => (typeof v === "string" && CONTROL.test(v) ? v.replace(CONTROLS, "") : v)) as StashScene;
+  return clean ? scene : cleaned(scene);
+}
+const cleaned = <S extends RowScene>(scene: S): S => JSON.parse(JSON.stringify(scene), (_k, v) => (typeof v === "string" && CONTROL.test(v) ? v.replace(CONTROLS, "") : v)) as S;
+/** The same of what a row is made of, tested as one text: a call for each string is most of the work. */
+export function rowWithoutControls<S extends RowScene>(scene: S): S {
+  const names = scene.tags.map((t) => t.name);
+  for (const { performer } of scene.performers) names.push(performer.name);
+  if (scene.title) names.push(scene.title);
+  if (scene.code) names.push(scene.code);
+  if (scene.studio) names.push(scene.studio.name, scene.studio.parent?.name ?? "");
+  return CONTROL.test(names.join("\n")) ? cleaned(scene) : scene;
 }
 
 function unique(values: string[]): string[] {
@@ -241,12 +250,21 @@ const DATE = /^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?$/;
  * is taken as the first, as `releasedAt` does. Null when either is not a date.
  */
 export function ageAt(birth: string, date: string): number | null {
-  const b = DATE.exec(birth);
-  const d = DATE.exec(date);
-  if (!b || !d) return null;
-  const [by, bm, bd] = [+b[1]!, +(b[2] ?? 1), +(b[3] ?? 1)];
-  const [dy, dm, dd] = [+d[1]!, +(d[2] ?? 1), +(d[3] ?? 1)];
-  return dy - by - (dm < bm || (dm === bm && dd < bd) ? 1 : 0);
+  const [b, d] = [dayNumber(birth), dayNumber(date)];
+  // A day is a year of 10,000: whole years are what is left of the difference.
+  return b === null || d === null ? null : Math.floor((d - b) / 10_000);
+}
+/** `2023-05-01` as 20,230,501. Read once each: a Scene's date is asked for each Performer, and theirs in every Scene of theirs. */
+const dayNumbers = new Map<string, number | null>();
+function dayNumber(text: string): number | null {
+  let day = dayNumbers.get(text);
+  if (day === undefined) {
+    const m = DATE.exec(text);
+    day = m && +m[1]! * 10_000 + +(m[2] ?? 1) * 100 + +(m[3] ?? 1);
+    if (dayNumbers.size >= 5_000) dayNumbers.clear();
+    dayNumbers.set(text, day);
+  }
+  return day;
 }
 
 /**
@@ -299,37 +317,40 @@ export const BREAST_TYPES: Record<string, string> = { NATURAL: "Natural", FAKE: 
  * StashDB's Tags ("Petite", "Big Tits") already cover the usual searches.
  */
 export function performerLooks(scene: StashScene, date: string | null, filters: CatalogueFilters): Record<string, string[] | string> {
-  const ages = new Set<string>();
-  const hair = new Set<string>();
-  const eyes = new Set<string>();
-  const ethnicity = new Set<string>();
-  const country = new Set<string>();
-  const breasts = new Set<string>();
-  let debut = false;
-  const year = date ? +date.slice(0, 4) : NaN;
-  for (const { performer: p } of scene.performers) {
-    if (!listsPerformer(p.gender, filters)) continue;
-    const age = ageInScene(p.birth_date, date);
-    if (age !== null) ages.add(String(age));
-    if (p.hair_color) hair.add(readable(p.hair_color));
-    if (p.eye_color) eyes.add(readable(p.eye_color));
-    if (p.ethnicity) ethnicity.add(readable(p.ethnicity));
-    if (p.country?.trim()) country.add(countryName(p.country.trim()));
-    if (p.breast_type && BREAST_TYPES[p.breast_type]) breasts.add(BREAST_TYPES[p.breast_type]!);
-    if (p.career_start_year && year <= p.career_start_year) debut = true;
-  }
+  const looks = new Looks(date);
+  for (const { performer } of scene.performers) if (listsPerformer(performer.gender, filters)) looks.add(performer);
   const out: Record<string, string[] | string> = {};
-  const put = (key: string, set: Set<string>) => {
-    if (set.size > 0) out[key] = [...set].slice(0, MAX_LIST_VALUES);
-  };
-  put("ages", ages);
-  put("hair", hair);
-  put("eyes", eyes);
-  put("ethnicity", ethnicity);
-  put("country", country);
-  put("breasts", breasts);
-  out.debuts = debut ? "yes" : "no";
+  for (const key of ["ages", "hair", "eyes", "ethnicity", "country", "breasts"] as const) if (looks.values[key]) out[key] = looks.values[key];
+  out.debuts = looks.debut ? "yes" : "no";
   return out;
+}
+
+/** The looks of some of a Scene's Performers, each value once. */
+export class Looks {
+  readonly values: Partial<Record<"ages" | "hair" | "eyes" | "ethnicity" | "country" | "breasts", string[]>> = {};
+  debut = false;
+  private readonly date: string | null;
+  constructor(date: string | null) {
+    this.date = date;
+  }
+  add(p: RowPerformer): void {
+    const { date } = this;
+    const age = ageInScene(p.birth_date, date);
+    if (age !== null) this.put("ages", String(age));
+    if (p.hair_color) this.put("hair", readable(p.hair_color));
+    if (p.eye_color) this.put("eyes", readable(p.eye_color));
+    if (p.ethnicity) this.put("ethnicity", readable(p.ethnicity));
+    const country = p.country?.trim();
+    if (country) this.put("country", countryName(country));
+    const breasts = p.breast_type && BREAST_TYPES[p.breast_type];
+    if (breasts) this.put("breasts", breasts);
+    if (p.career_start_year && date && +date.slice(0, 4) <= p.career_start_year) this.debut = true;
+  }
+  private put(key: keyof Looks["values"], value: string): void {
+    const have = this.values[key];
+    if (!have) this.values[key] = [value];
+    else if (have.length < MAX_LIST_VALUES && !have.includes(value)) have.push(value);
+  }
 }
 
 /**
@@ -372,7 +393,7 @@ export interface AgesByGender {
  * known is named in the unknown-age list, for the Owner who wants no gaps. A Performer without a
  * gender is in neither.
  */
-export function agesByGender(scene: StashScene, date: string | null): AgesByGender {
+export function agesByGender(scene: Pick<RowScene, "performers">, date: string | null): AgesByGender {
   const numbers: Record<string, number> = {};
   const unknown = new Set<string>();
   for (const { performer: p } of scene.performers) {
@@ -436,13 +457,24 @@ export const sceneDate = (scene: Pick<StashScene, "release_date" | "production_d
  * `available` is the plugin's own state (Phase 2), restated on every write because Ether replaces fields.
  */
 export function sceneFields(scene: StashScene, available?: boolean, filters: CatalogueFilters = NO_FILTERS): Record<string, unknown> {
-  const date = sceneDate(scene);
-  const fields: Record<string, unknown> = {
+  return {
     performers: performerPeople(scene),
     // Ether's Performers tab lists this field: only the genders the owner's lists show
     // (the `list…` toggles). `performers` keeps everyone, for filters, search and Rules.
     featured: performerPeople(scene, (g) => listsPerformer(g, filters)),
-    tags: fitList(unique(scene.tags.map((t) => t.name))),
+    ...plainFields(scene, available === undefined ? {} : { availability: available ? "yes" : "no" }, performerLooks(scene, sceneDate(scene), filters)),
+  };
+}
+
+/**
+ * The fields of `sceneFields` that are no people and that no setting changes. The two that are neither
+ * have their place among them: the same fields in another order are another item to Ether.
+ */
+export function plainFields(scene: RowScene, state: Record<string, unknown> = {}, looks: Record<string, unknown> = {}): Record<string, unknown> {
+  const date = sceneDate(scene);
+  const tags = unique(scene.tags.map((t) => t.name));
+  const fields: Record<string, unknown> = {
+    tags: fitList(tags),
     ...(ITEM_SHAPE >= PERFORMER_IDS_SHAPE ? { performerIds: unique(scene.performers.map(({ performer }) => performer.id)) } : {}),
   };
   if (scene.studio) fields.studio = scene.studio.name;
@@ -455,8 +487,8 @@ export function sceneFields(scene: StashScene, available?: boolean, filters: Cat
   }
   // Every Performer and Tag StashDB lists, as Stash's `performer_count` and `tag_count` count them.
   fields.performerCount = scene.performers.length;
-  fields.tagCount = unique(scene.tags.map((t) => t.name)).length;
-  if (available !== undefined) fields.availability = available ? "yes" : "no";
+  fields.tagCount = tags.length;
+  Object.assign(fields, state);
   const production = releasedAt(scene.production_date);
   if (production !== undefined) fields.production = production;
   // For the owner's library Rules (decided 2026-11-20): every field Rules can use must be indexed.
@@ -468,7 +500,7 @@ export function sceneFields(scene: StashScene, available?: boolean, filters: Cat
   if (scene.sceneType) fields[SCENE_TYPE_FIELD] = scene.sceneType;
   // StashDB's `site.name` on a Scene link is the link's type ("Studio"), so the site is its domain.
   const ages = agesByGender(scene, date);
-  Object.assign(fields, performerLooks(scene, date, filters), ages.numbers);
+  Object.assign(fields, looks, ages.numbers);
   if (ages.unknown.length > 0) fields[UNKNOWN_AGE_GENDERS_FIELD] = ages.unknown;
   return fields;
 }
