@@ -56,8 +56,8 @@ field's values, and one step of its own upkeep.
 - **StashDB:** a task of Background work walks every Scene newest first, then keeps in step with the daily sync
   (changes, merges, deletions). It resumes after a restart. It keeps nothing in Ether.
   As built (#228): the sync that keeps it in step is the Catalogue's hourly one, begun at once when the walk ends and
-  reading StashDB's changes from the walk's start on, so until #231 it waits for a Scope to be chosen. The walk is
-  finished for lists (`indexAnswersLists`) only after that sync. Each page begins a little before the end of the one
+  reading StashDB's changes from the walk's start on. It runs so before the Owner has pressed Start importing too, and then writes
+  nothing to Ether (#231). StashDB is asked beside the index until that sync is done (`stashDbToAsk`). Each page begins a little before the end of the one
   before, so a deletion under the walk makes it miss none. With no StashDB key, what is held is enough.
   As built (#238): the walk asks only for what a row is made of (`rowsByDate`), 3,000 Scenes a page, and by their ids for the
   fingerprints of those without a length. The row is the one the whole Scene gives, so the sync does not write it again.
@@ -90,8 +90,7 @@ field's values, and one step of its own upkeep.
 `sceneQuery` turns a request into a `KindBrowseQuery` as before. Then:
 
 1. A query that asks only what the index knows is answered by it. One that asks for a Viewer's history, rating or
-   Favourites as ids is, too, when the ids fit. One that asks what only Ether holds (Available, a Local file,
-   a Group) is Ether's, as before: every Scene it could list is held.
+   Favourites as ids is, too, and so is one that asks what a held Scene alone has (Available, a Local file, a Group), by its marks.
 2. What to import is added to the query for each source's rows; a Scene the Viewer touched, or with a Local file, is
    listed whatever it says, as now.
 3. The page's Scenes not held are fetched by id, kept (`keepScene` is not asked again) and read back with the
@@ -102,16 +101,17 @@ field's values, and one step of its own upkeep.
 5. The next page's Scenes are fetched ahead by Background work, once a page past the first is asked.
 6. ThePornDB is asked live for a search or a page only while its walk is not finished, or when creator sites are kept
    "Only when looked up"; after the answer, by Background work, unless the index does not fill the page.
-7. Until StashDB's walk has finished, lists are answered as before this feature.
+7. Until StashDB's walk has finished, a list has what is held and what was walked, and StashDB is asked as ThePornDB is in 6 (this said:
+   answered as before this feature; changed by #231, so that the old lists could go).
 
 A Viewer's request is due in 13 s (`viewerAnswerBy`). A source that does not answer in time leaves out the Scenes not
 held: the page shows the held ones, and the next look asks again.
 
-As built (#229, `src/stash/index-list.ts`; one place chooses, `indexed` in `stash/scene-finder.ts`):
+As built (#229 and #231, `src/stash/index-list.ts`):
 
-- **Ether answers** Available, the Owner's files (Matched and Local Scenes), every Group, Trending, a list sorted by the
-  Viewer's own history alone, and a history or names past Ether's 256 values. The index has no such bound, so the last two could
-  move to it; a rating sort's rest already does.
+- **Every list is the index's.** Ether is asked for Scenes by their ids alone (`stash/scene-browse.ts`), through the Viewer's request.
+- **Groups and Trending** are lists of ids in an order of their own; a Group's count is asked of the index each time.
+- **Before every held Scene is in the index** (its first minutes on an install that holds some) lists have those that are.
 - **Touched** is the Viewer's own plays, ratings and the like, and Ether's of the same Viewer. A Favourite's Scenes that What to
   import leaves out are not listed for it.
 - **A search** read as a Tag or a look, and its words as typed, are one list in the sort asked. The Scene whose title is
@@ -142,8 +142,11 @@ As built (#230, both sources):
 - **The Merge run goes by StashDB's answers alone, as before.** Its rule needs exactly one StashDB Scene of the paired Studio that
   day that Matches, by aliases too. The index has no aliases, and its hashes tell only that two titles are equal, so it can
   neither prove that nor rule it out; a Merge cannot be undone.
-- **Left:** with StashDB's key removed, a ThePornDB Scene whose twin of StashDB's is in the index and not held is not listed: the
-  index works twins out from all its rows.
+- **With StashDB's key removed,** its Scenes not held are not listed, so a ThePornDB Scene whose twin is one of them is (#231): the
+  index marks beside a twin whether StashDB's Scene is held (`TWIN_HELD`), and a list says which sources are asked nothing (`IndexAsk.heldOnly`).
+- **Beside StashDB's walk** (#231) the same mechanism asks StashDB: a search, or a Studio's, Performer's or Tag's page, until the walk has
+  caught up. What a source gives while a Viewer scrolls comes first on the next page. With a source down, a list's end is "not found
+  yet" twice, then the end.
 - **A page's calls to Ether** run one after another, so they are few whatever the page: none of 40 held costs 2 browses, 1 write,
   1 request, about 14 reads and 3 writes of storage. For that a row says whether Ether holds its Scene (`held`,
   `catalogue/index-held.ts`; whoever puts a walk's rows carries it over), the Release and Local file stores are asked only of
@@ -163,20 +166,21 @@ As built (#225, `src/stash/index-counts.ts`, `scene-orders.ts`, `kept-order.ts`)
 - **The order** of all Studios, Performers or Tags needs every value of a field (7 to 54 s), so only Background work makes it: a
   share of the values a step (`IndexView.values`), all of one state of the index, then put together and kept as blobs in Ether's cache, read a page
   at a time. It is made when What to import changes, when a day begins, and each hour while someone uses it, never in the middle of a
-  scroll. Until a new one is made the old one stands; before the first, the lists are ordered as they were without the index.
+  scroll. Until a new one is made the old one stands; before the first, the lists are in the source's own order.
 - **It is no Viewer's own,** and up to an hour behind: a Scene listed only because one Viewer touched it, one that came in since, and a twin whose
   name is only an alias of the StashDB Studio's, are in the number and not in the order, so such a row can stand a little off.
 - **With a search or criteria,** up to 2,000 rows StashDB finds are read and put in order. For more, the order of all is
   gone through and each row checked here; a criterion only StashDB can check (a Performer's Studio) is refused past 2,000.
-- **Rows of no Scene:** a Performer and a Tag are left out, a Studio is shown with 0.
+- **Rows of no Scene:** a Performer and a Tag are left out, a Studio is shown with 0. While StashDB's walk goes on all are listed,
+  as their pages ask StashDB.
 - **With ThePornDB alone** the rows are those with Scenes in the index. The names the walk does not keep are asked for the rows shown
   only: their newest Scenes, 50 in one request, say them, and they are remembered. A Studio they do not name is left out, a Performer
   is asked by id, a Tag goes by its name. A search finds the names known; when it finds none, ThePornDB's own search answers.
-- **Until the index answers lists** the numbers are Ether's as before (`stash/counts.ts`), which nothing can drop before then.
+- **While a walk goes on** the numbers are what the index has, and grow (#231).
 
 ### New Releases
 
-As built (#226, `src/playback/feed-index.ts`), once `indexAnswersLists`:
+As built (#226, `src/playback/feed-index.ts`), once StashDB's walk has caught up (`stashDbToAsk` says no); until then StashDB is asked about each:
 
 - **The index proposes** the Scenes of exactly the day in a Release's name that credit the Performer it starts with, by
   name: the ones StashDB was asked for before. Those of up to 40 Releases are asked of it at once and fetched by id
@@ -187,7 +191,7 @@ As built (#226, `src/playback/feed-index.ts`), once `indexAnswersLists`:
   Scenes missing from the index none Matched a wrong one.
 - **A Release that Matches none** is looked for in the index once more after 90 minutes, when a sync has run.
 - **A StashDB Scene not held** is held once its Release is stored, whether or not that starts at once, and noted looked up, so
-  its Rolling window begins. What to import applies without the Scope's date. One dated tomorrow or later is held only when its Release starts at once.
+  its Rolling window begins. What to import applies, whatever the Scene's date. One dated tomorrow or later is held only when its Release starts at once.
 - **ThePornDB's Scenes** are proposed so once its walk has finished (`thePornDBWalked`), and fetched in one request, at a
   Viewer's place in its pace (`fetchById`). A Release the index has none for is still asked of ThePornDB: it may be a
   creator site's.
@@ -197,9 +201,10 @@ As built (#226, `src/playback/feed-index.ts`), once `indexAnswersLists`:
 
 ### Settings, set-up, Status
 
-StashDB's Scope and its year go, with the walk that wrote the whole of StashDB to Ether. **StashDB's days to import** and
+StashDB's Scope and its year are gone, with the walk that wrote the whole of StashDB to Ether (#231). **StashDB's days to import** and
 **ThePornDB's days to import** stay (30 as installed): what Ether holds ahead, for Vela and for preparing Scenes. The Rolling
-window, Favourites' histories, creator sites, JAV, movies and What to import stay. Set-up no longer asks for a Scope. No
+window, Favourites' histories, creator sites, JAV, movies and What to import stay. Set-up asks for a key and What to import. The index
+fills once a key is saved; StashDB's days are imported only once the Owner presses **Start importing**. No
 migration: only this unreleased feature line wrote those settings (`CONTRIBUTING.md`, "Compatibility").
 
 ## Out of scope

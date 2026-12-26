@@ -6,7 +6,7 @@ short version. How the plugin works underneath is in [Upkeep](upkeep.md).
 > **Adults only (18+, or the age of majority where you live).** This plugin catalogues adult content.
 
 **Set up:** [What you need](#what-you-need) · [Moving from 1.0](#moving-from-10) · [Setup](#setup) ·
-[The plugin's pages](#the-plugins-pages)
+[The Scene index](#the-scene-index) · [The plugin's pages](#the-plugins-pages)
 
 **Use:** [Connecting StashFlow](#connecting-stashflow) · [Connecting Kodi](#connecting-kodi) ·
 [Watching in Vela](#watching-in-vela) · [Searching](#searching) · [Filters and sorts](#filters-and-sorts) ·
@@ -30,16 +30,14 @@ A few words used throughout:
 - **Ether v0.4.2-beta.10 or later.** It is on Ether's beta channel: **Maintenance › Updates › Channel**.
   Ether refuses the plugin on an older version.
 - **A Catalogue source:** a StashDB API key, a ThePornDB API token, or both.
-  - **StashDB** is invite-only. The READ role is enough. You choose how much of it to import.
-  - **ThePornDB** is open to anyone with a free account. On its own it imports recent Scenes, and looks up
-    the rest as you search.
+  - **StashDB** is invite-only. The READ role is enough.
+  - **ThePornDB** is open to anyone with a free account.
   - **With both,** StashDB is the record, and ThePornDB adds only the Scenes StashDB lacks.
 - **Sources in Ether:** an indexer that covers adult releases, and a debrid service or a Usenet provider.
   Without them you can browse Scenes, but only your own files play.
 - **An app:** StashFlow, Kodi with its Stash add-on, or Vela.
-- **PostgreSQL, for the whole of StashDB.** That is about a million Scenes and some 40 GB of Ether's
-  database. SQLite takes one write at a time, so a big sync holds up the rest of Ether. The same writes ran
-  about three times faster on PostgreSQL. The last 30 days are a few thousand Scenes, and either will do.
+- **Disk space:** up to 1 GB for the plugin's [Scene index](#the-scene-index), and some 30 MB in Ether's
+  database for each 1,000 Scenes Ether holds. The last 30 days are a few thousand. SQLite or PostgreSQL will do.
 - **A language model in Ether** (optional; **Integrations › Language model**). It works out misspelt search
   words and picks unclear files in Packs. A reasoning model works, but takes a few seconds to answer.
 
@@ -60,14 +58,14 @@ so it does not update 1.0. Remove 1.0 before you install it: while both are on, 
 - every Viewer's Watch history, Favourites, ratings, saved filters and playlist entries for these Scenes;
 - the details you gave Local Scenes, and the list of Ignored files;
 - the Scenes library's Rules and its choice of apps;
-- the Catalogue, which is built again.
+- the Catalogue, which fills again.
 
 **You keep** your video files, and Ether's own sources, Viewers and other libraries.
 
 ## Setup
 
-Set-up takes about fifteen minutes. The import then runs by itself, for minutes or hours depending on what
-you choose.
+Set-up takes about fifteen minutes. The [Scene index](#the-scene-index) then fills by itself, and you can browse
+and search meanwhile.
 
 When you install the plugin, press **Run setup**. To come back later, open the plugin on Ether's
 **Plugins** page. Its **Overview** tab has **Continue setup** (**Plugin setup** once every step is done):
@@ -79,37 +77,26 @@ Paste your StashDB **API key** (from your StashDB account page), your ThePornDB 
 page of your ThePornDB account), or both. Press **Check the keys**. The step says what each source answered.
 
 This step is required: Ether hides the plugin's Scenes until it is done. You can change either key later on
-its card on Ether's **Integrations** page.
+its card on Ether's **Integrations** page. Once a key is saved, the [Scene index](#the-scene-index) begins to fill.
 
 ### 2. Choose what to import
 
-**With StashDB, choose StashDB's Scope.** Nothing is built from StashDB until you do.
+Lists and searches find every Scene, whatever you choose for the days here. The days say which Scenes are also brought
+into Ether ahead: the newest 30 days of each source, unless you change it. Those show at once, are
+[Prepared ahead](upkeep.md#prepared-ahead), and can show [in Vela](#watching-in-vela).
 
-| Scope | What is imported | Time to build |
-|---|---|---|
-| **The whole of StashDB** | About 1.1 million Scenes. Nothing is looked up, and nothing leaves. | Hours |
-| **From a year on** | Every Scene from the year you set (2020 as installed). | Up to hours, by the year |
-| **Last N days** | The newest Scenes: 30 days, unless you change it. | Minutes |
+The other choices narrow both sources, in lists too: genders, ages, Tags and Studios to leave out, and length. Each
+is explained under [Settings](#settings). You can change them later.
 
-On the last two, older Scenes are not out of reach. A search in StashFlow, or a Studio's, Performer's or
-Tag's page, [looks them up](upkeep.md#looking-scenes-up) in a few seconds. A new Release from your indexers brings its Scene too.
+### 3. Import the newest Scenes
 
-**With ThePornDB,** the newest Scenes are imported: 30 days, unless you change it.
+Press **Start importing**.
 
-The other choices narrow both sources: genders, ages, Tags and Studios to leave out, and length. Each is
-explained under [Settings](#settings). Set them now if you can. After the first build, changing them checks
-every StashDB Scene again.
+- **From StashDB,** the first Scenes show within a minute, and 30 days take some minutes.
+- **From ThePornDB,** 30 days take 2 to 4 hours, because ThePornDB is asked only once every 3 seconds. They start with
+  the token, before you press. With both keys, StashDB's come first.
 
-### 3. Build the Catalogue
-
-Press **Build the Catalogue**.
-
-- **With StashDB,** the build starts within 15 minutes. The newest Scenes come first, and the whole of
-  StashDB can be browsed within the first hour.
-- **With ThePornDB alone,** the first Scenes show within a minute. The 30 days take 2 to 4 hours, because
-  ThePornDB is asked only once every 3 seconds.
-
-It carries on when you close the drawer, so go on with the next steps. After the build, the Catalogue syncs
+It carries on when you close the drawer, so go on with the next steps. After the import, the plugin syncs
 every hour.
 
 ### 4. Set up sources
@@ -149,10 +136,27 @@ Release is found. In Vela, the step finishes once you pause the Scene or it ends
 
 ### Adding the second source later
 
-- **StashDB, added to ThePornDB:** save the key, open **Plugin setup**, choose StashDB's Scope, press **Save
-  and continue**, then **Build the Catalogue**. Saving the key alone imports nothing. ThePornDB Scenes that
-  are surely StashDB's too are then [Merged](upkeep.md#merging-a-scene-both-sources-hold).
+- **StashDB, added to ThePornDB:** save the key. Lists fill with its Scenes by themselves. To import its newest days
+  too, open **Plugin setup** and press **Start importing**. ThePornDB Scenes that are surely StashDB's too are then
+  [Merged](upkeep.md#merging-a-scene-both-sources-hold).
 - **ThePornDB, added to StashDB:** save the token. Its Scenes come in by themselves.
+
+## The Scene index
+
+The plugin keeps a small record of every Scene, and lists, searches, filters, sorts and counts are answered from it. It
+fills by itself in the background once a key is saved, the newest Scenes first:
+
+| Source | What it holds | How long it takes |
+|---|---|---|
+| **StashDB** | Every Scene | A few hours |
+| **ThePornDB** | Every studio's Scenes, but not [creator sites'](upkeep.md#creator-sites), JAV titles or movies | About four days, once StashDB's is done |
+
+**While it fills, everything works.** Lists show the Scenes Ether has and those read so far, so they and their counts
+grow. A search, or a Studio's, Performer's or Tag's page, also asks the source for what is missing, which can take a few
+seconds, and what it finds stays.
+
+The **Status** page says how far each source is. After that, the hourly sync keeps StashDB's part up to date, and
+ThePornDB's changes are read once a day.
 
 ## The plugin's pages
 
@@ -210,8 +214,8 @@ Scenes. A resume point saved in StashFlow is offered, and the O-count is kept.
 What differs from StashFlow:
 
 - Kodi keeps its own resume points and play counts, and does not send them back.
-- The Performers, Studios and Tags screens show only StashDB's first 200 by name. With the whole of StashDB,
-  they leave out those with no Scenes here. With ThePornDB alone they show its first 50. A saved filter, or
+- The Performers, Studios and Tags screens show only StashDB's first 200 by name, less those with no Scenes. With
+  ThePornDB alone they show its first 50. A saved filter, or
   StashFlow, reaches the others.
 - Kodi's search does not read names and ages as [StashFlow's does](#searching).
 - There are no markers and no Tag images. A Local Scene with an image beside its video shows a card with its
@@ -239,11 +243,11 @@ whether it is a JAV title or a movie, in Vela 0.3.0 and later.
 
 What StashFlow does and Vela does not:
 
-- **Vela shows only what the Catalogue holds.** It looks nothing up on StashDB or ThePornDB. Look a Scene up
-  in StashFlow, and Vela has it too.
+- **Vela shows only the Scenes Ether holds:** the newest days, and what StashFlow or Kodi has shown. Find a Scene in
+  StashFlow, and Vela has it too.
 - **It has no Groups, saved filters or O-count,** and does not read a search as StashFlow's is read.
-- **A star, rating or playlist made only in Vela does not keep a Scene.** One outside the Scope can leave,
-  and lose them. A Scene you play is kept. See [Untouched Scenes leave](#untouched-scenes-leave).
+- **A star, rating or playlist made only in Vela does not keep a Scene.** One from before the days to import can
+  leave, and lose them. A Scene you play is kept. See [Untouched Scenes leave](#untouched-scenes-leave).
 
 Known limits in Ether's own code:
 
@@ -316,22 +320,20 @@ and male; trans woman and trans man; intersex and non-binary; and their plurals.
 StashFlow's filters work when the Catalogue can answer them. One it cannot answer is refused with a message
 that names it, and is never silently ignored.
 
-Once the plugin's index of StashDB is built, a list covers every StashDB Scene that What to import keeps,
-whether or not Ether has it yet, and every ThePornDB Scene the index has. Until then it covers the Scenes Ether has
-and those it looks up. With ThePornDB alone there is nothing to wait for.
+A list covers every Scene of the [Scene index](#the-scene-index) that What to import keeps, whether or not Ether has it
+yet.
 
 - **The count is of the whole list,** and stays the same while you scroll. What arrives meanwhile shows when you
   open the list again. A Rule can hide Scenes that are still counted.
 - **A page fetches the Scenes it shows** from StashDB and ThePornDB, so it is slower the first time. While you scroll,
   Background work fetches the next page ahead.
-- **ThePornDB is also asked for what the index lacks:** any Scene until its index is built, and creator sites' Scenes
+- **A source is also asked for what the index lacks:** any Scene while it fills, and ThePornDB's creator sites' Scenes
   after that. A full page does not wait for it: what it finds shows when you open the list again. A page that is not
   full waits.
 - **When you remove a source's key,** lists keep only the Scenes of it that Ether has. Save it again for the rest.
 - **When a source is slow or down,** a list shows the Scenes Ether has. Scrolling on, StashFlow may say that the
   page was not found yet: scroll again later. The Scenes left out come first once it answers.
 - **Changing What to import** shows at once. A Scene you played or rated, or have a file of, stays listed.
-- **Only what Ether has** is listed for Organized, the Groups, your own files, Trending, and filters by a long history.
 
 ### Filtering Scenes
 
@@ -346,21 +348,14 @@ and those it looks up. With ThePornDB alone there is nothing to wait for.
 - **A Performer filter on Scenes** can use age, hair or eye colour, ethnicity, country or breast type. An
   unknown age does not keep a Scene out here. Each choice is matched on its own: "blonde, brown eyes" also
   finds a blonde with blue eyes beside a brunette with brown eyes.
-- **A very long history** can make a list too slow for the app to wait for. The message then says to narrow it.
 
 ### Sorting Scenes
 
 - **Performer count** and **Tag count** sort both ways. A Scene with no Tags counts as 0.
 - **Performer age** goes by the youngest Featured Performer, or by the oldest when reversed. Scenes with no
   known age come last.
-- Beside an age in the search or filter, those three list newest first instead.
-- **Random** holds every Scene of the list once: with no filter, with a filter that keeps at least one Scene
-  in fifty, and in any list of up to 3,000 Scenes. A longer list from a narrower filter holds about 3,000,
-  drawn from all its dates. A longer word search holds the first 1,000, as does a narrow list by age. Scenes
-  that arrive while you scroll come at the end, and none of the last 20,000 you were shown comes up again. A list still being looked
-  up as you scroll holds every Scene once whatever its length.
-- **File size, bitrate, frame rate, resolution, path** and the like list by release date. So does **Date
-  added**, on a list of more than about 250 Scenes filtered by your history.
+- **Random** holds every Scene of the list once. Scenes that arrive while you scroll come at the end.
+- **File size, bitrate, frame rate, resolution, path** and the like list by release date.
 
 ### Performers, Studios and Tags
 
@@ -373,18 +368,18 @@ These lists are read live from the source, so they need it to be reachable.
   newest star first, or best rated first under a rating filter. A search or another filter then reads only the
   first 500.
 - **Your rating** lists those you rated first, then the rest in the usual order.
-- **The number of Scenes** on a row is what its page lists, once the plugin's index of Scenes is built: every
-  Scene What to import keeps, and those you played, rated or have a file of. A Studio's has its sub-studios'.
-  Scenes a Rule hides are still counted. Until then, it is of the Scenes Ether has.
-- **Sorting by number of Scenes** then takes any number of rows, with a search or filter too. The order is made
+- **The number of Scenes** on a row is what its page lists: every Scene in the [Scene index](#the-scene-index) that What
+  to import keeps, and those you played, rated or have a file of. A Studio's has its sub-studios'. Scenes a Rule hides
+  are still counted.
+- **Sorting by number of Scenes** takes any number of rows, with a search or filter too. The order is made
   again each hour while someone uses it, so a row can stand a place or two from where its number puts it. A filter
   of Performers by Studio works for up to 2,000 of them.
 - **With ThePornDB alone,** a filter by number of Scenes lists the most Scenes first, whatever the sort. A Studio
   ThePornDB does not name in time is missing until you open the list again.
 - **"This page took too long to find"** means few rows fit among many, or that StashDB or ThePornDB has not
   answered in time. It is not the end of the list: scroll or try again, and it goes on from there.
-- **A Performer or Tag with no Scene to list** is left out once the index is built. Until then, on StashDB's smaller
-  Scopes, it is listed even when none of its Scenes is held yet, and opening it looks them up.
+- **A Performer or Tag with no Scene to list** is left out. While the index still fills with StashDB's Scenes, it is
+  listed all the same, and opening it asks StashDB for its Scenes.
 - **With both sources,** a search for a Performer's name also asks ThePornDB, and lists those only it has
   after StashDB's. ThePornDB's own Tags are listed under **Favourites only**.
 - **A Tag that has been renamed** still opens from a Scene that carries the old name. If no source has the Tag
@@ -392,18 +387,16 @@ These lists are read live from the source, so they need it to be reachable.
 
 **With ThePornDB alone:**
 
-- Performers with the most Scenes here come first, up to 600, then ThePornDB's others in its own order. Name,
-  date added, date changed and random work too. Another sort is refused.
-- Studios and Tags stay in ThePornDB's order.
+- Performers list those with Scenes here, the most first. Name, date added, date changed and random work too. Another
+  sort is refused.
+- Studios and Tags are in ThePornDB's order, unless you sort by number of Scenes.
 - A search matches names only, and other filters are refused.
-- Counts show 0, except for the Performers counted here.
 - While ThePornDB is busy, a page can come back empty. Look again shortly.
 
 ## Favourites, saved filters and Groups
 
 **Favourites.** Star a Performer or Studio, and their new Scenes are Prepared ahead, and their Packs are read
-ahead. Unless you import the whole of StashDB, their whole history is imported too, over the next minutes or
-hours. A starred parent Studio does not star its sub-studios.
+ahead. Their whole history is imported too, over the next minutes or hours. A starred parent Studio does not star its sub-studios.
 
 **Saved filters.** Use StashFlow's own **Save filter**. New Scenes that a saved filter would list are Prepared
 ahead. A Viewer keeps up to 200, each with a name of at most 100 characters and at most 8 KB in size, which is
@@ -466,12 +459,10 @@ source's sync and keep its Scenes. **Delete** removes the key.
 
 | Setting | As installed | What it does |
 |---|---|---|
-| **StashDB's Scope** | None | The whole of StashDB, From a year on, or Last N days. See [Choose what to import](#2-choose-what-to-import). |
-| **Released from (year)** | 2020 | For From a year on, from 1900 to 2100. |
-| **StashDB's days to import** | 30 | For Last N days, up to 365. 0 imports none. |
+| **StashDB's days to import** | 30 | The newest days, up to 365. 0 imports none. |
 
-A smaller Scope later removes the untouched Scenes it leaves out, [a little each day](upkeep.md#a-smaller-scope).
-A wider one walks StashDB again.
+With more days, the older Scenes are imported at the next sync. With fewer, those left out leave like any other
+[untouched Scene](#untouched-scenes-leave).
 
 ### ThePornDB
 
@@ -487,7 +478,7 @@ More days mean more waiting: a day is 80 to 150 requests, 3 seconds apart, and o
 
 ### What to import
 
-These apply to both sources. A Scene left out is not stored.
+These apply to both sources, in lists and in what is imported.
 
 | Setting | As installed | What it does |
 |---|---|---|
@@ -502,7 +493,7 @@ These apply to both sources. A Scene left out is not stored.
 **Some Performers have no ThePornDB profile of their own,** only a name and a gender given with the Scene. They count
 by that gender. Their age stays unknown, so an app's age filter leaves their Scenes out.
 
-Changing these after the first build checks every StashDB Scene again. What that removes and brings in is under
+Changing these shows in lists at once. What that does to the Scenes Ether holds is under
 [Changing what to import](upkeep.md#changing-what-to-import).
 
 ### Playing Scenes
@@ -529,11 +520,10 @@ Changing these after the first build checks every StashDB Scene again. What that
 
 ## Untouched Scenes leave
 
-A Scene from outside its source's Scope does not stay for good. Once a day, the plugin removes those that
+Ether holds a Scene from before the days to import only while someone wants it. Once a day, the plugin removes those that
 nobody touched, and that nobody looked up or opened for the days in **Keep untouched Scenes for (days)**. A Scene a
-new Release brought is counted from that day. An
-imported recent Scene is counted from its date. A removed Scene comes back when a search or page next reaches
-it.
+new Release brought is counted from that day. An imported recent Scene is counted from its date. A removed Scene is still
+in StashFlow's and Kodi's lists, and comes back when one shows it.
 
 **These always stay:**
 
@@ -541,15 +531,12 @@ it.
 - a Scene rated, starred or put in a playlist in StashFlow or Kodi;
 - a Scene with a Local file, or with a file in a Favourite's Pack;
 - a Scene of a Favourite Studio (its sub-studios too) or Performer;
-- a Scene in StashDB's Scope;
 - a Local Scene.
 
 > **Stars, ratings and playlists made only in Ether's own apps are not seen.** This means Vela, Plex, Jellyfin
 > and the like. A Scene kept only by them can be removed, and they are lost for good. It matters only if you
 > show the Scenes library in those apps. For a Viewer who also uses StashFlow or Kodi, they are read when that
 > app is used.
-
-With the whole of StashDB and no ThePornDB Scenes, nothing leaves.
 
 ## Rules
 
@@ -595,8 +582,7 @@ Until set-up is finished, it leads with a checklist of six steps (Add your own f
 
 - **One line,** such as "Working: 4,321 of 12,345 Scenes Available, synced 12 minutes ago."
 - **Needs attention,** only when something needs you, with a link to where you put it right.
-- **Catalogue:** Scenes in Ether, the last and next sync, how far the [Scene index](upkeep.md#background-work) is, StashDB's
-  Scope, ThePornDB's figures, and what has left and is due to leave. **Sync now** asks for a sync.
+- **Catalogue:** Scenes in Ether, the last and next sync, how far the [Scene index](#the-scene-index) is, ThePornDB's figures, and what has left and is due to leave. **Sync now** asks for a sync.
 - **Playing:** Scenes Available, how many wait to be prepared ahead, how many were today, and the daily limit.
 - **Background work:** each kind of work, what it does and when it last ran. **Run now** runs it next. See
   [Background work](upkeep.md#background-work).
@@ -639,7 +625,8 @@ fix.
 | Every request fails, or the reply is "invalid" | Check that the Stash URL ends in `/stash`, and that the authentication is **Bearer Token**. |
 | Scenes browse but nothing plays | Ether needs a working indexer, and a debrid service or Usenet provider. |
 | Play says the indexers could not be searched | Each failed, or Ether paused it. Check them in Ether's **Sources**. A Play two minutes later searches again. |
-| Nothing is built | Choose StashDB's Scope, then press **Build the Catalogue** in **Plugin setup**. |
+| StashDB's newest Scenes are not imported | Press **Start importing** in **Plugin setup**. |
+| Lists lack older Scenes | The Scene index is still filling. **Status** says how far it is. |
 | A key was rejected | Correct it on Ether's **Integrations** page. |
 | "StashDB's key was removed" | Save it again. Until then ThePornDB adds [very little](upkeep.md#when-stashdbs-key-is-removed). |
 | A sync failed | Nothing: it is tried again within the hour. The whole error is on **Diagnostics**. |

@@ -22,8 +22,8 @@ It hosts and ships no content.
 
 ## Features
 
-- **A Catalogue you size yourself.** Import the whole of StashDB, or only recent Scenes. A search, or
-  a Studio's, Performer's or Tag's page, looks up the rest.
+- **Every Scene, in a small space.** Lists and searches cover all of StashDB and ThePornDB's studios, from a
+  compact index. Ether holds only the newest Scenes, and those someone looks at.
 - **Search that reads names.** Type a Performer, a Tag, a Studio, an age or a year, in any mix.
 - **The right Scene.** A Release plays only when its name Matches the Scene. If one fails, the next is
   tried. The Scene's file is found inside Packs too.
@@ -40,7 +40,7 @@ It hosts and ships no content.
 | A Catalogue source | A [StashDB](https://stashdb.org) API key (StashDB is invite-only), a [ThePornDB](https://theporndb.net) API token (a free account), or both. |
 | Sources in Ether | An indexer that covers adult releases, and a debrid service or a Usenet provider. Without them Scenes browse but only your own files play. |
 | An app | [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) for Android, iOS or desktop (tested with 1.48.0), [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash) (tested with 0.0.10 in Kodi 21), or Vela (tested with 0.2.25). |
-| Database | PostgreSQL is recommended for the whole of StashDB: about a million Scenes, some 40 GB. |
+| Disk space | About 1 GB for the index of both sources, and some 30 MB for each 1,000 Scenes Ether holds. |
 
 ## Install
 

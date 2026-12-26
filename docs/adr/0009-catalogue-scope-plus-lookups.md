@@ -1,5 +1,5 @@
 ---
-status: accepted (2026-12-19, feature theporndb-catalogue, spec docs/stashdb-scopes); amends ADR-0003 (the whole of StashDB becomes one Scope of three) and ADR-0008 (ThePornDB's imports roll off when untouched)
+status: accepted (2026-12-19, feature theporndb-catalogue, spec docs/stashdb-scopes); amended by ADR-0010 (no Scope is chosen; lists come from the Scene index); amends ADR-0003 (the whole of StashDB becomes one Scope of three) and ADR-0008 (ThePornDB's imports roll off when untouched)
 ---
 
 # The Catalogue is a Scope plus Scenes looked up, for both Catalogue sources
