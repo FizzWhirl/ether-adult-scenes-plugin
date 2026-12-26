@@ -2,7 +2,8 @@
 
 import { readTrending } from "../catalogue/trending.ts";
 import type { Host } from "../host.ts";
-import { nameLookup, searchReader } from "../stash/directory.ts";
+import { searchReader } from "../stash/name-reader.ts";
+import { nameLookup } from "../stash/known-names.ts";
 import { namesListed } from "../stash/scene-orders.ts";
 import { sceneQuery, type NameLookup, type ScenePlan } from "../stash/scenes.ts";
 import type { StashDB } from "../stashdb/client.ts";

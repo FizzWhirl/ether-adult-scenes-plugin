@@ -20,13 +20,12 @@
 // (date with Studio or title), so a wrong pick is most often a Same-day Scene in the same Pack.
 
 import type { Host, KindItemInput } from "../host.ts";
-import { MAX_PACK_FILES_TRIED } from "./verdict.ts";
+import { MAX_PACK_FILES_TRIED, applyVerdict, WRONG_LENGTH } from "./verdict.ts";
 import { writeReleases } from "./availability.ts";
 import { lengthTolerance, toSource } from "./resolve.ts";
 import { debridTorrent, factsFromItem, sameFile, sceneSeconds, type Candidate } from "./search.ts";
 import { playsNow } from "./readiness.ts";
 import { ReleaseStore, type SceneReleases } from "./store.ts";
-import { applyVerdict, WRONG_LENGTH } from "./verdict.ts";
 
 type LengthVerdict = "fits" | "wrong" | "unknown";
 

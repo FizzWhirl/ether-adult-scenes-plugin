@@ -39,7 +39,7 @@
 // | `stash/places/<hex>` (16) | Where the pages of a list with rows left out start in its source, kept a day (`stash/list-places.ts`) | 4 lists a key, 4 bytes or so a batch read |
 // | `stash/scene-orders` | Which lists are kept in order of their number of Scenes, each a blob in Ether's cache (`stash/kept-order.ts`) | at most 18, ~100 bytes and 80 a blob of 20,000 rows each |
 // | `stash/scene-orders-next` | The order Background work is making, and the blobs of its shares (`stash/scene-orders.ts`) | under 5 KB, deleted when it is made |
-// | `stash/sizes` | How many Performers, Studios and Tags StashDB has, for the home counts, asked once a day (`stash/directory.ts` `keptSizes`) | under 100 bytes |
+// | `stash/sizes` | How many Performers, Studios and Tags StashDB has, for the home counts, asked once a day (`stash/stats.ts` `keptSizes`) | under 100 bytes |
 // | `theporndb/lists/<n>` (16) | ThePornDB's answers to StashFlow's Studios, Performers and Tags with ThePornDB alone, kept 10 minutes (`stash/theporndb-directory.ts`) | at most 6 answers a key (~8 KB each, a page's rows) |
 // | `lookups/ask/<source>/<search, studio or performer>/<id or hash>` | A Viewer's ask of a Catalogue source and how far it is fetched (`lookups/lookups.ts`; StashDB's `stashdb/lookups.ts`, ThePornDB's `theporndb/on-demand.ts`) | ~200 bytes each; one per distinct search, Studio or Performer looked up, forgotten a week after it is fetched; at most 1,000 (`MAX_ASKS`), the oldest done ask forgotten first |
 // | `lookups/found/<hash>` | The ids and release days of what StashDB finds for a search, newest first, beside its ask (`stashdb/found.ts`) | ~55 bytes a Scene, at most 1,000 (~55 KB); one a search asked within a day, forgotten by Background work after that |

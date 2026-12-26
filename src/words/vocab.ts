@@ -19,7 +19,7 @@ import type { Host } from "../host.ts";
 import { COUNTRIES } from "../catalogue/countries.ts";
 import { indexCounts } from "../stash/index-counts.ts";
 import { namesListed } from "../stash/scene-orders.ts";
-import type { NameReader } from "../stash/directory.ts";
+import type { NameReader } from "../stash/name-reader.ts";
 import { fold, LOOK_WORDS, type Phrase } from "../stash/understand.ts";
 
 /** Candidate names by kind. Every list is names a Scene here has. */

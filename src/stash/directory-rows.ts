@@ -1,0 +1,204 @@
+// StashDB's Performers, Studios and Tags as the rows Stash answers, and which of their pictures an app can draw.
+
+import { stashImageId } from "../catalogue/item.ts";
+import type { Host } from "../host.ts";
+import type { StashDB, StashPerformer, StashStudio, StashTag } from "../stashdb/client.ts";
+import { logoState } from "./images.ts";
+import { imageLink, logoLink } from "./stash-scene.ts";
+import { instanceMemory } from "../instance-memory.ts";
+
+/** The first image Flutter can draw: StashDB marks SVGs (most Studio logos) with width -1. */
+function rasterImage(images: { url: string; width: number }[] | undefined): string | undefined {
+  return stashImageId(images?.find((i) => i.width !== -1)?.url);
+}
+
+type StudioImages = { id: string; images: { url: string; width: number }[] };
+
+/** A Studio's SVG logo id, when StashDB has no raster image for it. */
+const svgOnly = (s: StudioImages) => (rasterImage(s.images) ? undefined : stashImageId(s.images?.find((i) => i.width === -1)?.url));
+
+/**
+ * Logos not yet converted that one answer links, at most. Each costs one adapter call on first
+ * view (an SVG download of up to 5 s, then Ether's rasteriser, bounded at 2 s), and StashFlow asks
+ * for a whole grid at once: a list of 25 Studios has about three, but a network's page can list
+ * dozens of sub-studios. The rest show no logo until a later answer links them; converted ones
+ * are always linked.
+ */
+export const NEW_LOGOS_PER_ANSWER = 6;
+
+/** Which Studios' SVG logos this answer links: converted ones, and a few new ones (see above). */
+type LogoChoice = (s: StudioImages) => boolean;
+
+export async function chooseLogos(host: Host, studios: StudioImages[]): Promise<LogoChoice> {
+  const linked = new Set<string>();
+  let fresh = 0;
+  for (const s of studios) {
+    const svg = svgOnly(s);
+    if (!svg || linked.has(svg)) continue;
+    const state = await logoState(host, svg);
+    if (state === "ready" || (state === "unknown" && fresh++ < NEW_LOGOS_PER_ANSWER)) linked.add(svg);
+  }
+  return (s) => linked.has(svgOnly(s) ?? "");
+}
+
+/** Every Studio an answer shows: each one, its parent and its sub-studios. */
+export const withRelatives = (list: StashStudio[]): StudioImages[] =>
+  list.flatMap((s) => [s, ...(s.parent ? [s.parent] : []), ...(s.sub_studios?.studios ?? [])]);
+
+/** `HAIR_COLOR` enum values as Stash's free text: "Blonde", "Middle eastern". */
+const words = (v: string | null | undefined) => (v ? v.charAt(0) + v.slice(1).toLowerCase().replace(/_/g, " ") : null);
+
+const BREASTS: Record<string, string> = { NATURAL: "Natural", FAKE: "Augmented" };
+
+/** "34C-24-34", as Stash shows measurements; null when StashDB has none. */
+function measurements(p: StashPerformer): string | null {
+  const bust = p.band_size || p.cup_size ? `${p.band_size ?? ""}${p.cup_size ?? ""}` : "";
+  const parts = [bust, p.waist_size ?? "", p.hip_size ?? ""].map(String);
+  return parts.some((x) => x !== "") ? parts.join("-") : null;
+}
+
+const mods = (list: StashPerformer["tattoos"]) =>
+  list && list.length > 0 ? list.map((m) => (m.description ? `${m.location}: ${m.description}` : m.location)).join("; ") : null;
+
+/** "Studios: Brazzers (42), Vixen (12)", most Scenes first; null when StashDB lists none. */
+export function studiosText(studios: StashPerformer["studios"]): string | null {
+  if (!studios || studios.length === 0) return null;
+  const list = [...studios].sort((a, b) => b.scene_count - a.scene_count || a.studio.name.localeCompare(b.studio.name));
+  return `Studios: ${list.map((s) => `${s.studio.name} (${s.scene_count})`).join(", ")}`;
+}
+
+export function toStashPerformer(p: StashPerformer, sceneCount: number, favorite = false, rating: number | null = null) {
+  return {
+    __typename: "Performer",
+    id: p.id,
+    name: p.name,
+    // StashDB's own times: Stash has these as `Time!`, and StashFlow fails on a null one.
+    created_at: p.created ?? p.updated ?? null,
+    updated_at: p.updated ?? p.created ?? null,
+    disambiguation: p.disambiguation,
+    alias_list: p.aliases,
+    gender: p.gender,
+    birthdate: p.birth_date,
+    death_date: p.death_date,
+    country: p.country,
+    ethnicity: words(p.ethnicity),
+    eye_color: words(p.eye_color),
+    hair_color: words(p.hair_color),
+    height_cm: p.height,
+    weight: null,
+    measurements: measurements(p),
+    fake_tits: p.breast_type ? (BREASTS[p.breast_type] ?? null) : null,
+    penis_length: null,
+    circumcised: null,
+    // Stash keeps a date here; StashDB knows only the year.
+    career_start: p.career_start_year ? String(p.career_start_year) : null,
+    career_end: p.career_end_year ? String(p.career_end_year) : null,
+    tattoos: mods(p.tattoos),
+    piercings: mods(p.piercings),
+    // StashDB has no biography; a Performer's page shows the Studios they worked for here.
+    details: studiosText(p.studios),
+    url: p.urls[0]?.url ?? null,
+    urls: p.urls.map((u) => u.url),
+    image_path: imageLink("performer", p.id, rasterImage(p.images)),
+    favorite,
+    rating100: rating,
+    tags: [],
+    scene_count: sceneCount,
+    image_count: 0,
+    gallery_count: 0,
+    group_count: 0,
+  };
+}
+
+/**
+ * A Studio's logo: its first raster image, straight from StashDB; else, when `logos` chooses it,
+ * its SVG converted to PNG by Ether (`logoLink`); else none.
+ */
+function studioImage(s: StudioImages, logos: LogoChoice): string | null {
+  const raster = rasterImage(s.images);
+  if (raster) return imageLink("studio", s.id, raster);
+  const svg = svgOnly(s);
+  return svg && logos(s) ? logoLink(s.id, svg) : null;
+}
+
+/** A Studio's logo for Scene answers, remembered a day (null: StashDB has none to show). */
+const sceneLogosOf = instanceMemory(() => new Map<string, { at: number; path: string | null }>());
+const SCENE_LOGO_TTL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The logos of these Studios, for the Studio on a Scene's card and page (2026-11-23: StashFlow asks
+ * `studio.image_path` there and got none). Studios not seen in the last day are read from StashDB
+ * together (one host call), and an SVG-only logo is linked as on a Studio's page (`chooseLogos`).
+ * A Studio whose read fails is left without a logo and asked again next time.
+ */
+export async function studioLogos(host: Host, db: StashDB, ids: string[], now = Date.now()): Promise<Map<string, string | null>> {
+  const out = new Map<string, string | null>();
+  const sceneLogos = sceneLogosOf(host);
+  const ask = [...new Set(ids)].filter((id) => {
+    const kept = sceneLogos.get(id);
+    if (kept && now - kept.at < SCENE_LOGO_TTL_MS) {
+      out.set(id, kept.path);
+      return false;
+    }
+    return true;
+  });
+  if (ask.length === 0) return out;
+  // One small request for all of them.
+  const read: (StudioImages | null | undefined)[] = await db.studioImages(ask).catch(() => ask.map(() => undefined));
+  const studios = read.filter((s): s is StudioImages => !!s);
+  const logos = await chooseLogos(host, studios).catch(() => (() => false) as LogoChoice);
+  ask.forEach((id, i) => {
+    const s = read[i];
+    if (s === undefined) return;
+    const path = s ? studioImage(s, logos) : null;
+    sceneLogos.set(id, { at: now, path });
+    out.set(id, path);
+  });
+  if (sceneLogos.size > 5000) sceneLogos.clear();
+  return out;
+}
+
+const studioRef = (s: StudioImages & { name: string }, logos: LogoChoice) => ({
+  __typename: "Studio",
+  id: s.id,
+  name: s.name,
+  image_path: studioImage(s, logos),
+});
+
+export function toStashStudio(s: StashStudio, sceneCount: number, favorite = false, rating: number | null = null, logos: LogoChoice = () => true) {
+  return {
+    ...studioRef(s, logos),
+    created_at: s.created ?? s.updated ?? null,
+    updated_at: s.updated ?? s.created ?? null,
+    details: null,
+    url: s.urls[0]?.url ?? null,
+    urls: s.urls.map((u) => u.url),
+    aliases: s.aliases ?? [],
+    favorite,
+    rating100: rating,
+    scene_count: sceneCount,
+    performer_count: s.performers.count,
+    image_count: 0,
+    gallery_count: 0,
+    parent_studio: s.parent ? studioRef(s.parent, logos) : null,
+    child_studios: (s.sub_studios?.studios ?? []).map((c) => studioRef(c, logos)),
+  };
+}
+
+export function toStashTag(t: StashTag, sceneCount: number, favorite = false) {
+  return {
+    __typename: "Tag",
+    id: t.id,
+    name: t.name,
+    aliases: t.aliases ?? [],
+    description: t.description,
+    created_at: t.created ?? t.updated ?? null,
+    updated_at: t.updated ?? t.created ?? null,
+    image_path: null,
+    favorite,
+    scene_count: sceneCount,
+    performer_count: 0,
+    image_count: 0,
+    gallery_count: 0,
+  };
+}

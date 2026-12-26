@@ -18,10 +18,9 @@
 // which the GraphQL answer passes on. Measured (`scripts/measure-storage.ts`): about 130 bytes
 // per watched Scene, 39 per favourite, 42 per rating, about 420 per preset.
 
-import type { NameKind } from "../catalogue/kind.ts";
+import { KIND, type NameKind } from "../catalogue/kind.ts";
 import type { Host, KindItemState, KvService } from "../host.ts";
 import { utf8Length } from "../catalogue/item.ts";
-import { KIND } from "../catalogue/kind.ts";
 import { LOCAL_SCENE_PREFIX, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
 import { etherTouchedBy } from "../rolling-window/ether-touches.ts";

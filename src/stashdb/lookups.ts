@@ -18,8 +18,7 @@
 // Viewer's request could not: a search's pages as far as asked, a Studio's, Performer's or Tag's newest
 // `BACKGROUND_SCENES` in whole pages (3 of 100), one page a step. A fetched ask is asked again a day after.
 
-import type { CatalogueFilters } from "../catalogue/filters.ts";
-import { readFilters } from "../catalogue/filters.ts";
+import { readFilters, type CatalogueFilters } from "../catalogue/filters.ts";
 import { keepStashDbScenes } from "../catalogue/keep-stashdb.ts";
 import { stashDbToAsk } from "../catalogue/source-asked.ts";
 import { isStashDbId } from "../catalogue/scene-id.ts";

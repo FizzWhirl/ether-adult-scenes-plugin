@@ -39,8 +39,7 @@ import { readTrending } from "../catalogue/trending.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import { catalogueSources } from "../catalogue/sources.ts";
 import type { Host } from "../host.ts";
-import { PackRunStore } from "./prepare.ts";
-import { prepareCall } from "./prepare.ts";
+import { PackRunStore, prepareCall } from "./prepare.ts";
 import { checkLength } from "./length-check.ts";
 import { clipBytes, endJobRun } from "../job-reply.ts";
 import {

@@ -10,7 +10,8 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import type { StashDB, StashStudio } from "../src/stashdb/client.ts";
-import { findStudio, findStudios, NEW_LOGOS_PER_ANSWER, toStashStudio } from "../src/stash/directory.ts";
+import { findStudio, findStudios } from "../src/stash/directory.ts";
+import { NEW_LOGOS_PER_ANSWER, toStashStudio } from "../src/stash/directory-rows.ts";
 import { REFUSED } from "../src/stash/images.ts";
 import { forKodi } from "../src/stash/kodi.ts";
 import { IMAGE_TIMEOUT_MS, LIBRARY_KEY, stashRoute } from "../src/stash/routes.ts";

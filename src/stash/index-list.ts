@@ -44,7 +44,7 @@ import type { StashDB, StashScene } from "../stashdb/client.ts";
 import { readJSON } from "../storage.ts";
 import { noteLookedUp } from "../rolling-window/seen.ts";
 import { mergedInto } from "../theporndb/merged.ts";
-import { forgetLacks } from "./directory.ts";
+import { forgetLacks } from "./name-reader.ts";
 import { hasLocalScenes } from "./groups.ts";
 import { PageNotFoundYet } from "./list-places.ts";
 import { bothOf } from "./query-both.ts";

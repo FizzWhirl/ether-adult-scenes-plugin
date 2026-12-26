@@ -1,7 +1,7 @@
 // The Stash adapter's first slice: connection, Scene lists and details, streams and images, on
 // the memory host with a few recorded Scenes in the Scene index.
 
-import type { DirectoryQuery } from "../src/stashdb/client.ts";
+import { STASHDB_URL, type DirectoryQuery, type StashScene } from "../src/stashdb/client.ts";
 import { SVG_CLEANER_VERSION } from "../src/stash/svg-clean.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -15,12 +15,11 @@ import { handle, withoutBodyWhenBlob } from "../src/plugin.ts";
 import { dateRanges, passes, rangesOf } from "../src/stash/criteria.ts";
 import { sceneQuery, type NameLookup } from "../src/stash/scenes.ts";
 import type { Watched } from "../src/stash/viewer-state.ts";
-import { toStashStudio } from "../src/stash/directory.ts";
+import { toStashStudio } from "../src/stash/directory-rows.ts";
 import { answer, operationOf, STASH_VERSION } from "../src/stash/graphql.ts";
 import { DocumentError, fillSelection, operationIn, readDocument, type Selection } from "../src/stash/selection.ts";
 import { ABSTRACT_TYPES, ENUM_TYPES, OBJECT_TYPES } from "../src/stash/schema.generated.ts";
 import { LIBRARY_KEY, stashRoute } from "../src/stash/routes.ts";
-import { STASHDB_URL, type StashScene } from "../src/stashdb/client.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { indexItems, ordersMade } from "../src/testing/work.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
@@ -193,7 +192,7 @@ describe("one Scene", () => {
 
 describe("a Performer's Studios", () => {
   it("read as the page's details, most Scenes first", async () => {
-    const { studiosText } = await import("../src/stash/directory.ts");
+    const { studiosText } = await import("../src/stash/directory-rows.ts");
     assert.equal(studiosText([{ studio: { id: "a", name: "Vixen" }, scene_count: 12 }, { studio: { id: "b", name: "Brazzers" }, scene_count: 42 }]), "Studios: Brazzers (42), Vixen (12)");
     assert.equal(studiosText([]), null);
     assert.equal(studiosText(undefined), null);

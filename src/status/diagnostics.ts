@@ -33,12 +33,11 @@ import { ModelLedger, SEARCH_CALLER, WORDS_CALLER } from "../model-ledger.ts";
 import { plural } from "../actions.ts";
 import { TRIED_KEY, TRIED_TTL_MS } from "../words/inline.ts";
 import { CLEAR_WORDS_ACTION, readLearnedEntries, readMisses, type LastRun } from "../words/learned.ts";
-import { fullness, kvUsage, NEAR_FULL, RELEASE_BUCKET_BYTES } from "../storage.ts";
+import { fullness, kvUsage, NEAR_FULL, RELEASE_BUCKET_BYTES, readJSON } from "../storage.ts";
 import { FEED_STATE_KEY, type FeedState } from "../playback/feed.ts";
 import { DAILY_BUDGET_HINT, packChecksOutlook, type PackChecksOutlook } from "../playback/pack-checks.ts";
 import { startsNow } from "../playback/store.ts";
 import { localScanCountRows } from "../local/page.ts";
-import { readJSON } from "../storage.ts";
 import { button, kib, mib, otherPages, PAGES_PANEL, pct, row, table, when, whenIso, type PageRow, type Row } from "./view.ts";
 
 export const DIAGNOSTICS_PAGE = "/ether/view/diagnostics";

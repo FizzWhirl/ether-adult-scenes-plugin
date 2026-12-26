@@ -10,7 +10,7 @@ import { sceneToItem } from "../src/catalogue/item.ts";
 import type { KindItemInput } from "../src/host.ts";
 import { releaseLabel, releaseToken, sourceIdOf, tokenOfSource } from "../src/playback/choice.ts";
 import { CHOSEN_GONE, PREPARE_JOB, resolve, RESOLUTION_MEMORY_MS, toSource } from "../src/playback/resolve.ts";
-import { type PrepareStep } from "../src/playback/prepare.ts";
+import type { PrepareStep } from "../src/playback/prepare.ts";
 import { prepare } from "../src/testing/job-clock.ts";
 import { PutAside } from "../src/playback/put-aside.ts";
 import { MAX_RELEASES, releaseKey, type Candidate } from "../src/playback/search.ts";

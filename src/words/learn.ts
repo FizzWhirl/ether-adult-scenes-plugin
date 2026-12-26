@@ -51,7 +51,7 @@
 import { plural } from "../actions.ts";
 import { countsSentence, endJobRun, NOTHING_NEW } from "../job-reply.ts";
 import type { Host } from "../host.ts";
-import { nameReader, type NameReader } from "../stash/directory.ts";
+import { nameReader, type NameReader } from "../stash/name-reader.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import { fold, type Meaning } from "../stash/understand.ts";
 import { askModel, failureText, hasModel, type ModelFailure } from "./model.ts";

@@ -41,7 +41,7 @@
 import type { Host } from "../host.ts";
 import { ModelLedger, SEARCH_CALLER } from "../model-ledger.ts";
 import { utf8Encode } from "../sources/bytes.ts";
-import { nameReader, rereadLearned } from "../stash/directory.ts";
+import { nameReader, rereadLearned } from "../stash/name-reader.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import { keepAnswers, learnQuestion, readAnswers } from "./learn.ts";
 import { toAsk, type Miss } from "./learned.ts";

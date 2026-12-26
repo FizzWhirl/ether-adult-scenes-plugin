@@ -16,7 +16,7 @@
 // - **A Tag found only through an alias whose every word is a Tag itself is split** into those
 //   Tags: StashDB lists "Lesbian Threesome" as an alias of "Threesome (Lesbian)", and the owner
 //   asked for Lesbian AND Threesome (on StashDB that is 23 of Riley Reid's Scenes, against 7).
-// - **Only names the Scene index has a Scene for count** (`searchReader` in `directory.ts`): a name with none stays a word, so an obscure Performer named like a common
+// - **Only names the Scene index has a Scene for count** (`name-reader.ts`): a name with none stays a word, so an obscure Performer named like a common
 //   word does not empty the search. A Studio counts as its own name or, for a network such as
 //   Brazzers, as the `network` its sub-studios' Scenes carry; `scenes.ts` then asks for the
 //   network's own Scenes too.
@@ -1122,7 +1122,7 @@ function keep<T>(cache: Map<string, Remembered<T>>, max: number, key: string, va
 }
 
 /**
- * Answers kept where every instance reads them (`directory.ts`, in KV): a search's phrases, as one
+ * Answers kept where every instance reads them (`name-reader.ts`, in KV): a search's phrases, as one
  * entry. `read` gives every phrase's answer (null: StashDB found nothing) or null when the entry
  * is missing or stale; `write` keeps them.
  */

@@ -35,13 +35,12 @@
 // (timeout, `invalid_output` twice, unreadable, rate limit) is not an answer and is not remembered.
 
 import { fnv1a } from "../fnv.ts";
-import { PACK_WINDOW_MS } from "./pack-leads.ts";
+import { PACK_WINDOW_MS, filesLeft, withFile, type PackLead, type PackTieBreaker } from "./pack-leads.ts";
 import type { Host, ReleaseFile } from "../host.ts";
 import type { SceneFacts } from "../matching/rule-f.ts";
 import { askTiebreak, checkPick, shortlist, TIEBREAK_MAX_FILES, TIEBREAK_TIMEOUT_MS, TIEBREAK_VERSION } from "../matching/tiebreak.ts";
 import { ModelLedger, modelFailureCode } from "../model-ledger.ts";
 import { isQuotaError } from "../storage.ts";
-import { filesLeft, withFile, type PackLead, type PackTieBreaker } from "./pack-leads.ts";
 import { isVideoFile, ruleChoice } from "./pack-rule.ts";
 import { PackStore } from "./pack-store.ts";
 import { NOTHING_ASIDE, type Aside } from "./put-aside.ts";
