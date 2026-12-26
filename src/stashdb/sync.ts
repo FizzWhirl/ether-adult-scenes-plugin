@@ -54,7 +54,7 @@
 // **`newest`** is the timestamp of the first item on page 1. The caller stores it as the next
 // `since` only when the walk finishes, so an interrupted walk is repeated rather than lost.
 
-import { StashDBError, type EditStream, type SceneFilter, type SceneScope, type StashDB, type StashEdit, type StashScene } from "./client.ts";
+import { StashDBError, type EditStream, type RowScene, type SceneFilter, type SceneScope, type StashDB, type StashEdit, type StashScene } from "./client.ts";
 import { stashdbSource } from "./source.ts";
 
 export type Stream = "scenes" | EditStream;
@@ -71,6 +71,11 @@ export const OVERLAP_MS = 10 * 60 * 1000;
  */
 export const FULL_PAGE_SIZE = 1500;
 export const INCREMENTAL_PAGE_SIZE = 500;
+/**
+ * A page of the walk into the Scene index, which asks only for what a row is made of (`rowsByDate`): 2.8 MB, and
+ * 6.4 s of StashDB's, most of it the same for a page of half the size (2026-12-27).
+ */
+export const ROWS_PAGE_SIZE = 3000;
 export const MIN_PAGE_SIZE = 100;
 
 export interface WalkCursor {
@@ -103,8 +108,8 @@ export interface Changes {
   refetch: SceneFilter[];
 }
 
-export interface WalkStep {
-  changes: Changes;
+export interface WalkStep<Got = Changes> {
+  changes: Got;
   /** The cursor for the next step, or null when the walk is finished. */
   next: WalkCursor | null;
   newest: string | null;
@@ -195,8 +200,8 @@ export function batchRefetches(filters: SceneFilter[], batch = REFETCH_BATCH): S
   return out;
 }
 
-interface Fetched {
-  changes: Changes;
+interface Fetched<Got = Changes> {
+  changes: Got;
   stamps: (string | null)[];
   total: number;
 }
@@ -226,15 +231,26 @@ async function fetchPage(db: StashDB, cursor: WalkCursor, page: number, floor: n
 
 export async function walkStep(db: StashDB, cursor: WalkCursor): Promise<WalkStep> {
   const floor = cursor.since === null ? null : isoMs(cursor.since) - OVERLAP_MS;
+  return pageStep(cursor, floor, none, (page) => fetchPage(db, cursor, page, floor));
+}
+
+/** One page of the Scene index's walk of every Scene (`byDate`): its rows alone (`rowsByDate`). */
+export const rowsStep = (db: StashDB, cursor: WalkCursor): Promise<WalkStep<RowScene[]>> =>
+  pageStep(cursor, null, () => [], async (page) => {
+    const { scenes, count } = await db.rowsByDate(page, cursor.pageSize);
+    return { changes: scenes, stamps: scenes.map(() => null), total: count };
+  });
+
+async function pageStep<Got>(cursor: WalkCursor, floor: number | null, nothing: () => Got, fetch: (page: number) => Promise<Fetched<Got>>): Promise<WalkStep<Got>> {
   const page = Math.floor(cursor.offset / cursor.pageSize) + 1;
 
-  let got: Fetched;
+  let got: Fetched<Got>;
   try {
-    got = await fetchPage(db, cursor, page, floor);
+    got = await fetch(page);
   } catch (caught) {
     if (caught instanceof StashDBError && caught.failure === "too_large" && cursor.pageSize > MIN_PAGE_SIZE) {
       const smaller = Math.max(MIN_PAGE_SIZE, Math.floor(cursor.pageSize / 2));
-      return { changes: none(), next: { ...cursor, pageSize: smaller }, newest: cursor.newest, total: null };
+      return { changes: nothing(), next: { ...cursor, pageSize: smaller }, newest: cursor.newest, total: null };
     }
     throw caught;
   }

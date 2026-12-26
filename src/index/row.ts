@@ -4,10 +4,10 @@
 // asked (`fieldsOf`). Read by the functions the item itself is built with (`catalogue/item.ts`), so
 // the two cannot disagree.
 
-import { NO_FILTERS, type CatalogueFilters } from "../catalogue/filters.ts";
-import { AGE_FIELDS, ageAt, itemTitle, performerLooks, performerPeople, releasedAt, sceneDate, sceneDuration, sceneFields, withoutControls } from "../catalogue/item.ts";
+import type { CatalogueFilters } from "../catalogue/filters.ts";
+import { AGE_FIELDS, ageAt, itemTitle, Looks, plainFields, releasedAt, rowWithoutControls, sceneDate, sceneDuration } from "../catalogue/item.ts";
 import type { KindItemInput } from "../host.ts";
-import type { StashScene } from "../stashdb/client.ts";
+import type { RowScene } from "../stashdb/client.ts";
 import type { SceneToIndex } from "./scene-index.ts";
 
 /** The gender of a Performer who has none on their source. */
@@ -72,11 +72,8 @@ function looksIn(fields: Record<string, unknown>): GenderLooks {
   return { values, debut: fields[DEBUTS] === "yes" };
 }
 
-function withoutLooks(fields: Record<string, unknown>): Record<string, unknown> {
-  const out = { ...fields };
-  for (const key of [...LOOKS, DEBUTS]) delete out[key];
-  return out;
-}
+const NOT_OWN: ReadonlySet<string> = new Set([...LOOKS, DEBUTS]);
+const withoutLooks = (fields: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(fields).filter(([key]) => !NOT_OWN.has(key)));
 
 export const idOf = (given: SceneToIndex): string => ("scene" in given ? given.scene.id : given.id);
 
@@ -95,14 +92,26 @@ export function rowOf(given: SceneToIndex): IndexRow {
       saysDebuts: fields[DEBUTS] !== undefined,
     };
   }
-  const scene = withoutControls("scene" in given ? given.scene : given);
+  const scene = rowWithoutControls("scene" in given ? given.scene : given);
   const date = sceneDate(scene);
   const released = releasedAt(date);
-  const looks = new Map<string, GenderLooks>();
-  for (const gender of new Set(scene.performers.map(({ performer }) => performer.gender || NO_GENDER))) {
-    const theirs = { ...scene, performers: scene.performers.filter(({ performer }) => (performer.gender || NO_GENDER) === gender) };
-    looks.set(gender, looksIn({ featured: performerPeople(theirs), ...performerLooks(theirs, date, NO_FILTERS) }));
+  const performers: string[] = [];
+  const byGender = new Map<string, { looks: Looks; featured: string[] }>();
+  for (const { performer } of scene.performers) {
+    const gender = performer.gender || NO_GENDER;
+    let own = byGender.get(gender);
+    if (!own) byGender.set(gender, (own = { looks: new Looks(date), featured: [] }));
+    own.looks.add(performer);
+    // As `performerPeople` has them: each name once.
+    const name = performer.name.trim();
+    if (name !== "" && !own.featured.includes(name)) own.featured.push(name);
+    if (name !== "" && !performers.includes(name)) performers.push(name);
   }
+  const looks = new Map<string, GenderLooks>();
+  for (const [gender, { looks: { values, debut }, featured }] of byGender) looks.set(gender, { values: featured.length > 0 ? { featured, ...values } : values, debut });
+  const fields: Record<string, unknown> = { performers, ...plainFields(scene) };
+  if ("scene" in given) for (const [key, value] of Object.entries(given.fields)) if (!NOT_OWN.has(key)) fields[key] = value;
+  agesForImport(scene, date, fields);
   return {
     id: scene.id,
     title: itemTitle(scene),
@@ -110,7 +119,7 @@ export function rowOf(given: SceneToIndex): IndexRow {
     year: released === undefined ? 0 : new Date(released * 1000).getUTCFullYear(),
     added: seconds(scene.created),
     length: sceneDuration(scene) ?? 0,
-    fields: { ...withoutLooks(sceneFields(scene)), ...("scene" in given ? withoutLooks(given.fields) : {}), ...agesForImport(scene, date) },
+    fields,
     looks,
     saysDebuts: true,
   };
@@ -127,8 +136,8 @@ export function withMarks(row: IndexRow, marks: Record<string, unknown>): IndexR
 }
 
 /** The index's own fields (`NO_GENDER_AGES`, `BORN_AFTER`). */
-function agesForImport(scene: StashScene, date: string | null): Record<string, unknown> {
-  if (!date) return {};
+function agesForImport(scene: RowScene, date: string | null, fields: Record<string, unknown>): void {
+  if (!date) return;
   const ages: number[] = [];
   const bornAfter = new Set<string>();
   for (const { performer: p } of scene.performers) {
@@ -137,10 +146,8 @@ function agesForImport(scene: StashScene, date: string | null): Record<string, u
     if (age < 0) bornAfter.add(p.gender || NO_GENDER);
     else if (!p.gender) ages.push(age);
   }
-  return {
-    ...(ages.length > 0 ? { [NO_GENDER_AGES.youngest]: Math.min(...ages), [NO_GENDER_AGES.oldest]: Math.max(...ages) } : {}),
-    ...(bornAfter.size > 0 ? { [BORN_AFTER]: [...bornAfter] } : {}),
-  };
+  if (ages.length > 0) Object.assign(fields, { [NO_GENDER_AGES.youngest]: Math.min(...ages), [NO_GENDER_AGES.oldest]: Math.max(...ages) });
+  if (bornAfter.size > 0) fields[BORN_AFTER] = [...bornAfter];
 }
 
 /** Whether a gender's looks show when these genders are listed (`listsPerformer`). */

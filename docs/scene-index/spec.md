@@ -41,7 +41,7 @@ field's values, and one step of its own upkeep.
 - **Stored** in durable blobs. As built, a part has up to 65,536 rows of one source, newest first, and parts
   overlap in date (this said each a range of dates): a list is asked of every part and put together, so a Scene is
   put without rewriting what lies around its date. What is put is a small part of its own, which also says which rows
-  of older parts are gone or have other marks. Upkeep makes one part of 32 of the smallest or 8 larger ones, from
+  of older parts are gone or have other marks. Upkeep makes one part of 32 of the smallest or 8 larger ones, or of as many of the walk's pages as fill one, from
   their own lists, and writes a part anew once a quarter of it is gone. A part is never changed: the list of parts
   is switched in one KV write, and the old blobs are deleted half an hour later. To stay small, a part leaves out what
   can be told: a word that rows have by a Tag's name alone is found through the Tag (`index/tag-words.ts`); a title's
@@ -59,6 +59,8 @@ field's values, and one step of its own upkeep.
   reading StashDB's changes from the walk's start on, so until #231 it waits for a Scope to be chosen. The walk is
   finished for lists (`indexAnswersLists`) only after that sync. Each page begins a little before the end of the one
   before, so a deletion under the walk makes it miss none. With no StashDB key, what is held is enough.
+  As built (#238): the walk asks only for what a row is made of (`rowsByDate`), 3,000 Scenes a page, and by their ids for the
+  fingerprints of those without a length. The row is the one the whole Scene gives, so the sync does not write it again.
 - **ThePornDB:** the list of sites is read (100 a page). A site is a creator's when the rules in `theporndb/keep.ts`
   and `single-creator.ts` say so; with every site known, a platform is a parent most of whose many sites carry
   `<its name>: `, not one with two such (Dorcel's series are not creators' pages). Sites under one studio network are
@@ -227,18 +229,45 @@ searches have them; the times are of a request as the client sees it. 89,000 mor
 | A page, 27 kinds of list, pages 1, 6 and 100 (486 asked) | 1 s, 95th percentile | 0.96 s; median 0.30 s; worst 2.05 s |
 | The first after a restart, nothing of the files in memory | 2 s | median 1.5 s; 4 of the 27 kinds over 2 s, 2.9 s at worst; Ether starting the plugin is 0.57 s of each |
 | Size | 750 MB | 733 MB (193 B a Scene), and up to 45 MB more for half an hour after a busy walk |
-| Memory of one instance | 256 MiB | within it, as Ether allows no more; all of Ether grew by 285 MB with one instance timed |
+| Memory of one instance | 256 MiB | 49 MB for a merge of 41,000 rows (below); all of Ether grew by 285 MB with one instance timed |
 
 - **What is slow** is text: a word that is a Tag's name finds a tenth of all Scenes (0.6 to 1.3 s, 2 s when new to the instance), as
   best first needs those with it in the title apart. Filters alone take 0.04 to 0.9 s, 1.1 s for page 100 under ThePornDB's What to import.
   A turn of a loop in Ether's engine is 0.7 µs and a read of a blob 0.2 ms, and a list is asked of some 70 parts.
-- **A put** of 25 Scenes takes 0.21 s, of 1,000 5.9 s; a put writes what it holds and no more. **Upkeep** makes one part of eight of 1,000 in
+- **A put** of 25 Scenes took 0.21 s, of 1,000 5.9 s, before #238 (below); a put writes what it holds and no more. **Upkeep** makes one part of eight of 1,000 in
   13 s, of 65,536 rows in 68 s, so it is for Background work only. Marks: 40 in 0.06 s, 300 in 0.4 s, 1,000 in 1.2 s.
 - **A walk** of 25 Scenes each 3 s writes about 1.2 GB a day, parts made anew counted. With 62 small parts waiting, twice what upkeep leaves,
   the 95th percentile of a page was 1.06 s, the median 0.35 s.
 - **Of ids:** the 40 on a page in 0.2 s, 300 in 0.8 s, 1,000 in 2.2 s, right after marks changed.
 - **Counts** of 40 groups 0.45 s, of 300 2.2 s. **Every value** of `tags` with its count 30 s in 17 steps, `studio` (50,000) 16 s in 10,
   `network` 7 s in 5, `performerIds` (365,000) 54 s in 32: for Background work. Their names take about 10 MB.
+
+**StashDB's real walk** (#238, 1,147,564 Scenes; the same Ether and Mac). It was five times slower than the made-up Scenes had been, and not for
+their content: a real Scene took a put 6 ms at a request's priority, as a made-up one had. Ether runs a job's steps at a lower priority, which on
+macOS leaves them the efficiency cores alone, shared with all else in the background, and there the same work takes three to five times as long.
+Nothing in the plugin can ask otherwise, so the work itself was cut.
+
+| Of one real page, 1,419 Scenes, in Ether's engine | Before | Now |
+|---|---|---|
+| Asked and read, at a request's priority (without StashDB's own time) | 3.1 to 3.4 s, 7.4 MB | 0.65 s, 1.4 MB |
+| Put, at a request's priority | 8.1 to 8.6 s | 4.5 s; 3.2 s when the instance knows the page's names |
+| Put, at a job's | 28.7 s | 11.6 to 17.2 s |
+
+| Of the walk itself, a job on that Mac | Before | Now |
+|---|---|---|
+| A page | about 1,400 Scenes: 54 s, of them StashDB and reading its answer 12, the index 42 | about 2,600 Scenes: 45 to 50 s, of them StashDB and reading its answer 6, the index 39 |
+| For each 1,000 Scenes brought in | 41 s, and each row merged twice | 18 s, and each row merged once |
+| All of StashDB | about 16 h (78 pages in 5,264 s, merges among them) | about 7.5 h by these pages and one merge; not walked to its end so |
+
+- **A page of 1,500 would still take about 25 s there, not 15.** What is left is spread thin: of a put the terms, words and twin keys are half, writing
+  the part a third, looking up what the index has a tenth. At a request's priority such a page should take
+  about 10 s, StashDB's 4 to 5 s among them. On Linux a job is only less preferred (nice 10), so it should take about that; that is not measured.
+- **What was done:** the walk asks for a fifth of the Scene; a value's hash, words and folded name are worked out once a put and kept for the next;
+  one pass over a Scene's Performers; ids are looked for from where the last one was; a store's keys are listed before 256 of them are
+  read; blobs are encoded six bytes at a time; and pages of 3,000 go straight into a full part (about 61,000 rows, 6 minutes on that Mac with other
+  work beside it, 66 s at a request's priority).
+- **Memory** of the instance: 23 MB for a put of 1,419, 49 MB for a merge of 41,000 rows.
+- **Size:** the bytes written for that page are the same as before.
 
 ## Tests
 

@@ -26,7 +26,7 @@ import { GUESSED_FIELD } from "../local/details.ts";
 import { isHiddenFromLists, LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD } from "../local/file-marks.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { ReleaseStore } from "../playback/store.ts";
-import type { StashScene } from "../stashdb/client.ts";
+import type { RowScene, StashScene } from "../stashdb/client.ts";
 import { heldSceneItem } from "./held-item.ts";
 import { HELD, markedHeld } from "./index-held.ts";
 import { missedKept, MISSED_KEY, missedScenes } from "./index-state.ts";
@@ -89,7 +89,7 @@ export const indexWritten = (host: Host, items: KindItemInput[], from: ReadonlyM
 export const indexRemoved = (host: Host, ids: string[]): Promise<void> => orNote(host, ids, () => takeOut(host, ids));
 
 /** A source's Scenes as it gives them now, held or not, as its walk's. Throws when the index is not changed: the caller reads its page again. */
-export async function indexWalked(host: Host, source: "stashdb" | "theporndb", scenes: StashScene[]): Promise<void> {
+export async function indexWalked(host: Host, source: "stashdb" | "theporndb", scenes: RowScene[]): Promise<void> {
   if (scenes.length === 0) return;
   const ids = scenes.map((s) => s.id);
   const local = await new LocalFileStore(host.kv).scenesWithFiles(ids);
@@ -98,7 +98,7 @@ export async function indexWalked(host: Host, source: "stashdb" | "theporndb", s
   const marks = (id: string): Marks => ({ ...(held.has(id) ? HELD : {}), ...(local.has(id) ? { availability: "yes", [LOCAL_FILE_FIELD]: "yes" } : { availability: available.has(id) ? "yes" : "no" }) });
   await sceneIndex(host).put(source, scenes.map((scene) => ({ scene, fields: marks(scene.id) })));
 }
-export const indexStashDbScenes = (host: Host, scenes: StashScene[]): Promise<void> => indexWalked(host, "stashdb", scenes);
+export const indexStashDbScenes = (host: Host, scenes: RowScene[]): Promise<void> => indexWalked(host, "stashdb", scenes);
 
 /** Scenes ThePornDB's walk had and no longer has: out of the index, but for one held in Ether, which stays as such. Throws when the index is not changed. */
 export async function indexDropped(host: Host, ids: string[]): Promise<void> {

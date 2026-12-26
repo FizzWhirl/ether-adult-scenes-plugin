@@ -32,6 +32,11 @@ takes 500 Scenes from 1.35 MiB to 2.0 MiB. Pages of 2,000 then measured 6.15, 8.
 7.35 and 6.23 MiB across the catalogue (updates from 2026 back to 2020; 3.2–4.3 KiB per Scene), so
 a full import now asks for **1,500** (at most ~6.3 MiB).
 
+**What a Scene index's row needs** (`rowsByDate`, 2026-12-27) is 0.9 KB of a whole Scene's 5.2 KB: Performers' images are 1.4 KB
+of that, fingerprints 1.1, Tags 0.8, details 0.5. By `DATE` DESC, as Ether's job sees them, sent and parsed: 1,500 rows 5.5 to 8 s, 3,000
+7.6 s (2.8 MB), 5,000 10.5 s (4.7 MB); by ids, the fingerprints of 40, 100 and 269 Scenes 0.4, 0.5 and 0.7 s. Of 1,500 Scenes, 3
+lack a length at page 240 and 290 at page 700.
+
 **Full import time** (at 2,000 per page, before portraits): 566 pages. Three live pages averaged ~2.3 s, so about
 **22 minutes** of fetching, one request at a time (100 per page would be ~4.7 hours).
 Publishing into Ether, not fetching, is the bottleneck ([ether#607](https://github.com/braedonsaunders/ether/issues/607)).

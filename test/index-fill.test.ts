@@ -3,6 +3,7 @@
 // the StashDB fake, whose list moves under the walk as StashDB's does.
 
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
 import { readFilters } from "../src/catalogue/filters.ts";
@@ -12,6 +13,7 @@ import { indexStep, KEPT_FOR_OTHERS, sceneIndexTask } from "../src/catalogue/ind
 import { catalogueStep, catalogueWanted } from "../src/catalogue/job.ts";
 import { keepStashDbScenes, withoutScopeDate } from "../src/catalogue/keep-stashdb.ts";
 import { KIND } from "../src/catalogue/kind.ts";
+import { indexStashDbScenes } from "../src/catalogue/index-writes.ts";
 import { deleteScenes, upsertScenes } from "../src/catalogue/scene-writes.ts";
 import { rewriteHeld, writeScene } from "../src/catalogue/write-scenes.ts";
 import type { KindBrowseQuery } from "../src/host.ts";
@@ -85,6 +87,25 @@ describe("StashDB's walk into the Scene index", () => {
     await t.fill();
     assert.deepEqual(await t.list(), ids(many(420)));
     assert.deepEqual(t.held(), []);
+  });
+
+  it("makes of what it asks the row the whole Scene gives, so neither writes the other's again", async () => {
+    const { scenes } = JSON.parse(await readFile(new URL("./fixtures/catalogue-items/stashdb-scenes-2026-11-21.json", import.meta.url), "utf8")) as { scenes: StashScene[] };
+    const lengths = [{ duration: 1500, submissions: 3, reports: 0 }] as unknown as StashScene["fingerprints"];
+    const all = [...scenes, { ...scenes[0]!, id: uuid(1), duration: null, fingerprints: lengths }, { ...scenes[1]!, id: uuid(2), title: "Bell\u0007 Tower", duration: null, fingerprints: [] }];
+    const h = new MemoryHost({ sources: {} });
+    const db = new FakeStashDB();
+    db.scenes = all;
+    const put = h.cache.put.bind(h.cache);
+    let stored = 0;
+    h.cache.put = async (...args) => (stored++, put(...args));
+    await indexStashDbScenes(h, all);
+    assert.ok(stored > 0);
+    stored = 0;
+    const { scenes: rows } = await db.rowsByDate(1, 1000);
+    assert.equal(rows.length, all.length);
+    await indexStashDbScenes(h, rows);
+    assert.equal(stored, 0);
   });
 
   it("misses no Scene when others are deleted, dated anew or added under it", async () => {
@@ -264,6 +285,18 @@ describe("the Scenes held in Ether, in the Scene index", () => {
     assert.deepEqual(await marked("localFile"), [mine.id], "the walk asks the plugin's stores");
     assert.deepEqual(await marked("availability"), [mine.id]);
     assert.deepEqual(await marked("availability", "no"), [uuid(3)]);
+  });
+
+  it("marks a page of many Scenes from the stores, reading only the keys they have", async () => {
+    const t = install(many(300));
+    await new LocalFileStore(t.h.kv).put({ root: "/v", path: "a.mp4", size: 1, state: "identified", sceneId: uuid(7), seenAt: T0 });
+    const get = t.h.kv.get.bind(t.h.kv);
+    let reads = 0;
+    t.h.kv.get = (key) => (reads++, get(key));
+    await indexStashDbScenes(t.h, many(300));
+    assert.deepEqual(await t.list({ facets: { localFile: ["yes"] } }), [uuid(7)]);
+    assert.equal((await t.list({ facets: { availability: ["no"] } })).length, 299);
+    assert.ok(reads < 40, `${reads} reads`);
   });
 
   it("are told from the Scenes StashDB alone has, through the walk, a sync, a change of Available and a removal", async () => {

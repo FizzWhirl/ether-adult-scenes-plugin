@@ -39,13 +39,37 @@ const B64 = (() => {
   for (let i = 0; i < 4096; i++) pairs[i] = letters.charCodeAt(i >> 6) | (letters.charCodeAt(i & 63) << 8);
   return pairs;
 })();
-/** Two letters at a time, decoded natively: a letter at a time is minutes for a large part in Ether's engine. */
+/** Of two bytes as one number, the first twelve bits' letters, and the last twelve's. Made by the first who writes: 0.1 s. */
+let tables: { first: Uint16Array; last: Uint16Array } | undefined;
+function tablesOfTwo(): { first: Uint16Array; last: Uint16Array } {
+  if (tables) return tables;
+  const [first, last] = [new Uint16Array(65_536), new Uint16Array(65_536)];
+  for (let v = 0; v < 65_536; v++) {
+    first[v] = B64[((v & 255) << 4) | (v >>> 12)]!;
+    last[v] = B64[((v & 15) << 8) | (v >>> 8)]!;
+  }
+  return (tables = { first, last });
+}
+/** Six bytes and eight letters at a time, decoded natively: a letter at a time is minutes for a large part in Ether's engine. */
 export function base64Of(b: Uint8Array): string {
   const whole = b.length - (b.length % 3);
   const out = new Uint16Array(Math.ceil(b.length / 3) * 2);
   const pairs = B64;
+  const { first, last } = tablesOfTwo();
   let j = 0;
-  for (let i = 0; i < whole; i += 3) {
+  const even = b.byteOffset % 2 === 0 ? b.length - (b.length % 6) : 0;
+  const halves = new Uint16Array(b.buffer, even === 0 ? 0 : b.byteOffset, even / 2);
+  const four = new Uint32Array(out.buffer, 0, even / 3);
+  for (let i = 0; i < halves.length; i += 3) {
+    const x = halves[i]!;
+    const y = halves[i + 1]!;
+    const z = halves[i + 2]!;
+    four[j] = first[x]! | (pairs[(x & 3840) | (y & 255)]! << 16);
+    four[j + 1] = pairs[((y >>> 8) << 4) | ((z >>> 4) & 15)]! | (last[z]! << 16);
+    j += 2;
+  }
+  j *= 2;
+  for (let i = even; i < whole; i += 3) {
     const v = (b[i]! << 16) | (b[i + 1]! << 8) | b[i + 2]!;
     out[j++] = pairs[v >> 12]!;
     out[j++] = pairs[v & 4095]!;

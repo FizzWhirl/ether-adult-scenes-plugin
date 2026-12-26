@@ -286,6 +286,17 @@ export interface SceneScope {
   noStudios?: string[];
 }
 
+/**
+ * What a Scene's row in the Scene index is made of (`index/row.ts`), and all StashDB's walk into it asks for
+ * (`rowsByDate`): a row made from this is the one its whole Scene gives, as no more than this is read of either.
+ */
+export interface RowScene extends Pick<StashScene, "id" | "title" | "code" | "release_date" | "production_date" | "duration" | "fingerprints" | "created" | "sceneType"> {
+  studio: { name: string; parent: { name: string } | null } | null;
+  performers: { performer: RowPerformer }[];
+  tags: { name: string }[];
+}
+export type RowPerformer = Pick<StashPerformerRef, "id" | "name" | "gender" | "birth_date" | "ethnicity" | "country" | "hair_color" | "eye_color" | "breast_type" | "career_start_year">;
+
 /** Why a call failed, in the terms the owner page and Test button report. */
 export type StashDBFailure = "key_rejected" | "unreachable" | "bad_response" | "too_large";
 
@@ -331,6 +342,15 @@ const FINGERPRINT_SCENES = `query FingerprintScenes($fingerprints: [[Fingerprint
 const QUERY_SCENES = `query QueryScenes($input: SceneQueryInput!) {
   queryScenes(input: $input) { count scenes { ${SCENE_FIELDS} } }
 }`;
+/** `RowScene`, a fifth of a whole Scene; the fingerprints, more than all the rest of it, only of those without a length (`rowsByDate`). */
+const QUERY_ROWS = `query QueryRows($input: SceneQueryInput!) {
+  queryScenes(input: $input) { count scenes { id title code release_date production_date duration created
+    studio { name parent { name } }
+    performers { performer { id name gender birth_date ethnicity country hair_color eye_color breast_type career_start_year } }
+    tags { name } } }
+}`;
+/** Scenes one request asks the fingerprints of: 269 took StashDB 0.7 s (2026-12-27). */
+const LENGTHS_AT_ONCE = 300;
 /** Scenes a page of `studioScenesOn` reads of one Studio's day: few have more. */
 const DAY_SCENES = 25;
 
@@ -463,6 +483,8 @@ export interface StashDB {
    * (its child Studios' too) or Performers' Scenes: their list as a Viewer scrolls it (`stashdb/lookups.ts`).
    */
   scenesByDate(page: number, perPage: number, scope?: SceneScope, filter?: SceneFilter): Promise<ScenePage>;
+  /** The same list of every Scene, with only what the Scene index keeps of each. */
+  rowsByDate(page: number, perPage: number): Promise<{ count: number; scenes: RowScene[] }>;
   /**
    * One page of non-deleted Scenes, oldest created first: an order an edit does not change, so a
    * walk whose pages are asked minutes apart reads every Scene once (a Scene created meanwhile comes
@@ -750,6 +772,18 @@ export function createStashDB(options: StashDBOptions): StashDB {
       });
       await withSisters(data.queryScenes.scenes);
       return data.queryScenes;
+    },
+    async rowsByDate(page, perPage) {
+      const { queryScenes: got } = await call<{ queryScenes: { count: number; scenes: RowScene[] } }>(QUERY_ROWS, { input: { page, per_page: perPage, sort: "DATE", direction: "DESC" } });
+      const noLength = got.scenes.filter((s) => !s.duration);
+      for (let i = 0; i < noLength.length; i += LENGTHS_AT_ONCE) {
+        const own = noLength.slice(i, i + LENGTHS_AT_ONCE);
+        // s0: findScene(id: $i0) …, one Scene each.
+        const q = `query RowLengths(${own.map((_, k) => `$i${k}: ID!`).join(", ")}) { ${own.map((_, k) => `s${k}: findScene(id: $i${k}) { fingerprints { duration submissions reports } }`).join(" ")} }`;
+        const data = await call<Record<string, Pick<StashScene, "fingerprints"> | null>>(q, Object.fromEntries(own.map((s, k) => [`i${k}`, s.id])));
+        own.forEach((s, k) => (s.fingerprints = data[`s${k}`]?.fingerprints ?? []));
+      }
+      return got;
     },
     async scenesByCreated(page, perPage, filter) {
       const data = await call<{ queryScenes: ScenePage }>(QUERY_SCENES, {

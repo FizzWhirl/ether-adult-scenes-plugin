@@ -17,7 +17,7 @@
 
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import type { BrowseFacetAlt, Host, KindBrowseQuery, KindItemInput } from "../host.ts";
-import type { StashScene } from "../stashdb/client.ts";
+import type { RowScene } from "../stashdb/client.ts";
 import { LISTED_FIELDS, type ListedField } from "./row.ts";
 import { durableIndex } from "./durable-index.ts";
 
@@ -36,7 +36,7 @@ export const INDEX_SOURCES: readonly IndexSource[] = ["stashdb", "theporndb", "h
  * An item says what its Featured Performers look like for the genders listed as it was written, so
  * give the Scene itself wherever there is one.
  */
-export type SceneToIndex = StashScene | KindItemInput | { scene: StashScene; fields: Record<string, unknown> };
+export type SceneToIndex = RowScene | KindItemInput | { scene: RowScene; fields: Record<string, unknown> };
 
 export interface IndexAsk {
   /** What the list asks: filters, text and `sort` as Ether takes them. `cursor`, `limit` and `total` are not read. */

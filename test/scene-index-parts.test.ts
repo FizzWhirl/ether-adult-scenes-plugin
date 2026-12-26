@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 
+import { base64Of } from "../src/index/bytes.ts";
 import { rowOf } from "../src/index/row.ts";
 import { MARK_KEPT_MS, sceneIndex, type SceneIndex } from "../src/index/scene-index.ts";
 import { DATES, NUMBERS, PEOPLE, TEXTS } from "../src/index/terms.ts";
@@ -184,6 +185,34 @@ describe("the Scene index's parts", () => {
       const not = twinsNotListed(rows);
       assert.deepEqual((await listed(index)).sort(), rows.map((r) => r.id).filter((id) => !not.has(id)).sort());
       assert.equal(Object.values((await index.status()).rows).reduce((a, b) => a + b), rows.length);
+    }
+  });
+
+  it("finds each of its ids and no other, however they lie among a part's", async () => {
+    const c = chance(9);
+    const hex = (n: number) => Array.from({ length: n }, () => c.under(16).toString(16)).join("");
+    const random = () => `${hex(8)}-${hex(4)}-7${hex(3)}-8${hex(3)}-${hex(12)}`;
+    // Evenly spread as StashDB's are, in one run, and all but one at an end.
+    const spreads = [random, () => `5b0c2b1e-0000-4000-8000-${hex(12)}`, () => `${c.odds(0.05) ? "f" : "0"}0${hex(6)}-0000-4000-8000-${hex(12)}`];
+    const make = sceneMaker(7);
+    for (const id of spreads) {
+      const index = sceneIndex(new MemoryHost());
+      const [had, others] = [Array.from({ length: 700 }, id), Array.from({ length: 300 }, id)];
+      const ends = [...had].sort().filter((_, i, all) => i === 0 || i === all.length - 1);
+      await index.put("stashdb", had.map((own) => ({ ...make(), id: own })));
+      const view = await index.at();
+      for (const asked of [had, others, [...had.slice(0, 40), ...others.slice(0, 40)], [had[3]!, others[3]!, had[3]!], ends]) {
+        const own = new Set(had);
+        assert.deepEqual([...(await view.known(asked)).keys()].sort(), [...new Set(asked.filter((a) => own.has(a)))].sort());
+      }
+    }
+  });
+
+  it("writes a blob's bytes as Ether reads them, whatever their number and place", () => {
+    const bytes = Uint8Array.from({ length: 700 }, (_, i) => (i * 151 + (i >> 3)) & 255);
+    for (const from of [0, 1, 2, 3]) for (const length of [0, 1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 600, 601, 602]) {
+      const own = bytes.subarray(from, from + length);
+      assert.equal(base64Of(own), Buffer.from(own).toString("base64"), `${length} from ${from}`);
     }
   });
 

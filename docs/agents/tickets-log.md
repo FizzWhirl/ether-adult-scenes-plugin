@@ -1955,3 +1955,13 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Questions to the index:** 7 for 250 Releases with one source; not timed on a real Ether with 3.8M rows.
 - **Not changed:** the StashDB ids TPB's catalogue names are still read one by one, and only for Scenes inside the Scope's dates: without them a Hint provider would be asked more.
 - Test: `test/feed-index.test.ts`. No kind item field or manifest permission added.
+## #238 StashDB's walk into the Scene index, faster (2026-12-27)
+
+- **The cause was not the Scenes** but where a job runs: Ether lowers a job step's priority, on macOS to the efficiency cores alone (skill `ether-plugins`, `runtime.md`). Time a task's code in a job, never in a request. The times: spec, "The index as built".
+- **`rowsByDate` / `rowsStep`** (`stashdb/client.ts`, `sync.ts`): a page of `RowScene`, what a row is made of and no more; `SceneToIndex` takes it, so `index/row.ts` cannot read a field the walk does not ask for without the types saying so. A field added to a row goes into `RowScene` and `QUERY_ROWS`. The fake answers with those fields alone.
+- **`PutValues`** (`index/put-values.ts`): what follows from a value's text alone, kept by the instance (30,000 values). `IndexState.find` remembers where ids are, for one state.
+- **`keysToRead`** (`storage.ts`): a store asked of a whole page lists its keys first. The walk must ask the stores itself: a Local file or a Release can be of a Scene with no item.
+- **Order of an item's fields counts:** `plainFields` puts Available and the looks where they were, else every item would be written again (`test/catalogue-items.test.ts` said so).
+- **Upkeep:** parts of 2,048 rows and more wait until they fill a part (24 at most), so a walk's row is merged once. A sign is worked out otherwise than before: rows from an earlier build of this feature are written once more when a sync brings their Scene.
+- **Left:** to go under 15 s a page on a Mac the put would have to write no part of its own: rows kept as Ether's JSON until a full part can be made of them would save about a third by estimate, as lists do not use the index before the walk ends.
+- Tests: `test/stashdb.test.ts`, `test/index-fill.test.ts`, `test/scene-index-parts.test.ts`. No kind item field or manifest permission added.

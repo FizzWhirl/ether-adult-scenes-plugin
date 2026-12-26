@@ -69,6 +69,7 @@ const partsRead = instanceMemory(() => new Map<string, Part>());
 const goneRead = instanceMemory(() => new Map<string, Gone>());
 const placesRead = instanceMemory(() => new Map<string, { head: string; row: number }>());
 const PLACES_KEPT = 40_000;
+const NOWHERE: readonly [number, number][] = [];
 
 export function readPart(host: Host, entry: PartEntry): Part {
   const parts = partsRead(host);
@@ -244,12 +245,22 @@ export class IndexState {
     return this.marked(i)?.byRow.get(row) ?? this.parts[i]!.marksOf(row);
   }
 
-  /** Every row of these ids that is not gone, as `found(place in ids, part, row)`. */
+  /** Where the ids asked of this state are: a walk's page is asked for its marks, then to be put. */
+  private readonly looked = new Map<string, readonly [i: number, row: number][]>();
+  /** Every row of these ids that is not gone, once, as `found(place in ids, part, row)`. */
   find(ids: string[], found: (at: number, i: number, row: number) => void): void {
-    if (ids.length === 0) return;
-    const at = new Map<string, number>(ids.map((id, i) => [id, i]));
-    const { ids: sorted, keys } = inKeyOrder([...at.keys()]);
-    this.parts.forEach((part, i) => part.findIds(sorted, keys, (k, row) => this.isGone(i, row) || found(at.get(sorted[k]!)!, i, row)));
+    const { looked } = this;
+    const at = new Map(ids.map((id, i) => [id, i]));
+    if (looked.size > PLACES_KEPT) looked.clear();
+    const unknown = [...at.keys()].filter((id) => !looked.has(id));
+    if (unknown.length > 0) {
+      const { ids: sorted, keys } = inKeyOrder(unknown);
+      for (const id of unknown) looked.set(id, NOWHERE);
+      this.parts.forEach((part, i) => part.findIds(sorted, keys, (k, row) => {
+        if (!this.isGone(i, row)) looked.set(sorted[k]!, [...looked.get(sorted[k]!)!, [i, row]]);
+      }));
+    }
+    for (const [id, place] of at) for (const [i, row] of looked.get(id)!) found(place, i, row);
   }
   /** Where some ids are, by part, as rows in order: those an instance has looked up before are not looked up again. */
   places(ids: string[]): Map<number, number[]> {

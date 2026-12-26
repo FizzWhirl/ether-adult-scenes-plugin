@@ -3,7 +3,7 @@
 // 1. **Every Scene held in Ether** is put in once, read back from Ether by id (`kinds.items`), before
 //    anything else (level 2: a list needs them, and it takes a step a thousand Scenes). One written
 //    meanwhile is in the index already, from its Scene, and is passed over; one a sync put there as StashDB's gets its item's marks.
-// 2. **StashDB's walk:** every Scene of StashDB, newest released first, a page of about 1,500 a step (level 3, so
+// 2. **StashDB's walk:** every Scene of StashDB, as much of it as its row is made of, newest released first, a page of about 3,000 a step (level 3, so
 //    anything due goes first, and a second between pages, which other tasks step in). Nothing of it is written
 //    to Ether. It resumes from the page it was at, after a restart, an outage or a key removed for a while.
 // 3. **What changed on StashDB while it ran** is brought in by the sync, by its own streams from the walk's
@@ -26,7 +26,7 @@ import { n } from "../numbers.ts";
 import { noteKeyAnswer } from "../status/setup.ts";
 import { StashDBError, type StashDB } from "../stashdb/client.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
-import { startWalk, walkStep, type WalkCursor } from "../stashdb/sync.ts";
+import { ROWS_PAGE_SIZE, rowsStep, startWalk, type WalkCursor } from "../stashdb/sync.ts";
 import { QUEUE, UPKEEP, type Level } from "../work/chooser.ts";
 import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task.ts";
 import { INDEX_STATE_KEY, indexStates, readIndexState, type IndexState, type StashDbWalk } from "./index-state.ts";
@@ -108,29 +108,29 @@ export function overlapping(cursor: WalkCursor): WalkCursor {
   return { ...cursor, pageSize: best.pageSize };
 }
 
-const fromTheTop = (pageSize?: number): WalkCursor => ({ ...startWalk("scenes", null, pageSize), byDate: true });
+const fromTheTop = (pageSize = ROWS_PAGE_SIZE): WalkCursor => ({ ...startWalk("scenes", null, pageSize), byDate: true });
 
 /** One page of StashDB's walk. */
 async function walkPage(host: Host, db: StashDB, walk: StashDbWalk): Promise<TaskStep> {
   const cursor = walk.cursor!;
   const save = (next: StashDbWalk) => change(host, ({ waits: _, ...state }) => ({ ...state, stashdb: next }));
-  const step = await walkStep(db, overlapping(cursor));
-  const { upserts } = step.changes;
+  const step = await rowsStep(db, overlapping(cursor));
+  const scenes = step.changes;
   // The size to ask for is the walk's own, unless Ether or StashDB made this page smaller.
   const pageSize = step.next && step.next.pageSize < overlapping(cursor).pageSize ? step.next.pageSize : cursor.pageSize;
   if (step.total === null) {
     await save({ ...walk, cursor: { ...cursor, pageSize } });
     return { done: false, progress: walkLine(walk), continueInMs: REQUEST_GAP_MS };
   }
-  if (walk.tail.length > 0 && !walk.again && !upserts.some((s) => walk.tail.includes(s.id))) {
+  if (walk.tail.length > 0 && !walk.again && !scenes.some((s) => walk.tail.includes(s.id))) {
     await save({ ...walk, cursor: fromTheTop(pageSize), tail: [], walked: 0, again: true });
     return { done: false, progress: "StashDB's Scenes moved while the walk stood still: walking them again", continueInMs: REQUEST_GAP_MS };
   }
-  await indexStashDbScenes(host, upserts);
+  await indexStashDbScenes(host, scenes);
   const next: StashDbWalk = {
     ...walk,
     cursor: step.next && { ...step.next, pageSize },
-    tail: upserts.slice(-TAIL).map((s) => s.id),
+    tail: scenes.slice(-TAIL).map((s) => s.id),
     walked: step.next ? step.next.offset : step.total,
     total: step.total,
   };

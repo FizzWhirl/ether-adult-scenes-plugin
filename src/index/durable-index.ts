@@ -14,16 +14,17 @@ import { deleteBlobs, deleteOldLists, inTurn, readList, stateAt, switchTo, while
 import { changesOf, mergedContent, withoutKnown, type MergeInput } from "./part-merge.ts";
 import { countChanges, noChanges, PART_ROWS, writePart, type Changes } from "./part-write.ts";
 import { INDEX_SOURCES, type IndexSource, type IndexStatus, type IndexView, type KnownScene, type SceneIndex } from "./scene-index.ts";
+import { putValues } from "./put-values.ts";
 import { readPart, type IndexState, type PartEntry } from "./state.ts";
-import { LISTED_ALL_THE_SAME, Terms, TWIN, type Term } from "./terms.ts";
+import { LISTED_ALL_THE_SAME, TWIN, type Term } from "./terms.ts";
 
 export function durableIndex(host: Host): SceneIndex {
   return {
     put: async (source, scenes) => {
       const drafts = new Map<string, Draft>();
-      const terms = new Terms();
+      const values = putValues(host);
       for (const scene of scenes) {
-        const draft = draftOf(scene, terms);
+        const draft = draftOf(scene, values);
         drafts.set(draft.id, draft);
       }
       if ((await change(host, (state) => putting(state, source, [...drafts.values()]))) > CROWDED) await upkeep(host);
@@ -203,8 +204,14 @@ async function change(host: Host, plan: (state: IndexState) => Plan): Promise<nu
 
 // ---- upkeep ----
 
-/** How many parts of about one size are made into one: many of the smallest, as each is only the few Scenes a walk brought. */
-const TIERS = [{ from: 0, under: 512, parts: 32 }, { from: 512, under: 4096, parts: 8 }, { from: 4096, under: 32_768, parts: 8 }] as const;
+/**
+ * How many parts of about one size are made into one, or as many as fill a part: many of the smallest, as each is
+ * only the few Scenes a walk brought. The pages of StashDB's walk (`ROWS_PAGE_SIZE`) are of the last, so each row
+ * of it is written twice, and not three times: a merge is a third of the work of its put.
+ */
+const TIERS = [{ from: 0, under: 512, parts: 32 }, { from: 512, under: 2048, parts: 8 }, { from: 2048, under: 32_768, parts: 24 }] as const;
+/** From this many rows, a part's names are left out that another so large has, and it is written again for the rows gone. */
+const LARGE = 4096;
 const isTiny = (e: PartEntry): boolean => e.n < TIERS[0].under;
 /** With this many of the smallest, lists get slow: whoever puts then does a step itself, as nobody else seems to. */
 const CROWDED = 80;
@@ -248,7 +255,7 @@ function toMerge(state: IndexState): PartEntry[] | null {
     }
   }
   const changed = entries.map((e, i) => ({ e, gone: state.goneCount(i), all: state.goneCount(i) + (state.marked(i)?.rows.length ?? 0) }));
-  const old = changed.find(({ e, gone }) => e.n > 0 && (gone === e.n || (e.n >= TIERS[2].from && gone > e.n * GONE_SHARE)));
+  const old = changed.find(({ e, gone }) => e.n > 0 && (gone === e.n || (e.n >= LARGE && gone > e.n * GONE_SHARE)));
   if (old) return [old.e];
   if (entries.reduce((n, e) => n + e.says, 0) <= MOST_CHANGES) return null;
   const most = changed.reduce((a, b) => (b.all > a.all ? b : a));
@@ -270,7 +277,7 @@ async function merge(host: Host, turn: Turn): Promise<void> {
   const says = changesOf(inputs.filter((e) => e.says > 0).map((e) => readPart(host, e).changes), (p) => others.has(p));
   const source = withRows[0]?.source ?? "held";
   const { content, maps } = mergedContent(source, merged, says, built.tags());
-  const large = (n: number): boolean => n >= TIERS[2].from;
+  const large = (n: number): boolean => n >= LARGE;
   if (large(content.n)) content.names = withoutKnown(content.names, built.entries.flatMap((e, i) => (others.has(e.p) && large(e.n) ? [built.parts[i]!] : [])));
   const add: PartsChange["add"] = [];
   // One with no row left may have names that others count on it for.
