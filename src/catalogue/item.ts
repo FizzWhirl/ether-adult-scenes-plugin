@@ -124,8 +124,8 @@ function unique(values: string[]): string[] {
 
 /**
  * The shape of the items `sceneToItem` writes. Raise it whenever a field is added or changes
- * meaning: the next catalogue run then rewrites every Scene (`Run.full`), since a sync only
- * rewrites Scenes StashDB changed. 2: performer genders, network and sites (2026-11-20).
+ * meaning: the next catalogue run then rewrites the Scenes of the days to import (`Run.full`), since a
+ * sync only rewrites Scenes StashDB changed. 2: performer genders, network and sites (2026-11-20).
  * 3: `featured`, the Performers tab's field without the genders lists hide (2026-11-20).
  * 4: the featured Performers' `ages`, `hair`, `eyes`, `ethnicity`, `country`, `breasts` and
  * `debut` (`performerLooks`, 2026-11-21). 5 (2026-11-23): `availability`, `debuts` and `ageKnown`
@@ -268,7 +268,7 @@ export const MAX_AGE = 120;
 /**
  * Every age `ages` may hold, as it spells them ("0" to "120"): "any of them" is a Scene with a
  * Featured Performer of known age, "none of them" one with none (the age filter's "is set" and
- * "is empty", the age sort's last bucket). 121 values of Ether's 256 a browse.
+ * "is empty"). 121 values of Ether's 256 a browse.
  */
 export const EVERY_AGE: readonly string[] = Array.from({ length: MAX_AGE + 1 }, (_, i) => String(i));
 

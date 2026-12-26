@@ -287,7 +287,7 @@ describe("settings and keys that cannot be read", () => {
 
   it("an unreadable StashDB key is not a removed one", async () => {
     const { h } = await recentInstall();
-    await h.kv.put("catalogue/state", JSON.stringify({ version: 1, scenesSince: "2026-12-18T00:00:00Z", editsSince: null, run: null, lastError: null, lastFinished: "2026-12-18T00:00:00Z" }));
+    await h.kv.put("catalogue/state", JSON.stringify({ version: 1, scenesSince: "2026-12-18T00:00:00Z", fullFinished: "2026-12-18T00:00:00Z", editsSince: null, run: null, lastError: null, lastFinished: "2026-12-18T00:00:00Z" }));
     (h as unknown as { secret: unknown }).secret = { get: busy };
     await assert.rejects(stashDbKeyRemoved(h));
     assert.equal(await h.kv.get(KEY_GONE_KEY), null, "no Merge run starts again for it");
@@ -296,7 +296,7 @@ describe("settings and keys that cannot be read", () => {
   it("a StashDB key removed is not taken for one never saved while storage fails", async () => {
     const { h } = await recentInstall();
     h.secrets.delete(API_KEY_SECRET);
-    await h.kv.put("catalogue/state", JSON.stringify({ version: 1, scenesSince: "2026-12-18T00:00:00Z", run: null }));
+    await h.kv.put("catalogue/state", JSON.stringify({ version: 1, scenesSince: "2026-12-18T00:00:00Z", fullFinished: "2026-12-18T00:00:00Z", run: null }));
     const mend = failing(h.kv, (k) => k === "catalogue/state");
     await assert.rejects(stashDbKeyRemoved(h), /busy/);
     await assert.rejects(thePornDBAlone(h), /busy/);

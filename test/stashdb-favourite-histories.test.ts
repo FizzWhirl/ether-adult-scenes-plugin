@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
+import { askForImport } from "../src/catalogue/job.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import type { HostFetchRequest } from "../src/host.ts";
 import { handle } from "../src/plugin.ts";
@@ -83,8 +84,19 @@ async function workUntil(w: { h: MemoryHost }, until: () => boolean): Promise<vo
 }
 
 describe("a Favourite's whole history on StashDB", () => {
+  it("waits for Start importing: a saved key alone brings none into Ether", withClock(T0, async () => {
+    const w = world({});
+    await favourite(w, "Studio", MEADOW);
+    await runBackgroundWork(w);
+    assert.equal(w.ids().size, 0);
+    await askForImport(w.h);
+    await runBackgroundWork(w);
+    assert.deepEqual([...w.ids()].sort(), w.meadows.map((s) => s.id).sort());
+  }));
+
   it("favouriting a Performer brings in all their Scenes, from every Studio", withClock(T0, async () => {
     const w = world({});
+    await askForImport(w.h);
     await favourite(w, "Performer", ADA);
     await runBackgroundWork(w);
     const hers = [...w.harbours.filter((_, i) => i % 10 === 0), ...w.meadows].map((s) => s.id).sort();
@@ -94,6 +106,7 @@ describe("a Favourite's whole history on StashDB", () => {
 
   it("favouriting a Studio brings in its whole history, page after page", withClock(T0, async () => {
     const w = world({});
+    await askForImport(w.h);
     await favourite(w, "Studio", HARBOUR);
     await runBackgroundWork(w);
     assert.deepEqual([...w.ids()].sort(), w.harbours.map((s) => s.id).sort(), "all 230 Scenes");
@@ -106,6 +119,7 @@ describe("a Favourite's whole history on StashDB", () => {
 
   it("unfavouriting stops a walk under way, and what it brought is ordinary: removed untouched by the Rolling window's pass (#67)", withClock(T0, async () => {
     const w = world({});
+    await askForImport(w.h);
     await favourite(w, "Studio", HARBOUR);
     await workUntil(w, () => w.ids().size > 0);
     assert.equal(w.ids().size, 100, "the first page is in");
@@ -121,6 +135,7 @@ describe("a Favourite's whole history on StashDB", () => {
 
   it("What to import's filters apply to it", withClock(T0, async () => {
     const w = world({ excludeTags: ["Parody"] });
+    await askForImport(w.h);
     await favourite(w, "Performer", ADA);
     await runBackgroundWork(w);
     const ids = w.ids();
@@ -131,6 +146,7 @@ describe("a Favourite's whole history on StashDB", () => {
 
   it("a Tag wanted again brings the history's older Scenes that have it; a Tag left out walks nothing again (#167)", withClock(T0, async () => {
     const w = world({ excludeTags: ["Parody"] });
+    await askForImport(w.h);
     await favourite(w, "Studio", MEADOW);
     await runBackgroundWork(w);
     assert.deepEqual([w.ids().size, w.walked.length], [4, 1]);
@@ -147,6 +163,7 @@ describe("a Favourite's whole history on StashDB", () => {
 
   it("says which Scenes are a Favourite's walked history, for Touched", withClock(T0, async () => {
     const w = world({});
+    await askForImport(w.h);
     await favourite(w, "Performer", ADA);
     await favourite(w, "Studio", MEADOW);
     await runBackgroundWork(w);

@@ -36,7 +36,7 @@
 // | `theporndb/index/state` | How far ThePornDB's part of the Scene index is, written each step (`theporndb/index-state.ts`) | under 20 KB |
 // | `theporndb/index/sites/<0-63>`, `theporndb/index/above` | What each ThePornDB Studio is under, or that it is a creator's, but for creators' named after their platform; and the names of those above (`theporndb/index-studios.ts`) | about 750 KB; under 300 KB |
 // | `theporndb/index/studios/<n>` (about 110), `theporndb/index/lists/<0 or 1>/<n>` (at most about 90) | ThePornDB's list of Studios while it is read, 1,000 a key; then the lists of the walk's round and of the next, 500 a key (`theporndb/index-walk.ts`) | under 5 MB, deleted once the lists are made; under 500 KB, deleted once the walk ends |
-// | `stash/places/<hex>` (16) | Where the pages of a list with rows left out start in its source, kept a day (`stash/list-places.ts`) | 4 lists a key, 4 bytes or so a batch read, and how far the search for a list's start got |
+// | `stash/places/<hex>` (16) | Where the pages of a list with rows left out start in its source, kept a day (`stash/list-places.ts`) | 4 lists a key, 4 bytes or so a batch read |
 // | `stash/scene-orders` | Which lists are kept in order of their number of Scenes, each a blob in Ether's cache (`stash/kept-order.ts`) | at most 18, ~100 bytes and 80 a blob of 20,000 rows each |
 // | `stash/scene-orders-next` | The order Background work is making, and the blobs of its shares (`stash/scene-orders.ts`) | under 5 KB, deleted when it is made |
 // | `stash/sizes` | How many Performers, Studios and Tags StashDB has, for the home counts, asked once a day (`stash/directory.ts` `keptSizes`) | under 100 bytes |

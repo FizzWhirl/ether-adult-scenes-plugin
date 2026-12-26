@@ -1,5 +1,5 @@
 // Background work, ticket 04: the catalogue moves in, and the waiting marks go. The catalogue sync is
-// a task of the one job: level 1 when a sync is due or the first build is asked for, level 3 for a rewrite. Driven
+// a task of the one job, always at level 1. Driven
 // as Ether drives it, through `handle`, the clock mocked. Replaces `catalogue-priority.test.ts`: the
 // sync still goes first, now by the job's order instead of a mark that silenced every other job.
 

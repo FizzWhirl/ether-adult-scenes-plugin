@@ -24,6 +24,7 @@ import { LocalFileStore, type LocalFileRecord } from "../src/local/store.ts";
 import { statusPage } from "../src/status/page.ts";
 import { StashDBError, type StashScene } from "../src/stashdb/client.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
+import { stashDbKeyRemoved } from "../src/theporndb/key-removed.ts";
 import { FakeStashDB, iso } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 import { QUEUE, UPKEEP } from "../src/work/chooser.ts";
@@ -120,6 +121,14 @@ describe("StashDB's walk into the Scene index", () => {
     await askForImport(t.h);
     await t.sync();
     assert.deepEqual(t.held(), [uuid(1), uuid(2), uuid(3), uuid(4), uuid(500)], "then the days to import");
+  });
+
+  it("leaves nothing behind that says StashDB's Scenes are held, when its key is removed before Start importing", async () => {
+    const t = install(many(20), { pressed: false });
+    await t.fill();
+    await t.sync();
+    t.h.secrets.delete(API_KEY_SECRET);
+    assert.equal(await stashDbKeyRemoved(t.h), false, "so ThePornDB's imports go on");
   });
 
   it("misses no Scene when others are deleted, dated anew or added under it", async () => {

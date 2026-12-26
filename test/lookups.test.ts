@@ -12,7 +12,7 @@ import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { LOOKUP_T0, LOOKUP_WORLD, lookupCases, scrolled, type LookupScene } from "../src/testing/lookup-cases.ts";
-import { tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { tpdbScene, tpdbUuid, isThePornDB } from "../src/testing/fake-theporndb.ts";
 import { runBackgroundWork, STASH_GRAPHQL, stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 import { handle } from "../src/plugin.ts";
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
@@ -114,7 +114,7 @@ describe("A list in another order than its source's, scrolled while its Scenes a
     const [ours, wire] = [w.h.http!, stashdbFetch(db)];
     (w.h as unknown as { http: unknown }).http = httpOf((r: HostFetchRequest) => {
       sent++;
-      return r.url.includes("theporndb") ? (ours.fetch(r) as never) : wire(r);
+      return isThePornDB(r.url) ? (ours.fetch(r) as never) : wire(r);
     });
     if (sources === "ThePornDB alone") return w;
     // Beside ThePornDB, StashDB has a third of them, and is the record for those.
@@ -368,7 +368,7 @@ describe("A list's name sent as a search", () => {
     if (stashdb) w.h.secrets.set(API_KEY_SECRET, "key");
     (w.h as unknown as { http: unknown }).http = httpOf((r: HostFetchRequest) => {
       sent.push(decodeURIComponent(r.url) + (r.body ?? ""));
-      return r.url.includes("theporndb") ? (ours.fetch(r) as never) : wire(r);
+      return isThePornDB(r.url) ? (ours.fetch(r) as never) : wire(r);
     });
     return { w, sent };
   };

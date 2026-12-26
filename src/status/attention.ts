@@ -5,7 +5,7 @@
 // install whose Catalogue holds StashDB's Scenes while ThePornDB's token stays, a StashDB or
 // ThePornDB sync that failed (with its key saved and not rejected, ThePornDB's card on), storage nearly full, a scan of their
 // folders held back, a saved key or the settings Ether cannot read, a Background work task wanted for more than twice its period without a
-// step. A number the Owner cannot act on (estimated Scene counts, a daily limit reached) is a row
+// step. A number the Owner cannot act on (a daily limit reached) is a row
 // on a page, never a reason.
 //
 // The keys' reasons are set-up step 1 not being done (`sourceKeys`, `setup.ts`). While the
@@ -24,6 +24,7 @@
 
 import { KEY_PLACE, stashdbOn } from "../catalogue/integration.ts";
 import { readState, type CatalogueState } from "../catalogue/state.ts";
+import { importedStashDbScenes } from "../catalogue/state-key.ts";
 import { reasonOf } from "../ether-error.ts";
 import { isSaved } from "../secret.ts";
 import { readApiKey } from "../stashdb/key.ts";
@@ -76,7 +77,7 @@ export interface AttentionFacts {
   stashDbKeyRemoved: boolean;
   /**
    * StashDB's key saved and not rejected, its card on, and its import not asked for: none of its Scenes are held in Ether
-   * (as `importAsked`, `catalogue/job.ts`, from the set-up record). Only with ThePornDB's token saved, or once its Scenes were kept: they make all look well; without, set-up itself says it (`nothingYet`).
+   * (as `importAsked`, `catalogue/state.ts`, from the set-up record). Only with ThePornDB's token saved, or once its Scenes were kept: they make all look well; without, set-up itself says it (`nothingYet`).
    */
   stashDbUnbuilt: boolean;
 }
@@ -108,7 +109,7 @@ export const attentionFacts = (read: AttentionRead): AttentionFacts => ({
   held: read.scan.held,
   overdue: overdueTasks(read.work, read.now),
   now: read.now,
-  stashDbKeyRemoved: !read.keySaved && read.thePornDBKeySaved && !!read.state && (read.state.scenesSince !== null || read.state.run !== null),
+  stashDbKeyRemoved: !read.keySaved && read.thePornDBKeySaved && !!read.state && importedStashDbScenes(read.state),
   stashDbUnbuilt: sourceKeys(read).stashdb === "ok" && read.stashDbOn && (read.thePornDBKeySaved || read.record.newScenesKept !== undefined || read.record.studioImported !== undefined) && read.record.buildStarted === undefined && read.state !== null && read.state.fullFinished === undefined,
 });
 

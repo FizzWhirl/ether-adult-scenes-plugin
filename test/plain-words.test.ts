@@ -5,7 +5,8 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 
-import { BUILD_KEY, STATE_KEY } from "../src/catalogue/job.ts";
+import { STATE_KEY } from "../src/catalogue/job.ts";
+import { BUILD_KEY } from "../src/catalogue/state.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 import { ADAPTER_PREFIX, handle } from "../src/plugin.ts";

@@ -19,7 +19,7 @@
 //   import's filters apply, the days to import do not. A walk remembers the
 //   filters it was made with (`Walk.with`): once they may keep a Scene they left out (a Tag or
 //   Studio wanted again), it is walked again from its first page.
-// - No walk steps while the key is missing or StashDB's card is off.
+// - No walk steps while the key is missing, StashDB's card is off or the import is not started.
 // - **Touched** (#66, #67): `stashDbHistoryWalks` and `ofWalkedHistory` say whether a Scene is a
 //   Favourite's walked history.
 
@@ -27,6 +27,7 @@ import { filterKey, filtersOfKey, mayKeepMore, readFilters } from "../catalogue/
 import { keepStashDbScenes } from "../catalogue/keep-stashdb.ts";
 import { stashdbOn } from "../catalogue/integration.ts";
 import { isStashDbId } from "../catalogue/scene-id.ts";
+import { importAsked } from "../catalogue/state.ts";
 import type { Host } from "../host.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
 import { count, n } from "../numbers.ts";
@@ -155,8 +156,8 @@ export function ofWalkedHistory(scene: WalkedScene, walks: { studios: Set<string
   return scene.performers.some(({ performer }) => walks.performers.has(performer.id.toLowerCase()));
 }
 
-/** Whether walks may step: a StashDB key, and its card on. */
-const walksMayStep = async (host: Host): Promise<boolean> => (await readApiKey(host)) !== null && (await stashdbOn(host));
+/** Whether walks may step: a StashDB key, its card on, and the import started (a Favourite of ThePornDB's can be StashDB's too, so a key alone would bring in years of Scenes). */
+const walksMayStep = async (host: Host): Promise<boolean> => (await readApiKey(host)) !== null && (await stashdbOn(host)) && (await importAsked(host));
 
 /** This walk under What to import as it is now: from its first page again when that may keep a Scene it left out. */
 async function withFiltersNow(host: Host, key: string, walk: Walk, now: string): Promise<Walk> {

@@ -77,7 +77,7 @@ const KEEP_UNTOUCHED_SETTING = "keepUntouchedDays";
 /** At most this many days. */
 const MOST_KEEP_DAYS = 365;
 
-/** The Rolling window while unset, or 0 (an earlier build's empty field, which Ether's drawer shows as 0). */
+/** The Rolling window while unset, or 0 (an empty field, which Ether's drawer shows as 0). */
 const DEFAULT_KEEP_DAYS = 30;
 
 /** The Rolling window in days: the Owner's number, 1 to 365; unset or 0, 30. */

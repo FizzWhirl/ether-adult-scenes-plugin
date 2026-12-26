@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
 import { readFilters } from "../src/catalogue/filters.ts";
+import { askForImport } from "../src/catalogue/job.ts";
 import { keepStashDbScenes } from "../src/catalogue/keep-stashdb.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { KIND } from "../src/catalogue/kind.ts";
@@ -493,8 +494,9 @@ describe("a Scene Ether does not take", () => {
 
   it("in time does not stop a Favourite's StashDB history, but Ether writing nothing does", withClock(T0, async () => {
     for (const down of [false, true]) {
-      const w = install({}, { stashdbRecentDays: 1 });
+      const w = install({}, { recentDays: 1 });
       await keep(w, [morning]);
+      await askForImport(w.h);
       await w.h.kv.put("favourites/viewer", JSON.stringify({ performer: [SISI] }));
       failing(w, down ? "all" : [w.db.scenes[0]!.id], () => LATE);
       const threw = [];

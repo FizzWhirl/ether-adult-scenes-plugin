@@ -7,10 +7,20 @@ import { kvRecords } from "../kv-records.ts";
 
 export const STATE_KEY = "catalogue/state";
 
-const imports = kvRecords<{ version?: number; scenesSince?: string | null; run?: unknown } | null>((v) => v?.version === 1, () => null);
+const imports = kvRecords<Imports | null>((v) => v?.version === 1, () => null);
 
-/** Whether the catalogue job imported StashDB's Scenes: its first import finished, or one is under way. Throws when storage fails: a removed key would pass for one never saved. */
+/** Of the job's state (`state.ts`), what says that StashDB's Scenes were imported. */
+interface Imports {
+  version?: number;
+  fullFinished?: string;
+  run?: { kind?: string } | null;
+}
+
+/** Whether the first import finished or is under way. A sync before Start importing keeps the Scene index alone in step, so it says nothing of what Ether holds. */
+export const importedStashDbScenes = (state: Imports): boolean => state.fullFinished !== undefined || state.run?.kind === "import";
+
+/** Whether the catalogue job imported StashDB's Scenes (`importedStashDbScenes`). Throws when storage fails: a removed key would pass for one never saved. */
 export async function catalogueHoldsStashDbScenes(kv: Pick<KvService, "get">): Promise<boolean> {
   const state = await imports.read(kv, STATE_KEY);
-  return !!state && ((state.scenesSince ?? null) !== null || (state.run ?? null) !== null);
+  return !!state && importedStashDbScenes(state);
 }

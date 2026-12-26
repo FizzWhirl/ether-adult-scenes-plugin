@@ -50,14 +50,12 @@
 // - **Looks:** one word for a hair colour ("redhead", "blonde"), an ethnicity ("asian", "ebony",
 //   "latina"), a nationality ("japanese", "czech") or "debut" asks for a featured Performer with
 //   it, before a Tag of that name: StashDB's Performer data is more complete than its Scene Tags.
-//   Only when this library has a Scene with it (else the word is read as before, a Tag, say), and
-//   only once the catalogue is fully written with item shape 4: during the rewrite only rewritten
-//   Scenes have the field, so before that the word is StashDB's Tag ("blonde" → Blonde Hair
-//   (Female)). Ages have no Tag and are read either way, finding only rewritten Scenes until then.
+//   Only when this library has a Scene with it (else the word is read as a Tag, say "blonde" →
+//   Blonde Hair (Female)).
 // - **Stop words and title verbs** (2026-11-22): "or", "him", "she"… are never a name on their own,
 //   and a verb StashDB has as a Tag ("watch", "fuck") beside one is a title's grammar ("Watch Him
 //   Fuck Her"), so it stays a word. A whole title typed in is then found by `title-search.ts`.
-// - **What is left stays as text** for Ether's full-text search (title and Performers). When
+// - **What is left stays as text** for the Scene index's search (title and Performers). When
 //   nothing is recognised, or StashDB cannot be asked, the search is exactly as typed: today's
 //   behaviour.
 //
@@ -130,7 +128,7 @@ export interface Understood {
   ages: { lo: number; hi: number; every?: boolean } | null;
   /** Ages asked of one gender's Performers each (a gender word beside the age); absent when none is. */
   genderAges?: GenderAges[];
-  /** Words left for Ether's text search ("" for none). */
+  /** Words left for the Scene index's search ("" for none). */
   text: string;
 }
 

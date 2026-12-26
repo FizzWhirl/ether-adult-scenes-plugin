@@ -167,13 +167,13 @@ describe("the age filter beside the rest of a Scene list", () => {
     assert.deepEqual([newest.titles.sort(), newest.count], [["Woman 20", "Woman 25"], 2]);
     const random = await find(young, { sort: "random_7" });
     assert.deepEqual([random.titles.sort(), random.count], [["Woman 20", "Woman 25"], 2]);
-    // Beside a Tag on most of the library, which is walked: every page full, the count the tally's.
+    // Beside a Tag on most of the library, every page full.
     const solo = await library(["FEMALE"], many.map((s) => tagged(s, "Solo")));
     const beside = await solo.find({ ...young, tags: { modifier: "INCLUDES", value: ["t-Solo"] } }, { sort: "random_7" });
     assert.deepEqual([beside.titles.sort(), beside.count], [["Woman 20", "Woman 25"], 2]);
   });
 
-  it("lists what newest first lists, in random order, for an age the tally does not hold beside a large Tag", async () => {
+  it("lists what newest first lists, in random order, for a rare age beside a large Tag", async () => {
     // Rare enough that a few rows read at random dates never meet it.
     const many = Array.from({ length: 3000 }, (_, i) => (i === 1500 ? scene("Man 60", ["MALE", "1940-01-01"]) : scene(`Woman 44, ${i}`, ["FEMALE", "1980-01-01"])));
     many.forEach((s, i) => (s.release_date = `${2000 + (i % 25)}-${String(1 + (i % 12)).padStart(2, "0")}-15`));
