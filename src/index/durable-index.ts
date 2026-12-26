@@ -53,7 +53,7 @@ export function durableIndex(host: Host, until = Infinity): SceneIndex {
       state.entries.forEach((e, i) => (rows[e.source] += e.n - state.goneCount(i)));
       return { rows, bytes: [...list.parts, ...list.left].reduce((n, p) => n + p.bytes, 0), begun };
     }),
-    begun: async () => (await readList(host)).begun,
+    begun: () => sound(host, Date.now() + READER_WAITS_MS, async () => (await readList(host)).begun),
   };
 }
 
