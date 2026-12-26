@@ -38,7 +38,7 @@ import { thePornDBNames } from "../theporndb/names.ts";
 import { type DirectoryQuery, type StashDB, type StashPerformer, type StashStudio, type StashTag } from "../stashdb/client.ts";
 import { asksNothing, idsOf, isSet, passes, UnsupportedFilter, withModifier, type DateCriterion, type IntCriterion, type StringCriterion } from "./criteria.ts";
 import { logoState } from "./images.ts";
-import { namesOf, remember } from "./known-names.ts";
+import { keptNames, namesOf, noteStudioNames, remember } from "./known-names.ts";
 import { type FindFilter, type NameLookup } from "./scenes.ts";
 import { imageLink, logoLink } from "./stash-scene.ts";
 import { cachedHas, cachedLookup, trimAnswer, understand, type HasMemory, type LibraryHas, type PhraseMemory, type LibrarySize, type Phrase, type PhraseAnswer, type PhraseLookup, type SharedPhrases, type Understood } from "./understand.ts";
@@ -222,13 +222,14 @@ export async function stashdbOf(host: Host, given?: StashDB): Promise<StashDB> {
   return stashdbFor(host, key);
 }
 
-/** Names by id, from what lists already showed, else StashDB in one request. An id of no source (a bare name) is left out. */
+/** Names by id, from what is kept (`keptNames`), else StashDB in one request. An id of no source (a bare name) is left out. */
 export function nameLookup(host: Host, given?: StashDB): NameLookup {
   return async (kind, ids) => {
     const names = namesOf(host);
     // ThePornDB's ids are named by what kept Scenes said (`theporndb/keep.ts`), never by StashDB.
     const tpdb = ids.filter((id) => sourceOfId(id) === "theporndb" && !names.has(`${kind}:${id}`));
     if (tpdb.length > 0) for (const [id, name] of await thePornDBNames(host, kind, tpdb)) remember(host, kind, id, name);
+    await keptNames(host, kind, ids.filter((id) => !names.has(`${kind}:${id}`)));
     const missing = ids.filter((id) => !names.has(`${kind}:${id}`) && sourceOfId(id) === "stashdb");
     if (missing.length > 0) {
       // No key is needed for bare names alone: the client leaves them out unasked.
@@ -1355,7 +1356,7 @@ export async function findStudio(host: Host, db: StashDB, id: string, mine: Mine
   const s = await db.studio(id);
   if (!s) return null;
   await askStashDb(host, { kind: "studio", id });
-  remember(host, "studio", s.id, s.name);
+  await noteStudioNames(host, [s]);
   const logos = await chooseLogos(host, withRelatives([s]));
   return toStashStudio(s, await sceneCount(mine.indexed, "studio", s), mine.starred.includes(s.id), mine.ratings?.[s.id] ?? null, logos);
 }
@@ -1367,6 +1368,18 @@ export async function findTag(host: Host, db: StashDB, id: string, mine: Mine) {
   await letGoOfOldNames(host, t.id, t.name);
   remember(host, "tag", t.id, t.name);
   return toStashTag(t, await sceneCount(mine.indexed, "tag", t), mine.starred.includes(t.id));
+}
+
+const ROW_OF_NAME = {
+  performer: async (id: string, name: string, mine: Mine) => toStashPerformer(performerOf(id, name), await sceneCount(mine.indexed, "performer", { id, name }), mine.starred.includes(id), mine.ratings?.[id] ?? null),
+  studio: async (id: string, name: string, mine: Mine) => toStashStudio(studioOf(id, name), await sceneCount(mine.indexed, "studio", { id, name }), mine.starred.includes(id), mine.ratings?.[id] ?? null),
+  tag: async (id: string, name: string, mine: Mine) => toStashTag(tagOf(id, name), await sceneCount(mine.indexed, "tag", { id, name }), mine.starred.includes(id)),
+};
+
+/** One of StashDB's while StashDB cannot be asked: by its kept name, over the Scenes there are; null when none is kept. */
+export async function keptRow<K extends Kind>(host: Host, kind: K, id: string, mine: Mine): Promise<Awaited<ReturnType<(typeof ROW_OF_NAME)[K]>> | null> {
+  const name = (await keptNames(host, kind, [id])).get(id);
+  return name ? ((await ROW_OF_NAME[kind](id, name, mine)) as Awaited<ReturnType<(typeof ROW_OF_NAME)[K]>>) : null;
 }
 
 /**

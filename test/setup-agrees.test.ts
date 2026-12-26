@@ -348,7 +348,7 @@ describe("what each step and reason asks for", () => {
   it("step 2 is optional: it asks for the press", async () => {
     const h = withKey(true);
     put(h, "setup/progress", { v: 1, key: "accepted" });
-    assert.equal(await stepOn(h, "import"), "Optional. Choose which Scenes are kept in the plugin's settings. Then press Start importing.");
+    assert.equal(await stepOn(h, "import"), "Optional. Choose what to import in the plugin's settings. Then press Start importing.");
   });
 
   it("the connect step names what the sign-in gives", async () => {

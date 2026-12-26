@@ -81,7 +81,7 @@ const ADDED_SINCE_V1: Record<string, Record<string, unknown>> = {
   movies: { kind: "bool", default: false },
   theporndbApiKey: { kind: "secret" },
   stashdbNotConnected: { kind: "readonly", default: "No API key" },
-  stashdbStartImport: { kind: "readonly", default: "In setup" },
+  stashdbStartImport: { kind: "readonly", default: "Started in setup" },
   theporndbNotConnected: { kind: "readonly", default: "No API token" },
 };
 
@@ -129,7 +129,7 @@ describe("the settings an Owner sees", () => {
       "StashDB is not connected",
       "StashDB's days to import",
       // Where the import is started (#145): settings have no button of their own.
-      "Start StashDB's import",
+      "StashDB's import",
       // Shown only on StashDB's card on Ether's Integrations page: Ether prunes it from the drawer.
       "StashDB API key",
     ]);
@@ -204,7 +204,7 @@ describe("the settings an Owner sees", () => {
 
   // It shows before the first import and after it alike.
   it("say how StashDB's import starts in words true before it and after", () => {
-    assert.equal(field("stashdbStartImport").description, "The import starts when you press Start importing in the plugin's setup, on its Overview tab.");
+    assert.equal(field("stashdbStartImport").description, "It starts once you press Start importing in the plugin's setup, on its Overview tab.");
   });
 
   it("offer one Performers screens list, automatic when left empty, in place of six switches", () => {
@@ -324,6 +324,10 @@ describe("the settings' and set-up's texts", () => {
   });
 
   it("keep each warning, in one short sentence", () => {
-    assert.match(field("keepUntouchedDays").description!, /Ether's own apps/);
+    assert.match(field("keepUntouchedDays").description!, /^[^.]*Local file[^.]*Ether's own apps[^.]*\.$/);
+  });
+
+  it("say that What to import decides what lists show", () => {
+    assert.match(group("What to import").description!, /^Which Scenes lists show/);
   });
 });

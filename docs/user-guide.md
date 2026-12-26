@@ -155,7 +155,7 @@ fills by itself in the background once a key is saved, the newest Scenes first:
 grow. A search, or a Studio's, Performer's or Tag's page, also asks the source for what is missing, which can take a few
 seconds, and what it finds stays.
 
-The **Status** page says how far each source is. After that, the hourly sync keeps StashDB's part up to date, and
+The **Status** page says how far each source is from the moment its key is saved, and when one waits for its key or its card. After that, the hourly sync keeps StashDB's part up to date, and
 ThePornDB's changes are read once a day.
 
 ## The plugin's pages
@@ -335,7 +335,8 @@ yet.
   page was not found yet: scroll again later. The Scenes left out come first once it answers. A list none of whose
   Scenes Ether has says so at once: press **Retry** later.
 - **When Rules hide most Scenes from a Viewer,** a page can take several asks: see [Rules](#rules).
-- **Changing What to import** shows at once. A Scene you played or rated, or have a file of, stays listed.
+- **Changing What to import** shows at once, and so does turning ThePornDB's JAV titles or movies off. A Scene you played or
+  rated, or have a file of, stays listed.
 
 ### Filtering Scenes
 
@@ -361,7 +362,8 @@ yet.
 
 ### Performers, Studios and Tags
 
-These lists are read live from the source, so they need it to be reachable.
+These lists are read live from the source, so they need it to be reachable. While StashDB is down, or its key is removed,
+the page of one that Ether has Scenes of still opens, and lists those Scenes; it lacks a picture and details.
 
 - **Looks, measurements, career dates, tattoos and piercings** filter only your Favourites and the Performers
   you rated, as StashDB cannot filter by them. Height is a filter there, but not a sort.
@@ -455,13 +457,13 @@ Open the plugin on Ether's **Plugins** page, then its **Settings** tab. It has f
 only when it applies, and a source's settings show once its key is saved.
 
 The keys themselves are on each source's card on Ether's **Integrations** page. Turn a card off to stop that
-source's sync and keep its Scenes. **Delete** removes the key.
+source's sync and keep its Scenes: lists then show those Ether has, and new Releases are still Matched to its Scenes. **Delete** removes the key.
 
 ### StashDB
 
 | Setting | As installed | What it does |
 |---|---|---|
-| **StashDB's days to import** | 30 | The newest days, up to 365. 0 imports none. |
+| **StashDB's days to import** | 30 | The newest days, up to 365. 0 imports none: lists still find every Scene, and **Start importing** says so. |
 
 With more days, the older Scenes are imported at the next sync. With fewer, those left out leave like any other
 [untouched Scene](#untouched-scenes-leave).
@@ -471,9 +473,9 @@ With more days, the older Scenes are imported at the next sync. With fewer, thos
 | Setting | As installed | What it does |
 |---|---|---|
 | **ThePornDB's days to import** | 30 | The newest days, up to 365. 0 imports none. |
-| **ThePornDB's creator sites** | Only when looked up | Clip creators' own Scenes, which indexers rarely have. **Only when looked up** keeps those that a search, a page, a Favourite or a Release brings. **Off** keeps none, and **On** keeps them all. |
-| **ThePornDB's JAV titles** | Off | Keeps titles from ThePornDB's JAV list as Scenes. |
-| **ThePornDB's movies** | Off | Keeps whole movies, each as one long Scene. |
+| **ThePornDB's creator sites** | Only when looked up | Clip creators' own Scenes, which indexers rarely have. **Only when looked up** keeps those that a search, a page, a Favourite or a Release brings. **Off** adds none, and **On** keeps them all. Those Ether already has stay listed until they [leave](#untouched-scenes-leave). |
+| **ThePornDB's JAV titles** | Off | Keeps titles from ThePornDB's JAV list as Scenes. Off, lists leave them out. |
+| **ThePornDB's movies** | Off | Keeps whole movies, each as one long Scene. Off, lists leave them out. |
 
 More days mean more waiting: a day is 80 to 150 requests, 3 seconds apart, and older days are the fuller ones. See
 [What is imported from ThePornDB](upkeep.md#what-is-imported-from-theporndb).

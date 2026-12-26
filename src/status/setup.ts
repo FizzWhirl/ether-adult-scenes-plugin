@@ -321,7 +321,7 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
       "import",
       "Choose what to import",
       thePornDBOnly ? asked || kept || imported : record.buildStarted !== undefined,
-      thePornDBOnly && noDays ? `${NO_NEW_DAYS}, then press Start importing.` : "Optional. Choose which Scenes are kept in the plugin's settings. Then press Start importing.",
+      thePornDBOnly && noDays ? `${NO_NEW_DAYS}, then press Start importing.` : "Optional. Choose what to import in the plugin's settings. Then press Start importing.",
     ),
     thePornDBOnly
       ? step(

@@ -265,6 +265,20 @@ describe("What to import on a list from the index", () => {
     assert.equal(longer.count, 2);
   }));
 
+  it("leaves out JAV titles and movies while their switch is off, but for one touched or with a Local file", withClock(T0, async () => {
+    const scenes = harbour(8, (n) => ({ ...(n % 4 === 1 ? { sceneType: "JAV" as const } : n % 4 === 2 ? { sceneType: "Movie" as const } : {}) }));
+    const t = await install(scenes, { held: scenes, settings: { jav: true, movies: true } });
+    await sceneIndex(t.w.h).put("held", [{ scene: scenes[1]!, fields: withLocalFile(sceneToItem(scenes[1]!, true, { keep: [], drop: [], list: [] })).fields! }]);
+    await ask(t, { operationName: "SceneAddPlay", query: "mutation SceneAddPlay($id: ID!) { sceneAddPlay(id: $id) { count } }", variables: { id: uuid(5) } });
+    assert.deepEqual(numbers(await studio(t, 1)), upTo(8));
+    t.set.movies = false;
+    assert.deepEqual(numbers(await studio(t, 1)), [1, 2, 3, 4, 5, 7, 8]);
+    t.set.jav = false;
+    const neither = await studio(t, 1);
+    assert.deepEqual(numbers(neither), [2, 3, 4, 5, 7, 8]);
+    assert.equal(neither.count, 6);
+  }));
+
   it("leaves out Scenes dated after today unless the Owner lists them", withClock(T0, async () => {
     const t = await install([scene(1), scene(2, { release_date: "2026-12-26" }), scene(3, { release_date: "2027-01-05" })]);
     assert.deepEqual(numbers(await studio(t, 1)), [2, 1]);

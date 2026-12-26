@@ -22,7 +22,6 @@ import type { StashDB } from "../stashdb/client.ts";
 import { isQuotaError } from "../storage.ts";
 import { readThePornDBKey } from "../theporndb/key.ts";
 import { thePornDBTagIds } from "../theporndb/names.ts";
-import { thePornDBTagNamed } from "./theporndb-directory.ts";
 import { instanceMemory } from "../instance-memory.ts";
 
 export const TAG_IDS_KEY = "stash/tag-ids";
@@ -138,6 +137,11 @@ export async function letGoOfOldNames(host: Host, id: string, name: string, now 
   await write(host, latest, now);
 }
 
+/** The name the map has for this StashDB Tag, the last noted when it has several. */
+export async function tagNameOf(host: Host, id: string, now = Date.now()): Promise<string | undefined> {
+  return Object.entries(await read(host, now)).filter(([, e]) => e === id).pop()?.[0];
+}
+
 /** Every name the map has, or had, for this StashDB Tag: held Scenes may still carry an old one. */
 export async function otherNamesOf(host: Host, id: string, now = Date.now()): Promise<string[]> {
   if (sourceOfId(id) !== "stashdb") return [];
@@ -171,9 +175,9 @@ export type NamedTag = { id: string } | { id: null; why: string | null };
 
 /**
  * The Tag a Viewer means by its bare name: StashDB's, else ThePornDB's, by the names kept Scenes
- * gave it, else asked of ThePornDB by name until `answerBy`.
+ * gave it, else asked of ThePornDB by name (`askThePornDB`: null, it has none; undefined, it did not answer in time).
  */
-export async function tagNamed(host: Host, db: StashDB | null, name: string, answerBy?: number, now = Date.now()): Promise<NamedTag> {
+export async function tagNamed(host: Host, db: StashDB | null, name: string, askThePornDB: (name: string) => Promise<string | null | undefined>, now = Date.now()): Promise<NamedTag> {
   const stashDb = db ? await askStashDb(host, db, [name], now) : null;
   const known = stashDb?.ids.get(name);
   if (known) return { id: known };
@@ -182,7 +186,7 @@ export async function tagNamed(host: Host, db: StashDB | null, name: string, ans
   const kept = (await thePornDBTagIds(host, [name], now)).get(name);
   if (kept) return { id: kept };
   const asked = (await readThePornDBKey(host)) !== null;
-  const found = asked ? await thePornDBTagNamed(host, name, answerBy) : null;
+  const found = asked ? await askThePornDB(name) : null;
   if (found) return { id: found };
   if (found === undefined) return { id: null, why: null };
   const lacked = db && asked ? "neither StashDB nor ThePornDB has a Tag" : `${db ? "StashDB" : asked ? "ThePornDB" : "the Catalogue source"} has no Tag`;

@@ -40,9 +40,10 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
   removed after 30 days, or the days you set. It stays in the lists, and is fetched again when someone looks at it.
 - **A new Release brings its Scene:** your indexers' newest Releases are Matched against every Scene of the index, and the
   Scene of one that Matches is kept, to be downloaded or checked at Play too.
-- **Changing What to import** shows in lists at once.
+- **Changing What to import** shows in lists at once, and so does turning JAV titles or movies off.
 - **When StashDB or ThePornDB is slow or down,** lists show the Scenes Ether has, and the others once it answers. A list
-  with none to show says so, and can be asked again.
+  with none to show says so, and can be asked again. A Studio's, Performer's or Tag's page opens by the name kept, with the
+  key removed too.
 - **Rules that hide most Scenes** make a list take several asks, each going on where the last one stopped, and the list is
   shown to its end. Scenes fetched and hidden leave Ether again within some days.
 - **StashFlow 1.48:** Next and Previous start sooner, as it opens the Scenes beside the one playing. Only
@@ -71,7 +72,8 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
   tuning is gone.
 - **Fewer numbers to set:** New Scenes prepared a day is now the switch **Prepare new Scenes ahead** (at most
   40 a day). Packs per Favourite (60) and Look again every (7 days) are fixed.
-- **The Status page** says in plain words what went wrong and what to do, links to where you put it right,
+- **The Status page** says how far the Scene index is from the moment a key is saved, and when it waits for a key or a card.
+  It says in plain words what went wrong and what to do, links to where you put it right,
   and says what each kind of Background work does.
 - **Scenes in Ether,** on the Status page, is counted as you open the page, not at the last sync.
 - **3D Releases of a VR Scene** play automatically, unless your quality profile in Ether plays 3D only when

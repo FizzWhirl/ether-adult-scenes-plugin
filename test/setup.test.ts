@@ -102,7 +102,7 @@ describe("the set-up checklist", () => {
       const body = await page(h);
       assert.deepEqual(done(body), [true, false, false, false, false, false]);
       assert.equal(step(body, 1).tone, "positive");
-      assert.equal(step(body, 2).value, "Optional. Choose which Scenes are kept in the plugin's settings. Then press Start importing.");
+      assert.equal(step(body, 2).value, "Optional. Choose what to import in the plugin's settings. Then press Start importing.");
       assert.equal(step(body, 3).value, "Not done yet");
       assert.deepEqual(buttons(body), ["Start importing -> catalogue"]);
       assert.deepEqual(panelTitles(body.spec), ["$t:statusSetupPanel", "$t:statusCataloguePanel"]);

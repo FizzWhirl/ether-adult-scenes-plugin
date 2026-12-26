@@ -29,14 +29,17 @@ export const MOVIES_SETTING = "movies";
 /** ThePornDB's lists of Scenes, JAV titles and movies (its REST paths). */
 export type ThePornDBList = "scenes" | "jav" | "movies";
 
-/** The lists the Owner keeps: ThePornDB's Scenes always, then JAV titles and movies when switched on. */
-export async function listsKept(host: Host): Promise<ThePornDBList[]> {
-  const s = await readSettings(host);
-  return ["scenes", ...(s[JAV_SETTING] === true ? (["jav"] as const) : []), ...(s[MOVIES_SETTING] === true ? (["movies"] as const) : [])];
-}
+/** The lists these settings keep: ThePornDB's Scenes always, then JAV titles and movies when switched on. */
+const listsIn = (s: Record<string, unknown>): ThePornDBList[] => ["scenes", ...(s[JAV_SETTING] === true ? (["jav"] as const) : []), ...(s[MOVIES_SETTING] === true ? (["movies"] as const) : [])];
+
+/** The lists the Owner keeps. */
+export const listsKept = async (host: Host): Promise<ThePornDBList[]> => listsIn(await readSettings(host));
 
 /** Each Scene type's list on ThePornDB: where it is listed, searched and read by id (`/jav/<uuid>`; `/scenes/<uuid>` is a 404, measured 2026-12-19). */
 export const LIST_OF_TYPE: Record<SceneType, ThePornDBList> = { JAV: "jav", Movie: "movies" };
+
+/** The Scene types these settings keep none of: a Viewer's lists leave them out (`stash/rows-listed.ts`). */
+export const typesLeftOut = (settings: Record<string, unknown>): SceneType[] => (Object.keys(LIST_OF_TYPE) as SceneType[]).filter((t) => !listsIn(settings).includes(LIST_OF_TYPE[t]));
 
 /** The list a kept Scene is read from by id: its Scene type's own, else `/scenes`. */
 export function listOfItem(item: Pick<KindItemInput, "fields"> | null): ThePornDBList {

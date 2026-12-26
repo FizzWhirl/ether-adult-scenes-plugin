@@ -29,9 +29,9 @@
         {
           "key": "stashdbStartImport",
           "kind": "readonly",
-          "label": "Start StashDB's import",
-          "description": "The import starts when you press Start importing in the plugin's setup, on its Overview tab.",
-          "default": "In setup",
+          "label": "StashDB's import",
+          "description": "It starts once you press Start importing in the plugin's setup, on its Overview tab.",
+          "default": "Started in setup",
           "visibleWhen": { "key": "stashdbApiKey", "equals": true }
         },
         {
@@ -126,7 +126,7 @@
     {
       "id": "import",
       "title": "What to import",
-      "description": "Which Scenes the Catalogue keeps, from either source, and for how long. Required: at least one Performer of that gender. Left out: none of that gender.",
+      "description": "Which Scenes lists show and the plugin keeps, from either source. Required: at least one Performer of that gender. Left out: none of that gender.",
       "fields": [
         {
           "key": "genderFemale",
@@ -334,7 +334,7 @@
           "label": "Keep untouched Scenes for (days)",
           "min": 1,
           "max": 365,
-          "description": "Scenes older than the days to import leave after this many days unless played, rated or starred. Stars and ratings in Ether's own apps are not seen.",
+          "description": "Older Scenes leave after this many days, unless played, rated, starred or with a Local file; stars and ratings in Ether's own apps are not seen.",
           "default": 30
         }
       ]
