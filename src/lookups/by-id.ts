@@ -75,10 +75,9 @@ async function fromThePornDB(host: Host, asked: string[], until: number): Promis
     const tpdb = viewerThePornDB(thePornDBFor(host, key), until);
     const directory = siteDirectory(host);
     for (const group of inGroups(asked, GRAPH_SCENES)) {
-      const { found, gone, failed } = await graphScenes(tpdb, group.map(thePornDBUuidOf), { whole: true });
+      const { found, gone, failed } = await graphScenes(tpdb, group.map(thePornDBUuidOf));
       for (const s of found) {
-        const site = s.studio && (await directory(s.studio.id));
-        out.set(thePornDbId(s.id), sceneFromGraph(s, site && site !== "creators" ? site : null));
+        out.set(thePornDbId(s.id), sceneFromGraph(s, (s.studio && (await directory(s.studio)))?.above ?? null));
       }
       // One it alone fails on is passed over as well: it may fail every time.
       for (const uuid of [...gone, ...failed]) out.set(thePornDbId(uuid), null);

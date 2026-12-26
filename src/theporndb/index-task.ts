@@ -1,15 +1,20 @@
 // ThePornDB's studio Scenes in the Scene index, as a task of Background work (ADR-0010, docs/scene-index/spec.md
-// "Filling it"): the walk (`index-walk.ts`), days long at ThePornDB's pace, and once a day what ThePornDB
-// changed (`index-changes.ts`). Nothing of either is written to Ether.
+// "Filling it"): the walk (`index-walk.ts`), days long at ThePornDB's pace, and each hour what ThePornDB
+// changed (`index-changes.ts`), which keeps the Scenes held in Ether and the days to import current too.
 //
-// - **Last at the pace.** The walk is a long queue (level 3) with a period of a day, so of those it is the
-//   least overdue. Refused a turn it only waits (`WALK_WAITS_MS`), and does not say so to the job, which would
-//   bring a task refused for long before all others. The day's changes keep lists right: level 2, and they
-//   take turns as any other task.
-// - **After StashDB's walk,** while that one is getting on: StashDB is the record, and the storage is its first. One
-//   that stands still (its key rejected, no answer) is not waited for.
-// - **It stops at the index's share of storage** (`hasRoom`). By rounds, what is not read is each Studio's
-//   oldest. The day's changes go on. With room again, so does the walk.
+// **How ThePornDB's turns fall,** one each 3 seconds:
+// 1. **A Viewer's requests,** ahead of all (`getNow`).
+// 2. **What is due** (level 1): the hour's changes, a few requests, and ThePornDB's sync. They take turns.
+// 3. **The days to import and the walk,** every other turn each while days are left: the walk then has the level the
+//    import has (`importLevel`), so its list of sites, which the changes and what is a creator's wait for, is read
+//    beside the import and not after it.
+// 4. **The walk alone** comes last of the long queues: refused a turn it only waits (`WALK_WAITS_MS`), and does
+//    not say so to the job, which would bring a task refused for long before all others.
+//
+// - **The rounds after StashDB's walk,** while that one is getting on: StashDB is the record, and the storage is its first. One
+//   that stands still (its key rejected, no answer) is not waited for. The list of sites and the changes wait for neither.
+// - **The rounds stop at the index's share of storage** (`hasRoom`). What is not read is each Studio's
+//   oldest. The changes go on. With room again, so does the walk.
 // - **Off while ThePornDB's card is off or its token gone:** what was read stays, and the walk goes on from there.
 
 import { NO_ROOM, hasRoom, stashDbWalking } from "../catalogue/index-task.ts";
@@ -17,20 +22,23 @@ import { reasonOf } from "../ether-error.ts";
 import type { Host } from "../host.ts";
 import { sceneIndex } from "../index/scene-index.ts";
 import { n } from "../numbers.ts";
-import { QUEUE, UPKEEP, type Level } from "../work/chooser.ts";
+import { FIRST, QUEUE, type Level } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
 import { ThePornDBError, untilNextTurn, type ThePornDB } from "./client.ts";
 import { CHANGES_EVERY_MS, changesDue, changesStep } from "./index-changes.ts";
-import { changeThePornDBIndex, readThePornDBIndex, type ThePornDBIndex } from "./index-state.ts";
+import { changeThePornDBIndex, hasEvery, readThePornDBIndex, type ThePornDBIndex } from "./index-state.ts";
 import { studiosPage, type Walked } from "./index-studios.ts";
 import { firstRound, forgetWalk, roundPage } from "./index-walk.ts";
 import { readThePornDBKey, thePornDBFor, thePornDBOn } from "./key.ts";
 import { refused, thePornDBKeyRejected } from "./refusals.ts";
+import { endTurn, takeTurn, TURN_WAIT_MS } from "./turns.ts";
+import { importLevel } from "./widening.ts";
 
 /** How long the walk waits when others take ThePornDB's turns. */
 const WALK_WAITS_MS = 30_000;
 
-const walkLeft = ({ walked, studios, rounds, owed }: ThePornDBIndex): boolean => !walked || studios !== undefined || rounds !== undefined || owed !== undefined;
+/** The rounds are next, not the list of sites. */
+const atRounds = ({ rounds, studios }: ThePornDBIndex): boolean => rounds !== undefined && !studios;
 
 const stand = (host: Host, why: string, wrong: boolean): Promise<void> => changeThePornDBIndex(host, (state) => ({ ...state, waits: { why, wrong } }));
 const standForRoom = (host: Host): Promise<void> => stand(host, `${NO_ROOM}: the oldest are left out`, false);
@@ -41,11 +49,16 @@ const asksThePornDB = async (host: Host): Promise<boolean> => host.kinds !== und
 async function wanted(host: Host, now: number): Promise<Level | null> {
   if (!(await asksThePornDB(host))) return null;
   const state = await readThePornDBIndex(host);
-  if (changesDue(state, now)) return UPKEEP;
-  if (!walkLeft(state) || (await stashDbWalking(host))) return null;
-  if (await hasRoom(host)) return QUEUE;
-  if (!state.waits) await standForRoom(host);
-  return null;
+  if (changesDue(state, now)) return FIRST;
+  if (hasEvery(state)) return null;
+  if (atRounds(state)) {
+    if (await stashDbWalking(host)) return null;
+    if (!(await hasRoom(host))) {
+      if (!state.waits) await standForRoom(host);
+      return null;
+    }
+  }
+  return (await importLevel(host, now)) ?? QUEUE;
 }
 
 /** The state to go on from: the walk begun, or begun again for what a gap left out. */
@@ -76,30 +89,37 @@ export async function thePornDBIndexStep(host: Host, now: number, options: { tpd
   }
   const changes = changesDue(state, now);
   if (!changes) {
-    if (!walkLeft(state) || (await stashDbWalking(host))) return { done: true, progress: "ThePornDB's Scenes in the Scene index are up to date." };
-    if (!(await hasRoom(host))) {
+    if (hasEvery(state) || (atRounds(state) && (await stashDbWalking(host)))) return { done: true, progress: "ThePornDB's Scenes in the Scene index are up to date." };
+    if (atRounds(state) && !(await hasRoom(host))) {
       await standForRoom(host);
       return { done: true, progress: `ThePornDB's walk stands still: ${NO_ROOM}.` };
     }
     state = await underWay(host, state, now);
   }
+  // Never beside a step of the task "ThePornDB Scenes into StashDB" (`turns.ts`).
+  if (changes && !(await takeTurn(host, "changes", now))) return { done: false, progress: "ThePornDB's changes wait for ThePornDB Scenes into StashDB.", continueInMs: TURN_WAIT_MS };
+  const waitsItsTurn = async (step: TaskStep): Promise<TaskStep> => (changes || (await importLevel(host, now)) !== null ? step : lastInLine(step));
   const doing = changes ? "Bringing ThePornDB's changes into the Scene index" : "Reading ThePornDB's studio Scenes into the Scene index";
   try {
     const tpdb = options.tpdb ?? thePornDBFor(host, (await readThePornDBKey(host))!);
     const walked: Walked = await (changes ? changesStep : state.studios?.read ? firstRound : state.studios ? studiosPage : roundPage)(host, tpdb, state, now);
-    if ("step" in walked) return changes ? walked.step : lastInLine(walked.step);
+    if ("step" in walked) return waitsItsTurn(walked.step);
     const { waits, ...next } = walked.state;
     // The changes go on while the walk stands still for want of room.
     const stays = changes && waits && !waits.wrong ? { waits } : {};
-    await changeThePornDBIndex(host, (had) => ({ ...next, ...stays, ...(had.asked && !state.asked ? { asked: true as const } : {}) }));
-    const over = changes ? !next.changes : !walkLeft(next);
+    // The days' import, beside this step, may have said from which day on the index has every Scene.
+    const from = next.from === state.from ? (had: ThePornDBIndex) => had.from : () => next.from;
+    await changeThePornDBIndex(host, (had) => ({ ...next, ...stays, from: from(had), ...(had.asked && !state.asked ? { asked: true as const } : {}) }));
+    const over = changes ? !next.changes : hasEvery(next);
     return { done: over, progress: over && changes ? "ThePornDB's changes are in the Scene index." : changes ? doing : progressOf(next), ...(over ? {} : { continueInMs: await untilNextTurn(host.kv) }) };
   } catch (caught) {
     const step = refused(caught, doing);
-    if (step && !step.done) return changes ? step : lastInLine(step);
+    if (step && !step.done) return waitsItsTurn(step);
     if (!step && !(caught instanceof ThePornDBError)) throw caught;
     await stand(host, thePornDBKeyRejected(caught) ? "ThePornDB rejected the API token" : step ? "StashDB did not say how it names its Tags" : "ThePornDB did not answer; it is asked again every 15 minutes", true);
     return step ?? { done: true, failed: true, progress: `${doing} stopped, and carries on from here: ${reasonOf(caught)}` };
+  } finally {
+    if (changes) await endTurn(host, "changes");
   }
 }
 
@@ -111,7 +131,7 @@ function lastInLine({ refused: put, ...step }: TaskStep): TaskStep {
 export const thePornDBIndexTask: Task = {
   id: "theporndb-index",
   name: "Scene index: ThePornDB",
-  does: "Reads ThePornDB's studio Scenes, and each day's changes, for lists and searches",
+  does: "Reads ThePornDB's studio Scenes for lists and searches, and each hour's changes",
   periodMs: CHANGES_EVERY_MS,
   sources: ["theporndb"],
   wanted,

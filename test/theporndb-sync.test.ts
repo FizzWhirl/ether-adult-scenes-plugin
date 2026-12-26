@@ -50,7 +50,7 @@ function install() {
   let settings: Record<string, unknown> = { hintProviders: false, theporndbRecentDays: 0 };
   (h as unknown as { settings: unknown }).settings = { get: () => settings };
   (h as unknown as { http: unknown }).http = httpOf((request) => (isThePornDB(request.url) ? tpdb.fetch(request) : { status: 404, headers: {}, body: "" }));
-  void thePornDBIndexFilled(h);
+  void thePornDBIndexFilled(h, { changedFrom: Date.now() });
   const kept = () => h.storedItems(KIND);
   (h as unknown as { sources: unknown }).sources = { resolve: (q: { kind: string }) => ({ candidates: q.kind === "indexer_search" ? indexed : [] }) };
   const set = (more: Record<string, unknown>) => void (settings = { ...settings, ...more });
@@ -120,14 +120,13 @@ describe("ThePornDB's sync", () => {
     mock.timers.setTime(Date.now() + 10 * 60_000);
     edit(w, 1, "Behind The Booty (Director's Cut)");
     edit(w, 2, "Poolside Afternoon, renamed");
-    const gotBefore = sceneGets(w).length;
 
     mock.timers.setTime(Date.now() + HOUR);
     await backgroundWork(w);
 
     assert.deepEqual(w.kept().map((i) => i.title), ["Behind The Booty (Director's Cut)"], "the held Scene is current; the other is not kept");
     assert.deepEqual(await titles(w, { q: "Director's Cut" }), ["Behind The Booty (Director's Cut)"]);
-    assert.deepEqual(sceneGets(w).slice(gotBefore).map((p) => p.slice("/scenes/".length)), [tpdbUuid(1)], "only the held Scene is fetched again");
+    assert.deepEqual(sceneGets(w), [], "in one request, with the others changed");
     assert.ok(w.tpdb.received.some((r) => new URL(r.url).pathname === "/changes/scenes"), "read through /changes");
 
     const row = await thePornDBRow(w);
@@ -293,6 +292,7 @@ describe("ThePornDB's sync", () => {
 
   it("asks ThePornDB nothing while the Catalogue holds none of its Scenes", withClock(async () => {
     const w = install();
+    await thePornDBIndexFilled(w.h);
     mock.timers.setTime(Date.now() + 3 * HOUR);
     await backgroundWork(w);
     assert.equal(w.tpdb.received.length, 0);

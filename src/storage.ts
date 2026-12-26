@@ -26,11 +26,10 @@
 // | `watch/<viewer>/<hex>` (16 per Viewer), `favourites/<viewer>`, `presets/<viewer>` | Each Viewer's own | the rest, never dropped |
 // | `catalogue/state` | The catalogue job | under 2 KB |
 // | `theporndb/sync`, `theporndb/held` | ThePornDB's sync and its run's held ids; whether the Catalogue holds ThePornDB Scenes (`theporndb/sync.ts`, `keep.ts`) | under 8 KB |
-// | `theporndb/pace`, `theporndb/pace-refused`, `theporndb/viewer-wait`, `theporndb/platforms`, `theporndb/window` | ThePornDB's pace and cooldown, when it last refused a request, and the one Viewer's request waiting on it (`client.ts`); the clip platforms learnt (`keep.ts`); the window of new releases (`widening.ts`) | under 50 KB in all |
+// | `theporndb/pace`, `theporndb/pace-refused`, `theporndb/viewer-wait`, `theporndb/window` | ThePornDB's pace and cooldown, when it last refused a request, and the one Viewer's request waiting on it (`client.ts`); the days to import (`widening.ts`) | under 50 KB in all |
 // | `theporndb/names/<studio, performer or tag>/<2 hex>` (768), `theporndb/n/<2 hex>` (256) | The names of ThePornDB's Studios, Performers and Tags kept (`names.ts`); ThePornDB's numeric ids by uuid (`source.ts` `kvIds`: looked up, or stored by a Viewer's request; 200 a key at most, the oldest dropped) | ~60 bytes a name or id; the ids at most ~3 MB |
 // | `theporndb/names/tag-ids`, `theporndb/names/tag-ids/<hex>` (16) | ThePornDB's Tag ids by name, for the Tags of a Scene (`names.ts`), and the mark that every kept Tag name is in them | ~70 bytes a Tag |
 // | `theporndb/pair/studio/<2 hex>` (256), `theporndb/pair/tags`, `theporndb/pair/tags/<hex>` (16) | Each ThePornDB Studio's StashDB Studios, asked again in a week (`studio-pairs.ts`); StashDB's Tag list by plain name, read a week (`tags.ts`) | ~100 bytes a Studio; ~400 KB the Tags |
-// | `theporndb/solo/<hex>` (16), `theporndb/solo-reads` | Whether each parentless ThePornDB Studio the Recent days' walk kept is a single creator's own (rule B), kept 90 days (14 for one with under 4 Scenes); the Studios waiting to be read (`single-creator.ts`) | at most 300 Studios a key (~70 bytes each, ~340 KB in all), the oldest read dropped; at most 100 waiting (~5 KB) |
 // | `theporndb/history/<studio or performer>/<uuid>` | A whole history wanted (a Favourite) and how far its walk is (`history.ts`) | ~200 bytes each; one per Favourite Studio or Performer, written only while a ThePornDB token is saved |
 // | `theporndb/left-out/<merge, sync, history, window or index>` (5) | What ThePornDB (or StashDB, on a Studio's day) fails on every time while it answers for the rest: how often it was tried, when, and why (`theporndb/left-out.ts`) | ~400 bytes each, at most 100 left out a key; `merge` holds each Scene of the Studios StashDB fails on, at most 1,000 (~400 KB) |
 // | `theporndb/index/state` | How far ThePornDB's part of the Scene index is, written each step (`theporndb/index-state.ts`) | under 20 KB |
@@ -69,8 +68,8 @@
 // | `damaged/<key>` | What a record's key held when it was no JSON or not of the record's shape, kept as the record is changed or dropped; a task's position keeps none (`kv-records.ts`) | none on a sound install; one a damaged key, the size of its value |
 // | `prewarm/filters-next` | Where the next sync page starts checking Viewers' saved filters (`playback/prewarm-filters.ts`) | a few bytes |
 //
-// With a ThePornDB token, ThePornDB's fixed keys are 2,584 (`names` 785, `n` 256, the four
-// pairings 1,024, `more` 64, `merge/into` 256 and `merge/twins` 64, `pair/tags` 17, `lists` 16, `solo` 16, `index/sites` 64, 22 singletons; the Scene index's walk adds about 200 while it runs) and two a
+// With a ThePornDB token, ThePornDB's fixed keys are 2,566 (`names` 785, `n` 256, the four
+// pairings 1,024, `more` 64, `merge/into` 256 and `merge/twins` 64, `pair/tags` 17, `lists` 16, `index/sites` 64, 20 singletons; the Scene index's walk adds about 200 while it runs) and two a
 // Viewer (`merge/viewer`, `merge/moving`); an install of StashDB alone writes one of them, the removal's turn. The
 // `rolling-window/` keys, written on any install, are 530 fixed (`seen` 512, `played` 16, `state`, `due`), one
 // a Viewer (`ether`) and at most 100 due pages (200 while a pass writes the next list). The per-item

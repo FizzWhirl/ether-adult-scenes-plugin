@@ -57,6 +57,10 @@ export interface ChangesRun {
   sites: string[];
   /** Those ThePornDB had an error for among others: asked for one by one at the run's end. */
   failed: string[];
+  /** The number of a site just learnt that is under nobody: whether it is a single creator's own is asked next. */
+  alone?: number;
+  /** Some changes before or in this run were missed. */
+  gap?: true;
 }
 
 export interface ThePornDBIndex {
@@ -74,8 +78,10 @@ export interface ThePornDBIndex {
   owed?: string;
   /** The clip platforms, by ThePornDB UUID (`index-sites.ts`): what a changed Scene's Studio is judged by. */
   platforms: Record<string, string>;
-  /** Everything ThePornDB changed before this (ms) is in the index, or `owed`. Absent: nothing was begun. */
+  /** Everything ThePornDB changed from the beginning (`begin`) to this (ms) is in the index, or `owed`. Absent: nothing was begun. */
   changedFrom?: number;
+  /** The index has every Scene released on this day or later, less what is being brought in (`widening.ts`); absent: only once `walked`. */
+  from?: string;
   changes?: ChangesRun;
   /** The Owner pressed Run now: ThePornDB's changes are due. */
   asked?: true;
@@ -86,6 +92,15 @@ export interface ThePornDBIndex {
 const thePornDBIndexes = kvRecords<ThePornDBIndex>((v) => v.v === 1, () => ({ v: 1, read: 0, platforms: {} }));
 export const changeThePornDBIndex = (host: Host, to: (state: ThePornDBIndex) => ThePornDBIndex): Promise<void> => thePornDBIndexes.change(host.kv, THEPORNDB_INDEX_KEY, to);
 export const readThePornDBIndex = (host: Host): Promise<ThePornDBIndex> => thePornDBIndexes.read(host.kv, THEPORNDB_INDEX_KEY);
+
+/** ThePornDB's days to import or its walk begin: what it changes from now on is brought in. */
+export const begin = (host: Host, now: number): Promise<void> => changeThePornDBIndex(host, (state) => (state.changedFrom === undefined ? { ...state, changedFrom: now } : state));
+
+/** The list of sites was read: the directory made of it says which are creators' (`index-studios.ts`). */
+export const directoryRead = ({ walked, rounds }: Pick<ThePornDBIndex, "walked" | "rounds">): boolean => walked === true || rounds !== undefined;
+
+/** The index has all of ThePornDB's studio Scenes, but for what changed since `changedFrom`. */
+export const hasEvery = ({ walked, studios, rounds, owed }: ThePornDBIndex): boolean => walked === true && !studios && !rounds && owed === undefined;
 
 /**
  * Whether the Scene index has every studio Scene of ThePornDB, so that a list need not ask ThePornDB
@@ -107,10 +122,11 @@ export function requestsLeft({ rounds, since }: Pick<ThePornDBIndex, "rounds" | 
   return asked < 50 ? null : Math.round(rounds.pages + toAsk * (1 + pages / asked));
 }
 
-/** How far ThePornDB's part is, for the Status page: one line, and whether something is wrong. `afterStashDb`: whether StashDB's walk is not over yet, asked only before this one began. */
+/** How far ThePornDB's part is, for the Status page: one line, and whether something is wrong. `afterStashDb`: whether StashDB's walk is not over yet, asked only while this one's rounds wait for it. */
 export async function thePornDBIndexProgress(host: Host, afterStashDb: () => Promise<boolean>): Promise<IndexProgress> {
   const state = await readThePornDBIndex(host);
-  if (state.changedFrom === undefined) return { text: `ThePornDB: ${(await afterStashDb()) ? "after StashDB's" : "starts soon"}`, stands: false, grows: true };
+  if (state.changedFrom === undefined) return { text: "ThePornDB: starts soon", stands: false, grows: true };
+  if (state.rounds && !state.studios && !state.walked && !state.waits && (await afterStashDb())) return { text: "ThePornDB: after StashDB's", stands: false, grows: true };
   const waits = state.waits ? `. ${state.waits.why}` : "";
   const stands = state.waits?.wrong === true;
   if (state.studios && !state.walked) {

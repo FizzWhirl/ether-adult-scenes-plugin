@@ -5,7 +5,7 @@
 //
 // - **What is left out:** a Scene Merged into StashDB's (`merge.ts`), always; with a StashDB key too, the Scenes StashDB holds (`gap-fill.ts`: StashDB is
 //   the record, ThePornDB fills its gaps; JAV titles and movies too, as StashDB holds those as
-//   well); creator sites (`isCreatorSite`, `single-creator.ts`) on Off, and on "Only when looked
+//   well); creator sites (`creatorSiteLeftOut`) on Off, and on "Only when looked
 //   up" in the Recent days' walk alone (`recentDaysWalk`), JAV titles
 //   and movies unless switched on (`jav-movies.ts`), Scenes the Owner's What to import
 //   leaves out (`keepScene`), and Scenes dated after today unless the Owner lists those
@@ -28,13 +28,13 @@
 //   queue at once.
 
 import { heldSceneItem } from "../catalogue/held-item.ts";
+import { thePornDbId } from "../catalogue/scene-id.ts";
 import { keepStashDbScenes } from "../catalogue/keep-stashdb.ts";
 import { keepScene, readFilters, type CatalogueFilters } from "../catalogue/filters.ts";
 import { readSettings } from "../catalogue/settings.ts";
 import { isUpcoming, readShowUpcoming, todayOf } from "../catalogue/upcoming.ts";
 import { writeScenes } from "../catalogue/write-scenes.ts";
 import type { Host, KindItemInput } from "../host.ts";
-import { kvRecords } from "../kv-records.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { preparesAhead, PREWARM_PER_SYNC, queueForPrewarm } from "../playback/prewarm-queue.ts";
 import type { StashScene } from "../stashdb/client.ts";
@@ -45,7 +45,9 @@ import { holdsUnlessFailing } from "./stashdb-failing.ts";
 import { mergedInto } from "./merged.ts";
 import { rememberNames } from "./names.ts";
 import { stashDbPerformersOf, withStashDbPerformers } from "./performer-pairs.ts";
-import { namedAfterItsPerformer, singleCreatorStudios } from "./single-creator.ts";
+import { directoryRead, readThePornDBIndex } from "./index-state.ts";
+import { siteDirectory } from "./index-studios.ts";
+import { namedAfterItsPerformer } from "./single-creator.ts";
 import { withStashDbTags } from "./tags.ts";
 
 /** The ThePornDB tab's setting that decides where creator sites' Scenes are kept (`CreatorSites`). */
@@ -79,91 +81,36 @@ function platformNamedIn(studio: NonNullable<StashScene["studio"]>): { id: strin
 }
 
 /**
- * A creator's own page on a clip platform, told apart by structure alone (no platform is named
- * here): a Studio named after its parent or network, a colon, and the creator (`ManyVids: <creator>`);
- * or one whose parent or network is such a platform (`platforms`, learnt from the first kind, as
- * `learnPlatforms` keeps them), since a platform names some creators' pages plainly (on
- * 2026-12-01 one platform's network held both `<Platform>: <creator>` pages and plainly named
- * ones); or the platform itself. 87% of a day's ThePornDB Scenes were on such pages (ADR-0008).
+ * The clip platforms these Scenes show, by id: the parents and networks their Studios are named after with a colon
+ * (`ManyVids: <creator>`), no platform being named here. A platform names some creators' pages plainly: one's network held
+ * both on 2026-12-01.
  */
-export function isCreatorSite(studio: StashScene["studio"], platforms: ReadonlySet<string> = new Set()): boolean {
-  if (!studio) return false;
-  if (platformNamedIn(studio)) return true;
-  return platforms.has(studio.id) || above(studio).some((s) => platforms.has(s.id));
-}
-
-/** The clip platforms learnt so far, by ThePornDB id (`isCreatorSite`). */
-export const PLATFORMS_KEY = "theporndb/platforms";
-/** Studios named `<it>: <creator>` that make a parent or network a platform: one may be a series of a studio's own. */
-export const PLATFORM_SITES = 2;
-/** Bounds on what is kept: a handful of platforms are known (ADR-0008). */
-const MAX_PLATFORMS = 200;
-const MAX_WATCHED = 500;
-
-interface Platforms {
-  v: 1;
-  /** Platforms by id, with their names. */
-  platforms: Record<string, string>;
-  /** A parent or network seen with fewer than `PLATFORM_SITES` Studios named after it so far: their ids. */
-  named: Record<string, string[]>;
-}
-
-const fitsPlatforms = (v: Platforms) => v?.v === 1 && typeof v.platforms === "object" && typeof v.named === "object";
-const platformsKept = kvRecords<Platforms>(fitsPlatforms, () => ({ v: 1, platforms: {}, named: {} }));
-const readPlatformState = (host: Host): Promise<Platforms> => platformsKept.read(host.kv, PLATFORMS_KEY);
-
-/** The clip platforms learnt so far. */
-export async function readPlatforms(host: Host): Promise<Set<string>> {
-  return new Set(Object.keys((await readPlatformState(host)).platforms));
-}
+const platformsShown = (scenes: StashScene[]): Set<string> => new Set(scenes.flatMap(({ studio }) => (studio && platformNamedIn(studio)?.id) ?? []));
 
 /**
- * Learns the platforms these Scenes show: a parent or network with `PLATFORM_SITES` Studios named
- * after it with a colon is one. Answers every platform known. Throws when storage
- * cannot say which are: their Scenes would be let in.
- */
-export async function learnPlatforms(host: Host, scenes: StashScene[]): Promise<Set<string>> {
-  let known: Platforms | undefined;
-  try {
-    await platformsKept.change(host.kv, PLATFORMS_KEY, (had) => (learnt((known = had), scenes) ? had : null));
-  } catch (caught) {
-    // Not read: thrown on. Read and not written (storage full or busy): learnt again from the next Scenes.
-    if (!known) throw caught;
-  }
-  return new Set(Object.keys(known!.platforms));
-}
-
-/** Adds what these Scenes show to `known`; whether that was anything new. */
-function learnt(known: Platforms, scenes: StashScene[]): boolean {
-  let changed = false;
-  for (const s of scenes) {
-    const platform = s.studio ? platformNamedIn(s.studio) : null;
-    if (!platform || known.platforms[platform.id] !== undefined || Object.keys(known.platforms).length >= MAX_PLATFORMS) continue;
-    const named = known.named[platform.id] ?? [];
-    if (named.includes(s.studio!.id)) continue;
-    named.push(s.studio!.id);
-    changed = true;
-    if (named.length >= PLATFORM_SITES) {
-      known.platforms[platform.id] = platform.name;
-      delete known.named[platform.id];
-    } else if (known.named[platform.id] || Object.keys(known.named).length < MAX_WATCHED) known.named[platform.id] = named;
-  }
-  return changed;
-}
-
-/**
- * Which Scenes are left out as a creator site's (`isCreatorSite`, `namedAfterItsPerformer`, and
- * rule B's verdicts kept, `singleCreatorStudios`), the platforms these Scenes show learnt first: none
+ * Which Scenes are left out as a creator site's: none
  * while the Owner keeps them, nor on "Only when looked up" outside the Recent days' walk
  * (`recentDaysWalk`). `choice`: the setting, when the caller read it already.
+ *
+ * One whose Studio is named after its Performer is (`namedAfterItsPerformer`). For the rest the directory made of
+ * ThePornDB's whole list of sites says it (`index-studios.ts`). Until that is read, the first hour of an install, every Studio
+ * named after what it is under with a colon is taken for a creator's: a studio's series among them (`Dorcel: <series>`) come once the
+ * Scene index has every Scene (`widening.ts`).
  */
-export async function creatorSiteLeftOut(host: Host, scenes: StashScene[], options: { recentDaysWalk?: boolean; choice?: CreatorSites; nowMs?: number } = {}): Promise<(s: StashScene) => boolean> {
-  const platforms = await learnPlatforms(host, scenes);
+export async function creatorSiteLeftOut(host: Host, scenes: StashScene[], options: { recentDaysWalk?: boolean; choice?: CreatorSites } = {}): Promise<(s: StashScene) => boolean> {
   const choice = options.choice ?? (await readCreatorSites(host));
-  const nowMs = options.nowMs ?? Date.now();
   if (choice === "on" || (choice === "lookups" && !options.recentDaysWalk)) return () => false;
-  const single = await singleCreatorStudios(host, scenes, nowMs);
-  return (s) => isCreatorSite(s.studio, platforms) || namedAfterItsPerformer(s) || (!!s.studio && single.has(s.studio.id.toLowerCase()));
+  const index = await readThePornDBIndex(host);
+  const read = directoryRead(index);
+  const platforms = read ? new Set(Object.keys(index.platforms).map(thePornDbId)) : platformsShown(scenes);
+  const theirs = new Map<string, boolean>();
+  const directory = siteDirectory(host);
+  for (const { studio } of scenes) {
+    if (!studio || theirs.has(studio.id)) continue;
+    const known = read ? await directory(studio) : undefined;
+    theirs.set(studio.id, known?.creators ?? [studio, ...above(studio)].some((s) => platforms.has(s.id)));
+  }
+  return (s) => namedAfterItsPerformer(s) || (!!s.studio && theirs.get(s.studio.id) === true);
 }
 
 /**
@@ -196,7 +143,7 @@ export interface Kept {
   leftOut: number;
   /** With `inPlace`: the ids of StashDB's Scenes standing in for the Scenes left out because StashDB holds them, that the Catalogue holds now (`keepStashDbInPlace`). */
   inPlace: string[];
-  /** The ids of the Scenes on creator sites the Owner does not keep (`isCreatorSite`), kept for a Local file or not. */
+  /** The ids of the Scenes on creator sites the Owner does not keep (`creatorSiteLeftOut`), kept for a Local file or not. */
   creatorSites: Set<string>;
   /** With `partly`: the ids of the Scenes StashDB could not be asked about, which were not kept. */
   unchecked: Set<string>;
@@ -230,7 +177,7 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
   const today = todayOf(nowMs);
   const files = new LocalFileStore(host.kv);
   const local = new Set([...(await files.scenesWithFiles(scenes.map((s) => s.id))), ...(options.localFiles ?? [])]);
-  const leftOut = await creatorSiteLeftOut(host, scenes, { recentDaysWalk: options.recentDaysWalk, choice: options.creatorSites, nowMs });
+  const leftOut = await creatorSiteLeftOut(host, scenes, { recentDaysWalk: options.recentDaysWalk, choice: options.creatorSites });
   const creatorSites = new Set(scenes.filter(leftOut).map((s) => s.id));
   const lists = await listsKept(host);
   const fits = (s: StashScene) => keptKind(s, lists) && !creatorSites.has(s.id) && keepScene(s, filters) && (showUpcoming || !isUpcoming(s, today));

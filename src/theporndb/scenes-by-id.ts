@@ -1,14 +1,14 @@
 // ThePornDB's Scenes by id, many in one request: its GraphQL takes `findScene(id:)` under up to 100
 // aliases (docs/scene-index/spec.md, "Measured"), where its REST API gives one a request. For what it
-// changed each day (`index-changes.ts`), and for the Scenes of a page not held (`lookups/by-id.ts`).
+// changed (`index-changes.ts`), for those chosen for the days to import (`widening.ts`), and for the Scenes of a page not held (`lookups/by-id.ts`).
 //
-// **A Scene kept from here is the one REST gives** (`source.ts`, `sceneFromThePornDB`), as the daily sync
-// keeps it later from there. GraphQL says some of it otherwise (three Scenes read both ways, 2026-12-26):
+// **A Scene kept from here is the one REST gives** (`source.ts`, `sceneFromThePornDB`), so one kept from
+// both, now one and now the other, stays the same. GraphQL says some of it otherwise (three Scenes read both ways, 2026-12-26):
 // - its Studio has no parent, whatever it is under: `above` says it, from the directory of sites;
 // - an unknown length is 0, and a time ends in +00:00;
 // - of its addresses REST has the last;
 // - its picture is REST's `background` whole, whose large one is a file beside it;
-// - it does not give the site's own picture, REST's `image`: an item from here has no `backdrop` until the sync reads it.
+// - it does not give the site's own picture, REST's `image`: a new item from here has no `backdrop`, and a held one keeps what it has (`changed-scenes.ts`).
 //
 // Only `/scenes` is behind it: a JAV title or a movie is not found.
 
@@ -22,7 +22,7 @@ export const GRAPH_SCENES = 100;
 
 type Urls = { url: string }[] | null;
 
-/** A Scene as ThePornDB's GraphQL gives one: gender words and dates as StashDB spells them, ids its REST API's UUIDs, a Performer's the shared one's. Those after `tags` only when asked whole. */
+/** A Scene as ThePornDB's GraphQL gives one: gender words and dates as StashDB spells them, ids its REST API's UUIDs, a Performer's the shared one's. */
 export interface GraphScene {
   id: string;
   title: string | null;
@@ -41,10 +41,8 @@ export interface GraphScene {
   fingerprints?: { hash: string; algorithm: string; duration: number | null }[] | null;
 }
 
-/** What a row of the Scene index is made of. */
-const ROW_FIELDS = "id title date duration created deleted studio { id name } performers { as performer { id name gender birth_date } } tags { id name }";
-/** What an item is made of. */
-const ITEM_FIELDS =
+/** What an item is made of, and a row of the Scene index of less. */
+const FIELDS =
   "id title date duration created updated deleted details director urls { url } images { url } fingerprints { hash algorithm duration } studio { id name urls { url } } performers { as performer { id name gender birth_date disambiguation images { url } urls { url } } } tags { id name }";
 
 const http = (url: string | undefined): url is string => url !== undefined && /^https?:\/\//i.test(url);
@@ -101,12 +99,11 @@ export interface ScenesById {
   failed: string[];
 }
 
-/** These Scenes by UUID, `GRAPH_SCENES` at most, in one request. `whole`: with all an item is made of. `waiting`: someone waits for them (`ThePornDB.graphql`). */
-export async function graphScenes(tpdb: ThePornDB, uuids: string[], { whole, waiting }: { whole?: true; waiting?: Waiting } = {}): Promise<ScenesById> {
+/** These Scenes by UUID, `GRAPH_SCENES` at most, in one request. `waiting`: someone waits for them (`ThePornDB.graphql`). */
+export async function graphScenes(tpdb: ThePornDB, uuids: string[], { waiting }: { waiting?: Waiting } = {}): Promise<ScenesById> {
   const asked = uuids.filter((id) => /^[0-9a-f-]{36}$/i.test(id));
   if (asked.length === 0) return { found: [], gone: [], failed: [] };
-  const fields = whole ? ITEM_FIELDS : ROW_FIELDS;
-  const { data, errors = [] } = await tpdb.graphql<GraphScene>(`{ ${asked.map((id, i) => `s${i}: findScene(id: "${id}") { ${fields} }`).join(" ")} }`, waiting);
+  const { data, errors = [] } = await tpdb.graphql<GraphScene>(`{ ${asked.map((id, i) => `s${i}: findScene(id: "${id}") { ${FIELDS} }`).join(" ")} }`, waiting);
   const failedOn = new Set(errors.map((e) => String(e.path?.[0] ?? "")));
   // An error that names no Scene is the whole request's.
   if (!data || failedOn.has("")) throw new ThePornDBError("bad_response", `ThePornDB's GraphQL answered an error: ${errors[0]?.message ?? "no data"}`);

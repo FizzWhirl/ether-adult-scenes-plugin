@@ -14,20 +14,21 @@ import { FakeThePornDB, isThePornDB } from "../src/testing/fake-theporndb.ts";
 import { heldCatalogue, type HeldCatalogue } from "../src/testing/held-catalogue.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { withClock } from "../src/testing/theporndb-install.ts";
+import { thePornDBIndexFilled } from "../src/testing/work.ts";
 import { ThePornDBError } from "../src/theporndb/client.ts";
 import { stashDbHolds, strictTwin } from "../src/theporndb/gap-fill.ts";
 import { keepThePornDBScenes } from "../src/theporndb/keep.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { thePornDBMergeStep, thePornDBMergeTask } from "../src/theporndb/merge.ts";
 import { sceneFromThePornDB } from "../src/theporndb/source.ts";
-import { thePornDBSyncStep } from "../src/theporndb/sync.ts";
+import { thePornDBIndexStep } from "../src/theporndb/index-task.ts";
 
 const T0 = Date.parse("2026-12-18T10:00:00Z");
 const DAY = 86_400_000;
 
 /**
- * An install that kept `c.held` from ThePornDB alone; then StashDB's key saved, and ThePornDB's sync run over
- * what ThePornDB changed meanwhile, or with `unnoted` before it changed anything, so nothing notes it.
+ * An install that kept `c.held` from ThePornDB alone; then StashDB's key saved, and what
+ * ThePornDB changed meanwhile brought in, or with `unnoted` before it changed anything, so nothing notes it.
  */
 async function install(c: HeldCatalogue, { unnoted = false } = {}) {
   const tpdb = new FakeThePornDB(() => Date.now());
@@ -44,7 +45,8 @@ async function install(c: HeldCatalogue, { unnoted = false } = {}) {
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => (isThePornDB(request.url) ? tpdb.fetch(request) : stashdb(request)));
   await keepThePornDBScenes(h, c.held.map(sceneFromThePornDB), Date.now());
   h.secrets.set(API_KEY_SECRET, "key");
-  await until(() => thePornDBSyncStep(h, Date.now()));
+  await thePornDBIndexFilled(h, { changedFrom: Date.now() - DAY });
+  await until(() => thePornDBIndexStep(h, Date.now()));
   tpdb.scenes = c.now;
   return { h, tpdb, db };
 }
@@ -183,12 +185,12 @@ describe("whom the Merge run asks ThePornDB about", () => {
     assert.deepEqual(await merges(w.h), {});
   }));
 
-  /** ThePornDB changes `scene`, and its hourly sync runs. */
+  /** ThePornDB changes `scene`, and the hour's changes are brought in. */
   async function changedOnThePornDB(w: Install, n: number, change: object) {
     mock.timers.setTime(Date.now() + 2 * 3_600_000);
     w.tpdb.scenes = w.tpdb.scenes.map((x, i) => (i === n ? { ...x, ...change, last_updated: new Date().toISOString() } : x));
     mock.timers.setTime(Date.now() + 1000);
-    await until(() => thePornDBSyncStep(w.h, Date.now()));
+    await until(() => thePornDBIndexStep(w.h, Date.now()));
   }
 
   for (const [what, was] of [["day", { date: "2026-11-02" }], ["Studio", { site: heldCatalogue(60, 12, T0, 7).sites[6]! }]] as const) {

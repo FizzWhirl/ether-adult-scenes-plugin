@@ -1,8 +1,7 @@
 // Build the Catalogue on a ThePornDB-only install (#45, decided rolling by the Owner 2026-12-19):
 // ThePornDB's days to import (`theporndbRecentDays`), left empty, is 30, with
 // StashDB's key too (the Owner, 2026-12-19, docs/stashdb-scopes Q3); these tests set 7. The
-// press walks those days at once, the newest day first, each page kept as it arrives, and each new day
-// is added as it ends. With both keys it is a long queue (StashDB's build is the first build), and
+// press walks those days at once, the newest day first, each page kept as it arrives. With both keys it is a long queue (StashDB's build is the first build), and
 // keeps only what StashDB lacks. Driven through `handle`, ThePornDB's fake answering
 // over the host's HTTP, the clock mocked.
 
@@ -48,6 +47,8 @@ const meadow = site(12, "Meadow Films");
 const clips = site(20, "ClipHub");
 const creatorA = site(21, "ClipHub: anna", clips);
 const creatorB = site(22, "ClipHub: bella", clips);
+/** Enough pages of creators' for ThePornDB's list of sites to show a platform. */
+const others = Array.from({ length: 8 }, (_, i) => site(23 + i, `ClipHub: creator ${i}`, clips));
 
 let next = 1;
 function scene(on: TpdbSite, daysAgo: number): TpdbScene {
@@ -62,8 +63,8 @@ function world(settings: Record<string, unknown> = {}) {
   const harbours = [0, 1].flatMap((d) => Array.from({ length: 30 }, () => scene(harbour, d)));
   const creators = Array.from({ length: 12 }, (_, i) => [scene(creatorA, i), scene(creatorB, i)]).flat();
   tpdb.scenes = [...meadows, ...harbours, ...creators];
-  tpdb.sites = [network, harbour, meadow, clips, creatorA, creatorB];
-  const w = thePornDBInstall(tpdb);
+  tpdb.sites = [network, harbour, meadow, clips, creatorA, creatorB, ...others];
+  const w = thePornDBInstall(tpdb, { newIndex: true });
   // A week, so each test walks few days; left empty it is 30 (the test that says so).
   let saved: Record<string, unknown> = { hintProviders: false, theporndbRecentDays: 7, ...settings };
   (w.h as unknown as { settings: unknown }).settings = { get: () => saved };
@@ -111,6 +112,13 @@ const upkeepAskingThePornDB: Task = {
   },
 };
 
+/** Background work until the first Scenes are kept, within a minute. */
+async function firstKept(w: Install): Promise<void> {
+  const from = Date.now();
+  while (keptIds(w).size === 0 && Date.now() - from < 60_000) await runBackgroundWork(w, 1);
+  assert.ok(keptIds(w).size > 0);
+}
+
 /** The Run now job's calls until it ends; the clock moves as each asks. */
 async function runNowJob(w: Install): Promise<void> {
   let continuation: unknown;
@@ -124,19 +132,21 @@ async function runNowJob(w: Install): Promise<void> {
 }
 
 const lastWeek = Array.from({ length: 7 }, (_, i) => dayOf(T0 - (i + 1) * DAY));
-const inWeek = (s: TpdbScene) => lastWeek.includes(s.date!);
+/** Today and what is dated later is read in one, then each day back. */
+const theWeek = [dayOf(T0), ...lastWeek];
+const inWeek = (s: TpdbScene) => theWeek.includes(s.date!);
 
 describe("Build the Catalogue on a ThePornDB-only install", () => {
-  it("imports every Scene of the last 7 days, newest day first, but creator sites'", withClock(T0, async () => {
+  it("imports every Scene of today and the last 7 days, newest day first, but creator sites'", withClock(T0, async () => {
     const { w, meadows, harbours, creators } = world();
     await build(w);
     await runBackgroundWork(w);
     const kept = keptIds(w);
     const want = [...meadows, ...harbours].filter(inWeek).map(idOf).sort();
-    assert.equal(want.length, 37);
+    assert.equal(want.length, 68);
     assert.deepEqual([...kept].sort(), want);
     assert.ok(!creators.some((s) => kept.has(idOf(s))), "creator sites left out");
-    assert.deepEqual([...new Set(scenesAsked(w))], lastWeek, "yesterday first, then each day back");
+    assert.deepEqual([...new Set(scenesAsked(w))], theWeek.slice(0, new Set(scenesAsked(w)).size), "today first, then each day back, until the walk has every Scene");
     assert.equal(w.tpdb.tooMany, 0);
   }));
 
@@ -157,47 +167,36 @@ describe("Build the Catalogue on a ThePornDB-only install", () => {
     const { w } = busyWeek();
     await build(w);
     await runNowJob(w);
-    assert.deepEqual([...new Set(scenesAsked(w))], lastWeek, "every day of the week walked by the press");
+    assert.deepEqual([...new Set(scenesAsked(w))], theWeek, "every day of the week walked by the press");
     assert.ok(Date.now() - T0 > SLICE_MS, "the week took longer than a slice");
-    assert.equal(keptIds(w).size, 37 + 7 * 150);
+    assert.equal(keptIds(w).size, 68 + 7 * 150);
   }));
 
   it("Background work walks the week ahead of upkeep that asks ThePornDB too, whenever both are ready at a turn of its pace", withClock(T0, async () => {
     const { w } = busyWeek();
     const tasks = [...TASKS, upkeepAskingThePornDB];
     let continuation: unknown;
-    while (new Set(scenesAsked(w)).size < lastWeek.length || keptIds(w).size < 37 + 7 * 150) {
-      assert.ok(Date.now() - T0 < 5 * 60_000, `the week is walked at ThePornDB's pace: ${new Set(scenesAsked(w)).size} days in 5 minutes`);
+    while (new Set(scenesAsked(w)).size < lastWeek.length || keptIds(w).size < 68 + 7 * 150) {
+      assert.ok(Date.now() - T0 < 6 * 60_000, `the week has every other of ThePornDB's turns, the walk beside it: ${new Set(scenesAsked(w)).size} days in 6 minutes`);
       const reply = await workStep(w.h, continuation === undefined ? {} : { continuation }, Date.now, tasks);
       continuation = reply.continuation;
       mock.timers.setTime(Date.now() + Math.max(100, Number(reply.continueInMs ?? 0)));
     }
   }));
 
-  it("a new day once the week is walked takes its turn among the long queues", withClock(T0, async () => {
-    const { w } = world();
+  it("days added once the walk has every Scene take their turn among the long queues", withClock(T0, async () => {
+    const { w, set } = world();
     await build(w);
     await runBackgroundWork(w);
-    assert.equal(await thePornDBWideningTask.wanted(w.h, T0 + DAY), QUEUE);
-  }));
-
-  it("adds each new day as it ends, then walks again the day now 7 days old", withClock(T0, async () => {
-    const { w, meadows } = world();
-    await build(w);
-    await runBackgroundWork(w);
-    const asked = w.tpdb.received.length;
-    mock.timers.setTime(T0 + DAY);
-    await runBackgroundWork(w);
-    assert.deepEqual([...new Set(scenesAsked(w, asked))], [dayOf(T0), dayOf(T0 - 6 * DAY)], "the day that ended, then the day walked again (theporndb-rewalk.test.ts)");
-    assert.ok(keptIds(w).has(idOf(meadows[0]!)));
+    set({ theporndbRecentDays: 10 });
+    assert.equal(await thePornDBWideningTask.wanted(w.h, Date.now()), QUEUE);
   }));
 
   it("left empty, walks the last 30 days, the newest first", withClock(T0, async () => {
     const { w } = world({ theporndbRecentDays: undefined });
     await build(w);
     await runNowJob(w);
-    const days = Array.from({ length: 30 }, (_, i) => dayOf(T0 - (i + 1) * DAY));
-    assert.deepEqual([...new Set(scenesAsked(w))].slice(0, 30), days);
+    assert.deepEqual([...new Set(scenesAsked(w))], Array.from({ length: 31 }, (_, i) => dayOf(T0 - i * DAY)));
   }));
 
   it("stops at the Owner's 0, and the press says so", withClock(T0, async () => {
@@ -216,7 +215,7 @@ describe("Build the Catalogue on a ThePornDB-only install", () => {
     assert.match(setup[2]!.value, /^Not done yet/);
     assert.match(JSON.stringify(page.spec), /"action":"catalogue"/, "the checklist carries Start importing");
     await build(w);
-    await runBackgroundWork(w, 2);
+    await firstKept(w);
     page = await statusPage(w);
     setup = page.data.setup as Row[];
     assert.deepEqual(setup.slice(1, 3).map((r) => r.value), ["Done", "Done"], "done once the first Scene is kept");
@@ -225,7 +224,7 @@ describe("Build the Catalogue on a ThePornDB-only install", () => {
     assert.match(row!.value, /^\d of 7 days, [\d,]+ Scenes kept$/);
     await runBackgroundWork(w);
     const after = ((await statusPage(w)).data.catalogue as Row[]).find((r) => r.key === "new-scenes");
-    assert.equal(after!.value, "7 of 7 days, 37 Scenes kept");
+    assert.equal(after!.value, "7 of 7 days, 68 Scenes kept");
   }));
 
   it("says new Scenes are being imported only while days are left to import", withClock(T0, async () => {
@@ -276,7 +275,6 @@ describe("Days of recent Scenes with StashDB's key too", () => {
     const { w, meadows, harbours } = world();
     addStashDB(w);
     await runBackgroundWork(w);
-    assert.deepEqual([...new Set(scenesAsked(w))], lastWeek, "yesterday first, then each day back");
     assert.deepEqual([...keptIds(w)].sort(), [...meadows, ...harbours].filter(inWeek).map(idOf).sort());
   }));
 
@@ -305,14 +303,13 @@ describe("Days of recent Scenes with StashDB's key too", () => {
   }));
 
   it("carries on when StashDB's key is added, keeping what it kept", withClock(T0, async () => {
-    const { w } = world();
+    const { w, meadows, harbours } = world();
     await build(w);
-    await runBackgroundWork(w, 3);
+    await firstKept(w);
     const before = keptIds(w);
-    assert.ok(before.size > 0);
     addStashDB(w);
     await runBackgroundWork(w);
-    assert.deepEqual([...new Set(scenesAsked(w))], lastWeek, "every day of the week walked");
+    assert.deepEqual([...keptIds(w)].sort(), [...meadows, ...harbours].filter(inWeek).map(idOf).sort());
     assert.ok([...before].every((id) => keptIds(w).has(id)), "what it kept stays");
   }));
 
@@ -328,7 +325,7 @@ describe("Days of recent Scenes with StashDB's key too", () => {
       const { w } = world({ recentDays, theporndbRecentDays });
       await build(w);
       await runNowJob(w);
-      assert.deepEqual([...new Set(scenesAsked(w))], Array.from({ length: theporndbRecentDays }, (_, i) => dayOf(T0 - (i + 1) * DAY)), `${recentDays} for StashDB`);
+      assert.deepEqual([...new Set(scenesAsked(w))], Array.from({ length: theporndbRecentDays + 1 }, (_, i) => dayOf(T0 - i * DAY)), `${recentDays} for StashDB`);
     }
   }));
 });

@@ -210,8 +210,9 @@ export class FakeThePornDB {
     if (request.headers?.ApiKey !== FakeThePornDB.TOKEN) return answer(200, { errors: [{ message: "Unauthenticated." }], data: null });
     const asked = [...(JSON.parse(String(request.body)) as { query: string }).query.matchAll(/(\w+): findScene\(id: "([^"]+)"\)/g)];
     if (asked.length > this.graphqlMost) return answer(500, { message: "Server Error" });
-    const errors = asked.filter(([, , id]) => this.graphqlFailsOn.has(id!)).map(([, alias]) => ({ message: "Internal server error", path: [alias] }));
-    const data = Object.fromEntries(asked.map(([, alias, id]) => [alias, this.graphqlFailsOn.has(id!) ? null : (this.graphqlSays.get(id!) ?? graphScene(this.scenes.find((s) => s.id === id)))]));
+    const fails = (id: string) => this.graphqlFailsOn.has(id) || !!this.broken?.(new URL(`https://api.theporndb.net/scenes/${id}`));
+    const errors = asked.filter(([, , id]) => fails(id!)).map(([, alias]) => ({ message: "Internal server error", path: [alias] }));
+    const data = Object.fromEntries(asked.map(([, alias, id]) => [alias, fails(id!) ? null : (this.graphqlSays.get(id!) ?? graphScene(this.scenes.find((s) => s.id === id)))]));
     return answer(200, { ...(errors.length > 0 ? { errors } : {}), data });
   }
 

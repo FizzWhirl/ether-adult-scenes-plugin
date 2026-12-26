@@ -17,6 +17,7 @@ import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { FakeThePornDB, tpdbScene, tpdbUuid, isThePornDB } from "../src/testing/fake-theporndb.ts";
 import { httpOf } from "../src/testing/memory-host.ts";
+import { THEPORNDB_INDEX_KEY } from "../src/theporndb/index-state.ts";
 import { runBackgroundWork, stashGraphQL, thePornDBInstall, withClock, type ThePornDBInstall } from "../src/testing/theporndb-install.ts";
 import type { TpdbPerformer, TpdbScene, TpdbScenePerformer, TpdbSite } from "../src/theporndb/client.ts";
 
@@ -71,7 +72,7 @@ const WITH_A_WOMAN = ["Harbour Light Main Profile", "Harbour Light Unlinked"];
 describe("a gender ThePornDB gives on a site's own entry", () => {
   const one = (id: string) => ({ value: [`tpdb-${id}`], modifier: "INCLUDES" });
   const ways: Record<string, { settings?: object; bring: (w: ThePornDBInstall) => Promise<string[]> }> = {
-    "ThePornDB's days": { settings: { theporndbRecentDays: 10 }, bring: async (w) => (await runBackgroundWork(w), titles(w)) },
+    "ThePornDB's days": { settings: { theporndbRecentDays: 10 }, bring: async (w) => (await w.h.kv.delete(THEPORNDB_INDEX_KEY), await runBackgroundWork(w), titles(w)) },
     "a Favourite Studio's history": { bring: async (w) => (await favour(w), await runBackgroundWork(w), titles(w)) },
     "a search": { bring: (w) => listed(w, { q: "Harbour Light" }) },
     "a Studio's list": { bring: (w) => listed(w, {}, { studios: { ...one(solo.uuid), depth: 0 } }) },

@@ -373,7 +373,7 @@ function live(host: Host, answerBy = viewerAnswerBy(undefined, Date.now())): Liv
       const tpdb = stopped || ids.length === 0 ? null : await asked();
       if (!tpdb) return [];
       try {
-        return (await graphScenes(tpdb, ids.map(thePornDBUuidOf), { whole: true })).found.map((s) => sceneFromGraph(s, null));
+        return (await graphScenes(tpdb, ids.map(thePornDBUuidOf))).found.map((s) => sceneFromGraph(s, null));
       } catch {
         stopped = true;
         return [];

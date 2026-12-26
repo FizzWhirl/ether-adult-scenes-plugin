@@ -203,7 +203,7 @@ describe("a sync a refused key stopped", () => {
 
   it("goes on for ThePornDB too, whose first days have not started", withClock(T0, async () => {
     for (const path of ["/ether/test", "/ether/v1/setup/catalogue", "/ether/v1/setup/theporndb"]) {
-      const { h, tpdb } = thePornDBInstall();
+      const { h, tpdb } = thePornDBInstall(undefined, { newIndex: true });
       choose(h, { theporndbRecentDays: 3 });
       h.secrets.set(THEPORNDB_KEY_SECRET, "refused");
       put(h, "setup/progress", { v: 1, thePornDB: "accepted", newScenesAsked: 1 });

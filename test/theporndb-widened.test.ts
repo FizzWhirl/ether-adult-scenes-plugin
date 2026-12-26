@@ -1,5 +1,5 @@
 // What to import widened on a ThePornDB-only install (#167): a Tag, a Studio or a type wanted again
-// brings the older Scenes that have it, of a Favourite's history and of the Recent days walked
+// brings the older Scenes that have it, of a Favourite's history and of the days to import read
 // already. A choice narrowed walks nothing again.
 
 import assert from "node:assert/strict";
@@ -8,8 +8,7 @@ import { describe, it, mock } from "node:test";
 import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { runBackgroundWork, stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 import type { TpdbPerformer, TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
-import { outdatedScenes } from "../src/theporndb/outdated.ts";
-import { walkDaysAgain, WINDOW_KEY } from "../src/theporndb/widening.ts";
+import { walkDaysAgain } from "../src/theporndb/widening.ts";
 
 const T0 = Date.parse("2026-12-18T10:00:00Z");
 const DAY = 86_400_000;
@@ -34,7 +33,7 @@ const idOf = (s: TpdbScene) => `tpdb-${s.id}`;
 function world(settings: Record<string, unknown>) {
   const tpdb = new FakeThePornDB(() => Date.now());
   tpdb.sites = [harbour, meadow];
-  const w = thePornDBInstall(tpdb);
+  const w = thePornDBInstall(tpdb, { newIndex: true });
   let saved: Record<string, unknown> = { hintProviders: false, theporndbRecentDays: 0, packFavourites: false, ...settings };
   (w.h as unknown as { settings: unknown }).settings = { get: () => saved };
   return {
@@ -113,52 +112,24 @@ describe("ThePornDB's Recent days, once What to import is widened", () => {
   }));
 
   it("loses no request to walk the days again made while a step of theirs is under way", withClock(T0, async () => {
-    const w = world({ theporndbRecentDays: 5 });
-    const mine = scene(1, harbour, 3);
-    w.tpdb.scenes = [mine];
+    const w = world({ theporndbRecentDays: 5, jav: true });
+    const mine = scene(1, harbour, 3, [], "JAV");
+    w.tpdb.jav = [mine];
     await runBackgroundWork(w);
     // A new day to walk; the sync passes changes over while its page is asked for.
     mock.timers.setTime(Date.now() + DAY);
-    w.tpdb.scenes = [{ ...mine, title: "Changed since" }];
+    w.tpdb.jav = [{ ...mine, title: "Changed since" }];
     let asked = false;
     const fetch = w.tpdb.fetch.bind(w.tpdb);
     w.tpdb.fetch = async (r) => {
       if (!asked && new URL(r.url).searchParams.get("date") === dayOf(T0)) {
         asked = true;
-        await walkDaysAgain(w.h, ["scenes"]);
+        await walkDaysAgain(w.h, ["jav"]);
       }
       return fetch(r);
     };
     await runBackgroundWork(w);
     assert.ok(asked);
     assert.equal(w.kept().find((i) => i.id === idOf(mine))?.title, "Changed since");
-  }));
-
-  it("notes a held Scene a day walked again finds under another Studio, for the Merge", withClock(T0, async () => {
-    const w = world({ theporndbRecentDays: 30 });
-    const mine = scene(1, harbour, 3);
-    w.tpdb.scenes = [mine];
-    await runBackgroundWork(w);
-    // Moved, and not in the list of changes: the day is walked again at 7 days old.
-    w.tpdb.scenes = [{ ...mine, site: meadow }];
-    mock.timers.setTime(Date.now() + 5 * DAY);
-    await runBackgroundWork(w);
-    assert.deepEqual(Object.keys(await outdatedScenes(w.h.kv)), [idOf(mine)]);
-  }));
-
-  it("walks nothing again on an install whose days were walked before their choices were noted", withClock(T0, async () => {
-    const w = world({ theporndbRecentDays: 5 });
-    w.tpdb.scenes = [scene(1, harbour, 3)];
-    await runBackgroundWork(w);
-    const { with: _with, ...before } = JSON.parse((await w.h.kv.get(WINDOW_KEY))!) as Record<string, unknown>;
-    await w.h.kv.put(WINDOW_KEY, JSON.stringify(before));
-    const from = w.tpdb.received.length;
-    await runBackgroundWork(w);
-    assert.deepEqual(w.asked("/scenes", from), []);
-    // Noted then: the next widening counts.
-    await w.save({ excludeTags: ["Parody"] });
-    const again = w.tpdb.received.length;
-    await w.save({ excludeTags: [] });
-    assert.ok(w.asked("/scenes", again).some((u) => u.searchParams.get("date") === dayOf(T0 - 3 * DAY)));
   }));
 });

@@ -15,7 +15,9 @@ import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { FakeThePornDB, tpdbScene, tpdbUuid, isThePornDB } from "../src/testing/fake-theporndb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { runBackgroundWork, stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
+import { walksStandStill } from "../src/testing/work.ts";
 import type { TpdbPerformer, TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
+import { indexThePornDBScenes } from "../src/theporndb/index-walk.ts";
 import { keepThePornDBScenes } from "../src/theporndb/keep.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { sceneFromThePornDB } from "../src/theporndb/source.ts";
@@ -219,11 +221,12 @@ describe("A Scene ThePornDB fails on every time, in the Merge's run", () => {
 
 const stamp = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, ".000000Z");
 
-/** A ThePornDB-only install holding these, each long unchanged. */
+/** A ThePornDB-only install holding these, each long unchanged and read by the walk. */
 async function holding(scenes: TpdbScene[]) {
-  const w = thePornDBInstall();
+  const w = thePornDBInstall(undefined, { changedFrom: Date.now() });
   Object.assign(w.tpdb, { scenes, sites: [only], performers: [{ ...ada, last_updated: stamp(T0 - 60 * DAY) }] });
   await keepThePornDBScenes(w.h, scenes.map(sceneFromThePornDB), Date.now());
+  await indexThePornDBScenes(w.h, scenes.map(sceneFromThePornDB), Date.now());
   const titleOf = (s: TpdbScene) => w.kept().find((i) => i.id === idOf(s))?.title;
   /** ThePornDB changes this Scene's title now. */
   const edit = (s: TpdbScene, title: string) => {
@@ -233,11 +236,11 @@ async function holding(scenes: TpdbScene[]) {
   return { ...w, titleOf, edit };
 }
 type Holding = Awaited<ReturnType<typeof holding>>;
-/** What `/changes/scenes` was asked for: since when, and the page. */
-const changesAsked = (w: Holding) => w.tpdb.received.map((r) => new URL(r.url)).filter((u) => u.pathname === "/changes/scenes" && u.searchParams.get("page") !== null).map((u) => ({ from: Date.parse(u.searchParams.get("from")!), page: Number(u.searchParams.get("page")) }));
+/** What one of ThePornDB's lists of changes was asked for: since when, and the page. */
+const changesAsked = (w: Holding, list = "scenes") => w.tpdb.received.map((r) => new URL(r.url)).filter((u) => u.pathname === `/changes/${list}` && u.searchParams.get("page") !== null).map((u) => ({ from: Date.parse(u.searchParams.get("from")!), page: Number(u.searchParams.get("page")) }));
 
-describe("What ThePornDB fails on every time, in the sync", () => {
-  it("leaves out a changed Scene, refreshes the others, and tries it again by the next run", withClock(T0, async () => {
+describe("What ThePornDB fails on every time, among its changes", () => {
+  it("leaves out a changed Scene, refreshes the others, and tries it again a day later", withClock(T0, async () => {
     const w = await holding([first, second]);
     await work(w, HOUR);
     w.edit(first, "Behind The Pier (new)");
@@ -247,24 +250,21 @@ describe("What ThePornDB fails on every time, in the sync", () => {
     assert.deepEqual([w.titleOf(first), w.titleOf(second)], ["Behind The Pier", "Late Checkout (new)"]);
     assert.match((await leftOutRow(w)) ?? "", /the changed Scene "Behind The Pier"/);
 
-    await work(w, 3 * HOUR);
     w.tpdb.broken = null;
-    await work(w, 2 * HOUR);
+    await work(w, DAY);
     assert.equal(w.titleOf(first), "Behind The Pier (new)", "no change listed since, and still not lost");
     assert.equal(await leftOutRow(w), undefined);
   }));
 
-  it("reads a page of the changes it left out again by the next run", withClock(T0, async () => {
+  it("fetches the held Scenes of the days to import again after a page of the changes it could not read", withClock(T0, async () => {
     const w = await holding([first, second]);
+    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 30 }) };
     await work(w, HOUR);
     w.edit(first, "Behind The Pier (new)");
     const askedPage = (url: URL) => url.pathname === "/changes/scenes" && url.searchParams.get("page") === "1";
     // The page the held Scene's change is on.
     w.tpdb.broken = (url) => (askedPage(url) && Date.parse(url.searchParams.get("from")!) <= T0 + 2 * HOUR ? 500 : null);
     await work(w, 3 * HOUR);
-    assert.equal(w.titleOf(first), "Behind The Pier");
-    w.tpdb.broken = null;
-    await work(w, 2 * DAY);
     assert.equal(w.titleOf(first), "Behind The Pier (new)");
     assert.equal(await leftOutRow(w), undefined);
   }));
@@ -298,69 +298,91 @@ describe("What ThePornDB fails on every time, in the sync", () => {
   }));
 });
 
-const syncState = async (w: Holding) => JSON.parse((await w.h.kv.get("theporndb/sync"))!) as { lastFinished: number };
 const passedOverRow = async (w: Holding) => (await diagnosticsPage(w.h, Date.now())).data.catalogue.find((r) => r.key === "passed-over")?.value;
 
 describe("A list of changes longer than ThePornDB lists (10,000)", () => {
-  /** 10,050 Scenes changed a minute apart, listed the newest first: a held one of the Recent days is among the oldest, not listed. */
-  async function changedMany() {
-    const w = await holding([first]);
-    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 30 }) };
+  /** 10,050 changed a minute apart, listed the newest first: a held one of the days to import is among the oldest, not listed. */
+  async function changedMany(list: "scenes" | "jav" = "scenes") {
+    const w = list === "jav" ? await holdingJav() : await holding([first]);
+    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 30, jav: list === "jav" }) };
     await work(w, HOUR);
     const many = Array.from({ length: 10_050 }, (_, i) => ({ ...tpdbScene(100 + i, "2026-01-01"), last_updated: stamp(T0 + 2 * HOUR + i * 60_000) }));
-    many[20] = { ...first, title: "Behind The Pier (new)", last_updated: many[20]!.last_updated };
-    w.tpdb.scenes = many.reverse();
+    many[20] = { ...first, ...(list === "jav" ? { type: "JAV" } : {}), title: "Behind The Pier (new)", last_updated: many[20]!.last_updated };
+    w.tpdb[list] = many.reverse();
     // The install was off while they changed.
     mock.timers.setTime(T0 + 2 * HOUR + 10_051 * 60_000);
     return w;
   }
 
-  it("is read once more, then passed over: the Recent days are walked again, their held Scenes too, and Diagnostics says so", withClock(T0, async () => {
+  it("is read once, and the held Scenes of the days to import are fetched again", withClock(T0, async () => {
     const w = await changedMany();
-    await work(w, HOUR);
-    assert.equal(await passedOverRow(w), undefined, "read once more first");
     await work(w, 2 * DAY);
     const asked = changesAsked(w);
-    assert.equal(asked.filter((a) => a.page === 100).length, 2, "its 100 pages twice, never again");
+    assert.equal(asked.filter((a) => a.page === 100).length, 1, "its 100 pages once");
     assert.ok(asked.at(-1)!.from > Date.now() - 3 * HOUR, "the position moved on");
-    assert.equal(w.titleOf(first), "Behind The Pier (new)", "a change passed over, of a Scene of the Recent days");
-    assert.match((await passedOverRow(w)) ?? "", /10,000/);
+    assert.equal(w.titleOf(first), "Behind The Pier (new)", "a change not listed, of a Scene of those days");
   }));
 
   it("ends its run though ThePornDB fails on one of its Scenes every time", withClock(T0, async () => {
     const w = await changedMany();
     w.tpdb.broken = failsOn(w.tpdb.scenes[0]!, w.tpdb.scenes.at(-1)!);
     await work(w, DAY);
-    assert.ok((await syncState(w)).lastFinished > Date.now() - 3 * HOUR);
     assert.ok(changesAsked(w).at(-1)!.from > Date.now() - 4 * HOUR);
   }));
 
-  it("passes over a page ThePornDB fails on for more than a day", withClock(T0, async () => {
-    const w = await holding([first]);
+  it("of JAV titles, is read once more, then passed over: those of the days to import are read again, and Diagnostics says so", withClock(T0, async () => {
+    const w = await changedMany("jav");
     await work(w, HOUR);
-    const from = changesAsked(w).at(-1)!.from;
+    assert.equal(await passedOverRow(w), undefined, "read once more first");
+    await work(w, 2 * DAY);
+    const asked = changesAsked(w, "jav");
+    assert.equal(asked.filter((a) => a.page === 100).length, 2, "its 100 pages twice, never again");
+    assert.ok(asked.at(-1)!.from > Date.now() - 3 * HOUR, "the position moved on");
+    assert.equal(w.titleOf(first), "Behind The Pier (new)");
+    assert.match((await passedOverRow(w)) ?? "", /10,000/);
+  }));
+});
+
+/** An install holding `first` as a JAV title. */
+async function holdingJav() {
+  const w = await holding([]);
+  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 0, jav: true }) };
+  const title = { ...first, type: "JAV" };
+  w.tpdb.jav = [title];
+  await keepThePornDBScenes(w.h, [sceneFromThePornDB(title)], Date.now());
+  return w;
+}
+
+describe("A list of changes ThePornDB fails on", () => {
+  it("has a page of JAV titles passed over when it fails for more than a day", withClock(T0, async () => {
+    const w = await holdingJav();
+    await work(w, HOUR);
+    const from = changesAsked(w, "jav").at(-1)!.from;
     // Every page 1 asked since then or before, whatever changed.
-    w.tpdb.broken = (url) => (url.pathname === "/changes/scenes" && url.searchParams.get("page") === "1" && Date.parse(url.searchParams.get("from")!) <= T0 + 2 * HOUR ? 500 : null);
+    w.tpdb.broken = (url) => (url.pathname === "/changes/jav" && url.searchParams.get("page") === "1" && Date.parse(url.searchParams.get("from")!) <= T0 + 2 * HOUR ? 500 : null);
     await work(w, 12 * HOUR);
-    assert.ok(changesAsked(w).at(-1)!.from >= from && changesAsked(w).at(-1)!.from <= T0 + 2 * HOUR, "read again by each run meanwhile");
+    assert.ok(changesAsked(w, "jav").at(-1)!.from >= from && changesAsked(w, "jav").at(-1)!.from <= T0 + 2 * HOUR, "read again by each run meanwhile");
     await work(w, DAY);
-    assert.ok(changesAsked(w).at(-1)!.from > Date.now() - 4 * HOUR);
+    assert.ok(changesAsked(w, "jav").at(-1)!.from > Date.now() - 4 * HOUR);
     assert.ok(await passedOverRow(w));
     assert.equal(await leftOutRow(w), undefined, "nothing asks for that page again");
   }));
 
-  it("keeps its position while the whole list fails: nothing was read, and asking costs a request an hour", withClock(T0, async () => {
-    const w = await holding([first]);
-    await work(w, HOUR);
-    w.edit(first, "Behind The Pier (new)");
-    w.tpdb.broken = (url) => (url.pathname === "/changes/scenes" ? 500 : null);
-    await work(w, 3 * DAY);
-    assert.equal(await passedOverRow(w), undefined);
-    assert.match((await leftOutRow(w)) ?? "", /the list of changed Scenes/);
-    w.tpdb.broken = null;
-    await work(w, 2 * HOUR);
-    assert.equal(w.titleOf(first), "Behind The Pier (new)");
-    assert.equal(await leftOutRow(w), undefined);
+  it("keeps its position while the whole list fails: nothing was read, and nothing is lost", withClock(T0, async () => {
+    for (const [make, list, said] of [[() => holding([first]), "scenes", /^$/], [holdingJav, "jav", /the list of changed JAV titles/]] as const) {
+      const w = await make();
+      await work(w, HOUR);
+      const at = w.tpdb[list].findIndex((s) => s.id === first.id);
+      w.tpdb[list][at] = { ...w.tpdb[list][at]!, title: "Behind The Pier (new)", last_updated: stamp(Date.now()) };
+      w.tpdb.broken = (url) => (url.pathname === `/changes/${list}` ? 500 : null);
+      await work(w, 3 * DAY);
+      assert.equal(await passedOverRow(w), undefined);
+      assert.match((await leftOutRow(w)) ?? "", said);
+      w.tpdb.broken = null;
+      await work(w, 2 * HOUR);
+      assert.equal(w.titleOf(first), "Behind The Pier (new)", list);
+      assert.equal(await leftOutRow(w), undefined);
+    }
   }));
 });
 
@@ -422,6 +444,8 @@ describe("What ThePornDB fails on every time, in the Recent days", () => {
   /** Three days of 60 Scenes each. */
   function threeDays() {
     const w = thePornDBInstall();
+    // The walk would bring in what a day's page did not.
+    void walksStandStill(w.h);
     const days = [1, 2, 3].map((d) => Array.from({ length: 60 }, (_, i) => {
       // Someone else in each: a Studio of one Performer's alone would be a creator's own.
       const who = { ...ada, id: tpdbUuid(9000 + d * 100 + i, 2), _id: 9000 + d * 100 + i, name: `Person ${d} ${i}` };
