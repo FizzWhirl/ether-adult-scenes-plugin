@@ -1965,3 +1965,16 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Upkeep:** parts of 2,048 rows and more wait until they fill a part (24 at most), so a walk's row is merged once. A sign is worked out otherwise than before: rows from an earlier build of this feature are written once more when a sync brings their Scene.
 - **Left:** to go under 15 s a page on a Mac the put would have to write no part of its own: rows kept as Ether's JSON until a full part can be made of them would save about a third by estimate, as lists do not use the index before the walk ends.
 - Tests: `test/stashdb.test.ts`, `test/index-fill.test.ts`, `test/scene-index-parts.test.ts`. No kind item field or manifest permission added.
+## #231 No Scope to choose; the old paths go (2026-12-27)
+
+- **One way for every list:** the index (`stash/index-list.ts`), Available, Local files, Groups, Trending and a Viewer's history with it. `kinds.browse` is asked by `stashId` alone (`stash/scene-browse.ts`). `src/testing/ether-browse.ts` stays as what the index is held against, one page with no cursors.
+- **Two questions kept apart:** a list is always answered from the index; "is StashDB whole in it" is `!stashDbToAsk(host)`. `besideIndex` (`lookups/found-scenes.ts`) asks either source for what its part lacks; `feed-index.ts` trusts StashDB's part only once it has caught up.
+- **Before the Owner presses Start importing** the days to import are 0 (`readWanted`, `job.ts`): the walk begins with the key, and the sync then keeps the index alone. `BUILD_KEY`, `buildStarted`, the wizard's step key `build` and its route keep their names, as Ether remembers steps by key.
+- **Settings gone:** `stashdbScope`, its year. **Kept:** `recentDays`, `theporndbRecentDays`; 0 is "none", as Ether cannot save an empty number.
+- **Names moved:** `src/scope/` is `src/rolling-window/`, its keys `rolling-window/…`; `catalogue/scope.ts` is `catalogue/settings.ts`; `scope-options.ts` is `import-options.ts`. No migration: no release wrote them.
+- **A twin whose source is asked nothing** (`IndexAsk.heldOnly`): `TWIN_HELD` marks beside `TWIN` that StashDB's Scene is held.
+- **Found on the way:** `IndexState.said` named how many later parts say rows of a part are gone, not which; once upkeep made two of them one, a kept answer could show a removed Scene again. The random test of twins found it when asked with `heldOnly`.
+- **Found on the way:** a Studio's page asked in the same millisecond as a search lost ThePornDB's turn twice and showed nothing; `takeTurn` (`theporndb/client.ts`) now takes the next once.
+- **A test that lists needs the index:** `indexItems(host, items)`, `indexWalked(host, "stashdb", scenes)` for StashDB's own (their ids UUIDs), then `ordersMade(host)` for a list by Scenes (`src/testing/work.ts`). An item put straight into `kinds` is in no list.
+- **Not measured** on a real Ether: lists during a walk, the removal pass on every install that holds something.
+- No kind item field or manifest permission added.

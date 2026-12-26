@@ -7,8 +7,8 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
-ThePornDB joins StashDB as a source of Scenes, you choose how much of StashDB to import, and Vela is
-supported. The plugin is now called **Adult Scenes**. **Moving from 1.0 needs a reinstall.**
+ThePornDB joins StashDB as a source of Scenes, every list and search answers from an index the plugin keeps
+of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Moving from 1.0 needs a reinstall.**
 
 ### Before you update
 
@@ -18,44 +18,37 @@ supported. The plugin is now called **Adult Scenes**. **Moving from 1.0 needs a 
   [Moving from 1.0](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#moving-from-10).
 - **You lose** the plugin's settings, keys and chosen folders; every Viewer's Watch history, Favourites,
   ratings, saved filters and playlist entries for these Scenes; the details you gave Local Scenes and the
-  list of Ignored files; the Rules and app switches of the Scenes library; and the Catalogue, which is
-  built again.
+  list of Ignored files; the Rules and app switches of the Scenes library; and the Catalogue, which
+  fills again.
 - **You keep** your video files, and Ether's own sources, Viewers and other libraries.
 - **Ether v0.4.2-beta.10 or later is needed.** An older Ether refuses the install.
-- **Choose StashDB's Scope in set-up.** Nothing is built from StashDB until you do. For all of StashDB,
-  as in 1.0, choose **The whole of StashDB**.
+- **Press Start importing in set-up.** StashDB's newest Scenes are not imported until you do.
 
 ### New
 
 - **ThePornDB as a Catalogue source,** alone or beside StashDB. It needs only a free account. With both,
   StashDB is the record and ThePornDB adds only the Scenes StashDB lacks.
-- **StashDB's Scope:** import the whole of StashDB, from a year on, or only the last days you set. The
-  smallest builds in minutes.
-- **Scenes looked up as you go:** outside the Scope, a search or a Studio's, Performer's or Tag's page in
-  StashFlow fetches what it needs. A Favourite Studio or Performer brings their whole history.
-- **Every list covers all of StashDB,** once its index is built: any search, page, filter and sort, with a count
-  that stays the same as you scroll. A page fetches the Scenes it shows, and Background work the next page's.
-- **Lists cover ThePornDB's Scenes too,** with either key or both. A page the index fills no longer waits for ThePornDB: what
-  a search or a creator's page still finds there shows when the list is opened again.
-- **A new Release brings its Scene:** once the index is built, your indexers' newest Releases are Matched with a request
-  or two to StashDB for up to 40 of them, and the Scene of a Release that Matches is kept, to be downloaded or
-  checked at Play too.
+- **A Scene index:** the plugin keeps a small record of every Scene of StashDB, and of ThePornDB's studio Scenes, and
+  answers lists, searches, filters, sorts and counts from it. Any page of any list, in any order, has its Scenes, each
+  once, and a count that stays the same as you scroll. It fills by itself once a key is saved, newest Scenes first: a
+  few hours for StashDB, about four days for ThePornDB. Meanwhile lists and their counts grow, and a search, or a
+  Studio's, Performer's or Tag's page, also asks the source for the Scenes not in it yet.
+- **Ether holds only the newest Scenes ahead,** not all of StashDB: the last 30 days, or the days you set. Set-up is
+  done in minutes, and Ether's database stays small. Any other Scene is fetched when a list first shows it, the next page
+  ahead of you. A Favourite Studio or Performer brings their whole history.
+- **Untouched Scenes leave:** a Scene from before those days that nobody plays, rates, stars or has a file of is
+  removed after 30 days, or the days you set. It stays in the lists, and is fetched again when someone looks at it.
+- **A new Release brings its Scene:** your indexers' newest Releases are Matched against every Scene of the index, and the
+  Scene of one that Matches is kept, to be downloaded or checked at Play too.
 - **Changing What to import** shows in lists at once.
 - **When StashDB or ThePornDB is slow or down,** lists show the Scenes Ether has, and the others once it answers.
-- **Untouched Scenes leave:** a Scene outside the Scope that nobody plays, rates, stars or has a file of is
-  removed after 30 days, or the days you set. It is found again when someone looks for it.
 - **StashFlow 1.48:** Next and Previous start sooner, as it opens the Scenes beside the one playing. Only
   Available ones are opened ahead, except in its feed, so your indexers are not searched for a Scene nobody
   played.
 - **A gender you require or leave out** also counts for Performers with no ThePornDB profile of their own, by the
   gender given with the Scene.
-- **A Scene index:** the plugin reads all of StashDB into a small record of its own, in the background and whatever
-  the Scope. The Status page says how far it is.
-- **ThePornDB's studio Scenes** go into the Scene index too, with a ThePornDB token: all Studios' newest first, over some
-  days, then each day's changes. Creators' own pages are left out, and a Scene StashDB surely has as well is there once. The plugin
-  now also reaches `theporndb.net`, for ThePornDB's changes.
-- **The number of Scenes** on a Studio, Performer or Tag is what its page lists, once the index is built, with
-  ThePornDB alone too. Sorting by it works for any number of them, with a search or filter as well.
+- **The number of Scenes** on a Studio, Performer or Tag is what its page lists, with ThePornDB alone too. Sorting by it
+  works for any number of them, with a search or filter as well.
 - **JAV titles and movies** from ThePornDB, each with its own switch, off as installed.
 - **Vela, Ether's own app,** can show and play the Scenes. It stays off until you turn it on: see
   [Watching in Vela](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#watching-in-vela).
@@ -92,13 +85,9 @@ supported. The plugin is now called **Adult Scenes**. **Moving from 1.0 needs a 
 - **Lists by your own history are whole.** Filters and sorts by plays, rating, O-count or resume stopped at
   about 250 Scenes, and the Favourite Performers filter at 256 Favourites.
 - **A parent Studio's page in StashFlow** lists its sub-studios' Scenes too, not only its own.
-- **Random order shows every Scene, once.** It repeated some and never reached others. StashFlow's Random
+- **Random order shows every Scene of a list, once.** It repeated some and never reached others. StashFlow's Random
   Scene button gives another Scene each time, not one an hour.
-- **A search shows the same Scenes each time you open it.** Some it had shown went missing as the Catalogue grew.
-- **A search with a Tag or a least length** scrolls on with far fewer "not found yet" pages, and its count is
-  right from the first page more often.
-- **A list of Scenes no longer stops early** when Scenes arrive while you scroll it. In random order they come
-  after those already there; in another order a few you have seen may show again.
+- **A list of Scenes no longer stops early,** nor repeats any, when Scenes arrive while you scroll it.
 - **StashFlow's home screen** shows your own plays, Scenes played and O-count, which read 0.
 - **Performers, Studios and Tags screens** no longer stop before the end of the list.
 - **Set-up finishes with Kodi alone.** Its last step waited for StashFlow.

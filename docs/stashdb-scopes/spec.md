@@ -1,5 +1,11 @@
 # Spec: StashDB scopes, and Scenes looked up from either source
 
+**Replaced in part (2026-12-27, #231) by [the Scene index](../scene-index/spec.md), ADR-0010.** The Owner chooses no Scope: every
+list is answered from the index, and the days to import are all that is imported ahead. What is said here of the Scope, set-up's
+choice, narrowing, the walk of the whole of StashDB and the lists is history. What still stands: Lookups (for what the
+index lacks), Touched, the Rolling window and removal (now `src/rolling-window/`, keys `rolling-window/…`), the due list, creator
+sites, and Favourites' histories.
+
 Labels: `ready-for-agent`
 Branch: `feature/theporndb-catalogue`, which this builds on (it is unreleased); each ticket lands
 into it (`scripts/branch-worktree.sh --from`, `land-branch.sh --into`).

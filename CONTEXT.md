@@ -14,25 +14,21 @@ _Avoid_: library, database, index
 
 **Catalogue source**:
 StashDB or ThePornDB, each used when the Owner has given its key. With both, StashDB is the
-record and ThePornDB adds only Scenes StashDB does not hold. Each is held as a Scope plus the Scenes
-Looked up (ADR-0009). ThePornDB's Scope: its Recent days, and the whole history of each Favourite
-Studio or Performer (a Favourite is how a Studio is always imported); it also keeps the Scenes the
-recent-release feed Matches. No Studio is imported from its Releases alone (the Owner's decision,
-2026-12-19).
+record and ThePornDB adds only Scenes StashDB does not hold. Both are in the Scene index. Ether holds of
+each its Recent days, the whole history of each Favourite Studio or Performer (a Favourite is how a
+Studio is always imported), the Scenes the recent-release feed Matches, and those Looked up. No Studio is
+imported from its Releases alone (the Owner's decision, 2026-12-19).
 _Avoid_: provider, backend, metadata source
 
-**Scope**:
-The Scenes of a Catalogue source imported ahead of any Viewer asking. StashDB's is the Owner's
-choice: the whole of StashDB, from a year on, or Last N days. ThePornDB's is its Recent days
-and the histories above. A Scene in the Scope is never removed for being untouched (Recent days
-Scenes aside, which leave with the Rolling window). Not What to import's filters (genders, Tags,
-Studios, length, ages), which apply inside and outside it.
-_Avoid_: import range, subset, window (alone), mode
+**Held**:
+A Scene that is an item in Ether, in full. Ether's own apps show held Scenes alone; a list in a Stash app
+shows any Scene of the Scene index, which is held from the moment a page shows it.
+_Avoid_: stored, cached, imported (as a state)
 
 **Scene index**:
 The plugin's own compact record of every Scene a list can show: what a list is filtered, searched and sorted
-by, and nothing a Scene is shown with. It holds all of StashDB, ThePornDB's studio Scenes walked so far, and
-every Scene held. A Scene in it alone is not held: it is fetched when a page first shows it or a
+by, and nothing a Scene is shown with. It has all of StashDB, ThePornDB's studio Scenes, each as far as its Walk
+has come, and every Scene held. A Scene in it alone is fetched when a page first shows it or a
 new Release Matches it (ADR-0010).
 _Avoid_: cache, database, local copy, Catalogue (everything known to exist)
 
@@ -42,14 +38,13 @@ _Avoid_: crawl, scrape, full sync
 
 **Recent days**:
 The last N days ("StashDB's days to import" for StashDB, "ThePornDB's days to import" for
-ThePornDB; each 30 as installed) whose Scenes are imported ahead: by StashDB on Last N days,
-and by ThePornDB always.
+ThePornDB; each 30 as installed) whose Scenes are imported into Ether ahead of any Viewer asking.
 _Avoid_: new releases (a Release is a file), backfill, new days
 
 **Looked up**:
-A Scene outside the Scope fetched from its Catalogue source because a Viewer searched, or opened a
-Studio, Performer or Tag, within that Viewer's request (or by Background work when the request ran
-out of time). A Scene a new Release brought counts as Looked up that day. Kept like any other Scene until
+A Scene fetched from its Catalogue source because a list showed it, or a Viewer searched for or opened what the
+Scene index lacks, within that Viewer's request (or by Background work when the request need not wait or ran out of
+time). A Scene a new Release brought counts as Looked up that day. Kept like any other Scene until
 the Rolling window passes with it untouched.
 _Avoid_: on demand (as a state), cached, lazy-loaded, fetched
 
@@ -62,7 +57,7 @@ _Avoid_: used, active, engaged, watched (that is Watch history)
 **Rolling window**:
 How long a Scene stays untouched before it is removed ("Keep untouched Scenes for N days", 30
 as installed): counted from its date for a Recent days Scene, and from when it was
-last Looked up or opened for any other Scene outside the Scope. A removed Scene is Looked up again
+last Looked up or opened for any other Scene. A removed Scene stays in the Scene index, and is Looked up again
 when a Viewer next reaches it.
 _Avoid_: TTL, expiry, cache lifetime, retention
 
