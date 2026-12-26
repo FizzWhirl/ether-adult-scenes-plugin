@@ -120,6 +120,8 @@ export interface SceneIndex {
   at(mark?: string): Promise<IndexView>;
   /** One step of housekeeping (small parts made into large ones, replaced blobs deleted), most a few seconds, a large part made anew up to a minute or so; lists are asked meanwhile. True: there is more to do now. */
   upkeep(): Promise<boolean>;
+  /** Whether so many small parts wait that upkeep is to come before its hour: a Viewer's request leaves it all to Background work. In one read of storage. */
+  crowded(): Promise<boolean>;
   status(): Promise<IndexStatus>;
   /** `IndexStatus.begun`, in one read of storage. */
   begun(): Promise<string>;

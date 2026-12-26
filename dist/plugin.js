@@ -7548,7 +7548,7 @@
           drafts.set(draft.id, draft);
         }
         const plan = putting(host, source, [...drafts.values()], marksOf2 === void 0 ? void 0 : Number(marksOf2));
-        if (await changed2(plan) > CROWDED) await sound(host, until2, () => upkeep(host, until2));
+        if (await changed2(plan) > CROWDED && isBackgroundWork(host)) await sound(host, until2, () => upkeep(host, until2));
       },
       mark: async (marks) => void await changed2(marking(marks)),
       remove: async (ids, only) => void await changed2(({ state }) => {
@@ -7558,6 +7558,10 @@
       }),
       at: (mark) => sound(host, Date.now() + READER_WAITS_MS, async () => viewOf(host, stateAt(host, await readList(host), mark === void 0 ? void 0 : Number(mark)))),
       upkeep: () => sound(host, until2, () => upkeep(host, until2)),
+      crowded: () => sound(host, Date.now() + READER_WAITS_MS, async () => {
+        const { parts } = (await readList(host)).list;
+        return parts.filter(isTiny).length > CROWDED && fullTier(parts) !== null;
+      }),
       status: () => sound(host, Date.now() + READER_WAITS_MS, async () => {
         const state = await now();
         const { list, begun: begun3 } = await readList(host);
@@ -7758,7 +7762,9 @@
   async function change(host, until2, plan) {
     const rows2 = new Unnamed();
     try {
-      let ready = await readied(host, await readList(host), plan, rows2);
+      const first = await readList(host);
+      if (!isBackgroundWork(host) && first.list.parts.filter(isTiny).length >= MOST_TINY) throw new NotTidied();
+      let ready = await readied(host, first, plan, rows2);
       if (!ready) return 0;
       return await inTurn(host, until2, async (turn) => {
         let tiny = 0;
@@ -7803,8 +7809,7 @@
     });
     return more ?? false;
   }
-  function toMerge(state) {
-    const { entries: entries2 } = state;
+  function fullTier(entries2) {
     const only = entries2.filter((e) => e.n === 0);
     for (const { from, under, parts } of TIERS) {
       for (const source of INDEX_SOURCES) {
@@ -7815,6 +7820,12 @@
         return [...more, ...own.filter((e) => e.n <= left && (left -= e.n) >= 0)];
       }
     }
+    return null;
+  }
+  function toMerge(state) {
+    const { entries: entries2 } = state;
+    const full2 = fullTier(entries2);
+    if (full2) return full2;
     const changed2 = entries2.map((e, i) => ({ e, gone: state.goneCount(i), all: state.goneCount(i) + (state.marked(i)?.rows.length ?? 0) }));
     const old = changed2.find(({ e, gone }) => e.n > 0 && (gone === e.n || e.n >= LARGE && gone > e.n * GONE_SHARE));
     if (old) return [old.e];
@@ -7860,10 +7871,11 @@
     });
     return changesOf(own, () => true);
   }
-  var READER_WAITS_MS, noPlan, isNothing, given, sameMarks, marking, TIERS, LARGE, isTiny, CROWDED, GONE_SHARE, MOST_CHANGES, DELETE_AT_ONCE, DELETE_AFTER_MS;
+  var READER_WAITS_MS, noPlan, isNothing, given, sameMarks, marking, TIERS, LARGE, isTiny, CROWDED, MOST_TINY, NotTidied, GONE_SHARE, MOST_CHANGES, DELETE_AT_ONCE, DELETE_AFTER_MS;
   var init_durable_index = __esm({
     "src/index/durable-index.ts"() {
       "use strict";
+      init_call_kind();
       init_bytes2();
       init_match();
       init_order();
@@ -7894,6 +7906,12 @@
       LARGE = 4096;
       isTiny = (e) => e.n < TIERS[0].under;
       CROWDED = 80;
+      MOST_TINY = 1e3;
+      NotTidied = class extends Error {
+        constructor() {
+          super(`its ${MOST_TINY} small parts wait for Background work`);
+        }
+      };
       GONE_SHARE = 0.25;
       MOST_CHANGES = 1e5;
       DELETE_AT_ONCE = 64;
@@ -24076,6 +24094,7 @@ Answer with the JSON object only.` }
     if (!host.kinds) return null;
     const state = await readIndexFilling(host);
     if (state.held === "in" ? await anyMissed(host) : await everWritten(host)) return UPKEEP;
+    if (await sceneIndex(host).crowded()) return UPKEEP;
     if (await stashDbWalkLeft(host, state) && await hasRoom(host)) return QUEUE;
     return await upkeepDue(host, state, now) ? UPKEEP : null;
   }

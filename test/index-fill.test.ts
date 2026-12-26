@@ -17,6 +17,7 @@ import { KEPT_FOR_OTHERS } from "../src/catalogue/index-keeping.ts";
 import { askForImport, catalogueStep, syncWanted } from "../src/catalogue/job.ts";
 import { keepStashDbScenes } from "../src/catalogue/keep-stashdb.ts";
 import { KIND } from "../src/catalogue/kind.ts";
+import { HELD } from "../src/index/marks.ts";
 import { indexStashDbScenes } from "../src/catalogue/index-writes.ts";
 import { deleteScenes, upsertScenes } from "../src/catalogue/scene-writes.ts";
 import { rewriteHeld, writeScene } from "../src/catalogue/write-scenes.ts";
@@ -42,6 +43,7 @@ const DAY = 86_400_000;
 const HOUR = 3_600_000;
 /** Whose turn it is to change the index (`index/part-list.ts`). */
 const WRITING = "scene-index/writing";
+const GRAPHQL = "/ether/v1/frontend/stash/graphql";
 const uuid = (n: number) => `5b0c2b1e-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const localId = `local-${"a".repeat(32)}`;
 
@@ -78,6 +80,8 @@ function install(scenes: StashScene[], { settings = { recentDays: 5 }, pageMost,
     fill: (until?: () => boolean) => ended(step, until),
     sync: () => ended(() => catalogueStep(h, { stashdb: db, now: () => iso((now += 1000)) })),
     list: async (query: KindBrowseQuery = {}) => (await (await sceneIndex(h).at()).page({ query: { sort: "released:desc", ...query }, offset: 0, limit: 5000 })).ids,
+    /** Files the index has in Ether's storage: a small part is one. */
+    files: () => (h.cache.usage({ durable: true }) as { files: number }).files,
     rows: async () => (await sceneIndex(h).status()).rows,
     statusSays: async () => (await statusPage(h, now)).data.catalogue.find((r) => r.key === "index")?.value,
     panels: async () => panelTitles((await statusPage(h, now)).spec),
@@ -399,7 +403,7 @@ describe("the Scenes held in Ether, in the Scene index", () => {
     await writeScene(t.h, ofThePornDB(1), { filters });
     await t.h.kv.put(WRITING, JSON.stringify({ token: "a walk's page", until: Date.now() + 20_000 }));
     const from = Date.now();
-    noteCall(t.h, "/ether/v1/frontend/stash/graphql");
+    noteCall(t.h, GRAPHQL);
     await writeScene(t.h, ofThePornDB(2), { filters });
     await rewriteHeld(t.h, ofThePornDB(1).id, { available: true, local: false });
     assert.ok(Date.now() - from <= 2_100, `waited ${Date.now() - from} ms for both`);
@@ -409,6 +413,39 @@ describe("the Scenes held in Ether, in the Scene index", () => {
     assert.deepEqual(await t.list(), [ofThePornDB(1).id, ofThePornDB(2).id]);
     assert.deepEqual(await t.list({ facets: { availability: ["yes"] } }), [ofThePornDB(1).id]);
   }));
+
+  it("are put in by a Viewer's requests without tidying the index, which its task does soon after", async () => {
+    const t = install([]);
+    await t.fill();
+    await t.fill();
+    assert.equal(await sceneIndexTask.wanted(t.h, t.now()), null);
+    const filters = await readFilters(t.h);
+    const tidying: string[] = [];
+    const viewers = anotherInstance(t.h, (call, key) => void (call === "put" && key === "scene-index/upkeep" && tidying.push(key)));
+    noteCall(viewers, GRAPHQL);
+    for (let n = 1; n <= 90; n++) await writeScene(viewers, ofThePornDB(n), { filters });
+    assert.deepEqual(tidying, []);
+    assert.equal((await t.list()).length, 90);
+    assert.equal(t.files(), 90);
+    assert.equal(await sceneIndexTask.wanted(t.h, t.now()), UPKEEP, "within the hour of its last upkeep");
+    await t.fill();
+    assert.equal(await sceneIndexTask.wanted(t.h, t.now()), null);
+    assert.equal((await t.list()).length, 90);
+  });
+
+  it("leave the index at 1,000 small parts at most while no Background work runs, and are all put in once it does", async () => {
+    const t = install([]);
+    await t.fill();
+    const viewers = anotherInstance(t.h);
+    noteCall(viewers, GRAPHQL);
+    for (let n = 1; n <= 998; n++) await sceneIndex(viewers).put("held", [{ scene: ofThePornDB(n), fields: { ...HELD } }]);
+    const filters = await readFilters(t.h);
+    for (let n = 1001; n <= 1004; n++) await writeScene(viewers, ofThePornDB(n), { filters });
+    assert.equal(t.files(), 1000);
+    assert.equal((await t.list()).length, 1000);
+    await t.fill();
+    assert.equal((await t.list()).length, 1002);
+  });
 
   it("keep what a Play or a page said of them while a page of the walk was on its way", async () => {
     const t = install([]);

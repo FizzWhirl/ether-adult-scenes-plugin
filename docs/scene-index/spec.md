@@ -315,6 +315,10 @@ searches have them; the times are of a request as the client sees it. 89,000 mor
   13 s, of 65,536 rows in 68 s, so it is for Background work only. Marks: 40 in 0.06 s, 300 in 0.4 s, 1,000 in 1.2 s.
 - **A walk** of 25 Scenes each 3 s writes about 1.2 GB a day, parts made anew counted. With 62 small parts waiting, twice what upkeep leaves,
   the 95th percentile of a page was 1.06 s, the median 0.35 s.
+- **A Viewer's request tidies nothing** (#248): it adds its small part, and past 80 of them the index's task is wanted at once (`SceneIndex.crowded`)
+  and not at its hour. With no Background work at all they stop at 1,000 (`MOST_TINY`), some hundreds of pages looked up or Scenes played: what a request
+  would add then is noted, as when the turn is taken, and put in by the task once it runs; of such notes the newest 100 are kept. A list's time grows in
+  step with their number (a part 2 µs in Node on a Mac, 2 to 3 ms in Ether's engine by the line above), so 1,000 add 2 to 3 s; not measured on an Ether.
 - **Of ids:** the 40 on a page in 0.2 s, 300 in 0.8 s, 1,000 in 2.2 s, right after marks changed.
 - **Counts** of 40 groups 0.45 s, of 300 2.2 s. **Every value** of `tags` with its count 30 s in 17 steps, `studio` (50,000) 16 s in 10,
   `network` 7 s in 5, `performerIds` (365,000) 54 s in 32: for Background work. Their names take about 10 MB.

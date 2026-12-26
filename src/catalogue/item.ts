@@ -140,7 +140,6 @@ function unique(values: string[]): string[] {
  */
 export const ITEM_SHAPE = 13;
 
-
 /** Ether refuses an item whose hints exceed 16 KiB ("hints are larger than 16 KiB", v0.3.16). */
 export const MAX_HINT_BYTES = 15 * 1024;
 

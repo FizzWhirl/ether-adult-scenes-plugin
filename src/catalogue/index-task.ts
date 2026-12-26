@@ -8,7 +8,8 @@
 //    to Ether. It resumes from the page it was at, after a restart, an outage or a key removed for a while.
 // 3. **What changed on StashDB while it ran** is brought in by the sync, by its own streams from the walk's
 //    start on (`job.ts`, `Run.indexSince`), which then keeps the index in step.
-// 4. **Upkeep** (`SceneIndex.upkeep`): before each page of the walk, and once an hour after.
+// 4. **Upkeep** (`SceneIndex.upkeep`): before each page of the walk, once an hour after, and as
+//    soon as Viewers' requests have left many small parts (`SceneIndex.crowded`), which do none of it themselves.
 //
 // **No page is missed as the list moves under the walk.** StashDB pages by offset. A Scene added or dated
 // anew moves the others down: some are read twice. One deleted, or dated older, moves them up, and the
@@ -63,6 +64,7 @@ async function indexWanted(host: Host, now: number): Promise<Level | null> {
   const state = await readIndexFilling(host);
   // On an install with no Scene yet there is nothing to take in: a walk's first step says so.
   if (state.held === "in" ? await anyMissed(host) : await everWritten(host)) return UPKEEP;
+  if (await sceneIndex(host).crowded()) return UPKEEP;
   if ((await stashDbWalkLeft(host, state)) && (await hasRoom(host))) return QUEUE;
   return (await upkeepDue(host, state, now)) ? UPKEEP : null;
 }
