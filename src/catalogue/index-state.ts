@@ -3,6 +3,7 @@
 // a list can ask whether StashDB is whole in it (`source-asked.ts`) without the task's imports.
 
 import type { Host } from "../host.ts";
+import { sceneIndex } from "../index/scene-index.ts";
 import { kvRecords } from "../kv-records.ts";
 import { n } from "../numbers.ts";
 import type { WalkCursor } from "../stashdb/sync.ts";
@@ -39,15 +40,58 @@ export interface IndexState {
   waits?: string;
   /** The last upkeep, and the Scenes the index had then. */
   upkept?: { at: number; rows: number };
+  /** The filling of the index this is of (`IndexStatus.begun`); absent: the first. */
+  begun?: string;
 }
 
-export const indexStates = kvRecords<IndexState>((v) => v.v === 1, () => ({ v: 1, held: { after: "" } }));
-export const readIndexState = (host: Host): Promise<IndexState> => indexStates.read(host.kv, INDEX_STATE_KEY);
+const indexStates = kvRecords<IndexState>((v) => v.v === 1, () => ({ v: 1, held: { after: "" } }));
+/** Of an index that began again since (`SceneIndex.begun`), as one not filled yet. */
+const ofFilling = (begun: string) => (state: IndexState): IndexState => ((state.begun ?? "") === begun ? state : { v: 1, held: { after: "" }, begun });
+export async function readIndexState(host: Host): Promise<IndexState> {
+  const [begun, state] = [await sceneIndex(host).begun(), await indexStates.read(host.kv, INDEX_STATE_KEY)];
+  return ofFilling(begun)(state);
+}
+/** `to` answers null to leave it as it is. */
+export async function changeIndexState(host: Host, to: (state: IndexState) => IndexState | null): Promise<void> {
+  const now = ofFilling(await sceneIndex(host).begun());
+  await indexStates.change(host.kv, INDEX_STATE_KEY, (state) => to(now(state)));
+}
 
-/** The Scenes whose writes the index missed (`index-writes.ts`), until its task puts them right. */
-export const MISSED_KEY = "scene-index/missed";
-export const missedKept = kvRecords<string[]>((v) => Array.isArray(v), () => [], { dropEmpty: true });
-export const missedScenes = (host: Host): Promise<string[]> => missedKept.read(host.kv, MISSED_KEY);
+/**
+ * The Scenes whose writes the index missed (`index-writes.ts`), until its task puts them right: a key for each miss, as
+ * several requests miss theirs at once, behind the same change, and a list they share would keep the last one's alone.
+ */
+const MISSED = "scene-index/missed/";
+/** There while there are misses, written after each: a list of keys costs Ether a look at every key the plugin has (`kvList`, `internal/plugins/store.go`, v0.4.2-beta.10), and every page asks. */
+const ANY_MISSED = "scene-index/any-missed";
+const missedKept = kvRecords<string[]>((v) => Array.isArray(v), () => []);
+/** Misses noted at most, the newest: storage that fails for longer fails the writes to Ether too. */
+const MOST_MISSES = 100;
+
+/** The misses, the oldest first. */
+export const misses = async (host: Host): Promise<string[]> => ((await host.kv.get(ANY_MISSED)) ? (await host.kv.list(MISSED)).sort() : []);
+export const missedIn = (host: Host, miss: string): Promise<string[]> => missedKept.read(host.kv, miss);
+export async function missedScenes(host: Host): Promise<string[]> {
+  const out: string[] = [];
+  for (const miss of await misses(host)) out.push(...(await missedIn(host, miss)));
+  return out;
+}
+export async function noteMissed(host: Host, ids: string[]): Promise<void> {
+  const key = `${MISSED}${Date.now().toString(36).padStart(9, "0")}-${Math.random().toString(36).slice(2, 8)}`;
+  await missedKept.change(host.kv, key, () => ids);
+  await host.kv.put(ANY_MISSED, "1");
+  const all = await misses(host);
+  for (const old of all.slice(0, Math.max(0, all.length - MOST_MISSES))) await host.kv.delete(old);
+}
+/** Those of a miss put right, but for `left`. */
+export async function mended(host: Host, miss: string, left: string[]): Promise<void> {
+  if (left.length > 0) return missedKept.change(host.kv, miss, () => left);
+  await host.kv.delete(miss);
+  if ((await misses(host)).length > 0) return;
+  // In this order one noted meanwhile is told of by its own request or here.
+  await host.kv.delete(ANY_MISSED);
+  if ((await host.kv.list(MISSED)).length > 0) await host.kv.put(ANY_MISSED, "1");
+}
 
 /** From when StashDB's changes are still to go into the index by a sync (`StashDbWalk.since`); null while its walk is not finished. */
 export async function indexFollowedFrom(host: Host): Promise<string | null> {
@@ -63,7 +107,7 @@ export async function indexWaitsForSync(host: Host): Promise<boolean> {
 
 /** A sync that read StashDB's changes from `from` on has finished, started at `startedAt`. A walk begun again meanwhile is not told. */
 export async function noteIndexFollowed(host: Host, from: string, startedAt: string): Promise<void> {
-  await indexStates.change(host.kv, INDEX_STATE_KEY, (state) =>
+  await changeIndexState(host, (state) =>
     state.stashdb?.cursor === null && state.stashdb.since === from ? { ...state, stashdb: { ...state.stashdb, since: startedAt, caughtUp: true } } : null,
   );
 }

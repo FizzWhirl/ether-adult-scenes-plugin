@@ -33,6 +33,7 @@ import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { Host, KindBrowseQuery } from "../host.ts";
 import { inGroups } from "../http-many.ts";
 import { sceneIndex, type IndexView } from "../index/scene-index.ts";
+import { instanceMemory } from "../instance-memory.ts";
 import { LOCAL_SCENE_FIELD } from "../local/scenes.ts";
 import { fetchById, keepFetched } from "../lookups/by-id.ts";
 import { fetchAhead } from "../lookups/fetch-ahead.ts";
@@ -59,6 +60,9 @@ const PREFIX = "stash/index-list/";
 /** When each list was last begun: the longest ago go first. */
 const LISTS = "stash/index-lists";
 const MOST_LISTS = 64;
+/** How often an instance looks for lists the record does not name: Ether looks at every key the plugin has for it. */
+const SWEEP_MS = 3_600_000;
+const swept = instanceMemory(() => ({ at: 0 }));
 /** A list's scrolls kept: page 1 asked again while an app scrolls on begins another. */
 const MOST_SCROLLS = 2;
 /** Kept back from the answer's end for the Scenes' details and the record. */
@@ -399,13 +403,18 @@ const scrollsOf = async (host: Host, key: string): Promise<Scroll[]> => (await r
 /** The scroll in place of `before`, or as a list's newest. Best effort: a page not noted is asked by its number. */
 async function keepScroll(host: Host, key: string, scroll: Scroll, before?: Scroll): Promise<void> {
   try {
-    const kept = await scrollsOf(host, key);
-    const at = before ? kept.findIndex((s) => s.mark === before.mark && s.last === before.last) : -1;
-    const next = at < 0 ? [scroll, ...kept].slice(0, MOST_SCROLLS) : kept.map((s, i) => (i === at ? scroll : s));
+    const scrolls = await scrollsOf(host, key);
+    const at = before ? scrolls.findIndex((s) => s.mark === before.mark && s.last === before.last) : -1;
+    const next = at < 0 ? [scroll, ...scrolls].slice(0, MOST_SCROLLS) : scrolls.map((s, i) => (i === at ? scroll : s));
     await host.kv.put(key, JSON.stringify(next));
     if (at >= 0) return;
     const lists = (await readJSON<Record<string, number>>(host.kv, LISTS, (v) => typeof v === "object" && !Array.isArray(v)).catch(() => null)) ?? {};
-    const newest = Object.entries({ ...lists, [key]: Date.now() }).sort(([, a], [, b]) => b - a);
+    const now = Date.now();
+    // Of lists begun side by side the record keeps the last one's word: a list found that it does not name counts as begun now.
+    const sweep = now - swept(host).at >= SWEEP_MS;
+    if (sweep) swept(host).at = now;
+    const kept = new Set([...(sweep ? await host.kv.list(PREFIX) : Object.keys(lists)), key]);
+    const newest = [...kept].map((k): [string, number] => [k, k === key ? now : (lists[k] ?? now)]).sort(([, a], [, b]) => b - a);
     for (const [old] of newest.slice(MOST_LISTS)) await host.kv.delete(old);
     await host.kv.put(LISTS, JSON.stringify(Object.fromEntries(newest.slice(0, MOST_LISTS))));
   } catch {

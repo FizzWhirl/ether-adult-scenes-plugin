@@ -6,7 +6,7 @@ import type { Host } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { keptAnswers } from "./kept.ts";
 import { changesOf } from "./part-merge.ts";
-import type { HeadRef } from "./part-write.ts";
+import type { HeadRef, TwinSide } from "./part-write.ts";
 import { inKeyOrder, Part } from "./part.ts";
 import { ALL, both, countBits, isList, NONE, setBits, union, wordsFor, type Counted, type Rows } from "./rows.ts";
 import { tagWords, type TagWords } from "./tag-words.ts";
@@ -69,7 +69,58 @@ const partsRead = instanceMemory(() => new Map<string, Part>());
 const goneRead = instanceMemory(() => new Map<string, Gone>());
 const placesRead = instanceMemory(() => new Map<string, { head: string; row: number }>());
 const PLACES_KEPT = 40_000;
-const NOWHERE: readonly [number, number][] = [];
+
+type Place = readonly [i: number, row: number];
+type Finds<K> = (keys: K[]) => (part: Part, found: (key: K, row: number) => void) => void;
+/**
+ * Where the rows with some key are that are not gone: looked for once in a state. What the state before was asked too is looked for
+ * only in the parts that came since: a change is worked out again when another came first, in the writer's turn.
+ */
+class Looked<K> {
+  private readonly known = new Map<K, readonly Place[]>();
+  private readonly state: IndexState;
+  private readonly finds: Finds<K>;
+  private before?: Looked<K>;
+  constructor(state: IndexState, finds: Finds<K>, before?: Looked<K>) {
+    this.state = state;
+    this.finds = finds;
+    this.before = before;
+    // One state back, no further: each would keep all before it in memory.
+    if (before) before.before = undefined;
+  }
+  look(asked: Iterable<K>): ReadonlyMap<K, readonly Place[]> {
+    const { known, state, before } = this;
+    if (known.size > PLACES_KEPT) known.clear();
+    const [anew, further]: [K[], K[]] = [[], []];
+    for (const key of new Set(asked)) {
+      if (known.has(key)) continue;
+      const had = before?.known.get(key);
+      known.set(key, (had ?? []).flatMap(([i, row]): Place[] => {
+        const now = state.indexOf(before!.state.entries[i]!.p);
+        return now === undefined || state.isGone(now, row) ? [] : [[now, row]];
+      }));
+      (had ? further : anew).push(key);
+    }
+    this.search(anew, () => true);
+    this.search(further, (p) => before!.state.indexOf(p) === undefined);
+    return known;
+  }
+  private search(keys: K[], inPart: (p: number) => boolean): void {
+    if (keys.length === 0) return;
+    const find = this.finds(keys);
+    this.state.entries.forEach(({ p }, i) => {
+      if (inPart(p)) find(this.state.parts[i]!, (key, row) => this.state.isGone(i, row) || this.known.set(key, [...this.known.get(key)!, [i, row]]));
+    });
+  }
+}
+const byIds: Finds<string> = (asked) => {
+  const { ids, keys } = inKeyOrder(asked);
+  return (part, found) => part.findIds(ids, keys, (at, row) => found(ids[at]!, row));
+};
+const byTwins = (side: TwinSide): Finds<number> => (asked) => {
+  const keys = asked.sort((a, b) => a - b);
+  return (part, found) => part.findTwins(side, keys, (at, row) => found(keys[at]!, row));
+};
 
 export function readPart(host: Host, entry: PartEntry): Part {
   const parts = partsRead(host);
@@ -94,7 +145,8 @@ export class IndexState {
   private readonly marks = new Map<number, Marked | null>();
   private readonly gones: (Gone | null | undefined)[] = [];
 
-  constructor(host: Host, rev: number, entries: PartEntry[]) {
+  /** `before`: a state this one follows, for what it was asked. */
+  constructor(host: Host, rev: number, entries: PartEntry[], before?: IndexState) {
     this.host = host;
     this.rev = rev;
     this.entries = entries;
@@ -106,6 +158,14 @@ export class IndexState {
       for (const [part] of gone) this.saidOf(this.says, part, entry);
       for (const [part] of marked) this.saidOf(this.markedBy, part, entry);
     });
+    this.byNumber = new Map(entries.map((e, i) => [e.p, i]));
+    this.ids = new Looked(this, byIds, before?.ids);
+    this.twins = { stashdb: new Looked(this, byTwins("stashdb"), before?.twins.stashdb), theporndb: new Looked(this, byTwins("theporndb"), before?.twins.theporndb) };
+  }
+  private readonly byNumber: ReadonlyMap<number, number>;
+  /** The place of the part of this number; undefined when the state has none. */
+  indexOf(p: number): number | undefined {
+    return this.byNumber.get(p);
   }
   private readonly markedBy = new Map<number, PartEntry[]>();
   private saidOf(map: Map<number, PartEntry[]>, part: number, by: PartEntry): void {
@@ -246,22 +306,19 @@ export class IndexState {
     return this.marked(i)?.byRow.get(row) ?? this.parts[i]!.marksOf(row);
   }
 
-  /** Where the ids asked of this state are: a walk's page is asked for its marks, then to be put. */
-  private readonly looked = new Map<string, readonly [i: number, row: number][]>();
+  private readonly ids: Looked<string>;
+  private readonly twins: Record<TwinSide, Looked<number>>;
   /** Every row of these ids that is not gone, once, as `found(place in ids, part, row)`. */
   find(ids: string[], found: (at: number, i: number, row: number) => void): void {
-    const { looked } = this;
     const at = new Map(ids.map((id, i) => [id, i]));
-    if (looked.size > PLACES_KEPT) looked.clear();
-    const unknown = [...at.keys()].filter((id) => !looked.has(id));
-    if (unknown.length > 0) {
-      const { ids: sorted, keys } = inKeyOrder(unknown);
-      for (const id of unknown) looked.set(id, NOWHERE);
-      this.parts.forEach((part, i) => part.findIds(sorted, keys, (k, row) => {
-        if (!this.isGone(i, row)) looked.set(sorted[k]!, [...looked.get(sorted[k]!)!, [i, row]]);
-      }));
-    }
+    const looked = this.ids.look(at.keys());
     for (const [id, place] of at) for (const [i, row] of looked.get(id)!) found(place, i, row);
+  }
+  /** The same of one source's rows with these twin keys. */
+  findTwins(side: TwinSide, keys: Iterable<number>, found: (key: number, i: number, row: number) => void): void {
+    const asked = [...new Set(keys)];
+    const looked = this.twins[side].look(asked);
+    for (const key of asked) for (const [i, row] of looked.get(key)!) found(key, i, row);
   }
   /** Where some ids are, by part, as rows in order: those an instance has looked up before are not looked up again. */
   places(ids: string[]): Map<number, number[]> {

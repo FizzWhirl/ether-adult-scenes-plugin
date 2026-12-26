@@ -3,7 +3,7 @@
 
 import { wordsIn } from "../stash/browse-match.ts";
 import { digitsOf, idKey, ODD, shapeOf, type Shape } from "./ids.ts";
-import { sortedBy, sortedById, type Changes, type PartContent, type TwinRows, type TwinSide } from "./part-write.ts";
+import { sortedBy, sortedById, type PartContent, type TwinRows, type TwinSide } from "./part-write.ts";
 import { AS_ITS_ITEM, DEBUTS, ITEM_ONLY, LISTED_FIELDS, LOOKS, rowOf, type IndexRow, type ListedField } from "./row.ts";
 import type { IndexSource, SceneToIndex } from "./scene-index.ts";
 import { sortTitle } from "./sort-title.ts";
@@ -193,8 +193,8 @@ function rowsBy<K>(drafts: Draft[], of: (d: Draft) => K[]): Map<K, number[]> {
   return out;
 }
 
-/** What a part of these Scenes holds, each id once. */
-export function contentOf(source: IndexSource, given: Draft[], changes: Changes): PartContent {
+/** What a part of these Scenes holds, each id once, and which of them each row is. */
+export function contentOf(source: IndexSource, given: Draft[]): PartContent & { drafts: Draft[] } {
   const n = given.length;
   const firstKeys = Float64Array.from(given, (d) => idKey(d.id));
   const firstById = sortedById(firstKeys, (r) => given[r]!.id);
@@ -226,7 +226,7 @@ export function contentOf(source: IndexSource, given: Draft[], changes: Changes)
   let t = 0;
   let w = 0;
   return {
-    source, n, shapes, low, odd, byId, numbers, byTitle, marks, changes,
+    source, n, shapes, low, odd, byId, numbers, byTitle, marks, drafts,
     keys: Float64Array.from(order, (r) => firstKeys[r]!),
     released: Float64Array.from(drafts, (d) => d.released),
     signs: Uint32Array.from(drafts, (d) => d.sign),

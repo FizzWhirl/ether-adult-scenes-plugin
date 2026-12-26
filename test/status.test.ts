@@ -107,7 +107,7 @@ describe("the Status page", () => {
     }
     // The bound: small keys only, never a list of every key.
     const gets = reads.get - before;
-    assert.ok(gets <= 12, `${gets} reads`);
+    assert.ok(gets <= 13, `${gets} reads`);
     assert.ok(reads.bytes < 4096, `${reads.bytes} characters read`);
     assert.equal(reads.list, 0);
     assert.equal(h.requests.length, 0);
@@ -120,7 +120,7 @@ describe("the Status page", () => {
     assert.deepEqual(validatePluginSpec(JSON.parse(JSON.stringify(body.spec))), []);
     // The checklist alone: no Catalogue before an import has started (`test/setup.test.ts`).
     assert.deepEqual(panelTitles(body.spec), ["$t:statusSetupPanel"]);
-    assert.ok(reads.get <= 12, `${reads.get} reads`);
+    assert.ok(reads.get <= 13, `${reads.get} reads`);
     assert.equal(reads.list, 0);
     assert.equal(h.requests.length, 0);
     assert.equal((h.kv.list("") as string[]).length, 0);

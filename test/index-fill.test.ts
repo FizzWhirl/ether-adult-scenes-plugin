@@ -8,7 +8,8 @@ import { describe, it } from "node:test";
 
 import { readFilters } from "../src/catalogue/filters.ts";
 import { markedHeld } from "../src/catalogue/index-held.ts";
-import { INDEX_STATE_KEY, readIndexState } from "../src/catalogue/index-state.ts";
+import { noteCall } from "../src/call-kind.ts";
+import { INDEX_STATE_KEY, noteMissed, readIndexState } from "../src/catalogue/index-state.ts";
 import { stashDbToAsk } from "../src/catalogue/source-asked.ts";
 import { ENABLED_SETTING } from "../src/catalogue/integration.ts";
 import { indexStep, KEPT_FOR_OTHERS, sceneIndexTask } from "../src/catalogue/index-task.ts";
@@ -28,13 +29,18 @@ import { StashDBError, type StashScene } from "../src/stashdb/client.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { stashDbKeyRemoved } from "../src/theporndb/key-removed.ts";
 import { FakeStashDB, iso } from "../src/testing/fake-stashdb.ts";
+import { anotherInstance } from "../src/testing/instances.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
+import { withClock } from "../src/testing/theporndb-install.ts";
 import { QUEUE, UPKEEP } from "../src/work/chooser.ts";
+import { WORK_JOB } from "../src/work/job.ts";
 import { panelTitles } from "./status-helpers.ts";
 
 const T0 = Date.parse("2026-12-26T10:00:00Z");
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
+/** Whose turn it is to change the index (`index/part-list.ts`). */
+const WRITING = "scene-index/writing";
 const uuid = (n: number) => `5b0c2b1e-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const localId = `local-${"a".repeat(32)}`;
 
@@ -377,11 +383,72 @@ describe("the Scenes held in Ether, in the Scene index", () => {
     const t = install([]);
     await t.fill();
     await t.h.kinds!.upsert(KIND, [local()]);
-    await t.h.kv.put("scene-index/missed", JSON.stringify([localId, `tpdb-${uuid(9)}`]));
+    // Two requests at once, each of an instance of its own; of the second's Scenes Ether kept none.
+    await Promise.all([[localId], [`tpdb-${uuid(9)}`]].map((ids) => noteMissed(anotherInstance(t.h), ids)));
     assert.equal(await sceneIndexTask.wanted(t.h, t.now()), UPKEEP);
     await t.fill();
     assert.deepEqual(await t.list(), [localId]);
-    assert.ok(!(await t.h.kv.get("scene-index/missed")));
+    assert.deepEqual((t.h.kv.list("scene-index/") as string[]).filter((k) => k.includes("missed")), []);
+  });
+
+  it("are put in by the task when a request could not wait for others changing the index", withClock(T0, async () => {
+    const t = install([]);
+    await t.fill();
+    const filters = await readFilters(t.h);
+    await writeScene(t.h, ofThePornDB(1), { filters });
+    await t.h.kv.put(WRITING, JSON.stringify({ token: "a walk's page", until: Date.now() + 20_000 }));
+    const from = Date.now();
+    noteCall(t.h, "/ether/v1/frontend/stash/graphql");
+    await writeScene(t.h, ofThePornDB(2), { filters });
+    await rewriteHeld(t.h, ofThePornDB(1).id, { available: true, local: false });
+    assert.ok(Date.now() - from <= 2_100, `waited ${Date.now() - from} ms for both`);
+    assert.deepEqual(await t.list(), [ofThePornDB(1).id]);
+    noteCall(t.h, WORK_JOB);
+    await t.fill();
+    assert.deepEqual(await t.list(), [ofThePornDB(1).id, ofThePornDB(2).id]);
+    assert.deepEqual(await t.list({ facets: { availability: ["yes"] } }), [ofThePornDB(1).id]);
+  }));
+
+  it("keep what a Play or a page said of them while a page of the walk was on its way", async () => {
+    const t = install([]);
+    const filters = await readFilters(t.h);
+    const other = anotherInstance(t.h);
+    await writeScene(t.h, scene(3), { filters, available: new Set([uuid(3)]) });
+    await writeScene(t.h, scene(4), { filters });
+    let between = false;
+    // The walk has read the plugin's stores, and is about to change the index.
+    const walk = anotherInstance(t.h, async (call, key) => {
+      if (between || call !== "put" || key !== WRITING) return;
+      between = true;
+      await writeScene(other, scene(1), { filters, available: new Set([uuid(1)]) });
+      await rewriteHeld(other, uuid(3), { available: false, local: false });
+      await deleteScenes(other, [uuid(4)]);
+    });
+    await indexStashDbScenes(walk, many(5));
+    assert.ok(between);
+    assert.deepEqual(await t.list({ facets: { availability: ["yes"] } }), [uuid(1)]);
+    assert.deepEqual([...(await markedHeld(t.h, ids(many(5))))].sort(), [uuid(1), uuid(3)]);
+    assert.equal((await t.list()).length, 5);
+  });
+
+  it("are put in again, and StashDB walked again, when a file of the index is gone from Ether's storage", async () => {
+    const t = install(many(12));
+    await t.sync();
+    await t.fill();
+    await t.sync();
+    assert.equal(await stashDbToAsk(t.h), false);
+    const held = t.held();
+    assert.ok(held.length > 0);
+    // One file, as a disk loses it.
+    await t.h.cache.delete([...(t.h as unknown as { durable: Map<string, unknown> }).durable.keys()].at(-1)!);
+    restartInstanceForTest(t.h);
+    assert.deepEqual(await t.list(), [], "no list is an error");
+    assert.equal(await stashDbToAsk(t.h), true, "and StashDB is asked beside the index");
+    await t.fill();
+    assert.deepEqual(await t.list(), ids(many(12)));
+    assert.deepEqual([...(await markedHeld(t.h, ids(many(12))))].sort(), held);
+    await t.sync();
+    assert.equal(await stashDbToAsk(t.h), false);
   });
 
   it("are put in again when the index is gone from Ether's storage", async () => {

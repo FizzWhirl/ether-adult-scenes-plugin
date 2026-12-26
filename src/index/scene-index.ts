@@ -99,11 +99,19 @@ export interface IndexStatus {
   rows: Record<IndexSource, number>;
   /** What it takes of the plugin's durable quota, replaced states still kept among it. */
   bytes: number;
+  /**
+   * Names this filling of the index; "" for the first. A file of it gone from Ether's storage makes it begin again, empty, for whoever
+   * asks next; what fills it goes by this to read its sources from the start.
+   */
+  begun: string;
 }
 
 export interface SceneIndex {
-  /** Add Scenes, each in place of the row its id had. A Scene that has not changed costs next to nothing. Hundreds at a time: each call writes. */
-  put(source: IndexSource, scenes: SceneToIndex[]): Promise<void>;
+  /**
+   * Add Scenes, each in place of the row its id had. A Scene that has not changed costs next to nothing. Hundreds at a time: each call writes.
+   * `marksOf`: the `mark` of the state before the marks given were read; a row whose marks changed since keeps those it has.
+   */
+  put(source: IndexSource, scenes: SceneToIndex[], marksOf?: string): Promise<void>;
   /** Change only the fields an item alone has (`ITEM_ONLY`) of rows it holds: these in place of those it had. An id it does not hold is passed over. */
   mark(marks: Map<string, Record<string, unknown>>): Promise<void>;
   /** Take Scenes out; an id it does not hold is passed over. With "held", those only held: a walk's rows stay. */
@@ -113,10 +121,13 @@ export interface SceneIndex {
   /** One step of housekeeping (small parts made into large ones, replaced blobs deleted), most a few seconds, a large part made anew up to a minute or so; lists are asked meanwhile. True: there is more to do now. */
   upkeep(): Promise<boolean>;
   status(): Promise<IndexStatus>;
+  /** `IndexStatus.begun`, in one read of storage. */
+  begun(): Promise<string>;
 }
 
 /** How long a state can still be asked for by its mark after a newer one took its place: longer than a scroll pauses. */
 export const MARK_KEPT_MS = 30 * 60_000;
 
-/** The index in this host's storage. */
-export const sceneIndex = (host: Host): SceneIndex => durableIndex(host);
+/** The index in this host's storage. `until` (ms): when a change stops waiting for others to make theirs, and throws; without it, it waits. */
+export const sceneIndex = (host: Host, until?: number): SceneIndex => durableIndex(host, until);
+export { TurnTaken } from "./part-list.ts";

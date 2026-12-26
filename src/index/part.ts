@@ -28,6 +28,8 @@ export class Part {
   readonly head: PartHead;
   readonly n: number;
   private readonly file: FileReader;
+  /** The head's blob, up to the head. */
+  private readonly beside: FileReader;
   private steps?: Uint32Array;
   private firsts?: { words: string[]; starts: Uint32Array };
   private changed?: Changes;
@@ -37,7 +39,8 @@ export class Part {
   private readonly kept: Kept<ArrayBufferView>;
 
   constructor(host: Host, [blob, offset, length]: HeadRef) {
-    this.head = JSON.parse(textOf(new FileReader(host, { blobs: [blob], size: length }).read(offset, length))) as PartHead;
+    this.beside = new FileReader(host, { blobs: [blob], size: offset + length });
+    this.head = JSON.parse(textOf(this.beside.read(offset, length))) as PartHead;
     this.n = this.head.n;
     const blobs = this.head.blobs.length > 0 ? this.head.blobs : [blob];
     this.file = new FileReader(host, { blobs, size: this.head.size });
@@ -592,17 +595,19 @@ export class Part {
   get changes(): Changes {
     if (this.changed) return this.changed;
     const { head } = this;
+    const file = head.apart ? this.beside : this.file;
+    const shorts = (offset: number, count: number) => new Uint16Array(file.read(offset, count * 2).buffer as ArrayBuffer);
     const total = (of: [number, number][]) => of.reduce((n, [, c]) => n + c, 0);
     const gone = new Map<number, Uint16Array>();
-    const all = this.shorts(head.goneRows, total(head.gone));
+    const all = shorts(head.goneRows, total(head.gone));
     let at = 0;
     for (const [part, count] of head.gone) gone.set(part, all.subarray(at, (at += count)));
     const marked = new Map<number, MarkedRow[]>();
     const count = total(head.marked);
     if (count > 0) {
-      const rows = this.shorts(head.markedRows, count);
-      const when = this.ints(head.markedAt, count);
-      const set = this.shorts(head.markedSet, count);
+      const rows = shorts(head.markedRows, count);
+      const when = new Uint32Array(file.read(head.markedAt, count * 4).buffer as ArrayBuffer);
+      const set = shorts(head.markedSet, count);
       let i = 0;
       for (const [part, many] of head.marked) {
         const own: MarkedRow[] = [];

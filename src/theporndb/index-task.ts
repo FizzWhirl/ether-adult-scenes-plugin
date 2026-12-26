@@ -84,7 +84,7 @@ export async function thePornDBIndexStep(host: Host, now: number, options: { tpd
   let state = await readThePornDBIndex(host);
   if (state.read > 0 && (await index.status()).rows.theporndb === 0) {
     // Lost from Ether's storage: read again from its source.
-    await changeThePornDBIndex(host, () => ({ v: 1, read: 0, platforms: {} }));
+    await changeThePornDBIndex(host, ({ begun }) => ({ v: 1, read: 0, platforms: {}, ...(begun ? { begun } : {}) }));
     return { done: false, progress: "The Scene index is gone from Ether's storage: reading ThePornDB again", continueInMs: 0 };
   }
   const changes = changesDue(state, now);

@@ -46,7 +46,8 @@ field's values, and one step of its own upkeep.
   is switched in one KV write, and the old blobs are deleted half an hour later. To stay small, a part leaves out what
   can be told: a word that rows have by a Tag's name alone is found through the Tag (`index/tag-words.ts`); a title's
   common letters are written as one byte (`index/letters.ts`); a name is kept by one large part, not by each.
-- **A crash at any point** leaves the last whole state. It can leave one blob (2 MB at most) that nothing names.
+- **A crash at any point** leaves the last whole state. It can leave files that nothing names: the rows of one change, about 0.6 MB for a
+  page of the walk. A change that fails without a crash deletes its own (#243).
 - **Its size** stays under what Ether's quota (`cache.usage({durable: true})`, which the Owner may change)
   leaves after 256 MiB for Packs and the rest. Past it ThePornDB's oldest are left out, and Status says so.
 - **Memory:** no step or request holds the whole index; an instance stays under the manifest's 256 MiB.
@@ -344,6 +345,25 @@ Nothing in the plugin can ask otherwise, so the work itself was cut.
   work beside it, 66 s at a request's priority).
 - **Memory** of the instance: 23 MB for a put of 1,419, 49 MB for a merge of 41,000 rows.
 - **Size:** the bytes written for that page are the same as before.
+
+**Several instances at once** (#243):
+
+- **A change is worked out and its rows are stored before the writing turn is taken.** In the turn it stores one small file (what it says of
+  other parts, and the head) and writes the state. When another change came first, only the parts that one brought are looked at. A put of
+  3,000 Scenes held the turn for 63 of 178 ms; now for 0.4 of 187 ms, and for 7 of 195 ms when another came first (Node on a Mac, storage in memory; not
+  timed in Ether's engine).
+- **A Viewer's page or a Play waits for the turn for 2 s at most** in all, however many changes it makes. What it could not write is noted, a key for
+  each miss, and the index's task puts it right from what Ether holds. Background work waits for as long as it takes.
+- **A writer that died** holds the others up for 10 s, not 30: a change that needs longer renews its turn. Storage has no write on a condition, so
+  this rests on a write of the state landing within the turn it was made in: one that hung for some 7 s or more while others' went through could undo a
+  change.
+- **A walk's or a sync's page** takes the marks of its Scenes (held, Available, a Local file) from the plugin's stores, unless a row's marks
+  changed since it began to read them: then the row's are kept.
+- **A merge** changes nothing once its parts are gone or another took its turn, and deletes the files it stored. Names that others count on a part for
+  stay with it when it has no row left.
+- **A file of the index gone from Ether's storage:** whoever asks next finds it out. The index begins again, empty, under a new name (`IndexStatus.begun`);
+  the state of either walk is of one name, so Ether's own Scenes are put in again and both walks start again. Lists ask the sources
+  beside the index meanwhile, as in a first walk. A list during that has the Scenes held and what the sources answer.
 
 ## Tests
 
