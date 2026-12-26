@@ -21,7 +21,7 @@
 
 import type { StashDB } from "../stashdb/client.ts";
 import { fold, type NamedCandidate, type Phrase, type PhraseAnswer } from "../stash/understand.ts";
-import { isTagWord } from "../playback/feed.ts";
+import { isTagWord } from "../playback/feed-scenes.ts";
 import { dateIn, nameOf } from "./identify.ts";
 import { squashFolded, studiosNamedBy } from "../matching/studio-word.ts";
 

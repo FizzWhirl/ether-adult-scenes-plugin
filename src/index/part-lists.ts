@@ -2,7 +2,7 @@
 
 import { Texts } from "./letters.ts";
 import { isDense, wordsFor } from "./rows.ts";
-import { Part } from "./part.ts";
+import type { Part } from "./part.ts";
 
 /** The rows of terms or words read a window at a time, asked in order. Places are counted in rows. */
 export class RowWindow {

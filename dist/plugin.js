@@ -5448,7 +5448,6 @@
       "use strict";
       init_letters();
       init_rows();
-      init_part();
       RowWindow = class {
         constructor(part, start) {
           this.data = new Uint16Array(0);
@@ -5702,7 +5701,7 @@
     const pairs = ids.map((id) => [idKey(id), id]).sort((a, b) => a[0] - b[0]);
     return { ids: pairs.map(([, id]) => id), keys: pairs.map(([key]) => key) };
   }
-  var yearStart, Part2;
+  var yearStart, Part;
   var init_part = __esm({
     "src/index/part.ts"() {
       "use strict";
@@ -5717,7 +5716,7 @@
       init_in_order();
       init_part_lists();
       yearStart = (y) => Date.UTC(y, 0, 1) / 1e3;
-      Part2 = class {
+      Part = class {
         constructor(host, [blob, offset, length]) {
           this.texts = /* @__PURE__ */ new Map();
           this.titleBlocks = /* @__PURE__ */ new Map();
@@ -6561,7 +6560,7 @@
   function readPart(host, entry) {
     const parts = partsRead(host);
     let part = parts.get(entry.head[0]);
-    if (!part) parts.set(entry.head[0], part = new Part2(host, entry.head));
+    if (!part) parts.set(entry.head[0], part = new Part(host, entry.head));
     return part;
   }
   function forgetParts(host, list) {
@@ -6911,7 +6910,7 @@
   }
   function isThere(host, entry) {
     try {
-      return new Part2(host, entry.head).head.blobs.every((blob) => hasBlob(host, blob));
+      return new Part(host, entry.head).head.blobs.every((blob) => hasBlob(host, blob));
     } catch (caught) {
       if (caught instanceof BlobGone) return false;
       throw caught;
@@ -15280,21 +15279,6 @@
     }
   });
 
-  // src/actions.ts
-  function actionValues(body) {
-    const params = body?.params;
-    const p = params && typeof params === "object" ? params : {};
-    const values = p.values && typeof p.values === "object" ? p.values : {};
-    return { ...p, ...values };
-  }
-  var plural;
-  var init_actions = __esm({
-    "src/actions.ts"() {
-      "use strict";
-      plural = (count3, one2, many) => `${String(Math.trunc(count3)).replace(/\B(?=(\d{3})+(?!\d))/g, ",")} ${count3 === 1 ? one2 : many}`;
-    }
-  });
-
   // src/hints/providers.ts
   async function providerOn(host, id) {
     const settings = await readSettings(host).catch(() => null);
@@ -15353,2286 +15337,6 @@
       HEALTH_KEY = "hints/health";
       BACKOFF_MS = [5 * 6e4, 15 * 6e4, 60 * 6e4];
       HINT_PROVIDERS_SETTING = "hintProviders";
-    }
-  });
-
-  // src/hints/tpb.ts
-  async function tpbAddonBase(host, now = Date.now()) {
-    return await providerReady(host, "tpb", now) ? TPB_ADDRESS : null;
-  }
-  function namesOf4(stream) {
-    const texts = [stream.description, stream.title, stream.behaviorHints?.filename];
-    return texts.flatMap((t) => typeof t === "string" ? t.split("\n") : []).map((line) => line.trim()).filter((line) => line !== "");
-  }
-  async function tpbHints(host, base2, sceneId, facts) {
-    const url = `${base2}/stream/Porn/stash:${encodeURIComponent(sceneId)}.json`;
-    let streams;
-    try {
-      const response = await host.http.fetch({ url, headers: { Accept: "application/json" }, timeoutMs: HINT_TIMEOUT_MS });
-      if (response.status !== 200) {
-        const error2 = `the addon answered HTTP ${response.status}`;
-        if (response.status !== 404) await noteOutcome(host, "tpb", false, Date.now(), error2);
-        return { releases: [], names: [], error: error2 };
-      }
-      const parsed = JSON.parse(response.body);
-      streams = Array.isArray(parsed.streams) ? parsed.streams : [];
-      await noteOutcome(host, "tpb", true, Date.now());
-    } catch (caught) {
-      const error2 = errorMessage(caught);
-      await noteOutcome(host, "tpb", false, Date.now(), error2);
-      return { releases: [], names: [], error: error2 };
-    }
-    const releases = [];
-    const names4 = [];
-    const seen = /* @__PURE__ */ new Set();
-    for (const stream of streams) {
-      const raw = namesOf4(stream);
-      const lines = raw.map(uncut);
-      names4.push(...lines.filter((l) => /\d/.test(l) && l.length >= 10));
-      if (typeof stream.infoHash !== "string" || !/^[0-9a-f]{40}$/i.test(stream.infoHash)) continue;
-      const hash2 = stream.infoHash.toLowerCase();
-      if (seen.has(hash2)) continue;
-      const at = lines.findIndex((line) => releaseMatchesScene(facts, line));
-      if (at < 0) continue;
-      seen.add(hash2);
-      const title = lines[at];
-      const texts = [typeof stream.name === "string" ? stream.name : "", ...lines];
-      const hinted = Number(stream.behaviorHints?.videoSize);
-      const size = Number.isFinite(hinted) && hinted > 0 ? hinted : texts.map(sizeIn).find((s) => s !== void 0);
-      const resolution = texts.map(heightIn).find((h) => h !== void 0) ?? heightOfCut(raw[at]);
-      releases.push({
-        infoHash: hash2,
-        title,
-        indexer: "TPB 4K Porn",
-        ...typeof stream.fileIdx === "number" ? { fileIndex: stream.fileIdx } : {},
-        ...size !== void 0 ? { size } : {},
-        ...resolution !== void 0 ? { resolution } : {}
-      });
-    }
-    return { releases, names: [...new Set(names4)] };
-  }
-  function uncut(name) {
-    const text3 = name.trim();
-    if (text3.length < CUT_NAME_LENGTH) return text3;
-    const m = /\s(\S+)$/.exec(text3);
-    if (!m) return text3;
-    const word = m[1].toLowerCase();
-    return TAIL_WORDS.some((w) => w !== word && w.startsWith(word)) ? text3.slice(0, m.index).trim() : text3;
-  }
-  function heightIn(text3) {
-    const m = /(?:^|[^0-9a-z])(4320|2160|1440|1080|720|576|540|480|360)p(?![a-z])/i.exec(text3);
-    if (m) return Number(m[1]);
-    return /(?:^|[^0-9a-z])(?:4k|uhd)(?![a-z0-9])/i.test(text3) ? 2160 : void 0;
-  }
-  function heightOfCut(name) {
-    const text3 = name.trim();
-    if (text3.length < CUT_NAME_LENGTH) return void 0;
-    const m = /\s(\d{2,3})$/.exec(text3);
-    if (!m) return void 0;
-    const options = HEIGHTS.filter((h) => String(h).startsWith(m[1]) && String(h) !== m[1]);
-    return options.length === 1 ? options[0] : void 0;
-  }
-  function sizeIn(text3) {
-    const m = /(?:^|[^0-9a-z.])(\d+(?:[.,]\d+)?)\s*(TB|TiB|GB|GiB|MB|MiB)(?![a-z])/i.exec(text3);
-    if (!m) return void 0;
-    const unit = m[2].toUpperCase().replace("I", "");
-    const power = unit === "TB" ? 4 : unit === "GB" ? 3 : 2;
-    const bytes = Number(m[1].replace(",", ".")) * 1024 ** power;
-    return Number.isFinite(bytes) && bytes > 0 ? Math.round(bytes) : void 0;
-  }
-  function errorMessage(caught) {
-    const text3 = caught instanceof Error ? caught.message : String(caught);
-    const at = text3.indexOf("__ETHER_FAULT__");
-    if (at < 0) return text3;
-    try {
-      const fault = JSON.parse(text3.slice(at + "__ETHER_FAULT__".length));
-      if (typeof fault.message === "string") return fault.message;
-    } catch {
-    }
-    return text3;
-  }
-  function exactNameQuery(name) {
-    return name.replace(/\s*\[[^\]]*\]\s*$/, "").trim();
-  }
-  var TPB_ADDRESS, HINT_TIMEOUT_MS, CUT_NAME_LENGTH, TAIL_WORDS, HEIGHTS;
-  var init_tpb = __esm({
-    "src/hints/tpb.ts"() {
-      "use strict";
-      init_providers();
-      init_rule_f();
-      TPB_ADDRESS = PROVIDERS.tpb.base;
-      HINT_TIMEOUT_MS = 2e3;
-      CUT_NAME_LENGTH = 60;
-      TAIL_WORDS = ["4320p", "2160p", "1440p", "1080p", "720p", "576p", "540p", "480p", "360p", "4k", "uhd", "mp4", "mkv", "x264", "x265", "h264", "h265", "hevc", "webrip", "web-dl", "xxx"];
-      HEIGHTS = [4320, 2160, 1440, 1080, 720, 576, 540, 480, 360];
-    }
-  });
-
-  // src/hints/catalogues.ts
-  function metasOf(f) {
-    if (!f?.response || f.response.status !== 200) return null;
-    try {
-      const parsed = parseAddonJson(f.response.body);
-      return Array.isArray(parsed.metas) ? parsed.metas : [];
-    } catch {
-      return null;
-    }
-  }
-  function streamsOf(f) {
-    if (!f?.response || f.response.status !== 200) return null;
-    try {
-      const parsed = parseAddonJson(f.response.body);
-      return Array.isArray(parsed.streams) ? parsed.streams : [];
-    } catch {
-      return null;
-    }
-  }
-  function fromBase64(s) {
-    let bytes = "";
-    let acc = 0;
-    let bits = 0;
-    for (const c of s) {
-      const v = c === "+" || c === "-" ? 62 : c === "/" || c === "_" ? 63 : B642.indexOf(c);
-      if (v < 0) continue;
-      acc = (acc << 6 | v) & 16777215;
-      bits += 6;
-      if (bits >= 8) {
-        bits -= 8;
-        bytes += "%" + (acc >> bits & 255).toString(16).padStart(2, "0");
-      }
-    }
-    try {
-      return decodeURIComponent(bytes);
-    } catch {
-      return bytes.replace(/%([0-9a-f]{2})/g, (_w, h) => String.fromCharCode(Number.parseInt(h, 16)));
-    }
-  }
-  function jstrmRelease(id) {
-    if (!id.startsWith("jstrm:")) return null;
-    try {
-      const o = JSON.parse(fromBase64(id.slice("jstrm:".length)));
-      if (typeof o.h !== "string" || !HASH.test(o.h) || typeof o.t !== "string" || !o.t.trim()) return null;
-      return { infoHash: o.h.toLowerCase(), title: o.t.trim(), indexer: PROVIDERS.tpb.label };
-    } catch {
-      return null;
-    }
-  }
-  function releaseLine(stream) {
-    const texts = [stream.title, stream.description, stream.behaviorHints?.filename].filter((t) => typeof t === "string");
-    const lines = texts.flatMap((t) => t.split(/\r?\n/)).map((l) => l.trim()).filter(Boolean);
-    return lines.find((l) => /(?:^|[ ._-])\d{2}[ ._-]\d{2}[ ._-]\d{2}(?:[ ._-]|$)/.test(l)) ?? null;
-  }
-  async function pollHintCatalogues(host, now, seen, tpbSkip = 0) {
-    const out = { candidates: [], stashIds: [], seen: [], tpbSkip, errors: [] };
-    const ready = new Set((await readyProviders(host, now)).map((p) => p.id));
-    if (ready.size === 0) return out;
-    const fresh2 = (key) => !seen.has(key) && !out.seen.includes(key);
-    const pages = [];
-    const tpb = PROVIDERS.tpb.base;
-    if (ready.has("tpb")) {
-      pages.push({ provider: "tpb", name: "stashdb", request: get(`${tpb}/catalog/Porn/stashdb_cat.json`) });
-      if (tpbSkip > 0) pages.push({ provider: "tpb", name: "stashdb-deep", request: get(`${tpb}/catalog/Porn/stashdb_cat/skip=${tpbSkip}.json`) });
-      pages.push({ provider: "tpb", name: "recent", request: get(`${tpb}/catalog/Porn/xxx_recent.json`) });
-      pages.push({ provider: "tpb", name: "recent", request: get(`${tpb}/catalog/Porn/xxx_fhd_recent.json`) });
-    }
-    if (ready.has("porntube")) pages.push({ provider: "porntube", name: "new", request: get(`${PROVIDERS.porntube.base}/catalog/movie/tpdb_catalog.json`) });
-    if (ready.has("asa")) pages.push({ provider: "asa", name: "recent", request: get(`${PROVIDERS.asa.base}/catalog/porn/recent.json`) });
-    const answers = await fetchAll(host.http, pages.map((p) => p.request));
-    const worked = /* @__PURE__ */ new Map();
-    const why = /* @__PURE__ */ new Map();
-    const toStream = [];
-    pages.forEach((page, i) => {
-      const metas = metasOf(answers[i]);
-      if (metas === null) {
-        if (!worked.get(page.provider)) why.set(page.provider, whyFailed(answers[i]));
-        return;
-      }
-      worked.set(page.provider, true);
-      if (page.name === "stashdb" || page.name === "stashdb-deep") {
-        if (page.name === "stashdb-deep") out.tpbSkip = metas.length === 0 ? 0 : tpbSkip + TPB_PAGE;
-        for (const m of metas) {
-          const id = typeof m.id === "string" && m.id.startsWith("stash:") ? m.id.slice("stash:".length) : null;
-          if (!id || !fresh2(`tpb:stash:${id}`)) continue;
-          out.seen.push(`tpb:stash:${id}`);
-          out.stashIds.push(id);
-        }
-      } else if (page.provider === "tpb") {
-        for (const m of metas) {
-          const c = typeof m.id === "string" ? jstrmRelease(m.id) : null;
-          if (!c || !fresh2(`tpb:${c.infoHash}`)) continue;
-          out.seen.push(`tpb:${c.infoHash}`);
-          out.candidates.push(c);
-        }
-      } else {
-        const prefix = page.provider === "porntube" ? "porndb:" : "pornrips:";
-        for (const m of metas) {
-          if (typeof m.id !== "string" || !m.id.startsWith(prefix) || !fresh2(`${page.provider}:${m.id}`)) continue;
-          if (toStream.filter((t) => t.provider === page.provider).length >= STREAMS_PER_POLL) break;
-          toStream.push({ provider: page.provider, id: m.id });
-        }
-      }
-    });
-    if (worked.get("tpb") && tpbSkip === 0) out.tpbSkip = TPB_PAGE;
-    const streams = await fetchAll(
-      host.http,
-      toStream.map((t) => get(`${PROVIDERS[t.provider].base}/stream/movie/${encodeURIComponent(t.id)}.json`))
-    );
-    toStream.forEach((t, i) => {
-      const list = streamsOf(streams[i]);
-      if (list === null) {
-        if (!worked.get(t.provider)) why.set(t.provider, whyFailed(streams[i]));
-        return;
-      }
-      out.seen.push(`${t.provider}:${t.id}`);
-      for (const s of list) {
-        if (typeof s.infoHash !== "string" || !HASH.test(s.infoHash)) continue;
-        const title = t.provider === "asa" ? slugName(t.id.slice("pornrips:".length)) : releaseLine(s);
-        if (!title) continue;
-        const size = Number(s.behaviorHints?.videoSize);
-        const digits = t.provider === "porntube" ? t.id.slice("porndb:".length) : "";
-        const tpdbNumber = /^[0-9]{1,15}$/.test(digits) ? Number(digits) : 0;
-        out.candidates.push({
-          ...tpdbNumber > 0 ? { tpdbNumber } : {},
-          infoHash: s.infoHash.toLowerCase(),
-          title,
-          indexer: PROVIDERS[t.provider].label,
-          ...Number.isFinite(size) && size > 0 ? { size } : {}
-        });
-        if (t.provider === "asa") break;
-      }
-    });
-    for (const id of ready) {
-      const ok = worked.get(id) === true;
-      await noteOutcome(host, id, ok, now, ok ? void 0 : why.get(id));
-      if (!ok) out.errors.push(`${PROVIDERS[id].label}: ${why.get(id) ?? "no answer"}`);
-    }
-    return out;
-  }
-  var CATALOGUE_TIMEOUT_MS, STREAMS_PER_POLL, TPB_PAGE, HASH, whyFailed, B642, slugName, get;
-  var init_catalogues = __esm({
-    "src/hints/catalogues.ts"() {
-      "use strict";
-      init_http_many();
-      init_tpb();
-      init_providers();
-      CATALOGUE_TIMEOUT_MS = 5e3;
-      STREAMS_PER_POLL = 24;
-      TPB_PAGE = 20;
-      HASH = /^[0-9a-f]{40}$/i;
-      whyFailed = (f) => f?.error ? errorMessage(f.error) : f?.response ? `HTTP ${f.response.status}` : "no answer";
-      B642 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-      slugName = (slug) => slug.replace(/[-_.]+/g, " ").trim();
-      get = (url) => ({ url, headers: { Accept: "application/json" }, timeoutMs: CATALOGUE_TIMEOUT_MS });
-    }
-  });
-
-  // src/playback/prepared.ts
-  async function readPrepared(kv) {
-    try {
-      const raw = await kv.get(PREPARED_KEY);
-      const parsed = raw ? JSON.parse(raw) : null;
-      if (parsed && Array.isArray(parsed.entries)) {
-        return { entries: parsed.entries.filter((e) => e && typeof e.id === "string" && typeof e.at === "number") };
-      }
-    } catch {
-    }
-    return { entries: [] };
-  }
-  async function notePrepared(kv, id, now) {
-    try {
-      const list = await readPrepared(kv);
-      const entries2 = [...list.entries.filter((e) => e.id !== id), { id, at: now }].slice(-PREPARED_MAX);
-      await kv.put(PREPARED_KEY, JSON.stringify({ entries: entries2 }));
-    } catch {
-    }
-  }
-  async function queuePackRecheck(host, ids) {
-    if (ids.length === 0) return;
-    const seen = Number((await readJSON(host.kv, RECHECK_KEY))?.packSeen) || 0;
-    await packQueue.change(host.kv, PACK_RECHECK_KEY, (q) => {
-      const last = Math.max(q.n, seen);
-      return { n: last + ids.length, entries: [...q.entries.filter((e) => e.n > seen), ...ids.map((id, i) => ({ id, n: last + i + 1 }))].slice(-PACK_RECHECK_MAX) };
-    });
-  }
-  var PREPARED_KEY, PREPARED_MAX, PACK_RECHECK_KEY, PACK_RECHECK_MAX, RECHECK_KEY, packQueue, readPackQueue;
-  var init_prepared = __esm({
-    "src/playback/prepared.ts"() {
-      "use strict";
-      init_kv_records();
-      init_storage();
-      PREPARED_KEY = "prepared/recent";
-      PREPARED_MAX = 200;
-      PACK_RECHECK_KEY = "recheck/packs";
-      PACK_RECHECK_MAX = 2e3;
-      RECHECK_KEY = "recheck/state";
-      packQueue = kvRecords((q) => typeof q.n === "number" && Array.isArray(q.entries), () => ({ n: 0, entries: [] }));
-      readPackQueue = (host) => packQueue.read(host.kv, PACK_RECHECK_KEY);
-    }
-  });
-
-  // src/playback/availability.ts
-  async function settle(host, sceneId, cause, scene) {
-    const record = await new ReleaseStore(host).get(sceneId);
-    const starts = record?.releases.some(startsAtOnce) ?? false;
-    const value = starts ? "yes" : "no";
-    const held2 = "item" in scene ? scene.item.fields?.availability : scene.shown ? "yes" : "no";
-    if (held2 === value) return null;
-    const files2 = new LocalFileStore(host.kv).scenesWithFiles([sceneId]);
-    const local2 = await files2.then((found2) => found2.size > 0, (caught) => {
-      if (starts) return void 0;
-      throw caught;
-    });
-    if (!starts && local2) return null;
-    if (!await write3(host, sceneId, scene, { available: starts, local: local2 })) return null;
-    if (starts) {
-      if (PACK_CAUSES.has(cause)) await queuePackRecheck(host, [sceneId]).catch(() => void 0);
-      else await notePrepared(host.kv, sceneId, Date.now());
-    }
-    return value;
-  }
-  async function writeReleases(host, sceneId, why, write6) {
-    const startedBefore = why?.onceStarting ? (await new ReleaseStore(host).get(sceneId))?.releases.some(startsAtOnce) ?? false : false;
-    const record = await write6();
-    if (!why || !record || why.onceStarting && (startedBefore || !record.releases.some(startsAtOnce))) return { record, available: null };
-    return { record, available: await settle(host, sceneId, why.cause, why.scene) };
-  }
-  async function write3(host, sceneId, scene, state) {
-    if ("item" in scene) return await rewriteHeld(host, sceneId, state, { inHand: scene.item }) === "written";
-    const ofThePornDB = sourceOfId(sceneId) === "theporndb";
-    if (ofThePornDB && typeof scene.stash === "function") return await rewriteHeld(host, sceneId, state) === "written";
-    const stash = typeof scene.stash === "function" ? await scene.stash() : scene.stash;
-    if (!stash || stash.deleted) return false;
-    const filters = scene.filters ?? await readFilters(host);
-    if (ofThePornDB) return await rewriteHeld(host, sceneId, state, { keeps: (held2) => keepScene(withTagsOf(held2, stash), filters) }) === "written";
-    if (!keepScene(stash, filters)) return false;
-    await writeSceneAs(host, stash, state, filters);
-    return true;
-  }
-  var PACK_CAUSES;
-  var init_availability = __esm({
-    "src/playback/availability.ts"() {
-      "use strict";
-      init_filters();
-      init_scene_id();
-      init_write_scenes();
-      init_store();
-      init_prepared();
-      init_readiness();
-      init_store2();
-      PACK_CAUSES = /* @__PURE__ */ new Set(["packMatch", "packCheck"]);
-    }
-  });
-
-  // src/playback/now-of.ts
-  async function onSceneItIsNow(host, request) {
-    if (!request.item?.id) return request;
-    let id = request.item.id;
-    if (isLocalSceneId(id)) id = await foldedInto(host, request.item) ?? id;
-    id = await redirected(host.kv, id);
-    if (id === request.item.id) return request;
-    const item = await heldSceneItem(host, id).catch(() => null);
-    return item ? { ...request, item } : request;
-  }
-  async function foldedInto(host, item) {
-    if (item.fields?.localFile !== "no") return void 0;
-    const folds = await pendingMerges(host.kv).catch(() => []);
-    return folds.filter((m) => m.from === item.id && !m.deleted).sort((a, b) => b.at - a.at)[0]?.to;
-  }
-  var init_now_of = __esm({
-    "src/playback/now-of.ts"() {
-      "use strict";
-      init_held_item();
-      init_scene_id();
-      init_fold_merges();
-      init_merged();
-    }
-  });
-
-  // src/playback/call-clock.ts
-  var SLOW_STEP_BEFORE_MS, maySlowStep, tookSlowStep;
-  var init_call_clock = __esm({
-    "src/playback/call-clock.ts"() {
-      "use strict";
-      SLOW_STEP_BEFORE_MS = 3e3;
-      maySlowStep = (b) => !b.steps || b.clock() - b.startedAt < SLOW_STEP_BEFORE_MS;
-      tookSlowStep = (b) => {
-        if (b) b.steps = (b.steps ?? 0) + 1;
-      };
-    }
-  });
-
-  // src/playback/pack-leads.ts
-  function packQueries(facts) {
-    if (facts.movie) return [];
-    const [main, ...restLead] = leadPerformers(facts);
-    const out = [];
-    const packsOf = (name) => out.push(`${name} megapack`, `${name} pack`);
-    if (main) packsOf(main);
-    const studio = facts.studio && studioWord(facts.studio).length >= 3 ? studioWord(facts.studio) : null;
-    if (studio) out.push(`${studio} siterip`);
-    for (const name of restLead) packsOf(name);
-    for (const name of lastPerformers(facts)) packsOf(name);
-    const list = [...new Set(out)].slice(0, MAX_PACK_SEARCHES - (studio ? 1 : 0));
-    return studio ? [...list, `${studio} megapack`] : list;
-  }
-  function jsonOf(fetched) {
-    if (fetched.error) throw fetched.error;
-    if (fetched.response.status !== 200) throw new Error(`the addon answered HTTP ${fetched.response.status}`);
-    return JSON.parse(fetched.response.body);
-  }
-  async function fetchJson(host, url) {
-    return jsonOf((await fetchAll(host.http, [packRequest(url)]))[0]);
-  }
-  async function tpbPackList(host, base2, now) {
-    let stale = [];
-    try {
-      const raw = await host.kv.get(TPB_CATALOGUE_KEY);
-      const kept7 = raw ? JSON.parse(raw) : null;
-      if (kept7 && Array.isArray(kept7.packs)) {
-        if (typeof kept7.at === "number" && now - kept7.at < TPB_CATALOGUE_TTL_MS) return kept7.packs;
-        stale = kept7.packs;
-      }
-    } catch {
-    }
-    try {
-      const answer4 = await fetchJson(host, `${base2}/catalog/Porn/${MEGAPACKS_CATALOGUE}.json`);
-      const metas = Array.isArray(answer4.metas) ? answer4.metas : [];
-      const packs = metas.flatMap((m) => typeof m.id === "string" && typeof m.name === "string" ? [[m.id, m.name]] : []);
-      try {
-        await host.kv.put(TPB_CATALOGUE_KEY, JSON.stringify({ at: now, packs }));
-      } catch (caught) {
-        if (!isQuotaError(caught)) throw caught;
-      }
-      return packs;
-    } catch {
-      return stale;
-    }
-  }
-  function packVideoName(video) {
-    if (typeof video.title !== "string") return null;
-    const overview = typeof video.overview === "string" ? video.overview : "";
-    const studio = /^Studio:\s*(.+)$/m.exec(overview)?.[1]?.trim() ?? "";
-    const released = /^Released:\s*(\d{4}-\d{2}-\d{2})/m.exec(overview)?.[1] ?? "";
-    return [studio, released, video.title].filter((s) => s !== "").join(" ");
-  }
-  async function tpbPackLeads(host, base2, facts, now) {
-    if (facts.movie) return [];
-    const packs = (await tpbPackList(host, base2, now)).filter(([, name]) => performerMatches(facts, name) || studioMatches(facts, name)).slice(0, MAX_TPB_PACKS);
-    const metas = await fetchAll(host.http, packs.map(([id]) => packRequest(`${base2}/meta/Porn/${encodeURIComponent(id)}.json`)));
-    const found2 = [];
-    packs.forEach(([, name], i) => {
-      try {
-        const meta = jsonOf(metas[i]);
-        const videos = Array.isArray(meta.meta?.videos) ? meta.meta.videos : [];
-        const video = videos.find((v) => {
-          const line = packVideoName(v);
-          return line !== null && typeof v.id === "string" && releaseMatchesScene(facts, line);
-        });
-        if (video) found2.push({ name, videoId: video.id.split(":").map(encodeURIComponent).join(":") });
-      } catch {
-      }
-    });
-    const answers = await fetchAll(host.http, found2.map(({ videoId }) => packRequest(`${base2}/stream/Porn/${videoId}.json`)));
-    const leads = [];
-    found2.forEach(({ name }, i) => {
-      try {
-        const answer4 = jsonOf(answers[i]);
-        const streams = Array.isArray(answer4.streams) ? answer4.streams : [];
-        const stream = streams.find((s) => typeof s.infoHash === "string" && /^[0-9a-f]{40}$/i.test(s.infoHash));
-        if (!stream) return;
-        leads.push({
-          candidate: { infoHash: stream.infoHash.toLowerCase(), title: name, indexer: TPB_INDEXER },
-          ...typeof stream.fileIdx === "number" ? { pointed: stream.fileIdx } : {}
-        });
-      } catch {
-      }
-    });
-    return leads;
-  }
-  async function listFiles(host, pack) {
-    const sources = host.sources;
-    if (!sources) return null;
-    const { file: _file, fileSize: _fileSize, cached: _cached, cachedBy: _cachedBy, ...candidate } = pack;
-    try {
-      const answer4 = await sources.resolve(
-        pack.infoHash ? { kind: "release_files", infoHash: pack.infoHash } : { kind: "release_files", candidate }
-      );
-      const listed2 = candidatesOf(answer4)[0];
-      if (!listed2) return null;
-      if (debridTorrent(pack)) {
-        pack.cached = listed2.cached === true;
-        if (!pack.cached) return null;
-      }
-      const files2 = Array.isArray(listed2.files) ? listed2.files : [];
-      if (files2.length === 0) return null;
-      return files2.flatMap((f) => {
-        if (typeof f.index !== "number" || typeof f.path !== "string") return [];
-        const index = f.index;
-        const inside = (Array.isArray(f.members) ? f.members : []).flatMap((m) => m && m.stored === true && typeof m.path === "string" && VIDEO_FILE.test(m.path) ? [{ index, path: m.path, size: typeof m.size === "number" ? m.size : 0, insideArchive: true }] : []);
-        return [{ index, path: f.path, size: typeof f.size === "number" ? f.size : 0 }, ...inside];
-      });
-    } catch {
-      return null;
-    }
-  }
-  function packPart(name) {
-    const m = /(?:^|[^a-z0-9])(?:part|pt|vol(?:ume)?)[ ._-]*0*(\d{1,3})(?![0-9])/i.exec(name);
-    if (!m) return null;
-    const series = `${name.slice(0, m.index)} ${name.slice(m.index + m[0].length)}`.toLowerCase().replace(/[^a-z]/g, "");
-    return { series, part: +m[1] };
-  }
-  function sceneDayOf(date) {
-    const m = date ? /^(\d{4})-(\d{2})-(\d{2})/.exec(date) : null;
-    return m ? { day: Date.UTC(+m[1], +m[2] - 1, +m[3]), year: +m[1] } : { day: null, year: null };
-  }
-  async function leadContext(host, facts, keys) {
-    const spans = /* @__PURE__ */ new Map();
-    const index = new PackIndex(host);
-    for (const key of new Set(keys)) {
-      const span3 = await index.get(key).catch(() => null);
-      if (span3) spans.set(key, span3);
-    }
-    return { ...sceneDayOf(facts.date), spans };
-  }
-  function seriesTarget(series, day, spans) {
-    if (day === null) return null;
-    const points = [];
-    for (const span3 of spans) {
-      const part = packPart(span3.t);
-      if (part?.series !== series || span3.lo === void 0 || span3.hi === void 0) continue;
-      if (day >= span3.lo && day <= span3.hi) return part.part;
-      points.push([(span3.lo + span3.hi) / 2, part.part, span3.hi - span3.lo]);
-    }
-    if (points.length === 0) return null;
-    points.sort((a, b) => a[0] - b[0]);
-    const month = 30 * 864e5;
-    if (points.length === 1) {
-      const [mid, part, width] = points[0];
-      return part + (day - mid) / Math.max(month, width);
-    }
-    let i = points.findIndex((p) => p[0] >= day);
-    if (i === -1) i = points.length - 1;
-    if (i === 0) i = 1;
-    const [d0, p0] = points[i - 1];
-    const [d1, p1] = points[i];
-    const pace = d1 === d0 ? month : (d1 - d0) / (p1 - p0 || 1);
-    return p0 + (day - d0) / pace;
-  }
-  function orderLeads(leads, ctx) {
-    const spans = ctx?.spans ?? /* @__PURE__ */ new Map();
-    const parts = /* @__PURE__ */ new Map();
-    for (const l of leads) {
-      const part = packPart(l.candidate.title ?? "");
-      if (part) parts.set(part.series, [...parts.get(part.series) ?? [], part.part]);
-    }
-    const targets = /* @__PURE__ */ new Map();
-    for (const [series, list] of parts) {
-      const known2 = seriesTarget(series, ctx?.day ?? null, spans.values());
-      const sorted = [...list].sort((a, b) => a - b);
-      targets.set(series, known2 ?? (sorted.length >= MIDDLE_FIRST_PARTS ? sorted[Math.floor((sorted.length - 1) / 2)] : sorted[0]));
-    }
-    const rankOf = (l) => {
-      const name = l.candidate.title ?? "";
-      const part = packPart(name);
-      const cover = coverOf(spans.get(keptKeyOf(l.candidate)), ctx?.day ?? null);
-      const year2 = titleYear(name);
-      return {
-        tpb: l.candidate.indexer === TPB_INDEXER ? 0 : 1,
-        cover: cover === "in" ? 0 : cover === "unknown" ? 1 : 2,
-        archived: likelyArchived(name) ? 1 : 0,
-        year: !ctx?.year || year2 === null ? 1 : year2 === ctx.year ? 0 : 2,
-        cost: listingCost(l.candidate),
-        series: part ? 0 : 1,
-        seriesName: part?.series ?? "",
-        distance: part ? Math.abs(part.part - targets.get(part.series)) : 0,
-        part: part?.part ?? 0,
-        size: l.candidate.size ?? 0,
-        name
-      };
-    };
-    return leads.map((l) => ({ l, r: rankOf(l) })).sort((a, b) => a.r.tpb - b.r.tpb || a.r.cover - b.r.cover || a.r.archived - b.r.archived || a.r.year - b.r.year || a.r.cost - b.r.cost || a.r.series - b.r.series || a.r.seriesName.localeCompare(b.r.seriesName) || a.r.distance - b.r.distance || a.r.part - b.r.part || b.r.size - a.r.size || a.r.name.localeCompare(b.r.name)).map(({ l }) => l);
-  }
-  async function chooseIn(facts, lead, all, aside, asker) {
-    const files2 = filesLeft(lead, all, aside);
-    if (asker) return asker.choose(facts, lead, files2);
-    const file = matchFile(facts, files2, lead.pointed, lead.candidate.title);
-    return file ? withFile(lead, file) : null;
-  }
-  async function descriptorPlays(host, lead, stats2) {
-    if (!descriptorOnly(lead.candidate) || lead.candidate.cached !== void 0) return playsNow(lead.candidate);
-    await checkDescriptors(host, [lead.candidate], 1);
-    countDescriptor(lead.candidate, stats2);
-    return playsNow(lead.candidate);
-  }
-  function countDescriptor(c, stats2) {
-    if (c.cached === void 0) return;
-    stats2.unchecked--;
-    if (c.cached) stats2.packs++;
-    else stats2.uncached++;
-  }
-  async function take(host, facts, aside, state, leads, asker) {
-    const store = new PackStore(host);
-    const tried2 = new Set(state.tried);
-    const untried = [];
-    for (const lead of leads) {
-      const key = keptKeyOf(lead.candidate) || `x:${lead.candidate.title ?? ""}`;
-      if (tried2.has(key)) continue;
-      tried2.add(key);
-      state.tried.push(key);
-      state.stats.seen++;
-      if (!debridTorrent(lead.candidate) && !lead.candidate.nzbRef) {
-        state.stats.noLink++;
-        continue;
-      }
-      if (aside.has(lead.candidate)) {
-        state.stats.putAside++;
-        continue;
-      }
-      untried.push(lead);
-    }
-    await markCached(host, untried.map((l) => l.candidate));
-    const described = untried.filter((l) => descriptorOnly(l.candidate) && l.candidate.cached === void 0);
-    const usable = untried.filter((l) => playsNow(l.candidate) || described.includes(l));
-    state.stats.uncached += untried.length - usable.length;
-    state.stats.unchecked += described.length;
-    state.stats.packs += usable.length - described.length;
-    for (const lead of usable) {
-      if (asker?.state.pending) {
-        state.leads.push(lead);
-        continue;
-      }
-      const files2 = await store.get(releaseKey(lead.candidate));
-      if (!files2) {
-        state.leads.push(lead);
-        continue;
-      }
-      state.stats.known = (state.stats.known ?? 0) + 1;
-      const found2 = await chooseIn(facts, lead, files2, aside, asker);
-      if (found2 && await descriptorPlays(host, lead, state.stats)) return withCacheOf(found2, lead.candidate);
-    }
-    return null;
-  }
-  async function startPackSearch(host, facts, aside, now, base2, answered = /* @__PURE__ */ new Map(), budget, asker, savedOnly = false) {
-    const state = { leads: [], queries: host.sources ? packQueries(facts) : [], tried: [], searches: 0, stats: emptyStats(), ...savedOnly ? { savedOnly } : {} };
-    if (base2 && host.sources) {
-      const found2 = await take(host, facts, aside, state, await tpbPackLeads(host, base2, facts, now), asker);
-      if (found2) return { found: found2, state };
-      if (state.leads.length > 0 || asker?.state.pending) {
-        const more = await takeAnswered(host, facts, aside, state, answered, asker);
-        if (more) return { found: more, state };
-        state.leads = orderLeads(state.leads, await leadContext(host, facts, [...state.tried]));
-        return { found: null, state };
-      }
-    }
-    return {
-      found: await takeAnswered(host, facts, aside, state, answered, asker) ?? await searchPacks(host, facts, aside, state, budget, asker),
-      state
-    };
-  }
-  async function takeAnswered(host, facts, aside, state, answered, asker) {
-    const done = state.queries.filter((q) => answered.has(q));
-    if (done.length === 0) return null;
-    state.queries = state.queries.filter((q) => !answered.has(q));
-    return take(host, facts, aside, state, done.flatMap((q) => packLeadsOf(facts, answered.get(q))), asker);
-  }
-  async function searchPacks(host, facts, aside, state, budget, asker) {
-    const sources = host.sources;
-    while (sources && state.queries.length > 0) {
-      if (state.leads.length > 0 || asker?.state.pending) break;
-      if (budget && (budget.windowOver || !maySlowStep(budget))) break;
-      tookSlowStep(budget);
-      const wave = state.queries.splice(0, SEARCH_WAVE);
-      state.searches += wave.length;
-      const answers = await Promise.all(wave.map((query) => packSearch(host, query, Date.now(), { savedOnly: state.savedOnly })));
-      const leads = wave.flatMap((_, i) => packLeadsOf(facts, answers[i]));
-      const found2 = await take(host, facts, aside, state, leads, asker);
-      if (found2) return found2;
-    }
-    const ordered2 = orderLeads(state.leads, await leadContext(host, facts, [...state.tried]));
-    state.stats.beyondLeads += Math.max(0, ordered2.length - MAX_LEADS);
-    state.leads = ordered2.slice(0, MAX_LEADS);
-    return null;
-  }
-  function dropSeries(leads, listed2) {
-    const series = packPart(listed2.candidate.title ?? "")?.series;
-    if (!series) return 0;
-    const before = leads.length;
-    const kept7 = leads.filter((l) => packPart(l.candidate.title ?? "")?.series !== series);
-    leads.splice(0, leads.length, ...kept7);
-    return before - kept7.length;
-  }
-  async function listPacks(host, facts, leads, stats2, now, budget, asker, known2 = [], aside = NOTHING_ASIDE) {
-    const store = new PackStore(host);
-    let ctx = null;
-    while (leads.length > 0 && !asker?.state.pending) {
-      const lead = leads[0];
-      const key = releaseKey(lead.candidate);
-      let files2 = await store.get(key, now);
-      if (!files2) {
-        const slow = !lead.candidate.infoHash;
-        const spent = budget.windowOver || budget.listed >= MAX_LISTINGS_PER_CALL || stats2.listings >= MAX_PACK_LISTINGS || (slow ? !maySlowStep(budget) : budget.listed > 0 && budget.clock() - budget.startedAt >= PACK_CALL_BUDGET_MS);
-        if (spent) return null;
-        if (slow) tookSlowStep(budget);
-        budget.listed++;
-        stats2.listings++;
-        leads.shift();
-        const described = descriptorOnly(lead.candidate) && lead.candidate.cached === void 0;
-        files2 = await listFiles(host, lead.candidate);
-        if (described) countDescriptor(lead.candidate, stats2);
-        if (!files2) {
-          if (!(described && lead.candidate.cached === false)) stats2.unread = (stats2.unread ?? 0) + 1;
-          continue;
-        }
-        const videos = files2.filter(isVideoFile).length;
-        const archives = files2.filter((f) => ARCHIVE_PART.test(f.path)).length;
-        stats2.videos += videos;
-        stats2.archives += archives;
-        const span3 = await store.put(key, files2, now, lead.candidate);
-        if (videos === 0 && archives > 0) stats2.skipped = (stats2.skipped ?? 0) + dropSeries(leads, lead);
-        if (span3.lo !== void 0 && leads.length > 1) {
-          ctx ??= await leadContext(host, facts, [...known2, ...leads.map((l) => keptKeyOf(l.candidate))]);
-          ctx.spans.set(keptKey(key), span3);
-          leads.splice(0, leads.length, ...orderLeads(leads, ctx));
-        }
-      } else {
-        stats2.known = (stats2.known ?? 0) + 1;
-        leads.shift();
-      }
-      const found2 = await chooseIn(facts, lead, files2, aside, asker);
-      if (found2 && await descriptorPlays(host, lead, stats2)) return withCacheOf(found2, lead.candidate);
-    }
-    return null;
-  }
-  async function knownPacks(host, facts, aside, asker) {
-    const { day, year: year2 } = sceneDayOf(facts.date);
-    const store = new PackStore(host);
-    const spans = new Map((await new PackIndex(host).all().catch(() => [])).filter(([, span3]) => isPackFor(facts, span3.t)));
-    const kept7 = /* @__PURE__ */ new Map();
-    for (const key of spans.keys()) {
-      const pack = await store.withRelease(key);
-      if (pack && !aside.has(pack.release)) kept7.set(key, { ...pack, files: filesLeft({ candidate: pack.release }, pack.files, aside) });
-    }
-    const named3 = orderLeads([...kept7.values()].map(({ release }) => ({ candidate: release })), { day, year: year2, spans }).map((lead) => {
-      const key = keptKeyOf(lead.candidate);
-      return [spans.get(key), kept7.get(key)];
-    });
-    let opened3 = 0;
-    const open = async (release) => {
-      if (opened3 >= MAX_KNOWN_OPENED) return null;
-      opened3++;
-      const lead = { candidate: { ...release } };
-      await markCached(host, [lead.candidate]);
-      await checkDescriptors(host, [lead.candidate], 1);
-      return playsNow(lead.candidate) ? lead : null;
-    };
-    const toAsk2 = [];
-    for (const [span3, pack] of named3) {
-      const rule = ruleChoice(facts, pack.files, void 0, pack.release.title);
-      if (rule.best && (rule.tied.length < 2 || !asker?.enabled)) {
-        const lead = await open(pack.release);
-        if (lead) {
-          await store.touch(keptKeyOf(pack.release), Date.now());
-          return withFile(lead, rule.best);
-        }
-      } else if (asker?.enabled && coverOf(span3, day) === "in") {
-        toAsk2.push(pack);
-      }
-    }
-    for (const { release, files: files2 } of toAsk2) {
-      const lead = await open(release);
-      if (!lead) continue;
-      const found2 = await asker.choose(facts, lead, files2, true);
-      if (found2 || asker.state.pending) return found2;
-    }
-    return null;
-  }
-  var MAX_PACK_SEARCHES, MAX_PACK_LISTINGS, MAX_LISTINGS_PER_CALL, MAX_LEADS, MIDDLE_FIRST_PARTS, PACK_CALL_BUDGET_MS, PACK_WINDOW_MS, TPB_INDEXER, MAX_TPB_PACKS, TPB_CATALOGUE_TTL_MS, TPB_PACK_TIMEOUT_MS, MEGAPACKS_CATALOGUE, TPB_CATALOGUE_KEY, packRequest, listingCost, MAX_DOWNLOADABLE, emptyStats, likelyArchived, withFile, filesLeft, ARCHIVE_PART, withCacheOf, packLeadsOf, MAX_KNOWN_OPENED;
-  var init_pack_leads = __esm({
-    "src/playback/pack-leads.ts"() {
-      "use strict";
-      init_http_many();
-      init_rule_f();
-      init_storage();
-      init_pack_search_cache();
-      init_pack_index();
-      init_put_aside();
-      init_search();
-      init_readiness();
-      init_call_clock();
-      init_pack_rule();
-      init_pack_store();
-      MAX_PACK_SEARCHES = 12;
-      MAX_PACK_LISTINGS = 16;
-      MAX_LISTINGS_PER_CALL = 2;
-      MAX_LEADS = 80;
-      MIDDLE_FIRST_PARTS = 6;
-      PACK_CALL_BUDGET_MS = 1e4;
-      PACK_WINDOW_MS = 3e4;
-      TPB_INDEXER = "TPB 4K Porn";
-      MAX_TPB_PACKS = 2;
-      TPB_CATALOGUE_TTL_MS = 24 * 60 * 60 * 1e3;
-      TPB_PACK_TIMEOUT_MS = 5e3;
-      MEGAPACKS_CATALOGUE = "megapacks_all";
-      TPB_CATALOGUE_KEY = "packs/tpb-catalogue";
-      packRequest = (url) => ({ url, headers: { Accept: "application/json" }, timeoutMs: TPB_PACK_TIMEOUT_MS });
-      listingCost = (c) => c.infoHash ? 0 : descriptorOnly(c) ? 1 : 2;
-      MAX_DOWNLOADABLE = 2;
-      emptyStats = () => ({ seen: 0, packs: 0, noLink: 0, uncached: 0, unchecked: 0, putAside: 0, beyondLeads: 0, listings: 0, videos: 0, archives: 0, known: 0, skipped: 0, unread: 0 });
-      likelyArchived = (name) => !/\s/.test(name.trim()) && /-[A-Za-z0-9]{2,12}$/.test(name.trim());
-      withFile = (lead, file) => ({ ...lead.candidate, fileIndex: file.index, file: file.path, fileSize: file.size, ...file.insideArchive ? { insideArchive: true } : {} });
-      filesLeft = (lead, files2, aside) => aside === NOTHING_ASIDE ? files2 : files2.filter((f) => !aside.has(withFile(lead, f)));
-      ARCHIVE_PART = /\.(?:rar|r\d{2}|7z|zip|\d{3})$/i;
-      withCacheOf = (found2, pack) => ({ ...found2, cached: pack.cached, ...pack.cachedBy ? { cachedBy: pack.cachedBy } : {} });
-      packLeadsOf = (facts, answer4) => candidatesOf(answer4).filter((c) => typeof c.title === "string" && isPackFor(facts, c.title)).map((candidate) => ({ candidate }));
-      MAX_KNOWN_OPENED = 8;
-    }
-  });
-
-  // src/playback/days-scenes.ts
-  async function withoutTheDaysOtherScenes(host, item, found2, stashdb) {
-    const facts = factsFromItem(item);
-    const titles = found2.flatMap((c) => c.title === void 0 ? [] : [c.title]);
-    if (!facts.date || titles.some((t) => carriesWholeTitle(facts, t)) || !titles.some((t) => mayBeAnothers(facts, t))) return found2;
-    const performerIds = performerIdsOf(item);
-    if (performerIds.length === 0) return found2;
-    try {
-      const apiKey = stashdb ? null : await readApiKey(host);
-      const db = stashdb ?? (apiKey ? stashdbFor(host, apiKey) : null);
-      const source = catalogueSources({ stashdb: db }).stashdb;
-      if (!source?.scenesOn) return found2;
-      const others = (await source.scenesOn(facts.date, performerIds, SCENES_ON_A_DATE)).filter((s) => !s.deleted && s.id !== item.id).map(sceneFacts);
-      if (others.length === 0) return found2;
-      return found2.filter((c) => c.title === void 0 || !namesAnother(facts, others, c.title));
-    } catch {
-      return found2;
-    }
-  }
-  var init_days_scenes = __esm({
-    "src/playback/days-scenes.ts"() {
-      "use strict";
-      init_key();
-      init_facts();
-      init_rule_f();
-      init_client();
-      init_sources();
-      init_search();
-    }
-  });
-
-  // src/playback/usenet.ts
-  function checkQuery(c) {
-    const { file, fileSize: _s, fileIndex, insideArchive, probe: _p, ...candidate } = withoutState(c);
-    const named3 = fileIndex === void 0 ? {} : insideArchive || !file ? { fileIndex } : { fileIndex, file };
-    return { kind: "usenet_check", candidate: { ...candidate, ...named3 } };
-  }
-  function probedQuery(c) {
-    const query = checkQuery(c);
-    return c.insideArchive ? query : { ...query, probe: true };
-  }
-  async function ask(host, query) {
-    try {
-      if (!host.sources) throw new Error("no sources service");
-      const answer4 = await host.sources.resolve(query);
-      const check = candidatesOf(answer4)[0];
-      const verdict = check?.usenetCheck;
-      if (!verdict || typeof verdict.available !== "boolean") throw new Error("no usenetCheck in Ether's answer");
-      return verdict.available && verdict.playbackFailed !== true ? { outcome: "good", probe: verdict.probe } : { outcome: "bad" };
-    } catch (caught) {
-      const message = caught instanceof Error ? caught.message : String(caught);
-      if (/rate.?limit|429/i.test(message)) {
-        const after = /retryAfterSec\\?"?\s*[:=]\s*(\d+)/i.exec(message) ?? /retry[- ]after\D{0,4}(\d+)/i.exec(message);
-        return { outcome: after && Number(after[1]) > DAILY_WAIT_SEC ? "unavailable" : "limited" };
-      }
-      return { outcome: CANNOT_CHECK.test(message) ? "unavailable" : "failed", ...NOT_AVAILABLE.test(message) ? { notAvailable: true } : {} };
-    }
-  }
-  async function askFile(host, c, query) {
-    const answer4 = await ask(host, query);
-    if (!answer4.notAvailable || !c.file || c.fileIndex === void 0) return answer4;
-    const other = await otherFileOf(host, c);
-    if (!other) return answer4;
-    const told = await ask(host, checkQuery(other));
-    if (told.outcome === "good" || told.outcome === "bad") return { outcome: "bad", notFound: true };
-    return told.outcome === "unavailable" ? answer4 : { outcome: told.outcome };
-  }
-  async function otherFileOf(host, c) {
-    const files2 = await new PackStore(host).get(releaseKey(c)) ?? [];
-    const others = files2.filter((f) => f.index !== c.fileIndex);
-    const file = others.find((f) => !f.insideArchive) ?? others[0];
-    if (!file) return null;
-    const { file: _f, fileSize: _s, fileIndex: _i, insideArchive: _a, probe: _p, ...pack } = withoutState(c);
-    return withFile({ candidate: pack }, file);
-  }
-  function uniqueChecks(list) {
-    const byCheck = /* @__PURE__ */ new Map();
-    for (const c of list) if (!byCheck.has(checkKey(c))) byCheck.set(checkKey(c), c);
-    return [...byCheck.values()];
-  }
-  async function checkForScene(host, c, sceneSec) {
-    const answer4 = await askFile(host, c, probedQuery(c));
-    const read6 = answer4.outcome === "good" && answer4.probe ? probedFacts(answer4.probe) : void 0;
-    if (!read6) return { outcome: answer4.outcome, ...answer4.notFound ? { notFound: true } : {} };
-    const measured = read6.seconds !== void 0 && sceneSec !== void 0;
-    if (measured && !fitsScene(read6.seconds, sceneSec)) return { outcome: answer4.outcome, wrongLength: true };
-    return { outcome: answer4.outcome, probed: { fileIndex: c.fileIndex, facts: read6.facts }, ofSceneLength: measured };
-  }
-  async function verdictsOn(host, record, results, context) {
-    let out = record;
-    let incomplete = 0;
-    let wrongLength = 0;
-    const landed = /* @__PURE__ */ new Set();
-    for (const c of record.releases) {
-      const got = results.get(checkKey(c));
-      if (!got || got.result.wrongLength && !sameFile(c, got.asked)) continue;
-      landed.add(checkKey(c));
-      out = (await applyVerdict(host, out, c, got.result, context)).record;
-      if (got.result.outcome === "bad" && !got.result.notFound) incomplete++;
-      else if (got.result.outcome === "good" && got.result.wrongLength) wrongLength++;
-    }
-    for (const [key, { asked: asked2, result }] of results) {
-      if (landed.has(key) || result.outcome !== "bad" && !result.wrongLength) continue;
-      out = (await applyVerdict(host, out, asked2, result, context)).record;
-    }
-    return { record: out, incomplete, wrongLength };
-  }
-  async function checkRound(host, state, now, budget, options) {
-    const { afterRound, sceneSec, facts, sceneId, write: write6 } = options;
-    const failed = new Set(state.skipped ?? []);
-    for (; ; ) {
-      const pending = uniqueChecks(keptOf(state).filter((c) => needsCheck(c, now, USENET_RECHECK_MS) && !failed.has(keptCheckKey(c))));
-      if (pending.length === 0 || state.unavailable || state.rounds >= MAX_CHECK_ROUNDS) return { done: true };
-      if (state.waitUntil !== void 0 && state.waitUntil > now) return { done: false, waitMs: state.waitUntil - now };
-      if (!maySlowStep(budget)) return { done: false };
-      tookSlowStep(budget);
-      const ledger = new CheckLedger(host.kv);
-      const room = await ledger.room(now);
-      if (room.free === 0) {
-        state.waitUntil = room.freeAt;
-        return { done: false, waitMs: Math.max(0, room.freeAt - now) };
-      }
-      const nothingYet2 = !state.releases.some(knownToPlay);
-      const first = afterRound && nothingYet2 ? 1 : USENET_CHECKS_PER_CALL;
-      const batch = pending.slice(0, Math.min(first, room.free));
-      await ledger.record(now, batch.length);
-      state.rounds++;
-      const answers = await Promise.all(batch.map((c) => checkForScene(host, c, sceneSec)));
-      const outcomes = answers.map((a) => a.outcome);
-      const results = new Map(batch.map((c, i) => [checkKey(c), { asked: c, result: answers[i] }]));
-      const context = { facts, sceneId, now };
-      const aside = await write6((record) => verdictsOn(host, record, results, context).then((on) => on.record));
-      const onList = await verdictsOn(host, { releases: state.releases, putAside: aside }, results, context);
-      state.leftOut = { incomplete: state.leftOut.incomplete + onList.incomplete, wrongLength: state.leftOut.wrongLength + onList.wrongLength };
-      const gone = (onList.record.putAside ?? PutAside.none).at(now);
-      state.releases = onList.record.releases.filter((c) => !gone.has(c));
-      for (const [i, c] of batch.entries()) if (outcomes[i] === "failed") failed.add(keptCheckKey(c));
-      state.skipped = [...failed];
-      if (outcomes.includes("unavailable")) state.unavailable = true;
-      if (outcomes.includes("limited")) state.waitUntil = now + RATE_LIMITED_WAIT_MS;
-      if (afterRound) await afterRound();
-    }
-  }
-  var USENET_CHECKS_KEPT_PER_MINUTE, USENET_CHECKS_PER_CALL, MAX_CHECK_ROUNDS, RATE_LIMITED_WAIT_MS, USENET_RECHECK_MS, DAILY_WAIT_SEC, NOT_AVAILABLE, CANNOT_CHECK, LEDGER_KEY2, CheckLedger, keptOf, checkKey, keptCheckKey;
-  var init_usenet = __esm({
-    "src/playback/usenet.ts"() {
-      "use strict";
-      init_storage();
-      init_call_clock();
-      init_put_aside();
-      init_search();
-      init_length_check();
-      init_readiness();
-      init_verdict();
-      init_pack_leads();
-      init_pack_store();
-      USENET_CHECKS_KEPT_PER_MINUTE = 18;
-      USENET_CHECKS_PER_CALL = 4;
-      MAX_CHECK_ROUNDS = 8;
-      RATE_LIMITED_WAIT_MS = 2e4;
-      USENET_RECHECK_MS = 5 * 60 * 1e3;
-      DAILY_WAIT_SEC = 5 * 60;
-      NOT_AVAILABLE = /not available yet/i;
-      CANNOT_CHECK = new RegExp(`permission denied|unknown source query kind|${NOT_AVAILABLE.source}|no sources service|no usenetCheck`, "i");
-      LEDGER_KEY2 = "usenet/checks";
-      CheckLedger = class {
-        constructor(kv) {
-          this.kv = kv;
-        }
-        async times(now) {
-          try {
-            const raw = await this.kv.get(LEDGER_KEY2);
-            const list = raw ? JSON.parse(raw) : [];
-            return Array.isArray(list) ? list.filter((t) => typeof t === "number" && t > now - 6e4 && t <= now + 6e4) : [];
-          } catch {
-            return [];
-          }
-        }
-        /** How many checks may start now, and when the next one may if none can. */
-        async room(now) {
-          const times = (await this.times(now)).sort((a, b) => a - b);
-          const free = Math.max(0, USENET_CHECKS_KEPT_PER_MINUTE - times.length);
-          const freeAt = free > 0 ? now : times[times.length - USENET_CHECKS_KEPT_PER_MINUTE] + 6e4;
-          return { free, freeAt };
-        }
-        async record(now, count3) {
-          const times = [...await this.times(now), ...Array.from({ length: count3 }, () => now)];
-          try {
-            await this.kv.put(LEDGER_KEY2, JSON.stringify(times));
-          } catch (caught) {
-            if (!isQuotaError(caught)) throw caught;
-          }
-        }
-      };
-      keptOf = (state) => state.releases.slice(0, MAX_RELEASES);
-      checkKey = (c) => c.fileIndex === void 0 ? releaseKey(c) : `${releaseKey(c)}#${c.fileIndex}`;
-      keptCheckKey = (c) => c.fileIndex === void 0 ? keptKeyOf(c) : `${keptKeyOf(c)}#${c.fileIndex}`;
-    }
-  });
-
-  // src/matching/tiebreak.ts
-  function signal(facts, path, ruled) {
-    if (ruled) return 100;
-    const stem = squash4(stemOf(path));
-    let s = 0;
-    if (facts.performers.some((n2) => squash4(n2).length >= 6 && stem.includes(squash4(n2)))) s += 4;
-    else if (facts.performers.some((n2) => squash4(words3(n2)[0] ?? "").length >= 4 && stem.includes(squash4(words3(n2)[0])))) s += 1;
-    s += 2 * titleFound(facts, path).found;
-    const gap = dayGap(facts, path);
-    if (gap !== null && gap <= 31) s += 3;
-    if (studioMatches(facts, path)) s += 2;
-    if (codeMatches(facts, path, true)) s += 8;
-    if (sharedRun(facts, path) >= 8) s += 3;
-    return s;
-  }
-  function shortlist(facts, files2, packName) {
-    const videos = files2.filter(isVideoFile);
-    const bytes = (list) => list.reduce((n2, f) => n2 + basename3(f.path).length + 6, 0);
-    if (videos.length <= TIEBREAK_MAX_FILES && bytes(videos) <= TIEBREAK_MAX_LIST_BYTES) return videos;
-    const score = packMatcher(facts, { name: packName, videos: videos.map((f) => f.path) });
-    const ranked3 = videos.map((f, at) => ({ f, at, s: signal(facts, f.path, score(f.path) !== null) })).filter((r) => r.s > 0).sort((a, b) => b.s - a.s || a.at - b.at);
-    const out = [];
-    let used2 = 0;
-    for (const { f } of ranked3) {
-      const cost = basename3(f.path).length + 6;
-      if (out.length >= TIEBREAK_MAX_FILES || used2 + cost > TIEBREAK_MAX_LIST_BYTES) break;
-      out.push(f);
-      used2 += cost;
-    }
-    return out;
-  }
-  function factsForModel(facts) {
-    return {
-      title: facts.title,
-      date: facts.date,
-      studio: facts.studio,
-      studioOtherNames: facts.studioAliases?.length ? facts.studioAliases : void 0,
-      performers: facts.credited?.length ? facts.credited : facts.performers,
-      performerOtherNames: facts.credited?.length ? facts.performers.filter((n2) => !facts.credited.includes(n2)) : void 0,
-      code: facts.code ?? void 0
-    };
-  }
-  function tiebreakRequest(facts, list, timeoutMs = TIEBREAK_TIMEOUT_MS, schema = true, packName) {
-    const lines = list.map((f, i) => `${i}: ${basename3(f.path)}`).join("\n");
-    const pack = packName ? `
-Pack: ${packName.slice(0, PACK_NAME_MAX)}
-` : "";
-    return {
-      messages: [
-        { role: "system", content: TIEBREAK_SYSTEM },
-        { role: "user", content: `Scene:
-${JSON.stringify(factsForModel(facts))}
-${pack}
-Files:
-${lines}
-
-Answer with the JSON object only.` }
-      ],
-      ...schema ? { schema: tiebreakSchema() } : {},
-      maxTokens: TIEBREAK_MAX_TOKENS,
-      temperature: 0,
-      timeoutMs
-    };
-  }
-  function tiebreakSchema() {
-    return {
-      type: "object",
-      required: ["file"],
-      properties: {
-        file: { type: ["integer", "string"], description: "The file's number from the list, or -1 for none." },
-        confidence: { type: "string", description: "high, medium or low." },
-        reason: { type: "string", description: "One short sentence." }
-      }
-    };
-  }
-  function readAnswer(reply, list) {
-    if (!reply || typeof reply !== "object") return null;
-    const count3 = typeof list === "number" ? list : list.length;
-    const r = reply;
-    let value = r.json;
-    if ((value === void 0 || value === null) && typeof r.text === "string") value = firstJsonObject(r.text);
-    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-    const v = value;
-    let file = null;
-    if (typeof v.file === "number") file = v.file;
-    else if (typeof v.file === "string") {
-      const s = v.file.trim();
-      if (/^-?\d+$/.test(s)) file = +s;
-      else if (typeof list !== "number" && s !== "") {
-        const named3 = list.flatMap((f, i) => basename3(f.path) === s || f.path === s ? [i] : []);
-        if (named3.length === 1) file = named3[0];
-      }
-    }
-    if (file === null || !Number.isInteger(file) || file < -1 || file >= count3) return null;
-    const confidence = typeof v.confidence === "string" ? v.confidence.trim().toLowerCase() : "";
-    if (confidence !== "high" && confidence !== "medium" && confidence !== "low") return null;
-    const reason = typeof v.reason === "string" ? v.reason.slice(0, REASON_MAX) : "";
-    return { file, confidence, reason };
-  }
-  async function askTiebreak(ai, facts, list, {
-    timeoutMs = TIEBREAK_TIMEOUT_MS,
-    mayRetry = () => true,
-    packName
-  } = {}) {
-    const timeout = () => Math.max(1e3, Math.round(typeof timeoutMs === "function" ? timeoutMs() : timeoutMs));
-    try {
-      const reply2 = await ai.complete(tiebreakRequest(facts, list, timeout(), true, packName));
-      return { answer: readAnswer(reply2, list), calls: 1, retried: false };
-    } catch (caught) {
-      if (!isInvalidOutput(caught) || !mayRetry()) throw caught;
-    }
-    const reply = await ai.complete(tiebreakRequest(facts, list, timeout(), false, packName));
-    return { answer: readAnswer(reply, list), calls: 2, retried: true };
-  }
-  function sharedRun(facts, path) {
-    const stem = squash4(stemOf(path));
-    const performer = new Set(facts.performers.flatMap(words3).filter((w) => w.length >= 3));
-    const title = words3(facts.title).filter((w) => !performer.has(w)).join("");
-    let best = 0;
-    for (const s of [title, squash4(facts.code ?? "")]) {
-      for (let i = 0; i < s.length; i++) {
-        for (let len = best + 1; i + len <= s.length && stem.includes(s.slice(i, i + len)); len++) best = len;
-      }
-    }
-    return best;
-  }
-  function performerInName(facts, path) {
-    const stem = squash4(stemOf(path));
-    let other = false;
-    for (const name of facts.performers) {
-      const parts = words3(name);
-      if (parts.length === 0) continue;
-      if (squash4(name).length >= 6 && stem.includes(squash4(name))) return "named";
-      const first = parts[0];
-      const rest = parts.slice(1).join("");
-      if (first.length < 4 || rest === "") continue;
-      for (let at = stem.indexOf(first); at >= 0; at = stem.indexOf(first, at + 1)) {
-        const after = /^[a-z]*/.exec(stem.slice(at + first.length))[0];
-        if (after === "" || rest.startsWith(after) || after.startsWith(rest)) return "named";
-        other = true;
-      }
-    }
-    return other ? "other" : "absent";
-  }
-  function checkPick(facts, file, pack) {
-    if (!isVideoFile(file)) return { ok: false, why: "not a video file" };
-    const name = basename3(file.path);
-    const code = codeMatches(facts, file.path, true);
-    const agree = numbersAgree2(facts, file.path);
-    if (!code && agree < 0) return { ok: false, why: "a scene or part number disagrees" };
-    if (!code && squashedNumberAgrees(facts, file.path) < 0) return { ok: false, why: "the number in a squashed name disagrees" };
-    if (EXTRA.test(facts.title) !== EXTRA.test(name.replace(/[._]/g, " "))) return { ok: false, why: "an extra (BTS, interview) on one side only" };
-    const studio = studioMatches(facts, file.path);
-    const gap = dayGap(facts, file.path);
-    if (!code && gap !== null && gap > 31 && !(gap <= DVD_GAP_DAYS && studio && agree > 0)) return { ok: false, why: `dated ${Math.round(gap)} days away` };
-    if (!code && !studio && gap === null && datesIn(name).length === 0) {
-      const year2 = yearIn(name);
-      const sceneYear = facts.date ? +facts.date.slice(0, 4) : null;
-      if (year2 !== null && sceneYear !== null && Math.abs(year2 - sceneYear) > 1) return { ok: false, why: `year ${year2} is not the Scene's` };
-    }
-    if (performerInName(facts, file.path) === "other") return { ok: false, why: "names another performer" };
-    if (isCutName(file.path)) return { ok: false, why: "a one-word name (cut by Ether)" };
-    const key = name.toLowerCase();
-    if (pack.some((f) => f !== file && f.index !== file.index && isVideoFile(f) && basename3(f.path).toLowerCase() === key)) {
-      return { ok: false, why: "another file in the pack has the same name" };
-    }
-    const people = new Set(facts.performers.filter((n2) => words3(n2).length >= 2 && performerMatches({ ...facts, performers: [n2] }, file.path)).map((n2) => words3(n2)[0])).size;
-    const anchored = code || titleFound(facts, file.path).found > 0 || gap !== null && gap <= 1 || sharedRun(facts, file.path) >= 8 || studio && people >= 2;
-    if (!anchored) return { ok: false, why: "nothing of this Scene beyond its performer" };
-    return { ok: true };
-  }
-  var TIEBREAK_MAX_FILES, TIEBREAK_MAX_LIST_BYTES, TIEBREAK_TIMEOUT_MS, PACK_NAME_MAX, REASON_MAX, words3, squash4, basename3, stemOf, TIEBREAK_VERSION, ANSWER_EXAMPLE, TIEBREAK_SYSTEM, TIEBREAK_MAX_TOKENS, isInvalidOutput, isCutName;
-  var init_tiebreak = __esm({
-    "src/matching/tiebreak.ts"() {
-      "use strict";
-      init_model_json();
-      init_pack_rule();
-      init_rule_f();
-      init_in_pack();
-      TIEBREAK_MAX_FILES = 120;
-      TIEBREAK_MAX_LIST_BYTES = 2e4;
-      TIEBREAK_TIMEOUT_MS = 2e4;
-      PACK_NAME_MAX = 300;
-      REASON_MAX = 200;
-      words3 = (s) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w !== "");
-      squash4 = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
-      basename3 = (path) => path.split(/[\\/]/).pop() ?? path;
-      stemOf = (path) => basename3(path).replace(/\.[a-z0-9]{2,4}$/i, "");
-      TIEBREAK_VERSION = "3";
-      ANSWER_EXAMPLE = '{"file": 3, "confidence": "high", "reason": "the date 2018.05.06 and two title words"}';
-      TIEBREAK_SYSTEM = [
-        "You identify which video file in a multi-video pack is one particular adult-site Scene, from file names alone.",
-        "You are given the Scene's facts from StashDB, the pack's name when known, and a numbered list of file names from one pack.",
-        "Answer with the number of the file that is this Scene, or -1 when no file is clearly this Scene.",
-        "Rules:",
-        "- Playing the wrong video is much worse than playing nothing. When unsure, answer -1.",
-        "- A file is this Scene only if its name points at this Scene specifically: its date, its title words, its scene code, or a performer's name with the Scene's own title or number.",
-        "- A performer's name alone is not enough: a pack holds many Scenes of the same performer.",
-        "- The pack's name says whose pack it is: a Studio's pack holds that Studio's Scenes, a performer's pack her Scenes of many Studios. A Studio's name run into a longer one ('BlackedRaw' for Blacked) may be another Studio.",
-        "- Numbers must agree: 'Part Four' is not '2', 'Scene 3' is not 'sc2', '#7' is not '11'. A title without a number may be the first of a series, never the second.",
-        "- A different performer with the same first name is a different person ('crystalrush' is not Crystal Lopez; 'alyssa' may not be 'Alyssa R').",
-        "- Behind-the-scenes, interview or bonus files are not the main Scene, and the reverse.",
-        "- Several files with the same bare name cannot be told apart: answer -1 rather than choose one.",
-        "Answer with one JSON object and nothing else: no markdown, no code fence, no other keys. Exactly this shape:",
-        ANSWER_EXAMPLE,
-        '- "file": a whole number from the list, or -1. Not a string, not the file name.',
-        '- "confidence": "high", "medium" or "low", in lower case; "high" only when the name settles it.',
-        '- "reason": one short sentence, at most 20 words; do not repeat the file name.'
-      ].join("\n");
-      TIEBREAK_MAX_TOKENS = 4096;
-      isInvalidOutput = (caught) => caught?.code === "invalid_output" || String(caught instanceof Error ? caught.message : caught).includes("invalid_output");
-      isCutName = (path) => words3(stemOf(path)).length <= 1;
-    }
-  });
-
-  // src/playback/pack-ai.ts
-  function askNoteOf(state) {
-    if (!state) return "";
-    if (state.chose) return state.chose;
-    if (state.asked === 0) return "";
-    const parts = [state.none ? `${state.none} said none or not sure` : "", state.failed ? `${state.failed} without an answer${state.failedWhy?.length ? ` (${state.failedWhy.join(", ")})` : ""}` : ""].filter(Boolean);
-    return ` Asked the language model about ${state.asked} pack${state.asked === 1 ? "" : "s"}${parts.length ? `: ${parts.join(", ")}` : ""}.`;
-  }
-  var MAX_ASKS_PER_RUN, ASK_WINDOW_MS, MIN_ASK_MS, TIEBREAK_CALLS_PER_MINUTE, TIEBREAK_CALLER, tieKey, MAX_ANSWERS_PER_BUCKET, PATH_KEPT, basename4, newAskState, ANSWER_PREFIX, hash, AnswerMemory, packKeyOf, PackAsker;
-  var init_pack_ai = __esm({
-    "src/playback/pack-ai.ts"() {
-      "use strict";
-      init_fnv();
-      init_pack_leads();
-      init_tiebreak();
-      init_model_ledger();
-      init_storage();
-      init_pack_rule();
-      init_pack_store();
-      init_put_aside();
-      init_search();
-      MAX_ASKS_PER_RUN = 3;
-      ASK_WINDOW_MS = PACK_WINDOW_MS + 6e4;
-      MIN_ASK_MS = 5e3;
-      TIEBREAK_CALLS_PER_MINUTE = 6;
-      TIEBREAK_CALLER = "pack-tiebreak";
-      tieKey = (f) => `${f.index}|${f.path}`;
-      MAX_ANSWERS_PER_BUCKET = 40;
-      PATH_KEPT = 160;
-      basename4 = (path) => path.split(/[\\/]/).pop() ?? path;
-      newAskState = () => ({ asked: 0, packs: [] });
-      ANSWER_PREFIX = "pack-ai/";
-      hash = (text3) => fnv1a(text3).toString(36);
-      AnswerMemory = class _AnswerMemory {
-        constructor(host) {
-          this.host = host;
-        }
-        static bucketOf(sceneId) {
-          return ANSWER_PREFIX + (fnv1a(sceneId) % 16).toString(16);
-        }
-        static keyOf(sceneId, pack) {
-          return `${sceneId}|${hash(pack)}`;
-        }
-        async bucket(name) {
-          try {
-            const raw = await this.host.kv.get(name);
-            const parsed = raw ? JSON.parse(raw) : null;
-            if (parsed && parsed.q === TIEBREAK_VERSION && parsed.a && typeof parsed.a === "object") return { q: TIEBREAK_VERSION, a: parsed.a };
-          } catch {
-          }
-          return { q: TIEBREAK_VERSION, a: {} };
-        }
-        /** The answer for this Scene and pack: a file (`index`, `path`), "none", or undefined when never asked. */
-        async get(sceneId, pack) {
-          const answer4 = (await this.bucket(_AnswerMemory.bucketOf(sceneId))).a[_AnswerMemory.keyOf(sceneId, pack)];
-          if (!Array.isArray(answer4) || typeof answer4[0] !== "number") return void 0;
-          return answer4[0] < 0 ? "none" : { index: answer4[0], path: String(answer4[1] ?? "") };
-        }
-        async put(sceneId, pack, file, now) {
-          const name = _AnswerMemory.bucketOf(sceneId);
-          const bucket = await this.bucket(name);
-          bucket.a[_AnswerMemory.keyOf(sceneId, pack)] = file ? [file.index, file.path.slice(0, PATH_KEPT), now] : [-1, "", now];
-          const oldest = Object.entries(bucket.a).sort(([, a], [, b]) => a[2] - b[2]);
-          while (oldest.length > MAX_ANSWERS_PER_BUCKET) delete bucket.a[oldest.shift()[0]];
-          try {
-            await this.host.kv.put(name, JSON.stringify(bucket));
-          } catch (caught) {
-            if (!isQuotaError(caught)) throw caught;
-          }
-        }
-      };
-      packKeyOf = (lead) => keptKeyOf(lead.candidate);
-      PackAsker = class {
-        constructor(host, sceneId, state, timeLeft, aside = NOTHING_ASIDE) {
-          this.aside = aside;
-          this.host = host;
-          this.sceneId = sceneId;
-          this.state = state;
-          this.timeLeft = timeLeft;
-          this.memory = new AnswerMemory(host);
-        }
-        /** Whether this Ether has a language model for the plugin (v0.3.18, `permissions.ai`). */
-        get enabled() {
-          return typeof this.host.ai?.complete === "function";
-        }
-        /** Whether a question could be asked now: a model, and time left in the window. */
-        mayAsk() {
-          return this.enabled && this.timeLeft() >= MIN_ASK_MS;
-        }
-        mayQueue(pack) {
-          return this.mayAsk() && !this.state.pending && this.state.asked < MAX_ASKS_PER_RUN && !this.state.packs.includes(pack);
-        }
-        /**
-         * The pack with the Scene's file chosen, or null. A confident rule match as it is; a tie or a
-         * miss from the model's remembered answer, else queued as the pending question (null here),
-         * else as the rule has it (`confirmedOnly`: else nothing).
-         */
-        async choose(facts, lead, files2, confirmedOnly = false) {
-          const rule = ruleChoice(facts, files2, lead.pointed, lead.candidate.title);
-          const confident = rule.best !== null && rule.tied.length < 2;
-          const today = rule.best && (confident || !confirmedOnly) ? withFile(lead, rule.best) : null;
-          if (!this.enabled) return today;
-          const tied = rule.best !== null && rule.tied.length >= 2;
-          if (rule.best && !tied) return today;
-          const pack = packKeyOf(lead);
-          const remembered = await this.memory.get(this.sceneId, pack);
-          if (remembered === "none") return today;
-          if (remembered) {
-            const file = files2.find((f) => f.index === remembered.index && f.path.slice(0, PATH_KEPT) === remembered.path);
-            if (file && isVideoFile(file) && (!tied || rule.tied.includes(file))) return withFile(lead, file);
-            return today;
-          }
-          if (!this.mayQueue(pack)) return today;
-          if (tied) {
-            this.state.pending = { lead, kind: "tied", among: rule.tied.map(tieKey) };
-            return null;
-          }
-          if (shortlist(facts, files2, lead.candidate.title).length === 0) return null;
-          this.state.pending = { lead, kind: "missed" };
-          return null;
-        }
-        /**
-         * Ask the pending question (taking it off the run). The answer when the model's pick is played;
-         * otherwise what the rule had (a tie's pick, or nothing). `now` is the call's time, for the ledger
-         * and the memory.
-         */
-        async askPending(facts, now) {
-          const pending = this.state.pending;
-          if (!pending) return { found: null, asked: false, said: "" };
-          this.state.pending = void 0;
-          const pack = packKeyOf(pending.lead);
-          if (!this.state.packs.includes(pack)) this.state.packs.push(pack);
-          const listed2 = await new PackStore(this.host).get(releaseKey(pending.lead.candidate));
-          if (!listed2) return { found: null, asked: false, said: "" };
-          const files2 = filesLeft(pending.lead, listed2, this.aside);
-          const rule = ruleChoice(facts, files2, pending.lead.pointed, pending.lead.candidate.title);
-          const today = rule.best ? withFile(pending.lead, rule.best) : null;
-          const notAsked = (said) => ({ found: today, asked: false, said });
-          if (!this.mayAsk()) return notAsked("");
-          const ledger = new ModelLedger(this.host.kv);
-          const room = await ledger.room(now, TIEBREAK_CALLER, TIEBREAK_CALLS_PER_MINUTE);
-          if (room < 1) return notAsked(" The language model's calls this minute are used up.");
-          const list = pending.kind === "tied" ? files2.filter((f) => isVideoFile(f) && (pending.among ?? []).includes(tieKey(f))).slice(0, TIEBREAK_MAX_FILES) : shortlist(facts, files2, pending.lead.candidate.title);
-          if (list.length === 0) return notAsked("");
-          this.state.asked++;
-          await ledger.record(now, TIEBREAK_CALLER, 1);
-          let retried = false;
-          const failed = (said, why) => {
-            this.state.failed = (this.state.failed ?? 0) + 1;
-            if (!(this.state.failedWhy ?? []).includes(why)) this.state.failedWhy = [...this.state.failedWhy ?? [], why];
-            return { found: today, asked: true, said };
-          };
-          let asked2;
-          try {
-            asked2 = await askTiebreak(this.host.ai, facts, list, {
-              packName: pending.lead.candidate.title,
-              timeoutMs: () => Math.min(TIEBREAK_TIMEOUT_MS, this.timeLeft()),
-              mayRetry: () => {
-                if (room < 2 || this.timeLeft() < MIN_ASK_MS) return false;
-                retried = true;
-                return true;
-              }
-            });
-          } catch (caught) {
-            if (retried) await ledger.record(now, TIEBREAK_CALLER, 1);
-            const code = modelFailureCode(caught);
-            if (code === "rate_limited") await ledger.hold(now);
-            return failed(` The language model gave no answer (${code}).`, code);
-          }
-          if (asked2.retried) await ledger.record(now, TIEBREAK_CALLER, 1);
-          const answer4 = asked2.answer;
-          if (!answer4) return failed(" The language model's answer could not be read.", "unreadable");
-          const among2 = `${list.length} file${list.length === 1 ? "" : "s"}`;
-          const none3 = async (said) => {
-            this.state.none = (this.state.none ?? 0) + 1;
-            await this.memory.put(this.sceneId, pack, null, now);
-            return { found: today, asked: true, said };
-          };
-          if (answer4.file < 0) return none3(` The language model found none of ${among2} in a pack to be this Scene.`);
-          const picked = list[answer4.file];
-          const name = basename4(picked.path).slice(0, 120);
-          if (answer4.confidence !== "high") return none3(` The language model was not sure of "${name}" (${answer4.confidence}) among ${among2}.`);
-          const verdict = checkPick(facts, picked, files2);
-          if (!verdict.ok) return none3(` The language model's pick "${name}" was refused: ${verdict.why}.`);
-          await this.memory.put(this.sceneId, pack, picked, now);
-          const chose = ` The language model chose "${name}" among ${among2} in a pack.`;
-          this.state.chose = chose;
-          return { found: withFile(pending.lead, picked), byModel: true, asked: true, said: chose };
-        }
-      };
-    }
-  });
-
-  // src/playback/prepare.ts
-  function sentenceOf(item, ready, fresh2 = true) {
-    const title = titleInLine(item.title);
-    if (ready > 0) return `${title}: ${plural(ready, "Release", "Releases")} found.`;
-    return fresh2 ? `${title}: nothing to play yet. A Play an hour or more from now searches again.` : `${title}: nothing to play yet.`;
-  }
-  function packNoteOf(stats2, left, stopped2 = false) {
-    if (stats2.seen === 0 && stats2.listings === 0) return "";
-    const read6 = stats2.listings - (stats2.unread ?? 0);
-    const listed2 = read6 > 0 ? ` (${stats2.videos} videos, ${stats2.archives} archive parts)` : "";
-    const unread2 = stats2.unread ? `, ${stats2.unread} could not be read` : "";
-    const known2 = stats2.known ? `, ${stats2.known} listed before and looked inside` : "";
-    const rest = !stopped2 && left > 0 ? `, ${left} left to list` : "";
-    const series = stats2.skipped ? ` ${stats2.skipped} part${stats2.skipped === 1 ? "" : "s"} of a series not listed: another part held only archives.` : "";
-    const window = stopped2 ? ` Stopped looking after ${PACK_WINDOW_MS / 1e3} s${left > 0 ? ` with ${left} pack${left === 1 ? "" : "s"} not listed` : ""}.` : "";
-    const unchecked = stats2.unchecked ? `, ${stats2.unchecked} torrent${stats2.unchecked === 1 ? "" : "s"} debrid is asked about only when listed` : "";
-    const putAside = stats2.putAside ? `, ${stats2.putAside} put aside for this Scene` : "";
-    const beyond = stats2.beyondLeads ? ` ${stats2.beyondLeads} more beyond the first ${MAX_LEADS} not kept to list.` : "";
-    return ` Packs: ${stats2.seen} found, ${stats2.packs} could play now (${stats2.uncached} not cached, ${stats2.noLink} without a link${unchecked}${putAside})${known2}, ${stats2.listings} of at most ${MAX_PACK_LISTINGS} listed${listed2}${unread2}${rest}.${series}${beyond}${window}`;
-  }
-  function newRun(now, phase) {
-    return { leads: [], queries: [], tried: [], searches: 0, stats: emptyStats(), startedAt: now, touchedAt: now, releases: [], ownSearches: 0, phase };
-  }
-  async function prepare(host, given2, now = Date.now(), clock = Date.now) {
-    const request = await onSceneItIsNow(host, given2);
-    const { detail, ...step2 } = await prepareCall(host, request, now, clock);
-    if (!step2.done || detail === void 0) return step2;
-    return { ...step2, ...endJobRun(host, LOG_NAME, step2.progress, `${titleInLine(request.item?.title)} (${request.item?.id}): ${detail}`) };
-  }
-  async function prepareCall(host, request, now = Date.now(), clock = Date.now, savedOnly = false) {
-    const item = request.item;
-    if (!item?.id) return { done: true, progress: "No Scene in the request." };
-    const store = new ReleaseStore(host);
-    const runs2 = new PackRunStore(host);
-    const before = await store.get(item.id);
-    const aside = (before?.putAside ?? PutAside.none).at(now);
-    const facts = factsFromItem(item);
-    let run = await runs2.get(item.id);
-    if (run && now - run.touchedAt >= PACK_RUN_STALE_MS) run = null;
-    if (run?.busyUntil !== void 0 && run.busyUntil > now) {
-      return { done: false, progress: "Another call is working on this Scene.", continueInMs: PACK_WAIT_MS };
-    }
-    if (run && savedOnly && !run.savedOnly) return { done: false, progress: "A Play is being prepared for this Scene.", continueInMs: PACK_WAIT_MS };
-    if (run?.savedOnly && !savedOnly) run = null;
-    if (!run) {
-      if (before && before.checkedAt > 0 && before.searchedAt !== void 0 && now - before.searchedAt < REPEAT_WINDOW_MS) {
-        return { done: true, progress: sentenceOf(item, before.releases.filter(playsNow).length, false), detail: "Searched just now." };
-      } else {
-        const exact3 = (before?.hintNames ?? []).slice(0, 1).map(exactNameQuery);
-        run = { ...newRun(now, "known"), search: startSearch(facts, exact3, packQueries(facts), savedOnly), ...savedOnly ? { savedOnly } : {} };
-      }
-    }
-    const current2 = run;
-    await runs2.put(item.id, { ...current2, touchedAt: now, busyUntil: now + PACK_BUSY_MS });
-    const windowFrom = () => current2.packWindowFrom ?? current2.startedAt;
-    const budget = { startedAt: clock(), clock, steps: 0, listed: 0, windowOver: now - windowFrom() >= PACK_WINDOW_MS };
-    const askLeft = () => windowFrom() + ASK_WINDOW_MS - (now + clock() - budget.startedAt);
-    const asker = typeof host.ai?.complete === "function" ? new PackAsker(host, item.id, current2.ai ??= newAskState(), askLeft, aside) : void 0;
-    const later = async (progress, continueInMs = PACK_CONTINUE_MS) => {
-      const { busyUntil: _busy, ...rest } = current2;
-      await runs2.put(item.id, { ...rest, touchedAt: now });
-      return { done: false, progress, continueInMs: Math.max(PACK_CONTINUE_MS, Math.min(continueInMs, 6e4)) };
-    };
-    const keepable = (releases) => {
-      const seen = /* @__PURE__ */ new Set();
-      const unique3 = rank(releases).filter((c) => {
-        const key = releaseKey(c) + (c.file ? `|${c.file}` : "");
-        if (!releaseKey(c) || seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
-      const playNow = unique3.filter((c) => playsNow(c) && !aside.has(c)).slice(0, MAX_CANDIDATES);
-      const toDownload = unique3.filter((c) => waitsForDownload(c) && !aside.has(c)).slice(0, MAX_DOWNLOADABLE);
-      return { unique: unique3, playNow, toDownload };
-    };
-    const toCheck = (releases, searches, note, inPack) => {
-      const { unique: unique3, playNow, toDownload } = keepable(releases);
-      current2.phase = "check";
-      const saw = { unmatched: current2.seen?.unmatched ?? 0, matched: unique3.length, playable: playNow.length, ...whyAndNear(current2.seen) };
-      current2.check = { releases: [...playNow, ...toDownload], leftOut: current2.leftOutBefore ?? { incomplete: 0, wrongLength: 0 }, searches, note, inPack, rounds: 0, seen: saw };
-    };
-    const foundSoFar = async (found2) => {
-      const own = await withoutTheDaysOtherScenes(host, item, withoutOtherScenes(facts, found2));
-      const hintReleases = (before?.hintReleases ?? []).filter((c) => !aside.has(c));
-      const seen = new Set(own.map(releaseKey));
-      return { own, releases: rank([...own, ...hintReleases.filter((c) => !seen.has(releaseKey(c)))]).slice(0, MAX_CANDIDATES) };
-    };
-    if (current2.phase === "known") {
-      try {
-        let found2 = null;
-        let said = "";
-        if (asker?.state.pending) {
-          if (asker.mayAsk()) tookSlowStep(budget);
-          const answer4 = await asker.askPending(facts, now);
-          found2 = answer4.byModel ? answer4.found : null;
-          said = answer4.said;
-        } else {
-          found2 = await knownPacks(host, facts, aside, asker);
-          if (!found2 && asker?.state.pending) return later("Asking the language model about a pack read before, ahead of the searches.");
-        }
-        if (found2) {
-          toCheck([found2], 0, ` Found inside a pack read before, with no search.${said}${askNoteOf(current2.ai)}`, true);
-          current2.beforeSearch = true;
-        } else current2.phase = "search";
-      } catch {
-        current2.phase = "search";
-      }
-    }
-    if (current2.phase === "search" && current2.search) {
-      const search2 = current2.search;
-      let alongside = /* @__PURE__ */ new Map();
-      try {
-        while (!searchDone(search2) && maySlowStep(budget)) {
-          tookSlowStep(budget);
-          alongside = await searchWave(host, facts, search2, aside);
-          if (search2.found.some(playsNow) && !search2.found.some(startsAtOnce)) {
-            const { playNow, toDownload } = keepable((await foundSoFar(search2.found)).releases);
-            if (playNow.length > 0) {
-              await handOver(host, item, store, [...playNow, ...toDownload], now, false, savedOnly);
-            }
-          }
-        }
-      } catch (caught) {
-        if (!savedOnly) await store.searched(item.id, { releases: [], checkedAt: now, searchedAt: now, failed: true });
-        await runs2.delete(item.id);
-        const message = caught instanceof Error ? caught.message : String(caught);
-        return { done: true, progress: `${titleInLine(item.title)}: the indexers could not be searched. A Play a few minutes from now tries again.`, detail: `Could not search the indexers: ${message}` };
-      }
-      if (!searchDone(search2)) {
-        const made = search2.searches;
-        return later(`Searching the indexers for this Scene: ${searchesOf(made)} made, ${search2.queries.length} to go.${search2.timings?.length ? ` Each round of searches took ${search2.timings.join(", ")}.` : ""}`);
-      }
-      const whole3 = await foundSoFar(search2.found);
-      search2.found = whole3.own;
-      const releases = whole3.releases;
-      const searches = search2.searches;
-      current2.seen = { unmatched: search2.raw ?? 0, ...whyAndNear(search2) };
-      current2.search = void 0;
-      current2.packWindowFrom = now + clock() - budget.startedAt;
-      budget.windowOver = false;
-      current2.waves = search2.timings;
-      if (releases.some(startsAtOnce)) {
-        toCheck(releases, searches, "", false);
-      } else {
-        try {
-          const start = await startPackSearch(host, facts, aside, now, await tpbAddonBase(host), alongside, budget, asker, savedOnly);
-          if (start.found) {
-            toCheck([start.found, ...releases, ...start.state.found ?? []], searches + start.state.searches, packNoteOf(start.state.stats, 0) + askNoteOf(current2.ai), true);
-          } else {
-            Object.assign(current2, start.state, { phase: "packs", releases, ownSearches: searches });
-          }
-        } catch (e) {
-          toCheck(releases, searches, packFailed(e), false);
-        }
-      }
-    }
-    if ((current2.phase ?? "packs") === "packs") {
-      const searches = () => current2.ownSearches + current2.searches;
-      const noteOf = (left, stopped2 = false) => packNoteOf(current2.stats, left, stopped2) + askNoteOf(current2.ai);
-      try {
-        let found2 = null;
-        if (asker?.state.pending) {
-          if (budget.steps && asker.mayAsk()) return later(`Asking the language model which file of a pack is this Scene next.${noteOf(current2.leads.length)}`);
-          if (asker.mayAsk()) tookSlowStep(budget);
-          const answer4 = await asker.askPending(facts, now);
-          found2 = answer4.found;
-          if (!found2 && answer4.asked) return later(`Looking inside packs for this Scene.${answer4.said}${packNoteOf(current2.stats, current2.leads.length)}`);
-        }
-        if (!found2) found2 = await listPacks(host, facts, current2.leads, current2.stats, now, budget, asker, current2.tried, aside);
-        if (!found2 && !asker?.state.pending && current2.leads.length === 0 && current2.queries.length > 0) {
-          found2 = await searchPacks(host, facts, aside, current2, budget, asker) ?? await listPacks(host, facts, current2.leads, current2.stats, now, budget, asker, current2.tried, aside);
-        }
-        const exhausted = current2.leads.length === 0 && current2.queries.length === 0;
-        if (found2) toCheck([found2, ...current2.releases, ...current2.found ?? []], searches(), noteOf(0), true);
-        else if (asker?.state.pending) return later(`Looking inside packs for this Scene: asking the language model about a pack next.${noteOf(current2.leads.length)}`);
-        else if (exhausted || current2.stats.listings >= MAX_PACK_LISTINGS) toCheck([...current2.releases, ...current2.found ?? []], searches(), noteOf(0), false);
-        else if (budget.windowOver) toCheck([...current2.releases, ...current2.found ?? []], searches(), noteOf(current2.leads.length, true), false);
-        else {
-          const queued = current2.queries.length > 0 ? `, ${searchesOf(current2.queries.length, "pack search")} to make` : "";
-          return later(`Looking inside packs for this Scene after ${searchesOf(searches())}${queued}.${noteOf(current2.leads.length)}`);
-        }
-      } catch (e) {
-        toCheck([...current2.releases, ...current2.found ?? []], searches(), packFailed(e), false);
-      }
-    }
-    const check = current2.check;
-    if (!check) {
-      await runs2.delete(item.id);
-      return { done: false, progress: "Starting again.", continueInMs: PACK_CONTINUE_MS };
-    }
-    const ranked3 = !current2.beforeSearch;
-    const early = async () => void await handOver(host, item, store, check.releases, now, ranked3, savedOnly);
-    await early();
-    const write6 = (change4) => writeVerdicts(host, item, store, change4, now);
-    const round = await checkRound(host, check, now, budget, { afterRound: early, sceneSec: sceneSeconds(item), facts, sceneId: item.id, write: write6 });
-    if (round.done && current2.beforeSearch && check.releases.length === 0) {
-      current2.leftOutBefore = check.leftOut;
-      current2.check = void 0;
-      current2.beforeSearch = void 0;
-      current2.phase = "search";
-      return later("A pack read before held this Scene, but its file failed the Usenet check: searching the indexers instead.");
-    }
-    if (!round.done) {
-      const good = check.releases.filter(checkedGood).length;
-      const waiting2 = round.waitMs !== void 0 && round.waitMs > PACK_CONTINUE_MS ? " Waiting for Ether's limit of Usenet checks a minute." : "";
-      const { incomplete, wrongLength } = check.leftOut;
-      const wrong = wrongLength > 0 ? `, ${wrongLength} of the wrong length` : "";
-      return later(`Checking Usenet releases handed over: ${good} good, ${incomplete} incomplete${wrong} so far.${waiting2}`, round.waitMs);
-    }
-    const waves = current2.waves?.length ? ` Each round of searches took ${current2.waves.join(", ")}.` : "";
-    const ran = ` Ran ${Math.round((now - current2.startedAt) / 1e3)} s from ${new Date(current2.startedAt).toISOString().slice(11, 19)}Z.`;
-    return finish(host, item, store, runs2, before, check, now, ranked3, waves + ran, savedOnly);
-  }
-  async function writeVerdicts(host, item, store, change4, now) {
-    const { record } = await writeReleases(
-      host,
-      item.id,
-      { cause: "check", scene: { item }, onceStarting: true },
-      () => store.update(item.id, (latest) => change4({ ...latest, putAside: leftOut2(latest, now) }))
-    );
-    return record?.putAside ?? PutAside.none;
-  }
-  function keptOf2(releases, putAside, now) {
-    const gone = putAside.at(now);
-    const left = releases.filter((c) => !gone.has(c));
-    return [...left.filter(playsNow).slice(0, MAX_RELEASES), ...left.filter(waitsForDownload).slice(0, MAX_DOWNLOADABLE)];
-  }
-  function besideKept(found2, latest) {
-    return rank([...found2, ...(latest?.releases ?? []).filter((c) => !found2.some((f) => sameFile(f, c)))]);
-  }
-  async function handOver(host, item, store, found2, now, hintsRanked, savedOnly = false) {
-    const { record: written2 } = await writeReleases(host, item.id, { cause: "search", scene: { item }, onceStarting: true }, () => store.searched(item.id, (latest) => {
-      if (latest && !latest.provisional && latest.releases.some(playsNow)) return null;
-      const putAside = leftOut2(latest, now);
-      const releases = keptOf2(savedOnly ? besideKept(found2, latest) : found2, putAside, now);
-      if (releases.length === 0) return null;
-      if (latest?.provisional && saying(latest.releases) === saying(releases) && (latest.putAside ?? PutAside.none).sameAs(putAside)) return null;
-      return {
-        releases,
-        checkedAt: now,
-        searchedAt: savedOnly ? latest?.searchedAt : now,
-        provisional: true,
-        putAside,
-        hintsRanked,
-        ...latest?.provisional && latest.servedAt !== void 0 ? { servedAt: latest.servedAt } : {}
-      };
-    }));
-    return written2 !== null;
-  }
-  function nothingSaved(latest, now) {
-    const putAside = leftOut2(latest, now);
-    const gone = putAside.at(now);
-    const releases = latest.releases.filter((c) => !gone.has(c));
-    const emptied = releases.length === 0 && !latest.miss && !latest.failed;
-    return { ...latest, releases, putAside, provisional: void 0, ...emptied ? { checkedAt: 0, searchedAt: void 0 } : {} };
-  }
-  async function finish(host, item, store, runs2, before, check, now, hintsRanked, timing = "", savedOnly = false) {
-    const { incomplete, wrongLength } = check.leftOut;
-    let kept7 = [];
-    const settling = { cause: "search", scene: { item } };
-    const record = savedOnly ? await store.get(item.id) : null;
-    if (savedOnly && keptOf2(check.releases, leftOut2(record, now), now).length === 0) {
-      if (record) await writeReleases(host, item.id, settling, () => store.update(item.id, (latest) => nothingSaved(latest, now)));
-    } else {
-      await writeReleases(host, item.id, settling, () => store.searched(item.id, (found2) => {
-        const latest = found2 ?? before;
-        const stored3 = leftOut2(latest, now);
-        const passed2 = keptOf2(check.releases, stored3, now);
-        kept7 = check.unavailable ? passed2 : passed2.map((c) => afterPass(c, now));
-        if (savedOnly) kept7 = keptOf2(besideKept(kept7, latest), stored3, now);
-        return {
-          releases: kept7,
-          checkedAt: now,
-          searchedAt: savedOnly ? latest?.searchedAt : now,
-          putAside: stored3,
-          hintedAt: latest?.hintedAt,
-          hintNames: latest?.hintNames,
-          hintsRanked,
-          // Handed over already (`handOver`): when it was handed over still counts.
-          ...latest?.provisional && latest?.servedAt !== void 0 ? { servedAt: latest.servedAt } : {},
-          ...kept7.some(playsNow) ? {} : {
-            miss: {
-              searches: check.searches,
-              unmatched: check.seen?.unmatched ?? 0,
-              matched: check.seen?.matched ?? 0,
-              playable: check.seen?.playable ?? 0,
-              bad: incomplete,
-              ...wrongLength > 0 ? { wrongLength } : {},
-              ...whyAndNear(check.seen),
-              ...check.note.trim() ? { packs: check.note.trim().slice(0, 300) } : {}
-            }
-          }
-        };
-      }));
-    }
-    const ready = kept7.filter(playsNow);
-    await runs2.delete(item.id);
-    const releasesOf = (n2) => `${n2} Usenet release${n2 === 1 ? "" : "s"}`;
-    const bad = (incomplete > 0 ? ` ${releasesOf(incomplete)} Ether found incomplete left out.` : "") + (wrongLength > 0 ? ` ${releasesOf(wrongLength)} of the wrong length left out.` : "");
-    const unchecked = check.unavailable ? " Ether could not check Usenet releases." : "";
-    const where = check.inPack && kept7.some((c) => c.file) ? " (one inside a pack)" : "";
-    const searched = searchesOf(check.searches);
-    return {
-      done: true,
-      progress: sentenceOf(item, ready.length, !savedOnly),
-      detail: ready.length > 0 ? `Found ${ready.length} matching release${ready.length === 1 ? "" : "s"}${where} in ${searched}.${bad}${unchecked}${check.note}${timing}` : `No matching release that plays now in ${searched}${kept7.length > 0 ? `; ${kept7.length} torrent${kept7.length === 1 ? "" : "s"} a debrid service could download` : ""}.${unmatchedNote(check.seen)}${bad}${unchecked}${check.note}${timing}`
-    };
-  }
-  function unmatchedNote(seen) {
-    if (!seen?.unmatched) return "";
-    const top = Object.entries(seen.why ?? {}).sort(([, a], [, b]) => b - a).slice(0, 3).map(([why, n2]) => `${why} ${n2}`);
-    return ` ${plural(seen.unmatched, "result", "results")} did not Match${top.length > 0 ? ` (${top.join(", ")})` : ""}.`;
-  }
-  var LOG_NAME, PACK_CONTINUE_MS, PACK_WAIT_MS, PACK_BUSY_MS, REPEAT_WINDOW_MS, MAX_CANDIDATES, packFailed, searchesOf, leftOut2, saying, whyAndNear, PACK_RUN_STALE_MS, RUN_PREFIX, PackRunStore;
-  var init_prepare = __esm({
-    "src/playback/prepare.ts"() {
-      "use strict";
-      init_now_of();
-      init_availability();
-      init_tpb();
-      init_actions();
-      init_job_reply();
-      init_pack_leads();
-      init_call_clock();
-      init_put_aside();
-      init_search();
-      init_readiness();
-      init_store2();
-      init_days_scenes();
-      init_rule_f();
-      init_usenet();
-      init_pack_ai();
-      LOG_NAME = "Play";
-      PACK_CONTINUE_MS = 1e3;
-      PACK_WAIT_MS = 5e3;
-      PACK_BUSY_MS = 9e4;
-      REPEAT_WINDOW_MS = 6e4;
-      MAX_CANDIDATES = 2 * MAX_RELEASES;
-      packFailed = (e) => ` Pack search failed: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200);
-      searchesOf = (n2, what = "search") => `${n2} ${what}${n2 === 1 ? "" : "es"}`;
-      leftOut2 = (latest, now) => (latest?.putAside ?? PutAside.none).current(now);
-      saying = (releases) => JSON.stringify(releases.map((c) => [releaseKey(c), c.file ?? "", stateOf2(c).is]));
-      whyAndNear = (seen) => ({ ...seen?.why ? { why: seen.why } : {}, ...seen?.near?.length ? { near: seen.near } : {} });
-      PACK_RUN_STALE_MS = 10 * 60 * 1e3;
-      RUN_PREFIX = "pack-runs/";
-      PackRunStore = class {
-        constructor(host) {
-          this.host = host;
-        }
-        async get(sceneId) {
-          try {
-            const raw = await this.host.kv.get(RUN_PREFIX + sceneId);
-            const run = raw ? JSON.parse(raw) : null;
-            if (!run || !Array.isArray(run.leads) || !Array.isArray(run.queries) || !Array.isArray(run.tried) || typeof run.touchedAt !== "number") return null;
-            if (run.check && typeof run.check.leftOut !== "object") return null;
-            return run;
-          } catch {
-            return null;
-          }
-        }
-        /** A run is going for this Scene: one a call worked on in the last `PACK_RUN_STALE_MS`. */
-        async active(sceneId, now) {
-          const run = await this.get(sceneId);
-          return run !== null && now - run.touchedAt < PACK_RUN_STALE_MS;
-        }
-        async put(sceneId, run) {
-          await this.host.kv.put(RUN_PREFIX + sceneId, JSON.stringify(run));
-        }
-        async delete(sceneId) {
-          await this.host.kv.delete(RUN_PREFIX + sceneId);
-        }
-      };
-    }
-  });
-
-  // src/catalogue/vr.ts
-  function isVrScene(item) {
-    const tags = item.fields?.tags;
-    return Array.isArray(tags) && tags.some((t) => typeof t === "string" && VR_TAGS.has(t));
-  }
-  var VR_TAGS;
-  var init_vr = __esm({
-    "src/catalogue/vr.ts"() {
-      "use strict";
-      VR_TAGS = /* @__PURE__ */ new Set(["Virtual Reality", "180\xB0", "190\xB0", "200\xB0", "220\xB0", "360\xB0", "Fisheye", "3D Available", "Augmented Reality"]);
-    }
-  });
-
-  // src/playback/resolve.ts
-  function failedReleases(request, held2 = []) {
-    const ids = request.client?.exclude;
-    if (!Array.isArray(ids)) return [];
-    const named3 = [];
-    for (const id of new Set(ids)) {
-      if (typeof id !== "string" || !id.startsWith("kind:")) continue;
-      const ref = id.slice("kind:".length).replace(/:file:[0-9a-f]{64}$/i, "");
-      if (/^[0-9a-f]{40}$/i.test(ref)) named3.push({ infoHash: ref.toLowerCase() });
-      else if (/^magnet:/i.test(ref)) named3.push({ magnet: ref });
-      else if (/^https?:\/\//i.test(ref)) named3.push({ nzbRef: ref });
-      else if (ref.startsWith(NZB_MIRROR)) named3.push({ nzbRef: ref.slice(NZB_MIRROR.length) });
-      else if (/^[0-9a-f]{64}$/i.test(ref)) {
-        const by = (c) => c.nzbRef ? c.nzbRef.trim() : c.torrentRef?.trim() ?? "";
-        const found2 = held2.find((c) => (c.nzbRef || c.torrentRef) && sha256Hex(by(c)) === ref.toLowerCase());
-        if (found2) named3.push(found2);
-      }
-    }
-    return named3;
-  }
-  function putAsideFailed(putAside, failed, held2, now) {
-    const count3 = (list) => {
-      const by = /* @__PURE__ */ new Map();
-      for (const c of list) by.set(releaseKey(c), (by.get(releaseKey(c)) ?? 0) + 1);
-      return by;
-    };
-    const named3 = count3(failed);
-    const mine = held2.filter((c) => named3.has(releaseKey(c)));
-    const heldCount = count3(mine);
-    let out = putAside;
-    for (const c of mine.filter(newlyFailed(putAside, now))) {
-      const key = releaseKey(c);
-      const unsure = heldCount.get(key) > named3.get(key) || putAside.hasOtherFileOf(c, now);
-      out = out.add(c, unsure ? "mayHaveFailed" : "failedToPlay", now);
-    }
-    for (const c of failed) if (!heldCount.has(releaseKey(c))) out = out.add(c, "failedNotHeld", now);
-    return out;
-  }
-  function withDebridAnswer(c, asked2) {
-    if (!asked2 || !c.infoHash) return c;
-    const { cached: _c, cachedBy: _by, downloadRefused: _r, ...rest } = c;
-    return {
-      ...rest,
-      cached: asked2.cached,
-      ...asked2.cachedBy !== void 0 ? { cachedBy: asked2.cachedBy } : {},
-      ...asked2.downloadRefused !== void 0 ? { downloadRefused: asked2.downloadRefused } : {}
-    };
-  }
-  function toSource(c, sceneSec) {
-    const name = c.file ? c.file.split(/[\\/]/).pop() : c.title ?? "";
-    const { file: _file, fileSize: _fileSize, insideArchive: _inside, ...candidate } = withoutState(c);
-    const release = { candidate };
-    if (c.infoHash) release.infoHash = c.infoHash;
-    else if (c.magnet) release.magnet = c.magnet;
-    else if (c.torrentRef) release.torrentRef = c.torrentRef;
-    if (c.nzbRef) release.nzbRef = c.nzbRef;
-    if (c.file && c.insideArchive) {
-      release.fileIndex = c.fileIndex;
-      release.fileHint = c.file;
-    } else if (c.file) {
-      release.file = c.file;
-      if (c.fileIndex !== void 0) release.fileIndex = c.fileIndex;
-    }
-    const size = c.file ? c.fileSize : c.size;
-    return {
-      id: sourceIdOf(c),
-      label: releaseDescription(c),
-      pattern: "release",
-      mime: /\.mkv\b|\bmkv\b/i.test(name) ? "video/x-matroska" : "video/mp4",
-      ...size ? { size } : {},
-      ...sceneSec && sceneSec > 0 ? { durationSec: sceneSec, durationToleranceSec: lengthTolerance(sceneSec) } : {},
-      release
-    };
-  }
-  function handOrder(record, now, cap = 0) {
-    const aside = (record.putAside ?? PutAside.none).at(now);
-    return inTiers(record.releases.filter((c) => !aside.has(c)), cap);
-  }
-  async function defaultRelease(host, sceneId, away, now = Date.now()) {
-    const record = await new ReleaseStore(host).get(sceneId).catch(() => null);
-    if (!record) return null;
-    const cap = away ? await ownerAwayCap(host).catch(() => 0) : 0;
-    return handOrder(record, now, cap)[0]?.release ?? null;
-  }
-  async function resolve(host, given2, now = Date.now()) {
-    if (!given2.item?.id) return { sources: [], reasons: ["No Scene in the request."] };
-    const request = isPictureSourceId(given2.source) ? given2 : await onSceneItIsNow(host, given2);
-    const item = request.item;
-    const reply = await answer(host, request, item, now);
-    return isVrScene(item) ? { ...reply, allowStereo: true } : reply;
-  }
-  async function answer(host, request, item, now) {
-    const store = new ReleaseStore(host);
-    let record = await store.get(item.id);
-    if (isPictureSourceId(request.source)) {
-      const picture2 = await localPicture(host, item.id);
-      return picture2 && picture2.id === request.source ? { sources: [picture2] } : { sources: [], reasons: [PICTURE_MISSING] };
-    }
-    if (!tokenOfSource(request.source)) {
-      const local2 = await localFileSources(host, item.id);
-      if (local2.length > 0) {
-        const chosen2 = request.source ? local2.filter((l) => l.id === request.source) : local2;
-        if (request.source) return chosen2.length > 0 ? { sources: chosen2 } : { sources: [], reasons: [CHOSEN_GONE] };
-        const releases = record ? sourcesOf(handOrder(record, now), sceneSeconds(item)) : [];
-        return { sources: [...local2, ...releases] };
-      }
-    }
-    if (isLocalSceneId(item.id)) return { sources: [], reasons: [LOCAL_FILE_MISSING] };
-    const cap = await awayCap(host, item.id, now).catch(() => 0);
-    const failedNamed = failedReleases(request, record?.releases ?? []);
-    const failed = failedNamed.map(releaseKey);
-    const whole3 = typeof request.partIndex !== "number" && !request.source;
-    const token2 = tokenOfSource(request.source);
-    const chosenAt = token2 && record ? record.releases.findIndex((c) => releaseToken(c) === token2) : -1;
-    const chosen = chosenAt >= 0 ? record.releases[chosenAt] : null;
-    const chosenFailed = chosen !== null && failed.includes(releaseKey(chosen));
-    if (chosen && !chosenFailed) return { sources: [toSource(chosen, sceneSeconds(item))] };
-    if (failed.length > 0) {
-      const gone = new Set(failed);
-      const putAsideOf = (latest) => putAsideFailed((latest?.putAside ?? PutAside.none).current(now), failedNamed, latest?.releases ?? [], now);
-      let rest = [];
-      const played = { cause: "play", scene: { item } };
-      const kept7 = record ? (await writeReleases(
-        host,
-        item.id,
-        played,
-        () => store.update(item.id, (latest) => {
-          const left = { releases: latest.releases.filter((c) => !gone.has(releaseKey(c))), putAside: putAsideOf(latest) };
-          rest = handOrder({ ...latest, ...left }, now, cap);
-          return rest.length > 0 ? { ...latest, ...left, servedAt: whole3 ? now : latest.servedAt } : null;
-        })
-      )).record : null;
-      if (kept7) {
-        if (chosenFailed) return { sources: [], reasons: [CHOSEN_FAILED] };
-        return { sources: sourcesOf(rest, sceneSeconds(item)) };
-      }
-      record = (await writeReleases(host, item.id, played, () => store.searched(item.id, (latest) => ({ releases: [], checkedAt: 0, putAside: putAsideOf(latest) })))).record;
-      if (chosenFailed) return { sources: [], reasons: [CHOSEN_FAILED] };
-    } else if (record && record.releases.length > 0 && !whole3) {
-      if (request.source) return { sources: [], reasons: [CHOSEN_GONE] };
-      return { sources: sourcesOf(handOrder(record, now, cap), sceneSeconds(item)) };
-    } else if (record && record.releases.length > 0) {
-      if (record.servedAt !== void 0 && now - record.servedAt < RESOLUTION_MEMORY_MS) {
-        const before = (record.putAside ?? PutAside.none).current(now);
-        const putAside = record.releases.filter(newlyFailed(before, now)).reduce((aside, c) => aside.add(c, "mayHaveFailed", now), before);
-        await writeReleases(host, item.id, { cause: "play", scene: { item } }, () => store.searched(item.id, { releases: [], checkedAt: 0, putAside, hintedAt: now }));
-        return { pending: true, retryInMs: 1e3, job: PREPARE_JOB };
-      }
-      const lastAsked = Math.max(record.cacheCheckedAt ?? 0, record.servedAt ?? 0, record.checkedAt);
-      if (now - lastAsked >= REVISIT_CHECK_MS && record.releases.some((c) => c.infoHash)) {
-        const asked2 = record.releases.map((c) => ({ ...c }));
-        if (await refreshCached(host, asked2)) {
-          const answer4 = new Map(asked2.map((c) => [releaseKey(c), c]));
-          const revisited = await writeReleases(
-            host,
-            item.id,
-            { cause: "play", scene: { item } },
-            () => store.update(item.id, (latest) => ({ ...latest, releases: rank(latest.releases.map((c) => withDebridAnswer(c, answer4.get(releaseKey(c))))), cacheCheckedAt: now }))
-          );
-          record = revisited.record ?? record;
-        }
-      }
-      const order2 = handOrder(record, now, cap);
-      if (order2.length > 0) {
-        await store.update(item.id, (latest) => ({ ...latest, servedAt: now }));
-        if (order2.every((t) => handTier(t.release) === 3)) return { sources: sourcesOf(order2, sceneSeconds(item)), pending: true, retryInMs: 1e3, job: PREPARE_JOB };
-        return { sources: sourcesOf(order2, sceneSeconds(item)) };
-      }
-      return { pending: true, retryInMs: 1e3, job: PREPARE_JOB };
-    }
-    if (await new PackRunStore(host).active(item.id, now)) return { pending: true, retryInMs: 1e3, job: PREPARE_JOB };
-    const hinted = await fromHint(host, item, record, now, whole3);
-    if (hinted) return hinted;
-    if (record && record.checkedAt > 0 && record.searchedAt !== void 0) {
-      const ttl = record.failed ? SEARCH_FAILED_TTL_MS : NOTHING_FOUND_TTL_MS;
-      const left = record.searchedAt + ttl - now;
-      if (left > 0) {
-        const again = `Try again in ${span(Math.ceil(left / 6e4) * 6e4)}.`;
-        return { sources: [], reasons: [record.failed ? `The indexers could not be searched. ${again}` : `Nothing to play for this Scene yet: no matching Release that plays was found. ${again}`] };
-      }
-    }
-    return { pending: true, retryInMs: 1e3, job: PREPARE_JOB };
-  }
-  async function fromHint(host, item, record, now, whole3) {
-    if (sourceOfId(item.id) !== "stashdb") return null;
-    const base2 = await tpbAddonBase(host);
-    if (!base2) return null;
-    if (record?.hintedAt !== void 0 && now - record.hintedAt < HINT_RECHECK_MS) return null;
-    const store = new ReleaseStore(host);
-    const aside = (record?.putAside ?? PutAside.none).at(now);
-    const hint = await tpbHints(host, base2, item.id, factsFromItem(item));
-    const fresh2 = hint.releases.filter((c) => !aside.has(c));
-    const matched = hint.releases.flatMap((c) => c.title ? [c.title] : []);
-    const hintNames = [.../* @__PURE__ */ new Set([...matched, ...hint.names, ...record?.hintNames ?? []])];
-    if (fresh2.length === 0) {
-      await store.update(item.id, (latest) => ({ ...latest, hintedAt: now, hintNames }));
-      return null;
-    }
-    await markCached(host, fresh2);
-    const ready = fresh2.filter((c) => c.cached);
-    if (ready.length === 0) {
-      await store.update(item.id, (latest) => ({ ...latest, hintedAt: now, hintNames, hintReleases: fresh2 }));
-      return null;
-    }
-    const releases = rank(ready);
-    const waiting2 = fresh2.filter((c) => !c.cached);
-    const hintReleases = [...waiting2, ...(record?.hintReleases ?? []).filter((c) => !waiting2.some((w) => releaseKey(w) === releaseKey(c)))];
-    await writeReleases(
-      host,
-      item.id,
-      { cause: "hint", scene: { item } },
-      () => store.searched(item.id, (latest) => ({
-        releases,
-        checkedAt: latest?.checkedAt ?? 0,
-        searchedAt: latest?.searchedAt,
-        servedAt: whole3 ? now : latest?.servedAt,
-        hintedAt: now,
-        hintNames,
-        hintReleases
-      }))
-    );
-    const cap = await awayCap(host, item.id, now).catch(() => 0);
-    return { sources: capFirst(releases, cap).map((c) => toSource(c, sceneSeconds(item))) };
-  }
-  var PREPARE_JOB, RESOLUTION_MEMORY_MS, REVISIT_CHECK_MS, NOTHING_FOUND_TTL_MS, SEARCH_FAILED_TTL_MS, HINT_RECHECK_MS, CHOSEN_FAILED, CHOSEN_GONE, LOCAL_FILE_MISSING, PICTURE_MISSING, NZB_MIRROR, putAsideWhenFailed, newlyFailed, lengthTolerance, sourcesOf;
-  var init_resolve = __esm({
-    "src/playback/resolve.ts"() {
-      "use strict";
-      init_now_of();
-      init_away();
-      init_scene_id();
-      init_tpb();
-      init_choice();
-      init_prepare();
-      init_availability();
-      init_put_aside();
-      init_search();
-      init_readiness();
-      init_vr();
-      init_sha256();
-      init_store2();
-      init_sources2();
-      init_pictures();
-      init_numbers();
-      init_prepare();
-      PREPARE_JOB = "/ether/job/prepare";
-      RESOLUTION_MEMORY_MS = 15 * 60 * 1e3;
-      REVISIT_CHECK_MS = 24 * 60 * 60 * 1e3;
-      NOTHING_FOUND_TTL_MS = 60 * 60 * 1e3;
-      SEARCH_FAILED_TTL_MS = 2 * 60 * 1e3;
-      HINT_RECHECK_MS = 60 * 60 * 1e3;
-      CHOSEN_FAILED = "The chosen release failed to play. Choose another, or Direct.";
-      CHOSEN_GONE = "The chosen release is no longer offered. Choose another, or Direct.";
-      LOCAL_FILE_MISSING = "This Scene's file is not in your folders just now.";
-      PICTURE_MISSING = "This Scene's picture is not in your folders just now.";
-      NZB_MIRROR = "ether-nzb:";
-      putAsideWhenFailed = (c) => handTier(c) !== 3;
-      newlyFailed = (aside, now) => (c) => putAsideWhenFailed(c) && !aside.hasForAWhile(c, now);
-      lengthTolerance = (sceneSec) => Math.max(30, Math.round(sceneSec * 0.02));
-      sourcesOf = (order2, sceneSec) => order2.map(({ release, tier }) => ({ ...toSource(release, sceneSec), tier }));
-    }
-  });
-
-  // src/playback/length-check.ts
-  function probedFacts(got) {
-    const g = got ?? {};
-    const n2 = (v) => typeof v === "number" && v > 0 ? v : void 0;
-    const facts = Object.fromEntries(
-      Object.entries({ width: n2(g.width), height: n2(g.height), sizeBytes: n2(g.sizeBytes), container: typeof g.container === "string" && g.container ? g.container : void 0 }).filter(([, v]) => v !== void 0)
-    );
-    return { seconds: n2(g.durationSec), facts };
-  }
-  async function probeOf(host, c) {
-    try {
-      const read6 = probedFacts(await host.media.probe.call(host.media, toSource(c)));
-      return read6.seconds === void 0 ? void 0 : read6;
-    } catch {
-      return void 0;
-    }
-  }
-  async function checkLength(host, item, now = Date.now()) {
-    const sceneSec = sceneSeconds(item);
-    if (!sceneSec || !host.media?.probe) return { verdict: "unknown" };
-    const store = new ReleaseStore(host);
-    const stored3 = await store.get(item.id).catch(() => null);
-    let current2 = stored3?.releases.find((r) => playsNow(r) && debridTorrent(r));
-    if (!stored3 || !current2) return { verdict: "unknown" };
-    if (lengthDone(stored3.lengthChecked, current2)) return { verdict: "fits" };
-    let firstSeconds;
-    for (let probes = 0; current2 && probes < MAX_PACK_FILES_TRIED; probes++) {
-      const read6 = await probeOf(host, current2);
-      if (!read6) break;
-      firstSeconds ??= read6.seconds;
-      const checked = current2;
-      if (fitsScene(read6.seconds, sceneSec)) {
-        const probed = withProbe(current2, read6.facts);
-        await store.update(item.id, (latest) => ({ ...latest, releases: latest.releases.map((r) => sameFile(r, checked) ? probed : r), lengthChecked: lengthKey(checked) })).catch(() => void 0);
-        return probes === 0 ? { verdict: "fits", seconds: read6.seconds } : { verdict: "wrong", seconds: firstSeconds };
-      }
-      let next2 = null;
-      let wrote = false;
-      await writeReleases(host, item.id, { cause: "lengthProbe", scene: { item } }, async () => {
-        const record = await store.update(item.id, async (latest) => {
-          const out = await applyVerdict(host, latest, checked, WRONG_LENGTH, { facts: factsFromItem(item), sceneId: item.id, now });
-          next2 = out.next;
-          return out.record;
-        });
-        wrote = true;
-        return record;
-      }).catch((caught) => {
-        if (!wrote) throw caught;
-      });
-      current2 = next2 && playsNow(next2) ? next2 : void 0;
-    }
-    if (firstSeconds === void 0) return { verdict: "unknown" };
-    return { verdict: "wrong", seconds: firstSeconds };
-  }
-  var lengthKey, lengthDone, fitsScene, withProbe;
-  var init_length_check = __esm({
-    "src/playback/length-check.ts"() {
-      "use strict";
-      init_verdict();
-      init_availability();
-      init_resolve();
-      init_search();
-      init_readiness();
-      init_store2();
-      lengthKey = (c) => (
-        // Files inside one archive set share its first volume's index: the path tells them apart.
-        `${c.infoHash ?? c.torrentRef ?? ""}:${c.insideArchive ? `${c.fileIndex}/${c.file}` : c.fileIndex ?? c.file ?? ""}`
-      );
-      lengthDone = (checked, c) => checked === lengthKey(c) && c.probe !== void 0;
-      fitsScene = (seconds2, sceneSec) => Math.abs(seconds2 - sceneSec) <= lengthTolerance(sceneSec);
-      withProbe = (c, facts) => ({
-        ...c,
-        probe: facts,
-        ...!c.resolution && facts.height ? { resolution: facts.height } : {}
-      });
-    }
-  });
-
-  // src/playback/pack-match-record.ts
-  async function readPackFileOwners(host, packKey) {
-    const record = await readPackFileMatch(host, packKey);
-    const pending = (await readPending(host, packKey))?.m ?? null;
-    if (!record && !pending) return null;
-    const given2 = (m) => Object.values(m ?? {}).flatMap(([, owner]) => owner === 0 ? [] : [owner]);
-    const owners = Object.fromEntries(Object.entries({ ...record, ...pending }).map(([index, [, owner]]) => [index, owner]));
-    return { owners, scenes: /* @__PURE__ */ new Set([...given2(record), ...given2(pending)]) };
-  }
-  async function notePendingMatch(host, packKey, changes, favourite) {
-    await pendings.change(host.kv, `${PENDING_PREFIX}${packKey}`, (had) => ({ f: favourite, m: { ...had?.m, ...changes } }));
-  }
-  async function dropPendingOf(host, favourite) {
-    for (const key of await host.kv.list(PENDING_PREFIX)) {
-      if ((await pendings.read(host.kv, key))?.f === favourite) await host.kv.delete(key);
-    }
-  }
-  async function updatePackFileMatch(host, packKey, changes) {
-    await matches.change(host.kv, `${PREFIX2}${packKey}`, (had) => ({ ...had, ...changes }));
-    await host.kv.delete(`${PENDING_PREFIX}${packKey}`);
-  }
-  function barredFor(holders, sceneId) {
-    if (!holders || !holders.scenes.has(sceneId)) return () => false;
-    const { owners } = holders;
-    return (next2) => {
-      const id = packFileIdOf(next2);
-      const owner = id === null ? void 0 : owners[id];
-      return owner !== void 0 && owner !== sceneId;
-    };
-  }
-  var PREFIX2, PENDING_PREFIX, packFileId, packFileIdOf, matches, matchToWeigh, readPackFileMatch, pendings, readPending;
-  var init_pack_match_record = __esm({
-    "src/playback/pack-match-record.ts"() {
-      "use strict";
-      init_kv_records();
-      init_storage();
-      init_search();
-      PREFIX2 = "pack-fav/files/";
-      PENDING_PREFIX = "pack-fav/pending/";
-      packFileId = (f) => f.insideArchive ? `${f.index}|${hashText(f.path)}` : String(f.index);
-      packFileIdOf = (c) => c.fileIndex === void 0 ? null : packFileId({ index: c.fileIndex, path: c.file ?? "", insideArchive: c.insideArchive === true });
-      matches = kvRecords(isKeyed, () => ({}));
-      matchToWeigh = (host, packKey) => matches.read(host.kv, `${PREFIX2}${packKey}`);
-      readPackFileMatch = (host, packKey) => readJSON(host.kv, `${PREFIX2}${packKey}`, isKeyed);
-      pendings = kvRecords((p) => isKeyed(p?.m), () => null);
-      readPending = (host, packKey) => readJSON(host.kv, `${PENDING_PREFIX}${packKey}`, (p) => typeof p.m === "object" && p.m !== null);
-    }
-  });
-
-  // src/playback/verdict.ts
-  async function applyVerdict(host, record, release, result, context) {
-    const { now } = context;
-    const before = record.putAside ?? PutAside.none;
-    if (result.outcome === "good" && result.wrongLength) {
-      const { reason, next: next2 } = context.facts ? await afterWrongLength(host, context.facts, release, before.at(now), record.releases, context.sceneId) : { reason: release.file ? "noFileLeft" : "wrongLength", next: null };
-      return { record: putAsideIn(record, release, reason, now, next2), next: next2 };
-    }
-    if (result.outcome === "good") {
-      const probed = result.probed;
-      const releases = record.releases.map((r) => {
-        if (!sameFile(r, release)) return r;
-        const good = asGood(r, now);
-        return probed && probed.fileIndex === r.fileIndex ? withProbe(good, probed.facts) : good;
-      });
-      return { record: { ...record, releases }, next: null };
-    }
-    if (result.outcome === "bad") return { record: putAsideIn(record, release, result.notFound ? "notFound" : "incomplete", now, null), next: null };
-    return { record, next: null };
-  }
-  function putAsideIn(record, release, reason, now, next2) {
-    const putAside = (record.putAside ?? PutAside.none).add(release, reason, now);
-    const justPutAside = PutAside.none.add(release, reason, now).at(now);
-    const releases = record.releases.flatMap((r) => sameFile(r, release) ? next2 ? [next2] : [] : justPutAside.has(r) ? [] : [r]);
-    return { ...record, releases, putAside };
-  }
-  async function afterWrongLength(host, facts, c, gone, held2, sceneId) {
-    const barred = c.file ? barredFor(await readPackFileOwners(host, keptKeyOf(c)), sceneId) : () => false;
-    const skip = (next3) => gone.has(next3) || held2.some((r) => sameFile(r, next3)) || barred(next3);
-    const next2 = await nextPackFile(host, facts, c, skip);
-    return { reason: next2 || !c.file ? "wrongLength" : "noFileLeft", next: next2 };
-  }
-  async function nextPackFile(host, facts, c, skip) {
-    if (!c.file) return null;
-    const files2 = await new PackStore(host).get(releaseKey(c));
-    if (!files2) return null;
-    const { file: _f, fileSize: _s, fileIndex: _i, insideArchive: _a, probe: _p, ...pack } = withoutState(c);
-    const lead = { candidate: pack };
-    const left = files2.filter((f) => !sameFile(withFile(lead, f), c));
-    for (const file of ruleChoice(facts, left, void 0, pack.title).ranked) {
-      const next2 = withFile(lead, file);
-      if (!skip(next2)) return next2;
-    }
-    return null;
-  }
-  var MAX_PACK_FILES_TRIED, WRONG_LENGTH;
-  var init_verdict = __esm({
-    "src/playback/verdict.ts"() {
-      "use strict";
-      init_length_check();
-      init_pack_match_record();
-      init_pack_store();
-      init_pack_rule();
-      init_pack_leads();
-      init_put_aside();
-      init_readiness();
-      init_search();
-      MAX_PACK_FILES_TRIED = 3;
-      WRONG_LENGTH = { outcome: "good", wrongLength: true };
     }
   });
 
@@ -18299,7 +16003,7 @@ Answer with the JSON object only.` }
     }
   });
 
-  // src/playback/feed-index.ts
+  // src/playback/feed-scenes.ts
   async function scenesInIndex(host, source, releases, stashdb) {
     if (releases.length === 0) return [];
     const unknown = releases.map(() => void 0);
@@ -18345,25 +16049,6 @@ Answer with the JSON object only.` }
     const wanted3 = new Set(names4.map(personKept));
     return scene.performers.some(({ performer }) => wanted3.has(personKept(performer.name)));
   }
-  var INDEX_RELEASES, MOST_SCENES, FETCH_WITHIN_MS;
-  var init_feed_index = __esm({
-    "src/playback/feed-index.ts"() {
-      "use strict";
-      init_item();
-      init_scene_id();
-      init_scene_index();
-      init_terms();
-      init_by_id();
-      init_facts();
-      init_rule_f();
-      init_client();
-      INDEX_RELEASES = SCENES_BY_ID;
-      MOST_SCENES = 3 * SCENES_BY_ID;
-      FETCH_WITHIN_MS = 2e4;
-    }
-  });
-
-  // src/playback/feed.ts
   function sceneName(title, now, maxAgeDays = MAX_AGE_DAYS) {
     const m = /^([A-Za-z][A-Za-z0-9]*)[ ._-]+(\d{2})[ ._-](\d{2})[ ._-](\d{2})[ ._-]+(.+)$/.exec(title.trim());
     if (!m) return null;
@@ -18378,209 +16063,21 @@ Answer with the JSON object only.` }
     }
     return words6.length >= 2 ? { studio, date, words: words6 } : null;
   }
-  async function feedWanted(host, now = Date.now()) {
-    if (!await feedReadable(host)) return false;
-    const s = await readFeedState(host);
-    const due = dueAt(s);
-    return due === null || now >= due || s.queue.length > 0 || (s.stashIds?.length ?? 0) > 0;
-  }
-  function dueAt(s) {
-    const read6 = readDueAt(s);
-    return read6 === null ? null : Math.min(read6, ...(s.putBack ?? []).map(retryAt));
-  }
-  async function feedDueAt(host) {
-    if (!await feedReadable(host)) return null;
-    return dueAt(await readFeedState(host));
-  }
-  async function runFeedNow(host) {
-    if (!await feedReadable(host)) return false;
-    const s = await readFeedState(host);
-    if (s.polledAt !== void 0) {
-      delete s.polledAt;
-      await writeState(host, s);
-    }
-    return true;
-  }
-  async function feedStep(host, now = Date.now(), clock = Date.now, stashdb) {
-    let started = clock();
-    const s = await readFeedState(host);
-    const apiKey = stashdb ? null : await readApiKey(host);
-    const db = stashdb ?? (apiKey ? stashdbFor(host, apiKey) : null);
-    const tpdbKey = await readThePornDBKey(host);
-    const tpdb = tpdbKey && !await stashDbKeyRemoved(host) ? notingAnswers(thePornDBFor(host, tpdbKey), s) : null;
-    const sources = catalogueSources({ stashdb: db, theporndb: tpdb, ids: kvIds(host.kv) });
-    const javList = tpdb && (await listsKept(host)).includes("jav") ? thePornDBSourceFor(host, tpdb, { list: "jav" }) : null;
-    const named3 = (title, maxAgeDays) => !!sceneName(title, now, maxAgeDays) || javList !== null && releaseProductCodes(title).length > 0;
-    const run = s.run ??= emptyRun();
-    takeRetriesDue(s, now);
-    if (s.queue.length === 0 && (s.stashIds?.length ?? 0) === 0 && now >= (readDueAt(s) ?? now)) {
-      s.polledAt = now;
-      s.errors = [];
-      let answer4 = null;
-      try {
-        answer4 = await host.sources.resolve(await withSkipped(host, { kind: "indexer_search", query: "", category: "adult" }));
-        await noteIndexerAnswer(host, answer4);
-        if (noIndexerAnswered(answer4)) {
-          s.errors.push(`Indexers: ${NO_INDEXER_ANSWERED}`);
-          s.polledAt = now - FEED_EVERY_MS + FEED_RETRY_MS;
-        }
-      } catch (caught) {
-        s.errors.push(`Indexers: ${errorMessage(caught)}`);
-      }
-      const seen = new Set(s.seen);
-      for (const c of answer4 ? candidatesOf(answer4) : []) {
-        run.read++;
-        const key = releaseKey(c);
-        if (!key || !c.title || seen.has(key)) continue;
-        seen.add(key);
-        s.seen.push(key);
-        run.fresh++;
-        if (!named3(c.title)) continue;
-        run.named++;
-        if (!full(s)) s.queue.push(c);
-      }
-      if (s.seen.length > MAX_SEEN) s.seen = s.seen.slice(-MAX_SEEN);
-      const hints = await pollHintCatalogues(host, now, new Set(s.hintSeen ?? []), s.tpbSkip ?? 0);
-      s.hintSeen = [...s.hintSeen ?? [], ...hints.seen].slice(-MAX_HINT_SEEN);
-      s.tpbSkip = hints.tpbSkip;
-      s.errors.push(...hints.errors);
-      run.hints = (run.hints ?? 0) + hints.candidates.length + hints.stashIds.length;
-      for (const c of hints.candidates) {
-        if (!named3(c.title ?? "", Infinity)) continue;
-        run.named++;
-        if (!full(s)) s.queue.push(c);
-      }
-      if (sources.stashdb) s.stashIds = [...s.stashIds ?? [], ...hints.stashIds].slice(0, MAX_STASH_IDS);
-    }
-    const store = new ReleaseStore(host);
-    const ids = new Map(Object.entries(s.performerIds ?? {}));
-    let looked = 0;
-    const indexed = !sources.stashdb || await indexHasAllOf(host, "stashdb") && (stashdb !== void 0 || await sourceAsked(host, "stashdb"));
-    const filters = await readFilters(host);
-    const found2 = indexed && clock() - started < CALL_BUDGET_MS ? await askIndex(host, s, sources, now, stashdb) : /* @__PURE__ */ new Map();
-    if (found2.size > 0) started = clock();
-    if (found2.size > 0) s.queue = [...found2.keys(), ...s.queue.filter((q) => !found2.has(q))];
-    const isNext = (q) => found2.has(q) || looked < MAX_PER_CALL && (!indexed || q.progress?.indexAsked === true);
-    const checks = { spent: false };
-    let wait = null;
-    while (sources.list.some((source) => source.scenesOn) && s.queue.length > 0 && isNext(s.queue[0]) && clock() - started < CALL_BUDGET_MS) {
-      const queued = s.queue.shift();
-      const { tpdbNumber: _number, progress: _progress, ...c } = queued;
-      const progress = progressOf(queued);
-      const inIndex = found2.get(queued);
-      const toAsk2 = inIndex ? [inIndex.source] : sources.list.filter((source) => !(source.name === "stashdb" ? progress.notOnStashDB : progress.again));
-      const lookLater = () => {
-        if (indexed && progress.notOnStashDB && !progress.again && !toAsk2.some((source) => source.name === "stashdb") && sceneName(c.title ?? "", now, Infinity)) (s.later ??= []).push({ ...c, progress: { again: true, retryAt: now + LATER_MS } });
-      };
-      if (!inIndex && toAsk2.length > 0) looked++;
-      const hint = HINT_PROVIDER.get(c.indexer ?? "") ?? null;
-      let scene = null;
-      let kept7 = null;
-      let byReleaseOnly = false;
-      let askingThePornDB = false;
-      let waits2 = false;
-      try {
-        for (const source of toAsk2) {
-          if (!inIndex && source.name === "theporndb" && (s.bad?.until ?? 0) > now) {
-            (s.putBack ??= []).push({ ...queued, progress: { ...progress, indexAsked: void 0, retryAt: s.bad.until } });
-            waits2 = true;
-            break;
-          }
-          askingThePornDB = !inIndex && source.name === "theporndb";
-          scene = inIndex?.scene ?? await sceneOfQueued(source, queued, now, hint ? Infinity : MAX_AGE_DAYS, ids);
-          if (!scene && source.name === "theporndb" && javList) scene = await javTitleOfRelease(javList, queued);
-          askingThePornDB = false;
-          if (scene) {
-            if (source.name === "stashdb") byReleaseOnly = !await heldSceneItem(host, scene.id);
-            if (source.name === "theporndb") {
-              byReleaseOnly = await readCreatorSites(host) === "lookups" && (await creatorSiteLeftOut(host, [scene], { recentDaysWalk: true, choice: "lookups" }))(scene);
-              if (!byReleaseOnly) {
-                kept7 = await keepThePornDBScenes(host, [scene], now, { newScenes: true });
-                await noteLookedUp(host, kept7.written.map((i) => i.id), now);
-              }
-            }
-            break;
-          }
-          if (source.name === "stashdb") progress.notOnStashDB = true;
-        }
-      } catch (caught) {
-        const paced2 = thePornDBWaiting(caught);
-        if (!paced2 && askingThePornDB && !thePornDBKeyRejected(caught)) {
-          if (!putBack(s, queued, now)) host.log?.(`feed: gave up a release ThePornDB answered badly for a day: ${errorMessage(caught)}`);
-          continue;
-        }
-        if (!paced2 && !(caught instanceof StashDBError && caught.failure === "unreachable" && progress.notOnStashDB)) throw caught;
-        s.queue.unshift(queued);
-        wait = paced2?.wait ?? { continueInMs: FEED_RETRY_MS };
-        break;
-      }
-      if (!scene) {
-        if (!waits2) lookLater();
-        continue;
-      }
-      run.matched++;
-      if (kept7 && kept7.written.length === 0) {
-        lookLater();
-        continue;
-      }
-      const stored3 = await keep2(host, store, scene, c, now, checks, filters, byReleaseOnly);
-      if (byReleaseOnly) {
-        const waiting2 = !stored3 && ((await store.get(scene.id))?.releases.some(startsAtOnce) ?? false) && !await heldSceneItem(host, scene.id);
-        if (!stored3 && !waiting2) continue;
-        const written2 = await holdMatched(host, scene, filters, now, stored3 === "ready" || waiting2);
-        await noteLookedUp(host, written2, now);
-        if (written2.length === 0) continue;
-        if (stored3 === "ready" || waiting2) await notePrepared(host.kv, scene.id, now);
-      }
-      if (stored3) run.stored++;
-      if (stored3 === "ready") run.ready++;
-    }
-    const tpbBase = (s.stashIds?.length ?? 0) > 0 ? await tpbAddonBase(host, now) : null;
-    if ((s.stashIds?.length ?? 0) > 0 && !tpbBase) s.stashIds = [];
-    while (sources.stashdb && tpbBase && (s.stashIds?.length ?? 0) > 0 && looked < MAX_PER_CALL && clock() - started < CALL_BUDGET_MS) {
-      const id = s.stashIds.shift();
-      looked++;
-      if ((await store.get(id))?.releases.some(startsAtOnce)) continue;
-      const scene = await sources.stashdb.scene(id).catch(() => null);
-      if (!scene || scene.deleted || !keepScene(scene, filters)) continue;
-      const hint = await tpbHints(host, tpbBase, id, sceneFacts(scene));
-      if (hint.releases.length > 0) run.matched++;
-      for (const c of hint.releases) {
-        const stored3 = await keep2(host, store, scene, c, now, checks, filters);
-        if (stored3) run.stored++;
-        if (stored3 === "ready") {
-          run.ready++;
-          break;
-        }
-      }
-    }
-    s.performerIds = Object.fromEntries([...ids].slice(-500));
-    if (s.queue.length > 0 || (s.stashIds?.length ?? 0) > 0) {
-      await writeState(host, s);
-      return { done: false, progress: runLine(run, s.queue.length + (s.stashIds?.length ?? 0)), continueInMs: 1e3, ...wait };
-    }
-    lastFound(host).scenes = /* @__PURE__ */ new Map();
-    s.last = { ...run, at: now };
-    delete s.run;
-    delete s.performerIds;
-    await writeState(host, s);
-    return endJobRun(host, "Recent releases", sentenceOf2(run), runLine(run, 0));
-  }
-  async function askIndex(host, s, sources, now, stashdb) {
+  async function askIndex(host, queue, sources, now, stashdb) {
     const found2 = /* @__PURE__ */ new Map();
     const last = lastFound(host);
     if (Math.abs(now - last.at) < FOUND_KEPT_MS) {
-      for (const q of s.queue) {
+      for (const q of queue) {
         const before = q.progress?.indexAsked ? void 0 : last.scenes.get(releaseKey(q));
         const source = before && sources[before.source];
         if (source) found2.set(q, { scene: before.scene, source });
       }
       if (found2.size > 0) return found2;
     }
-    const waiting2 = s.queue.filter((q) => !q.progress?.indexAsked).slice(0, INDEX_RELEASES);
+    const waiting2 = queue.filter((q) => !q.progress?.indexAsked).slice(0, INDEX_RELEASES);
     if (waiting2.length === 0) return found2;
     const named3 = (some) => some.flatMap((q) => {
-      const name = sceneName(q.title ?? "", now, HINT_PROVIDER.has(q.indexer ?? "") ? Infinity : MAX_AGE_DAYS);
+      const name = sceneName(q.title ?? "", now, maxAgeOf(q));
       return name ? [{ q, release: { title: q.title, date: name.date, names: leadNames(name.words) } }] : [];
     });
     const ask2 = async (source, asked2) => {
@@ -18596,7 +16093,7 @@ Answer with the JSON object only.` }
       await ask2(sources.stashdb, theirs);
       for (const q of asked2) if (!theirs.some((r) => r.q === q)) progressOf(q).notOnStashDB = true;
     }
-    if (sources.theporndb && (s.bad?.until ?? 0) <= now && await sourceAsked(host, "theporndb") && await indexHasAllOf(host, "theporndb")) {
+    if (sources.theporndb && await sourceAsked(host, "theporndb") && await indexHasAllOf(host, "theporndb")) {
       await ask2(sources.theporndb, named3(waiting2.filter((q) => !found2.has(q) && !q.progress?.again && q.tpdbNumber === void 0 && (q.progress?.notOnStashDB || !sources.stashdb))));
     }
     for (const q of waiting2) if (!found2.has(q)) progressOf(q).indexAsked = true;
@@ -18606,42 +16103,6 @@ Answer with the JSON object only.` }
       return key ? [[key, { scene, source: source.name }]] : [];
     }));
     return found2;
-  }
-  async function holdMatched(host, scene, filters, now, starts) {
-    if (sourceOfId(scene.id) === "theporndb") return (await keepThePornDBScenes(host, [scene], now, { newScenes: true })).written.map((i) => i.id);
-    if (!starts && isUpcoming(scene, isoDay(now)) && !await readShowUpcoming(host)) return [];
-    return keepScene(scene, filters) ? (await writeScenes(host, [scene], { filters })).map((i) => i.id) : [];
-  }
-  function notingAnswers(tpdb, s) {
-    return {
-      ...tpdb,
-      get: async (path, query) => {
-        const answer4 = await tpdb.get(path, query);
-        delete s.bad;
-        return answer4;
-      }
-    };
-  }
-  function takeRetriesDue(s, now) {
-    if (s.later) {
-      s.queue.push(...s.later.filter((q) => retryAt(q) <= now));
-      s.later = s.later.filter((q) => retryAt(q) > now).slice(-MAX_QUEUE);
-    }
-    const due = (s.putBack ?? []).filter((q) => retryAt(q) <= now);
-    if (due.length === 0) return;
-    s.putBack = s.putBack.filter((q) => !due.includes(q));
-    s.queue.push(...due.sort((a, b) => (a.progress?.badAnswers?.count ?? 0) - (b.progress?.badAnswers?.count ?? 0)));
-  }
-  function putBack(s, queued, now) {
-    const release = queued.title ?? "";
-    const waits2 = s.bad?.waits ?? 0;
-    if (!s.bad || s.bad.release === release) s.bad = { release, waits: waits2 };
-    else s.bad = { release, waits: waits2 + 1, until: now + retryWait(waits2 + 1) };
-    const { count: count3, first } = queued.progress?.badAnswers ?? { count: 0, first: now };
-    const badAnswers = { count: count3 + 1, first };
-    if (badAnswers.count >= MAX_BAD_ANSWERS && now - first > GIVE_UP_AFTER_MS) return false;
-    (s.putBack ??= []).push({ ...queued, progress: { ...queued.progress, badAnswers, retryAt: now + retryWait(badAnswers.count) } });
-    return true;
   }
   async function sceneOfRelease(source, title, now, maxAgeDays, ids, days) {
     const name = sceneName(title, now, maxAgeDays);
@@ -18670,7 +16131,8 @@ Answer with the JSON object only.` }
     }
     return null;
   }
-  async function sceneOfQueued(source, queued, now, maxAgeDays, ids) {
+  async function sceneOfQueued(source, queued, now, ids, jav) {
+    const maxAgeDays = maxAgeOf(queued);
     const title = queued.title ?? "";
     const progress = progressOf(queued);
     if (queued.tpdbNumber !== void 0 && source.sceneByNumber && source.scenesOn) {
@@ -18688,7 +16150,8 @@ Answer with the JSON object only.` }
       delete queued.tpdbNumber;
       delete progress.numbered;
     }
-    return sceneOfRelease(source, title, now, maxAgeDays, ids, progress.days ??= {});
+    const scene = await sceneOfRelease(source, title, now, maxAgeDays, ids, progress.days ??= {});
+    return scene ?? (jav && source.name === "theporndb" ? javTitleOfRelease(jav, queued) : null);
   }
   async function performersNamed(source, names4, cache) {
     const out = [];
@@ -18703,146 +16166,38 @@ Answer with the JSON object only.` }
     }
     return [...new Set(out)];
   }
-  async function keep2(host, store, stashScene, c, now, checks, filters, notYetKept = false) {
-    if (!keepScene(stashScene, filters)) return null;
-    const scene = sceneToItem(stashScene, false, filters);
-    const before = await store.get(scene.id);
-    if (before?.releases.some(startsAtOnce)) return null;
-    let putAside = before?.putAside ?? PutAside.none;
-    if (putAside.has(c, now)) return null;
-    let candidate = { ...c };
-    if (candidate.infoHash) await markCached(host, [candidate]);
-    await checkDescriptors(host, [candidate], 1);
-    if (!playsNow(candidate) && !waitsForDownload(candidate)) return null;
-    let nzbGood = false;
-    for (let tried2 = 0; isUsenet(candidate) && !checks.spent && tried2 < MAX_PACK_FILES_TRIED; tried2++) {
-      const result = await checkForScene(host, candidate, sceneSeconds(scene));
-      const kept7 = { releases: [candidate, ...(before?.releases ?? []).filter((r) => !sameFile(r, candidate))], putAside };
-      const out = await applyVerdict(host, kept7, candidate, result, { facts: factsFromItem(scene), sceneId: scene.id, now });
-      putAside = out.record.putAside;
-      if (result.outcome === "bad") {
-        await store.update(scene.id, (latest) => ({ ...latest, putAside }));
-        return null;
-      }
-      if (result.outcome === "good" && result.wrongLength) {
-        if (out.next) {
-          candidate = out.next;
-          continue;
-        }
-        await store.update(scene.id, (latest) => ({ ...latest, putAside }));
-        return null;
-      }
-      if (result.outcome === "good") {
-        candidate = out.record.releases[0];
-        nzbGood = true;
-      } else if (result.outcome === "limited" || result.outcome === "unavailable") checks.spent = true;
-      break;
-    }
-    const starts = debridTorrent(candidate) && playsNow(candidate) || nzbGood;
-    const found2 = candidate;
-    const settling = starts && !notYetKept ? { cause: "feed", scene: { stash: stashScene, filters, shown: false }, onceStarting: true } : null;
-    const { available, record } = await writeReleases(
-      host,
-      scene.id,
-      settling,
-      () => store.update(scene.id, (latest) => ({
-        ...latest,
-        putAside,
-        releases: rank([found2, ...latest.releases.filter((r) => !sameFile(r, found2))]).slice(0, MAX_RELEASES),
-        // As a search that found it now, so a Play uses it and does not search first.
-        checkedAt: now,
-        failed: void 0
-      }))
-    );
-    const ready = notYetKept ? record?.releases.some(startsAtOnce) ?? false : available === "yes";
-    return ready ? "ready" : "kept";
-  }
-  function sentenceOf2(run) {
-    return countsSentence([
-      [run.fresh, `${plural(run.fresh, "new Release", "new Releases")} read`],
-      [run.matched, `${plural(run.matched, "Matched to a Scene", "Matched to Scenes")}`],
-      [run.ready, `${plural(run.ready, "Scene", "Scenes")} ready to play`]
-    ]);
-  }
-  function runLine(run, left) {
-    const hints = run.hints ? `, ${run.hints} from Hint providers` : "";
-    const head = `Read ${run.read} recent release${run.read === 1 ? "" : "s"}, ${run.fresh} new${hints}, ${run.named} named after a Scene's date`;
-    const tail = `; ${run.matched} matched a Scene, ${run.stored} stored for Play, ${run.ready} ready now`;
-    return `${head}${tail}${left > 0 ? `; ${left} left to match` : ""}.`;
-  }
-  var FEED_STATE_KEY, FEED_EVERY_MS, FEED_RETRY_MS, MAX_SEEN, MAX_HINT_SEEN, MAX_STASH_IDS, HINT_PROVIDER, MAX_QUEUE, MAX_AGE_DAYS, MAX_PER_CALL, CALL_BUDGET_MS, progressOf, retryAt, LATER_MS, MAX_BAD_ANSWERS, GIVE_UP_AFTER_MS, LATER_RETRY_MS, retryWait, emptyRun, states, readFeedState, writeState, TAG, isTagWord, leadNames, feedReadable, full, readDueAt, FOUND_KEPT_MS, lastFound;
-  var init_feed = __esm({
-    "src/playback/feed.ts"() {
+  var INDEX_RELEASES, MOST_SCENES, FETCH_WITHIN_MS, progressOf, TAG, isTagWord, leadNames, HINT_PROVIDERS, MAX_AGE_DAYS, maxAgeOf, FOUND_KEPT_MS, lastFound, forgetFound2;
+  var init_feed_scenes = __esm({
+    "src/playback/feed-scenes.ts"() {
       "use strict";
-      init_actions();
-      init_job_reply();
-      init_filters();
-      init_source_asked();
       init_item();
-      init_kv_records();
-      init_key();
-      init_facts();
-      init_client();
       init_scene_id();
-      init_sources();
-      init_upcoming();
-      init_write_scenes();
-      init_instance_memory();
-      init_rule_f();
-      init_catalogues();
+      init_source_asked();
       init_providers();
-      init_tpb();
-      init_verdict();
-      init_indexers();
-      init_held_item();
-      init_availability();
-      init_feed_index();
-      init_prepared();
-      init_put_aside();
-      init_search();
-      init_readiness();
-      init_store2();
-      init_usenet();
-      init_setup();
-      init_client2();
-      init_refusals();
-      init_seen();
-      init_keep();
-      init_key_removed();
-      init_key2();
-      init_jav_movies();
+      init_scene_index();
+      init_terms();
+      init_instance_memory();
+      init_by_id();
+      init_facts();
       init_product_code();
-      init_source2();
-      FEED_STATE_KEY = "feed/state";
-      FEED_EVERY_MS = 30 * 60 * 1e3;
-      FEED_RETRY_MS = 5 * 60 * 1e3;
-      MAX_SEEN = 3e3;
-      MAX_HINT_SEEN = 6e3;
-      MAX_STASH_IDS = 500;
-      HINT_PROVIDER = new Map(Object.values(PROVIDERS).map((p) => [p.label, p.id]));
-      MAX_QUEUE = 300;
-      MAX_AGE_DAYS = 60;
-      MAX_PER_CALL = 8;
-      CALL_BUDGET_MS = 4e3;
+      init_rule_f();
+      init_client();
+      init_search();
+      init_client2();
+      init_jav_movies();
+      INDEX_RELEASES = SCENES_BY_ID;
+      MOST_SCENES = 3 * SCENES_BY_ID;
+      FETCH_WITHIN_MS = 2e4;
       progressOf = (q) => q.progress ??= {};
-      retryAt = (q) => q.progress?.retryAt ?? 0;
-      LATER_MS = 90 * 60 * 1e3;
-      MAX_BAD_ANSWERS = 3;
-      GIVE_UP_AFTER_MS = 24 * 60 * 60 * 1e3;
-      LATER_RETRY_MS = 60 * 60 * 1e3;
-      retryWait = (badAnswers) => badAnswers <= 1 ? FEED_RETRY_MS : LATER_RETRY_MS;
-      emptyRun = () => ({ read: 0, fresh: 0, named: 0, matched: 0, stored: 0, ready: 0, hints: 0 });
-      states = kvRecords((s) => s.v === 1 && Array.isArray(s.seen) && Array.isArray(s.queue), () => ({ v: 1, seen: [], queue: [] }));
-      readFeedState = (host) => states.read(host.kv, FEED_STATE_KEY);
-      writeState = (host, s) => host.kv.put(FEED_STATE_KEY, JSON.stringify(s));
       TAG = /^(?:xxx|\d{3,4}p|4k|uhd|hd|sd|mp4|mkv|web(?:-?dl|rip)?|hevc|x26[45]|h26[45]|repack|proper|internal|split|scenes?|vr\d*|.*-[a-z0-9]+)$/i;
       isTagWord = (word) => TAG.test(word);
       leadNames = (words6) => [words6.slice(0, 2).join(" "), ...words6.length >= 3 ? [words6.slice(0, 3).join(" ")] : []];
-      feedReadable = async (host) => !!host.sources && !!host.kinds && (await readApiKey(host) !== null || await readThePornDBKey(host) !== null);
-      full = (s) => s.queue.length + (s.putBack?.length ?? 0) >= MAX_QUEUE;
-      readDueAt = (s) => full(s) ? Infinity : s.polledAt === void 0 ? null : s.polledAt + FEED_EVERY_MS - 6e4;
+      HINT_PROVIDERS = new Set(Object.values(PROVIDERS).map((p) => p.label));
+      MAX_AGE_DAYS = 60;
+      maxAgeOf = (q) => HINT_PROVIDERS.has(q.indexer ?? "") ? Infinity : MAX_AGE_DAYS;
       FOUND_KEPT_MS = 10 * 60 * 1e3;
       lastFound = instanceMemory(() => ({ at: 0, scenes: /* @__PURE__ */ new Map() }));
+      forgetFound2 = (host) => void (lastFound(host).scenes = /* @__PURE__ */ new Map());
     }
   });
 
@@ -19322,7 +16677,7 @@ Answer with the JSON object only.` }
     const words6 = meant ? wordsOf3(meant.text) : wordsOf3(q).filter((w) => !isQuiet(w) && !isModifier(w));
     return [...new Set(words6.map((w) => w.key).filter((k) => k !== "" && !isQuiet({ raw: k, key: k })))];
   }
-  function keep3(cache, max, key, value, now) {
+  function keep2(cache, max, key, value, now) {
     if (cache.size >= max && !cache.has(key)) cache.delete(cache.keys().next().value);
     cache.set(key, { value, at: now });
   }
@@ -19344,7 +16699,7 @@ Answer with the JSON object only.` }
         if (held2 && missing.every((p) => held2.has(p.key))) {
           for (const p of missing) {
             const a = held2.get(p.key) ?? null;
-            keep3(phraseCache, MAX_PHRASES, p.key, a, now);
+            keep2(phraseCache, MAX_PHRASES, p.key, a, now);
             if (a) out.set(p.key, a);
           }
           missing = [];
@@ -19354,7 +16709,7 @@ Answer with the JSON object only.` }
         const found2 = await ask2(missing);
         for (const p of missing) {
           const a = found2.get(p.key) ?? null;
-          keep3(phraseCache, MAX_PHRASES, p.key, a, now);
+          keep2(phraseCache, MAX_PHRASES, p.key, a, now);
           all.set(p.key, a);
           if (a) out.set(p.key, a);
         }
@@ -19378,7 +16733,7 @@ Answer with the JSON object only.` }
       const hit = hasCache.get(key);
       if (hit && now - hit.at < HAS_TTL_MS) return hit.value;
       const yes = await ask2(field, value);
-      keep3(hasCache, MAX_HAS, key, yes, now);
+      keep2(hasCache, MAX_HAS, key, yes, now);
       return yes;
     };
   }
@@ -19824,7 +17179,7 @@ Answer with the JSON object only.` }
       init_item();
       init_facts();
       init_rule_f();
-      init_feed();
+      init_feed_scenes();
       init_studio_word();
       init_client();
       DURATION_AGREES = 0.05;
@@ -20776,7 +18131,7 @@ Answer with the JSON object only.` }
     }
     const rows2 = await make();
     if (rows2) return makeOrder(host, { key: name, mark }, rows2, now);
-    await keep4(host, key, { at: now, used: now, mark });
+    await keep3(host, key, { at: now, used: now, mark });
     return null;
   }
   async function makeOrder(host, { key, mark, of }, rows2, now = Date.now(), usedAt2 = now) {
@@ -20785,7 +18140,7 @@ Answer with the JSON object only.` }
     const blobs = [];
     try {
       for (let i = 0; i < chunks2.length; i += CHUNKS_A_BLOB) blobs.push(await put2(chunks2.slice(i, i + CHUNKS_A_BLOB).join("")));
-      await keep4(host, keyOf4(key), { head: await put2(JSON.stringify(head)), rows: blobs, at: now, used: usedAt2, mark, ...of ? { of } : {} });
+      await keep3(host, keyOf4(key), { head: await put2(JSON.stringify(head)), rows: blobs, at: now, used: usedAt2, mark, ...of ? { of } : {} });
     } catch {
     }
     return orderOf(`${now}`, head, async (from, to) => chunks2.slice(from, to));
@@ -20869,7 +18224,7 @@ Answer with the JSON object only.` }
   async function change3(host, to) {
     await Promise.resolve(host.kv.put(ORDERS_KEY, JSON.stringify(to(await readOrders(host))))).catch(() => void 0);
   }
-  async function keep4(host, key, order2) {
+  async function keep3(host, key, order2) {
     const had = await readOrders(host);
     const { [key]: _, ...others } = had;
     const all = { [key]: order2, ...others };
@@ -20999,7 +18354,7 @@ Answer with the JSON object only.` }
     places.jump = { first: batch, kept: [from] };
     return places.jump;
   }
-  var PLACES_PREFIX, LISTS_A_KEY, PLACES_KEEP_MS, PLACES_AGAIN_MS, PageNotFoundYet, keyOf5, bucketOf6, readBucket, keptSoFar, nextBatch, covers, leftOut3, countOf;
+  var PLACES_PREFIX, LISTS_A_KEY, PLACES_KEEP_MS, PLACES_AGAIN_MS, PageNotFoundYet, keyOf5, bucketOf6, readBucket, keptSoFar, nextBatch, covers, leftOut2, countOf;
   var init_list_places = __esm({
     "src/stash/list-places.ts"() {
       "use strict";
@@ -21022,8 +18377,8 @@ Answer with the JSON object only.` }
       keptSoFar = (s) => s.kept[s.kept.length - 1];
       nextBatch = (s) => s.first + s.kept.length - 1;
       covers = (s, from) => from >= s.kept[0] && from <= keptSoFar(s);
-      leftOut3 = (p, size) => Math.max(0, Math.min(p.total, (nextBatch(p.start) - 1) * size) - keptSoFar(p.start));
-      countOf = (p, size) => p.start.end ? keptSoFar(p.start) : Math.max(0, p.total - leftOut3(p, size));
+      leftOut2 = (p, size) => Math.max(0, Math.min(p.total, (nextBatch(p.start) - 1) * size) - keptSoFar(p.start));
+      countOf = (p, size) => p.start.end ? keptSoFar(p.start) : Math.max(0, p.total - leftOut2(p, size));
     }
   });
 
@@ -22067,6 +19422,21 @@ Answer with the JSON object only.` }
     }
   });
 
+  // src/actions.ts
+  function actionValues(body) {
+    const params = body?.params;
+    const p = params && typeof params === "object" ? params : {};
+    const values = p.values && typeof p.values === "object" ? p.values : {};
+    return { ...p, ...values };
+  }
+  var plural;
+  var init_actions = __esm({
+    "src/actions.ts"() {
+      "use strict";
+      plural = (count3, one2, many) => `${String(Math.trunc(count3)).replace(/\B(?=(\d{3})+(?!\d))/g, ",")} ${count3 === 1 ? one2 : many}`;
+    }
+  });
+
   // src/words/learned.ts
   function stillHolds(e) {
     const m = e.meaning;
@@ -22296,6 +19666,2128 @@ Answer with the JSON object only.` }
       SHARED_PHRASE_TTL_MS = 36e5;
       phrasesId = (phrases) => phrases.map((p) => p.key).join("|");
       bucketOf8 = (id) => PHRASE_PREFIX + fnv1a(id) % PHRASE_BUCKETS;
+    }
+  });
+
+  // src/playback/prepared.ts
+  async function readPrepared(kv) {
+    try {
+      const raw = await kv.get(PREPARED_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (parsed && Array.isArray(parsed.entries)) {
+        return { entries: parsed.entries.filter((e) => e && typeof e.id === "string" && typeof e.at === "number") };
+      }
+    } catch {
+    }
+    return { entries: [] };
+  }
+  async function notePrepared(kv, id, now) {
+    try {
+      const list = await readPrepared(kv);
+      const entries2 = [...list.entries.filter((e) => e.id !== id), { id, at: now }].slice(-PREPARED_MAX);
+      await kv.put(PREPARED_KEY, JSON.stringify({ entries: entries2 }));
+    } catch {
+    }
+  }
+  async function queuePackRecheck(host, ids) {
+    if (ids.length === 0) return;
+    const seen = Number((await readJSON(host.kv, RECHECK_KEY))?.packSeen) || 0;
+    await packQueue.change(host.kv, PACK_RECHECK_KEY, (q) => {
+      const last = Math.max(q.n, seen);
+      return { n: last + ids.length, entries: [...q.entries.filter((e) => e.n > seen), ...ids.map((id, i) => ({ id, n: last + i + 1 }))].slice(-PACK_RECHECK_MAX) };
+    });
+  }
+  var PREPARED_KEY, PREPARED_MAX, PACK_RECHECK_KEY, PACK_RECHECK_MAX, RECHECK_KEY, packQueue, readPackQueue;
+  var init_prepared = __esm({
+    "src/playback/prepared.ts"() {
+      "use strict";
+      init_kv_records();
+      init_storage();
+      PREPARED_KEY = "prepared/recent";
+      PREPARED_MAX = 200;
+      PACK_RECHECK_KEY = "recheck/packs";
+      PACK_RECHECK_MAX = 2e3;
+      RECHECK_KEY = "recheck/state";
+      packQueue = kvRecords((q) => typeof q.n === "number" && Array.isArray(q.entries), () => ({ n: 0, entries: [] }));
+      readPackQueue = (host) => packQueue.read(host.kv, PACK_RECHECK_KEY);
+    }
+  });
+
+  // src/playback/now-of.ts
+  async function onSceneItIsNow(host, request) {
+    if (!request.item?.id) return request;
+    let id = request.item.id;
+    if (isLocalSceneId(id)) id = await foldedInto(host, request.item) ?? id;
+    id = await redirected(host.kv, id);
+    if (id === request.item.id) return request;
+    const item = await heldSceneItem(host, id).catch(() => null);
+    return item ? { ...request, item } : request;
+  }
+  async function foldedInto(host, item) {
+    if (item.fields?.localFile !== "no") return void 0;
+    const folds = await pendingMerges(host.kv).catch(() => []);
+    return folds.filter((m) => m.from === item.id && !m.deleted).sort((a, b) => b.at - a.at)[0]?.to;
+  }
+  var init_now_of = __esm({
+    "src/playback/now-of.ts"() {
+      "use strict";
+      init_held_item();
+      init_scene_id();
+      init_fold_merges();
+      init_merged();
+    }
+  });
+
+  // src/hints/tpb.ts
+  async function tpbAddonBase(host, now = Date.now()) {
+    return await providerReady(host, "tpb", now) ? TPB_ADDRESS : null;
+  }
+  function namesOf4(stream) {
+    const texts = [stream.description, stream.title, stream.behaviorHints?.filename];
+    return texts.flatMap((t) => typeof t === "string" ? t.split("\n") : []).map((line) => line.trim()).filter((line) => line !== "");
+  }
+  async function tpbHints(host, base2, sceneId, facts) {
+    const url = `${base2}/stream/Porn/stash:${encodeURIComponent(sceneId)}.json`;
+    let streams;
+    try {
+      const response = await host.http.fetch({ url, headers: { Accept: "application/json" }, timeoutMs: HINT_TIMEOUT_MS });
+      if (response.status !== 200) {
+        const error2 = `the addon answered HTTP ${response.status}`;
+        if (response.status !== 404) await noteOutcome(host, "tpb", false, Date.now(), error2);
+        return { releases: [], names: [], error: error2 };
+      }
+      const parsed = JSON.parse(response.body);
+      streams = Array.isArray(parsed.streams) ? parsed.streams : [];
+      await noteOutcome(host, "tpb", true, Date.now());
+    } catch (caught) {
+      const error2 = errorMessage(caught);
+      await noteOutcome(host, "tpb", false, Date.now(), error2);
+      return { releases: [], names: [], error: error2 };
+    }
+    const releases = [];
+    const names4 = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const stream of streams) {
+      const raw = namesOf4(stream);
+      const lines = raw.map(uncut);
+      names4.push(...lines.filter((l) => /\d/.test(l) && l.length >= 10));
+      if (typeof stream.infoHash !== "string" || !/^[0-9a-f]{40}$/i.test(stream.infoHash)) continue;
+      const hash2 = stream.infoHash.toLowerCase();
+      if (seen.has(hash2)) continue;
+      const at = lines.findIndex((line) => releaseMatchesScene(facts, line));
+      if (at < 0) continue;
+      seen.add(hash2);
+      const title = lines[at];
+      const texts = [typeof stream.name === "string" ? stream.name : "", ...lines];
+      const hinted = Number(stream.behaviorHints?.videoSize);
+      const size = Number.isFinite(hinted) && hinted > 0 ? hinted : texts.map(sizeIn).find((s) => s !== void 0);
+      const resolution = texts.map(heightIn).find((h) => h !== void 0) ?? heightOfCut(raw[at]);
+      releases.push({
+        infoHash: hash2,
+        title,
+        indexer: "TPB 4K Porn",
+        ...typeof stream.fileIdx === "number" ? { fileIndex: stream.fileIdx } : {},
+        ...size !== void 0 ? { size } : {},
+        ...resolution !== void 0 ? { resolution } : {}
+      });
+    }
+    return { releases, names: [...new Set(names4)] };
+  }
+  function uncut(name) {
+    const text3 = name.trim();
+    if (text3.length < CUT_NAME_LENGTH) return text3;
+    const m = /\s(\S+)$/.exec(text3);
+    if (!m) return text3;
+    const word = m[1].toLowerCase();
+    return TAIL_WORDS.some((w) => w !== word && w.startsWith(word)) ? text3.slice(0, m.index).trim() : text3;
+  }
+  function heightIn(text3) {
+    const m = /(?:^|[^0-9a-z])(4320|2160|1440|1080|720|576|540|480|360)p(?![a-z])/i.exec(text3);
+    if (m) return Number(m[1]);
+    return /(?:^|[^0-9a-z])(?:4k|uhd)(?![a-z0-9])/i.test(text3) ? 2160 : void 0;
+  }
+  function heightOfCut(name) {
+    const text3 = name.trim();
+    if (text3.length < CUT_NAME_LENGTH) return void 0;
+    const m = /\s(\d{2,3})$/.exec(text3);
+    if (!m) return void 0;
+    const options = HEIGHTS.filter((h) => String(h).startsWith(m[1]) && String(h) !== m[1]);
+    return options.length === 1 ? options[0] : void 0;
+  }
+  function sizeIn(text3) {
+    const m = /(?:^|[^0-9a-z.])(\d+(?:[.,]\d+)?)\s*(TB|TiB|GB|GiB|MB|MiB)(?![a-z])/i.exec(text3);
+    if (!m) return void 0;
+    const unit = m[2].toUpperCase().replace("I", "");
+    const power = unit === "TB" ? 4 : unit === "GB" ? 3 : 2;
+    const bytes = Number(m[1].replace(",", ".")) * 1024 ** power;
+    return Number.isFinite(bytes) && bytes > 0 ? Math.round(bytes) : void 0;
+  }
+  function errorMessage(caught) {
+    const text3 = caught instanceof Error ? caught.message : String(caught);
+    const at = text3.indexOf("__ETHER_FAULT__");
+    if (at < 0) return text3;
+    try {
+      const fault = JSON.parse(text3.slice(at + "__ETHER_FAULT__".length));
+      if (typeof fault.message === "string") return fault.message;
+    } catch {
+    }
+    return text3;
+  }
+  function exactNameQuery(name) {
+    return name.replace(/\s*\[[^\]]*\]\s*$/, "").trim();
+  }
+  var TPB_ADDRESS, HINT_TIMEOUT_MS, CUT_NAME_LENGTH, TAIL_WORDS, HEIGHTS;
+  var init_tpb = __esm({
+    "src/hints/tpb.ts"() {
+      "use strict";
+      init_providers();
+      init_rule_f();
+      TPB_ADDRESS = PROVIDERS.tpb.base;
+      HINT_TIMEOUT_MS = 2e3;
+      CUT_NAME_LENGTH = 60;
+      TAIL_WORDS = ["4320p", "2160p", "1440p", "1080p", "720p", "576p", "540p", "480p", "360p", "4k", "uhd", "mp4", "mkv", "x264", "x265", "h264", "h265", "hevc", "webrip", "web-dl", "xxx"];
+      HEIGHTS = [4320, 2160, 1440, 1080, 720, 576, 540, 480, 360];
+    }
+  });
+
+  // src/playback/availability.ts
+  async function settle(host, sceneId, cause, scene) {
+    const record = await new ReleaseStore(host).get(sceneId);
+    const starts = record?.releases.some(startsAtOnce) ?? false;
+    const value = starts ? "yes" : "no";
+    const held2 = "item" in scene ? scene.item.fields?.availability : scene.shown ? "yes" : "no";
+    if (held2 === value) return null;
+    const files2 = new LocalFileStore(host.kv).scenesWithFiles([sceneId]);
+    const local2 = await files2.then((found2) => found2.size > 0, (caught) => {
+      if (starts) return void 0;
+      throw caught;
+    });
+    if (!starts && local2) return null;
+    if (!await write3(host, sceneId, scene, { available: starts, local: local2 })) return null;
+    if (starts) {
+      if (PACK_CAUSES.has(cause)) await queuePackRecheck(host, [sceneId]).catch(() => void 0);
+      else await notePrepared(host.kv, sceneId, Date.now());
+    }
+    return value;
+  }
+  async function writeReleases(host, sceneId, why, write6) {
+    const startedBefore = why?.onceStarting ? (await new ReleaseStore(host).get(sceneId))?.releases.some(startsAtOnce) ?? false : false;
+    const record = await write6();
+    if (!why || !record || why.onceStarting && (startedBefore || !record.releases.some(startsAtOnce))) return { record, available: null };
+    return { record, available: await settle(host, sceneId, why.cause, why.scene) };
+  }
+  async function write3(host, sceneId, scene, state) {
+    if ("item" in scene) return await rewriteHeld(host, sceneId, state, { inHand: scene.item }) === "written";
+    const ofThePornDB = sourceOfId(sceneId) === "theporndb";
+    if (ofThePornDB && typeof scene.stash === "function") return await rewriteHeld(host, sceneId, state) === "written";
+    const stash = typeof scene.stash === "function" ? await scene.stash() : scene.stash;
+    if (!stash || stash.deleted) return false;
+    const filters = scene.filters ?? await readFilters(host);
+    if (ofThePornDB) return await rewriteHeld(host, sceneId, state, { keeps: (held2) => keepScene(withTagsOf(held2, stash), filters) }) === "written";
+    if (!keepScene(stash, filters)) return false;
+    await writeSceneAs(host, stash, state, filters);
+    return true;
+  }
+  var PACK_CAUSES;
+  var init_availability = __esm({
+    "src/playback/availability.ts"() {
+      "use strict";
+      init_filters();
+      init_scene_id();
+      init_write_scenes();
+      init_store();
+      init_prepared();
+      init_readiness();
+      init_store2();
+      PACK_CAUSES = /* @__PURE__ */ new Set(["packMatch", "packCheck"]);
+    }
+  });
+
+  // src/playback/call-clock.ts
+  var SLOW_STEP_BEFORE_MS, maySlowStep, tookSlowStep;
+  var init_call_clock = __esm({
+    "src/playback/call-clock.ts"() {
+      "use strict";
+      SLOW_STEP_BEFORE_MS = 3e3;
+      maySlowStep = (b) => !b.steps || b.clock() - b.startedAt < SLOW_STEP_BEFORE_MS;
+      tookSlowStep = (b) => {
+        if (b) b.steps = (b.steps ?? 0) + 1;
+      };
+    }
+  });
+
+  // src/playback/pack-leads.ts
+  function packQueries(facts) {
+    if (facts.movie) return [];
+    const [main, ...restLead] = leadPerformers(facts);
+    const out = [];
+    const packsOf = (name) => out.push(`${name} megapack`, `${name} pack`);
+    if (main) packsOf(main);
+    const studio = facts.studio && studioWord(facts.studio).length >= 3 ? studioWord(facts.studio) : null;
+    if (studio) out.push(`${studio} siterip`);
+    for (const name of restLead) packsOf(name);
+    for (const name of lastPerformers(facts)) packsOf(name);
+    const list = [...new Set(out)].slice(0, MAX_PACK_SEARCHES - (studio ? 1 : 0));
+    return studio ? [...list, `${studio} megapack`] : list;
+  }
+  function jsonOf(fetched) {
+    if (fetched.error) throw fetched.error;
+    if (fetched.response.status !== 200) throw new Error(`the addon answered HTTP ${fetched.response.status}`);
+    return JSON.parse(fetched.response.body);
+  }
+  async function fetchJson(host, url) {
+    return jsonOf((await fetchAll(host.http, [packRequest(url)]))[0]);
+  }
+  async function tpbPackList(host, base2, now) {
+    let stale = [];
+    try {
+      const raw = await host.kv.get(TPB_CATALOGUE_KEY);
+      const kept7 = raw ? JSON.parse(raw) : null;
+      if (kept7 && Array.isArray(kept7.packs)) {
+        if (typeof kept7.at === "number" && now - kept7.at < TPB_CATALOGUE_TTL_MS) return kept7.packs;
+        stale = kept7.packs;
+      }
+    } catch {
+    }
+    try {
+      const answer4 = await fetchJson(host, `${base2}/catalog/Porn/${MEGAPACKS_CATALOGUE}.json`);
+      const metas = Array.isArray(answer4.metas) ? answer4.metas : [];
+      const packs = metas.flatMap((m) => typeof m.id === "string" && typeof m.name === "string" ? [[m.id, m.name]] : []);
+      try {
+        await host.kv.put(TPB_CATALOGUE_KEY, JSON.stringify({ at: now, packs }));
+      } catch (caught) {
+        if (!isQuotaError(caught)) throw caught;
+      }
+      return packs;
+    } catch {
+      return stale;
+    }
+  }
+  function packVideoName(video) {
+    if (typeof video.title !== "string") return null;
+    const overview = typeof video.overview === "string" ? video.overview : "";
+    const studio = /^Studio:\s*(.+)$/m.exec(overview)?.[1]?.trim() ?? "";
+    const released = /^Released:\s*(\d{4}-\d{2}-\d{2})/m.exec(overview)?.[1] ?? "";
+    return [studio, released, video.title].filter((s) => s !== "").join(" ");
+  }
+  async function tpbPackLeads(host, base2, facts, now) {
+    if (facts.movie) return [];
+    const packs = (await tpbPackList(host, base2, now)).filter(([, name]) => performerMatches(facts, name) || studioMatches(facts, name)).slice(0, MAX_TPB_PACKS);
+    const metas = await fetchAll(host.http, packs.map(([id]) => packRequest(`${base2}/meta/Porn/${encodeURIComponent(id)}.json`)));
+    const found2 = [];
+    packs.forEach(([, name], i) => {
+      try {
+        const meta = jsonOf(metas[i]);
+        const videos = Array.isArray(meta.meta?.videos) ? meta.meta.videos : [];
+        const video = videos.find((v) => {
+          const line = packVideoName(v);
+          return line !== null && typeof v.id === "string" && releaseMatchesScene(facts, line);
+        });
+        if (video) found2.push({ name, videoId: video.id.split(":").map(encodeURIComponent).join(":") });
+      } catch {
+      }
+    });
+    const answers = await fetchAll(host.http, found2.map(({ videoId }) => packRequest(`${base2}/stream/Porn/${videoId}.json`)));
+    const leads = [];
+    found2.forEach(({ name }, i) => {
+      try {
+        const answer4 = jsonOf(answers[i]);
+        const streams = Array.isArray(answer4.streams) ? answer4.streams : [];
+        const stream = streams.find((s) => typeof s.infoHash === "string" && /^[0-9a-f]{40}$/i.test(s.infoHash));
+        if (!stream) return;
+        leads.push({
+          candidate: { infoHash: stream.infoHash.toLowerCase(), title: name, indexer: TPB_INDEXER },
+          ...typeof stream.fileIdx === "number" ? { pointed: stream.fileIdx } : {}
+        });
+      } catch {
+      }
+    });
+    return leads;
+  }
+  async function listFiles(host, pack) {
+    const sources = host.sources;
+    if (!sources) return null;
+    const { file: _file, fileSize: _fileSize, cached: _cached, cachedBy: _cachedBy, ...candidate } = pack;
+    try {
+      const answer4 = await sources.resolve(
+        pack.infoHash ? { kind: "release_files", infoHash: pack.infoHash } : { kind: "release_files", candidate }
+      );
+      const listed2 = candidatesOf(answer4)[0];
+      if (!listed2) return null;
+      if (debridTorrent(pack)) {
+        pack.cached = listed2.cached === true;
+        if (!pack.cached) return null;
+      }
+      const files2 = Array.isArray(listed2.files) ? listed2.files : [];
+      if (files2.length === 0) return null;
+      return files2.flatMap((f) => {
+        if (typeof f.index !== "number" || typeof f.path !== "string") return [];
+        const index = f.index;
+        const inside = (Array.isArray(f.members) ? f.members : []).flatMap((m) => m && m.stored === true && typeof m.path === "string" && VIDEO_FILE.test(m.path) ? [{ index, path: m.path, size: typeof m.size === "number" ? m.size : 0, insideArchive: true }] : []);
+        return [{ index, path: f.path, size: typeof f.size === "number" ? f.size : 0 }, ...inside];
+      });
+    } catch {
+      return null;
+    }
+  }
+  function packPart(name) {
+    const m = /(?:^|[^a-z0-9])(?:part|pt|vol(?:ume)?)[ ._-]*0*(\d{1,3})(?![0-9])/i.exec(name);
+    if (!m) return null;
+    const series = `${name.slice(0, m.index)} ${name.slice(m.index + m[0].length)}`.toLowerCase().replace(/[^a-z]/g, "");
+    return { series, part: +m[1] };
+  }
+  function sceneDayOf(date) {
+    const m = date ? /^(\d{4})-(\d{2})-(\d{2})/.exec(date) : null;
+    return m ? { day: Date.UTC(+m[1], +m[2] - 1, +m[3]), year: +m[1] } : { day: null, year: null };
+  }
+  async function leadContext(host, facts, keys) {
+    const spans = /* @__PURE__ */ new Map();
+    const index = new PackIndex(host);
+    for (const key of new Set(keys)) {
+      const span3 = await index.get(key).catch(() => null);
+      if (span3) spans.set(key, span3);
+    }
+    return { ...sceneDayOf(facts.date), spans };
+  }
+  function seriesTarget(series, day, spans) {
+    if (day === null) return null;
+    const points = [];
+    for (const span3 of spans) {
+      const part = packPart(span3.t);
+      if (part?.series !== series || span3.lo === void 0 || span3.hi === void 0) continue;
+      if (day >= span3.lo && day <= span3.hi) return part.part;
+      points.push([(span3.lo + span3.hi) / 2, part.part, span3.hi - span3.lo]);
+    }
+    if (points.length === 0) return null;
+    points.sort((a, b) => a[0] - b[0]);
+    const month = 30 * 864e5;
+    if (points.length === 1) {
+      const [mid, part, width] = points[0];
+      return part + (day - mid) / Math.max(month, width);
+    }
+    let i = points.findIndex((p) => p[0] >= day);
+    if (i === -1) i = points.length - 1;
+    if (i === 0) i = 1;
+    const [d0, p0] = points[i - 1];
+    const [d1, p1] = points[i];
+    const pace = d1 === d0 ? month : (d1 - d0) / (p1 - p0 || 1);
+    return p0 + (day - d0) / pace;
+  }
+  function orderLeads(leads, ctx) {
+    const spans = ctx?.spans ?? /* @__PURE__ */ new Map();
+    const parts = /* @__PURE__ */ new Map();
+    for (const l of leads) {
+      const part = packPart(l.candidate.title ?? "");
+      if (part) parts.set(part.series, [...parts.get(part.series) ?? [], part.part]);
+    }
+    const targets = /* @__PURE__ */ new Map();
+    for (const [series, list] of parts) {
+      const known2 = seriesTarget(series, ctx?.day ?? null, spans.values());
+      const sorted = [...list].sort((a, b) => a - b);
+      targets.set(series, known2 ?? (sorted.length >= MIDDLE_FIRST_PARTS ? sorted[Math.floor((sorted.length - 1) / 2)] : sorted[0]));
+    }
+    const rankOf = (l) => {
+      const name = l.candidate.title ?? "";
+      const part = packPart(name);
+      const cover = coverOf(spans.get(keptKeyOf(l.candidate)), ctx?.day ?? null);
+      const year2 = titleYear(name);
+      return {
+        tpb: l.candidate.indexer === TPB_INDEXER ? 0 : 1,
+        cover: cover === "in" ? 0 : cover === "unknown" ? 1 : 2,
+        archived: likelyArchived(name) ? 1 : 0,
+        year: !ctx?.year || year2 === null ? 1 : year2 === ctx.year ? 0 : 2,
+        cost: listingCost(l.candidate),
+        series: part ? 0 : 1,
+        seriesName: part?.series ?? "",
+        distance: part ? Math.abs(part.part - targets.get(part.series)) : 0,
+        part: part?.part ?? 0,
+        size: l.candidate.size ?? 0,
+        name
+      };
+    };
+    return leads.map((l) => ({ l, r: rankOf(l) })).sort((a, b) => a.r.tpb - b.r.tpb || a.r.cover - b.r.cover || a.r.archived - b.r.archived || a.r.year - b.r.year || a.r.cost - b.r.cost || a.r.series - b.r.series || a.r.seriesName.localeCompare(b.r.seriesName) || a.r.distance - b.r.distance || a.r.part - b.r.part || b.r.size - a.r.size || a.r.name.localeCompare(b.r.name)).map(({ l }) => l);
+  }
+  async function chooseIn(facts, lead, all, aside, asker) {
+    const files2 = filesLeft(lead, all, aside);
+    if (asker) return asker.choose(facts, lead, files2);
+    const file = matchFile(facts, files2, lead.pointed, lead.candidate.title);
+    return file ? withFile(lead, file) : null;
+  }
+  async function descriptorPlays(host, lead, stats2) {
+    if (!descriptorOnly(lead.candidate) || lead.candidate.cached !== void 0) return playsNow(lead.candidate);
+    await checkDescriptors(host, [lead.candidate], 1);
+    countDescriptor(lead.candidate, stats2);
+    return playsNow(lead.candidate);
+  }
+  function countDescriptor(c, stats2) {
+    if (c.cached === void 0) return;
+    stats2.unchecked--;
+    if (c.cached) stats2.packs++;
+    else stats2.uncached++;
+  }
+  async function take(host, facts, aside, state, leads, asker) {
+    const store = new PackStore(host);
+    const tried2 = new Set(state.tried);
+    const untried = [];
+    for (const lead of leads) {
+      const key = keptKeyOf(lead.candidate) || `x:${lead.candidate.title ?? ""}`;
+      if (tried2.has(key)) continue;
+      tried2.add(key);
+      state.tried.push(key);
+      state.stats.seen++;
+      if (!debridTorrent(lead.candidate) && !lead.candidate.nzbRef) {
+        state.stats.noLink++;
+        continue;
+      }
+      if (aside.has(lead.candidate)) {
+        state.stats.putAside++;
+        continue;
+      }
+      untried.push(lead);
+    }
+    await markCached(host, untried.map((l) => l.candidate));
+    const described = untried.filter((l) => descriptorOnly(l.candidate) && l.candidate.cached === void 0);
+    const usable = untried.filter((l) => playsNow(l.candidate) || described.includes(l));
+    state.stats.uncached += untried.length - usable.length;
+    state.stats.unchecked += described.length;
+    state.stats.packs += usable.length - described.length;
+    for (const lead of usable) {
+      if (asker?.state.pending) {
+        state.leads.push(lead);
+        continue;
+      }
+      const files2 = await store.get(releaseKey(lead.candidate));
+      if (!files2) {
+        state.leads.push(lead);
+        continue;
+      }
+      state.stats.known = (state.stats.known ?? 0) + 1;
+      const found2 = await chooseIn(facts, lead, files2, aside, asker);
+      if (found2 && await descriptorPlays(host, lead, state.stats)) return withCacheOf(found2, lead.candidate);
+    }
+    return null;
+  }
+  async function startPackSearch(host, facts, aside, now, base2, answered = /* @__PURE__ */ new Map(), budget, asker, savedOnly = false) {
+    const state = { leads: [], queries: host.sources ? packQueries(facts) : [], tried: [], searches: 0, stats: emptyStats(), ...savedOnly ? { savedOnly } : {} };
+    if (base2 && host.sources) {
+      const found2 = await take(host, facts, aside, state, await tpbPackLeads(host, base2, facts, now), asker);
+      if (found2) return { found: found2, state };
+      if (state.leads.length > 0 || asker?.state.pending) {
+        const more = await takeAnswered(host, facts, aside, state, answered, asker);
+        if (more) return { found: more, state };
+        state.leads = orderLeads(state.leads, await leadContext(host, facts, [...state.tried]));
+        return { found: null, state };
+      }
+    }
+    return {
+      found: await takeAnswered(host, facts, aside, state, answered, asker) ?? await searchPacks(host, facts, aside, state, budget, asker),
+      state
+    };
+  }
+  async function takeAnswered(host, facts, aside, state, answered, asker) {
+    const done = state.queries.filter((q) => answered.has(q));
+    if (done.length === 0) return null;
+    state.queries = state.queries.filter((q) => !answered.has(q));
+    return take(host, facts, aside, state, done.flatMap((q) => packLeadsOf(facts, answered.get(q))), asker);
+  }
+  async function searchPacks(host, facts, aside, state, budget, asker) {
+    const sources = host.sources;
+    while (sources && state.queries.length > 0) {
+      if (state.leads.length > 0 || asker?.state.pending) break;
+      if (budget && (budget.windowOver || !maySlowStep(budget))) break;
+      tookSlowStep(budget);
+      const wave = state.queries.splice(0, SEARCH_WAVE);
+      state.searches += wave.length;
+      const answers = await Promise.all(wave.map((query) => packSearch(host, query, Date.now(), { savedOnly: state.savedOnly })));
+      const leads = wave.flatMap((_, i) => packLeadsOf(facts, answers[i]));
+      const found2 = await take(host, facts, aside, state, leads, asker);
+      if (found2) return found2;
+    }
+    const ordered2 = orderLeads(state.leads, await leadContext(host, facts, [...state.tried]));
+    state.stats.beyondLeads += Math.max(0, ordered2.length - MAX_LEADS);
+    state.leads = ordered2.slice(0, MAX_LEADS);
+    return null;
+  }
+  function dropSeries(leads, listed2) {
+    const series = packPart(listed2.candidate.title ?? "")?.series;
+    if (!series) return 0;
+    const before = leads.length;
+    const kept7 = leads.filter((l) => packPart(l.candidate.title ?? "")?.series !== series);
+    leads.splice(0, leads.length, ...kept7);
+    return before - kept7.length;
+  }
+  async function listPacks(host, facts, leads, stats2, now, budget, asker, known2 = [], aside = NOTHING_ASIDE) {
+    const store = new PackStore(host);
+    let ctx = null;
+    while (leads.length > 0 && !asker?.state.pending) {
+      const lead = leads[0];
+      const key = releaseKey(lead.candidate);
+      let files2 = await store.get(key, now);
+      if (!files2) {
+        const slow = !lead.candidate.infoHash;
+        const spent = budget.windowOver || budget.listed >= MAX_LISTINGS_PER_CALL || stats2.listings >= MAX_PACK_LISTINGS || (slow ? !maySlowStep(budget) : budget.listed > 0 && budget.clock() - budget.startedAt >= PACK_CALL_BUDGET_MS);
+        if (spent) return null;
+        if (slow) tookSlowStep(budget);
+        budget.listed++;
+        stats2.listings++;
+        leads.shift();
+        const described = descriptorOnly(lead.candidate) && lead.candidate.cached === void 0;
+        files2 = await listFiles(host, lead.candidate);
+        if (described) countDescriptor(lead.candidate, stats2);
+        if (!files2) {
+          if (!(described && lead.candidate.cached === false)) stats2.unread = (stats2.unread ?? 0) + 1;
+          continue;
+        }
+        const videos = files2.filter(isVideoFile).length;
+        const archives = files2.filter((f) => ARCHIVE_PART.test(f.path)).length;
+        stats2.videos += videos;
+        stats2.archives += archives;
+        const span3 = await store.put(key, files2, now, lead.candidate);
+        if (videos === 0 && archives > 0) stats2.skipped = (stats2.skipped ?? 0) + dropSeries(leads, lead);
+        if (span3.lo !== void 0 && leads.length > 1) {
+          ctx ??= await leadContext(host, facts, [...known2, ...leads.map((l) => keptKeyOf(l.candidate))]);
+          ctx.spans.set(keptKey(key), span3);
+          leads.splice(0, leads.length, ...orderLeads(leads, ctx));
+        }
+      } else {
+        stats2.known = (stats2.known ?? 0) + 1;
+        leads.shift();
+      }
+      const found2 = await chooseIn(facts, lead, files2, aside, asker);
+      if (found2 && await descriptorPlays(host, lead, stats2)) return withCacheOf(found2, lead.candidate);
+    }
+    return null;
+  }
+  async function knownPacks(host, facts, aside, asker) {
+    const { day, year: year2 } = sceneDayOf(facts.date);
+    const store = new PackStore(host);
+    const spans = new Map((await new PackIndex(host).all().catch(() => [])).filter(([, span3]) => isPackFor(facts, span3.t)));
+    const kept7 = /* @__PURE__ */ new Map();
+    for (const key of spans.keys()) {
+      const pack = await store.withRelease(key);
+      if (pack && !aside.has(pack.release)) kept7.set(key, { ...pack, files: filesLeft({ candidate: pack.release }, pack.files, aside) });
+    }
+    const named3 = orderLeads([...kept7.values()].map(({ release }) => ({ candidate: release })), { day, year: year2, spans }).map((lead) => {
+      const key = keptKeyOf(lead.candidate);
+      return [spans.get(key), kept7.get(key)];
+    });
+    let opened3 = 0;
+    const open = async (release) => {
+      if (opened3 >= MAX_KNOWN_OPENED) return null;
+      opened3++;
+      const lead = { candidate: { ...release } };
+      await markCached(host, [lead.candidate]);
+      await checkDescriptors(host, [lead.candidate], 1);
+      return playsNow(lead.candidate) ? lead : null;
+    };
+    const toAsk2 = [];
+    for (const [span3, pack] of named3) {
+      const rule = ruleChoice(facts, pack.files, void 0, pack.release.title);
+      if (rule.best && (rule.tied.length < 2 || !asker?.enabled)) {
+        const lead = await open(pack.release);
+        if (lead) {
+          await store.touch(keptKeyOf(pack.release), Date.now());
+          return withFile(lead, rule.best);
+        }
+      } else if (asker?.enabled && coverOf(span3, day) === "in") {
+        toAsk2.push(pack);
+      }
+    }
+    for (const { release, files: files2 } of toAsk2) {
+      const lead = await open(release);
+      if (!lead) continue;
+      const found2 = await asker.choose(facts, lead, files2, true);
+      if (found2 || asker.state.pending) return found2;
+    }
+    return null;
+  }
+  var MAX_PACK_SEARCHES, MAX_PACK_LISTINGS, MAX_LISTINGS_PER_CALL, MAX_LEADS, MIDDLE_FIRST_PARTS, PACK_CALL_BUDGET_MS, PACK_WINDOW_MS, TPB_INDEXER, MAX_TPB_PACKS, TPB_CATALOGUE_TTL_MS, TPB_PACK_TIMEOUT_MS, MEGAPACKS_CATALOGUE, TPB_CATALOGUE_KEY, packRequest, listingCost, MAX_DOWNLOADABLE, emptyStats, likelyArchived, withFile, filesLeft, ARCHIVE_PART, withCacheOf, packLeadsOf, MAX_KNOWN_OPENED;
+  var init_pack_leads = __esm({
+    "src/playback/pack-leads.ts"() {
+      "use strict";
+      init_http_many();
+      init_rule_f();
+      init_storage();
+      init_pack_search_cache();
+      init_pack_index();
+      init_put_aside();
+      init_search();
+      init_readiness();
+      init_call_clock();
+      init_pack_rule();
+      init_pack_store();
+      MAX_PACK_SEARCHES = 12;
+      MAX_PACK_LISTINGS = 16;
+      MAX_LISTINGS_PER_CALL = 2;
+      MAX_LEADS = 80;
+      MIDDLE_FIRST_PARTS = 6;
+      PACK_CALL_BUDGET_MS = 1e4;
+      PACK_WINDOW_MS = 3e4;
+      TPB_INDEXER = "TPB 4K Porn";
+      MAX_TPB_PACKS = 2;
+      TPB_CATALOGUE_TTL_MS = 24 * 60 * 60 * 1e3;
+      TPB_PACK_TIMEOUT_MS = 5e3;
+      MEGAPACKS_CATALOGUE = "megapacks_all";
+      TPB_CATALOGUE_KEY = "packs/tpb-catalogue";
+      packRequest = (url) => ({ url, headers: { Accept: "application/json" }, timeoutMs: TPB_PACK_TIMEOUT_MS });
+      listingCost = (c) => c.infoHash ? 0 : descriptorOnly(c) ? 1 : 2;
+      MAX_DOWNLOADABLE = 2;
+      emptyStats = () => ({ seen: 0, packs: 0, noLink: 0, uncached: 0, unchecked: 0, putAside: 0, beyondLeads: 0, listings: 0, videos: 0, archives: 0, known: 0, skipped: 0, unread: 0 });
+      likelyArchived = (name) => !/\s/.test(name.trim()) && /-[A-Za-z0-9]{2,12}$/.test(name.trim());
+      withFile = (lead, file) => ({ ...lead.candidate, fileIndex: file.index, file: file.path, fileSize: file.size, ...file.insideArchive ? { insideArchive: true } : {} });
+      filesLeft = (lead, files2, aside) => aside === NOTHING_ASIDE ? files2 : files2.filter((f) => !aside.has(withFile(lead, f)));
+      ARCHIVE_PART = /\.(?:rar|r\d{2}|7z|zip|\d{3})$/i;
+      withCacheOf = (found2, pack) => ({ ...found2, cached: pack.cached, ...pack.cachedBy ? { cachedBy: pack.cachedBy } : {} });
+      packLeadsOf = (facts, answer4) => candidatesOf(answer4).filter((c) => typeof c.title === "string" && isPackFor(facts, c.title)).map((candidate) => ({ candidate }));
+      MAX_KNOWN_OPENED = 8;
+    }
+  });
+
+  // src/playback/days-scenes.ts
+  async function withoutTheDaysOtherScenes(host, item, found2, stashdb) {
+    const facts = factsFromItem(item);
+    const titles = found2.flatMap((c) => c.title === void 0 ? [] : [c.title]);
+    if (!facts.date || titles.some((t) => carriesWholeTitle(facts, t)) || !titles.some((t) => mayBeAnothers(facts, t))) return found2;
+    const performerIds = performerIdsOf(item);
+    if (performerIds.length === 0) return found2;
+    try {
+      const apiKey = stashdb ? null : await readApiKey(host);
+      const db = stashdb ?? (apiKey ? stashdbFor(host, apiKey) : null);
+      const source = catalogueSources({ stashdb: db }).stashdb;
+      if (!source?.scenesOn) return found2;
+      const others = (await source.scenesOn(facts.date, performerIds, SCENES_ON_A_DATE)).filter((s) => !s.deleted && s.id !== item.id).map(sceneFacts);
+      if (others.length === 0) return found2;
+      return found2.filter((c) => c.title === void 0 || !namesAnother(facts, others, c.title));
+    } catch {
+      return found2;
+    }
+  }
+  var init_days_scenes = __esm({
+    "src/playback/days-scenes.ts"() {
+      "use strict";
+      init_key();
+      init_facts();
+      init_rule_f();
+      init_client();
+      init_sources();
+      init_search();
+    }
+  });
+
+  // src/playback/pack-match-record.ts
+  async function readPackFileOwners(host, packKey) {
+    const record = await readPackFileMatch(host, packKey);
+    const pending = (await readPending(host, packKey))?.m ?? null;
+    if (!record && !pending) return null;
+    const given2 = (m) => Object.values(m ?? {}).flatMap(([, owner]) => owner === 0 ? [] : [owner]);
+    const owners = Object.fromEntries(Object.entries({ ...record, ...pending }).map(([index, [, owner]]) => [index, owner]));
+    return { owners, scenes: /* @__PURE__ */ new Set([...given2(record), ...given2(pending)]) };
+  }
+  async function notePendingMatch(host, packKey, changes, favourite) {
+    await pendings.change(host.kv, `${PENDING_PREFIX}${packKey}`, (had) => ({ f: favourite, m: { ...had?.m, ...changes } }));
+  }
+  async function dropPendingOf(host, favourite) {
+    for (const key of await host.kv.list(PENDING_PREFIX)) {
+      if ((await pendings.read(host.kv, key))?.f === favourite) await host.kv.delete(key);
+    }
+  }
+  async function updatePackFileMatch(host, packKey, changes) {
+    await matches.change(host.kv, `${PREFIX2}${packKey}`, (had) => ({ ...had, ...changes }));
+    await host.kv.delete(`${PENDING_PREFIX}${packKey}`);
+  }
+  function barredFor(holders, sceneId) {
+    if (!holders || !holders.scenes.has(sceneId)) return () => false;
+    const { owners } = holders;
+    return (next2) => {
+      const id = packFileIdOf(next2);
+      const owner = id === null ? void 0 : owners[id];
+      return owner !== void 0 && owner !== sceneId;
+    };
+  }
+  var PREFIX2, PENDING_PREFIX, packFileId, packFileIdOf, matches, matchToWeigh, readPackFileMatch, pendings, readPending;
+  var init_pack_match_record = __esm({
+    "src/playback/pack-match-record.ts"() {
+      "use strict";
+      init_kv_records();
+      init_storage();
+      init_search();
+      PREFIX2 = "pack-fav/files/";
+      PENDING_PREFIX = "pack-fav/pending/";
+      packFileId = (f) => f.insideArchive ? `${f.index}|${hashText(f.path)}` : String(f.index);
+      packFileIdOf = (c) => c.fileIndex === void 0 ? null : packFileId({ index: c.fileIndex, path: c.file ?? "", insideArchive: c.insideArchive === true });
+      matches = kvRecords(isKeyed, () => ({}));
+      matchToWeigh = (host, packKey) => matches.read(host.kv, `${PREFIX2}${packKey}`);
+      readPackFileMatch = (host, packKey) => readJSON(host.kv, `${PREFIX2}${packKey}`, isKeyed);
+      pendings = kvRecords((p) => isKeyed(p?.m), () => null);
+      readPending = (host, packKey) => readJSON(host.kv, `${PENDING_PREFIX}${packKey}`, (p) => typeof p.m === "object" && p.m !== null);
+    }
+  });
+
+  // src/playback/verdict.ts
+  async function applyVerdict(host, record, release, result, context) {
+    const { now } = context;
+    const before = record.putAside ?? PutAside.none;
+    if (result.outcome === "good" && result.wrongLength) {
+      const { reason, next: next2 } = context.facts ? await afterWrongLength(host, context.facts, release, before.at(now), record.releases, context.sceneId) : { reason: release.file ? "noFileLeft" : "wrongLength", next: null };
+      return { record: putAsideIn(record, release, reason, now, next2), next: next2 };
+    }
+    if (result.outcome === "good") {
+      const probed = result.probed;
+      const releases = record.releases.map((r) => {
+        if (!sameFile(r, release)) return r;
+        const good = asGood(r, now);
+        return probed && probed.fileIndex === r.fileIndex ? withProbe(good, probed.facts) : good;
+      });
+      return { record: { ...record, releases }, next: null };
+    }
+    if (result.outcome === "bad") return { record: putAsideIn(record, release, result.notFound ? "notFound" : "incomplete", now, null), next: null };
+    return { record, next: null };
+  }
+  function putAsideIn(record, release, reason, now, next2) {
+    const putAside = (record.putAside ?? PutAside.none).add(release, reason, now);
+    const justPutAside = PutAside.none.add(release, reason, now).at(now);
+    const releases = record.releases.flatMap((r) => sameFile(r, release) ? next2 ? [next2] : [] : justPutAside.has(r) ? [] : [r]);
+    return { ...record, releases, putAside };
+  }
+  async function afterWrongLength(host, facts, c, gone, held2, sceneId) {
+    const barred = c.file ? barredFor(await readPackFileOwners(host, keptKeyOf(c)), sceneId) : () => false;
+    const skip = (next3) => gone.has(next3) || held2.some((r) => sameFile(r, next3)) || barred(next3);
+    const next2 = await nextPackFile(host, facts, c, skip);
+    return { reason: next2 || !c.file ? "wrongLength" : "noFileLeft", next: next2 };
+  }
+  async function nextPackFile(host, facts, c, skip) {
+    if (!c.file) return null;
+    const files2 = await new PackStore(host).get(releaseKey(c));
+    if (!files2) return null;
+    const { file: _f, fileSize: _s, fileIndex: _i, insideArchive: _a, probe: _p, ...pack } = withoutState(c);
+    const lead = { candidate: pack };
+    const left = files2.filter((f) => !sameFile(withFile(lead, f), c));
+    for (const file of ruleChoice(facts, left, void 0, pack.title).ranked) {
+      const next2 = withFile(lead, file);
+      if (!skip(next2)) return next2;
+    }
+    return null;
+  }
+  var MAX_PACK_FILES_TRIED, WRONG_LENGTH;
+  var init_verdict = __esm({
+    "src/playback/verdict.ts"() {
+      "use strict";
+      init_length_check();
+      init_pack_match_record();
+      init_pack_store();
+      init_pack_rule();
+      init_pack_leads();
+      init_put_aside();
+      init_readiness();
+      init_search();
+      MAX_PACK_FILES_TRIED = 3;
+      WRONG_LENGTH = { outcome: "good", wrongLength: true };
+    }
+  });
+
+  // src/playback/length-check.ts
+  function probedFacts(got) {
+    const g = got ?? {};
+    const n2 = (v) => typeof v === "number" && v > 0 ? v : void 0;
+    const facts = Object.fromEntries(
+      Object.entries({ width: n2(g.width), height: n2(g.height), sizeBytes: n2(g.sizeBytes), container: typeof g.container === "string" && g.container ? g.container : void 0 }).filter(([, v]) => v !== void 0)
+    );
+    return { seconds: n2(g.durationSec), facts };
+  }
+  async function probeOf(host, c) {
+    try {
+      const read6 = probedFacts(await host.media.probe.call(host.media, toSource(c)));
+      return read6.seconds === void 0 ? void 0 : read6;
+    } catch {
+      return void 0;
+    }
+  }
+  async function checkLength(host, item, now = Date.now()) {
+    const sceneSec = sceneSeconds(item);
+    if (!sceneSec || !host.media?.probe) return { verdict: "unknown" };
+    const store = new ReleaseStore(host);
+    const stored3 = await store.get(item.id).catch(() => null);
+    let current2 = stored3?.releases.find((r) => playsNow(r) && debridTorrent(r));
+    if (!stored3 || !current2) return { verdict: "unknown" };
+    if (lengthDone(stored3.lengthChecked, current2)) return { verdict: "fits" };
+    let firstSeconds;
+    for (let probes = 0; current2 && probes < MAX_PACK_FILES_TRIED; probes++) {
+      const read6 = await probeOf(host, current2);
+      if (!read6) break;
+      firstSeconds ??= read6.seconds;
+      const checked = current2;
+      if (fitsScene(read6.seconds, sceneSec)) {
+        const probed = withProbe(current2, read6.facts);
+        await store.update(item.id, (latest) => ({ ...latest, releases: latest.releases.map((r) => sameFile(r, checked) ? probed : r), lengthChecked: lengthKey(checked) })).catch(() => void 0);
+        return probes === 0 ? { verdict: "fits", seconds: read6.seconds } : { verdict: "wrong", seconds: firstSeconds };
+      }
+      let next2 = null;
+      let wrote = false;
+      await writeReleases(host, item.id, { cause: "lengthProbe", scene: { item } }, async () => {
+        const record = await store.update(item.id, async (latest) => {
+          const out = await applyVerdict(host, latest, checked, WRONG_LENGTH, { facts: factsFromItem(item), sceneId: item.id, now });
+          next2 = out.next;
+          return out.record;
+        });
+        wrote = true;
+        return record;
+      }).catch((caught) => {
+        if (!wrote) throw caught;
+      });
+      current2 = next2 && playsNow(next2) ? next2 : void 0;
+    }
+    if (firstSeconds === void 0) return { verdict: "unknown" };
+    return { verdict: "wrong", seconds: firstSeconds };
+  }
+  var lengthKey, lengthDone, fitsScene, withProbe;
+  var init_length_check = __esm({
+    "src/playback/length-check.ts"() {
+      "use strict";
+      init_verdict();
+      init_availability();
+      init_resolve();
+      init_search();
+      init_readiness();
+      init_store2();
+      lengthKey = (c) => (
+        // Files inside one archive set share its first volume's index: the path tells them apart.
+        `${c.infoHash ?? c.torrentRef ?? ""}:${c.insideArchive ? `${c.fileIndex}/${c.file}` : c.fileIndex ?? c.file ?? ""}`
+      );
+      lengthDone = (checked, c) => checked === lengthKey(c) && c.probe !== void 0;
+      fitsScene = (seconds2, sceneSec) => Math.abs(seconds2 - sceneSec) <= lengthTolerance(sceneSec);
+      withProbe = (c, facts) => ({
+        ...c,
+        probe: facts,
+        ...!c.resolution && facts.height ? { resolution: facts.height } : {}
+      });
+    }
+  });
+
+  // src/playback/usenet.ts
+  function checkQuery(c) {
+    const { file, fileSize: _s, fileIndex, insideArchive, probe: _p, ...candidate } = withoutState(c);
+    const named3 = fileIndex === void 0 ? {} : insideArchive || !file ? { fileIndex } : { fileIndex, file };
+    return { kind: "usenet_check", candidate: { ...candidate, ...named3 } };
+  }
+  function probedQuery(c) {
+    const query = checkQuery(c);
+    return c.insideArchive ? query : { ...query, probe: true };
+  }
+  async function ask(host, query) {
+    try {
+      if (!host.sources) throw new Error("no sources service");
+      const answer4 = await host.sources.resolve(query);
+      const check = candidatesOf(answer4)[0];
+      const verdict = check?.usenetCheck;
+      if (!verdict || typeof verdict.available !== "boolean") throw new Error("no usenetCheck in Ether's answer");
+      return verdict.available && verdict.playbackFailed !== true ? { outcome: "good", probe: verdict.probe } : { outcome: "bad" };
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : String(caught);
+      if (/rate.?limit|429/i.test(message)) {
+        const after = /retryAfterSec\\?"?\s*[:=]\s*(\d+)/i.exec(message) ?? /retry[- ]after\D{0,4}(\d+)/i.exec(message);
+        return { outcome: after && Number(after[1]) > DAILY_WAIT_SEC ? "unavailable" : "limited" };
+      }
+      return { outcome: CANNOT_CHECK.test(message) ? "unavailable" : "failed", ...NOT_AVAILABLE.test(message) ? { notAvailable: true } : {} };
+    }
+  }
+  async function askFile(host, c, query) {
+    const answer4 = await ask(host, query);
+    if (!answer4.notAvailable || !c.file || c.fileIndex === void 0) return answer4;
+    const other = await otherFileOf(host, c);
+    if (!other) return answer4;
+    const told = await ask(host, checkQuery(other));
+    if (told.outcome === "good" || told.outcome === "bad") return { outcome: "bad", notFound: true };
+    return told.outcome === "unavailable" ? answer4 : { outcome: told.outcome };
+  }
+  async function otherFileOf(host, c) {
+    const files2 = await new PackStore(host).get(releaseKey(c)) ?? [];
+    const others = files2.filter((f) => f.index !== c.fileIndex);
+    const file = others.find((f) => !f.insideArchive) ?? others[0];
+    if (!file) return null;
+    const { file: _f, fileSize: _s, fileIndex: _i, insideArchive: _a, probe: _p, ...pack } = withoutState(c);
+    return withFile({ candidate: pack }, file);
+  }
+  function uniqueChecks(list) {
+    const byCheck = /* @__PURE__ */ new Map();
+    for (const c of list) if (!byCheck.has(checkKey(c))) byCheck.set(checkKey(c), c);
+    return [...byCheck.values()];
+  }
+  async function checkForScene(host, c, sceneSec) {
+    const answer4 = await askFile(host, c, probedQuery(c));
+    const read6 = answer4.outcome === "good" && answer4.probe ? probedFacts(answer4.probe) : void 0;
+    if (!read6) return { outcome: answer4.outcome, ...answer4.notFound ? { notFound: true } : {} };
+    const measured = read6.seconds !== void 0 && sceneSec !== void 0;
+    if (measured && !fitsScene(read6.seconds, sceneSec)) return { outcome: answer4.outcome, wrongLength: true };
+    return { outcome: answer4.outcome, probed: { fileIndex: c.fileIndex, facts: read6.facts }, ofSceneLength: measured };
+  }
+  async function verdictsOn(host, record, results, context) {
+    let out = record;
+    let incomplete = 0;
+    let wrongLength = 0;
+    const landed = /* @__PURE__ */ new Set();
+    for (const c of record.releases) {
+      const got = results.get(checkKey(c));
+      if (!got || got.result.wrongLength && !sameFile(c, got.asked)) continue;
+      landed.add(checkKey(c));
+      out = (await applyVerdict(host, out, c, got.result, context)).record;
+      if (got.result.outcome === "bad" && !got.result.notFound) incomplete++;
+      else if (got.result.outcome === "good" && got.result.wrongLength) wrongLength++;
+    }
+    for (const [key, { asked: asked2, result }] of results) {
+      if (landed.has(key) || result.outcome !== "bad" && !result.wrongLength) continue;
+      out = (await applyVerdict(host, out, asked2, result, context)).record;
+    }
+    return { record: out, incomplete, wrongLength };
+  }
+  async function checkRound(host, state, now, budget, options) {
+    const { afterRound, sceneSec, facts, sceneId, write: write6 } = options;
+    const failed = new Set(state.skipped ?? []);
+    for (; ; ) {
+      const pending = uniqueChecks(keptOf(state).filter((c) => needsCheck(c, now, USENET_RECHECK_MS) && !failed.has(keptCheckKey(c))));
+      if (pending.length === 0 || state.unavailable || state.rounds >= MAX_CHECK_ROUNDS) return { done: true };
+      if (state.waitUntil !== void 0 && state.waitUntil > now) return { done: false, waitMs: state.waitUntil - now };
+      if (!maySlowStep(budget)) return { done: false };
+      tookSlowStep(budget);
+      const ledger = new CheckLedger(host.kv);
+      const room = await ledger.room(now);
+      if (room.free === 0) {
+        state.waitUntil = room.freeAt;
+        return { done: false, waitMs: Math.max(0, room.freeAt - now) };
+      }
+      const nothingYet2 = !state.releases.some(knownToPlay);
+      const first = afterRound && nothingYet2 ? 1 : USENET_CHECKS_PER_CALL;
+      const batch = pending.slice(0, Math.min(first, room.free));
+      await ledger.record(now, batch.length);
+      state.rounds++;
+      const answers = await Promise.all(batch.map((c) => checkForScene(host, c, sceneSec)));
+      const outcomes = answers.map((a) => a.outcome);
+      const results = new Map(batch.map((c, i) => [checkKey(c), { asked: c, result: answers[i] }]));
+      const context = { facts, sceneId, now };
+      const aside = await write6((record) => verdictsOn(host, record, results, context).then((on) => on.record));
+      const onList = await verdictsOn(host, { releases: state.releases, putAside: aside }, results, context);
+      state.leftOut = { incomplete: state.leftOut.incomplete + onList.incomplete, wrongLength: state.leftOut.wrongLength + onList.wrongLength };
+      const gone = (onList.record.putAside ?? PutAside.none).at(now);
+      state.releases = onList.record.releases.filter((c) => !gone.has(c));
+      for (const [i, c] of batch.entries()) if (outcomes[i] === "failed") failed.add(keptCheckKey(c));
+      state.skipped = [...failed];
+      if (outcomes.includes("unavailable")) state.unavailable = true;
+      if (outcomes.includes("limited")) state.waitUntil = now + RATE_LIMITED_WAIT_MS;
+      if (afterRound) await afterRound();
+    }
+  }
+  var USENET_CHECKS_KEPT_PER_MINUTE, USENET_CHECKS_PER_CALL, MAX_CHECK_ROUNDS, RATE_LIMITED_WAIT_MS, USENET_RECHECK_MS, DAILY_WAIT_SEC, NOT_AVAILABLE, CANNOT_CHECK, LEDGER_KEY2, CheckLedger, keptOf, checkKey, keptCheckKey;
+  var init_usenet = __esm({
+    "src/playback/usenet.ts"() {
+      "use strict";
+      init_storage();
+      init_call_clock();
+      init_put_aside();
+      init_search();
+      init_length_check();
+      init_readiness();
+      init_verdict();
+      init_pack_leads();
+      init_pack_store();
+      USENET_CHECKS_KEPT_PER_MINUTE = 18;
+      USENET_CHECKS_PER_CALL = 4;
+      MAX_CHECK_ROUNDS = 8;
+      RATE_LIMITED_WAIT_MS = 2e4;
+      USENET_RECHECK_MS = 5 * 60 * 1e3;
+      DAILY_WAIT_SEC = 5 * 60;
+      NOT_AVAILABLE = /not available yet/i;
+      CANNOT_CHECK = new RegExp(`permission denied|unknown source query kind|${NOT_AVAILABLE.source}|no sources service|no usenetCheck`, "i");
+      LEDGER_KEY2 = "usenet/checks";
+      CheckLedger = class {
+        constructor(kv) {
+          this.kv = kv;
+        }
+        async times(now) {
+          try {
+            const raw = await this.kv.get(LEDGER_KEY2);
+            const list = raw ? JSON.parse(raw) : [];
+            return Array.isArray(list) ? list.filter((t) => typeof t === "number" && t > now - 6e4 && t <= now + 6e4) : [];
+          } catch {
+            return [];
+          }
+        }
+        /** How many checks may start now, and when the next one may if none can. */
+        async room(now) {
+          const times = (await this.times(now)).sort((a, b) => a - b);
+          const free = Math.max(0, USENET_CHECKS_KEPT_PER_MINUTE - times.length);
+          const freeAt = free > 0 ? now : times[times.length - USENET_CHECKS_KEPT_PER_MINUTE] + 6e4;
+          return { free, freeAt };
+        }
+        async record(now, count3) {
+          const times = [...await this.times(now), ...Array.from({ length: count3 }, () => now)];
+          try {
+            await this.kv.put(LEDGER_KEY2, JSON.stringify(times));
+          } catch (caught) {
+            if (!isQuotaError(caught)) throw caught;
+          }
+        }
+      };
+      keptOf = (state) => state.releases.slice(0, MAX_RELEASES);
+      checkKey = (c) => c.fileIndex === void 0 ? releaseKey(c) : `${releaseKey(c)}#${c.fileIndex}`;
+      keptCheckKey = (c) => c.fileIndex === void 0 ? keptKeyOf(c) : `${keptKeyOf(c)}#${c.fileIndex}`;
+    }
+  });
+
+  // src/matching/tiebreak.ts
+  function signal(facts, path, ruled) {
+    if (ruled) return 100;
+    const stem = squash4(stemOf(path));
+    let s = 0;
+    if (facts.performers.some((n2) => squash4(n2).length >= 6 && stem.includes(squash4(n2)))) s += 4;
+    else if (facts.performers.some((n2) => squash4(words3(n2)[0] ?? "").length >= 4 && stem.includes(squash4(words3(n2)[0])))) s += 1;
+    s += 2 * titleFound(facts, path).found;
+    const gap = dayGap(facts, path);
+    if (gap !== null && gap <= 31) s += 3;
+    if (studioMatches(facts, path)) s += 2;
+    if (codeMatches(facts, path, true)) s += 8;
+    if (sharedRun(facts, path) >= 8) s += 3;
+    return s;
+  }
+  function shortlist(facts, files2, packName) {
+    const videos = files2.filter(isVideoFile);
+    const bytes = (list) => list.reduce((n2, f) => n2 + basename3(f.path).length + 6, 0);
+    if (videos.length <= TIEBREAK_MAX_FILES && bytes(videos) <= TIEBREAK_MAX_LIST_BYTES) return videos;
+    const score = packMatcher(facts, { name: packName, videos: videos.map((f) => f.path) });
+    const ranked3 = videos.map((f, at) => ({ f, at, s: signal(facts, f.path, score(f.path) !== null) })).filter((r) => r.s > 0).sort((a, b) => b.s - a.s || a.at - b.at);
+    const out = [];
+    let used2 = 0;
+    for (const { f } of ranked3) {
+      const cost = basename3(f.path).length + 6;
+      if (out.length >= TIEBREAK_MAX_FILES || used2 + cost > TIEBREAK_MAX_LIST_BYTES) break;
+      out.push(f);
+      used2 += cost;
+    }
+    return out;
+  }
+  function factsForModel(facts) {
+    return {
+      title: facts.title,
+      date: facts.date,
+      studio: facts.studio,
+      studioOtherNames: facts.studioAliases?.length ? facts.studioAliases : void 0,
+      performers: facts.credited?.length ? facts.credited : facts.performers,
+      performerOtherNames: facts.credited?.length ? facts.performers.filter((n2) => !facts.credited.includes(n2)) : void 0,
+      code: facts.code ?? void 0
+    };
+  }
+  function tiebreakRequest(facts, list, timeoutMs = TIEBREAK_TIMEOUT_MS, schema = true, packName) {
+    const lines = list.map((f, i) => `${i}: ${basename3(f.path)}`).join("\n");
+    const pack = packName ? `
+Pack: ${packName.slice(0, PACK_NAME_MAX)}
+` : "";
+    return {
+      messages: [
+        { role: "system", content: TIEBREAK_SYSTEM },
+        { role: "user", content: `Scene:
+${JSON.stringify(factsForModel(facts))}
+${pack}
+Files:
+${lines}
+
+Answer with the JSON object only.` }
+      ],
+      ...schema ? { schema: tiebreakSchema() } : {},
+      maxTokens: TIEBREAK_MAX_TOKENS,
+      temperature: 0,
+      timeoutMs
+    };
+  }
+  function tiebreakSchema() {
+    return {
+      type: "object",
+      required: ["file"],
+      properties: {
+        file: { type: ["integer", "string"], description: "The file's number from the list, or -1 for none." },
+        confidence: { type: "string", description: "high, medium or low." },
+        reason: { type: "string", description: "One short sentence." }
+      }
+    };
+  }
+  function readAnswer(reply, list) {
+    if (!reply || typeof reply !== "object") return null;
+    const count3 = typeof list === "number" ? list : list.length;
+    const r = reply;
+    let value = r.json;
+    if ((value === void 0 || value === null) && typeof r.text === "string") value = firstJsonObject(r.text);
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    const v = value;
+    let file = null;
+    if (typeof v.file === "number") file = v.file;
+    else if (typeof v.file === "string") {
+      const s = v.file.trim();
+      if (/^-?\d+$/.test(s)) file = +s;
+      else if (typeof list !== "number" && s !== "") {
+        const named3 = list.flatMap((f, i) => basename3(f.path) === s || f.path === s ? [i] : []);
+        if (named3.length === 1) file = named3[0];
+      }
+    }
+    if (file === null || !Number.isInteger(file) || file < -1 || file >= count3) return null;
+    const confidence = typeof v.confidence === "string" ? v.confidence.trim().toLowerCase() : "";
+    if (confidence !== "high" && confidence !== "medium" && confidence !== "low") return null;
+    const reason = typeof v.reason === "string" ? v.reason.slice(0, REASON_MAX) : "";
+    return { file, confidence, reason };
+  }
+  async function askTiebreak(ai, facts, list, {
+    timeoutMs = TIEBREAK_TIMEOUT_MS,
+    mayRetry = () => true,
+    packName
+  } = {}) {
+    const timeout = () => Math.max(1e3, Math.round(typeof timeoutMs === "function" ? timeoutMs() : timeoutMs));
+    try {
+      const reply2 = await ai.complete(tiebreakRequest(facts, list, timeout(), true, packName));
+      return { answer: readAnswer(reply2, list), calls: 1, retried: false };
+    } catch (caught) {
+      if (!isInvalidOutput(caught) || !mayRetry()) throw caught;
+    }
+    const reply = await ai.complete(tiebreakRequest(facts, list, timeout(), false, packName));
+    return { answer: readAnswer(reply, list), calls: 2, retried: true };
+  }
+  function sharedRun(facts, path) {
+    const stem = squash4(stemOf(path));
+    const performer = new Set(facts.performers.flatMap(words3).filter((w) => w.length >= 3));
+    const title = words3(facts.title).filter((w) => !performer.has(w)).join("");
+    let best = 0;
+    for (const s of [title, squash4(facts.code ?? "")]) {
+      for (let i = 0; i < s.length; i++) {
+        for (let len = best + 1; i + len <= s.length && stem.includes(s.slice(i, i + len)); len++) best = len;
+      }
+    }
+    return best;
+  }
+  function performerInName(facts, path) {
+    const stem = squash4(stemOf(path));
+    let other = false;
+    for (const name of facts.performers) {
+      const parts = words3(name);
+      if (parts.length === 0) continue;
+      if (squash4(name).length >= 6 && stem.includes(squash4(name))) return "named";
+      const first = parts[0];
+      const rest = parts.slice(1).join("");
+      if (first.length < 4 || rest === "") continue;
+      for (let at = stem.indexOf(first); at >= 0; at = stem.indexOf(first, at + 1)) {
+        const after = /^[a-z]*/.exec(stem.slice(at + first.length))[0];
+        if (after === "" || rest.startsWith(after) || after.startsWith(rest)) return "named";
+        other = true;
+      }
+    }
+    return other ? "other" : "absent";
+  }
+  function checkPick(facts, file, pack) {
+    if (!isVideoFile(file)) return { ok: false, why: "not a video file" };
+    const name = basename3(file.path);
+    const code = codeMatches(facts, file.path, true);
+    const agree = numbersAgree2(facts, file.path);
+    if (!code && agree < 0) return { ok: false, why: "a scene or part number disagrees" };
+    if (!code && squashedNumberAgrees(facts, file.path) < 0) return { ok: false, why: "the number in a squashed name disagrees" };
+    if (EXTRA.test(facts.title) !== EXTRA.test(name.replace(/[._]/g, " "))) return { ok: false, why: "an extra (BTS, interview) on one side only" };
+    const studio = studioMatches(facts, file.path);
+    const gap = dayGap(facts, file.path);
+    if (!code && gap !== null && gap > 31 && !(gap <= DVD_GAP_DAYS && studio && agree > 0)) return { ok: false, why: `dated ${Math.round(gap)} days away` };
+    if (!code && !studio && gap === null && datesIn(name).length === 0) {
+      const year2 = yearIn(name);
+      const sceneYear = facts.date ? +facts.date.slice(0, 4) : null;
+      if (year2 !== null && sceneYear !== null && Math.abs(year2 - sceneYear) > 1) return { ok: false, why: `year ${year2} is not the Scene's` };
+    }
+    if (performerInName(facts, file.path) === "other") return { ok: false, why: "names another performer" };
+    if (isCutName(file.path)) return { ok: false, why: "a one-word name (cut by Ether)" };
+    const key = name.toLowerCase();
+    if (pack.some((f) => f !== file && f.index !== file.index && isVideoFile(f) && basename3(f.path).toLowerCase() === key)) {
+      return { ok: false, why: "another file in the pack has the same name" };
+    }
+    const people = new Set(facts.performers.filter((n2) => words3(n2).length >= 2 && performerMatches({ ...facts, performers: [n2] }, file.path)).map((n2) => words3(n2)[0])).size;
+    const anchored = code || titleFound(facts, file.path).found > 0 || gap !== null && gap <= 1 || sharedRun(facts, file.path) >= 8 || studio && people >= 2;
+    if (!anchored) return { ok: false, why: "nothing of this Scene beyond its performer" };
+    return { ok: true };
+  }
+  var TIEBREAK_MAX_FILES, TIEBREAK_MAX_LIST_BYTES, TIEBREAK_TIMEOUT_MS, PACK_NAME_MAX, REASON_MAX, words3, squash4, basename3, stemOf, TIEBREAK_VERSION, ANSWER_EXAMPLE, TIEBREAK_SYSTEM, TIEBREAK_MAX_TOKENS, isInvalidOutput, isCutName;
+  var init_tiebreak = __esm({
+    "src/matching/tiebreak.ts"() {
+      "use strict";
+      init_model_json();
+      init_pack_rule();
+      init_rule_f();
+      init_in_pack();
+      TIEBREAK_MAX_FILES = 120;
+      TIEBREAK_MAX_LIST_BYTES = 2e4;
+      TIEBREAK_TIMEOUT_MS = 2e4;
+      PACK_NAME_MAX = 300;
+      REASON_MAX = 200;
+      words3 = (s) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w !== "");
+      squash4 = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+      basename3 = (path) => path.split(/[\\/]/).pop() ?? path;
+      stemOf = (path) => basename3(path).replace(/\.[a-z0-9]{2,4}$/i, "");
+      TIEBREAK_VERSION = "3";
+      ANSWER_EXAMPLE = '{"file": 3, "confidence": "high", "reason": "the date 2018.05.06 and two title words"}';
+      TIEBREAK_SYSTEM = [
+        "You identify which video file in a multi-video pack is one particular adult-site Scene, from file names alone.",
+        "You are given the Scene's facts from StashDB, the pack's name when known, and a numbered list of file names from one pack.",
+        "Answer with the number of the file that is this Scene, or -1 when no file is clearly this Scene.",
+        "Rules:",
+        "- Playing the wrong video is much worse than playing nothing. When unsure, answer -1.",
+        "- A file is this Scene only if its name points at this Scene specifically: its date, its title words, its scene code, or a performer's name with the Scene's own title or number.",
+        "- A performer's name alone is not enough: a pack holds many Scenes of the same performer.",
+        "- The pack's name says whose pack it is: a Studio's pack holds that Studio's Scenes, a performer's pack her Scenes of many Studios. A Studio's name run into a longer one ('BlackedRaw' for Blacked) may be another Studio.",
+        "- Numbers must agree: 'Part Four' is not '2', 'Scene 3' is not 'sc2', '#7' is not '11'. A title without a number may be the first of a series, never the second.",
+        "- A different performer with the same first name is a different person ('crystalrush' is not Crystal Lopez; 'alyssa' may not be 'Alyssa R').",
+        "- Behind-the-scenes, interview or bonus files are not the main Scene, and the reverse.",
+        "- Several files with the same bare name cannot be told apart: answer -1 rather than choose one.",
+        "Answer with one JSON object and nothing else: no markdown, no code fence, no other keys. Exactly this shape:",
+        ANSWER_EXAMPLE,
+        '- "file": a whole number from the list, or -1. Not a string, not the file name.',
+        '- "confidence": "high", "medium" or "low", in lower case; "high" only when the name settles it.',
+        '- "reason": one short sentence, at most 20 words; do not repeat the file name.'
+      ].join("\n");
+      TIEBREAK_MAX_TOKENS = 4096;
+      isInvalidOutput = (caught) => caught?.code === "invalid_output" || String(caught instanceof Error ? caught.message : caught).includes("invalid_output");
+      isCutName = (path) => words3(stemOf(path)).length <= 1;
+    }
+  });
+
+  // src/playback/pack-ai.ts
+  function askNoteOf(state) {
+    if (!state) return "";
+    if (state.chose) return state.chose;
+    if (state.asked === 0) return "";
+    const parts = [state.none ? `${state.none} said none or not sure` : "", state.failed ? `${state.failed} without an answer${state.failedWhy?.length ? ` (${state.failedWhy.join(", ")})` : ""}` : ""].filter(Boolean);
+    return ` Asked the language model about ${state.asked} pack${state.asked === 1 ? "" : "s"}${parts.length ? `: ${parts.join(", ")}` : ""}.`;
+  }
+  var MAX_ASKS_PER_RUN, ASK_WINDOW_MS, MIN_ASK_MS, TIEBREAK_CALLS_PER_MINUTE, TIEBREAK_CALLER, tieKey, MAX_ANSWERS_PER_BUCKET, PATH_KEPT, basename4, newAskState, ANSWER_PREFIX, hash, AnswerMemory, packKeyOf, PackAsker;
+  var init_pack_ai = __esm({
+    "src/playback/pack-ai.ts"() {
+      "use strict";
+      init_fnv();
+      init_pack_leads();
+      init_tiebreak();
+      init_model_ledger();
+      init_storage();
+      init_pack_rule();
+      init_pack_store();
+      init_put_aside();
+      init_search();
+      MAX_ASKS_PER_RUN = 3;
+      ASK_WINDOW_MS = PACK_WINDOW_MS + 6e4;
+      MIN_ASK_MS = 5e3;
+      TIEBREAK_CALLS_PER_MINUTE = 6;
+      TIEBREAK_CALLER = "pack-tiebreak";
+      tieKey = (f) => `${f.index}|${f.path}`;
+      MAX_ANSWERS_PER_BUCKET = 40;
+      PATH_KEPT = 160;
+      basename4 = (path) => path.split(/[\\/]/).pop() ?? path;
+      newAskState = () => ({ asked: 0, packs: [] });
+      ANSWER_PREFIX = "pack-ai/";
+      hash = (text3) => fnv1a(text3).toString(36);
+      AnswerMemory = class _AnswerMemory {
+        constructor(host) {
+          this.host = host;
+        }
+        static bucketOf(sceneId) {
+          return ANSWER_PREFIX + (fnv1a(sceneId) % 16).toString(16);
+        }
+        static keyOf(sceneId, pack) {
+          return `${sceneId}|${hash(pack)}`;
+        }
+        async bucket(name) {
+          try {
+            const raw = await this.host.kv.get(name);
+            const parsed = raw ? JSON.parse(raw) : null;
+            if (parsed && parsed.q === TIEBREAK_VERSION && parsed.a && typeof parsed.a === "object") return { q: TIEBREAK_VERSION, a: parsed.a };
+          } catch {
+          }
+          return { q: TIEBREAK_VERSION, a: {} };
+        }
+        /** The answer for this Scene and pack: a file (`index`, `path`), "none", or undefined when never asked. */
+        async get(sceneId, pack) {
+          const answer4 = (await this.bucket(_AnswerMemory.bucketOf(sceneId))).a[_AnswerMemory.keyOf(sceneId, pack)];
+          if (!Array.isArray(answer4) || typeof answer4[0] !== "number") return void 0;
+          return answer4[0] < 0 ? "none" : { index: answer4[0], path: String(answer4[1] ?? "") };
+        }
+        async put(sceneId, pack, file, now) {
+          const name = _AnswerMemory.bucketOf(sceneId);
+          const bucket = await this.bucket(name);
+          bucket.a[_AnswerMemory.keyOf(sceneId, pack)] = file ? [file.index, file.path.slice(0, PATH_KEPT), now] : [-1, "", now];
+          const oldest = Object.entries(bucket.a).sort(([, a], [, b]) => a[2] - b[2]);
+          while (oldest.length > MAX_ANSWERS_PER_BUCKET) delete bucket.a[oldest.shift()[0]];
+          try {
+            await this.host.kv.put(name, JSON.stringify(bucket));
+          } catch (caught) {
+            if (!isQuotaError(caught)) throw caught;
+          }
+        }
+      };
+      packKeyOf = (lead) => keptKeyOf(lead.candidate);
+      PackAsker = class {
+        constructor(host, sceneId, state, timeLeft, aside = NOTHING_ASIDE) {
+          this.aside = aside;
+          this.host = host;
+          this.sceneId = sceneId;
+          this.state = state;
+          this.timeLeft = timeLeft;
+          this.memory = new AnswerMemory(host);
+        }
+        /** Whether this Ether has a language model for the plugin (v0.3.18, `permissions.ai`). */
+        get enabled() {
+          return typeof this.host.ai?.complete === "function";
+        }
+        /** Whether a question could be asked now: a model, and time left in the window. */
+        mayAsk() {
+          return this.enabled && this.timeLeft() >= MIN_ASK_MS;
+        }
+        mayQueue(pack) {
+          return this.mayAsk() && !this.state.pending && this.state.asked < MAX_ASKS_PER_RUN && !this.state.packs.includes(pack);
+        }
+        /**
+         * The pack with the Scene's file chosen, or null. A confident rule match as it is; a tie or a
+         * miss from the model's remembered answer, else queued as the pending question (null here),
+         * else as the rule has it (`confirmedOnly`: else nothing).
+         */
+        async choose(facts, lead, files2, confirmedOnly = false) {
+          const rule = ruleChoice(facts, files2, lead.pointed, lead.candidate.title);
+          const confident = rule.best !== null && rule.tied.length < 2;
+          const today = rule.best && (confident || !confirmedOnly) ? withFile(lead, rule.best) : null;
+          if (!this.enabled) return today;
+          const tied = rule.best !== null && rule.tied.length >= 2;
+          if (rule.best && !tied) return today;
+          const pack = packKeyOf(lead);
+          const remembered = await this.memory.get(this.sceneId, pack);
+          if (remembered === "none") return today;
+          if (remembered) {
+            const file = files2.find((f) => f.index === remembered.index && f.path.slice(0, PATH_KEPT) === remembered.path);
+            if (file && isVideoFile(file) && (!tied || rule.tied.includes(file))) return withFile(lead, file);
+            return today;
+          }
+          if (!this.mayQueue(pack)) return today;
+          if (tied) {
+            this.state.pending = { lead, kind: "tied", among: rule.tied.map(tieKey) };
+            return null;
+          }
+          if (shortlist(facts, files2, lead.candidate.title).length === 0) return null;
+          this.state.pending = { lead, kind: "missed" };
+          return null;
+        }
+        /**
+         * Ask the pending question (taking it off the run). The answer when the model's pick is played;
+         * otherwise what the rule had (a tie's pick, or nothing). `now` is the call's time, for the ledger
+         * and the memory.
+         */
+        async askPending(facts, now) {
+          const pending = this.state.pending;
+          if (!pending) return { found: null, asked: false, said: "" };
+          this.state.pending = void 0;
+          const pack = packKeyOf(pending.lead);
+          if (!this.state.packs.includes(pack)) this.state.packs.push(pack);
+          const listed2 = await new PackStore(this.host).get(releaseKey(pending.lead.candidate));
+          if (!listed2) return { found: null, asked: false, said: "" };
+          const files2 = filesLeft(pending.lead, listed2, this.aside);
+          const rule = ruleChoice(facts, files2, pending.lead.pointed, pending.lead.candidate.title);
+          const today = rule.best ? withFile(pending.lead, rule.best) : null;
+          const notAsked = (said) => ({ found: today, asked: false, said });
+          if (!this.mayAsk()) return notAsked("");
+          const ledger = new ModelLedger(this.host.kv);
+          const room = await ledger.room(now, TIEBREAK_CALLER, TIEBREAK_CALLS_PER_MINUTE);
+          if (room < 1) return notAsked(" The language model's calls this minute are used up.");
+          const list = pending.kind === "tied" ? files2.filter((f) => isVideoFile(f) && (pending.among ?? []).includes(tieKey(f))).slice(0, TIEBREAK_MAX_FILES) : shortlist(facts, files2, pending.lead.candidate.title);
+          if (list.length === 0) return notAsked("");
+          this.state.asked++;
+          await ledger.record(now, TIEBREAK_CALLER, 1);
+          let retried = false;
+          const failed = (said, why) => {
+            this.state.failed = (this.state.failed ?? 0) + 1;
+            if (!(this.state.failedWhy ?? []).includes(why)) this.state.failedWhy = [...this.state.failedWhy ?? [], why];
+            return { found: today, asked: true, said };
+          };
+          let asked2;
+          try {
+            asked2 = await askTiebreak(this.host.ai, facts, list, {
+              packName: pending.lead.candidate.title,
+              timeoutMs: () => Math.min(TIEBREAK_TIMEOUT_MS, this.timeLeft()),
+              mayRetry: () => {
+                if (room < 2 || this.timeLeft() < MIN_ASK_MS) return false;
+                retried = true;
+                return true;
+              }
+            });
+          } catch (caught) {
+            if (retried) await ledger.record(now, TIEBREAK_CALLER, 1);
+            const code = modelFailureCode(caught);
+            if (code === "rate_limited") await ledger.hold(now);
+            return failed(` The language model gave no answer (${code}).`, code);
+          }
+          if (asked2.retried) await ledger.record(now, TIEBREAK_CALLER, 1);
+          const answer4 = asked2.answer;
+          if (!answer4) return failed(" The language model's answer could not be read.", "unreadable");
+          const among2 = `${list.length} file${list.length === 1 ? "" : "s"}`;
+          const none3 = async (said) => {
+            this.state.none = (this.state.none ?? 0) + 1;
+            await this.memory.put(this.sceneId, pack, null, now);
+            return { found: today, asked: true, said };
+          };
+          if (answer4.file < 0) return none3(` The language model found none of ${among2} in a pack to be this Scene.`);
+          const picked = list[answer4.file];
+          const name = basename4(picked.path).slice(0, 120);
+          if (answer4.confidence !== "high") return none3(` The language model was not sure of "${name}" (${answer4.confidence}) among ${among2}.`);
+          const verdict = checkPick(facts, picked, files2);
+          if (!verdict.ok) return none3(` The language model's pick "${name}" was refused: ${verdict.why}.`);
+          await this.memory.put(this.sceneId, pack, picked, now);
+          const chose = ` The language model chose "${name}" among ${among2} in a pack.`;
+          this.state.chose = chose;
+          return { found: withFile(pending.lead, picked), byModel: true, asked: true, said: chose };
+        }
+      };
+    }
+  });
+
+  // src/playback/prepare.ts
+  function sentenceOf(item, ready, fresh2 = true) {
+    const title = titleInLine(item.title);
+    if (ready > 0) return `${title}: ${plural(ready, "Release", "Releases")} found.`;
+    return fresh2 ? `${title}: nothing to play yet. A Play an hour or more from now searches again.` : `${title}: nothing to play yet.`;
+  }
+  function packNoteOf(stats2, left, stopped2 = false) {
+    if (stats2.seen === 0 && stats2.listings === 0) return "";
+    const read6 = stats2.listings - (stats2.unread ?? 0);
+    const listed2 = read6 > 0 ? ` (${stats2.videos} videos, ${stats2.archives} archive parts)` : "";
+    const unread2 = stats2.unread ? `, ${stats2.unread} could not be read` : "";
+    const known2 = stats2.known ? `, ${stats2.known} listed before and looked inside` : "";
+    const rest = !stopped2 && left > 0 ? `, ${left} left to list` : "";
+    const series = stats2.skipped ? ` ${stats2.skipped} part${stats2.skipped === 1 ? "" : "s"} of a series not listed: another part held only archives.` : "";
+    const window = stopped2 ? ` Stopped looking after ${PACK_WINDOW_MS / 1e3} s${left > 0 ? ` with ${left} pack${left === 1 ? "" : "s"} not listed` : ""}.` : "";
+    const unchecked = stats2.unchecked ? `, ${stats2.unchecked} torrent${stats2.unchecked === 1 ? "" : "s"} debrid is asked about only when listed` : "";
+    const putAside = stats2.putAside ? `, ${stats2.putAside} put aside for this Scene` : "";
+    const beyond = stats2.beyondLeads ? ` ${stats2.beyondLeads} more beyond the first ${MAX_LEADS} not kept to list.` : "";
+    return ` Packs: ${stats2.seen} found, ${stats2.packs} could play now (${stats2.uncached} not cached, ${stats2.noLink} without a link${unchecked}${putAside})${known2}, ${stats2.listings} of at most ${MAX_PACK_LISTINGS} listed${listed2}${unread2}${rest}.${series}${beyond}${window}`;
+  }
+  function newRun(now, phase) {
+    return { leads: [], queries: [], tried: [], searches: 0, stats: emptyStats(), startedAt: now, touchedAt: now, releases: [], ownSearches: 0, phase };
+  }
+  async function prepare(host, given2, now = Date.now(), clock = Date.now) {
+    const request = await onSceneItIsNow(host, given2);
+    const { detail, ...step2 } = await prepareCall(host, request, now, clock);
+    if (!step2.done || detail === void 0) return step2;
+    return { ...step2, ...endJobRun(host, LOG_NAME, step2.progress, `${titleInLine(request.item?.title)} (${request.item?.id}): ${detail}`) };
+  }
+  async function prepareCall(host, request, now = Date.now(), clock = Date.now, savedOnly = false) {
+    const item = request.item;
+    if (!item?.id) return { done: true, progress: "No Scene in the request." };
+    const store = new ReleaseStore(host);
+    const runs2 = new PackRunStore(host);
+    const before = await store.get(item.id);
+    const aside = (before?.putAside ?? PutAside.none).at(now);
+    const facts = factsFromItem(item);
+    let run = await runs2.get(item.id);
+    if (run && now - run.touchedAt >= PACK_RUN_STALE_MS) run = null;
+    if (run?.busyUntil !== void 0 && run.busyUntil > now) {
+      return { done: false, progress: "Another call is working on this Scene.", continueInMs: PACK_WAIT_MS };
+    }
+    if (run && savedOnly && !run.savedOnly) return { done: false, progress: "A Play is being prepared for this Scene.", continueInMs: PACK_WAIT_MS };
+    if (run?.savedOnly && !savedOnly) run = null;
+    if (!run) {
+      if (before && before.checkedAt > 0 && before.searchedAt !== void 0 && now - before.searchedAt < REPEAT_WINDOW_MS) {
+        return { done: true, progress: sentenceOf(item, before.releases.filter(playsNow).length, false), detail: "Searched just now." };
+      } else {
+        const exact3 = (before?.hintNames ?? []).slice(0, 1).map(exactNameQuery);
+        run = { ...newRun(now, "known"), search: startSearch(facts, exact3, packQueries(facts), savedOnly), ...savedOnly ? { savedOnly } : {} };
+      }
+    }
+    const current2 = run;
+    await runs2.put(item.id, { ...current2, touchedAt: now, busyUntil: now + PACK_BUSY_MS });
+    const windowFrom = () => current2.packWindowFrom ?? current2.startedAt;
+    const budget = { startedAt: clock(), clock, steps: 0, listed: 0, windowOver: now - windowFrom() >= PACK_WINDOW_MS };
+    const askLeft = () => windowFrom() + ASK_WINDOW_MS - (now + clock() - budget.startedAt);
+    const asker = typeof host.ai?.complete === "function" ? new PackAsker(host, item.id, current2.ai ??= newAskState(), askLeft, aside) : void 0;
+    const later = async (progress, continueInMs = PACK_CONTINUE_MS) => {
+      const { busyUntil: _busy, ...rest } = current2;
+      await runs2.put(item.id, { ...rest, touchedAt: now });
+      return { done: false, progress, continueInMs: Math.max(PACK_CONTINUE_MS, Math.min(continueInMs, 6e4)) };
+    };
+    const keepable = (releases) => {
+      const seen = /* @__PURE__ */ new Set();
+      const unique3 = rank(releases).filter((c) => {
+        const key = releaseKey(c) + (c.file ? `|${c.file}` : "");
+        if (!releaseKey(c) || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      const playNow = unique3.filter((c) => playsNow(c) && !aside.has(c)).slice(0, MAX_CANDIDATES);
+      const toDownload = unique3.filter((c) => waitsForDownload(c) && !aside.has(c)).slice(0, MAX_DOWNLOADABLE);
+      return { unique: unique3, playNow, toDownload };
+    };
+    const toCheck = (releases, searches, note, inPack) => {
+      const { unique: unique3, playNow, toDownload } = keepable(releases);
+      current2.phase = "check";
+      const saw = { unmatched: current2.seen?.unmatched ?? 0, matched: unique3.length, playable: playNow.length, ...whyAndNear(current2.seen) };
+      current2.check = { releases: [...playNow, ...toDownload], leftOut: current2.leftOutBefore ?? { incomplete: 0, wrongLength: 0 }, searches, note, inPack, rounds: 0, seen: saw };
+    };
+    const foundSoFar = async (found2) => {
+      const own = await withoutTheDaysOtherScenes(host, item, withoutOtherScenes(facts, found2));
+      const hintReleases = (before?.hintReleases ?? []).filter((c) => !aside.has(c));
+      const seen = new Set(own.map(releaseKey));
+      return { own, releases: rank([...own, ...hintReleases.filter((c) => !seen.has(releaseKey(c)))]).slice(0, MAX_CANDIDATES) };
+    };
+    if (current2.phase === "known") {
+      try {
+        let found2 = null;
+        let said = "";
+        if (asker?.state.pending) {
+          if (asker.mayAsk()) tookSlowStep(budget);
+          const answer4 = await asker.askPending(facts, now);
+          found2 = answer4.byModel ? answer4.found : null;
+          said = answer4.said;
+        } else {
+          found2 = await knownPacks(host, facts, aside, asker);
+          if (!found2 && asker?.state.pending) return later("Asking the language model about a pack read before, ahead of the searches.");
+        }
+        if (found2) {
+          toCheck([found2], 0, ` Found inside a pack read before, with no search.${said}${askNoteOf(current2.ai)}`, true);
+          current2.beforeSearch = true;
+        } else current2.phase = "search";
+      } catch {
+        current2.phase = "search";
+      }
+    }
+    if (current2.phase === "search" && current2.search) {
+      const search2 = current2.search;
+      let alongside = /* @__PURE__ */ new Map();
+      try {
+        while (!searchDone(search2) && maySlowStep(budget)) {
+          tookSlowStep(budget);
+          alongside = await searchWave(host, facts, search2, aside);
+          if (search2.found.some(playsNow) && !search2.found.some(startsAtOnce)) {
+            const { playNow, toDownload } = keepable((await foundSoFar(search2.found)).releases);
+            if (playNow.length > 0) {
+              await handOver(host, item, store, [...playNow, ...toDownload], now, false, savedOnly);
+            }
+          }
+        }
+      } catch (caught) {
+        if (!savedOnly) await store.searched(item.id, { releases: [], checkedAt: now, searchedAt: now, failed: true });
+        await runs2.delete(item.id);
+        const message = caught instanceof Error ? caught.message : String(caught);
+        return { done: true, progress: `${titleInLine(item.title)}: the indexers could not be searched. A Play a few minutes from now tries again.`, detail: `Could not search the indexers: ${message}` };
+      }
+      if (!searchDone(search2)) {
+        const made = search2.searches;
+        return later(`Searching the indexers for this Scene: ${searchesOf(made)} made, ${search2.queries.length} to go.${search2.timings?.length ? ` Each round of searches took ${search2.timings.join(", ")}.` : ""}`);
+      }
+      const whole3 = await foundSoFar(search2.found);
+      search2.found = whole3.own;
+      const releases = whole3.releases;
+      const searches = search2.searches;
+      current2.seen = { unmatched: search2.raw ?? 0, ...whyAndNear(search2) };
+      current2.search = void 0;
+      current2.packWindowFrom = now + clock() - budget.startedAt;
+      budget.windowOver = false;
+      current2.waves = search2.timings;
+      if (releases.some(startsAtOnce)) {
+        toCheck(releases, searches, "", false);
+      } else {
+        try {
+          const start = await startPackSearch(host, facts, aside, now, await tpbAddonBase(host), alongside, budget, asker, savedOnly);
+          if (start.found) {
+            toCheck([start.found, ...releases, ...start.state.found ?? []], searches + start.state.searches, packNoteOf(start.state.stats, 0) + askNoteOf(current2.ai), true);
+          } else {
+            Object.assign(current2, start.state, { phase: "packs", releases, ownSearches: searches });
+          }
+        } catch (e) {
+          toCheck(releases, searches, packFailed(e), false);
+        }
+      }
+    }
+    if ((current2.phase ?? "packs") === "packs") {
+      const searches = () => current2.ownSearches + current2.searches;
+      const noteOf = (left, stopped2 = false) => packNoteOf(current2.stats, left, stopped2) + askNoteOf(current2.ai);
+      try {
+        let found2 = null;
+        if (asker?.state.pending) {
+          if (budget.steps && asker.mayAsk()) return later(`Asking the language model which file of a pack is this Scene next.${noteOf(current2.leads.length)}`);
+          if (asker.mayAsk()) tookSlowStep(budget);
+          const answer4 = await asker.askPending(facts, now);
+          found2 = answer4.found;
+          if (!found2 && answer4.asked) return later(`Looking inside packs for this Scene.${answer4.said}${packNoteOf(current2.stats, current2.leads.length)}`);
+        }
+        if (!found2) found2 = await listPacks(host, facts, current2.leads, current2.stats, now, budget, asker, current2.tried, aside);
+        if (!found2 && !asker?.state.pending && current2.leads.length === 0 && current2.queries.length > 0) {
+          found2 = await searchPacks(host, facts, aside, current2, budget, asker) ?? await listPacks(host, facts, current2.leads, current2.stats, now, budget, asker, current2.tried, aside);
+        }
+        const exhausted = current2.leads.length === 0 && current2.queries.length === 0;
+        if (found2) toCheck([found2, ...current2.releases, ...current2.found ?? []], searches(), noteOf(0), true);
+        else if (asker?.state.pending) return later(`Looking inside packs for this Scene: asking the language model about a pack next.${noteOf(current2.leads.length)}`);
+        else if (exhausted || current2.stats.listings >= MAX_PACK_LISTINGS) toCheck([...current2.releases, ...current2.found ?? []], searches(), noteOf(0), false);
+        else if (budget.windowOver) toCheck([...current2.releases, ...current2.found ?? []], searches(), noteOf(current2.leads.length, true), false);
+        else {
+          const queued = current2.queries.length > 0 ? `, ${searchesOf(current2.queries.length, "pack search")} to make` : "";
+          return later(`Looking inside packs for this Scene after ${searchesOf(searches())}${queued}.${noteOf(current2.leads.length)}`);
+        }
+      } catch (e) {
+        toCheck([...current2.releases, ...current2.found ?? []], searches(), packFailed(e), false);
+      }
+    }
+    const check = current2.check;
+    if (!check) {
+      await runs2.delete(item.id);
+      return { done: false, progress: "Starting again.", continueInMs: PACK_CONTINUE_MS };
+    }
+    const ranked3 = !current2.beforeSearch;
+    const early = async () => void await handOver(host, item, store, check.releases, now, ranked3, savedOnly);
+    await early();
+    const write6 = (change4) => writeVerdicts(host, item, store, change4, now);
+    const round = await checkRound(host, check, now, budget, { afterRound: early, sceneSec: sceneSeconds(item), facts, sceneId: item.id, write: write6 });
+    if (round.done && current2.beforeSearch && check.releases.length === 0) {
+      current2.leftOutBefore = check.leftOut;
+      current2.check = void 0;
+      current2.beforeSearch = void 0;
+      current2.phase = "search";
+      return later("A pack read before held this Scene, but its file failed the Usenet check: searching the indexers instead.");
+    }
+    if (!round.done) {
+      const good = check.releases.filter(checkedGood).length;
+      const waiting2 = round.waitMs !== void 0 && round.waitMs > PACK_CONTINUE_MS ? " Waiting for Ether's limit of Usenet checks a minute." : "";
+      const { incomplete, wrongLength } = check.leftOut;
+      const wrong = wrongLength > 0 ? `, ${wrongLength} of the wrong length` : "";
+      return later(`Checking Usenet releases handed over: ${good} good, ${incomplete} incomplete${wrong} so far.${waiting2}`, round.waitMs);
+    }
+    const waves = current2.waves?.length ? ` Each round of searches took ${current2.waves.join(", ")}.` : "";
+    const ran = ` Ran ${Math.round((now - current2.startedAt) / 1e3)} s from ${new Date(current2.startedAt).toISOString().slice(11, 19)}Z.`;
+    return finish(host, item, store, runs2, before, check, now, ranked3, waves + ran, savedOnly);
+  }
+  async function writeVerdicts(host, item, store, change4, now) {
+    const { record } = await writeReleases(
+      host,
+      item.id,
+      { cause: "check", scene: { item }, onceStarting: true },
+      () => store.update(item.id, (latest) => change4({ ...latest, putAside: leftOut3(latest, now) }))
+    );
+    return record?.putAside ?? PutAside.none;
+  }
+  function keptOf2(releases, putAside, now) {
+    const gone = putAside.at(now);
+    const left = releases.filter((c) => !gone.has(c));
+    return [...left.filter(playsNow).slice(0, MAX_RELEASES), ...left.filter(waitsForDownload).slice(0, MAX_DOWNLOADABLE)];
+  }
+  function besideKept(found2, latest) {
+    return rank([...found2, ...(latest?.releases ?? []).filter((c) => !found2.some((f) => sameFile(f, c)))]);
+  }
+  async function handOver(host, item, store, found2, now, hintsRanked, savedOnly = false) {
+    const { record: written2 } = await writeReleases(host, item.id, { cause: "search", scene: { item }, onceStarting: true }, () => store.searched(item.id, (latest) => {
+      if (latest && !latest.provisional && latest.releases.some(playsNow)) return null;
+      const putAside = leftOut3(latest, now);
+      const releases = keptOf2(savedOnly ? besideKept(found2, latest) : found2, putAside, now);
+      if (releases.length === 0) return null;
+      if (latest?.provisional && saying(latest.releases) === saying(releases) && (latest.putAside ?? PutAside.none).sameAs(putAside)) return null;
+      return {
+        releases,
+        checkedAt: now,
+        searchedAt: savedOnly ? latest?.searchedAt : now,
+        provisional: true,
+        putAside,
+        hintsRanked,
+        ...latest?.provisional && latest.servedAt !== void 0 ? { servedAt: latest.servedAt } : {}
+      };
+    }));
+    return written2 !== null;
+  }
+  function nothingSaved(latest, now) {
+    const putAside = leftOut3(latest, now);
+    const gone = putAside.at(now);
+    const releases = latest.releases.filter((c) => !gone.has(c));
+    const emptied = releases.length === 0 && !latest.miss && !latest.failed;
+    return { ...latest, releases, putAside, provisional: void 0, ...emptied ? { checkedAt: 0, searchedAt: void 0 } : {} };
+  }
+  async function finish(host, item, store, runs2, before, check, now, hintsRanked, timing = "", savedOnly = false) {
+    const { incomplete, wrongLength } = check.leftOut;
+    let kept7 = [];
+    const settling = { cause: "search", scene: { item } };
+    const record = savedOnly ? await store.get(item.id) : null;
+    if (savedOnly && keptOf2(check.releases, leftOut3(record, now), now).length === 0) {
+      if (record) await writeReleases(host, item.id, settling, () => store.update(item.id, (latest) => nothingSaved(latest, now)));
+    } else {
+      await writeReleases(host, item.id, settling, () => store.searched(item.id, (found2) => {
+        const latest = found2 ?? before;
+        const stored3 = leftOut3(latest, now);
+        const passed2 = keptOf2(check.releases, stored3, now);
+        kept7 = check.unavailable ? passed2 : passed2.map((c) => afterPass(c, now));
+        if (savedOnly) kept7 = keptOf2(besideKept(kept7, latest), stored3, now);
+        return {
+          releases: kept7,
+          checkedAt: now,
+          searchedAt: savedOnly ? latest?.searchedAt : now,
+          putAside: stored3,
+          hintedAt: latest?.hintedAt,
+          hintNames: latest?.hintNames,
+          hintsRanked,
+          // Handed over already (`handOver`): when it was handed over still counts.
+          ...latest?.provisional && latest?.servedAt !== void 0 ? { servedAt: latest.servedAt } : {},
+          ...kept7.some(playsNow) ? {} : {
+            miss: {
+              searches: check.searches,
+              unmatched: check.seen?.unmatched ?? 0,
+              matched: check.seen?.matched ?? 0,
+              playable: check.seen?.playable ?? 0,
+              bad: incomplete,
+              ...wrongLength > 0 ? { wrongLength } : {},
+              ...whyAndNear(check.seen),
+              ...check.note.trim() ? { packs: check.note.trim().slice(0, 300) } : {}
+            }
+          }
+        };
+      }));
+    }
+    const ready = kept7.filter(playsNow);
+    await runs2.delete(item.id);
+    const releasesOf = (n2) => `${n2} Usenet release${n2 === 1 ? "" : "s"}`;
+    const bad = (incomplete > 0 ? ` ${releasesOf(incomplete)} Ether found incomplete left out.` : "") + (wrongLength > 0 ? ` ${releasesOf(wrongLength)} of the wrong length left out.` : "");
+    const unchecked = check.unavailable ? " Ether could not check Usenet releases." : "";
+    const where = check.inPack && kept7.some((c) => c.file) ? " (one inside a pack)" : "";
+    const searched = searchesOf(check.searches);
+    return {
+      done: true,
+      progress: sentenceOf(item, ready.length, !savedOnly),
+      detail: ready.length > 0 ? `Found ${ready.length} matching release${ready.length === 1 ? "" : "s"}${where} in ${searched}.${bad}${unchecked}${check.note}${timing}` : `No matching release that plays now in ${searched}${kept7.length > 0 ? `; ${kept7.length} torrent${kept7.length === 1 ? "" : "s"} a debrid service could download` : ""}.${unmatchedNote(check.seen)}${bad}${unchecked}${check.note}${timing}`
+    };
+  }
+  function unmatchedNote(seen) {
+    if (!seen?.unmatched) return "";
+    const top = Object.entries(seen.why ?? {}).sort(([, a], [, b]) => b - a).slice(0, 3).map(([why, n2]) => `${why} ${n2}`);
+    return ` ${plural(seen.unmatched, "result", "results")} did not Match${top.length > 0 ? ` (${top.join(", ")})` : ""}.`;
+  }
+  var LOG_NAME, PACK_CONTINUE_MS, PACK_WAIT_MS, PACK_BUSY_MS, REPEAT_WINDOW_MS, MAX_CANDIDATES, packFailed, searchesOf, leftOut3, saying, whyAndNear, PACK_RUN_STALE_MS, RUN_PREFIX, PackRunStore;
+  var init_prepare = __esm({
+    "src/playback/prepare.ts"() {
+      "use strict";
+      init_now_of();
+      init_availability();
+      init_tpb();
+      init_actions();
+      init_job_reply();
+      init_pack_leads();
+      init_call_clock();
+      init_put_aside();
+      init_search();
+      init_readiness();
+      init_store2();
+      init_days_scenes();
+      init_rule_f();
+      init_usenet();
+      init_pack_ai();
+      LOG_NAME = "Play";
+      PACK_CONTINUE_MS = 1e3;
+      PACK_WAIT_MS = 5e3;
+      PACK_BUSY_MS = 9e4;
+      REPEAT_WINDOW_MS = 6e4;
+      MAX_CANDIDATES = 2 * MAX_RELEASES;
+      packFailed = (e) => ` Pack search failed: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200);
+      searchesOf = (n2, what = "search") => `${n2} ${what}${n2 === 1 ? "" : "es"}`;
+      leftOut3 = (latest, now) => (latest?.putAside ?? PutAside.none).current(now);
+      saying = (releases) => JSON.stringify(releases.map((c) => [releaseKey(c), c.file ?? "", stateOf2(c).is]));
+      whyAndNear = (seen) => ({ ...seen?.why ? { why: seen.why } : {}, ...seen?.near?.length ? { near: seen.near } : {} });
+      PACK_RUN_STALE_MS = 10 * 60 * 1e3;
+      RUN_PREFIX = "pack-runs/";
+      PackRunStore = class {
+        constructor(host) {
+          this.host = host;
+        }
+        async get(sceneId) {
+          try {
+            const raw = await this.host.kv.get(RUN_PREFIX + sceneId);
+            const run = raw ? JSON.parse(raw) : null;
+            if (!run || !Array.isArray(run.leads) || !Array.isArray(run.queries) || !Array.isArray(run.tried) || typeof run.touchedAt !== "number") return null;
+            if (run.check && typeof run.check.leftOut !== "object") return null;
+            return run;
+          } catch {
+            return null;
+          }
+        }
+        /** A run is going for this Scene: one a call worked on in the last `PACK_RUN_STALE_MS`. */
+        async active(sceneId, now) {
+          const run = await this.get(sceneId);
+          return run !== null && now - run.touchedAt < PACK_RUN_STALE_MS;
+        }
+        async put(sceneId, run) {
+          await this.host.kv.put(RUN_PREFIX + sceneId, JSON.stringify(run));
+        }
+        async delete(sceneId) {
+          await this.host.kv.delete(RUN_PREFIX + sceneId);
+        }
+      };
+    }
+  });
+
+  // src/catalogue/vr.ts
+  function isVrScene(item) {
+    const tags = item.fields?.tags;
+    return Array.isArray(tags) && tags.some((t) => typeof t === "string" && VR_TAGS.has(t));
+  }
+  var VR_TAGS;
+  var init_vr = __esm({
+    "src/catalogue/vr.ts"() {
+      "use strict";
+      VR_TAGS = /* @__PURE__ */ new Set(["Virtual Reality", "180\xB0", "190\xB0", "200\xB0", "220\xB0", "360\xB0", "Fisheye", "3D Available", "Augmented Reality"]);
+    }
+  });
+
+  // src/playback/resolve.ts
+  function failedReleases(request, held2 = []) {
+    const ids = request.client?.exclude;
+    if (!Array.isArray(ids)) return [];
+    const named3 = [];
+    for (const id of new Set(ids)) {
+      if (typeof id !== "string" || !id.startsWith("kind:")) continue;
+      const ref = id.slice("kind:".length).replace(/:file:[0-9a-f]{64}$/i, "");
+      if (/^[0-9a-f]{40}$/i.test(ref)) named3.push({ infoHash: ref.toLowerCase() });
+      else if (/^magnet:/i.test(ref)) named3.push({ magnet: ref });
+      else if (/^https?:\/\//i.test(ref)) named3.push({ nzbRef: ref });
+      else if (ref.startsWith(NZB_MIRROR)) named3.push({ nzbRef: ref.slice(NZB_MIRROR.length) });
+      else if (/^[0-9a-f]{64}$/i.test(ref)) {
+        const by = (c) => c.nzbRef ? c.nzbRef.trim() : c.torrentRef?.trim() ?? "";
+        const found2 = held2.find((c) => (c.nzbRef || c.torrentRef) && sha256Hex(by(c)) === ref.toLowerCase());
+        if (found2) named3.push(found2);
+      }
+    }
+    return named3;
+  }
+  function putAsideFailed(putAside, failed, held2, now) {
+    const count3 = (list) => {
+      const by = /* @__PURE__ */ new Map();
+      for (const c of list) by.set(releaseKey(c), (by.get(releaseKey(c)) ?? 0) + 1);
+      return by;
+    };
+    const named3 = count3(failed);
+    const mine = held2.filter((c) => named3.has(releaseKey(c)));
+    const heldCount = count3(mine);
+    let out = putAside;
+    for (const c of mine.filter(newlyFailed(putAside, now))) {
+      const key = releaseKey(c);
+      const unsure = heldCount.get(key) > named3.get(key) || putAside.hasOtherFileOf(c, now);
+      out = out.add(c, unsure ? "mayHaveFailed" : "failedToPlay", now);
+    }
+    for (const c of failed) if (!heldCount.has(releaseKey(c))) out = out.add(c, "failedNotHeld", now);
+    return out;
+  }
+  function withDebridAnswer(c, asked2) {
+    if (!asked2 || !c.infoHash) return c;
+    const { cached: _c, cachedBy: _by, downloadRefused: _r, ...rest } = c;
+    return {
+      ...rest,
+      cached: asked2.cached,
+      ...asked2.cachedBy !== void 0 ? { cachedBy: asked2.cachedBy } : {},
+      ...asked2.downloadRefused !== void 0 ? { downloadRefused: asked2.downloadRefused } : {}
+    };
+  }
+  function toSource(c, sceneSec) {
+    const name = c.file ? c.file.split(/[\\/]/).pop() : c.title ?? "";
+    const { file: _file, fileSize: _fileSize, insideArchive: _inside, ...candidate } = withoutState(c);
+    const release = { candidate };
+    if (c.infoHash) release.infoHash = c.infoHash;
+    else if (c.magnet) release.magnet = c.magnet;
+    else if (c.torrentRef) release.torrentRef = c.torrentRef;
+    if (c.nzbRef) release.nzbRef = c.nzbRef;
+    if (c.file && c.insideArchive) {
+      release.fileIndex = c.fileIndex;
+      release.fileHint = c.file;
+    } else if (c.file) {
+      release.file = c.file;
+      if (c.fileIndex !== void 0) release.fileIndex = c.fileIndex;
+    }
+    const size = c.file ? c.fileSize : c.size;
+    return {
+      id: sourceIdOf(c),
+      label: releaseDescription(c),
+      pattern: "release",
+      mime: /\.mkv\b|\bmkv\b/i.test(name) ? "video/x-matroska" : "video/mp4",
+      ...size ? { size } : {},
+      ...sceneSec && sceneSec > 0 ? { durationSec: sceneSec, durationToleranceSec: lengthTolerance(sceneSec) } : {},
+      release
+    };
+  }
+  function handOrder(record, now, cap = 0) {
+    const aside = (record.putAside ?? PutAside.none).at(now);
+    return inTiers(record.releases.filter((c) => !aside.has(c)), cap);
+  }
+  async function defaultRelease(host, sceneId, away, now = Date.now()) {
+    const record = await new ReleaseStore(host).get(sceneId).catch(() => null);
+    if (!record) return null;
+    const cap = away ? await ownerAwayCap(host).catch(() => 0) : 0;
+    return handOrder(record, now, cap)[0]?.release ?? null;
+  }
+  async function resolve(host, given2, now = Date.now()) {
+    if (!given2.item?.id) return { sources: [], reasons: ["No Scene in the request."] };
+    const request = isPictureSourceId(given2.source) ? given2 : await onSceneItIsNow(host, given2);
+    const item = request.item;
+    const reply = await answer(host, request, item, now);
+    return isVrScene(item) ? { ...reply, allowStereo: true } : reply;
+  }
+  async function answer(host, request, item, now) {
+    const store = new ReleaseStore(host);
+    let record = await store.get(item.id);
+    if (isPictureSourceId(request.source)) {
+      const picture2 = await localPicture(host, item.id);
+      return picture2 && picture2.id === request.source ? { sources: [picture2] } : { sources: [], reasons: [PICTURE_MISSING] };
+    }
+    if (!tokenOfSource(request.source)) {
+      const local2 = await localFileSources(host, item.id);
+      if (local2.length > 0) {
+        const chosen2 = request.source ? local2.filter((l) => l.id === request.source) : local2;
+        if (request.source) return chosen2.length > 0 ? { sources: chosen2 } : { sources: [], reasons: [CHOSEN_GONE] };
+        const releases = record ? sourcesOf(handOrder(record, now), sceneSeconds(item)) : [];
+        return { sources: [...local2, ...releases] };
+      }
+    }
+    if (isLocalSceneId(item.id)) return { sources: [], reasons: [LOCAL_FILE_MISSING] };
+    const cap = await awayCap(host, item.id, now).catch(() => 0);
+    const failedNamed = failedReleases(request, record?.releases ?? []);
+    const failed = failedNamed.map(releaseKey);
+    const whole3 = typeof request.partIndex !== "number" && !request.source;
+    const token2 = tokenOfSource(request.source);
+    const chosenAt = token2 && record ? record.releases.findIndex((c) => releaseToken(c) === token2) : -1;
+    const chosen = chosenAt >= 0 ? record.releases[chosenAt] : null;
+    const chosenFailed = chosen !== null && failed.includes(releaseKey(chosen));
+    if (chosen && !chosenFailed) return { sources: [toSource(chosen, sceneSeconds(item))] };
+    if (failed.length > 0) {
+      const gone = new Set(failed);
+      const putAsideOf = (latest) => putAsideFailed((latest?.putAside ?? PutAside.none).current(now), failedNamed, latest?.releases ?? [], now);
+      let rest = [];
+      const played = { cause: "play", scene: { item } };
+      const kept7 = record ? (await writeReleases(
+        host,
+        item.id,
+        played,
+        () => store.update(item.id, (latest) => {
+          const left = { releases: latest.releases.filter((c) => !gone.has(releaseKey(c))), putAside: putAsideOf(latest) };
+          rest = handOrder({ ...latest, ...left }, now, cap);
+          return rest.length > 0 ? { ...latest, ...left, servedAt: whole3 ? now : latest.servedAt } : null;
+        })
+      )).record : null;
+      if (kept7) {
+        if (chosenFailed) return { sources: [], reasons: [CHOSEN_FAILED] };
+        return { sources: sourcesOf(rest, sceneSeconds(item)) };
+      }
+      record = (await writeReleases(host, item.id, played, () => store.searched(item.id, (latest) => ({ releases: [], checkedAt: 0, putAside: putAsideOf(latest) })))).record;
+      if (chosenFailed) return { sources: [], reasons: [CHOSEN_FAILED] };
+    } else if (record && record.releases.length > 0 && !whole3) {
+      if (request.source) return { sources: [], reasons: [CHOSEN_GONE] };
+      return { sources: sourcesOf(handOrder(record, now, cap), sceneSeconds(item)) };
+    } else if (record && record.releases.length > 0) {
+      if (record.servedAt !== void 0 && now - record.servedAt < RESOLUTION_MEMORY_MS) {
+        const before = (record.putAside ?? PutAside.none).current(now);
+        const putAside = record.releases.filter(newlyFailed(before, now)).reduce((aside, c) => aside.add(c, "mayHaveFailed", now), before);
+        await writeReleases(host, item.id, { cause: "play", scene: { item } }, () => store.searched(item.id, { releases: [], checkedAt: 0, putAside, hintedAt: now }));
+        return { pending: true, retryInMs: 1e3, job: PREPARE_JOB };
+      }
+      const lastAsked = Math.max(record.cacheCheckedAt ?? 0, record.servedAt ?? 0, record.checkedAt);
+      if (now - lastAsked >= REVISIT_CHECK_MS && record.releases.some((c) => c.infoHash)) {
+        const asked2 = record.releases.map((c) => ({ ...c }));
+        if (await refreshCached(host, asked2)) {
+          const answer4 = new Map(asked2.map((c) => [releaseKey(c), c]));
+          const revisited = await writeReleases(
+            host,
+            item.id,
+            { cause: "play", scene: { item } },
+            () => store.update(item.id, (latest) => ({ ...latest, releases: rank(latest.releases.map((c) => withDebridAnswer(c, answer4.get(releaseKey(c))))), cacheCheckedAt: now }))
+          );
+          record = revisited.record ?? record;
+        }
+      }
+      const order2 = handOrder(record, now, cap);
+      if (order2.length > 0) {
+        await store.update(item.id, (latest) => ({ ...latest, servedAt: now }));
+        if (order2.every((t) => handTier(t.release) === 3)) return { sources: sourcesOf(order2, sceneSeconds(item)), pending: true, retryInMs: 1e3, job: PREPARE_JOB };
+        return { sources: sourcesOf(order2, sceneSeconds(item)) };
+      }
+      return { pending: true, retryInMs: 1e3, job: PREPARE_JOB };
+    }
+    if (await new PackRunStore(host).active(item.id, now)) return { pending: true, retryInMs: 1e3, job: PREPARE_JOB };
+    const hinted = await fromHint(host, item, record, now, whole3);
+    if (hinted) return hinted;
+    if (record && record.checkedAt > 0 && record.searchedAt !== void 0) {
+      const ttl = record.failed ? SEARCH_FAILED_TTL_MS : NOTHING_FOUND_TTL_MS;
+      const left = record.searchedAt + ttl - now;
+      if (left > 0) {
+        const again = `Try again in ${span(Math.ceil(left / 6e4) * 6e4)}.`;
+        return { sources: [], reasons: [record.failed ? `The indexers could not be searched. ${again}` : `Nothing to play for this Scene yet: no matching Release that plays was found. ${again}`] };
+      }
+    }
+    return { pending: true, retryInMs: 1e3, job: PREPARE_JOB };
+  }
+  async function fromHint(host, item, record, now, whole3) {
+    if (sourceOfId(item.id) !== "stashdb") return null;
+    const base2 = await tpbAddonBase(host);
+    if (!base2) return null;
+    if (record?.hintedAt !== void 0 && now - record.hintedAt < HINT_RECHECK_MS) return null;
+    const store = new ReleaseStore(host);
+    const aside = (record?.putAside ?? PutAside.none).at(now);
+    const hint = await tpbHints(host, base2, item.id, factsFromItem(item));
+    const fresh2 = hint.releases.filter((c) => !aside.has(c));
+    const matched = hint.releases.flatMap((c) => c.title ? [c.title] : []);
+    const hintNames = [.../* @__PURE__ */ new Set([...matched, ...hint.names, ...record?.hintNames ?? []])];
+    if (fresh2.length === 0) {
+      await store.update(item.id, (latest) => ({ ...latest, hintedAt: now, hintNames }));
+      return null;
+    }
+    await markCached(host, fresh2);
+    const ready = fresh2.filter((c) => c.cached);
+    if (ready.length === 0) {
+      await store.update(item.id, (latest) => ({ ...latest, hintedAt: now, hintNames, hintReleases: fresh2 }));
+      return null;
+    }
+    const releases = rank(ready);
+    const waiting2 = fresh2.filter((c) => !c.cached);
+    const hintReleases = [...waiting2, ...(record?.hintReleases ?? []).filter((c) => !waiting2.some((w) => releaseKey(w) === releaseKey(c)))];
+    await writeReleases(
+      host,
+      item.id,
+      { cause: "hint", scene: { item } },
+      () => store.searched(item.id, (latest) => ({
+        releases,
+        checkedAt: latest?.checkedAt ?? 0,
+        searchedAt: latest?.searchedAt,
+        servedAt: whole3 ? now : latest?.servedAt,
+        hintedAt: now,
+        hintNames,
+        hintReleases
+      }))
+    );
+    const cap = await awayCap(host, item.id, now).catch(() => 0);
+    return { sources: capFirst(releases, cap).map((c) => toSource(c, sceneSeconds(item))) };
+  }
+  var PREPARE_JOB, RESOLUTION_MEMORY_MS, REVISIT_CHECK_MS, NOTHING_FOUND_TTL_MS, SEARCH_FAILED_TTL_MS, HINT_RECHECK_MS, CHOSEN_FAILED, CHOSEN_GONE, LOCAL_FILE_MISSING, PICTURE_MISSING, NZB_MIRROR, putAsideWhenFailed, newlyFailed, lengthTolerance, sourcesOf;
+  var init_resolve = __esm({
+    "src/playback/resolve.ts"() {
+      "use strict";
+      init_now_of();
+      init_away();
+      init_scene_id();
+      init_tpb();
+      init_choice();
+      init_prepare();
+      init_availability();
+      init_put_aside();
+      init_search();
+      init_readiness();
+      init_vr();
+      init_sha256();
+      init_store2();
+      init_sources2();
+      init_pictures();
+      init_numbers();
+      init_prepare();
+      PREPARE_JOB = "/ether/job/prepare";
+      RESOLUTION_MEMORY_MS = 15 * 60 * 1e3;
+      REVISIT_CHECK_MS = 24 * 60 * 60 * 1e3;
+      NOTHING_FOUND_TTL_MS = 60 * 60 * 1e3;
+      SEARCH_FAILED_TTL_MS = 2 * 60 * 1e3;
+      HINT_RECHECK_MS = 60 * 60 * 1e3;
+      CHOSEN_FAILED = "The chosen release failed to play. Choose another, or Direct.";
+      CHOSEN_GONE = "The chosen release is no longer offered. Choose another, or Direct.";
+      LOCAL_FILE_MISSING = "This Scene's file is not in your folders just now.";
+      PICTURE_MISSING = "This Scene's picture is not in your folders just now.";
+      NZB_MIRROR = "ether-nzb:";
+      putAsideWhenFailed = (c) => handTier(c) !== 3;
+      newlyFailed = (aside, now) => (c) => putAsideWhenFailed(c) && !aside.hasForAWhile(c, now);
+      lengthTolerance = (sceneSec) => Math.max(30, Math.round(sceneSec * 0.02));
+      sourcesOf = (order2, sceneSec) => order2.map(({ release, tier }) => ({ ...toSource(release, sceneSec), tier }));
     }
   });
 
@@ -24961,7 +24453,7 @@ Answer with the JSON object only.` }
     "tag-renames",
     "studio-renames"
   ];
-  async function writeState2(host, state) {
+  async function writeState(host, state) {
     await putMakingRoom(host.kv, STATE_KEY, JSON.stringify(state));
   }
   var askForImport = async (host) => host.kv.put(IMPORT_ASKED_KEY, "yes");
@@ -25149,7 +24641,7 @@ Answer with the JSON object only.` }
   }
   async function finishAndSave(host, state, run, now) {
     const step2 = finish2(state, run, now);
-    await writeState2(host, state);
+    await writeState(host, state);
     if (run.indexSince !== void 0) await noteIndexFollowed(host, run.indexSince, run.startedAt);
     await forgetAskedSync(host);
     if (isFullRun(run)) await noteSetup(host, "importFinished");
@@ -25198,13 +24690,13 @@ Answer with the JSON object only.` }
       run.cursor = cursor;
       if ((caught.failure === "unreachable" || caught.failure === "bad_response") && run.retries < MAX_RETRIES) {
         run.retries += 1;
-        await writeState2(host, state);
+        await writeState(host, state);
         const wait = Math.min(3e5, 15e3 * 2 ** (run.retries - 1));
         const what = caught.failure === "unreachable" ? "StashDB unreachable" : "StashDB answered badly";
         return { progress: `${what}; trying again in ${Math.round(wait / 1e3)} s (${caught.message})`, continueInMs: wait };
       }
       run.retries = 0;
-      await writeState2(host, state);
+      await writeState(host, state);
       await publishStatus(host, "error", state.lastFinished);
       const why = caught.failure === "key_rejected" ? `StashDB rejected the API key; check it on ${KEY_PLACE}.` : `Stopped: ${caught.message}. The next scheduled sync carries on from here.`;
       return { progress: why, done: true };
@@ -25231,13 +24723,13 @@ Answer with the JSON object only.` }
       const again = { ...before, cursor, retries: before.retries + 1, ...batch !== void 0 ? { batch } : {}, ...timedOut ? { batchCap: batch } : {} };
       state.run = again;
       state.lastError = { failure: "ether", message, at: now(), since: failingSince };
-      await writeState2(host, state);
+      await writeState(host, state);
       if (again.retries <= MAX_RETRIES) {
         const wait = Math.min(3e5, 15e3 * 2 ** (again.retries - 1));
         return { progress: `Ether refused a write; trying again in ${Math.round(wait / 1e3)} s (${message})`, continueInMs: wait };
       }
       again.retries = 0;
-      await writeState2(host, state);
+      await writeState(host, state);
       await publishStatus(host, "error", state.lastFinished);
       return { progress: `Stopped: Ether refused a write (${message}). The next scheduled sync carries on from here.`, done: true };
     }
@@ -25267,7 +24759,7 @@ Answer with the JSON object only.` }
     if (run.tasks.length === 0) {
       return finishAndSave(host, state, run, now());
     }
-    await writeState2(host, state);
+    await writeState(host, state);
     return { progress: describe(run), continueInMs: REQUEST_GAP_MS3 };
   }
   function lastCallTiming({ run }) {
@@ -26143,7 +25635,7 @@ Answer with the JSON object only.` }
 
   // src/local/auto-fill.ts
   init_understand();
-  init_feed();
+  init_feed_scenes();
   init_identify();
   init_studio_word();
   var LOOKUP_TIMEOUT_MS = 1e4;
@@ -26654,7 +26146,7 @@ Answer with the JSON object only.` }
   var LOCAL_SCAN_MINUTES = 60;
   var SHORTEST_MINUTES = 15;
   var STATE_KEY3 = "local/scan";
-  var CALL_BUDGET_MS2 = 4e3;
+  var CALL_BUDGET_MS = 4e3;
   var MAX_DEPTH = 12;
   var STALLED_MS = 10 * 6e4;
   var RELOOK_DAYS = 7;
@@ -26674,11 +26166,11 @@ Answer with the JSON object only.` }
     return { count: files2.length, files: files2.slice(0, UNREADABLE_LISTED) };
   }
   var emptyCounts = () => ({ listed: 0, changed: 0, setAside: 0, identified: 0, unmatched: 0, retry: 0 });
-  var states2 = kvRecords((v) => v.v === 2, () => ({ v: 2 }));
-  var readScanState = (host) => states2.read(host.kv, STATE_KEY3);
+  var states = kvRecords((v) => v.v === 2, () => ({ v: 2 }));
+  var readScanState = (host) => states.read(host.kv, STATE_KEY3);
   var scanStateForPage = (host) => readScanState(host).catch(() => ({ v: 2 }));
   var writeScanState = (host, s) => host.kv.put(STATE_KEY3, JSON.stringify(s));
-  var writeState3 = writeScanState;
+  var writeState2 = writeScanState;
   async function scanMinutes(host) {
     let raw;
     try {
@@ -26714,7 +26206,7 @@ Answer with the JSON object only.` }
   async function askForScan(host) {
     if (!await scannable(host)) return false;
     const s = await readScanState(host);
-    if (!s.asked) await writeState3(host, { ...s, asked: true });
+    if (!s.asked) await writeState2(host, { ...s, asked: true });
     return true;
   }
   var LOCAL_SCAN_TASK_ID = "local-scan";
@@ -26796,7 +26288,7 @@ Answer with the JSON object only.` }
     for (const d of known2.dirsIn(root, path)) if (!seen.has(d)) for (const p of known2.filesUnder(root, d)) run.unlisted.push({ root, path: p });
   }
   var filesWaiting = (run) => run.queue.length + (run.queueParked?.entries ?? 0);
-  function sentenceOf3(c) {
+  function sentenceOf2(c) {
     const removed = c.removed ?? 0;
     return countsSentence([
       [c.changed, plural(c.changed, "new or changed file", "new or changed files")],
@@ -26832,13 +26324,13 @@ Answer with the JSON object only.` }
     const run = s.run;
     run.lastCallAt = started;
     const pause2 = async (progress, continueInMs, refused4) => {
-      await writeState3(host, s);
+      await writeState2(host, s);
       return { done: false, progress, continueInMs, ...refused4 ? { refused: refused4 } : {} };
     };
     if (run.folders.length > 0) {
       const known2 = new Known(await store.all());
       let listed2 = 0;
-      while (run.folders.length > 0 && (listed2 === 0 || clock() - started < CALL_BUDGET_MS2)) {
+      while (run.folders.length > 0 && (listed2 === 0 || clock() - started < CALL_BUDGET_MS)) {
         listed2++;
         const files2 = [];
         await listFolder(host, run.folders.shift(), known2, run, files2);
@@ -26873,12 +26365,12 @@ Answer with the JSON object only.` }
     const sources = await installSources(host, { stashdb: db });
     const source = sources.stashdb;
     if (!run.settled) {
-      const verdict = await settle2(host, s, run, store, sources, started, () => clock() - started < CALL_BUDGET_MS2);
+      const verdict = await settle2(host, s, run, store, sources, started, () => clock() - started < CALL_BUDGET_MS);
       if (verdict) {
         if ("done" in verdict) return verdict;
         return pause2("Looking for moved files.", verdict.wait);
       }
-      await writeState3(host, s);
+      await writeState2(host, s);
     }
     const filters = await readFilters(host);
     const performers = /* @__PURE__ */ new Map();
@@ -26903,7 +26395,7 @@ Answer with the JSON object only.` }
       const { front, parked } = await park(host.kv, "files", run.queue);
       run.queue = front;
       run.queueParked = parked;
-      await writeState3(host, s);
+      await writeState2(host, s);
     }
     const nextFiles = async () => {
       while (run.queue.length === 0 && run.queueParked) {
@@ -26911,12 +26403,12 @@ Answer with the JSON object only.` }
         run.queue = front;
         if (parked) run.queueParked = parked;
         else delete run.queueParked;
-        await writeState3(host, s);
+        await writeState2(host, s);
       }
     };
     await nextFiles();
     let claimed = 0;
-    while (run.queue.length > 0 && (claimed === 0 || clock() - started < CALL_BUDGET_MS2)) {
+    while (run.queue.length > 0 && (claimed === 0 || clock() - started < CALL_BUDGET_MS)) {
       claimed++;
       const claim = await claimFile(ctx, run.queue[0]);
       if (claim === "again") continue;
@@ -26940,7 +26432,7 @@ Answer with the JSON object only.` }
         }
       }
       let relooked = 0;
-      while (run.relook && (relooked === 0 || clock() - started < CALL_BUDGET_MS2)) {
+      while (run.relook && (relooked === 0 || clock() - started < CALL_BUDGET_MS)) {
         relooked++;
         const ids = run.relook.slice(0, FINGERPRINT_FILES_PER_CALL);
         if (ids.length === 0) {
@@ -26976,10 +26468,10 @@ Answer with the JSON object only.` }
         const { front, parked } = await park(host.kv, "relook", run.relookOnThePornDB);
         run.relookOnThePornDB = front;
         run.relookParked = parked;
-        await writeState3(host, s);
+        await writeState2(host, s);
       }
       let relookedTpdb = 0;
-      while (!run.relook && run.relookOnThePornDB && (relookedTpdb === 0 || clock() - started < CALL_BUDGET_MS2)) {
+      while (!run.relook && run.relookOnThePornDB && (relookedTpdb === 0 || clock() - started < CALL_BUDGET_MS)) {
         relookedTpdb++;
         const [id] = run.relookOnThePornDB;
         if (id === void 0 && run.relookParked) {
@@ -26987,7 +26479,7 @@ Answer with the JSON object only.` }
           run.relookOnThePornDB = front;
           if (parked) run.relookParked = parked;
           else delete run.relookParked;
-          await writeState3(host, s);
+          await writeState2(host, s);
           continue;
         }
         if (id === void 0) {
@@ -27020,7 +26512,7 @@ Answer with the JSON object only.` }
         return pause2("Looking Local Scenes up again.", 0);
       }
     }
-    const framing = await takeFrames(host, () => clock() - started < CALL_BUDGET_MS2, (file) => writeLocalScene(host, file), {
+    const framing = await takeFrames(host, () => clock() - started < CALL_BUDGET_MS, (file) => writeLocalScene(host, file), {
       after: run.framesAfter,
       onCursor: (id) => {
         run.framesAfter = id;
@@ -27030,10 +26522,10 @@ Answer with the JSON object only.` }
       return pause2("Taking pictures from videos.", framing.wait);
     }
     delete run.framesAfter;
-    if (await reshape(host, store, run, !s.last, () => clock() - started < CALL_BUDGET_MS2)) {
+    if (await reshape(host, store, run, !s.last, () => clock() - started < CALL_BUDGET_MS)) {
       return pause2("Writing Local Scenes again.", 0);
     }
-    if (source && await splitEarlierParts({ host, store, detailsStore, record, counts: run.counts }, source, run, () => clock() - started < CALL_BUDGET_MS2)) {
+    if (source && await splitEarlierParts({ host, store, detailsStore, record, counts: run.counts }, source, run, () => clock() - started < CALL_BUDGET_MS)) {
       return pause2("Splitting numbered parts into Local Scenes.", 0);
     }
     const unreadSizes = new Set(run.unread ?? []);
@@ -27059,8 +26551,8 @@ Answer with the JSON object only.` }
     const last = { ...run.counts, startedAt: run.startedAt, at: clock() };
     const next2 = { ...s, last, missing, unreadable: noteUnreadable(after), ...run.counts.writing ? { settleAt: clock() + SETTLE_RESCAN_MS } : {} };
     delete next2.run;
-    await writeState3(host, next2);
-    return endJobRun(host, "Local scan", sentenceOf3(last), progressOf2(last, false));
+    await writeState2(host, next2);
+    return endJobRun(host, "Local scan", sentenceOf2(last), progressOf2(last, false));
   }
   var phashToRetry = (r) => r.state === "unmatched" && !!r.md5 && !!r.sceneId && isLocalSceneId(r.sceneId) && (r.probe?.durationSec ?? 0) > 0 && r.fingerprints?.phash === null;
   var relookable = (r) => r.state === "unmatched" && fingerprintQuery(r.fingerprints ?? {}).length > 0;
@@ -27119,7 +26611,7 @@ Answer with the JSON object only.` }
     const next2 = { ...s, last };
     delete next2.run;
     if (why.held) next2.held = why.held;
-    await writeState3(host, next2);
+    await writeState2(host, next2);
     const progress = why.warning ? `Changed nothing: ${warningText(why.warning)}.` : `Changed nothing: held back until you confirm the loss (${why.held.reasons.join("; ")}).`;
     return { done: true, progress };
   }
@@ -27259,7 +26751,508 @@ Answer with the JSON object only.` }
 
   // src/playback/pack-checks.ts
   init_facts();
-  init_feed();
+
+  // src/playback/feed.ts
+  init_actions();
+  init_job_reply();
+  init_filters();
+  init_source_asked();
+  init_item();
+  init_kv_records();
+  init_key();
+  init_facts();
+  init_client();
+  init_scene_id();
+  init_sources();
+  init_upcoming();
+  init_write_scenes();
+
+  // src/hints/catalogues.ts
+  init_http_many();
+  init_tpb();
+  init_providers();
+  var CATALOGUE_TIMEOUT_MS = 5e3;
+  var STREAMS_PER_POLL = 24;
+  var TPB_PAGE = 20;
+  var HASH = /^[0-9a-f]{40}$/i;
+  function metasOf(f) {
+    if (!f?.response || f.response.status !== 200) return null;
+    try {
+      const parsed = parseAddonJson(f.response.body);
+      return Array.isArray(parsed.metas) ? parsed.metas : [];
+    } catch {
+      return null;
+    }
+  }
+  function streamsOf(f) {
+    if (!f?.response || f.response.status !== 200) return null;
+    try {
+      const parsed = parseAddonJson(f.response.body);
+      return Array.isArray(parsed.streams) ? parsed.streams : [];
+    } catch {
+      return null;
+    }
+  }
+  var whyFailed = (f) => f?.error ? errorMessage(f.error) : f?.response ? `HTTP ${f.response.status}` : "no answer";
+  var B642 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  function fromBase64(s) {
+    let bytes = "";
+    let acc = 0;
+    let bits = 0;
+    for (const c of s) {
+      const v = c === "+" || c === "-" ? 62 : c === "/" || c === "_" ? 63 : B642.indexOf(c);
+      if (v < 0) continue;
+      acc = (acc << 6 | v) & 16777215;
+      bits += 6;
+      if (bits >= 8) {
+        bits -= 8;
+        bytes += "%" + (acc >> bits & 255).toString(16).padStart(2, "0");
+      }
+    }
+    try {
+      return decodeURIComponent(bytes);
+    } catch {
+      return bytes.replace(/%([0-9a-f]{2})/g, (_w, h) => String.fromCharCode(Number.parseInt(h, 16)));
+    }
+  }
+  function jstrmRelease(id) {
+    if (!id.startsWith("jstrm:")) return null;
+    try {
+      const o = JSON.parse(fromBase64(id.slice("jstrm:".length)));
+      if (typeof o.h !== "string" || !HASH.test(o.h) || typeof o.t !== "string" || !o.t.trim()) return null;
+      return { infoHash: o.h.toLowerCase(), title: o.t.trim(), indexer: PROVIDERS.tpb.label };
+    } catch {
+      return null;
+    }
+  }
+  var slugName = (slug) => slug.replace(/[-_.]+/g, " ").trim();
+  function releaseLine(stream) {
+    const texts = [stream.title, stream.description, stream.behaviorHints?.filename].filter((t) => typeof t === "string");
+    const lines = texts.flatMap((t) => t.split(/\r?\n/)).map((l) => l.trim()).filter(Boolean);
+    return lines.find((l) => /(?:^|[ ._-])\d{2}[ ._-]\d{2}[ ._-]\d{2}(?:[ ._-]|$)/.test(l)) ?? null;
+  }
+  var get = (url) => ({ url, headers: { Accept: "application/json" }, timeoutMs: CATALOGUE_TIMEOUT_MS });
+  async function pollHintCatalogues(host, now, seen, tpbSkip = 0) {
+    const out = { candidates: [], stashIds: [], seen: [], tpbSkip, errors: [] };
+    const ready = new Set((await readyProviders(host, now)).map((p) => p.id));
+    if (ready.size === 0) return out;
+    const fresh2 = (key) => !seen.has(key) && !out.seen.includes(key);
+    const pages = [];
+    const tpb = PROVIDERS.tpb.base;
+    if (ready.has("tpb")) {
+      pages.push({ provider: "tpb", name: "stashdb", request: get(`${tpb}/catalog/Porn/stashdb_cat.json`) });
+      if (tpbSkip > 0) pages.push({ provider: "tpb", name: "stashdb-deep", request: get(`${tpb}/catalog/Porn/stashdb_cat/skip=${tpbSkip}.json`) });
+      pages.push({ provider: "tpb", name: "recent", request: get(`${tpb}/catalog/Porn/xxx_recent.json`) });
+      pages.push({ provider: "tpb", name: "recent", request: get(`${tpb}/catalog/Porn/xxx_fhd_recent.json`) });
+    }
+    if (ready.has("porntube")) pages.push({ provider: "porntube", name: "new", request: get(`${PROVIDERS.porntube.base}/catalog/movie/tpdb_catalog.json`) });
+    if (ready.has("asa")) pages.push({ provider: "asa", name: "recent", request: get(`${PROVIDERS.asa.base}/catalog/porn/recent.json`) });
+    const answers = await fetchAll(host.http, pages.map((p) => p.request));
+    const worked = /* @__PURE__ */ new Map();
+    const why = /* @__PURE__ */ new Map();
+    const toStream = [];
+    pages.forEach((page, i) => {
+      const metas = metasOf(answers[i]);
+      if (metas === null) {
+        if (!worked.get(page.provider)) why.set(page.provider, whyFailed(answers[i]));
+        return;
+      }
+      worked.set(page.provider, true);
+      if (page.name === "stashdb" || page.name === "stashdb-deep") {
+        if (page.name === "stashdb-deep") out.tpbSkip = metas.length === 0 ? 0 : tpbSkip + TPB_PAGE;
+        for (const m of metas) {
+          const id = typeof m.id === "string" && m.id.startsWith("stash:") ? m.id.slice("stash:".length) : null;
+          if (!id || !fresh2(`tpb:stash:${id}`)) continue;
+          out.seen.push(`tpb:stash:${id}`);
+          out.stashIds.push(id);
+        }
+      } else if (page.provider === "tpb") {
+        for (const m of metas) {
+          const c = typeof m.id === "string" ? jstrmRelease(m.id) : null;
+          if (!c || !fresh2(`tpb:${c.infoHash}`)) continue;
+          out.seen.push(`tpb:${c.infoHash}`);
+          out.candidates.push(c);
+        }
+      } else {
+        const prefix = page.provider === "porntube" ? "porndb:" : "pornrips:";
+        for (const m of metas) {
+          if (typeof m.id !== "string" || !m.id.startsWith(prefix) || !fresh2(`${page.provider}:${m.id}`)) continue;
+          if (toStream.filter((t) => t.provider === page.provider).length >= STREAMS_PER_POLL) break;
+          toStream.push({ provider: page.provider, id: m.id });
+        }
+      }
+    });
+    if (worked.get("tpb") && tpbSkip === 0) out.tpbSkip = TPB_PAGE;
+    const streams = await fetchAll(
+      host.http,
+      toStream.map((t) => get(`${PROVIDERS[t.provider].base}/stream/movie/${encodeURIComponent(t.id)}.json`))
+    );
+    toStream.forEach((t, i) => {
+      const list = streamsOf(streams[i]);
+      if (list === null) {
+        if (!worked.get(t.provider)) why.set(t.provider, whyFailed(streams[i]));
+        return;
+      }
+      out.seen.push(`${t.provider}:${t.id}`);
+      for (const s of list) {
+        if (typeof s.infoHash !== "string" || !HASH.test(s.infoHash)) continue;
+        const title = t.provider === "asa" ? slugName(t.id.slice("pornrips:".length)) : releaseLine(s);
+        if (!title) continue;
+        const size = Number(s.behaviorHints?.videoSize);
+        const digits = t.provider === "porntube" ? t.id.slice("porndb:".length) : "";
+        const tpdbNumber = /^[0-9]{1,15}$/.test(digits) ? Number(digits) : 0;
+        out.candidates.push({
+          ...tpdbNumber > 0 ? { tpdbNumber } : {},
+          infoHash: s.infoHash.toLowerCase(),
+          title,
+          indexer: PROVIDERS[t.provider].label,
+          ...Number.isFinite(size) && size > 0 ? { size } : {}
+        });
+        if (t.provider === "asa") break;
+      }
+    });
+    for (const id of ready) {
+      const ok = worked.get(id) === true;
+      await noteOutcome(host, id, ok, now, ok ? void 0 : why.get(id));
+      if (!ok) out.errors.push(`${PROVIDERS[id].label}: ${why.get(id) ?? "no answer"}`);
+    }
+    return out;
+  }
+
+  // src/playback/feed.ts
+  init_tpb();
+  init_verdict();
+  init_indexers();
+  init_held_item();
+  init_availability();
+  init_feed_scenes();
+  init_prepared();
+  init_put_aside();
+  init_search();
+  init_readiness();
+  init_store2();
+  init_usenet();
+  init_setup();
+  init_refusals();
+  init_seen();
+  init_keep();
+  init_key_removed();
+  init_key2();
+  init_jav_movies();
+  init_source2();
+  var FEED_STATE_KEY = "feed/state";
+  var FEED_EVERY_MS = 30 * 60 * 1e3;
+  var FEED_RETRY_MS = 5 * 60 * 1e3;
+  var MAX_SEEN = 3e3;
+  var MAX_HINT_SEEN = 6e3;
+  var MAX_STASH_IDS = 500;
+  var MAX_QUEUE = 300;
+  var MAX_PER_CALL = 8;
+  var CALL_BUDGET_MS2 = 4e3;
+  var LATER_MS = 90 * 60 * 1e3;
+  var MAX_BAD_ANSWERS = 3;
+  var GIVE_UP_AFTER_MS = 24 * 60 * 60 * 1e3;
+  var LATER_RETRY_MS = 60 * 60 * 1e3;
+  var retryAt = (q) => q.progress?.retryAt ?? 0;
+  var retryWait = (badAnswers) => badAnswers <= 1 ? FEED_RETRY_MS : LATER_RETRY_MS;
+  var emptyRun = () => ({ read: 0, fresh: 0, named: 0, matched: 0, stored: 0, ready: 0, hints: 0 });
+  var states2 = kvRecords((s) => s.v === 1 && Array.isArray(s.seen) && Array.isArray(s.queue), () => ({ v: 1, seen: [], queue: [] }));
+  var readFeedState = (host) => states2.read(host.kv, FEED_STATE_KEY);
+  var writeState3 = (host, s) => host.kv.put(FEED_STATE_KEY, JSON.stringify(s));
+  var feedReadable = async (host) => !!host.sources && !!host.kinds && (await readApiKey(host) !== null || await readThePornDBKey(host) !== null);
+  async function feedWanted(host, now = Date.now()) {
+    if (!await feedReadable(host)) return false;
+    const s = await readFeedState(host);
+    const due = dueAt(s);
+    return due === null || now >= due || s.queue.length > 0 || (s.stashIds?.length ?? 0) > 0;
+  }
+  var full = (s) => s.queue.length + (s.putBack?.length ?? 0) >= MAX_QUEUE;
+  var readDueAt = (s) => full(s) ? Infinity : s.polledAt === void 0 ? null : s.polledAt + FEED_EVERY_MS - 6e4;
+  function dueAt(s) {
+    const read6 = readDueAt(s);
+    return read6 === null ? null : Math.min(read6, ...(s.putBack ?? []).map(retryAt));
+  }
+  async function feedDueAt(host) {
+    if (!await feedReadable(host)) return null;
+    return dueAt(await readFeedState(host));
+  }
+  async function runFeedNow(host) {
+    if (!await feedReadable(host)) return false;
+    const s = await readFeedState(host);
+    if (s.polledAt !== void 0) {
+      delete s.polledAt;
+      await writeState3(host, s);
+    }
+    return true;
+  }
+  async function feedStep(host, now = Date.now(), clock = Date.now, stashdb) {
+    let started = clock();
+    const s = await readFeedState(host);
+    const apiKey = stashdb ? null : await readApiKey(host);
+    const db = stashdb ?? (apiKey ? stashdbFor(host, apiKey) : null);
+    const tpdbKey = await readThePornDBKey(host);
+    const tpdb = tpdbKey && !await stashDbKeyRemoved(host) ? notingAnswers(thePornDBFor(host, tpdbKey), s) : null;
+    const sources = catalogueSources({ stashdb: db, theporndb: tpdb, ids: kvIds(host.kv) });
+    const javList = tpdb && (await listsKept(host)).includes("jav") ? thePornDBSourceFor(host, tpdb, { list: "jav" }) : null;
+    const named3 = (title, maxAgeDays) => !!sceneName(title, now, maxAgeDays) || javList !== null && releaseProductCodes(title).length > 0;
+    const run = s.run ??= emptyRun();
+    takeRetriesDue(s, now);
+    if (s.queue.length === 0 && (s.stashIds?.length ?? 0) === 0 && now >= (readDueAt(s) ?? now)) {
+      s.polledAt = now;
+      s.errors = [];
+      let answer4 = null;
+      try {
+        answer4 = await host.sources.resolve(await withSkipped(host, { kind: "indexer_search", query: "", category: "adult" }));
+        await noteIndexerAnswer(host, answer4);
+        if (noIndexerAnswered(answer4)) {
+          s.errors.push(`Indexers: ${NO_INDEXER_ANSWERED}`);
+          s.polledAt = now - FEED_EVERY_MS + FEED_RETRY_MS;
+        }
+      } catch (caught) {
+        s.errors.push(`Indexers: ${errorMessage(caught)}`);
+      }
+      const seen = new Set(s.seen);
+      for (const c of answer4 ? candidatesOf(answer4) : []) {
+        run.read++;
+        const key = releaseKey(c);
+        if (!key || !c.title || seen.has(key)) continue;
+        seen.add(key);
+        s.seen.push(key);
+        run.fresh++;
+        if (!named3(c.title)) continue;
+        run.named++;
+        if (!full(s)) s.queue.push(c);
+      }
+      if (s.seen.length > MAX_SEEN) s.seen = s.seen.slice(-MAX_SEEN);
+      const hints = await pollHintCatalogues(host, now, new Set(s.hintSeen ?? []), s.tpbSkip ?? 0);
+      s.hintSeen = [...s.hintSeen ?? [], ...hints.seen].slice(-MAX_HINT_SEEN);
+      s.tpbSkip = hints.tpbSkip;
+      s.errors.push(...hints.errors);
+      run.hints = (run.hints ?? 0) + hints.candidates.length + hints.stashIds.length;
+      for (const c of hints.candidates) {
+        if (!named3(c.title ?? "", Infinity)) continue;
+        run.named++;
+        if (!full(s)) s.queue.push(c);
+      }
+      if (sources.stashdb) s.stashIds = [...s.stashIds ?? [], ...hints.stashIds].slice(0, MAX_STASH_IDS);
+    }
+    const store = new ReleaseStore(host);
+    const ids = new Map(Object.entries(s.performerIds ?? {}));
+    let looked = 0;
+    const indexed = !sources.stashdb || await indexHasAllOf(host, "stashdb") && (stashdb !== void 0 || await sourceAsked(host, "stashdb"));
+    const filters = await readFilters(host);
+    const found2 = indexed && clock() - started < CALL_BUDGET_MS2 ? await askIndex(host, s.queue, { stashdb: sources.stashdb, theporndb: (s.bad?.until ?? 0) <= now ? sources.theporndb : null }, now, stashdb) : /* @__PURE__ */ new Map();
+    if (found2.size > 0) started = clock();
+    if (found2.size > 0) s.queue = [...found2.keys(), ...s.queue.filter((q) => !found2.has(q))];
+    const isNext = (q) => found2.has(q) || looked < MAX_PER_CALL && (!indexed || q.progress?.indexAsked === true);
+    const checks = { spent: false };
+    let wait = null;
+    while (sources.list.some((source) => source.scenesOn) && s.queue.length > 0 && isNext(s.queue[0]) && clock() - started < CALL_BUDGET_MS2) {
+      const queued = s.queue.shift();
+      const { tpdbNumber: _number, progress: _progress, ...c } = queued;
+      const progress = progressOf(queued);
+      const inIndex = found2.get(queued);
+      const toAsk2 = inIndex ? [inIndex.source] : sources.list.filter((source) => !(source.name === "stashdb" ? progress.notOnStashDB : progress.again));
+      const lookLater = () => {
+        if (indexed && progress.notOnStashDB && !progress.again && !toAsk2.some((source) => source.name === "stashdb") && sceneName(c.title ?? "", now, Infinity)) (s.later ??= []).push({ ...c, progress: { again: true, retryAt: now + LATER_MS } });
+      };
+      if (!inIndex && toAsk2.length > 0) looked++;
+      let scene = null;
+      let kept7 = null;
+      let byReleaseOnly = false;
+      let askingThePornDB = false;
+      let waits2 = false;
+      try {
+        for (const source of toAsk2) {
+          if (!inIndex && source.name === "theporndb" && (s.bad?.until ?? 0) > now) {
+            (s.putBack ??= []).push({ ...queued, progress: { ...progress, indexAsked: void 0, retryAt: s.bad.until } });
+            waits2 = true;
+            break;
+          }
+          askingThePornDB = !inIndex && source.name === "theporndb";
+          scene = inIndex?.scene ?? await sceneOfQueued(source, queued, now, ids, javList);
+          askingThePornDB = false;
+          if (scene) {
+            if (source.name === "stashdb") byReleaseOnly = !await heldSceneItem(host, scene.id);
+            if (source.name === "theporndb") {
+              byReleaseOnly = await readCreatorSites(host) === "lookups" && (await creatorSiteLeftOut(host, [scene], { recentDaysWalk: true, choice: "lookups" }))(scene);
+              if (!byReleaseOnly) {
+                kept7 = await keepThePornDBScenes(host, [scene], now, { newScenes: true });
+                await noteLookedUp(host, kept7.written.map((i) => i.id), now);
+              }
+            }
+            break;
+          }
+          if (source.name === "stashdb") progress.notOnStashDB = true;
+        }
+      } catch (caught) {
+        const paced2 = thePornDBWaiting(caught);
+        if (!paced2 && askingThePornDB && !thePornDBKeyRejected(caught)) {
+          if (!putBack(s, queued, now)) host.log?.(`feed: gave up a release ThePornDB answered badly for a day: ${errorMessage(caught)}`);
+          continue;
+        }
+        if (!paced2 && !(caught instanceof StashDBError && caught.failure === "unreachable" && progress.notOnStashDB)) throw caught;
+        s.queue.unshift(queued);
+        wait = paced2?.wait ?? { continueInMs: FEED_RETRY_MS };
+        break;
+      }
+      if (!scene) {
+        if (!waits2) lookLater();
+        continue;
+      }
+      run.matched++;
+      if (kept7 && kept7.written.length === 0) {
+        lookLater();
+        continue;
+      }
+      const stored3 = await keep4(host, store, scene, c, now, checks, filters, byReleaseOnly);
+      if (byReleaseOnly) {
+        const waiting2 = !stored3 && ((await store.get(scene.id))?.releases.some(startsAtOnce) ?? false) && !await heldSceneItem(host, scene.id);
+        if (!stored3 && !waiting2) continue;
+        const written2 = await holdMatched(host, scene, filters, now, stored3 === "ready" || waiting2);
+        await noteLookedUp(host, written2, now);
+        if (written2.length === 0) continue;
+        if (stored3 === "ready" || waiting2) await notePrepared(host.kv, scene.id, now);
+      }
+      if (stored3) run.stored++;
+      if (stored3 === "ready") run.ready++;
+    }
+    const tpbBase = (s.stashIds?.length ?? 0) > 0 ? await tpbAddonBase(host, now) : null;
+    if ((s.stashIds?.length ?? 0) > 0 && !tpbBase) s.stashIds = [];
+    while (sources.stashdb && tpbBase && (s.stashIds?.length ?? 0) > 0 && looked < MAX_PER_CALL && clock() - started < CALL_BUDGET_MS2) {
+      const id = s.stashIds.shift();
+      looked++;
+      if ((await store.get(id))?.releases.some(startsAtOnce)) continue;
+      const scene = await sources.stashdb.scene(id).catch(() => null);
+      if (!scene || scene.deleted || !keepScene(scene, filters)) continue;
+      const hint = await tpbHints(host, tpbBase, id, sceneFacts(scene));
+      if (hint.releases.length > 0) run.matched++;
+      for (const c of hint.releases) {
+        const stored3 = await keep4(host, store, scene, c, now, checks, filters);
+        if (stored3) run.stored++;
+        if (stored3 === "ready") {
+          run.ready++;
+          break;
+        }
+      }
+    }
+    s.performerIds = Object.fromEntries([...ids].slice(-500));
+    if (s.queue.length > 0 || (s.stashIds?.length ?? 0) > 0) {
+      await writeState3(host, s);
+      return { done: false, progress: runLine(run, s.queue.length + (s.stashIds?.length ?? 0)), continueInMs: 1e3, ...wait };
+    }
+    forgetFound2(host);
+    s.last = { ...run, at: now };
+    delete s.run;
+    delete s.performerIds;
+    await writeState3(host, s);
+    return endJobRun(host, "Recent releases", sentenceOf3(run), runLine(run, 0));
+  }
+  async function holdMatched(host, scene, filters, now, starts) {
+    if (sourceOfId(scene.id) === "theporndb") return (await keepThePornDBScenes(host, [scene], now, { newScenes: true })).written.map((i) => i.id);
+    if (!starts && isUpcoming(scene, isoDay(now)) && !await readShowUpcoming(host)) return [];
+    return keepScene(scene, filters) ? (await writeScenes(host, [scene], { filters })).map((i) => i.id) : [];
+  }
+  function notingAnswers(tpdb, s) {
+    return {
+      ...tpdb,
+      get: async (path, query) => {
+        const answer4 = await tpdb.get(path, query);
+        delete s.bad;
+        return answer4;
+      }
+    };
+  }
+  function takeRetriesDue(s, now) {
+    if (s.later) {
+      s.queue.push(...s.later.filter((q) => retryAt(q) <= now));
+      s.later = s.later.filter((q) => retryAt(q) > now).slice(-MAX_QUEUE);
+    }
+    const due = (s.putBack ?? []).filter((q) => retryAt(q) <= now);
+    if (due.length === 0) return;
+    s.putBack = s.putBack.filter((q) => !due.includes(q));
+    s.queue.push(...due.sort((a, b) => (a.progress?.badAnswers?.count ?? 0) - (b.progress?.badAnswers?.count ?? 0)));
+  }
+  function putBack(s, queued, now) {
+    const release = queued.title ?? "";
+    const waits2 = s.bad?.waits ?? 0;
+    if (!s.bad || s.bad.release === release) s.bad = { release, waits: waits2 };
+    else s.bad = { release, waits: waits2 + 1, until: now + retryWait(waits2 + 1) };
+    const { count: count3, first } = queued.progress?.badAnswers ?? { count: 0, first: now };
+    const badAnswers = { count: count3 + 1, first };
+    if (badAnswers.count >= MAX_BAD_ANSWERS && now - first > GIVE_UP_AFTER_MS) return false;
+    (s.putBack ??= []).push({ ...queued, progress: { ...queued.progress, badAnswers, retryAt: now + retryWait(badAnswers.count) } });
+    return true;
+  }
+  async function keep4(host, store, stashScene, c, now, checks, filters, notYetKept = false) {
+    if (!keepScene(stashScene, filters)) return null;
+    const scene = sceneToItem(stashScene, false, filters);
+    const before = await store.get(scene.id);
+    if (before?.releases.some(startsAtOnce)) return null;
+    let putAside = before?.putAside ?? PutAside.none;
+    if (putAside.has(c, now)) return null;
+    let candidate = { ...c };
+    if (candidate.infoHash) await markCached(host, [candidate]);
+    await checkDescriptors(host, [candidate], 1);
+    if (!playsNow(candidate) && !waitsForDownload(candidate)) return null;
+    let nzbGood = false;
+    for (let tried2 = 0; isUsenet(candidate) && !checks.spent && tried2 < MAX_PACK_FILES_TRIED; tried2++) {
+      const result = await checkForScene(host, candidate, sceneSeconds(scene));
+      const kept7 = { releases: [candidate, ...(before?.releases ?? []).filter((r) => !sameFile(r, candidate))], putAside };
+      const out = await applyVerdict(host, kept7, candidate, result, { facts: factsFromItem(scene), sceneId: scene.id, now });
+      putAside = out.record.putAside;
+      if (result.outcome === "bad") {
+        await store.update(scene.id, (latest) => ({ ...latest, putAside }));
+        return null;
+      }
+      if (result.outcome === "good" && result.wrongLength) {
+        if (out.next) {
+          candidate = out.next;
+          continue;
+        }
+        await store.update(scene.id, (latest) => ({ ...latest, putAside }));
+        return null;
+      }
+      if (result.outcome === "good") {
+        candidate = out.record.releases[0];
+        nzbGood = true;
+      } else if (result.outcome === "limited" || result.outcome === "unavailable") checks.spent = true;
+      break;
+    }
+    const starts = debridTorrent(candidate) && playsNow(candidate) || nzbGood;
+    const found2 = candidate;
+    const settling = starts && !notYetKept ? { cause: "feed", scene: { stash: stashScene, filters, shown: false }, onceStarting: true } : null;
+    const { available, record } = await writeReleases(
+      host,
+      scene.id,
+      settling,
+      () => store.update(scene.id, (latest) => ({
+        ...latest,
+        putAside,
+        releases: rank([found2, ...latest.releases.filter((r) => !sameFile(r, found2))]).slice(0, MAX_RELEASES),
+        // As a search that found it now, so a Play uses it and does not search first.
+        checkedAt: now,
+        failed: void 0
+      }))
+    );
+    const ready = notYetKept ? record?.releases.some(startsAtOnce) ?? false : available === "yes";
+    return ready ? "ready" : "kept";
+  }
+  function sentenceOf3(run) {
+    return countsSentence([
+      [run.fresh, `${plural(run.fresh, "new Release", "new Releases")} read`],
+      [run.matched, `${plural(run.matched, "Matched to a Scene", "Matched to Scenes")}`],
+      [run.ready, `${plural(run.ready, "Scene", "Scenes")} ready to play`]
+    ]);
+  }
+  function runLine(run, left) {
+    const hints = run.hints ? `, ${run.hints} from Hint providers` : "";
+    const head = `Read ${run.read} recent release${run.read === 1 ? "" : "s"}, ${run.fresh} new${hints}, ${run.named} named after a Scene's date`;
+    const tail = `; ${run.matched} matched a Scene, ${run.stored} stored for Play, ${run.ready} ready now`;
+    return `${head}${tail}${left > 0 ? `; ${left} left to match` : ""}.`;
+  }
+
+  // src/playback/pack-checks.ts
   init_pack_match_record();
   init_availability();
   init_prewarm_queue();
@@ -28324,7 +28317,6 @@ Answer with the JSON object only.` }
   // src/playback/work-tasks.ts
   init_chooser();
   init_task();
-  init_feed();
 
   // src/playback/recheck.ts
   init_fnv();
@@ -34776,7 +34768,6 @@ ${phrase}`);
   init_actions();
   init_learned();
   init_storage();
-  init_feed();
   init_store2();
 
   // src/local/page.ts
