@@ -410,10 +410,8 @@ export interface BrowseFacetAlt {
 
 /**
  * An Age in the Scene asked of the Performers of some genders: what a list asks, before it is
- * written as a browse. A query carries these as they were asked (`KindBrowseQuery.ages`), and
- * everything that needs them reads them from there (`stash/age-query.ts`): `writeAges` for Ether, the walk and the
- * saved-filter check, `agesCounted` for the Scene counts. Nothing reads an age back out of the
- * ranges written for Ether, so a question cannot be asked here that the counts do not know of.
+ * written as filters of fields. A query carries these as they were asked (`KindBrowseQuery.ages`), and
+ * `writeAges` (`stash/age-query.ts`) writes them.
  */
 export interface AgesAsked {
   /** StashDB's genders (`AGE_FIELDS`' keys, `catalogue/item.ts`) whose Performers are asked. */
@@ -462,8 +460,7 @@ export interface KindBrowseQuery {
   excludeFacets?: Record<string, string[]>;
   /**
    * More any-of groups per field, each of which must hold too ("a Tag of family A and one of
-   * family B", 2026-11-24). Kept by field here; `forEther` (`stash/browse-match.ts`) sends them as Ether's
-   * `anyGroups` list (ether#767). Their values count toward Ether's 256 a browse.
+   * family B", 2026-11-24). By field, as the Scene index reads them; Ether's own `anyGroups` is a list (ether#767). Their values count toward Ether's 256 a browse.
    */
   anyGroups?: Record<string, string[][]>;
   /**
@@ -475,8 +472,7 @@ export interface KindBrowseQuery {
   anyOf?: BrowseFacetAlt[][];
   /**
    * Ages in the Scene asked of the Performers' numbers, as they were asked (`stash/age-query.ts`).
-   * The plugin's own: `forEther` (`stash/browse-match.ts`) writes them as `empty`, any-of groups and
-   * `excludeFacets` (`writeAges`), and the Scene counts read them as they are (`agesCounted`).
+   * The plugin's own: `writeAges` writes them as `empty`, any-of groups and `excludeFacets`.
    */
   ages?: AgesAsked[];
   /**
@@ -485,7 +481,7 @@ export interface KindBrowseQuery {
    * undeclared field fails the browse.
    */
   empty?: Record<string, boolean>;
-  /** Full-text search, best first: `sort` and `cursor` are ignored (`stash/paging.ts`, `newestText`). */
+  /** Full-text search, best first: `sort` and `cursor` are ignored. */
   query?: string;
   /** Drops items the same text search as `query` would match (ether#807, v0.3.22). */
   excludeQuery?: string;

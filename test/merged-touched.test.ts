@@ -12,14 +12,13 @@ import { hiddenFromLists, isHiddenFromLists } from "../src/local/file-marks.ts";
 import { removeLocalFile } from "../src/local/leave.ts";
 import { LocalFileStore } from "../src/local/store.ts";
 import { updatePackFileMatch } from "../src/playback/pack-match-record.ts";
-import { dayOf, lookedUpOn, noteLookedUp } from "../src/scope/seen.ts";
-import { removalTask } from "../src/scope/removal.ts";
+import { dayOf, lookedUpOn, noteLookedUp } from "../src/rolling-window/seen.ts";
+import { removalTask } from "../src/rolling-window/removal.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
-import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { EtherStores } from "../src/testing/ether-stores.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
-import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { FakeThePornDB, tpdbScene, tpdbUuid, isThePornDB } from "../src/testing/fake-theporndb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { runBackgroundWork, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
@@ -63,11 +62,11 @@ async function install(settings: Record<string, unknown> = {}) {
   db.details.studio = (s) => (s.id === STUDIO ? { urls: [{ url: "https://www.onlytests.com/" }] } : {});
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, stashdbScope: "recent", recentDays: 30, theporndbRecentDays: 0, ...settings }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 30, theporndbRecentDays: 0, ...settings }) };
   const stashdb = stashdbFetch(db);
-  (h as unknown as { http: unknown }).http = httpOf((r: HostFetchRequest) => (r.url.startsWith("https://api.theporndb.net/") ? tpdb.fetch(r) : stashdb(r)));
+  (h as unknown as { http: unknown }).http = httpOf((r: HostFetchRequest) => (isThePornDB(r.url) ? tpdb.fetch(r) : stashdb(r)));
   const ether = new EtherStores(h);
-  Object.assign(h.kinds as unknown as Record<string, unknown>, { browse: (kind: string, q: never) => etherBrowse(h.storedItems(KIND)).browse(kind, q), state: ether.state, played: ether.played, rate: ether.rate, favorite: ether.favorite, favorites: ether.favorites, playlists: ether.playlists, playlist: ether.playlist, playlistUpdate: ether.playlistUpdate });
+  Object.assign(h.kinds as unknown as Record<string, unknown>, { state: ether.state, played: ether.played, rate: ether.rate, favorite: ether.favorite, favorites: ether.favorites, playlists: ether.playlists, playlist: ether.playlist, playlistUpdate: ether.playlistUpdate });
   await keepThePornDBScenes(h, tpdb.scenes.map(sceneFromThePornDB), Date.now());
   return { h, db, ether, addStashDB: () => h.secrets.set(API_KEY_SECRET, "key") };
 }
@@ -122,6 +121,8 @@ describe("The Rolling window after a Merge", () => {
 
   it("a Tag left out takes a StashDB Scene outside the Recent days, but not one whose Merged ThePornDB Scene was played (#167)", withClock(T0, async () => {
     const w = await install({ excludeTags: ["Left Out"] });
+    // The newest changed, so that a sync does not read the two again.
+    w.db.scenes.push({ ...FakeStashDB.scene(3, T0 - DAY), id: TO(3), release_date: "2024-01-01" });
     await play(w, FROM(1));
     await mergedByAnEarlierBuild(w);
     await w.h.kinds.upsert(KIND, w.h.storedItems(KIND).filter((i) => !i.id.startsWith("tpdb-")).map((i) => ({ ...i, fields: { ...i.fields, tags: ["Left Out"] } })));
@@ -151,7 +152,7 @@ describe("The Rolling window after a Merge", () => {
     const get = w.h.kv.get.bind(w.h.kv);
     let failing = true;
     w.h.kv.get = (key: string) => {
-      if (failing && key.startsWith("scope/seen/")) throw new Error("plugins: storage busy");
+      if (failing && key.startsWith("rolling-window/seen/")) throw new Error("plugins: storage busy");
       return get(key);
     };
     await runBackgroundWork(w, 60);
@@ -348,8 +349,7 @@ describe("The Rolling window after a Merge", () => {
   }));
 });
 
-describe("A StashDB Scene from before the Scope's year whose last Local file goes", () => {
-  const fromYear = { stashdbScope: "fromYear", importFromYear: 2026 };
+describe("An older StashDB Scene whose last Local file goes", () => {
   async function withAFile(settings: Record<string, unknown>) {
     const w = await install(settings);
     w.addStashDB();
@@ -364,7 +364,7 @@ describe("A StashDB Scene from before the Scope's year whose last Local file goe
   }
 
   it("stays when a Viewer played it; one nobody Touched goes with the removal pass", withClock(T0, async () => {
-    const { w, remove } = await withAFile(fromYear);
+    const { w, remove } = await withAFile({});
     await play(w, TO(1));
     await remove(1);
     await remove(2);
@@ -375,7 +375,7 @@ describe("A StashDB Scene from before the Scope's year whose last Local file goe
   }));
 
   it("still goes at once for a Studio What to import leaves out", withClock(T0, async () => {
-    const { w, remove } = await withAFile({ ...fromYear, excludeStudios: "Only Tests" });
+    const { w, remove } = await withAFile({ excludeStudios: "Only Tests" });
     await remove(1);
     assert.deepEqual(heldStash(w), [TO(2)]);
   }));

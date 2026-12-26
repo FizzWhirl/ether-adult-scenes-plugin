@@ -6,19 +6,18 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { localScanStep } from "../src/local/scan.ts";
 import { LOCAL_LIBRARY_PAGE, localScanCountRows, type LocalLibraryPage } from "../src/local/page.ts";
 import { handle } from "../src/plugin.ts";
 import { UNMATCHED_GROUP } from "../src/stash/groups.ts";
-import { countLibrary } from "../src/stash/counts.ts";
+import { indexItems } from "../src/testing/work.ts";
 import { answer } from "../src/stash/graphql.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import type { FakeFile } from "../src/testing/fake-folders.ts";
 import { EtherStores, REPORT_TRIP_MS } from "../src/testing/ether-stores.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { localFilesPlayed } from "../src/testing/local-play.ts";
-import { facetFilter, MemoryHost } from "../src/testing/memory-host.ts";
+import { MemoryHost } from "../src/testing/memory-host.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 import { panelTitles } from "./status-helpers.ts";
 
@@ -64,13 +63,6 @@ const abstinence = (fingerprints: { hash: string; algorithm: "OSHASH" | "PHASH";
     fingerprints: fingerprints.map((f) => ({ ...f, submissions: 2, reports: 0 })),
   }) as unknown as StashScene;
 
-const values = (item: KindItemInput, field: string): string[] => {
-  if (field === "released") return item.released ? [String(item.released)] : [];
-  const v = (item.fields ?? {})[field];
-  const list = Array.isArray(v) ? v : v === undefined ? [] : [v];
-  return list.map((x) => (typeof x === "object" && x !== null ? (x as { name: string }).name : String(x)));
-};
-
 function setup(files: Record<string, FakeFile>) {
   const host = new MemoryHost({ folders: { [ROOT]: files } });
   const h = host as unknown as Record<string, unknown>;
@@ -81,12 +73,6 @@ function setup(files: Record<string, FakeFile>) {
     state: ether.state,
     played: ether.played,
     rate: ether.rate,
-    browse: (_kind: string, q: KindBrowseQuery) => {
-      const list = host.storedItems("scene").filter(facetFilter(q, values));
-      const start = Number(q.cursor ?? 0);
-      const limit = q.limit ?? 200;
-      return { items: list.slice(start, start + limit), total: list.length, ...(start + limit < list.length ? { nextCursor: String(start + limit) } : {}) };
-    },
   };
   const db = new FakeStashDB();
   // StashDB does not know the file yet: the Scene is there, but not by fingerprint, and of another
@@ -179,7 +165,7 @@ describe("a Local Scene whose file StashDB now fingerprints", () => {
     const ctx = setup({ [FILE]: video(), [other]: own(0, "0cc175b9c0f1b6a831c399e269772661"), ...others });
     await scan(ctx, T);
     // Counted, so lists remember their pages; the other Local Scene hidden, so hiding stays on.
-    await countLibrary(ctx.host, ctx.host.storedItems("scene"));
+    await indexItems(ctx.host, ctx.host.storedItems("scene"));
     delete ctx.host.fakeFolders.tree[ROOT]![other];
     await scan(ctx, T + 60 * 60_000);
     const ids = async () => ((await gql(ctx, "FindScenes", { filter: { per_page: 100 } })).data!.findScenes.scenes as { id: string }[]).map((s) => s.id);

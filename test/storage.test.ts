@@ -16,7 +16,6 @@ import { stashRoute } from "../src/stash/routes.ts";
 import { ViewerState } from "../src/stash/viewer-state.ts";
 import { describeUsage, IMAGE_BUCKET_BYTES, isQuotaError, RELEASE_BUCKET_BYTES, StorageFull } from "../src/storage.ts";
 import { MemoryHost, httpOf } from "../src/testing/memory-host.ts";
-import { restartInstanceForTest } from "../src/instance-memory.ts";
 
 const hex = (i: number, n = 32) => (i.toString(16).padStart(8, "0").repeat(Math.ceil(n / 8))).slice(0, n);
 /** Ids that all land in the bucket `releases/ab`. */
@@ -148,7 +147,6 @@ describe("health", () => {
   const withKey = () => {
     const host = new MemoryHost();
     host.secrets.set(API_KEY_SECRET, "key");
-    (host as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
     return host;
   };
 

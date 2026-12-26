@@ -11,14 +11,13 @@ import type { KindItemInput } from "../src/host.ts";
 import { PREPARED_KEY } from "../src/playback/prepared.ts";
 import { STATE_KEY as PREWARM_STATE_KEY } from "../src/playback/prewarm-queue.ts";
 import { answer } from "../src/stash/graphql.ts";
-import { COUNT_BUDGET_MS, STATS_KEY } from "../src/stash/groups.ts";
 import { KODI_OPERATIONS } from "../src/stash/kodi.ts";
 import { ViewerState } from "../src/stash/viewer-state.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
+import { indexItems } from "../src/testing/work.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
-import { restartInstanceForTest } from "../src/instance-memory.ts";
 
 const SIZE = 60;
 
@@ -50,13 +49,14 @@ async function setUp() {
   const items = library();
   const host = new MemoryHost();
   host.secrets.set(API_KEY_SECRET, "key");
+  await indexItems(host, items);
   const ether = etherBrowse(items);
   (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: ether.browse };
   await host.kv.put(TRENDING_KEY, JSON.stringify({ at: 1, tried: 1, ids: ["s7", "gone", "s3", "s40", "s12", "s9", "s21", "s30", "s2", "s55"] }));
   // s5 was made Available lately but Ether still has it as not (an odd one): left out.
   await host.kv.put(PREPARED_KEY, JSON.stringify({ entries: [{ id: "s4", at: 1 }, { id: "s5", at: 2 }, { id: "s8", at: 3 }] }));
   await host.kv.put(PREWARM_STATE_KEY, JSON.stringify({ version: 1, done: ["s20", "s8", "s22"], prewarmed: 2, nothing: 0, skipped: 0 }));
-  return { host, items, ether };
+  return { host, items };
 }
 
 type Reply = { data?: Record<string, any>; errors?: { message: string }[] };
@@ -182,7 +182,7 @@ describe("StashFlow's Groups", () => {
     assert.equal(other.data!.findScenes.count, 0);
   });
 
-  it("lists the newest of every favourite, past the 256 Ether takes in one browse (#162)", async () => {
+  it("lists the newest of every favourite, hundreds of them (#162)", async () => {
     const { host, items } = await setUp();
     const me = new ViewerState(host.kv, "7");
     // One at each end, whichever way they are kept.
@@ -193,21 +193,6 @@ describe("StashFlow's Groups", () => {
     await me.setFavourite("performer", "p-2", true);
     const want = items.filter((i) => (i.fields!.performers as { name: string }[]).some((p) => p.name === "Performer 1" || p.name === "Performer 2")).sort(newestFirst);
     assert.deepEqual((await allPages(host, "fav-newest", "7", 7)).ids, want.map((i) => i.id));
-  });
-
-  it("reads the favourites' newest one field a browse, never as an any-of group across fields (#136)", async () => {
-    // Ether never drives a browse from an any-of group of several fields: it walks the whole
-    // catalogue newest first, testing each Scene (16–26 s on a real library, 2026-12-14).
-    const { host, ether } = await setUp();
-    const me = new ViewerState(host.kv, "7");
-    await me.setFavourite("performer", "p-1", true);
-    await me.setFavourite("studio", "net-a", true);
-    await ask(host, "FindScenes", { filter: {}, scene_filter: inGroup("fav-newest") }, "7");
-    const asked = ether.asked.map((a) => a.query as { anyGroups?: { any: unknown[] }[]; facets?: Record<string, string[]> });
-    assert.ok(asked.every((q) => (q.anyGroups ?? []).every((g) => g.any.length <= 1)), JSON.stringify(asked));
-    const fields = asked.flatMap((q) => Object.keys(q.facets ?? {}));
-    assert.ok(!fields.includes("network"), "no browse by network");
-    for (const f of ["performers", "studio"]) assert.ok(fields.includes(f), `a browse by ${f}`);
   });
 
   it("finds Groups by name and sorts them by name; pages them", async () => {
@@ -268,25 +253,6 @@ describe("StashFlow's Groups", () => {
     const out = await ask(host, "FindScenes", { filter: { per_page: 100 }, scene_filter: { groups: { value: ["trending"], modifier: "EXCLUDES" } } });
     assert.equal(out.errors, undefined);
     assert.ok(!out.data!.findScenes.scenes.some((s: { id: string }) => s.id === "s7"), "s7 is trending");
-  });
-
-  it("after a restart, shows the stored counts at once and counts afresh only within the budget", async () => {
-    const { host, ether } = await setUp();
-    const first = (await ask(host, "FindGroups", { filter: {} })).data!.findGroups.groups;
-    const counts = first.map((g: { scene_count: number }) => g.scene_count);
-    assert.ok(counts.every((c: number) => c > 0));
-    assert.ok(host.kv.get(STATS_KEY), "stored for the next start");
-    // A restart (memory gone), and a browse slower than the whole budget.
-    restartInstanceForTest(host);
-    const browse = ether.browse;
-    (host as unknown as { kinds: Record<string, unknown> }).kinds.browse = async (...args: unknown[]) => {
-      await new Promise((r) => setTimeout(r, COUNT_BUDGET_MS + 50));
-      return (browse as (...a: unknown[]) => unknown)(...args);
-    };
-    const started = Date.now();
-    const again = (await ask(host, "FindGroups", { filter: {} })).data!.findGroups.groups;
-    assert.deepEqual(again.map((g: { scene_count: number }) => g.scene_count), counts, "every Group shows a count");
-    assert.ok(Date.now() - started < 3 * COUNT_BUDGET_MS, "one Group counted afresh, the rest from storage");
   });
 
   it("counts the Groups in the library's stats", async () => {

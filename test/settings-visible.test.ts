@@ -11,7 +11,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
-import { SETUP_PLACE } from "../src/catalogue/scope.ts";
+import { SETUP_PLACE } from "../src/catalogue/settings.ts";
 
 interface Field {
   key: string;
@@ -55,35 +55,22 @@ const THEPORNDB = "theporndbApiKey";
 const THEPORNDBS = ["theporndbRecentDays", "creatorSites", "jav", "movies"];
 /** The Local editor's Viewer, while its switch is off. */
 const OFF_AS_INSTALLED = ["localEditViewer"];
-/** What every install needs to read or change, whatever its keys and Scope. */
+/** What every install needs to read or change, whatever its keys. */
 const ALWAYS = ["keepUntouchedDays", "genderFemale", "showUpcoming", "excludeTags", "excludeStudios", "minMinutes", "minAge", "maxAge", "hintProviders", "packFavourites"];
 
 const KEYS: [string, string[], string[]][] = [
+  ["no key", [], ["recentDays", ...THEPORNDBS]],
   ["StashDB alone", [STASHDB], THEPORNDBS],
+  ["ThePornDB alone", [THEPORNDB], ["recentDays"]],
   ["both", [STASHDB, THEPORNDB], []],
 ];
 
 describe("settings shown only when they apply", () => {
-  for (const [what, keys, others] of KEYS)
-    it(`${what}: Released from (year) only on From a year on, and StashDB's days to import only on Last N days`, () => {
-      assert.deepEqual(hidden({ stashdbScope: "whole" }, keys), ["importFromYear", "recentDays", ...others, ...OFF_AS_INSTALLED]);
-      assert.deepEqual(hidden({ stashdbScope: "fromYear", importFromYear: 2020 }, keys), ["recentDays", ...others, ...OFF_AS_INSTALLED]);
-      assert.deepEqual(hidden({ stashdbScope: "recent" }, keys), ["importFromYear", ...others, ...OFF_AS_INSTALLED]);
-    });
-
-  it("ThePornDB alone: its settings, and none of StashDB's", () => {
-    assert.deepEqual(hidden({}, [THEPORNDB]), ["stashdbScope", "importFromYear", "recentDays", ...OFF_AS_INSTALLED]);
-  });
-
-  // A field takes one condition, so the Scope's own fields cannot follow the key too.
-  it("StashDB's key deleted later: its Scope goes, and the year or days it had chosen stays", () => {
-    assert.equal(hidden({ stashdbScope: "fromYear" }, [THEPORNDB]).includes("importFromYear"), false);
-    assert.ok(hidden({ stashdbScope: "fromYear" }, [THEPORNDB]).includes("stashdbScope"));
-  });
+  for (const [what, keys, shut] of KEYS) it(`${what}: its sources' settings alone`, () => assert.deepEqual(hidden({}, keys), [...shut, ...OFF_AS_INSTALLED]));
 
   // Ether draws a tab whatever its fields do, so without this a source's tab is empty (#136).
   it("says a source is not connected while its key is not saved, and only then", () => {
-    const said = (keys: string[]) => fields.filter((f) => f.kind === "readonly" && drawn(f, servedValues({}, keys))).map((f) => f.key);
+    const said = (keys: string[]) => fields.filter((f) => f.key.endsWith("NotConnected") && drawn(f, servedValues({}, keys))).map((f) => f.key);
     assert.deepEqual(said([]), ["stashdbNotConnected", "theporndbNotConnected"]);
     assert.deepEqual(said([THEPORNDB]), ["stashdbNotConnected"]);
     assert.deepEqual(said([STASHDB]), ["theporndbNotConnected"]);
@@ -91,34 +78,15 @@ describe("settings shown only when they apply", () => {
   });
 
   // The import waits for the Owner's press, which no setting can be (#145).
-  it("says where StashDB's import is started once its Scope is chosen", () => {
+  it("says where StashDB's import is started once its key is saved", () => {
     const start = fields.find((f) => f.key === "stashdbStartImport")!;
-    assert.equal(drawn(start, servedValues({}, [STASHDB])), false);
-    for (const stashdbScope of ["whole", "fromYear", "recent"]) assert.ok(drawn(start, servedValues({ stashdbScope }, [STASHDB])), stashdbScope);
+    assert.equal(drawn(start, servedValues({}, [])), false);
+    assert.ok(drawn(start, servedValues({}, [STASHDB])));
     assert.ok(start.description!.includes(SETUP_PLACE), "the place Test names");
   });
 
-  it("no key saved: neither source's settings", () => {
-    assert.deepEqual(hidden({}, []), ["stashdbScope", "importFromYear", "recentDays", ...THEPORNDBS, ...OFF_AS_INSTALLED]);
-  });
-
-  it("with no Scope chosen, hides both the year and StashDB's days", () => {
-    // Never saved, then saved once in the drawer: Ether stores the Scope's declared null.
-    for (const stored of [{}, { stashdbScope: null }, { importFromYear: 2020, stashdbScope: null }]) assert.deepEqual(hidden(stored, [STASHDB, THEPORNDB]), ["importFromYear", "recentDays", ...OFF_AS_INSTALLED]);
-  });
-
-  // An absent value leaves no pointer from a hidden field to the one that shows it (`SchemaField`), so
-  // Ether's jump to Released from (year) would go nowhere instead of to the Scope (`SettingFocus.tsx`).
-  it("serves the Scope a value while none is chosen, so a jump to a field it hides lands on it", () => {
-    assert.equal(servedValues({}, []).stashdbScope, null);
-  });
-
-  it("never hides what an install needs, for any keys and Scope", () => {
-    for (const keys of [[], [STASHDB], [THEPORNDB], [STASHDB, THEPORNDB]])
-      for (const stashdbScope of [undefined, null, "", "whole", "fromYear", "recent"]) {
-        const shut = hidden(stashdbScope === undefined ? {} : { stashdbScope }, keys);
-        for (const key of ALWAYS) assert.equal(shut.includes(key), false, `${String(stashdbScope)}: ${key}`);
-      }
+  it("never hides what an install needs, for any keys", () => {
+    for (const [, keys] of KEYS) for (const key of ALWAYS) assert.equal(hidden({}, keys).includes(key), false, key);
   });
 
   it("hide the Hint providers' and Packs' children while their switch is off", () => {
@@ -129,7 +97,7 @@ describe("settings shown only when they apply", () => {
   it("use a single condition per field, and test a key only for being saved", () => {
     for (const f of fields) {
       if (!f.visibleWhen) continue;
-      if (integrationOwned.includes(f.visibleWhen.key)) assert.equal(f.visibleWhen.equals, f.kind !== "readonly", f.key);
+      if (integrationOwned.includes(f.visibleWhen.key)) assert.equal(f.visibleWhen.equals, !f.key.endsWith("NotConnected"), f.key);
       assert.deepEqual(Object.keys(f.visibleWhen).sort(), [Object.hasOwn(f.visibleWhen, "equals") ? "equals" : "in", "key"], f.key);
     }
   });

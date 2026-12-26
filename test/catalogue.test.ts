@@ -1,5 +1,4 @@
-// The catalogue job on the memory host: mapping real Scenes, the first import, a capped import,
-// resuming, a sync with deletions, merges and renames, and StashDB trouble.
+// The catalogue job on the memory host: mapping real Scenes, the first import, resuming, a sync with deletions, merges and renames, and StashDB trouble.
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -8,25 +7,21 @@ import { describe, it } from "node:test";
 import { filterKey, filtersOfKey, keepScene, keepsAllOf, NO_FILTERS, type CatalogueFilters } from "../src/catalogue/filters.ts";
 import { fitSummary, ITEM_SHAPE, MAX_HINT_BYTES, MAX_SUMMARY_CHARS, utf8Length, performerPeople, releasedAt, sceneToItem } from "../src/catalogue/item.ts";
 import { isItemRejection } from "../src/catalogue/write-scenes.ts";
-import { catalogueStep, limitRaised, MAX_RETRIES, REQUEST_GAP_MS, UPSERT_BATCH, nextBatch, WRITE_TARGET_MS, STATE_KEY, TALLY_FLUSH_CALLS, BUILD_KEY, catalogueWanted, type JobStep } from "../src/catalogue/job.ts";
+import { askForImport, catalogueStep, MAX_RETRIES, REQUEST_GAP_MS, UPSERT_BATCH, nextBatch, WRITE_TARGET_MS, STATE_KEY, type JobStep } from "../src/catalogue/job.ts";
 import { readState } from "../src/catalogue/state.ts";
-import { ADAPTER_ONLY, asJobHost } from "../src/job-host.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import { n } from "../src/numbers.ts";
 import { catalogueTask } from "../src/catalogue/work-task.ts";
-import { forgetCounts, needsRecount, readCounts, readMeta, RECOUNT_TRIES, recountCursor, recountGaveUp, recountStep, startTally, TALLY_VERSION } from "../src/stash/counts.ts";
-import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { readTrending } from "../src/catalogue/trending.ts";
 import type { Host, KindItemInput } from "../src/host.ts";
-import { handle, health, START_PATH } from "../src/plugin.ts";
-import { WORK_JOB, WORK_SCHEDULE } from "../src/work/job.ts";
-import { diagnosticsPage } from "../src/status/diagnostics.ts";
+import { handle, START_PATH } from "../src/plugin.ts";
+import { RUN_NOW_JOB } from "../src/work/routes.ts";
+import { WORK_SCHEDULE } from "../src/work/job.ts";
 import { clipBytes, fitJobReply, JOB_TEXT_MAX_BYTES } from "../src/job-reply.ts";
 import { StashDBError, type StashDB, type StashScene } from "../src/stashdb/client.ts";
 import { FakeStashDB, fakeWith, iso, MIN, T0 } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost, httpOf } from "../src/testing/memory-host.ts";
-import { hiddenFromLists } from "../src/local/file-marks.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 
 const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
@@ -37,8 +32,16 @@ const realScenes = JSON.parse(
 function hostWith(settings: Record<string, unknown> = {}): MemoryHost {
   const host = new MemoryHost();
   host.secrets.set(API_KEY_SECRET, "key");
-  (host as unknown as { settings: { get(): unknown } }).settings = { get: () => ({ stashdbScope: "whole", ...settings }) };
+  (host as unknown as { settings: { get(): unknown } }).settings = { get: () => ({ recentDays: 365, ...settings }) };
+  void askForImport(host);
   return host;
+}
+
+/** `n` Scenes, 20 a day: s0 the newest. */
+function newScenes(n: number): FakeStashDB {
+  const db = fakeWith(n);
+  db.scenes.forEach((s, i) => (s.release_date = iso(T0 - Math.floor(i / 20) * 86_400_000).slice(0, 10)));
+  return db;
 }
 
 /** Run the job to the end, as Ether would, collecting every step. */
@@ -148,13 +151,13 @@ describe("the first import", () => {
 
   it("imports every Scene, in writes of UPSERT_BATCH, one StashDB request per call", async () => {
     const host = hostWith();
-    const db = fakeWith(4500);
+    const db = newScenes(4500);
     const steps = await runJob(host, db);
     assert.equal(host.storedItems(KIND).length, 4500);
     assert.equal(db.asked.length, 3, "pages of 1,500");
     assert.equal(steps.length, 3);
     assert.ok(steps.slice(0, -1).every((s) => s.continueInMs === REQUEST_GAP_MS));
-    assert.match(steps[0]!.progress, /Importing StashDB: 1,500 of 4,500 Scenes/);
+    assert.match(steps[0]!.progress, /Importing StashDB's newest Scenes: 1,500 of 4,500 Scenes/);
     assert.match(steps.at(-1)!.progress, /Imported 4,500 Scenes/);
     assert.equal(host.calls.upserts, 4500 / UPSERT_BATCH, "1,500 per page in writes of UPSERT_BATCH");
 
@@ -167,18 +170,9 @@ describe("the first import", () => {
     assert.ok(state.editsSince, "edits are followed from when the import began");
   });
 
-  it("stops at the owner's limit, keeping the newest Scenes", async () => {
-    const host = hostWith({ importLimit: 2500 });
-    const db = fakeWith(4500);
-    await runJob(host, db);
-    const ids = new Set(host.storedItems(KIND).map((i) => i.id));
-    assert.equal(ids.size, 2500);
-    assert.ok(ids.has("s0") && ids.has("s2499") && !ids.has("s2500"));
-  });
-
   it("resumes where it stopped, from plugin storage", async () => {
     const host = hostWith();
-    const db = fakeWith(4500);
+    const db = newScenes(4500);
     // One call, then the job ends (deadline, restart or cancel).
     await catalogueStep(host, { stashdb: db });
     assert.equal(host.storedItems(KIND).length, 1500);
@@ -194,7 +188,7 @@ describe("a write Ether refuses", () => {
     // 2026-11-24, on PostgreSQL: about once an hour a write failed, the job ended with HTTP 500 and
     // waited for the next hourly sync.
     const host = hostWith();
-    const db = fakeWith(4500);
+    const db = newScenes(4500);
     const kinds = host.kinds as unknown as { upsert: (kind: string, items: unknown[]) => unknown };
     const upsert = kinds.upsert.bind(host.kinds);
     let calls = 0;
@@ -218,7 +212,7 @@ describe("a write that runs out of time", () => {
     // 2026-11-24, on PostgreSQL: the same 100 items exceeded Ether's 30 s host-call deadline 44
     // times in a row, each retry resending them unchanged.
     const host = hostWith();
-    const db = fakeWith(300);
+    const db = newScenes(300);
     const kinds = host.kinds as unknown as { upsert: (kind: string, items: unknown[]) => unknown };
     const upsert = kinds.upsert.bind(host.kinds);
     const sizes: number[] = [];
@@ -237,7 +231,7 @@ describe("a write that runs out of time", () => {
 describe("a Scene Ether cannot write in time even alone", () => {
   it("is skipped and its id kept, so the walk goes on", async () => {
     const host = hostWith();
-    const db = fakeWith(300);
+    const db = newScenes(300);
     const kinds = host.kinds as unknown as { upsert: (kind: string, items: { id: string }[]) => unknown };
     const upsert = kinds.upsert.bind(host.kinds);
     const slow = db.scenes[7]!.id;
@@ -253,9 +247,9 @@ describe("a Scene Ether cannot write in time even alone", () => {
 });
 
 describe("rewriting every Scene when the item fields change", () => {
-  it("walks all Scenes again, within the import limit, once, then syncs as usual", async () => {
-    const host = hostWith({ importLimit: 200 });
-    const db = fakeWith(300);
+  it("reads the days to import again, once, then syncs as usual", async () => {
+    const host = hostWith();
+    const db = newScenes(300);
     const clock = { t: T0 };
     await runJob(host, db, clock);
     // As an install from before ITEM_SHAPE 2 left it.
@@ -264,14 +258,14 @@ describe("rewriting every Scene when the item fields change", () => {
     await host.kv.put(STATE_KEY, JSON.stringify(state));
     db.asked = [];
     const steps = await runJob(host, db, clock);
-    assert.match(steps.at(-1)!.progress ?? "", /Synced StashDB: 200 Scenes updated/, "every kept Scene rewritten, not only changed ones");
+    assert.match(steps.at(-1)!.progress ?? "", /Synced StashDB: 300 Scenes updated/, "every kept Scene rewritten, not only changed ones");
     assert.equal(db.asked.filter(([page]) => page === 1).length >= 1, true, "walked from the start");
     assert.equal(JSON.parse((await host.kv.get(STATE_KEY))!).itemShape, ITEM_SHAPE);
-    assert.equal(host.storedItems(KIND).length, 200, "the limit still holds");
+    assert.equal(host.storedItems(KIND).length, 300);
     db.asked = [];
     const next = await runJob(host, db, clock);
     const updated = Number(/Synced StashDB: (\d+) Scenes updated/.exec(next.at(-1)!.progress ?? "")?.[1]);
-    assert.ok(updated < 200, `only once: the next run is a normal sync (${updated} recent Scenes)`);
+    assert.ok(updated < 300, `only once: the next run is a normal sync (${updated} recent Scenes)`);
   });
 });
 
@@ -279,7 +273,7 @@ describe("a new item shape while a rewrite is under way", () => {
   /** An install mid-way through a full rewrite with the previous item shape. */
   async function midRewrite() {
     const host = hostWith();
-    const db = fakeWith(4500);
+    const db = newScenes(4500);
     const clock = { t: T0 };
     await runJob(host, db, clock);
     const state = JSON.parse((await host.kv.get(STATE_KEY))!);
@@ -305,7 +299,7 @@ describe("a new item shape while a rewrite is under way", () => {
     db.asked = [];
     const steps = await runJob(host, db, clock);
     assert.deepEqual(db.asked.slice(0, 3).map(([page]) => page), [1, 2, 3], "from page 1, not page 3");
-    assert.match(steps[0]!.progress, /Checking every StashDB Scene again: 1,500 of 4,500/);
+    assert.match(steps[0]!.progress, /Reading StashDB's days to import again: 1,500 of 4,500/);
     assert.equal(written.size, 4500, "every Scene written with the new shape");
     assert.equal(JSON.parse((await host.kv.get(STATE_KEY))!).itemShape, ITEM_SHAPE);
     db.asked = [];
@@ -313,18 +307,6 @@ describe("a new item shape while a rewrite is under way", () => {
     assert.ok(Number(/(\d+) Scenes updated/.exec(next.at(-1)!.progress)?.[1]) < 4500, "the next run is a normal sync");
   });
 
-  it("finishes a run past its Scene walk as it is, and rewrites on the next run", async () => {
-    const { host, db, clock } = await midRewrite();
-    const state = JSON.parse((await host.kv.get(STATE_KEY))!);
-    state.run.tasks = state.run.tasks.slice(1);
-    state.run.cursor = null;
-    await host.kv.put(STATE_KEY, JSON.stringify(state));
-    await runJob(host, db, clock);
-    assert.equal(JSON.parse((await host.kv.get(STATE_KEY))!).itemShape, ITEM_SHAPE - 1, "written with the previous shape");
-    const next = await runJob(host, db, clock);
-    assert.match(next.at(-1)!.progress, /Synced StashDB: 4,500 Scenes updated/, "so every Scene is rewritten next");
-    assert.equal(JSON.parse((await host.kv.get(STATE_KEY))!).itemShape, ITEM_SHAPE);
-  });
 });
 
 describe("StashDB's trending Scenes", () => {
@@ -334,12 +316,12 @@ describe("StashDB's trending Scenes", () => {
     async trending(limit: number) {
       this.trendingAsked++;
       if (this.failTrending) throw new StashDBError("unreachable", "down");
-      return this.scenes.slice(0, Math.min(limit, 3)).map((s) => s.id);
+      return this.scenes.slice(0, Math.min(limit, 3));
     }
   }
   const trendingDB = () => {
     const db = new TrendingDB();
-    db.scenes = fakeWith(10).scenes;
+    db.scenes = newScenes(10).scenes;
     return db;
   };
 
@@ -376,7 +358,7 @@ describe("StashDB's trending Scenes", () => {
 
 describe("Scenes Ether would refuse", () => {
   it("trims the hints of a Scene with a huge cast to fit under 16 KiB, keeping every Performer in the field", () => {
-    const db = fakeWith(1);
+    const db = newScenes(1);
     db.scenes[0]!.performers = Array.from({ length: 105 }, (_, i) => ({
       as: null,
       performer: {
@@ -402,7 +384,7 @@ describe("Scenes Ether would refuse", () => {
 
   it("skips an item Ether refuses instead of stopping the import", async () => {
     const host = hostWith();
-    const db = fakeWith(50);
+    const db = newScenes(50);
     const kinds = host.kinds!;
     const upsert = kinds.upsert.bind(kinds);
     (host as unknown as { kinds: unknown }).kinds = {
@@ -427,31 +409,6 @@ describe("Scenes Ether would refuse", () => {
   });
 });
 
-describe("raising the import limit", () => {
-  it("walks every Scene again to add the rest, once", async () => {
-    const settings: Record<string, unknown> = { importLimit: 100 };
-    const host = hostWith(settings);
-    const db = fakeWith(300);
-    const clock = { t: T0 };
-    await runJob(host, db, clock);
-    assert.equal(host.storedItems(KIND).length, 100);
-    settings.importLimit = 0;
-    await runJob(host, db, clock);
-    assert.equal(host.storedItems(KIND).length, 300, "0 means everything");
-    db.asked = [];
-    await runJob(host, db, clock);
-    assert.deepEqual(db.asked.filter(([page]) => page > 1), [], "then back to syncing changes only: one page per walk");
-  });
-
-  it("does not count lowering it, or an old catalogue without a record", () => {
-    assert.equal(limitRaised(undefined, 0), false);
-    assert.equal(limitRaised(0, 100), false);
-    assert.equal(limitRaised(100, 50), false);
-    assert.equal(limitRaised(100, 200), true);
-    assert.equal(limitRaised(100, 0), true);
-  });
-});
-
 describe("the owner's gender filters", () => {
   const performer = (id: string, gender: string | null) => ({
     as: null,
@@ -472,7 +429,7 @@ describe("the owner's gender filters", () => {
 
   it("keeps Scenes with a woman, never a trans performer, and none with no gender listed", () => {
     const f = { keep: ["FEMALE"], drop: ["TRANSGENDER_FEMALE", "TRANSGENDER_MALE"], list: [] };
-    const db = fakeWith(5);
+    const db = newScenes(5);
     castOf(db);
     assert.deepEqual(db.scenes.map((sc) => keepScene(sc, f)), [true, true, false, false, false]);
     assert.ok(db.scenes.every((sc) => keepScene(sc, NO_FILTERS)), "no filters: everything");
@@ -481,7 +438,7 @@ describe("the owner's gender filters", () => {
   it("imports only matching Scenes, and a later change removes those that stop matching", async () => {
     const settings: Record<string, unknown> = { genderTransFemale: "excluded" };
     const host = hostWith(settings);
-    const db = fakeWith(5);
+    const db = newScenes(5);
     castOf(db);
     const clock = { t: T0 };
     await runJob(host, db, clock);
@@ -492,44 +449,17 @@ describe("the owner's gender filters", () => {
     assert.match(steps.at(-1)!.progress ?? "", /Synced StashDB/);
   });
 
-  /** Counts `kinds.delete` calls, which scan Ether's whole item table on v0.3.16. */
-  function countDeletes(host: MemoryHost) {
-    const kinds = host.kinds!;
-    const del = kinds.delete.bind(kinds);
-    const seen = { calls: 0 };
-    (host as unknown as { kinds: unknown }).kinds = {
-      ...kinds,
-      delete: (kind: string, ids: string[]) => {
-        seen.calls++;
-        return del(kind, ids);
-      },
-    };
-    return seen;
-  }
-
-  it("sends no removals on a filtered first import, since nothing skipped was ever written", async () => {
-    const host = hostWith({ genderFemale: "required", genderTransFemale: "excluded" });
-    const deletes = countDeletes(host);
-    const db = fakeWith(5);
-    castOf(db);
-    await runJob(host, db);
-    assert.deepEqual(ids(host), ["s0", "s1"]);
-    assert.equal(deletes.calls, 0);
-  });
-
-  it("sends no removals when filters loosen, and still removes when they tighten", async () => {
+  it("adds Scenes when the filters loosen, and removes them when they tighten", async () => {
     const settings: Record<string, unknown> = { genderFemale: "required", genderTransFemale: "excluded", genderMale: "excluded" };
     const host = hostWith(settings);
-    const db = fakeWith(5);
+    const db = newScenes(5);
     castOf(db);
     const clock = { t: T0 };
     await runJob(host, db, clock);
     assert.deepEqual(ids(host), ["s1"]);
-    const deletes = countDeletes(host);
-    settings.genderMale = "allowed"; // looser: the whole walk adds s0 and removes nothing
+    settings.genderMale = "allowed"; // looser: s0 comes in
     await runJob(host, db, clock);
     assert.deepEqual(ids(host), ["s0", "s1"]);
-    assert.equal(deletes.calls, 0);
     settings.genderMale = "excluded"; // tighter again: s0 must go
     await runJob(host, db, clock);
     assert.deepEqual(ids(host), ["s1"]);
@@ -551,7 +481,7 @@ describe("the owner's gender filters", () => {
   });
 
   it("leaves hidden genders out of the Performers tab's field, but not out of the Scene", () => {
-    const db = fakeWith(1);
+    const db = newScenes(1);
     cast(db, 0, ["FEMALE", "MALE"]);
     const item = sceneToItem(db.scenes[0]!, false, { keep: [], drop: [], list: ["FEMALE"] });
     assert.deepEqual((item.fields!.featured as { name: string }[]).map((p) => p.name), ["P 0-0"]);
@@ -562,7 +492,7 @@ describe("the owner's gender filters", () => {
 describe("a sync after the import", () => {
   async function imported() {
     const host = hostWith();
-    const db = fakeWith(300);
+    const db = newScenes(300);
     db.scenes.forEach((s, i) => {
       if (i % 10 === 0) s.tags = [{ id: "tag-1", name: "Old name" }];
     });
@@ -695,7 +625,7 @@ describe("StashDB trouble", () => {
 
   it("forgets the last failure once StashDB answers again, mid-run", async () => {
     const host = hostWith();
-    const db = fakeWith(4500);
+    const db = newScenes(4500);
     // The import walks newest released first.
     const real = db.scenesByDate.bind(db);
     let failed = false;
@@ -724,7 +654,7 @@ describe("StashDB trouble", () => {
 
   it("carries on from the same page once StashDB is back", async () => {
     const host = hostWith();
-    const db = fakeWith(4500);
+    const db = newScenes(4500);
     await catalogueStep(host, { stashdb: db });
     await catalogueStep(host, { stashdb: new Down("unreachable") });
     db.asked = [];
@@ -740,12 +670,13 @@ describe("routes", () => {
     const bare = await handle({ method: "POST", path: WORK_SCHEDULE }, new MemoryHost());
     assert.equal(typeof bare.body, "object");
     assert.deepEqual(bare.body, {});
-    const host = hostWith();
+    const host = new MemoryHost();
+    host.secrets.set(API_KEY_SECRET, "key");
     // With the key saved, upkeep (New releases, the recheck) is wanted, but not the catalogue.
     assert.equal(await catalogueTask.wanted(host, Date.now()), null, "a saved key alone builds nothing: What to import comes first");
     const asked = await handle({ method: "POST", path: START_PATH }, host);
     assert.equal(typeof asked.body, "object");
-    assert.deepEqual(asked.body, { toast: { text: "The StashDB build starts within 15 minutes", kind: "info" }, refresh: true }, "the build button starts no job: Background work's schedule takes the build");
+    assert.deepEqual(asked.body, { job: RUN_NOW_JOB, label: "$t:jobRunNow", toast: { text: "StashDB sync runs next", kind: "info" }, refresh: true });
     assert.notEqual(await catalogueTask.wanted(host, Date.now()), null, "and the schedule carries on from then");
   });
 
@@ -797,378 +728,6 @@ describe("write size", () => {
   });
 });
 
-describe("Scene counts kept by the catalogue job (src/stash/counts.ts)", () => {
-  /** 1,500 Scenes a third tagged Big, served 100 a page, so the tally is stored mid-walk. */
-  function tagged() {
-    const db = fakeWith(1500);
-    db.cap = 100;
-    db.scenes.forEach((s, i) => {
-      if (i % 3 === 0) s.tags = [{ id: "t-big", name: "Big" }];
-    });
-    return db;
-  }
-  const step = (host: Host, db: StashDB, clock: { t: number }) => catalogueStep(host, { stashdb: db, now: () => iso((clock.t += 1000)) });
-
-  it("are kept per instance: read again after a restart or forgetCounts, never another instance's", async () => {
-    const meta = JSON.stringify({ version: 1, live: { scenes: 10, expected: 10, fromStart: true, at: "x", coverage: 1 } });
-    const big = async (h: MemoryHost, n?: number) => {
-      if (n !== undefined) await h.kv.put("counts/live/tags", JSON.stringify({ Big: n }));
-      return (await readCounts(h, ["tags"]))!.of("tags", "Big");
-    };
-    const host = new MemoryHost();
-    const other = new MemoryHost();
-    await host.kv.put("counts/meta", meta);
-    await other.kv.put("counts/meta", meta);
-    assert.equal(await big(host, 3), 3);
-    assert.equal(await big(host, 4), 3, "kept: the same tally in use");
-    assert.equal(await big(other, 7), 7);
-    assert.equal(await big(host), 3, "another instance's read is its own");
-    restartInstanceForTest(host);
-    assert.equal(await big(host), 4);
-    assert.equal(await big(host, 5), 4);
-    forgetCounts(host);
-    assert.equal(await big(host), 5);
-  });
-
-  it("counts every Scene an import writes: scaled while it runs, exact once the walk ends", async () => {
-    const host = hostWith();
-    const db = tagged();
-    const clock = { t: T0 };
-    for (let i = 0; i < TALLY_FLUSH_CALLS; i++) await step(host, db, clock);
-    const mid = (await readCounts(host))!;
-    assert.ok(mid, "stored after TALLY_FLUSH_CALLS calls");
-    assert.equal(mid.coverage, 1000 / 1500);
-    assert.equal(mid.scenes, 1500, "StashDB's count of the walk");
-    assert.ok(Math.abs(mid.of("tags", "Big") - 500) <= 2, `1,000 Scenes counted, scaled to the walk (${mid.of("tags", "Big")})`);
-    await runJob(host, db, clock);
-    const done = (await readCounts(host))!;
-    assert.equal(done.coverage, 1);
-    assert.equal(done.of("tags", "Big"), 500);
-    assert.equal(done.of("availability", "no"), 1500);
-    assert.equal(done.of("tags", "Nothing"), 0);
-    assert.deepEqual(await host.kv.list("counts/next/"), [], "the walk's tally replaced the one in use");
-  });
-
-  it("adds the Scenes a sync finds new, not the ones it finds changed", async () => {
-    const host = hostWith();
-    const db = tagged();
-    const clock = { t: T0 };
-    await runJob(host, db, clock);
-    const after = clock.t + 60 * MIN;
-    for (const n of [9001, 9002]) db.scenes.push({ ...FakeStashDB.scene(n, after), tags: [{ id: "t-big", name: "Big" }] });
-    db.scenes[0]!.updated = iso(after);
-    db.scenes[0]!.title = "Changed";
-    clock.t = after + 10 * MIN;
-    await runJob(host, db, clock);
-    assert.equal((await readCounts(host))!.of("tags", "Big"), 502);
-  });
-
-  it("walks a catalogue counted before counts were kept once, then syncs as usual", async () => {
-    const host = hostWith();
-    const db = tagged();
-    const clock = { t: T0 };
-    await runJob(host, db, clock);
-    for (const key of await host.kv.list("counts/")) await host.kv.delete(key);
-    clock.t += 60 * MIN;
-    await step(host, db, clock);
-    assert.equal((await readState(host)).run!.full, true, "a full walk, to count every Scene");
-    await runJob(host, db, clock);
-    assert.equal((await readCounts(host))!.of("tags", "Big"), 500);
-    clock.t += 60 * MIN;
-    await step(host, db, clock);
-    assert.notEqual((await readState(host)).run?.full, true);
-  });
-
-  it("scales a tally begun partway through a walk (the plugin updated mid-rewrite)", async () => {
-    const host = hostWith();
-    const db = tagged();
-    const clock = { t: T0 };
-    for (let i = 0; i < 6; i++) await step(host, db, clock);
-    // As if the counting code arrived now: no tally kept so far.
-    for (const key of await host.kv.list("counts/")) await host.kv.delete(key);
-    const state = await readState(host);
-    delete state.run!.tally;
-    await host.kv.put(STATE_KEY, JSON.stringify(state));
-    await runJob(host, db, clock);
-    const counts = (await readCounts(host))!;
-    assert.equal(counts.coverage, 900 / 1500, "the last 900 of 1,500 Scenes were counted");
-    assert.ok(Math.abs(counts.of("tags", "Big") - 500) <= 2, `scaled up to the walk (${counts.of("tags", "Big")})`);
-  });
-
-  /** A catalogue whose tally began 600 Scenes into the walk: 600 Big Scenes, not spread evenly. */
-  async function scaledTally() {
-    const host = hostWith();
-    const db = tagged();
-    db.scenes.forEach((s, i) => (s.tags = i >= 900 ? [{ id: "t-big", name: "Big" }] : []));
-    const clock = { t: T0 };
-    for (let i = 0; i < 6; i++) await step(host, db, clock);
-    for (const key of await host.kv.list("counts/")) await host.kv.delete(key);
-    const state = await readState(host);
-    delete state.run!.tally;
-    await host.kv.put(STATE_KEY, JSON.stringify(state));
-    await runJob(host, db, clock);
-    forgetCounts(host);
-    return { host, db, clock };
-  }
-
-  it("counts a scaled tally again from Ether's items between runs, never browsing, before the next sync", async () => {
-    // Live 2026-11-22: a tally begun at Scene 91,300 of 989,996 and scaled had Red hair 2.8% low,
-    // because the Scenes it missed (the walk's first) were not like the rest.
-    const { host, db, clock } = await scaledTally();
-    const scaled = (await readCounts(host))!;
-    assert.equal(scaled.coverage, 900 / 1500);
-    assert.equal(scaled.of("tags", "Big"), 1000, "600 of the 900 counted, scaled: far from 600");
-    // A browse a job may not use (Ether refuses it there): the recount must not need it.
-    const eb = etherBrowse(host.storedItems(KIND));
-    (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: eb.browse };
-
-    clock.t += 60 * MIN;
-    // Each finished run has asked Ether for one item, for its count of the Scenes (`countInEther`).
-    const before = host.calls.items;
-    const recount = await step(host, db, clock);
-    assert.match(recount.progress, /Counted the Catalogue's 1,500 Scenes again from Ether/);
-    assert.equal(recount.continueInMs, REQUEST_GAP_MS);
-    assert.equal((await readState(host)).run, null, "no run began meanwhile");
-    assert.equal(eb.asked.length, 0, "no browse");
-    assert.equal(host.calls.items - before, 2, "1,500 items, 1,000 a page");
-    forgetCounts(host);
-    const exact = (await readCounts(host))!;
-    assert.equal(exact.coverage, 1);
-    assert.equal(exact.scenes, 1500);
-    assert.equal(exact.of("tags", "Big"), 600);
-    assert.deepEqual(await host.kv.list("counts/next/"), []);
-    // Then syncs as usual, and recounts no more.
-    await step(host, db, clock);
-    assert.ok((await readState(host)).run, "the sync began");
-    await runJob(host, db, clock);
-    await step(host, db, clock);
-    assert.equal(host.calls.items - before, 3, "the finished sync's one item, and no page of a recount");
-  });
-
-  it("refuses kinds.browse and kinds.visible inside the job, as Ether does", async () => {
-    const host = hostWith();
-    const eb = etherBrowse([]);
-    (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: eb.browse, visible: () => [] };
-    const job = asJobHost(host);
-    assert.throws(() => job.kinds!.browse!(KIND, {}), new RegExp(`kinds.browse ${ADAPTER_ONLY}`));
-    assert.throws(() => job.kinds!.visible!(KIND, []), /kinds.visible requires an authenticated frontend adapter viewer/);
-    assert.equal(typeof job.kinds!.items, "function", "kinds.items stays: a catalog provider may list its items");
-    assert.equal(job.kv, host.kv);
-  });
-
-  it("begins again a recount recorded by the browse of 2026-11-22, which never counted a page", async () => {
-    const { host, db, clock } = await scaledTally();
-    const meta = (await readMeta(host.kv))!;
-    // As live: `next` {scenes: 0, recount: {cursor: ""}} with no method, left by the failed browse.
-    meta.next = { scenes: 0, expected: null, fromStart: true, at: iso(clock.t), v: TALLY_VERSION, recount: { cursor: "eyJzIjoicmVsZWFzZWQifQ" } };
-    await host.kv.put("counts/meta", JSON.stringify(meta));
-    await host.kv.put("counts/next/tags", JSON.stringify({ Big: 7 }));
-    clock.t += 60 * MIN;
-    const r = await step(host, db, clock);
-    assert.match(r.progress, /Counted the Catalogue's 1,500 Scenes again/);
-    forgetCounts(host);
-    assert.equal((await readCounts(host))!.of("tags", "Big"), 600, "the stale next was cleared first");
-  });
-
-  it("drops a next tally left without its walk, so a recount can start", async () => {
-    // Live 2026-11-23: a full run was removed, its `next` tally ({scenes: 0}, no recount) stayed,
-    // and no recount (here: for a tally of an older version) ever began behind it.
-    const { host, db, clock } = await scaledTally();
-    const meta = (await readMeta(host.kv))!;
-    meta.next = { scenes: 0, expected: null, fromStart: true, at: iso(clock.t), v: TALLY_VERSION };
-    await host.kv.put("counts/meta", JSON.stringify(meta));
-    await host.kv.put("counts/next/tags", JSON.stringify({ Big: 7 }));
-    assert.equal((await readState(host)).run, null);
-    clock.t += 60 * MIN;
-    const r = await step(host, db, clock);
-    assert.match(r.progress, /Counted the Catalogue's 1,500 Scenes again/);
-    forgetCounts(host);
-    assert.equal((await readCounts(host))!.of("tags", "Big"), 600);
-  });
-
-  it("says why a recount failed, lets the sync run while it waits, and counts the sync's new Scenes once", async () => {
-    const { host, db, clock } = await scaledTally();
-    const kinds = host.kinds;
-    let fail = false;
-    (host as unknown as Record<string, unknown>).kinds = {
-      ...kinds,
-      items: (kind: string, cursor: string, limit: number) => {
-        if (fail) throw new Error("database is locked");
-        return kinds.items!(kind, cursor, limit);
-      },
-    };
-    // One page counted, in one call (a budget of one page).
-    const first = await recountStep(host, async (c, l) => host.kinds.items!(KIND, c, l), iso((clock.t += 60 * MIN)), { budgetMs: 0 });
-    assert.deepEqual([first!.counted, first!.done], [1000, false]);
-    const cursor = recountCursor(await readMeta(host.kv))!;
-
-    fail = true;
-    const failed = await step(host, db, clock);
-    assert.match(failed.progress, /Recounting the Catalogue's Scenes from Ether failed at 1,000 of 1,500: database is locked; trying again in 15 min/);
-    assert.equal((await readMeta(host.kv))!.next!.recount!.failures, 1);
-    // The sync runs meanwhile; two new Scenes, one before the recount's cursor and one after it.
-    const after = clock.t + 5 * MIN;
-    const early = { ...FakeStashDB.scene(9001, after), tags: [{ id: "t-big", name: "Big" }] };
-    const late = { ...FakeStashDB.scene(9002, after), tags: [{ id: "t-big", name: "Big" }] };
-    early.id = "0" + cursor.slice(1);
-    late.id = "~" + cursor.slice(1);
-    db.scenes.push(early, late);
-    clock.t = after + MIN;
-    const sync = await step(host, db, clock);
-    assert.doesNotMatch(sync.progress, /Recount/, "waiting: the sync goes ahead");
-    assert.ok((await readState(host)).run);
-    await runJob(host, db, clock);
-
-    fail = false;
-    clock.t += 20 * MIN;
-    const resumed = await step(host, db, clock);
-    assert.match(resumed.progress, /Counted the Catalogue's 1,502 Scenes again from Ether/);
-    forgetCounts(host);
-    const counts = (await readCounts(host))!;
-    assert.equal(counts.of("tags", "Big"), 602, "each new Scene once: the early one from the sync, the late one read by the recount");
-    assert.equal(counts.scenes, 1502);
-    assert.equal((await health(host)).status, "ok");
-  });
-
-  it("gives up after RECOUNT_TRIES failures, and says so on Diagnostics, not in health", async () => {
-    const { host, db, clock } = await scaledTally();
-    (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, items: () => { throw new Error("kinds.items: unavailable"); } };
-    const said: string[] = [];
-    for (let i = 0; i < RECOUNT_TRIES; i++) {
-      clock.t += 24 * 60 * MIN;
-      said.push((await step(host, db, clock)).progress);
-      await runJob(host, db, clock);
-    }
-    assert.equal(said.filter((p) => /Recounting the Catalogue's Scenes from Ether failed/.test(p)).length, RECOUNT_TRIES);
-    assert.match(said.at(-1)!, /trying again in a day; the counts stay as they are until then/);
-    const meta = await readMeta(host.kv);
-    assert.equal(needsRecount(meta, T0), false);
-    assert.equal(recountGaveUp(meta), "kinds.items: unavailable");
-    // Not something the Owner can fix, so a row on Diagnostics and never a reason for attention.
-    const counts = (await diagnosticsPage(host)).data.catalogue.find((r) => r.key === "counts")!;
-    assert.equal(counts.value, "Recounting from Ether failed; trying again within a day (kinds.items: unavailable)");
-    assert.equal(counts.tone, "warning");
-    assert.equal((await health(host)).status, "ok");
-    clock.t += 12 * 60 * MIN;
-    assert.doesNotMatch((await step(host, db, clock)).progress, /Recount/);
-    await runJob(host, db, clock);
-    clock.t += 24 * 60 * MIN;
-    assert.match((await step(host, db, clock)).progress, /failed .*trying again in 15 min/, "begun again a day on");
-  });
-
-  it("leaves a catalogue due a walk of every Scene to that walk's own count", async () => {
-    const { host, db, clock } = await scaledTally();
-    const state = await readState(host);
-    state.itemShape = ITEM_SHAPE - 1;
-    await host.kv.put(STATE_KEY, JSON.stringify(state));
-    clock.t += 60 * MIN;
-    const before = host.calls.items;
-    await step(host, db, clock);
-    assert.equal((await readState(host)).run!.full, true);
-    assert.equal(host.calls.items, before);
-    assert.equal((await readMeta(host.kv))!.next!.recount, undefined, "the walk counts afresh");
-  });
-});
-
-// Live, 2026-12-24 (#147): 1 Scenes Available said beside 125 in Ether, and every Studio only ThePornDB has left out.
-describe("the Scene counts beside Scenes no StashDB walk writes", () => {
-  const theirs = (i: number): KindItemInput =>
-    ({ level: "scene", id: `tpdb-${String(i).padStart(4, "0")}`, title: `Theirs ${i}`, fields: { studio: "Meadow Films", availability: i < 7 ? "yes" : "no" } });
-
-  async function built(theirsHeld: number) {
-    const host = hostWith();
-    const db = new FakeStashDB();
-    db.scenes = Array.from({ length: 50 }, (_, i) => FakeStashDB.scene(i, T0 - i * MIN));
-    await host.kinds.upsert(KIND, Array.from({ length: theirsHeld }, (_, i) => theirs(i)));
-    await host.kv.put(BUILD_KEY, "yes");
-    const clock = { t: T0 };
-    await runJob(host, db, clock);
-    return { host, db, clock };
-  }
-
-  it("count them as soon as a build ends, without a sync, and say so once", async () => {
-    const { host, db, clock } = await built(20);
-    assert.equal((await readCounts(host))!.of("studio", "Meadow Films"), 0, "the walk alone");
-    assert.equal(await catalogueWanted(host, clock.t), "recount");
-    const recount = await catalogueStep(host, { stashdb: db, now: () => iso((clock.t += 1000)) });
-    assert.match(recount.progress, /Counted the Catalogue's 70 Scenes again from Ether/);
-    assert.equal(recount.done, true);
-    assert.equal((await readState(host)).run, null, "no sync began");
-    const counts = (await readCounts(host))!;
-    assert.deepEqual([counts.scenes, counts.of("studio", "Meadow Films"), counts.of("availability", "yes")], [70, 20, 7]);
-    assert.equal(await catalogueWanted(host, clock.t), null, "nothing owed until the hour");
-  });
-
-  it("leave out one Merged into StashDB's, which is not a difference to recount for", async () => {
-    const { host, db, clock } = await built(20);
-    await host.kinds.upsert(KIND, [hiddenFromLists(theirs(0))]);
-    await catalogueStep(host, { stashdb: db, now: () => iso((clock.t += 1000)) });
-    const counts = (await readCounts(host))!;
-    assert.deepEqual([counts.scenes, counts.of("availability", "yes")], [69, 6]);
-    assert.equal(needsRecount(await readMeta(host.kv), clock.t, 70), false);
-  });
-
-  it("are recounted hourly in a small library, and in a large one only once it has changed by over 1%", () => {
-    const meta = (inEther: number | undefined, scenes = inEther!) => ({ version: 1 as const, live: { scenes, expected: scenes, fromStart: true, at: iso(T0), coverage: 1, v: TALLY_VERSION, ...(inEther !== undefined ? { inEther } : {}) } });
-    const hour = T0 + 60 * MIN;
-    assert.equal(needsRecount(meta(9_000), T0 + MIN, 9_500), false, "within the hour");
-    assert.equal(needsRecount(meta(9_000), hour, 9_000), true);
-    assert.equal(needsRecount(meta(1_000_000), hour, 1_009_000), false);
-    assert.equal(needsRecount(meta(1_000_000), hour, 1_011_000), true);
-    assert.equal(needsRecount(meta(undefined, 1_000_000), T0 + MIN, 1_000_000), false, "a walk's tally of every Scene");
-    assert.equal(needsRecount(meta(undefined, 1_000_000), T0 + MIN, 1_000_150), true, "a walk's that missed some, at once");
-    assert.equal(needsRecount(meta(1_000_000), T0 + 8 * 24 * 60 * MIN, 1_000_000), true, "weekly: as many came as went");
-  });
-});
-
-describe("recounting the Scene counts from Ether (src/stash/counts.ts)", () => {
-  const items: KindItemInput[] = Array.from({ length: 2500 }, (_, i) => ({
-    id: `s${String(i).padStart(4, "0")}`,
-    level: "scene",
-    title: `Scene ${i}`,
-    released: 1_000_000 + i,
-    fields: { tags: i % 2 === 0 ? ["Even"] : [], ...(i % 5 === 0 ? { ages: ["20", "41"] } : {}) },
-  }));
-  function listing() {
-    const host = new MemoryHost();
-    host.kinds.upsert(KIND, items);
-    return { host, list: async (cursor: string, limit: number) => host.kinds.items!(KIND, cursor, limit) };
-  }
-
-  it("pages the items over several calls, resuming where it stopped, then replaces the tally in use", async () => {
-    const { host, list } = listing();
-    // A tally in use counted before `agespan`, from the start: still recounted (TALLY_VERSION).
-    await host.kv.put("counts/meta", JSON.stringify({ version: 1, live: { scenes: 10, expected: 10, fromStart: true, at: "x", coverage: 1 } }));
-    assert.equal(needsRecount(await readMeta(host.kv), T0), true);
-    const calls = [];
-    for (let i = 0; i < 5; i++) {
-      const r = await recountStep(host, list, "2026-11-22T00:00:00Z", { budgetMs: 0 });
-      calls.push(r);
-      if (r?.done) break;
-    }
-    assert.deepEqual(calls.map((r) => r && [r.counted, r.total, r.done]), [[1000, 2500, false], [2000, 2500, false], [2500, 2500, true]]);
-    const meta = (await readMeta(host.kv))!;
-    assert.equal(meta.next, undefined);
-    assert.deepEqual([meta.live!.scenes, meta.live!.coverage, meta.live!.fromStart, meta.live!.v], [2500, 1, true, TALLY_VERSION]);
-    forgetCounts(host);
-    const counts = (await readCounts(host, ["tags", "ages"]))!;
-    assert.equal(counts.of("tags", "Even"), 1250);
-    assert.equal(counts.of("agespan", "20-41"), 500);
-    assert.equal(needsRecount(meta, T0), false);
-    assert.equal(await recountStep(host, list, "later"), null);
-  });
-
-  it("gives way to a walk that starts counting afresh", async () => {
-    const { host, list } = listing();
-    await host.kv.put("counts/meta", JSON.stringify({ version: 1, live: { scenes: 10, expected: 20, fromStart: false, at: "x", coverage: 0.5 } }));
-    await recountStep(host, list, "2026-11-22T00:00:00Z", { budgetMs: 0 });
-    await startTally(host.kv, true, 3000, "t2");
-    assert.equal(needsRecount(await readMeta(host.kv), T0), false, "the walk's tally will replace the estimate");
-    assert.equal(await recountStep(host, list, "2026-11-22T00:01:00Z", { budgetMs: 0 }), null);
-    assert.equal((await readMeta(host.kv))!.next!.expected, 3000);
-  });
-});
-
 describe("job answer limit", () => {
   it("cuts text to the byte limit without splitting a character, and leaves short text alone", () => {
     assert.equal(clipBytes("short"), "short");
@@ -1189,7 +748,7 @@ describe("removals over Ether's 1,000-item limit", () => {
   it("are sent in batches Ether takes when a tighter filter leaves a whole page out", async () => {
     const settings: Record<string, unknown> = {};
     const host = hostWith(settings);
-    const db = fakeWith(2500);
+    const db = newScenes(2500);
     db.scenes.forEach((s, i) => (s.performers = [{ as: null, performer: { id: `p${i}`, name: `P ${i}`, disambiguation: null, gender: "MALE", deleted: false, merged_into_id: null } }]));
     const clock = { t: T0 };
     await runJob(host, db, clock);

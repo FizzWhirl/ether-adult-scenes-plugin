@@ -5,18 +5,20 @@
 // name to one of them (`resolveName`) and checks it against the library again before using it.
 // The lists come from two places:
 //
-// - **The library's own Scene counts** (`counts.ts`, kept by the catalogue job): every Tag,
-//   Studio, network and look value a Scene here carries. A word is matched to them loosely
+// - **The Tags, Studios and networks a Scene listed here has** (`scene-orders.ts`, put in order by
+//   Background work), and the look values the Scene index has a Scene of. A word is matched to them loosely
 //   (`similarity`: a whole word, a prefix, a plural, one or two letters off), so a misspelt
 //   "blondie" or "redheaded" or "stepsis" offers the Tags it may be.
 // - **StashDB's answer for the word** (`phrases`, the reader's own lookup, remembered for a day):
 //   the Tag it is an alias of, the Performers whose name or alias holds it, the Studios whose name
 //   holds it. Each is offered only if the library has a Scene with it.
 //
-// Looks (hair, eyes, ethnicity, country) are short lists and offered whole.
+// Looks (hair, eyes, ethnicity) are short lists and offered whole; a country, those a search has a word for and any like the word.
 
 import type { Host } from "../host.ts";
-import { readCounts } from "../stash/counts.ts";
+import { COUNTRIES } from "../catalogue/countries.ts";
+import { indexCounts } from "../stash/index-counts.ts";
+import { namesListed } from "../stash/scene-orders.ts";
 import type { LibraryReader } from "../stash/directory.ts";
 import { fold, LOOK_WORDS, type Phrase } from "../stash/understand.ts";
 
@@ -34,6 +36,13 @@ export interface Candidates {
 /** The look fields a model may name, and the Ether field each one filters. */
 export const LOOK_FIELDS = ["hair", "eyes", "ethnicity", "country"] as const;
 export type LookField = (typeof LOOK_FIELDS)[number];
+
+/** The looks StashDB has, as an item words them. */
+const LOOKS: Record<Exclude<LookField, "country">, string[]> = {
+  hair: ["Blonde", "Brunette", "Black", "Red", "Auburn", "Grey", "Bald", "Various", "Other"],
+  eyes: ["Blue", "Brown", "Grey", "Green", "Hazel", "Red"],
+  ethnicity: ["Caucasian", "Black", "Asian", "Indian", "Latin", "Middle eastern", "Mixed", "Other"],
+};
 
 /** Close names per word and kind, at most; and per kind in all. */
 export const PER_WORD = 6;
@@ -130,24 +139,19 @@ const push = (list: string[], names: Iterable<string>) => {
 
 /**
  * Candidate names for folded words or phrases, each one a name the library has. Never throws: an
- * unreachable StashDB or no counts yet gives shorter lists. `extra` names (already understood by
+ * unreachable StashDB or no order of the names yet gives shorter lists. `extra` names (already understood by
  * the rules) are offered too.
  */
 export async function candidatesFor(host: Host, reader: LibraryReader, phrases: string[], extra: Partial<Candidates> = {}): Promise<Candidates> {
   const out: Candidates = { tags: [], performers: [], studios: [], hair: [], eyes: [], ethnicity: [], country: [] };
   for (const kind of Object.keys(out) as (keyof Candidates)[]) push(out[kind], extra[kind] ?? []);
-  const counts = await readCounts(host, ["tags", "studio", "network", ...LOOK_FIELDS]).catch(() => null);
-  const tagPool = counts?.keys("tags") ?? [];
-  const studioPool = [...new Set([...(counts?.keys("studio") ?? []), ...(counts?.keys("network") ?? [])])];
+  const [tagPool, studioPool] = await Promise.all((["tag", "studio"] as const).map((kind) => namesListed(host, kind).catch(() => [] as string[])));
   for (const p of phrases) {
-    push(out.tags, closest(p, tagPool));
-    push(out.studios, closest(p, studioPool));
+    push(out.tags, closest(p, tagPool!));
+    push(out.studios, closest(p, studioPool!));
   }
-  // Looks: the library's values (and the reader's own look words), whole.
-  for (const field of LOOK_FIELDS) {
-    const known = Object.values(LOOK_WORDS).filter((l) => l.field === field).map((l) => l.value);
-    push(out[field], [...new Set([...(counts?.keys(field) ?? []), ...known])].sort());
-  }
+  const nations = Object.values(LOOK_WORDS).flatMap((l) => (l.field === "country" ? [l.value] : []));
+  for (const [field, values] of Object.entries({ ...LOOKS, country: [...nations, ...phrases.flatMap((p) => closest(p, Object.values(COUNTRIES)))] })) push(out[field as LookField], [...new Set(values)].sort());
   // StashDB: the Tag a word is an alias of, Performers and Studios named like it.
   const asked: Phrase[] = phrases.slice(0, 20).map((key) => ({ key, text: key }));
   const answers = await reader.lookup(asked).catch(() => new Map());
@@ -169,12 +173,10 @@ export async function candidatesFor(host: Host, reader: LibraryReader, phrases: 
     if ((await reader.has("studio", name).catch(() => false)) || (await reader.has("network", name).catch(() => false))) studios.push(name);
   }
   push(out.studios, studios);
-  // Without counts, a loosely matched Tag or Studio is not known to be held: checked one by one.
-  if (!counts) {
-    out.tags = await held("tags", new Set(out.tags));
-  }
-  // Looks the library has: without counts, only the reader's own values.
-  if (counts) for (const field of LOOK_FIELDS) out[field] = out[field].filter((v) => counts.of(field, v) > 0);
+  // Looks a Scene here has.
+  const looks = LOOK_FIELDS.flatMap((field) => out[field].map((value) => ({ field, values: [value] })));
+  const counted = await indexCounts(host, async () => []).then(({ any }) => any(looks.map((look) => [look])), () => null);
+  if (counted) for (const field of LOOK_FIELDS) out[field] = out[field].filter((value) => looks.some((l, i) => l.field === field && l.values[0] === value && counted[i]! > 0));
   return out;
 }
 

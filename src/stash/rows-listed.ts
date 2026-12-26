@@ -6,11 +6,13 @@
 // - **A source that is asked nothing** (its key removed, or its card off) has only its held Scenes listed: the others
 //   could not be shown. They are listed again once it is back, as its rows stay.
 // - **A Local file**, or the Viewer's touch: listed whatever What to import says.
+// - **Hidden** (`local/file-marks.ts`): never listed.
 
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { stashdbOn } from "../catalogue/integration.ts";
 import { releasedAt } from "../catalogue/item.ts";
-import { readShowUpcoming, todayOf } from "../catalogue/upcoming.ts";
+import { settingsForViewer } from "../catalogue/settings.ts";
+import { SHOW_UPCOMING_SETTING, todayOf } from "../catalogue/upcoming.ts";
 import type { Host, KindBrowseQuery } from "../host.ts";
 import { INDEX_SOURCES, type IndexAsk, type IndexSource, type IndexView } from "../index/scene-index.ts";
 import { whatToImport } from "../index/what-to-import.ts";
@@ -20,9 +22,8 @@ import { readThePornDBKey, thePornDBOn } from "../theporndb/key.ts";
 import { writeRange } from "./number-range.ts";
 import { bothOf } from "./query-both.ts";
 
-/** Rows of every source that pass any of these; of those `heldOnly`, the Scenes Ether holds. */
-export const ofAnySource = (any: KindBrowseQuery[], heldOnly: IndexSource[] = []): NonNullable<IndexAsk["sources"]> =>
-  Object.fromEntries(INDEX_SOURCES.map((source) => [source, heldOnly.includes(source) ? any.map((rows) => bothOf(rows, { facets: { held: ["yes"] } })) : any]));
+/** Rows of every source that pass any of these. */
+export const ofAnySource = (any: KindBrowseQuery[]): NonNullable<IndexAsk["sources"]> => Object.fromEntries(INDEX_SOURCES.map((source) => [source, any]));
 
 /** The sources whose Scenes cannot be fetched, as their key is not saved or their card is off: lists have only those held. One that cannot be told is asked. */
 export async function heldOnlySources(host: Host): Promise<IndexSource[]> {
@@ -35,7 +36,8 @@ export async function heldOnlySources(host: Host): Promise<IndexSource[]> {
 export async function rowsListed(host: Host, view: IndexView, filters: CatalogueFilters, touched: () => Promise<string[]>): Promise<KindBrowseQuery[]> {
   const chosen = whatToImport(filters);
   const later = writeRange(releasedAt(todayOf(Date.now()))! + 1, Infinity);
-  const imported = (await readShowUpcoming(host)) ? chosen : bothOf(chosen, { excludeFacets: { released: [later] } });
+  const shown: KindBrowseQuery = { excludeFacets: { [LOCAL_FILE_FIELD]: ["no"], ...((await settingsForViewer(host))?.[SHOW_UPCOMING_SETTING] === true ? {} : { released: [later] }) } };
+  const imported = bothOf(chosen, shown);
   const local: KindBrowseQuery = { facets: { [LOCAL_FILE_FIELD]: ["yes"] } };
   if (Object.keys(chosen).length === 0) return [imported, local];
   // Those the rest leaves out are named, as few are: a scroll keeps this question.
@@ -44,5 +46,5 @@ export async function rowsListed(host: Host, view: IndexView, filters: Catalogue
   const { ids } = await view.page({ query: { facets: { stashId: known } }, sources: ofAnySource([imported, local]), listed: filters.list, offset: 0, limit: known.length });
   const listed = new Set(ids);
   const others = known.filter((id) => !listed.has(id));
-  return others.length > 0 ? [imported, local, { facets: { stashId: others } }] : [imported, local];
+  return others.length > 0 ? [imported, local, { facets: { stashId: others }, excludeFacets: { [LOCAL_FILE_FIELD]: ["no"] } }] : [imported, local];
 }

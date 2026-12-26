@@ -5,6 +5,7 @@
 
 import { FakeStashDB } from "./fake-stashdb.ts";
 import { tpdbScene, tpdbUuid } from "./fake-theporndb.ts";
+import { seeded } from "./index-cases.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import type { TpdbPerformer, TpdbScene, TpdbSite } from "../theporndb/client.ts";
 
@@ -16,17 +17,6 @@ export interface HeldCatalogue {
   stash: StashScene[];
   /** A StashDB Studio's addresses, by its id. */
   addresses: Map<string, string>;
-}
-
-/** Numbers in [0, 1), the same ones for a seed (mulberry32). */
-function seeded(seed: number): () => number {
-  let a = seed;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 /** `size` held Scenes over the 40 days before `nowMs` and the odd older one, a Studio for about every `size / studios` of them. */

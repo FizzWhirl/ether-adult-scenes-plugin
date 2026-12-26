@@ -10,7 +10,7 @@
 //   that same twin (`theporndb/merge/twins/<n>`, every pairing proposed; two for one: neither).
 // - **At once** (`mergeIntoStashDB`): the StashDB Scene is written to the Catalogue, as Available as
 //   the two are together; only once Ether holds it do the Local files (and Missing ones still waiting)
-//   become its own and the stored Releases join its own; its lookup record the later of the two (`scope/seen.ts`); the Merge is logged and the redirect noted (`merged.ts`); and only then is the
+//   become its own and the stored Releases join its own; its lookup record the later of the two (`rolling-window/seen.ts`); the Merge is logged and the redirect noted (`merged.ts`); and only then is the
 //   ThePornDB Scene's item hidden from every list (`hiddenFromLists`), so a failure on the way never
 //   leaves an item hidden with no Merge to account for it. A StashDB Scene the Owner's What to
 //   import leaves out (`keepScene`) is never Merged into: the ThePornDB Scene stays as it is. The
@@ -140,18 +140,17 @@ import { notTaken, writeScenes } from "../catalogue/write-scenes.ts";
 import type { Host, KindItemInput, KindItemState, KvService } from "../host.ts";
 import { FOLD_MERGE_DAYS } from "../local/fold-merges.ts";
 import { mergeWatched, viewers, withEther } from "../local/fold.ts";
-import { markHidden } from "../local/hidden.ts";
 import { hiddenFromLists, isHiddenFromLists } from "../local/file-marks.ts";
 import { kindsOf } from "../local/scenes.ts";
 import { fnv1a, LocalFileStore, matchedScene, type LocalFileRecord } from "../local/store.ts";
 import { askTogether } from "../http-many.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
 import { n } from "../numbers.ts";
-import { heldThePornDBScenes } from "./catalogue-counts.ts";
+import { readHeldCounts } from "../catalogue/held-counts.ts";
 import type { Candidate } from "../playback/search.ts";
 import { putMakingRoom } from "../making-room.ts";
 import { ReleaseStore } from "../playback/store.ts";
-import { carryLookedUp } from "../scope/seen.ts";
+import { carryLookedUp } from "../rolling-window/seen.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { moveVersion } from "../stash/versions.ts";
 import { etherStateOf, ViewerState, type Watched } from "../stash/viewer-state.ts";
@@ -356,28 +355,6 @@ async function appendMerge(kv: KvService, merge: Merge): Promise<void> {
   await logs.change(kv, LOG_KEY, () => ({ v: 1, next: log.next + 1, newest: { ...log.newest, [k]: merge.at } }));
 }
 
-/**
- * The stamp the adapter's hiding flag counts while Merged ThePornDB Scenes are kept hidden
- * (`local/missing.ts`): it changes with each Merge. None while nothing was ever Merged.
- */
-export async function mergedThePornDBHidden(kv: KvService): Promise<string[]> {
-  const log = await readLog(kv);
-  return log.next > 0 ? [`${THEPORNDB_PREFIX}merged:${log.next}`] : [];
-}
-
-/** A Merge is logged this long after its step began, at most. */
-const STEP_MS = 10 * 60_000;
-
-/** The Merges made since then: the StashDB Scene each ThePornDB Scene was Merged into (a few from just before may be among them). */
-export async function mergesSince(kv: KvService, since: number): Promise<Map<string, string>> {
-  const log = await readLog(kv);
-  const from = since - STEP_MS;
-  const keys = Object.entries(log.newest).flatMap(([k, newest]) => (newest >= from ? [Number(k)] : []));
-  if (keys.length === 0) return new Map();
-  const merges = await mergesBetween(kv, Math.max(log.first, Math.min(...keys) * LOG_KEY_HOLDS), log.next);
-  return new Map(merges.flatMap((m) => (m.at >= from ? [[m.from, m.to] as const] : [])));
-}
-
 /** Propose `to` as `from`'s twin; answers every held ThePornDB Scene proposed for `to`. */
 async function propose(kv: KvService, from: string, to: string): Promise<string[]> {
   let froms: string[] = [];
@@ -475,7 +452,6 @@ async function hideMerged(host: Host, held: KindItemInput, now: number, again = 
   if (had?.tries && !again) return;
   const why = isHiddenFromLists(held) ? null : await notTaken(host, hiddenFromLists(held));
   if (why === null) {
-    await markHidden(host.kv, held.id);
     if (had) await noLongerUnhidden(host.kv, held.id);
     return;
   }
@@ -686,7 +662,7 @@ async function nextShown(host: Host, cursor: string | undefined, now: number): P
 /** How far the proposing is, "3,120 of about 6,485 ThePornDB Scenes checked, 41 found on StashDB."; without the numbers in a run that did not count them from its start. */
 async function proposed(host: Host, { read, found }: Pick<Pass, "read" | "found">): Promise<string> {
   if (read === undefined) return "Checking ThePornDB's Scenes against StashDB.";
-  const total = await heldThePornDBScenes(host).catch(() => undefined);
+  const total = (await readHeldCounts(host))?.thePornDB;
   const checked = total !== undefined && total >= read ? `${n(read)} of about ${scenes(total)}` : scenes(read);
   return `${checked} checked, ${n(found ?? 0)} found on StashDB.`;
 }

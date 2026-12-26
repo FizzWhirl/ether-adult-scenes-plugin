@@ -5,8 +5,18 @@
 import { GENDER_VALUES, type CatalogueFilters } from "../catalogue/filters.ts";
 import type { KindBrowseQuery, KindItemInput } from "../host.ts";
 import type { StashScene } from "../stashdb/client.ts";
-import { seeded } from "../stash/random-scenes.ts";
 import { MANIFEST } from "./manifest.ts";
+
+/** Numbers in [0, 1), the same ones for a seed (mulberry32). */
+export function seeded(seed: number): () => number {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
 const TAGS = ["Blonde", "Red Hair", "Big Red", "Massage", "Outdoor", "Massage Room", "POV", "Café", "18+ Only", "Solo", "日本", "Hard-Core"];
 const STUDIOS: [string, string | null][] = [["Red Door", null], ["Blue Lamp", "Red Door"], ["Massage Now", "Lamp Group"], ["Café Noir", "Lamp Group"], ["Solo", null], ["Lamp Group", null]];

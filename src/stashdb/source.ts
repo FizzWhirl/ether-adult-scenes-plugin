@@ -28,7 +28,7 @@ export function stashdbSource(db: StashDB): CatalogueSource {
     search: (term, perPage) => db.searchScenes(term, perPage),
     scenesByHashes: (files) => db.scenesByFingerprints(files),
     // StashDB cannot ask by time: newest updated first, and the caller stops at `since`.
-    changesSince: (_since, page, perPage, scope) => db.scenesByUpdated(page, perPage, undefined, scope),
+    changesSince: (_since, page, perPage) => db.scenesByUpdated(page, perPage),
   };
   // The client's optional queries stay optional: a caller that finds one missing skips its step.
   if (db.scenesOn) {

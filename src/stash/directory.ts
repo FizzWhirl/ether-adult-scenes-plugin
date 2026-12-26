@@ -1,32 +1,14 @@
 // Performers, Studios and Tags for StashFlow (plan §7), from StashDB live.
 //
-// **Why StashDB and not Ether:** Ether has no call that lists a field's values to an adapter
-// (decided 2026-11-20; an Ether request is drafted). So the lists, their order and their search
-// are StashDB's.
+// The lists, their order and their search are StashDB's.
 //
 // **With ThePornDB alone** (a token saved, no StashDB key) ThePornDB's own lists answer instead,
 // live within the Viewer's request, a search's budget and pace (`theporndb-directory.ts`, decided
 // 2026-12-19); with both keys, everything here is StashDB's as before.
 //
-// **Scene counts and their order come from the Scene index** once it answers lists (`index-counts.ts`,
-// `scene-orders.ts`): each is what the row's page lists. What follows, down to the Favourites, holds
-// until then.
-//
-// **A large Scene count is never asked of Ether row by row** (decided 2026-11-21): a
-// `kinds.browse` by a Tag counts its Scenes exactly (always up to v0.3.17; from v0.3.18 when asked
-// `total: "exact"`, ether#682), which for a large Tag took 20–35 s on the live library,
-// and a page asked 25 (Kodi 200). Tags and Studios show the plugin's own tally (`counts.ts`, kept
-// by the catalogue job) when it counted a whole walk. While it is an estimate (a tally begun
-// partway), a row shows what its Scene list will report (2026-11-22, plan §7 "Counts"): Ether's
-// exact count for a row the estimate puts at most `WALK_FROM`, else the same estimate a walk of
-// it reports. Ether's counts are remembered while the library is unchanged, per viewer, across
-// answers and instances (`exact.ts`), including every count a Scene list Ether answered reported.
-// A host call is synchronous, so an answer counts only a few rows it does not know yet, smallest
-// first, within `EXACT_BUDGET_MS` and `EXACT_SCENES` (a Tags page took 2.3–3.9 s, Kodi's 200
-// rows 9.5 s, live 2026-11-22); a row past that shows its last count from before the library
-// changed, else the tally's estimate, until a later answer or its own Scene list counts it.
-// Performers show StashDB's `scene_count`, which also keeps a list sorted by Scene count in
-// order. All are the library's counts, not narrowed by an owner's Rules.
+// **Scene counts and their order come from the Scene index** (`index-counts.ts`, `scene-orders.ts`): each
+// is what the row's page lists, not narrowed by an owner's Rules. A row whose page would list none is left out, but
+// for the time StashDB's walk takes (`stashDbToAsk`): its page then asks StashDB.
 //
 // **Favourites are the Viewer's own** (`viewer-state.ts`): each row says whether this Viewer
 // starred it, and a "favourites only" list is that Viewer's stars, most recent first, each read
@@ -35,8 +17,7 @@
 // What StashDB does not have is answered empty: ratings, Tag images, Performer Tags, galleries
 // and groups.
 
-import { readSettings, settingsForViewer, stashDbAllKept } from "../catalogue/scope.ts";
-import { readState } from "../catalogue/state.ts";
+import { stashDbToAsk } from "../catalogue/index-state.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { askStashDb } from "../stashdb/lookups.ts";
 import { readThePornDBKey } from "../theporndb/key.ts";
@@ -45,13 +26,9 @@ import { randomBatch, randomSeed } from "./random-order.ts";
 import { sortInWords } from "./sort-words.ts";
 import { letGoOfOldNames } from "./tag-ids.ts";
 import { KEPT_AT, thePornDBPerformerExtras } from "./theporndb-directory.ts";
-import { KIND } from "../catalogue/kind.ts";
-import { ITEM_SHAPE, stashImageId } from "../catalogue/item.ts";
-import { COUNTED_FIELDS, readCounts, SURE_COVERAGE } from "./counts.ts";
-import { exactCount, libraryOf, rememberedCount, valueEstimate, visibleScenes, WALK_FROM } from "./estimates.ts";
+import { stashImageId } from "../catalogue/item.ts";
 import { readJSON } from "../storage.ts";
 import type { Watched } from "./viewer-state.ts";
-import { saveExact } from "./exact.ts";
 import { indexCounts, type IndexCounts } from "./index-counts.ts";
 import { keptOrder, type SceneOrder } from "./kept-order.ts";
 import { sceneOrder } from "./scene-orders.ts";
@@ -80,18 +57,13 @@ export const PHRASE_TIMEOUT_MS = 3000;
  * Reads a Scene search for names (`understand.ts`): phrases from StashDB, remembered for a day
  * per instance, and whether this library has a Scene for a name, remembered for ten minutes.
  *
- * Whether it has one comes from the Scene counts (`counts.ts`) for every counted field: a browse
- * by a large Tag costs Ether its whole count (30 s for Big Tits, 2026-11-21). A value the counts
- * lack is asked of Ether only while they are uncertain, and is then rare, so cheap to count;
- * without any counts, a counted field's name StashDB knows is taken as held. Performers (not
- * counted, and never large) are asked of Ether. Look words are read as looks only once the
- * catalogue is fully written with item shape 4 (`understand`'s `looks`).
+ * Whether it has one comes from the Scene index.
  */
 export function searchReader(host: Host, given?: StashDB, { lookup, has, size }: LibraryReader = libraryReader(host, given)): (q: string) => Promise<Understood | null> {
   return async (q) => {
-    const { shape, learned } = await readerState(host);
+    const learned = await learnedWords(host);
     const used: string[] = [];
-    const meant = await understand(q, lookup, has, { looks: shape >= ITEM_SHAPE, size, ...(learned && learned.size > 0 ? { learned, onLearned: (p: string) => used.push(p) } : {}) });
+    const meant = await understand(q, lookup, has, { size, ...(learned && learned.size > 0 ? { learned, onLearned: (p: string) => used.push(p) } : {}) });
     // A learned word a search used starts its 30 days again (`noteLearnedUse`; at most a write a day).
     if (used.length > 0) await noteLearnedUse(host.kv, used).catch(() => undefined);
     return meant;
@@ -100,29 +72,26 @@ export function searchReader(host: Host, given?: StashDB, { lookup, has, size }:
 
 /** Forgets which names the library had no Scene for: Scenes were just kept. */
 export function forgetLacks(host: Host): void {
-  const { has } = searchMemory(host);
-  for (const [key, known] of has) if (!known.value) has.delete(key);
+  const memory = searchMemory(host);
+  memory.kept++;
+  for (const [key, known] of memory.has) if (!known.value) memory.has.delete(key);
 }
 
 /**
- * How long an instance keeps the catalogue's item shape and the learned words before reading them
- * again. Both change only when a job finishes; the learned words are up to 30 KB, and every string
- * read from KV stays in the instance (#699), so a search no longer reads them each time
- * (2026-11-22, test/search-cost.test.ts). A word learned shows within this.
+ * How long an instance keeps the learned words before reading them again: they change only when a job
+ * finishes, are up to 30 KB, and every string read from KV stays in the instance (#699). A word learned
+ * shows within this.
  */
-export const READER_STATE_MS = 30_000;
-const readerHeld = instanceMemory(() => ({ value: undefined as { at: number; shape: number; learned: Awaited<ReturnType<typeof readLearned>> | undefined } | undefined }));
+const READER_STATE_MS = 30_000;
+const readerHeld = instanceMemory(() => ({ value: undefined as { at: number; learned: Awaited<ReturnType<typeof readLearned>> | undefined } | undefined }));
 
-/** The item shape and learned words for a search, per instance. */
-async function readerState(host: Host) {
+/** What the learning job learned (`src/words/`), per instance: one kv read, no model. */
+async function learnedWords(host: Host) {
   const held = readerHeld(host).value;
-  if (held && Date.now() - held.at < READER_STATE_MS) return held;
-  const shape = await readState(host).then((s) => s.itemShape ?? 1).catch(() => 1);
-  // What the learning job learned (`src/words/`): one kv read, no model.
+  if (held && Date.now() - held.at < READER_STATE_MS) return held.learned;
   const learned = await readLearned(host.kv).catch(() => undefined);
-  const value = { at: Date.now(), shape, learned };
-  readerHeld(host).value = value;
-  return value;
+  readerHeld(host).value = { at: Date.now(), learned };
+  return learned;
 }
 
 /**
@@ -137,12 +106,12 @@ export function rereadLearned(host: Host) {
 export interface LibraryReader {
   lookup: PhraseLookup;
   has: LibraryHas;
-  /** Scenes with a counted value, from the Scene counts. */
+  /** Scenes with a value; null for a Performer, whose number says nothing of a word. */
   size: LibrarySize;
 }
 
 /** This instance's phrase answers and library checks, a day each (`cachedLookup`, `cachedHas`). */
-const searchMemory = instanceMemory(() => ({ phrases: new Map() as PhraseMemory, has: new Map() as HasMemory }));
+const searchMemory = instanceMemory(() => ({ phrases: new Map() as PhraseMemory, has: new Map() as HasMemory, /** Times Scenes were kept (`forgetLacks`). */ kept: 0 }));
 
 /** StashDB's answer for phrases, in one request. With the client given, it is started before anything is awaited (`batchingFetch`). */
 export const phrasesAsked = (host: Host, given?: StashDB): PhraseLookup => {
@@ -156,35 +125,15 @@ export const phrasesAsked = (host: Host, given?: StashDB): PhraseLookup => {
 /** The phrase lookup and library check `searchReader` uses; the learning job uses them too. `ask`: how phrases not remembered are asked. */
 export function libraryReader(host: Host, given?: StashDB, ask: PhraseLookup = phrasesAsked(host, given)): LibraryReader {
   const lookup = cachedLookup(ask, Date.now, sharedPhrases(host), searchMemory(host).phrases);
-  const askEther = async (field: string, value: string) => {
-    const browse = host.kinds?.browse;
-    if (!browse) return false;
-    // Whether one item comes back is the answer: no total (ether#682).
-    const page = await browse.call(host.kinds, KIND, { facets: { [field]: [value] }, limit: 1, total: "none" });
-    return page.items.length > 0 || (page.total ?? 0) > 0;
+  // Asked for once a search, and again once it had Scenes kept.
+  let index: { of: number; counts: Promise<IndexCounts> } | undefined;
+  const scenesOf = async (field: string, value: string): Promise<number> => {
+    const of = searchMemory(host).kept;
+    if (index?.of !== of) index = { of, counts: indexCounts(host, async () => []) };
+    return (await (await index.counts).any([[{ field, values: [value] }]]))[0]!;
   };
-  // The Scene index's answer once it answers lists; asked for once a search.
-  let index: Promise<IndexCounts | null> | undefined;
-  const inIndex = async (field: string, value: string): Promise<number | null> => {
-    const indexed = await (index ??= indexCounts(host, async () => []).catch(() => null));
-    return indexed ? (await indexed.any([[{ field, values: [value] }]]))[0]! : null;
-  };
-  const has = cachedHas(async (field, value) => {
-    const listed = await inIndex(field, value);
-    if (listed !== null) return listed > 0;
-    if (!(COUNTED_FIELDS as readonly string[]).includes(field)) return askEther(field, value);
-    const counts = await readCounts(host, [field]).catch(() => null);
-    if (!counts) return true;
-    if (counts.of(field, value) > 0) return true;
-    return counts.coverage < SURE_COVERAGE ? askEther(field, value) : false;
-  }, Date.now, searchMemory(host).has);
-  const size: LibrarySize = async (field, value) => {
-    if (!(COUNTED_FIELDS as readonly string[]).includes(field)) return null;
-    const listed = await inIndex(field, value);
-    if (listed !== null) return listed;
-    const counts = await readCounts(host, [field]).catch(() => null);
-    return counts ? counts.of(field, value) : null;
-  };
+  const has = cachedHas(async (field, value) => (await scenesOf(field, value)) > 0, Date.now, searchMemory(host).has);
+  const size: LibrarySize = async (field, value) => (field === "performers" ? null : scenesOf(field, value));
   return { lookup, has, size };
 }
 
@@ -257,12 +206,6 @@ export function sharedPhrases(host: Host, clock: () => number = Date.now): Share
   };
 }
 
-/** Whether every StashDB Scene is kept, so rows of no Scenes show too; so taken when the settings were never read (`settingsForViewer`). */
-const allKeptForViewer = async (host: Host): Promise<boolean> => {
-  const settings = await settingsForViewer(host);
-  return !settings || stashDbAllKept(settings);
-};
-
 /** No StashDB key is saved to list from: words an app may show. `thePornDB`: its token is, beside StashDB's Scenes whose key was removed. */
 export class NoCatalogueSource extends Error {
   constructor(thePornDB: boolean) {
@@ -301,85 +244,12 @@ export function nameLookup(host: Host, given?: StashDB): NameLookup {
   };
 }
 
-/** The Ether facet each kind filters Scenes by (the kind's field keys). */
-const FACET: Record<Kind, string> = { performer: "performers", studio: "studio", tag: "tags" };
-
-/**
- * How long one answer keeps asking Ether for rows' counts it does not know, and how many Scenes
- * those counts may match in all: Ether's cost follows the matches (live 2026-11-22: 3,464 Scenes
- * 0.1–0.4 s, 15,667 and 18,318 together 4–7 s cold), and a host call cannot be cut short, so the
- * Scene cap keeps one large row from taking the answer past a second.
- */
-export const EXACT_BUDGET_MS = 700;
-export const EXACT_SCENES = 6000;
-
-/** What a whole row may cost when it is the only one asked (a Tag's or Studio's own page): its list costs as much. */
-const EXACT_SCENES_ONE = WALK_FROM;
-
-/**
- * Scenes with each row: from the Scene index once it answers lists (`indexed`), what its page lists.
- * Until then with each Studio or Tag, from the plugin's tally (`counts.ts`) or, while that is an
- * estimate, Ether's exact count of a small one (see above); or Performer, from StashDB's
- * `scene_count`. Null for a row whose count is not known (no tally yet). `sure[i]` says row i's
- * 0 means none: Ether counted it, or the tally saw at least `SURE_COVERAGE` of the library.
- */
-async function counts(host: Host, kind: Kind, list: { id: string; name: string; scene_count?: number }[], indexed?: IndexCounts | null, scenesCap = EXACT_SCENES): Promise<{ n: (number | null)[]; sure: boolean[] }> {
-  if (indexed) return { n: await indexed.of(kind, list), sure: list.map(() => true) };
-  if (kind === "performer") return { n: list.map((p) => (typeof p.scene_count === "number" ? p.scene_count : null)), sure: list.map(() => true) };
-  const field = FACET[kind];
-  const tally = await readCounts(host, [field]).catch(() => null);
-  if (!tally) return { n: list.map(() => null), sure: list.map(() => false) };
-  if (tally.coverage >= 1) return { n: list.map((x) => tally.of(field, x.name)), sure: list.map(() => true) };
-  const lib = await libraryOf(host, tally);
-  const n: number[] = list.map((x) => valueEstimate(tally, lib, field, x.name));
-  const sure = list.map(() => tally.coverage >= SURE_COVERAGE);
-  const query = (i: number) => ({ facets: { [field]: [list[i]!.name] } });
-  // Rows a walk would list keep the walk's estimate; the rest show Ether's count when known.
-  const ask: number[] = [];
-  for (let i = 0; i < list.length; i++) {
-    if (n[i]! > WALK_FROM) continue;
-    const known = await rememberedCount(host, query(i), lib);
-    if (known.n !== undefined) {
-      n[i] = known.n;
-      sure[i] = true;
-      continue;
-    }
-    if (known.guess !== undefined) n[i] = known.guess;
-    ask.push(i);
-  }
-  // The cheapest first: Ether's cost follows the Scenes matched, and a 0 is nearly free.
-  const order = ask.map((i) => [i, valueEstimate(tally, lib, field, list[i]!.name)] as const).sort((a, b) => a[1] - b[1]);
-  const t0 = Date.now();
-  let scenes = 0;
-  for (const [i, estimate] of order) {
-    if (Date.now() - t0 >= EXACT_BUDGET_MS || scenes + estimate > scenesCap) break;
-    scenes += estimate;
-    const got = await exactCount(host, query(i));
-    if (got === null) continue;
-    n[i] = got;
-    sure[i] = true;
-  }
-  await saveExact(host);
-  return { n, sure };
-}
-
-async function sceneCount(host: Host, kind: Kind, row: { id: string; name: string; scene_count?: number }, indexed?: IndexCounts | null): Promise<number> {
-  return (await counts(host, kind, [row], indexed, EXACT_SCENES_ONE)).n[0] ?? 0;
-}
-
 /**
  * Scene and marker counts as criteria. StashDB cannot be asked either: a row's Scene count is
- * known once the page is read (`counts`), and the plugin has no markers, so every marker count is
+ * known once the page is read, and the plugin has no markers, so every marker count is
  * 0. So a Scene-count test is checked on the page's rows (Kodi's add-on lists only rows with
- * Scenes), and the page is filled from the rows after them (`list-places.ts`). A row whose count is
- * not known yet is kept.
+ * Scenes), and the page is filled from the rows after them (`list-places.ts`).
  */
-/** The criteria without the Scene and marker counts, which `countTests` applies to each page here. */
-function withoutCounts(criteria: Record<string, unknown>): Record<string, unknown> {
-  const { scene_count: _s, marker_count: _m, ...rest } = criteria;
-  return rest;
-}
-
 function countTests(criteria: Record<string, unknown>): { none: boolean; keep: (scenes: number) => boolean } {
   const test = (key: string, label: string) => {
     const c = criteria[key];
@@ -392,38 +262,34 @@ function countTests(criteria: Record<string, unknown>): { none: boolean; keep: (
   return { none: !markers(0), keep: test("scene_count", "number of Scenes") };
 }
 
-/**
- * A page's rows with their Scene counts, less any a Scene-count test leaves out, and (`hideEmpty`)
- * any the counts are sure have no Scene in this library.
- */
-async function counted<T extends { id: string; name: string; scene_count?: number }>(host: Host, kind: Kind, list: T[], indexed: IndexCounts | null | undefined, keep: (scenes: number) => boolean, { hideEmpty = false, picked = false } = {}): Promise<[T, number][]> {
-  const { n, sure } = await counts(host, kind, list, indexed);
-  // The index's rows were picked by their number already (`byIndex`): one that has changed since stays, or its page would be short.
-  if (indexed && picked) return list.map((x, i) => [x, n[i]!]);
-  return list
-    .map((x, i) => [x, n[i] ?? null] as [T, number | null])
-    .filter(([, c], i) => c === null || (keep(c) && !(hideEmpty && sure[i] && c === 0)))
-    .map(([x, c]) => [x, c ?? 0]);
+type Counted = { id: string; name: string };
+
+/** A page's rows with their Scene counts. They were picked by their number already, so one that has changed since stays, or its page would be short. */
+async function counted<T extends Counted>(indexed: IndexCounts, kind: Kind, list: T[]): Promise<[T, number][]> {
+  const n = await indexed.of(kind, list);
+  return list.map((x, i) => [x, n[i]!]);
 }
+
+const sceneCount = async (indexed: IndexCounts, kind: Kind, row: Counted): Promise<number> => (await indexed.of(kind, [row]))[0]!;
 
 /** The rows whose exact numbers one answer asks the Scene index for at once: about 0.9 s of its time. */
 const MOST_COUNTED = 100;
 
 /**
- * The numbers rows are chosen or sorted by, as opposed to those shown. The Scene index's own cost too much for
+ * The numbers rows are chosen or sorted by, as opposed to those shown. The index's own cost too much for
  * many rows, so more than `MOST_COUNTED`, or a filter by them that may go through rows by the thousand (`many`),
  * take those of the order Background work keeps (`scene-orders.ts`): then not `exact`, and the rows shown are counted
- * apart. While there is no order, exact for up to `MOST_COUNTED`, else Ether's.
+ * apart. While there is no order, exact.
  */
-function numbersToPick(host: Host, kind: Kind, indexed: IndexCounts | null | undefined, many = false) {
+function numbersToPick(host: Host, kind: Kind, indexed: IndexCounts, many = false) {
   let kept: Promise<ReadonlyMap<string, number> | null> | undefined;
-  return async (list: { id: string; name: string; scene_count?: number }[]): Promise<{ n: (number | null)[]; sure: boolean[]; exact: boolean }> => {
-    const numbers = indexed && (many || list.length > MOST_COUNTED) ? await (kept ??= sceneOrder(host, kind, false, false).then((order) => order?.numbers() ?? null)) : null;
-    if (!numbers) return { ...(await counts(host, kind, list, list.length > MOST_COUNTED ? null : indexed)), exact: true };
+  return async (list: Counted[]): Promise<{ n: number[]; exact: boolean }> => {
+    const numbers = many || list.length > MOST_COUNTED ? await (kept ??= sceneOrder(host, kind, false, false).then((order) => order?.numbers() ?? null)) : null;
+    if (!numbers) return { n: await indexed.of(kind, list), exact: true };
     // An order of StashDB's rows has none of ThePornDB's, which a Viewer's own may be.
     const theirs = list.filter((x) => sourceOfId(x.id) === "theporndb").slice(0, MOST_COUNTED);
-    const asked = new Map((theirs.length > 0 ? await indexed!.of(kind, theirs) : []).map((n, i) => [theirs[i]!.id, n]));
-    return { n: list.map((x) => asked.get(x.id) ?? numbers.get(kind === "performer" ? x.id : x.name) ?? 0), sure: list.map(() => true), exact: false };
+    const asked = new Map((theirs.length > 0 ? await indexed.of(kind, theirs) : []).map((n, i) => [theirs[i]!.id, n]));
+    return { n: list.map((x) => asked.get(x.id) ?? numbers.get(kind === "performer" ? x.id : x.name) ?? 0), exact: false };
   };
 }
 
@@ -666,10 +532,8 @@ function knownForSort(kind: Kind, filter: FindFilter, criteria: Record<string, u
 export interface Mine {
   starred: string[];
   ratings?: Record<string, number>;
-  /** Scene counts from the Scene index, once it answers lists (`index-counts.ts`); without it, those of what Ether holds. */
-  indexed?: IndexCounts | null;
+  indexed: IndexCounts;
 }
-const NONE: Mine = { starred: [] };
 
 const ENUM = (v: string) => v.trim().toUpperCase().replace(/[\s-]+/g, "_");
 const SIMPLE = ["EQUALS", "NOT_EQUALS", "GREATER_THAN", "LESS_THAN"];
@@ -841,8 +705,6 @@ interface Fill<T> {
   batch: (list: T[]) => Promise<T[]> | T[];
   /** Those of the Viewer's own rows (Favourites, rated) it shows. */
   asked?: (list: T[]) => Promise<T[]> | T[];
-  /** The rows left out all come first (fewest Scenes first, those with none left out): where they end is looked for. */
-  leftOutFirst?: (row: T) => boolean;
   /** What `batch` depends on besides the query, for the list's places (`list-places.ts`). */
   keyParts: unknown;
   maxBatches?: number;
@@ -863,7 +725,6 @@ function stashDbBatches<T>(base: DirectoryQuery, page: (input: DirectoryQuery) =
     },
     keep,
     ...limitsOf(fill),
-    ...(fill?.leftOutFirst ? { leftOutFirst: fill.leftOutFirst } : {}),
   };
 }
 
@@ -1014,37 +875,6 @@ async function ratedFirst<T extends { id: string; name: string; aliases?: string
   return { ...rest, count: ratedCount + rest.count, list: [...firsts, ...rest.list] };
 }
 
-/**
- * A Studio or Tag list by Scene count (2026-11-23). StashDB sorts these only by name or date, so
- * it cannot answer "Scene count" itself. The plugin's tally (`counts.ts`) has every name with its
- * Scenes: the page is cut from it (most first unless asked ascending), then read from StashDB by
- * name in one request. A search narrows by name, not aliases. Null when nothing is counted yet.
- */
-async function byScenes<T extends { name: string }>(
-  host: Host,
-  kind: "studio" | "tag",
-  filter: FindFilter,
-  named: (names: string[]) => Promise<(T | null)[]>,
-  keep: (scenes: number) => boolean,
-  fill?: Fill<T>,
-): Promise<ListPage<T> | null> {
-  const field = FACET[kind];
-  const tally = await readCounts(host, [field]).catch(() => null);
-  if (!tally) return null;
-  const q = filter.q?.trim().toLowerCase();
-  const sign = filter.direction === "ASC" ? 1 : -1;
-  const all = tally
-    .keys(field)
-    .filter((name) => !q || name.toLowerCase().includes(q))
-    .map((name) => [name, tally.of(field, name)] as const)
-    // Counts that are estimates are checked on the rows themselves (`fill`).
-    .filter(([, n]) => n > 0 && (tally.coverage < 1 || keep(n)))
-    .sort((a, b) => sign * (a[1] - b[1]) || a[0].localeCompare(b[0]));
-  const { page, per_page } = directoryQuery(kind, { ...filter, q: null, sort: null });
-  const names = all.map(([name]) => name);
-  return rowsFrom(host, JSON.stringify(["by scenes", kind, q ?? "", sign, per_page, fill?.keyParts, tally.scenes, names.length, names[0], names[names.length - 1]]), namedBatches(names, per_page, named, fill?.batch), (page - 1) * per_page, per_page);
-}
-
 /** How a kind's rows are listed by their number of Scenes. */
 interface ByScenes<T> {
   /** The rows of these keys of an order (`kept-order.ts`), in one request. */
@@ -1053,8 +883,6 @@ interface ByScenes<T> {
   lists: (scenes: number) => boolean;
   /** The rows of an order the list shows, their Scenes aside (the genders shown); absent: all. */
   shows?: (rows: T[]) => T[];
-  /** While there is no order by the Scene index, by the tally. */
-  tallied?: () => Promise<ListPage<T> | null>;
 }
 
 /**
@@ -1068,7 +896,7 @@ const ASKED_ORDER_MS = 10 * 60_000;
 /**
  * A list in order of the number of Scenes, from the Scene index: every row of the kind from the order
  * Background work keeps (`scene-orders.ts`); those StashDB finds for a search or criteria put in order
- * here by the numbers it has, kept for the scroll. Null while there is none yet.
+ * here by the numbers it has, kept for the scroll. Null while there is none yet: the list then has StashDB's own order.
  */
 async function byIndex<T extends SortableRow>(
   host: Host,
@@ -1173,12 +1001,8 @@ async function rows<T extends SortableRow>(
     }
   }
   page = notAValue(page);
-  if (!own && filter.sort === "scenes_count" && mine.indexed) {
+  if (!own && filter.sort === "scenes_count") {
     const got = await byIndex(host, kind, filter, criteria, page, scenes, fixed, fill);
-    if (got) return got;
-  }
-  if (!own && filter.sort === "scenes_count" && scenes.tallied && Object.keys(directoryCriteria(kind, criteria)).length === 0) {
-    const got = await scenes.tallied();
     if (got) return got;
   }
   if (!own && (filter.sort === "rating" || filter.sort === "rating100") && Object.keys(mine.ratings ?? {}).length > 0) {
@@ -1192,9 +1016,6 @@ async function rows<T extends SortableRow>(
     return randomPage(host, kind, filter, criteria, page, fill);
   }
   const order = LOCAL_SORTS.has(filter.sort ?? "") ? (list: T[]) => sortRows(host, kind, list, filter, mine) : undefined;
-  // A Studio's or Tag's Scene count, which StashDB lacks, with a criterion or search the shortcut
-  // above cannot take (#155): every row StashDB lists, sorted here.
-  if (!own && order && kind !== "performer" && filter.sort === "scenes_count") return sortedHere(kind, filter, criteria, page, order);
   if (!own) {
     const queryInput = directoryQuery(kind, filter, criteria);
     return fill ? filledPage(host, kind, queryInput, page, fill) : page(queryInput);
@@ -1251,26 +1072,6 @@ async function sortRows<T extends SortableRow>(host: Host, kind: Kind, list: T[]
       return sign * c || byName(a, b);
     })
     .map(([r]) => r);
-}
-
-/**
- * Every row StashDB lists for these criteria, sorted here (`sortRows`): at most `MAX_OWN_SEARCH`,
- * read a page of 100 at a time; a longer list is refused, naming the sort, rather than answered
- * in another order.
- */
-async function sortedHere<T>(kind: Kind, filter: FindFilter, criteria: Record<string, unknown>, page: (input: DirectoryQuery) => Promise<{ count: number; list: T[] }>, order: (list: T[]) => Promise<T[]>): Promise<{ count: number; list: T[] }> {
-  const all: T[] = [];
-  for (let n = 1; ; n++) {
-    const got = await page(directoryQuery(kind, { ...filter, sort: null, page: n, per_page: 100 }, criteria));
-    if (got.count > MAX_OWN_SEARCH) {
-      throw new UnsupportedFilter(`sort by number of scenes with a filter or search matching more than ${MAX_OWN_SEARCH} ${kind === "studio" ? "Studios" : kind === "tag" ? "Tags" : "Performers"}; narrow it first`, true);
-    }
-    all.push(...got.list);
-    if (got.list.length < 100 || all.length >= got.count) break;
-  }
-  const sorted = await order(all);
-  const { page: p, per_page } = directoryQuery(kind, { ...filter, q: null, sort: null });
-  return { count: sorted.length, list: sorted.slice((p - 1) * per_page, p * per_page) };
 }
 
 const lower = (v: unknown) => (typeof v === "string" ? v.toLowerCase() : "");
@@ -1401,60 +1202,54 @@ export function localMatch(input: Record<string, unknown>): (row: StashPerformer
  * Viewer's own (starred, rated) rows. One gender is StashDB's own filter, exact; several are
  * checked across pages here so StashFlow receives a full page.
  *
- * Performers whose page lists no Scene are left out once the Scene index counts them. Until then, on
- * non-whole StashDB Scopes, those with no held Scene stay visible as long as
- * `scene_count > 0` (unless `scene_count` is filtered explicitly). With both keys saved, name
+ * Performers whose page lists no Scene are left out, but while StashDB's walk goes on, those StashDB has Scenes of
+ * stay (unless `scene_count` is filtered explicitly). With both keys saved, name
  * searches also ask ThePornDB live within `answerBy`, appending ThePornDB-only Performers after
  * StashDB's.
  */
-export async function findPerformers(host: Host, db: StashDB, filter: FindFilter, criteria: Record<string, unknown> = {}, mine: Mine = NONE, shown: string[] = [], answerBy?: number) {
+export async function findPerformers(host: Host, db: StashDB, filter: FindFilter, criteria: Record<string, unknown> = {}, mine: Mine, shown: string[] = [], answerBy?: number) {
   const limited = shown.length > 0 && !isSet(criteria.gender);
   const tests = countTests(criteria);
   if (tests.none) return { __typename: "FindPerformersResultType", count: 0, performers: [] };
-  const allKept = await allKeptForViewer(host);
+  const walking = await stashDbToAsk(host);
   const own = favouritesOnly(criteria) || isSet(criteria.rating100);
   const perPage = Math.max(1, Math.min(MAX_DIRECTORY_PAGE, (filter.per_page ?? 25) < 0 ? MAX_DIRECTORY_PAGE : filter.per_page || 25));
   const multiGender = limited && shown.length > 1;
   const { indexed } = mine;
-  const hideZero = (!allKept || !!indexed) && !isSet(criteria.scene_count);
   const hasCountTest = isSet(criteria.scene_count);
-  const lists = (n: number) => (!hideZero || n > 0) && (!hasCountTest || tests.keep(n));
+  const lists = (n: number) => (hasCountTest ? tests.keep(n) : n > 0);
   /** Each Performer's Scenes, as last counted for this answer. */
   const scenes = new Map<string, number>();
   const ofGenders = (batch: StashPerformer[]) => batch.filter((p) => !!p.gender && shown.includes(p.gender));
   const toPick = numbersToPick(host, "performer", indexed, hasCountTest);
   const passing = async (batch: StashPerformer[]) => {
     const { n, exact } = await toPick(batch);
-    if (exact) batch.forEach((p, i) => scenes.set(p.id, n[i] ?? 0));
-    return batch.filter((_, i) => lists(n[i] ?? 0));
+    if (exact) batch.forEach((p, i) => scenes.set(p.id, n[i]!));
+    return batch.filter((p, i) => lists(n[i]!) || (walking && !hasCountTest && p.scene_count > 0));
   };
-  const postFilter = !own && (multiGender || hideZero || hasCountTest);
+  const postFilter = !own || hasCountTest;
   const deadlineMs = answerBy ? Math.min(answerBy - 500, lookupDeadline()) : lookupDeadline();
   const fixed = limited && shown.length === 1 ? { gender: shown[0] } : {};
   const query = (input: DirectoryQuery) => db.performers({ ...input, ...fixed }).then((r) => ({ count: r.count, list: r.performers }));
-  const fill: Fill<StashPerformer> | undefined = postFilter || hasCountTest
+  const fill: Fill<StashPerformer> | undefined = postFilter
     ? {
         batch: (batch) => passing(multiGender ? ofGenders(batch) : batch),
         ...(hasCountTest ? { asked: passing } : {}),
-        // By Scenes alone: a gender not shown is left out all through the list. StashDB's own order, so its own numbers.
-        ...(!indexed && filter.sort === "scenes_count" && filter.direction !== "DESC" && (hideZero || (hasCountTest && (criteria.scene_count as IntCriterion).modifier === "GREATER_THAN"))
-          ? { leftOutFirst: (p: StashPerformer) => (hideZero ? p.scene_count === 0 : !tests.keep(p.scene_count)) }
-          : {}),
-        keyParts: [limited ? shown : null, hideZero, criteria.scene_count ?? null, ...(indexed ? ["index"] : [])],
+        keyParts: [limited ? shown : null, criteria.scene_count ?? null, walking],
         deadlineMs,
       }
     : undefined;
   const { count, list } = answeredPage(await rows(host, "performer", filter, criteria, mine, (id) => ownRow(host, "performer", id, (own) => db.performer(own), performerOf), query, { read: (ids) => db.performersListed(ids), lists, ...(multiGender ? { shows: ofGenders } : {}) }, fill, fixed));
   for (const p of list) remember(host, "performer", p.id, p.name);
-  const page: [StashPerformer, number][] = list.every((p) => scenes.has(p.id)) ? list.map((p) => [p, scenes.get(p.id)!]) : await counted(host, "performer", list, indexed, tests.keep, { picked: true });
+  const page: [StashPerformer, number][] = list.every((p) => scenes.has(p.id)) ? list.map((p) => [p, scenes.get(p.id)!]) : await counted(indexed, "performer", list);
   const performers = page.map(([p, n]) => toStashPerformer(p, n, mine.starred.includes(p.id), mine.ratings?.[p.id] ?? null));
   // With both keys saved, a name search appends ThePornDB-only Performers after StashDB's.
-  if (!own && (indexed || tests.keep(0)) && (await readThePornDBKey(host).catch(() => null)) !== null) {
+  if (!own && (await readThePornDBKey(host).catch(() => null)) !== null) {
     const { extraCount, extras } = await thePornDBPerformerExtras(host, {
       filter: { ...filter, per_page: perPage },
       criteria,
       starred: mine.starred,
-      ...(indexed ? { indexed } : {}),
+      indexed,
       keep: tests.keep,
       shown,
       stashCount: count,
@@ -1469,10 +1264,9 @@ export async function findPerformers(host: Host, db: StashDB, filter: FindFilter
   return { __typename: "FindPerformersResultType", count, performers };
 }
 
-export async function findStudios(host: Host, db: StashDB, filter: FindFilter, criteria: Record<string, unknown> = {}, mine: Mine = NONE, kodi = false) {
-  const allKept = await allKeptForViewer(host);
-  // What Ether holds of a Scope is not what a row's page finds; the index's numbers are.
-  const effectiveCriteria = kodi && !allKept && !mine.indexed ? { ...criteria, scene_count: undefined } : criteria;
+export async function findStudios(host: Host, db: StashDB, filter: FindFilter, criteria: Record<string, unknown> = {}, mine: Mine, kodi = false) {
+  // Kodi lists only rows with Scenes; one whose Scenes the walk has not reached is found all the same.
+  const effectiveCriteria = kodi && (await stashDbToAsk(host)) ? { ...criteria, scene_count: undefined } : criteria;
   const tests = countTests(effectiveCriteria);
   if (tests.none) return { __typename: "FindStudiosResultType", count: 0, studios: [] };
   const postFilter = isSet(effectiveCriteria.scene_count);
@@ -1480,56 +1274,54 @@ export async function findStudios(host: Host, db: StashDB, filter: FindFilter, c
   const toPick = numbersToPick(host, "studio", mine.indexed, postFilter);
   const withScenes = async (batch: StashStudio[]) => {
     const { n, exact } = await toPick(batch);
-    if (exact) batch.forEach((s, i) => keptCounts.set(s.id, n[i] ?? 0));
-    return batch.filter((_, i) => n[i] === null || tests.keep(n[i]!));
+    if (exact) batch.forEach((s, i) => keptCounts.set(s.id, n[i]!));
+    return batch.filter((_, i) => tests.keep(n[i]!));
   };
   const fill: Fill<StashStudio> | undefined = postFilter
-    ? { batch: withScenes, asked: withScenes, keyParts: [effectiveCriteria.scene_count, ...(mine.indexed ? ["index"] : [])], maxBatches: 10 }
+    ? { batch: withScenes, asked: withScenes, keyParts: [effectiveCriteria.scene_count], maxBatches: 10 }
     : undefined;
   const { count, list } = answeredPage(await rows(host, "studio", filter, criteria, mine, (id) => ownRow(host, "studio", id, (own) => db.studio(own), studioOf), (input) => db.studios(input).then((r) => ({ count: r.count, list: r.studios })), {
       read: (names) => db.studiosNamed(names),
       lists: tests.keep,
-      tallied: () => byScenes(host, "studio", filter, (names) => db.studiosNamed(names), tests.keep, fill),
     },
     fill,
   ));
   for (const s of list) remember(host, "studio", s.id, s.name);
   const page: [StashStudio, number][] = postFilter && list.every((s) => keptCounts.has(s.id))
     ? list.map((s) => [s, keptCounts.get(s.id)!])
-    : await counted(host, "studio", list, mine.indexed, tests.keep, { picked: true });
+    : await counted(mine.indexed, "studio", list);
   const logos = await chooseLogos(host, withRelatives(page.map(([s]) => s)));
   return { __typename: "FindStudiosResultType", count, studios: page.map(([s, n]) => toStashStudio(s, n, mine.starred.includes(s.id), mine.ratings?.[s.id] ?? null, logos)) };
 }
 
-export async function findTags(host: Host, db: StashDB, filter: FindFilter, criteria: Record<string, unknown> = {}, mine: Mine = NONE, kodi = false) {
-  const allKept = await allKeptForViewer(host);
-  const effectiveCriteria = kodi && !allKept && !mine.indexed ? { ...criteria, scene_count: undefined } : criteria;
+export async function findTags(host: Host, db: StashDB, filter: FindFilter, criteria: Record<string, unknown> = {}, mine: Mine, kodi = false) {
+  const walking = await stashDbToAsk(host);
+  const effectiveCriteria = kodi && walking ? { ...criteria, scene_count: undefined } : criteria;
   const tests = countTests(effectiveCriteria);
   if (tests.none) return { __typename: "FindTagsResultType", count: 0, tags: [] };
-  // A number the index gives is what the Tag's page lists, so one of none is left out on any Scope.
-  const hideEmpty = allKept || !!mine.indexed;
+  // A Tag whose page lists no Scene is left out, once every Scene is there to be listed.
+  const hideEmpty = !walking;
   const postFilter = hideEmpty || isSet(effectiveCriteria.scene_count);
   const keptCounts = new Map<string, number>();
   const toPick = numbersToPick(host, "tag", mine.indexed, isSet(effectiveCriteria.scene_count));
   const withScenes = async (batch: StashTag[]) => {
-    const { n, sure, exact } = await toPick(batch);
-    if (exact) batch.forEach((t, i) => keptCounts.set(t.id, n[i] ?? 0));
-    return batch.filter((_, i) => n[i] === null || (tests.keep(n[i]!) && !(hideEmpty && sure[i] && n[i] === 0)));
+    const { n, exact } = await toPick(batch);
+    if (exact) batch.forEach((t, i) => keptCounts.set(t.id, n[i]!));
+    return batch.filter((_, i) => tests.keep(n[i]!) && !(hideEmpty && n[i] === 0));
   };
   const fill: Fill<StashTag> | undefined = postFilter
-    ? { batch: withScenes, asked: withScenes, keyParts: [hideEmpty, effectiveCriteria.scene_count ?? null, ...(mine.indexed ? ["index"] : [])], maxBatches: 10 }
+    ? { batch: withScenes, asked: withScenes, keyParts: [hideEmpty, effectiveCriteria.scene_count ?? null], maxBatches: 10 }
     : undefined;
   const { count, list } = answeredPage(await rows(host, "tag", filter, criteria, mine, (id) => ownRow(host, "tag", id, (own) => db.tag(own), tagOf), (input) => db.tags(input).then((r) => ({ count: r.count, list: r.tags })), {
       read: (names) => db.tagsNamed(names),
       lists: (n) => tests.keep(n) && n > 0,
-      tallied: () => byScenes(host, "tag", filter, (names) => db.tagsNamed(names), tests.keep, fill),
     },
     fill,
   ));
   for (const t of list) remember(host, "tag", t.id, t.name);
   const page: [StashTag, number][] = postFilter && list.every((t) => keptCounts.has(t.id))
     ? list.map((t) => [t, keptCounts.get(t.id)!])
-    : await counted(host, "tag", list, mine.indexed, tests.keep, { hideEmpty, picked: true });
+    : await counted(mine.indexed, "tag", list);
   return { __typename: "FindTagsResultType", count, tags: page.map(([t, n]) => toStashTag(t, n, mine.starred.includes(t.id))) };
 }
 
@@ -1549,44 +1341,41 @@ const performerOf = (id: string, name: string): StashPerformer => ({
 const studioOf = (id: string, name: string): StashStudio => ({ id, name, created: KEPT_AT, updated: KEPT_AT, aliases: [], urls: [], images: [], parent: null, performers: { count: 0 } });
 const tagOf = (id: string, name: string, description: string | null = null): StashTag => ({ id, name, description, created: KEPT_AT, updated: KEPT_AT, aliases: [] });
 
-export async function findPerformer(host: Host, db: StashDB, id: string, mine: Mine = NONE) {
+export async function findPerformer(host: Host, db: StashDB, id: string, mine: Mine) {
   if (sourceOfId(id) !== "stashdb") return null;
   const p = await db.performer(id);
   if (!p) return null;
   await askStashDb(host, { kind: "performer", id });
   remember(host, "performer", p.id, p.name);
-  return toStashPerformer(p, await sceneCount(host, "performer", p, mine.indexed), mine.starred.includes(p.id), mine.ratings?.[p.id] ?? null);
+  return toStashPerformer(p, await sceneCount(mine.indexed, "performer", p), mine.starred.includes(p.id), mine.ratings?.[p.id] ?? null);
 }
 
-export async function findStudio(host: Host, db: StashDB, id: string, mine: Mine = NONE) {
+export async function findStudio(host: Host, db: StashDB, id: string, mine: Mine) {
   if (sourceOfId(id) !== "stashdb") return null;
   const s = await db.studio(id);
   if (!s) return null;
   await askStashDb(host, { kind: "studio", id });
   remember(host, "studio", s.id, s.name);
   const logos = await chooseLogos(host, withRelatives([s]));
-  return toStashStudio(s, await sceneCount(host, "studio", s, mine.indexed), mine.starred.includes(s.id), mine.ratings?.[s.id] ?? null, logos);
+  return toStashStudio(s, await sceneCount(mine.indexed, "studio", s), mine.starred.includes(s.id), mine.ratings?.[s.id] ?? null, logos);
 }
 
-export async function findTag(host: Host, db: StashDB, id: string, mine: Mine = NONE) {
+export async function findTag(host: Host, db: StashDB, id: string, mine: Mine) {
   if (sourceOfId(id) !== "stashdb") return null;
   const t = await db.tag(id);
   if (!t) return null;
   await letGoOfOldNames(host, t.id, t.name);
   remember(host, "tag", t.id, t.name);
-  return toStashTag(t, await sceneCount(host, "tag", t, mine.indexed), mine.starred.includes(t.id));
+  return toStashTag(t, await sceneCount(mine.indexed, "tag", t), mine.starred.includes(t.id));
 }
 
 /**
  * A Tag by its name alone, when no source is known to have it (`tagNamed`): its page, over the
  * Scenes that carry it, saying `why` it cannot be starred. Null when no Scene here carries it.
  */
-export async function heldTag(host: Host, name: string, why: string | null, indexed?: IndexCounts | null) {
-  const listed = indexed ? await sceneCount(host, "tag", { id: name, name }, indexed) : 0;
-  if (listed > 0) return toStashTag(tagOf(name, name, why), listed);
-  // Whether one item comes back is the answer: no total (ether#682).
-  const page = await host.kinds?.browse?.call(host.kinds, KIND, { facets: { tags: [name] }, limit: 1, total: "none" });
-  return page?.items.length ? toStashTag(tagOf(name, name, why), indexed ? 0 : await sceneCount(host, "tag", { id: name, name })) : null;
+export async function heldTag(name: string, why: string | null, indexed: IndexCounts) {
+  const listed = await sceneCount(indexed, "tag", { id: name, name });
+  return listed > 0 ? toStashTag(tagOf(name, name, why), listed) : null;
 }
 
 /** The directory's sizes on StashFlow's home screen. */
@@ -1627,6 +1416,8 @@ export async function keptSizes(host: Host, ask: () => Promise<DirectorySizes>, 
 
 /** Where the home counts come from, each read only when a field of it is asked. */
 export interface StatsSources {
+  /** How many Scenes a list of everything has. */
+  scenes: () => Promise<number>;
   /** The directory's sizes: StashDB's (`keptSizes`), or with ThePornDB alone `thePornDBSizes`. */
   sizes: () => Promise<DirectorySizes>;
   /** How many Groups the Viewer's Groups list has. */
@@ -1636,10 +1427,10 @@ export interface StatsSources {
 }
 
 /** StashFlow's home counts: the Scenes a Viewer's list shows, the directory's sizes, their Groups and what they played: every play and O, whether or not the Scene is listed now (one hidden or removed since was still played). `asked`: the fields wanted (`fieldsAsked`; null: all). */
-export async function stats(host: Host, asked: ReadonlySet<string> | null, from: StatsSources) {
+export async function stats(asked: ReadonlySet<string> | null, from: StatsSources) {
   const wants = (...fields: string[]) => asked === null || fields.some((f) => asked.has(f));
   const [scenes, sizes, groups, history] = await Promise.all([
-    wants("scene_count") && host.kinds?.browse ? visibleScenes(host) : 0,
+    wants("scene_count") ? from.scenes() : 0,
     wants("performer_count", "studio_count", "tag_count") ? from.sizes() : null,
     wants("group_count") ? from.groups() : 0,
     wants("total_play_count", "scenes_played", "total_o_count", "total_play_duration") && from.history ? from.history() : ({} as Record<string, Watched>),

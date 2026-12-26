@@ -1,6 +1,7 @@
 // A ThePornDB Scene that is surely a StashDB one is not listed beside it (docs/scene-index/spec.md,
 // "Filling it"). The index settles it from its own rows, whichever came first, and keeps no record of
 // it: worked out anew from the rows there are, so a StashDB Scene deleted later gives its twin back.
+// While StashDB's Scenes cannot be fetched (`IndexAsk.heldOnly`), one not held is not listed, so its twin is.
 //
 // **Surely the same** is `strictTwin`'s rule (`theporndb/gap-fill.ts`), by what a row has: the same
 // day, title, Studio and a Performer in common, and exactly one StashDB Scene that is so. A key says all
@@ -44,14 +45,17 @@ export function twinKeys({ id, title, released, fields }: Pick<IndexRow, "id" | 
 /** Whether a row is listed whatever StashDB holds, by its marks. */
 export const listedAllTheSame = (fields: Record<string, unknown>): boolean => fields.availability === "yes" || fields.localFile === "yes";
 
-/** Which of these rows are ThePornDB Scenes not listed: exactly one StashDB row shares a key with it. */
-export function twinsNotListed(rows: Iterable<Pick<IndexRow, "id" | "title" | "released" | "fields">>): Set<string> {
+/** Which of these rows are ThePornDB Scenes not listed: exactly one StashDB row shares a key with it; with `heldOnly`, one held in Ether. */
+export function twinsNotListed(rows: Iterable<Pick<IndexRow, "id" | "title" | "released" | "fields">>, heldOnly = false): Set<string> {
   const stashdb = new Map<string, string[]>();
+  const held = new Set<string>();
   const theirs: { id: string; keys: string[] }[] = [];
   for (const row of rows) {
     const source = sourceOfId(row.id);
     if (source === "theporndb" && !listedAllTheSame(row.fields)) theirs.push({ id: row.id, keys: twinKeys(row) });
+    if (source === "stashdb" && row.fields.held === "yes") held.add(row.id);
     if (source === "stashdb") for (const key of twinKeys(row)) stashdb.set(key, [...(stashdb.get(key) ?? []), row.id]);
   }
-  return new Set(theirs.filter(({ keys }) => new Set(keys.flatMap((k) => stashdb.get(k) ?? [])).size === 1).map(({ id }) => id));
+  const twinsOf = (keys: string[]) => [...new Set(keys.flatMap((k) => stashdb.get(k) ?? []))];
+  return new Set(theirs.filter(({ keys }) => twinsOf(keys).length === 1 && (!heldOnly || held.has(twinsOf(keys)[0]!))).map(({ id }) => id));
 }

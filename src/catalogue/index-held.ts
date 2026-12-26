@@ -27,7 +27,7 @@ const HAS_SOMETHING: KindBrowseQuery[] = [{ facets: HELD_ONLY }, { facets: { ava
 /**
  * Those of these Scenes the plugin's stores may have a Local file or Releases of: for a caller that
  * would ask them of each, a read or two a Scene. The others are, as the index has them, neither
- * held nor Available nor a file's; a Scene's Releases go as it is removed (`scope/removal.ts`). All
+ * held nor Available nor a file's; a Scene's Releases go as it is removed (`rolling-window/removal.ts`). All
  * of them while the index is not filled; and any it does not have, or that a write left out of step.
  *
  * Not for a caller that has just stored one of the two itself: the index hears of it by the item's write.

@@ -26,7 +26,7 @@ import type { StashDB } from "../stashdb/client.ts";
 import { installSources, type CatalogueSources } from "../catalogue/sources.ts";
 import { actionValues, type Toast } from "../actions.ts";
 import { localFileLeft, removeLocalFile, scenesWithMissing } from "./leave.ts";
-import { noteMissing } from "./missing.ts";
+import { missingSummary } from "./missing.ts";
 import { absolutePath } from "./roots.ts";
 import { n } from "../numbers.ts";
 import { LOCAL_SCAN_TASK_NAME, readScanState, runScanNow, writeScanState } from "./scan.ts";
@@ -150,7 +150,7 @@ const typedFile = (body: unknown) => {
 async function noteAll(host: Host): Promise<void> {
   const all = await new LocalFileStore(host.kv).all();
   await noteIgnored(host, all);
-  await writeScanState(host, { ...(await readScanState(host)), missing: await noteMissing(host, all) });
+  await writeScanState(host, { ...(await readScanState(host)), missing: missingSummary(all) });
 }
 
 /**

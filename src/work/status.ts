@@ -79,7 +79,7 @@ export function workRows(s: WorkState, now: number, saved: Record<CatalogueSourc
 }
 
 /** The task's run is under way, in either job: stepped, and its step has not answered done since. */
-export const taskUnderWay = async (host: Host, id: string): Promise<boolean> => (await readWorkFacts(host)).tasks[id]?.underWay === true;
+const taskUnderWay = async (host: Host, id: string): Promise<boolean> => (await readWorkFacts(host)).tasks[id]?.underWay === true;
 
 /** What a Run now answers: the job to start (or hand back), the toast, and the page's refresh. */
 export interface RunNowAnswer {

@@ -1,10 +1,9 @@
 // Set-up progress: the six steps from a fresh install to a playing Scene. This module owns their
 // order, when each counts as done, what each tells the Owner to do, and the verdict sentence.
-// Step 1 takes either Catalogue source, or both; steps 2 and 3 mean what that source does. With a
-// StashDB key (alone or beside ThePornDB) they are StashDB's whole-Catalogue build; with a ThePornDB
-// token alone the build is ThePornDB's Recent days (`theporndb/widening.ts`, the last 30
-// unless the Owner set otherwise, rolling forward a day each day), beside which a Studio is imported
-// when a Viewer favourites it (`favourites.ts`); a Studio imported does both steps too (`studioImported`, written by
+// Step 1 takes either Catalogue source, or both; steps 2 and 3 are the import of the newest Scenes into Ether: of
+// StashDB's days to import, or with a ThePornDB token alone of ThePornDB's (`theporndb/widening.ts`),
+// beside which a Studio is imported when a Viewer favourites it (`favourites.ts`); a Studio imported does
+// both steps too (`studioImported`, written by
 // `wantHistory`). The
 // Status page draws its checklist from it, the health route takes the key's state from it
 // (`attention.ts`), and the Test button's verdict is `setupVerdict` (`test-button.ts`); none works a step out itself.
@@ -15,18 +14,18 @@
 // | Step | Done when | Written by |
 // |---|---|---|
 // | 1 Connect a Catalogue source | a key or token is saved, and no saved one was rejected at its source's last answer | the catalogue job, any ThePornDB request, Test |
-// | 2 Choose what to import | the first build has started; ThePornDB alone: Build is pressed, or a new Scene or a Studio imported | the build button, the catalogue job; `wantHistory` |
-// | 3 Build the Catalogue | a build has finished; ThePornDB alone: the Recent days kept their first, or a Studio imported | the catalogue job; the window's walk, `wantHistory` |
+// | 2 Choose what to import | the import has started; ThePornDB alone: Start importing is pressed, or a new Scene or a Studio imported | the button, the catalogue job; `wantHistory` |
+// | 3 Import the newest Scenes | an import has finished; ThePornDB alone: the Recent days kept their first, or a Studio imported | the catalogue job; the window's walk, `wantHistory` |
 // | 4 Set up sources in Ether | Ether lists an enabled indexer; where it did not answer, a search once had an answer from one (a search that had none is noted too) | asked while the step is open (`indexersListed`), as the wizard asks; every `indexer_search` |
 // | 5 Connect an app | an app's request was served, or a Scene played in Vela | the Stash adapter's GraphQL route; Ether's watch events |
-// | 6 Play a Scene | StashFlow reported a play; Ether reported one in its own apps, Vela's; or Ether was handed what Kodi asked to play | the play and activity mutations; Ether's watch events (`scope/ether-touches.ts`); `kodiAsked`, then `kodiHanded` from `resolve` |
+// | 6 Play a Scene | StashFlow reported a play; Ether reported one in its own apps, Vela's; or Ether was handed what Kodi asked to play | the play and activity mutations; Ether's watch events (`rolling-window/ether-touches.ts`); `kodiAsked`, then `kodiHanded` from `resolve` |
 //
 // Each is written once and never cleared, except the keys', each following the last answer its
 // source gave.
 //
 // **Once finished, set-up stays finished.** The write that leaves all six done also records
 // `finished`: the three later events, and either a key StashDB's last answer accepted with both
-// build events, or a token ThePornDB's last answer accepted with the first new Scene or a
+// import events, or a token ThePornDB's last answer accepted with the first new Scene or a
 // Studio imported (and neither
 // source's last answer a rejection). From then on the checklist
 // is one line whatever happens to the key; a key removed or rejected is a Needs attention reason
@@ -40,7 +39,7 @@
 // writes it again.
 
 import { KEY_PLACE, THEPORNDB_KEY_PLACE } from "../catalogue/integration.ts";
-import { buildTime, FIRST_BUILD_STARTS, NEW_SCENES_START, NO_NEW_DAYS, SETUP_PLACE, type StashDbScope } from "../catalogue/scope.ts";
+import { IMPORT_STARTS, NEW_SCENES_START, NO_NEW_DAYS, SETUP_PLACE } from "../catalogue/settings.ts";
 import { listedIndexers } from "../playback/indexers.ts";
 import type { Host, KvService } from "../host.ts";
 import { kvRecords } from "../kv-records.ts";
@@ -62,9 +61,10 @@ export interface SetupRecord {
   key?: "accepted" | "rejected";
   /** ThePornDB's last answer about the saved token; absent until it has been asked. */
   thePornDB?: "accepted" | "rejected";
+  /** The import of StashDB's days to import. */
   buildStarted?: number;
   buildFinished?: number;
-  /** ThePornDB alone: Build pressed for ThePornDB's Recent days (step 2), and their first Scene kept (step 3). */
+  /** ThePornDB alone: Start importing pressed for ThePornDB's Recent days (step 2), and their first Scene kept (step 3). */
   newScenesAsked?: number;
   newScenesKept?: number;
   /** The first ThePornDB Studio imported (a Favourite): steps 2 and 3 with ThePornDB alone too. */
@@ -247,18 +247,14 @@ export interface SetupFacts {
   /** A ThePornDB token is saved. */
   thePornDBKeySaved?: boolean;
   record: SetupRecord;
-  /** The build under way, as "12,345 of 1,100,000 Scenes"; null when none is running. */
-  building?: string | null;
+  /** The import under way, as "1,234 of 6,000 Scenes"; null when none is running. */
+  importing?: string | null;
   /** ThePornDB alone: ThePornDB's Recent days so far, as "3 of 30 days, 1,234 Scenes kept"; null while they are 0; absent when not read. */
   newScenes?: string | null;
   /** Every one of those days is imported. */
   newScenesDone?: boolean;
-  /** The build, or with ThePornDB alone the import, was stopped and has not moved since (`stopped-sync.ts`). */
+  /** The import was stopped and has not moved since (`stopped-sync.ts`). */
   stopped?: boolean;
-  /** With a StashDB key: what its Scope waits for the Owner to choose (`scopeMissing`, `catalogue/scope.ts`); null once one is chosen. */
-  scopeMissing?: string | null;
-  /** With a StashDB key: the Scope chosen, for how long its build takes. */
-  scope?: StashDbScope | null;
   /** Whether Ether lists an enabled indexer (`indexersListed`); absent when it did not say, or was not asked. */
   indexers?: "listed" | "none";
 }
@@ -296,22 +292,20 @@ export interface SetupProgress {
   /** All six were done together at some time (`SetupRecord.finished`), or are now. */
   finished: boolean;
   /**
-   * The build can be started or carried on: a StashDB key StashDB has not rejected, no build
-   * finished yet; or, with a ThePornDB token alone that ThePornDB has not rejected, Build not pressed
-   * and no new Scene kept yet (on an install that never started StashDB's build).
+   * The import can be started or carried on: a StashDB key StashDB has not rejected, no import
+   * finished yet; or, with a ThePornDB token alone that ThePornDB has not rejected, Start importing not pressed
+   * and no new Scene kept yet (on an install that never started StashDB's import).
    */
-  canBuild: boolean;
+  canImport: boolean;
 }
 
-const carriesOn = (scope: StashDbScope | null | undefined) => `${buildTime(scope ?? null)} and carries on while this page is closed.`;
-const NEW_SCENES = "Press Build the Catalogue: it imports the newest ThePornDB Scenes for the days set in ThePornDB's days to import, then each new day.";
+const CARRIES_ON = "It takes minutes, and carries on while this page is closed.";
+const PRESS = "Press Start importing: it imports the newest Scenes for the days to import, then each new day.";
 
 /** The six steps as these facts leave them. */
 export function setupProgress(facts: SetupFacts): SetupProgress {
   const { record } = facts;
   const keys = sourceKeys(facts);
-  // With a StashDB key the Catalogue is StashDB's build, as with no key at all; with a ThePornDB
-  // token alone, ThePornDB's Recent days, and Studios one by one.
   const thePornDBOnly = facts.keySaved === false && facts.thePornDBKeySaved === true;
   const step = (number: number, stepKey: StepKey, title: string, done: boolean, instruction: string, waiting = "Not done yet"): SetupStep => ({ key: stepKey, number, title, done, instruction, waiting });
   // Where Ether did not list its indexers, this step is open only while no search has been answered.
@@ -322,36 +316,28 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
   const noDays = facts.newScenes === null;
   const steps = [
     step(1, "stashdb", "Connect a Catalogue source", sourceConnected(keys), sourceInstruction(keys)),
-    thePornDBOnly
-      ? step(
-          2,
-          "import",
-          "Choose what to import",
-          asked || kept || imported,
-          noDays ? `${NO_NEW_DAYS}, then press Build the Catalogue.` : "Optional. Choose which Scenes are kept in the ThePornDB and What to import tabs of settings. Then press Build the Catalogue.",
-        )
-      : step(
-          2,
-          "import",
-          "Choose what to import",
-          record.buildStarted !== undefined,
-          `${facts.scopeMissing ?? "Press Build the Catalogue"}. A smaller Scope later removes untouched Scenes.`,
-        ),
+    step(
+      2,
+      "import",
+      "Choose what to import",
+      thePornDBOnly ? asked || kept || imported : record.buildStarted !== undefined,
+      thePornDBOnly && noDays ? `${NO_NEW_DAYS}, then press Start importing.` : "Optional. Choose which Scenes are kept in the plugin's settings. Then press Start importing.",
+    ),
     thePornDBOnly
       ? step(
           3,
           "build",
-          "Build the Catalogue",
+          "Import the newest Scenes",
           kept || imported,
-          noDays ? `${NO_NEW_DAYS}.` : facts.stopped ? `${NEW_SCENES_START}.` : asked ? `Importing new ThePornDB Scenes: ${facts.newScenes ?? "starting"} so far.` : NEW_SCENES,
+          noDays ? `${NO_NEW_DAYS}.` : facts.stopped ? `${NEW_SCENES_START}.` : asked ? `Importing new ThePornDB Scenes: ${facts.newScenes ?? "starting"} so far.` : PRESS,
           asked ? "Done when the first new Scene is kept" : "Not done yet",
         )
       : step(
           3,
           "build",
-          "Build the Catalogue",
+          "Import the newest Scenes",
           record.buildFinished !== undefined,
-          facts.building ? `Building: ${facts.building} so far. ${carriesOn(facts.scope)}` : `The build starts within 15 minutes. ${carriesOn(facts.scope)} Press Build the Catalogue if it has stopped.`,
+          facts.importing ? `Importing: ${facts.importing} so far. ${CARRIES_ON}` : `${IMPORT_STARTS}. Press Start importing if it has stopped.`,
         ),
     step(
       4,
@@ -372,7 +358,7 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
   ];
   const next = record.finished !== undefined ? null : (steps.find((s) => !s.done) ?? null);
   const newScenesToPress = thePornDBOnly && keys.thePornDB === "ok" && !asked && !kept && record.buildStarted === undefined;
-  return { steps, next, finished: next === null, canBuild: (facts.keySaved && keys.stashdb === "ok" && record.buildFinished === undefined) || newScenesToPress };
+  return { steps, next, finished: next === null, canImport: (facts.keySaved && keys.stashdb === "ok" && record.buildFinished === undefined) || newScenesToPress };
 }
 
 /** What is true while nothing is counted and no sync has finished, and what to do next. */
@@ -382,15 +368,15 @@ export interface NothingYet {
 }
 
 /**
- * A finished set-up whose Catalogue holds nothing yet (set-up stays finished, so a reinstall that
- * kept its record, or a build never started, reaches it): the build under way; with ThePornDB
- * alone, how Studios come in; with a StashDB key, the button that builds it.
+ * A finished set-up with no Scene held yet (set-up stays finished, so a reinstall that
+ * kept its record, or an import never started, reaches it): the import under way; with ThePornDB
+ * alone, how Studios come in; with a StashDB key, the button that starts it.
  */
 export function nothingYet(facts: SetupFacts): NothingYet {
   const refused = facts.keySaved && facts.record.key === "rejected";
-  // A build whose key was refused stands still: the key is what is wrong, and Needs attention says it.
-  if (facts.building && !refused) return { fact: `Building the Catalogue: ${facts.building} so far, not synced yet.`, next: carriesOn(facts.scope) };
-  if (facts.stopped && sourceConnected(sourceKeys(facts))) return { fact: `${facts.keySaved ? FIRST_BUILD_STARTS : NEW_SCENES_START}.`, next: "" };
+  // An import whose key was refused stands still: the key is what is wrong, and Needs attention says it.
+  if (facts.importing && !refused) return { fact: `Importing the newest Scenes: ${facts.importing} so far, not synced yet.`, next: CARRIES_ON };
+  if (facts.stopped && sourceConnected(sourceKeys(facts))) return { fact: `${facts.keySaved ? IMPORT_STARTS : NEW_SCENES_START}.`, next: "" };
   if (!facts.keySaved && facts.thePornDBKeySaved) {
     if (facts.record.newScenesKept !== undefined) {
       if (facts.newScenes === null) return { fact: "ThePornDB's days to import is 0, so no new Scenes are imported.", next: "" };
@@ -398,17 +384,14 @@ export function nothingYet(facts: SetupFacts): NothingYet {
     }
     return facts.record.studioImported !== undefined
       ? { fact: "Studios are being imported from ThePornDB, not synced yet.", next: "" }
-      : {
-          fact: "Nothing is imported from ThePornDB yet.",
-          next: facts.newScenes === null ? `${NO_NEW_DAYS}.` : `Press Build the Catalogue ${SETUP_PLACE}: it imports the newest ThePornDB Scenes for ThePornDB's days to import.`,
-        };
+      : { fact: "Nothing is imported from ThePornDB yet.", next: facts.newScenes === null ? `${NO_NEW_DAYS}.` : `Press Start importing ${SETUP_PLACE}.` };
   }
-  if (!facts.keySaved) return { fact: "Nothing is built yet.", next: sourceInstruction(sourceKeys(facts)) };
+  if (!facts.keySaved) return { fact: "Nothing is imported yet.", next: sourceInstruction(sourceKeys(facts)) };
   const { newScenesKept, studioImported } = facts.record;
   return {
-    fact: newScenesKept !== undefined || studioImported !== undefined ? "ThePornDB's Scenes are in the Catalogue; StashDB's are not built yet." : "Nothing is built yet.",
+    fact: newScenesKept !== undefined || studioImported !== undefined ? "ThePornDB's Scenes are imported; StashDB's are not yet." : "Nothing is imported yet.",
     // Beside a refused key Needs attention says what to do.
-    next: refused ? "" : facts.record.buildFinished !== undefined ? `Press Build the Catalogue ${SETUP_PLACE}, to build it again.` : `Press Build the Catalogue ${SETUP_PLACE}. ${buildTime(facts.scope ?? null)} and carries on after you close it.`,
+    next: refused ? "" : `Press Start importing ${SETUP_PLACE}.`,
   };
 }
 

@@ -180,9 +180,7 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
   const windowFrom = () => current.packWindowFrom ?? current.startedAt;
   const budget: ListingBudget = { startedAt: clock(), clock, steps: 0, listed: 0, windowOver: now - windowFrom() >= PACK_WINDOW_MS };
   // The language model's tie-breaker inside packs, only when this Ether has one (`pack-ai.ts`).
-  // What is left of the pack window is counted in this call's own time.
-  const windowLeft = () => windowFrom() + PACK_WINDOW_MS - (now + clock() - budget.startedAt);
-  // The tie-breaker's own, longer window (`ASK_WINDOW_MS`): its questions about packs already listed
+  // Its own window (`ASK_WINDOW_MS`), longer than the packs', is counted in this call's own time: its questions about packs already listed
   // go on after Play's wait, so a second press finds the remembered answer.
   const askLeft = () => windowFrom() + ASK_WINDOW_MS - (now + clock() - budget.startedAt);
   const asker = typeof host.ai?.complete === "function" ? new PackAsker(host, item.id, (current.ai ??= newAskState()), askLeft, aside) : undefined;

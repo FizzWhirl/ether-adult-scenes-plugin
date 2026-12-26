@@ -4,13 +4,13 @@
 // **One interface, one adapter per source.** StashDB's is `src/stashdb/source.ts`, ThePornDB's
 // `src/theporndb/source.ts`; an install's are chosen by id in `sources.ts`. Both answer `StashScene`-shaped records, so matching reads the same Scene facts
 // (`matching/facts.ts`) whichever source a Scene came from. What only StashDB has (its edits, its
-// trending list, its Performer, Studio and Tag directory for StashFlow, the import scope's
+// trending list, its Performer, Studio and Tag directory for StashFlow, the days to import's
 // filters) stays on the StashDB client.
 //
 // **An id names its source** (`sourceOfId`): an adapter answers only its own ids, so a ThePornDB id
 // is never asked of StashDB, nor a StashDB one of ThePornDB.
 
-import type { FingerprintQuery, NamedPerformer, ScenePage, SceneScope, StashScene, StudioDay, StudioLike, WordStudio } from "../stashdb/client.ts";
+import type { FingerprintQuery, NamedPerformer, ScenePage, StashScene, StudioDay, StudioLike, WordStudio } from "../stashdb/client.ts";
 
 export type CatalogueSourceName = "stashdb" | "theporndb";
 
@@ -48,11 +48,10 @@ export interface CatalogueSource {
    */
   scenesByHashes(files: FingerprintQuery[][]): Promise<StashScene[][]>;
   /**
-   * One page of the Scenes changed since `since` (ISO), most recently changed first, within the
-   * import `scope` where the source can filter by it. A page may run past `since`: the caller
-   * stops at the first Scene changed before it. Pages start at 1.
+   * One page of the Scenes changed since `since` (ISO), most recently changed first.
+   * A page may run past `since`: the caller stops at the first Scene changed before it. Pages start at 1.
    */
-  changesSince(since: string, page: number, perPage: number, scope?: SceneScope): Promise<ScenePage>;
+  changesSince(since: string, page: number, perPage: number): Promise<ScenePage>;
   /** Studios a Local file name's words may name: by name, alias, parent's name or web address. */
   studiosByWord?(text: string): Promise<WordStudio[]>;
   /** For each, in order, the Studios that may be the one another source names `name` at `url` (StashDB's `studiosLike`): ThePornDB's Studios paired. */

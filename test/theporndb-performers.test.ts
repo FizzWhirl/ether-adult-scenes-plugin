@@ -15,9 +15,8 @@ import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import type { HostFetchRequest } from "../src/host.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
-import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
-import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { FakeThePornDB, tpdbScene, tpdbUuid, isThePornDB } from "../src/testing/fake-theporndb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { runBackgroundWork, STASH_GRAPHQL, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 import type { TpdbPerformer, TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
@@ -86,12 +85,11 @@ async function bothKeys(who: TpdbPerformer, shared = false) {
   /** The queries StashDB was sent, by operation name. */
   const asked: string[] = [];
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => {
-    if (request.url.startsWith("https://api.theporndb.net/")) return tpdb.fetch(request);
+    if (isThePornDB(request.url)) return tpdb.fetch(request);
     asked.push(/^query (\w+)/.exec(JSON.parse(request.body ?? "{}").query ?? "")?.[1] ?? "");
     return stashdb(request);
   });
   (h as unknown as { sources: unknown }).sources = { resolve: () => ({ candidates: [] }) };
-  (h.kinds as { browse?: unknown }).browse = (kind: string, q: never) => etherBrowse(h.storedItems(KIND)).browse(kind, q);
   await h.kinds!.upsert(KIND, db.scenes.map((sc) => sceneToItem(sc, false, NO_FILTERS)));
   // StashDB's Catalogue is built, so a Performer's Scenes are listed by id.
   await h.kv.put(STATE_KEY, JSON.stringify({ ...emptyState(), itemShape: ITEM_SHAPE }));

@@ -11,27 +11,25 @@ import { thePornDbId } from "../src/catalogue/scene-id.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { addPendingMerge } from "../src/local/fold-merges.ts";
 import { localSceneItem } from "../src/local/scenes.ts";
-import { restartInstanceForTest } from "../src/instance-memory.ts";
 import { lookUpFoundScenes, openAsks, type LookupAdapter } from "../src/lookups/lookups.ts";
 import { fromHint, lengthTolerance, resolve } from "../src/playback/resolve.ts";
-import { sceneFinder } from "../src/stash/scene-finder.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { forKodi } from "../src/stash/kodi.ts";
 import { artLink, toStashScene } from "../src/stash/stash-scene.ts";
-import { countLibrary, forgetCounts } from "../src/stash/counts.ts";
 import { thePornDBPerformers, thePornDBStudios, thePornDBTags } from "../src/stash/theporndb-directory.ts";
 import { thePornDBNames } from "../src/theporndb/names.ts";
 import { kvIds } from "../src/theporndb/source.ts";
-import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { FakeThePornDB, tpdbUuid } from "../src/testing/fake-theporndb.ts";
-import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { prepare } from "../src/testing/job-clock.ts";
 import { stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import type { TpdbPerformer, TpdbSite, TpdbTag } from "../src/theporndb/client.ts";
+import { indexHeld } from "../src/catalogue/index-writes.ts";
+import { indexItems } from "../src/testing/work.ts";
+import { countsOf } from "../src/testing/counts.ts";
 
 const T0 = Date.parse("2026-12-21T10:00:00Z");
 
@@ -65,9 +63,9 @@ describe("Kodi ThePornDB-only fixes", () => {
     w.tpdb.performers = [performer(20, "Jane Doe")];
     w.tpdb.tags = [tag(30, "Anal")];
 
-    await thePornDBStudios(w.h, { page: 1, per_page: 25 }, {}, []);
-    await thePornDBPerformers(w.h, { page: 1, per_page: 25 }, {}, []);
-    await thePornDBTags(w.h, { page: 1, per_page: 25 }, {}, []);
+    await thePornDBStudios(w.h, { page: 1, per_page: 25 }, {}, [], undefined, await countsOf(w.h));
+    await thePornDBPerformers(w.h, { page: 1, per_page: 25 }, {}, [], [], undefined, await countsOf(w.h));
+    await thePornDBTags(w.h, { page: 1, per_page: 25 }, {}, [], undefined, await countsOf(w.h));
 
     const studioId = thePornDbId(tpdbUuid(10, 1));
     const performerId = thePornDbId(tpdbUuid(20, 2));
@@ -85,37 +83,11 @@ describe("Kodi ThePornDB-only fixes", () => {
     const w = thePornDBInstall(new FakeThePornDB(() => Date.now()));
     w.tpdb.sites = Array.from({ length: 80 }, (_, i) => site(100 + i, `Site ${i}`));
 
-    const res = await thePornDBStudios(w.h, { page: 1, per_page: -1 }, {}, []);
+    const res = await thePornDBStudios(w.h, { page: 1, per_page: -1 }, {}, [], undefined, await countsOf(w.h));
     assert.equal(res.count, 80);
     assert.equal(res.studios.length, 50);
     assert.equal(w.tpdb.received.length, 2);
   }));
-
-  it("treats an unstarted StashDB state (ThePornDB-only) as having performerIds", async () => {
-    const host = new MemoryHost();
-    host.secrets.set(THEPORNDB_KEY_SECRET, "tpdb-token");
-    (host.kinds as { browse?: unknown }).browse = (kind: string, q: never) => etherBrowse(host.storedItems(KIND)).browse(kind, q);
-    restartInstanceForTest(host);
-    // Write a ThePornDB-like item with performerIds and no StashDB catalogue state.
-    await host.kinds!.upsert(KIND, [
-      {
-        id: "tpdb-00000000-0000-4000-8000-000000000001",
-        level: "scene",
-        playable: true,
-        title: "TPDB Scene",
-        fields: {
-          stashId: "tpdb-00000000-0000-4000-8000-000000000001",
-          performerIds: ["tpdb-00000000-0000-4000-8000-000000000099"],
-          performers: [{ name: "Someone" }],
-          featured: [{ name: "Someone" }],
-        },
-      },
-    ]);
-    const finder = sceneFinder(host, { names: async () => [] });
-    const result = await finder.find({ per_page: 20 }, { performers: { modifier: "INCLUDES_ALL", value: ["tpdb-00000000-0000-4000-8000-000000000099"] } }, false);
-    assert.equal(result.count, 1);
-    assert.equal(result.items[0]?.id, "tpdb-00000000-0000-4000-8000-000000000001");
-  });
 
   it("lets Kodi drill into a ThePornDB Tag immediately after findTags", withClock(T0, async () => {
     const w = thePornDBInstall(new FakeThePornDB(() => Date.now()));
@@ -130,13 +102,11 @@ describe("Kodi ThePornDB-only fixes", () => {
   }));
 });
 
-describe("Kodi partial StashDB Scope, thumbnails, and mixed studio logos", () => {
-  it("keeps StashDB Studios and Tags for Kodi on partial Scopes despite scene_count > 0", async () => {
+describe("Kodi while StashDB's walk goes on, thumbnails, and mixed studio logos", () => {
+  it("keeps StashDB Studios and Tags whose Scenes the walk has not reached, despite scene_count > 0", async () => {
     const host = new MemoryHost();
-    (host as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "recent", recentDays: 30 }) };
     host.secrets.set(API_KEY_SECRET, "stash-key");
-    forgetCounts(host);
-    await countLibrary(host, [{ id: "other", level: "scene", playable: true, title: "Other", fields: { studio: "Gamma", tags: ["Other"] } }]);
+    await indexHeld(host, [{ id: "other", level: "scene", playable: true, title: "Other", fields: { studio: "Gamma", tags: ["Other"] } }]);
     const db = new FakeStashDB();
     db.studios = async () => ({
       count: 1,
@@ -198,7 +168,6 @@ describe("Kodi partial StashDB Scope, thumbnails, and mixed studio logos", () =>
 
   it("filters out tpdb- Studio IDs before querying StashDB studioImages", async () => {
     const host = new MemoryHost();
-    (host.kinds as { browse?: unknown }).browse = (kind: string, q: never) => etherBrowse(host.storedItems(KIND)).browse(kind, q);
     host.secrets.set(API_KEY_SECRET, "stash-key");
     const db = new FakeStashDB();
     const askedIds: string[] = [];
@@ -224,6 +193,7 @@ describe("Kodi partial StashDB Scope, thumbnails, and mixed studio logos", () =>
       hints: { stash: { studio: { id: "tpdb-44444444-4444-4444-8444-444444444444", name: "TPDB Studio" }, performers: [], urls: [], director: null } },
     };
     await host.kinds!.upsert(KIND, [stashItem, tpdbItem]);
+    await indexItems(host, [stashItem, tpdbItem]);
 
     await answer(
       host,
@@ -337,7 +307,6 @@ describe("Vela fixes", () => {
       T0,
     );
     const open = await openAsks(host, adapter, T0);
-    assert.equal(out.total, 250);
     assert.equal(open.length, 1);
     assert.deepEqual(open[0]!.record.ask, { kind: "studio", id: studioId });
     assert.equal(open[0]!.record.total, 250);
@@ -354,7 +323,6 @@ describe("Vela fixes", () => {
 
   it("redirects a hidden folded Local Scene (localFile: no) to its target while playing un-folded files normally", async () => {
     const host = new MemoryHost();
-    (host.kinds as { browse?: unknown }).browse = (kind: string, q: never) => etherBrowse(host.storedItems(KIND)).browse(kind, q);
     const localId = "local-0123456789abcdef0123456789abcdef";
     const targetId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     await host.kinds!.upsert(KIND, [

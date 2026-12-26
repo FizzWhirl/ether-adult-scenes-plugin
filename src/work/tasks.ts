@@ -8,9 +8,8 @@ import { fetchAheadTask } from "../lookups/fetch-ahead.ts";
 import { localScanTask } from "../local/work-task.ts";
 import { packFavouritesTask, preparedAheadTask } from "../playback/queue-tasks.ts";
 import { feedTask, recheckTask } from "../playback/work-tasks.ts";
-import { removalTask } from "../scope/removal.ts";
+import { removalTask } from "../rolling-window/removal.ts";
 import { stashDbHistoryTask } from "../stashdb/history.ts";
-import { sceneCountsTask } from "../stash/recount-task.ts";
 import { sceneOrdersTask } from "../stash/scene-orders.ts";
 import { thePornDBHistoryTask } from "../theporndb/history.ts";
 import { thePornDBIndexTask } from "../theporndb/index-task.ts";
@@ -22,4 +21,4 @@ import { thePornDBWideningTask } from "../theporndb/widening.ts";
 import { wordsTask } from "../words/work-task.ts";
 import type { Task } from "./task.ts";
 
-export const TASKS: readonly Task[] = [catalogueTask, sceneIndexTask, thePornDBIndexTask, thePornDBSyncTask, thePornDBMergeTask, thePornDBTask, stashDbLookupTask, fetchAheadTask, sceneCountsTask, sceneOrdersTask, feedTask, recheckTask, localScanTask, preparedAheadTask, packFavouritesTask, thePornDBWideningTask, thePornDBHistoryTask, stashDbHistoryTask, removalTask, wordsTask, lateScenesTask];
+export const TASKS: readonly Task[] = [catalogueTask, sceneIndexTask, thePornDBIndexTask, thePornDBSyncTask, thePornDBMergeTask, thePornDBTask, stashDbLookupTask, fetchAheadTask, sceneOrdersTask, feedTask, recheckTask, localScanTask, preparedAheadTask, packFavouritesTask, thePornDBWideningTask, thePornDBHistoryTask, stashDbHistoryTask, removalTask, wordsTask, lateScenesTask];

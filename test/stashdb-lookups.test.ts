@@ -1,22 +1,21 @@
 // StashDB's lookups (docs/stashdb-scopes/spec.md, "Lookups: one module, two adapters"; ticket #61):
-// on every StashDB Scope but the whole, a Viewer's search and a StashDB Studio's or Performer's page
-// reach StashDB's Scenes outside the Scope within the request, kept as the Catalogue keeps a StashDB
+// until every Scene of StashDB is in the Scene index, a Viewer's search and a StashDB Studio's or
+// Performer's page reach those that are not within the request, kept as the Catalogue keeps a StashDB
 // Scene. Driven as Ether drives it: the Catalogue built by its own job over the StashDB fake, then
 // StashFlow's requests through `handle`, StashDB answering over the host's HTTP.
 
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
-import { catalogueStep } from "../src/catalogue/job.ts";
+import { askForImport, catalogueStep } from "../src/catalogue/job.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import type { HostFetchRequest } from "../src/host.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
-import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, iso, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { handle } from "../src/plugin.ts";
-import { dayOf, lookedUpOn } from "../src/scope/seen.ts";
+import { dayOf, lookedUpOn } from "../src/rolling-window/seen.ts";
 import { runBackgroundWork, STASH_GRAPHQL, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 
 const T0 = Date.parse("2026-12-18T10:00:00Z");
@@ -57,7 +56,7 @@ async function install(settings: Record<string, unknown>) {
     if (/searchScenes|queryScenes/.test(query)) asked.push(query);
     return wire(request);
   });
-  (h.kinds as { browse?: unknown }).browse = (kind: string, q: never) => etherBrowse(h.storedItems(KIND)).browse(kind, q);
+  await askForImport(h);
   let t = Date.now();
   for (let i = 0; i < 200; i++) {
     const step = await catalogueStep(h, { stashdb: db, now: () => iso((t += 1000)) });
@@ -74,9 +73,9 @@ const studioPage = (w: { h: MemoryHost }, page: number, sceneFilter: Record<stri
   findScenes(w, { page, per_page: 30, sort: "date", direction: "DESC" }, { studios: { value: [HARBOUR], modifier: "INCLUDES", depth: 0 }, ...sceneFilter });
 const titles = (found: Found) => found.scenes.map((s) => s.title);
 
-describe("StashDB's lookups on Recent days only", () => {
+describe("StashDB's lookups while its walk goes on", () => {
   it("finds an older Scene by a search, keeps it, and it opens and plays", withClock(T0, async () => {
-    const t = await install({ stashdbScope: "recent" });
+    const t = await install({});
     assert.equal(t.held().length, 3, "the Recent days built");
     const found = await findScenes(t.w, { q: "Lighthouse Keepers" });
     assert.deepEqual(titles(found), ["Lighthouse Keepers"]);
@@ -93,7 +92,7 @@ describe("StashDB's lookups on Recent days only", () => {
   }));
 
   it("scrolls a Studio's list past what is held, newest first, counted as StashDB's total", withClock(T0, async () => {
-    const t = await install({ stashdbScope: "recent" });
+    const t = await install({});
     const shown: string[] = [];
     for (let page = 1; page <= 5; page++) {
       const found = await studioPage(t.w, page);
@@ -107,20 +106,20 @@ describe("StashDB's lookups on Recent days only", () => {
   }));
 
   it("counts what is held when the list has another filter", withClock(T0, async () => {
-    const t = await install({ stashdbScope: "recent" });
+    const t = await install({});
     const found = await studioPage(t.w, 1, { rating100: { value: 0, modifier: "GREATER_THAN" } });
     assert.ok(found.count < 133, `the held count (${found.count}), not StashDB's`);
   }));
 
-  it("keeps what What to import leaves in, the Scope's date aside", withClock(T0, async () => {
-    const t = await install({ stashdbScope: "recent", minMinutes: 40 });
+  it("keeps what What to import leaves in, whatever its date", withClock(T0, async () => {
+    const t = await install({ minMinutes: 40 });
     assert.equal((await findScenes(t.w, { q: "Lighthouse Keepers" })).count, 0, "a Scene shorter than What to import's length is not kept");
   }));
 });
 
 describe("StashDB's lookup records", () => {
   it("notes each Scene a lookup keeps as looked up that day, in the request and by Background work", withClock(T0, async () => {
-    const t = await install({ stashdbScope: "recent" });
+    const t = await install({});
     const found = await findScenes(t.w, { q: "Lighthouse Keepers" });
     assert.equal(await lookedUpOn(t.w.h, found.scenes[0]!.id), dayOf(T0), "kept within the request");
 
@@ -132,23 +131,5 @@ describe("StashDB's lookup records", () => {
     await runBackgroundWork(t.w);
     assert.ok(t.held().includes(uuid(100)), "kept by Background work");
     assert.equal(await lookedUpOn(t.w.h, uuid(100)), dayOf(Date.now()));
-  }));
-});
-
-describe("StashDB's lookups on From a year on", () => {
-  it("finds a Scene before the year", withClock(T0, async () => {
-    const t = await install({ stashdbScope: "fromYear", importFromYear: 2026 });
-    assert.deepEqual(titles(await findScenes(t.w, { q: "Lighthouse Keepers" })), ["Lighthouse Keepers"]);
-  }));
-});
-
-describe("The whole of StashDB", () => {
-  it("asks StashDB nothing on a search or a page", withClock(T0, async () => {
-    const t = await install({ stashdbScope: "whole" });
-    const asked = t.asked.length;
-    await findScenes(t.w, { q: "Lighthouse Keepers" });
-    await studioPage(t.w, 1);
-    await studioPage(t.w, 2);
-    assert.equal(t.asked.length, asked, "no search and no list asked");
   }));
 });

@@ -16,7 +16,6 @@ import { INDEX_STATE_KEY } from "../src/catalogue/index-state.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import type { KindItemInput } from "../src/host.ts";
 import { sceneIndex } from "../src/index/scene-index.ts";
-import { countRecords } from "../src/stash/counts.ts";
 import { stashRoute } from "../src/stash/routes.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
@@ -48,7 +47,6 @@ const scenes = (page.data.queryScenes.scenes as StashScene[]).map((s) => ({
 const items: KindItemInput[] = scenes.map((s) => sceneToItem(s, false));
 
 const host = new MemoryHost();
-for (const [key, value] of countRecords(items)) await host.kv.put(key, value);
 // A Group of this plugin's own (`groups.ts`): the Scenes trending on StashDB.
 await host.kv.put("catalogue/trending", JSON.stringify({ at: Date.now(), tried: Date.now(), ids: items.map((i) => i.id) }));
 const h = host as unknown as Record<string, unknown>;

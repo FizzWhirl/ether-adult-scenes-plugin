@@ -10,13 +10,14 @@
 //   name's are added to it, a Scene that has both twice.
 // - **No Viewer's own:** a Scene listed only because one Viewer touched it moves nothing here. The number a
 //   row shows is that Viewer's, asked as the page is.
-// - **When:** once the index answers lists, and again when What to import changes or a day begins; while
-//   someone uses one, each hour the index has changed. Until then the order before it stands.
+// - **When:** once what Ether holds is in the index, and again when What to import changes or a day begins; while
+//   someone uses one or StashDB's walk goes on, each hour the index has changed. Until then the order before it stands.
 // - **How:** a step takes one share of the values, and keeps it as a blob (`NEXT_KEY` says how far it
 //   is); the last puts them together. All of one order is of one state of the index.
 
 import { isThePornDbId, sourceOfId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
+import { readIndexState, stashDbToAsk } from "../catalogue/index-state.ts";
 import type { IndexSource, ListedField } from "../index/scene-index.ts";
 import { plain, withoutWebEnding } from "../matching/fold-name.ts";
 import { asciiJson, asciiOf } from "../playback/pack-store.ts";
@@ -139,9 +140,18 @@ const forAll = (host: Host, mark?: string) => indexCounts(host, async () => [], 
 /** Every row of a kind in order of its Scenes, for a page of a list (`first`: its first). Null until Background work has made one. */
 export async function sceneOrder(host: Host, kind: Kind, thePornDB: boolean, first: boolean): Promise<SceneOrder | null> {
   const counts = await forAll(host);
-  if (!counts) return null;
   const { of, key } = keysOf(kind, thePornDB, counts);
   return standingOrder(host, of, key, first);
+}
+
+/** The names of the Studios (networks among them) or Tags with a Scene listed, as last put in order; none until Background work has. */
+export async function namesListed(host: Host, kind: "studio" | "tag"): Promise<string[]> {
+  const thePornDB = await thePornDBAnswersDirectory(host);
+  const numbers = await (await sceneOrder(host, kind, thePornDB, false))?.numbers();
+  const keys = [...(numbers?.keys() ?? [])];
+  if (!thePornDB) return keys;
+  const names = await allThePornDBNames(host, kind);
+  return keys.map((id) => names.get(id) ?? id);
 }
 
 interface Todo {
@@ -156,15 +166,19 @@ interface Todo {
 
 /** The first kind whose order is to be made. */
 async function next(host: Host, now: number): Promise<Todo | null> {
+  // Without what is held it would be made again at once.
+  if ((await readIndexState(host)).held !== "in") return null;
   const counts = await forAll(host);
-  if (!counts) return null;
   const thePornDB = await thePornDBAnswersDirectory(host);
+  const walking = await stashDbToAsk(host);
   for (const kind of KINDS) {
     const { of, key } = keysOf(kind, thePornDB, counts);
     const { all, mine } = await ordersOf(host, of, key);
     const usedAt = Math.max(0, ...all.map((o) => o.used));
     const idle = now - usedAt;
-    if (!mine || (mine.mark !== counts.view.mark && now - mine.at >= HOUR && idle >= IN_USE_MS && idle < USED_LATELY_MS)) return { kind, thePornDB, of, key, counts, usedAt };
+    const due = !mine || (mine.mark !== counts.view.mark && now - mine.at >= HOUR && idle >= IN_USE_MS && (walking || idle < USED_LATELY_MS));
+    // Of nothing it would be an empty list; without one, the list is in its source's own order.
+    if (due && (await counts.view.page({ ...counts.ask, offset: 0, limit: 1 })).count > 0) return { kind, thePornDB, of, key, counts, usedAt };
   }
   return null;
 }

@@ -5,22 +5,21 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { ITEM_SHAPE, sceneToItem } from "../src/catalogue/item.ts";
-import { STATE_KEY } from "../src/catalogue/job.ts";
-import { emptyState } from "../src/catalogue/state.ts";
-import { countLibrary } from "../src/stash/counts.ts";
+import { sceneToItem } from "../src/catalogue/item.ts";
+import { etherBrowse } from "../src/testing/ether-browse.ts";
+import { indexItems } from "../src/testing/work.ts";
 import { TRENDING_KEY } from "../src/catalogue/trending.ts";
-import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { agesOf, understand, wordsOf } from "../src/stash/understand.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { FakeStashDB, T0 } from "../src/testing/fake-stashdb.ts";
-import { facetFilter, MemoryHost } from "../src/testing/memory-host.ts";
+import { MemoryHost } from "../src/testing/memory-host.ts";
+import { searchPlan } from "../src/testing/search-plan.ts";
 
 let n = 0;
 type Looks = { gender?: string; birth?: string; hair?: string; ethnicity?: string; country?: string; start?: number };
 function scene(title: string, date: string, tags: string[], ...cast: Looks[]): StashScene {
-  const s = FakeStashDB.scene(++n, T0 - n * 60_000);
+  const s = { ...FakeStashDB.scene(++n, T0 - n * 60_000), id: `5b0c2b1e-0000-4000-8000-${String(n).padStart(12, "0")}` };
   s.title = title;
   s.release_date = date;
   s.tags = tags.map((name) => ({ id: `t-${name}`, name }));
@@ -43,41 +42,24 @@ const scenes = [young, mixed, older, teen, unknown];
 const women = { keep: [], drop: [], list: ["FEMALE"] };
 const items = scenes.map((s) => sceneToItem(s, true, women));
 
-const values = (item: KindItemInput, field: string): string[] => {
-  const v = (item.fields ?? {})[field];
-  const list = Array.isArray(v) ? v : v === undefined ? [] : [v];
-  return list.map((x) => (typeof x === "object" && x !== null ? (x as { name: string }).name : String(x)));
-};
-
-/** A library fully written with item shape 4 and counted, unless `shape` says otherwise. */
-async function library(trending?: string[], shape = ITEM_SHAPE) {
+async function library(trending?: string[]) {
   const host = new MemoryHost();
   // The Performers screens list women, as the items were written.
   (host as unknown as { settings: unknown }).settings = { get: () => ({ listGenders: women.list }) };
-  await host.kv.put(STATE_KEY, JSON.stringify({ ...emptyState(), itemShape: shape }));
-  await countLibrary(host, items);
-  const browses: KindBrowseQuery[] = [];
-  (host as unknown as Record<string, unknown>).kinds = {
-    ...host.kinds,
-    browse: (_kind: string, q: KindBrowseQuery) => {
-      browses.push(q);
-      let list = items.filter(facetFilter(q, values));
-      if (q.query) list = list.filter((i) => q.query!.toLowerCase().split(" ").every((w) => i.title.toLowerCase().includes(w)));
-      return { items: list.slice(0, q.limit ?? 200), total: list.length };
-    },
-  };
+  await indexItems(host, items);
+  (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: etherBrowse(items).browse };
   if (trending) void host.kv.put(TRENDING_KEY, JSON.stringify({ at: T0, tried: T0, ids: trending }));
-  return { host, browses };
+  return host;
 }
 
 type Result = { data?: Record<string, any>; errors?: { message: string }[] };
-async function search(q: string, opts: { scene_filter?: Record<string, unknown>; trending?: string[]; sort?: string; shape?: number } = {}) {
-  const { host, browses } = await library(opts.trending, opts.shape);
+async function search(q: string, opts: { scene_filter?: Record<string, unknown>; trending?: string[]; sort?: string } = {}) {
+  const host = await library(opts.trending);
   const db = new FakeStashDB();
   db.scenes = scenes;
   const r = (await answer(host, { operationName: "FindScenes", variables: { filter: { q, per_page: 50, ...(opts.sort ? { sort: opts.sort } : {}) }, scene_filter: opts.scene_filter ?? {} } }, { stashdb: db })) as Result;
-  // The last browse is the list; the reading's own comes first when it found nothing and the words as typed answered (`title-search.ts`).
-  return { r, query: browses.at(-1), read: browses.find((b) => b.sort && (b.allFacets || b.facets)), titles: (r.data?.findScenes?.scenes ?? []).map((s: { title: string }) => s.title) as string[] };
+  const query = await searchPlan(host, db, q, opts.scene_filter).then((plan) => plan.query, () => undefined);
+  return { r, query, titles: (r.data?.findScenes?.scenes ?? []).map((s: { title: string }) => s.title) as string[] };
 }
 
 
@@ -158,23 +140,19 @@ describe("ages in a search", () => {
 
   it("finds Scenes with every featured Performer in range, and drops the words", async () => {
     const { query, titles } = await search("lesbian scenes under 30");
-    // Asked of the listed genders' youngest and oldest ages, as the app's Performer age filter is (`age-query.ts`): no range in `facets`, no total.
-    assert.deepEqual(
-      [query!.allFacets, query!.facets, query!.empty, query!.excludeFacets, query!.total],
-      [{ tags: ["Lesbian"] }, undefined, { youngestFemale: false }, { youngestFemale: ["..17"], oldestFemale: ["30.."], unknownAgeGenders: ["Female"] }, "none"],
-    );
+    assert.deepEqual([query!.allFacets, query!.facets, query!.ages], [{ tags: ["Lesbian"] }, undefined, [{ genders: ["FEMALE"], lo: 18, hi: 29, strict: true }]]);
     assert.equal(query!.query, undefined, "nothing left for text");
     assert.deepEqual(titles.sort(), ["Young pair"], "not the pair with a 24- and a 44-year-old; not the Scene without dates");
     const all = await search("over 40");
     assert.deepEqual(all.titles.sort(), ["Older pair"], "the man of 20 is not a featured Performer, and does not count either way");
     const every = await search("lesbian scenes with all under 30");
-    assert.deepEqual(every.query!.excludeFacets, query!.excludeFacets, "\"all\" changes nothing: every age is every Featured Performer's");
+    assert.deepEqual(every.query!.ages, query!.ages, "\"all\" changes nothing: every age is every Featured Performer's");
     assert.deepEqual(every.titles, ["Young pair"], "not the pair with a 24- and a 44-year-old");
     assert.deepEqual((await search("both over 40")).titles, ["Older pair"], "the only featured Performer is 44; the man of 20 does not count");
     assert.deepEqual((await search("teen")).titles, ["First time"]);
     // "girls" beside the age: the women's youngest and oldest ages, whoever else is in the Scene.
     const girls = await search("lesbian scenes with girls under 30");
-    assert.deepEqual([girls.query!.allFacets, girls.query!.facets, girls.query!.empty, girls.query!.excludeFacets], [{ tags: ["Lesbian"] }, undefined, { youngestFemale: false }, { youngestFemale: ["..17"], oldestFemale: ["30.."] }]);
+    assert.deepEqual([girls.query!.allFacets, girls.query!.ages!.map(({ genders, lo, hi }) => [genders, lo, hi])], [{ tags: ["Lesbian"] }, [[["FEMALE"], 18, 29]]]);
     assert.equal(girls.query!.query, undefined, "nothing left for text");
     assert.deepEqual(girls.titles, ["Young pair"]);
     assert.deepEqual((await search("lesbian scenes with all girls under 30")).titles, ["Young pair"]);
@@ -196,7 +174,7 @@ describe("StashFlow's Performer age filter", () => {
 describe("looks in a search", () => {
   it("reads hair, ethnicity, nationality and debut words as the featured Performers' fields", async () => {
     const red = await search("redhead lesbian");
-    assert.deepEqual(red.read!.allFacets, { hair: ["Red"], tags: ["Lesbian"] });
+    assert.deepEqual(red.query!.allFacets, { hair: ["Red"], tags: ["Lesbian"] });
     assert.deepEqual(red.titles.sort(), ["No dates", "Older pair", "Young pair"]);
     assert.deepEqual((await search("asian")).titles, ["Mixed pair"]);
     assert.deepEqual((await search("latina")).titles, ["Older pair"]);
@@ -212,20 +190,6 @@ describe("looks in a search", () => {
     assert.deepEqual(meant, { performers: [], tags: [], studios: [], years: [], looks: [{ field: "hair", value: "Red" }], ages: { lo: 18, hi: 29, every: true }, text: "pool" });
   });
 
-  it("reads look words as StashDB Tags until the catalogue is fully written with item shape 4", async () => {
-    // Mid-rewrite (2026-11-21): only rewritten Scenes have `hair`, so "blonde" as a look found
-    // 11,241 Scenes against the Tag's 46,787, and "brazzers blonde 2019" none.
-    const mid = await search("redhead lesbian", { shape: ITEM_SHAPE - 1 });
-    assert.equal(mid.read!.allFacets!.hair, undefined, "no look facet before the rewrite finishes");
-    assert.deepEqual(mid.read!.allFacets!.tags, ["Lesbian"]);
-    assert.equal(mid.query!.query, "redhead lesbian", "no Scene has the word redhead and the Tag: the words as typed answered");
-    const ages = await search("lesbian under 30", { shape: ITEM_SHAPE - 1 });
-    assert.deepEqual(ages.query!.empty, { youngestFemale: false }, "ages have no Tag to fall back to: still read");
-    const meant = await understand("redhead", async () => new Map([["redhead", { tag: { name: "Redhead" }, performers: [], studios: [] }]]), async () => true, { looks: false });
-    assert.deepEqual(meant!.tags, ["Redhead"]);
-    assert.deepEqual(meant!.looks, []);
-  });
-
   it("keeps a look word as before when no Scene here has it", async () => {
     const { query } = await search("auburn");
     assert.equal(query!.query, "auburn");
@@ -236,7 +200,7 @@ describe("looks in a search", () => {
 describe("Stash's Performer criteria on Scenes", () => {
   it("answers performer_age as every featured Performer's age (the owner's choice over Stash's any one)", async () => {
     const { query, titles } = await search("", { scene_filter: { performer_age: { value: 40, modifier: "GREATER_THAN" } } });
-    assert.deepEqual([query!.facets, query!.empty, query!.excludeFacets!.youngestFemale], [undefined, { youngestFemale: false }, ["..40"]], "the women's numbers are there, and none is 40 or under");
+    assert.deepEqual([query!.facets, query!.ages], [undefined, [{ genders: ["FEMALE"], lo: 41, hi: 120, strict: true }]]);
     // Mixed pair has a woman of 24 beside one of 44; Older pair's man of 20 is not featured.
     assert.deepEqual(titles.sort(), ["Older pair"]);
     const none = await search("", { scene_filter: { performer_age: { value: 10, modifier: "LESS_THAN" } } });
@@ -247,7 +211,7 @@ describe("Stash's Performer criteria on Scenes", () => {
 
   it("answers performers_filter's age, hair, ethnicity and country, and refuses the rest", async () => {
     const red = await search("", { scene_filter: { performers_filter: { hair_color: { value: "Red", modifier: "EQUALS" }, age: { value: 30, modifier: "LESS_THAN" } } } });
-    assert.deepEqual([red.query!.facets, red.query!.excludeFacets], [{ hair: ["Red"] }, { youngestFemale: ["..17"], oldestFemale: ["30.."] }]);
+    assert.deepEqual([red.query!.facets, red.query!.ages], [{ hair: ["Red"] }, [{ genders: ["FEMALE"], lo: 18, hi: 29 }]]);
     assert.deepEqual(red.titles, ["Young pair"]);
     const notRed = await search("", { scene_filter: { performers_filter: { hair_color: { value: "red", modifier: "NOT_EQUALS" } } } });
     assert.deepEqual(notRed.query!.excludeFacets, { hair: ["Red"] });

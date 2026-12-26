@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, it, mock } from "node:test";
 
 import { base64Of } from "../src/index/bytes.ts";
 import { rowOf } from "../src/index/row.ts";
-import { MARK_KEPT_MS, sceneIndex, type SceneIndex } from "../src/index/scene-index.ts";
+import { MARK_KEPT_MS, sceneIndex, type IndexSource, type SceneIndex } from "../src/index/scene-index.ts";
 import { DATES, NUMBERS, PEOPLE, TEXTS } from "../src/index/terms.ts";
 import { twinsNotListed } from "../src/index/twins.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 const EVERY = { query: { sort: "released:desc" }, offset: 0, limit: 10_000 };
-const listed = async (index: SceneIndex) => (await (await index.at()).page(EVERY)).ids;
+const listed = async (index: SceneIndex, heldOnly: IndexSource[] = []) => (await (await index.at()).page({ ...EVERY, heldOnly })).ids;
 const tidied = async (index: SceneIndex) => {
   for (let steps = 0; await index.upkeep(); steps++) assert.ok(steps < 200, "upkeep comes to an end");
 };
@@ -166,24 +166,27 @@ describe("the Scene index's parts", () => {
     const index = sceneIndex(host);
     const make = sceneMaker(91);
     const c = chance(92);
-    const now = new Map<string, { scene: StashScene; marks: Record<string, unknown> }>();
+    const now = new Map<string, { scene: StashScene; marks: Record<string, unknown>; source: IndexSource }>();
+    const marksNow = () => ({ ...marksFrom(c), ...(c.odds(0.5) ? { held: "yes" } : {}) });
     const stash = Array.from({ length: 60 }, () => ({ ...make(), title: c.one(["Red Door", "Night"]), release_date: c.one(["2020-01-01", "2020-01-02"]) }));
     for (let round = 0; round < 60; round++) {
       const batch = c.some(stash, 5).map((s) => (c.odds(0.5) ? s : { ...s, id: `tpdb-${s.id.replace(/^tpdb-/, "")}` }));
-      const marks = c.odds(0.3) ? marksFrom(c) : {};
-      await index.put(c.one(["stashdb", "theporndb", "held"]), batch.map((scene) => ({ scene, fields: marks })));
-      for (const scene of batch) now.set(scene.id, { scene, marks });
+      const [marks, source] = [c.odds(0.3) ? marksNow() : {}, c.one<IndexSource>(["stashdb", "theporndb", "held"])];
+      await index.put(source, batch.map((scene) => ({ scene, fields: marks })));
+      for (const scene of batch) now.set(scene.id, { scene, marks, source: source === "held" ? (now.get(scene.id)?.source ?? source) : source }); // a held Scene written again stays the walk's
       const ids = ["nobody", ...now.keys()];
       const [removed, marked] = [c.some(ids, 2), c.some(ids, 3)];
       await index.remove(removed);
       for (const id of removed) now.delete(id);
-      const fields = marksFrom(c);
+      const fields = marksNow();
       await index.mark(new Map(marked.map((id) => [id, fields])));
       for (const id of marked) if (now.has(id)) now.set(id, { ...now.get(id)!, marks: fields });
       if (round % 3 === 0) await index.upkeep();
       const rows = [...now.values()].map(({ scene, marks: m }) => rowOf({ scene, fields: m }));
       const not = twinsNotListed(rows);
       assert.deepEqual((await listed(index)).sort(), rows.map((r) => r.id).filter((id) => !not.has(id)).sort());
+      const [notNow, unheld] = [twinsNotListed(rows, true), new Set(rows.filter((r) => now.get(r.id)!.source === "stashdb" && r.fields.held !== "yes").map((r) => r.id))];
+      assert.deepEqual((await listed(index, ["stashdb"])).sort(), rows.map((r) => r.id).filter((id) => !notNow.has(id) && !unheld.has(id)).sort(), "StashDB asked nothing");
       assert.equal(Object.values((await index.status()).rows).reduce((a, b) => a + b), rows.length);
     }
   });

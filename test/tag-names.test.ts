@@ -14,9 +14,8 @@ import { restartInstanceForTest } from "../src/instance-memory.ts";
 import { handle } from "../src/plugin.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
-import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
-import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { FakeThePornDB, tpdbScene, tpdbUuid, isThePornDB } from "../src/testing/fake-theporndb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { runBackgroundWork, STASH_GRAPHQL, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 import type { TpdbSite, TpdbTag } from "../src/theporndb/client.ts";
@@ -51,7 +50,7 @@ async function install(keys: "ThePornDB alone" | "both keys") {
   /** Tag ids StashDB was asked for that are none of its own; StashDB answers such a one with an error. */
   const stash = { down: false, notIds: [] as string[] };
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => {
-    if (request.url.startsWith("https://api.theporndb.net/")) return tpdb.fetch(request);
+    if (isThePornDB(request.url)) return tpdb.fetch(request);
     if (stash.down || keys === "ThePornDB alone") return { status: 503, headers: {}, body: "" };
     const { query, variables } = JSON.parse(String(request.body)) as { query: string; variables: Record<string, unknown> };
     const wrong = /findTag\(id:/.test(query) ? Object.values(variables).map(String).filter((id) => !isStashDbId(id)) : [];
@@ -60,7 +59,6 @@ async function install(keys: "ThePornDB alone" | "both keys") {
     return stashdb(request);
   });
   (h as unknown as { sources: unknown }).sources = { resolve: () => ({ candidates: [] }) };
-  (h.kinds as { browse?: unknown }).browse = (kind: string, q: never) => etherBrowse(h.storedItems(KIND)).browse(kind, q);
   const old: StashScene = { ...FakeStashDB.scene(2, T0 - 9 * 86_400_000), title: "Old Party", release_date: "2026-11-01", tags: [{ id: "gone", name: "Renamed Since" }, { id: "gone too", name: "Poolside" }] };
   await h.kinds!.upsert(KIND, [pool, old].map((s) => sceneToItem(s, false, NO_FILTERS)));
   const w = { h, tpdb, db, stash };

@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { catalogueStep } from "../src/catalogue/job.ts";
+import { askForImport, catalogueStep } from "../src/catalogue/job.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { localRemoveAction } from "../src/local/ignored.ts";
@@ -52,10 +52,10 @@ const video = (durationSec: number, more: Partial<FakeFile> = {}): FakeFile => (
 });
 
 /** One picked folder; StashDB holds a Scene under the excluded Tag and one the import keeps. */
-function setup(files: Record<string, FakeFile>) {
+async function setup(files: Record<string, FakeFile>) {
   const host = new MemoryHost({ folders: { [ROOT]: files } });
   const h = host as unknown as Record<string, unknown>;
-  h.settings = { get: () => ({ excludeTags: ["Virtual Reality"] }) };
+  h.settings = { get: () => ({ excludeTags: ["Virtual Reality"], recentDays: 365 }) };
   h.kinds = {
     ...host.kinds,
     browse: (_kind: string, q: KindBrowseQuery) => {
@@ -64,10 +64,11 @@ function setup(files: Record<string, FakeFile>) {
     },
   };
   host.secrets.set(API_KEY_SECRET, "key");
+  await askForImport(host);
   const db = new FakeStashDB();
   db.scenes = [
     sceneOf(EXCLUDED, "Corrupting Abstinence", "2024-03-15", "Nomi Carter", ["Virtual Reality"]),
-    sceneOf(OTHER, "Something Else", "2024-02-01", "Nomi Carter", []),
+    sceneOf(OTHER, "Something Else", new Date().toISOString().slice(0, 10), "Nomi Carter", []),
   ];
   return { host, db };
 }
@@ -104,7 +105,7 @@ async function findScene(host: MemoryHost, db: FakeStashDB, id: string) {
 
 describe("a Local file of an excluded Scene", () => {
   it("brings that Scene into the library, Available", async () => {
-    const { host, db } = setup({ [FILE]: video(1795) });
+    const { host, db } = await setup({ [FILE]: video(1795) });
     await catalogue(host, db);
     assert.equal(await findScene(host, db, EXCLUDED), null, "the import leaves the excluded Scene out");
     assert.ok(stored(host, OTHER), "and keeps the other");
@@ -113,7 +114,7 @@ describe("a Local file of an excluded Scene", () => {
   });
 
   it("is not removed by the next sync while it has a Local file, and is kept up to date", async () => {
-    const { host, db } = setup({ [FILE]: video(1795) });
+    const { host, db } = await setup({ [FILE]: video(1795) });
     await catalogue(host, db);
     await scan(host, db);
     // StashDB edits the Scene, and the Tag's name cannot be looked up this time, so the sync
@@ -135,7 +136,7 @@ describe("a Local file of an excluded Scene gone Missing", () => {
   const many = () => ({ [FILE]: video(1795), ...Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`more/clip ${i}.mp4`, video(600 + i, { size: 1000 + i, md5: `${i}`.padStart(32, "a") })])) });
 
   it("keeps the Scene through a sync during the Missing wait", async () => {
-    const { host, db } = setup(many());
+    const { host, db } = await setup(many());
     await catalogue(host, db);
     await scan(host, db);
     delete host.fakeFolders.tree[ROOT]![FILE];
@@ -151,7 +152,7 @@ describe("a Local file of an excluded Scene gone Missing", () => {
 
 describe("when the Local file goes", () => {
   it("an excluded Scene leaves the library again", async () => {
-    const { host, db } = setup({ [FILE]: video(1795) });
+    const { host, db } = await setup({ [FILE]: video(1795) });
     await catalogue(host, db);
     await scan(host, db);
     // The owner removes it from the library on the Local library page.
@@ -162,8 +163,8 @@ describe("when the Local file goes", () => {
   });
 
   it("a Scene the import keeps stays, no longer Available through the file", async () => {
-    const kept = "BrazzersExxtra.24.02.01.Nomi.Carter.Something.Else.XXX.1080p.mp4";
-    const { host, db } = setup({ [kept]: video(1801) });
+    const kept = `BrazzersExxtra.${new Date().toISOString().slice(2, 10).replaceAll("-", ".")}.Nomi.Carter.Something.Else.XXX.1080p.mp4`;
+    const { host, db } = await setup({ [kept]: video(1801) });
     await catalogue(host, db);
     await scan(host, db);
     assert.deepEqual(await findScene(host, db, OTHER), { id: OTHER, organized: true });
@@ -172,7 +173,7 @@ describe("when the Local file goes", () => {
   });
 
   it("leaves when a scan finds the file replaced by one that is not that Scene", async () => {
-    const { host, db } = setup({ [FILE]: video(1795) });
+    const { host, db } = await setup({ [FILE]: video(1795) });
     await catalogue(host, db);
     await scan(host, db);
     // The same path now holds something else, not a video at all.
@@ -184,7 +185,7 @@ describe("when the Local file goes", () => {
   it("is left with no mark of a file now another Scene's, whichever write the plugin stopped at", async () => {
     let stops = 0;
     for (let failing = 1; ; failing++) {
-      const { host, db } = setup({ [FILE]: video(1795) });
+      const { host, db } = await setup({ [FILE]: video(1795) });
       await catalogue(host, db);
       await scan(host, db);
       // Another file under the same name, whose fingerprint is the other Scene's.
@@ -211,7 +212,7 @@ describe("when the Local file goes", () => {
 
   it("stays while another Local file of it is still there", async () => {
     const copy = "old/BrazzersExxtra.24.03.15.Nomi.Carter.Corrupting.Abstinence.XXX.720p.mp4";
-    const { host, db } = setup({ [FILE]: video(1795), [copy]: video(1799, { md5: "0".repeat(31) + "1" }) });
+    const { host, db } = await setup({ [FILE]: video(1795), [copy]: video(1799, { md5: "0".repeat(31) + "1" }) });
     await catalogue(host, db);
     await scan(host, db);
     await removeFile(host, db, FILE);
@@ -219,7 +220,7 @@ describe("when the Local file goes", () => {
   });
 
   it("leaves at the next scan when StashDB could not be asked at the time", async () => {
-    const { host, db } = setup({ [FILE]: video(1795), "other.mp4": video(60) });
+    const { host, db } = await setup({ [FILE]: video(1795), "other.mp4": video(60) });
     await catalogue(host, db);
     await scan(host, db);
     const scene = db.scene.bind(db);

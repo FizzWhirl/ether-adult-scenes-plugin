@@ -18,7 +18,6 @@ import { sceneIndex } from "../src/index/scene-index.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
-import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
@@ -102,7 +101,6 @@ async function install({ stashdb = [], theporndb = [], indexed = theporndb, walk
     fetch: (r: HostFetchRequest) => (w.rounds.push(1), http.fetch(r)),
     fetchMany: (rs: HostFetchRequest[]) => (w.rounds.push(rs.length), http.fetchMany(rs)),
   };
-  (h.kinds as { browse?: unknown }).browse = (kind: string, q: never) => etherBrowse(h.storedItems(KIND)).browse(kind, q);
   // The directory of sites, as the walk's list of them leaves it.
   const directly = createThePornDB({ kv: new MemoryHost({ sources: {} }).kv, apiKey: FakeThePornDB.TOKEN, fetch: async (r) => tpdb.fetch(r), wait: () => {} });
   for (const s of tpdb.sites) {
@@ -222,16 +220,6 @@ describe("lists over both sources", () => {
     }));
   }
 
-  it("are Ether's until a StashDB key added later has its Scenes walked, then whole", withClock(T0, async () => {
-    const w = await world();
-    const walked = await w.h.kv.get(INDEX_STATE_KEY);
-    await w.h.kv.put(INDEX_STATE_KEY, JSON.stringify({ v: 1, held: "in", stashdb: { since: new Date(T0).toISOString(), cursor: null, tail: [], walked: 40, total: 60, caughtUp: false } }));
-    assert.ok((await find(w)).count < 120);
-    await w.h.kv.put(INDEX_STATE_KEY, walked!);
-    restartInstanceForTest(w.h);
-    assert.deepEqual((await scroll(w)).shown, newest(60));
-  }));
-
   it("show the one source's while the other is down, and the other's once it is back", withClock(T0, async () => {
     const w = await world();
     w.stashdbDown = true;
@@ -278,10 +266,10 @@ describe("what the index lacks of a list, asked of ThePornDB", () => {
     assert.deepEqual(w.asked(), [], "asked for once a day");
   }));
 
-  it("comes at the end of a list scrolled there, each Scene once", withClock(T0, async () => {
+  it("comes into a list scrolled to where the index ends, each Scene once", withClock(T0, async () => {
     const w = await wrensWorld(50, 45);
     const { shown } = await scroll(w, wrens);
-    assert.deepEqual(shown.slice(0, 50), many(50, (n) => `Pier ${n3(n)}`), "no Scene moves");
+    assert.deepEqual(shown.slice(0, 40), many(40, (n) => `Pier ${n3(n)}`), "the first page as it was shown");
     assert.deepEqual([...shown].sort(), [...many(50, (n) => `Pier ${n3(n)}`), ...many(45, (n) => `Clip ${n3(n)}`)].sort());
   }));
 
@@ -339,12 +327,13 @@ describe("what the index lacks of a list, asked of ThePornDB", () => {
     assert.deepEqual(w.asked(), []);
   }));
 
-  it("does not keep a list from ending while ThePornDB is down", withClock(T0, async () => {
+  it("does not keep a list from ending for long while ThePornDB is down", withClock(T0, async () => {
     const w = await wrensWorld(50, 45);
     // The Scenes themselves are held.
     await scroll(w, {}, { q: "pier" });
     w.tpdb.down = "ThePornDB does not answer";
     await find(w, {}, wrens);
+    for (let ask = 0; ask < 2; ask++) await assert.rejects(find(w, { page: 2 }, wrens), /PAGE_NOT_FOUND_YET/);
     const last = await find(w, { page: 2 }, wrens);
     assert.deepEqual(titles(last), many(10, (n) => `Pier ${n3(40 + n)}`));
     assert.equal(last.count, 50);
@@ -364,6 +353,28 @@ describe("a held ThePornDB Scene Merged into StashDB's", () => {
     assert.equal(w.item(thePornDbId(tpdbUuid(1)))?.hidden, true, "Merged, not removed");
     await indexHeld(w.h, w.h.storedItems(KIND));
     assert.equal((await find(w)).count, 1);
+  }));
+});
+
+describe("a ThePornDB Scene StashDB has too", () => {
+  /** The same Scene on both, told by its date, title, Studio and Performer, StashDB's `held` in Ether or not, and StashDB asked no more. */
+  const alone = async (held: boolean) => {
+    const twin = ours(1, { title: "Pier 001", release_date: dayOf(T0 - 3 * DAY), studio: { id: uuid(9002), name: "Pier Films", parent: null },
+      performers: [{ as: null, performer: { id: uuid(7001), name: wren.name, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [] } }] });
+    const w = await install({ stashdb: [twin], theporndb: [theirs(1)] });
+    if (held) await find(w);
+    w.h.secrets.delete(API_KEY_SECRET);
+    return { found: await find(w), stashdb: twin.id, theporndb: thePornDbId(tpdbUuid(1)) };
+  };
+
+  it("is listed once StashDB is asked nothing and its own is not held", withClock(T0, async () => {
+    const { found, theporndb } = await alone(false);
+    assert.deepEqual([found.count, found.scenes.map((s) => s.id)], [1, [theporndb]]);
+  }));
+
+  it("is left out while StashDB's is held", withClock(T0, async () => {
+    const { found, stashdb } = await alone(true);
+    assert.deepEqual([found.count, found.scenes.map((s) => s.id)], [1, [stashdb]]);
   }));
 });
 

@@ -10,7 +10,7 @@ import { describe, it } from "node:test";
 import { ADAPTER_PREFIX, handle } from "../src/plugin.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { STATUS_PAGE, type StatusPage } from "../src/status/page.ts";
-import { forgetCounts } from "../src/stash/counts.ts";
+import { HELD_COUNTS_KEY } from "../src/catalogue/held-counts.ts";
 import { catalogueTask } from "../src/catalogue/work-task.ts";
 import { feedStep } from "../src/playback/feed.ts";
 import { checkSpecStrings, validatePluginSpec } from "./viewspec.ts";
@@ -55,17 +55,16 @@ function withKey(options: ConstructorParameters<typeof MemoryHost>[0] = {}, acce
   const h = fresh(options);
   h.secrets.set("stashdbApiKey", "key");
   (h as unknown as { http: unknown }).http = stashdb(accepts);
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
   return h;
 }
 
 const test = (h: MemoryHost) => handle({ method: "POST", path: "/ether/test" }, h);
-const build = (h: MemoryHost) => handle({ method: "POST", path: "/ether/action/catalogue" }, h);
-async function runBuild(h: MemoryHost): Promise<void> {
+const startImport = (h: MemoryHost) => handle({ method: "POST", path: "/ether/action/catalogue" }, h);
+async function runImport(h: MemoryHost): Promise<void> {
   for (let i = 0; i < 20; i++) {
     if ((await catalogueTask.step(h, Date.now(), undefined)).done) return;
   }
-  assert.fail("the build did not finish");
+  assert.fail("the import did not finish");
 }
 const stashflow = (h: MemoryHost, operationName: string, variables: Record<string, unknown> = {}) =>
   handle({ method: "POST", path: `${ADAPTER_PREFIX}/graphql`, headers: { "X-Ether-Viewer": "7" }, body: { operationName, query: `query ${operationName} { x }`, variables } }, h);
@@ -82,7 +81,7 @@ describe("the set-up checklist", () => {
     assert.deepEqual(body.data.setup.map((r) => r.label), [
       "1. Connect a Catalogue source",
       "2. Choose what to import",
-      "3. Build the Catalogue",
+      "3. Import the newest Scenes",
       "4. Set up sources",
       "5. Connect an app",
       "6. Play a Scene",
@@ -91,21 +90,21 @@ describe("the set-up checklist", () => {
     // Only the first step not done shows its instruction.
     assert.deepEqual(body.data.setup.slice(1).map((r) => r.value), ["Not done yet", "Not done yet", "Not checked yet", "Not done yet", "Not done yet"]);
     assert.deepEqual(body.data.setup.slice(1).map((r) => r.tone), ["muted", "muted", "muted", "muted", "muted"]);
-    assert.deepEqual(buttons(body), [], "nothing to build before a key is saved");
+    assert.deepEqual(buttons(body), [], "nothing to import before a key is saved");
     // The checklist says a key is needed; Needs attention does not say it again, and health still does.
     assert.deepEqual(body.data.attention, []);
     assert.deepEqual(await health(h), { status: "attention", reason: "Add a StashDB API key on StashDB's card on Ether's Integrations page, or a ThePornDB API token on ThePornDB's card on Ether's Integrations page." });
   });
 
   describe("1. Connect a Catalogue source, with a StashDB key", () => {
-    it("is done once a key is saved, and moves the Owner on to Build, its Scope chosen", async () => {
+    it("is done once a key is saved, and moves the Owner on to the import", async () => {
       const h = withKey();
       const body = await page(h);
       assert.deepEqual(done(body), [true, false, false, false, false, false]);
       assert.equal(step(body, 1).tone, "positive");
-      assert.match(step(body, 2).value, /^Press Build the Catalogue\. A smaller Scope later removes untouched Scenes\.$/);
+      assert.equal(step(body, 2).value, "Optional. Choose which Scenes are kept in the plugin's settings. Then press Start importing.");
       assert.equal(step(body, 3).value, "Not done yet");
-      assert.deepEqual(buttons(body), ["Build the Catalogue -> catalogue"]);
+      assert.deepEqual(buttons(body), ["Start importing -> catalogue"]);
       assert.deepEqual(panelTitles(body.spec), ["$t:statusSetupPanel"]);
     });
 
@@ -122,7 +121,7 @@ describe("the set-up checklist", () => {
       const body = await page(h);
       assert.deepEqual(done(body), [false, false, false, false, false, false]);
       assert.equal(step(body, 1).value, "StashDB rejected the API key: check it on StashDB's card on Ether's Integrations page.");
-      assert.deepEqual(buttons(body), [], "no build with a rejected key");
+      assert.deepEqual(buttons(body), [], "no import with a rejected key");
       assert.deepEqual(body.data.attention, [], "the checklist says it; Needs attention does not repeat it");
       assert.deepEqual(await health(h), { status: "attention", reason: "StashDB rejected the API key; check it on StashDB's card on Ether's Integrations page." });
       // A corrected key, tested: done again.
@@ -132,10 +131,10 @@ describe("the set-up checklist", () => {
       assert.equal((await health(h)).status, "ok");
     });
 
-    it("is not done when the build's own StashDB request has the key rejected", async () => {
+    it("is not done when the import's own StashDB request has the key rejected", async () => {
       const h = withKey({}, false);
-      await build(h);
-      await runBuild(h);
+      await startImport(h);
+      await runImport(h);
       const body = await page(h);
       assert.equal(step(body, 1).value, "StashDB rejected the API key: check it on StashDB's card on Ether's Integrations page.");
       assert.equal(step(body, 2).value, "Done");
@@ -143,30 +142,30 @@ describe("the set-up checklist", () => {
     });
   });
 
-  describe("2. Choose what to import, 3. Build the Catalogue", () => {
-    it("step 2 is done when the build is asked for; step 3 then says it takes hours", async () => {
+  describe("2. Choose what to import, 3. Import the newest Scenes", () => {
+    it("step 2 is done when the import is asked for; step 3 then says when it starts", async () => {
       const h = withKey();
-      assert.deepEqual((await build(h)).body, { toast: { text: "The StashDB build starts within 15 minutes", kind: "info" }, refresh: true });
+      assert.deepEqual((await startImport(h)).body, { job: "/ether/job/run-now", label: "$t:jobRunNow", toast: { text: "StashDB sync runs next", kind: "info" }, refresh: true });
       const body = await page(h);
       assert.deepEqual(done(body), [true, true, false, false, false, false]);
-      assert.equal(step(body, 3).value, "The build starts within 15 minutes. A full build takes hours and carries on while this page is closed. Press Build the Catalogue if it has stopped.");
-      assert.deepEqual(buttons(body), ["Build the Catalogue -> catalogue"]);
-      // The Catalogue panel is drawn once a build has started, without Sync now.
+      assert.equal(step(body, 3).value, "The import from StashDB starts within 15 minutes. Press Start importing if it has stopped.");
+      assert.deepEqual(buttons(body), ["Start importing -> catalogue"]);
+      // The Catalogue panel is drawn once an import has started, without Sync now.
       assert.deepEqual(panelTitles(body.spec), ["$t:statusSetupPanel", "$t:statusCataloguePanel"]);
     });
 
-    it("step 3 shows the build's progress while it runs", async () => {
+    it("step 3 shows the import's progress while it runs", async () => {
       const h = withKey();
-      await build(h);
-      put(h, "catalogue/state", { version: 1, scenesSince: null, editsSince: null, lastFinished: null, lastError: null, run: { kind: "import", startedAt: "2026-11-22T10:00:00Z", tasks: [{ walk: "scenes" }], cursor: null, newestScene: null, sceneTotal: 1_100_000, counts: { upserted: 12_345, deleted: 0, performerMoves: 0, refetches: 0 }, retries: 0, shape: 1 } });
+      await startImport(h);
+      put(h, "catalogue/state", { version: 1, scenesSince: null, editsSince: null, lastFinished: null, lastError: null, run: { kind: "import", startedAt: "2026-11-22T10:00:00Z", tasks: [{ walk: "scenes" }], cursor: null, newestScene: null, sceneTotal: 6_000, counts: { upserted: 1_234, deleted: 0, performerMoves: 0, refetches: 0 }, retries: 0, shape: 1 } });
       const body = await page(h);
-      assert.equal(step(body, 3).value, "Building: 12,345 of 1,100,000 Scenes so far. A full build takes hours and carries on while this page is closed.");
+      assert.equal(step(body, 3).value, "Importing: 1,234 of 6,000 Scenes so far. It takes minutes, and carries on while this page is closed.");
     });
 
-    it("step 3 is done when the build has finished, and the button reads Sync now", async () => {
+    it("step 3 is done when the import has finished, and the button reads Sync now", async () => {
       const h = withKey();
-      await build(h);
-      await runBuild(h);
+      await startImport(h);
+      await runImport(h);
       const body = await page(h);
       assert.deepEqual(done(body), [true, true, true, false, false, false]);
       assert.match(step(body, 4).value, /^Not checked yet\. In Ether's Sources, add an indexer that covers adult releases, and a debrid or Usenet service\./);
@@ -189,8 +188,8 @@ describe("the set-up checklist", () => {
 
     it("says no indexer is set up, with what to add", async () => {
       const h = withKey({ sources: { indexers: [] } });
-      await build(h);
-      await runBuild(h);
+      await startImport(h);
+      await runImport(h);
       const body = await page(h);
       assert.deepEqual(done(body), [true, true, true, false, false, false]);
       assert.equal(
@@ -201,8 +200,8 @@ describe("the set-up checklist", () => {
 
     it("says no indexer answered, with what to add, once a search has run unanswered", async () => {
       const h = unlisted(withKey({ sources: { indexers: [] } }));
-      await build(h);
-      await runBuild(h);
+      await startImport(h);
+      await runImport(h);
       await feed(h);
       const body = await page(h);
       assert.deepEqual(done(body), [true, true, true, false, false, false]);
@@ -244,8 +243,8 @@ describe("the set-up checklist", () => {
   describe("5. Connect an app", () => {
     it("says where the sign-in is made, and how Vela is turned on", async () => {
       const h = withKey({ sources: { search: () => [] } });
-      await build(h);
-      await runBuild(h);
+      await startImport(h);
+      await runImport(h);
       await readFeed(h);
       const body = await page(h);
       assert.deepEqual(done(body), [true, true, true, true, false, false]);
@@ -305,8 +304,8 @@ describe("the set-up checklist", () => {
 
     it("says to open a Scene and press Play when it is the step to do", async () => {
       const h = withKey({ sources: { search: () => [] } });
-      await build(h);
-      await runBuild(h);
+      await startImport(h);
+      await runImport(h);
       await readFeed(h);
       await stashflow(h, "Version");
       const body = await page(h);
@@ -317,14 +316,12 @@ describe("the set-up checklist", () => {
 
   it("is one line once all six are done, above the panels an Owner acts on", async () => {
     const h = withKey({ sources: { search: () => [] } });
-    await build(h);
-    await runBuild(h);
+    await startImport(h);
+    await runImport(h);
     await readFeed(h);
     await stashflow(h, "Version");
     await stashflow(h, "SceneAddPlay", { id: "11111111-1111-4111-8111-111111111111" });
-    put(h, "counts/meta", { version: 1, live: { scenes: 12_345, expected: 12_345, fromStart: true, at: new Date(NOW).toISOString(), coverage: 1 } });
-    put(h, "counts/live/availability", { yes: 4321, no: 8024 });
-    forgetCounts(h);
+    put(h, HELD_COUNTS_KEY, { v: 1, at: NOW, scenes: 12_345, available: 4_321, thePornDB: 0, thePornDBStudios: 0 });
     const state = JSON.parse(h.kv.get("catalogue/state") as string);
     put(h, "catalogue/state", { ...state, lastFinished: new Date(NOW - 12 * MIN).toISOString() });
 
@@ -343,8 +340,8 @@ describe("the set-up checklist", () => {
     /** Every step done through its own route, the last being a Scene played. */
     async function finished(): Promise<MemoryHost> {
       const h = withKey({ sources: { search: () => [] } });
-      await build(h);
-      await runBuild(h);
+      await startImport(h);
+      await runImport(h);
       await readFeed(h);
       await stashflow(h, "Version");
       await stashflow(h, "SceneAddPlay", { id: "11111111-1111-4111-8111-111111111111" });
@@ -377,8 +374,8 @@ describe("the set-up checklist", () => {
     it("is finished whichever step came last, the key's included", async () => {
       // Every other step done while StashDB rejects the key: step 1 is still the checklist's.
       const h = withKey({ sources: { search: () => [] } });
-      await build(h);
-      await runBuild(h);
+      await startImport(h);
+      await runImport(h);
       await readFeed(h);
       await stashflow(h, "Version");
       (h as unknown as { http: unknown }).http = stashdb(false);
@@ -401,7 +398,7 @@ describe("the set-up checklist", () => {
 
   it("shows what else needs the Owner under the checklist, during set-up too", async () => {
     const h = withKey();
-    await build(h);
+    await startImport(h);
     put(h, "local/scan", { v: 2, held: { at: NOW, files: 12, reasons: ["12 of 20 files are gone"], sample: ["a.mp4"] } });
     const body = await page(h);
     assert.deepEqual(panelTitles(body.spec), ["$t:statusSetupPanel", "$t:statusAttentionPanel", "$t:statusCataloguePanel"]);

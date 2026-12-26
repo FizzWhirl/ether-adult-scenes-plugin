@@ -17,8 +17,8 @@
 //   card is turned off reads "ok" again (`settleWhileOff`), since no job of Ether's corrects it.
 
 import type { Host } from "../host.ts";
-import { readMeta } from "../stash/counts.ts";
-import { readSettings } from "./scope.ts";
+import { readHeldCounts } from "./held-counts.ts";
+import { readSettings } from "./settings.ts";
 
 export const INTEGRATION_KEY = "stashdb";
 export const ENABLED_SETTING = `integration.${INTEGRATION_KEY}.enabled`;
@@ -42,16 +42,15 @@ export async function stashdbOn(host: Host): Promise<boolean> {
 }
 
 /**
- * The card's status: the catalogue's Scenes (the Scene counts' tally in use), the last finished
+ * The card's status: the Scenes held in Ether as last counted, the last finished
  * sync, and `health`. Never fails its caller: the card is a view of the catalogue, not part of it.
  */
 export async function publishStatus(host: Host, health: IntegrationHealth, lastSync: string | null): Promise<void> {
   try {
-    const meta = await readMeta(host.kv).catch(() => null);
-    const count = meta?.live?.scenes;
+    const count = (await readHeldCounts(host))?.scenes;
     const at = lastSync ? Date.parse(lastSync) : NaN;
     const status = {
-      ...(typeof count === "number" && count >= 0 ? { count } : {}),
+      ...(count !== undefined ? { count } : {}),
       ...(Number.isFinite(at) && at <= Date.now() ? { lastSync: new Date(at).toISOString() } : {}),
       health,
     };
@@ -62,7 +61,7 @@ export async function publishStatus(host: Host, health: IntegrationHealth, lastS
 }
 
 /**
- * The card turned off, or the Scope cleared, while a run was under way: its "loading" becomes "ok" (what the Catalogue
+ * The card turned off while a run was under way: its "loading" becomes "ok" (what the Catalogue
  * holds, as last synced). Read where the catalogue's want is, at most once a minute; writes only
  * then.
  */

@@ -11,8 +11,8 @@ import { describe, it } from "node:test";
 import { ITEM_SHAPE, sceneToItem } from "../src/catalogue/item.ts";
 import { STATE_KEY } from "../src/catalogue/job.ts";
 import { emptyState } from "../src/catalogue/state.ts";
-import { countLibrary } from "../src/stash/counts.ts";
-import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
+import { etherBrowse } from "../src/testing/ether-browse.ts";
+import { indexItems } from "../src/testing/work.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { understand } from "../src/stash/understand.ts";
 import { isTitleOf } from "../src/stash/title-search.ts";
@@ -20,11 +20,11 @@ import { readMisses } from "../src/words/learned.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { FakeAI } from "../src/testing/fake-ai.ts";
 import { FakeStashDB, T0 } from "../src/testing/fake-stashdb.ts";
-import { facetFilter, MemoryHost, textKept } from "../src/testing/memory-host.ts";
+import { MemoryHost } from "../src/testing/memory-host.ts";
 
 let n = 0;
 function scene(title: string, opts: { tags?: string[]; studio?: string; cast?: string[]; date?: string } = {}): StashScene {
-  const s = FakeStashDB.scene(++n, T0 - n * 60_000);
+  const s = { ...FakeStashDB.scene(++n, T0 - n * 60_000), id: `5b0c2b1e-0000-4000-8000-${String(n).padStart(12, "0")}` };
   s.title = title;
   s.release_date = opts.date ?? `2024-01-${String((n % 28) + 1).padStart(2, "0")}`;
   s.tags = (opts.tags ?? []).map((name) => ({ id: `t-${name}`, name }));
@@ -57,36 +57,15 @@ const scenes = [
 const women = { keep: [], drop: [], list: ["FEMALE"] };
 const items = scenes.map((s) => sceneToItem(s, true, women));
 
-const values = (item: KindItemInput, field: string): string[] => {
-  if (field === "released") return item.released ? [String(item.released)] : [];
-  const v = (item.fields ?? {})[field];
-  const list = Array.isArray(v) ? v : v === undefined ? [] : [v];
-  return list.map((x) => (typeof x === "object" && x !== null ? (x as { name: string }).name : String(x)));
-};
-
 /** A counted library whose browse matches facets as Ether does and a text search by every word in the title, paged by offset. */
 async function library() {
   const host = new MemoryHost();
   // A model to learn from, so a miss is recorded (`recordMiss`).
   host.ai = new FakeAI();
   await host.kv.put(STATE_KEY, JSON.stringify({ ...emptyState(), itemShape: ITEM_SHAPE }));
-  await countLibrary(host, items);
-  const browses: KindBrowseQuery[] = [];
-  (host as unknown as Record<string, unknown>).kinds = {
-    ...host.kinds,
-    browse: (_kind: string, q: KindBrowseQuery) => {
-      browses.push(q);
-      let list = items.filter(facetFilter(q, values)).filter(textKept(q.excludeQuery));
-      if (q.query) {
-        const words = q.query.toLowerCase().split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}]/gu, "")).filter(Boolean);
-        list = list.filter((i) => words.every((w) => i.title.toLowerCase().includes(w)));
-      } else list = [...list].sort((a, b) => (b.released ?? 0) - (a.released ?? 0) || (a.id < b.id ? -1 : 1));
-      const start = Number(q.cursor ?? 0);
-      const limit = q.limit ?? 200;
-      return { items: list.slice(start, start + limit), total: list.length, ...(start + limit < list.length ? { nextCursor: String(start + limit) } : {}) };
-    },
-  };
-  return { host, browses };
+  await indexItems(host, items);
+  (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: etherBrowse(items).browse };
+  return { host };
 }
 
 function stashdb() {
@@ -96,20 +75,15 @@ function stashdb() {
   return db;
 }
 
-/** A browse for a searched list of Scenes: not whether the library holds a name (no sort), nor its size (nothing asked). */
-const isSearch = (q: KindBrowseQuery) => q.sort !== undefined && (q.query !== undefined || Object.keys({ ...q.facets, ...q.allFacets, ...q.excludeFacets }).length > 0);
-
 type Result = { data?: Record<string, any>; errors?: { message: string }[] };
 async function search(q: string, opts: { page?: number; per_page?: number; lib?: Awaited<ReturnType<typeof library>> } = {}) {
   const lib = opts.lib ?? (await library());
-  const before = lib.browses.length;
   const r = (await answer(lib.host, { operationName: "FindScenes", variables: { filter: { q, page: opts.page ?? 1, per_page: opts.per_page ?? 25 }, scene_filter: {} } }, { stashdb: stashdb() })) as Result;
   assert.equal(r.errors, undefined, JSON.stringify(r.errors));
   return {
     ...lib,
     count: r.data!.findScenes.count as number,
     titles: (r.data!.findScenes.scenes as { title: string }[]).map((s) => s.title),
-    browsed: lib.browses.slice(before),
   };
 }
 
@@ -148,26 +122,14 @@ describe("a Scene's whole title as the search", () => {
     assert.deepEqual(all, ["Hotel Vixen: Late Checkout", "Late Night"]);
   });
 
-  it("falls back to the words as typed when the reading finds nothing, in one more browse, paged exactly", async () => {
+  it("falls back to the words as typed when the reading finds nothing, paged exactly", async () => {
     // Read, "hotel checkout" is the Tag Hotel and the word "checkout": no Scene has both.
     const lib = await library();
     const one = await search("Hotel Checkout", { page: 1, per_page: 1, lib });
-    assert.equal(one.browsed.filter(isSearch).length, 2, "the reading's browse, then the words as typed");
     const two = await search("Hotel Checkout", { page: 2, per_page: 1, lib });
     const three = await search("Hotel Checkout", { page: 3, per_page: 1, lib });
     assert.deepEqual([one.count, two.count, three.count], [2, 2, 2]);
     assert.deepEqual([...one.titles, ...two.titles, ...three.titles].sort(), ["Checkout at the Hotel", "Hotel Vixen: Late Checkout"]);
-  });
-
-  it("asks Ether for one more browse at most, and none for a search the rules read whole", async () => {
-    const plain = await search("Catwalk");
-    assert.equal(plain.browsed.length, 1);
-    const read = await search("Dixie Sweet lesbian");
-    assert.deepEqual(read.titles, ["Catwalk"]);
-    const reading = read.browsed.filter(isSearch);
-    assert.equal(reading.length, 1, "no title probe: every word was read");
-    const title = await search("Hotel Vixen Late Checkout");
-    assert.ok(title.browsed.filter(isSearch).length <= 2, JSON.stringify(title.browsed));
   });
 
   it("does not record a search the fallback answered for the learning job", async () => {

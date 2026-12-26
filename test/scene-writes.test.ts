@@ -33,7 +33,7 @@ import { stashDbHistoryStep } from "../src/stashdb/history.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { FakeFile } from "../src/testing/fake-folders.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
-import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { FakeThePornDB, tpdbScene, tpdbUuid, isThePornDB } from "../src/testing/fake-theporndb.ts";
 import { fakeSources, httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { withClock } from "../src/testing/theporndb-install.ts";
 import type { TpdbPerformer, TpdbScene, TpdbSite, TpdbTag } from "../src/theporndb/client.ts";
@@ -87,9 +87,9 @@ function install(sources: Parameters<typeof fakeSources>[0] = {}, settings: Reco
   const h = new MemoryHost({ folders: { [ROOT]: {} }, sources });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
   h.secrets.set(API_KEY_SECRET, "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, stashdbScope: "whole", theporndbRecentDays: 0, ...settings }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 0, ...settings }) };
   const stashdb = stashdbFetch(db);
-  (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => (request.url.startsWith("https://api.theporndb.net/") ? tpdb.fetch(request) : stashdb(request)));
+  (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => (isThePornDB(request.url) ? tpdb.fetch(request) : stashdb(request)));
   const item = (s: TpdbScene) => h.storedItems(KIND).find((i) => i.id === idOf(s));
   return { h, tpdb, db, item };
 }
@@ -162,7 +162,7 @@ describe("with both keys, a ThePornDB Scene written again keeps StashDB's Perfor
       ...http,
       fetch: async (r) => {
         const stored = (await new ReleaseStore(w.h).get(idOf(clip)))?.releases.length;
-        if (stored && failed < 3 && !r.url.startsWith("https://api.theporndb.net/")) {
+        if (stored && failed < 3 && !isThePornDB(r.url)) {
           failed++;
           throw new Error("connection refused");
         }
@@ -248,7 +248,7 @@ describe("with both keys, a ThePornDB Scene written again keeps StashDB's Perfor
   it("and a Local file gone still removes it when a Tag it shows is left out", withClock(T0, async () => {
     const settings: Record<string, unknown> = {};
     const w = install({}, settings);
-    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, stashdbScope: "whole", theporndbRecentDays: 0, ...settings }) };
+    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 0, ...settings }) };
     w.h.fakeFolders.tree[ROOT] = { "clip.mp4": video };
     await scan(w);
     settings.excludeTags = ["Big Tits"];
@@ -493,7 +493,7 @@ describe("a Scene Ether does not take", () => {
 
   it("in time does not stop a Favourite's StashDB history, but Ether writing nothing does", withClock(T0, async () => {
     for (const down of [false, true]) {
-      const w = install({}, { stashdbScope: "recent", stashdbRecentDays: 1 });
+      const w = install({}, { stashdbRecentDays: 1 });
       await keep(w, [morning]);
       await w.h.kv.put("favourites/viewer", JSON.stringify({ performer: [SISI] }));
       failing(w, down ? "all" : [w.db.scenes[0]!.id], () => LATE);
@@ -607,7 +607,7 @@ describe("a Scene Ether did not write in time, kept again on its own", () => {
     const host = w.h as unknown as { http: { fetch: (r: HostFetchRequest) => Promise<unknown> } };
     const http = host.http;
     host.http = { ...http, fetch: async (r) => {
-      if (!r.url.startsWith("https://api.theporndb.net/")) throw new Error("context deadline exceeded");
+      if (!isThePornDB(r.url)) throw new Error("context deadline exceeded");
       return http.fetch(r);
     } };
     const step = await w.trying(2);

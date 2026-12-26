@@ -2,7 +2,7 @@
 // Background work: one a step, fetched again from its Catalogue source and kept as a lookup keeps a
 // Scene, so what is written is the Scene as it is now, if What to import still keeps it.
 
-import { noteLookedUp } from "../scope/seen.ts";
+import { noteLookedUp } from "../rolling-window/seen.ts";
 import type { Host } from "../host.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { keepThePornDBScenes } from "../theporndb/keep.ts";
@@ -12,7 +12,7 @@ import { UPKEEP } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
 import { count } from "../numbers.ts";
 import { readFilters } from "./filters.ts";
-import { keepStashDbScenes, withoutScopeDate } from "./keep-stashdb.ts";
+import { keepStashDbScenes } from "./keep-stashdb.ts";
 import { heldSceneItem } from "./held-item.ts";
 import { dueScenes, forgetLate, lateScenes, noteLate } from "./late-scenes.ts";
 import { sourceOfId } from "./scene-id.ts";
@@ -57,7 +57,7 @@ async function keepAgain(host: Host, id: string, scene: StashScene | null, now: 
     const kept = await keepThePornDBScenes(host, [scene], now, { newScenes: true });
     await noteOutdated(host, [scene], kept.written);
     written = kept.written.map((i) => i.id);
-  } else written = await keepStashDbScenes(host, [scene], withoutScopeDate(await readFilters(host)), now);
+  } else written = await keepStashDbScenes(host, [scene], await readFilters(host), now);
   if (isNew) await noteLookedUp(host, written, now);
 }
 

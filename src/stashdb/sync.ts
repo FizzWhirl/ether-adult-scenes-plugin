@@ -32,7 +32,7 @@
 // the import compares its total with `count` and the periodic full pass repairs it.
 //
 // **A walk of every Scene goes newest released first** (`byDate`, 2026-12-11, as Ether fills its
-// own catalogue most popular first): a first build lists the Scenes most likely wanted within its
+// own catalogue most popular first): a first import brings the Scenes most likely wanted within its
 // first hours, not old Scenes that were edited lately. An edit rarely changes a Scene's date, so
 // it keeps its place; one that does may be skipped or seen twice, and is fetched by the next sync,
 // which walks from when this walk started (the walk reports no `newest`). A new Scene comes in at
@@ -54,7 +54,7 @@
 // **`newest`** is the timestamp of the first item on page 1. The caller stores it as the next
 // `since` only when the walk finishes, so an interrupted walk is repeated rather than lost.
 
-import { StashDBError, type EditStream, type RowScene, type SceneFilter, type SceneScope, type StashDB, type StashEdit, type StashScene } from "./client.ts";
+import { StashDBError, type EditStream, type RowScene, type SceneFilter, type SceneDays, type StashDB, type StashEdit, type StashScene } from "./client.ts";
 import { stashdbSource } from "./source.ts";
 
 export type Stream = "scenes" | EditStream;
@@ -90,11 +90,11 @@ export interface WalkCursor {
   newest: string | null;
   /** Only for `scenes`: walk one Tag's, Performer's or Studio's Scenes (a re-fetch). */
   filter?: SceneFilter;
-  /** Only for `scenes`: the owner's import scope, filtered by StashDB (`SceneScope`). */
-  scope?: SceneScope;
+  /** Only with `byDate`: the days to import (`SceneDays`). */
+  days?: SceneDays;
   /**
    * Only for a `scenes` walk of every Scene (`since: null`, no `filter`): newest released first
-   * (`scenesByDate`), so a first build lists the Scenes most likely wanted first. Such a walk
+   * (`scenesByDate`), so a first import brings the Scenes most likely wanted first. Such a walk
    * reports no `newest`: the caller walks the next sync from when this walk started.
    */
   byDate?: true;
@@ -213,10 +213,10 @@ async function fetchPage(db: StashDB, cursor: WalkCursor, page: number, floor: n
     // A sync's changed Scenes are the Catalogue source's `changesSince`; a whole walk, by release
     // date or by update, and an edit's re-fetch by Tag, Performer or Studio are StashDB's own.
     const got = byDate
-      ? await db.scenesByDate(page, cursor.pageSize, cursor.scope)
+      ? await db.scenesByDate(page, cursor.pageSize, cursor.days)
       : cursor.since !== null && !cursor.filter
-        ? await stashdbSource(db).changesSince(cursor.since, page, cursor.pageSize, cursor.scope)
-        : await db.scenesByUpdated(page, cursor.pageSize, cursor.filter, cursor.scope);
+        ? await stashdbSource(db).changesSince(cursor.since, page, cursor.pageSize)
+        : await db.scenesByUpdated(page, cursor.pageSize, cursor.filter);
     changes.upserts = got.scenes.filter((s) => floor === null || isoMs(s.updated) >= floor);
     return { changes, stamps: got.scenes.map((s) => s.updated), total: got.count };
   }

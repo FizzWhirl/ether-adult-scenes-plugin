@@ -1,9 +1,8 @@
 // Favourites' histories on StashDB (docs/stashdb-scopes/spec.md, "Favourites' histories on StashDB";
-// ticket #65): on any Scope but the whole, a Viewer favouriting a StashDB Studio or Performer has
-// their whole StashDB history brought into the Catalogue by Background work, whatever its dates;
-// What to import's other filters still apply. Unfavouriting stops a walk under way and keeps what it
-// brought. On the whole of StashDB nothing is walked. Driven as Ether drives it, through `handle`,
-// StashDB's fake answering over the host's HTTP and the clock mocked.
+// ticket #65): a Viewer favouriting a StashDB Studio or Performer has their whole StashDB history
+// brought into the Catalogue by Background work, whatever its dates; What to import's other filters
+// still apply. Unfavouriting stops a walk under way and keeps what it brought. Driven as Ether drives
+// it, through `handle`, StashDB's fake answering over the host's HTTP and the clock mocked.
 
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
@@ -83,11 +82,9 @@ async function workUntil(w: { h: MemoryHost }, until: () => boolean): Promise<vo
   }
 }
 
-const RECENT = { stashdbScope: "recent" };
-
 describe("a Favourite's whole history on StashDB", () => {
-  it("favouriting a Performer on Recent days only brings in all their Scenes, from every Studio", withClock(T0, async () => {
-    const w = world(RECENT);
+  it("favouriting a Performer brings in all their Scenes, from every Studio", withClock(T0, async () => {
+    const w = world({});
     await favourite(w, "Performer", ADA);
     await runBackgroundWork(w);
     const hers = [...w.harbours.filter((_, i) => i % 10 === 0), ...w.meadows].map((s) => s.id).sort();
@@ -96,7 +93,7 @@ describe("a Favourite's whole history on StashDB", () => {
   }));
 
   it("favouriting a Studio brings in its whole history, page after page", withClock(T0, async () => {
-    const w = world(RECENT);
+    const w = world({});
     await favourite(w, "Studio", HARBOUR);
     await runBackgroundWork(w);
     assert.deepEqual([...w.ids()].sort(), w.harbours.map((s) => s.id).sort(), "all 230 Scenes");
@@ -108,52 +105,32 @@ describe("a Favourite's whole history on StashDB", () => {
   }));
 
   it("unfavouriting stops a walk under way, and what it brought is ordinary: removed untouched by the Rolling window's pass (#67)", withClock(T0, async () => {
-    const w = world(RECENT);
+    const w = world({});
     await favourite(w, "Studio", HARBOUR);
     await workUntil(w, () => w.ids().size > 0);
     assert.equal(w.ids().size, 100, "the first page is in");
     await favourite(w, "Studio", HARBOUR, false);
     await runBackgroundWork(w);
     assert.equal(w.ids().size, 100, "nothing more walked");
-    // Listed due by that day's pass, removed by the next day's (untouched, outside the Scope).
+    // Listed due by that day's pass, removed by the next day's (untouched, older than the days to import).
     mock.timers.setTime(Date.now() + DAY);
     await runBackgroundWork(w);
-    assert.equal(w.ids().size, 0, "what came is removed, untouched and outside the Scope");
+    assert.equal(w.ids().size, 0, "what came is removed, untouched and older than the days to import");
     assert.equal(w.walked.length, 1);
   }));
 
-  it("on From a year on, the years before are brought in too, and What to import's other filters apply", withClock(T0, async () => {
-    const w = world({ stashdbScope: "fromYear", importFromYear: 2026, excludeTags: ["Parody"] });
+  it("What to import's filters apply to it", withClock(T0, async () => {
+    const w = world({ excludeTags: ["Parody"] });
     await favourite(w, "Performer", ADA);
     await runBackgroundWork(w);
     const ids = w.ids();
-    assert.ok(w.harbours.filter((_, i) => i % 10 === 0).every((s) => ids.has(s.id)), "every one of hers, years before 2026 too");
+    assert.ok(w.harbours.filter((_, i) => i % 10 === 0).every((s) => ids.has(s.id)), "every one of hers, however old");
     assert.ok(!ids.has(w.meadows[0]!.id), "the excluded Tag's Scene is left out");
     assert.ok(w.meadows.slice(1).every((s) => ids.has(s.id)));
   }));
 
-  it("the whole of StashDB walks nothing", withClock(T0, async () => {
-    const w = world({ stashdbScope: "whole" });
-    await favourite(w, "Performer", ADA);
-    await runBackgroundWork(w);
-    assert.deepEqual(w.walked, [], "no Favourite's history is asked of StashDB");
-  }));
-
-  it("a Favourite made on the whole of StashDB is walked once the Scope is not whole", withClock(T0, async () => {
-    const w = world({ stashdbScope: "whole" });
-    await favourite(w, "Studio", MEADOW);
-    await runBackgroundWork(w);
-    assert.deepEqual(w.walked, []);
-    w.set({ stashdbScope: "recent" });
-    // The catalogue's own walk of the whole is replaced: what the Favourite walk brings is checked by its request.
-    mock.timers.setTime(Date.now() + DAY);
-    await runBackgroundWork(w);
-    assert.equal(w.walked.length, 1, "Meadow's one page");
-    assert.ok(w.meadows.every((s) => w.ids().has(s.id)));
-  }));
-
   it("a Tag wanted again brings the history's older Scenes that have it; a Tag left out walks nothing again (#167)", withClock(T0, async () => {
-    const w = world({ ...RECENT, excludeTags: ["Parody"] });
+    const w = world({ excludeTags: ["Parody"] });
     await favourite(w, "Studio", MEADOW);
     await runBackgroundWork(w);
     assert.deepEqual([w.ids().size, w.walked.length], [4, 1]);
@@ -169,7 +146,7 @@ describe("a Favourite's whole history on StashDB", () => {
   }));
 
   it("says which Scenes are a Favourite's walked history, for Touched", withClock(T0, async () => {
-    const w = world(RECENT);
+    const w = world({});
     await favourite(w, "Performer", ADA);
     await favourite(w, "Studio", MEADOW);
     await runBackgroundWork(w);

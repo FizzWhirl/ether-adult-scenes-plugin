@@ -6,7 +6,6 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { localScanStep } from "../src/local/scan.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { stashRoute } from "../src/stash/routes.ts";
@@ -14,7 +13,7 @@ import { localPictureLink } from "../src/stash/stash-scene.ts";
 import { fault, type FakeFile } from "../src/testing/fake-folders.ts";
 import { md5 } from "../src/testing/digest.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
-import { facetFilter, MemoryHost } from "../src/testing/memory-host.ts";
+import { MemoryHost } from "../src/testing/memory-host.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 
 const ROOT = "/Volumes/media/own";
@@ -26,23 +25,10 @@ const jpeg = (): FakeFile => ({ size: 80_000, mtime: 1_732_000_000 });
 
 const clipMd5 = (i: number) => md5(new TextEncoder().encode(`clip ${i}`));
 
-const values = (item: KindItemInput, field: string): string[] => {
-  const v = (item.fields ?? {})[field];
-  const list = Array.isArray(v) ? v : v === undefined ? [] : [v];
-  return list.map(String);
-};
-
 function setup(files: Record<string, FakeFile>) {
   const host = new MemoryHost({ folders: { [ROOT]: files } });
   const h = host as unknown as Record<string, unknown>;
   h.settings = { get: () => ({}) };
-  h.kinds = {
-    ...host.kinds,
-    browse: (_kind: string, q: KindBrowseQuery) => {
-      const list = host.storedItems("scene").filter(facetFilter(q, values));
-      return { items: list.slice(0, q.limit ?? 200), total: list.length };
-    },
-  };
   let now = 1_800_000_000_000;
   const clock = { now: () => now, advance: (ms: number) => (now += ms) };
   host.fakeFolders.clock = clock.now;

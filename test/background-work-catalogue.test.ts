@@ -12,12 +12,11 @@ import { ITEM_SHAPE } from "../src/catalogue/item.ts";
 import { STATE_KEY } from "../src/catalogue/job.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { handle } from "../src/plugin.ts";
-import { TALLY_VERSION } from "../src/stash/counts.ts";
 import { STATUS_PAGE, type StatusPage } from "../src/status/page.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { backgroundJob, httpOf, MemoryHost } from "../src/testing/memory-host.ts";
-import { indexFilled, workIdle } from "../src/testing/work.ts";
+import { indexFilled, walksStandStill, workIdle } from "../src/testing/work.ts";
 import { SLICE_MS } from "../src/work/chooser.ts";
 import { WANTS_READ_EVERY_MS, WORK_JOB, WORK_SCHEDULE, WORK_STATE_KEY, type WorkState } from "../src/work/job.ts";
 import { overdueTasks } from "../src/work/status.ts";
@@ -34,10 +33,10 @@ const T0 = Date.parse("2026-12-06T00:00:00Z");
 /** StashDB with `scenes` Scenes, the key saved; `built` minutes since the last sync finished (none: no catalogue yet). */
 async function world(options: { built?: number; scenes?: number; extra?: Record<string, unknown> } = {}) {
   const db = new FakeStashDB();
-  for (let i = 0; i < (options.scenes ?? 3); i++) db.scenes.push(FakeStashDB.scene(i + 1, T0 - 10 * HOUR + i * MIN));
+  for (let i = 0; i < (options.scenes ?? 3); i++) db.scenes.push({ ...FakeStashDB.scene(i + 1, T0 - 10 * HOUR + i * MIN), release_date: "2026-12-01" });
   const h = new MemoryHost();
   h.secrets.set(API_KEY_SECRET, "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ recentDays: 30 }) };
   const stashdb = stashdbFetch(db);
   (h as unknown as { http: unknown }).http = httpOf(stashdb);
   await indexFilled(h);
@@ -45,10 +44,9 @@ async function world(options: { built?: number; scenes?: number; extra?: Record<
   await h.kv.put(TRENDING_KEY, JSON.stringify({ at: Date.now(), tried: Date.now(), ids: [] }));
   if (options.built !== undefined) {
     const since = new Date(T0 - 20 * HOUR).toISOString();
-    const state = { version: 1, scenesSince: since, editsSince: since, run: null, lastError: null, lastFinished: new Date(Date.now() - options.built * MIN).toISOString(), itemShape: ITEM_SHAPE, filterKey: filterKey(await readFilters(h)), ...options.extra };
+    const finished = new Date(Date.now() - options.built * MIN).toISOString();
+    const state = { version: 1, scenesSince: since, editsSince: since, run: null, lastError: null, lastFinished: finished, fullFinished: finished, days: 30, itemShape: ITEM_SHAPE, filterKey: filterKey(await readFilters(h)), ...options.extra };
     await h.kv.put(STATE_KEY, JSON.stringify(state));
-    // Its Scenes counted (without counts, a sync walks every Scene to count them).
-    await h.kv.put("counts/meta", JSON.stringify({ version: 1, live: { v: TALLY_VERSION, scenes: 3, expected: 3, fromStart: true, at: new Date(Date.now() - HOUR).toISOString(), coverage: 1 } }));
   }
   return { db, stashdb, h, log: [] as { at: number; line: string }[], lines: [] as { at: number; line: string }[] };
 }
@@ -79,8 +77,8 @@ async function runJob(w: World, until = Infinity, path = WORK_JOB): Promise<Reco
 }
 
 const stepsOf = (w: World, name: string) => w.lines.filter((l) => l.line.startsWith(`${name}: `));
-/** The syncs' closing lines; a recount of the Scenes in Ether (`stash/counts.ts`) writes its own. */
-const catalogueLines = (w: World) => w.log.filter((l) => l.line.startsWith("info: Catalogue: ") && !l.line.includes("Counted the Catalogue"));
+/** The syncs' closing lines. */
+const catalogueLines = (w: World) => w.log.filter((l) => l.line.startsWith("info: Catalogue: "));
 
 function withClock(test: () => Promise<void>): () => Promise<void> {
   return async () => {
@@ -121,14 +119,7 @@ describe("the catalogue inside Background work", () => {
     assert.equal(await stepped(await world({ built: 10, extra: { filterKey: "keep=MALE" } })), true, "What to import changed");
     const run = { kind: "sync", startedAt: new Date().toISOString(), tasks: [], cursor: null, newestScene: null, sceneTotal: null, counts: { upserted: 0, deleted: 0, performerMoves: 0, refetches: 0 }, retries: 0, shape: ITEM_SHAPE };
     assert.equal(await stepped(await world({ built: 10, extra: { run } })), true, "a run to carry on");
-    assert.equal(await stepped(await world()), false, "no build asked for: What to import comes first");
-  }));
-
-  it("lets upkeep go before a rewrite of every Scene", withClock(async () => {
-    const w = await world({ built: 10, extra: { itemShape: ITEM_SHAPE - 1 } });
-    await runJob(w);
-    assert.doesNotMatch(w.lines[0]!.line, /^StashDB sync: /, "upkeep first");
-    assert.ok(stepsOf(w, "StashDB sync").length > 0, "the rewrite after it");
+    assert.equal(await stepped(await world()), true, "the Scene index follows StashDB before an import is asked for");
   }));
 
   it("gives a due sync the next step within one slice", withClock(async () => {
@@ -150,11 +141,11 @@ describe("the catalogue inside Background work", () => {
 });
 
 describe("the catalogue button", () => {
-  it("asks for the first build and answers no job: Background work's schedule builds it first, ahead of upkeep", withClock(async () => {
+  it("asks for the first import, which Run now begins at once, ahead of upkeep", withClock(async () => {
     const w = await world();
     const pressed = await post(w, "/ether/action/catalogue");
-    assert.equal(backgroundJob(pressed), null, "no job runs a build through playback");
-    assert.deepEqual(pressed.toast, { text: "The StashDB build starts within 15 minutes", kind: "info" });
+    assert.equal(pressed.job, RUN_NOW_JOB);
+    assert.deepEqual(pressed.toast, { text: "StashDB sync runs next", kind: "info" });
     assert.equal((await post(w, WORK_SCHEDULE)).job, WORK_JOB);
     await runJob(w);
     assert.match(w.lines[0]!.line, /^StashDB sync: /, "the first build before upkeep: nothing else works without it");
@@ -166,7 +157,7 @@ describe("the catalogue button", () => {
     // Issue #76: as a long queue the first build got one slice every two hours beside New releases
     // and the Performers import, about 10 minutes in 12 hours.
     const w = await world({ scenes: 0 });
-    for (let i = 0; i < 400; i++) w.db.scenes.push({ ...FakeStashDB.scene(i + 1, T0 - 10 * HOUR + i * MIN), performers: [{ as: null, performer: { id: `p-${i}`, name: `Star Number${i}`, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [] } }] } as StashScene);
+    for (let i = 0; i < 400; i++) w.db.scenes.push({ ...FakeStashDB.scene(i + 1, T0 - 10 * HOUR + i * MIN), release_date: "2026-12-01", performers: [{ as: null, performer: { id: `p-${i}`, name: `Star Number${i}`, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [] } }] } as StashScene);
     await post(w, "/ether/action/catalogue");
     await runJob(w, T0 + 6 * HOUR);
     const imported = catalogueLines(w).find((l) => /Imported 400 Scenes/.test(l.line));
@@ -255,6 +246,7 @@ describe("Run now on the catalogue", () => {
 
   it("has nothing to do before the first build is asked for", withClock(async () => {
     const w = await world();
+    await walksStandStill(w.h);
     const pressed = await post(w, "/ether/action/run-task", { params: { task: "catalogue" } });
     assert.deepEqual(pressed.toast, { text: "StashDB sync has nothing to do now", kind: "info" });
     assert.equal(pressed.job, undefined);

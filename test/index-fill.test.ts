@@ -8,10 +8,10 @@ import { describe, it } from "node:test";
 
 import { readFilters } from "../src/catalogue/filters.ts";
 import { markedHeld } from "../src/catalogue/index-held.ts";
-import { INDEX_STATE_KEY, indexAnswersLists, readIndexState } from "../src/catalogue/index-state.ts";
+import { INDEX_STATE_KEY, readIndexState, stashDbToAsk } from "../src/catalogue/index-state.ts";
 import { indexStep, KEPT_FOR_OTHERS, sceneIndexTask } from "../src/catalogue/index-task.ts";
-import { catalogueStep, catalogueWanted } from "../src/catalogue/job.ts";
-import { keepStashDbScenes, withoutScopeDate } from "../src/catalogue/keep-stashdb.ts";
+import { askForImport, catalogueStep, syncWanted } from "../src/catalogue/job.ts";
+import { keepStashDbScenes } from "../src/catalogue/keep-stashdb.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import { indexStashDbScenes } from "../src/catalogue/index-writes.ts";
 import { deleteScenes, upsertScenes } from "../src/catalogue/scene-writes.ts";
@@ -44,13 +44,14 @@ const credit = (id: string, gender: string, name = `Person ${id}`) =>
   ({ as: null, performer: { id, name, disambiguation: null, gender, deleted: false, merged_into_id: null, aliases: [], birth_date: "1990-01-01" } }) as unknown as StashScene["performers"][number];
 
 /** An install with a StashDB of these Scenes, of which Ether takes pages of `pageMost` at most. */
-function install(scenes: StashScene[], { settings = { stashdbScope: "recent", recentDays: 5 }, pageMost }: { settings?: Record<string, unknown>; pageMost?: number } = {}) {
+function install(scenes: StashScene[], { settings = { recentDays: 5 }, pageMost, pressed = true }: { settings?: Record<string, unknown>; pageMost?: number; pressed?: boolean } = {}) {
   const db = new FakeStashDB();
   db.scenes = scenes;
   db.tooLargeOver = pageMost;
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(API_KEY_SECRET, "key");
   (h as unknown as { settings: unknown }).settings = { get: () => settings };
+  if (pressed) void askForImport(h);
   let now = T0;
   const step = () => indexStep(h, (now += 1000), { stashdb: db });
   const ended = async <S extends { done?: boolean }>(once: () => Promise<S>, until = () => false): Promise<S> => {
@@ -83,7 +84,7 @@ describe("StashDB's walk into the Scene index", () => {
     const part = await t.list();
     assert.ok(part.length > 50 && part.length < 420);
     assert.deepEqual(part, ids(many(part.length)), "the newest first");
-    assert.match((await t.statusSays())!, /^StashDB: \d+ of 420 Scenes, \d+ to go$/);
+    assert.match((await t.statusSays())!, /^StashDB: \d+ of 420 Scenes, \d+ to go\. Lists and their counts grow as it fills$/);
     await t.fill();
     assert.deepEqual(await t.list(), ids(many(420)));
     assert.deepEqual(t.held(), []);
@@ -108,6 +109,19 @@ describe("StashDB's walk into the Scene index", () => {
     assert.equal(stored, 0);
   });
 
+  it("begins with the key saved, and what it reads is kept in step, though Ether is given no Scene before Start importing", async () => {
+    const t = install(many(20), { pressed: false });
+    assert.equal(await syncWanted(t.h, t.now()), false, "nothing to sync yet");
+    await t.fill();
+    assert.equal(await syncWanted(t.h, t.now()), true, "what changed since the walk began is owed");
+    t.db.scenes = [{ ...scene(21), id: uuid(500), release_date: iso(T0).slice(0, 10), created: iso(t.now()), updated: iso(t.now()) }, ...t.db.scenes];
+    await t.sync();
+    assert.deepEqual([(await t.list())[0], t.held()], [uuid(500), []]);
+    await askForImport(t.h);
+    await t.sync();
+    assert.deepEqual(t.held(), [uuid(1), uuid(2), uuid(3), uuid(4), uuid(500)], "then the days to import");
+  });
+
   it("misses no Scene when others are deleted, dated anew or added under it", async () => {
     const t = install(many(700), { pageMost: 100 });
     await t.sync(); // the Catalogue's first import
@@ -126,10 +140,10 @@ describe("StashDB's walk into the Scene index", () => {
     assert.ok(n > 6, "the list moved");
     const read = new Set(await t.list());
     assert.deepEqual(ids(t.db.scenes.filter((s) => !read.has(s.id) && s.created < iso(T0))), [], "none skipped");
-    assert.equal(await indexAnswersLists(t.h), false);
+    assert.equal(await stashDbToAsk(t.h), true);
     await t.sync();
     assert.deepEqual((await t.list()).sort(), ids(t.db.scenes).sort(), "and what changed brought in");
-    assert.equal(await indexAnswersLists(t.h), true);
+    assert.equal(await stashDbToAsk(t.h), false);
   });
 
   it("begins again, once, when the list moved further than a page begins early", async () => {
@@ -170,7 +184,7 @@ describe("StashDB's walk into the Scene index", () => {
     assert.deepEqual(await t.list(), []);
     assert.match((await t.statusSays())!, /no room for more/);
     assert.notEqual(await sceneIndexTask.wanted(t.h, t.now()), QUEUE);
-    assert.equal(await indexAnswersLists(t.h), false);
+    assert.equal(await stashDbToAsk(t.h), true);
     t.h.durableQuotaBytes = quota;
     assert.equal(await sceneIndexTask.wanted(t.h, t.now()), QUEUE);
     await t.fill();
@@ -192,19 +206,19 @@ describe("StashDB's walk into the Scene index", () => {
 });
 
 describe("the sync keeps the Scene index in step", () => {
-  it("is owed as soon as the walk ends, and then lists may be answered", async () => {
+  it("is owed as soon as the walk ends, and then StashDB is asked for no list", async () => {
     const t = install(many(8));
     await t.sync();
-    assert.notEqual(await catalogueWanted(t.h, t.now()), "sync");
+    assert.equal(await syncWanted(t.h, t.now()), false);
     await t.fill();
-    assert.equal(await catalogueWanted(t.h, t.now()), "sync");
+    assert.equal(await syncWanted(t.h, t.now()), true);
     await t.sync();
-    assert.notEqual(await catalogueWanted(t.h, t.now()), "sync");
-    assert.equal(await indexAnswersLists(t.h), true);
+    assert.equal(await syncWanted(t.h, t.now()), false);
+    assert.equal(await stashDbToAsk(t.h), false);
     assert.equal(await t.statusSays(), "All 8 StashDB Scenes");
   });
 
-  it("brings in a change, a new Scene, a rename and a deletion of Scenes the Scope leaves out", async () => {
+  it("brings in a change, a new Scene, a rename and a deletion of Scenes outside the days to import", async () => {
     const t = install([...many(8), scene(50, { performers: [credit("p1", "FEMALE")] })]);
     await t.sync();
     await t.fill();
@@ -221,11 +235,11 @@ describe("the sync keeps the Scene index in step", () => {
     assert.ok(all.includes(uuid(60)), "new");
     assert.deepEqual(await t.list({ query: "now this" }), [uuid(7)]);
     assert.deepEqual(await t.list({ facets: { performers: ["New Name"] } }), [uuid(50)]);
-    assert.ok(!t.held().some((id) => id === uuid(50) || id === uuid(60)), "nothing outside the Scope is written to Ether");
+    assert.ok(!t.held().some((id) => id === uuid(50) || id === uuid(60)), "nothing outside the days is written to Ether");
   });
 
   it("brings in what changed since the walk began, though the Catalogue is synced past it, with no days to import", async () => {
-    const t = install(many(8), { settings: { stashdbScope: "recent", recentDays: 0 } });
+    const t = install(many(8), { settings: { recentDays: 0 } });
     await t.sync();
     await t.fill();
     t.later(HOUR);
@@ -233,7 +247,7 @@ describe("the sync keeps the Scene index in step", () => {
     t.later(5 * DAY);
     const state = JSON.parse((await t.h.kv.get("catalogue/state")) as string);
     await t.h.kv.put("catalogue/state", JSON.stringify({ ...state, scenesSince: iso(t.now()), editsSince: iso(t.now()), lastFinished: iso(t.now()) }));
-    assert.equal(await catalogueWanted(t.h, t.now()), "sync");
+    assert.equal(await syncWanted(t.h, t.now()), true);
     await t.sync();
     assert.deepEqual(await t.list({ query: "changed early" }), [uuid(3)]);
     assert.deepEqual(t.held(), []);
@@ -249,11 +263,10 @@ describe("the Scenes held in Ether, in the Scene index", () => {
     const t = install([]);
     t.h.secrets.delete(API_KEY_SECRET);
     await t.h.kinds!.upsert(KIND, [local(), movie]);
-    assert.equal(await indexAnswersLists(t.h), false);
     await t.fill();
     assert.deepEqual((await t.list()).sort(), [localId, movie.id]);
     assert.deepEqual(await t.rows(), { stashdb: 0, theporndb: 0, held: 2 });
-    assert.equal(await indexAnswersLists(t.h), true, "with no StashDB to walk");
+    assert.equal(await stashDbToAsk(t.h), false, "with no StashDB to walk");
   });
 
   it("come and go with their items, and StashDB's stay", async () => {
@@ -261,7 +274,7 @@ describe("the Scenes held in Ether, in the Scene index", () => {
     const filters = await readFilters(t.h);
     await upsertScenes(t.h, [local()]);
     await writeScene(t.h, ofThePornDB(1), { filters });
-    await keepStashDbScenes(t.h, [scene(2)], withoutScopeDate(filters), T0);
+    await keepStashDbScenes(t.h, [scene(2)], filters, T0);
     assert.deepEqual(await t.rows(), { stashdb: 1, theporndb: 0, held: 2 });
     await deleteScenes(t.h, [localId, ofThePornDB(1).id, uuid(2)]);
     assert.deepEqual(await t.list(), [uuid(2)]);
@@ -316,7 +329,7 @@ describe("the Scenes held in Ether, in the Scene index", () => {
     t.later(HOUR);
     await t.sync();
     await rewriteHeld(t.h, uuid(3), { available: true });
-    await keepStashDbScenes(t.h, [scene(12)], withoutScopeDate(await readFilters(t.h)), T0);
+    await keepStashDbScenes(t.h, [scene(12)], (await readFilters(t.h)), T0);
     await deleteScenes(t.h, [uuid(1)]);
     assert.deepEqual(await marked(), t.held());
     assert.ok(!t.held().includes(uuid(1)) && t.held().includes(uuid(12)));

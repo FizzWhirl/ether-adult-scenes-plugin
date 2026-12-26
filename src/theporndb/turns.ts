@@ -1,5 +1,5 @@
 // The task "ThePornDB Scenes into StashDB" takes turns with ThePornDB's sync, and with the removal of
-// untouched Scenes (`scope/removal.ts`). Background work never steps two tasks at once, but Run now can
+// untouched Scenes (`rolling-window/removal.ts`). Background work never steps two tasks at once, but Run now can
 // step one beside it (`work/claim.ts`), and each pair reads and writes the same held Scenes: a Scene
 // judged untouched and then Merged into would be removed with the ThePornDB Scene hidden. The sync and
 // the removal need no turns between them. Each writes its own mark (`theporndb/turn/<who>`) before it

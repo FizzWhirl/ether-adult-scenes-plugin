@@ -11,7 +11,7 @@ import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-thepornd
 import { httpOf } from "../src/testing/memory-host.ts";
 import { runBackgroundWork, stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
-import { HISTORY_PREFIX, wantHistory } from "../src/theporndb/history.ts";
+import { HISTORY_PREFIX } from "../src/theporndb/history.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { PACE_KEY } from "../src/theporndb/client.ts";
 import { statusPage } from "../src/status/page.ts";
@@ -42,12 +42,11 @@ describe("a Viewer's ask ThePornDB answers with a lasting error", () => {
     (w.h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) =>
       new URL(request.url).searchParams.get("q") === "broken" ? { status: 422, headers: {}, body: "{}" } : tpdb.fetch(request));
     assert.ok(await askThePornDB(w.h, { kind: "search", term: "broken" }, Date.now()));
-    mock.timers.setTime(Date.now() + 1000);
-    assert.ok(await askThePornDB(w.h, { kind: "search", term: "Harbour" }, Date.now()));
     const first = await thePornDBStep(w.h, Date.now());
     assert.notEqual(first.failed, true, "not the task's failure");
     assert.match(first.progress, /failed: ThePornDB answered HTTP 422/);
     assert.ok(w.h.logs.some((l) => l.includes("ThePornDB answered HTTP 422")), "logged");
+    assert.ok(await askThePornDB(w.h, { kind: "search", term: "Harbour" }, Date.now()));
     await runBackgroundWork(w);
     assert.deepEqual(w.kept().map((i) => i.title), ["Harbour Lights"]);
   }));

@@ -391,7 +391,7 @@ export class ReleaseStore {
 
   /**
    * Drops these Scenes' records, each key read and written once (Scenes removed from the Catalogue,
-   * `scope/removal.ts`). Ether's KV has no conditional write, so a write of the same key between
+   * `rolling-window/removal.ts`). Ether's KV has no conditional write, so a write of the same key between
    * this read and put (a Play's job recording another Scene) can be lost, or can put a removed
    * Scene's record back. Each key is written straight after it is read, and only when it held one
    * of these Scenes, to keep that rare. Both outcomes are harmless: a record is a cache of Releases

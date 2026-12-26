@@ -18,34 +18,30 @@ import { kodiAsked, noteSetup } from "../status/setup.ts";
 import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import { isLocalSceneId, isSceneId, isSourceId, sourceOfId, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
-import { askForFoundScenes } from "../lookups/found-scenes.ts";
-import { boundedBy, type Known } from "../lookups/lookups.ts";
-import { listsGrew } from "./paging.ts";
-import { countWhileAdding, isNewestFirst, mayScroll, mayShift, mayWaitForFirst, outOf, pageDays, scrolledPage, wasScrolled, type ScrolledList } from "./scroll.ts";
-import { MAX_BROWSE } from "./scene-browse.ts";
+import { boundedBy } from "../lookups/lookups.ts";
 import { thePornDBAnswersDirectory, thePornDBSizes, thePornDBPerformer, thePornDBPerformers, thePornDBStudio, thePornDBStudios, thePornDBTag, thePornDBTags } from "./theporndb-directory.ts";
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
 import { withArguments } from "./arguments.ts";
-import { indexCounts } from "./index-counts.ts";
-import { NoCatalogueSource, findPerformer, findPerformers, findStudio, findStudios, findTag, findTags, forgetLacks, heldTag, keptSizes, MAX_DIRECTORY_PAGE, nameLookup, searchReader, stashDbSizes, stashdbOf, stats, studioLogos } from "./directory.ts";
+import { indexCounts, type IndexCounts } from "./index-counts.ts";
+import { NoCatalogueSource, findPerformer, findPerformers, findStudio, findStudios, findTag, findTags, heldTag, keptSizes, MAX_DIRECTORY_PAGE, nameLookup, searchReader, stashDbSizes, stashdbOf, stats, studioLogos } from "./directory.ts";
 import { isTagName, readTagIds, tagNamed, withTagIds } from "./tag-ids.ts";
 import { stashIdOf } from "./stash-ids.ts";
-import { setExactViewer } from "./exact.ts";
 import { etherStateOf, PresetRefused, ViewerState, type FavouriteKind, type Favourites, type Preset } from "./viewer-state.ts";
-import { findScene, sceneQuery, type FindFilter, type NameLookup } from "./scenes.ts";
+import type { FindFilter, NameLookup } from "./scenes.ts";
+import { findScene } from "./scene-browse.ts";
+import type { IndexedPage } from "./index-list.ts";
 import { withPerformerPhotos } from "./performer-photos.ts";
-import { isoDate, sceneStreams, sharedTicketURL, storedReleases, ticketURL, toStashScene, withLocalFileDetails, withReleaseFile } from "./stash-scene.ts";
+import { sceneStreams, sharedTicketURL, storedReleases, ticketURL, toStashScene, withLocalFileDetails, withReleaseFile } from "./stash-scene.ts";
 
-import { ListTooLong, UnsupportedFilter } from "./criteria.ts";
+import { UnsupportedFilter } from "./criteria.ts";
 import { PageNotFoundYet } from "./list-places.ts";
 import { listedForViewer } from "../catalogue/filters.ts";
 import { forKodi, KODI_OPERATIONS } from "./kodi.ts";
 import { kodiPictures } from "./kodi-pictures.ts";
 import { leftoverWords, type Understood } from "./understand.ts";
-import { GOOD_RESULTS, recordMiss } from "../words/learned.ts";
-import type { FoundScenes } from "./scene-finder.ts";
-import { isTitleOf, type AnsweredBy } from "./title-search.ts";
-import { sceneFinder, type InScroll } from "./scene-finder.ts";
+import { recordMiss } from "../words/learned.ts";
+import { isTitleOf } from "./title-search.ts";
+import { sceneFinder } from "./scene-finder.ts";
 import { readingOf } from "./search-words.ts";
 import { learnInline } from "../words/inline.ts";
 import { fieldsAsked, fillSelection, type Derive } from "./selection.ts";
@@ -53,7 +49,7 @@ import { findGroup, findGroups, listGroups, type GroupContext, type SceneRunner 
 import { askForReleases } from "../playback/asked.ts";
 import { mergeFoldsFor } from "../local/fold.ts";
 import { mergeThePornDBFor } from "../theporndb/merge.ts";
-import { noteLookedUp } from "../scope/seen.ts";
+import { noteLookedUp } from "../rolling-window/seen.ts";
 import { mergedInto } from "../theporndb/merged.ts";
 import { isLocalSourceId, localFileSources } from "../local/sources.ts";
 import { chosenVersion } from "./versions.ts";
@@ -90,9 +86,6 @@ export function operationOf(request: GraphQLRequest): string | null {
   const m = /\b(?:query|mutation)\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(request.query ?? "");
   return m ? m[1]! : null;
 }
-
-/** A page of Scenes, whatever answered it. */
-type Answered = Pick<FoundScenes, "count" | "items" | "answeredBy">;
 
 const error = (message: string, code: string): GraphQLResult => ({ errors: [{ message, extensions: { code } }] });
 
@@ -408,8 +401,6 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
   if (!op) return error("The request names no operation.", "BAD_REQUEST");
   if (READ_ONLY.has(op)) return error("This server is read-only: the Catalogue cannot be changed from an app.", "READ_ONLY");
   if (op in EMPTY) return { data: EMPTY[op] };
-  // Ether counts what this viewer may see: remembered counts are kept per viewer (`exact.ts`).
-  setExactViewer(host, options.viewer);
   // Folds this Viewer's history has not been merged for yet are merged first (`local/fold.ts`).
   if (options.viewer) await mergeFoldsFor(host, options.viewer).catch(() => undefined);
   // So are ThePornDB Scenes Merged into StashDB's (`theporndb/merge.ts`).
@@ -446,7 +437,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       if (typeof run === "string") return error(run, "READ_ONLY");
       const data = await run(state, id);
       // A Favourite's whole history is walked while any Viewer favours it: ThePornDB's
-      // (`theporndb/favourites.ts`), and StashDB's on a Scope that is not whole (`stashdb/history.ts`).
+      // (`theporndb/favourites.ts`), and StashDB's (`stashdb/history.ts`).
       const starred = FAVOURITE_KIND[op];
       if (starred) {
         // The star is saved either way: a history not noted now is wanted by the walks' daily upkeep.
@@ -464,30 +455,28 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
     const ratings = state && /Performer|Studio/.test(op) ? await state.ratings() : { performer: {}, studio: {} };
     const names = options.names ?? nameLookup(host, options.stashdb);
     // The rows' Scene counts, as this Viewer's lists have them.
-    const indexed = /^Find(?:(?:Performer|Studio|Tag)s?|MarkerPrimaryTag)$/.test(op) ? await indexCounts(host, names, async () => Object.keys((await state?.history()) ?? {})) : null;
-    const mine = {
-      performer: { starred: favourites.performer, ratings: ratings.performer, indexed },
-      studio: { starred: favourites.studio, ratings: ratings.studio, indexed },
-      tag: { starred: favourites.tag, indexed },
-    };
+    let counts: Promise<IndexCounts> | undefined;
+    const counted = () => (counts ??= indexCounts(host, names, async () => Object.keys((await state?.history()) ?? {})));
+    const mine = async <K extends FavouriteKind>(kind: K) => ({ starred: favourites[kind], ...(kind === "tag" ? {} : { ratings: ratings[kind as "performer" | "studio"] }), indexed: await counted() });
     const performerById = async (id: string) => {
       if (!isSourceId(id) && (await alone())) return null;
       // A ThePornDB Performer paired with StashDB's is StashDB's (`theporndb/performer-pairs.ts`), while a StashDB key is saved.
       const twin = sourceOfId(id) === "theporndb" && (await readApiKey(host).catch(() => null)) ? await stashDbPerformerOf(host.kv, id).catch(() => null) : null;
-      if (sourceOfId(id) === "theporndb" && !twin) return thePornDBPerformer(host, id, mine.performer.starred, options.answerBy, indexed);
-      return findPerformer(host, await stashdbOf(host, options.stashdb), twin ?? id, mine.performer);
+      if (sourceOfId(id) === "theporndb" && !twin) return thePornDBPerformer(host, id, favourites.performer, options.answerBy, await counted());
+      return findPerformer(host, await stashdbOf(host, options.stashdb), twin ?? id, await mine("performer"));
     };
     const tagById = async (given: string) => {
       const tag = isTagName(given) ? await namedTag(host, given, options) : { id: given };
-      if (tag.id === null) return heldTag(host, given, tag.why, indexed);
-      if (sourceOfId(tag.id) === "theporndb") return thePornDBTag(host, tag.id, mine.tag.starred, options.answerBy, indexed);
-      return findTag(host, await stashdbOf(host, options.stashdb), tag.id, mine.tag);
+      if (tag.id === null) return heldTag(given, tag.why, await counted());
+      if (sourceOfId(tag.id) === "theporndb") return thePornDBTag(host, tag.id, favourites.tag, options.answerBy, await counted());
+      return findTag(host, await stashdbOf(host, options.stashdb), tag.id, await mine("tag"));
     };
     const groups: GroupContext = { host, viewer: options.viewer ?? null, favourites, names, stashdb: options.stashdb !== undefined };
     // StashFlow's search box is read for names; Kodi's add-on searches as before.
     const reading = readingOf(host, ((vars.filter ?? {}) as FindFilter).q ?? "", options.stashdb, !options.kodi);
     const reader = options.kodi ? null : searchReader(host, options.stashdb, reading.library);
     const finder = sceneFinder(host, {
+      id: options.viewer ?? null,
       names,
       favouritePerformers: favourites.performer,
       ...(state ? { history: () => state.history() } : {}),
@@ -497,8 +486,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       ...(options.stashdb ? { stashdb: options.stashdb } : {}),
       ...(options.kodi ? { shortPages: true } : {}),
     });
-    const runScenes = finder.find;
-    const runForGroups: SceneRunner = (filter, sceneFilter, newest) => runScenes(filter, sceneFilter, newest);
+    const runForGroups: SceneRunner = (filter, sceneFilter) => finder.find(filter, sceneFilter, { words: reading.words, newest: true });
     switch (op) {
       case "GetVersion":
         return { data: { version: { __typename: "Version", version: STASH_VERSION, hash: "", build_time: "" } } };
@@ -515,89 +503,34 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         // A poor search on page 1: words the rules left, and not answered by the fallback or a
         // title (`title-search.ts`), nor a Scene's title being the search. `recordMiss` and
         // `learnInline` then also want fewer than 10 Scenes and a word not yet learned or tried.
-        const poor = (found: Answered) => {
+        const poor = (found: IndexedPage) => {
           const h = heard as { q: string; meant: Understood | null } | null;
           if (!h || page > 1) return null;
           if (found.count > 0 && (found.answeredBy !== "read" || found.items.some((i) => isTitleOf(h.q, i.title)))) return null;
           return { q: h.q, left: leftoverWords(h.q, h.meant) };
         };
-        const learning = async <T extends Answered | null>(find: () => Promise<T>): Promise<T> => {
-          let found = await find();
-          const first = found && poor(found);
-          if (!found || !first) return found;
+        const find = () => finder.find(filter, sceneFilter, { words: reading.words, heard: hear });
+        let found = await find();
+        const first = poor(found);
+        if (first) {
           // Ask the model about this search's words now (Ether v0.3.18, `complete+search`); when it
           // learned something in time, read the search again with it.
           const inline = await learnInline(host, first.q, first.left, found.count, { ...(options.stashdb ? { db: options.stashdb } : {}), ...(options.answerBy !== undefined ? { answerBy: options.answerBy } : {}) });
           heard = null;
-          if (inline.learned > 0) found = (await find()) ?? found;
+          if (inline.learned > 0) found = await find();
           // What is still poor is recorded for the learning job, as before.
           const after = inline.learned > 0 ? poor(found) : first;
           if (after && !inline.nothingToAsk) await recordMiss(host, after.q, after.left, found.count);
-          return found;
-        };
-        const answered = async ({ items }: Answered, count: number) => {
-          const states = state ? await state.scenes(items.map((i) => i.id)) : new Map();
-          const scenes = await filledIn(boundedBy(host, Math.min(Date.now() + DETAILS_MS, options.answerBy ?? Infinity)), options.stashdb, items.map((i) => toStashScene(i, states.get(i.id), undefined, options.kodi)));
-          return { data: { findScenes: { __typename: "FindScenesResultType", count, scenes } } };
-        };
-        // From the Scene index, once it is filled. What follows is for a list only Ether answers, and until then.
-        const indexed = await learning(() => finder.indexed(filter, sceneFilter, reading.words, hear));
-        if (indexed) return answered(indexed, indexed.count);
-        // A search, or a Studio's or Performer's Scenes: each looked-up source's pages this page
-        // reaches asked within this request and kept (StashDB's first), else left for Background work; this answer
-        // is what is kept then (Lookups, `lookups/lookups.ts`). Kept into the list, a page that ended
-        // it before is read again (`listsGrew`).
-        const size = filter.per_page ?? 25;
-        const q = filter.q?.trim() ?? "";
-        // Whether the page asked lists fewer than it holds though its list grows with what a source finds: a Performer's or a Tag's, by a search that names one, holds only theirs.
-        let grows = q === "";
-        const listed = async () => {
-          // Scenes may have come since the words were read, the first with a name among them.
-          forgetLacks(host);
-          const { count, items, fromTop, asTyped } = await runScenes({ ...(filter.q ? { q: filter.q } : {}), page, per_page: size, sort: "date", direction: "DESC" }, sceneFilter, false);
-          grows = q === "" || asTyped === true;
-          // Ether gives no more of a text search: the page is as full as it can be.
-          if (fromTop && page * size > MAX_BROWSE) return page * size;
-          return items.length > 0 ? (page - 1) * size + items.length : Math.min(count, (page - 1) * size);
-        };
-        const newestFirst = isNewestFirst(filter, sceneFilter);
-        const scrolling = (read: ScrolledList["find"]): ScrolledList => ({ find: read, came: finder.came, newestFirst, ...(options.answerBy !== undefined ? { answerBy: options.answerBy } : {}) });
-        const days = async (atEnd?: boolean) => {
-          if (mayScroll(filter, true, true) && newestFirst) return pageDays(host, filter, sceneFilter, scrolling((f, scroll) => runScenes(f, sceneFilter, false, undefined, scroll)), atEnd);
-          return (await runScenes({ page, per_page: size, sort: "date", direction: "DESC" }, sceneFilter, false)).items.map((i) => isoDate(i.released) ?? "");
-        };
-        const asked = await askForFoundScenes(host, filter, sceneFilter, options.answerBy, { days, listed, out: () => outOf(host, filter, sceneFilter), short: async () => (await listed()) < page * size && grows, newestFirst, words: reading.words });
-        // Background work may have kept Scenes into a list scrolled on as well.
-        listsGrew(host, asked.grew || (page > 1 && asked.asked === true));
-        // The words may have been read before these Scenes came, which may be the first with a name.
-        if (asked.grew) forgetLacks(host);
-        // How far the list is known from the sources that take part in it.
-        let known: Known = asked;
-        const find = async (): Promise<FoundScenes> => {
-          const read = (f: FindFilter, scroll?: InScroll) => runScenes(f, sceneFilter, false, hear, scroll);
-          if (!mayScroll(filter, asked.asked === true, asked.alone === "list") && !(mayShift(filter) && asked.unasked && (await wasScrolled(host, filter, sceneFilter)))) return read(filter);
-          const shown = await scrolledPage(host, filter, sceneFilter, { ...scrolling(read), ...(asked.alone && asked.sources ? { sources: asked.sources } : {}) });
-          if (asked.alone) known = shown.known;
-          return shown;
-        };
-        const found = await learning(find);
-        listsGrew(host, false);
-        const { items } = found;
-        // The app would take it for the list's last; asked again, it goes on from what is kept.
-        // The first page shows what there is, but for a search whose filter no source answers while they get further.
-        const goesOn = q === "" || found.asTyped || (page > 1 && known.unreached);
-        const isLast = !asked.alone || !(known.more || known.unheard) || !goesOn || items.length >= size || (found.fromTop && page * size > MAX_BROWSE);
-        if (!isLast && (page > 1 || (asked.narrowed && known.moved && (await mayWaitForFirst(host, filter, sceneFilter))))) throw new PageNotFoundYet();
-        // A looked-up Studio's or Performer's list alone counts its source's Scenes of them, so the
-        // app pages on before they are all kept; a page that is not full counts what is held, as the app ends the list there.
-        const short = items.length < size && (items.length > 0 || (page > 1 && asked.alone !== undefined && !known.more && !known.unheard));
-        const count = asked.total !== null && !short ? Math.max(found.count, asked.total) : countWhileAdding(found, known, page, size);
-        return answered(found, count);
+        }
+        const { items, count } = found;
+        const states = state ? await state.scenes(items.map((i) => i.id)) : new Map();
+        const scenes = await filledIn(boundedBy(host, Math.min(Date.now() + DETAILS_MS, options.answerBy ?? Infinity)), options.stashdb, items.map((i) => toStashScene(i, states.get(i.id), undefined, options.kodi)));
+        return { data: { findScenes: { __typename: "FindScenesResultType", count, scenes } } };
       }
       case "FindScene": {
         const item = await findScene(host, String(vars.id ?? ""));
         if (!item) return { data: { findScene: null } };
-        // Opened: its lookup record restarts its Rolling window (`scope/seen.ts`).
+        // Opened: its lookup record restarts its Rolling window (`rolling-window/seen.ts`).
         await noteLookedUp(host, [item.id]);
         // Kodi asks for one Scene only to play it, and reports no play (`status/setup.ts`).
         if (options.kodi) await kodiAsked(host, item.id);
@@ -640,21 +573,21 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
           return { data: { findPerformers: { __typename: "FindPerformersResultType", count: performers.length, performers } } };
         }
         // With ThePornDB alone, its own lists answer (`theporndb-directory.ts`); else StashDB's (and ThePornDB's extras on a name search).
-        if (await alone()) return { data: { findPerformers: await thePornDBPerformers(host, (vars.filter ?? {}) as FindFilter, (vars.performer_filter ?? {}) as Record<string, unknown>, mine.performer.starred, await listedForViewer(host), options.answerBy, indexed) } };
+        if (await alone()) return { data: { findPerformers: await thePornDBPerformers(host, (vars.filter ?? {}) as FindFilter, (vars.performer_filter ?? {}) as Record<string, unknown>, favourites.performer, await listedForViewer(host), options.answerBy, await counted()) } };
         const db = await stashdbOf(host, options.stashdb);
-        return { data: { findPerformers: await findPerformers(host, db, (vars.filter ?? {}) as FindFilter, (vars.performer_filter ?? {}) as Record<string, unknown>, mine.performer, await listedForViewer(host), options.answerBy) } };
+        return { data: { findPerformers: await findPerformers(host, db, (vars.filter ?? {}) as FindFilter, (vars.performer_filter ?? {}) as Record<string, unknown>, await mine("performer"), await listedForViewer(host), options.answerBy) } };
       }
       case "FindPerformer":
         return { data: { findPerformer: await performerById(String(vars.id ?? "")) } };
       case "FindStudios": {
-        if (await alone()) return { data: { findStudios: await thePornDBStudios(host, (vars.filter ?? {}) as FindFilter, (vars.studio_filter ?? {}) as Record<string, unknown>, mine.studio.starred, options.answerBy, indexed) } };
+        if (await alone()) return { data: { findStudios: await thePornDBStudios(host, (vars.filter ?? {}) as FindFilter, (vars.studio_filter ?? {}) as Record<string, unknown>, favourites.studio, options.answerBy, await counted()) } };
         const db = await stashdbOf(host, options.stashdb);
-        return { data: { findStudios: await findStudios(host, db, (vars.filter ?? {}) as FindFilter, (vars.studio_filter ?? {}) as Record<string, unknown>, mine.studio, options.kodi) } };
+        return { data: { findStudios: await findStudios(host, db, (vars.filter ?? {}) as FindFilter, (vars.studio_filter ?? {}) as Record<string, unknown>, await mine("studio"), options.kodi) } };
       }
       case "FindStudio":
         if (!isSourceId(String(vars.id ?? "")) && (await alone())) return { data: { findStudio: null } };
-        if (sourceOfId(String(vars.id ?? "")) === "theporndb") return { data: { findStudio: await thePornDBStudio(host, String(vars.id), mine.studio.starred, options.answerBy, indexed) } };
-        return { data: { findStudio: await findStudio(host, await stashdbOf(host, options.stashdb), String(vars.id ?? ""), mine.studio) } };
+        if (sourceOfId(String(vars.id ?? "")) === "theporndb") return { data: { findStudio: await thePornDBStudio(host, String(vars.id), favourites.studio, options.answerBy, await counted()) } };
+        return { data: { findStudio: await findStudio(host, await stashdbOf(host, options.stashdb), String(vars.id ?? ""), await mine("studio")) } };
       // The marker editor's Tag picker asks the same question with fewer fields.
       case "FindTags":
       case "FindMarkerPrimaryTag": {
@@ -663,8 +596,8 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
           const tags = await eachById(ids, tagById);
           return { data: { findTags: { __typename: "FindTagsResultType", count: tags.length, tags } } };
         }
-        if (await alone()) return { data: { findTags: await thePornDBTags(host, (vars.filter ?? {}) as FindFilter, (vars.tag_filter ?? {}) as Record<string, unknown>, mine.tag.starred, options.answerBy, indexed) } };
-        return { data: { findTags: await findTags(host, await stashdbOf(host, options.stashdb), (vars.filter ?? {}) as FindFilter, (vars.tag_filter ?? {}) as Record<string, unknown>, mine.tag, options.kodi) } };
+        if (await alone()) return { data: { findTags: await thePornDBTags(host, (vars.filter ?? {}) as FindFilter, (vars.tag_filter ?? {}) as Record<string, unknown>, favourites.tag, options.answerBy, await counted()) } };
+        return { data: { findTags: await findTags(host, await stashdbOf(host, options.stashdb), (vars.filter ?? {}) as FindFilter, (vars.tag_filter ?? {}) as Record<string, unknown>, await mine("tag"), options.kodi) } };
       }
       case "FindTag":
         return { data: { findTag: await tagById(String(vars.id ?? "")) } };
@@ -672,7 +605,11 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         // With ThePornDB alone, the sizes its lists last gave, else 0: the home screen asks it nothing. With no key to ask by, 0.
         return {
           data: {
-            stats: await stats(host, fieldsAsked(request.query, op, "stats"), {
+            stats: await stats(fieldsAsked(request.query, op, "stats"), {
+              scenes: async () => {
+                const { view, ask } = await counted();
+                return (await view.page({ ...ask, offset: 0, limit: 1 })).count;
+              },
               sizes: async () => ((await alone()) ? thePornDBSizes(host) : stashdbOf(host, options.stashdb).then((db) => keptSizes(host, () => stashDbSizes(db)), noSizes)),
               groups: async () => (await listGroups(groups)).length,
               ...(state ? { history: () => state.history() } : {}),
@@ -695,7 +632,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         return error(`This server does not support ${op}.`, "NOT_IMPLEMENTED");
     }
   } catch (caught) {
-    if (caught instanceof UnsupportedFilter || caught instanceof ListTooLong) return error(caught.message, caught.code);
+    if (caught instanceof UnsupportedFilter) return error(caught.message, caught.code);
     if (caught instanceof PageNotFoundYet) return error(caught.message, "PAGE_NOT_FOUND_YET");
     if (caught instanceof NoCatalogueSource) return error(caught.message, "NO_CATALOGUE_SOURCE");
     return error(viewerWords(host, op, caught), "INTERNAL");

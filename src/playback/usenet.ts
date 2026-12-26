@@ -83,7 +83,7 @@ import { BAD_VERDICT_KEPT_MS, PutAside } from "./put-aside.ts";
 import { candidatesOf, keptKeyOf, MAX_RELEASES, releaseKey, sameFile, type Candidate } from "./search.ts";
 import type { SceneFacts } from "../matching/rule-f.ts";
 import { fitsScene, probedFacts } from "./length-check.ts";
-import { isUsenet, knownToPlay, needsCheck, withoutState } from "./readiness.ts";
+import { knownToPlay, needsCheck, withoutState } from "./readiness.ts";
 import { applyVerdict, type VerdictContext, type VerdictRecord } from "./verdict.ts";
 import { withFile } from "./pack-leads.ts";
 import { PackStore } from "./pack-store.ts";

@@ -10,7 +10,7 @@ import { KIND } from "../src/catalogue/kind.ts";
 import type { HostFetchRequest } from "../src/host.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
-import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { FakeThePornDB, tpdbScene, tpdbUuid, isThePornDB } from "../src/testing/fake-theporndb.ts";
 import { httpOf, type MemoryHost } from "../src/testing/memory-host.ts";
 import { runBackgroundWork, stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
@@ -41,7 +41,7 @@ function install(withStashDb: boolean) {
     // StashDB holds none of these Studios' Scenes: every one is a gap ThePornDB fills.
     w.h.secrets.set(API_KEY_SECRET, "key");
     const stashdb = stashdbFetch(new FakeStashDB());
-    (w.h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => (request.url.startsWith("https://api.theporndb.net/") ? tpdb.fetch(request) : stashdb(request)));
+    (w.h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => (isThePornDB(request.url) ? tpdb.fetch(request) : stashdb(request)));
   }
   return w;
 }

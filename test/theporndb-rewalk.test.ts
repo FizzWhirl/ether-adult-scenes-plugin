@@ -14,7 +14,7 @@ import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { httpOf } from "../src/testing/memory-host.ts";
 import { STATUS_PAGE, type StatusPage } from "../src/status/page.ts";
-import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { FakeThePornDB, tpdbScene, tpdbUuid, isThePornDB } from "../src/testing/fake-theporndb.ts";
 import { runBackgroundWork, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 import { thePornDBWideningTask } from "../src/theporndb/widening.ts";
@@ -202,7 +202,7 @@ describe("ThePornDB's Recent days walked again with StashDB's key too", () => {
     const { w } = world();
     const stashdb = stashdbFetch(new FakeStashDB());
     const tpdb = w.tpdb;
-    (w.h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => (request.url.startsWith("https://api.theporndb.net/") ? tpdb.fetch(request) : stashdb(request)));
+    (w.h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => (isThePornDB(request.url) ? tpdb.fetch(request) : stashdb(request)));
     w.h.secrets.set(API_KEY_SECRET, "key");
     await runBackgroundWork(w);
     const late = scene(meadow, dayOf(T0 - DAY));

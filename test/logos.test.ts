@@ -16,6 +16,7 @@ import { forKodi } from "../src/stash/kodi.ts";
 import { IMAGE_TIMEOUT_MS, LIBRARY_KEY, stashRoute } from "../src/stash/routes.ts";
 import { MemoryHost, type NetworkResource } from "../src/testing/memory-host.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
+import { mineOf } from "../src/testing/counts.ts";
 
 const uuid = (n: number) => `${n.toString(16).padStart(8, "0")}-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
 const imageUrl = (id: string) => `https://stashdb.org/images/${id}`;
@@ -106,7 +107,7 @@ describe("SVG-only Studio logos", () => {
     restartInstanceForTest(host);
     assert.equal((await get(host, logoPath(s, svg))).status, 404);
     assert.equal(fetched(host).length, 1);
-    const shown = await findStudio(host, dbOf([s]), s.id);
+    const shown = await findStudio(host, dbOf([s]), s.id, await mineOf(host));
     assert.equal(shown!.image_path, null);
   });
 
@@ -121,7 +122,7 @@ describe("SVG-only Studio logos", () => {
     await host.kv.put(`images/${good.slice(0, 2)}`, JSON.stringify({ [`svg:${good}`]: ["", ""], [`svg:${still}`]: ["", ""] }));
     const s = studio(1, [svgImage(good)]);
     const t = studio(2, [svgImage(still)]);
-    const shown = await findStudios(host, dbOf([s, t]), { per_page: 25 });
+    const shown = await findStudios(host, dbOf([s, t]), { per_page: 25 }, {}, await mineOf(host));
     assert.deepEqual(
       shown.studios.map((x: { image_path: string | null }) => x.image_path),
       [logoPath(s, good), logoPath(t, still)],
@@ -136,7 +137,7 @@ describe("SVG-only Studio logos", () => {
     assert.equal((await get(host, logoPath(t, still))).status, 404);
     assert.equal((await get(host, logoPath(s, good))).status, 200);
     assert.equal(fetched(host).length, 2);
-    assert.equal((await findStudio(host, dbOf([t]), t.id))!.image_path, null);
+    assert.equal((await findStudio(host, dbOf([t]), t.id, await mineOf(host)))!.image_path, null);
   });
 
   it("give up on a slow SVG with a 504 the app may retry, and convert it next time", async () => {
@@ -156,7 +157,7 @@ describe("SVG-only Studio logos", () => {
     const network = Object.fromEntries(list.map((_, i) => [imageUrl(uuid(0x6000 + i)), { bytes: SVG_DOC }]));
     const host = logoHost(network);
     const db = dbOf(list);
-    const page = async () => (await findStudios(host, db, { per_page: 25 })).studios.map((s: { image_path: string | null }) => s.image_path);
+    const page = async () => (await findStudios(host, db, { per_page: 25 }, {}, await mineOf(host))).studios.map((s: { image_path: string | null }) => s.image_path);
     const first = await page();
     const linked = first.filter((p) => p !== null) as string[];
     assert.equal(linked.length, NEW_LOGOS_PER_ANSWER, "a grid of SVG logos is not a grid of slow calls");
@@ -170,7 +171,7 @@ describe("SVG-only Studio logos", () => {
     const children = Array.from({ length: 10 }, (_, i) => ({ id: uuid(0x700 + i), name: `Child ${i}`, images: [svgImage(uuid(0x7100 + i))] }));
     const parent = { ...studio(0x7000, [pngImage(png)]), sub_studios: { studios: children } };
     const host = logoHost();
-    const shown = await findStudio(host, dbOf([parent]), parent.id);
+    const shown = await findStudio(host, dbOf([parent]), parent.id, await mineOf(host));
     assert.equal(shown!.image_path, imageUrl(png));
     assert.equal(shown!.child_studios.filter((c: { image_path: string | null }) => c.image_path !== null).length, NEW_LOGOS_PER_ANSWER);
   });

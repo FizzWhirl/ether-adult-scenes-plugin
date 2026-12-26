@@ -9,7 +9,7 @@
 //   ThePornDB's, when a token is saved. No key for either source, a rejected one (named) or no
 //   answer from StashDB is the whole message: nothing else can be checked.
 // - **Left-out Tag and Studio names** the install's sources do not know (StashDB's, ThePornDB's,
-//   or with both keys those neither knows; `scopeNamesNote`) are named and fail Test, since an
+//   or with both keys those neither knows; `leftOutNamesNote`) are named and fail Test, since an
 //   unknown name leaves nothing out.
 // - **The ThePornDB token**, when one is saved: accepted or not is said either way, and a token
 //   ThePornDB rejects or could not check fails Test. Nothing is said when only its pace is taken.
@@ -24,19 +24,18 @@
 
 import { readState } from "../catalogue/state.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
-import { scopeNamesNote } from "../catalogue/filters.ts";
+import { leftOutNamesNote } from "../catalogue/filters.ts";
 import { parseAddonJson, PROVIDERS, providerOn, type HintProvider } from "../hints/providers.ts";
 import { HINT_TIMEOUT_MS } from "../hints/tpb.ts";
 import type { Host } from "../host.ts";
 import { fetchAll } from "../http-many.ts";
 import { scanStateForPage } from "../local/scan.ts";
-import { readCounts } from "../stash/counts.ts";
 import { StashDBError } from "../stashdb/client.ts";
 import { kvUsage } from "../storage.ts";
 import { attentionFacts, attentionReasons, besideChecklist, readUnread } from "./attention.ts";
 import { readWorkFacts } from "../work/job.ts";
-import { availableAndSynced, buildingNow } from "./page.ts";
-import { countsForPage } from "../theporndb/catalogue-counts.ts";
+import { availableAndSynced, importingNow } from "./page.ts";
+import { heldInEther, readHeldCounts } from "../catalogue/held-counts.ts";
 import { indexersListed, noteFinished, noteKeyAnswer, nothingYet, readSetup, setupProgress, setupVerdict, sourceConnected } from "./setup.ts";
 import { readThePornDBSync, thePornDBSyncFailure } from "../theporndb/sync.ts";
 import { thePornDBTestNote } from "../theporndb/key.ts";
@@ -44,7 +43,6 @@ import { windowProgress } from "../theporndb/widening.ts";
 import { newScenesStopped, stashDbStopped } from "./stopped-sync.ts";
 import { stashdbOn } from "../catalogue/integration.ts";
 import { plainCaught } from "../plain-failure.ts";
-import { readStashDbScope, stashDbScopeMissing } from "../catalogue/scope.ts";
 
 /**
  * The Integrations card's Test connection (`TEST_ROUTE`, POSTed with no body): StashDB asked with
@@ -100,25 +98,24 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
   // ThePornDB's token is asked before the record is read: its answer is noted there (`thePornDBFor`).
   const tpdb = await thePornDBTestNote(host);
 
-  const [state, record, usage, scan, counts, work, thePornDBSync, thePornDBFailure, scopeMissing, stashDbOn] = await Promise.all([
+  const [state, record, usage, scan, counts, work, thePornDBSync, thePornDBFailure, stashDbOn] = await Promise.all([
     key || tpdb ? readState(host) : null,
     readSetup(host.kv),
     kvUsage(host.kv),
     scanStateForPage(host),
-    readCounts(host, ["availability"]).catch(() => null),
+    readHeldCounts(host),
     readWorkFacts(host),
     readThePornDBSync(host).catch(() => null),
     thePornDBSyncFailure(host).catch(() => null),
-    key ? stashDbScopeMissing(host).catch(() => null) : null,
     stashdbOn(host).catch(() => true),
   ]);
   const saved = { keySaved: key !== null, thePornDBKeySaved: tpdb !== null };
   // Only with ThePornDB alone does a step or the verdict go by its days.
   const newDays = !key && tpdb ? await windowProgress(host, now).catch(() => ({})) : {};
-  const setupFacts = { ...saved, record, building: state ? buildingNow(state) : null, scopeMissing, scope: await readStashDbScope(host), ...newDays, stopped: key ? stashDbStopped(state) : newScenesStopped(work, record), ...(await indexersListed(host, record)) };
+  const setupFacts = { ...saved, record, importing: state ? importingNow(state) : null, ...newDays, stopped: key ? stashDbStopped(state) : newScenesStopped(work, record), ...(await indexersListed(host, record)) };
   const progress = setupProgress(setupFacts);
   await noteFinished(host, record, progress, now);
-  const facts = attentionFacts({ unread: await readUnread(host), ...saved, record, state, thePornDBFailure, usage, scan, work, now, scopeMissing, stashDbOn });
+  const facts = attentionFacts({ unread: await readUnread(host), ...saved, record, state, thePornDBFailure, usage, scan, work, now, stashDbOn });
   const reasons = besideChecklist(attentionReasons(facts), progress.finished);
   const problem = reasons[0];
   // ThePornDB's sentence, unless step 1 or a reason says its rejection already.
@@ -130,15 +127,13 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
     return { ok: false, message: tpdbNote ? `${message} ${tpdbNote.text}` : message };
   }
 
-  // As the Status page: Ether's count now, and where no sync of StashDB's stands, ThePornDB's count of those Available.
-  const held = await countsForPage(host, { filled: true, alone: tpdb !== null && (key === null || state?.scenesInEther === undefined) });
-  const { share, synced } = availableAndSynced(state, counts, now, thePornDBSync?.lastFinished, held);
+  const { share, synced } = availableAndSynced(state, counts, await heldInEther(host).catch(() => undefined), now, thePornDBSync?.lastFinished);
   const parts = [setupVerdict(progress, { problem: problem?.text, available: share, synced, empty: nothingYet(setupFacts) })];
   let ok = problem?.tone !== "negative";
   // Storage nearly full is said whatever else is: it explains Releases going missing.
   const storage = reasons.find((r) => r.key === "storage-full");
   if (storage && storage !== problem) parts.push(storage.text);
-  const names = await scopeNamesNote(host).catch(() => null);
+  const names = await leftOutNamesNote(host).catch(() => null);
   if (names) {
     parts.push(names);
     ok = false;

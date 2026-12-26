@@ -3,11 +3,15 @@
 // stops where the run has nothing to step for a while: no task wanted, or each wanted one held
 // back past `WAIT_LIMIT_MS` (a failed step's pause).
 
+import { KEPT_FOR_OTHERS } from "../catalogue/index-task.ts";
 import { INDEX_STATE_KEY, type IndexState } from "../catalogue/index-state.ts";
-import type { Host } from "../host.ts";
+import { indexHeld } from "../catalogue/index-writes.ts";
+import type { Host, KindItemInput } from "../host.ts";
 import { THEPORNDB_INDEX_KEY, type ThePornDBIndex } from "../theporndb/index-state.ts";
+import type { MemoryHost } from "./memory-host.ts";
 import { WAIT_LIMIT_MS } from "../work/chooser.ts";
 import { readWorkState } from "../work/job.ts";
+import { sceneOrdersTask } from "../stash/scene-orders.ts";
 
 /** Nothing to step within `WAIT_LIMIT_MS`: the job's run only waits for a task to fall due. */
 export async function workIdle(host: Host, now = Date.now()): Promise<boolean> {
@@ -22,8 +26,26 @@ export async function indexFilled(host: Host, now = Date.now()): Promise<void> {
   await thePornDBIndexFilled(host);
 }
 
+/** These items are in the Scene index as held in Ether, for a test that puts its Scenes there itself; both sources' walks are finished, so none is asked beside a list. */
+export async function indexItems(host: Host, items: KindItemInput[]): Promise<void> {
+  await indexHeld(host, items);
+  await indexFilled(host);
+}
+
+/** The Studios, Performers and Tags put in order of their Scenes, as Background work keeps them (`stash/scene-orders.ts`): the names searched for a near miss among them. */
+export async function ordersMade(host: Host, now = Date.now()): Promise<void> {
+  while ((await sceneOrdersTask.wanted(host, now)) !== null) await sceneOrdersTask.step(host, now, Date.now);
+}
+
 /** ThePornDB's part of the Scene index walked, its changes due in ten years: the other tasks have ThePornDB's turns to themselves. */
 export async function thePornDBIndexFilled(host: Pick<Host, "kv">): Promise<void> {
   const state: ThePornDBIndex = { v: 1, walked: true, read: 0, platforms: {}, changedFrom: Date.now() + 10 * 365 * 86_400_000 };
   await host.kv.put(THEPORNDB_INDEX_KEY, JSON.stringify(state));
+}
+
+/** The Scene index not walked yet, and no room for a walk to go on: lists ask the sources beside it, and Background work has the other tasks alone. */
+export async function walksStandStill(host: MemoryHost): Promise<void> {
+  host.durableQuotaBytes = KEPT_FOR_OTHERS;
+  await host.kv.delete(INDEX_STATE_KEY);
+  await host.kv.delete(THEPORNDB_INDEX_KEY);
 }

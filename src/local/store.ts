@@ -262,7 +262,7 @@ export class LocalFileStore {
   /**
    * Whether the Scene has a Local file or a Missing one still waiting, no file record read for a
    * Scene that has neither: the removal task's question for each Scene it reads (a Scene
-   * with a Local file is Touched, `scope/touched.ts`).
+   * with a Local file is Touched, `rolling-window/touched.ts`).
    */
   async holdsAnyFor(sceneId: string): Promise<boolean> {
     return (await this.scenesWithFiles([sceneId])).size > 0 || (await this.scenesWithMissing([sceneId])).size > 0;

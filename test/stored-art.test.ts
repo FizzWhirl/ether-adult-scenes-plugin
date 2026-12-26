@@ -31,7 +31,6 @@ function setup(files: Record<string, FakeFile>) {
   host.origin = ORIGIN;
   const h = host as unknown as Record<string, unknown>;
   h.settings = { get: () => ({}) };
-  (host.kinds as { browse?: unknown }).browse = (kind: string, q: never) => etherBrowse(host.storedItems("scene")).browse(kind, q);
   return { host, files, db: new FakeStashDB() };
 }
 type Ctx = ReturnType<typeof setup>;

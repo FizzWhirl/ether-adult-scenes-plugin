@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
-import { catalogueStep, type JobStep } from "../src/catalogue/job.ts";
+import { askForImport, catalogueStep, type JobStep } from "../src/catalogue/job.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import type { Host, KindItemInput } from "../src/host.ts";
@@ -92,6 +92,7 @@ async function runCatalogue(host: Host, db: FakeStashDB, clock: { t: number }): 
 async function importThenSync(host: Host, fresh: (at: number) => StashScene[], before?: (db: FakeStashDB) => Promise<void> | void) {
   const db = fakeWith(3);
   const clock = { t: T0 };
+  await askForImport(host);
   await runCatalogue(host, db, clock);
   const at = clock.t + 10 * MIN;
   db.scenes.push(...fresh(at));

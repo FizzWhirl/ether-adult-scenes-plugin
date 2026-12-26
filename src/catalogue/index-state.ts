@@ -70,28 +70,28 @@ export async function noteIndexFollowed(host: Host, from: string, startedAt: str
 }
 
 /**
- * Whether lists may be answered from the Scene index: every Scene held is in it, and all of StashDB,
- * what changed there during the walk too. Once so it stays so, through an outage or a key removed.
- * Without StashDB (no key saved, or its card off, and never walked) what is held is enough. One
- * storage read once it is so; false when storage fails.
+ * Whether StashDB may have Scenes the index lacks, and can be asked for them: its key saved, its card on, and its
+ * walk not finished, or what changed meanwhile not brought in (`StashDbWalk.caughtUp`). Once it has caught up it stays so,
+ * through an outage or a key removed. A storage failure throws.
  */
-export async function indexAnswersLists(host: Host): Promise<boolean> {
-  try {
-    const { held, stashdb } = await readIndexState(host);
-    if (held !== "in") return false;
-    if (stashdb) return stashdb.caughtUp === true;
-    return (await readApiKey(host)) === null || !(await stashdbOn(host));
-  } catch {
-    return false;
-  }
+export async function stashDbToAsk(host: Host): Promise<boolean> {
+  const { stashdb } = await readIndexState(host);
+  return !stashdb?.caughtUp && (await readApiKey(host)) !== null && (await stashdbOn(host));
 }
 
-/** How far the index is, for the Status page: one line, and whether it stands still. Null while StashDB is not to be walked (`walks`: its key saved, its card on) and never was. */
-export async function indexProgress(host: Host, walks: boolean): Promise<{ text: string; stands: boolean } | null> {
+/** How far a source's part of the index is, for the Status page: one line, whether it stands still, and whether more comes in now. */
+export interface IndexProgress {
+  text: string;
+  stands: boolean;
+  grows: boolean;
+}
+
+/** How far StashDB's is. Null while StashDB is not to be walked (`walks`: its key saved, its card on) and never was. */
+export async function indexProgress(host: Host, walks: boolean): Promise<IndexProgress | null> {
   const { held, stashdb, waits } = await readIndexState(host);
-  if (!stashdb) return walks ? { text: waits ? `StashDB: not started. ${waits}` : held === "in" ? "StashDB: starts soon" : "Taking in the Scenes in Ether first", stands: waits !== undefined } : null;
+  if (!stashdb) return walks ? { text: waits ? `StashDB: not started. ${waits}` : held === "in" ? "StashDB: starts soon" : "Taking in the Scenes in Ether first", stands: waits !== undefined, grows: waits === undefined } : null;
   const { cursor, walked, total, caughtUp } = stashdb;
-  if (cursor === null) return { text: caughtUp ? `All ${n(total ?? walked)} StashDB Scenes` : `All ${n(total ?? walked)} StashDB Scenes, but for changes the next sync brings in`, stands: false };
+  if (cursor === null) return { text: caughtUp ? `All ${n(total ?? walked)} StashDB Scenes` : `All ${n(total ?? walked)} StashDB Scenes, but for changes the next sync brings in`, stands: false, grows: false };
   const left = total === null ? "" : ` of ${n(total)} Scenes, ${n(Math.max(0, total - walked))} to go`;
-  return { text: `StashDB: ${n(walked)}${left}${waits ? `. ${waits}` : ""}`, stands: waits !== undefined };
+  return { text: `StashDB: ${n(walked)}${left}${waits ? `. ${waits}` : ""}`, stands: waits !== undefined, grows: waits === undefined };
 }

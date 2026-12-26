@@ -20,8 +20,8 @@ export const isHiddenFromLists = (item: { fields?: Record<string, unknown> }): b
 /**
  * The item kept, with its id and Ether's state of it, but hidden from every list: `hidden` for
  * Ether's own library (v0.4.2), and for StashFlow's lists, which Ether still hands it to, not
- * Available and `localFile` "no", which the adapter leaves out of every list while hiding is on
- * (`sceneQuery`'s `hideMissing`, `hidden.ts`).
+ * Available and `localFile` "no", which every list leaves out
+ * (`stash/rows-listed.ts`).
  */
 export function hiddenFromLists(item: KindItemInput): KindItemInput {
   return { ...item, hidden: true, fields: { ...(item.fields ?? {}), availability: "no", [LOCAL_FILE_FIELD]: "no" } };

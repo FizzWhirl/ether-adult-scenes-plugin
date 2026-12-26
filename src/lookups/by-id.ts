@@ -13,13 +13,12 @@
 
 import { readFilters } from "../catalogue/filters.ts";
 import { stashdbOn } from "../catalogue/integration.ts";
-import { withoutScopeDate } from "../catalogue/keep-stashdb.ts";
 import { maybeStored } from "../catalogue/index-held.ts";
 import { sourceOfId, thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import { writeScenes } from "../catalogue/write-scenes.ts";
 import type { Host } from "../host.ts";
 import { askTogether, inGroups, takingAlong } from "../http-many.ts";
-import { noteLookedUp } from "../scope/seen.ts";
+import { noteLookedUp } from "../rolling-window/seen.ts";
 import { noteNamesOf } from "../stash/known-names.ts";
 import { SCENES_BY_ID, type StashDB, type StashScene } from "../stashdb/client.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
@@ -101,7 +100,7 @@ export async function keepFetched(host: Host, scenes: StashScene[], now: number)
   const merged = given.length > 0 ? await mergedInto(host.kv, given.map((s) => s.id)) : new Map<string, string>();
   const theirs = given.filter((s) => !merged.has(s.id.toLowerCase()));
   const written = await writeScenes(host, [...ours, ...(await withKnownPairs(host, await withKnownStashDbTags(host, theirs)))], {
-    filters: withoutScopeDate(await readFilters(host)),
+    filters: await readFilters(host),
     stored: await maybeStored(host, scenes.map((s) => s.id)),
   });
   const ids = new Set(written.map((i) => i.id));

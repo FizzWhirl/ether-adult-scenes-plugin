@@ -48,6 +48,8 @@ export interface IndexAsk {
    * Absent: every row of every source.
    */
   sources?: Partial<Record<IndexSource, KindBrowseQuery[]>>;
+  /** Sources of which only the Scenes held in Ether are listed, as the others cannot be fetched: such a StashDB Scene hides no twin of it either. */
+  heldOnly?: IndexSource[];
   /** The genders the Performers screens list (`CatalogueFilters.list`), for `featured`, `ages` and the looks; empty or absent: every Performer. */
   listed?: CatalogueFilters["list"];
 }

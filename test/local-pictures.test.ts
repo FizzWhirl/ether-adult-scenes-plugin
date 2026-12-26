@@ -5,7 +5,6 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { localScanStep } from "../src/local/scan.ts";
 import { resolve } from "../src/playback/resolve.ts";
 import { answer } from "../src/stash/graphql.ts";
@@ -13,8 +12,7 @@ import { stashRoute } from "../src/stash/routes.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { fault, type FakeFile } from "../src/testing/fake-folders.ts";
 import { FakeStashDB, T0 } from "../src/testing/fake-stashdb.ts";
-import { facetFilter, MemoryHost } from "../src/testing/memory-host.ts";
-import { restartInstanceForTest } from "../src/instance-memory.ts";
+import { MemoryHost } from "../src/testing/memory-host.ts";
 
 const ROOT = "/Volumes/media/own";
 const MD5 = "9e107d9d372bb6826bd81d3542a419d6";
@@ -23,23 +21,10 @@ const LOCAL = `local-${MD5}`;
 const video = (height = 720, md5 = MD5): FakeFile => ({ size: 700_000_000, mtime: 1_732_000_000, md5, video: { durationSec: 1260, width: (height * 16) / 9, height } });
 const jpeg = (): FakeFile => ({ size: 80_000, mtime: 1_732_000_000 });
 
-const values = (item: KindItemInput, field: string): string[] => {
-  const v = (item.fields ?? {})[field];
-  const list = Array.isArray(v) ? v : v === undefined ? [] : [v];
-  return list.map(String);
-};
-
 function setup(files: Record<string, FakeFile>) {
   const host = new MemoryHost({ folders: { [ROOT]: files } });
   const h = host as unknown as Record<string, unknown>;
   h.settings = { get: () => ({}) };
-  h.kinds = {
-    ...host.kinds,
-    browse: (_kind: string, q: KindBrowseQuery) => {
-      const list = host.storedItems("scene").filter(facetFilter(q, values));
-      return { items: list.slice(0, q.limit ?? 200), total: list.length };
-    },
-  };
   h.frontend = { streamURL: (ref: string) => ({ url: `/stash/.ether-media/ticket-for-${ref.split(":").at(-1)}` }) };
   return { host, db: new FakeStashDB() };
 }

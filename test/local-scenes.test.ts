@@ -12,7 +12,8 @@ import { catalogueStep } from "../src/catalogue/job.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { localScanStep } from "../src/local/scan.ts";
-import { countLibrary } from "../src/stash/counts.ts";
+import { etherBrowse } from "../src/testing/ether-browse.ts";
+import { indexItems } from "../src/testing/work.ts";
 import { resolve } from "../src/playback/resolve.ts";
 import { UNMATCHED_GROUP } from "../src/stash/groups.ts";
 import { answer } from "../src/stash/graphql.ts";
@@ -20,7 +21,7 @@ import { stashRoute } from "../src/stash/routes.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import type { FakeFile } from "../src/testing/fake-folders.ts";
 import { FakeStashDB, T0 } from "../src/testing/fake-stashdb.ts";
-import { facetFilter, MemoryHost } from "../src/testing/memory-host.ts";
+import { MemoryHost } from "../src/testing/memory-host.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 
 const ROOT = "/Volumes/media/own";
@@ -44,40 +45,25 @@ function catalogueScene(): StashScene {
   return s;
 }
 
-const values = (item: KindItemInput, field: string): string[] => {
-  if (field === "released") return item.released ? [String(item.released)] : [];
-  const v = (item.fields ?? {})[field];
-  const list = Array.isArray(v) ? v : v === undefined ? [] : [v];
-  return list.map((x) => (typeof x === "object" && x !== null ? (x as { name: string }).name : String(x)));
-};
-
 /**
  * A host with one picked folder and a Catalogue Scene, whose `kinds.browse` answers what the plugin
  * upserted, as Ether does for a Viewer: `hidden(viewer, item)` stands for the owner's Rules and
  * the Viewer's library visibility, which Ether applies to every browse.
  */
-function setup(files: Record<string, FakeFile>, hidden: (viewer: string | null, item: KindItemInput) => boolean = () => false) {
+async function setup(files: Record<string, FakeFile>, hidden: (viewer: string | null, item: KindItemInput) => boolean = () => false) {
   const host = new MemoryHost({ folders: { [ROOT]: files } });
   const h = host as unknown as Record<string, unknown>;
   h.settings = { get: () => ({}) };
   let viewer: string | null = null;
   h.kinds = {
     ...host.kinds,
-    browse: (_kind: string, q: KindBrowseQuery) => {
-      let list = host.storedItems("scene").filter(facetFilter(q, values)).filter((i) => !hidden(viewer, i));
-      if (q.query) {
-        const words = q.query.toLowerCase().split(/\s+/).filter(Boolean);
-        list = list.filter((i) => words.every((w) => i.title.toLowerCase().includes(w)));
-      }
-      const start = Number(q.cursor ?? 0);
-      const limit = q.limit ?? 200;
-      return { items: list.slice(start, start + limit), total: list.length, ...(start + limit < list.length ? { nextCursor: String(start + limit) } : {}) };
-    },
+    browse: (kind: string, q: KindBrowseQuery) => Object.assign(etherBrowse(host.storedItems(kind)), { rule: (i: KindItemInput) => !hidden(viewer, i) }).browse(kind, q),
   };
   h.frontend = { streamURL: (ref: string) => ({ url: `/stash/.ether-media/ticket-for-${ref.split(":").at(-1)}` }) };
   const db = new FakeStashDB();
   db.scenes = [catalogueScene()];
-  void host.kinds.upsert("scene", [sceneToItem(db.scenes[0]!, false)]);
+  await host.kinds.upsert("scene", [sceneToItem(db.scenes[0]!, false)]);
+  await indexItems(host, host.storedItems("scene"));
   const asViewer = (v: string | null) => {
     viewer = v;
   };
@@ -90,7 +76,7 @@ async function scan(host: MemoryHost, db: FakeStashDB) {
 }
 
 type Reply = { data?: Record<string, any>; errors?: { message: string }[] };
-function gql(ctx: ReturnType<typeof setup>, op: string, variables: Record<string, unknown> = {}, query?: string, viewer: string | null = "7") {
+function gql(ctx: Awaited<ReturnType<typeof setup>>, op: string, variables: Record<string, unknown> = {}, query?: string, viewer: string | null = "7") {
   ctx.asViewer(viewer);
   return answer(ctx.host, { operationName: op, ...(query ? { query } : {}), variables }, { stashdb: ctx.db, viewer, names: async () => [] }) as Promise<Reply>;
 }
@@ -99,7 +85,7 @@ const ids = (r: Reply) => (r.data!.findScenes.scenes as { id: string }[]).map((s
 
 describe("an unmatched video", () => {
   it("becomes one Local Scene, titled from its file name, with no Studio", async () => {
-    const ctx = setup({ [FILE]: video(1260) });
+    const ctx = await setup({ [FILE]: video(1260) });
     await scan(ctx.host, ctx.db);
     const query = `query FindScene($id: ID) { findScene(id: $id) { id title organized studio { id } stash_ids { stash_id } } }`;
     const r = await gql(ctx, "FindScene", { id: LOCAL }, query);
@@ -111,14 +97,14 @@ describe("an unmatched video", () => {
   });
 
   it("carries its length in whole minutes, for an Owner's Rules, beside the seconds", async () => {
-    const ctx = setup({ [FILE]: video(1259) });
+    const ctx = await setup({ [FILE]: video(1259) });
     await scan(ctx.host, ctx.db);
     const fields = ctx.host.storedItems("scene").find((i) => i.id === LOCAL)!.fields as Record<string, unknown>;
     assert.deepEqual([fields.duration, fields.lengthMinutes], [1259, 20]);
   });
 
   it("is tried again next scan, not made a Local Scene, while StashDB cannot be asked", async () => {
-    const ctx = setup({ [FILE]: video(1260) });
+    const ctx = await setup({ [FILE]: video(1260) });
     for (let i = 0; i < 50; i++) if ((await localScanStep(ctx.host)).done) break; // no API key
     assert.equal(ctx.host.storedItems("scene").some((i) => i.id === LOCAL), false);
     await scan(ctx.host, ctx.db);
@@ -129,7 +115,7 @@ describe("an unmatched video", () => {
 describe("a Local Scene", () => {
   it("keeps its one id when its file is scanned again, and a very short video counts too", async () => {
     const short = `local-${"0".repeat(31)}7`;
-    const ctx = setup({ [FILE]: video(1260), "clip.mkv": video(4, { md5: "0".repeat(31) + "7", size: 900_000 }) });
+    const ctx = await setup({ [FILE]: video(1260), "clip.mkv": video(4, { md5: "0".repeat(31) + "7", size: 900_000 }) });
     await scan(ctx.host, ctx.db);
     ctx.host.fakeFolders.tree[ROOT]![FILE] = video(1260, { mtime: 1_732_100_000 });
     await scan(ctx.host, ctx.db);
@@ -138,7 +124,7 @@ describe("a Local Scene", () => {
   });
 
   it("plays its Local file, and keeps plays, resume, O-count and rating per Viewer", async () => {
-    const ctx = setup({ [FILE]: video(1260) });
+    const ctx = await setup({ [FILE]: video(1260) });
     await scan(ctx.host, ctx.db);
     const stream = await stashRoute(ctx.host, { method: "GET", path: `/scene/${LOCAL}/stream` });
     assert.equal(stream.media?.itemRef, `pk:community.fizzwhirl.adult-scenes:scene:${LOCAL}`);
@@ -158,10 +144,10 @@ describe("a Local Scene", () => {
   });
 
   it("is never searched for among Releases, even when its file is not there", async () => {
-    const ctx = setup({ [FILE]: video(1260) });
+    const ctx = await setup({ [FILE]: video(1260) });
     await scan(ctx.host, ctx.db);
     const item = ctx.host.storedItems("scene").find((i) => i.id === LOCAL)!;
-    const elsewhere = setup({});
+    const elsewhere = await setup({});
     const answered = (await resolve(elsewhere.host, { item })) as { sources?: unknown[]; pending?: boolean };
     assert.equal(answered.pending, undefined, "no Release search for a Scene StashDB does not know");
     assert.deepEqual(answered.sources, []);
@@ -174,7 +160,7 @@ describe("the Unmatched Group", () => {
   const inUnmatched = { groups: { value: [UNMATCHED_GROUP], modifier: "INCLUDES" } };
 
   it("is listed among the Groups, counting every Local Scene", async () => {
-    const ctx = setup(twoFiles());
+    const ctx = await setup(twoFiles());
     await scan(ctx.host, ctx.db);
     const r = await gql(ctx, "FindGroups", { filter: { per_page: 25 } });
     const unmatched = (r.data!.findGroups.groups as { id: string; name: string; scene_count: number }[]).find((g) => g.id === UNMATCHED_GROUP);
@@ -182,19 +168,19 @@ describe("the Unmatched Group", () => {
   });
 
   it("is still listed while Local Scenes exist after the folder is unpicked, and not before any exist", async () => {
-    const groupIds = async (ctx: ReturnType<typeof setup>) => ((await gql(ctx, "FindGroups", { filter: { per_page: 25 } })).data!.findGroups.groups as { id: string }[]).map((g) => g.id);
-    const ctx = setup(twoFiles());
+    const groupIds = async (ctx: Awaited<ReturnType<typeof setup>>) => ((await gql(ctx, "FindGroups", { filter: { per_page: 25 } })).data!.findGroups.groups as { id: string }[]).map((g) => g.id);
+    const ctx = await setup(twoFiles());
     await scan(ctx.host, ctx.db);
     (ctx.host as unknown as Record<string, unknown>).settings = { get: () => ({}) };
     restartInstanceForTest(ctx.host);
     assert.ok((await groupIds(ctx)).includes(UNMATCHED_GROUP));
-    const none = setup({});
+    const none = await setup({});
     (none.host as unknown as Record<string, unknown>).settings = { get: () => ({}) };
     assert.ok(!(await groupIds(none)).includes(UNMATCHED_GROUP));
   });
 
   it("lists every Local Scene and nothing else", async () => {
-    const ctx = setup(twoFiles());
+    const ctx = await setup(twoFiles());
     await scan(ctx.host, ctx.db);
     const r = await gql(ctx, "FindScenes", { filter: { per_page: 25 }, scene_filter: inUnmatched });
     assert.equal(r.errors, undefined);
@@ -208,7 +194,7 @@ describe("the Unmatched Group", () => {
 
   it("counts the Local Scenes a scan made since it was last counted", async () => {
     // Live trial 2026-11-27: counted before the first scan, it showed 0 Scenes for minutes after.
-    const ctx = setup({});
+    const ctx = await setup({});
     await scan(ctx.host, ctx.db);
     const count = async () => ((await gql(ctx, "FindGroups", { filter: { per_page: 25 } })).data!.findGroups.groups as { id: string; scene_count: number }[]).find((g) => g.id === UNMATCHED_GROUP)?.scene_count;
     assert.equal(await count(), 0);
@@ -219,7 +205,7 @@ describe("the Unmatched Group", () => {
 
   it("lists only Local Scenes whatever the query's variables are called, or with its criteria written in", async () => {
     // Live trial 2026-11-27: `$f`/`$s` and written-in arguments listed the whole library.
-    const ctx = setup(twoFiles());
+    const ctx = await setup(twoFiles());
     await scan(ctx.host, ctx.db);
     const renamed = `query FindScenes($f: FindFilterType, $s: SceneFilterType) { findScenes(filter: $f, scene_filter: $s) { count scenes { id } } }`;
     const r = await gql(ctx, "FindScenes", { f: { per_page: 25 }, s: inUnmatched }, renamed);
@@ -233,7 +219,7 @@ describe("the Unmatched Group", () => {
   });
 
   it("narrows by the Viewer's other criteria, as any Group does", async () => {
-    const ctx = setup(twoFiles());
+    const ctx = await setup(twoFiles());
     await scan(ctx.host, ctx.db);
     const r = await gql(ctx, "FindScenes", { filter: { per_page: 25 }, scene_filter: { ...inUnmatched, duration: { value: 60, modifier: "GREATER_THAN" } } });
     assert.deepEqual(ids(r), [LOCAL]);
@@ -243,7 +229,7 @@ describe("the Unmatched Group", () => {
 describe("visibility", () => {
   it("follows the Viewer's library visibility and the owner's Rules, as other Scenes do", async () => {
     // A Rule hiding Local Scenes from Viewer 8 (Ether applies it to every browse).
-    const ctx = setup({ [FILE]: video(1260) }, (viewer, item) => viewer === "8" && (item.fields ?? {}).localScene === "yes");
+    const ctx = await setup({ [FILE]: video(1260) }, (viewer, item) => viewer === "8" && (item.fields ?? {}).localScene === "yes");
     await scan(ctx.host, ctx.db);
     assert.equal((await gql(ctx, "FindScene", { id: LOCAL }, undefined, "7")).data!.findScene?.id, LOCAL);
     assert.equal((await gql(ctx, "FindScene", { id: LOCAL }, undefined, "8")).data!.findScene, null);
@@ -270,7 +256,7 @@ describe("a StashDB Scene with a Local file", () => {
     }) as unknown as StashScene;
 
   it("is marked as having a Local file, not as a Local Scene, and stays so when the catalogue writes it", async () => {
-    const ctx = setup({ [named]: video(1795) });
+    const ctx = await setup({ [named]: video(1795) });
     ctx.db.scenes.push(brazzers());
     await scan(ctx.host, ctx.db);
     const marks = () => {
@@ -299,7 +285,7 @@ describe("Ether's console", () => {
       assert.deepEqual({ ...field(key), label: undefined }, { key, type: "enum", label: undefined, indexed: true, enum: ["yes", "no"] });
       assert.ok(kind.browse.facets.includes(key), `${key} is a console filter`);
     }
-    const ctx = setup({ [FILE]: video(1260) });
+    const ctx = await setup({ [FILE]: video(1260) });
     await scan(ctx.host, ctx.db);
     const items = ctx.host.storedItems("scene");
     const marked = (key: string) => items.filter((i) => (i.fields ?? {})[key] === "yes").map((i) => i.id);
@@ -313,15 +299,15 @@ describe("searching by title", () => {
   // all, so the search listed the whole library.
   const BEACH = "22222222-2222-4222-8222-222222222222";
   async function beachLibrary(files: Record<string, FakeFile>) {
-    const ctx = setup(files);
+    const ctx = await setup(files);
     const shore = { ...FakeStashDB.scene(3, T0), id: BEACH, title: "Sunny Shore", tags: [{ id: "t-beach", name: "Beach" }] } as unknown as StashScene;
     ctx.db.scenes.push(shore);
     const items = ctx.db.scenes.map((s) => sceneToItem(s, false));
     await ctx.host.kinds.upsert("scene", items);
-    await countLibrary(ctx.host, items);
+    await indexItems(ctx.host, items);
     return ctx;
   }
-  const search = async (ctx: ReturnType<typeof setup>, q: string) => {
+  const search = async (ctx: Awaited<ReturnType<typeof setup>>, q: string) => {
     const r = await gql(ctx, "FindScenes", { filter: { q, per_page: 25 } });
     assert.equal(r.errors, undefined);
     return { count: r.data!.findScenes.count as number, ids: ids(r) };
@@ -355,7 +341,7 @@ describe("a Local Scene's counts (#141)", () => {
 describe("Local Scenes written in an older shape (#148)", () => {
   it("are written again once at a scan's end, so they gain what the plugin writes now", async () => {
     const { LOCAL_SCENE_SHAPE, LOCAL_SCENE_SHAPE_KEY } = await import("../src/local/scan.ts");
-    const ctx = setup({ [FILE]: video(60) });
+    const ctx = await setup({ [FILE]: video(60) });
     await scan(ctx.host, ctx.db);
     assert.equal(await ctx.host.kv.get(LOCAL_SCENE_SHAPE_KEY), String(LOCAL_SCENE_SHAPE), "a first scan wrote them in this shape");
     const stored = () => ctx.host.storedItems("scene").find((i) => i.id === LOCAL)!;

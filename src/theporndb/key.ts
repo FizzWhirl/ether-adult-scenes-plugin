@@ -10,10 +10,10 @@
 // Background work hears as well as what Test asks.
 
 import { plainCaught } from "../plain-failure.ts";
-import { duration } from "../catalogue/build-timing.ts";
 import { THEPORNDB_KEY_PLACE } from "../catalogue/integration.ts";
-import { readSettings } from "../catalogue/scope.ts";
+import { readSettings } from "../catalogue/settings.ts";
 import type { Host } from "../host.ts";
+import { span } from "../numbers.ts";
 import { readSecret } from "../secret.ts";
 import { noteKeyAnswer } from "../status/setup.ts";
 import { createThePornDB, MOST_BORROWED_MS, ThePornDBError, type ThePornDB } from "./client.ts";
@@ -67,7 +67,7 @@ export async function checkThePornDBKey(host: Host): Promise<{ answer: ThePornDB
     if (waiting) {
       const refusing = caught instanceof ThePornDBError && caught.failure === "cooling_down";
       const what = refusing ? "ThePornDB refused too many requests" : "ThePornDB is busy with the plugin's other requests";
-      return { answer: "not checked", ...(refusing ? {} : { busy: true as const }), why: `${what}. The token was not checked; try again in ${duration(Math.max(1000, waiting.retryInMs))}.` };
+      return { answer: "not checked", ...(refusing ? {} : { busy: true as const }), why: `${what}. The token was not checked; try again in ${span(waiting.retryInMs)}.` };
     }
     return { answer: "not checked", why: `${plainCaught(host, "ThePornDB's Test connection", caught).words}, so the token was not checked. Try again in a few minutes.` };
   }

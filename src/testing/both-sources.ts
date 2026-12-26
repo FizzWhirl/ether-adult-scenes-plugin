@@ -11,9 +11,8 @@ import type { StashScene } from "../stashdb/client.ts";
 import { API_KEY_SECRET } from "../stashdb/key.ts";
 import type { TpdbPerformer, TpdbScene, TpdbSite } from "../theporndb/client.ts";
 import { THEPORNDB_KEY_SECRET } from "../theporndb/key.ts";
-import { etherBrowse } from "./ether-browse.ts";
 import { FakeStashDB, stashdbFetch } from "./fake-stashdb.ts";
-import { FakeThePornDB, tpdbScene, tpdbUuid } from "./fake-theporndb.ts";
+import { FakeThePornDB, tpdbScene, tpdbUuid, isThePornDB } from "./fake-theporndb.ts";
 import { httpOf, MemoryHost } from "./memory-host.ts";
 import { REAL_COSTS } from "./real-costs.ts";
 
@@ -45,9 +44,8 @@ export function both(word: string, i: number, studio: number, date: string): Bot
 }
 
 /**
- * Both keys and nothing kept yet, StashDB's Scope the Recent days alone, so a search asks StashDB
- * first. ThePornDB has every one of `scenes`; StashDB every fifth, whose title its own search does
- * not find, and `more` besides.
+ * Both keys and nothing kept yet, neither source's walk begun, so a search asks both.
+ * ThePornDB has every one of `scenes`; StashDB every fifth, whose title its own search does not find, and `more` besides.
  */
 export function bothSources(scenes: Both[], more: StashScene[] = []) {
   const tpdb = new FakeThePornDB(() => Date.now());
@@ -61,8 +59,7 @@ export function bothSources(scenes: Both[], more: StashScene[] = []) {
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
   h.secrets.set(API_KEY_SECRET, "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, stashdbScope: "recent", recentDays: 0, theporndbRecentDays: 0 }) };
-  (h.kinds as { browse?: unknown }).browse = (kind: string, q: never) => etherBrowse(h.storedItems(KIND)).browse(kind, q);
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, theporndbRecentDays: 0 }) };
   const wire = stashdbFetch(db);
   const w = {
     h, tpdb, db,
@@ -87,7 +84,7 @@ export function bothSources(scenes: Both[], more: StashScene[] = []) {
     /** The Scenes written, in order. */
     written: [] as string[],
   };
-  const ofStashDB = (r: HostFetchRequest) => !r.url.startsWith("https://api.theporndb.net/");
+  const ofStashDB = (r: HostFetchRequest) => !isThePornDB(r.url);
   /** A round's requests, answered once its time has passed; one whose own time ends first fails then. */
   const round = (rs: HostFetchRequest[]) => {
     const hangs = (r: HostFetchRequest) => (w.hangs !== "" && r.body?.includes(`query ${w.hangs}(`)) || Object.entries(w.hangsOver).some(([query, most]) => r.body?.includes(`query ${query}(`) && Object.keys((JSON.parse(r.body) as { variables: object }).variables).length > most);

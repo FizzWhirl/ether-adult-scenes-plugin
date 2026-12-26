@@ -1,11 +1,6 @@
 // Ether's browse, modelled on one item (#159): the one place that says whether an item is in a
-// browse's list, as Ether's `pluginitems/browse.go` decides it. Ether stays the authority (ADR
-// 0003); this is for the lists the plugin walks itself (`paging.ts`), the saved-filter check of
-// newly written Scenes (`scene-finder.ts`) and the memory host's fake browse.
-//
-// A query reaches Ether in its own shape (`forEther`); the plugin's own lists match the query in
-// that shape too (`etherShape`), but without `rangesAsExclusions`, which is for Ether's speed only
-// and writes open ranges a match does not read.
+// browse's list, as Ether's `pluginitems/browse.go` decides it. For the saved-filter check of
+// newly written Scenes (`scene-finder.ts`), and the shape the Scene index is asked in (`index/match.ts`).
 //
 // The rules: `facets` needs any listed value per field, `allFacets` every one, `excludeFacets`
 // none; each `anyGroups` entry one more any-of (one field's, or `{any: [...]}` across fields);
@@ -14,14 +9,14 @@
 // ignored, as is a group with no values.
 
 import type { BrowseFacetAlt, EtherBrowseQuery, KindBrowseQuery, KindItemInput } from "../host.ts";
-import { rangesAsExclusions, writeAges } from "./age-query.ts";
+import { writeAges } from "./age-query.ts";
 import { holds } from "./number-range.ts";
 
 /** What a test reads of an item: its title, columns and fields. */
 export type BrowseItem = Pick<KindItemInput, "title" | "released" | "year" | "fields">;
 
 /** An item's values for a field, as Ether indexes them: a people field by name, `released` and `year` from the item. */
-export function itemValues(item: BrowseItem, field: string): string[] {
+function itemValues(item: BrowseItem, field: string): string[] {
   if (field === "released") return item.released !== undefined ? [String(item.released)] : [];
   if (field === "year") return item.year !== undefined ? [String(item.year)] : [];
   const v = (item.fields ?? {})[field];
@@ -39,15 +34,6 @@ export function etherShape(asked: KindBrowseQuery): EtherBrowseQuery {
     if (any.length > 0) groups.push({ any });
   }
   return groups.length > 0 ? { ...rest, anyGroups: groups } : rest;
-}
-
-/**
- * The query as Ether takes it: `etherShape`, and beside an age no field's number range stays in
- * `facets` (`rangesAsExclusions`): every browse of the plugin's goes through here, whatever put the
- * age or the range there.
- */
-export function forEther(asked: KindBrowseQuery): EtherBrowseQuery {
-  return etherShape(rangesAsExclusions(asked));
 }
 
 /** The people fields: Ether finds a person by name whatever its case and spacing (`PluginPersonID`, `internal/core/ratingkey.go`, v0.4.2-beta.10). */
@@ -88,14 +74,6 @@ export function facetTest<I extends BrowseItem>(q: EtherBrowseQuery, values: (it
 /** The plugin's query's facets as a test on one item, as the plugin asked it (`etherShape`). */
 export function matcher(asked: KindBrowseQuery): (item: BrowseItem) => boolean {
   return facetTest(etherShape(asked));
-}
-
-/** How many facet values Ether counts in a query, as it is sent. */
-export function valuesSent(query: KindBrowseQuery): number {
-  const q = forEther(query);
-  const maps = [q.facets, q.allFacets, q.excludeFacets].flatMap((m) => Object.values(m ?? {}));
-  const groups = (q.anyGroups ?? []).flatMap((g) => ("any" in g ? g.any : [g]).map((alt) => alt.values));
-  return [...maps, ...groups].reduce((n, v) => n + v.length, 0);
 }
 
 /** Lower case as Go's `strings.ToLower`: letter by letter, so "İ" is one letter and "Σ" has one form. */

@@ -12,7 +12,7 @@ import { ALL, both, countBits, isList, NONE, setBits, union, wordsFor, type Coun
 import { tagWords, type TagWords } from "./tag-words.ts";
 import type { SoughtWord } from "../stash/browse-match.ts";
 import type { IndexSource } from "./scene-index.ts";
-import { TWIN, type Term } from "./terms.ts";
+import { TWIN, TWIN_HELD, type Term } from "./terms.ts";
 
 /** A part as the list of parts names it. */
 export interface PartEntry {
@@ -141,9 +141,10 @@ export class IndexState {
     return gone !== null && ((gone.bits[row >>> 5]! >>> (row & 31)) & 1) === 1;
   }
   private readonly offs: Rows[] = [];
-  /** The rows of a part no list has: those gone, and those listed as their StashDB twin. */
-  unlisted(i: number): Rows {
-    return (this.offs[i] ??= union([this.gone(i)?.bits ?? NONE, this.term(i, TWIN)], this.entries[i]!.n));
+  private readonly offsHeld: Rows[] = [];
+  /** The rows of a part no list has: those gone, and those listed as their StashDB twin; `stashDbHeldOnly`: as one held in Ether. */
+  unlisted(i: number, stashDbHeldOnly = false): Rows {
+    return ((stashDbHeldOnly ? this.offsHeld : this.offs)[i] ??= union([this.gone(i)?.bits ?? NONE, this.term(i, stashDbHeldOnly ? TWIN_HELD : TWIN)], this.entries[i]!.n));
   }
   /** The marks later parts gave a part's rows; null when none has any. */
   marked(i: number): Marked | null {
@@ -175,7 +176,7 @@ export class IndexState {
 
   /** Names what the later parts say of a part's rows: while it is the same, so is every answer the part gives. */
   said(i: number): string {
-    return `${this.gone(i)?.by.length ?? 0}/${this.marked(i)?.key ?? ""}`;
+    return `${(this.gone(i)?.by ?? []).map((e) => e.p).join(".")}/${this.marked(i)?.key ?? ""}`;
   }
   private readonly shows: Counted[] = [];
   /** The rows of a part that a list with no filter has. */

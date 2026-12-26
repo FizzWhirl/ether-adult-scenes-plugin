@@ -3,7 +3,7 @@
     {
       "id": "stashdb",
       "title": "StashDB",
-      "description": "Which StashDB Scenes are imported ahead: those in the Scope you choose, none while it is not chosen.",
+      "description": "Lists show all of StashDB. The newest days' Scenes are also imported into Ether.",
       "fields": [
         {
           "key": "stashdbNotConnected",
@@ -14,43 +14,6 @@
           "visibleWhen": { "key": "stashdbApiKey", "equals": false }
         },
         {
-          "key": "stashdbScope",
-          "kind": "select",
-          "label": "StashDB's Scope",
-          "description": "Which StashDB Scenes are imported. The whole of StashDB is large: PostgreSQL recommended. A smaller Scope later removes untouched Scenes.",
-          "options": [
-            {
-              "value": "whole",
-              "label": "The whole of StashDB"
-            },
-            {
-              "value": "fromYear",
-              "label": "From a year on"
-            },
-            {
-              "value": "recent",
-              "label": "Last N days"
-            }
-          ],
-          "default": null,
-          "visibleWhen": {
-            "key": "stashdbApiKey",
-            "equals": true
-          }
-        },
-        {
-          "key": "importFromYear",
-          "kind": "number",
-          "label": "Released from (year)",
-          "description": "StashDB Scenes from this year on are imported ahead; older ones are looked up when a Viewer reaches them.",
-          "max": 2100,
-          "default": 2020,
-          "visibleWhen": {
-            "key": "stashdbScope",
-            "equals": "fromYear"
-          }
-        },
-        {
           "key": "recentDays",
           "kind": "number",
           "label": "StashDB's days to import",
@@ -59,17 +22,17 @@
           "description": "StashDB imports Scenes from that many recent days, then each new day. 0: none.",
           "default": 30,
           "visibleWhen": {
-            "key": "stashdbScope",
-            "equals": "recent"
+            "key": "stashdbApiKey",
+            "equals": true
           }
         },
         {
           "key": "stashdbStartImport",
           "kind": "readonly",
           "label": "Start StashDB's import",
-          "description": "The first import starts when you press Build the Catalogue in the plugin's setup, on its Overview tab.",
+          "description": "The import starts when you press Start importing in the plugin's setup, on its Overview tab.",
           "default": "In setup",
-          "visibleWhen": { "key": "stashdbScope", "in": ["whole", "fromYear", "recent"] }
+          "visibleWhen": { "key": "stashdbApiKey", "equals": true }
         },
         {
           "key": "stashdbApiKey",
@@ -371,7 +334,7 @@
           "label": "Keep untouched Scenes for (days)",
           "min": 1,
           "max": 365,
-          "description": "Scenes outside either source's Scope leave after this many days unless played, rated or starred. Stars, ratings and playlists in Ether's own apps are not seen.",
+          "description": "Scenes older than the days to import leave after this many days unless played, rated or starred. Stars and ratings in Ether's own apps are not seen.",
           "default": 30
         }
       ]

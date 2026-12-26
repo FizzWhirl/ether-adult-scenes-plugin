@@ -15,9 +15,9 @@ import { handle } from "../src/plugin.ts";
 import { feedStep, readFeedState } from "../src/playback/feed.ts";
 import type { Candidate } from "../src/playback/search.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
-import { dayOf, lookedUpOn } from "../src/scope/seen.ts";
+import { dayOf, lookedUpOn } from "../src/rolling-window/seen.ts";
 import { statusPage } from "../src/status/page.ts";
-import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { FakeThePornDB, tpdbScene, tpdbUuid, isThePornDB } from "../src/testing/fake-theporndb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { workIdle } from "../src/testing/work.ts";
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
@@ -85,7 +85,7 @@ function install(settings: Record<string, unknown> = {}, hintPages: Record<strin
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
   (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 0, ...settings }) };
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => {
-    if (request.url.startsWith("https://api.theporndb.net/")) return tpdb.fetch(request);
+    if (isThePornDB(request.url)) return tpdb.fetch(request);
     const body = hintPages[request.url];
     return { status: body === undefined ? 404 : 200, headers: {}, body: body ?? "" };
   });

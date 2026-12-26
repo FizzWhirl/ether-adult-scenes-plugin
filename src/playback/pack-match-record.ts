@@ -92,7 +92,6 @@ export async function notePendingMatch(host: Pick<Host, "kv">, packKey: string, 
  */
 export async function dropPendingOf(host: Pick<Host, "kv">, favourite: string): Promise<void> {
   for (const key of await host.kv.list(PENDING_PREFIX)) {
-    const packKey = key.slice(PENDING_PREFIX.length);
     if ((await pendings.read(host.kv, key))?.f === favourite) await host.kv.delete(key);
   }
 }

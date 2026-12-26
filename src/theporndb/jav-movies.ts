@@ -14,7 +14,7 @@
 //   its `external_id` is (`javAmongMovies`); a movie's shop number is no code.
 // - The item's `sceneType` field says which ("JAV", "Movie"; a Scene has none), for the Owner's Rules.
 
-import { readSettings } from "../catalogue/scope.ts";
+import { readSettings } from "../catalogue/settings.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { hasDate } from "../matching/rule-f.ts";
 import { SCENE_TYPE_FIELD } from "../catalogue/item.ts";

@@ -89,7 +89,7 @@
         "statusKeys": "Keys",
         "statusSize": "Size",
         "statusSyncNow": "Sync now",
-        "statusBuild": "Build the Catalogue",
+        "statusImport": "Start importing",
         "statusSetupPanel": "Set up",
         "statusStep": "Step",
         "statusCountNow": "Count Releases now",
@@ -586,7 +586,7 @@
       ],
       "setup": {
         "intro": "Connect StashDB or ThePornDB, choose what to import, then connect StashFlow, Kodi or Vela. Have your StashDB API key or ThePornDB API token ready.",
-        "closing": "That's everything. The Catalogue fills in the background, newest Scenes first. The [Status page](/ether/p/community.fizzwhirl.adult-scenes/status) shows its progress and what needs attention.",
+        "closing": "That's everything. Lists fill in the background, newest Scenes first. The [Status page](/ether/p/community.fizzwhirl.adult-scenes/status) shows its progress and what needs attention.",
         "steps": [
           {
             "key": "stashdb",
@@ -607,10 +607,8 @@
           {
             "key": "import",
             "title": "Choose what to import",
-            "body": "With StashDB, choose its Scope first: a smaller one later removes untouched Scenes. The rest narrow what both sources keep. Press Save and continue to keep a change.",
+            "body": "Choose how many recent days to import into Ether and which Scenes to leave out, then press Save and continue.",
             "fields": [
-              "stashdbScope",
-              "importFromYear",
               "recentDays",
               "theporndbRecentDays",
               "creatorSites",
@@ -636,10 +634,10 @@
           },
           {
             "key": "build",
-            "title": "Build the Catalogue",
-            "body": "It takes minutes for Last N days, hours for the whole of StashDB or for ThePornDB's days. The newest Scenes come first, and it carries on when you close this.",
+            "title": "Import the newest Scenes",
+            "body": "It takes minutes for StashDB's days and hours for ThePornDB's, newest Scenes first, and carries on when you close this.",
             "action": "/ether/action/setup-build",
-            "actionLabel": "Build the Catalogue",
+            "actionLabel": "Start importing",
             "test": "/ether/v1/setup/build",
             "waitFor": true,
             "required": false

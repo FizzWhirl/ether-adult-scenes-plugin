@@ -16,7 +16,7 @@ import { countChanges, noChanges, PART_ROWS, writePart, type Changes } from "./p
 import { INDEX_SOURCES, type IndexSource, type IndexStatus, type IndexView, type KnownScene, type SceneIndex } from "./scene-index.ts";
 import { putValues } from "./put-values.ts";
 import { readPart, type IndexState, type PartEntry } from "./state.ts";
-import { LISTED_ALL_THE_SAME, TWIN, type Term } from "./terms.ts";
+import { HELD, LISTED_ALL_THE_SAME, TWIN, TWIN_HELD, type Term } from "./terms.ts";
 
 export function durableIndex(host: Host): SceneIndex {
   return {
@@ -92,7 +92,8 @@ function setMarks(plan: Plan, i: number, row: number, marks: Term[]): void {
   if (have) have.set(row, marks);
   else plan.marks.set(i, new Map([[row, marks]]));
 }
-const without = (marks: Term[], term: Term): Term[] => marks.filter((t) => t !== term);
+/** A row's marks as it was given them. */
+const given = (marks: Term[]): Term[] => marks.filter((t) => t !== TWIN && t !== TWIN_HELD);
 const sameMarks = (a: Term[], b: Term[]): boolean => a.length === b.length && a.every((t, i) => t === b[i]);
 
 function putting(state: IndexState, source: IndexSource, drafts: Draft[]): Plan {
@@ -105,7 +106,7 @@ function putting(state: IndexState, source: IndexSource, drafts: Draft[]): Plan 
     const walk = rows.map(([i]) => state.entries[i]!.source).find((s) => s !== "held");
     const own = source === "held" ? (walk ?? source) : source;
     const [i, row] = rows[0] ?? [-1, -1];
-    if (rows.length === 1 && state.entries[i]!.source === own && state.parts[i]!.sign(row) === draft.sign && sameMarks(without(state.marksOf(i, row), TWIN), without(draft.marks, TWIN))) return;
+    if (rows.length === 1 && state.entries[i]!.source === own && state.parts[i]!.sign(row) === draft.sign && sameMarks(given(state.marksOf(i, row)), given(draft.marks))) return;
     plan.fresh.push({ source: own, draft });
     for (const [part, r] of rows) addRow(plan.gone, part, r);
   });
@@ -117,24 +118,25 @@ function marking(state: IndexState, marks: Map<string, Record<string, unknown>>)
   const ids = [...marks.keys()];
   state.find(ids, (at, i, row) => {
     const now = markTerms(marks.get(ids[at]!)!);
-    if (!sameMarks(without(state.marksOf(i, row), TWIN), now)) setMarks(plan, i, row, now);
+    if (!sameMarks(given(state.marksOf(i, row)), now)) setMarks(plan, i, row, now);
   });
   return plan;
 }
 
 /**
- * Settle which ThePornDB rows are not listed for a StashDB twin (`twins.ts`): of the rows a change
- * brings, takes or marks, and of those that share a key with them.
+ * Settle which ThePornDB rows are not listed for a StashDB twin (`twins.ts`), and whether that one is held: of the rows
+ * a change brings, takes or marks, and of those that share a key with them.
  */
 function settleTwins(state: IndexState, plan: Plan): void {
   const leaving = new Map([...plan.gone].map(([i, rows]) => [i, new Set(rows)]));
   const isGone = (i: number, row: number) => state.isGone(i, row) || (leaving.get(i)?.has(row) ?? false);
-  /** By key, StashDB's rows that have it: a name for each. */
-  const stash = new Map<number, Set<string>>();
-  const addStash = (key: number, name: string) => {
+  const marksOf = (i: number, row: number) => plan.marks.get(i)?.get(row) ?? state.marksOf(i, row);
+  /** By key, StashDB's rows that have it: a name for each, and whether it is held. */
+  const stash = new Map<number, Map<string, boolean>>();
+  const addStash = (key: number, name: string, held: boolean) => {
     const have = stash.get(key);
-    if (have) have.add(name);
-    else stash.set(key, new Set([name]));
+    if (have) have.set(name, held);
+    else stash.set(key, new Map([[name, held]]));
   };
   const theirs: { keys: number[]; draft?: Draft; at?: [i: number, row: number] }[] = [];
   const touched = new Set<number>();
@@ -143,11 +145,15 @@ function settleTwins(state: IndexState, plan: Plan): void {
     else {
       for (const key of draft.twins) {
         touched.add(key);
-        addStash(key, draft.id);
+        addStash(key, draft.id, draft.marks.includes(HELD));
       }
     }
   }
   for (const [i, rows] of plan.gone) for (const keys of state.parts[i]!.twinKeysOf("stashdb", rows).values()) keys.forEach((k) => touched.add(k));
+  for (const [i, rows] of plan.marks) {
+    const changed = [...rows].flatMap(([row, marks]) => (marks.includes(HELD) === state.marksOf(i, row).includes(HELD) ? [] : [row]));
+    if (changed.length > 0) for (const keys of state.parts[i]!.twinKeysOf("stashdb", changed).values()) keys.forEach((k) => touched.add(k));
+  }
   // ThePornDB's rows to look at again: those marked, and those a StashDB row came or went beside.
   const sorted = [...touched].sort((a, b) => a - b);
   state.parts.forEach((part, i) => {
@@ -156,15 +162,16 @@ function settleTwins(state: IndexState, plan: Plan): void {
     for (const [row, keys] of part.twinKeysOf("theporndb", [...rows])) theirs.push({ keys, at: [i, row] });
   });
   const asked = [...new Set(theirs.flatMap((t) => t.keys))].sort((a, b) => a - b);
-  if (asked.length > 0) state.parts.forEach((part, i) => part.findTwins("stashdb", asked, (at, row) => isGone(i, row) || addStash(asked[at]!, `${i}/${row}`)));
+  if (asked.length > 0) state.parts.forEach((part, i) => part.findTwins("stashdb", asked, (at, row) => isGone(i, row) || addStash(asked[at]!, `${i}/${row}`, marksOf(i, row).includes(HELD))));
   for (const { keys, draft, at } of theirs) {
-    const one = new Set(keys.flatMap((k) => [...(stash.get(k) ?? [])])).size === 1;
-    const settled = (marks: Term[]) => (one && !marks.some((t) => LISTED_ALL_THE_SAME.includes(t)) ? [...without(marks, TWIN), TWIN].sort((a, b) => a - b) : without(marks, TWIN));
+    const twins = new Map(keys.flatMap((k) => [...(stash.get(k) ?? [])]));
+    const twin = twins.size !== 1 ? [] : [...twins.values()][0] ? [TWIN, TWIN_HELD] : [TWIN];
+    const settled = (marks: Term[]) => (twin.length > 0 && !marks.some((t) => LISTED_ALL_THE_SAME.includes(t)) ? [...given(marks), ...twin].sort((a, b) => a - b) : given(marks));
     if (draft) draft.marks = settled(draft.marks);
     else {
       const [i, row] = at!;
       const had = state.marksOf(i, row);
-      const marks = settled(plan.marks.get(i)?.get(row) ?? had);
+      const marks = settled(marksOf(i, row));
       if (!sameMarks(marks, had)) setMarks(plan, i, row, marks);
     }
   }

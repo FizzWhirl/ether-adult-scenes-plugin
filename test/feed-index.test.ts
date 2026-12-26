@@ -13,7 +13,7 @@ import { scenesInIndex } from "../src/playback/feed-index.ts";
 import { FEED_EVERY_MS, FEED_STATE_KEY, feedStep, LATER_MS, leadNames, readFeedState, sceneName, sceneOfRelease } from "../src/playback/feed.ts";
 import type { Candidate } from "../src/playback/search.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
-import { dayOf, lookedUpOn } from "../src/scope/seen.ts";
+import { dayOf, lookedUpOn } from "../src/rolling-window/seen.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { stashdbSource } from "../src/stashdb/source.ts";
@@ -60,7 +60,7 @@ async function install(scenes: StashScene[], { settings = {}, filled = true, not
   db.scenes = [...scenes, ...notIndexed];
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(API_KEY_SECRET, "key");
-  const set: Record<string, unknown> = { hintProviders: false, stashdbScope: "recent", recentDays: 3, ...settings };
+  const set: Record<string, unknown> = { hintProviders: false, recentDays: 3, ...settings };
   (h as unknown as { settings: unknown }).settings = { get: () => set };
   const wire = stashdbFetch(db);
   const tpdb = new FakeThePornDB(() => Date.now());

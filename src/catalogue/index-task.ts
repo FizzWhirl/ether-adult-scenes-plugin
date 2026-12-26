@@ -17,7 +17,7 @@
 // page's last Scenes; one that does not, after a long pause, begins the walk again, once.
 //
 // **It stops at its share of the plugin's durable storage:** what Ether's quota leaves after `KEPT_FOR_OTHERS`.
-// Lists are then answered as without the index, until there is room.
+// The Scenes past it are then found by a lookup (`stashdb/lookups.ts`), until there is room.
 
 import { reasonOf } from "../ether-error.ts";
 import type { Host } from "../host.ts";
@@ -30,6 +30,7 @@ import { ROWS_PAGE_SIZE, rowsStep, startWalk, type WalkCursor } from "../stashdb
 import { QUEUE, UPKEEP, type Level } from "../work/chooser.ts";
 import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task.ts";
 import { INDEX_STATE_KEY, indexStates, readIndexState, type IndexState, type StashDbWalk } from "./index-state.ts";
+import { noteHeldCounts } from "./count-held.ts";
 import { markedHeld } from "./index-held.ts";
 import { anyMissed, indexHeld, indexStashDbScenes, takeMissed } from "./index-writes.ts";
 import { stashdbOn } from "./integration.ts";
@@ -162,7 +163,10 @@ export async function indexStep(host: Host, now: number, options: { stashdb?: St
     await change(host, () => ({ v: 1, held: { after: "" } }));
     return { done: false, progress: "The Scene index is gone from Ether's storage: building it again", continueInMs: 0 };
   }
-  if (await upkeepDue(host, state, now)) await change(host, (had) => ({ ...had, upkept: { at: now, rows } }));
+  if (await upkeepDue(host, state, now)) {
+    await change(host, (had) => ({ ...had, upkept: { at: now, rows } }));
+    await noteHeldCounts(host, now);
+  }
   if (!(await walkLeft(host, state))) return { done: true, progress: "The Scene index is up to date." };
   if (!(await hasRoom(host))) {
     await stand(host, NO_ROOM);

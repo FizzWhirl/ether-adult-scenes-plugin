@@ -276,14 +276,9 @@ export type SceneFilter =
   | { by: "tags" | "performers"; ids: string[] }
   | { by: "parentStudio"; id: string };
 
-/**
- * The owner's import scope as StashDB filters it (2026-11-24, `catalogue/filters.ts`): Scenes
- * released on or after `from` (`YYYY-MM-DD`), without any of `noTags`, not of `noStudios` (ids).
- */
-export interface SceneScope {
-  from?: string;
-  noTags?: string[];
-  noStudios?: string[];
+/** Of the Scenes by date, only those released after `from` (`YYYY-MM-DD`): the days to import. */
+export interface SceneDays {
+  from: string;
 }
 
 /**
@@ -371,8 +366,6 @@ const SEARCHED_SCENES = `query SearchedScenes($term: String!, $page: Int!, $perP
 /** Scenes one `scenesById` request reads: a Viewer's page. */
 export const SCENES_BY_ID = 40;
 
-const TRENDING_SCENES = `query TrendingScenes($input: SceneQueryInput!) { queryScenes(input: $input) { scenes { id } } }`;
-
 const FIND_SCENE = `query FindScene($id: ID!) { findScene(id: $id) { ${SCENE_FIELDS} } }`;
 
 const QUERY_EDITS = `query QueryEdits($input: EditQueryInput!) {
@@ -448,16 +441,6 @@ function filterInput(filter: SceneFilter | undefined): Record<string, unknown> {
   return { [filter.by]: { value: filter.ids, modifier: "INCLUDES" } };
 }
 
-/** The scope as `SceneQueryInput` fields; a re-fetch's own `tags` filter keeps its key (the plugin checks Tags then). */
-export function scopeInput(scope: SceneScope | undefined, filter: SceneFilter | undefined): Record<string, unknown> {
-  if (!scope) return {};
-  const out: Record<string, unknown> = {};
-  if (scope.from) out.date = { value: scope.from, modifier: "GREATER_THAN" };
-  if (scope.noTags?.length && filter?.by !== "tags") out.tags = { value: scope.noTags, modifier: "EXCLUDES" };
-  if (scope.noStudios?.length) out.studios = { value: scope.noStudios, modifier: "EXCLUDES" };
-  return out;
-}
-
 export interface StashDBOptions {
   fetch: HttpService["fetch"];
   apiKey: string;
@@ -475,14 +458,14 @@ export interface StashDB {
    * Performer's or Studio's. Pages start at 1. StashDB may return fewer than `perPage` without
    * saying so (a server-side cap).
    */
-  scenesByUpdated(page: number, perPage: number, filter?: SceneFilter, scope?: SceneScope): Promise<ScenePage>;
+  scenesByUpdated(page: number, perPage: number, filter?: SceneFilter): Promise<ScenePage>;
   /**
    * One page of non-deleted Scenes, newest released first (`sort: DATE`, ties by id; StashDB puts
-   * the few undated first), within the owner's import scope: a first build's order, so the Scenes
+   * the few undated first), of the days to import when `days` says them: the order of a first import, so the Scenes
    * most likely wanted arrive first (`sync.ts`). Pages start at 1. With `filter`, only a Studio's
    * (its child Studios' too) or Performers' Scenes: their list as a Viewer scrolls it (`stashdb/lookups.ts`).
    */
-  scenesByDate(page: number, perPage: number, scope?: SceneScope, filter?: SceneFilter): Promise<ScenePage>;
+  scenesByDate(page: number, perPage: number, days?: SceneDays, filter?: SceneFilter): Promise<ScenePage>;
   /** The same list of every Scene, with only what the Scene index keeps of each. */
   rowsByDate(page: number, perPage: number): Promise<{ count: number; scenes: RowScene[] }>;
   /**
@@ -492,16 +475,10 @@ export interface StashDB {
    */
   scenesByCreated(page: number, perPage: number, filter?: SceneFilter): Promise<ScenePage>;
   /**
-   * The ids of StashDB's most trending Scenes now, most trending first (`sort: TRENDING`, StashDB's
-   * own ranking; it counted 183,439 Scenes on 2026-11-21, and 500 ids answer in ~2 s, 23 KB).
+   * StashDB's most trending Scenes now, most trending first (`sort: TRENDING`, StashDB's own ranking).
+   * One request; 500 Scenes are about a third of a full walk page (1,500 measured under 6.3 MiB).
    */
-  trending?(limit: number): Promise<string[]>;
-  /**
-   * StashDB's most trending Scenes now, whole, most trending first: on a Scope that is not whole the
-   * daily fetch keeps those the Catalogue lacks (`catalogue/trending.ts`). One request; 500 Scenes
-   * are about a third of a full walk page (1,500 measured under 6.3 MiB), well under Ether's 10 MiB.
-   */
-  trendingScenes?(limit: number): Promise<StashScene[]>;
+  trending?(limit: number): Promise<StashScene[]>;
   /**
    * The Scenes released on `date` (`YYYY-MM-DD`) with any of these Performers (by id), at most
    * `perPage`. For the recent-release feed (`playback/feed.ts`).
@@ -759,16 +736,16 @@ export function createStashDB(options: StashDBOptions): StashDB {
       if (!data.me) throw new StashDBError("key_rejected", "StashDB did not recognise the API key");
       return { version: data.version.version, roles: data.me.roles };
     },
-    async scenesByUpdated(page, perPage, filter, scope) {
+    async scenesByUpdated(page, perPage, filter) {
       const data = await call<{ queryScenes: ScenePage }>(QUERY_SCENES, {
-        input: { ...scopeInput(scope, filter), ...filterInput(filter), page, per_page: perPage, sort: "UPDATED_AT", direction: "DESC" },
+        input: { ...filterInput(filter), page, per_page: perPage, sort: "UPDATED_AT", direction: "DESC" },
       });
       await withSisters(data.queryScenes.scenes);
       return data.queryScenes;
     },
-    async scenesByDate(page, perPage, scope, filter) {
+    async scenesByDate(page, perPage, days, filter) {
       const data = await call<{ queryScenes: ScenePage }>(QUERY_SCENES, {
-        input: { ...scopeInput(scope, filter), ...filterInput(filter), page, per_page: perPage, sort: "DATE", direction: "DESC" },
+        input: { ...(days ? { date: { value: days.from, modifier: "GREATER_THAN" } } : {}), ...filterInput(filter), page, per_page: perPage, sort: "DATE", direction: "DESC" },
       });
       await withSisters(data.queryScenes.scenes);
       return data.queryScenes;
@@ -793,12 +770,6 @@ export function createStashDB(options: StashDBOptions): StashDB {
       return data.queryScenes;
     },
     async trending(limit) {
-      const data = await call<{ queryScenes: { scenes: { id: string }[] } }>(TRENDING_SCENES, {
-        input: { page: 1, per_page: limit, sort: "TRENDING", direction: "DESC" },
-      });
-      return data.queryScenes.scenes.map((s) => s.id);
-    },
-    async trendingScenes(limit) {
       const data = await call<{ queryScenes: ScenePage }>(QUERY_SCENES, {
         input: { page: 1, per_page: limit, sort: "TRENDING", direction: "DESC" },
       });

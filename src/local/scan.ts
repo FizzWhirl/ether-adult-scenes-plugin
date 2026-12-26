@@ -72,10 +72,9 @@ import { bestFirst } from "./pictures.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import { FINGERPRINT_FILES_PER_CALL, type StashDB, type StashScene } from "../stashdb/client.ts";
 import { installSources, type CatalogueSources } from "../catalogue/sources.ts";
-import { identifyByName } from "./identify.ts";
 import { isLocalSceneId } from "../catalogue/scene-id.ts";
 import { localFileLeft, noteLeaving, retryLeaving } from "./leave.ts";
-import { goMissing, lossPercent, missingWaitMs, noteMissing, removeMissing, type MissingSummary } from "./missing.ts";
+import { goMissing, lossPercent, missingSummary, missingWaitMs, removeMissing, type MissingSummary } from "./missing.ts";
 import { foldersOf, picksChanged, readLocalRoots, rootsForScanStart } from "./roots.ts";
 import { LocalSceneDetailsStore } from "./details.ts";
 import { writeLocalScene } from "./scenes.ts";
@@ -84,7 +83,7 @@ import { expireFolds, foldLocalScene } from "./fold.ts";
 import { clearParked, FRONT, park, takeParked, type Parked } from "./parked.ts";
 import { ByContent, movedRecord, pairMoves, probeForMoves, type MoveCandidate } from "./moves.ts";
 import { claimFile, type ClaimContext } from "./claim.ts";
-import { contentKey, LocalFileStore, sceneOfRecord, type LocalFileRecord } from "./store.ts";
+import { LocalFileStore, sceneOfRecord, type LocalFileRecord } from "./store.ts";
 import { hasVideoName } from "./sources.ts";
 import type { TaskStep } from "../work/task.ts";
 
@@ -791,7 +790,7 @@ export async function localScanStep(host: Host, options: { stashdb?: StashDB; no
   // Folded Local Scenes' items kept past the wait for their Viewers go (`fold.ts`).
   await expireFolds(host, clock());
   const after = past.length > 0 ? await store.all() : all;
-  const missing = await noteMissing(host, after);
+  const missing = missingSummary(after);
   await noteIgnored(host, after);
   const last = { ...run.counts, startedAt: run.startedAt, at: clock() };
   const next: ScanState = { ...s, last, missing, unreadable: noteUnreadable(after), ...(run.counts.writing ? { settleAt: clock() + SETTLE_RESCAN_MS } : {}) };

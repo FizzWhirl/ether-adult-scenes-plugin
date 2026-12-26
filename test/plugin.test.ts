@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { ADAPTER_PREFIX, handle, START_PATH, withoutBodyWhenBlob } from "../src/plugin.ts";
-import { OPTIONS_PATH } from "../src/catalogue/scope-options.ts";
+import { OPTIONS_PATH } from "../src/catalogue/import-options.ts";
 import { TEST_ROUTE } from "../src/catalogue/integration.ts";
 import { LOCAL_LIBRARY_PAGE } from "../src/local/page.ts";
 import { PREPARE_JOB } from "../src/playback/resolve.ts";

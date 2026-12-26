@@ -30,7 +30,7 @@
 import { heldSceneItem } from "../catalogue/held-item.ts";
 import { keepStashDbScenes } from "../catalogue/keep-stashdb.ts";
 import { keepScene, readFilters, type CatalogueFilters } from "../catalogue/filters.ts";
-import { readSettings } from "../catalogue/scope.ts";
+import { readSettings } from "../catalogue/settings.ts";
 import { isUpcoming, readShowUpcoming, todayOf } from "../catalogue/upcoming.ts";
 import { writeScenes } from "../catalogue/write-scenes.ts";
 import type { Host, KindItemInput } from "../host.ts";

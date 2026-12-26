@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { KindItemInput } from "../src/host.ts";
+import { indexHeld } from "../src/catalogue/index-writes.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import { before, later, listedOn, ROOFTOP, T0, type Listed, type World } from "../src/testing/both-sources.ts";
 import { askPage, goesDown, PAGE_SIZE, up, type Row } from "../src/testing/list-walks.ts";
@@ -46,9 +47,14 @@ describe("both keys: a search opened again", () => {
   it("lists the Scenes only its words find beside more than 1,000 of the Tag they name", withClock(T0, async () => {
     const w = listedOn([{ title: "Stash", date: before(3_000), on: "stashdb", studio: 1, tagged: true }]);
     w.db.tagAliases = { [ROOFTOP.name]: ["Harbour Light"] };
-    const held = (n: number, title: string, tags: string[], day: number): KindItemInput => ({ id: `7b0c2b1e-0000-4000-8000-${String(n).padStart(12, "0")}`, title, level: "scene", playable: true, released: Date.parse(before(day)) / 1000, fields: { tags, genders: ["Female"] } });
-    await w.h.kinds.upsert(KIND, Array.from({ length: 1_100 }, (_, i) => held(i, `Stash ${i}`, [ROOFTOP.name], i)));
-    await w.h.kinds.upsert(KIND, Array.from({ length: 60 }, (_, i) => held(5_000 + i, `Harbour Light ${i}`, [], 2 * i)));
+    const idOf = (n: number) => `7b0c2b1e-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    const held = (n: number, title: string, tags: string[], day: number): KindItemInput => ({ id: idOf(n), title, level: "scene", playable: true, released: Date.parse(before(day)) / 1000, fields: { stashId: [idOf(n)], tags, genders: ["Female"] } });
+    const hold = async (items: KindItemInput[]) => {
+      await w.h.kinds.upsert(KIND, items);
+      await indexHeld(w.h, items);
+    };
+    await hold(Array.from({ length: 1_100 }, (_, i) => held(i, `Stash ${i}`, [ROOFTOP.name], i)));
+    await hold(Array.from({ length: 60 }, (_, i) => held(5_000 + i, `Harbour Light ${i}`, [], 2 * i)));
     for (const time of ["first", "second"]) {
       const shown = await opened(w, "harbour light", 5);
       assert.equal(shown.filter((s) => s.title.startsWith("Harbour Light")).length, 60, `the ${time} time`);
@@ -57,16 +63,16 @@ describe("both keys: a search opened again", () => {
   }));
 });
 
-it("keeps ThePornDB in a scroll when a page it did not answer for is asked again at once", withClock(T0, async () => {
+it("shows ThePornDB's Scenes in a scroll though it did not answer for one of its pages", withClock(T0, async () => {
   const w = mixed();
   assert.equal((await askPage(w, 1, { q: "rooftop light" })).code, undefined);
   later(2_600);
   const { stashdbMs, theporndbMs } = w;
   goesDown(w, "theporndb", "time");
-  assert.equal((await askPage(w, 2, { q: "rooftop light" })).code, "PAGE_NOT_FOUND_YET");
+  assert.equal((await askPage(w, 2, { q: "rooftop light" })).scenes.length, PAGE_SIZE, "of StashDB's");
   up(w, stashdbMs, theporndbMs);
   later(1_500);
-  const got = await askPage(w, 2, { q: "rooftop light" });
+  const got = await askPage(w, 3, { q: "rooftop light" });
   assert.equal(got.scenes.length, PAGE_SIZE);
   assert.ok(got.scenes.some((s) => s.id.startsWith("tpdb-")), "ThePornDB's are on it");
 }));

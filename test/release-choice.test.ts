@@ -22,7 +22,7 @@ import { NOT_AVAILABLE_STREAM, storedReleases } from "../src/stash/stash-scene.t
 import type { StashScene } from "../src/stashdb/client.ts";
 import { MemoryHost, type FakeSourcesOptions } from "../src/testing/memory-host.ts";
 import { shownInMenu, streamSourceKind } from "../src/testing/stashflow-streams.ts";
-import { CheckLedger, MAX_CHECK_ROUNDS, PLAYBACK_FAILURE_MEMORY_MS, RATE_LIMITED_WAIT_MS, USENET_CHECKS_KEPT_PER_MINUTE } from "../src/playback/usenet.ts";
+import { CheckLedger, MAX_CHECK_ROUNDS, RATE_LIMITED_WAIT_MS, USENET_CHECKS_KEPT_PER_MINUTE } from "../src/playback/usenet.ts";
 
 const realScenes = JSON.parse(
   await readFile(new URL("./fixtures/stashdb-2026-11-19/query-scenes-page.json", import.meta.url), "utf8"),
@@ -455,7 +455,6 @@ describe("the Scene's file details", () => {
     const { defaultRelease } = await import("../src/playback/resolve.ts");
     // A Play from away is noted only for a Scene Ether lists for the Viewer (`away.ts`).
     const { host } = hostWithScene();
-    (host as unknown as { settings: unknown }).settings = { get: () => ({}) };
     await new ReleaseStore(host).update(id, () => record);
     const shown = await defaultRelease(host, id, away, T);
     if (away) await stashRoute(host, { method: "GET", path: `/scene/${id}/stream`, headers: { "X-Ether-Origin": "http://ether-mac.example.ts.net:32720" } } as never);

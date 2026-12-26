@@ -63,7 +63,7 @@ export interface Walk {
   opened: number;
   /** A source's Scenes were not all on it, which refused or was slow: it was opened again. */
   parted: boolean;
-  /** The second page began above the first one's end, its sources slow. */
+  /** A page began above the end of the one before it. */
   wentBack: boolean;
   /** What of the world it was, for a fault's report. */
   said: string;
@@ -244,9 +244,8 @@ async function walk(kind: WalkKind, seed: number, outage?: Outage): Promise<Walk
   const want = scenes.filter((s) => (s.on === "both" || !past.has(s.title)) && s.title.startsWith(words) && !short.has(s.title) && (!byTag || s.tagged));
   /** The list's faults when every source had its say. */
   const inFull = ({ pages, ended }: { pages: Page[]; ended: boolean }) => {
-    // A first page whose sources took all its time shows what is held though one did not get as far, and the next begins where the sources are.
-    const wentBack = (slow || searched) && pages.length > 1 && pages[1]!.scenes[0] !== undefined && pages[1]!.scenes[0].date > (pages[0]!.scenes.at(-1)?.date ?? "9");
-    return { wentBack, faults: faultsOf(pages, want, ended, { ...(wentBack ? { back: PAGE_SIZE } : {}), inOrder: kind !== "sorted", most: searched ? MOST_FOUND : Infinity, late: searched }) };
+    const wentBack = pages.some((p, i) => i > 0 && p.scenes[0] !== undefined && p.scenes[0].date > (pages[i - 1]!.scenes.at(-1)?.date ?? "9"));
+    return { wentBack, faults: faultsOf(pages, want, ended, { inOrder: kind !== "sorted", most: searched ? MOST_FOUND : Infinity }) };
   };
   const got = await scroll(true);
   let { faults: wrong, wentBack } = inFull(got);
@@ -290,21 +289,18 @@ function foundByAnyWord(w: World, among: number, random: () => number): Set<stri
 }
 
 /**
- * What is wrong with a list as its pages showed it: a Scene twice, one out of its order (`back`: the one row that may be
- * newer than the row before it; `late`: Scenes of ThePornDB's that a page of its best had after the Viewer was past
- * them come last, once those only StashDB has are all shown), one not of the list, one passed over (all of them once it `ended`, but for more than
+ * What is wrong with a list as its pages showed it: a Scene twice, one out of its order on a page (Scenes a source gave after
+ * the Viewer was past them come first on the next), one not of the list, one passed over (all of them once it `ended`, but for more than
  * `most`), or at its end a count that is not its Scenes'.
  */
-function faultsOf(pages: Page[], want: Listed[], ended: boolean, { inOrder, most, back, late }: { inOrder: boolean; most: number; back?: number | undefined; late: boolean }): string[] {
+function faultsOf(pages: Page[], want: Listed[], ended: boolean, { inOrder, most }: { inOrder: boolean; most: number }): string[] {
   const rows = pages.flatMap((p) => p.scenes);
   const titles = new Set(rows.map((r) => r.title));
   const wanted = new Set(want.map((s) => s.title));
   const out: string[] = [];
   const say = (n: number, what: string) => void (n > 0 && out.push(`${n} ${what}`));
   say(rows.length - titles.size, "twice");
-  const ofBoth = new Set(want.filter((s) => s.on !== "stashdb").map((s) => s.title));
-  const lastOfStashDB = rows.map((r) => ofBoth.has(r.title)).lastIndexOf(false);
-  if (inOrder) say(rows.filter((r, i) => i > 0 && i !== back && !(late && i > lastOfStashDB) && r.date > rows[i - 1]!.date).length, "out of order");
+  if (inOrder) say(rows.filter((r, i) => i % PAGE_SIZE !== 0 && r.date > rows[i - 1]!.date).length, "out of order");
   say(rows.filter((r) => !wanted.has(r.title)).length, "not of the list");
   const last = rows.at(-1)?.date ?? "9";
   if (rows.length < most) say(want.filter((s) => !titles.has(s.title) && (ended || (inOrder && s.date > last))).length, "passed over");
