@@ -41,7 +41,10 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
 - **A new Release brings its Scene:** your indexers' newest Releases are Matched against every Scene of the index, and the
   Scene of one that Matches is kept, to be downloaded or checked at Play too.
 - **Changing What to import** shows in lists at once.
-- **When StashDB or ThePornDB is slow or down,** lists show the Scenes Ether has, and the others once it answers.
+- **When StashDB or ThePornDB is slow or down,** lists show the Scenes Ether has, and the others once it answers. A list
+  with none to show says so, and can be asked again.
+- **Rules that hide most Scenes** make a list take several asks, each going on where the last one stopped, and the list is
+  shown to its end. Scenes fetched and hidden leave Ether again within some days.
 - **StashFlow 1.48:** Next and Previous start sooner, as it opens the Scenes beside the one playing. Only
   Available ones are opened ahead, except in its feed, so your indexers are not searched for a Scene nobody
   played.

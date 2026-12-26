@@ -18,6 +18,7 @@ import { kodiAsked, noteSetup } from "../status/setup.ts";
 import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import { isLocalSceneId, isSceneId, isSourceId, sourceOfId, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
+import { holdAgain } from "../lookups/by-id.ts";
 import { boundedBy } from "../lookups/lookups.ts";
 import { thePornDBAnswersDirectory, thePornDBSizes, thePornDBPerformer, thePornDBPerformers, thePornDBStudio, thePornDBStudios, thePornDBTag, thePornDBTags } from "./theporndb-directory.ts";
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
@@ -528,7 +529,8 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         return { data: { findScenes: { __typename: "FindScenesResultType", count, scenes } } };
       }
       case "FindScene": {
-        const item = await findScene(host, String(vars.id ?? ""));
+        const id = String(vars.id ?? "");
+        const item = (await findScene(host, id)) ?? ((await holdAgain(host, id, options.answerBy, options.stashdb)) ? await findScene(host, id) : null);
         if (!item) return { data: { findScene: null } };
         // Opened: its lookup record restarts its Rolling window (`rolling-window/seen.ts`).
         await noteLookedUp(host, [item.id]);

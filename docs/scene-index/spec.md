@@ -140,6 +140,29 @@ As built (#229 and #231, `src/stash/index-list.ts`):
   page; Kodi, which pages by the count, gets it short. A Studio's or Tag's list needs its name, which StashDB gives: with
   StashDB down just after a restart, that list fails as it did before.
 
+As built (#244, a Viewer whose Rules hide most Scenes; `test/lists-with-rules.test.ts`):
+
+- **Ether tells a plugin nothing of a Rule,** and `kinds.visible` and `kinds.browse` judge stored items alone (v0.4.2-beta.10). So a
+  Scene must be fetched and written before it is known to show, and an answer has time for about 300.
+- **A page not filled in that time is "not found yet", page 1 too,** and what it got is kept with the scroll (`Scroll.part`): the next ask
+  goes on from there, and no Scene is fetched or written twice. A random list is found again though StashFlow's Retry changes its
+  seed. A first page with nothing to show because its source is down is "not found yet" as well. Kodi gets the page short.
+- **After 1,000 fetched in a row with none shown** the list goes on with the Scenes held alone (`heldRest`), as a Rule that shows only
+  Available Scenes hides everything Ether does not hold. The Viewer's other lists that day try 100. A Rule that shows
+  fewer than about 1 in 1,000 can so miss Scenes that are not held.
+- **Hidden Scenes leave Ether again:** only those shown are noted as looked up, so the removal's next passes take the others.
+- **Measured** on the mocked clock (1 s a request, 30 ms a write), 3,000 Scenes, none held, a page of 40, no Background work:
+
+| The Rule shows | Asks for page 1 | Scenes written for it |
+|---|---|---|
+| 1 in 5 | 1 (9 s) | 200 |
+| 1 in 10 | 2 | 400 |
+| 1 in 20 | 3 | 800 |
+| 1 in 50 | 7 | 2,000 |
+
+- **Background work fetches ahead** as many Scenes as the next page is likely to need, 500 at most.
+- **A Scene opened by its id** that the index has and Ether does not hold is fetched (`holdAgain`).
+
 As built (#230, both sources):
 
 - **ThePornDB's Scenes of a page** are one GraphQL request (100 at most), sent beside StashDB's. The item kept is the one REST

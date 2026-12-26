@@ -188,6 +188,7 @@ The user guide lists [what always stays](user-guide.md#untouched-scenes-leave). 
 
 - The task **Removing untouched Scenes** runs once a day.
 - It is a removal from Ether only: the Scene stays in the index, and in StashFlow's and Kodi's lists.
+- A Scene fetched for a list that one of the Viewer's Rules hides is not counted as looked up: it goes with the next removals.
 - An imported recent Scene is counted from its date, by the longer of **Keep untouched Scenes for (days)** and its
   source's days to import. Any other Scene is counted from when it was last looked up or opened in StashFlow or Kodi.
 - A Missing file that is still waiting keeps its Scene. So does what Viewers did with a ThePornDB Scene that was

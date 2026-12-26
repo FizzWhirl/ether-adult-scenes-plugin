@@ -16,30 +16,31 @@ import { fetchById, keepFetched } from "./by-id.ts";
 
 const AHEAD_KEY = "scene-index/ahead";
 const MOST_PAGES = 8;
-/** Scenes of a page fetched, at most: what one step writes in some seconds. */
+/** Scenes a step fetches, at most: what it writes in some seconds. */
 const MOST_SCENES = 100;
 const KEPT_MS = 10 * 60_000;
 const WATCHED_MS = 2 * 60_000;
 const LOOK_EVERY_MS = 3_000;
 const FETCH_MS = 20_000;
 
-/** The page after the last one shown of a list; `ids` empty once fetched. */
+/** The page after the last one shown of a list; `ids`: those still to fetch. `hides`: the Viewer's Rules hide many of them. */
 interface NextPage {
   list: string;
   ids: string[];
   at: number;
+  hides?: true;
 }
 
 /** The pages noted lately, the latest first. */
 const noted = async (host: Host, now: number): Promise<NextPage[]> => ((await readJSON<NextPage[]>(host.kv, AHEAD_KEY, (v) => Array.isArray(v))) ?? []).filter((p) => now - p.at < KEPT_MS);
 
-/** Leaves a list's next page to Background work, in place of the one before it. Best effort. */
-export async function fetchAhead(host: Host, list: string, ids: string[]): Promise<void> {
+/** Leaves a list's next page to Background work, in place of the one before it; `hides`: the list notes as looked up those of it that it shows. Best effort. */
+export async function fetchAhead(host: Host, list: string, ids: string[], { hides = false } = {}): Promise<void> {
   if (ids.length === 0) return;
   const now = Date.now();
   try {
     const others = (await noted(host, now)).filter((p) => p.list !== list);
-    await host.kv.put(AHEAD_KEY, JSON.stringify([{ list, ids: ids.slice(0, MOST_SCENES), at: now }, ...others].slice(0, MOST_PAGES)));
+    await host.kv.put(AHEAD_KEY, JSON.stringify([{ list, ids: hides ? ids : ids.slice(0, MOST_SCENES), at: now, ...(hides ? { hides } : {}) }, ...others].slice(0, MOST_PAGES)));
   } catch {
     // The page fetches its Scenes itself.
   }
@@ -54,12 +55,13 @@ async function fetchAheadStep(host: Host, now: number): Promise<TaskStep> {
   }
   // One wrongly said to be held is fetched by the page itself.
   const held = await markedHeld(host, next.ids);
-  const got = await fetchById(host, next.ids.filter((id) => !held.has(id)), now + FETCH_MS);
+  const toFetch = next.ids.filter((id) => !held.has(id));
+  const got = await fetchById(host, toFetch.slice(0, MOST_SCENES), now + FETCH_MS);
   const scenes = [...got.values()].filter((s) => s !== null);
-  await keepFetched(host, scenes, now);
+  await keepFetched(host, scenes, now, { lookedUp: !next.hides });
   // Read again: a Viewer may have scrolled on meanwhile.
   const later = await noted(host, now);
-  await host.kv.put(AHEAD_KEY, JSON.stringify(later.map((p) => (p.list === next.list && p.at === next.at ? { ...p, ids: [] } : p))));
+  await host.kv.put(AHEAD_KEY, JSON.stringify(later.map((p) => (p.list === next.list && p.at === next.at ? { ...p, ids: toFetch.slice(MOST_SCENES) } : p))));
   return { done: false, progress: `Fetched ${count(scenes.length, "Scene")} of the next page.`, continueInMs: 0 };
 }
 
