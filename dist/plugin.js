@@ -18478,7 +18478,7 @@ Answer with the JSON object only.` }
   }
   function dueAt(s) {
     const read6 = readDueAt(s);
-    return read6 === null ? null : Math.min(read6, ...(s.putBack ?? []).map((q) => q.retryAt ?? 0));
+    return read6 === null ? null : Math.min(read6, ...(s.putBack ?? []).map(retryAt));
   }
   async function feedDueAt(host) {
     if (!await feedReadable(host)) return null;
@@ -18552,16 +18552,17 @@ Answer with the JSON object only.` }
     const found2 = indexed && clock() - started < CALL_BUDGET_MS ? await askIndex(host, s, sources, now, stashdb) : /* @__PURE__ */ new Map();
     if (found2.size > 0) started = clock();
     if (found2.size > 0) s.queue = [...found2.keys(), ...s.queue.filter((q) => !found2.has(q))];
-    const isNext = (q) => found2.has(q) || looked < MAX_PER_CALL && (!indexed || q.indexAsked === true);
+    const isNext = (q) => found2.has(q) || looked < MAX_PER_CALL && (!indexed || q.progress?.indexAsked === true);
     const checks = { spent: false };
     let wait = null;
     while (sources.list.some((source) => source.scenesOn) && s.queue.length > 0 && isNext(s.queue[0]) && clock() - started < CALL_BUDGET_MS) {
       const queued = s.queue.shift();
-      const { tpdbNumber: _number, numbered: _numbered, codeSearchesDone: _tried, days: _days, notOnStashDB: _asked, badAnswers: _bad, retryAt: _retry, indexAsked: _index, again: _again, ...c } = queued;
+      const { tpdbNumber: _number, progress: _progress, ...c } = queued;
+      const progress = progressOf(queued);
       const inIndex = found2.get(queued);
-      const toAsk2 = inIndex ? [inIndex.source] : sources.list.filter((source) => !(source.name === "stashdb" ? queued.notOnStashDB : queued.again));
+      const toAsk2 = inIndex ? [inIndex.source] : sources.list.filter((source) => !(source.name === "stashdb" ? progress.notOnStashDB : progress.again));
       const lookLater = () => {
-        if (indexed && queued.notOnStashDB && !queued.again && !toAsk2.some((source) => source.name === "stashdb") && sceneName(c.title ?? "", now, Infinity)) (s.later ??= []).push({ ...c, again: true, retryAt: now + LATER_MS });
+        if (indexed && progress.notOnStashDB && !progress.again && !toAsk2.some((source) => source.name === "stashdb") && sceneName(c.title ?? "", now, Infinity)) (s.later ??= []).push({ ...c, progress: { again: true, retryAt: now + LATER_MS } });
       };
       if (!inIndex && toAsk2.length > 0) looked++;
       const hint = HINT_PROVIDER.get(c.indexer ?? "") ?? null;
@@ -18573,7 +18574,7 @@ Answer with the JSON object only.` }
       try {
         for (const source of toAsk2) {
           if (!inIndex && source.name === "theporndb" && (s.bad?.until ?? 0) > now) {
-            (s.putBack ??= []).push({ ...queued, indexAsked: void 0, retryAt: s.bad.until });
+            (s.putBack ??= []).push({ ...queued, progress: { ...progress, indexAsked: void 0, retryAt: s.bad.until } });
             waits2 = true;
             break;
           }
@@ -18592,7 +18593,7 @@ Answer with the JSON object only.` }
             }
             break;
           }
-          if (source.name === "stashdb") queued.notOnStashDB = true;
+          if (source.name === "stashdb") progress.notOnStashDB = true;
         }
       } catch (caught) {
         const paced2 = thePornDBWaiting(caught);
@@ -18600,7 +18601,7 @@ Answer with the JSON object only.` }
           if (!putBack(s, queued, now)) host.log?.(`feed: gave up a release ThePornDB answered badly for a day: ${errorMessage(caught)}`);
           continue;
         }
-        if (!paced2 && !(caught instanceof StashDBError && caught.failure === "unreachable" && queued.notOnStashDB)) throw caught;
+        if (!paced2 && !(caught instanceof StashDBError && caught.failure === "unreachable" && progress.notOnStashDB)) throw caught;
         s.queue.unshift(queued);
         wait = paced2?.wait ?? { continueInMs: FEED_RETRY_MS };
         break;
@@ -18648,27 +18649,27 @@ Answer with the JSON object only.` }
     s.performerIds = Object.fromEntries([...ids].slice(-500));
     if (s.queue.length > 0 || (s.stashIds?.length ?? 0) > 0) {
       await writeState(host, s);
-      return { done: false, progress: progressOf(run, s.queue.length + (s.stashIds?.length ?? 0)), continueInMs: 1e3, ...wait };
+      return { done: false, progress: runLine(run, s.queue.length + (s.stashIds?.length ?? 0)), continueInMs: 1e3, ...wait };
     }
     lastFound(host).scenes = /* @__PURE__ */ new Map();
     s.last = { ...run, at: now };
     delete s.run;
     delete s.performerIds;
     await writeState(host, s);
-    return endJobRun(host, "Recent releases", sentenceOf2(run), progressOf(run, 0));
+    return endJobRun(host, "Recent releases", sentenceOf2(run), runLine(run, 0));
   }
   async function askIndex(host, s, sources, now, stashdb) {
     const found2 = /* @__PURE__ */ new Map();
     const last = lastFound(host);
     if (Math.abs(now - last.at) < FOUND_KEPT_MS) {
       for (const q of s.queue) {
-        const before = q.indexAsked ? void 0 : last.scenes.get(releaseKey(q));
+        const before = q.progress?.indexAsked ? void 0 : last.scenes.get(releaseKey(q));
         const source = before && sources[before.source];
         if (source) found2.set(q, { scene: before.scene, source });
       }
       if (found2.size > 0) return found2;
     }
-    const waiting2 = s.queue.filter((q) => !q.indexAsked).slice(0, INDEX_RELEASES);
+    const waiting2 = s.queue.filter((q) => !q.progress?.indexAsked).slice(0, INDEX_RELEASES);
     if (waiting2.length === 0) return found2;
     const named3 = (some) => some.flatMap((q) => {
       const name = sceneName(q.title ?? "", now, HINT_PROVIDER.has(q.indexer ?? "") ? Infinity : MAX_AGE_DAYS);
@@ -18678,19 +18679,19 @@ Answer with the JSON object only.` }
       const scenes3 = await scenesInIndex(host, source.name, asked2.map((a) => a.release), stashdb);
       asked2.forEach(({ q }, i) => {
         if (scenes3[i]) found2.set(q, { scene: scenes3[i], source });
-        else if (scenes3[i] === null && source.name === "stashdb") q.notOnStashDB = true;
+        else if (scenes3[i] === null && source.name === "stashdb") progressOf(q).notOnStashDB = true;
       });
     };
     if (sources.stashdb) {
-      const asked2 = waiting2.filter((q) => !q.notOnStashDB);
+      const asked2 = waiting2.filter((q) => !q.progress?.notOnStashDB);
       const theirs = named3(asked2);
       await ask2(sources.stashdb, theirs);
-      for (const q of asked2) if (!theirs.some((r) => r.q === q)) q.notOnStashDB = true;
+      for (const q of asked2) if (!theirs.some((r) => r.q === q)) progressOf(q).notOnStashDB = true;
     }
     if (sources.theporndb && (s.bad?.until ?? 0) <= now && await sourceAsked(host, "theporndb") && await indexHasAllOf(host, "theporndb")) {
-      await ask2(sources.theporndb, named3(waiting2.filter((q) => !found2.has(q) && !q.again && q.tpdbNumber === void 0 && (q.notOnStashDB || !sources.stashdb))));
+      await ask2(sources.theporndb, named3(waiting2.filter((q) => !found2.has(q) && !q.progress?.again && q.tpdbNumber === void 0 && (q.progress?.notOnStashDB || !sources.stashdb))));
     }
-    for (const q of waiting2) if (!found2.has(q)) q.indexAsked = true;
+    for (const q of waiting2) if (!found2.has(q)) progressOf(q).indexAsked = true;
     last.at = now;
     last.scenes = new Map([...found2].flatMap(([q, { scene, source }]) => {
       const key = releaseKey(q);
@@ -18715,23 +18716,23 @@ Answer with the JSON object only.` }
   }
   function takeRetriesDue(s, now) {
     if (s.later) {
-      s.queue.push(...s.later.filter((q) => (q.retryAt ?? 0) <= now));
-      s.later = s.later.filter((q) => (q.retryAt ?? 0) > now).slice(-MAX_QUEUE);
+      s.queue.push(...s.later.filter((q) => retryAt(q) <= now));
+      s.later = s.later.filter((q) => retryAt(q) > now).slice(-MAX_QUEUE);
     }
-    const due = (s.putBack ?? []).filter((q) => (q.retryAt ?? 0) <= now);
+    const due = (s.putBack ?? []).filter((q) => retryAt(q) <= now);
     if (due.length === 0) return;
     s.putBack = s.putBack.filter((q) => !due.includes(q));
-    s.queue.push(...due.sort((a, b) => (a.badAnswers?.count ?? 0) - (b.badAnswers?.count ?? 0)));
+    s.queue.push(...due.sort((a, b) => (a.progress?.badAnswers?.count ?? 0) - (b.progress?.badAnswers?.count ?? 0)));
   }
   function putBack(s, queued, now) {
     const release = queued.title ?? "";
     const waits2 = s.bad?.waits ?? 0;
     if (!s.bad || s.bad.release === release) s.bad = { release, waits: waits2 };
     else s.bad = { release, waits: waits2 + 1, until: now + retryWait(waits2 + 1) };
-    const { count: count3, first } = queued.badAnswers ?? { count: 0, first: now };
+    const { count: count3, first } = queued.progress?.badAnswers ?? { count: 0, first: now };
     const badAnswers = { count: count3 + 1, first };
     if (badAnswers.count >= MAX_BAD_ANSWERS && now - first > GIVE_UP_AFTER_MS) return false;
-    (s.putBack ??= []).push({ ...queued, badAnswers, retryAt: now + retryWait(badAnswers.count) });
+    (s.putBack ??= []).push({ ...queued, progress: { ...queued.progress, badAnswers, retryAt: now + retryWait(badAnswers.count) } });
     return true;
   }
   async function sceneOfRelease(source, title, now, maxAgeDays, ids, days) {
@@ -18750,34 +18751,36 @@ Answer with the JSON object only.` }
   }
   async function javTitleOfRelease(jav, queued) {
     const title = queued.title ?? "";
+    const progress = progressOf(queued);
     const searches = releaseProductCodes(title).flatMap((code) => codeSearches(code).map((query) => ({ query, code })));
-    for (let i = queued.codeSearchesDone ?? 0; i < searches.length; i++) {
+    for (let i = progress.codeSearchesDone ?? 0; i < searches.length; i++) {
       const { query, code } = searches[i];
       const found2 = (await jav.search(query, PER_PAGE)).filter((sc) => !sc.deleted && sameProductCode(sc.code, code));
       const best = scenesItNames(found2, sceneFacts, title)[0] ?? found2[0];
       if (best) return best;
-      queued.codeSearchesDone = i + 1;
+      progress.codeSearchesDone = i + 1;
     }
     return null;
   }
   async function sceneOfQueued(source, queued, now, maxAgeDays, ids) {
     const title = queued.title ?? "";
+    const progress = progressOf(queued);
     if (queued.tpdbNumber !== void 0 && source.sceneByNumber && source.scenesOn) {
       const name = sceneName(title, now, maxAgeDays);
       if (name) {
-        if (queued.numbered === void 0) queued.numbered = await source.sceneByNumber(queued.tpdbNumber);
-        const numbered = queued.numbered;
+        if (progress.numbered === void 0) progress.numbered = await source.sceneByNumber(queued.tpdbNumber);
+        const numbered = progress.numbered;
         if (numbered && !numbered.deleted) {
-          const day = await daysMatches(source, title, name.date, numbered.performers.map((p) => p.performer.id), queued.days ??= {});
+          const day = await daysMatches(source, title, name.date, numbered.performers.map((p) => p.performer.id), progress.days ??= {});
           const tried2 = [...[numbered].filter((sc) => releaseMatchesScene(sceneFacts(sc), title)), ...day.filter((d) => d.id !== numbered.id)];
           const found2 = scenesItNames(tried2, sceneFacts, title)[0];
           if (found2) return found2;
         }
       }
       delete queued.tpdbNumber;
-      delete queued.numbered;
+      delete progress.numbered;
     }
-    return sceneOfRelease(source, title, now, maxAgeDays, ids, queued.days ??= {});
+    return sceneOfRelease(source, title, now, maxAgeDays, ids, progress.days ??= {});
   }
   async function performersNamed(source, names4, cache) {
     const out = [];
@@ -18853,13 +18856,13 @@ Answer with the JSON object only.` }
       [run.ready, `${plural(run.ready, "Scene", "Scenes")} ready to play`]
     ]);
   }
-  function progressOf(run, left) {
+  function runLine(run, left) {
     const hints = run.hints ? `, ${run.hints} from Hint providers` : "";
     const head = `Read ${run.read} recent release${run.read === 1 ? "" : "s"}, ${run.fresh} new${hints}, ${run.named} named after a Scene's date`;
     const tail = `; ${run.matched} matched a Scene, ${run.stored} stored for Play, ${run.ready} ready now`;
     return `${head}${tail}${left > 0 ? `; ${left} left to match` : ""}.`;
   }
-  var FEED_STATE_KEY, FEED_EVERY_MS, FEED_RETRY_MS, MAX_SEEN, MAX_HINT_SEEN, MAX_STASH_IDS, HINT_PROVIDER, MAX_QUEUE, MAX_AGE_DAYS, MAX_PER_CALL, CALL_BUDGET_MS, LATER_MS, MAX_BAD_ANSWERS, GIVE_UP_AFTER_MS, LATER_RETRY_MS, retryWait, emptyRun, states, readFeedState, writeState, TAG, isTagWord, leadNames, feedReadable, full, readDueAt, FOUND_KEPT_MS, lastFound;
+  var FEED_STATE_KEY, FEED_EVERY_MS, FEED_RETRY_MS, MAX_SEEN, MAX_HINT_SEEN, MAX_STASH_IDS, HINT_PROVIDER, MAX_QUEUE, MAX_AGE_DAYS, MAX_PER_CALL, CALL_BUDGET_MS, progressOf, retryAt, LATER_MS, MAX_BAD_ANSWERS, GIVE_UP_AFTER_MS, LATER_RETRY_MS, retryWait, emptyRun, states, readFeedState, writeState, TAG, isTagWord, leadNames, feedReadable, full, readDueAt, FOUND_KEPT_MS, lastFound;
   var init_feed = __esm({
     "src/playback/feed.ts"() {
       "use strict";
@@ -18915,6 +18918,8 @@ Answer with the JSON object only.` }
       MAX_AGE_DAYS = 60;
       MAX_PER_CALL = 8;
       CALL_BUDGET_MS = 4e3;
+      progressOf = (q) => q.progress ??= {};
+      retryAt = (q) => q.progress?.retryAt ?? 0;
       LATER_MS = 90 * 60 * 1e3;
       MAX_BAD_ANSWERS = 3;
       GIVE_UP_AFTER_MS = 24 * 60 * 60 * 1e3;
