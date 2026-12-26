@@ -12,11 +12,13 @@
 // (`theporndb/merge.ts`). So a page costs no check of each Scene with StashDB, as a lookup's does.
 
 import { readFilters } from "../catalogue/filters.ts";
+import { heldSceneIds } from "../catalogue/held-item.ts";
 import { maybeStored } from "../catalogue/index-held.ts";
 import { sourceOfId, thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import { keyWhileAsked } from "../catalogue/source-asked.ts";
 import { writeScenes } from "../catalogue/write-scenes.ts";
 import type { Host } from "../host.ts";
+import { sceneIndex } from "../index/scene-index.ts";
 import { askTogether, inGroups, takingAlong } from "../http-many.ts";
 import { noteLookedUp } from "../rolling-window/seen.ts";
 import { noteNamesOf } from "../stash/known-names.ts";
@@ -30,7 +32,7 @@ import { mergedInto } from "../theporndb/merged.ts";
 import { viewerThePornDB } from "../theporndb/on-demand.ts";
 import { GRAPH_SCENES, graphScenes, sceneFromGraph } from "../theporndb/scenes-by-id.ts";
 import { withKnownStashDbTags } from "../theporndb/tags.ts";
-import { boundedBy, withHttp } from "./lookups.ts";
+import { boundedBy, KEEP_MS, viewerAnswerBy, withHttp } from "./lookups.ts";
 
 type ById = Map<string, StashScene | null>;
 const none = (ids: string[]): ById => new Map(ids.map((id) => [id, null]));
@@ -90,9 +92,10 @@ async function fromThePornDB(host: Host, asked: string[], until: number): Promis
 
 /**
  * Keeps these Scenes as looked up today. What to import is not asked: the list that names them was
- * asked with it, and it lists a Scene the Viewer touched whatever it says. Throws when Ether writes nothing.
+ * asked with it, and it lists a Scene the Viewer touched whatever it says. `lookedUp: false`: a Rule may hide them, so the
+ * caller notes those looked up, or they leave Ether soon (`rolling-window/removal.ts`). Throws when Ether writes nothing.
  */
-export async function keepFetched(host: Host, scenes: StashScene[], now: number): Promise<void> {
+export async function keepFetched(host: Host, scenes: StashScene[], now: number, { lookedUp = true } = {}): Promise<void> {
   if (scenes.length === 0) return;
   const [ours, given] = [scenes.filter((s) => sourceOfId(s.id) !== "theporndb"), scenes.filter((s) => sourceOfId(s.id) === "theporndb")];
   // One Merged since the list was cut is never written again.
@@ -105,5 +108,20 @@ export async function keepFetched(host: Host, scenes: StashScene[], now: number)
   const ids = new Set(written.map((i) => i.id));
   await noteNamesOf(host, ours, now);
   if (theirs.some((s) => ids.has(s.id))) await noteThePornDBHeld(host, theirs.filter((s) => ids.has(s.id)));
-  await noteLookedUp(host, [...ids], now);
+  if (lookedUp) await noteLookedUp(host, [...ids], now);
+}
+
+/** Fetches and keeps a Scene the index has and Ether does not hold (an app may still have its id), by `answerBy`; whether it did. Never throws. */
+export async function holdAgain(host: Host, id: string, answerBy?: number, given?: StashDB): Promise<boolean> {
+  try {
+    if (!(await (await sceneIndex(host).at()).known([id])).has(id) || (await heldSceneIds(host, [id])).size > 0) return false;
+    const until = (answerBy ?? viewerAnswerBy(undefined, Date.now())) - KEEP_MS;
+    const scene = (await fetchById(host, [id], until, given)).get(id);
+    if (!scene) return false;
+    // One a Rule hides leaves again soon: opening it is what notes it.
+    await keepFetched(host, [scene], Date.now(), { lookedUp: false });
+    return true;
+  } catch {
+    return false;
+  }
 }

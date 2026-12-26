@@ -332,7 +332,9 @@ yet.
   full waits.
 - **When you remove a source's key,** lists keep only the Scenes of it that Ether has. Save it again for the rest.
 - **When a source is slow or down,** a list shows the Scenes Ether has. Scrolling on, StashFlow may say that the
-  page was not found yet: scroll again later. The Scenes left out come first once it answers.
+  page was not found yet: scroll again later. The Scenes left out come first once it answers. A list none of whose
+  Scenes Ether has says so at once: press **Retry** later.
+- **When Rules hide most Scenes from a Viewer,** a page can take several asks: see [Rules](#rules).
 - **Changing What to import** shows at once. A Scene you played or rated, or have a file of, stays listed.
 
 ### Filtering Scenes
@@ -545,6 +547,17 @@ Ether's Rules editor, on the **Scenes** library. They apply in StashFlow and Kod
 
 **A Rule hides Scenes and nothing else.** That Viewer still sees every Performer, Studio and Tag, with a count
 of all its Scenes, even if every one of them is hidden.
+
+**A Rule that hides most Scenes makes lists slow** the first time. Ether alone knows the Rules, so the plugin has to fetch
+a Scene before it can tell whether it shows: about 300 in one go. When those do not fill the page, StashFlow says
+**This page took too long to find**. Press **Retry**, or scroll on, and it goes on from there. With 1 Scene in 10 shown
+a page takes about 2 goes, with 1 in 50 about 7, and fewer while Background work fetches ahead. The hidden Scenes leave Ether
+again within some days. Kodi shows what was found; open the list again for more.
+
+**After 1,000 fetched in a row that a Rule hides,** the list goes on with the Scenes Ether already has. So a Viewer who
+sees only Available Scenes gets all of those soon, but one whose Rule shows a Scene in several thousand can miss some that
+Ether does not have yet. To see all of one Studio, open its page rather than hiding every other by a Rule. What to import
+has no such limit, as lists are asked for it.
 
 **Conditions you can use,** beside Ether's own year, rating and release date:
 
