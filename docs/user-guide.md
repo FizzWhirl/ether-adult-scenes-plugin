@@ -373,12 +373,18 @@ These lists are read live from the source, so they need it to be reachable.
   newest star first, or best rated first under a rating filter. A search or another filter then reads only the
   first 500.
 - **Your rating** lists those you rated first, then the rest in the usual order.
-- **Number of Scenes** for Studios and Tags under a filter works for up to 500 matches. Narrow the filter if
-  there are more.
+- **The number of Scenes** on a row is what its page lists, once the plugin's index of Scenes is built: every
+  Scene What to import keeps, and those you played, rated or have a file of. A Studio's has its sub-studios'.
+  Scenes a Rule hides are still counted. Until then, it is of the Scenes Ether has.
+- **Sorting by number of Scenes** then takes any number of rows, with a search or filter too. The order is made
+  again each hour while someone uses it, so a row can stand a place or two from where its number puts it. A filter
+  of Performers by Studio works for up to 2,000 of them.
+- **With ThePornDB alone,** a filter by number of Scenes lists the most Scenes first, whatever the sort. A Studio
+  ThePornDB does not name in time is missing until you open the list again.
 - **"This page took too long to find"** means few rows fit among many, or that StashDB or ThePornDB has not
   answered in time. It is not the end of the list: scroll or try again, and it goes on from there.
-- **On StashDB's smaller Scopes,** a Performer or Tag is listed even when none of its Scenes is held yet.
-  Opening it looks them up.
+- **A Performer or Tag with no Scene to list** is left out once the index is built. Until then, on StashDB's smaller
+  Scopes, it is listed even when none of its Scenes is held yet, and opening it looks them up.
 - **With both sources,** a search for a Performer's name also asks ThePornDB, and lists those only it has
   after StashDB's. ThePornDB's own Tags are listed under **Favourites only**.
 - **A Tag that has been renamed** still opens from a Scene that carries the old name. If no source has the Tag

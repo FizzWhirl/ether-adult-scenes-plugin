@@ -144,6 +144,16 @@ export async function otherNamesOf(host: Host, id: string, now = Date.now()): Pr
   return Object.entries(await read(host, now)).flatMap(([name, e]) => (e === id || (Array.isArray(e) && e[2] === id) ? [name] : []));
 }
 
+/** Each name a StashDB Tag had before StashDB renamed it, to the name it has. */
+export async function renamedTags(host: Host, now = Date.now()): Promise<Map<string, string>> {
+  const ids = Object.entries(await read(host, now));
+  const names = new Map(ids.flatMap(([name, e]) => (typeof e === "string" ? [[e, name] as const] : [])));
+  return new Map(ids.flatMap(([old, e]) => {
+    const name = Array.isArray(e) && e[2] ? names.get(e[2]) : undefined;
+    return name ? [[old, name] as const] : [];
+  }));
+}
+
 /**
  * Ids for these Tag names: StashDB's, and ThePornDB's for those StashDB lacks (`db` null, no key
  * saved: for them all). Never asks ThePornDB. A name without an id is left out.

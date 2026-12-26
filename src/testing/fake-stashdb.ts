@@ -363,7 +363,7 @@ export class FakeStashDB implements StashDB {
     const studio = all.find((s) => s.id === id);
     return studio ? { ...studio, sub_studios: { studios: all.filter((s) => s.parent?.id === id).map(({ id, name, images }) => ({ id, name, images })) } } : null;
   }
-  /** Every batch of names `studiosNamed` / `tagsNamed` was asked. */
+  /** Every batch of names or ids `studiosNamed`, `tagsNamed` or `performersListed` was asked. */
   namedAsked: string[][] = [];
   async studiosNamed(names: string[]) {
     this.namedAsked.push(names);
@@ -374,6 +374,11 @@ export class FakeStashDB implements StashDB {
     this.namedAsked.push(names);
     const all = this.allTags();
     return names.map((n) => all.find((t) => t.name === n) ?? null);
+  }
+  async performersListed(ids: string[]) {
+    this.namedAsked.push(ids);
+    const all = new Map(this.allPerformers().map((p) => [p.id, p]));
+    return ids.map((id) => all.get(id) ?? null);
   }
   async tag(id: string) {
     return this.allTags().find((t) => t.id === id) ?? null;
@@ -477,6 +482,10 @@ export function stashdbFetch(db: FakeStashDB): HttpService["fetch"] {
     } else if (query.startsWith("query PerformersById(")) {
       // p0: findPerformer(id: $i0) …, one id each.
       data = Object.fromEntries(Object.entries(variables).map(([k, id]) => [`p${k.slice(1)}`, db.performerFound(String(id))]));
+    } else if (query.startsWith("query PerformersListed(")) {
+      // p0: findPerformer(id: $i0) …, one id each.
+      const found = await db.performersListed(Object.values(variables).map(String));
+      data = Object.fromEntries(found.map((p, i) => [`p${i}`, p]));
     } else if (query.startsWith("query Phrases(")) {
       // For phrase i: t<i> findTagOrAlias, p<i> queryPerformers and s<i> queryStudios by $s<i>; u<i>_<k>: queryStudios(url: $u<i>_<k>).
       data = {};

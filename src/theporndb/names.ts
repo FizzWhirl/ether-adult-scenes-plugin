@@ -37,6 +37,13 @@ export async function thePornDBNames(host: Host, kind: NameKind, ids: string[]):
   return out;
 }
 
+/** Every ThePornDB name kept of a kind, by id: at most 256 reads. */
+export async function allThePornDBNames(host: Host, kind: NameKind): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (const key of await host.kv.list(`theporndb/names/${kind}/`)) for (const [id, name] of Object.entries(await readGroup(host, key))) out.set(id, name);
+  return out;
+}
+
 const TAG_NAMES = "theporndb/names/tag/";
 /** ThePornDB's Tag ids by name, spread over `TAG_ID_BUCKETS` keys, and the mark that every kept Tag name is in them. */
 const TAG_IDS = "theporndb/names/tag-ids";

@@ -81,6 +81,13 @@ export async function studioTwins(kv: Pick<KvService, "get">, ids: string[]): Pr
   return [...out];
 }
 
+/** Every ThePornDB Studio noted as a StashDB one's twin. */
+export async function allStudioTwins(kv: Pick<KvService, "get" | "list">): Promise<string[]> {
+  const out: string[] = [];
+  for (const key of await kv.list(STUDIO_TWINS_PREFIX)) for (const twins of Object.values(await twinsKept.read(kv, key))) if (Array.isArray(twins)) out.push(...twins);
+  return out;
+}
+
 /** A StashDB Studio or Performer whose list is asked, and its ThePornDB twin. */
 export interface StashDbList {
   kind: "studio" | "performer";
