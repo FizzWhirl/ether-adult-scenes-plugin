@@ -569,7 +569,7 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   16 of 32 single creators' and none of 58 studios. (The research's figures with containment were
   38 of 72 and 23 of 32.) Day A's rows name Performers without aliases or credited names, so the
   built rule, which reads those too, catches a little more there.
-- **Rule B** (one request a Studio): a Studio with **no parent and no network** (by its row's objects
+- **Rule B** (one request a Studio; since #242 none of its own, the Scene index's walk judging by the first page it reads): a Studio with **no parent and no network** (by its row's objects
   or by `parent_id` / `network_id`, `underAnother`) whose newest 25 Scenes
   (`/scenes?site_id=<n>&orderBy=recently_released`) have one Performer (the shared one) in 80% of
   them or more. On every Studio read it caught 27 of 32 single creators' but 2 of 58 studios

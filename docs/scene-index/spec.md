@@ -69,19 +69,34 @@ field's values, and one step of its own upkeep.
   As built (#224): a platform is a parent or network that 10 sites or more are named after with a colon, and more than half of
   all its sites; every site under one is left out, however it is named. A network with one of those under it is asked for by parent, else
   site by site. A site under nobody and with nobody under it is judged by its first page. A Scene whose Studio is named after one of its
-  Performers is left out wherever it is. The walk waits for StashDB's, which has the storage first, but not for one that stands still (a rejected key, no answer). On the 5,500 sites sampled the code
+  Performers is left out wherever it is. The walk's rounds wait for StashDB's (the list of sites and the changes do not, #242), which has the storage first, but not for one that stands still (a rejected key, no answer). On the 5,500 sites sampled the code
   finds the four platforms and no other, and leaves out 3,301 sites (60%); the other 2,199 are 629 lists.
-- **ThePornDB's changes** are read daily, and their Scenes fetched 100 a request by GraphQL
+- **ThePornDB's changes** are read hourly (as built, #242; this said daily), and their Scenes fetched 100 a request by GraphQL
   (`https://theporndb.net/graphql`, `findScene` under aliases; `ApiKey` header).
   As built (#224): a request that fails is asked again for half as many, down to one Scene, which is then left out and tried a day
   later. GraphQL gives a Scene's site without what it is under, so the list of sites is kept, compactly, as a directory (about 1 MB): a
   changed Scene's network and whether it is a creator's come from there, and a site not in it is asked for by itself, once. After a gap of more than 13 days, or of more changes than ThePornDB lists (10,000, about two days'), the sites and rounds are walked
   again, each list as far back as two weeks before the gap; an older Scene edited or deleted in the gap stays as it was.
+- **Each of ThePornDB's Scenes is asked for once** (#242), for the index and for Ether:
+  - **The changes have one reader,** the index's (`theporndb/index-changes.ts`). From the same answer the Scenes held in Ether are
+    kept again, and those of the days to import not held are kept as new ones, however late they were added (`changed-scenes.ts`).
+    ThePornDB's sync keeps what the index has no business with: Performers' names, JAV titles and movies, Favourites, pairings.
+  - **The days to import are paged through once, on a new install** (`widening.ts`): today and what is dated later in one, then each day back.
+    Their Scenes go into the index from the same page. The changes are followed from the moment this begins, so from then on the index has every
+    Scene of those days, and what it has and Ether lacks is chosen from it and fetched 100 a request: a Scene listed ahead of its date, what a wider What to
+    import lets in, days added once the walk is finished. Days added before that are paged through. With creator sites "On" only the days followed
+    count, as the index has no creator's Scene. JAV titles and movies, which are not in the index, are read a day at a time, and again at 7 and 30 days, as before.
+  - **What is a creator's is asked of the directory** made of the list of sites, by one rule. In the first hours, before that is read, any Studio named
+    after what it is under with a colon is taken for a creator's; a studio's series among them (Dorcel's) come when the walk ends. A site under nobody counts
+    as a studio until the walk has read its first page: of a real day's 499 Scenes 24 were one creator's own, and leave with the Rolling window.
+  - **The list of sites is read beside the days and not before them:** before, an Owner would see nothing for 55 minutes; the requests are the same.
 - **Both:** a ThePornDB Scene that is surely a StashDB one (`strictTwin`) is not listed beside it.
   As built (#224): the index settles it from its rows (`src/index/twins.ts`), in the same write as either comes, goes or is marked, so no request is made and it does not matter which came
   first: the same day, title and Studio's name, a Performer's name in common, and one such StashDB Scene only. One Available or with a
   Local file is listed all the same, as the Merge settles those.
-- **The pace** (one request each 3 s) is ThePornDB's as before: a Viewer first, then what keeps lists right, the walk last.
+- **The pace** (one request each 3 s) is ThePornDB's as before: a Viewer first, then what keeps lists right, the walk last. As built (#242,
+  `index-task.ts`): a Viewer; the hour's changes and the sync, by turns; the days to import and the walk, every other turn each while days are
+  left; the walk alone, when nothing else asks.
 - **Everything held** goes in where it is written to Ether (`catalogue/write-scenes.ts`) and leaves where it is
   deleted, unless its source's walk holds it.
 
@@ -223,6 +238,27 @@ migration: only this unreleased feature line wrote those settings (`CONTRIBUTING
   2.1 s, 100 KB (25 in 1.3 s); its `studio.parent` was null for all 8 Scenes compared, each under a parent by `/scenes`. `/changes/scenes` had 9,850 for two days, and goes back two weeks at most.
 - **StashDB:** `queryScenes` answers 1,000 Scenes and more a page, deep pages as fast (`docs/research/stashdb-api.md`).
 - ThePornDB's studio Scenes: 2.7M (2.1 to 3.3M; ADR-0009).
+
+### Requests to ThePornDB, before and after #242
+
+From a trial on a real day (2026-12-26: ThePornDB alone, 1 day to import) and ThePornDB's own counts: about 5,000 changes a day, 85 to 155 pages a day to
+import, 1,085 pages of sites. One request each 3 s is 28,800 a day. "After" is counted from the code and its tests, not yet on a real Ether.
+
+| | Before | After |
+|---|---|---|
+| **Each day** | **about 1,000 to 1,200** | **about 160** |
+| Pages of changed Scenes | 72 by the sync, 50 by the index | 72 (3 an hour) |
+| Changed Scenes | about 600 held ones, one a request; 50 by the index | 72 |
+| The new day | 95 to 155 pages | 1 or 2 |
+| Days read again, at 7 and 30 days old | 100 to 150 pages | none |
+| Whether a Studio is one creator's | 10 to 146 | up to 2 for each site added that day |
+| **A new install, a day to import** | **about 1,900** | **about 1,250** |
+| The day's pages | 95 | 95, and up to as many for today |
+| Whether a Studio is one creator's | 146 | none |
+| The sync's first run | 44 pages, and about 500 Scenes one by one | none |
+| The list of sites | 1,085, after all of those | 1,085, beside them |
+
+Thirty days are some 3,500 pages of a new install either way: 3 hours with all of ThePornDB's turns, about 6 with every other.
 
 ### The index as built (2026-12-27)
 

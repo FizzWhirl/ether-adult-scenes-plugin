@@ -301,7 +301,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   and a day stays about 155 requests.
   As built later (the Owner's decision, 2026-12-19; ThePornDB listed 539 Scenes for 2026-12-18 a day
   after it ended, 274 not creator sites', and 3,610 for 2026-11-18 a month on, 440): **each day the
-  window walks is walked again** at 7 and at 30 days old (`AGAIN_AT`), the first week's days too,
+  window walks is walked again** (since #242 its JAV titles and movies alone: `docs/scene-index/spec.md`, "Filling it") at 7 and at 30 days old (`AGAIN_AT`), the first week's days too,
   with either set of keys, so "a day already walked is not read again" above no longer holds. A
   re-walk keeps only the Scenes not held yet (`keptThePornDBItem`; `keepThePornDBScenes` itself
   writes every Scene it is given) through the same keep, so the filters and gap-fill apply; it is
@@ -370,7 +370,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   As built (#134): a movie's Releases are Matched by `matching/movie.ts`, not rule (f): title and volume
   whole, then its Studio or year, every other word accounted for. Its searches are the title, and the
   title with the Studio; no Pack is searched for it. The recent-release feed does not look movies up.
-- **Sync** reads `/changes/{scenes,performers}?from=` (ids, 100 a page), refetching only items the
+- **Sync** (since #242 the Scene index reads `/changes/scenes`, once for both) reads `/changes/{scenes,performers}?from=` (ids, 100 a page), refetching only items the
   Catalogue holds or wants.
   As built (#11): `theporndb/sync.ts`, the Background work task "ThePornDB sync" (`theporndb-sync`,
   level 1, hourly), one request a step. A Scene is held when Ether has its `tpdb-` item (a keyset
