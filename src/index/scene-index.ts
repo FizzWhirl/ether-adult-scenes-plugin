@@ -112,7 +112,7 @@ export interface SceneIndex {
    * `marksOf`: the `mark` of the state before the marks given were read; a row whose marks changed since keeps those it has.
    */
   put(source: IndexSource, scenes: SceneToIndex[], marksOf?: string): Promise<void>;
-  /** Change only the fields an item alone has (`ITEM_ONLY`) of rows it holds: these in place of those it had. An id it does not hold is passed over. */
+  /** Change only the marks (`marks.ts`) of rows it holds: these in place of those it had. An id it does not hold is passed over. */
   mark(marks: Map<string, Record<string, unknown>>): Promise<void>;
   /** Take Scenes out; an id it does not hold is passed over. With "held", those only held: a walk's rows stay. */
   remove(ids: string[], only?: "held"): Promise<void>;

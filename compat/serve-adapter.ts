@@ -11,7 +11,7 @@
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 
-import { HELD } from "../src/catalogue/index-held.ts";
+import { HELD } from "../src/index/marks.ts";
 import { INDEX_STATE_KEY } from "../src/catalogue/index-state.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import type { KindItemInput } from "../src/host.ts";

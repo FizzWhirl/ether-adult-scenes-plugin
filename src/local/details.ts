@@ -23,8 +23,6 @@ import { fnvBucket, parse } from "./store.ts";
  */
 export type Guess = "title" | "date" | "details" | "studio" | "performers" | "tags";
 
-/** The item field that shows the Guessed details in Ether's console. */
-export const GUESSED_FIELD = "guessed";
 /** Each Guessed detail as the console shows it. */
 export const GUESS_LABEL: Record<Guess, string> = { title: "Title", date: "Date", details: "Details", studio: "Studio", performers: "Performers", tags: "Tags" };
 

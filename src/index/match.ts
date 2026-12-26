@@ -8,7 +8,7 @@ import { AS_ITS_ITEM, DEBUTS, LISTED_FIELDS, showsLooks, type ListedField } from
 import { ALL, among, both, NONE, overlap, toBits, union, type Counted, type Rows } from "./rows.ts";
 import type { IndexAsk } from "./scene-index.ts";
 import type { IndexState } from "./state.ts";
-import { anyOf, DATES, forGender, LISTED_SPAN, LOOK_GENDERS, NUMBERS, OWN_STASH_ID_NOT, PEOPLE, HELD, personKept, saysByGender, termOf, TEXTS, type Term } from "./terms.ts";
+import { anyOf, DATES, forGender, LISTED_SPAN, LOOK_GENDERS, NUMBERS, OWN_STASH_ID_NOT, PEOPLE, HELD_TERM, personKept, saysByGender, termOf, TEXTS, type Term } from "./terms.ts";
 
 /** Rows of a part that one value asks for. */
 type Atom =
@@ -247,7 +247,7 @@ export function matchesOf(host: Host, state: IndexState, ask: IndexAsk): Matches
       const { all, none } = sets;
       // What a source's rows must pass is the same for list after list.
       if (of.length > 0) all.push(union(of.map((p) => keptAnswer(host, state, i, p.key, () => ({ rows: passing(state, i, p, places), count: 0 })).rows), part.n));
-      if (heldOnly) all.push(state.term(i, HELD));
+      if (heldOnly) all.push(state.term(i, HELD_TERM));
       return both(all, [...none, state.unlisted(i, stashDbHeldOnly)], part.n);
     });
     count += found.count;

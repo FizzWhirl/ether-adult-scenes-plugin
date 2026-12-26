@@ -2646,14 +2646,13 @@
     if (ages.length > 0) Object.assign(fields, { [NO_GENDER_AGES.youngest]: Math.min(...ages), [NO_GENDER_AGES.oldest]: Math.max(...ages) });
     if (bornAfter.size > 0) fields[BORN_AFTER] = [...bornAfter];
   }
-  var NO_GENDER, AS_ITS_ITEM, ITEM_ONLY, LISTED_FIELDS, LOOKS, DEBUTS, NO_GENDER_AGES, BORN_AFTER, ALL_AGE_FIELDS, seconds, names2, NOT_OWN, withoutLooks, showsLooks;
+  var NO_GENDER, AS_ITS_ITEM, LISTED_FIELDS, LOOKS, DEBUTS, NO_GENDER_AGES, BORN_AFTER, ALL_AGE_FIELDS, seconds, names2, NOT_OWN, withoutLooks, showsLooks;
   var init_row = __esm({
     "src/index/row.ts"() {
       "use strict";
       init_item();
       NO_GENDER = "NONE";
       AS_ITS_ITEM = "ITEM";
-      ITEM_ONLY = ["availability", "localFile", "localScene", "guessed", "held"];
       LISTED_FIELDS = ["studio", "network", "tags", "performerIds"];
       LOOKS = ["featured", "ages", "hair", "eyes", "ethnicity", "country", "breasts"];
       DEBUTS = "debuts";
@@ -3943,6 +3942,40 @@
     }
   });
 
+  // src/local/file-marks.ts
+  function withLocalFile({ hidden: _, ...item }) {
+    return { ...item, fields: { ...item.fields ?? {}, availability: "yes", [LOCAL_FILE_FIELD]: "yes" } };
+  }
+  function hiddenFromLists(item) {
+    return { ...item, hidden: true, fields: { ...item.fields ?? {}, availability: "no", [LOCAL_FILE_FIELD]: "no" } };
+  }
+  var LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD, GUESSED_FIELD, isHiddenFromLists;
+  var init_file_marks = __esm({
+    "src/local/file-marks.ts"() {
+      "use strict";
+      LOCAL_FILE_FIELD = "localFile";
+      LOCAL_SCENE_FIELD = "localScene";
+      GUESSED_FIELD = "guessed";
+      isHiddenFromLists = (item) => item.fields?.[LOCAL_FILE_FIELD] === "no";
+    }
+  });
+
+  // src/index/marks.ts
+  var OF_ITEMS, MARKS, HELD, HELD_ONLY, PLAYABLE, marksOf, marksFrom;
+  var init_marks = __esm({
+    "src/index/marks.ts"() {
+      "use strict";
+      init_file_marks();
+      OF_ITEMS = ["availability", LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD, GUESSED_FIELD];
+      MARKS = [...OF_ITEMS, "held"];
+      HELD = { held: "yes" };
+      HELD_ONLY = { held: ["yes"] };
+      PLAYABLE = { availability: "yes", [LOCAL_FILE_FIELD]: "yes" };
+      marksOf = (item) => ({ ...HELD, ...Object.fromEntries(OF_ITEMS.flatMap((key) => item.fields?.[key] === void 0 ? [] : [[key, item.fields[key]]])) });
+      marksFrom = (has) => ({ ...has.held ? HELD : {}, ...has.localFile ? PLAYABLE : { availability: has.available ? "yes" : "no" } });
+    }
+  });
+
   // src/index/terms.ts
   function begin(field) {
     let a = 2166136261;
@@ -3972,12 +4005,13 @@
     const high = (a ^ a >>> 13) >>> 0;
     return (start[2] + (high >>> start[3])) * HIGH + ((b ^ b >>> 16) >>> 11);
   }
-  var HIGH, begun, LISTED_SPAN, DATES, NUMBERS, TEXTS, PEOPLE2, OTHER, LOOK_GENDERS, genderKept, BY_GENDER, saysByGender, forGender, personKept, anyOf, OWN_STASH_ID_NOT, TWIN, TWIN_HELD, HELD, LISTED_ALL_THE_SAME;
+  var HIGH, begun, LISTED_SPAN, DATES, NUMBERS, TEXTS, PEOPLE2, OTHER, LOOK_GENDERS, genderKept, BY_GENDER, saysByGender, forGender, personKept, anyOf, OWN_STASH_ID_NOT, TWIN, TWIN_HELD, termsOf, HELD_TERM, PLAYABLE_TERMS;
   var init_terms = __esm({
     "src/index/terms.ts"() {
       "use strict";
       init_item();
       init_row();
+      init_marks();
       HIGH = 2 ** 21;
       begun = /* @__PURE__ */ new Map();
       LISTED_SPAN = 2 ** 50;
@@ -3993,7 +4027,7 @@
       TEXTS = /* @__PURE__ */ new Set([
         "studio",
         "tags",
-        ...ITEM_ONLY,
+        ...MARKS,
         "genders",
         "network",
         "stashId",
@@ -4021,8 +4055,9 @@
       OWN_STASH_ID_NOT = termOf("odd", "stashId");
       TWIN = termOf("twin", "yes");
       TWIN_HELD = termOf("twin", "held");
-      HELD = termOf("held", "yes");
-      LISTED_ALL_THE_SAME = [termOf("availability", "yes"), termOf("localFile", "yes")];
+      termsOf = (marks) => Object.entries(marks).map(([field, value]) => termOf(field, value));
+      HELD_TERM = termsOf(HELD)[0];
+      PLAYABLE_TERMS = termsOf(PLAYABLE);
     }
   });
 
@@ -4198,7 +4233,7 @@
         if (!sets) return { rows: NONE, count: 0 };
         const { all, none: none3 } = sets;
         if (of.length > 0) all.push(union(of.map((p) => keptAnswer(host, state, i, p.key, () => ({ rows: passing(state, i, p, places), count: 0 })).rows), part.n));
-        if (heldOnly) all.push(state.term(i, HELD));
+        if (heldOnly) all.push(state.term(i, HELD_TERM));
         return both(all, [...none3, state.unlisted(i, stashDbHeldOnly)], part.n);
       });
       count3 += found2.count;
@@ -5587,7 +5622,7 @@
   // src/index/part-build.ts
   function markTerms(fields, values = new PutValues()) {
     const out = /* @__PURE__ */ new Set();
-    for (const key of ITEM_ONLY) if (fields[key] !== void 0) values.into(out, key, fields[key]);
+    for (const key of MARKS) if (fields[key] !== void 0) values.into(out, key, fields[key]);
     return [...out].sort((a, b) => a - b);
   }
   function draftOf(given2, known2 = new PutValues()) {
@@ -5776,6 +5811,7 @@
       init_browse_match();
       init_ids();
       init_part_write();
+      init_marks();
       init_row();
       init_sort_title();
       init_scene_id();
@@ -5784,7 +5820,7 @@
       init_terms();
       KINDS = new Map([
         ...[...NUMBERS].map((field) => [field, "number"]),
-        ...[...TEXTS].filter((field) => !ITEM_ONLY.includes(field)).map((field) => [field, field === "stashId" ? "id" : "text"])
+        ...[...TEXTS].filter((field) => !MARKS.includes(field)).map((field) => [field, field === "stashId" ? "id" : "text"])
       ]);
       listOf = (value) => value === void 0 || value === null ? [] : Array.isArray(value) ? value.every((v) => typeof v === "string") ? value : value.map(textOf2) : [textOf2(value)];
       multipliers = /* @__PURE__ */ new Map();
@@ -6634,7 +6670,7 @@
         twins: { stashdb: twinsOf2(inputs, maps, "stashdb"), theporndb: twinsOf2(inputs, maps, "theporndb") },
         names: namesOf2(named3),
         titleAt: (at) => titles[at],
-        nextTerm: termsOf(inputs, maps, rows2),
+        nextTerm: termsOf2(inputs, maps, rows2),
         nextWord: wordsOf(inputs, maps, rows2, new Gathered(n2))
       }
     };
@@ -6720,7 +6756,7 @@
     }
     return { byTitle: byTitle2, titles };
   }
-  function termsOf(inputs, maps, out) {
+  function termsOf2(inputs, maps, out) {
     const lists = inputs.map(({ part }) => {
       const { count: count3, list } = part.head.terms;
       const recs = part.ints(list, count3 * TERM_WORDS);
@@ -7588,7 +7624,7 @@
         if (earlier3 !== state) {
           const had = before.get(at);
           if (now && !(had && sameMarks(had, now))) draft.marks = now;
-          else if (!now && had) draft.marks = draft.marks.filter((t) => t !== HELD);
+          else if (!now && had) draft.marks = draft.marks.filter((t) => t !== HELD_TERM);
         }
         const walk2 = rows2.map(([i2]) => state.entries[i2].source).find((s) => s !== "held");
         const own = source === "held" ? walk2 ?? source : source;
@@ -7617,13 +7653,13 @@
       else {
         for (const key of draft.twins) {
           touched.add(key);
-          addStash(key, draft.id, draft.marks.includes(HELD));
+          addStash(key, draft.id, draft.marks.includes(HELD_TERM));
         }
       }
     }
     for (const [i, rows2] of plan.gone) for (const keys of state.parts[i].twinKeysOf("stashdb", rows2).values()) keys.forEach((k) => touched.add(k));
     for (const [i, rows2] of plan.marks) {
-      const changed2 = [...rows2].flatMap(([row2, marks]) => marks.includes(HELD) === state.marksOf(i, row2).includes(HELD) ? [] : [row2]);
+      const changed2 = [...rows2].flatMap(([row2, marks]) => marks.includes(HELD_TERM) === state.marksOf(i, row2).includes(HELD_TERM) ? [] : [row2]);
       if (changed2.length > 0) for (const keys of state.parts[i].twinKeysOf("stashdb", changed2).values()) keys.forEach((k) => touched.add(k));
     }
     const again = new Map([...plan.marks].map(([i, rows2]) => [i, new Set(rows2.keys())]));
@@ -7634,11 +7670,11 @@
       else again.set(i, /* @__PURE__ */ new Set([row2]));
     });
     for (const [i, rows2] of again) for (const [row2, keys] of state.parts[i].twinKeysOf("theporndb", [...rows2])) theirs.push({ keys, at: [i, row2] });
-    state.findTwins("stashdb", theirs.flatMap((t) => t.keys), (key, i, row2) => isGone(i, row2) || addStash(key, `${i}/${row2}`, marksOf2(i, row2).includes(HELD)));
+    state.findTwins("stashdb", theirs.flatMap((t) => t.keys), (key, i, row2) => isGone(i, row2) || addStash(key, `${i}/${row2}`, marksOf2(i, row2).includes(HELD_TERM)));
     for (const { keys, draft, at } of theirs) {
       const twins2 = new Map(keys.flatMap((k) => [...stash.get(k) ?? []]));
       const twin = twins2.size !== 1 ? [] : [...twins2.values()][0] ? [TWIN, TWIN_HELD] : [TWIN];
-      const settled = (marks) => twin.length > 0 && !marks.some((t) => LISTED_ALL_THE_SAME.includes(t)) ? [...given(marks), ...twin].sort((a, b) => a - b) : given(marks);
+      const settled = (marks) => twin.length > 0 && !marks.some((t) => PLAYABLE_TERMS.includes(t)) ? [...given(marks), ...twin].sort((a, b) => a - b) : given(marks);
       if (draft) draft.marks = settled(draft.marks);
       else {
         const [i, row2] = at;
@@ -9738,23 +9774,6 @@
     }
   });
 
-  // src/local/file-marks.ts
-  function withLocalFile({ hidden: _, ...item }) {
-    return { ...item, fields: { ...item.fields ?? {}, availability: "yes", [LOCAL_FILE_FIELD]: "yes" } };
-  }
-  function hiddenFromLists(item) {
-    return { ...item, hidden: true, fields: { ...item.fields ?? {}, availability: "no", [LOCAL_FILE_FIELD]: "no" } };
-  }
-  var LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD, isHiddenFromLists;
-  var init_file_marks = __esm({
-    "src/local/file-marks.ts"() {
-      "use strict";
-      LOCAL_FILE_FIELD = "localFile";
-      LOCAL_SCENE_FIELD = "localScene";
-      isHiddenFromLists = (item) => item.fields?.[LOCAL_FILE_FIELD] === "no";
-    }
-  });
-
   // src/catalogue/late-scenes.ts
   async function forgetLate(kv, ids) {
     await kept4.change(kv, LATE_KEY, (had) => ids.some((id) => had[id]) ? without2(had, ids) : null);
@@ -9821,59 +9840,15 @@
     const asked2 = /* @__PURE__ */ new Set([...something.ids, ...await missedScenes(host), ...Object.keys(await lateScenes(host.kv))]);
     return ids.filter((id) => !known2.has(id) || asked2.has(id));
   }
-  var HELD2, HELD_ONLY, HAS_SOMETHING;
+  var HAS_SOMETHING;
   var init_index_held = __esm({
     "src/catalogue/index-held.ts"() {
       "use strict";
+      init_marks();
       init_scene_index();
-      init_file_marks();
       init_index_state();
       init_late_scenes();
-      HELD2 = { held: "yes" };
-      HELD_ONLY = { held: ["yes"] };
-      HAS_SOMETHING = [{ facets: HELD_ONLY }, { facets: { availability: ["yes"] } }, { facets: { [LOCAL_FILE_FIELD]: ["yes"] } }];
-    }
-  });
-
-  // src/local/details.ts
-  var GUESSED_FIELD, GUESS_LABEL, DETAILS, bucketOf, LocalSceneDetailsStore;
-  var init_details = __esm({
-    "src/local/details.ts"() {
-      "use strict";
-      init_store();
-      GUESSED_FIELD = "guessed";
-      GUESS_LABEL = { title: "Title", date: "Date", details: "Details", studio: "Studio", performers: "Performers", tags: "Tags" };
-      DETAILS = "local/details/";
-      bucketOf = (sceneId) => DETAILS + fnvBucket(sceneId.toLowerCase());
-      LocalSceneDetailsStore = class {
-        constructor(kv) {
-          this.kv = kv;
-        }
-        async get(sceneId) {
-          return parse2(await this.kv.get(bucketOf(sceneId)))[sceneId] ?? null;
-        }
-        /** Every Local Scene's details, by id, reading each of the (at most 256) keys once. */
-        async all() {
-          const out = [];
-          for (const key of await this.kv.list(DETAILS) ?? []) out.push(...Object.entries(parse2(await this.kv.get(key))));
-          return out;
-        }
-        async put(sceneId, details) {
-          const key = bucketOf(sceneId);
-          const bucket = parse2(await this.kv.get(key));
-          bucket[sceneId] = details;
-          await this.kv.put(key, JSON.stringify(bucket));
-        }
-        /** Forget a Local Scene's details (it was folded into a StashDB Scene, whose details win). */
-        async delete(sceneId) {
-          const key = bucketOf(sceneId);
-          const bucket = parse2(await this.kv.get(key));
-          if (!(sceneId in bucket)) return;
-          delete bucket[sceneId];
-          if (Object.keys(bucket).length > 0) await this.kv.put(key, JSON.stringify(bucket));
-          else await this.kv.delete(key);
-        }
-      };
+      HAS_SOMETHING = [{ facets: HELD_ONLY }, ...Object.entries(PLAYABLE).map(([field, value]) => ({ facets: { [field]: [value] } }))];
     }
   });
 
@@ -10865,7 +10840,7 @@
     const slack = SPAN_SLACK_DAYS * DAY_MS2;
     return day >= span3.lo - slack && day <= span3.hi + slack ? "in" : "out";
   }
-  function bucketOf2(key) {
+  function bucketOf(key) {
     let h = 2166136261;
     for (let i = 0; i < key.length; i++) {
       h ^= key.charCodeAt(i);
@@ -10912,7 +10887,7 @@
         /** A pack's entry by its `releaseKey` (kept as its `keptKey`, without an NZB link's API key). */
         async get(releaseKeyOfPack) {
           const key = keptKey(releaseKeyOfPack);
-          return (await this.bucket(bucketOf2(key)))[key] ?? null;
+          return (await this.bucket(bucketOf(key)))[key] ?? null;
         }
         /** Entries for several packs, by `releaseKey`; packs not listed yet are left out. */
         async getMany(releaseKeys) {
@@ -10935,7 +10910,7 @@
          */
         async put(releaseKeyOfPack, span3) {
           const key = keptKey(releaseKeyOfPack);
-          const name = bucketOf2(key);
+          const name = bucketOf(key);
           const bucket = { ...await this.bucket(name, true) };
           const before = bucket[key];
           bucket[key] = span3.b || !before?.b ? span3 : { ...span3, b: before.b, z: before.z, u: Math.max(before.u ?? before.at, span3.at) };
@@ -10953,7 +10928,7 @@
         /** Drop packs' entries, by `keptKey`. */
         async remove(keys) {
           const byBucket = /* @__PURE__ */ new Map();
-          for (const key of keys) byBucket.set(bucketOf2(key), [...byBucket.get(bucketOf2(key)) ?? [], key]);
+          for (const key of keys) byBucket.set(bucketOf(key), [...byBucket.get(bucketOf(key)) ?? [], key]);
           for (const [name, gone] of byBucket) {
             const bucket = { ...await this.bucket(name, true) };
             for (const key of gone) delete bucket[key];
@@ -11155,7 +11130,7 @@
   });
 
   // src/playback/store.ts
-  function bucketOf3(sceneId) {
+  function bucketOf2(sceneId) {
     const id = sceneId.toLowerCase();
     let h = 2166136261;
     for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
@@ -11304,7 +11279,7 @@
           return ref ?? compact(c);
         }
         async get(sceneId) {
-          const record = (await this.bucket(bucketOf3(sceneId)))[sceneId];
+          const record = (await this.bucket(bucketOf2(sceneId)))[sceneId];
           return record ? this.whole(record) : null;
         }
         /**
@@ -11345,7 +11320,7 @@
          */
         async forget(sceneIds) {
           const byKey = /* @__PURE__ */ new Map();
-          for (const id of sceneIds) byKey.set(bucketOf3(id), [...byKey.get(bucketOf3(id)) ?? [], id]);
+          for (const id of sceneIds) byKey.set(bucketOf2(id), [...byKey.get(bucketOf2(id)) ?? [], id]);
           for (const [key, ids] of byKey) {
             const bucket = await this.bucket(key);
             const had = ids.filter((id) => id in bucket);
@@ -11362,7 +11337,7 @@
         async writeMany(changes) {
           const byKey = /* @__PURE__ */ new Map();
           for (const [id, change4] of changes) {
-            const key = bucketOf3(id);
+            const key = bucketOf2(id);
             byKey.set(key, [...byKey.get(key) ?? [], [id, change4]]);
           }
           const written2 = /* @__PURE__ */ new Map();
@@ -11409,7 +11384,7 @@
         async availability(sceneIds) {
           const byBucket = /* @__PURE__ */ new Map();
           for (const id of sceneIds) {
-            const key = bucketOf3(id);
+            const key = bucketOf2(id);
             const list = byBucket.get(key);
             if (list) list.push(id);
             else byBucket.set(key, [id]);
@@ -11454,7 +11429,7 @@
     for (const item of items) {
       const scene = from.get(item.id);
       if (scene) (sourceOfId(item.id) === "stashdb" ? walks3 : held2).push({ scene, fields: marksOf(item) });
-      else if (!known2.has(item.id)) held2.push({ ...item, fields: { ...item.fields, ...HELD2 } });
+      else if (!known2.has(item.id)) held2.push({ ...item, fields: { ...item.fields, ...HELD } });
     }
     if (walks3.length > 0) await index.put("stashdb", walks3);
     if (held2.length > 0) await index.put("held", held2);
@@ -11462,7 +11437,7 @@
   }
   async function takeOut(index, ids) {
     await index.remove(ids, "held");
-    await index.mark(new Map(ids.map((id) => [id, NOT_HELD])));
+    await index.mark(new Map(ids.map((id) => [id, marksFrom({})])));
   }
   async function indexWalked(host, source, scenes3) {
     if (scenes3.length === 0) return;
@@ -11472,8 +11447,7 @@
     const local2 = await new LocalFileStore(host.kv).scenesWithFiles(ids);
     const available = await new ReleaseStore(host).availability(ids);
     const held2 = await markedHeld(host, ids);
-    const marks = (id) => ({ ...held2.has(id) ? HELD2 : {}, ...local2.has(id) ? { availability: "yes", [LOCAL_FILE_FIELD]: "yes" } : { availability: available.has(id) ? "yes" : "no" } });
-    await index.put(source, scenes3.map((scene) => ({ scene, fields: marks(scene.id) })), mark);
+    await index.put(source, scenes3.map((scene) => ({ scene, fields: marksFrom({ held: held2.has(scene.id), available: available.has(scene.id), localFile: local2.has(scene.id) }) })), mark);
   }
   async function indexDropped(host, ids) {
     const index = sceneIndex(host);
@@ -11498,13 +11472,13 @@
     if (found2.size < ids.length) await takeOut(sceneIndex(host), ids.filter((id) => !found2.has(id)));
     await mended(host, miss, all.slice(most));
   }
-  var MARKS, marksOf, NOT_HELD, REQUEST_WAITS_MS, indexHeld, isMerged, indexWritten, indexRemoved, indexStashDbScenes, indexDeleted, anyMissed;
+  var REQUEST_WAITS_MS, indexHeld, isMerged, indexWritten, indexRemoved, indexStashDbScenes, indexDeleted, anyMissed;
   var init_index_writes = __esm({
     "src/catalogue/index-writes.ts"() {
       "use strict";
       init_call_kind();
+      init_marks();
       init_scene_index();
-      init_details();
       init_file_marks();
       init_store();
       init_store2();
@@ -11512,9 +11486,6 @@
       init_index_held();
       init_index_state();
       init_scene_id();
-      MARKS = ["availability", LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD, GUESSED_FIELD];
-      marksOf = (item) => ({ ...HELD2, ...Object.fromEntries(MARKS.flatMap((key) => item.fields?.[key] === void 0 ? [] : [[key, item.fields[key]]])) });
-      NOT_HELD = { availability: "no" };
       REQUEST_WAITS_MS = 2e3;
       indexHeld = (host, items) => putWritten(sceneIndex(host), items, /* @__PURE__ */ new Map());
       isMerged = (item) => sourceOfId(item.id) === "theporndb" && isHiddenFromLists(item);
@@ -13012,7 +12983,7 @@
   }
   async function keep(host, tags, now) {
     const buckets2 = Array.from({ length: BUCKETS }, () => ({}));
-    for (const [key, pair] of tags) buckets2[bucketOf4(key)][key] = pair;
+    for (const [key, pair] of tags) buckets2[bucketOf3(key)][key] = pair;
     try {
       for (let b = 0; b < BUCKETS; b++) await host.kv.put(bucketKey(b), JSON.stringify(buckets2[b]));
       await host.kv.put(TAG_LIST_KEY, JSON.stringify({ at: now }));
@@ -13076,7 +13047,7 @@
     }
     return name === null ? null : { name, plains };
   }
-  var TAG_LIST_KEY, BUCKETS, bucketKey, bucketOf4, PER_PAGE2, MAX_PAGES, LIST_AGAIN_MS, HELD_MS3, heldOf2;
+  var TAG_LIST_KEY, BUCKETS, bucketKey, bucketOf3, PER_PAGE2, MAX_PAGES, LIST_AGAIN_MS, HELD_MS3, heldOf2;
   var init_tags = __esm({
     "src/theporndb/tags.ts"() {
       "use strict";
@@ -13090,7 +13061,7 @@
       TAG_LIST_KEY = "theporndb/pair/tags";
       BUCKETS = 16;
       bucketKey = (b) => `${TAG_LIST_KEY}/${b.toString(16)}`;
-      bucketOf4 = (key) => fnv1a(key) % BUCKETS;
+      bucketOf3 = (key) => fnv1a(key) % BUCKETS;
       PER_PAGE2 = 100;
       MAX_PAGES = 200;
       LIST_AGAIN_MS = 7 * 24 * 60 * 6e4;
@@ -14464,6 +14435,47 @@
       init_source2();
       init_key();
       init_scene_id();
+    }
+  });
+
+  // src/local/details.ts
+  var GUESS_LABEL, DETAILS, bucketOf4, LocalSceneDetailsStore;
+  var init_details = __esm({
+    "src/local/details.ts"() {
+      "use strict";
+      init_store();
+      GUESS_LABEL = { title: "Title", date: "Date", details: "Details", studio: "Studio", performers: "Performers", tags: "Tags" };
+      DETAILS = "local/details/";
+      bucketOf4 = (sceneId) => DETAILS + fnvBucket(sceneId.toLowerCase());
+      LocalSceneDetailsStore = class {
+        constructor(kv) {
+          this.kv = kv;
+        }
+        async get(sceneId) {
+          return parse2(await this.kv.get(bucketOf4(sceneId)))[sceneId] ?? null;
+        }
+        /** Every Local Scene's details, by id, reading each of the (at most 256) keys once. */
+        async all() {
+          const out = [];
+          for (const key of await this.kv.list(DETAILS) ?? []) out.push(...Object.entries(parse2(await this.kv.get(key))));
+          return out;
+        }
+        async put(sceneId, details) {
+          const key = bucketOf4(sceneId);
+          const bucket = parse2(await this.kv.get(key));
+          bucket[sceneId] = details;
+          await this.kv.put(key, JSON.stringify(bucket));
+        }
+        /** Forget a Local Scene's details (it was folded into a StashDB Scene, whose details win). */
+        async delete(sceneId) {
+          const key = bucketOf4(sceneId);
+          const bucket = parse2(await this.kv.get(key));
+          if (!(sceneId in bucket)) return;
+          delete bucket[sceneId];
+          if (Object.keys(bucket).length > 0) await this.kv.put(key, JSON.stringify(bucket));
+          else await this.kv.delete(key);
+        }
+      };
     }
   });
 
@@ -21583,7 +21595,7 @@ Answer with the JSON object only.` }
   async function heldPictures(host, ids, { view }) {
     const out = /* @__PURE__ */ new Map();
     if (ids.length === 0) return out;
-    const page = await view.page({ query: { facets: { performerIds: ids, held: ["yes"] }, sort: "released:desc" }, offset: 0, limit: PICTURED_SCENES });
+    const page = await view.page({ query: { facets: { performerIds: ids, ...HELD_ONLY }, sort: "released:desc" }, offset: 0, limit: PICTURED_SCENES });
     for (const item of await heldScenes(host, page.ids).catch(() => [])) {
       const thumbs = new Map((item.fields?.featured ?? []).map((p) => [p.name, p.thumb]));
       for (const { id, name } of item.hints?.stash?.performers ?? []) {
@@ -21787,6 +21799,7 @@ Answer with the JSON object only.` }
     "src/stash/theporndb-directory.ts"() {
       "use strict";
       init_scene_id();
+      init_marks();
       init_fold_name();
       init_secret();
       init_key();
@@ -25217,6 +25230,7 @@ Answer with the JSON object only.` }
   init_index_state();
 
   // src/catalogue/count-held.ts
+  init_marks();
   init_scene_index();
 
   // src/theporndb/favourites.ts
@@ -25562,15 +25576,14 @@ Answer with the JSON object only.` }
     try {
       if ((await readIndexState(host)).held !== "in") return;
       const view = await sceneIndex(host).at();
-      const held2 = { held: ["yes"] };
       const count3 = async (ask2) => (await view.page({ ...ask2, offset: 0, limit: 1 })).count;
       const counts = {
         v: 1,
         at: now,
-        scenes: await count3({ query: { facets: held2 } }),
-        available: await count3({ query: { facets: { ...held2, availability: ["yes"] } } }),
+        scenes: await count3({ query: { facets: HELD_ONLY } }),
+        available: await count3({ query: { facets: { ...HELD_ONLY, availability: ["yes"] } } }),
         // One no walk lists is ThePornDB's too, unless it is a Local Scene.
-        thePornDB: await count3({ query: { facets: held2 }, sources: { theporndb: [], held: [{ excludeFacets: { localScene: ["yes"] } }] } }),
+        thePornDB: await count3({ query: { facets: HELD_ONLY }, sources: { theporndb: [], held: [{ excludeFacets: { localScene: ["yes"] } }] } }),
         thePornDBStudios: (await walksWantedFor(host, "studio", FAVOURITE)).length
       };
       await host.kv.put(HELD_COUNTS_KEY, JSON.stringify(counts));
@@ -30141,6 +30154,7 @@ Answer with the JSON object only.` }
   init_jav_movies();
   init_source2();
   init_item();
+  init_marks();
   init_scene_index();
   init_what_to_import();
   init_number_range();
@@ -30182,7 +30196,6 @@ Answer with the JSON object only.` }
   init_index_studios();
   init_index_walk();
   init_scenes_by_id();
-  var HELD_YES = { held: ["yes"] };
   var WINDOW_KEY = "theporndb/window";
   var DAY_MS8 = 864e5;
   async function thePornDBAlone(host) {
@@ -30353,10 +30366,10 @@ Answer with the JSON object only.` }
   async function chosenNext(host, { from, upTo, skip, most = GRAPH_SCENES, held: held2 }) {
     if (from > upTo) return [];
     const filters = await readFilters(host);
-    const notHeld = bothOf(whatToImport(filters), { excludeFacets: HELD_YES });
+    const notHeld = bothOf(whatToImport(filters), { excludeFacets: HELD_ONLY });
     const { ids } = await (await sceneIndex(host).at()).page({
       query: { sort: "released:desc", facets: { released: [writeRange(releasedAt(from), releasedAt(upTo))] } },
-      sources: { theporndb: held2 ? [notHeld, { facets: HELD_YES }] : [notHeld] },
+      sources: { theporndb: held2 ? [notHeld, { facets: HELD_ONLY }] : [notHeld] },
       listed: filters.list,
       offset: 0,
       limit: most + skip.length

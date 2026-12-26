@@ -2,10 +2,10 @@
 // the one place either passes (`scene-writes.ts`); and a source's Scenes put in, or taken out, as its walk
 // and what follows its changes read them (`indexWalked`, `indexDeleted`, `indexDropped`).
 //
-// **A row is put whole,** the fields its item alone has among it (`MARKS`), so whoever puts one gives them:
+// **A row is put whole,** its marks among it (`index/marks.ts`), so whoever puts one gives them:
 // a written item has its own, and a Scene read from StashDB gets them from the plugin's stores, as
 // its item does when it is written (`sceneItem`). So both put the same row for a Scene held. One not
-// held has them too ("no" to Available). `HELD` is among them: a walk's row keeps it from the row it takes the place of.
+// held has them too ("no" to Available). That it is held is one: a walk's row keeps it from the row it takes the place of.
 //
 // **A write with only the item in hand** (a change of Available, a Scene hidden: `rewriteHeld`,
 // `theporndb/merge.ts`) changes nothing but those fields, so only they change in the row it has: an item says
@@ -23,23 +23,16 @@
 
 import { hasWaited, isBackgroundWork, noteWaited } from "../call-kind.ts";
 import type { Host, KindItemInput } from "../host.ts";
+import { HELD, marksFrom, marksOf } from "../index/marks.ts";
 import { sceneIndex, TurnTaken, type SceneIndex, type SceneToIndex } from "../index/scene-index.ts";
-import { GUESSED_FIELD } from "../local/details.ts";
-import { isHiddenFromLists, LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD } from "../local/file-marks.ts";
+import { isHiddenFromLists } from "../local/file-marks.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { ReleaseStore } from "../playback/store.ts";
 import type { RowScene, StashScene } from "../stashdb/client.ts";
 import { heldSceneItem } from "./held-item.ts";
-import { HELD, markedHeld } from "./index-held.ts";
+import { markedHeld } from "./index-held.ts";
 import { mended, missedIn, misses, noteMissed } from "./index-state.ts";
 import { sourceOfId } from "./scene-id.ts";
-
-type Marks = Record<string, unknown>;
-/** The fields a Scene's item has that its source does not say, and that it is held. */
-const MARKS = ["availability", LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD, GUESSED_FIELD];
-const marksOf = (item: KindItemInput): Marks => ({ ...HELD, ...Object.fromEntries(MARKS.flatMap((key) => (item.fields?.[key] === undefined ? [] : [[key, item.fields[key]]]))) });
-/** A Scene no item stands for: nothing of it is in the plugin. */
-const NOT_HELD: Marks = { availability: "no" };
 
 /** What a request waits at most for others to finish changing the index. */
 const REQUEST_WAITS_MS = 2_000;
@@ -80,7 +73,7 @@ async function putWritten(index: SceneIndex, written: KindItemInput[], from: Rea
 async function takeOut(index: SceneIndex, ids: string[]): Promise<void> {
   await index.remove(ids, "held");
   // Those a walk holds stay, as Scenes not held.
-  await index.mark(new Map(ids.map((id) => [id, NOT_HELD])));
+  await index.mark(new Map(ids.map((id) => [id, marksFrom({})])));
 }
 
 /** These items were written; `from`: the Scenes, of those built from one. */
@@ -99,8 +92,7 @@ export async function indexWalked(host: Host, source: "stashdb" | "theporndb", s
   const local = await new LocalFileStore(host.kv).scenesWithFiles(ids);
   const available = await new ReleaseStore(host).availability(ids);
   const held = await markedHeld(host, ids);
-  const marks = (id: string): Marks => ({ ...(held.has(id) ? HELD : {}), ...(local.has(id) ? { availability: "yes", [LOCAL_FILE_FIELD]: "yes" } : { availability: available.has(id) ? "yes" : "no" }) });
-  await index.put(source, scenes.map((scene) => ({ scene, fields: marks(scene.id) })), mark);
+  await index.put(source, scenes.map((scene) => ({ scene, fields: marksFrom({ held: held.has(scene.id), available: available.has(scene.id), localFile: local.has(scene.id) }) })), mark);
 }
 export const indexStashDbScenes = (host: Host, scenes: RowScene[]): Promise<void> => indexWalked(host, "stashdb", scenes);
 

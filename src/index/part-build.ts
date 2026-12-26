@@ -4,7 +4,8 @@
 import { wordsIn } from "../stash/browse-match.ts";
 import { digitsOf, idKey, ODD, shapeOf, type Shape } from "./ids.ts";
 import { sortedBy, sortedById, type PartContent, type TwinRows, type TwinSide } from "./part-write.ts";
-import { AS_ITS_ITEM, DEBUTS, ITEM_ONLY, LISTED_FIELDS, LOOKS, rowOf, type IndexRow, type ListedField } from "./row.ts";
+import { MARKS } from "./marks.ts";
+import { AS_ITS_ITEM, DEBUTS, LISTED_FIELDS, LOOKS, rowOf, type IndexRow, type ListedField } from "./row.ts";
 import type { IndexSource, SceneToIndex } from "./scene-index.ts";
 import { sortTitle } from "./sort-title.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
@@ -32,11 +33,11 @@ export interface Draft {
 /** What a field holds, but for the marks, which are kept apart. */
 const KINDS: ReadonlyMap<string, "number" | "text" | "id"> = new Map([
   ...[...NUMBERS].map((field) => [field, "number"] as const),
-  ...[...TEXTS].filter((field) => !(ITEM_ONLY as readonly string[]).includes(field)).map((field) => [field, field === "stashId" ? "id" : "text"] as const),
+  ...[...TEXTS].filter((field) => !MARKS.includes(field)).map((field) => [field, field === "stashId" ? "id" : "text"] as const),
 ]);
 export function markTerms(fields: Record<string, unknown>, values = new PutValues()): Term[] {
   const out = new Set<Term>();
-  for (const key of ITEM_ONLY) if (fields[key] !== undefined) values.into(out, key, fields[key]);
+  for (const key of MARKS) if (fields[key] !== undefined) values.into(out, key, fields[key]);
   return [...out].sort((a, b) => a - b);
 }
 

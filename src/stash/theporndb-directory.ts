@@ -46,6 +46,7 @@
 
 import { isThePornDbId, thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
+import { HELD_ONLY } from "../index/marks.ts";
 import { personName } from "../matching/fold-name.ts";
 import { isSaved } from "../secret.ts";
 import type { StashScene } from "../stashdb/client.ts";
@@ -624,7 +625,7 @@ async function scenesPage(host: Host, kind: NameKind, ask: Live, filter: FindFil
 async function heldPictures(host: Host, ids: string[], { view }: IndexCounts): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   if (ids.length === 0) return out;
-  const page = await view.page({ query: { facets: { performerIds: ids, held: ["yes"] }, sort: "released:desc" }, offset: 0, limit: PICTURED_SCENES });
+  const page = await view.page({ query: { facets: { performerIds: ids, ...HELD_ONLY }, sort: "released:desc" }, offset: 0, limit: PICTURED_SCENES });
   for (const item of await heldScenes(host, page.ids).catch(() => [])) {
     const thumbs = new Map(((item.fields?.featured ?? []) as { name: string; thumb?: string }[]).map((p) => [p.name, p.thumb]));
     for (const { id, name } of (item.hints as { stash?: StashHints } | undefined)?.stash?.performers ?? []) {

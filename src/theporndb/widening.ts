@@ -72,6 +72,7 @@ import { listsKept, type ThePornDBList } from "./jav-movies.ts";
 import { noteOutdated } from "./outdated.ts";
 import { sceneFromThePornDB } from "./source.ts";
 import { releasedAt } from "../catalogue/item.ts";
+import { HELD_ONLY } from "../index/marks.ts";
 import { sceneIndex } from "../index/scene-index.ts";
 import { whatToImport } from "../index/what-to-import.ts";
 import { writeRange } from "../stash/number-range.ts";
@@ -84,9 +85,6 @@ import { begin, changeThePornDBIndex, hasEvery, readThePornDBIndex, type ThePorn
 import { siteDirectory } from "./index-studios.ts";
 import { indexThePornDBScenes } from "./index-walk.ts";
 import { GRAPH_SCENES, sceneFromGraph } from "./scenes-by-id.ts";
-
-/** Rows of the Scene index of Scenes held in Ether. */
-const HELD_YES = { held: ["yes"] };
 
 /** The window's walk: the days walked and the one under way. */
 export const WINDOW_KEY = "theporndb/window";
@@ -412,10 +410,10 @@ const otherDay = (day: string) => new Date(Date.parse(day) - 28 * DAY_MS).toISOS
 async function chosenNext(host: Host, { from, upTo, skip, most = GRAPH_SCENES, held }: Choosing & { upTo: string }): Promise<string[]> {
   if (from > upTo) return [];
   const filters = await readFilters(host);
-  const notHeld = bothOf(whatToImport(filters), { excludeFacets: HELD_YES });
+  const notHeld = bothOf(whatToImport(filters), { excludeFacets: HELD_ONLY });
   const { ids } = await (await sceneIndex(host).at()).page({
     query: { sort: "released:desc", facets: { released: [writeRange(releasedAt(from)!, releasedAt(upTo)!)] } },
-    sources: { theporndb: held ? [notHeld, { facets: HELD_YES }] : [notHeld] },
+    sources: { theporndb: held ? [notHeld, { facets: HELD_ONLY }] : [notHeld] },
     listed: filters.list,
     offset: 0,
     limit: most + skip.length,

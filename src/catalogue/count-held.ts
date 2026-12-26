@@ -2,6 +2,7 @@
 // record, which modules the index itself needs read.
 
 import type { Host } from "../host.ts";
+import { HELD_ONLY } from "../index/marks.ts";
 import { sceneIndex } from "../index/scene-index.ts";
 import { FAVOURITE } from "../theporndb/favourites.ts";
 import { walksWantedFor } from "../theporndb/history.ts";
@@ -13,15 +14,14 @@ export async function noteHeldCounts(host: Host, now: number): Promise<void> {
   try {
     if ((await readIndexState(host)).held !== "in") return;
     const view = await sceneIndex(host).at();
-    const held = { held: ["yes"] };
     const count = async (ask: Omit<Parameters<typeof view.page>[0], "offset" | "limit">) => (await view.page({ ...ask, offset: 0, limit: 1 })).count;
     const counts: HeldCounts = {
       v: 1,
       at: now,
-      scenes: await count({ query: { facets: held } }),
-      available: await count({ query: { facets: { ...held, availability: ["yes"] } } }),
+      scenes: await count({ query: { facets: HELD_ONLY } }),
+      available: await count({ query: { facets: { ...HELD_ONLY, availability: ["yes"] } } }),
       // One no walk lists is ThePornDB's too, unless it is a Local Scene.
-      thePornDB: await count({ query: { facets: held }, sources: { theporndb: [], held: [{ excludeFacets: { localScene: ["yes"] } }] } }),
+      thePornDB: await count({ query: { facets: HELD_ONLY }, sources: { theporndb: [], held: [{ excludeFacets: { localScene: ["yes"] } }] } }),
       thePornDBStudios: (await walksWantedFor(host, "studio", FAVOURITE)).length,
     };
     await host.kv.put(HELD_COUNTS_KEY, JSON.stringify(counts));

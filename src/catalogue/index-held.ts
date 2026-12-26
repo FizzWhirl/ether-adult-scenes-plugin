@@ -1,4 +1,4 @@
-// Which Scenes Ether holds, as the Scene index has it: a mark on their rows (`HELD`), written with every
+// Which Scenes Ether holds, as the Scene index has it: a mark on their rows (`index/marks.ts`), written with every
 // Scene's item and taken off with it (`index-writes.ts`). One read by ids, where Ether gives a job none
 // (`held-item.ts` reads each id by itself).
 //
@@ -6,13 +6,10 @@
 // what is to be done on a "yes" that would lose a Scene is asked of Ether first.
 
 import type { Host, KindBrowseQuery } from "../host.ts";
+import { HELD_ONLY, PLAYABLE } from "../index/marks.ts";
 import { INDEX_SOURCES, sceneIndex } from "../index/scene-index.ts";
-import { LOCAL_FILE_FIELD } from "../local/file-marks.ts";
 import { missedScenes, readIndexState } from "./index-state.ts";
 import { lateScenes } from "./late-scenes.ts";
-
-export const HELD: Record<string, unknown> = { held: "yes" };
-const HELD_ONLY = { held: ["yes"] };
 
 /** Those of these Scenes the index has as held in Ether. */
 export async function markedHeld(host: Host, ids: string[]): Promise<Set<string>> {
@@ -22,7 +19,7 @@ export async function markedHeld(host: Host, ids: string[]): Promise<Set<string>
 }
 
 /** What a row says of a Scene the plugin has something of. */
-const HAS_SOMETHING: KindBrowseQuery[] = [{ facets: HELD_ONLY }, { facets: { availability: ["yes"] } }, { facets: { [LOCAL_FILE_FIELD]: ["yes"] } }];
+const HAS_SOMETHING: KindBrowseQuery[] = [{ facets: HELD_ONLY }, ...Object.entries(PLAYABLE).map(([field, value]) => ({ facets: { [field]: [value] } }))];
 
 /**
  * Those of these Scenes the plugin's stores may have a Local file or Releases of: for a caller that

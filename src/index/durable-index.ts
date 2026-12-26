@@ -17,7 +17,7 @@ import { countChanges, noChanges, PART_ROWS, writeBody, writePart, type Changes,
 import { INDEX_SOURCES, type IndexSource, type IndexStatus, type IndexView, type KnownScene, type SceneIndex } from "./scene-index.ts";
 import { putValues } from "./put-values.ts";
 import { readPart, type IndexState, type PartEntry } from "./state.ts";
-import { HELD, LISTED_ALL_THE_SAME, TWIN, TWIN_HELD, type Term } from "./terms.ts";
+import { HELD_TERM, PLAYABLE_TERMS, TWIN, TWIN_HELD, type Term } from "./terms.ts";
 
 /** What a reader waits at most for the turn, to begin an index again that lost a blob. */
 const READER_WAITS_MS = 2_000;
@@ -154,7 +154,7 @@ function putting(host: Host, source: IndexSource, drafts: Draft[], marksOf?: num
         const had = before.get(at);
         if (now && !(had && sameMarks(had, now))) draft.marks = now;
         // Taken out since, as its item was removed.
-        else if (!now && had) draft.marks = draft.marks.filter((t) => t !== HELD);
+        else if (!now && had) draft.marks = draft.marks.filter((t) => t !== HELD_TERM);
       }
       // A walk's row stays the walk's when a held Scene is written again.
       const walk = rows.map(([i]) => state.entries[i]!.source).find((s) => s !== "held");
@@ -200,13 +200,13 @@ function settleTwins(state: IndexState, plan: Plan): void {
     else {
       for (const key of draft.twins) {
         touched.add(key);
-        addStash(key, draft.id, draft.marks.includes(HELD));
+        addStash(key, draft.id, draft.marks.includes(HELD_TERM));
       }
     }
   }
   for (const [i, rows] of plan.gone) for (const keys of state.parts[i]!.twinKeysOf("stashdb", rows).values()) keys.forEach((k) => touched.add(k));
   for (const [i, rows] of plan.marks) {
-    const changed = [...rows].flatMap(([row, marks]) => (marks.includes(HELD) === state.marksOf(i, row).includes(HELD) ? [] : [row]));
+    const changed = [...rows].flatMap(([row, marks]) => (marks.includes(HELD_TERM) === state.marksOf(i, row).includes(HELD_TERM) ? [] : [row]));
     if (changed.length > 0) for (const keys of state.parts[i]!.twinKeysOf("stashdb", changed).values()) keys.forEach((k) => touched.add(k));
   }
   // ThePornDB's rows to look at again: those marked, and those a StashDB row came or went beside.
@@ -218,11 +218,11 @@ function settleTwins(state: IndexState, plan: Plan): void {
     else again.set(i, new Set([row]));
   });
   for (const [i, rows] of again) for (const [row, keys] of state.parts[i]!.twinKeysOf("theporndb", [...rows])) theirs.push({ keys, at: [i, row] });
-  state.findTwins("stashdb", theirs.flatMap((t) => t.keys), (key, i, row) => isGone(i, row) || addStash(key, `${i}/${row}`, marksOf(i, row).includes(HELD)));
+  state.findTwins("stashdb", theirs.flatMap((t) => t.keys), (key, i, row) => isGone(i, row) || addStash(key, `${i}/${row}`, marksOf(i, row).includes(HELD_TERM)));
   for (const { keys, draft, at } of theirs) {
     const twins = new Map(keys.flatMap((k) => [...(stash.get(k) ?? [])]));
     const twin = twins.size !== 1 ? [] : [...twins.values()][0] ? [TWIN, TWIN_HELD] : [TWIN];
-    const settled = (marks: Term[]) => (twin.length > 0 && !marks.some((t) => LISTED_ALL_THE_SAME.includes(t)) ? [...given(marks), ...twin].sort((a, b) => a - b) : given(marks));
+    const settled = (marks: Term[]) => (twin.length > 0 && !marks.some((t) => PLAYABLE_TERMS.includes(t)) ? [...given(marks), ...twin].sort((a, b) => a - b) : given(marks));
     if (draft) draft.marks = settled(draft.marks);
     else {
       const [i, row] = at!;
