@@ -647,6 +647,7 @@ describe("StashDB trouble", () => {
     studioImages = this.scene;
     studiosNamed = this.scene;
     tagsNamed = this.scene;
+    performersListed = this.scene;
     scenesByFingerprints = this.scene;
     searchScenes = this.scene;
     tags = this.scene;

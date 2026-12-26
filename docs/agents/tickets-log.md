@@ -1929,3 +1929,16 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Room:** the walk stops at the quota less 256 MiB, 805 MB of the 1 GiB, which counts parts replaced in the last half hour: about 3.9M Scenes.
 - **For whoever asks:** a page of ids alone is quicker sorted by `released` than with no sort, which reads each title. `values` and a merge of 65,536 rows (68 s) are for Background work.
 - No kind item field or manifest permission added.
+
+## #225 Counts of Studios, Performers and Tags from the Scene index (2026-12-27)
+
+- **`index-counts.ts`** is the one place a row's Scenes are asked: `indexCounts(host, names, touched)`, null while `indexAnswersLists` says no, then `of(kind, rows)`. `graphql.ts` makes it once a request and hands it on as `Mine.indexed`; every number in `directory.ts` and `theporndb-directory.ts` goes through it.
+- **A request never calls `IndexView.values`** and counts 100 rows at most to choose among (`numbersToPick`); more take the kept order's numbers.
+- **The orders** (`scene-orders.ts`) are made by a task, `scene-orders`, one share of the values a step on one `mark`; `stash/scene-orders-next` says how far it is. They are blobs in Ether's cache (`kept-order.ts`), so losing one only means making it again. One used in the last 10 minutes is not replaced, or a scroll would show a row twice.
+- **StashDB's rows of an order** are read by name (`studiosNamed`, `tagsNamed`) or by id (`performersListed`, new), a page in one request.
+- **Which names are StashDB's:** `values` over StashDB's part of the index alone (`sources: { stashdb: [] }`).
+- **ThePornDB's names** the walk does not keep come from the newest Scenes of the rows shown (`namedByScenes`, `graphScenes`), many in one request.
+- **A search's names** (`libraryReader`: whether the library has a Tag or Studio, and how many Scenes) ask the index too, once it answers.
+- **`stash/counts.ts` stays, all of it:** before the walk ends every list falls back on it, and `paging.ts`, `random-scenes.ts`, `scene-finder.ts`, `title-search.ts`, `words/vocab.ts` and the Status page read it still. For #231, once nothing falls back: `counts`, `byScenes`, `sortedHere` and `EXACT_*` in `directory.ts`, `exact.ts`, `recount-task.ts`, `theporndb/popular.ts`'s numbers.
+- Left: not timed on the real index, neither the last step (it puts up to 365,000 rows in order in one call) nor a search's read of a whole order.
+- Test: `test/counts-from-index.test.ts`. No kind item field or manifest permission added.

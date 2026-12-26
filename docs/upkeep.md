@@ -351,6 +351,7 @@ Ether's **Background jobs** shows two jobs of the plugin. One is named after the
 | **New Scenes from ThePornDB** | ThePornDB's days to import. |
 | **ThePornDB Scenes into StashDB** | [Merging](#merging-a-scene-both-sources-hold). |
 | **Removing untouched Scenes** | [Which Scenes leave](#which-scenes-leave). |
+| **Order by Scenes** | Puts Studios, Performers and Tags in order of their number of Scenes, from the Scene index: when What to import changes, daily, and hourly while someone sorts by it. |
 | **Scene counts** | With ThePornDB alone, how many Scenes each Studio, Tag and age has, hourly. StashDB's sync does it otherwise. |
 | **New releases**, **Recheck** | [Finding a Release](#finding-a-release). |
 | **Folder scan** | Your own files. |

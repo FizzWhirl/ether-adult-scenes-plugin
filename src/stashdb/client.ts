@@ -552,6 +552,8 @@ export interface StashDB {
    */
   studiosNamed(names: string[]): Promise<(StashStudio | null)[]>;
   tagsNamed(names: string[]): Promise<(StashTag | null)[]>;
+  /** Performers by id as a list shows them, in one request, in order; an unknown id is null. For lists sorted by the plugin's own Scene counts. */
+  performersListed(ids: string[]): Promise<(StashPerformer | null)[]>;
   /**
    * One by id; null when unknown. A Studio comes with its child Studios. Here and in `names`, what is
    * no id of StashDB's (a bare name, another source's id) is unknown without asking: StashDB answers
@@ -938,6 +940,15 @@ export function createStashDB(options: StashDBOptions): StashDB {
     },
     async tagsNamed(names) {
       return named<StashTag>("findTag", TAG_FIELDS, names);
+    },
+    async performersListed(ids) {
+      const asked = ids.filter(isStashDbId);
+      if (asked.length === 0) return ids.map(() => null);
+      const vars = asked.map((_, i) => `$i${i}: ID!`).join(", ");
+      const body = asked.map((_, i) => `p${i}: findPerformer(id: $i${i}) { ${PERFORMER_FIELDS} }`).join(" ");
+      const data = await call<Record<string, StashPerformer | null>>(`query PerformersListed(${vars}) { ${body} }`, Object.fromEntries(asked.map((id, i) => [`i${i}`, id])));
+      const found = new Map(asked.map((id, i) => [id, data[`p${i}`] ?? null]));
+      return ids.map((id) => found.get(id) ?? null);
     },
     async tag(id) {
       if (!isStashDbId(id)) return null;

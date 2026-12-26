@@ -102,6 +102,15 @@ export async function anyPairings(kv: Pick<KvService, "list">): Promise<boolean>
   }
 }
 
+/** Each id that is a StashDB Performer elsewhere (paired with, or merged into them), to theirs. */
+export async function allPerformerTwins(kv: Pick<KvService, "get" | "list">): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (const key of await kv.list(TWINS_PREFIX)) {
+    for (const [stash, ids] of Object.entries((await twinsKept.read(kv, key)).twins)) for (const id of ids) if (id !== stash) out.set(id, stash);
+  }
+  return out;
+}
+
 /** The StashDB Performers paired with ThePornDB ones in one bucket (`PAIR_BUCKETS`). */
 export async function pairedStashDbPerformersIn(kv: Pick<KvService, "get">, bucket: string): Promise<string[]> {
   const t = await twinsKept.read(kv, TWINS_PREFIX + bucket);

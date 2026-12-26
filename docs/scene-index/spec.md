@@ -150,6 +150,28 @@ As built (#230, both sources):
 - **The next page** is fetched when Background work next looks, within a minute while it runs and within 15 when it does not. From then
   on it looks every 3 s until two minutes after the last page.
 
+### Counts
+
+As built (#225, `src/stash/index-counts.ts`, `scene-orders.ts`, `kept-order.ts`):
+
+- **A number** asks the index what the row's page asks (`sceneQuery`), of the rows a list shows (`rowsListed`): sub-studios,
+  a ThePornDB twin's Scenes and a Tag's old names are in it. It is the asking Viewer's, exact as the page is read.
+- **A request counts about a page's worth** of rows in the index, 100 at most at once ("The index as built"). What is chosen or sorted
+  among more takes its numbers from the order below, and only the rows shown are counted exactly.
+- **The order** of all Studios, Performers or Tags needs every value of a field (7 to 54 s), so only Background work makes it: a
+  share of the values a step (`IndexView.values`), all of one state of the index, then put together and kept as blobs in Ether's cache, read a page
+  at a time. It is made when What to import changes, when a day begins, and each hour while someone uses it, never in the middle of a
+  scroll. Until a new one is made the old one stands; before the first, the lists are ordered as they were without the index.
+- **It is no Viewer's own,** and up to an hour behind: a Scene listed only because one Viewer touched it, one that came in since, and a twin whose
+  name is only an alias of the StashDB Studio's, are in the number and not in the order, so such a row can stand a little off.
+- **With a search or criteria,** up to 2,000 rows StashDB finds are read and put in order. For more, the order of all is
+  gone through and each row checked here; a criterion only StashDB can check (a Performer's Studio) is refused past 2,000.
+- **Rows of no Scene:** a Performer and a Tag are left out, a Studio is shown with 0.
+- **With ThePornDB alone** the rows are those with Scenes in the index. The names the walk does not keep are asked for the rows shown
+  only: their newest Scenes, 50 in one request, say them, and they are remembered. A Studio they do not name is left out, a Performer
+  is asked by id, a Tag goes by its name. A search finds the names known; when it finds none, ThePornDB's own search answers.
+- **Until the index answers lists** the numbers are Ether's as before (`stash/counts.ts`), which nothing can drop before then.
+
 ### Settings, set-up, Status
 
 StashDB's Scope and its year go, with the walk that wrote the whole of StashDB to Ether. **StashDB's days to import** and
