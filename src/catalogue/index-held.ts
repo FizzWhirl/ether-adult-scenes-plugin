@@ -8,7 +8,7 @@
 import type { Host, KindBrowseQuery } from "../host.ts";
 import { HELD_ONLY, PLAYABLE } from "../index/marks.ts";
 import { INDEX_SOURCES, sceneIndex } from "../index/scene-index.ts";
-import { missedScenes, readIndexState } from "./index-state.ts";
+import { missedScenes, readIndexFilling } from "./index-filling.ts";
 import { lateScenes } from "./late-scenes.ts";
 
 /** Those of these Scenes the index has as held in Ether. */
@@ -30,7 +30,7 @@ const HAS_SOMETHING: KindBrowseQuery[] = [{ facets: HELD_ONLY }, ...Object.entri
  * Not for a caller that has just stored one of the two itself: the index hears of it by the item's write.
  */
 export async function maybeStored(host: Host, ids: string[]): Promise<string[]> {
-  if (ids.length === 0 || (await readIndexState(host)).held !== "in") return ids;
+  if (ids.length === 0 || (await readIndexFilling(host)).held !== "in") return ids;
   const view = await sceneIndex(host).at();
   const known = await view.known(ids);
   const sources = Object.fromEntries(INDEX_SOURCES.map((source) => [source, HAS_SOMETHING]));

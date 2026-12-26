@@ -95,7 +95,7 @@ export interface RunNowAnswer {
  * while the Run now job has it in hand, or while its run is under way in Background work (pressed
  * without the task's own Run now, which would owe a second run: the Run now job carries this one
  * on, between two of Background work's steps); "<task> has nothing to do now", starting nothing, when it
- * has no work. The Status page's button, and the catalogue button once it has asked for the build.
+ * has no work. The Status page's button, and the catalogue button once it has asked for the import.
  */
 export async function runTaskAnswer(host: Host, task: Task, now = Date.now(), tasks: readonly Task[] = TASKS): Promise<RunNowAnswer> {
   const running = { job: RUN_NOW_JOB, toast: { text: `${task.name} is already running`, kind: "info" as const } };

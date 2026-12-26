@@ -9,7 +9,7 @@ import { describe, it } from "node:test";
 
 import { ENABLED_SETTING, OFF_TEXT, STATUS_KEY, TEST_ROUTE } from "../src/catalogue/integration.ts";
 import { STATE_KEY, askForImport, catalogueStep, syncWanted, type JobStep } from "../src/catalogue/job.ts";
-import { BUILD_KEY } from "../src/catalogue/state.ts";
+import { IMPORT_ASKED_KEY } from "../src/catalogue/state.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { syncNowAction } from "../src/catalogue/sync-now.ts";
 import { catalogueTask } from "../src/catalogue/work-task.ts";
@@ -167,7 +167,7 @@ describe("the card's status when a run ends early", () => {
 
   it("is error when a step throws", async () => {
     const host = hostWith();
-    await host.kv.put(BUILD_KEY, "yes");
+    await host.kv.put(IMPORT_ASKED_KEY, "yes");
     stashdbAnswering(host, true);
     // Ether refuses to keep the run's state: the step throws, past the job's own failure paths.
     const put = host.kv.put.bind(host.kv);
@@ -199,7 +199,7 @@ describe("the card turned off", () => {
 
   it("syncs again once it is on", async () => {
     const host = hostWith({ [ENABLED_SETTING]: true });
-    await host.kv.put(BUILD_KEY, "yes");
+    await host.kv.put(IMPORT_ASKED_KEY, "yes");
     assert.equal(await syncWanted(host, T0), true);
   });
 });

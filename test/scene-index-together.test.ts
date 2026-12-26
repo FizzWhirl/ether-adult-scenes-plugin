@@ -10,7 +10,7 @@ import { rowOf } from "../src/index/row.ts";
 import { twinsNotListed } from "../src/testing/twins.ts";
 import { pause } from "../src/lookups/wait.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
-import { chance, marksFrom, sceneMaker } from "../src/testing/index-cases.ts";
+import { chance, someMarks, sceneMaker } from "../src/testing/index-cases.ts";
 import { anotherInstance } from "../src/testing/instances.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 
@@ -221,7 +221,7 @@ async function together(seed: number): Promise<void> {
   };
   type Row = { source: IndexSource; scene: StashScene; marks: Record<string, unknown> };
   const taken = new Set<string>();
-  const marks = () => ({ ...marksFrom(c), ...(c.odds(0.5) ? { held: "yes" } : {}) });
+  const marks = () => ({ ...someMarks(c), ...(c.odds(0.5) ? { held: "yes" } : {}) });
   let running = 4;
   const actor = async (own: Map<string, Row>): Promise<void> => {
     let life = { over: false };

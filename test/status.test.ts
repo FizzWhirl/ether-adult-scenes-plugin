@@ -36,7 +36,7 @@ async function health(h: MemoryHost): Promise<{ status: string; reason: string }
 function well(): MemoryHost {
   const h = new MemoryHost();
   h.secrets.set("stashdbApiKey", "k");
-  put(h, "setup/progress", { v: 1, key: "accepted", buildStarted: 1, buildFinished: 2, indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5, finished: 5 });
+  put(h, "setup/progress", { v: 1, key: "accepted", importStarted: 1, importFinished: 2, indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5, finished: 5 });
   return h;
 }
 
@@ -159,7 +159,7 @@ describe("the Status page", () => {
 
     it("says StashDB rejected the key, once set-up is finished", async () => {
       const h = well();
-      put(h, "setup/progress", { v: 1, key: "rejected", buildStarted: 1, buildFinished: 2, indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5, finished: 5 });
+      put(h, "setup/progress", { v: 1, key: "rejected", importStarted: 1, importFinished: 2, indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5, finished: 5 });
       const { row } = await oneReason(h);
       assert.deepEqual(row, { key: "key-rejected", label: "StashDB API key", value: "StashDB rejected the API key; check it on StashDB's card on Ether's Integrations page.", tone: "negative", link: "Integrations", href: "/ether/services" });
     });
@@ -173,7 +173,7 @@ describe("the Status page", () => {
 
     it("leaves a rejected key to the checklist's first step until set-up is finished, which health says too", async () => {
       const h = well();
-      put(h, "setup/progress", { v: 1, key: "rejected", buildStarted: 1, buildFinished: 2, indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5 });
+      put(h, "setup/progress", { v: 1, key: "rejected", importStarted: 1, importFinished: 2, indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5 });
       const body = await page(h);
       assert.deepEqual(panelTitles(body.spec), ["$t:statusSetupPanel", "$t:statusCataloguePanel"]);
       assert.deepEqual(body.data.attention, []);

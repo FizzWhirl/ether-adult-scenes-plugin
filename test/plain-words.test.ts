@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 
 import { STATE_KEY } from "../src/catalogue/job.ts";
-import { BUILD_KEY } from "../src/catalogue/state.ts";
+import { IMPORT_ASKED_KEY } from "../src/catalogue/state.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 import { ADAPTER_PREFIX, handle } from "../src/plugin.ts";
@@ -26,14 +26,14 @@ const RAW = /https?:|dial tcp|context deadline|connection refused|plugins:|HTTP 
 const realNow = Date.now;
 afterEach(() => (Date.now = realNow));
 
-const FINISHED = { v: 1, key: "accepted", buildStarted: 1, buildFinished: 1, indexerAnswered: 1, stashflowServed: 1, scenePlayed: 1, finished: 1 };
+const FINISHED = { v: 1, key: "accepted", importStarted: 1, importFinished: 1, indexerAnswered: 1, stashflowServed: 1, scenePlayed: 1, finished: 1 };
 
 function install(options: { stashdb?: string; theporndb?: string; failure?: string } = {}) {
   Date.now = () => T0;
   const h = new MemoryHost();
   h.secrets.set(API_KEY_SECRET, "key");
   put(h, "setup/progress", FINISHED);
-  put(h, BUILD_KEY, "yes");
+  put(h, IMPORT_ASKED_KEY, "yes");
   put(h, STATE_KEY, {
     version: 1,
     scenesSince: "2026-12-24T10:00:00Z",

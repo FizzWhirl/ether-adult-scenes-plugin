@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
-import { INDEX_STATE_KEY } from "../src/catalogue/index-state.ts";
+import { INDEX_FILLING_KEY } from "../src/catalogue/index-filling.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import { upsertScenes } from "../src/catalogue/scene-writes.ts";
@@ -63,7 +63,7 @@ async function install(scenes: StashScene[], shows: (item: KindItemInput) => boo
   };
   await sceneIndex(h).put("stashdb", scenes);
   if (held.length > 0) await upsertScenes(h, held.map((s) => sceneToItem(s, true, { keep: [], drop: [], list: [] })));
-  await h.kv.put(INDEX_STATE_KEY, JSON.stringify({ v: 1, held: "in", stashdb: { since: new Date(T0).toISOString(), cursor: null, tail: [], walked: scenes.length, total: scenes.length, caughtUp: true } }));
+  await h.kv.put(INDEX_FILLING_KEY, JSON.stringify({ v: 1, held: "in", stashdb: { since: new Date(T0).toISOString(), cursor: null, tail: [], walked: scenes.length, total: scenes.length, caughtUp: true } }));
   return world;
 }
 type Install = Awaited<ReturnType<typeof install>>;

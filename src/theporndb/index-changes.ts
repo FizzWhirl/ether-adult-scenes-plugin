@@ -20,6 +20,7 @@
 
 import { indexDropped } from "../catalogue/index-writes.ts";
 import { thePornDbId } from "../catalogue/scene-id.ts";
+import { isoDay } from "../catalogue/upcoming.ts";
 import type { Host } from "../host.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { keepChanged } from "./changed-scenes.ts";
@@ -41,7 +42,6 @@ const FURTHEST_MS = 13 * DAY_MS;
 /** After a gap, Scenes released up to this long before it are walked too: many are added some days after their date. */
 const RELEASED_BEFORE_MS = 14 * DAY_MS;
 
-const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 const earlier = (a: string | undefined, b: string): string => (a !== undefined && a < b ? a : b);
 
 /** What is still to be asked before some Scenes can go in: their sites, and the Scenes. */
@@ -87,7 +87,7 @@ function begun(state: ThePornDBIndex, now: number): ThePornDBIndex & { changes: 
 }
 
 /** Changes since then were missed: the walk is owed what was released from a while before, and the index no longer has every Scene from a day on. */
-const missed = (state: ThePornDBIndex, run: ChangesRun, since: number) => ({ owed: earlier(state.owed, dayOf(since - RELEASED_BEFORE_MS)), from: undefined, changes: { ...run, gap: true as const } });
+const missed = (state: ThePornDBIndex, run: ChangesRun, since: number) => ({ owed: earlier(state.owed, isoDay(since - RELEASED_BEFORE_MS)), from: undefined, changes: { ...run, gap: true as const } });
 
 /** One request of the changes. */
 export async function changesStep(host: Host, tpdb: ThePornDB, given: ThePornDBIndex, now: number): Promise<Walked> {

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
 import { markedHeld } from "../src/catalogue/index-held.ts";
-import { INDEX_STATE_KEY } from "../src/catalogue/index-state.ts";
+import { INDEX_FILLING_KEY } from "../src/catalogue/index-filling.ts";
 import { KEPT_FOR_OTHERS } from "../src/catalogue/index-keeping.ts";
 import { upsertScenes } from "../src/catalogue/scene-writes.ts";
 import { sceneIndex } from "../src/index/scene-index.ts";
@@ -262,17 +262,17 @@ describe("ThePornDB's walk into the Scene index", () => {
     assert.equal(await thePornDBIndexTask.wanted(w.h, T0), null);
     assert.match((await w.says())!.value, /ThePornDB: after StashDB's\./);
     // One that stands still is not waited for: a rejected key, no answer, no room.
-    await w.h.kv.put(INDEX_STATE_KEY, JSON.stringify({ v: 1, held: "in", waits: "StashDB rejected the API key" }));
+    await w.h.kv.put(INDEX_FILLING_KEY, JSON.stringify({ v: 1, held: "in", waits: "StashDB rejected the API key" }));
     assert.equal(await thePornDBIndexTask.wanted(w.h, T0), QUEUE);
     await thePornDBIndexStep(w.h, T0);
     assert.equal(w.asked().length, 1);
-    await w.h.kv.delete(INDEX_STATE_KEY);
+    await w.h.kv.delete(INDEX_FILLING_KEY);
     await changeThePornDBIndex(w.h, (state) => ({ ...state, waits: undefined }));
     (w.h as unknown as { settings: unknown }).settings = { get: () => ({ "integration.stashdb.enabled": false }) };
     assert.equal(await thePornDBIndexTask.wanted(w.h, T0), QUEUE, "its card is off");
     (w.h as unknown as { settings: unknown }).settings = { get: () => ({}) };
     assert.equal(await thePornDBIndexTask.wanted(w.h, T0), null);
-    await w.h.kv.put(INDEX_STATE_KEY, JSON.stringify({ v: 1, held: "in", stashdb: { since: "", cursor: null, tail: [], walked: 0, total: 0, caughtUp: true } }));
+    await w.h.kv.put(INDEX_FILLING_KEY, JSON.stringify({ v: 1, held: "in", stashdb: { since: "", cursor: null, tail: [], walked: 0, total: 0, caughtUp: true } }));
     assert.equal(await thePornDBIndexTask.wanted(w.h, T0), QUEUE);
     (w.h as unknown as { settings: unknown }).settings = { get: () => ({ "integration.theporndb.enabled": false }) };
     assert.equal(await thePornDBIndexTask.wanted(w.h, T0), null);

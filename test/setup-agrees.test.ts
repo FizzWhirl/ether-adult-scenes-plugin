@@ -42,23 +42,23 @@ const post = async (h: MemoryHost, path: string, body: unknown = {}) => {
   return (typeof answer === "string" ? JSON.parse(answer) : answer) as { ok: boolean; detail: string; message: string; toast?: { text: string } };
 };
 const wizard = (h: MemoryHost, step: string) => post(h, `/ether/v1/setup/${step}`);
-const press = (h: MemoryHost) => post(h, "/ether/action/setup-build");
+const press = (h: MemoryHost) => post(h, "/ether/action/start-import");
 const stepOn = async (h: MemoryHost, key: string) => (await status(h)).setup.find((r) => r.key === key)!.value;
 async function runBuild(h: MemoryHost): Promise<void> {
   for (let i = 0; i < 20; i++) if ((await catalogueTask.step(h, Date.now(), undefined)).done) return;
   assert.fail("the build did not end");
 }
 const running = (upserted: number, sceneTotal: number | null) => ({ version: 1, scenesSince: null, editsSince: null, lastFinished: null, lastError: null, run: { kind: "import", startedAt: "2026-12-25T10:00:00Z", tasks: [{ walk: "scenes" }], cursor: null, newestScene: null, sceneTotal, counts: { upserted, deleted: 0, performerMoves: 0, refetches: 0 }, retries: 0, shape: 1 } });
-const FINISHED = { v: 1, key: "accepted", buildStarted: 1, buildFinished: 1, indexerAnswered: 1, stashflowServed: 1, scenePlayed: 1, finished: 1 };
+const FINISHED = { v: 1, key: "accepted", importStarted: 1, importFinished: 1, indexerAnswered: 1, stashflowServed: 1, scenePlayed: 1, finished: 1 };
 
 describe("an import whose StashDB key was refused", () => {
   const REFUSED = "StashDB rejected the API key, so its Scenes are not being imported. Correct it in the first step, then press Start importing.";
 
   it("says so in the wizard's import step, not how many Scenes so far", async () => {
     const h = withKey(false);
-    put(h, "setup/progress", { v: 1, buildStarted: 1 });
+    put(h, "setup/progress", { v: 1, importStarted: 1 });
     await runBuild(h);
-    assert.deepEqual(await wizard(h, "build"), { ok: false, detail: REFUSED });
+    assert.deepEqual(await wizard(h, "start"), { ok: false, detail: REFUSED });
   });
 
   it("says so when Start importing is pressed, and imports once the key is corrected", async () => {
@@ -166,14 +166,14 @@ describe("a sync a refused key stopped", () => {
       const h = await refusedBuild();
       answers(h, true);
       await post(h, path);
-      assert.deepEqual(await wizard(h, "build"), { ok: false, detail: STARTS });
-      assert.match(await stepOn(h, "build"), /^The import from StashDB starts within 15 minutes\./);
+      assert.deepEqual(await wizard(h, "start"), { ok: false, detail: STARTS });
+      assert.match(await stepOn(h, "start"), /^The import from StashDB starts within 15 minutes\./);
       assert.doesNotMatch(JSON.stringify(await status(h)), /0 Scenes so far/);
       const later = Date.now() + 3 * MIN;
       mock.timers.setTime(later);
       await workStep(h, {}, Date.now, [catalogueTask]);
       assert.equal((await readWorkState(h)).tasks.catalogue?.steppedAt, later, "stepped without the pause");
-      assert.equal((await wizard(h, "build")).ok, true, "it moves");
+      assert.equal((await wizard(h, "start")).ok, true, "it moves");
     }));
   }
 
@@ -188,7 +188,7 @@ describe("a sync a refused key stopped", () => {
   it("is not pressed when the key was not refused, or when another failure stopped it", withClock(T0, async () => {
     const change: Record<string, (h: MemoryHost) => void> = {
       "still refused": (h) => answers(h, false),
-      "accepted all along": (h) => put(h, "setup/progress", { v: 1, key: "accepted", buildStarted: 1 }),
+      "accepted all along": (h) => put(h, "setup/progress", { v: 1, key: "accepted", importStarted: 1 }),
       "another failure": (h) => put(h, "catalogue/state", { ...running(3, null), lastError: { failure: "bad_response", message: "StashDB answered badly", at: "2026-12-25T09:00:00Z" } }),
     };
     for (const [why, alter] of Object.entries(change)) {
@@ -209,12 +209,12 @@ describe("a sync a refused key stopped", () => {
       put(h, "setup/progress", { v: 1, thePornDB: "accepted", newScenesAsked: 1 });
       await runBackgroundWork({ h });
       const paused = { ok: false, detail: "ThePornDB rejected the API token, so its Scenes are not being imported. Correct it in the first step, then press Start importing." };
-      assert.deepEqual(await wizard(h, "build"), paused);
+      assert.deepEqual(await wizard(h, "start"), paused);
       h.secrets.set(THEPORNDB_KEY_SECRET, (tpdb.constructor as unknown as { TOKEN: string }).TOKEN);
       await post(h, path);
       assert.equal(await pressed(h, "theporndb-new-releases"), true, path);
-      assert.deepEqual(await wizard(h, "build"), { ok: false, detail: "The import from ThePornDB starts within 15 minutes." });
-      assert.equal(await stepOn(h, "build"), "The import from ThePornDB starts within 15 minutes.");
+      assert.deepEqual(await wizard(h, "start"), { ok: false, detail: "The import from ThePornDB starts within 15 minutes." });
+      assert.equal(await stepOn(h, "start"), "The import from ThePornDB starts within 15 minutes.");
     }
   }));
 
@@ -234,8 +234,8 @@ describe("the build step with both sources", () => {
   it("says only that StashDB's Scenes wait, as ThePornDB's still come in", async () => {
     const h = withKey(false);
     h.secrets.set(THEPORNDB_KEY_SECRET, "token");
-    put(h, "setup/progress", { v: 1, key: "rejected", thePornDB: "accepted", buildStarted: 1 });
-    const { ok, detail } = await wizard(h, "build");
+    put(h, "setup/progress", { v: 1, key: "rejected", thePornDB: "accepted", importStarted: 1 });
+    const { ok, detail } = await wizard(h, "start");
     assert.equal(ok, false);
     assert.match(detail, /^StashDB rejected the API key, so its Scenes are not being imported\./);
   });
@@ -248,7 +248,7 @@ describe("the build step with ThePornDB alone and its days to import at 0", () =
     const { h } = thePornDBInstall();
     for (const record of [{}, { newScenesAsked: 1 }]) {
       put(h, "setup/progress", { v: 1, thePornDB: "accepted", ...record });
-      const { ok, detail } = await wizard(h, "build");
+      const { ok, detail } = await wizard(h, "start");
       assert.equal(ok, false);
       assert.match(detail, ZERO);
       const next = (await status(h)).setup.find((r) => r.tone === "default")!;
@@ -259,8 +259,8 @@ describe("the build step with ThePornDB alone and its days to import at 0", () =
   it("is done in both once a Studio is imported", async () => {
     const { h } = thePornDBInstall();
     put(h, "setup/progress", { v: 1, thePornDB: "accepted", studioImported: 1 });
-    assert.equal((await wizard(h, "build")).ok, true);
-    assert.equal(await stepOn(h, "build"), "Done");
+    assert.equal((await wizard(h, "start")).ok, true);
+    assert.equal(await stepOn(h, "start"), "Done");
   });
 
   it("does not send a finished set-up to Build, which would import nothing", async () => {
@@ -272,7 +272,7 @@ describe("the build step with ThePornDB alone and its days to import at 0", () =
 
 describe("all six steps done", () => {
   const indexer = [{ indexerId: "1", indexer: "A", kind: "torznab" }];
-  const done = { v: 1, key: "accepted", buildStarted: 1, buildFinished: 1, indexerSearched: 1, stashflowServed: 1, scenePlayed: 1 };
+  const done = { v: 1, key: "accepted", importStarted: 1, importFinished: 1, indexerSearched: 1, stashflowServed: 1, scenePlayed: 1 };
   const finishedPage = async (h: MemoryHost) => !JSON.stringify((await handle({ method: "GET", path: STATUS_PAGE }, h)).body).includes("$t:statusSetupPanel");
   const page = (h: MemoryHost) => handle({ method: "GET", path: STATUS_PAGE }, h);
   const test = (h: MemoryHost) => post(h, "/ether/test");
@@ -311,7 +311,7 @@ describe("all six steps done", () => {
 
 describe("the sources step", () => {
   const indexer = [{ indexerId: "1", indexer: "A", kind: "torznab" }];
-  const built = { v: 1, key: "accepted", buildStarted: 1, buildFinished: 1 };
+  const built = { v: 1, key: "accepted", importStarted: 1, importFinished: 1 };
 
   it("is done on Status when the wizard says it is, whatever a search heard, and Test goes on to the next", async () => {
     for (const [listed, record, done] of [[indexer, {}, true], [indexer, { indexerSearched: 1 }, true], [[], {}, false], [[], { indexerAnswered: 1 }, false]] as const) {

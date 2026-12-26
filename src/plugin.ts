@@ -30,7 +30,7 @@ import { attentionReasons, readAttentionFacts } from "./status/attention.ts";
 import { carryOnOnceAccepted } from "./status/stopped-sync.ts";
 import { keyTest, testVerdict } from "./status/test-button.ts";
 import { THEPORNDB_TEST_ROUTE, thePornDBCardTest } from "./theporndb/key.ts";
-import { buildTest, playTest, SETUP_BUILD_ACTION, SETUP_BUILD_TEST, SETUP_PLAY_TEST, SETUP_SOURCE_TEST, SETUP_SOURCES_TEST, SETUP_CONNECTED_TEST, setupBuildAction, sourceTest, sourcesTest, connectedTest } from "./status/guided-setup.ts";
+import { startImportTest, playTest, START_IMPORT_ACTION, START_IMPORT_TEST, SETUP_PLAY_TEST, SETUP_SOURCE_TEST, SETUP_SOURCES_TEST, SETUP_CONNECTED_TEST, startImportAction, sourceTest, sourcesTest, connectedTest } from "./status/guided-setup.ts";
 import { foldersChangedEvent } from "./local/roots.ts";
 import { plainCaught, viewerWords } from "./plain-failure.ts";
 import { isPictureSourceId } from "./local/pictures.ts";
@@ -138,12 +138,12 @@ async function route(
   if (path === THEPORNDB_TEST_ROUTE && method === "POST") return json(200, await carryOnOnceAccepted(host(), () => thePornDBCardTest(host())).catch(testFailed(host())));
   // Ether's setup wizard (`status/guided-setup.ts`).
   if (path === SETUP_SOURCE_TEST && method === "POST") return json(200, await carryOnOnceAccepted(host(), () => sourceTest(host())).catch(testFailed(host())));
-  if (path === SETUP_BUILD_TEST && method === "POST") return json(200, await buildTest(host()).catch(testFailed(host())));
+  if (path === START_IMPORT_TEST && method === "POST") return json(200, await startImportTest(host()).catch(testFailed(host())));
   if (path === SETUP_SOURCES_TEST && method === "POST") return json(200, await sourcesTest(host()));
   if (path === SETUP_CONNECTED_TEST && method === "POST") return json(200, await connectedTest(host()));
   if (path === SETUP_PLAY_TEST && method === "POST") return json(200, await playTest(host()));
-  if (path === `/ether/action/${SETUP_BUILD_ACTION}` && method === "POST") {
-    return json(200, await setupBuildAction(host()).catch((caught: unknown) => setupFailed(host(), path, caught)));
+  if (path === `/ether/action/${START_IMPORT_ACTION}` && method === "POST") {
+    return json(200, await startImportAction(host()).catch((caught: unknown) => setupFailed(host(), path, caught)));
   }
   // Ether's events: the folders picked for it changing (`local/roots.ts`), and Scenes played in
   // Ether's own apps (`rolling-window/ether-touches.ts`). An event is acknowledged when both took it.

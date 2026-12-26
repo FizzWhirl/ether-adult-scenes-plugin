@@ -31,7 +31,7 @@ import { ReleaseStore } from "../playback/store.ts";
 import type { RowScene, StashScene } from "../stashdb/client.ts";
 import { heldSceneItem } from "./held-item.ts";
 import { markedHeld } from "./index-held.ts";
-import { mended, missedIn, misses, noteMissed } from "./index-state.ts";
+import { mended, missedIn, misses, noteMissed } from "./index-filling.ts";
 import { sourceOfId } from "./scene-id.ts";
 
 /** What a request waits at most for others to finish changing the index. */

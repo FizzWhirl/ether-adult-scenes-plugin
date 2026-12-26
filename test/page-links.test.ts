@@ -32,7 +32,7 @@ async function open(h: MemoryHost, path: string): Promise<Page> {
 function setUp(): MemoryHost {
   const h = new MemoryHost({ folders: { "/media": {} } });
   h.secrets.set("stashdbApiKey", "k");
-  put(h, "setup/progress", { v: 1, key: "accepted", buildStarted: 1, buildFinished: 2, indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5, finished: 5 });
+  put(h, "setup/progress", { v: 1, key: "accepted", importStarted: 1, importFinished: 2, indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5, finished: 5 });
   return h;
 }
 

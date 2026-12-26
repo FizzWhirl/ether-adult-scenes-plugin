@@ -9,7 +9,7 @@ import { TEST_ROUTE } from "../src/catalogue/integration.ts";
 import { LOCAL_LIBRARY_PAGE } from "../src/local/page.ts";
 import { PREPARE_JOB } from "../src/playback/resolve.ts";
 import { DIAGNOSTICS_PAGE } from "../src/status/diagnostics.ts";
-import { SETUP_BUILD_TEST, SETUP_CONNECTED_TEST, SETUP_PLAY_TEST, SETUP_SOURCE_TEST, SETUP_SOURCES_TEST } from "../src/status/guided-setup.ts";
+import { START_IMPORT_TEST, SETUP_CONNECTED_TEST, SETUP_PLAY_TEST, SETUP_SOURCE_TEST, SETUP_SOURCES_TEST } from "../src/status/guided-setup.ts";
 import { STATUS_PAGE } from "../src/status/page.ts";
 import { THEPORNDB_TEST_ROUTE } from "../src/theporndb/key.ts";
 import { RUN_NOW_JOB, WORK_JOB, WORK_SCHEDULE } from "../src/work/routes.ts";
@@ -66,7 +66,7 @@ describe("Ether's own routes", () => {
   const READ_BY_ETHER = [
     ["GET", "/ether/health"], ["POST", "/ether/configure"], ["POST", "/ether/test"], ["GET", STATUS_PAGE], ["GET", DIAGNOSTICS_PAGE], ["GET", LOCAL_LIBRARY_PAGE],
     ["POST", START_PATH], ["POST", WORK_JOB], ["POST", RUN_NOW_JOB], ["POST", PREPARE_JOB], ["POST", WORK_SCHEDULE], ["GET", `${OPTIONS_PATH}excludeTags`], ["GET", `${OPTIONS_PATH}unknown`],
-    ["POST", TEST_ROUTE], ["POST", THEPORNDB_TEST_ROUTE], ["POST", SETUP_SOURCE_TEST], ["POST", SETUP_BUILD_TEST], ["POST", SETUP_SOURCES_TEST], ["POST", SETUP_CONNECTED_TEST], ["POST", SETUP_PLAY_TEST],
+    ["POST", TEST_ROUTE], ["POST", THEPORNDB_TEST_ROUTE], ["POST", SETUP_SOURCE_TEST], ["POST", START_IMPORT_TEST], ["POST", SETUP_SOURCES_TEST], ["POST", SETUP_CONNECTED_TEST], ["POST", SETUP_PLAY_TEST],
     ["POST", "/ether/v1/kinds/scene/resolve"], ["POST", "/ether/event"], ["GET", "/ether/nope"],
   ] as const;
   for (const [method, path] of READ_BY_ETHER) {
@@ -120,7 +120,7 @@ describe("requests through the adapter", () => {
   // (`frontendadapter/proxy.go`, measured on the RomM plugin 2026-12-13): `/stash/ether/configure`
   // with any Viewer's token arrives as `/ether/v1/frontend/stash/ether/configure`. Only the Stash
   // routes answer such a request.
-  const OWNER_ROUTES = ["/ether/health", "/ether/configure", "/ether/test", STATUS_PAGE, DIAGNOSTICS_PAGE, LOCAL_LIBRARY_PAGE, START_PATH, WORK_JOB, RUN_NOW_JOB, PREPARE_JOB, WORK_SCHEDULE, `${OPTIONS_PATH}scope`, TEST_ROUTE, SETUP_BUILD_TEST, SETUP_PLAY_TEST, "/ether/v1/kinds/scene/resolve", "/ether/event"];
+  const OWNER_ROUTES = ["/ether/health", "/ether/configure", "/ether/test", STATUS_PAGE, DIAGNOSTICS_PAGE, LOCAL_LIBRARY_PAGE, START_PATH, WORK_JOB, RUN_NOW_JOB, PREPARE_JOB, WORK_SCHEDULE, `${OPTIONS_PATH}scope`, TEST_ROUTE, START_IMPORT_TEST, SETUP_PLAY_TEST, "/ether/v1/kinds/scene/resolve", "/ether/event"];
   for (const route of OWNER_ROUTES) {
     it(`never hands a Viewer the owner route ${route}`, async () => {
       for (const method of ["GET", "POST"]) {

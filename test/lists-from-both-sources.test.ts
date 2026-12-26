@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { describe, it, mock } from "node:test";
 
 import { ENABLED_SETTING } from "../src/catalogue/integration.ts";
-import { INDEX_STATE_KEY } from "../src/catalogue/index-state.ts";
+import { INDEX_FILLING_KEY } from "../src/catalogue/index-filling.ts";
 import { indexHeld } from "../src/catalogue/index-writes.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { KIND } from "../src/catalogue/kind.ts";
@@ -110,7 +110,7 @@ async function install({ stashdb = [], theporndb = [], indexed = theporndb, walk
   mock.timers.setTime(T0);
   await sceneIndex(h).put("stashdb", stashdb);
   await indexThePornDBScenes(h, indexed.map(sceneFromThePornDB), T0);
-  await h.kv.put(INDEX_STATE_KEY, JSON.stringify({ v: 1, held: "in", stashdb: { since: new Date(T0).toISOString(), cursor: null, tail: [], walked: stashdb.length, total: stashdb.length, caughtUp: true } }));
+  await h.kv.put(INDEX_FILLING_KEY, JSON.stringify({ v: 1, held: "in", stashdb: { since: new Date(T0).toISOString(), cursor: null, tail: [], walked: stashdb.length, total: stashdb.length, caughtUp: true } }));
   if (walked) await thePornDBIndexFilled(h);
   tpdb.received.length = 0;
   return w;

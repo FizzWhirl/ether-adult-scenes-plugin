@@ -50,19 +50,19 @@ import { filterKey, keepScene, readFilters, type CatalogueFilters } from "./filt
 import { noteHeldCounts } from "./count-held.ts";
 import { heldSceneIds } from "./held-item.ts";
 import { ITEM_SHAPE } from "./item.ts";
-import { isItemRejection, sceneItem, scenesById } from "./write-scenes.ts";
+import { isItemRejection, sceneItem, sceneMap } from "./write-scenes.ts";
 import { maybeStored } from "./index-held.ts";
 import { indexDeleted, indexStashDbScenes } from "./index-writes.ts";
-import { indexFollowedFrom, indexWaitsForSync, noteIndexFollowed } from "./index-state.ts";
+import { indexFollowedFrom, indexWaitsForSync, noteIndexFollowed } from "./index-filling.ts";
 import { sourceAsked } from "./source-asked.ts";
 import { refreshTrending } from "./trending.ts";
 import { noteKeyAnswer, noteSetup } from "../status/setup.ts";
 import { n } from "../numbers.ts";
-import { readShowUpcoming, splitUpcoming, todayOf, type UpcomingRule } from "./upcoming.ts";
+import { readShowUpcoming, splitUpcoming, isoDay, type UpcomingRule } from "./upcoming.ts";
 
 import { asJobHost } from "../job-host.ts";
 import { STATE_KEY } from "./state-key.ts";
-import { BUILD_KEY, importAsked, readState, type CatalogueState, type Run, type Task } from "./state.ts";
+import { IMPORT_ASKED_KEY, importAsked, readState, type CatalogueState, type Run, type RunTask } from "./state.ts";
 import { readSettings, recentDaysIn, recentFrom } from "./settings.ts";
 
 export { STATE_KEY };
@@ -132,7 +132,7 @@ async function writeState(host: Host, state: CatalogueState): Promise<void> {
 }
 
 /** The Owner's "Start importing" (`importAsked`). */
-export const askForImport = async (host: Host): Promise<void> => host.kv.put(BUILD_KEY, "yes");
+export const askForImport = async (host: Host): Promise<void> => host.kv.put(IMPORT_ASKED_KEY, "yes");
 
 /** What a run writes by: the filters, and the days to import, none before the import is asked for. */
 interface Wanted {
@@ -204,14 +204,14 @@ function readsTheDays(state: CatalogueState, { filters, asked, days }: Wanted): 
   return days > 0 && ((state.itemShape ?? 1) < ITEM_SHAPE || (state.filterKey ?? "") !== filterKey(filters) || days > (state.days ?? 0));
 }
 
-/** `indexSince`: from when the Scene index follows this sync (`index-state.ts`); null while StashDB's walk is not finished. */
+/** `indexSince`: from when the Scene index follows this sync (`index-filling.ts`); null while StashDB's walk is not finished. */
 function newRun(state: CatalogueState, now: string, wanted: Wanted, indexSince: string | null): Run {
   const full = readsTheDays(state, wanted);
   const kind = full && state.fullFinished === undefined ? "import" : "sync";
   // The days' Scenes alone are read then, so it is no sync of the index's.
   const forIndex = !full && indexSince !== null;
   // With 0 days there is no Scene to read; a sync still reads the edits, for the Scenes held.
-  const scenes: Task[] = wanted.days === 0 && !forIndex ? [] : [{ walk: "scenes" }];
+  const scenes: RunTask[] = wanted.days === 0 && !forIndex ? [] : [{ walk: "scenes" }];
   return {
     kind,
     ...(full && kind === "sync" ? { full } : {}),
@@ -246,7 +246,7 @@ function beginsAgain(state: CatalogueState, run: Run, wanted: Wanted): boolean {
 /** No `filterKey`: What to import changed while a run wrote by it. */
 const CHANGED = "changed";
 
-function cursorFor(task: Task, run: Run, state: CatalogueState, nowMs: number): WalkCursor {
+function cursorFor(task: RunTask, run: Run, state: CatalogueState, nowMs: number): WalkCursor {
   if ("refetch" in task) return startRefetch(task.refetch);
   if (task.walk !== "scenes") return startWalk(task.walk, earlier(state.editsSince ?? run.startedAt, run.indexSince));
   // The days newest released first (`byDate`): the next run's `scenesSince` is then this
@@ -312,7 +312,7 @@ async function apply({ host, run, changes, wanted: { filters, days }, db, nowMs,
   // Scenes dated after today wait for their date; those whose date has come join this write
   // (`upcoming.ts`). One kept back is removed in case an earlier write listed it. The kept list
   // itself is stored when the step is done (`storeKept`).
-  const split = await splitUpcoming(host.kv, changes.upserts, changes.deletes, held, { today: todayOf(nowMs), leftKept: run.leftKept ?? [], ...upcoming });
+  const split = await splitUpcoming(host.kv, changes.upserts, changes.deletes, held, { today: isoDay(nowMs), leftKept: run.leftKept ?? [], ...upcoming });
   const mayHave = new Set(stored);
   const remove = async (gone: string[]) => deleteAll(host, gone.filter((id) => mayHave.has(id)));
   await remove(split.keptBack);
@@ -334,7 +334,7 @@ async function apply({ host, run, changes, wanted: { filters, days }, db, nowMs,
   at = Date.now();
   const items: KindItemInput[] = scenes.map((s) => sceneItem(s, { available, local }, filters));
   spent.buildMs = Date.now() - at;
-  const byId = scenesById(scenes);
+  const byId = sceneMap(scenes);
   let size = Math.max(1, Math.min(UPSERT_BATCH, run.batch ?? UPSERT_BATCH));
   // The Scenes Ether does not take, for the kept list: one kept back among them stays kept.
   const notTaken: string[] = [];
@@ -426,7 +426,7 @@ async function finishAndSave(host: Host, state: CatalogueState, run: Run, now: s
   if (run.indexSince !== undefined) await noteIndexFollowed(host, run.indexSince, run.startedAt);
   // A sync the Owner asked for is done, the run it found under way included.
   await forgetAskedSync(host);
-  if (isFullRun(run)) await noteSetup(host, "buildFinished");
+  if (isFullRun(run)) await noteSetup(host, "importFinished");
   await noteHeldCounts(host, Date.parse(now));
   await publishStatus(host, "ok", now);
   return step;
@@ -474,7 +474,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
   run.days = Math.min(run.days, wanted.days);
   // Set-up progress is noted as this job reaches it (`status/setup.ts`): an import under way here,
   // StashDB's answer about the key below, a finished import in `finishAndSave`.
-  if (isFullRun(run)) await noteSetup(host, "buildStarted");
+  if (isFullRun(run)) await noteSetup(host, "importStarted");
   const head = run.tasks[0];
   if (!head) return finishAndSave(host, state, run, now());
   const cursor = run.cursor ?? cursorFor(head, run, state, Date.parse(now()));

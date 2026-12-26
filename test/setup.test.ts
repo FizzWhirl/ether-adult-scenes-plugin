@@ -408,7 +408,7 @@ describe("the set-up checklist", () => {
 
   it("draws within the Status page's read bound, with no network and no list of keys", async () => {
     const { h, reads } = counted(withKey());
-    put(h, "setup/progress", { v: 1, key: "accepted", buildStarted: 1 });
+    put(h, "setup/progress", { v: 1, key: "accepted", importStarted: 1 });
     put(h, "catalogue/state", { version: 1, scenesSince: null, editsSince: null, lastFinished: null, lastError: null, run: null });
     const before = reads.get;
     await page(h);

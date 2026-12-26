@@ -99,7 +99,7 @@ export function sceneMaker(seed: number): (id?: string) => StashScene {
 }
 
 /** The marks a Scene held may have on its item. */
-export const marksFrom = (c: Chance): Record<string, unknown> => ({ availability: c.one(["yes", "no"]), ...(c.odds(0.3) ? { localFile: "yes" } : {}), ...(c.odds(0.1) ? { guessed: c.some(["Title", "Date"], 2) } : {}) });
+export const someMarks = (c: Chance): Record<string, unknown> => ({ availability: c.one(["yes", "no"]), ...(c.odds(0.3) ? { localFile: "yes" } : {}), ...(c.odds(0.1) ? { guessed: c.some(["Title", "Date"], 2) } : {}) });
 
 const FIELDS = MANIFEST.ether.contributes.mediaKinds.find((k) => k.key === "scene")!.fields as { key: string; type: string }[];
 const TYPE = new Map(FIELDS.map((f) => [f.key, f.type]));

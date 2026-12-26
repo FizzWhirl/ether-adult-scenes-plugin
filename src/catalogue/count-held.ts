@@ -7,12 +7,12 @@ import { sceneIndex } from "../index/scene-index.ts";
 import { FAVOURITE } from "../theporndb/favourites.ts";
 import { walksWantedFor } from "../theporndb/history.ts";
 import { HELD_COUNTS_KEY, type HeldCounts } from "./held-counts.ts";
-import { readIndexState } from "./index-state.ts";
+import { readIndexFilling } from "./index-filling.ts";
 
 /** Counts them, as a sync ends. Never fails its caller: the next one counts again. */
 export async function noteHeldCounts(host: Host, now: number): Promise<void> {
   try {
-    if ((await readIndexState(host)).held !== "in") return;
+    if ((await readIndexFilling(host)).held !== "in") return;
     const view = await sceneIndex(host).at();
     const count = async (ask: Omit<Parameters<typeof view.page>[0], "offset" | "limit">) => (await view.page({ ...ask, offset: 0, limit: 1 })).count;
     const counts: HeldCounts = {

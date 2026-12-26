@@ -4,7 +4,7 @@
 // back past `WAIT_LIMIT_MS` (a failed step's pause).
 
 import { KEPT_FOR_OTHERS } from "../catalogue/index-keeping.ts";
-import { INDEX_STATE_KEY, type IndexState } from "../catalogue/index-state.ts";
+import { INDEX_FILLING_KEY, type IndexFilling } from "../catalogue/index-filling.ts";
 import { indexHeld } from "../catalogue/index-writes.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { THEPORNDB_INDEX_KEY, type ThePornDBIndex } from "../theporndb/index-state.ts";
@@ -22,8 +22,8 @@ export async function workIdle(host: Host, now = Date.now()): Promise<boolean> {
 /** The Scene index filled and tidied, for a test of the other tasks: its own (`catalogue/index-task.ts`) has nothing to do for an hour from `now`, and ThePornDB's (`theporndb/index-task.ts`) none at all. */
 export async function indexFilled(host: Host, now = Date.now()): Promise<void> {
   const since = new Date(now).toISOString();
-  const state: IndexState = { v: 1, held: "in", stashdb: { since, cursor: null, tail: [], walked: 0, total: 0, caughtUp: true }, upkept: { at: now, rows: 0 } };
-  await host.kv.put(INDEX_STATE_KEY, JSON.stringify(state));
+  const state: IndexFilling = { v: 1, held: "in", stashdb: { since, cursor: null, tail: [], walked: 0, total: 0, caughtUp: true }, upkept: { at: now, rows: 0 } };
+  await host.kv.put(INDEX_FILLING_KEY, JSON.stringify(state));
   await thePornDBIndexFilled(host);
 }
 
@@ -50,6 +50,6 @@ export async function thePornDBIndexFilled(host: Pick<Host, "kv">, { platforms =
 /** The Scene index not walked yet, and no room for a walk to go on: lists ask the sources beside it, and Background work has the other tasks alone. */
 export async function walksStandStill(host: MemoryHost): Promise<void> {
   host.durableQuotaBytes = KEPT_FOR_OTHERS;
-  await host.kv.delete(INDEX_STATE_KEY);
+  await host.kv.delete(INDEX_FILLING_KEY);
   await host.kv.delete(THEPORNDB_INDEX_KEY);
 }

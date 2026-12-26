@@ -79,7 +79,7 @@ interface AttentionFacts {
    * StashDB's key saved and not rejected, its card on, and its import not asked for: none of its Scenes are held in Ether
    * (as `importAsked`, `catalogue/state.ts`, from the set-up record). Only with ThePornDB's token saved, or once its Scenes were kept: they make all look well; without, set-up itself says it (`nothingYet`).
    */
-  stashDbUnbuilt: boolean;
+  stashDbNotImported: boolean;
 }
 
 /** What a route has read; the catalogue job's state may be left unread (null) when neither key is saved. */
@@ -110,11 +110,11 @@ export const attentionFacts = (read: AttentionRead): AttentionFacts => ({
   overdue: overdueTasks(read.work, read.now),
   now: read.now,
   stashDbKeyRemoved: !read.keySaved && read.thePornDBKeySaved && !!read.state && importedStashDbScenes(read.state),
-  stashDbUnbuilt: sourceKeys(read).stashdb === "ok" && read.stashDbOn && (read.thePornDBKeySaved || read.record.newScenesKept !== undefined || read.record.studioImported !== undefined) && read.record.buildStarted === undefined && read.state !== null && read.state.fullFinished === undefined,
+  stashDbNotImported: sourceKeys(read).stashdb === "ok" && read.stashDbOn && (read.thePornDBKeySaved || read.record.newScenesKept !== undefined || read.record.studioImported !== undefined) && read.record.importStarted === undefined && read.state !== null && read.state.fullFinished === undefined,
 });
 
 interface AttentionReason {
-  key: "key-unread" | "theporndb-key-unread" | "settings-unread" | "key-missing" | "key-rejected" | "theporndb-key-rejected" | "stashdb-key-removed" | "stashdb-unbuilt" | "sync-failed" | "theporndb-sync-failed" | "storage-full" | "scan-held" | `work-overdue-${string}`;
+  key: "key-unread" | "theporndb-key-unread" | "settings-unread" | "key-missing" | "key-rejected" | "theporndb-key-rejected" | "stashdb-key-removed" | "stashdb-not-imported" | "sync-failed" | "theporndb-sync-failed" | "storage-full" | "scan-held" | `work-overdue-${string}`;
   /** What it is about, in a few words. */
   label: string;
   /** What is wrong and what to do, as sentences. */
@@ -146,7 +146,7 @@ export function attentionReasons(facts: AttentionFacts): AttentionReason[] {
   if (keys.stashdb === "rejected") reasons.push({ key: "key-rejected", label: "StashDB API key", text: `StashDB rejected the API key; check it on ${KEY_PLACE}.`, tone: "negative", place: "integrations" });
   if (keys.thePornDB === "rejected") reasons.push({ key: "theporndb-key-rejected", label: "ThePornDB API token", text: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.`, tone: "negative", place: "integrations" });
   if (facts.stashDbKeyRemoved) reasons.push({ key: "stashdb-key-removed", label: "StashDB API key", text: `${KEY_REMOVED_TEXT}. Add it again on ${KEY_PLACE}.`, tone: "warning", place: "integrations" });
-  if (facts.stashDbUnbuilt) reasons.push({ key: "stashdb-unbuilt", label: "StashDB", text: `StashDB's newest Scenes are not imported yet. Press Start importing ${SETUP_PLACE}.`, tone: "warning", place: "setup" });
+  if (facts.stashDbNotImported) reasons.push({ key: "stashdb-not-imported", label: "StashDB", text: `StashDB's newest Scenes are not imported yet. Press Start importing ${SETUP_PLACE}.`, tone: "warning", place: "setup" });
   // A refused key accepted since, by Test or in set-up, is put right, though the sync has not run again.
   if (keys.stashdb === "ok" && lastError && lastError.failure !== "key_rejected") reasons.push({ key: "sync-failed", label: "StashDB sync failed", text: syncFailed("StashDB", lastError, Date.parse(lastError.at), facts.now), tone: "negative", place: "diagnostics" });
   // A rejected token says so in its own reason; a removed one is no failure (the Catalogue panel's ThePornDB row says it).
@@ -168,7 +168,7 @@ export function attentionReasons(facts: AttentionFacts): AttentionReason[] {
 }
 
 /** The reasons the set-up checklist says itself: its first step the keys', its second the import. */
-const ownChecklist = (reason: AttentionReason) => reason.key === "key-missing" || reason.key === "key-rejected" || reason.key === "theporndb-key-rejected" || reason.key === "stashdb-unbuilt";
+const ownChecklist = (reason: AttentionReason) => reason.key === "key-missing" || reason.key === "key-rejected" || reason.key === "theporndb-key-rejected" || reason.key === "stashdb-not-imported";
 
 /**
  * The reasons shown beside set-up progress, on the Status page and by Test: all of them once

@@ -9,7 +9,7 @@
 // |---|---|---|
 // | stashdb | Connect a Catalogue source: StashDB's key and ThePornDB's token, then **Check the keys** (`SETUP_SOURCE_TEST`) | a key is saved and each saved one is accepted |
 // | import | the StashDB, ThePornDB and What to import tabs' fields; optional | the Owner continues |
-// | build | **Start importing** (`SETUP_BUILD_ACTION`), then checks every 4 s | the import is running or done; ThePornDB alone: the button was pressed, or a new Scene kept |
+// | start | **Start importing** (`START_IMPORT_ACTION`), then checks every 4 s | the import is running or done; ThePornDB alone: the button was pressed, or a new Scene kept |
 // | sources | a link to Ether's Sources, then checks every 4 s | Ether lists an enabled indexer |
 // | folders | Ether's folder picker; optional | the Owner continues |
 // | stashflow | a link to Ether's Apps, where the Owner turns the adapter on, and an app sign-in for a Viewer; then checks every 4 s | an app's request (StashFlow or Kodi) was served |
@@ -52,8 +52,8 @@ import { windowProgress } from "../theporndb/widening.ts";
 import { IMPORT_STARTS, NEW_SCENES_START, NO_THEPORNDB_DAYS, NO_STASHDB_DAYS, readSettings, recentDaysIn } from "../catalogue/settings.ts";
 
 export const SETUP_SOURCE_TEST = "/ether/v1/setup/catalogue";
-export const SETUP_BUILD_ACTION = "setup-build";
-export const SETUP_BUILD_TEST = "/ether/v1/setup/build";
+export const START_IMPORT_ACTION = "start-import";
+export const START_IMPORT_TEST = "/ether/v1/setup/start";
 export const SETUP_SOURCES_TEST = "/ether/v1/setup/sources";
 export const SETUP_CONNECTED_TEST = "/ether/v1/setup/connected";
 export const SETUP_PLAY_TEST = "/ether/v1/setup/play";
@@ -121,7 +121,7 @@ const FIRST_SCENES = "The first Scenes show within a minute, and new ones are ad
 const importsNoDays = (host: Host): Promise<boolean> => readSettings(host).then((settings) => recentDaysIn(settings) === 0, () => false);
 
 /** Why the import stands still: its source's last answer refused the saved key; null when it did not. With both keys, ThePornDB's Scenes still come in. */
-async function buildRefused(host: Host): Promise<string | null> {
+async function importRefused(host: Host): Promise<string | null> {
   const record = await readSetup(host.kv);
   const alone = await thePornDBOnlyInstall(host);
   if (alone ? record.thePornDB !== "rejected" : record.key !== "rejected" || (await readApiKey(host)) === null) return null;
@@ -129,11 +129,11 @@ async function buildRefused(host: Host): Promise<string | null> {
 }
 
 /** **Start importing**, as the Status page's button, in the words the wizard shows. */
-export async function setupBuildAction(host: Host, now = Date.now()): Promise<SetupActionReply> {
+export async function startImportAction(host: Host, now = Date.now()): Promise<SetupActionReply> {
   // A refused key may have been corrected since: its source is asked again.
-  if ((await buildRefused(host)) !== null) {
+  if ((await importRefused(host)) !== null) {
     await carryOnOnceAccepted(host, () => sourceTest(host), now);
-    const refused = await buildRefused(host);
+    const refused = await importRefused(host);
     if (refused !== null) return { ok: false, detail: refused };
   }
   const alone = await thePornDBOnlyInstall(host);
@@ -149,8 +149,8 @@ export async function setupBuildAction(host: Host, now = Date.now()): Promise<Se
  * The import step passes once the import is running, with how far it has got; until then it
  * waits, checking every 4 s.
  */
-export async function buildTest(host: Host): Promise<SetupReply> {
-  const refused = await buildRefused(host);
+export async function startImportTest(host: Host): Promise<SetupReply> {
+  const refused = await importRefused(host);
   if (refused !== null) return { ok: false, detail: refused };
   if (await thePornDBOnlyInstall(host)) {
     const [{ newScenes }, record, work] = await Promise.all([windowProgress(host, Date.now()), readSetup(host.kv), readWorkFacts(host)]);
@@ -161,9 +161,9 @@ export async function buildTest(host: Host): Promise<SetupReply> {
     return { ok: true, detail: `New ThePornDB Scenes: ${newScenes}.` };
   }
   const [record, state] = await Promise.all([readSetup(host.kv), readState(host).catch(() => null)]);
-  if (record.buildStarted !== undefined && (await importsNoDays(host))) return { ok: true, detail: `${NO_STASHDB_DAYS}.` };
-  if (record.buildFinished !== undefined) return { ok: true, detail: "The newest Scenes are imported. New ones are added every hour." };
-  if (record.buildStarted === undefined) return { ok: false, detail: "Press Start importing." };
+  if (record.importStarted !== undefined && (await importsNoDays(host))) return { ok: true, detail: `${NO_STASHDB_DAYS}.` };
+  if (record.importFinished !== undefined) return { ok: true, detail: "The newest Scenes are imported. New ones are added every hour." };
+  if (record.importStarted === undefined) return { ok: false, detail: "Press Start importing." };
   const importing = state ? importingNow(state) : null;
   return importing ? { ok: true, detail: `Importing: ${importing} so far.` } : { ok: false, detail: `${IMPORT_STARTS}.` };
 }

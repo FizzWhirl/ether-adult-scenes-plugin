@@ -32,7 +32,7 @@ import { thePornDbId } from "../catalogue/scene-id.ts";
 import { keepStashDbScenes } from "../catalogue/keep-stashdb.ts";
 import { keepScene, readFilters, type CatalogueFilters } from "../catalogue/filters.ts";
 import { readSettings } from "../catalogue/settings.ts";
-import { isUpcoming, readShowUpcoming, todayOf } from "../catalogue/upcoming.ts";
+import { isUpcoming, readShowUpcoming, isoDay } from "../catalogue/upcoming.ts";
 import { writeScenes } from "../catalogue/write-scenes.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { LocalFileStore } from "../local/store.ts";
@@ -174,7 +174,7 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
   const showUpcoming = await readShowUpcoming(host);
   // Read with the rest, before anything is written.
   const ahead = options.newScenes === true && (await preparesAhead(host));
-  const today = todayOf(nowMs);
+  const today = isoDay(nowMs);
   const files = new LocalFileStore(host.kv);
   const local = new Set([...(await files.scenesWithFiles(scenes.map((s) => s.id))), ...(options.localFiles ?? [])]);
   const leftOut = await creatorSiteLeftOut(host, scenes, { recentDaysWalk: options.recentDaysWalk, choice: options.creatorSites });

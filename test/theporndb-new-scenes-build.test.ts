@@ -31,7 +31,7 @@ import { TASKS } from "../src/work/tasks.ts";
 import { RUN_NOW_JOB } from "../src/work/routes.ts";
 
 const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
-const BUILD_BODY = (manifest.ether.contributes.setup.steps as { key: string; body: string }[]).find((s) => s.key === "build")!.body;
+const BUILD_BODY = (manifest.ether.contributes.setup.steps as { key: string; body: string }[]).find((s) => s.key === "start")!.body;
 
 const T0 = Date.parse("2026-12-18T10:00:00Z");
 const DAY = 86_400_000;
@@ -77,8 +77,8 @@ const keptIds = (w: Install) => new Set(w.kept().map((i) => i.id));
 const idOf = (s: TpdbScene) => `tpdb-${s.id}`;
 const post = async (w: Install, path: string, body: unknown = {}) => (await handle({ method: "POST", path, body: JSON.stringify(body) }, w.h)).body as unknown as Record<string, unknown>;
 const build = (w: Install) => post(w, "/ether/action/catalogue") as Promise<{ toast: { text: string; kind: string }; job?: string }>;
-const wizardBuild = (w: Install) => post(w, "/ether/action/setup-build") as Promise<{ ok: boolean; detail: string; job?: string }>;
-const wizardTest = (w: Install) => post(w, "/ether/v1/setup/build", { step: "build", fields: {} }) as Promise<{ ok: boolean; detail: string }>;
+const wizardBuild = (w: Install) => post(w, "/ether/action/start-import") as Promise<{ ok: boolean; detail: string; job?: string }>;
+const wizardTest = (w: Install) => post(w, "/ether/v1/setup/start", { step: "start", fields: {} }) as Promise<{ ok: boolean; detail: string }>;
 const scenesAsked = (w: Install, from = 0) =>
   w.tpdb.received.slice(from).map((r) => new URL(r.url)).filter((u) => u.pathname === "/scenes" && u.searchParams.has("date")).map((u) => u.searchParams.get("date"));
 type Row = { key: string; label: string; value: string; tone: string };
@@ -291,7 +291,7 @@ describe("Days of recent Scenes with StashDB's key too", () => {
     assert.doesNotMatch(await said(), /not imported yet/, "StashDB's card off: an import would not start");
     (w.h as unknown as { settings: unknown }).settings = { get: () => ({}) };
     const unbuilt = attentionFacts({ unread: {}, keySaved: true, thePornDBKeySaved: true, record: { v: 1 }, state: { lastError: null, scenesSince: null, run: null }, thePornDBFailure: { lastError: "down", failedAt: T0 }, usage: null, scan: {}, work: { v: 1, tasks: {} }, now: T0, stashDbOn: true });
-    assert.deepEqual(attentionReasons(unbuilt).map((r) => r.key), ["theporndb-sync-failed", "stashdb-unbuilt"], "a failed sync is never hidden behind it");
+    assert.deepEqual(attentionReasons(unbuilt).map((r) => r.key), ["theporndb-sync-failed", "stashdb-not-imported"], "a failed sync is never hidden behind it");
     await build(w);
     assert.doesNotMatch(await said(), /not imported yet/);
   }));

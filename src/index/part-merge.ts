@@ -4,7 +4,7 @@
 
 import { ODD, SPAN } from "./ids.ts";
 import { dateOrder, MarkSets, renumbered, twinRows } from "./part-build.ts";
-import { BITMAP, COUNT_BITS, EVERY, LONG, sortedById, TERM_WORDS, type Changes, type MarkedRow, type PartContent, type TermRows, type TwinRows, type TwinSide, type WordRows } from "./part-write.ts";
+import { BITMAP, COUNT_BITS, EVERY, LONG, sortedById, TERM_WORDS, type RowChanges, type MarkedRow, type PartContent, type TermRows, type TwinRows, type TwinSide, type WordRows } from "./part-write.ts";
 import { textsOf } from "./letters.ts";
 import { lowerBound, RowWindow, WordBlock, type Part } from "./part.ts";
 import { wordsFor } from "./rows.ts";
@@ -73,7 +73,7 @@ class Gathered {
 }
 
 /** What later marks and rows gone say, together: the newest marks of a row, and none of a row gone. */
-export function changesOf(all: Changes[], still: (part: number) => boolean): Changes {
+export function changesOf(all: RowChanges[], still: (part: number) => boolean): RowChanges {
   const gone = new Map<number, Uint16Array>();
   const marked = new Map<number, MarkedRow[]>();
   for (const c of all) {

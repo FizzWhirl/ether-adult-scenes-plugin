@@ -97,7 +97,7 @@ async function searchPage({ host, db, keep, inTime, now }: Keeping, search: Foun
     asked = Math.min(Math.max(most, 2 * asked, LEAST_WRITTEN), Math.max(inTime(), LEAST_WRITTEN));
     const part = todo.slice(done, done + asked);
     const got: StashScene[] = [];
-    const { failed } = await askTogether(inGroups(part.map((s) => s.id), SCENES_BY_ID), (ids) => scenesById(db, ids), (_ids, whole) => void got.push(...whole.filter((s): s is StashScene => s !== null && !s.deleted)));
+    const { failed } = await askTogether(inGroups(part.map((s) => s.id), SCENES_BY_ID), (ids) => askedById(db, ids), (_ids, whole) => void got.push(...whole.filter((s): s is StashScene => s !== null && !s.deleted)));
     if (failed) {
       failure = failed.reason;
       break;
@@ -114,7 +114,7 @@ async function searchPage({ host, db, keep, inTime, now }: Keeping, search: Foun
   return { ...kept, whole: false, settled: todo.slice(0, done).map((s) => s.id), ...(day ? { through: day } : {}), ...(most <= 0 && viewers && !lacks ? { fullTo: viewers.to } : {}) };
 }
 
-async function scenesById(db: StashDB, ids: string[]): Promise<(StashScene | null)[]> {
+async function askedById(db: StashDB, ids: string[]): Promise<(StashScene | null)[]> {
   if (!db.scenesById) throw new StashDBError("bad_response", "This StashDB client cannot read Scenes by id");
   return db.scenesById(ids);
 }

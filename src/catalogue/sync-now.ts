@@ -34,6 +34,6 @@ export async function syncNowAction(host: Host, now = Date.now()): Promise<RunNo
   if (!(await stashdbOn(host))) return { toast: { text: OFF_TEXT, kind: "info" } };
   await askForImport(host);
   // Set-up step 2 is done once the import is asked for (`status/setup.ts`).
-  await noteSetup(host, "buildStarted");
+  await noteSetup(host, "importStarted");
   return runTaskAnswer(host, catalogueTask, now);
 }

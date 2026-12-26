@@ -301,7 +301,7 @@ describe("the settings' and set-up's texts", () => {
       { keySaved: false, thePornDBKeySaved: false, record: { v: 1 } },
       { keySaved: true, thePornDBKeySaved: true, record: { v: 1, key: "rejected", thePornDB: "rejected" } },
       { keySaved: true, record: { v: 1 } },
-      { keySaved: true, record: { v: 1, buildStarted: 1 }, importing: "1,234 of 6,000 Scenes" },
+      { keySaved: true, record: { v: 1, importStarted: 1 }, importing: "1,234 of 6,000 Scenes" },
       { keySaved: false, thePornDBKeySaved: true, record: { v: 1 } },
       { keySaved: false, thePornDBKeySaved: true, record: { v: 1, newScenesAsked: 1 }, newScenes: "3 of 30 days, 1,234 Scenes kept" },
     ];

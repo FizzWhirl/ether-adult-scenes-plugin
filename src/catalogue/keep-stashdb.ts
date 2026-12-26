@@ -12,7 +12,7 @@ import { LocalFileStore } from "../local/store.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { keepScene, type CatalogueFilters } from "./filters.ts";
 import { maybeStored } from "./index-held.ts";
-import { isUpcoming, readShowUpcoming, todayOf } from "./upcoming.ts";
+import { isUpcoming, readShowUpcoming, isoDay } from "./upcoming.ts";
 import { writeScenes } from "./write-scenes.ts";
 
 /** Writes those of these StashDB Scenes the Catalogue keeps; answers the ids written. */
@@ -24,7 +24,7 @@ export async function keepStashDbScenes(host: Host, given: StashScene[], filters
   const local = await files.scenesWithFiles(ids);
   const held = new Set([...local, ...(await files.scenesWithMissing(ids))]);
   const showUpcoming = await readShowUpcoming(host);
-  const today = todayOf(nowMs);
+  const today = isoDay(nowMs);
   const kept = scenes.filter((s) => held.has(s.id) || (keepScene(s, filters) && (showUpcoming || !isUpcoming(s, today))));
   return (await writeScenes(host, kept, { filters, local, stored: ids })).map((i) => i.id);
 }

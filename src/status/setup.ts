@@ -53,7 +53,7 @@ export const SETUP_KEY = "setup/progress";
 export const APP_SERVED = "stashflowServed";
 
 /** The events written once, each with when it first happened (ms). */
-type SetupEvent = "buildStarted" | "buildFinished" | "newScenesAsked" | "newScenesKept" | "studioImported" | "indexerSearched" | "indexerAnswered" | "indexerListed" | typeof APP_SERVED | "scenePlayed";
+type SetupEvent = "importStarted" | "importFinished" | "newScenesAsked" | "newScenesKept" | "studioImported" | "indexerSearched" | "indexerAnswered" | "indexerListed" | typeof APP_SERVED | "scenePlayed";
 
 export interface SetupRecord {
   v: 1;
@@ -62,8 +62,8 @@ export interface SetupRecord {
   /** ThePornDB's last answer about the saved token; absent until it has been asked. */
   thePornDB?: "accepted" | "rejected";
   /** The import of StashDB's days to import. */
-  buildStarted?: number;
-  buildFinished?: number;
+  importStarted?: number;
+  importFinished?: number;
   /** ThePornDB alone: Start importing pressed for ThePornDB's Recent days (step 2), and their first Scene kept (step 3). */
   newScenesAsked?: number;
   newScenesKept?: number;
@@ -96,7 +96,7 @@ const indexerNoted = (record: SetupRecord) => record.indexerAnswered !== undefin
 function withFinished(record: SetupRecord, now: number): SetupRecord {
   if (record.finished !== undefined || LATER_EVENTS.some((e) => record[e] === undefined) || !indexerNoted(record)) return record;
   if (record.key === "rejected" || record.thePornDB === "rejected") return record;
-  const stashdb = record.key === "accepted" && record.buildStarted !== undefined && record.buildFinished !== undefined;
+  const stashdb = record.key === "accepted" && record.importStarted !== undefined && record.importFinished !== undefined;
   const thePornDB = record.thePornDB === "accepted" && (record.newScenesKept !== undefined || record.studioImported !== undefined);
   return stashdb || thePornDB ? { ...record, finished: now } : record;
 }
@@ -271,7 +271,7 @@ export async function indexersListed(host: Host, record: SetupRecord): Promise<{
 }
 
 /** `stashdb` is step 1, Connect a Catalogue source: the name is the wizard step's (`guided-setup.ts`). */
-type StepKey = "stashdb" | "import" | "build" | "sources" | "stashflow" | "play";
+type StepKey = "stashdb" | "import" | "start" | "sources" | "stashflow" | "play";
 
 interface SetupStep {
   key: StepKey;
@@ -320,13 +320,13 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
       2,
       "import",
       "Choose what to import",
-      thePornDBOnly ? asked || kept || imported : record.buildStarted !== undefined,
+      thePornDBOnly ? asked || kept || imported : record.importStarted !== undefined,
       thePornDBOnly && noDays ? `${NO_THEPORNDB_DAYS}, then press Start importing.` : "Optional. Choose what to import in the plugin's settings. Then press Start importing.",
     ),
     thePornDBOnly
       ? step(
           3,
-          "build",
+          "start",
           "Import the newest Scenes",
           kept || imported,
           noDays ? `${NO_THEPORNDB_DAYS}.` : facts.stopped ? `${NEW_SCENES_START}.` : asked ? `Importing new ThePornDB Scenes: ${facts.newScenes ?? "starting"} so far.` : PRESS,
@@ -334,9 +334,9 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
         )
       : step(
           3,
-          "build",
+          "start",
           "Import the newest Scenes",
-          record.buildFinished !== undefined,
+          record.importFinished !== undefined,
           facts.importing ? `Importing: ${facts.importing} so far. ${CARRIES_ON}` : `${IMPORT_STARTS}. Press Start importing if it has stopped.`,
         ),
     step(
@@ -357,8 +357,8 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
     step(6, "play", "Play a Scene", record.scenePlayed !== undefined, "Open a Scene in your app and press Play. In Vela, this is done once you pause it or it ends."),
   ];
   const next = record.finished !== undefined ? null : (steps.find((s) => !s.done) ?? null);
-  const newScenesToPress = thePornDBOnly && keys.thePornDB === "ok" && !asked && !kept && record.buildStarted === undefined;
-  return { steps, next, finished: next === null, canImport: (facts.keySaved && keys.stashdb === "ok" && record.buildFinished === undefined) || newScenesToPress };
+  const newScenesToPress = thePornDBOnly && keys.thePornDB === "ok" && !asked && !kept && record.importStarted === undefined;
+  return { steps, next, finished: next === null, canImport: (facts.keySaved && keys.stashdb === "ok" && record.importFinished === undefined) || newScenesToPress };
 }
 
 /** What is true while nothing is counted and no sync has finished, and what to do next. */

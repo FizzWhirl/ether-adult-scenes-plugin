@@ -12,7 +12,7 @@ import { twinsNotListed } from "../src/testing/twins.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 import { pause } from "../src/lookups/wait.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
-import { chance, marksFrom, sceneMaker } from "../src/testing/index-cases.ts";
+import { chance, someMarks, sceneMaker } from "../src/testing/index-cases.ts";
 import { MANIFEST } from "../src/testing/manifest.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 
@@ -64,7 +64,7 @@ describe("the Scene index's parts", () => {
       all.push(...own);
       await index.put(i % 4 === 0 ? "held" : "stashdb", own);
       if (i % 5 === 4) await index.remove(c.some(all, 3).map((s) => s.id));
-      if (i % 7 === 6) await index.mark(new Map(c.some(all, 4).map((s) => [s.id, marksFrom(c)])));
+      if (i % 7 === 6) await index.mark(new Map(c.some(all, 4).map((s) => [s.id, someMarks(c)])));
     }
     return { host, index, make };
   }
@@ -167,7 +167,7 @@ describe("the Scene index's parts", () => {
     const make = sceneMaker(91);
     const c = chance(92);
     const now = new Map<string, { scene: StashScene; marks: Record<string, unknown>; source: IndexSource }>();
-    const marksNow = () => ({ ...marksFrom(c), ...(c.odds(0.5) ? { held: "yes" } : {}) });
+    const marksNow = () => ({ ...someMarks(c), ...(c.odds(0.5) ? { held: "yes" } : {}) });
     const stash = Array.from({ length: 60 }, () => ({ ...make(), title: c.one(["Red Door", "Night"]), release_date: c.one(["2020-01-01", "2020-01-02"]) }));
     for (let round = 0; round < 60; round++) {
       const batch = c.some(stash, 5).map((s) => (c.odds(0.5) ? s : { ...s, id: `tpdb-${s.id.replace(/^tpdb-/, "")}` }));

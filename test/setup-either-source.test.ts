@@ -148,11 +148,11 @@ describe("a ThePornDB-only install", () => {
 
   it("the wizard's build step waits for the press, then passes with the walk's progress", async () => {
     const { h } = install({ tpdb: FakeThePornDB.TOKEN });
-    assert.deepEqual(await wizard(h, "/ether/v1/setup/build"), { ok: false, detail: "Press Start importing." });
-    const action = (await handle({ method: "POST", path: "/ether/action/setup-build" }, h)).body as unknown as { ok: boolean; detail: string };
+    assert.deepEqual(await wizard(h, "/ether/v1/setup/start"), { ok: false, detail: "Press Start importing." });
+    const action = (await handle({ method: "POST", path: "/ether/action/start-import" }, h)).body as unknown as { ok: boolean; detail: string };
     assert.equal(action.ok, true);
     assert.match(action.detail, /^The first Scenes show within a minute/);
-    const test = await wizard(h, "/ether/v1/setup/build");
+    const test = await wizard(h, "/ether/v1/setup/start");
     assert.equal(test.ok, true);
     assert.match(test.detail, /^New ThePornDB Scenes: \d of 30 days/);
   });
@@ -198,7 +198,7 @@ describe("the Status page's Catalogue panel names each source's sync (#19)", () 
   it("with both keys, says which sync each row is", async () => {
     const { h } = install({ stashdb: "key", tpdb: FakeThePornDB.TOKEN });
     await h.kv.put("theporndb/held", "1");
-    await h.kv.put("setup/progress", JSON.stringify({ v: 1, buildStarted: 1 }));
+    await h.kv.put("setup/progress", JSON.stringify({ v: 1, importStarted: 1 }));
     const rows = await catalogue(h);
     assert.deepEqual(rows.map((r) => r.label), ["Scenes in Ether", "Last StashDB sync", "Next StashDB sync", "Scene index", "Last ThePornDB sync", "ThePornDB's days to import"]);
   });
@@ -209,12 +209,12 @@ describe("Start importing with StashDB's days to import at 0", () => {
     const { h } = install({ stashdb: "key" });
     (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0 }) };
     const none = "StashDB's days to import is 0, so its newest Scenes are not imported into Ether. Lists show them all the same.";
-    assert.deepEqual(await wizard(h, "/ether/v1/setup/build"), { ok: false, detail: "Press Start importing." });
-    const pressed = await wizard(h, manifest.ether.contributes.setup.steps.find((s: { key: string }) => s.key === "build").action);
+    assert.deepEqual(await wizard(h, "/ether/v1/setup/start"), { ok: false, detail: "Press Start importing." });
+    const pressed = await wizard(h, manifest.ether.contributes.setup.steps.find((s: { key: string }) => s.key === "start").action);
     assert.deepEqual({ ok: pressed.ok, detail: pressed.detail }, { ok: true, detail: none });
-    assert.deepEqual(await wizard(h, "/ether/v1/setup/build"), { ok: true, detail: none });
-    await h.kv.put("setup/progress", JSON.stringify({ v: 1, buildStarted: 1, buildFinished: 2 }));
-    assert.deepEqual(await wizard(h, "/ether/v1/setup/build"), { ok: true, detail: none });
+    assert.deepEqual(await wizard(h, "/ether/v1/setup/start"), { ok: true, detail: none });
+    await h.kv.put("setup/progress", JSON.stringify({ v: 1, importStarted: 1, importFinished: 2 }));
+    assert.deepEqual(await wizard(h, "/ether/v1/setup/start"), { ok: true, detail: none });
   });
 });
 

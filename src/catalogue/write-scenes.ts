@@ -74,18 +74,18 @@ async function builtItems(host: Host, scenes: StashScene[], { filters, stored, l
 }
 
 /** Scenes by id, as `upsertScenes` takes them for the Scene index. */
-export const scenesById = (scenes: StashScene[]): ReadonlyMap<string, StashScene> => new Map(scenes.map((s) => [s.id, s]));
+export const sceneMap = (scenes: StashScene[]): ReadonlyMap<string, StashScene> => new Map(scenes.map((s) => [s.id, s]));
 
 /** Write these Scenes from their Catalogue source's answers; answers the items written, those Ether does not take left out (`writeItems`). */
 export async function writeScenes(host: Host, scenes: StashScene[], options: WriteOptions): Promise<KindItemInput[]> {
   if (scenes.length === 0) return [];
   await noteNamesOf(host, scenes, Date.now()).catch(() => undefined);
-  return writeItems(host, await builtItems(host, scenes, options), scenesById(scenes));
+  return writeItems(host, await builtItems(host, scenes, options), sceneMap(scenes));
 }
 
 /** Write one Scene from its Catalogue source's answer. Throws when Ether refuses it: the caller's next step needs it written. */
 export async function writeScene(host: Host, scene: StashScene, options: WriteOptions): Promise<void> {
-  await upsertScenes(host, await builtItems(host, [scene], options), scenesById([scene]));
+  await upsertScenes(host, await builtItems(host, [scene], options), sceneMap([scene]));
 }
 
 /** Whether a Scene is Available and has a Local file; `local` undefined: not known, its mark is left as it is. */
@@ -97,7 +97,7 @@ export interface SceneState {
 /** Write one StashDB Scene from StashDB's answer in this state, its stores read by the caller. Throws when Ether refuses it. */
 export async function writeSceneAs(host: Host, scene: StashScene, { available, local }: SceneState, filters: CatalogueFilters): Promise<void> {
   const when = (yes: boolean | undefined) => new Set(yes ? [scene.id] : []);
-  await upsertScenes(host, [sceneItem(scene, { available: when(available), local: when(local) }, filters)], scenesById([scene]));
+  await upsertScenes(host, [sceneItem(scene, { available: when(available), local: when(local) }, filters)], sceneMap([scene]));
 }
 
 /**

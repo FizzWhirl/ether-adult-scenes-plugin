@@ -43,7 +43,7 @@ describe("the steps the manifest declares", () => {
   it("walks the checklist's six steps in order, with the folder grant before StashFlow", () => {
     assert.deepEqual(
       steps.map((s) => s.key),
-      ["stashdb", "import", "build", "sources", "folders", "stashflow", "play"],
+      ["stashdb", "import", "start", "sources", "folders", "stashflow", "play"],
     );
   });
 
@@ -127,35 +127,35 @@ describe("1. Connect a Catalogue source: StashDB's card test", () => {
 
 describe("3. Import the newest Scenes", () => {
   it("asks for Start importing until the import has been asked for", async () => {
-    assert.deepEqual(await call(new MemoryHost(), "/ether/v1/setup/build"), { ok: false, detail: "Press Start importing." });
+    assert.deepEqual(await call(new MemoryHost(), "/ether/v1/setup/start"), { ok: false, detail: "Press Start importing." });
   });
 
   it("waits once the import is asked for, until it is running", async () => {
-    assert.deepEqual(await call(withRecord({ buildStarted: 1 }), "/ether/v1/setup/build"), { ok: false, detail: "The import from StashDB starts within 15 minutes." });
+    assert.deepEqual(await call(withRecord({ importStarted: 1 }), "/ether/v1/setup/start"), { ok: false, detail: "The import from StashDB starts within 15 minutes." });
   });
 
   it("passes once the import is running, with how far it has got", async () => {
-    const h = withRecord({ buildStarted: 1 });
+    const h = withRecord({ importStarted: 1 });
     await h.kv.put("catalogue/state", JSON.stringify({ version: 1, scenesSince: null, editsSince: null, lastFinished: null, lastError: null, run: { kind: "import", startedAt: "2026-11-22T10:00:00Z", tasks: [{ walk: "scenes" }], cursor: null, newestScene: null, sceneTotal: 1_100_000, counts: { upserted: 12_345, deleted: 0, performerMoves: 0, refetches: 0 }, retries: 0, shape: 1 } }));
-    assert.deepEqual(await call(h, "/ether/v1/setup/build"), { ok: true, detail: "Importing: 12,345 of 1,100,000 Scenes so far." });
+    assert.deepEqual(await call(h, "/ether/v1/setup/start"), { ok: true, detail: "Importing: 12,345 of 1,100,000 Scenes so far." });
   });
 
   it("passes once the import has finished", async () => {
-    assert.deepEqual(await call(withRecord({ buildStarted: 1, buildFinished: 2 }), "/ether/v1/setup/build"), { ok: true, detail: "The newest Scenes are imported. New ones are added every hour." });
+    assert.deepEqual(await call(withRecord({ importStarted: 1, importFinished: 2 }), "/ether/v1/setup/start"), { ok: true, detail: "The newest Scenes are imported. New ones are added every hour." });
   });
 
   it("the button starts the import at once, and says when its first Scenes show", async () => {
     const h = new MemoryHost();
     h.secrets.set("stashdbApiKey", "key");
     (h as unknown as { http: unknown }).http = stashdb(true);
-    const action = await call(h, "/ether/action/setup-build", {});
+    const action = await call(h, "/ether/action/start-import", {});
     assert.deepEqual(action, { ok: true, detail: "The first Scenes show within a minute, and new ones are added each hour. Carry on with the next steps.", job: "/ether/job/run-now", label: "$t:jobRunNow" });
-    assert.deepEqual(await call(h, "/ether/v1/setup/build"), { ok: false, detail: "The import from StashDB starts within 15 minutes." }, "waiting for it to run");
-    assert.ok(!steps.find((s) => s.key === "build")!.body.includes(action.detail), "the step's body does not say it too");
+    assert.deepEqual(await call(h, "/ether/v1/setup/start"), { ok: false, detail: "The import from StashDB starts within 15 minutes." }, "waiting for it to run");
+    assert.ok(!steps.find((s) => s.key === "start")!.body.includes(action.detail), "the step's body does not say it too");
   });
 
   it("the button needs a key first, naming both sources, in a sentence the wizard shows as an error", async () => {
-    const res = await handle({ method: "POST", path: "/ether/action/setup-build", body: "{}" }, new MemoryHost());
+    const res = await handle({ method: "POST", path: "/ether/action/start-import", body: "{}" }, new MemoryHost());
     const answer = res.body as unknown as { ok: boolean; detail: string };
     assert.equal(answer.ok, false);
     assert.equal(answer.detail, "Connect a Catalogue source first: a StashDB API key on StashDB's card on Ether's Integrations page, or a ThePornDB API token on ThePornDB's card on Ether's Integrations page.");

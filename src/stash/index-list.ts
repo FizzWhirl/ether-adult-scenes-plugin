@@ -179,7 +179,7 @@ const isNewestFirst = ({ q, sort, direction }: FindFilter, { groups, movies }: R
  * any Scene (StashFlow's Random Scene button, which asks up to three times for one that is not the
  * Scene open), so each such ask has a seed of its own.
  */
-function randomSeed(sort: string | null | undefined, page: { page: number; perPage: number }, now = Date.now()): number | null {
+function listSeed(sort: string | null | undefined, page: { page: number; perPage: number }, now = Date.now()): number | null {
   if (!sort || !/^random(_\d+)?$/.test(sort)) return null;
   const m = /^random_(\d+)$/.exec(sort);
   if (m) return Number(m[1]) % 2 ** 32;
@@ -628,7 +628,7 @@ async function questionOf(list: IndexedList, reading: Reading, size: number, { t
   const listed: RowsAsked = heldAlone ? { ...asks, heldOnly: ["stashdb", "theporndb"] } : asks;
   const rowsOfAll = askOfRows(listed);
   const { any, ...whose } = listed;
-  const seed = randomSeed(filter.sort, pageAsked(filter, MAX_PER_PAGE));
+  const seed = listSeed(filter.sort, pageAsked(filter, MAX_PER_PAGE));
   const asked = (query: KindBrowseQuery, rows = any) => reading.part(query, rows, whose, size, seed ?? undefined);
   const question = (parts: Part[], answeredBy: AnsweredBy, asTyped = false): Question => ({ parts, ...whose, ...(asTyped ? { asTyped } : {}), answeredBy, count: countOf(parts) });
 

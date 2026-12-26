@@ -13,7 +13,7 @@ import { pageOf } from "./order.ts";
 import { contentOf, draftOf, markTerms, twinSide, type Draft } from "./part-build.ts";
 import { beginAgain, deleteBlobs, deleteOldLists, inTurn, MaybeSwitched, readList, stateAt, switchTo, whileUpkeep, type PartsChange, type Read, type Turn } from "./part-list.ts";
 import { changesOf, mergedContent, withoutKnown, type MergeInput } from "./part-merge.ts";
-import { countChanges, noChanges, PART_ROWS, writeBody, writePart, type Changes, type MarkedRow, type PartBody } from "./part-write.ts";
+import { countChanges, noChanges, PART_ROWS, writeBody, writePart, type RowChanges, type MarkedRow, type PartBody } from "./part-write.ts";
 import { INDEX_SOURCES, type IndexSource, type IndexStatus, type IndexView, type KnownScene, type SceneIndex } from "./scene-index.ts";
 import { putValues } from "./put-values.ts";
 import { readPart, type IndexState, type PartEntry } from "./state.ts";
@@ -286,7 +286,7 @@ async function readiedAgain(host: Host, { parts }: Ready, read: Read, planner: P
 }
 
 /** What a change says of the rows there are, and of its own whose marks are no more those they were written with. */
-function saidBy({ read, plan, parts }: Ready, state: IndexState): Changes {
+function saidBy({ read, plan, parts }: Ready, state: IndexState): RowChanges {
   const at = read.list.rev + 1;
   const numbers = state.entries.map((e) => e.p);
   const marked = new Map([...plan.marks].map(([i, rows]) => [numbers[i]!, [...rows].map(([row, marks]): MarkedRow => ({ row, at, marks })).sort((a, b) => a.row - b.row)]));
@@ -449,8 +449,8 @@ async function merge(host: Host, until: number, turn: Turn): Promise<void> {
 }
 
 /** What some parts say of the rows of others, said of the part those became. */
-function translated(since: Changes[], inputs: number[], maps: Int32Array[], part: number): Changes {
-  const own = since.map(({ gone, marked }): Changes => {
+function translated(since: RowChanges[], inputs: number[], maps: Int32Array[], part: number): RowChanges {
+  const own = since.map(({ gone, marked }): RowChanges => {
     const rows = inputs.flatMap((p, i) => [...(gone.get(p) ?? [])].map((r) => maps[i]![r]!).filter((r) => r >= 0));
     const marks = inputs.flatMap((p, i) => (marked.get(p) ?? []).map((m) => ({ ...m, row: maps[i]![m.row]! })).filter((m) => m.row >= 0));
     return { gone: new Map(rows.length > 0 ? [[part, Uint16Array.from(rows).sort()]] : []), marked: new Map(marks.length > 0 ? [[part, marks.sort((a, b) => a.row - b.row)]] : []) };

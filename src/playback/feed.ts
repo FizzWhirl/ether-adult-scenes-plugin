@@ -58,7 +58,7 @@ import type { CatalogueSource } from "../catalogue/source.ts";
 import { SCENES_ON_A_DATE, type StashDB, type StashScene } from "../stashdb/client.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import { catalogueSources, type CatalogueSources } from "../catalogue/sources.ts";
-import { isUpcoming, readShowUpcoming, todayOf } from "../catalogue/upcoming.ts";
+import { isUpcoming, readShowUpcoming, isoDay } from "../catalogue/upcoming.ts";
 import { writeScenes } from "../catalogue/write-scenes.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { releaseMatchesScene, scenesItNames } from "../matching/rule-f.ts";
@@ -546,7 +546,7 @@ async function askIndex(host: Host, s: FeedState, sources: CatalogueSources, now
  */
 async function holdMatched(host: Host, scene: StashScene, filters: CatalogueFilters, now: number, starts: boolean): Promise<string[]> {
   if (sourceOfId(scene.id) === "theporndb") return (await keepThePornDBScenes(host, [scene], now, { newScenes: true })).written.map((i) => i.id);
-  if (!starts && isUpcoming(scene, todayOf(now)) && !(await readShowUpcoming(host))) return [];
+  if (!starts && isUpcoming(scene, isoDay(now)) && !(await readShowUpcoming(host))) return [];
   return keepScene(scene, filters) ? (await writeScenes(host, [scene], { filters })).map((i) => i.id) : [];
 }
 

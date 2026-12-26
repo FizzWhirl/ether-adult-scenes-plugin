@@ -10,7 +10,7 @@ import { personKept, termOf, type Term } from "./terms.ts";
 
 const isListed = (field: string): field is ListedField => (LISTED_FIELDS as readonly string[]).includes(field);
 /** A field's value as text: a person's is the name. */
-export const textOf = (value: unknown): string => (typeof value === "object" && value !== null ? String((value as { name?: unknown }).name ?? "") : String(value ?? ""));
+export const valueText = (value: unknown): string => (typeof value === "object" && value !== null ? String((value as { name?: unknown }).name ?? "") : String(value ?? ""));
 
 /** Values an instance keeps from one put to the next: a walk's pages share most Tags, Studios and Performers. About 8 MB; four times as many saved a page 4% (2026-12-27). */
 const VALUES_KEPT = 30_000;
@@ -40,7 +40,7 @@ export class PutValues {
     const list = Array.isArray(given) ? given : [given];
     for (let i = 0; i < list.length; i++) {
       const v: unknown = list[i];
-      const value = typeof v === "string" ? v : textOf(v);
+      const value = typeof v === "string" ? v : valueText(v);
       if (value === "") continue;
       any = true;
       row.add(values.get(value) ?? this.add(values, field, value, people));
