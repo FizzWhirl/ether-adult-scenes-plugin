@@ -243,7 +243,7 @@ describe("a number range, read alike by the walk, the saved-filter check and Eth
     { id: "old", level: "scene", title: "old", fields: { youngestFemale: 121, oldestFemale: 174 } },
     { id: "text", level: "scene", title: "text", fields: { ages: ["0", "24"] } },
   ];
-  // What Ether lists for each (read at 50d70b575 and checked on live, `src/stash/number-range.ts`).
+  // What Ether lists for each (read at 50d70b575 and checked on live, `src/browse/number-range.ts`).
   const cases: [string, KindBrowseQuery, string[]][] = [
     ["a range that holds 0 finds a stored 0", { facets: { youngestFemale: ["..17"] } }, ["zero", "one", "young"]],
     ["0 alone", { facets: { youngestFemale: ["0..0"] } }, ["zero"]],

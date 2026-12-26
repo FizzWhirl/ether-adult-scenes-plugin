@@ -51,7 +51,7 @@ async function recentNotes(host: Host, now: number): Promise<Map<string, number>
 /** Whether an app's address is outside the home network. */
 export function isAway(origin: string | null | undefined): boolean {
   if (!origin) return false;
-  // The guest has no `URL` (`qs.ts`); an IPv6 host keeps its brackets and port there.
+  // The guest has no `URL` (`http-parts.ts`); an IPv6 host keeps its brackets and port there.
   const parts = httpParts(origin);
   if (!parts) return false;
   const host = parts.hostname.startsWith("[") ? parts.hostname.slice(1, parts.hostname.indexOf("]")) : parts.hostname;
