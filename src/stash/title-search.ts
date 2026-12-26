@@ -10,7 +10,7 @@
 import { fold, isQuietWord } from "./understand.ts";
 
 /** Words a search needs, at least, to be taken for a title. */
-export const TITLE_WORDS = 3;
+const TITLE_WORDS = 3;
 /** Scenes put first as the search's title, at most. */
 export const MAX_TITLE_FIRST = 25;
 

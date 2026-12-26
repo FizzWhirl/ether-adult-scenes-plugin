@@ -79,7 +79,7 @@ import type { Host, KvService } from "../host.ts";
 import { isQuotaError } from "../storage.ts";
 import { maySlowStep, tookSlowStep, type CallClock } from "./call-clock.ts";
 import type { CheckState } from "./prepare.ts";
-import { BAD_VERDICT_KEPT_MS, PutAside } from "./put-aside.ts";
+import { PutAside } from "./put-aside.ts";
 import { candidatesOf, keptKeyOf, MAX_RELEASES, releaseKey, sameFile, type Candidate } from "./search.ts";
 import type { SceneFacts } from "../matching/rule-f.ts";
 import { fitsScene, probedFacts } from "./length-check.ts";
@@ -89,25 +89,19 @@ import { withFile } from "./pack-leads.ts";
 import { PackStore } from "./pack-store.ts";
 import type { SceneReleases } from "./store.ts";
 
-/** Ether's per-plugin limit on `usenet_check` (`DefaultUsenetCheckPerMin`). */
-export const USENET_CHECKS_PER_MINUTE = 20;
-/** The plugin's own count stays below Ether's, leaving room for a count that missed a write. */
+/** The plugin's own count stays below Ether's 20 `usenet_check` a minute (`DefaultUsenetCheckPerMin`), leaving room for a count that missed a write. */
 export const USENET_CHECKS_KEPT_PER_MINUTE = 18;
 /** Checks asked at once in one round of a job call (each up to 15 s, run together). */
-export const USENET_CHECKS_PER_CALL = 4;
+const USENET_CHECKS_PER_CALL = 4;
 /** A job gives up checking after this many rounds and keeps what is left *couldn't be checked*. */
 export const MAX_CHECK_ROUNDS = 8;
 /** After Ether answers `rate_limited`, wait this long before checking again. */
 export const RATE_LIMITED_WAIT_MS = 20_000;
 /** A good verdict at least this old is checked again when the job checks a stored record. */
-export const USENET_RECHECK_MS = 5 * 60 * 1000;
-/** How long Ether keeps a resolver's answer before asking again (`defaultKindCandidateCacheTTL`). */
-const CANDIDATES_KEPT_MS = 15 * 60 * 1000;
-/** After handing Releases to Ether, a Play this long after may follow a playback failure Ether still remembers. */
-export const PLAYBACK_FAILURE_MEMORY_MS = CANDIDATES_KEPT_MS + BAD_VERDICT_KEPT_MS;
+const USENET_RECHECK_MS = 5 * 60 * 1000;
 
 /** What one check came to. */
-export type CheckOutcome = "good" | "bad" | "limited" | "unavailable" | "failed";
+type CheckOutcome = "good" | "bad" | "limited" | "unavailable" | "failed";
 
 /** A wait longer than this in Ether's 429 is the daily allowance, not the per-minute limit. */
 const DAILY_WAIT_SEC = 5 * 60;
@@ -309,7 +303,7 @@ export async function checkForScene(host: Host, c: Candidate, sceneSec: number |
  * moves up and is checked in turn); a good one carries its verdict. Done when every kept NZB has a
  * fresh verdict or cannot be checked; otherwise `waitMs` says when to call again (Ether's limit).
  */
-export interface CheckRoundOptions {
+interface CheckRoundOptions {
   /** After each round: the prepare job hands over what it will keep (`handOver`). */
   afterRound?: () => Promise<void>;
   /** The Scene's length (`sceneSeconds`): a probed running time outside it puts the Release aside. */

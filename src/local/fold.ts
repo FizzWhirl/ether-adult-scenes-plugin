@@ -46,7 +46,7 @@ const FOLDS_KEPT = 100;
 const DAY_MS = 86_400_000;
 
 /** One Local Scene folded into a StashDB Scene, for the page. */
-export interface Fold {
+interface Fold {
   /** The Local Scene's id and title. */
   from: string;
   fromTitle: string;
@@ -56,7 +56,7 @@ export interface Fold {
   at: number;
 }
 
-export interface FoldList {
+interface FoldList {
   count: number;
   folds: Fold[];
 }

@@ -43,19 +43,19 @@ import { instanceMemory } from "../instance-memory.ts";
 
 type Item = KindItemInput & { unavailable?: unknown };
 
-export const TRENDING_GROUP = "trending";
-export const PREPARED_GROUP = "prepared";
-export const FAVOURITES_GROUP = "fav-newest";
+const TRENDING_GROUP = "trending";
+const PREPARED_GROUP = "prepared";
+const FAVOURITES_GROUP = "fav-newest";
 /** Every Local Scene (local library, ticket 05; grilling decision 20). */
 export const UNMATCHED_GROUP = "unmatched";
 /** Every Scene of a Catalogue source with a Local file (#123): the plugin's `local_matched` criterion. */
-export const MATCHED_GROUP = "matched";
+const MATCHED_GROUP = "matched";
 /** A listed Group holds at most this many Scenes. */
-export const GROUP_SCENES_MAX = 200;
+const GROUP_SCENES_MAX = 200;
 /** The favourites' Group's Scene ids are kept this long, so its pages stay put while browsed. */
-export const FAVOURITES_TTL_MS = 5 * 60_000;
+const FAVOURITES_TTL_MS = 5 * 60_000;
 /** One Group. */
-export interface Group {
+interface Group {
   id: string;
   name: string;
   synopsis: string;
@@ -194,7 +194,7 @@ export function groupsAsked(sceneFilter: Record<string, unknown>): { ids: string
  * `in`: the Groups named; `out`: Scenes in none of them; `in-any` / `in-none`: in any listed
  * Group, or in none (StashFlow's "not empty" and "empty"; 2026-11-25).
  */
-export type GroupMode = "in" | "out" | "in-any" | "in-none";
+type GroupMode = "in" | "out" | "in-any" | "in-none";
 
 /**
  * The Scenes a Group criterion that is not "in these Groups" asks for (2026-11-25): those to leave
@@ -254,7 +254,7 @@ export async function withinGroups(found: (Group | null)[], all: boolean, sceneF
 }
 
 /** What a Group shows besides its name: how many Scenes, the newest's date and cover. */
-export interface GroupStats {
+interface GroupStats {
   count: number;
   date: string | null;
   cover: string | null;
@@ -275,7 +275,7 @@ async function groupStats(group: Group, run: SceneRunner): Promise<GroupStats> {
 }
 
 /** One Group in Stash's shape. */
-export function toStashGroup(group: Group, stats: GroupStats) {
+function toStashGroup(group: Group, stats: GroupStats) {
   return {
     __typename: "Group",
     id: group.id,

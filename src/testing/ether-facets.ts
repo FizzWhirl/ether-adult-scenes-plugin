@@ -47,9 +47,9 @@ import type { KindItemInput } from "../host.ts";
 import { MANIFEST } from "./manifest.ts";
 
 /** Ether's bound on facet values in one browse (`MaxKindBrowseFacetValues`, internal/plugins/host_kinds.go). */
-export const MAX_BROWSE_FACET_VALUES = 256;
+const MAX_BROWSE_FACET_VALUES = 256;
 /** Ether's bound on any-of groups in one browse (`MaxKindBrowseAnyGroups`, the same file). */
-export const MAX_BROWSE_ANY_GROUPS = 32;
+const MAX_BROWSE_ANY_GROUPS = 32;
 
 /** The facets of a browse, in Ether's shape. */
 export interface EtherFacets {
@@ -87,7 +87,7 @@ interface IntRange {
 }
 
 /** `ParseIntRange`: null for what is no range (a plain number among them, and a range whose ends cross). */
-export function etherIntRange(value: string): IntRange | null {
+function etherIntRange(value: string): IntRange | null {
   const v = value.trim();
   const end = (text: string, strict: string): { n: number; inside: boolean } | null => {
     const t = text.trim();

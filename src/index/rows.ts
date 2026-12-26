@@ -8,7 +8,7 @@ export const ALL = "all";
 export type Rows = Uint16Array | Uint32Array | typeof ALL;
 
 /** A set of more than one row in 16 is a bitmap: it is smaller, and one turn takes 32 rows. */
-export const DENSE = 16;
+const DENSE = 16;
 export const isDense = (count: number, n: number): boolean => count * DENSE > n;
 export const wordsFor = (n: number): number => (n + 31) >>> 5;
 export const NONE = new Uint16Array(0);
@@ -31,7 +31,7 @@ export function countBits(bits: Uint32Array, from = 0, to = bits.length): number
 export const countRows = (rows: Rows, n: number): number => (rows === ALL ? n : isList(rows) ? rows.length : countBits(rows));
 
 /** The first `end` rows, as bits. */
-export function firstBits(end: number, n: number): Uint32Array {
+function firstBits(end: number, n: number): Uint32Array {
   const bits = new Uint32Array(wordsFor(n));
   bits.fill(0xffffffff, 0, end >>> 5);
   if (end & 31) bits[end >>> 5] = 2 ** (end & 31) - 1;

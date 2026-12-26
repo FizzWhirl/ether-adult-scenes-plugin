@@ -125,7 +125,7 @@ export function base64Of(b: Uint8Array): string {
 }
 
 /** Where a file's blobs are: every one but the last holds `CHUNK` bytes of it. */
-export interface FileRef {
+interface FileRef {
   blobs: BlobRef[];
   size: number;
 }

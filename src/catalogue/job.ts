@@ -52,8 +52,7 @@ import { heldSceneIds } from "./held-item.ts";
 import { ITEM_SHAPE } from "./item.ts";
 import { isItemRejection, sceneItem, scenesById } from "./write-scenes.ts";
 import { maybeStored } from "./index-held.ts";
-import { indexStashDbScenes } from "./index-writes.ts";
-import { sceneIndex } from "../index/scene-index.ts";
+import { indexDeleted, indexStashDbScenes } from "./index-writes.ts";
 import { indexFollowedFrom, indexWaitsForSync, noteIndexFollowed } from "./index-state.ts";
 import { sourceAsked } from "./source-asked.ts";
 import { refreshTrending } from "./trending.ts";
@@ -166,7 +165,7 @@ export async function stashDbSyncs(host: Host): Promise<boolean> {
 }
 
 /** A sync the Owner asked for (Sync now, Run now), `{at}`; cleared when a run finishes. */
-export const SYNC_ASKED_KEY = "catalogue/sync-asked";
+const SYNC_ASKED_KEY = "catalogue/sync-asked";
 
 /** The Owner asked for a sync: one is owed, due or not. */
 export async function askForSync(host: Host, now: number): Promise<void> {
@@ -387,7 +386,6 @@ async function apply({ host, run, changes, wanted: { filters, days }, db, nowMs,
     await deleteAll(host, deletes);
     run.counts.deleted += deletes.length;
   }
-  // Favourites do not exist yet (Phase 4); when they do, they follow these moves.
   run.counts.performerMoves += changes.performerMerges.length;
   queueRefetches(run, changes.refetch);
   // A kept Scene Ether did not take stays kept.
@@ -434,7 +432,7 @@ async function finishAndSave(host: Host, state: CatalogueState, run: Run, now: s
   return step;
 }
 
-export interface JobOptions {
+interface JobOptions {
   now?: () => string;
   /** Inject a StashDB (tests); otherwise built from the host and the saved key. */
   stashdb?: StashDB;
@@ -522,7 +520,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
   try {
     // The Scene index has every Scene of StashDB, whatever Ether holds: what is read of
     // them goes in, and out what StashDB deleted, before `apply` writes one of those hidden.
-    if (step.changes.deletes.length > 0) await sceneIndex(host).remove(step.changes.deletes);
+    if (step.changes.deletes.length > 0) await indexDeleted(host, step.changes.deletes);
     await indexStashDbScenes(host, step.changes.upserts);
     applied = await apply({ host, run, changes: step.changes, wanted, db, nowMs: Date.parse(now()), upcoming: { showAll: showUpcoming, releaseDue: isSceneWalk } });
   } catch (caught) {

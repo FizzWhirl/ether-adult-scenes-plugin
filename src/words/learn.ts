@@ -1,5 +1,5 @@
 // Learned words: asks the owner's language model what words the search rules left most likely
-// mean, and keeps the answers the library confirms (plan §7, "Search learns new words";
+// mean, and keeps the answers the Scene index confirms (plan §7, "Search learns new words";
 // built 2026-11-22).
 //
 // **A task of Background work** (`words/work-task.ts`, `work/job.ts`), Learned words, a long queue:
@@ -37,12 +37,12 @@
 //
 // **Every answer is checked before it is kept** (`readMeaning`): the words must be ones the search
 // left, the name must resolve to one of the candidates offered (`vocab.ts`, `resolveName`: exactly,
-// or the only one equal once case and accents are folded) and one the library has a Scene with
-// (`LibraryReader.has`), the age range inside 18–99 and narrower than it. A Studio or Performer
+// or the only one equal once case and accents are folded) and one the Scene index has a Scene with
+// (`NameReader.has`), the age range inside 18–99 and narrower than it. A Studio or Performer
 // must also be what the words spell (`fitsWord`): on 2026-11-22 deepseek-flash read "petit" (petite,
 // a body type) as the Studio "Petited", whose name merely starts with it. Words are marked
 // `unknown` (not asked about again for a month) only when the model answered for them: "unknown",
-// or a name the library refuses. A word the reply left out stays pending like a failed question.
+// or a name the Scene index refuses. A word the reply left out stays pending like a failed question.
 //
 // **What it keeps looks after itself** (2026-11-28, saved filters 02, `learned.ts`): a learned word
 // no search used for 30 days is forgotten, and its words are then asked about again when searched.
@@ -51,7 +51,7 @@
 import { plural } from "../actions.ts";
 import { countsSentence, endJobRun, NOTHING_NEW } from "../job-reply.ts";
 import type { Host } from "../host.ts";
-import { libraryReader, type LibraryReader } from "../stash/directory.ts";
+import { nameReader, type NameReader } from "../stash/directory.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import { fold, type Meaning } from "../stash/understand.ts";
 import { askModel, failureText, hasModel, type ModelFailure } from "./model.ts";
@@ -63,7 +63,7 @@ import { candidatesFor, closeTag, fitCandidates, LOOK_FIELDS, phrasesFor, resolv
  * past Ether's 30 s host-call ceiling on three searches with their candidate lists. A run's
  * `MAX_CALLS_PER_RUN` calls still cover that many searches.
  */
-export const BATCH = 1;
+const BATCH = 1;
 let batchSize = BATCH;
 /** Tests only: ask about `n` searches per call (the multi-search answers they script). */
 export function setLearnBatchForTests(n: number = BATCH): void {
@@ -72,9 +72,9 @@ export function setLearnBatchForTests(n: number = BATCH): void {
 export const PACE_MS = 4000;
 export const MAX_CALLS_PER_RUN = 8;
 export const RATE_WAIT_MS = 60_000;
-export const QUIET_AFTER_REFUSAL_MS = 6 * 3600_000;
+const QUIET_AFTER_REFUSAL_MS = 6 * 3600_000;
 /** The most answers one reply is read for. */
-export const MAX_ANSWERS = 40;
+const MAX_ANSWERS = 40;
 
 /** Failures that say the model cannot be used now, as opposed to this question failing. */
 const REFUSALS: ReadonlySet<ModelFailure> = new Set(["absent", "not_configured", "forbidden"]);
@@ -102,7 +102,7 @@ export async function runWordsNow(host: Host, now = Date.now()): Promise<boolean
 /** Its name in the plugin's log. */
 const LOG_NAME = "Search words";
 
-export interface JobReply {
+interface JobReply {
   progress?: string;
   continueInMs?: number;
   continuation?: unknown;
@@ -127,7 +127,7 @@ const turnOf = (body: unknown): Turn => {
 /** The answer's exact shape, shown to the model in the prompt. */
 const ANSWER_EXAMPLE = '{"answers": [{"search": 0, "words": "stokings", "meaning": {"tag": "Stockings"}}, {"search": 1, "words": "hd", "meaning": {"filler": true}}, {"search": 1, "words": "zorp", "meaning": {"unknown": true}}]}';
 
-export const LEARN_SYSTEM = [
+const LEARN_SYSTEM = [
   "Answer at once, without long deliberation: a short JSON reply is all that is needed.",
   "Each search below was typed into the search box of a video library. Some of its words were not understood: they are listed under \"unclear\", as single words and as pairs of neighbouring words.",
   "For each unclear word or pair, say what it most likely means, as one of these meanings:",
@@ -150,7 +150,7 @@ export const LEARN_SYSTEM = [
  * bound (search numbers, words, names from the lists, the age range) is checked by `readAnswers`,
  * where a near miss is read rather than lost to `invalid_output`.
  */
-export function learnSchema(): Record<string, unknown> {
+function learnSchema(): Record<string, unknown> {
   return {
     type: "object",
     required: ["answers"],
@@ -167,8 +167,8 @@ export function learnQuestion(batch: Miss[], c: Candidates): { messages: { role:
   return { messages: [{ role: "system", content: LEARN_SYSTEM }, { role: "user", content: JSON.stringify(user) }], schema: learnSchema() };
 }
 
-/** What one answer said about its words: a meaning the library confirms, or why there is none. */
-export type Reading = Meaning | "unknown" | "refused";
+/** What one answer said about its words: a meaning the Scene index confirms, or why there is none. */
+type Reading = Meaning | "unknown" | "refused";
 
 /** A model's spelling of a key: `Tag`, `hair_color`, `eye`. */
 const KEY_ALIASES: Record<string, string> = { tags: "tag", performers: "performer", studios: "studio", network: "studio", hair_color: "hair", haircolor: "hair", eye: "eyes", eye_color: "eyes", eyecolor: "eyes", nationality: "country", ages: "age" };
@@ -183,13 +183,13 @@ const whole = (v: unknown): number | null => {
 };
 
 /**
- * One answer's meaning, read defensively and checked against the candidates and the library.
+ * One answer's meaning, read defensively and checked against the candidates and the Scene index.
  * `"unknown"` when the model said so; `"refused"` when it named something that is not one
- * candidate the library has, or an age range that is not one; null when it is not a meaning at all
+ * candidate the Scene index has, or an age range that is not one; null when it is not a meaning at all
  * (then the words count as unanswered). Near misses are read: a key or name in another case or
  * with other accents, a number as a string, `"filler"` or `"unknown"` as a bare string.
  */
-export async function readMeaning(raw: unknown, c: Candidates, reader: LibraryReader): Promise<Reading | null> {
+async function readMeaning(raw: unknown, c: Candidates, reader: NameReader): Promise<Reading | null> {
   if (typeof raw === "string") {
     const s = raw.trim().toLowerCase();
     return s === "filler" ? { kind: "filler" } : s === "unknown" ? "unknown" : null;
@@ -233,18 +233,18 @@ export async function readMeaning(raw: unknown, c: Candidates, reader: LibraryRe
 }
 
 /**
- * Whether a meaning fits the words it is for. A Tag, look, age or filler always does (the library
+ * Whether a meaning fits the words it is for. A Tag, look, age or filler always does (the Scene index
  * checked the name). A Studio or Performer must be what the words spell (`spellsName`: the name,
  * or one letter off); a looser one ("petit" for the Studio "Petited") only when the model said it
  * is `sure` and no Tag on offer is close to the words, which would be the ordinary reading.
  */
-export function fitsWord(phrase: string, meaning: Meaning, tags: readonly string[], sure: boolean): boolean {
+function fitsWord(phrase: string, meaning: Meaning, tags: readonly string[], sure: boolean): boolean {
   if (meaning.kind !== "studio" && meaning.kind !== "performer") return true;
   return spellsName(phrase, meaning.name) || (sure && !closeTag(phrase, tags));
 }
 
 /** One readable answer: the search it is for, its folded words, and what it said. */
-export interface ReadAnswer {
+interface ReadAnswer {
   miss: Miss;
   phrase: string;
   reading: Reading;
@@ -257,7 +257,7 @@ export interface ReadAnswer {
  * as a string), words that search left (compared folded), and a readable meaning. Anything else is
  * passed over; the first answer for a search's words is the one kept.
  */
-export async function readAnswers(json: unknown, batch: Miss[], c: Candidates, reader: LibraryReader): Promise<ReadAnswer[]> {
+export async function readAnswers(json: unknown, batch: Miss[], c: Candidates, reader: NameReader): Promise<ReadAnswer[]> {
   const list = (json as { answers?: unknown } | null)?.answers;
   if (!Array.isArray(list)) return [];
   const out: ReadAnswer[] = [];
@@ -293,7 +293,7 @@ export async function learnStep(host: Host, body: unknown = {}, db?: StashDB, no
   if (!hasModel(host)) return { done: true, progress: failureText("absent") };
 
   const batch = [...store.misses].sort((a, b) => b.n - a.n || b.at - a.at).slice(0, batchSize);
-  const reader = libraryReader(host, db);
+  const reader = nameReader(host, db);
   const phrases = [...new Set(batch.flatMap((m) => phrasesFor(m.left)))];
   const candidates = fitCandidates(await candidatesFor(host, reader, phrases));
   const { messages, schema } = learnQuestion(batch, candidates);

@@ -36,7 +36,7 @@ import { foundFor, type FoundAsk } from "./found.ts";
 import { readApiKey, stashdbFor } from "./key.ts";
 
 /** Scenes a page of StashDB's lists. */
-export const STASHDB_LOOKUP_PAGE = 100;
+const STASHDB_LOOKUP_PAGE = 100;
 /** A Studio's, Performer's or Tag's newest pages Background work fetches for a Viewer who could not wait (`BACKGROUND_SCENES`). */
 const BACKGROUND_PAGES = Math.ceil(BACKGROUND_SCENES / STASHDB_LOOKUP_PAGE);
 /** Scenes written at a time, at least, to fill a Viewer's page: each time the list is read again. */

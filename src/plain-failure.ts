@@ -14,7 +14,7 @@ import { StorageFull } from "./storage.ts";
 import { ThePornDBError } from "./theporndb/client.ts";
 
 /** What happened, as a sentence without its full stop, and whether the source gave no answer at all. */
-export interface PlainFailure {
+interface PlainFailure {
   words: string;
   /** StashDB or ThePornDB did not answer: nothing to fix, it is asked again. */
   noAnswer: boolean;

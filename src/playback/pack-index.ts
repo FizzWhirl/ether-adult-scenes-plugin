@@ -17,12 +17,12 @@ import { datesIn } from "../matching/rule-f.ts";
 import { isQuotaError } from "../storage.ts";
 import { keptKey } from "./search.ts";
 
-export const PACK_INDEX_PREFIX = "pack-index/";
+const PACK_INDEX_PREFIX = "pack-index/";
 /** 16 keys of this: 4 MiB, about 15,000 packs (about 270 bytes each with a blob's ref). */
 export const PACK_INDEX_BUCKET_BYTES = 256 * 1024;
 const DAY_MS = 86_400_000;
 /** A Scene's date this close to a pack's first or last day counts as inside: release dates drift. */
-export const SPAN_SLACK_DAYS = 3;
+const SPAN_SLACK_DAYS = 3;
 
 /** One pack, as listed: its title, when, its videos, and the days (UTC ms) its files name. */
 export interface PackSpan {

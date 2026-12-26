@@ -59,7 +59,7 @@ const whole = (v: unknown) => {
  * Each gender's suffix in settings: one dropdown per gender for the import, `genderFemale`
  * (required, allowed or excluded).
  */
-export const GENDER_KEYS: Record<(typeof GENDER_VALUES)[number], string> = {
+const GENDER_KEYS: Record<(typeof GENDER_VALUES)[number], string> = {
   FEMALE: "Female",
   MALE: "Male",
   TRANSGENDER_FEMALE: "TransFemale",
@@ -74,7 +74,7 @@ export const GENDER_KEYS: Record<(typeof GENDER_VALUES)[number], string> = {
  * requires a gender nearly always wants that one listed, and the rule alone cannot tell two Allowed
  * genders apart, so the pick is there to overrule it.
  */
-export const LIST_GENDERS_SETTING = "listGenders";
+const LIST_GENDERS_SETTING = "listGenders";
 
 /** The genders the Performers screens list (empty: everyone), given the Required ones. */
 function listedGenders(picked: unknown, required: string[]): string[] {

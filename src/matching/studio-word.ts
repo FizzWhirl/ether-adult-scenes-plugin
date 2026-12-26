@@ -3,11 +3,11 @@
 // Brazzers Exxtra. StashDB's Studio search is by substring, so `Ftvgirls` finds no "FTV Girls" by
 // name: `StashDB.studiosByWord` asks by web address too, and this decides.
 
-import { httpParts } from "../qs.ts";
+import { httpParts } from "../http-parts.ts";
 import { fold } from "../stash/understand.ts";
 
 /** What a Studio is known by: its name, aliases and web addresses. */
-export interface StudioNames {
+interface StudioNames {
   name: string;
   aliases?: string[] | null;
   urls?: { url: string }[] | null;
@@ -41,7 +41,7 @@ export function siteName(url: string): string | null {
 }
 
 /** Whether `text` is the Studio's name or an alias, squashed. */
-export function studioNameIs(studio: StudioNames, text: string): boolean {
+function studioNameIs(studio: StudioNames, text: string): boolean {
   const key = squashFolded(text);
   return key !== "" && [studio.name, ...(studio.aliases ?? [])].some((n) => squashFolded(n) === key);
 }

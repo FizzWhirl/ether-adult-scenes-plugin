@@ -23,7 +23,7 @@ interface Source {
 }
 
 /** What a Play of one resolver answer came to. */
-export type PlayOutcome =
+type PlayOutcome =
   | { plays: Source }
   | { job: string }
   | { queued: Source }

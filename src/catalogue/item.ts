@@ -6,8 +6,8 @@
 //   image through its own caching proxy when something shows it (`artwork/service/read.go`), so
 //   viewers never contact StashDB and only viewed images take cache space.
 // - **Every write replaces the item's fields** (`DELETE FROM plugin_item_fields`,
-//   `internal/pluginitems/store.go`). `available` and `hinted` are absent until Phase 2, which
-//   must supply them from its own store on every write, including re-fetches.
+//   `internal/pluginitems/store.go`). What the plugin's own stores say (Available, a Local file) is given
+//   on every write, including re-fetches.
 
 import { listsPerformer, NO_FILTERS, type CatalogueFilters } from "./filters.ts";
 import type { KindItemInput } from "../host.ts";
@@ -70,7 +70,7 @@ export interface StashHints {
   updatedAt?: string;
 }
 
-export function stashHints(scene: StashScene): StashHints {
+function stashHints(scene: StashScene): StashHints {
   const seen = new Set<string>();
   const performers: StashHints["performers"] = [];
   for (const { performer } of scene.performers) {
@@ -125,35 +125,18 @@ function unique(values: string[]): string[] {
 /**
  * The shape of the items `sceneToItem` writes. Raise it whenever a field is added or changes
  * meaning: the next catalogue run then rewrites the Scenes of the days to import (`Run.full`), since a
- * sync only rewrites Scenes StashDB changed. 2: performer genders, network and sites (2026-11-20).
- * 3: `featured`, the Performers tab's field without the genders lists hide (2026-11-20).
- * 4: the featured Performers' `ages`, `hair`, `eyes`, `ethnicity`, `country`, `breasts` and
- * `debut` (`performerLooks`, 2026-11-21). 5 (2026-11-23): `availability`, `debuts` and `ageKnown`
- * as yes/no pick lists (Ether cannot change a field's type, so `available` and `debut` became new
- * keys), `production` (StashDB's production date), the tags' `categories`, `tagAliases` for
- * Ether's own search, and a `backdrop` image (StashDB's link). 6 (2026-11-23): every tag alias, and
- * every recorded age from 18 up (no upper cut-off). 7 and 8 (2026-11-24): no tag aliases. Ether
- * keeps a row per field value, indexes each twice and counts each distinct one: the `tagAliases`
- * list was 97 of a Scene's 137 rows (115 GB of field rows over the library), and one `aliasText`
- * value still about 7 KB a Scene (8 GB); on PostgreSQL a value over 2,704 bytes also fails the
- * write. StashFlow's search reads aliases itself (StashDB's `findTagOrAlias`, `understand.ts`) and
- * the owner's language model learns other words (`words/`), so only Ether's own search lost them.
- * 9 (2026-11-24): no `sites` and no tag `categories` (Rules and Ether's console filter only, 7 rows
- * a Scene; Rules by Studio use `studio` and `network`), and no Tags in the hints (their ids, 58% of
- * the hints, come from one shared list, `stash/tag-ids.ts`); control characters left out of names.
- * 10 (2026-11-25): `performerIds`, `agesAll` and ages under 18.
- * 11 (2026-11-29): the length in the item's `index` column, and `performerCount` and `tagCount`,
- * for three Stash Scene sorts (Ether sorts by an item's own columns only, so `duration` could not
- * be sorted on; the counts are indexed numbers, to be read in ranges as `performer_age` reads its
- * buckets). A single-level kind shown only through an adapter shows its
- * `index` nowhere (`pluginitems/project.go`: it is a season or episode number, for those levels).
- * The same rewrite brings each Scene of a Studio named after its parent its sister Studios' names
- * (`studioAliases`, docs/research/release-matching.md).
- * 12 (2026-11-30): for an Owner's Rules, the youngest and the oldest Age in the Scene per gender,
- * the genders with a Performer of unknown age, and the length in minutes (`agesByGender`,
- * `LENGTH_MINUTES_FIELD`; docs/rules-ages/spec.md); `agesAll` is not written.
- * 13 (v1's fresh install, docs/v1/spec.md): no `ageKnown` (the age filter and sort read `ages`),
- * and the manifest declares none of the fields no longer written.
+ * sync only rewrites Scenes StashDB changed.
+ *
+ * What an item does not have, and why (docs/agents/tickets-log.md, "The item's shapes"):
+ * - **No Tag aliases, sites or Tag categories.** Ether keeps a row per field value, indexes each twice and counts each
+ *   distinct one: the aliases as a list were 97 of a Scene's 137 rows (115 GB over all of StashDB), and as one text
+ *   still about 7 KB a Scene; on PostgreSQL a value over 2,704 bytes also fails the write. A search reads aliases
+ *   itself (StashDB's `findTagOrAlias`, `understand.ts`), and the Owner's language model learns other words (`words/`).
+ * - **No Tag ids in the hints:** they come from one shared list (`stash/tag-ids.ts`).
+ *
+ * The length is in the item's `index` column, as Ether sorts by an item's own columns only. A single-level kind
+ * shown only through an adapter shows its `index` nowhere (`pluginitems/project.go`: it is a season or episode
+ * number, for those levels). `performerCount` and `tagCount` are indexed numbers, read in ranges.
  */
 export const ITEM_SHAPE = 13;
 
@@ -194,7 +177,7 @@ export function utf8Length(s: string): number {
  * A UTF-16 unit is at most 3 UTF-8 bytes, so hints of up to a third of the limit in characters
  * (nearly every Scene: 3 KB is typical) fit without counting bytes.
  */
-export function fitHints<T extends { performerNames: string[]; stash: StashHints }>(hints: T): T {
+function fitHints<T extends { performerNames: string[]; stash: StashHints }>(hints: T): T {
   const first = JSON.stringify(hints);
   if (first.length * 3 <= MAX_HINT_BYTES) return hints;
   const size = () => utf8Length(JSON.stringify(hints));
@@ -278,7 +261,7 @@ export const EVERY_AGE: readonly string[] = Array.from({ length: MAX_AGE + 1 }, 
  * owner's choice, 2026-11-25): one under 18 comes from a wrong date on StashDB, and an age search
  * for every Performer then rules the Scene out on it instead of counting the age as unknown.
  */
-export function ageInScene(birth: string | null | undefined, date: string | null): number | null {
+function ageInScene(birth: string | null | undefined, date: string | null): number | null {
   if (!birth || !date) return null;
   const age = ageAt(birth, date);
   return age !== null && age >= 0 ? age : null;
@@ -366,7 +349,7 @@ export const SCENE_TYPE_FIELD = "sceneType";
 export const LENGTH_MINUTES_FIELD = "lengthMinutes";
 
 /** A Scene's Ages in the Scene by gender, as `agesByGender` works them out. */
-export interface AgesByGender {
+interface AgesByGender {
   /** Each gender's youngest and oldest known age, under its two field keys (`AGE_FIELDS`). */
   numbers: Record<string, number>;
   /** The genders with a Performer whose age is not known, as `GENDERS` spells them. */
@@ -382,7 +365,7 @@ export interface AgesByGender {
  * known is named in the unknown-age list, for the Owner who wants no gaps. A Performer without a
  * gender is in neither.
  */
-export function agesByGender(scene: Pick<RowScene, "performers">, date: string | null): AgesByGender {
+function agesByGender(scene: Pick<RowScene, "performers">, date: string | null): AgesByGender {
   const numbers: Record<string, number> = {};
   const unknown = new Set<string>();
   for (const { performer: p } of scene.performers) {
@@ -443,9 +426,9 @@ export const sceneDate = (scene: Pick<StashScene, "release_date" | "production_d
 
 /**
  * The fields of a Scene's item, of a Scene without control characters (`withoutControls`).
- * `available` is the plugin's own state (Phase 2), restated on every write because Ether replaces fields.
+ * `available` is the plugin's own state, restated on every write because Ether replaces fields.
  */
-export function sceneFields(scene: StashScene, available?: boolean, filters: CatalogueFilters = NO_FILTERS): Record<string, unknown> {
+function sceneFields(scene: StashScene, available?: boolean, filters: CatalogueFilters = NO_FILTERS): Record<string, unknown> {
   return {
     performers: performerPeople(scene),
     // Ether's Performers tab lists this field: only the genders the owner's lists show

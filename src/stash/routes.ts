@@ -134,11 +134,11 @@ function header(headers: Record<string, string | string[]> | undefined, name: st
  * another client. Given a Play, the warm-up started Ether's search for a Scene not ready yet and
  * cancelled it, a Failed Play each time ("The app stopped waiting").
  */
-export function isNextSceneWarmUp(headers: Record<string, string | string[]> | undefined): boolean {
+function isNextSceneWarmUp(headers: Record<string, string | string[]> | undefined): boolean {
   return header(headers, "range") === "bytes=0-2097151" && header(headers, "user-agent").startsWith("Dart/");
 }
 
-export interface AdapterRequest {
+interface AdapterRequest {
   method: string;
   path: string;
   query?: Record<string, string | string[]>;

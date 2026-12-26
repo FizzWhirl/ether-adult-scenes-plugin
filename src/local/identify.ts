@@ -32,7 +32,7 @@ import { SCENES_ON_A_DATE, type StashScene } from "../stashdb/client.ts";
 export const DURATION_AGREES = 0.05;
 
 /** Whether a file of `fileSec` can be a Scene of `sceneSec` (an unknown Scene length never agrees). */
-export function durationAgrees(fileSec: number, sceneSec: number | null): boolean {
+function durationAgrees(fileSec: number, sceneSec: number | null): boolean {
   if (!sceneSec || sceneSec <= 0 || !(fileSec > 0)) return false;
   return Math.abs(fileSec - sceneSec) <= sceneSec * DURATION_AGREES;
 }
@@ -45,7 +45,7 @@ export function nameOf(path: string): string {
 }
 
 /** What a name says for looking Scenes up: the date and the words after it (Performers, then the title). */
-export interface NameRead {
+interface NameRead {
   /** `YYYY-MM-DD`. */
   date: string;
   words: string[];
@@ -70,7 +70,7 @@ export function dateIn(text: string): { date: string; start: number; end: number
  * before the date (a Studio of several words, or nothing), and the parts may be set apart by
  * dashes; rule (f) checks the Studio afterwards. Null when there is no date or fewer than two words.
  */
-export function readName(text: string): NameRead | null {
+function readName(text: string): NameRead | null {
   const found = dateIn(text);
   if (!found) return null;
   const { date } = found;
@@ -84,7 +84,7 @@ export function readName(text: string): NameRead | null {
 }
 
 /** The reads of a file to try in turn: its name, then with one more folder in front each time. */
-export function readsOf(path: string): string[] {
+function readsOf(path: string): string[] {
   const parts = path.split("/").filter((p) => p !== "");
   const folders = parts.slice(0, -1);
   const reads = [nameOf(path)];
@@ -93,14 +93,14 @@ export function readsOf(path: string): string[] {
 }
 
 /** Scenes one StashDB scene search reads, at most (the best first). */
-export const SEARCHED_SCENES = 25;
+const SEARCHED_SCENES = 25;
 
 /**
  * A read without its date, as an undated Release name: the words up to the tech tail (`XXX`,
  * `1080p`; a tech word before any other word is skipped, `[720p] Nomi Carter …`), space-joined.
  * Null when fewer than two words are left: one word names no Performer and title.
  */
-export function undatedRead(text: string): string | null {
+function undatedRead(text: string): string | null {
   const found = dateIn(text);
   const rest = found ? `${text.slice(0, found.start)} ${text.slice(found.end)}` : text;
   const words: string[] = [];
@@ -150,7 +150,7 @@ async function scenesNamed(source: CatalogueSource, text: string, performers: Ma
 }
 
 /** Scenes asked of StashDB for one Studio near one date (`studioScenesNear`): a Studio rarely releases more in five days. */
-export const STUDIO_SCENES_NEAR = 25;
+const STUDIO_SCENES_NEAR = 25;
 /** Words before a date read as one Studio, at most (`Brazzers Exxtra`, `Vixen Media Group`). */
 const STUDIO_WORDS_MAX = 4;
 /** Studios one phrase may name, at most: more is no one Studio (`studioScenesNear` reads few Scenes). */

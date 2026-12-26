@@ -43,14 +43,14 @@ const SUMMARY_KEY = "local/ignored";
 /** How many Ignored files the page lists by name (Ether draws a table's first 100 rows). */
 const LISTED = 100;
 
-export interface IgnoredFile {
+interface IgnoredFile {
   root: string;
   path: string;
   sceneId?: string;
   at: number;
 }
 
-export interface IgnoredSummary {
+interface IgnoredSummary {
   count: number;
   files: IgnoredFile[];
 }

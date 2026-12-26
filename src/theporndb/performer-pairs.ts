@@ -33,14 +33,14 @@ import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
 import { askInGroups } from "../http-many.ts";
 import { PERFORMERS_BY_ID } from "../stashdb/client.ts";
-import { httpParts } from "../qs.ts";
+import { httpParts } from "../http-parts.ts";
 import { requestsLeft } from "../lookups/lookups.ts";
 import { StashDBError, type NamedPerformer, type StashPerformerRef, type StashScene } from "../stashdb/client.ts";
 import { personName } from "../matching/fold-name.ts";
 import { ensureTwin, readPair, writePair, type PerformerPair } from "./performer-pair-store.ts";
 
 /** A ThePornDB Performer nothing paired is asked again after a week: StashDB may have added them. */
-export const PERFORMER_ASK_AGAIN_MS = 7 * 24 * 60 * 60_000;
+const PERFORMER_ASK_AGAIN_MS = 7 * 24 * 60 * 60_000;
 /** Performers asked of StashDB a request: by their link's id, and by name, a search each of up to 13 KB. */
 const BY_ID_A_REQUEST = { size: PERFORMERS_BY_ID, smaller: 13 };
 const BY_NAME_A_REQUEST = { size: 20, smaller: 6 };
@@ -78,7 +78,7 @@ function linkOf(url: string): string | null {
 }
 
 /** Whether the two list a web address in common (the whole address, its query too). */
-export function sameLink(theirs: string[], ours: { url: string }[] | null | undefined): boolean {
+function sameLink(theirs: string[], ours: { url: string }[] | null | undefined): boolean {
   const links = new Set(theirs.map(linkOf).filter((l): l is string => l !== null));
   return (ours ?? []).some((u) => {
     const l = linkOf(u.url);

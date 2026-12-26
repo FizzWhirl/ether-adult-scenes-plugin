@@ -44,7 +44,7 @@ export function trim(bucket: Record<string, Droppable>, target: number, keep?: s
 }
 
 /** How much `putMakingRoom` frees before trying again. */
-export const ROOM_BYTES = 1024 * 1024;
+const ROOM_BYTES = 1024 * 1024;
 
 /**
  * Free about `bytes` by halving buckets, starting at a random one so repeated calls spread out.

@@ -10,15 +10,15 @@ import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
 import type { HostFetchManyResult, HostFetchRequest, HttpService, ReleaseFile } from "../src/host.ts";
-import { TPB_SETTING } from "../src/hints/tpb.ts";
+import { PROVIDERS } from "../src/hints/providers.ts";
 import { dayGap, packMatcher, squashedNameMatches } from "../src/matching/in-pack.ts";
 import { titleMatches, type SceneFacts } from "../src/matching/rule-f.ts";
 import { isPackFor, isVideoFile, matchFile } from "../src/playback/pack-rule.ts";
 import { likelyArchived, MAX_LISTINGS_PER_CALL, MAX_PACK_LISTINGS, MAX_PACK_SEARCHES, orderLeads, PACK_CALL_BUDGET_MS, PACK_WINDOW_MS, packPart, packQueries, startPackSearch, packVideoName, tpbPackLeads, type PackLead } from "../src/playback/pack-leads.ts";
-import { PACK_RUN_STALE_MS, PackRunStore } from "../src/playback/prepare.ts";
+import { PACK_RUN_STALE_MS, PackRunStore, type PrepareStep } from "../src/playback/prepare.ts";
 import { PackStore } from "../src/playback/pack-store.ts";
 import { SLOW_STEP_BEFORE_MS } from "../src/playback/call-clock.ts";
-import { resolve, type PrepareStep } from "../src/playback/resolve.ts";
+import { resolve } from "../src/playback/resolve.ts";
 import { prepare } from "../src/testing/job-clock.ts";
 import { PutAside } from "../src/playback/put-aside.ts";
 import { factsFromItem } from "../src/playback/search.ts";
@@ -61,7 +61,7 @@ function setup(options: Omit<FakeSourcesOptions, "calls"> & { addon?: boolean } 
   const fetches: string[] = [];
   if (options.addon) {
     const h = host as unknown as Record<string, unknown>;
-    h.settings = { get: () => ({ [TPB_SETTING]: true }) };
+    h.settings = { get: () => ({ [PROVIDERS.tpb.setting]: true }) };
     h.http = {
       fetch: (request: HostFetchRequest) => {
         fetches.push(request.url);

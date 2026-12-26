@@ -105,7 +105,7 @@ const FIELDS = MANIFEST.ether.contributes.mediaKinds.find((k) => k.key === "scen
 const TYPE = new Map(FIELDS.map((f) => [f.key, f.type]));
 const ASKED = [...TYPE.keys(), "released", "year", "tags", "tags", "studio", "performers", "duration", "ages", "genders"];
 /** The sorts the kind declares, and the length's column, which a browse takes undeclared. */
-export const SORTS: string[] = [...(MANIFEST.ether.contributes.mediaKinds.find((k) => k.key === "scene")!.browse.sorts as string[]), "index"];
+const SORTS: string[] = [...(MANIFEST.ether.contributes.mediaKinds.find((k) => k.key === "scene")!.browse.sorts as string[]), "index"];
 
 /** A query of the kinds a list can ask, its values taken from the items. */
 export function queryFrom(c: Chance, items: KindItemInput[]): KindBrowseQuery {

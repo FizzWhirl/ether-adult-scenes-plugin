@@ -46,7 +46,7 @@ import { contentKey, matchedScene, type LocalFileRecord, type LocalFileStore } f
 import type { TaskStep } from "../work/task.ts";
 
 /** What a step answers for the file at the head of the queue. */
-export type Claim = null | "taken" | "again" | { wait: number; refused?: TaskStep["refused"] };
+type Claim = null | "taken" | "again" | { wait: number; refused?: TaskStep["refused"] };
 
 /** What the steps work with: the run, the stores, the Catalogue sources, and the scan's own writes. */
 export interface ClaimContext {
@@ -378,13 +378,13 @@ function unread(run: ScanRun, file: Queued): void {
 }
 
 /** Max wall time for a single Ether `phash` background job before cancelling it. */
-export const PHASH_TIMEOUT_MS = 5 * 60_000;
+const PHASH_TIMEOUT_MS = 5 * 60_000;
 /** Max time an Ether `md5` background job can stay at the same byte count before cancelling it. */
-export const MD5_STALL_MS = 5 * 60_000;
+const MD5_STALL_MS = 5 * 60_000;
 /** Max total wall time for a single Ether `md5` background job even while bytes keep advancing. */
-export const MD5_MAX_MS = 30 * 60_000;
+const MD5_MAX_MS = 30 * 60_000;
 /** Max time to wait on another plugin job occupying Ether's single folder-hash slot. */
-export const HASH_SLOT_WAIT_MS = 10 * 60_000;
+const HASH_SLOT_WAIT_MS = 10 * 60_000;
 
 function trackHashProgress(run: ScanRun, job: FolderHashJob, now: number): void {
   const bytes = job.bytes ?? 0;

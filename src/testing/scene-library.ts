@@ -38,13 +38,13 @@ export function castScene(title: string, ...cast: [gender: string | null, age?: 
 export const tagged = (s: StashScene, ...tags: string[]): StashScene => ({ ...s, tags: tags.map((name) => ({ id: `t-${name}`, name })) }) as StashScene;
 
 /** What a Viewer did before a list is asked, by Scene id (a StashDB one, a UUID): a rating out of 100, a play each. */
-export interface ViewerHistory {
+interface ViewerHistory {
   rated?: Record<string, number>;
   played?: string[];
 }
 
 /** A Local Scene of a library: its title, the Performers, Tags and Studio it was given, by name, and its file's MD5 where a test asks by its id. */
-export interface LocalSceneOf {
+interface LocalSceneOf {
   title: string;
   performers?: string[];
   tags?: string[];
@@ -115,7 +115,7 @@ const EVERY = "On every Scene";
 /** The Studio of every Scene, for a filter on the Tags themselves (their number, or having none). */
 const EVERY_STUDIO = { id: "st-every", name: "Every Scene's Studio", parent: null };
 
-export interface InEveryOrder {
+interface InEveryOrder {
   /** The genders the Performers screens list (none: everyone). */
   list: string[];
   /** The library, of which `want` are a few (at most 40). */

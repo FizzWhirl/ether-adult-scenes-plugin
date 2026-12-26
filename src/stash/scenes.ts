@@ -78,7 +78,7 @@ export interface SceneContext {
   understand?: (q: string) => Promise<Understood | null>;
   /** StashDB's trending Scene ids, most trending first (`catalogue/trending.ts`); empty when none is kept. */
   trending?: () => Promise<string[]>;
-  /** The library's Tag names (`sceneOrder`), for a searched Tag's similar ones (`tagFamily`). */
+  /** The Scene index's Tag names (`sceneOrder`), for a searched Tag's similar ones (`tagFamily`). */
   tagNames?: () => Promise<string[]>;
   /**
    * A StashFlow Group's Scene ids, in the Group's order (`groups.ts`): only these, in this order,
@@ -109,7 +109,7 @@ export interface ScenePlan {
   /** Sorted by the Viewer's own history: these Scene ids, in this order, and only these. */
   order?: string[];
   /**
-   * After `order`, the rest of the library, newest first (2026-11-23): a sort by the Viewer's own
+   * After `order`, the other Scenes, newest first (2026-11-23): a sort by the Viewer's own
    * rating, play count and the like lists every Scene, those with a value first, as Stash does.
    */
   rest?: KindBrowseQuery;
@@ -254,7 +254,7 @@ const isNullCheck = (c: unknown): "IS_NULL" | "NOT_NULL" | null => {
 const ALL_AGES = Array.from({ length: MAX_AGE - MIN_AGE + 1 }, (_, i) => String(MIN_AGE + i));
 
 /** The ages, as `ages` values, that pass an int criterion. */
-export function agesPassing(c: IntCriterion, what: string): string[] {
+function agesPassing(c: IntCriterion, what: string): string[] {
   if (typeof c.value !== "number") throw new UnsupportedFilter(what);
   return ALL_AGES.filter((a) => passes(c, Number(a)));
 }

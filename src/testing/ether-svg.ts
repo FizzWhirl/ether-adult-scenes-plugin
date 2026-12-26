@@ -44,7 +44,7 @@ function decodeText(s: string): string | undefined {
 }
 
 /** Ether's `safeSVGNumbers`: every number finite, within ±1e6, and at most 2048 of them. */
-export function safeSVGNumbers(s: string): boolean {
+function safeSVGNumbers(s: string): boolean {
   const lower = s.toLowerCase();
   if (lower.includes("nan") || lower.includes("inf")) return false;
   const digit = (c: string | undefined) => c !== undefined && c >= "0" && c <= "9";
@@ -208,7 +208,7 @@ const OKSVG_ELEMENTS = new Set(["svg", "g", "line", "stop", "rect", "circle", "e
  * viewBox oksvg never read (its root reader stops at a `width`/`height` it cannot parse, such as
  * `100%`). For a document `etherSvgRefusal` accepted, so well-formed.
  */
-export function oksvgRefusal(svg: string): string | undefined {
+function oksvgRefusal(svg: string): string | undefined {
   const body = svg.replace(/<!--[\s\S]*?-->/g, "").replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, "");
   const tag = /<(\/?)([^\s/>!?]+)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g;
   let defs = 0;

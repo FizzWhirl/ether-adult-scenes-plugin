@@ -13,7 +13,7 @@ import { isVideoFile } from "./pack-rule.ts";
 import { keptKey, withoutIndexerKey, type Candidate } from "./search.ts";
 
 /** At most this many video files are remembered per pack. */
-export const MAX_REMEMBERED_FILES = 1500;
+const MAX_REMEMBERED_FILES = 1500;
 
 /** One remembered pack, as its durable blob holds it: its key, its video files as `[index, path, size]`, and its release. */
 interface PackRecord {
@@ -26,7 +26,7 @@ interface PackRecord {
 }
 
 /** What of a pack's release is kept to open it again: its name, info hash, NZB or torrent reference, and indexer. */
-export function packRelease(c: Candidate): Candidate {
+function packRelease(c: Candidate): Candidate {
   const out: Candidate = {};
   for (const k of ["title", "infoHash", "magnet", "nzbRef", "torrentRef", "indexer", "indexerId", "size"] as const) {
     if (c[k] !== undefined) (out as Record<string, unknown>)[k] = c[k];
@@ -45,9 +45,9 @@ export interface ReadPack {
 const filesOf = (record: PackRecord): ReleaseFile[] => record.files.map(([index, path, size, inside]) => ({ index, path, size, ...(inside ? { insideArchive: true } : {}) }));
 
 /** Blobs are deleted, the Packs used longest ago first, once a new one would pass this share of either durable quota… */
-export const DURABLE_HIGH = 0.95;
+const DURABLE_HIGH = 0.95;
 /** …until this share is left. */
-export const DURABLE_LOW = 0.9;
+const DURABLE_LOW = 0.9;
 /** A Pack read again this long after its last use is marked used (`PackSpan.u`): one index write a day at most. */
 const TOUCH_MS = 24 * 60 * 60 * 1000;
 

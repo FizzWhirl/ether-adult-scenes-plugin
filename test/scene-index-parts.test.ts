@@ -8,7 +8,7 @@ import { base64Of } from "../src/index/bytes.ts";
 import { rowOf } from "../src/index/row.ts";
 import { MARK_KEPT_MS, sceneIndex, type IndexSource, type SceneIndex } from "../src/index/scene-index.ts";
 import { DATES, NUMBERS, PEOPLE, TEXTS } from "../src/index/terms.ts";
-import { twinsNotListed } from "../src/index/twins.ts";
+import { twinsNotListed } from "../src/testing/twins.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 import { pause } from "../src/lookups/wait.ts";
 import type { StashScene } from "../src/stashdb/client.ts";

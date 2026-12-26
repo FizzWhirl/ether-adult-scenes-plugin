@@ -13,7 +13,7 @@ import { PERFORMERS_BY_ID, type StashDB } from "../stashdb/client.ts";
 import { imageLink } from "./stash-scene.ts";
 
 /** How long a Performer's photo (or having none) is remembered. */
-export const PHOTO_TTL_MS = 24 * 60 * 60 * 1000;
+const PHOTO_TTL_MS = 24 * 60 * 60 * 1000;
 /** Requests one answer makes at most: Kodi asks for every Scene at once. The rest are asked for by the next answer. */
 const MAX_REQUESTS = 2;
 const TIMEOUT_MS = 2_000;

@@ -36,14 +36,14 @@ const DAY_MS = 86_400_000;
 /** A twin's verdict is asked again after a month. */
 export const VERDICT_AGAIN_MS = 30 * DAY_MS;
 /** ThePornDB has clearly more: at least this many Scenes more than StashDB… */
-export const MORE_AT_LEAST = 20;
+const MORE_AT_LEAST = 20;
 /** …and at least this share of StashDB's count more. */
-export const MORE_SHARE = 0.1;
+const MORE_SHARE = 0.1;
 
 /** The StashDB Studios' twins: `theporndb/pair/stashdb-studio/<hh>`, by StashDB id. */
-export const STUDIO_TWINS_PREFIX = "theporndb/pair/stashdb-studio/";
+const STUDIO_TWINS_PREFIX = "theporndb/pair/stashdb-studio/";
 /** The verdicts: `theporndb/more/<hh>` (64), by the twin's `tpdb-` id. A cache, read leniently: one that cannot be read is asked for again. */
-export const VERDICT_PREFIX = "theporndb/more/";
+const VERDICT_PREFIX = "theporndb/more/";
 const VERDICT_BUCKETS = 64;
 
 const lower = (id: string) => id.toLowerCase();
@@ -69,7 +69,7 @@ export async function noteStudioTwin(kv: KvService, stashId: string, tpdbId: str
 }
 
 /** The ThePornDB Studios surely this StashDB Studio, first noted first. */
-export async function studioTwinsOf(kv: Pick<KvService, "get">, stashId: string): Promise<string[]> {
+async function studioTwinsOf(kv: Pick<KvService, "get">, stashId: string): Promise<string[]> {
   const found = (await twinsKept.read(kv, twinsKey(stashId)))[lower(stashId)];
   return Array.isArray(found) ? found : [];
 }
@@ -89,7 +89,7 @@ export async function allStudioTwins(kv: Pick<KvService, "get" | "list">): Promi
 }
 
 /** A StashDB Studio or Performer whose list is asked, and its ThePornDB twin. */
-export interface StashDbList {
+interface StashDbList {
   kind: "studio" | "performer";
   id: string;
 }

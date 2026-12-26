@@ -172,8 +172,3 @@ export async function touchedCheck(host: Host, mergedFrom = mergedIntoScene(host
     return false;
   };
 }
-
-/** Whether one held Scene is Touched. */
-export async function isTouched(host: Host, scene: HeldScene): Promise<boolean> {
-  return (await touchedCheck(host))(scene);
-}

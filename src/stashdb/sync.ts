@@ -108,7 +108,7 @@ export interface Changes {
   refetch: SceneFilter[];
 }
 
-export interface WalkStep<Got = Changes> {
+interface WalkStep<Got = Changes> {
   changes: Got;
   /** The cursor for the next step, or null when the walk is finished. */
   next: WalkCursor | null;
@@ -177,7 +177,7 @@ const EDIT_RULES: Record<EditStream, (edit: StashEdit, target: string, out: Chan
 };
 
 /** Ids per batched re-fetch: keeps the GraphQL variables small. */
-export const REFETCH_BATCH = 100;
+const REFETCH_BATCH = 100;
 
 /**
  * Fold re-fetches into as few walks as possible: Tags and Performers deduplicated and batched

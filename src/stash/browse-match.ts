@@ -13,7 +13,7 @@ import { writeAges } from "./age-query.ts";
 import { holds } from "./number-range.ts";
 
 /** What a test reads of an item: its title, columns and fields. */
-export type BrowseItem = Pick<KindItemInput, "title" | "released" | "year" | "fields">;
+type BrowseItem = Pick<KindItemInput, "title" | "released" | "year" | "fields">;
 
 /** An item's values for a field, as Ether indexes them: a people field by name, `released` and `year` from the item. */
 function itemValues(item: BrowseItem, field: string): string[] {

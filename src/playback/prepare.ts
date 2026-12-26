@@ -58,7 +58,7 @@ export interface PrepareStep {
  * A call's answer before the job's last line is logged: with `detail`, `progress` is the Owner's
  * sentence and `detail` what goes to the plugin's log (the searches, packs and Usenet checks).
  */
-export interface PrepareOutcome extends PrepareStep {
+interface PrepareOutcome extends PrepareStep {
   detail?: string;
 }
 
@@ -75,23 +75,23 @@ function sentenceOf(item: { title?: unknown }, ready: number, fresh = true): str
 }
 
 /** What Ether sends to the prepare job: the resolve request that named it. */
-export interface PrepareRequest {
+interface PrepareRequest {
   item?: KindItemInput & { unavailable?: unknown };
 }
 
 /** Ether calls a job that is still going again after this long. */
-export const PACK_CONTINUE_MS = 1000;
+const PACK_CONTINUE_MS = 1000;
 /** A call that finds another one working on the same Scene asks to be called again after this long. */
-export const PACK_WAIT_MS = 5000;
+const PACK_WAIT_MS = 5000;
 /** How long a call may hold a run to itself while it works (`PackRun.busyUntil`). */
-export const PACK_BUSY_MS = 90_000;
+const PACK_BUSY_MS = 90_000;
 /** A prepare call this soon after a search that finished is a repeat (two jobs for one Play). */
-export const REPEAT_WINDOW_MS = 60_000;
+const REPEAT_WINDOW_MS = 60_000;
 /**
  * Matching Releases carried to the Usenet checks: twice the `MAX_RELEASES` kept, so a bad NZB's
  * place goes to the next one found (checked in turn), not to nothing.
  */
-export const MAX_CANDIDATES = 2 * MAX_RELEASES;
+const MAX_CANDIDATES = 2 * MAX_RELEASES;
 
 /**
  * The job's message about the pack search: the owner's only view of it. `known` packs were listed
@@ -428,7 +428,7 @@ const saying = (releases: Candidate[]) => JSON.stringify(releases.map((c) => [re
  * not handed it. Nothing is written when a full record that plays is stored, or when the round
  * changed nothing (a provisional record keeps when it was handed over).
  */
-export async function handOver(
+async function handOver(
   host: Host,
   item: KindItemInput & { unavailable?: unknown },
   store: ReleaseStore,
@@ -605,7 +605,7 @@ export interface CheckState {
  * checks of the NZBs to keep (`"check"`). Kept at `pack-runs/<scene id>` while it runs, deleted
  * when it ends; `resolve` answers "pending" meanwhile.
  */
-export interface PackRun extends PackSearchState {
+interface PackRun extends PackSearchState {
   startedAt: number;
   /** When the Scene's own searches ended: `PACK_WINDOW_MS` counts from here. */
   packWindowFrom?: number;

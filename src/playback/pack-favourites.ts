@@ -92,12 +92,12 @@ export const SETTINGS = {
 } as const;
 
 /** The owner's limits (settings), each falling back to its default when unset or not a number. */
-export interface PackFavouritesLimits {
+interface PackFavouritesLimits {
   on: boolean;
   grabsPerDay: number;
 }
 
-export async function limitsOf(host: Host): Promise<PackFavouritesLimits> {
+async function limitsOf(host: Host): Promise<PackFavouritesLimits> {
   const raw = await readSettings(host);
   const num = (key: string, fallback: number, min: number) => {
     const v = raw[key];
@@ -111,15 +111,15 @@ export async function limitsOf(host: Host): Promise<PackFavouritesLimits> {
   };
 }
 /** Packs listed for one favourite in one pass (the rest wait for the next pass). */
-export const LISTINGS_PER_FAVOURITE = 60;
+const LISTINGS_PER_FAVOURITE = 60;
 /** Between two calls. */
-export const STEP_MS = 5000;
+const STEP_MS = 5000;
 /** Between two calls of Matching (no indexer is asked). */
-export const MATCH_STEP_MS = 1000;
+const MATCH_STEP_MS = 1000;
 /** Between two calls that each ask a Pack file's Usenet check. */
-export const CHECK_STEP_MS = 1000;
+const CHECK_STEP_MS = 1000;
 /** While a Play's preparation is going, ask again after this long. */
-export const YIELD_MS = 20_000;
+const YIELD_MS = 20_000;
 /** Favourites remembered in the state (the rest are looked at as room is made). */
 const MAX_FAVOURITES = 400;
 
@@ -130,7 +130,7 @@ type Kind = "studio" | "performer";
  * decides what a call does (`nextPhase`). `fresh` here, as in `pack-matching.ts`, always means the
  * Scenes the favourite gained since its last pass (ticket 05).
  */
-export interface FavouritePass {
+interface FavouritePass {
   key: string;
   kind: Kind;
   name: string;
@@ -168,7 +168,7 @@ export interface FavouritePass {
   versions?: number;
 }
 
-export interface PackFavouritesState {
+interface PackFavouritesState {
   v: 1;
   /** When each favourite (`studio:<id>`, `performer:<id>`) last finished a pass. */
   done: Record<string, number>;
@@ -264,7 +264,7 @@ async function nameOf(host: Host, stashdb: StashDB | null, kind: Kind, id: strin
 }
 
 /** The favourite to look at next: one never looked at first (newly starred), then the longest ago, when due. */
-export function nextFavourite(keys: string[], s: PackFavouritesState, now: number, rescanMs = RESCAN_MS): string | null {
+function nextFavourite(keys: string[], s: PackFavouritesState, now: number, rescanMs = RESCAN_MS): string | null {
   const newlyStarred = keys.find((k) => s.done[k] === undefined);
   if (newlyStarred) return newlyStarred;
   const due = keys.filter((k) => now - s.done[k]! >= rescanMs).sort((a, b) => s.done[a]! - s.done[b]!);
@@ -272,7 +272,7 @@ export function nextFavourite(keys: string[], s: PackFavouritesState, now: numbe
 }
 
 /** The searches a Play makes for this Studio's or performer's packs (`packQueries`). */
-export function favouriteQueries(kind: Kind, name: string): string[] {
+function favouriteQueries(kind: Kind, name: string): string[] {
   if (kind === "studio") {
     const word = studioWord(name);
     return word.length >= 3 ? [`${word} siterip`, `${word} megapack`] : [];
@@ -304,7 +304,7 @@ export async function packFavouritesWanted(host: Host, now = Date.now()): Promis
 /** The job's name in the plugin's log. */
 const LOG_NAME = "Favourites' Packs";
 
-export interface PackFavouritesStep {
+interface PackFavouritesStep {
   done: boolean;
   progress: string;
   continueInMs?: number;

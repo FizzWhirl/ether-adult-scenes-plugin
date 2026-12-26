@@ -15,9 +15,9 @@ import { readJSON } from "../storage.ts";
 
 export const PREPARED_KEY = "prepared/recent";
 /** At most this many ids are kept. */
-export const PREPARED_MAX = 200;
+const PREPARED_MAX = 200;
 
-export interface PreparedList {
+interface PreparedList {
   /** Scene ids with when each was made Available (ms), oldest first. */
   entries: { id: string; at: number }[];
 }
@@ -54,11 +54,11 @@ export async function notePrepared(kv: KvService, id: string, now: number): Prom
  */
 export const PACK_RECHECK_KEY = "recheck/packs";
 /** Scenes waiting in the Pack queue, at most: the oldest dropped are rechecked when due weekly. */
-export const PACK_RECHECK_MAX = 2000;
+const PACK_RECHECK_MAX = 2000;
 /** The Recheck job's state (`recheck.ts`), whose `packSeen` says how far it has read the Pack queue. */
 export const RECHECK_KEY = "recheck/state";
 
-export interface PackRecheckQueue {
+interface PackRecheckQueue {
   /** The last number given. */
   n: number;
   /** Oldest first, each numbered. */

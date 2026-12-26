@@ -13,14 +13,14 @@ import { readApiKey } from "../stashdb/key.ts";
 import { catalogueTask } from "./work-task.ts";
 import { thePornDBAlone, thePornDBWideningTask } from "../theporndb/widening.ts";
 import { readThePornDBKey, THEPORNDB_KEY_PLACE } from "../theporndb/key.ts";
-import { NO_NEW_DAYS, readThePornDBRecentDays } from "./settings.ts";
+import { NO_THEPORNDB_DAYS, readThePornDBRecentDays } from "./settings.ts";
 
 /** A ThePornDB token saved, and ThePornDB the install's one source (`thePornDBAlone`). */
 export const thePornDBOnlyInstall = async (host: Host): Promise<boolean> => (await readThePornDBKey(host)) !== null && (await thePornDBAlone(host));
 
 /** Start importing on a ThePornDB-only install: Run now on ThePornDB's days to import. */
-export async function newScenesAction(host: Host, now = Date.now()): Promise<RunNowAnswer> {
-  if ((await readThePornDBRecentDays(host)) === 0) return { toast: { text: NO_NEW_DAYS, kind: "info" } };
+async function newScenesAction(host: Host, now = Date.now()): Promise<RunNowAnswer> {
+  if ((await readThePornDBRecentDays(host)) === 0) return { toast: { text: NO_THEPORNDB_DAYS, kind: "info" } };
   await noteSetup(host, "newScenesAsked", now);
   return runTaskAnswer(host, thePornDBWideningTask, now);
 }

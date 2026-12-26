@@ -14,14 +14,14 @@ import type { SceneFacts } from "../matching/rule-f.ts";
 import { isPackFor, matchFile } from "../playback/pack-rule.ts";
 
 /** One release an indexer answered: its name, size, Usenet or torrent, and whether debrid holds it. */
-export interface ReplayResult {
+interface ReplayResult {
   title: string;
   size: number;
   usenet: boolean;
   cached: boolean;
 }
 
-export interface ReplaySearch {
+interface ReplaySearch {
   /** What the search cost, when it was measured alone and not answered from a cache. */
   ms?: number;
   /** Made only by the second pass, for this idea of the naming study. */
@@ -29,7 +29,7 @@ export interface ReplaySearch {
   results: ReplayResult[];
 }
 
-export interface ReplayScene {
+interface ReplayScene {
   set: string;
   facts: SceneFacts;
   /** Keyed by `queryKey`. */
@@ -37,12 +37,12 @@ export interface ReplayScene {
 }
 
 /** A performer's packs whose files were listed: a pack lead naming her is a hit when they hold the Scene. */
-export interface ListedPacks {
+interface ListedPacks {
   performer: string;
   files: ReleaseFile[];
 }
 
-export interface Costs {
+interface Costs {
   /** A search not measured (or answered from a cache): the typical uncached search. */
   searchMs: number;
   /** Asking the debrid service which torrents it holds. */
@@ -98,7 +98,7 @@ export function remembered(matches: (facts: SceneFacts, name: string) => boolean
   };
 }
 
-export interface Outcome {
+interface Outcome {
   /** Milliseconds to a release that plays now, or null when the order found none. */
   ms: number | null;
   searches: number;
@@ -110,7 +110,7 @@ export interface Outcome {
   unrecorded: number;
 }
 
-export function replay(
+function replay(
   scene: ReplayScene,
   order: Order,
   matches: (facts: SceneFacts, name: string) => boolean,
@@ -164,7 +164,7 @@ export function replay(
   return { ms: null, searches, viaPack: false, packLead, unrecorded };
 }
 
-export interface Score {
+interface Score {
   scenes: number;
   /** Share of all Scenes with a release that plays within `windowMs` (Ether's Play retry window). */
   inWindow: number;
@@ -181,9 +181,9 @@ export interface Score {
   unrecorded: number;
 }
 
-export const PLAY_WINDOW_MS = 25_000;
+const PLAY_WINDOW_MS = 25_000;
 
-export function score(outcomes: Outcome[], windowMs = PLAY_WINDOW_MS): Score {
+function score(outcomes: Outcome[], windowMs = PLAY_WINDOW_MS): Score {
   const times = outcomes.flatMap((o) => (o.ms === null ? [] : [o.ms])).sort((a, b) => a - b);
   const at = (q: number) => (times.length === 0 ? Infinity : times[Math.min(times.length - 1, Math.floor(q * times.length))]!);
   return {
@@ -197,15 +197,6 @@ export function score(outcomes: Outcome[], windowMs = PLAY_WINDOW_MS): Score {
     viaPack: outcomes.filter((o) => o.viaPack).length,
     unrecorded: outcomes.reduce((n, o) => n + o.unrecorded, 0),
   };
-}
-
-/** Speed first: more Scenes within the window, then a lower median, then more found. Negative when `a` is better. */
-export function compareScores(a: Score, b: Score): number {
-  const close = (x: number, y: number) => Math.abs(x - y) < 1e-9;
-  if (!close(a.inWindow, b.inWindow)) return b.inWindow - a.inWindow;
-  if (a.medianMs !== b.medianMs) return a.medianMs - b.medianMs;
-  if (!close(a.found, b.found)) return b.found - a.found;
-  return a.p90Ms - b.p90Ms;
 }
 
 /** The recorded harvest as `test/fixtures/search-harvest-2026-11-21.json` stores it. */
@@ -244,7 +235,7 @@ export function replayScenes(fixture: HarvestFixture): ReplayScene[] {
  */
 export const CONTENTIONS = [0, 0.25, 0.5, 1];
 
-export interface RobustScore {
+interface RobustScore {
   /** `inWindow` at each of `CONTENTIONS`, and their mean. */
   inWindow: number[];
   meanInWindow: number;

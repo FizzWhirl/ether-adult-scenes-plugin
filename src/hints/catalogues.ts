@@ -25,16 +25,16 @@ import type { Candidate } from "../playback/search.ts";
 import { errorMessage } from "./tpb.ts";
 import { noteOutcome, parseAddonJson, PROVIDERS, readyProviders, type ProviderId } from "./providers.ts";
 
-export const CATALOGUE_TIMEOUT_MS = 5000;
+const CATALOGUE_TIMEOUT_MS = 5000;
 /** At most this many new entries' streams are read per provider per poll. */
-export const STREAMS_PER_POLL = 24;
+const STREAMS_PER_POLL = 24;
 /** TPB's `stashdb_cat` page size. */
 export const TPB_PAGE = 20;
 
 /** A Hint provider's release, with its ThePornDB Scene's number when the provider names one. */
 export type HintCandidate = Candidate & { tpdbNumber?: number };
 
-export interface HintPoll {
+interface HintPoll {
   /** Release names with info hashes, for the feed's queue. */
   candidates: HintCandidate[];
   /** StashDB Scene ids TPB holds torrents for. */

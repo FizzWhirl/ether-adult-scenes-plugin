@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 
 /** A media kind as the manifest declares it (the parts the doubles read). */
-export interface KindDecl {
+interface KindDecl {
   key: string;
   fields: { key: string; type: string; indexed?: boolean }[];
   browse: { sorts: string[] };

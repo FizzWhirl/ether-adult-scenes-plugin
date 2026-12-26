@@ -28,7 +28,7 @@ import { playsNow } from "./readiness.ts";
 import { ReleaseStore, type SceneReleases } from "./store.ts";
 import { applyVerdict, WRONG_LENGTH } from "./verdict.ts";
 
-export type LengthVerdict = "fits" | "wrong" | "unknown";
+type LengthVerdict = "fits" | "wrong" | "unknown";
 
 /** The key a Release's running-time check is remembered by (`SceneReleases.lengthChecked`). */
 export const lengthKey = (c: Pick<Candidate, "infoHash" | "torrentRef" | "fileIndex" | "file" | "insideArchive">) =>

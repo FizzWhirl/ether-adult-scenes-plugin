@@ -23,10 +23,10 @@ const FIRST_PAGES = 4;
 const DRY_AFTER = 25;
 
 /** A Scene found: its id, and its release day ("" for none). */
-export type FoundScene = [id: string, date: string];
+type FoundScene = [id: string, date: string];
 
 /** The Scenes a search found, as its ask of `askedAt` read them. */
-export interface Found {
+interface Found {
   askedAt: number;
   /** The pages of StashDB's answer read, and how many there are to read. */
   pages: number;

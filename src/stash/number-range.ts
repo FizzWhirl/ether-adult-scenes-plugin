@@ -14,7 +14,7 @@
 // Scenes with no Tag, and adding `excludeFacets: {tagCount: ["..3"]}` listed none of them.
 
 /** A number range's ends, either of them open. */
-export interface NumberRange {
+interface NumberRange {
   lo: number;
   hi: number;
 }
@@ -23,7 +23,7 @@ const RANGE = /^(-?\d+)?\.\.(-?\d+)?$/;
 const WHOLE = /^-?\d+$/;
 
 /** The range a facet value names; null when it is a plain value (`..` alone is one too). */
-export function readRange(value: string): NumberRange | null {
+function readRange(value: string): NumberRange | null {
   const m = RANGE.exec(value);
   if (!m || (m[1] === undefined && m[2] === undefined)) return null;
   return { lo: m[1] === undefined ? -Infinity : Number(m[1]), hi: m[2] === undefined ? Infinity : Number(m[2]) };

@@ -9,7 +9,8 @@ import { describe, it } from "node:test";
 import type { ReleaseFile } from "../src/host.ts";
 import { packFileScore } from "../src/matching/in-pack.ts";
 import type { SceneFacts } from "../src/matching/rule-f.ts";
-import { ruleView, shortlist, tiebreakRequest } from "../src/matching/tiebreak.ts";
+import { shortlist, tiebreakRequest } from "../src/matching/tiebreak.ts";
+import { ruleView } from "../src/testing/releases.ts";
 import { matchFile } from "../src/playback/pack-rule.ts";
 
 /** A Pack named by its files' days: `GH-250124_4k.mp4` is the only file of 24 January 2025. */

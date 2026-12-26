@@ -26,17 +26,17 @@ import { thePornDBRefused } from "./refusals.ts";
 
 export const LEFT_OUT_PREFIX = "theporndb/left-out/";
 /** The tasks that leave something out. */
-export type LeavesOut = "merge" | "sync" | "history" | "window" | "index";
+type LeavesOut = "merge" | "sync" | "history" | "window" | "index";
 /** How often it is tried, with ThePornDB answering otherwise, before it is left out. */
-export const TRIES = 3;
+const TRIES = 3;
 export const RETRY_MS = 60_000;
 /** What one task leaves out at most, those of one `group` counted once; and how many it notes in all. */
-export const MOST = 100;
+const MOST = 100;
 const MOST_KEPT = 1000;
 const DAY_MS = 86_400_000;
 
 /** What a task asked ThePornDB for: its id within the task, and how the Owner reads it. */
-export interface Asked {
+interface Asked {
   id: string;
   what: string;
   /** What it failed for, when others fail for the same. */
@@ -156,7 +156,7 @@ export const besides = (tpdb: ThePornDB): ThePornDB => ({ ...tpdb, get: (path, q
 const failedOnIt = (caught: unknown): caught is ThePornDBError => caught instanceof ThePornDBError && (caught.failure === "unreachable" || caught.failure === "bad_response");
 
 /** Whose failure is counted (`leaveOut`), and which errors are its. */
-export interface Failing {
+interface Failing {
   source: string;
   failedOnIt: (caught: unknown) => caught is Error;
 }

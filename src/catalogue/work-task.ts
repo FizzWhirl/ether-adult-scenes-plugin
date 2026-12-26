@@ -10,7 +10,7 @@ import { askForSync, catalogueStep, stashDbSyncs, syncDueAt, syncWanted } from "
 import { readState } from "./state.ts";
 
 /** How often a sync is meant to run (`SYNC_DUE_MS` makes it due a little sooner). */
-export const CATALOGUE_PERIOD_MS = 60 * 60_000;
+const CATALOGUE_PERIOD_MS = 60 * 60_000;
 
 export const catalogueTask: Task = {
   // Schedules and last runs are kept by the id, so it stays as the name changes.

@@ -60,7 +60,7 @@ import { localFileSources } from "../local/sources.ts";
 import { isPictureSourceId, localPicture } from "../local/pictures.ts";
 import { span } from "../numbers.ts";
 
-export { PACK_BUSY_MS, PACK_CONTINUE_MS, PACK_WAIT_MS, prepare, REPEAT_WINDOW_MS, type PrepareStep } from "./prepare.ts";
+export { prepare } from "./prepare.ts";
 
 export const PREPARE_JOB = "/ether/job/prepare";
 /** Ether's longest memory of a working source (`ResolutionCacheMaxTTL`). */
@@ -75,13 +75,13 @@ export const SEARCH_FAILED_TTL_MS = 2 * 60 * 1000;
 export const HINT_RECHECK_MS = 60 * 60 * 1000;
 
 /** The reason given when the Release chosen in StashFlow's menu failed to play (§5.5). */
-export const CHOSEN_FAILED = "The chosen release failed to play. Choose another, or Direct.";
+const CHOSEN_FAILED = "The chosen release failed to play. Choose another, or Direct.";
 /** The reason given when the Release chosen in the menu is no longer stored (dropped, or searched again since). */
 export const CHOSEN_GONE = "The chosen release is no longer offered. Choose another, or Direct.";
 /** The reason given for a Local Scene whose file is Missing (or removed): nothing to play. */
-export const LOCAL_FILE_MISSING = "This Scene's file is not in your folders just now.";
+const LOCAL_FILE_MISSING = "This Scene's file is not in your folders just now.";
 /** The reason given when a Local Scene's picture is no longer beside its file. */
-export const PICTURE_MISSING = "This Scene's picture is not in your folders just now.";
+const PICTURE_MISSING = "This Scene's picture is not in your folders just now.";
 /** The reason given when only torrents no debrid service holds were found lately. */
 /** What Ether sends to `resolve`, and to the prepare job it names. */
 export interface ResolveRequest {
@@ -100,16 +100,13 @@ const NZB_MIRROR = "ether-nzb:";
 
 
 /**
- * Ether's failed-release ids as `releaseKey`s. Ether names a release `kind:` + its info hash, else
+ * Ether's failed releases, as the Scene holds them, or as Ether names them (the info hash, link or magnet alone). Ether names a release `kind:` + its info hash, else
  * NZB link (an `ether-nzb:<nzbRef>` mirror counts), else magnet, else the sha256 of its `nzbRef`,
  * else of its `torrentRef` (the plugin hands no `torrentUrl` mirror: `compact` keeps none),
  * with `:file:<sha256>` when a file inside it was chosen (`assignKindReleaseID`,
  * `internal/plugins/adapters/kindresolver.go` at b6a22ac22). A sha256 is read back against the
  * Releases the Scene was handed (`held`); one naming none of them is left out.
  */
-export const failedReleaseKeys = (request: ResolveRequest, held: readonly Candidate[] = []): string[] => failedReleases(request, held).map(releaseKey);
-
-/** Ether's failed releases (`failedReleaseKeys`): as the Scene holds them, or as Ether names them (the info hash, link or magnet alone). */
 export function failedReleases(request: ResolveRequest, held: readonly Candidate[] = []): Candidate[] {
   const ids = request.client?.exclude;
   if (!Array.isArray(ids)) return [];

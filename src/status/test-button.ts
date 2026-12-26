@@ -49,7 +49,7 @@ import { plainCaught } from "../plain-failure.ts";
  * the saved key, its answer noted for set-up step 1 as Test notes it. Ether shows only `ok`; the
  * message is the plugin's own (a provider's could carry credentials, so Ether drops it).
  */
-export async function integrationTest(host: Host): Promise<TestAnswer> {
+async function integrationTest(host: Host): Promise<TestAnswer> {
   try {
     const key = await readApiKey(host);
     if (!key) return { ok: false, message: "No StashDB API key is saved." };
@@ -65,7 +65,7 @@ export async function integrationTest(host: Host): Promise<TestAnswer> {
   }
 }
 
-export interface TestAnswer {
+interface TestAnswer {
   ok: boolean;
   message: string;
 }
@@ -111,8 +111,8 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
   ]);
   const saved = { keySaved: key !== null, thePornDBKeySaved: tpdb !== null };
   // Only with ThePornDB alone does a step or the verdict go by its days.
-  const newDays = !key && tpdb ? await windowProgress(host, now).catch(() => ({})) : {};
-  const setupFacts = { ...saved, record, importing: state ? importingNow(state) : null, ...newDays, stopped: key ? stashDbStopped(state) : newScenesStopped(work, record), ...(await indexersListed(host, record)) };
+  const thePornDBImport = !key && tpdb ? await windowProgress(host, now).catch(() => ({})) : {};
+  const setupFacts = { ...saved, record, importing: state ? importingNow(state) : null, ...thePornDBImport, stopped: key ? stashDbStopped(state) : newScenesStopped(work, record), ...(await indexersListed(host, record)) };
   const progress = setupProgress(setupFacts);
   await noteFinished(host, record, progress, now);
   const facts = attentionFacts({ unread: await readUnread(host), ...saved, record, state, thePornDBFailure, usage, scan, work, now, stashDbOn });

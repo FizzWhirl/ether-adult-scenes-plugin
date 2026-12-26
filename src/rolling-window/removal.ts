@@ -58,7 +58,7 @@ import { pagesSweptByAll } from "./ether-touches.ts";
 import { dayOf, lookupRecords } from "./seen.ts";
 import { heldSceneOf, touchedCheck } from "./touched.ts";
 
-export const STATE_KEY = "rolling-window/state";
+const STATE_KEY = "rolling-window/state";
 /** When a save last left out more Tags or Studios (a time in ms). Its own key: a pass under way writes the state. */
 const LEFT_OUT_AT_KEY = "rolling-window/left-out-at";
 /** Items read a step: `kinds.items`' most. */
@@ -68,7 +68,7 @@ const DELETE_BATCH = 500;
 const DAY_MS = 86_400_000;
 
 /** What a pass counts for the Status page (`status.ts`). */
-export interface PassFigures {
+interface PassFigures {
   read: number;
   removed: number;
   /** Scenes of either source outside its days to import, kept, with a lookup record. */
@@ -96,7 +96,7 @@ interface Pass extends Omit<PassFigures, "due" | "listed" | "next"> {
   leftOut?: NamesLeftOut;
 }
 
-export interface RemovalState {
+interface RemovalState {
   v: 1;
   pass?: Pass;
   /** The last pass ended: its UTC day, when, and its figures. */
@@ -264,7 +264,7 @@ async function removeScenes(host: Host, ids: string[]): Promise<void> {
 }
 
 /** One step of the pass, never beside a step of the Merge task (`turns.ts`): a Scene judged untouched could be Merged into before it is removed. */
-export async function removalStep(host: Host, now: number): Promise<TaskStep> {
+async function removalStep(host: Host, now: number): Promise<TaskStep> {
   if (!(await takeTurn(host, "removal", now))) return { done: false, progress: "Removing untouched Scenes: waiting for ThePornDB Scenes to be Merged into StashDB's.", continueInMs: TURN_WAIT_MS };
   try {
     return await passStep(host, now);

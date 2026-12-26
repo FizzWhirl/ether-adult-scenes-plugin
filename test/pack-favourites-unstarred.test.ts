@@ -9,7 +9,7 @@ import { describe, it } from "node:test";
 import { KIND } from "../src/catalogue/kind.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import type { ReleaseFile } from "../src/host.ts";
-import { packChecksWaiting } from "../src/playback/pack-checks.ts";
+import { packChecksOutlook } from "../src/playback/pack-checks.ts";
 import { packFavouritesWanted, packFavouritesStep, RESCAN_MS } from "../src/playback/pack-favourites.ts";
 import { PackStore } from "../src/playback/pack-store.ts";
 import { recheckStep } from "../src/playback/recheck.ts";
@@ -127,7 +127,7 @@ describe("an un-starred Favourite keeps what is done and gets no new work", () =
     );
     await star(host, "viewer-1", [STUDIO, OTHER]);
     await run(host, db, clock);
-    assert.equal(await packChecksWaiting(host), 2, "the day's checks were spent: both wait");
+    assert.equal((await packChecksOutlook(host, 0)).waiting, 2, "the day's checks were spent: both wait");
 
     await star(host, "viewer-1", [OTHER]);
     daily.perDay = 20;
@@ -140,7 +140,7 @@ describe("an un-starred Favourite keeps what is done and gets no new work", () =
     assert.equal(availability(host, b.id), "yes");
     assert.equal(availability(host, a.id), "no");
     assert.equal((await releasesOf(host, a.id))[0]?.nzbRef, NZB, "its file stays, unchecked, for Play");
-    assert.equal(await packChecksWaiting(host), 0);
+    assert.equal((await packChecksOutlook(host, 0)).waiting, 0);
   });
 
   it("stops a pass under way when its Favourite is un-starred", async () => {
@@ -203,7 +203,7 @@ describe("an un-starred Favourite keeps what is done and gets no new work", () =
     await star(host, "viewer-1", [STUDIO]);
     await star(host, "viewer-2", [STUDIO]);
     await run(host, db, clock);
-    assert.equal(await packChecksWaiting(host), 1);
+    assert.equal((await packChecksOutlook(host, 0)).waiting, 1);
     await star(host, "viewer-1", []);
     clock.now = Date.UTC(2027, 0, 11, 0, 5);
     daily.perDay = 20;

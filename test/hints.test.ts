@@ -8,7 +8,8 @@ import { describe, it } from "node:test";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import type { HostFetchRequest } from "../src/host.ts";
-import { exactNameQuery, HINT_TIMEOUT_MS, tpbAddonBase, tpbHints, TPB_ADDRESS, TPB_SETTING, uncut } from "../src/hints/tpb.ts";
+import { PROVIDERS } from "../src/hints/providers.ts";
+import { exactNameQuery, HINT_TIMEOUT_MS, tpbAddonBase, tpbHints, TPB_ADDRESS, uncut } from "../src/hints/tpb.ts";
 import { releaseLabel } from "../src/playback/choice.ts";
 import { HINT_RECHECK_MS, PREPARE_JOB, resolve, RESOLUTION_MEMORY_MS } from "../src/playback/resolve.ts";
 import { prepare } from "../src/testing/job-clock.ts";
@@ -53,7 +54,7 @@ function setup({ addon = KNOWN, on = true, indexer = () => [], cached = [] }: Se
   const fetches: HostFetchRequest[] = [];
   const searches: string[] = [];
   const h = host as unknown as Record<string, unknown>;
-  h.settings = { get: () => ({ [TPB_SETTING]: on }) };
+  h.settings = { get: () => ({ [PROVIDERS.tpb.setting]: on }) };
   h.http = {
     fetch: (request: HostFetchRequest) => {
       fetches.push(request);

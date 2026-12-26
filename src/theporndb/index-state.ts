@@ -12,7 +12,7 @@ import { REQUEST_GAP_MS } from "./client.ts";
 export const THEPORNDB_INDEX_KEY = "theporndb/index/state";
 
 /** ThePornDB's list of Studios being read, a page a request (`index-studios.ts`). */
-export interface ReadingStudios {
+interface ReadingStudios {
   /** The next page, and how many there are once the first is read. */
   page: number;
   of: number | null;
@@ -122,7 +122,7 @@ export async function thePornDBWalked(host: Host): Promise<boolean> {
 }
 
 /** Requests of ThePornDB the walk still needs, about; null while too little is known. */
-export function requestsLeft({ rounds, since }: Pick<ThePornDBIndex, "rounds" | "since">): number | null {
+function requestsLeft({ rounds, since }: Pick<ThePornDBIndex, "rounds" | "since">): number | null {
   if (!rounds) return null;
   const toAsk = rounds.lists - rounds.asked;
   // After a gap most lists end at their first page.

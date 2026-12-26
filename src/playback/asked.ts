@@ -21,7 +21,7 @@ import { ReleaseStore } from "./store.ts";
 export const ASKED_PREFIX = "prewarm/asked/";
 
 /** A Scene a Viewer opened or played: its item, and when (ms). */
-export interface AskedScene {
+interface AskedScene {
   askedAt: number;
   item: KindItemInput;
 }

@@ -135,10 +135,10 @@ export async function noteThePornDBHeld(host: Host, scenes: StashScene[]): Promi
  * A ThePornDB Scene added within this long counts as new (`newScenes`): the sync reads a wanted
  * history's newest page every hour or so, and the Recent days are walked once each is over.
  */
-export const NEW_SCENE_WITHIN_MS = 2 * 24 * 60 * 60 * 1000;
+const NEW_SCENE_WITHIN_MS = 2 * 24 * 60 * 60 * 1000;
 
 /** What a keep wrote and left out. */
-export interface Kept {
+interface Kept {
   written: KindItemInput[];
   leftOut: number;
   /** With `inPlace`: the ids of StashDB's Scenes standing in for the Scenes left out because StashDB holds them, that the Catalogue holds now (`keepStashDbInPlace`). */

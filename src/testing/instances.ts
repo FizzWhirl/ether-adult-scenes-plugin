@@ -5,7 +5,7 @@ import type { Host } from "../host.ts";
 import type { MemoryHost } from "./memory-host.ts";
 
 /** Told of a call this instance is about to make of the host's storage; the call is made once it has ended. */
-export type BeforeCall = (call: "get" | "put" | "delete" | "list" | "blob", key: string) => Promise<void> | void;
+type BeforeCall = (call: "get" | "put" | "delete" | "list" | "blob", key: string) => Promise<void> | void;
 
 export function anotherInstance(host: MemoryHost, before: BeforeCall = () => {}): Host {
   const waiting = (service: object, calls: Record<string, Parameters<BeforeCall>[0]>): object => {

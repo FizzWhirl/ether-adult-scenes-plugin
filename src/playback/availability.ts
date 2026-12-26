@@ -51,7 +51,7 @@ const PACK_CAUSES: ReadonlySet<Cause> = new Set(["packMatch", "packCheck"]);
  * whether Ether is taken to show it Available (`shown`). A StashDB Scene is built from it; a ThePornDB
  * one is only judged by it, when it is read already, and written from the item Ether holds.
  */
-export type SceneItem =
+type SceneItem =
   | { item: KindItemInput }
   | { stash: StashScene | (() => Promise<StashScene | null>); filters?: CatalogueFilters; shown: boolean };
 
@@ -82,7 +82,7 @@ export async function settle(host: Host, sceneId: string, cause: Cause, scene: S
 }
 
 /** Why a write of a Scene's Releases settles its Available: the cause, the item, and when. */
-export interface Settling {
+interface Settling {
   cause: Cause;
   scene: SceneItem;
   /**

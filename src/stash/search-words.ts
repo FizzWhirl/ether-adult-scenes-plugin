@@ -13,7 +13,7 @@ import { asStashDbNames } from "../theporndb/shown-names.ts";
 import { trendingWord } from "./scenes.ts";
 import { readLearned } from "../words/learned.ts";
 import { mayMatch, searchedWords, searchTokens, textMatches } from "./browse-match.ts";
-import { libraryReader, NoCatalogueSource, phrasesAsked, type LibraryReader } from "./directory.ts";
+import { nameReader, NoCatalogueSource, phrasesAsked, type NameReader } from "./directory.ts";
 import { isModifier, isQuietWord, MAX_RUN, tagFamily, understand, wordsOf, type Phrase, type PhraseAnswer, type PhraseLookup, type Understood } from "./understand.ts";
 
 type Answers = Map<string, PhraseAnswer>;
@@ -68,11 +68,11 @@ function mayAnswer(asked: WordAsked[], tags: string[], words: string[], people: 
 }
 
 /**
- * One answer's reading of the search `q`: `library` for the finder (`searchReader`), `words` for the
+ * One answer's reading of the search `q`: `reader` for the finder (`searchReader`), `words` for the
  * lookups. `names` false: no word is read as a name (Kodi). StashDB failing on the words once is not
  * asked again in the same answer.
  */
-export function readingOf(host: Host, q: string, given: StashDB | undefined, names: boolean): { library: LibraryReader; words: SearchWords } {
+export function readingOf(host: Host, q: string, given: StashDB | undefined, names: boolean): { reader: NameReader; words: SearchWords } {
   let failed: { why: unknown } | null = null;
   /** Set while `beside` is to send the request: takes what is asked instead of sending it. */
   let taken: ((phrases: Phrase[], answer: (from: Promise<Answers>) => void) => void) | null = null;
@@ -86,12 +86,12 @@ export function readingOf(host: Host, q: string, given: StashDB | undefined, nam
       throw why;
     }
   };
-  const library = libraryReader(host, given, ask);
+  const reader = nameReader(host, given, ask);
 
   /**
    * What every Scene found must have for each word of the search: the word as Ether searches it, or a
    * Tag, Performer or Studio it names, alone or with the words beside it. A word that names anything else asks nothing of a
-   * Scene. Which names the library has does not count: a Scene may be the first with one. Null when
+   * Scene. Which names the Scene index has does not count: a Scene may be the first with one. Null when
    * StashDB cannot say what they name.
    */
   const readWords = async (): Promise<WordAsked[] | null> => {
@@ -101,7 +101,7 @@ export function readingOf(host: Host, q: string, given: StashDB | undefined, nam
     let unread = false;
     const lookup: PhraseLookup = async (phrases) => {
       if (!names) return new Map();
-      const got = await library.lookup(phrases).catch((why: unknown) => {
+      const got = await reader.lookup(phrases).catch((why: unknown) => {
         // With no StashDB key no word is read as a name.
         if (!(why instanceof NoCatalogueSource)) unread = true;
         return new Map() as Answers;
@@ -142,7 +142,7 @@ export function readingOf(host: Host, q: string, given: StashDB | undefined, nam
   const wordsAsked = () => (read ??= readWords().catch(() => null));
 
   return {
-    library,
+    reader,
     words: {
       async beside() {
         if (read) return null;

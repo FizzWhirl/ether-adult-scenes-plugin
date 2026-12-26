@@ -3,7 +3,7 @@
 
 import { skippedIndexers } from "./indexers.ts";
 import type { Host, KindItemInput } from "../host.ts";
-import { releaseVerdict, withoutOtherScenes, type SceneFacts, type WhyCounts } from "../matching/rule-f.ts";
+import { releaseVerdict, type SceneFacts, type WhyCounts } from "../matching/rule-f.ts";
 import { packSearch } from "./pack-search-cache.ts";
 import { NOTHING_ASIDE, type Aside } from "./put-aside.ts";
 import { startsAtOnce } from "./readiness.ts";
@@ -326,16 +326,8 @@ export function rank(candidates: Candidate[]): Candidate[] {
   );
 }
 
-export interface SearchResult {
-  releases: Candidate[];
-  searches: number;
-  /** The answers to `alongside` searches made in the last wave (pack searches), by query. */
-  alongside: Map<string, unknown>;
-}
-
-
 /**
- * The Scene's own searches part-way (`findReleases`, or a wave per step of the prepare job): the
+ * The Scene's own searches part-way (a wave per step of the prepare job): the
  * searches not made yet, the pack searches that ride in the last wave's spare places, and the
  * matching releases found so far. Kept in the prepare job's run between calls.
  */
@@ -364,7 +356,7 @@ export interface SearchState {
 }
 
 /** How many near names a search keeps, and how long each (its reason not counted). */
-export const NEAR_MAX = 6;
+const NEAR_MAX = 6;
 const NEAR_CHARS = 100;
 
 /** Words that make a result look close to the Scene: performers' names and the Studio's. */
@@ -412,7 +404,7 @@ export const FIRST_RESULTS = { firstResults: true, settleMs: 1000, timeoutMs: 30
  * A movie's searches are one wave (`movieQueries`): no later wave finds what a slower indexer
  * brought after it, so this one waits for them (the slowest took about 7 s, 2026-11-26).
  */
-export const MOVIE_RESULTS = { timeoutMs: 8000 } as const;
+const MOVIE_RESULTS = { timeoutMs: 8000 } as const;
 
 /**
  * Make the next wave of searches (`SEARCH_WAVE` at once), keep what Matches the Scene by rule (f),
@@ -480,30 +472,6 @@ export async function searchWave(host: Host, facts: SceneFacts, state: SearchSta
   return answers;
 }
 
-/**
- * Search, match and rank, `SEARCH_WAVE` searches at a time. Stops after the first wave that finds
- * a matching release that plays now (asking Ether which matching torrents a debrid service holds
- * after each wave that found some); a wave that finds only torrents nobody holds does not stop it.
- * `alongside` (the pack searches, `packQueries`) fill the last wave's spare places, so the pack
- * search has its first answers when nothing plays. Errors from Ether's sources propagate: the
- * caller decides whether that is "not found" or "try later". The prepare job makes the same
- * searches a wave per step (`searchWave`), so that each of its calls stays short.
- */
-export async function findReleases(
-  host: Host,
-  facts: SceneFacts,
-  aside: Aside = NOTHING_ASIDE,
-  /** Exact release names from a hint, searched before the Scene's own terms (plan §5.1). */
-  first: string[] = [],
-  alongside: string[] = [],
-): Promise<SearchResult> {
-  if (!host.sources) throw new Error("sources service missing: the manifest must declare permissions.sources");
-  const state = startSearch(facts, first, alongside);
-  let answers = new Map<string, unknown>();
-  while (!searchDone(state)) answers = await searchWave(host, facts, state, aside);
-  return { releases: rank(withoutOtherScenes(facts, state.found)).slice(0, MAX_RELEASES), searches: state.searches, alongside: answers };
-}
-
 /** Which services hold each cached hash, from a `debrid_check` answer (`cachedBy`, ether#704). */
 function holdersOf(answer: Candidate[]): Map<string, { id?: string; name?: string }[]> {
   const out = new Map<string, { id?: string; name?: string }[]>();
@@ -544,7 +512,7 @@ export async function markCached(host: Host, candidates: Candidate[]): Promise<b
 }
 
 /** Torrents known by descriptor alone checked per search wave, at most: each is a torrent fetch through its indexer. */
-export const MAX_DESCRIPTOR_CHECKS = 2;
+const MAX_DESCRIPTOR_CHECKS = 2;
 
 /**
  * Ask Ether whether a debrid service holds torrents known by descriptor alone (`descriptorOnly`):

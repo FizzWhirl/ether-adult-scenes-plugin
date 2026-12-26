@@ -4,7 +4,7 @@
 // else the browse's `desc`, else ascending.
 
 /** A field sort: the field's key and its direction. */
-export interface FieldSort {
+interface FieldSort {
   key: string;
   desc: boolean;
 }

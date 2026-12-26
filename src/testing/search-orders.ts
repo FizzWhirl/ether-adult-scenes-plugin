@@ -14,13 +14,13 @@ export const chosenOrder: Order = (f) => {
 };
 
 /** The scene code, when rule (f) would trust it. */
-export function codeQuery(f: SceneFacts): string[] {
+function codeQuery(f: SceneFacts): string[] {
   const code = f.code?.trim();
   return code && /[a-z]/i.test(code) && /\d/.test(code) && code.replace(/[^a-z0-9]/gi, "").length >= 5 ? [code] : [];
 }
 
 /** `BrazzersExxtra 26 11 17`. */
-export function studioDateQuery(f: SceneFacts): string[] {
+function studioDateQuery(f: SceneFacts): string[] {
   const m = f.date ? /^(\d{4})-(\d{2})-(\d{2})/.exec(f.date) : null;
   return f.studio && m ? [`${studioWord(f.studio)} ${m[1]!.slice(2)} ${m[2]} ${m[3]}`] : [];
 }
@@ -41,7 +41,7 @@ const packsFor = (names: string[]): Step[] => names.flatMap((n) => [{ query: `${
 const siterip = (f: SceneFacts): Step[] => (f.studio && studioWord(f.studio).length >= 3 ? [{ query: `${studioWord(f.studio)} siterip`, pack: true }] : []);
 
 /** Waves of `k` (Infinity: the own searches together, then the pack searches together; -1: all at once). */
-export function inWaves(steps: Step[], k: number): Step[][] {
+function inWaves(steps: Step[], k: number): Step[][] {
   if (k === -1) return [steps];
   if (k === Infinity) {
     const mine = steps.filter((s) => !s.pack);
@@ -53,7 +53,7 @@ export function inWaves(steps: Step[], k: number): Step[][] {
   return out;
 }
 
-export interface OrderSpec {
+interface OrderSpec {
   /** Performers' title searches: featured first and the men after them, or StashDB's order. */
   performers?: "featured" | "stashdb";
   /** Where the men's title searches go: with the women's, or after the pack searches. */
@@ -72,7 +72,7 @@ export interface OrderSpec {
 }
 
 /** An order built from a spec: its own searches, then the pack searches (§5.4). */
-export function orderOf(spec: OrderSpec): Order {
+function orderOf(spec: OrderSpec): Order {
   return (f) => {
     const titles = titlesOf(f, spec.title ?? "raw");
     const lead = spec.performers === "stashdb" ? (f.credited ?? f.performers) : leadPerformers(f);
@@ -114,7 +114,7 @@ function ymd(f: SceneFacts): string | null {
 }
 
 /** The Studio as words (`WowGirls` → `Wow Girls`, `LongMint.com` → `Long Mint`, `Adam & Eve` → `Adam and Eve`). */
-export function spacedStudio(name: string): string {
+function spacedStudio(name: string): string {
   return name
     .replace(/\.(?:com|net|org|xxx|tv)\b/gi, " ")
     .replace(/&/g, " and ")
@@ -135,7 +135,7 @@ function aliasWords(f: SceneFacts): string[] {
  * study"), each tried with the chosen order: right after the Studio-and-date search, or at the end
  * of the Scene's own searches.
  */
-export interface IdeaSpec {
+interface IdeaSpec {
   /** How many lead performers get a `<performer> YY MM DD` search (the chosen order: 1). */
   performerDate?: number;
   /** The performer-date searches at the end of the own searches instead of after Studio-date. */
@@ -152,7 +152,7 @@ export interface IdeaSpec {
   at?: "afterDate" | "endOwn";
 }
 
-export function ideaOrder(spec: IdeaSpec): Order {
+function ideaOrder(spec: IdeaSpec): Order {
   return (facts) => {
     const f = spec.aliasPerformers ? { ...facts, credited: undefined } : facts;
     const d = ymd(f);

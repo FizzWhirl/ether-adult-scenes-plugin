@@ -1,6 +1,6 @@
 // What a write or a removal of a Scene's item in Ether does to the Scene index (ADR-0010), called from
-// the one place either passes (`scene-writes.ts`), and a source's Scenes put in as its walk and what
-// follows its changes read them.
+// the one place either passes (`scene-writes.ts`); and a source's Scenes put in, or taken out, as its walk
+// and what follows its changes read them (`indexWalked`, `indexDeleted`, `indexDropped`).
 //
 // **A row is put whole,** the fields its item alone has among it (`MARKS`), so whoever puts one gives them:
 // a written item has its own, and a Scene read from StashDB gets them from the plugin's stores, as
@@ -103,6 +103,9 @@ export async function indexWalked(host: Host, source: "stashdb" | "theporndb", s
   await index.put(source, scenes.map((scene) => ({ scene, fields: marks(scene.id) })), mark);
 }
 export const indexStashDbScenes = (host: Host, scenes: RowScene[]): Promise<void> => indexWalked(host, "stashdb", scenes);
+
+/** StashDB deleted these Scenes: out of the index, held or not. Throws when the index is not changed. */
+export const indexDeleted = (host: Host, ids: string[]): Promise<void> => sceneIndex(host).remove(ids);
 
 /** Scenes ThePornDB's walk had and no longer has: out of the index, but for one held in Ether, which stays as such. Throws when the index is not changed. */
 export async function indexDropped(host: Host, ids: string[]): Promise<void> {

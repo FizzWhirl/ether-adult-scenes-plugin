@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import type { Host } from "../src/host.ts";
 import { MARK_KEPT_MS, sceneIndex, TurnTaken, type IndexSource, type SceneIndex } from "../src/index/scene-index.ts";
 import { rowOf } from "../src/index/row.ts";
-import { twinsNotListed } from "../src/index/twins.ts";
+import { twinsNotListed } from "../src/testing/twins.ts";
 import { pause } from "../src/lookups/wait.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { chance, marksFrom, sceneMaker } from "../src/testing/index-cases.ts";

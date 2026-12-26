@@ -21,7 +21,7 @@ import { EtherWritesNothing } from "./write-scenes.ts";
 
 const DOING = "Saving Scenes again";
 
-export async function lateScenesStep(host: Host, now: number): Promise<TaskStep> {
+async function lateScenesStep(host: Host, now: number): Promise<TaskStep> {
   const listed = await lateScenes(host.kv);
   const [id] = dueScenes(listed, now);
   if (id === undefined) return { done: true, progress: "No Scene to save again." };

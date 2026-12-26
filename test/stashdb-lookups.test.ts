@@ -15,7 +15,8 @@ import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { FakeStashDB, iso, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { handle } from "../src/plugin.ts";
-import { dayOf, lookedUpOn } from "../src/rolling-window/seen.ts";
+import { dayOf } from "../src/rolling-window/seen.ts";
+import { lookedUpOn } from "../src/testing/rolling-window.ts";
 import { runBackgroundWork, STASH_GRAPHQL, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 
 const T0 = Date.parse("2026-12-18T10:00:00Z");

@@ -29,7 +29,7 @@ const IMAGE_TYPES: [string, string][] = [
   ["webp", "image/webp"],
 ];
 
-export interface PictureSource {
+interface PictureSource {
   id: string;
   label: string;
   pattern: "file";

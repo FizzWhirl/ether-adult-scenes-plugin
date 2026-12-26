@@ -26,7 +26,7 @@ const LATE_MOST = 200;
 /** A note of a page held is dropped after this: nothing asked for the page again. */
 const HELD_FOR_MS = 7 * 24 * HOUR_MS;
 
-export interface LateScene {
+interface LateScene {
   /** When it was first late (ms). */
   since: number;
   /** Tries of its own that were late. */

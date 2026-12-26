@@ -69,13 +69,13 @@ import { ASKED_PREFIX, askedScenes } from "./asked.ts";
 import { LocalFileStore } from "../local/store.ts";
 
 /** Between two calls for the same Scene: longer than a Play's job waits (`PACK_CONTINUE_MS`). */
-export const PREWARM_STEP_MS = 3000;
+const PREWARM_STEP_MS = 3000;
 /** Between one Scene and the next. */
 export const PREWARM_SCENE_GAP_MS = 15_000;
 /** While a Play's preparation is going, ask again after this long. */
 export const PREWARM_YIELD_MS = 20_000;
 /** A Scene not finished after this long is given up on (its Releases are found at Play). */
-export const PREWARM_SCENE_MAX_MS = 15 * 60 * 1000;
+const PREWARM_SCENE_MAX_MS = 15 * 60 * 1000;
 /** At most this many other Scenes' runs are read to see whether a Play is being prepared. */
 const PLAY_RUNS_READ = 8;
 
@@ -121,7 +121,7 @@ async function dropUnasked(host: Host, state: PrewarmState): Promise<void> {
 
 /** The top of StashDB's trending list queued for prewarming once a UTC day: the Trending Group's head. */
 export const TRENDING_PREWARM = 10;
-export const TRENDING_DAY_KEY = "prewarm/trending-day";
+const TRENDING_DAY_KEY = "prewarm/trending-day";
 
 /**
  * Once a UTC day, queue the first `TRENDING_PREWARM` trending Scenes that are not ready yet

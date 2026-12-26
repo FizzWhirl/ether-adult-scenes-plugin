@@ -53,6 +53,7 @@
 // - **Paced:** one request a step; `paced` / `cooling_down` come back after `retryInMs`.
 
 import { thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
+import { keyWhileAsked, sourceAsked } from "../catalogue/source-asked.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
 import { kvRecords } from "../kv-records.ts";
@@ -83,17 +84,17 @@ import { THEPORNDB_INTEGRATION_KEY, THEPORNDB_KEY_PLACE, readThePornDBKey, thePo
 import { endTurn, takeTurn, TURN_WAIT_MS } from "./turns.ts";
 import { thePornDBListsFor, thePornDBSceneIn, thePornDBSourceFor, TPDB_QUERY } from "./source.ts";
 
-export const SYNC_STATE_KEY = "theporndb/sync";
+const SYNC_STATE_KEY = "theporndb/sync";
 /** How often it syncs. */
-export const THEPORNDB_SYNC_PERIOD_MS = 60 * 60_000;
+const THEPORNDB_SYNC_PERIOD_MS = 60 * 60_000;
 /** Margin for clock skew and for changes listed out of order. */
-export const OVERLAP_MS = 10 * 60_000;
+const OVERLAP_MS = 10 * 60_000;
 /** `/changes`' last page: ThePornDB lists no more than `RESULT_CAP`. */
 const LAST_CHANGES_PAGE = RESULT_CAP / CHANGES_PER_PAGE;
 /** How long a stream with a page left out is read again from there before the page is passed over. */
 const BEHIND_FOR_MS = 24 * 60 * 60_000;
 /** What ThePornDB's card shows: `{lastSync, health}` (`catalogue/integration.ts` explains the card). */
-export const THEPORNDB_STATUS_KEY = `integration.${THEPORNDB_INTEGRATION_KEY}.status`;
+const THEPORNDB_STATUS_KEY = `integration.${THEPORNDB_INTEGRATION_KEY}.status`;
 
 type Stream = "jav" | "movies" | "performers" | "pairs" | "wanted";
 
@@ -158,7 +159,7 @@ interface Renamed {
   only?: boolean;
 }
 
-export interface SyncState {
+interface SyncState {
   v: 1;
   /** When the last finished run started: the next run's changes are since then. */
   syncedFrom?: number;
@@ -178,7 +179,7 @@ export interface SyncState {
 }
 
 /** How often the pairings of ThePornDB Performers with StashDB ones are checked for a StashDB merge. */
-export const PAIRS_CHECK_MS = 7 * 24 * 60 * 60_000;
+const PAIRS_CHECK_MS = 7 * 24 * 60 * 60_000;
 
 /**
  * One request's worth of the pairings' upkeep: these StashDB Performers asked by id
@@ -221,20 +222,13 @@ async function publishCard(host: Host, health: "loading" | "ok" | "error", lastS
   }
 }
 
-/** The token when this source may sync: saved, and its card on. */
-async function syncKey(host: Host): Promise<string | null> {
-  const key = await readThePornDBKey(host);
-  if (!key || !(await thePornDBOn(host))) return null;
-  return key;
-}
-
 /**
  * Why ThePornDB's last sync stopped, and when, only while the sync would run (its card on, its token
  * saved): turned off, a failure left from before is nothing the Owner has to fix. A rejected token is
  * told apart by the caller (`attention.ts`). Null when the last run did not fail.
  */
 export async function thePornDBSyncFailure(host: Host): Promise<{ lastError: string; failedAt: number } | null> {
-  if (!(await syncKey(host))) return null;
+  if (!(await sourceAsked(host, "theporndb"))) return null;
   const { lastError, failedAt } = await readThePornDBSync(host);
   return lastError && failedAt !== undefined ? { lastError, failedAt } : null;
 }
@@ -470,7 +464,7 @@ export async function thePornDBSyncStep(host: Host, now: number): Promise<TaskSt
 }
 
 async function syncStep(host: Host, now: number): Promise<TaskStep> {
-  const key = await syncKey(host);
+  const key = await keyWhileAsked(host, "theporndb");
   const state = await readThePornDBSync(host);
   if (!key) return { done: true, progress: "ThePornDB is not synced: no token, or its card is off." };
   if (!state.run && !(await syncNeeded(host, state, now))) return { done: true, progress: "ThePornDB is not synced: nothing needs it." };
@@ -531,7 +525,7 @@ async function syncStep(host: Host, now: number): Promise<TaskStep> {
 }
 
 async function thePornDBSyncWanted(host: Host, now: number) {
-  if (!(await syncKey(host))) return null;
+  if (!(await sourceAsked(host, "theporndb"))) return null;
   const state = await readThePornDBSync(host);
   if (state.run !== undefined) return FIRST;
   const due = state.lastFinished === undefined || state.lastFinished + THEPORNDB_SYNC_PERIOD_MS <= now;
@@ -552,7 +546,7 @@ export const thePornDBSyncTask: Task = {
   },
   step: (host, now) => thePornDBSyncStep(host, now).catch(stopped("Syncing ThePornDB")),
   runNow: async (host, now) => {
-    if (!(await syncKey(host))) return false;
+    if (!(await sourceAsked(host, "theporndb"))) return false;
     const state = await readThePornDBSync(host);
     if (!state.run && !(await syncNeeded(host, state, now))) return false;
     if (!state.run) await writeState(host, { ...state, lastFinished: undefined });

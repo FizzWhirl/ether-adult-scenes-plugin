@@ -89,7 +89,7 @@ export interface SceneReleases {
  * What a search that kept nothing saw (2026-11-22), for finding out why Scenes are not found:
  * read from storage by a measurement, never shown to Viewers. About 1.2 KB at most.
  */
-export interface MissNote {
+interface MissNote {
   /** Searches made, and results they returned that did not Match the Scene. */
   searches: number;
   unmatched: number;
@@ -109,7 +109,7 @@ export interface MissNote {
 }
 
 /** At most this many hint names are kept per Scene. */
-export const MAX_HINT_NAMES = 5;
+const MAX_HINT_NAMES = 5;
 
 /**
  * The storage key for a Scene: one of 256, from an FNV-1a hash of its whole id (2026-11-27). Until
@@ -138,7 +138,7 @@ export function startsNow(record: { releases: Kept[] } | null | undefined): bool
  * chosen file's index, and its state (`readiness.ts`: `c`, `ok` and `at`, `u`) and the length
  * check's probe, with what ranks it (score, resolution). Read back whole by `ReleaseStore.get`.
  */
-export interface PackFileRef {
+interface PackFileRef {
   /** The Pack's `keptKey`: `h:<info hash>`, `t:<Ether's torrent descriptor>` or `n#<hash>`. */
   p: string;
   /** The file's index in the Pack. */
@@ -267,7 +267,7 @@ type Change = (latest: SceneReleases | null) => SceneReleases | null | Promise<S
  * what is put aside, the Hint provider's names, when it was asked (`hintedAt`) and its torrents
  * nobody holds, which are used up only when the search ranked them (`hintsRanked`).
  */
-export interface Searched {
+interface Searched {
   releases: Candidate[];
   checkedAt: number;
   searchedAt?: number;

@@ -9,7 +9,7 @@
 import type { Host } from "../host.ts";
 import { STEP_STALE_MS } from "../work/claim.ts";
 
-export type Turn = "sync" | "changes" | "merge" | "removal";
+type Turn = "sync" | "changes" | "merge" | "removal";
 /** Whose step each never steps beside. */
 const BESIDE: Record<Turn, Turn[]> = { sync: ["merge"], changes: ["merge"], merge: ["sync", "changes", "removal"], removal: ["merge"] };
 const turnKey = (who: Turn) => `theporndb/turn/${who}`;

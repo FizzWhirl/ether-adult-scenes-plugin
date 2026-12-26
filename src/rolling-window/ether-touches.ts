@@ -118,7 +118,7 @@ export async function etherTouchedBy(kv: KvService, viewer: string): Promise<str
 }
 
 /** A Viewer whose sweep ran within this many days must have read a due page before it goes. */
-export const ACTIVE_DAYS = 7;
+const ACTIVE_DAYS = 7;
 
 /**
  * How many of the list's pages, from the first, every Viewer whose sweep ran within `ACTIVE_DAYS`

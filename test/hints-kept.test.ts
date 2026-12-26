@@ -9,7 +9,7 @@ import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
 import type { HostFetchRequest } from "../src/host.ts";
-import { TPB_SETTING } from "../src/hints/tpb.ts";
+import { PROVIDERS } from "../src/hints/providers.ts";
 import { PREPARE_JOB, resolve } from "../src/playback/resolve.ts";
 import type { Candidate } from "../src/playback/search.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
@@ -51,7 +51,7 @@ const NZB: Candidate = { title: "EvilAngel 26 11 19 Simon Kitty XXX 1080p MP4-WR
 function setup() {
   const host = new MemoryHost();
   const h = host as unknown as Record<string, unknown>;
-  h.settings = { get: () => ({ [TPB_SETTING]: true }) };
+  h.settings = { get: () => ({ [PROVIDERS.tpb.setting]: true }) };
   h.http = {
     fetch: (request: HostFetchRequest) => ({ status: 200, headers: {}, body: request.url.endsWith("/manifest.json") ? '{"id":"com.stremio.tpbporn"}' : ADDON }),
   };

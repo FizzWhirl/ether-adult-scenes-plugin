@@ -2,7 +2,7 @@
 //
 // The model is never asked to name anything itself: every answer must be one of these lists (the
 // prompt says so; the schema Ether checks is kept loose, `model.ts`), and the plugin resolves each
-// name to one of them (`resolveName`) and checks it against the library again before using it.
+// name to one of them (`resolveName`) and checks it against the Scene index again before using it.
 // The lists come from two places:
 //
 // - **The Tags, Studios and networks a Scene listed here has** (`scene-orders.ts`, put in order by
@@ -11,7 +11,7 @@
 //   "blondie" or "redheaded" or "stepsis" offers the Tags it may be.
 // - **StashDB's answer for the word** (`phrases`, the reader's own lookup, remembered for a day):
 //   the Tag it is an alias of, the Performers whose name or alias holds it, the Studios whose name
-//   holds it. Each is offered only if the library has a Scene with it.
+//   holds it. Each is offered only if the Scene index has a Scene with it.
 //
 // Looks (hair, eyes, ethnicity) are short lists and offered whole; a country, those a search has a word for and any like the word.
 
@@ -19,7 +19,7 @@ import type { Host } from "../host.ts";
 import { COUNTRIES } from "../catalogue/countries.ts";
 import { indexCounts } from "../stash/index-counts.ts";
 import { namesListed } from "../stash/scene-orders.ts";
-import type { LibraryReader } from "../stash/directory.ts";
+import type { NameReader } from "../stash/directory.ts";
 import { fold, LOOK_WORDS, type Phrase } from "../stash/understand.ts";
 
 /** Candidate names by kind. Every list is names a Scene here has. */
@@ -45,8 +45,8 @@ const LOOKS: Record<Exclude<LookField, "country">, string[]> = {
 };
 
 /** Close names per word and kind, at most; and per kind in all. */
-export const PER_WORD = 6;
-export const PER_KIND = 60;
+const PER_WORD = 6;
+const PER_KIND = 60;
 
 /**
  * Edit distance between two short strings, giving up past `max` (returns max + 1). Two neighbouring
@@ -114,7 +114,7 @@ export function spellsName(words: string, name: string): boolean {
 export const closeTag = (words: string, tags: readonly string[]): boolean => tags.some((t) => similarity(words, fold(t)) > 0);
 
 /** The names of `pool` closest to `word`, best first, at most `limit`. */
-export function closest(word: string, pool: readonly string[], limit = PER_WORD): string[] {
+function closest(word: string, pool: readonly string[], limit = PER_WORD): string[] {
   const scored: [string, number][] = [];
   for (const name of pool) {
     const s = similarity(word, fold(name));
@@ -138,11 +138,11 @@ const push = (list: string[], names: Iterable<string>) => {
 };
 
 /**
- * Candidate names for folded words or phrases, each one a name the library has. Never throws: an
+ * Candidate names for folded words or phrases, each one a name the Scene index has. Never throws: an
  * unreachable StashDB or no order of the names yet gives shorter lists. `extra` names (already understood by
  * the rules) are offered too.
  */
-export async function candidatesFor(host: Host, reader: LibraryReader, phrases: string[], extra: Partial<Candidates> = {}): Promise<Candidates> {
+export async function candidatesFor(host: Host, reader: NameReader, phrases: string[], extra: Partial<Candidates> = {}): Promise<Candidates> {
   const out: Candidates = { tags: [], performers: [], studios: [], hair: [], eyes: [], ethnicity: [], country: [] };
   for (const kind of Object.keys(out) as (keyof Candidates)[]) push(out[kind], extra[kind] ?? []);
   const [tagPool, studioPool] = await Promise.all((["tag", "studio"] as const).map((kind) => namesListed(host, kind).catch(() => [] as string[])));
@@ -195,9 +195,6 @@ export function resolveName(value: unknown, pool: readonly string[]): string | n
   const same = pool.filter((name) => fold(name) === key);
   return same.length === 1 ? same[0]! : null;
 }
-
-/** Whether a candidate list is empty everywhere. */
-export const noCandidates = (c: Candidates) => Object.values(c).every((l) => l.length === 0);
 
 /**
  * Candidate lists cut until they fit `maxBytes` of JSON (Ether allows 32 KiB of message text and

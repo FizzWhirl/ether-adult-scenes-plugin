@@ -41,7 +41,7 @@ export const LOOKUP_WORLD: LookupScene[] = [
   ...Array.from({ length: 40 }, (_, i) => ({ n: 201 + i, title: `Dawn Past ${two(i + 1)}`, date: dayBefore(i), studio: "dawn" as const, withPerformer: false, withTag: false })),
 ];
 
-export interface LookupUnderTest {
+interface LookupUnderTest {
   w: { h: MemoryHost };
   /** StashFlow's ids of the world's two Studios, its Performer and its Tag. */
   ids: { harbour: string; dawn: string; performer: string; tag: string };

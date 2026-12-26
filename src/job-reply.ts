@@ -17,7 +17,7 @@ import type { Host } from "./host.ts";
 export const JOB_TEXT_MAX_BYTES = 1024;
 
 /** Ether's limit on a job's `label`, in UTF-8 bytes; a longer one is dropped (`jobLabelLimit`, internal/plugins/action_jobs.go:30, 9e06f652a). */
-export const JOB_LABEL_MAX_BYTES = 1024;
+const JOB_LABEL_MAX_BYTES = 1024;
 
 /** `text` cut to at most `max` UTF-8 bytes, ending in "…" when cut; never splits a character. */
 export function clipBytes(text: string, max: number = JOB_TEXT_MAX_BYTES): string {
@@ -55,7 +55,7 @@ export function countsSentence(parts: readonly (readonly [count: number, words: 
 }
 
 /** A Scene's title in a job line is cut to this many characters, so the line stays one short sentence. */
-export const TITLE_MAX_CHARS = 60;
+const TITLE_MAX_CHARS = 60;
 
 /** A Scene's title as a job line names it: on one line, cut to `TITLE_MAX_CHARS`, "A Scene" when it has none. */
 export function titleInLine(title: unknown): string {

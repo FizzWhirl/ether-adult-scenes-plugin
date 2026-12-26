@@ -14,7 +14,7 @@ import { answer } from "../src/stash/graphql.ts";
 import { seeded } from "../src/testing/index-cases.ts";
 import { planLists } from "../src/stash/scene-finder.ts";
 import { sceneQuery } from "../src/stash/scenes.ts";
-import { fold, understand, type GenderAges, type LibraryHas, type Meaning, type PhraseAnswer, type PhraseLookup } from "../src/stash/understand.ts";
+import { fold, understand, type GenderAges, type HasScene, type Meaning, type PhraseAnswer, type PhraseLookup } from "../src/stash/understand.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, T0 } from "../src/testing/fake-stashdb.ts";
@@ -45,7 +45,7 @@ interface Asked {
   /** The Studios, Tags and Performers named. */
   names: string[];
 }
-async function meaning(q: string, lookup: PhraseLookup = noNames, has: LibraryHas = inLibrary): Promise<Asked | "as typed"> {
+async function meaning(q: string, lookup: PhraseLookup = noNames, has: HasScene = inLibrary): Promise<Asked | "as typed"> {
   const m = await understand(q, lookup, has);
   if (!m) return "as typed";
   return { whose: m.genderAges ?? [], ages: m.ages && [m.ages.lo, m.ages.hi], text: m.text, names: [...m.studios.map((s) => s.name), ...m.tags, ...m.performers] };
@@ -419,7 +419,7 @@ const stashdb = knowing({
   performers: ["Lady Dee"],
 });
 /** What a search asks where StashDB knows those names: the names, then the Featured Performers' ages, each gender's, and the text. */
-const named = async (q: string, names: string[], ages: [number, number] | null, whose: GenderAges[] = [], text = "", lookup: PhraseLookup = stashdb, has: LibraryHas = inLibrary) =>
+const named = async (q: string, names: string[], ages: [number, number] | null, whose: GenderAges[] = [], text = "", lookup: PhraseLookup = stashdb, has: HasScene = inLibrary) =>
   assert.deepEqual(await meaning(q, lookup, has), { whose, ages, text, names }, q);
 
 describe("a gender word that belongs to a name StashDB knows", () => {

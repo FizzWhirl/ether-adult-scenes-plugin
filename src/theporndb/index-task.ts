@@ -18,6 +18,7 @@
 // - **Off while ThePornDB's card is off or its token gone:** what was read stays, and the walk goes on from there.
 
 import { NO_ROOM, hasRoom, stashDbWalking } from "../catalogue/index-task.ts";
+import { sourceAsked } from "../catalogue/source-asked.ts";
 import { reasonOf } from "../ether-error.ts";
 import type { Host } from "../host.ts";
 import { sceneIndex } from "../index/scene-index.ts";
@@ -29,7 +30,7 @@ import { CHANGES_EVERY_MS, changesDue, changesStep } from "./index-changes.ts";
 import { changeThePornDBIndex, hasEvery, readThePornDBIndex, type ThePornDBIndex } from "./index-state.ts";
 import { studiosPage, type Walked } from "./index-studios.ts";
 import { firstRound, forgetWalk, roundPage } from "./index-walk.ts";
-import { readThePornDBKey, thePornDBFor, thePornDBOn } from "./key.ts";
+import { readThePornDBKey, thePornDBFor } from "./key.ts";
 import { refused, thePornDBKeyRejected } from "./refusals.ts";
 import { endTurn, takeTurn, TURN_WAIT_MS } from "./turns.ts";
 import { importLevel } from "./widening.ts";
@@ -43,8 +44,7 @@ const atRounds = ({ rounds, studios }: ThePornDBIndex): boolean => rounds !== un
 const stand = (host: Host, why: string, wrong: boolean): Promise<void> => changeThePornDBIndex(host, (state) => ({ ...state, waits: { why, wrong } }));
 const standForRoom = (host: Host): Promise<void> => stand(host, `${NO_ROOM}: the oldest are left out`, false);
 
-/** ThePornDB can be asked: its token saved and its card on. */
-const asksThePornDB = async (host: Host): Promise<boolean> => host.kinds !== undefined && (await readThePornDBKey(host)) !== null && (await thePornDBOn(host));
+const asksThePornDB = async (host: Host): Promise<boolean> => host.kinds !== undefined && (await sourceAsked(host, "theporndb"));
 
 async function wanted(host: Host, now: number): Promise<Level | null> {
   if (!(await asksThePornDB(host))) return null;

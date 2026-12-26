@@ -168,7 +168,7 @@ export interface ScanCounts {
 }
 
 /** Why a scan changed nothing: a picked folder that could not be read, or was empty. */
-export interface ScanWarning {
+interface ScanWarning {
   /** "" for `none-picked`. */
   root: string;
   /**
@@ -197,7 +197,7 @@ export interface HeldLoss {
 }
 
 /** A file's place: its picked folder and path. */
-export interface Place {
+interface Place {
   root: string;
   path: string;
 }
@@ -215,7 +215,7 @@ export const LOCAL_SCENE_SHAPE_KEY = "local/scene-shape";
 export const PARTS_SPLIT_KEY = "local/parts-split";
 
 /** How many times `settle` waits 60 s on `probeForMoves` `rate_limited` before continuing with moves already probed. */
-export const MAX_PROBE_RATE_WAITS = 3;
+const MAX_PROBE_RATE_WAITS = 3;
 
 export interface ScanRun {
   startedAt: number;
@@ -281,7 +281,7 @@ export interface ScanState {
   settleAt?: number;
 }
 
-export interface UnreadableSummary {
+interface UnreadableSummary {
   count: number;
   files: Place[];
 }
@@ -341,8 +341,8 @@ export async function nextScanAt(host: Host, s: ScanState): Promise<number | nul
  * changed between the listing and its probe, is left alone: not probed, hashed or recorded, so a
  * copy is never read half-written. A scan that left any is due again `SETTLE_RESCAN_MS` after it ends.
  */
-export const SETTLE_SECONDS = 60;
-export const SETTLE_RESCAN_MS = 5 * 60_000;
+const SETTLE_SECONDS = 60;
+const SETTLE_RESCAN_MS = 5 * 60_000;
 
 /** Modified under `SETTLE_SECONDS` before `nowMs`. A time ahead of the clock (a NAS's) is left to the probe-time check. */
 const stillWriting = (mtime: number | undefined, nowMs: number) => mtime !== undefined && nowMs / 1000 - mtime >= 0 && nowMs / 1000 - mtime < SETTLE_SECONDS;
@@ -498,7 +498,7 @@ async function listFolder(host: Host, folder: Folder, known: Known, run: ScanRun
 /** How many files of the run wait to be read, those parked included. */
 export const filesWaiting = (run: ScanRun): number => run.queue.length + (run.queueParked?.entries ?? 0);
 
-export type ScanStep = Pick<TaskStep, "done" | "progress" | "continueInMs" | "refused">;
+type ScanStep = Pick<TaskStep, "done" | "progress" | "continueInMs" | "refused">;
 
 /** The Owner's sentence for a finished scan: its counts that are not 0, or "Nothing new." */
 function sentenceOf(c: ScanCounts): string {

@@ -14,7 +14,7 @@ import { isAdapterPicture } from "./kodi.ts";
 import { localPictureOf, logoOf } from "./stash-scene.ts";
 
 /** How long an answer goes on starting pictures: Kodi asks for up to 1,000 Scenes at once. The rest come blank. */
-export const KODI_PICTURES_MS = 3000;
+const KODI_PICTURES_MS = 3000;
 
 /** The adapter's pictures in an answer, each with the title of the Scene it is under. */
 function picturesIn(value: unknown, title = "", found = new Map<string, string>()): Map<string, string> {

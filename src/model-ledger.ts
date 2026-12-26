@@ -20,18 +20,14 @@
 import type { KvService } from "./host.ts";
 import { isQuotaError } from "./storage.ts";
 
-/** Ether's limit on model calls a minute per plugin. */
-export const MODEL_CALLS_PER_MINUTE = 20;
-/** The plugin's own count stays below Ether's, leaving room for a call the count missed. */
+/** The plugin's own count stays below Ether's 20 a minute, leaving room for a call the count missed. */
 export const MODEL_CALLS_KEPT_PER_MINUTE = 18;
 
 /** The caller name of model calls made while a viewer searches: their own pool (see above). */
 export const SEARCH_CALLER = "search";
 /** The caller name of the learning job's model calls (`words/model.ts`, its default). */
 export const WORDS_CALLER = "words";
-/** Ether's search bucket: 10 a minute per plugin and viewer (`DefaultAISearchCompletePerMin`). */
-export const SEARCH_CALLS_PER_MINUTE = 10;
-/** Kept below Ether's, and counted for the whole plugin (every viewer), so the owner's model is spared. */
+/** Kept below Ether's 10 a minute per plugin and viewer (`DefaultAISearchCompletePerMin`), and counted for the whole plugin (every viewer), so the owner's model is spared. */
 export const SEARCH_CALLS_KEPT_PER_MINUTE = 8;
 
 const LEDGER_KEY = "ai/calls";

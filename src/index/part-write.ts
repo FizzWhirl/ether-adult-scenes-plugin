@@ -29,7 +29,7 @@ import { utf8Encode } from "../sources/bytes.ts";
 export const PART_ROWS = 65_536;
 /** Terms a step of the list the terms are searched by, words a block, and titles a block. */
 export const TERM_STEP = 128;
-export const WORD_BLOCK = 32;
+const WORD_BLOCK = 32;
 export const TITLE_BLOCK = 32;
 export const NAME_BLOCK = 256;
 export const ID_BYTES = 17;
@@ -104,7 +104,7 @@ export interface PartContent {
   tags?: TagWords;
 }
 
-export const TWIN_SIDES = ["stashdb", "theporndb"] as const;
+const TWIN_SIDES = ["stashdb", "theporndb"] as const;
 export type TwinSide = (typeof TWIN_SIDES)[number];
 /** Rows' twin keys: 32 bits of each, in order, and the row, whose day is the rest of the key. */
 export interface TwinRows {
@@ -131,7 +131,7 @@ export interface NumberAt {
  * Some of a field's numbers in order, each with how many rows have a smaller one, and the bitmap of
  * the rows with it or a larger one (0: none kept). `every`: no number of the field is left out.
  */
-export interface Steps {
+interface Steps {
   at: [number: number, before: number, bitmap: number][];
   every: boolean;
 }
@@ -378,7 +378,7 @@ export const yearOf = (released: number): number => (released === 0 ? NaN : new 
 
 type Made = (ref: BlobRef) => Promise<void>;
 /** A part written, as its entry in the list of parts has it. */
-export interface PartWritten {
+interface PartWritten {
   head: HeadRef;
   bytes: number;
 }

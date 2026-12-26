@@ -25,7 +25,7 @@ import { isQuotaError } from "./storage.ts";
 
 type Reads = Pick<KvService, "get">;
 
-export interface KvRecords<T> {
+interface KvRecords<T> {
   /** The record, or an empty one when absent or damaged. Throws when storage fails. */
   read(kv: Reads, key: string): Promise<T>;
   /** The record and what its key held, for a caller that can rebuild a damaged one. Throws when storage fails. */

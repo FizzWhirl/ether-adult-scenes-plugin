@@ -43,7 +43,7 @@ import { KIND, kindsOf } from "./kind.ts";
 import { ALONE_MS, forgetLate, lateScenes, noteHeld, noteLate, type LateScenes, type ToList } from "./late-scenes.ts";
 
 /** What the plugin's own stores say of the Scenes being written. */
-export interface SceneStates {
+interface SceneStates {
   /** Those with a Release that starts at once (`ReleaseStore.availability`); need not name one with a Local file. */
   available: ReadonlySet<string>;
   /** Those with a Local file, Available whatever their Releases do (ADR 0005). */
@@ -59,7 +59,7 @@ export function sceneItem(scene: StashScene, { available, local }: SceneStates, 
  * How a Scene is written: `local`, those with a Local file, when the caller has read them; `available`, those Available by
  * Releases about to become theirs; `stored`, the only ones the plugin's stores are asked of (`maybeStored`), absent: every one.
  */
-export interface WriteOptions {
+interface WriteOptions {
   filters: CatalogueFilters;
   stored?: string[];
   local?: ReadonlySet<string>;

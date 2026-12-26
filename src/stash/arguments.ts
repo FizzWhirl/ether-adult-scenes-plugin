@@ -55,7 +55,7 @@ function tokens(source: string): (string | { s: string })[] {
 }
 
 /** The root fields' arguments of the operation a request runs, variables put in; null when unread. */
-export function rootArguments(query: string, operationName: string | null | undefined, variables: Record<string, unknown>): Record<string, Value> | null {
+function rootArguments(query: string, operationName: string | null | undefined, variables: Record<string, unknown>): Record<string, Value> | null {
   let t: (string | { s: string })[];
   try {
     t = tokens(query);

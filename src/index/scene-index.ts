@@ -61,7 +61,7 @@ export interface PageAsk extends IndexAsk {
   random?: number;
 }
 
-export interface IndexPage {
+interface IndexPage {
   ids: string[];
   /** How many Scenes the whole list has, exactly. */
   count: number;

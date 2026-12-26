@@ -18,7 +18,7 @@ import { plain } from "../matching/fold-name.ts";
 import type { TpdbSite } from "./client.ts";
 
 /** Sites named after it that make a parent or network a clip platform, when they are most of its sites. */
-export const PLATFORM_SITES = 10;
+const PLATFORM_SITES = 10;
 
 /** Parents and networks by ThePornDB number (base 36): their UUID and name. */
 export type Above = Record<string, [uuid: string, name: string]>;
@@ -55,7 +55,7 @@ export function siteRow(site: TpdbSite, above: Above): string {
 }
 
 /** "n": a site and all under it. "s": one site alone. "c": one that may be a single creator's own. */
-export type ListKind = "n" | "s" | "c";
+type ListKind = "n" | "s" | "c";
 
 /** A list of the walk, as it is kept: its kind and site; past ThePornDB's 10,000, the round its pages count from and the days asked. */
 export interface SceneList {
@@ -71,7 +71,7 @@ export function readList(text: string): SceneList {
   return { kind: name[0] as ListKind, site: parseInt(name.slice(1), 36), from: Number(from ?? 0), ...(date ? { upTo: { date, operation: operation as "<=" | "<" } } : {}) };
 }
 
-export interface SitesSorted {
+interface SitesSorted {
   /** The lists to walk, those of most sites first, then the single sites. */
   lists: string[];
   /** The clip platforms, by number in base 36. */
