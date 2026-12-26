@@ -110,7 +110,7 @@ field's values, and one step of its own upkeep.
    listed whatever it says, as now.
 3. The page's Scenes not held are fetched by id, kept (`keepScene` is not asked again) and read back with the
    others through the Viewer's request. One a Rule hides, or its source no longer has, is passed over, and the page is
-   filled from the next, so a page is short only at the list's end.
+   filled from the next, so StashFlow gets a page short only at the list's end, or page 1 while a source is down.
 4. The pages of one scroll are cut from the same state of the index: what comes in meanwhile is shown the next
    time the list is opened. A Scene is never shown twice or passed over in a scroll.
 5. The next page's Scenes are fetched ahead by Background work, once a page past the first is asked.
@@ -137,8 +137,7 @@ As built (#229 and #231, `src/stash/index-list.ts`):
   the scroll goes on in the index as it is then.
 - **While StashDB does not answer,** a page goes on for held Scenes at most 1,000 places, and the next pages show the ones left
   out first. A page past the first that is still not full is "not found yet" in StashFlow, whose scroll ends for good at a short
-  page; Kodi, which pages by the count, gets it short. A Studio's or Tag's list needs its name, which StashDB gives: with
-  StashDB down just after a restart, that list fails as it did before.
+  page; Kodi, which pages by the count, gets it short. A Studio's or Tag's list needs its name, which is kept (#244, below).
 
 As built (#244, a Viewer whose Rules hide most Scenes; `test/lists-with-rules.test.ts`):
 
@@ -162,6 +161,17 @@ As built (#244, a Viewer whose Rules hide most Scenes; `test/lists-with-rules.te
 
 - **Background work fetches ahead** as many Scenes as the next page is likely to need, 500 at most.
 - **A Scene opened by its id** that the index has and Ether does not hold is fetched (`holdAgain`).
+
+As built (#244, names; `test/names-held.test.ts`):
+
+- **A Studio's, Performer's or Tag's page needs no StashDB** (`keptNames`, `stash/known-names.ts`): a Performer's name comes from a Scene Ether
+  holds, a Tag's from its kept ids, a Studio's from a small store of names written with its Scenes, as nothing held or
+  indexed can be asked for by a Studio's id. The page has the name and the number of Scenes alone. The names follow StashDB's renames with the sync.
+- **The Studios, Performers and Tags tabs** still need the source: the order kept of them (#225) has names or ids alone, and
+  neither pictures nor the ids of Studios and Tags.
+- **JAV titles and movies** held from when their switch was on leave lists as it goes off (`typesLeftOut`). **A creator site's**
+  Scenes stay listed while held: a row says neither its source nor that its Studio is a creator's, and a platform can have the
+  name of one of StashDB's Studios.
 
 As built (#230, both sources):
 

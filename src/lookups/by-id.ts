@@ -21,7 +21,6 @@ import type { Host } from "../host.ts";
 import { sceneIndex } from "../index/scene-index.ts";
 import { askTogether, inGroups, takingAlong } from "../http-many.ts";
 import { noteLookedUp } from "../rolling-window/seen.ts";
-import { noteNamesOf } from "../stash/known-names.ts";
 import { SCENES_BY_ID, type StashDB, type StashScene } from "../stashdb/client.ts";
 import { stashdbFor } from "../stashdb/key.ts";
 import { siteDirectory } from "../theporndb/index-studios.ts";
@@ -106,7 +105,6 @@ export async function keepFetched(host: Host, scenes: StashScene[], now: number,
     stored: await maybeStored(host, scenes.map((s) => s.id)),
   });
   const ids = new Set(written.map((i) => i.id));
-  await noteNamesOf(host, ours, now);
   if (theirs.some((s) => ids.has(s.id))) await noteThePornDBHeld(host, theirs.filter((s) => ids.has(s.id)));
   if (lookedUp) await noteLookedUp(host, [...ids], now);
 }

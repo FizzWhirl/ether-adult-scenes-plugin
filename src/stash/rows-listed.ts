@@ -2,14 +2,15 @@
 // these queries (`IndexAsk.sources`). A count beside a list is of the same rows, so it asks here too.
 //
 // - **What to import** as it is now, so changing it shows at once, less the Scenes dated after today
-//   unless the Owner lists those (`catalogue/upcoming.ts` holds them back from Ether; the index has them).
+//   unless the Owner lists those (`catalogue/upcoming.ts` holds them back from Ether; the index has them), and less the JAV titles
+//   and movies held from when their switch was on. A creator site's stay listed while held: no field of a row tells them.
 // - **A source that is asked nothing** (its key removed, or its card off) has only its held Scenes listed: the others
 //   could not be shown. They are listed again once it is back, as its rows stay.
 // - **A Local file**, or the Viewer's touch: listed whatever What to import says.
 // - **Hidden** (`local/file-marks.ts`): never listed.
 
 import { filtersForViewer, type CatalogueFilters } from "../catalogue/filters.ts";
-import { releasedAt } from "../catalogue/item.ts";
+import { releasedAt, SCENE_TYPE_FIELD } from "../catalogue/item.ts";
 import { settingsForViewer } from "../catalogue/settings.ts";
 import type { CatalogueSourceName } from "../catalogue/source.ts";
 import { sourceAsked } from "../catalogue/source-asked.ts";
@@ -18,6 +19,7 @@ import type { Host, KindBrowseQuery } from "../host.ts";
 import { INDEX_SOURCES, type IndexAsk, type IndexSource, type IndexView } from "../index/scene-index.ts";
 import { whatToImport } from "../index/what-to-import.ts";
 import { LOCAL_FILE_FIELD } from "../local/file-marks.ts";
+import { typesLeftOut } from "../theporndb/jav-movies.ts";
 import { writeRange } from "./number-range.ts";
 import { bothOf } from "./query-both.ts";
 
@@ -42,14 +44,20 @@ export async function rowsAsked(host: Host, view: IndexView, touched: () => Prom
   return { any: await rowsListed(host, view, filters, touched), heldOnly, listed: filters.list };
 }
 
+/** Whether the index has a Scene of one of these values: few installs have, and one that has none reads no Viewer's history for them. */
+const anyOfThese = async (view: IndexView, facets: Record<string, string[]>, { list }: CatalogueFilters): Promise<boolean> =>
+  (await view.counts([Object.entries(facets).map(([field, values]) => ({ field, values }))], { query: {}, listed: list }))[0]! > 0;
+
 /** What a row must pass one of to be listed. */
 async function rowsListed(host: Host, view: IndexView, filters: CatalogueFilters, touched: () => Promise<string[]>): Promise<KindBrowseQuery[]> {
-  const chosen = whatToImport(filters);
+  const settings = await settingsForViewer(host);
+  const types: Record<string, string[]> = { [SCENE_TYPE_FIELD]: settings ? typesLeftOut(settings) : [] };
+  const chosen = bothOf(whatToImport(filters), (await anyOfThese(view, types, filters)) ? { excludeFacets: types } : {});
   const later = writeRange(releasedAt(todayOf(Date.now()))! + 1, Infinity);
-  const shown: KindBrowseQuery = { excludeFacets: { [LOCAL_FILE_FIELD]: ["no"], ...((await settingsForViewer(host))?.[SHOW_UPCOMING_SETTING] === true ? {} : { released: [later] }) } };
+  const shown: KindBrowseQuery = { excludeFacets: { [LOCAL_FILE_FIELD]: ["no"], ...(settings?.[SHOW_UPCOMING_SETTING] === true ? {} : { released: [later] }) } };
   const imported = bothOf(chosen, shown);
   const local: KindBrowseQuery = { facets: { [LOCAL_FILE_FIELD]: ["yes"] } };
-  if (Object.keys(chosen).length === 0) return [imported, local];
+  if (![chosen.facets, chosen.excludeFacets, chosen.empty].some((asked) => Object.keys(asked ?? {}).length > 0)) return [imported, local];
   // Those the rest leaves out are named, as few are: a scroll keeps this question.
   const known = [...(await view.known(await touched())).keys()];
   if (known.length === 0) return [imported, local];

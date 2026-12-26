@@ -32,6 +32,7 @@ import type { Host, KindItemInput } from "../host.ts";
 import { isHiddenFromLists, LOCAL_FILE_FIELD, withLocalFile } from "../local/file-marks.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { ReleaseStore } from "../playback/store.ts";
+import { noteNamesOf } from "../stash/known-names.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { listOfItem } from "../theporndb/jav-movies.ts";
 import { mergedInto } from "../theporndb/merged.ts";
@@ -77,7 +78,9 @@ export const scenesById = (scenes: StashScene[]): ReadonlyMap<string, StashScene
 
 /** Write these Scenes from their Catalogue source's answers; answers the items written, those Ether does not take left out (`writeItems`). */
 export async function writeScenes(host: Host, scenes: StashScene[], options: WriteOptions): Promise<KindItemInput[]> {
-  return scenes.length === 0 ? [] : writeItems(host, await builtItems(host, scenes, options), scenesById(scenes));
+  if (scenes.length === 0) return [];
+  await noteNamesOf(host, scenes, Date.now()).catch(() => undefined);
+  return writeItems(host, await builtItems(host, scenes, options), scenesById(scenes));
 }
 
 /** Write one Scene from its Catalogue source's answer. Throws when Ether refuses it: the caller's next step needs it written. */

@@ -19,12 +19,12 @@ import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import { isLocalSceneId, isSceneId, isSourceId, sourceOfId, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
 import { holdAgain } from "../lookups/by-id.ts";
-import { boundedBy } from "../lookups/lookups.ts";
-import { thePornDBAnswersDirectory, thePornDBSizes, thePornDBPerformer, thePornDBPerformers, thePornDBStudio, thePornDBStudios, thePornDBTag, thePornDBTags } from "./theporndb-directory.ts";
+import { boundedBy, viewerAnswerBy } from "../lookups/lookups.ts";
+import { thePornDBAnswersDirectory, thePornDBSizes, thePornDBPerformer, thePornDBPerformers, thePornDBStudio, thePornDBStudios, thePornDBTag, thePornDBTagNamed, thePornDBTags } from "./theporndb-directory.ts";
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
 import { withArguments } from "./arguments.ts";
 import { indexCounts, type IndexCounts } from "./index-counts.ts";
-import { NoCatalogueSource, findPerformer, findPerformers, findStudio, findStudios, findTag, findTags, heldTag, keptSizes, MAX_DIRECTORY_PAGE, nameLookup, searchReader, stashDbSizes, stashdbOf, stats, studioLogos } from "./directory.ts";
+import { NoCatalogueSource, findPerformer, findPerformers, findStudio, findStudios, findTag, findTags, heldTag, keptRow, keptSizes, MAX_DIRECTORY_PAGE, nameLookup, searchReader, stashDbSizes, stashdbOf, stats, studioLogos } from "./directory.ts";
 import { isTagName, readTagIds, tagNamed, withTagIds } from "./tag-ids.ts";
 import { stashIdOf } from "./stash-ids.ts";
 import { etherStateOf, PresetRefused, ViewerState, type FavouriteKind, type Favourites, type Preset } from "./viewer-state.ts";
@@ -69,6 +69,8 @@ export const STASH_VERSION = "v0.32.1";
  * (2026-12-25, #176).
  */
 const DETAILS_MS = 2_000;
+/** Kept back from a Studio's, Performer's or Tag's own answer for making it from its kept name. */
+const KEPT_ROW_MS = 1_500;
 
 export interface GraphQLRequest {
   operationName?: string | null;
@@ -459,18 +461,29 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
     let counts: Promise<IndexCounts> | undefined;
     const counted = () => (counts ??= indexCounts(host, names, async () => Object.keys((await state?.history()) ?? {})));
     const mine = async <K extends FavouriteKind>(kind: K) => ({ starred: favourites[kind], ...(kind === "tag" ? {} : { ratings: ratings[kind as "performer" | "studio"] }), indexed: await counted() });
+    /** One of StashDB's by its id: as StashDB has it, or by its kept name while StashDB is down or has no key. */
+    const orKept = async <K extends FavouriteKind, T>(kind: K, id: string, find: (host: Host, db: StashDB, id: string, own: Awaited<ReturnType<typeof mine<K>>>) => Promise<T>) => {
+      const own = await mine(kind);
+      try {
+        return await find(host, await stashdbOf(boundedBy(host, (options.answerBy ?? viewerAnswerBy(undefined, Date.now())) - KEPT_ROW_MS), options.stashdb), id, own);
+      } catch (caught) {
+        const kept = await keptRow(host, kind, id, own);
+        if (kept) return kept;
+        throw caught;
+      }
+    };
     const performerById = async (id: string) => {
       if (!isSourceId(id) && (await alone())) return null;
       // A ThePornDB Performer paired with StashDB's is StashDB's (`theporndb/performer-pairs.ts`), while a StashDB key is saved.
       const twin = sourceOfId(id) === "theporndb" && (await readApiKey(host).catch(() => null)) ? await stashDbPerformerOf(host.kv, id).catch(() => null) : null;
       if (sourceOfId(id) === "theporndb" && !twin) return thePornDBPerformer(host, id, favourites.performer, options.answerBy, await counted());
-      return findPerformer(host, await stashdbOf(host, options.stashdb), twin ?? id, await mine("performer"));
+      return orKept("performer", twin ?? id, findPerformer);
     };
     const tagById = async (given: string) => {
       const tag = isTagName(given) ? await namedTag(host, given, options) : { id: given };
       if (tag.id === null) return heldTag(given, tag.why, await counted());
       if (sourceOfId(tag.id) === "theporndb") return thePornDBTag(host, tag.id, favourites.tag, options.answerBy, await counted());
-      return findTag(host, await stashdbOf(host, options.stashdb), tag.id, await mine("tag"));
+      return orKept("tag", tag.id, findTag);
     };
     const groups: GroupContext = { host, viewer: options.viewer ?? null, favourites, names, stashdb: options.stashdb !== undefined };
     // StashFlow's search box is read for names; Kodi's add-on searches as before.
@@ -589,7 +602,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       case "FindStudio":
         if (!isSourceId(String(vars.id ?? "")) && (await alone())) return { data: { findStudio: null } };
         if (sourceOfId(String(vars.id ?? "")) === "theporndb") return { data: { findStudio: await thePornDBStudio(host, String(vars.id), favourites.studio, options.answerBy, await counted()) } };
-        return { data: { findStudio: await findStudio(host, await stashdbOf(host, options.stashdb), String(vars.id ?? ""), await mine("studio")) } };
+        return { data: { findStudio: await orKept("studio", String(vars.id ?? ""), findStudio) } };
       // The marker editor's Tag picker asks the same question with fewer fields.
       case "FindTags":
       case "FindMarkerPrimaryTag": {
@@ -674,7 +687,7 @@ async function eachById<T extends object>(ids: string[], byId: (id: string) => P
 }
 
 /** The Tag a Viewer means by its bare name (`tag-ids.ts`). */
-const namedTag = async (host: Host, name: string, options: GraphQLOptions) => tagNamed(host, await stashdbOf(host, options.stashdb).catch(() => null), name, options.answerBy);
+const namedTag = async (host: Host, name: string, options: GraphQLOptions) => tagNamed(host, await stashdbOf(host, options.stashdb).catch(() => null), name, (named) => thePornDBTagNamed(host, named, options.answerBy));
 
 /**
  * Scenes as FindScenes and FindScene answer them: Studio logos, a Local Scene's Performers' photos,

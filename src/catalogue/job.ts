@@ -28,6 +28,7 @@ import { deleteScenes, upsertScenes } from "./scene-writes.ts";
 import { KEY_PLACE, OFF_TEXT, publishStatus, settleWhileOff, stashdbOn } from "./integration.ts";
 import { isTimeout } from "../ether-error.ts";
 import type { Host, KindItemInput } from "../host.ts";
+import { noteNamesOf } from "../stash/known-names.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { StashDBError, type SceneFilter, type StashDB, type StashScene } from "../stashdb/client.ts";
 import {
@@ -298,6 +299,8 @@ interface Applied {
 async function apply({ host, run, changes, wanted: { filters, days }, db, nowMs, upcoming }: ApplyContext): Promise<Applied> {
   const spent: Omit<Applied, "storeKept"> = { availabilityMs: 0, buildMs: 0, writeMs: 0, writes: 0, written: [], upserts: [] };
   let at = Date.now();
+  // A renamed Studio's or Tag's Scenes come here again: its page then lists by the name they have now.
+  await noteNamesOf(host, changes.upserts, nowMs).catch(() => undefined);
   // A Scene with a Local file is in the library whatever the owner's filters (it leaves when its
   // last Local file goes, `local/leave.ts`, or when StashDB deletes it, `local/deleted.ts`), and is
   // Available whatever its Releases (local library, tickets 03, 15 and 25). One whose file is Missing is kept so too until the

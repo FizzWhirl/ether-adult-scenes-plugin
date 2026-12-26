@@ -206,8 +206,8 @@ Lists leave out, or show again, what you changed at once. This is what follows f
 
 **Leaving more out.**
 
-- The next sync reads the days to import again, and removes the Scenes now left out. One with a Local file stays.
-  One that was played goes too.
+- The next sync reads the days to import again, and removes the Scenes now left out from Ether. One with a Local file stays.
+  One that was played or rated goes too, but stays in that Viewer's StashFlow and Kodi lists, which fetch it again.
 - An older Scene held with a Tag or Studio you now leave out goes at least 24 hours after you save, unless somebody
   touched it. Put the Tag or Studio back before then and it stays. A gender, age or length you leave out does not reach
   the older Scenes. They leave as they age.

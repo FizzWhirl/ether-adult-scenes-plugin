@@ -1992,3 +1992,13 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Left:** a new Studio under nobody with fewer than 4 Scenes stays a studio; a changed Scene ThePornDB fails on is tried a day later, not the next hour; after a gap the held Scenes outside the days to import, and creators', stay as they were; with creator sites "On" a creator's Scene listed ahead of its date is not taken as its day begins.
 - **Not measured** on a real Ether: the requests "after" are counted from the code.
 - No kind item field or manifest permission added.
+## #244 Narrow Rules, outages, Status and texts (2026-12-27)
+
+- **A Rule cannot be asked about** a Scene Ether does not hold, so `stash/index-list.ts` writes, looks, and goes on: `Reading.fill` answers `resume`, `Scroll.part` keeps what an unfinished page got, `PageNotFoundYet` has StashFlow ask again. A change to `fill` is tested in `test/lists-with-rules.test.ts`, which moves the clock by what a request and a write take.
+- **StashFlow's Retry of page 1 takes a new random seed:** `openingKey` is the list's key without it.
+- **`keepFetched(..., { lookedUp: false })`:** the caller notes the shown (`noteShown`); the hidden have no looked-up record, so the removal takes them.
+- **`sourceAsked` / `indexHasAllOf`** (`catalogue/source-asked.ts`): the two questions about a source. Ask them, never a key alone.
+- **`rowsAsked` / `askOfRows`** (`stash/rows-listed.ts`): what a list and its count ask alike.
+- **`keptNames`** (`stash/known-names.ts`): names without StashDB. `writeScenes` and the sync's `apply` note them. `tag-ids.ts` imports nothing of the directory, or `catalogue/` would load in a circle.
+- **Status:** `indexProgress` says a walk waits for its key or card; the panel shows from the key on.
+- Tests: `test/lists-with-rules.test.ts`, `test/names-held.test.ts`, and in the feed's, set-up's and settings' own. No kind item field or manifest permission added.
