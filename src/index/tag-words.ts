@@ -5,7 +5,7 @@
 import type { Host } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { searchedWords, type SoughtWord } from "../browse/browse-match.ts";
-import type { Names } from "./part-write.ts";
+import type { Names } from "./part-format.ts";
 import type { Term } from "./terms.ts";
 
 interface Tag {

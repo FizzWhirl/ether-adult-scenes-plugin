@@ -169,9 +169,9 @@ function rowsOf(asked: Asked, atom: Atom): Rows {
       return among(atom.words.map((w) => state.word(i, w).anywhere), [], n);
     case "ids": {
       const rows = Uint16Array.from(places(atom.ids).get(i) ?? []);
-      const not = part.term(OWN_STASH_ID_NOT);
+      const not = part.terms.rows(OWN_STASH_ID_NOT);
       // Of rows whose `stashId` is another than their own id, the field itself is asked.
-      return not === NONE ? rows : union([among([rows], [not], n), ...part.terms(atom.ids.map((id) => termOf("stashId", id))).values()], n);
+      return not === NONE ? rows : union([among([rows], [not], n), ...part.terms.rowsOf(atom.ids.map((id) => termOf("stashId", id))).values()], n);
     }
     case "not":
       return among([], atom.any.map((a) => rowsOf(asked, a)), n);
@@ -184,11 +184,11 @@ const termsIn = (atoms: Atom[]): Term[] => atoms.flatMap((a) => (a.is === "term"
 function setsOf(state: IndexState, i: number, plan: Plan, places: Places): { all: Rows[]; none: Rows[] } | null {
   const part = state.parts[i]!;
   // Ids are a few rows, looked up already: most parts have none of them.
-  if (plan.all.some((any) => any.length === 1 && any[0]!.is === "ids" && part.term(OWN_STASH_ID_NOT) === NONE && !places(any[0]!.ids).has(i))) return null;
+  if (plan.all.some((any) => any.length === 1 && any[0]!.is === "ids" && part.terms.rows(OWN_STASH_ID_NOT) === NONE && !places(any[0]!.ids).has(i))) return null;
   const terms = termsIn([...plan.all.flat(), ...plan.none]);
-  part.look(terms);
+  part.terms.look(terms);
   if (plan.all.some((any) => any.every((a) => a.is === "term" && !state.hasTerm(i, a.term)))) return null;
-  const asked: Asked = { state, i, places, own: part.terms(terms) };
+  const asked: Asked = { state, i, places, own: part.terms.rowsOf(terms) };
   const all: Rows[] = [];
   for (const any of plan.all) {
     const one = union(any.map((a) => rowsOf(asked, a)), part.n);
@@ -269,12 +269,12 @@ export function countsOf(state: IndexState, matches: Matches, groups: BrowseFace
     for (let from = 0; from < asked.length; from += GROUPS_AT_ONCE) {
       const groups = asked.slice(from, from + GROUPS_AT_ONCE);
       const simple = (any: Atom[]): boolean => rows === ALL && any.length === 1 && any[0]!.is === "term" && !state.marked(i);
-      part.look(groups.flatMap(termsIn));
-      const own = part.terms(groups.flatMap((any) => (simple(any) ? [] : termsIn(any))));
+      part.terms.look(groups.flatMap(termsIn));
+      const own = part.terms.rowsOf(groups.flatMap((any) => (simple(any) ? [] : termsIn(any))));
       groups.forEach((any, at) => {
         if (any.length === 0) return;
         const [one] = any;
-        if (simple(any) && one!.is === "term") counts[from + at]! += part.termCount(one!.term);
+        if (simple(any) && one!.is === "term") counts[from + at]! += part.terms.count(one!.term);
         else counts[from + at]! += overlap(rows, count, union(any.map((a) => rowsOf({ state, i, own, places }, a)), part.n), part.n);
       });
     }
@@ -296,7 +296,7 @@ export function valuesOf(state: IndexState, matches: Matches, field: ListedField
   for (; share < SHARES && (share === from || Date.now() < until); share++) {
     const [lo, hi] = [base + (share * LISTED_SPAN) / SHARES, base + ((share + 1) * LISTED_SPAN) / SHARES];
     const found = new Map<Term, number>();
-    for (const { part, has, count } of wanted) part.countTerms(lo, hi, has, count, (term, n) => found.set(term, (found.get(term) ?? 0) + n));
+    for (const { part, has, count } of wanted) part.terms.countWithin(lo, hi, has, count, (term, n) => found.set(term, (found.get(term) ?? 0) + n));
     if (found.size === 0) continue;
     // A name is kept in one or a few of the parts.
     for (const part of state.parts) {

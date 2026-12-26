@@ -186,6 +186,9 @@ export class FileWriter {
   }
 }
 
+/** What lies at most this many bytes apart is read at once: a read costs as much as 20 KB more of one. */
+export const NEAR = 16_384;
+
 export class FileReader {
   private readonly host: Host;
   private readonly file: FileRef;

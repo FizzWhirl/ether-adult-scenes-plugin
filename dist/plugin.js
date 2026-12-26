@@ -3403,7 +3403,7 @@
     const bytes = file.read(offset + from * width, (to - from) * width);
     return { raw: new RAW[width](bytes.buffer, 0, to - from), base: base2, unit };
   }
-  var CHUNK, MARK_BYTES, MOST, guest, decoder, textOf, BlobGone, NOT_THERE, Unnamed, B64, tables, FileWriter, FileReader, RAW, jsonBytes;
+  var CHUNK, MARK_BYTES, MOST, guest, decoder, textOf, BlobGone, NOT_THERE, Unnamed, B64, tables, FileWriter, NEAR, FileReader, RAW, jsonBytes;
   var init_bytes2 = __esm({
     "src/index/bytes.ts"() {
       "use strict";
@@ -3498,6 +3498,7 @@
           await this.made(ref);
         }
       };
+      NEAR = 16384;
       FileReader = class {
         constructor(host, file) {
           this.host = host;
@@ -4171,8 +4172,8 @@
         return among(atom.words.map((w) => state.word(i, w).anywhere), [], n2);
       case "ids": {
         const rows2 = Uint16Array.from(places(atom.ids).get(i) ?? []);
-        const not = part.term(OWN_STASH_ID_NOT);
-        return not === NONE ? rows2 : union([among([rows2], [not], n2), ...part.terms(atom.ids.map((id) => termOf("stashId", id))).values()], n2);
+        const not = part.terms.rows(OWN_STASH_ID_NOT);
+        return not === NONE ? rows2 : union([among([rows2], [not], n2), ...part.terms.rowsOf(atom.ids.map((id) => termOf("stashId", id))).values()], n2);
       }
       case "not":
         return among([], atom.any.map((a) => rowsOf(asked2, a)), n2);
@@ -4180,11 +4181,11 @@
   }
   function setsOf(state, i, plan, places) {
     const part = state.parts[i];
-    if (plan.all.some((any) => any.length === 1 && any[0].is === "ids" && part.term(OWN_STASH_ID_NOT) === NONE && !places(any[0].ids).has(i))) return null;
+    if (plan.all.some((any) => any.length === 1 && any[0].is === "ids" && part.terms.rows(OWN_STASH_ID_NOT) === NONE && !places(any[0].ids).has(i))) return null;
     const terms = termsIn([...plan.all.flat(), ...plan.none]);
-    part.look(terms);
+    part.terms.look(terms);
     if (plan.all.some((any) => any.every((a) => a.is === "term" && !state.hasTerm(i, a.term)))) return null;
-    const asked2 = { state, i, places, own: part.terms(terms) };
+    const asked2 = { state, i, places, own: part.terms.rowsOf(terms) };
     const all = [];
     for (const any of plan.all) {
       const one2 = union(any.map((a) => rowsOf(asked2, a)), part.n);
@@ -4251,12 +4252,12 @@
       for (let from = 0; from < asked2.length; from += GROUPS_AT_ONCE) {
         const groups2 = asked2.slice(from, from + GROUPS_AT_ONCE);
         const simple = (any) => rows2 === ALL && any.length === 1 && any[0].is === "term" && !state.marked(i);
-        part.look(groups2.flatMap(termsIn));
-        const own = part.terms(groups2.flatMap((any) => simple(any) ? [] : termsIn(any)));
+        part.terms.look(groups2.flatMap(termsIn));
+        const own = part.terms.rowsOf(groups2.flatMap((any) => simple(any) ? [] : termsIn(any)));
         groups2.forEach((any, at) => {
           if (any.length === 0) return;
           const [one2] = any;
-          if (simple(any) && one2.is === "term") counts[from + at] += part.termCount(one2.term);
+          if (simple(any) && one2.is === "term") counts[from + at] += part.terms.count(one2.term);
           else counts[from + at] += overlap(rows2, count3, union(any.map((a) => rowsOf({ state, i, own, places }, a)), part.n), part.n);
         });
       }
@@ -4272,7 +4273,7 @@
     for (; share < SHARES && (share === from || Date.now() < until2); share++) {
       const [lo, hi] = [base2 + share * LISTED_SPAN / SHARES, base2 + (share + 1) * LISTED_SPAN / SHARES];
       const found2 = /* @__PURE__ */ new Map();
-      for (const { part, has, count: count3 } of wanted3) part.countTerms(lo, hi, has, count3, (term, n2) => found2.set(term, (found2.get(term) ?? 0) + n2));
+      for (const { part, has, count: count3 } of wanted3) part.terms.countWithin(lo, hi, has, count3, (term, n2) => found2.set(term, (found2.get(term) ?? 0) + n2));
       if (found2.size === 0) continue;
       for (const part of state.parts) {
         const { terms, names: names4 } = part.names(field, lo, hi);
@@ -4326,635 +4327,11 @@
     }
   });
 
-  // src/index/ids.ts
-  function shapeOf(id) {
-    if (id.startsWith("tpdb-")) return UUID2.test(id.slice(5)) ? 2 : ODD;
-    if (id.startsWith("local-")) return LOCAL2.test(id.slice(6)) ? 1 : ODD;
-    return UUID2.test(id) ? 0 : ODD;
-  }
-  function idKey(id) {
-    const start = id >= "tpdb-" ? 2 : id >= "local-" ? 1 : 0;
-    const lead = STARTS[start];
-    if (!id.startsWith(lead)) return start * SPAN + SPAN - 1;
-    const first = id.slice(lead.length, lead.length + 8);
-    if (/^[0-9a-f]{8}$/.test(first)) return start * SPAN + parseInt(first, 16);
-    let digits = "";
-    for (const c of first) {
-      if (!/[0-9a-f]/.test(c)) {
-        if (c > "f") digits += "ffffffff";
-        else if (c > "9") digits += "9ffffffff";
-        break;
-      }
-      digits += c;
-    }
-    return start * SPAN + parseInt(digits.slice(0, 8).padEnd(8, "0"), 16);
-  }
-  function idOfBytes(shape, high, low, at) {
-    const first = (high >>> 0).toString(16).padStart(8, "0");
-    let s = "";
-    for (let i = 0; i < 12; i++) s += HEX[low[at + i]];
-    if (shape === 1) return `local-${first}${s}`;
-    return `${STARTS[shape]}${first}-${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8, 12)}-${s.slice(12)}`;
-  }
-  var UUID2, LOCAL2, STARTS, ODD, digitsOf, SPAN, HEX;
-  var init_ids = __esm({
-    "src/index/ids.ts"() {
+  // src/index/part-format.ts
+  var PART_ROWS, TERM_STEP, WORD_BLOCK, TITLE_BLOCK, NAME_BLOCK, ID_BYTES, TERM_WORDS, COUNT_BITS, LONG, BITMAP, EVERY, noChanges, countChanges, TWIN_SIDES, yearOf;
+  var init_part_format = __esm({
+    "src/index/part-format.ts"() {
       "use strict";
-      UUID2 = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-      LOCAL2 = /^[0-9a-f]{32}$/;
-      STARTS = ["", "local-", "tpdb-"];
-      ODD = 3;
-      digitsOf = (id, shape) => shape === 1 ? id.slice(6) : id.slice(STARTS[shape].length).replace(/-/g, "");
-      SPAN = 2 ** 32;
-      HEX = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
-    }
-  });
-
-  // src/index/letters.ts
-  function lettersOf(text3, from) {
-    const { length } = text3;
-    let count3 = 0;
-    let c = text3.charCodeAt(from);
-    for (let i = from; i < length; ) {
-      if (c > 127 || count3 > 4e3) {
-        const rest = utf8Encode(text3.slice(i));
-        const all = new Uint8Array(count3 + 1 + rest.length);
-        all.set(letters.subarray(0, count3));
-        all[count3] = PLAIN;
-        all.set(rest, count3 + 1);
-        return all;
-      }
-      const second = text3.charCodeAt(i + 1);
-      const pieces = second < 128 ? STARTING[c * 128 + second] : void 0;
-      let code = c;
-      let size = 1;
-      if (pieces) {
-        for (const [piece, own] of pieces) {
-          if (piece.length > 2 && !text3.startsWith(piece, i)) continue;
-          code = own;
-          size = piece.length;
-          break;
-        }
-      }
-      letters[count3++] = code;
-      i += size;
-      c = size === 1 ? second : text3.charCodeAt(i);
-    }
-    return letters.subarray(0, count3);
-  }
-  function textsOf(data) {
-    const from = new Texts(data);
-    const out = [];
-    while (!from.done) out.push(from.read());
-    return out;
-  }
-  var PIECES, FIRST_PIECE, PLAIN, SAYS, STARTING, Bytes, letters, Texts;
-  var init_letters = __esm({
-    "src/index/letters.ts"() {
-      "use strict";
-      init_bytes();
-      init_bytes2();
-      PIECES = " a| and| b| c| d| f| g| h| in | l| m|ver| o| p| r| s| t| the| w|a |ab|ac|al|an|and |ar|as|at|be|bi|bl|ch|all|ck|co|d |de|di|e |ea|ed|ee|el|en|er|es|et|you|fo|fu|g |ge|gh|her |ho|ers|ent|ic|ie|il|in|ing|ing |ion|ir|is|ist|it|ith |jo|k |ke|ki|l |la|le|li|ll|lo|m |ma|me|my |n |na|ne|ng|o |oc|of|om|on|oo|or|ot|ou|r |ra|re|er |ri|ro|ed |s |sa|se|sh|ss|st|ay|t |ta|te|th|the |ti|to|ts|uc|un|ur|us|ut|ve|out|with|y ".split("|");
-      FIRST_PIECE = 128;
-      PLAIN = 255;
-      SAYS = Array.from({ length: PLAIN }, (_, i) => i < FIRST_PIECE ? String.fromCharCode(i) : PIECES[i - FIRST_PIECE] ?? "");
-      STARTING = new Array(128 * 128);
-      PIECES.map((p, i) => [p, FIRST_PIECE + i]).sort((a, b) => b[0].length - a[0].length).forEach((p) => {
-        const start = p[0].charCodeAt(0) * 128 + p[0].charCodeAt(1);
-        STARTING[start] = [...STARTING[start] ?? [], p];
-      });
-      Bytes = class {
-        constructor() {
-          this.data = new Uint8Array(1024);
-          this.size = 0;
-        }
-        room(more) {
-          if (this.size + more <= this.data.length) return;
-          const larger = new Uint8Array(Math.max(this.size + more, this.data.length * 2));
-          larger.set(this.data.subarray(0, this.size));
-          this.data = larger;
-        }
-        add(more) {
-          this.room(more.length);
-          this.data.set(more, this.size);
-          this.size += more.length;
-        }
-        number(v) {
-          this.room(5);
-          let left = v;
-          while (left > 127) {
-            this.data[this.size++] = left & 127 | 128;
-            left >>>= 7;
-          }
-          this.data[this.size++] = left;
-        }
-        /** The part of `text` the one before it does not start with, and how much it does. */
-        text(text3, before) {
-          let same3 = 0;
-          const most = Math.min(text3.length, before.length);
-          while (same3 < most && text3.charCodeAt(same3) === before.charCodeAt(same3)) same3++;
-          if (same3 > 0 && (text3.charCodeAt(same3 - 1) & 64512) === 55296) same3--;
-          this.number(same3);
-          const own = lettersOf(text3, same3);
-          this.number(own.length);
-          this.add(own);
-        }
-      };
-      letters = new Uint8Array(4096);
-      Texts = class {
-        constructor(data) {
-          this.at = 0;
-          this.text = "";
-          this.data = data;
-        }
-        get done() {
-          return this.at >= this.data.length;
-        }
-        number() {
-          let v = 0;
-          for (let shift = 0; ; shift += 7) {
-            const b = this.data[this.at++];
-            v |= (b & 127) << shift;
-            if (b < 128) return v;
-          }
-        }
-        read() {
-          const same3 = this.number();
-          const len = this.number();
-          const { data } = this;
-          const end = this.at + len;
-          let rest = "";
-          for (let i = this.at; i < end; i++) {
-            const c = data[i];
-            if (c === PLAIN) {
-              rest += textOf(data.slice(i + 1, end));
-              break;
-            }
-            rest += SAYS[c];
-          }
-          this.at = end;
-          return this.text = same3 === 0 ? rest : this.text.slice(0, same3) + rest;
-        }
-      };
-    }
-  });
-
-  // src/index/sort-title.ts
-  function sortTitle(title) {
-    const plain2 = PLAIN2.test(title);
-    const lower5 = (plain2 ? title : title.replace(/\p{Cf}/gu, "")).trim().toLowerCase();
-    const unled = (s) => s.replace(plain2 ? /^[^a-z0-9]+/ : /^[^\p{L}\p{N}]+/u, "");
-    let key = unled(lower5) || lower5;
-    if (ARTICLE.test(key)) {
-      const rest = key.replace(/^\S+\s/, "").trim();
-      if (rest !== "") key = unled(rest) || rest;
-    }
-    return padded(plain2 ? key.trim() : folded(key.replace(/\p{Cf}/gu, "").trim().toLowerCase()));
-  }
-  function folded(s) {
-    let out = "";
-    let latin = false;
-    for (const ch of s) {
-      if (latin && /\p{M}/u.test(ch)) continue;
-      const fold2 = FOLDS[ch];
-      latin = fold2 !== void 0 || /\p{Script=Latin}/u.test(ch);
-      out += fold2 ?? (latin ? ch.normalize("NFD").replace(/\p{M}/gu, "") : ch);
-    }
-    return out;
-  }
-  function titleNumber(key) {
-    let number = 0;
-    let at = 0;
-    for (; at < 9; at++) {
-      const c = key.charCodeAt(at);
-      if (c !== c) break;
-      if (c === 32) number = number * 41 + 2;
-      else if (c >= 48 && c <= 57) number = number * 41 + c - 44;
-      else if (c >= LETTER_A && c <= LETTER_Z) number = number * 41 + c - 83;
-      else {
-        number = number * 41 + (c < 32 ? 1 : c < 48 ? 3 : c < LETTER_A ? 13.5 : 40);
-        at++;
-        break;
-      }
-    }
-    return number * 41 ** (9 - at);
-  }
-  var PLAIN2, ARTICLE, FOLDS, padded, LETTER_A, LETTER_Z;
-  var init_sort_title = __esm({
-    "src/index/sort-title.ts"() {
-      "use strict";
-      PLAIN2 = /^[\x20-\x7e]*$/;
-      ARTICLE = /^(?:the|an|a)\s/;
-      FOLDS = { \u00E6: "ae", \u0153: "oe", \u00DF: "ss", \u00F8: "o", \u0142: "l", \u0111: "d", \u00F0: "d", \u00FE: "th", \u0131: "i" };
-      padded = (s) => /\d/.test(s) ? s.replace(/\d+/g, (run) => (run.replace(/^0+/, "") || "0").padStart(10, "0")) : s;
-      [LETTER_A, LETTER_Z] = [97, 122];
-    }
-  });
-
-  // src/index/part-write.ts
-  function sortedBy(values, byId) {
-    const n2 = byId.length;
-    const keys = new Float64Array(n2);
-    let count3 = 0;
-    let whole3 = true;
-    for (let place = 0; place < n2; place++) {
-      const v = values[byId[place]];
-      if (v !== v) continue;
-      if (whole3 && !Number.isSafeInteger(v * 65536)) whole3 = false;
-      keys[count3++] = v * 65536 + place;
-    }
-    const out = new Uint16Array(count3);
-    if (!whole3) {
-      const rows2 = [...byId].filter((r) => !Number.isNaN(values[r]));
-      out.set(rows2.sort((a, b) => values[a] - values[b]));
-      return out;
-    }
-    const own = keys.subarray(0, count3).sort();
-    for (let i = 0; i < count3; i++) {
-      const k = own[i];
-      out[i] = byId[k - Math.floor(k / 65536) * 65536];
-    }
-    return out;
-  }
-  function sortedById(keys, idAt) {
-    const n2 = keys.length;
-    const sort = new Float64Array(n2);
-    for (let r = 0; r < n2; r++) sort[r] = keys[r] * 65536 + r;
-    sort.sort();
-    const out = new Uint16Array(n2);
-    for (let i = 0; i < n2; i++) out[i] = sort[i] % 65536;
-    for (let i = 1, from = 0; i <= n2; i++) {
-      if (i < n2 && keys[out[i]] === keys[out[from]]) continue;
-      if (i - from > 1) out.set([...out.subarray(from, i)].map((r) => [idAt(r), r]).sort((a, b) => a[0] < b[0] ? -1 : 1).map(([, r]) => r), from);
-      from = i;
-    }
-    return out;
-  }
-  async function writeNumber(file, field, values, byId) {
-    const n2 = byId.length;
-    const order2 = sortedBy(values, byId);
-    const count3 = order2.length;
-    if (count3 === 0) return null;
-    const byRow2 = isDense(count3, n2 * 2);
-    let column;
-    if (byRow2) column = await writeColumn(file, values, n2, count3 < n2);
-    else {
-      const own = new Float64Array(count3);
-      for (let i = 0; i < count3; i++) own[i] = values[order2[i]];
-      column = await writeColumn(file, own, count3, true);
-    }
-    const at = await file.align();
-    await file.write(order2);
-    const steps2 = { at: [], every: true };
-    if (UNASKED.has(field) || n2 < FEW_ROWS && field !== "words") return { count: count3, column, byRow: byRow2, order: at, steps: { at: [], every: false } };
-    let last = NaN;
-    for (let i = 0; i < count3; i++) {
-      const v = values[order2[i]];
-      if (v === last) continue;
-      last = v;
-      steps2.at.push([v, i, 0]);
-    }
-    if (field === "words") return { count: count3, column, byRow: byRow2, order: at, steps: steps2 };
-    if (steps2.at.length > FEW_NUMBERS) {
-      const all = steps2.at;
-      steps2.every = false;
-      steps2.at = [];
-      let next2 = -Infinity;
-      for (const [v, before] of all) {
-        if (v < next2 || steps2.at.length >= FEW_NUMBERS) continue;
-        const step2 = Math.floor(v / LENGTH_STEP) * LENGTH_STEP;
-        steps2.at.push([v % LENGTH_STEP === 0 || steps2.at.length === 0 ? v : step2, before, 0]);
-        next2 = step2 + LENGTH_STEP;
-      }
-    }
-    if (!isDense(count3, n2)) return { count: count3, column, byRow: byRow2, order: at, steps: steps2 };
-    const bits = new Uint32Array(wordsFor(n2));
-    let set = count3;
-    let kept7 = count3;
-    for (let s = steps2.at.length - 1; s >= 0; s--) {
-      const step2 = steps2.at[s];
-      const before = step2[1];
-      if (kept7 - before < n2 / 20 && s > 0) continue;
-      if (s === 0 && count3 === n2) break;
-      for (; set > before; ) {
-        const r = order2[--set];
-        bits[r >>> 5] |= 1 << (r & 31);
-      }
-      kept7 = before;
-      step2[2] = await file.align();
-      await file.write(bits);
-    }
-    return { count: count3, column, byRow: byRow2, order: at, steps: steps2 };
-  }
-  async function writePart(host, c, changes, made) {
-    const file = new FileWriter(host, made);
-    const head = await writeRows(file, c);
-    await writeChanges(changes, head, putter(file));
-    if (file.size < SHORT) return writeHead(file, head);
-    const { blobs, size } = await file.end();
-    Object.assign(head, { blobs, size });
-    return writeHead(new FileWriter(host, made), head);
-  }
-  async function writeBody(host, c, made) {
-    const file = new FileWriter(host, made);
-    const rows2 = await writeRows(file, c);
-    const short = file.size < SHORT_IN_TURN ? file.unstored.slice() : null;
-    if (!short) Object.assign(rows2, await file.end());
-    return {
-      end: async (changes, madeLast) => {
-        const own = new FileWriter(host, madeLast);
-        if (short) await own.write(short);
-        const head = { ...rows2, apart: true };
-        await writeChanges(changes, head, putter(own));
-        return writeHead(own, head);
-      }
-    };
-  }
-  async function writeHead(file, head) {
-    const at = await file.align();
-    if (head.blobs.length === 0) head.size = at;
-    const json2 = jsonBytes(head);
-    await file.write(json2);
-    const { blobs: [blob], size } = await file.end();
-    return { head: [blob, at, json2.length], bytes: size + (head.blobs.length === 0 ? 0 : head.size) };
-  }
-  async function writeRows(file, c) {
-    const { n: n2 } = c;
-    const put2 = putter(file);
-    const released = await writeColumn(file, c.released);
-    let dated = n2;
-    while (dated > 0 && c.released[dated - 1] === 0) dated--;
-    const high = new Uint32Array(n2);
-    for (let r = 0; r < n2; r++) high[r] = c.keys[r] % SPAN;
-    const zones = [0, 0, 0, n2];
-    for (let i = 0; i < n2; i++) {
-      const r = c.byId[i];
-      const zone = Math.floor(c.keys[r] / SPAN);
-      if (zone === 0) zones[1] = i + 1;
-      if (zone <= 1) zones[2] = i + 1;
-    }
-    const head = {
-      v: 1,
-      source: c.source,
-      n: n2,
-      blobs: [],
-      size: 0,
-      zones,
-      shapes: await writeColumn(file, c.shapes),
-      odd: [...c.odd].filter(([r]) => c.shapes[r] === ODD),
-      high: await put2(high),
-      low: await put2(c.low),
-      byId: await put2(c.byId),
-      released,
-      dated,
-      signs: await put2(c.signs),
-      words: await writeNumber(file, "words", Float64Array.from(c.words), c.byId) ?? { count: 0, column: [0, 0, 0, 0, 1], byRow: true, order: 0, steps: { at: [], every: true } },
-      marks: await writeColumn(file, c.marks),
-      markSets: c.markSets,
-      numbers: {},
-      follows: [],
-      titles: { order: await put2(c.byTitle), place: 0, keys: 0, starts: 0, numbers: 0, blocks: 0 },
-      terms: { count: 0, list: 0, steps: 0, rows: 0 },
-      vocabulary: { blocks: 0, firsts: 0, firstsSize: 0, starts: 0, data: 0 },
-      twins: { stashdb: { count: 0, hashes: 0, rows: 0 }, theporndb: { count: 0, hashes: 0, rows: 0 } },
-      names: {},
-      gone: [],
-      goneRows: 0,
-      marked: [],
-      markedRows: 0,
-      markedAt: 0,
-      markedSet: 0,
-      changedSets: []
-    };
-    await writeNumbers(file, c, head);
-    await writeTitles(c, head, put2);
-    await writeTerms(file, c, head, put2);
-    await writeTwins(c, head, put2);
-    await writeNames(c, head, put2);
-    return head;
-  }
-  async function writeTwins(c, head, put2) {
-    for (const side of TWIN_SIDES) {
-      const { hashes, rows: rows2 } = c.twins[side];
-      head.twins[side] = { count: rows2.length, hashes: await put2(hashes), rows: await put2(rows2) };
-    }
-  }
-  async function writeNames(c, head, put2) {
-    for (const [field, { terms, names: names4 }] of c.names) {
-      if (names4.length === 0) continue;
-      const data = new Bytes();
-      const starts = [];
-      const ids = field === "performerIds" && names4.every((id) => shapeOf(id) !== ODD);
-      for (let i = 0; i < names4.length; i += NAME_BLOCK) {
-        starts.push(data.size);
-        const own = names4.slice(i, i + NAME_BLOCK);
-        if (ids) own.forEach((id) => data.add(idBytes(id)));
-        else data.add(jsonBytes(own));
-      }
-      starts.push(data.size);
-      head.names[field] = { count: names4.length, terms: await put2(terms), starts: await put2(Uint32Array.from(starts)), data: await put2(data.data.subarray(0, data.size)), ids };
-    }
-  }
-  function idBytes(id) {
-    const shape = shapeOf(id);
-    const digits = digitsOf(id, shape);
-    return Uint8Array.from({ length: ID_BYTES }, (_, i) => i === 0 ? shape : parseInt(digits.slice(i * 2 - 2, i * 2), 16));
-  }
-  async function writeNumbers(file, c, head) {
-    const { n: n2, numbers: numbers2 } = c;
-    const length = numbers2.get("duration");
-    const follow = {
-      lengthMinutes: (r) => length ? Math.floor(length[r] / 60) : NaN,
-      index: (r) => length ? length[r] || 0 : 0,
-      year: (r) => yearOf(c.released[r])
-    };
-    for (const [field, values] of numbers2) {
-      const of = follow[field];
-      if (of && same(values, of, n2)) {
-        head.follows.push(field);
-        continue;
-      }
-      const at = await writeNumber(file, field, values, c.byId);
-      if (at) head.numbers[field] = at;
-    }
-  }
-  async function writeTitles(c, head, put2) {
-    const place = new Uint16Array(c.n);
-    const starts = [];
-    const numbers2 = [];
-    const keys = new Bytes();
-    let before = "";
-    for (let i = 0; i < c.n; i++) {
-      place[c.byTitle[i]] = i;
-      const key = c.titleAt(i);
-      if (i % TITLE_BLOCK === 0) {
-        starts.push(keys.size);
-        numbers2.push(titleNumber(key));
-        before = "";
-      }
-      keys.text(key, before);
-      before = key;
-    }
-    starts.push(keys.size);
-    head.titles = { order: head.titles.order, place: await put2(place), keys: await put2(keys.data.subarray(0, keys.size)), starts: await put2(Uint32Array.from(starts)), numbers: await put2(Float64Array.from(numbers2)), blocks: numbers2.length };
-  }
-  async function writeTerms(file, c, head, put2) {
-    const { n: n2 } = c;
-    const rowsAt = await file.align();
-    const lists = new RowLists(file, n2);
-    let list = new Uint32Array(1024 * TERM_WORDS);
-    let count3 = 0;
-    const steps2 = [];
-    const add3 = async ({ term, rows: rows2 }) => {
-      const many = rows2.length;
-      if (many === 0) return;
-      let code = many;
-      let at = 0;
-      if (many === n2) code = EVERY;
-      else if (many === 1) at = rows2[0];
-      else if (many === 2) at = rows2[0] + rows2[1] * 65536;
-      else if (isDense(many, n2)) {
-        code = BITMAP;
-        at = await lists.bitmap(rows2, true);
-      } else if (many >= LONG) {
-        code = LONG;
-        at = await lists.list(rows2, true);
-      } else at = await lists.shared(rows2);
-      const o = count3 * TERM_WORDS;
-      if (o === list.length) {
-        const larger = new Uint32Array(list.length * 2);
-        larger.set(list);
-        list = larger;
-      }
-      const high = Math.floor(term / HIGH);
-      if (count3 % TERM_STEP === 0) steps2.push(high);
-      list[o] = high;
-      list[o + 1] = (term - high * HIGH) * COUNT_BITS + code;
-      list[o + 2] = at;
-      count3++;
-    };
-    const tagRows = /* @__PURE__ */ new Map();
-    const isTag = (term) => term >= TAG_TERMS && term < TAG_TERMS + LISTED_SPAN;
-    const marks = markRows(c);
-    let m = 0;
-    for (let next2 = c.nextTerm(); next2; next2 = c.nextTerm()) {
-      while (m < marks.length && marks[m].term < next2.term) await add3(marks[m++]);
-      await add3(next2);
-      if (c.tags && isTag(next2.term)) tagRows.set(next2.term, next2.rows.slice());
-    }
-    while (m < marks.length) await add3(marks[m++]);
-    const data = new Bytes();
-    const starts = [];
-    const firsts = [];
-    let before = "";
-    let words6 = 0;
-    const nextWord = withTagged(c);
-    for (let next2 = nextWord(); next2; next2 = nextWord()) {
-      const tags = c.tags?.of(next2.word) ?? [];
-      const full2 = next2.full || n2 >= FEW_ROWS && tags.length > FEW_TAGS;
-      let elsewhere = next2.elsewhere;
-      if (full2) {
-        const all = union([elsewhere, ...tags.map((t) => tagRows.get(t) ?? NONE)], n2);
-        elsewhere = listed(all, countRows(all, n2), n2);
-      }
-      if (next2.inTitle.length + elsewhere.length === 0) continue;
-      if (words6 % WORD_BLOCK === 0) {
-        starts.push(data.size, lists.at);
-        firsts.push(next2.word);
-        before = "";
-      }
-      words6++;
-      data.text(next2.word, before);
-      before = next2.word;
-      data.number(next2.inTitle.length);
-      data.number(elsewhere.length * 2 + (full2 ? 1 : 0));
-      for (const rows2 of [next2.inTitle, elsewhere]) {
-        if (rows2.length <= 2) {
-          data.room(4);
-          for (let i = 0; i < rows2.length; i++) {
-            data.data[data.size++] = rows2[i] & 255;
-            data.data[data.size++] = rows2[i] >>> 8;
-          }
-        } else if (isDense(rows2.length, n2)) await lists.bitmap(rows2);
-        else await lists.list(rows2);
-      }
-    }
-    starts.push(data.size, lists.at);
-    await lists.flush();
-    head.terms = { count: count3, rows: rowsAt, list: await put2(list.subarray(0, count3 * TERM_WORDS)), steps: await put2(Uint32Array.from(steps2)) };
-    const text3 = utf8Encode(firsts.join("\n"));
-    head.vocabulary = { blocks: firsts.length, firsts: await put2(text3), firstsSize: text3.length, starts: await put2(Uint32Array.from(starts)), data: await put2(data.data.subarray(0, data.size)) };
-  }
-  function withTagged(c) {
-    const tagged = c.tags && c.n >= FEW_ROWS ? c.tags.ofMany(FEW_TAGS) : [];
-    if (tagged.length === 0) return c.nextWord;
-    let at = 0;
-    let own;
-    return () => {
-      if (own === void 0) own = c.nextWord();
-      if (at < tagged.length && (!own || tagged[at] < own.word)) return { word: tagged[at++], inTitle: NONE, elsewhere: NONE, full: false };
-      if (own && tagged[at] === own.word) at++;
-      const given2 = own;
-      if (given2) own = void 0;
-      return given2;
-    };
-  }
-  function markRows(c) {
-    const rows2 = /* @__PURE__ */ new Map();
-    if (c.markSets.length > 1) {
-      for (let r = 0; r < c.n; r++) {
-        for (const term of c.markSets[c.marks[r]]) {
-          const have = rows2.get(term);
-          if (have) have.push(r);
-          else rows2.set(term, [r]);
-        }
-      }
-    }
-    return [...rows2].sort((a, b) => a[0] - b[0]).map(([term, list]) => ({ term, rows: Uint16Array.from(list) }));
-  }
-  async function writeChanges(changes, head, put2) {
-    const gone = [...changes.gone].filter(([, rows2]) => rows2.length > 0);
-    if (gone.length > 0) {
-      head.gone = gone.map(([part, rows2]) => [part, rows2.length]);
-      const all = new Uint16Array(gone.reduce((n2, [, rows2]) => n2 + rows2.length, 0));
-      let at = 0;
-      for (const [, rows2] of gone) {
-        all.set(rows2, at);
-        at += rows2.length;
-      }
-      head.goneRows = await put2(all);
-    }
-    const marked2 = [...changes.marked].filter(([, rows2]) => rows2.length > 0);
-    if (marked2.length > 0) {
-      const all = marked2.flatMap(([, rows2]) => rows2);
-      const sets = /* @__PURE__ */ new Map();
-      head.changedSets = [];
-      const set = all.map(({ marks }) => {
-        const key = marks.join();
-        if (!sets.has(key)) {
-          sets.set(key, sets.size);
-          head.changedSets.push(marks);
-        }
-        return sets.get(key);
-      });
-      head.marked = marked2.map(([part, rows2]) => [part, rows2.length]);
-      head.markedRows = await put2(Uint16Array.from(all, (m) => m.row));
-      head.markedAt = await put2(Uint32Array.from(all, (m) => m.at));
-      head.markedSet = await put2(Uint16Array.from(set));
-    }
-  }
-  var PART_ROWS, TERM_STEP, WORD_BLOCK, TITLE_BLOCK, NAME_BLOCK, ID_BYTES, TERM_WORDS, COUNT_BITS, LONG, BITMAP, EVERY, noChanges, countChanges, TWIN_SIDES, RowLists, LENGTH_STEP, FEW_TAGS, TAG_TERMS, FEW_NUMBERS, FEW_ROWS, UNASKED, same, yearOf, putter, SHORT, SHORT_IN_TURN;
-  var init_part_write = __esm({
-    "src/index/part-write.ts"() {
-      "use strict";
-      init_bytes2();
-      init_ids();
-      init_letters();
-      init_rows();
-      init_sort_title();
-      init_terms();
-      init_row();
-      init_bytes();
       PART_ROWS = 65536;
       TERM_STEP = 128;
       WORD_BLOCK = 32;
@@ -4969,95 +4346,7 @@
       noChanges = () => ({ gone: /* @__PURE__ */ new Map(), marked: /* @__PURE__ */ new Map() });
       countChanges = (c) => [...c.gone.values(), ...c.marked.values()].reduce((n2, rows2) => n2 + rows2.length, 0);
       TWIN_SIDES = ["stashdb", "theporndb"];
-      RowLists = class {
-        constructor(file, n2) {
-          this.buffer = new Uint16Array(32768);
-          this.used = 0;
-          this.done = 0;
-          this.known = /* @__PURE__ */ new Map();
-          this.file = file;
-          this.n = n2;
-        }
-        get at() {
-          return this.done + this.used;
-        }
-        async room(more) {
-          if (this.used + more <= this.buffer.length) return;
-          await this.flush();
-          if (more > this.buffer.length) this.buffer = new Uint16Array(more);
-        }
-        async flush() {
-          await this.file.write(this.buffer.subarray(0, this.used));
-          this.done += this.used;
-          this.used = 0;
-        }
-        /** Room for a list this long is a place whose bytes any typed array can start at. */
-        even() {
-          if (this.at % 2 === 1) this.buffer[this.used++] = 0;
-        }
-        async list(rows2, counted3 = false) {
-          await this.room(rows2.length + 3);
-          if (counted3) {
-            this.even();
-            this.buffer[this.used++] = rows2.length & 65535;
-            this.buffer[this.used++] = rows2.length >>> 16;
-          }
-          const at = this.at;
-          this.buffer.set(rows2, this.used);
-          this.used += rows2.length;
-          return at;
-        }
-        /** `list`, or the place of the same one before: a Performer's rows are those of its name and of its id. */
-        async shared(rows2) {
-          let a = rows2.length;
-          let b = 2654435761;
-          for (let i = 0; i < rows2.length; i++) {
-            a = Math.imul(a ^ rows2[i], 16777619);
-            b = Math.imul(b + rows2[i], 1540483477) ^ b >>> 15;
-          }
-          const key = (a >>> 0) * 2 ** 21 + (b >>> 11);
-          let at = this.known.get(key);
-          if (at === void 0) this.known.set(key, at = await this.list(rows2));
-          return at;
-        }
-        async bitmap(rows2, counted3 = false) {
-          const size = wordsFor(this.n) * 2;
-          await this.room(size + 3);
-          this.even();
-          if (counted3) {
-            this.buffer[this.used++] = rows2.length & 65535;
-            this.buffer[this.used++] = rows2.length >>> 16;
-          }
-          const at = this.at;
-          const from = this.used;
-          const b = this.buffer;
-          b.fill(0, from, from + size);
-          for (let i = 0; i < rows2.length; i++) {
-            const r = rows2[i];
-            b[from + (r >>> 4)] |= 1 << (r & 15);
-          }
-          this.used += size;
-          return at;
-        }
-      };
-      LENGTH_STEP = 60;
-      FEW_TAGS = 4;
-      TAG_TERMS = LISTED_FIELDS.indexOf("tags") * LISTED_SPAN;
-      FEW_NUMBERS = 130;
-      FEW_ROWS = 4096;
-      UNASKED = /* @__PURE__ */ new Set(["added", "year", "index"]);
-      same = (a, of, n2) => {
-        for (let r = 0; r < n2; r++) if (!Object.is(a ? a[r] : NaN, of(r))) return false;
-        return true;
-      };
       yearOf = (released) => released === 0 ? NaN : new Date(released * 1e3).getUTCFullYear();
-      putter = (file) => async (data) => {
-        const at = await file.align();
-        await file.write(data);
-        return at;
-      };
-      SHORT = 1 << 20;
-      SHORT_IN_TURN = 32 << 10;
     }
   });
 
@@ -5444,7 +4733,7 @@
       "use strict";
       init_browse_match();
       init_field_sort();
-      init_part_write();
+      init_part_format();
       init_rows();
       init_row();
       init_shuffle();
@@ -5487,6 +4776,183 @@
       FAR = 2e3;
       TALLY = 32;
       FEW_FOUND = 2e4;
+    }
+  });
+
+  // src/index/ids.ts
+  function shapeOf(id) {
+    if (id.startsWith("tpdb-")) return UUID2.test(id.slice(5)) ? 2 : ODD;
+    if (id.startsWith("local-")) return LOCAL2.test(id.slice(6)) ? 1 : ODD;
+    return UUID2.test(id) ? 0 : ODD;
+  }
+  function idKey(id) {
+    const start = id >= "tpdb-" ? 2 : id >= "local-" ? 1 : 0;
+    const lead = STARTS[start];
+    if (!id.startsWith(lead)) return start * SPAN + SPAN - 1;
+    const first = id.slice(lead.length, lead.length + 8);
+    if (/^[0-9a-f]{8}$/.test(first)) return start * SPAN + parseInt(first, 16);
+    let digits = "";
+    for (const c of first) {
+      if (!/[0-9a-f]/.test(c)) {
+        if (c > "f") digits += "ffffffff";
+        else if (c > "9") digits += "9ffffffff";
+        break;
+      }
+      digits += c;
+    }
+    return start * SPAN + parseInt(digits.slice(0, 8).padEnd(8, "0"), 16);
+  }
+  function idOfBytes(shape, high, low, at) {
+    const first = (high >>> 0).toString(16).padStart(8, "0");
+    let s = "";
+    for (let i = 0; i < 12; i++) s += HEX[low[at + i]];
+    if (shape === 1) return `local-${first}${s}`;
+    return `${STARTS[shape]}${first}-${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8, 12)}-${s.slice(12)}`;
+  }
+  var UUID2, LOCAL2, STARTS, ODD, digitsOf, SPAN, HEX;
+  var init_ids = __esm({
+    "src/index/ids.ts"() {
+      "use strict";
+      UUID2 = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+      LOCAL2 = /^[0-9a-f]{32}$/;
+      STARTS = ["", "local-", "tpdb-"];
+      ODD = 3;
+      digitsOf = (id, shape) => shape === 1 ? id.slice(6) : id.slice(STARTS[shape].length).replace(/-/g, "");
+      SPAN = 2 ** 32;
+      HEX = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
+    }
+  });
+
+  // src/index/in-order.ts
+  function sortedBy(values, byId) {
+    const n2 = byId.length;
+    const keys = new Float64Array(n2);
+    let count3 = 0;
+    let whole3 = true;
+    for (let place = 0; place < n2; place++) {
+      const v = values[byId[place]];
+      if (v !== v) continue;
+      if (whole3 && !Number.isSafeInteger(v * 65536)) whole3 = false;
+      keys[count3++] = v * 65536 + place;
+    }
+    const out = new Uint16Array(count3);
+    if (!whole3) {
+      const rows2 = [...byId].filter((r) => !Number.isNaN(values[r]));
+      out.set(rows2.sort((a, b) => values[a] - values[b]));
+      return out;
+    }
+    const own = keys.subarray(0, count3).sort();
+    for (let i = 0; i < count3; i++) {
+      const k = own[i];
+      out[i] = byId[k - Math.floor(k / 65536) * 65536];
+    }
+    return out;
+  }
+  function sortedById(keys, idAt) {
+    const n2 = keys.length;
+    const sort = new Float64Array(n2);
+    for (let r = 0; r < n2; r++) sort[r] = keys[r] * 65536 + r;
+    sort.sort();
+    const out = new Uint16Array(n2);
+    for (let i = 0; i < n2; i++) out[i] = sort[i] % 65536;
+    for (let i = 1, from = 0; i <= n2; i++) {
+      if (i < n2 && keys[out[i]] === keys[out[from]]) continue;
+      if (i - from > 1) out.set([...out.subarray(from, i)].map((r) => [idAt(r), r]).sort((a, b) => a[0] < b[0] ? -1 : 1).map(([, r]) => r), from);
+      from = i;
+    }
+    return out;
+  }
+  function firstNot(lo, hi, before) {
+    while (lo < hi) {
+      const mid = lo + hi >>> 1;
+      if (before(mid)) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+  function lowerBoundOfSpread(list, want) {
+    const end = list.length;
+    if (end === 0) return 0;
+    let [a, b] = [0, end];
+    let at = Math.min(end - 1, Math.floor(end * want / SPAN));
+    for (let step2 = 8; ; step2 *= 4) {
+      if (list[at] < want) {
+        a = at + 1;
+        if (b < end || a === end) break;
+        at = Math.min(end - 1, at + step2);
+      } else {
+        b = at;
+        if (a > 0 || b === 0) break;
+        at = Math.max(0, at - step2);
+      }
+    }
+    return lowerBound(list, want, a, b);
+  }
+  function lowerBound(list, v, from = 0, to = list.length) {
+    let [lo, hi] = [from, to];
+    while (lo < hi) {
+      const mid = lo + hi >>> 1;
+      if (list[mid] < v) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+  var init_in_order = __esm({
+    "src/index/in-order.ts"() {
+      "use strict";
+      init_ids();
+    }
+  });
+
+  // src/index/sort-title.ts
+  function sortTitle(title) {
+    const plain2 = PLAIN.test(title);
+    const lower5 = (plain2 ? title : title.replace(/\p{Cf}/gu, "")).trim().toLowerCase();
+    const unled = (s) => s.replace(plain2 ? /^[^a-z0-9]+/ : /^[^\p{L}\p{N}]+/u, "");
+    let key = unled(lower5) || lower5;
+    if (ARTICLE.test(key)) {
+      const rest = key.replace(/^\S+\s/, "").trim();
+      if (rest !== "") key = unled(rest) || rest;
+    }
+    return padded(plain2 ? key.trim() : folded(key.replace(/\p{Cf}/gu, "").trim().toLowerCase()));
+  }
+  function folded(s) {
+    let out = "";
+    let latin = false;
+    for (const ch of s) {
+      if (latin && /\p{M}/u.test(ch)) continue;
+      const fold2 = FOLDS[ch];
+      latin = fold2 !== void 0 || /\p{Script=Latin}/u.test(ch);
+      out += fold2 ?? (latin ? ch.normalize("NFD").replace(/\p{M}/gu, "") : ch);
+    }
+    return out;
+  }
+  function titleNumber(key) {
+    let number = 0;
+    let at = 0;
+    for (; at < 9; at++) {
+      const c = key.charCodeAt(at);
+      if (c !== c) break;
+      if (c === 32) number = number * 41 + 2;
+      else if (c >= 48 && c <= 57) number = number * 41 + c - 44;
+      else if (c >= LETTER_A && c <= LETTER_Z) number = number * 41 + c - 83;
+      else {
+        number = number * 41 + (c < 32 ? 1 : c < 48 ? 3 : c < LETTER_A ? 13.5 : 40);
+        at++;
+        break;
+      }
+    }
+    return number * 41 ** (9 - at);
+  }
+  var PLAIN, ARTICLE, FOLDS, padded, LETTER_A, LETTER_Z;
+  var init_sort_title = __esm({
+    "src/index/sort-title.ts"() {
+      "use strict";
+      PLAIN = /^[\x20-\x7e]*$/;
+      ARTICLE = /^(?:the|an|a)\s/;
+      FOLDS = { \u00E6: "ae", \u0153: "oe", \u00DF: "ss", \u00F8: "o", \u0142: "l", \u0111: "d", \u00F0: "d", \u00FE: "th", \u0131: "i" };
+      padded = (s) => /\d/.test(s) ? s.replace(/\d+/g, (run) => (run.replace(/^0+/, "") || "0").padStart(10, "0")) : s;
+      [LETTER_A, LETTER_Z] = [97, 122];
     }
   });
 
@@ -5810,7 +5276,7 @@
       "use strict";
       init_browse_match();
       init_ids();
-      init_part_write();
+      init_in_order();
       init_marks();
       init_row();
       init_sort_title();
@@ -5846,7 +5312,225 @@
     }
   });
 
-  // src/index/part.ts
+  // src/index/letters.ts
+  function lettersOf(text3, from) {
+    const { length } = text3;
+    let count3 = 0;
+    let c = text3.charCodeAt(from);
+    for (let i = from; i < length; ) {
+      if (c > 127 || count3 > 4e3) {
+        const rest = utf8Encode(text3.slice(i));
+        const all = new Uint8Array(count3 + 1 + rest.length);
+        all.set(letters.subarray(0, count3));
+        all[count3] = PLAIN2;
+        all.set(rest, count3 + 1);
+        return all;
+      }
+      const second = text3.charCodeAt(i + 1);
+      const pieces = second < 128 ? STARTING[c * 128 + second] : void 0;
+      let code = c;
+      let size = 1;
+      if (pieces) {
+        for (const [piece, own] of pieces) {
+          if (piece.length > 2 && !text3.startsWith(piece, i)) continue;
+          code = own;
+          size = piece.length;
+          break;
+        }
+      }
+      letters[count3++] = code;
+      i += size;
+      c = size === 1 ? second : text3.charCodeAt(i);
+    }
+    return letters.subarray(0, count3);
+  }
+  function textsOf(data) {
+    const from = new Texts(data);
+    const out = [];
+    while (!from.done) out.push(from.read());
+    return out;
+  }
+  var PIECES, FIRST_PIECE, PLAIN2, SAYS, STARTING, Bytes, letters, Texts;
+  var init_letters = __esm({
+    "src/index/letters.ts"() {
+      "use strict";
+      init_bytes();
+      init_bytes2();
+      PIECES = " a| and| b| c| d| f| g| h| in | l| m|ver| o| p| r| s| t| the| w|a |ab|ac|al|an|and |ar|as|at|be|bi|bl|ch|all|ck|co|d |de|di|e |ea|ed|ee|el|en|er|es|et|you|fo|fu|g |ge|gh|her |ho|ers|ent|ic|ie|il|in|ing|ing |ion|ir|is|ist|it|ith |jo|k |ke|ki|l |la|le|li|ll|lo|m |ma|me|my |n |na|ne|ng|o |oc|of|om|on|oo|or|ot|ou|r |ra|re|er |ri|ro|ed |s |sa|se|sh|ss|st|ay|t |ta|te|th|the |ti|to|ts|uc|un|ur|us|ut|ve|out|with|y ".split("|");
+      FIRST_PIECE = 128;
+      PLAIN2 = 255;
+      SAYS = Array.from({ length: PLAIN2 }, (_, i) => i < FIRST_PIECE ? String.fromCharCode(i) : PIECES[i - FIRST_PIECE] ?? "");
+      STARTING = new Array(128 * 128);
+      PIECES.map((p, i) => [p, FIRST_PIECE + i]).sort((a, b) => b[0].length - a[0].length).forEach((p) => {
+        const start = p[0].charCodeAt(0) * 128 + p[0].charCodeAt(1);
+        STARTING[start] = [...STARTING[start] ?? [], p];
+      });
+      Bytes = class {
+        constructor() {
+          this.data = new Uint8Array(1024);
+          this.size = 0;
+        }
+        room(more) {
+          if (this.size + more <= this.data.length) return;
+          const larger = new Uint8Array(Math.max(this.size + more, this.data.length * 2));
+          larger.set(this.data.subarray(0, this.size));
+          this.data = larger;
+        }
+        add(more) {
+          this.room(more.length);
+          this.data.set(more, this.size);
+          this.size += more.length;
+        }
+        number(v) {
+          this.room(5);
+          let left = v;
+          while (left > 127) {
+            this.data[this.size++] = left & 127 | 128;
+            left >>>= 7;
+          }
+          this.data[this.size++] = left;
+        }
+        /** The part of `text` the one before it does not start with, and how much it does. */
+        text(text3, before) {
+          let same3 = 0;
+          const most = Math.min(text3.length, before.length);
+          while (same3 < most && text3.charCodeAt(same3) === before.charCodeAt(same3)) same3++;
+          if (same3 > 0 && (text3.charCodeAt(same3 - 1) & 64512) === 55296) same3--;
+          this.number(same3);
+          const own = lettersOf(text3, same3);
+          this.number(own.length);
+          this.add(own);
+        }
+      };
+      letters = new Uint8Array(4096);
+      Texts = class {
+        constructor(data) {
+          this.at = 0;
+          this.text = "";
+          this.data = data;
+        }
+        get done() {
+          return this.at >= this.data.length;
+        }
+        number() {
+          let v = 0;
+          for (let shift = 0; ; shift += 7) {
+            const b = this.data[this.at++];
+            v |= (b & 127) << shift;
+            if (b < 128) return v;
+          }
+        }
+        read() {
+          const same3 = this.number();
+          const len = this.number();
+          const { data } = this;
+          const end = this.at + len;
+          let rest = "";
+          for (let i = this.at; i < end; i++) {
+            const c = data[i];
+            if (c === PLAIN2) {
+              rest += textOf(data.slice(i + 1, end));
+              break;
+            }
+            rest += SAYS[c];
+          }
+          this.at = end;
+          return this.text = same3 === 0 ? rest : this.text.slice(0, same3) + rest;
+        }
+      };
+    }
+  });
+
+  // src/index/part-lists.ts
+  var RowWindow, WordBlock;
+  var init_part_lists = __esm({
+    "src/index/part-lists.ts"() {
+      "use strict";
+      init_letters();
+      init_rows();
+      init_part();
+      RowWindow = class {
+        constructor(part, start) {
+          this.data = new Uint16Array(0);
+          this.from = 0;
+          this.part = part;
+          this.start = start;
+        }
+        get(at, count3) {
+          if (at < this.from) return this.part.shorts(this.start + at * 2, count3);
+          if (at + count3 > this.from + this.data.length) {
+            const most = Math.floor((this.part.head.size - this.start) / 2) - at;
+            this.data = this.part.shorts(this.start + at * 2, Math.min(most, Math.max(count3, 65536)));
+            this.from = at;
+          }
+          return this.data.subarray(at - this.from, at - this.from + count3);
+        }
+        bits(at, words6) {
+          return new Uint32Array(this.get(at, words6 * 2).slice().buffer);
+        }
+        /** How many rows a long list or a bitmap has: the number before it. */
+        long(at) {
+          const [low, high] = this.get(at - 2, 2);
+          return low + high * 65536;
+        }
+      };
+      WordBlock = class extends Texts {
+        constructor(part, data, place) {
+          super(data);
+          this.word = "";
+          /** The rows that have it elsewhere have those of its Tags among them. */
+          this.full = false;
+          this.counts = [0, 0];
+          /** Where each list is: a place among the lists, or, for one or two rows, in the block. */
+          this.lists = [0, 0];
+          this.part = part;
+          this.place = place;
+        }
+        next() {
+          if (this.done) return false;
+          this.word = this.read();
+          this.counts[0] = this.number();
+          const elsewhere = this.number();
+          this.full = elsewhere % 2 === 1;
+          this.counts[1] = Math.floor(elsewhere / 2);
+          for (let i = 0; i < 2; i++) {
+            const count3 = this.counts[i];
+            if (count3 <= 2) {
+              this.lists[i] = this.at;
+              this.at += count3 * 2;
+            } else if (isDense(count3, this.part.n)) {
+              this.place += this.place % 2;
+              this.lists[i] = this.place;
+              this.place += wordsFor(this.part.n) * 2;
+            } else {
+              this.lists[i] = this.place;
+              this.place += count3;
+            }
+          }
+          return true;
+        }
+        count(which) {
+          return this.counts[which];
+        }
+        /** The place of a list of more than two rows among the lists, and its size there. */
+        placed(which) {
+          const count3 = this.counts[which];
+          const bits = isDense(count3, this.part.n);
+          return count3 <= 2 ? null : { at: this.lists[which], size: bits ? wordsFor(this.part.n) * 2 : count3, bits };
+        }
+        /** One or two rows, which are in the block. */
+        few(which) {
+          const count3 = this.counts[which];
+          const at = this.lists[which];
+          const out = new Uint16Array(count3);
+          for (let i = 0; i < count3; i++) out[i] = this.data[at + i * 2] | this.data[at + i * 2 + 1] << 8;
+          return out;
+        }
+      };
+    }
+  });
+
+  // src/index/part-terms.ts
   function foundIn(recs, term, from, to) {
     const high = Math.floor(term / HIGH);
     const low = term - high * HIGH;
@@ -5863,15 +5547,152 @@
     }
     return null;
   }
-  function lowerBound(list, v, from = 0, to = list.length) {
-    let [lo, hi] = [from, to];
-    while (lo < hi) {
-      const mid = lo + hi >>> 1;
-      if (list[mid] < v) lo = mid + 1;
-      else hi = mid;
+  var PartTerms, MOST_LOOKED;
+  var init_part_terms = __esm({
+    "src/index/part-terms.ts"() {
+      "use strict";
+      init_part_format();
+      init_part_lists();
+      init_terms();
+      init_in_order();
+      init_rows();
+      init_bytes2();
+      PartTerms = class {
+        constructor(part) {
+          /** Terms looked for before, those not there too. */
+          this.looked = /* @__PURE__ */ new Map();
+          this.part = part;
+          this.at = part.head.terms;
+        }
+        /** The upper half of the first term of each step. */
+        firsts() {
+          return this.steps ??= this.part.ints(this.at.steps, Math.ceil(this.at.count / TERM_STEP));
+        }
+        find(term) {
+          let found2 = this.looked.get(term);
+          if (found2 === void 0) this.looked.set(term, found2 = this.search(term));
+          return found2;
+        }
+        /** Find many terms at once: those near each other in the list are read together. */
+        look(terms) {
+          const { count: count3, list } = this.at;
+          if (this.looked.size > MOST_LOOKED) this.looked.clear();
+          const asked2 = terms.filter((t) => !this.looked.has(t));
+          if (asked2.length < 2 || count3 === 0) return;
+          const firsts = this.firsts();
+          const wanted3 = [...new Set(asked2)].sort((a, b) => a - b).map((term) => ({ term, step: Math.max(0, lowerBound(firsts, Math.floor(term / HIGH) + 1) - 1) }));
+          for (let i = 0; i < wanted3.length; ) {
+            let to = i + 1;
+            while (to < wanted3.length && (wanted3[to].step - wanted3[to - 1].step) * TERM_STEP * TERM_WORDS * 4 <= NEAR) to++;
+            const from = wanted3[i].step * TERM_STEP;
+            const recs = this.part.ints(list + from * TERM_WORDS * 4, (Math.min(count3, (wanted3[to - 1].step + 1) * TERM_STEP) - from) * TERM_WORDS);
+            for (; i < to; i++) {
+              const { term, step: step2 } = wanted3[i];
+              if (firsts[step2] !== Math.floor(term / HIGH)) this.looked.set(term, foundIn(recs, term, step2 * TERM_STEP - from, Math.min(recs.length / TERM_WORDS, (step2 + 1) * TERM_STEP - from)));
+            }
+          }
+        }
+        search(term) {
+          const { count: count3, list } = this.at;
+          if (count3 === 0) return null;
+          const firsts = this.firsts();
+          const high = Math.floor(term / HIGH);
+          for (let s = lowerBound(firsts, high + 1) - 1; s >= 0; s--) {
+            const from = s * TERM_STEP;
+            const own = Math.min(TERM_STEP, count3 - from);
+            const recs = this.part.ints(list + from * TERM_WORDS * 4, own * TERM_WORDS);
+            const found2 = foundIn(recs, term, 0, own);
+            if (found2) return found2;
+            if (firsts[s] !== high) return null;
+          }
+          return null;
+        }
+        listOf({ code, at }) {
+          if (code === EVERY) return ALL;
+          if (code === 1) return Uint16Array.of(at);
+          if (code === 2) return Uint16Array.of(at & 65535, at >>> 16);
+          const place = this.at.rows + at * 2;
+          if (code === BITMAP) return this.part.ints(place, wordsFor(this.part.n));
+          return this.part.shorts(place, code === LONG ? this.part.ints(place - 4, 1)[0] : code);
+        }
+        /** The rows with a term, of what the part itself says. */
+        rows(term) {
+          const found2 = this.find(term);
+          return found2 ? this.listOf(found2) : NONE;
+        }
+        /** The rows with each of some terms: lists near each other are read together. */
+        rowsOf(asked2) {
+          this.look(asked2);
+          const out = /* @__PURE__ */ new Map();
+          const lists = [];
+          for (const term of new Set(asked2)) {
+            const found2 = this.find(term);
+            if (!found2) out.set(term, NONE);
+            else if (found2.code <= 2 || found2.code === LONG) out.set(term, this.listOf(found2));
+            else lists.push({ term, found: found2, at: found2.at * 2, size: found2.code === BITMAP ? wordsFor(this.part.n) * 4 : found2.code * 2 });
+          }
+          lists.sort((a, b) => a.at - b.at);
+          for (let i = 0; i < lists.length; ) {
+            let to = i + 1;
+            let end = lists[i].at + lists[i].size;
+            while (to < lists.length && lists[to].at - end <= NEAR) end = Math.max(end, lists[to].at + lists[to++].size);
+            const from = lists[i].at - lists[i].at % 4;
+            const { buffer } = this.part.bytes(this.at.rows + from, end - from);
+            for (; i < to; i++) {
+              const { term, found: found2, at, size } = lists[i];
+              out.set(term, found2.code === BITMAP ? new Uint32Array(buffer, at - from, size / 4) : new Uint16Array(buffer, at - from, size / 2));
+            }
+          }
+          return out;
+        }
+        /** How many rows have a term, without reading them. */
+        count(term) {
+          const found2 = this.find(term);
+          if (!found2) return 0;
+          if (found2.code === EVERY) return this.part.n;
+          return found2.code < LONG ? found2.code : this.part.ints(this.at.rows + found2.at * 2 - 4, 1)[0];
+        }
+        /** Of the terms from `lo` to `hi`, how many of some rows have each (`has`: their bits, null for every row): `found` for each that has any. */
+        countWithin(lo, hi, has, count3, found2) {
+          const { count: all, list, rows: rows2 } = this.at;
+          if (all === 0) return;
+          const firsts = this.firsts();
+          const from = Math.max(0, lowerBound(firsts, Math.floor(lo / HIGH)) - 1) * TERM_STEP;
+          const to = Math.min(all, lowerBound(firsts, Math.floor((hi - 1) / HIGH) + 1) * TERM_STEP);
+          const recs = this.part.ints(list + from * TERM_WORDS * 4, (to - from) * TERM_WORDS);
+          const lists = new RowWindow(this.part, rows2);
+          const one2 = (r) => has ? has[r >>> 5] >>> (r & 31) & 1 : 1;
+          for (let i = 0; i < recs.length; i += TERM_WORDS) {
+            const second = recs[i + 1];
+            const term = recs[i] * HIGH + Math.floor(second / COUNT_BITS);
+            if (term < lo || term >= hi) continue;
+            const code = second % COUNT_BITS;
+            const at = recs[i + 2];
+            let n2 = 0;
+            if (code === EVERY) n2 = count3;
+            else if (code === 1) n2 = one2(at);
+            else if (code === 2) n2 = one2(at & 65535) + one2(at >>> 16);
+            else {
+              const many = code < LONG ? code : lists.long(at);
+              if (!has) n2 = many;
+              else if (code === BITMAP) n2 = both([has, lists.bits(at, wordsFor(this.part.n))], [], this.part.n).count;
+              else {
+                const own = lists.get(at, many);
+                for (let k = 0; k < many; k++) {
+                  const r = own[k];
+                  n2 += has[r >>> 5] >>> (r & 31) & 1;
+                }
+              }
+            }
+            if (n2 > 0) found2(term, n2);
+          }
+        }
+      };
+      MOST_LOOKED = 2e3;
     }
-    return lo;
-  }
+  });
+
+  // src/index/part.ts
   function byRow({ raw, base: base2, unit }, missing) {
     if (missing) return (r) => raw[r] ? raw[r] * unit + base2 : NaN;
     if (base2 === 0 && unit === 1) return (r) => raw[r];
@@ -5881,24 +5702,23 @@
     const pairs = ids.map((id) => [idKey(id), id]).sort((a, b) => a[0] - b[0]);
     return { ids: pairs.map(([, id]) => id), keys: pairs.map(([key]) => key) };
   }
-  var yearStart, Part, RowWindow, MOST_LOOKED, NEAR, Sorted, WordBlock;
+  var yearStart, Part2;
   var init_part = __esm({
     "src/index/part.ts"() {
       "use strict";
+      init_part_terms();
       init_bytes2();
       init_ids();
       init_kept();
       init_letters();
       init_part_build();
-      init_part_write();
+      init_part_format();
       init_rows();
-      init_terms();
+      init_in_order();
+      init_part_lists();
       yearStart = (y) => Date.UTC(y, 0, 1) / 1e3;
-      Part = class {
+      Part2 = class {
         constructor(host, [blob, offset, length]) {
-          // ---- terms ----
-          /** Terms looked for before, those not there too. */
-          this.looked = /* @__PURE__ */ new Map();
           this.texts = /* @__PURE__ */ new Map();
           this.titleBlocks = /* @__PURE__ */ new Map();
           this.beside = new FileReader(host, { blobs: [blob], size: offset + length });
@@ -5908,6 +5728,7 @@
           this.file = new FileReader(host, { blobs, size: this.head.size });
           this.markTerms = new Set(this.head.markSets.flat());
           this.name = blob;
+          this.terms = new PartTerms(this);
           this.kept = keptColumns(host);
         }
         /** Something of every row, read once while memory has room for it. */
@@ -5930,132 +5751,7 @@
         ints(offset, count3) {
           return new Uint32Array(this.file.read(offset, count3 * 4).buffer);
         }
-        find(term) {
-          let found2 = this.looked.get(term);
-          if (found2 === void 0) this.looked.set(term, found2 = this.search(term));
-          return found2;
-        }
-        /** Find many terms at once: those near each other in the list are read together. */
-        look(terms) {
-          const { count: count3, list, steps: steps2 } = this.head.terms;
-          if (this.looked.size > MOST_LOOKED) this.looked.clear();
-          const asked2 = terms.filter((t) => !this.looked.has(t));
-          if (asked2.length < 2 || count3 === 0) return;
-          const firsts = this.steps ??= this.ints(steps2, Math.ceil(count3 / TERM_STEP));
-          const wanted3 = [...new Set(asked2)].sort((a, b) => a - b).map((term) => ({ term, step: Math.max(0, lowerBound(firsts, Math.floor(term / HIGH) + 1) - 1) }));
-          for (let i = 0; i < wanted3.length; ) {
-            let to = i + 1;
-            while (to < wanted3.length && (wanted3[to].step - wanted3[to - 1].step) * TERM_STEP * TERM_WORDS * 4 <= NEAR) to++;
-            const from = wanted3[i].step * TERM_STEP;
-            const recs = this.ints(list + from * TERM_WORDS * 4, (Math.min(count3, (wanted3[to - 1].step + 1) * TERM_STEP) - from) * TERM_WORDS);
-            for (; i < to; i++) {
-              const { term, step: step2 } = wanted3[i];
-              if (firsts[step2] !== Math.floor(term / HIGH)) this.looked.set(term, foundIn(recs, term, step2 * TERM_STEP - from, Math.min(recs.length / TERM_WORDS, (step2 + 1) * TERM_STEP - from)));
-            }
-          }
-        }
-        search(term) {
-          const { count: count3, list, steps: steps2 } = this.head.terms;
-          if (count3 === 0) return null;
-          const firsts = this.steps ??= this.ints(steps2, Math.ceil(count3 / TERM_STEP));
-          const high = Math.floor(term / HIGH);
-          let lo = 0;
-          let hi = firsts.length;
-          while (lo < hi) {
-            const mid = lo + hi >>> 1;
-            if (firsts[mid] <= high) lo = mid + 1;
-            else hi = mid;
-          }
-          for (let s = lo - 1; s >= 0; s--) {
-            const from = s * TERM_STEP;
-            const own = Math.min(TERM_STEP, count3 - from);
-            const recs = this.ints(list + from * TERM_WORDS * 4, own * TERM_WORDS);
-            const found2 = foundIn(recs, term, 0, own);
-            if (found2) return found2;
-            if (firsts[s] !== high) return null;
-          }
-          return null;
-        }
-        listOf({ code, at }) {
-          if (code === EVERY) return ALL;
-          if (code === 1) return Uint16Array.of(at);
-          if (code === 2) return Uint16Array.of(at & 65535, at >>> 16);
-          const place = this.head.terms.rows + at * 2;
-          if (code === BITMAP) return this.ints(place, wordsFor(this.n));
-          return this.shorts(place, code === LONG ? this.ints(place - 4, 1)[0] : code);
-        }
-        /** The rows with a term, of what the part itself says. */
-        term(term) {
-          const found2 = this.find(term);
-          return found2 ? this.listOf(found2) : NONE;
-        }
-        /** The rows with each of some terms: lists near each other are read together. */
-        terms(asked2) {
-          this.look(asked2);
-          const out = /* @__PURE__ */ new Map();
-          const lists = [];
-          for (const term of new Set(asked2)) {
-            const found2 = this.find(term);
-            if (!found2) out.set(term, NONE);
-            else if (found2.code <= 2 || found2.code === LONG) out.set(term, this.listOf(found2));
-            else lists.push({ term, found: found2, at: found2.at * 2, size: found2.code === BITMAP ? wordsFor(this.n) * 4 : found2.code * 2 });
-          }
-          lists.sort((a, b) => a.at - b.at);
-          for (let i = 0; i < lists.length; ) {
-            let to = i + 1;
-            let end = lists[i].at + lists[i].size;
-            while (to < lists.length && lists[to].at - end <= NEAR) end = Math.max(end, lists[to].at + lists[to++].size);
-            const from = lists[i].at - lists[i].at % 4;
-            const { buffer } = this.file.read(this.head.terms.rows + from, end - from);
-            for (; i < to; i++) {
-              const { term, found: found2, at, size } = lists[i];
-              out.set(term, found2.code === BITMAP ? new Uint32Array(buffer, at - from, size / 4) : new Uint16Array(buffer, at - from, size / 2));
-            }
-          }
-          return out;
-        }
-        /** How many rows have a term, without reading them. */
-        termCount(term) {
-          const found2 = this.find(term);
-          if (!found2) return 0;
-          if (found2.code === EVERY) return this.n;
-          return found2.code < LONG ? found2.code : this.ints(this.head.terms.rows + found2.at * 2 - 4, 1)[0];
-        }
-        /** Of the terms from `lo` to `hi`, how many of some rows have each (`has`: their bits, null for every row): `found` for each that has any. */
-        countTerms(lo, hi, has, count3, found2) {
-          const { count: all, list, steps: steps2, rows: rows2 } = this.head.terms;
-          if (all === 0) return;
-          const firsts = this.steps ??= this.ints(steps2, Math.ceil(all / TERM_STEP));
-          const from = Math.max(0, lowerBound(firsts, Math.floor(lo / HIGH)) - 1) * TERM_STEP;
-          const to = Math.min(all, lowerBound(firsts, Math.floor((hi - 1) / HIGH) + 1) * TERM_STEP);
-          const recs = this.ints(list + from * TERM_WORDS * 4, (to - from) * TERM_WORDS);
-          const lists = new RowWindow(this, rows2);
-          const one2 = (r) => has ? has[r >>> 5] >>> (r & 31) & 1 : 1;
-          for (let i = 0; i < recs.length; i += TERM_WORDS) {
-            const second = recs[i + 1];
-            const term = recs[i] * HIGH + Math.floor(second / COUNT_BITS);
-            if (term < lo || term >= hi) continue;
-            const code = second % COUNT_BITS;
-            const at = recs[i + 2];
-            let n2 = 0;
-            if (code === EVERY) n2 = count3;
-            else if (code === 1) n2 = one2(at);
-            else if (code === 2) n2 = one2(at & 65535) + one2(at >>> 16);
-            else {
-              const many = code < LONG ? code : lists.long(at);
-              if (!has) n2 = many;
-              else if (code === BITMAP) n2 = both([has, lists.bits(at, wordsFor(this.n))], [], this.n).count;
-              else {
-                const own = lists.get(at, many);
-                for (let k = 0; k < many; k++) {
-                  const r = own[k];
-                  n2 += has[r >>> 5] >>> (r & 31) & 1;
-                }
-              }
-            }
-            if (n2 > 0) found2(term, n2);
-          }
-        }
+        /** Whether a later mark can say another thing of a term's rows here. */
         mayBeMarked(term) {
           return this.markTerms.has(term);
         }
@@ -6069,14 +5765,7 @@
           const full2 = /* @__PURE__ */ new Set();
           if (v.blocks === 0) return { inTitle: NONE, elsewhere: NONE, full: full2 };
           const { words: words6, starts: at } = this.firsts ??= { words: textOf(this.bytes(v.firsts, v.firstsSize)).split("\n"), starts: this.ints(v.starts, (v.blocks + 1) * 2) };
-          let lo = 0;
-          let hi = words6.length;
-          while (lo < hi) {
-            const mid = lo + hi >>> 1;
-            if (words6[mid] <= word) lo = mid + 1;
-            else hi = mid;
-          }
-          const first = Math.max(0, lo - 1);
+          const first = Math.max(0, firstNot(0, words6.length, (b) => words6[b] <= word) - 1);
           let last = first;
           while (starts && last + 1 < v.blocks && words6[last + 1].startsWith(word)) last++;
           const data = this.bytes(v.data + at[first * 2], at[last * 2 + 2] - at[first * 2]);
@@ -6181,26 +5870,13 @@
         before(field, at, v) {
           if (v === Infinity) return at.count;
           const steps2 = at.steps.at;
-          let lo = 0;
-          let hi = steps2.length;
-          while (lo < hi) {
-            const mid = lo + hi >>> 1;
-            if (steps2[mid][0] < v) lo = mid + 1;
-            else hi = mid;
-          }
+          const lo = firstNot(0, steps2.length, (k) => steps2[k][0] < v);
           const next2 = steps2[lo]?.[1] ?? at.count;
           if (at.steps.every || steps2[lo]?.[0] === v || lo === 0 && steps2.length > 0) return next2;
           const from = steps2[lo - 1]?.[1] ?? 0;
           const rows2 = this.order(at, from, next2);
           const column = at.byRow ? this.column(field, at.column) : readColumn(this.file, at.column);
-          let a = 0;
-          let b = rows2.length;
-          while (a < b) {
-            const mid = a + b >>> 1;
-            if (column.raw[at.byRow ? rows2[mid] : from + mid] * column.unit + column.base < v) a = mid + 1;
-            else b = mid;
-          }
-          return from + a;
+          return from + firstNot(0, rows2.length, (k) => column.raw[at.byRow ? rows2[k] : from + k] * column.unit + column.base < v);
         }
         /** The rows from a place of the field's order on, as bits: the nearest bitmap, and the few rows between. */
         fromPlace(at, place) {
@@ -6215,15 +5891,8 @@
         }
         /** The first row released at `date` (Unix seconds) or before: rows are newest first, those with no date after them all. */
         firstReleased(date) {
-          let a = 0;
-          let b = this.head.dated;
           const { raw, base: base2, unit } = this.column("released", this.head.released);
-          while (a < b) {
-            const mid = a + b >>> 1;
-            if (raw[mid] * unit + base2 > date) a = mid + 1;
-            else b = mid;
-          }
-          return a;
+          return firstNot(0, this.head.dated, (r) => raw[r] * unit + base2 > date);
         }
         /** The rows released from `lo` to `hi`, both in: they lie together. */
         releasedFrom(lo, hi) {
@@ -6316,12 +5985,7 @@
             reached = a;
             const like = (at) => at < hi && high[byId[at]] === want;
             if (like(a + 1)) {
-              let end = hi;
-              while (a < end) {
-                const mid = a + end >>> 1;
-                if (high[byId[mid]] <= want && this.id(byId[mid]) < ids[i]) a = mid + 1;
-                else end = mid;
-              }
+              a = firstNot(a, hi, (at) => high[byId[at]] <= want && this.id(byId[at]) < ids[i]);
             }
             if (like(a) && this.id(byId[a]) === ids[i]) found2(i, byId[a]);
           }
@@ -6374,10 +6038,9 @@
           const { count: count3, rows: rows2 } = this.head.twins[side];
           if (count3 === 0) return;
           const list = this.twinHashes(side);
-          const sorted = new Sorted((i) => list[i]);
           for (let i = 0; i < keys.length; i++) {
             const want = Math.floor(keys[i] / 65536);
-            for (let at = sorted.first(want, 0, count3); at < count3 && list[at] === want; at++) {
+            for (let at = lowerBoundOfSpread(list, want); at < count3 && list[at] === want; at++) {
               const row2 = this.shorts(rows2 + at * 2, 1)[0];
               if (dayBits(this.releasedAt(row2)) === keys[i] % 65536) found2(i, row2);
             }
@@ -6444,113 +6107,6 @@
             }
           }
           return this.changed = { gone, marked: marked2 };
-        }
-      };
-      RowWindow = class {
-        constructor(part, start) {
-          this.data = new Uint16Array(0);
-          this.from = 0;
-          this.part = part;
-          this.start = start;
-        }
-        get(at, count3) {
-          if (at < this.from) return this.part.shorts(this.start + at * 2, count3);
-          if (at + count3 > this.from + this.data.length) {
-            const most = Math.floor((this.part.head.size - this.start) / 2) - at;
-            this.data = this.part.shorts(this.start + at * 2, Math.min(most, Math.max(count3, 65536)));
-            this.from = at;
-          }
-          return this.data.subarray(at - this.from, at - this.from + count3);
-        }
-        bits(at, words6) {
-          return new Uint32Array(this.get(at, words6 * 2).slice().buffer);
-        }
-        /** How many rows a long list or a bitmap has: the number before it. */
-        long(at) {
-          const [low, high] = this.get(at - 2, 2);
-          return low + high * 65536;
-        }
-      };
-      MOST_LOOKED = 2e3;
-      NEAR = 16384;
-      Sorted = class {
-        constructor(at) {
-          this.at = at;
-        }
-        /** The first place from `lo` to `hi` with `want` or more: looked for around where it would be. */
-        first(want, lo, hi) {
-          let [a, b] = [lo, hi];
-          let at = Math.min(hi - 1, lo + Math.floor((hi - lo) * want / SPAN));
-          for (let step2 = 8; ; step2 *= 4) {
-            if (this.at(at) < want) {
-              a = at + 1;
-              if (b < hi || a === hi) break;
-              at = Math.min(hi - 1, at + step2);
-            } else {
-              b = at;
-              if (a > lo || b === lo) break;
-              at = Math.max(lo, at - step2);
-            }
-          }
-          while (a < b) {
-            const mid = a + b >>> 1;
-            if (this.at(mid) < want) a = mid + 1;
-            else b = mid;
-          }
-          return a;
-        }
-      };
-      WordBlock = class extends Texts {
-        constructor(part, data, place) {
-          super(data);
-          this.word = "";
-          /** The rows that have it elsewhere have those of its Tags among them. */
-          this.full = false;
-          this.counts = [0, 0];
-          /** Where each list is: a place among the lists, or, for one or two rows, in the block. */
-          this.lists = [0, 0];
-          this.part = part;
-          this.place = place;
-        }
-        next() {
-          if (this.done) return false;
-          this.word = this.read();
-          this.counts[0] = this.number();
-          const elsewhere = this.number();
-          this.full = elsewhere % 2 === 1;
-          this.counts[1] = Math.floor(elsewhere / 2);
-          for (let i = 0; i < 2; i++) {
-            const count3 = this.counts[i];
-            if (count3 <= 2) {
-              this.lists[i] = this.at;
-              this.at += count3 * 2;
-            } else if (isDense(count3, this.part.n)) {
-              this.place += this.place % 2;
-              this.lists[i] = this.place;
-              this.place += wordsFor(this.part.n) * 2;
-            } else {
-              this.lists[i] = this.place;
-              this.place += count3;
-            }
-          }
-          return true;
-        }
-        count(which) {
-          return this.counts[which];
-        }
-        /** The place of a list of more than two rows among the lists, and its size there. */
-        placed(which) {
-          const count3 = this.counts[which];
-          const bits = isDense(count3, this.part.n);
-          return count3 <= 2 ? null : { at: this.lists[which], size: bits ? wordsFor(this.part.n) * 2 : count3, bits };
-        }
-        /** One or two rows, which are in the block. */
-        few(which) {
-          const count3 = this.counts[which];
-          const at = this.lists[which];
-          const out = new Uint16Array(count3);
-          for (let i = 0; i < count3; i++) out[i] = this.data[at + i * 2] | this.data[at + i * 2 + 1] << 8;
-          return out;
         }
       };
     }
@@ -6824,9 +6380,10 @@
       "use strict";
       init_ids();
       init_part_build();
-      init_part_write();
+      init_in_order();
+      init_part_format();
       init_letters();
-      init_part();
+      init_part_lists();
       init_rows();
       init_row();
       init_terms();
@@ -7004,7 +6561,7 @@
   function readPart(host, entry) {
     const parts = partsRead(host);
     let part = parts.get(entry.head[0]);
-    if (!part) parts.set(entry.head[0], part = new Part(host, entry.head));
+    if (!part) parts.set(entry.head[0], part = new Part2(host, entry.head));
     return part;
   }
   function forgetParts(host, list) {
@@ -7190,14 +6747,14 @@
           let found2 = this.found.get(asked2);
           if (!found2) this.found.set(asked2, found2 = this.tags().found(sought));
           const tags = found2.flatMap(([word, terms]) => full2.has(word) ? [] : terms);
-          const anywhere = union([inTitle, elsewhere, ...tags.length > 0 ? part.terms(tags).values() : []], part.n);
+          const anywhere = union([inTitle, elsewhere, ...tags.length > 0 ? part.terms.rowsOf(tags).values() : []], part.n);
           const own = (rows2) => ({ rows: rows2 !== ALL && rows2.byteLength < rows2.buffer.byteLength ? rows2.slice() : rows2, count: 0 });
           memory.set(`${key}/title`, own(inTitle));
           memory.set(key, own(anywhere));
           return { inTitle, anywhere };
         }
         /** The rows of a part with a term, later marks taken in; those gone are still among them. `own`: what the part itself says, when it is read already. */
-        term(i, term, own = this.parts[i].term(term)) {
+        term(i, term, own = this.parts[i].terms.rows(term)) {
           const part = this.parts[i];
           const marked2 = this.marked(i);
           if (!marked2 || !(part.mayBeMarked(term) || marked2.byTerm.has(term))) return own;
@@ -7217,7 +6774,7 @@
         }
         /** Whether any row of a part may have a term. */
         hasTerm(i, term) {
-          return this.parts[i].termCount(term) > 0 || (this.marked(i)?.byTerm.has(term) ?? false);
+          return this.parts[i].terms.count(term) > 0 || (this.marked(i)?.byTerm.has(term) ?? false);
         }
         /** The marks a row has now. */
         marksOf(i, row2) {
@@ -7354,7 +6911,7 @@
   }
   function isThere(host, entry) {
     try {
-      return new Part(host, entry.head).head.blobs.every((blob) => hasBlob(host, blob));
+      return new Part2(host, entry.head).head.blobs.every((blob) => hasBlob(host, blob));
     } catch (caught) {
       if (caught instanceof BlobGone) return false;
       throw caught;
@@ -7517,6 +7074,465 @@
       WAIT_MS = 50;
       MOST_LOST = 20;
       UPKEEP_MS = 3 * 6e4;
+    }
+  });
+
+  // src/index/part-write.ts
+  async function writeNumber(file, field, values, byId) {
+    const n2 = byId.length;
+    const order2 = sortedBy(values, byId);
+    const count3 = order2.length;
+    if (count3 === 0) return null;
+    const byRow2 = isDense(count3, n2 * 2);
+    let column;
+    if (byRow2) column = await writeColumn(file, values, n2, count3 < n2);
+    else {
+      const own = new Float64Array(count3);
+      for (let i = 0; i < count3; i++) own[i] = values[order2[i]];
+      column = await writeColumn(file, own, count3, true);
+    }
+    const at = await file.align();
+    await file.write(order2);
+    const steps2 = { at: [], every: true };
+    if (UNASKED.has(field) || n2 < FEW_ROWS && field !== "words") return { count: count3, column, byRow: byRow2, order: at, steps: { at: [], every: false } };
+    let last = NaN;
+    for (let i = 0; i < count3; i++) {
+      const v = values[order2[i]];
+      if (v === last) continue;
+      last = v;
+      steps2.at.push([v, i, 0]);
+    }
+    if (field === "words") return { count: count3, column, byRow: byRow2, order: at, steps: steps2 };
+    if (steps2.at.length > FEW_NUMBERS) {
+      const all = steps2.at;
+      steps2.every = false;
+      steps2.at = [];
+      let next2 = -Infinity;
+      for (const [v, before] of all) {
+        if (v < next2 || steps2.at.length >= FEW_NUMBERS) continue;
+        const step2 = Math.floor(v / LENGTH_STEP) * LENGTH_STEP;
+        steps2.at.push([v % LENGTH_STEP === 0 || steps2.at.length === 0 ? v : step2, before, 0]);
+        next2 = step2 + LENGTH_STEP;
+      }
+    }
+    if (!isDense(count3, n2)) return { count: count3, column, byRow: byRow2, order: at, steps: steps2 };
+    const bits = new Uint32Array(wordsFor(n2));
+    let set = count3;
+    let kept7 = count3;
+    for (let s = steps2.at.length - 1; s >= 0; s--) {
+      const step2 = steps2.at[s];
+      const before = step2[1];
+      if (kept7 - before < n2 / 20 && s > 0) continue;
+      if (s === 0 && count3 === n2) break;
+      for (; set > before; ) {
+        const r = order2[--set];
+        bits[r >>> 5] |= 1 << (r & 31);
+      }
+      kept7 = before;
+      step2[2] = await file.align();
+      await file.write(bits);
+    }
+    return { count: count3, column, byRow: byRow2, order: at, steps: steps2 };
+  }
+  async function writePart(host, c, changes, made) {
+    const file = new FileWriter(host, made);
+    const head = await writeRows(file, c);
+    await writeChanges(changes, head, putter(file));
+    if (file.size < SHORT) return writeHead(file, head);
+    const { blobs, size } = await file.end();
+    Object.assign(head, { blobs, size });
+    return writeHead(new FileWriter(host, made), head);
+  }
+  async function writeBody(host, c, made) {
+    const file = new FileWriter(host, made);
+    const rows2 = await writeRows(file, c);
+    const short = file.size < SHORT_IN_TURN ? file.unstored.slice() : null;
+    if (!short) Object.assign(rows2, await file.end());
+    return {
+      end: async (changes, madeLast) => {
+        const own = new FileWriter(host, madeLast);
+        if (short) await own.write(short);
+        const head = { ...rows2, apart: true };
+        await writeChanges(changes, head, putter(own));
+        return writeHead(own, head);
+      }
+    };
+  }
+  async function writeHead(file, head) {
+    const at = await file.align();
+    if (head.blobs.length === 0) head.size = at;
+    const json2 = jsonBytes(head);
+    await file.write(json2);
+    const { blobs: [blob], size } = await file.end();
+    return { head: [blob, at, json2.length], bytes: size + (head.blobs.length === 0 ? 0 : head.size) };
+  }
+  async function writeRows(file, c) {
+    const { n: n2 } = c;
+    const put2 = putter(file);
+    const released = await writeColumn(file, c.released);
+    let dated = n2;
+    while (dated > 0 && c.released[dated - 1] === 0) dated--;
+    const high = new Uint32Array(n2);
+    for (let r = 0; r < n2; r++) high[r] = c.keys[r] % SPAN;
+    const zones = [0, 0, 0, n2];
+    for (let i = 0; i < n2; i++) {
+      const r = c.byId[i];
+      const zone = Math.floor(c.keys[r] / SPAN);
+      if (zone === 0) zones[1] = i + 1;
+      if (zone <= 1) zones[2] = i + 1;
+    }
+    const head = {
+      v: 1,
+      source: c.source,
+      n: n2,
+      blobs: [],
+      size: 0,
+      zones,
+      shapes: await writeColumn(file, c.shapes),
+      odd: [...c.odd].filter(([r]) => c.shapes[r] === ODD),
+      high: await put2(high),
+      low: await put2(c.low),
+      byId: await put2(c.byId),
+      released,
+      dated,
+      signs: await put2(c.signs),
+      words: await writeNumber(file, "words", Float64Array.from(c.words), c.byId) ?? { count: 0, column: [0, 0, 0, 0, 1], byRow: true, order: 0, steps: { at: [], every: true } },
+      marks: await writeColumn(file, c.marks),
+      markSets: c.markSets,
+      numbers: {},
+      follows: [],
+      titles: { order: await put2(c.byTitle), place: 0, keys: 0, starts: 0, numbers: 0, blocks: 0 },
+      terms: { count: 0, list: 0, steps: 0, rows: 0 },
+      vocabulary: { blocks: 0, firsts: 0, firstsSize: 0, starts: 0, data: 0 },
+      twins: { stashdb: { count: 0, hashes: 0, rows: 0 }, theporndb: { count: 0, hashes: 0, rows: 0 } },
+      names: {},
+      gone: [],
+      goneRows: 0,
+      marked: [],
+      markedRows: 0,
+      markedAt: 0,
+      markedSet: 0,
+      changedSets: []
+    };
+    await writeNumbers(file, c, head);
+    await writeTitles(c, head, put2);
+    await writeTerms(file, c, head, put2);
+    await writeTwins(c, head, put2);
+    await writeNames(c, head, put2);
+    return head;
+  }
+  async function writeTwins(c, head, put2) {
+    for (const side of TWIN_SIDES) {
+      const { hashes, rows: rows2 } = c.twins[side];
+      head.twins[side] = { count: rows2.length, hashes: await put2(hashes), rows: await put2(rows2) };
+    }
+  }
+  async function writeNames(c, head, put2) {
+    for (const [field, { terms, names: names4 }] of c.names) {
+      if (names4.length === 0) continue;
+      const data = new Bytes();
+      const starts = [];
+      const ids = field === "performerIds" && names4.every((id) => shapeOf(id) !== ODD);
+      for (let i = 0; i < names4.length; i += NAME_BLOCK) {
+        starts.push(data.size);
+        const own = names4.slice(i, i + NAME_BLOCK);
+        if (ids) own.forEach((id) => data.add(idBytes(id)));
+        else data.add(jsonBytes(own));
+      }
+      starts.push(data.size);
+      head.names[field] = { count: names4.length, terms: await put2(terms), starts: await put2(Uint32Array.from(starts)), data: await put2(data.data.subarray(0, data.size)), ids };
+    }
+  }
+  function idBytes(id) {
+    const shape = shapeOf(id);
+    const digits = digitsOf(id, shape);
+    return Uint8Array.from({ length: ID_BYTES }, (_, i) => i === 0 ? shape : parseInt(digits.slice(i * 2 - 2, i * 2), 16));
+  }
+  async function writeNumbers(file, c, head) {
+    const { n: n2, numbers: numbers2 } = c;
+    const length = numbers2.get("duration");
+    const follow = {
+      lengthMinutes: (r) => length ? Math.floor(length[r] / 60) : NaN,
+      index: (r) => length ? length[r] || 0 : 0,
+      year: (r) => yearOf(c.released[r])
+    };
+    for (const [field, values] of numbers2) {
+      const of = follow[field];
+      if (of && same(values, of, n2)) {
+        head.follows.push(field);
+        continue;
+      }
+      const at = await writeNumber(file, field, values, c.byId);
+      if (at) head.numbers[field] = at;
+    }
+  }
+  async function writeTitles(c, head, put2) {
+    const place = new Uint16Array(c.n);
+    const starts = [];
+    const numbers2 = [];
+    const keys = new Bytes();
+    let before = "";
+    for (let i = 0; i < c.n; i++) {
+      place[c.byTitle[i]] = i;
+      const key = c.titleAt(i);
+      if (i % TITLE_BLOCK === 0) {
+        starts.push(keys.size);
+        numbers2.push(titleNumber(key));
+        before = "";
+      }
+      keys.text(key, before);
+      before = key;
+    }
+    starts.push(keys.size);
+    head.titles = { order: head.titles.order, place: await put2(place), keys: await put2(keys.data.subarray(0, keys.size)), starts: await put2(Uint32Array.from(starts)), numbers: await put2(Float64Array.from(numbers2)), blocks: numbers2.length };
+  }
+  async function writeTerms(file, c, head, put2) {
+    const { n: n2 } = c;
+    const rowsAt = await file.align();
+    const lists = new RowLists(file, n2);
+    let list = new Uint32Array(1024 * TERM_WORDS);
+    let count3 = 0;
+    const steps2 = [];
+    const add3 = async ({ term, rows: rows2 }) => {
+      const many = rows2.length;
+      if (many === 0) return;
+      let code = many;
+      let at = 0;
+      if (many === n2) code = EVERY;
+      else if (many === 1) at = rows2[0];
+      else if (many === 2) at = rows2[0] + rows2[1] * 65536;
+      else if (isDense(many, n2)) {
+        code = BITMAP;
+        at = await lists.bitmap(rows2, true);
+      } else if (many >= LONG) {
+        code = LONG;
+        at = await lists.list(rows2, true);
+      } else at = await lists.shared(rows2);
+      const o = count3 * TERM_WORDS;
+      if (o === list.length) {
+        const larger = new Uint32Array(list.length * 2);
+        larger.set(list);
+        list = larger;
+      }
+      const high = Math.floor(term / HIGH);
+      if (count3 % TERM_STEP === 0) steps2.push(high);
+      list[o] = high;
+      list[o + 1] = (term - high * HIGH) * COUNT_BITS + code;
+      list[o + 2] = at;
+      count3++;
+    };
+    const tagRows = /* @__PURE__ */ new Map();
+    const isTag = (term) => term >= TAG_TERMS && term < TAG_TERMS + LISTED_SPAN;
+    const marks = markRows(c);
+    let m = 0;
+    for (let next2 = c.nextTerm(); next2; next2 = c.nextTerm()) {
+      while (m < marks.length && marks[m].term < next2.term) await add3(marks[m++]);
+      await add3(next2);
+      if (c.tags && isTag(next2.term)) tagRows.set(next2.term, next2.rows.slice());
+    }
+    while (m < marks.length) await add3(marks[m++]);
+    const data = new Bytes();
+    const starts = [];
+    const firsts = [];
+    let before = "";
+    let words6 = 0;
+    const nextWord = withTagged(c);
+    for (let next2 = nextWord(); next2; next2 = nextWord()) {
+      const tags = c.tags?.of(next2.word) ?? [];
+      const full2 = next2.full || n2 >= FEW_ROWS && tags.length > FEW_TAGS;
+      let elsewhere = next2.elsewhere;
+      if (full2) {
+        const all = union([elsewhere, ...tags.map((t) => tagRows.get(t) ?? NONE)], n2);
+        elsewhere = listed(all, countRows(all, n2), n2);
+      }
+      if (next2.inTitle.length + elsewhere.length === 0) continue;
+      if (words6 % WORD_BLOCK === 0) {
+        starts.push(data.size, lists.at);
+        firsts.push(next2.word);
+        before = "";
+      }
+      words6++;
+      data.text(next2.word, before);
+      before = next2.word;
+      data.number(next2.inTitle.length);
+      data.number(elsewhere.length * 2 + (full2 ? 1 : 0));
+      for (const rows2 of [next2.inTitle, elsewhere]) {
+        if (rows2.length <= 2) {
+          data.room(4);
+          for (let i = 0; i < rows2.length; i++) {
+            data.data[data.size++] = rows2[i] & 255;
+            data.data[data.size++] = rows2[i] >>> 8;
+          }
+        } else if (isDense(rows2.length, n2)) await lists.bitmap(rows2);
+        else await lists.list(rows2);
+      }
+    }
+    starts.push(data.size, lists.at);
+    await lists.flush();
+    head.terms = { count: count3, rows: rowsAt, list: await put2(list.subarray(0, count3 * TERM_WORDS)), steps: await put2(Uint32Array.from(steps2)) };
+    const text3 = utf8Encode(firsts.join("\n"));
+    head.vocabulary = { blocks: firsts.length, firsts: await put2(text3), firstsSize: text3.length, starts: await put2(Uint32Array.from(starts)), data: await put2(data.data.subarray(0, data.size)) };
+  }
+  function withTagged(c) {
+    const tagged = c.tags && c.n >= FEW_ROWS ? c.tags.ofMany(FEW_TAGS) : [];
+    if (tagged.length === 0) return c.nextWord;
+    let at = 0;
+    let own;
+    return () => {
+      if (own === void 0) own = c.nextWord();
+      if (at < tagged.length && (!own || tagged[at] < own.word)) return { word: tagged[at++], inTitle: NONE, elsewhere: NONE, full: false };
+      if (own && tagged[at] === own.word) at++;
+      const given2 = own;
+      if (given2) own = void 0;
+      return given2;
+    };
+  }
+  function markRows(c) {
+    const rows2 = /* @__PURE__ */ new Map();
+    if (c.markSets.length > 1) {
+      for (let r = 0; r < c.n; r++) {
+        for (const term of c.markSets[c.marks[r]]) {
+          const have = rows2.get(term);
+          if (have) have.push(r);
+          else rows2.set(term, [r]);
+        }
+      }
+    }
+    return [...rows2].sort((a, b) => a[0] - b[0]).map(([term, list]) => ({ term, rows: Uint16Array.from(list) }));
+  }
+  async function writeChanges(changes, head, put2) {
+    const gone = [...changes.gone].filter(([, rows2]) => rows2.length > 0);
+    if (gone.length > 0) {
+      head.gone = gone.map(([part, rows2]) => [part, rows2.length]);
+      const all = new Uint16Array(gone.reduce((n2, [, rows2]) => n2 + rows2.length, 0));
+      let at = 0;
+      for (const [, rows2] of gone) {
+        all.set(rows2, at);
+        at += rows2.length;
+      }
+      head.goneRows = await put2(all);
+    }
+    const marked2 = [...changes.marked].filter(([, rows2]) => rows2.length > 0);
+    if (marked2.length > 0) {
+      const all = marked2.flatMap(([, rows2]) => rows2);
+      const sets = /* @__PURE__ */ new Map();
+      head.changedSets = [];
+      const set = all.map(({ marks }) => {
+        const key = marks.join();
+        if (!sets.has(key)) {
+          sets.set(key, sets.size);
+          head.changedSets.push(marks);
+        }
+        return sets.get(key);
+      });
+      head.marked = marked2.map(([part, rows2]) => [part, rows2.length]);
+      head.markedRows = await put2(Uint16Array.from(all, (m) => m.row));
+      head.markedAt = await put2(Uint32Array.from(all, (m) => m.at));
+      head.markedSet = await put2(Uint16Array.from(set));
+    }
+  }
+  var RowLists, LENGTH_STEP, FEW_TAGS, TAG_TERMS, FEW_NUMBERS, FEW_ROWS, UNASKED, same, putter, SHORT, SHORT_IN_TURN;
+  var init_part_write = __esm({
+    "src/index/part-write.ts"() {
+      "use strict";
+      init_bytes2();
+      init_ids();
+      init_letters();
+      init_rows();
+      init_sort_title();
+      init_terms();
+      init_row();
+      init_bytes();
+      init_part_format();
+      init_in_order();
+      RowLists = class {
+        constructor(file, n2) {
+          this.buffer = new Uint16Array(32768);
+          this.used = 0;
+          this.done = 0;
+          this.known = /* @__PURE__ */ new Map();
+          this.file = file;
+          this.n = n2;
+        }
+        get at() {
+          return this.done + this.used;
+        }
+        async room(more) {
+          if (this.used + more <= this.buffer.length) return;
+          await this.flush();
+          if (more > this.buffer.length) this.buffer = new Uint16Array(more);
+        }
+        async flush() {
+          await this.file.write(this.buffer.subarray(0, this.used));
+          this.done += this.used;
+          this.used = 0;
+        }
+        /** Room for a list this long is a place whose bytes any typed array can start at. */
+        even() {
+          if (this.at % 2 === 1) this.buffer[this.used++] = 0;
+        }
+        async list(rows2, counted3 = false) {
+          await this.room(rows2.length + 3);
+          if (counted3) {
+            this.even();
+            this.buffer[this.used++] = rows2.length & 65535;
+            this.buffer[this.used++] = rows2.length >>> 16;
+          }
+          const at = this.at;
+          this.buffer.set(rows2, this.used);
+          this.used += rows2.length;
+          return at;
+        }
+        /** `list`, or the place of the same one before: a Performer's rows are those of its name and of its id. */
+        async shared(rows2) {
+          let a = rows2.length;
+          let b = 2654435761;
+          for (let i = 0; i < rows2.length; i++) {
+            a = Math.imul(a ^ rows2[i], 16777619);
+            b = Math.imul(b + rows2[i], 1540483477) ^ b >>> 15;
+          }
+          const key = (a >>> 0) * 2 ** 21 + (b >>> 11);
+          let at = this.known.get(key);
+          if (at === void 0) this.known.set(key, at = await this.list(rows2));
+          return at;
+        }
+        async bitmap(rows2, counted3 = false) {
+          const size = wordsFor(this.n) * 2;
+          await this.room(size + 3);
+          this.even();
+          if (counted3) {
+            this.buffer[this.used++] = rows2.length & 65535;
+            this.buffer[this.used++] = rows2.length >>> 16;
+          }
+          const at = this.at;
+          const from = this.used;
+          const b = this.buffer;
+          b.fill(0, from, from + size);
+          for (let i = 0; i < rows2.length; i++) {
+            const r = rows2[i];
+            b[from + (r >>> 4)] |= 1 << (r & 15);
+          }
+          this.used += size;
+          return at;
+        }
+      };
+      LENGTH_STEP = 60;
+      FEW_TAGS = 4;
+      TAG_TERMS = LISTED_FIELDS.indexOf("tags") * LISTED_SPAN;
+      FEW_NUMBERS = 130;
+      FEW_ROWS = 4096;
+      UNASKED = /* @__PURE__ */ new Set(["added", "year", "index"]);
+      same = (a, of, n2) => {
+        for (let r = 0; r < n2; r++) if (!Object.is(a ? a[r] : NaN, of(r))) return false;
+        return true;
+      };
+      putter = (file) => async (data) => {
+        const at = await file.align();
+        await file.write(data);
+        return at;
+      };
+      SHORT = 1 << 20;
+      SHORT_IN_TURN = 32 << 10;
     }
   });
 
@@ -7856,6 +7872,7 @@
       init_part_list();
       init_part_merge();
       init_part_write();
+      init_part_format();
       init_scene_index();
       init_put_values();
       init_state();

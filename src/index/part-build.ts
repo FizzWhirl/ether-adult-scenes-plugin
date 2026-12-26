@@ -3,7 +3,8 @@
 
 import { wordsIn } from "../browse/browse-match.ts";
 import { digitsOf, idKey, ODD, shapeOf, type Shape } from "./ids.ts";
-import { sortedBy, sortedById, type PartContent, type TwinRows, type TwinSide } from "./part-write.ts";
+import { sortedBy, sortedById } from "./in-order.ts";
+import type { PartContent, TwinRows, TwinSide } from "./part-format.ts";
 import { MARKS } from "./marks.ts";
 import { AS_ITS_ITEM, DEBUTS, LISTED_FIELDS, LOOKS, rowOf, type IndexRow, type ListedField } from "./row.ts";
 import type { IndexSource, SceneToIndex } from "./scene-index.ts";

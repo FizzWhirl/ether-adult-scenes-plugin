@@ -4,9 +4,11 @@
 
 import { ODD, SPAN } from "./ids.ts";
 import { dateOrder, MarkSets, renumbered, twinRows } from "./part-build.ts";
-import { BITMAP, COUNT_BITS, EVERY, LONG, sortedById, TERM_WORDS, type RowChanges, type MarkedRow, type PartContent, type TermRows, type TwinRows, type TwinSide, type WordRows } from "./part-write.ts";
+import { lowerBound, sortedById } from "./in-order.ts";
+import { BITMAP, COUNT_BITS, EVERY, LONG, TERM_WORDS, type RowChanges, type MarkedRow, type PartContent, type TermRows, type TwinRows, type TwinSide, type WordRows } from "./part-format.ts";
 import { textsOf } from "./letters.ts";
-import { lowerBound, RowWindow, WordBlock, type Part } from "./part.ts";
+import type { Part } from "./part.ts";
+import { RowWindow, WordBlock } from "./part-lists.ts";
 import { wordsFor } from "./rows.ts";
 import { LISTED_FIELDS } from "./row.ts";
 import type { IndexSource } from "./scene-index.ts";

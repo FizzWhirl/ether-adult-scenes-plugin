@@ -1,23 +1,20 @@
-// A part of the Scene index, read (`part-write.ts` says what it holds): its head once an instance,
+// A part of the Scene index, read (`part-format.ts` says what it holds): its head once an instance,
 // a column or a list when it is asked. What later parts say of its rows is the state's to know
 // (`state.ts`): here a row is there and has the marks it was written with, unless `marked` says else.
 
+import { PartTerms } from "./part-terms.ts";
 import type { Host } from "../host.ts";
-import { FileReader, readColumn, textOf, type Column, type ColumnAt } from "./bytes.ts";
+import { FileReader, readColumn, textOf, type Column, type ColumnAt, NEAR } from "./bytes.ts";
 import { idKey, idOfBytes, ODD, SPAN, type Shape } from "./ids.ts";
 import { keptColumns, type Kept } from "./kept.ts";
-import { Texts, textsOf } from "./letters.ts";
+import { textsOf } from "./letters.ts";
 import { dayBits } from "./part-build.ts";
-import { BITMAP, COUNT_BITS, EVERY, ID_BYTES, LONG, NAME_BLOCK, TERM_STEP, TERM_WORDS, TITLE_BLOCK, type RowChanges, type HeadRef, type MarkedRow, type Names, type NumberAt, type PartHead, type TwinRows, type TwinSide, yearOf } from "./part-write.ts";
-import { ALL, among, both, isDense, NONE, span, union, wordsFor, type Rows } from "./rows.ts";
+import { ID_BYTES, NAME_BLOCK, TITLE_BLOCK, type RowChanges, type HeadRef, type MarkedRow, type Names, type NumberAt, type PartHead, type TwinRows, type TwinSide, yearOf } from "./part-format.ts";
+import { ALL, among, isDense, NONE, span, union, wordsFor, type Rows } from "./rows.ts";
 import type { ListedField } from "./scene-index.ts";
-import { HIGH, type Term } from "./terms.ts";
-
-/** A term's record in a part. */
-interface Found {
-  code: number;
-  at: number;
-}
+import type { Term } from "./terms.ts";
+import { lowerBound, firstNot, lowerBoundOfSpread } from "./in-order.ts";
+import { WordBlock } from "./part-lists.ts";
 
 /** The numbers of one field, by row. */
 export type NumberOf = (row: number) => number;
@@ -30,11 +27,11 @@ export class Part {
   private readonly file: FileReader;
   /** The head's blob, up to the head. */
   private readonly beside: FileReader;
-  private steps?: Uint32Array;
   private firsts?: { words: string[]; starts: Uint32Array };
   private changed?: RowChanges;
   /** The terms any set of marks here has: of them alone can a later mark change the rows. */
   private readonly markTerms: Set<Term>;
+  readonly terms: PartTerms;
   private readonly name: string;
   private readonly kept: Kept<ArrayBufferView>;
 
@@ -46,6 +43,7 @@ export class Part {
     this.file = new FileReader(host, { blobs, size: this.head.size });
     this.markTerms = new Set(this.head.markSets.flat());
     this.name = blob;
+    this.terms = new PartTerms(this);
     this.kept = keptColumns(host);
   }
 
@@ -71,139 +69,7 @@ export class Part {
     return new Uint32Array(this.file.read(offset, count * 4).buffer as ArrayBuffer);
   }
 
-  // ---- terms ----
-
-  /** Terms looked for before, those not there too. */
-  private readonly looked = new Map<Term, Found | null>();
-  private find(term: Term): Found | null {
-    let found = this.looked.get(term);
-    if (found === undefined) this.looked.set(term, (found = this.search(term)));
-    return found;
-  }
-  /** Find many terms at once: those near each other in the list are read together. */
-  look(terms: Term[]): void {
-    const { count, list, steps } = this.head.terms;
-    if (this.looked.size > MOST_LOOKED) this.looked.clear();
-    const asked = terms.filter((t) => !this.looked.has(t));
-    if (asked.length < 2 || count === 0) return;
-    const firsts = (this.steps ??= this.ints(steps, Math.ceil(count / TERM_STEP)));
-    const wanted = [...new Set(asked)].sort((a, b) => a - b).map((term) => ({ term, step: Math.max(0, lowerBound(firsts, Math.floor(term / HIGH) + 1) - 1) }));
-    for (let i = 0; i < wanted.length; ) {
-      let to = i + 1;
-      while (to < wanted.length && (wanted[to]!.step - wanted[to - 1]!.step) * TERM_STEP * TERM_WORDS * 4 <= NEAR) to++;
-      const from = wanted[i]!.step * TERM_STEP;
-      const recs = this.ints(list + from * TERM_WORDS * 4, (Math.min(count, (wanted[to - 1]!.step + 1) * TERM_STEP) - from) * TERM_WORDS);
-      for (; i < to; i++) {
-        const { term, step } = wanted[i]!;
-        // A term whose upper half also ends the step before may be there: that one is searched for by itself.
-        if (firsts[step] !== Math.floor(term / HIGH)) this.looked.set(term, foundIn(recs, term, step * TERM_STEP - from, Math.min(recs.length / TERM_WORDS, (step + 1) * TERM_STEP - from)));
-      }
-    }
-  }
-  private search(term: Term): Found | null {
-    const { count, list, steps } = this.head.terms;
-    if (count === 0) return null;
-    const firsts = (this.steps ??= this.ints(steps, Math.ceil(count / TERM_STEP)));
-    const high = Math.floor(term / HIGH);
-    // The last step not after it. Two terms with one upper half can lie on either side of a step.
-    let lo = 0;
-    let hi = firsts.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (firsts[mid]! <= high) lo = mid + 1;
-      else hi = mid;
-    }
-    for (let s = lo - 1; s >= 0; s--) {
-      const from = s * TERM_STEP;
-      const own = Math.min(TERM_STEP, count - from);
-      const recs = this.ints(list + from * TERM_WORDS * 4, own * TERM_WORDS);
-      const found = foundIn(recs, term, 0, own);
-      if (found) return found;
-      if (firsts[s] !== high) return null;
-    }
-    return null;
-  }
-  private listOf({ code, at }: Found): Rows {
-    if (code === EVERY) return ALL;
-    if (code === 1) return Uint16Array.of(at);
-    if (code === 2) return Uint16Array.of(at & 65_535, at >>> 16);
-    const place = this.head.terms.rows + at * 2;
-    if (code === BITMAP) return this.ints(place, wordsFor(this.n));
-    return this.shorts(place, code === LONG ? this.ints(place - 4, 1)[0]! : code);
-  }
-  /** The rows with a term, of what the part itself says. */
-  term(term: Term): Rows {
-    const found = this.find(term);
-    return found ? this.listOf(found) : NONE;
-  }
-  /** The rows with each of some terms: lists near each other are read together. */
-  terms(asked: Term[]): Map<Term, Rows> {
-    this.look(asked);
-    const out = new Map<Term, Rows>();
-    const lists: { term: Term; found: Found; at: number; size: number }[] = [];
-    for (const term of new Set(asked)) {
-      const found = this.find(term);
-      if (!found) out.set(term, NONE);
-      else if (found.code <= 2 || found.code === LONG) out.set(term, this.listOf(found));
-      else lists.push({ term, found, at: found.at * 2, size: found.code === BITMAP ? wordsFor(this.n) * 4 : found.code * 2 });
-    }
-    lists.sort((a, b) => a.at - b.at);
-    for (let i = 0; i < lists.length; ) {
-      let to = i + 1;
-      let end = lists[i]!.at + lists[i]!.size;
-      while (to < lists.length && lists[to]!.at - end <= NEAR) end = Math.max(end, lists[to]!.at + lists[to++]!.size);
-      const from = lists[i]!.at - (lists[i]!.at % 4);
-      const { buffer } = this.file.read(this.head.terms.rows + from, end - from);
-      for (; i < to; i++) {
-        const { term, found, at, size } = lists[i]!;
-        out.set(term, found.code === BITMAP ? new Uint32Array(buffer as ArrayBuffer, at - from, size / 4) : new Uint16Array(buffer as ArrayBuffer, at - from, size / 2));
-      }
-    }
-    return out;
-  }
-  /** How many rows have a term, without reading them. */
-  termCount(term: Term): number {
-    const found = this.find(term);
-    if (!found) return 0;
-    if (found.code === EVERY) return this.n;
-    return found.code < LONG ? found.code : this.ints(this.head.terms.rows + found.at * 2 - 4, 1)[0]!;
-  }
-  /** Of the terms from `lo` to `hi`, how many of some rows have each (`has`: their bits, null for every row): `found` for each that has any. */
-  countTerms(lo: number, hi: number, has: Uint32Array | null, count: number, found: (term: Term, count: number) => void): void {
-    const { count: all, list, steps, rows } = this.head.terms;
-    if (all === 0) return;
-    const firsts = (this.steps ??= this.ints(steps, Math.ceil(all / TERM_STEP)));
-    const from = Math.max(0, lowerBound(firsts, Math.floor(lo / HIGH)) - 1) * TERM_STEP;
-    const to = Math.min(all, lowerBound(firsts, Math.floor((hi - 1) / HIGH) + 1) * TERM_STEP);
-    const recs = this.ints(list + from * TERM_WORDS * 4, (to - from) * TERM_WORDS);
-    // The rows of terms in order are in order too, so one read has those of many.
-    const lists = new RowWindow(this, rows);
-    const one = (r: number): number => (has ? (has[r >>> 5]! >>> (r & 31)) & 1 : 1);
-    for (let i = 0; i < recs.length; i += TERM_WORDS) {
-      const second = recs[i + 1]!;
-      const term = recs[i]! * HIGH + Math.floor(second / COUNT_BITS);
-      if (term < lo || term >= hi) continue;
-      const code = second % COUNT_BITS;
-      const at = recs[i + 2]!;
-      let n = 0;
-      if (code === EVERY) n = count;
-      else if (code === 1) n = one(at);
-      else if (code === 2) n = one(at & 65_535) + one(at >>> 16);
-      else {
-        const many = code < LONG ? code : lists.long(at);
-        if (!has) n = many;
-        else if (code === BITMAP) n = both([has, lists.bits(at, wordsFor(this.n))], [], this.n).count;
-        else {
-          const own = lists.get(at, many);
-          for (let k = 0; k < many; k++) {
-            const r = own[k]!;
-            n += (has[r >>> 5]! >>> (r & 31)) & 1;
-          }
-        }
-      }
-      if (n > 0) found(term, n);
-    }
-  }
+  /** Whether a later mark can say another thing of a term's rows here. */
   mayBeMarked(term: Term): boolean {
     return this.markTerms.has(term);
   }
@@ -219,14 +85,7 @@ export class Part {
     const full = new Set<string>();
     if (v.blocks === 0) return { inTitle: NONE, elsewhere: NONE, full };
     const { words, starts: at } = (this.firsts ??= { words: textOf(this.bytes(v.firsts, v.firstsSize)).split("\n"), starts: this.ints(v.starts, (v.blocks + 1) * 2) });
-    let lo = 0;
-    let hi = words.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (words[mid]! <= word) lo = mid + 1;
-      else hi = mid;
-    }
-    const first = Math.max(0, lo - 1);
+    const first = Math.max(0, firstNot(0, words.length, (b) => words[b]! <= word) - 1);
     let last = first;
     while (starts && last + 1 < v.blocks && words[last + 1]!.startsWith(word)) last++;
     // The blocks of the words that start so are one read, and so are their rows, which lie in the order of the words.
@@ -335,27 +194,14 @@ export class Part {
   private before(field: string, at: NumberAt, v: number): number {
     if (v === Infinity) return at.count;
     const steps = at.steps.at;
-    let lo = 0;
-    let hi = steps.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (steps[mid]![0] < v) lo = mid + 1;
-      else hi = mid;
-    }
+    const lo = firstNot(0, steps.length, (k) => steps[k]![0] < v);
     const next = steps[lo]?.[1] ?? at.count;
     if (at.steps.every || steps[lo]?.[0] === v || (lo === 0 && steps.length > 0)) return next;
     // Between two steps: the numbers themselves are looked at.
     const from = steps[lo - 1]?.[1] ?? 0;
     const rows = this.order(at, from, next);
     const column = at.byRow ? this.column(field, at.column) : readColumn(this.file, at.column);
-    let a = 0;
-    let b = rows.length;
-    while (a < b) {
-      const mid = (a + b) >>> 1;
-      if (column.raw[at.byRow ? rows[mid]! : from + mid]! * column.unit + column.base < v) a = mid + 1;
-      else b = mid;
-    }
-    return from + a;
+    return from + firstNot(0, rows.length, (k) => column.raw[at.byRow ? rows[k]! : from + k]! * column.unit + column.base < v);
   }
   /** The rows from a place of the field's order on, as bits: the nearest bitmap, and the few rows between. */
   private fromPlace(at: NumberAt, place: number): Rows {
@@ -372,15 +218,8 @@ export class Part {
 
   /** The first row released at `date` (Unix seconds) or before: rows are newest first, those with no date after them all. */
   firstReleased(date: number): number {
-    let a = 0;
-    let b = this.head.dated;
     const { raw, base, unit } = this.column("released", this.head.released);
-    while (a < b) {
-      const mid = (a + b) >>> 1;
-      if (raw[mid]! * unit + base > date) a = mid + 1;
-      else b = mid;
-    }
-    return a;
+    return firstNot(0, this.head.dated, (r) => raw[r]! * unit + base > date);
   }
   /** The rows released from `lo` to `hi`, both in: they lie together. */
   releasedFrom(lo: number, hi: number): Rows {
@@ -479,12 +318,7 @@ export class Part {
       // Those that begin alike are in order of the whole id: mostly there is one, but ids counted up all do.
       const like = (at: number): boolean => at < hi && high[byId[at]!] === want;
       if (like(a + 1)) {
-        let end = hi;
-        while (a < end) {
-          const mid = (a + end) >>> 1;
-          if (high[byId[mid]!]! <= want && this.id(byId[mid]!) < ids[i]!) a = mid + 1;
-          else end = mid;
-        }
+        a = firstNot(a, hi, (at) => high[byId[at]!]! <= want && this.id(byId[at]!) < ids[i]!);
       }
       if (like(a) && this.id(byId[a]!) === ids[i]) found(i, byId[a]!);
     }
@@ -544,10 +378,9 @@ export class Part {
     const { count, rows } = this.head.twins[side];
     if (count === 0) return;
     const list = this.twinHashes(side);
-    const sorted = new Sorted((i) => list[i]!);
     for (let i = 0; i < keys.length; i++) {
       const want = Math.floor(keys[i]! / 65_536);
-      for (let at = sorted.first(want, 0, count); at < count && list[at] === want; at++) {
+      for (let at = lowerBoundOfSpread(list, want); at < count && list[at] === want; at++) {
         const row = this.shorts(rows + at * 2, 1)[0]!;
         if (dayBits(this.releasedAt(row)) === keys[i]! % 65_536) found(i, row);
       }
@@ -619,161 +452,10 @@ export class Part {
   }
 }
 
-/** The rows of terms or words read a window at a time, asked in order. Places are counted in rows. */
-export class RowWindow {
-  private data: Uint16Array = new Uint16Array(0);
-  private from = 0;
-  private readonly part: Part;
-  private readonly start: number;
-  constructor(part: Part, start: number) {
-    this.part = part;
-    this.start = start;
-  }
-  get(at: number, count: number): Uint16Array {
-    // A list shared with an earlier term is behind: it is read by itself, as the next will be ahead again.
-    if (at < this.from) return this.part.shorts(this.start + at * 2, count);
-    if (at + count > this.from + this.data.length) {
-      const most = Math.floor((this.part.head.size - this.start) / 2) - at;
-      this.data = this.part.shorts(this.start + at * 2, Math.min(most, Math.max(count, 65_536)));
-      this.from = at;
-    }
-    return this.data.subarray(at - this.from, at - this.from + count);
-  }
-  bits(at: number, words: number): Uint32Array {
-    return new Uint32Array(this.get(at, words * 2).slice().buffer as ArrayBuffer);
-  }
-  /** How many rows a long list or a bitmap has: the number before it. */
-  long(at: number): number {
-    const [low, high] = this.get(at - 2, 2);
-    return low! + high! * 65_536;
-  }
-}
-
-/** Terms looked for that a part remembers. */
-const MOST_LOOKED = 2000;
-/** What lies at most this many bytes apart is read at once: a read costs as much as 20 KB more of one. */
-const NEAR = 16_384;
-
-/** A term among records from one place to another. */
-function foundIn(recs: Uint32Array, term: Term, from: number, to: number): Found | null {
-  const high = Math.floor(term / HIGH);
-  const low = term - high * HIGH;
-  let a = from;
-  let b = to;
-  while (a < b) {
-    const mid = (a + b) >>> 1;
-    if (recs[mid * TERM_WORDS]! < high) a = mid + 1;
-    else b = mid;
-  }
-  for (; a < to && recs[a * TERM_WORDS] === high; a++) {
-    const second = recs[a * TERM_WORDS + 1]!;
-    if (Math.floor(second / COUNT_BITS) === low) return { code: second % COUNT_BITS, at: recs[a * TERM_WORDS + 2]! };
-  }
-  return null;
-}
-
-/** Numbers of 32 bits in order, spread evenly as ids and hashes are. */
-class Sorted {
-  readonly at: (i: number) => number;
-  constructor(at: (i: number) => number) {
-    this.at = at;
-  }
-  /** The first place from `lo` to `hi` with `want` or more: looked for around where it would be. */
-  first(want: number, lo: number, hi: number): number {
-    let [a, b] = [lo, hi];
-    let at = Math.min(hi - 1, lo + Math.floor(((hi - lo) * want) / SPAN));
-    for (let step = 8; ; step *= 4) {
-      if (this.at(at) < want) {
-        a = at + 1;
-        if (b < hi || a === hi) break;
-        at = Math.min(hi - 1, at + step);
-      } else {
-        b = at;
-        if (a > lo || b === lo) break;
-        at = Math.max(lo, at - step);
-      }
-    }
-    while (a < b) {
-      const mid = (a + b) >>> 1;
-      if (this.at(mid) < want) a = mid + 1;
-      else b = mid;
-    }
-    return a;
-  }
-}
-
-/** The first place in a list in order whose number is `v` or more. */
-export function lowerBound(list: Float64Array | Uint32Array, v: number, from = 0, to = list.length): number {
-  let [lo, hi] = [from, to];
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (list[mid]! < v) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-}
-
 function byRow({ raw, base, unit }: Column, missing: boolean): NumberOf {
   if (missing) return (r) => (raw[r] ? raw[r]! * unit + base : NaN);
   if (base === 0 && unit === 1) return (r) => raw[r]!;
   return (r) => raw[r]! * unit + base;
-}
-
-/** The words of a block, one after another, with the rows of each. */
-export class WordBlock extends Texts {
-  word = "";
-  /** The rows that have it elsewhere have those of its Tags among them. */
-  full = false;
-  private readonly part: Part;
-  private place: number;
-  private readonly counts = [0, 0];
-  /** Where each list is: a place among the lists, or, for one or two rows, in the block. */
-  private readonly lists = [0, 0];
-  constructor(part: Part, data: Uint8Array, place: number) {
-    super(data);
-    this.part = part;
-    this.place = place;
-  }
-  next(): boolean {
-    if (this.done) return false;
-    this.word = this.read();
-    this.counts[0] = this.number();
-    const elsewhere = this.number();
-    this.full = elsewhere % 2 === 1;
-    this.counts[1] = Math.floor(elsewhere / 2);
-    for (let i = 0; i < 2; i++) {
-      const count = this.counts[i]!;
-      if (count <= 2) {
-        this.lists[i] = this.at;
-        this.at += count * 2;
-      } else if (isDense(count, this.part.n)) {
-        this.place += this.place % 2;
-        this.lists[i] = this.place;
-        this.place += wordsFor(this.part.n) * 2;
-      } else {
-        this.lists[i] = this.place;
-        this.place += count;
-      }
-    }
-    return true;
-  }
-  count(which: 0 | 1): number {
-    return this.counts[which]!;
-  }
-  /** The place of a list of more than two rows among the lists, and its size there. */
-  placed(which: 0 | 1): { at: number; size: number; bits: boolean } | null {
-    const count = this.counts[which]!;
-    const bits = isDense(count, this.part.n);
-    return count <= 2 ? null : { at: this.lists[which]!, size: bits ? wordsFor(this.part.n) * 2 : count, bits };
-  }
-  /** One or two rows, which are in the block. */
-  few(which: 0 | 1): Uint16Array {
-    const count = this.counts[which]!;
-    const at = this.lists[which]!;
-    const out = new Uint16Array(count);
-    for (let i = 0; i < count; i++) out[i] = this.data[at + i * 2]! | (this.data[at + i * 2 + 1]! << 8);
-    return out;
-  }
 }
 
 /** Ids in the order of their keys, for `findIds`. */

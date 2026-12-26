@@ -10,7 +10,7 @@ import { soughtWords } from "../browse/browse-match.ts";
 import { parseFieldSort } from "../stash/field-sort.ts";
 import type { Matches } from "./match.ts";
 import type { NumberOf, Part } from "./part.ts";
-import { TITLE_BLOCK } from "./part-write.ts";
+import { TITLE_BLOCK } from "./part-format.ts";
 import { ALL, both, countBits, listed, NONE, rowAt, toBits, type Counted, type Rows } from "./rows.ts";
 import { ALL_AGE_FIELDS, showsLooks } from "./row.ts";
 import type { PageAsk } from "./scene-index.ts";
