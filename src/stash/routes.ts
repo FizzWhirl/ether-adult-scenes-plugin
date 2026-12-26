@@ -7,7 +7,7 @@ import { isAway, noteAway, originHeader } from "../playback/away.ts";
 import type { Host } from "../host.ts";
 import type { Response } from "../http.ts";
 import { answer, type GraphQLOptions, type GraphQLRequest } from "./graphql.ts";
-import { viewerAnswerBy } from "../lookups/lookups.ts";
+import { viewerAnswerBy } from "../lookups/answer-time.ts";
 import { findScene } from "./scene-browse.ts";
 import { PLUGIN_ID } from "../plugin-id.ts";
 import { viewerOf } from "./viewer-state.ts";

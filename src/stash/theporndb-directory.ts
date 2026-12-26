@@ -57,7 +57,7 @@ import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
 import { allThePornDBNames, rememberNames, rememberThePornDBNames, rememberThePornDBTagId, thePornDBNames } from "../theporndb/names.ts";
 import type { NameKind } from "../catalogue/kind.ts";
 import { stashDbPerformerOf } from "../theporndb/performer-pair-store.ts";
-import { viewerAnswerBy } from "../lookups/lookups.ts";
+import { viewerAnswerBy } from "../lookups/answer-time.ts";
 import { askThePornDB, viewerThePornDB } from "../theporndb/on-demand.ts";
 import { graphScenes, sceneFromGraph } from "../theporndb/scenes-by-id.ts";
 import { birthDateOf, performerGender, performerIdentity, rememberThePornDBNumbers } from "../theporndb/source.ts";

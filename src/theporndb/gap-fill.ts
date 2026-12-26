@@ -27,7 +27,7 @@ import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
 import { askInGroups } from "../http-many.ts";
 import { plain, sameTitle } from "../matching/fold-name.ts";
-import { requestsLeft } from "../lookups/lookups.ts";
+import { requestsLeft } from "../lookups/answer-time.ts";
 import type { StashScene, StudioDay } from "../stashdb/client.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { stashdbSource } from "../stashdb/source.ts";

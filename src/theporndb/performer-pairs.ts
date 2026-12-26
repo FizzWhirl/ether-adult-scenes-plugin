@@ -34,7 +34,7 @@ import type { Host } from "../host.ts";
 import { askInGroups } from "../http-many.ts";
 import { PERFORMERS_BY_ID, StashDBError, type NamedPerformer, type StashPerformerRef, type StashScene } from "../stashdb/client.ts";
 import { httpParts } from "../http-parts.ts";
-import { requestsLeft } from "../lookups/lookups.ts";
+import { requestsLeft } from "../lookups/answer-time.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { personName } from "../matching/fold-name.ts";
 import { ensureTwin, readPair, writePair, type PerformerPair } from "./performer-pair-store.ts";

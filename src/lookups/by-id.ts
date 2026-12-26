@@ -31,7 +31,7 @@ import { mergedInto } from "../theporndb/merged.ts";
 import { viewerThePornDB } from "../theporndb/on-demand.ts";
 import { GRAPH_SCENES, graphScenes, sceneFromGraph } from "../theporndb/scenes-by-id.ts";
 import { withKnownStashDbTags } from "../theporndb/tags.ts";
-import { boundedBy, KEEP_MS, viewerAnswerBy, withHttp } from "./lookups.ts";
+import { boundedBy, KEEP_MS, viewerAnswerBy, withHttp } from "./answer-time.ts";
 
 type ById = Map<string, StashScene | null>;
 const none = (ids: string[]): ById => new Map(ids.map((id) => [id, null]));
