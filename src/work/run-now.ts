@@ -7,7 +7,7 @@
 //
 // - **It steps only the pressed tasks**, in press order, each to the end of its run, and ends when
 //   none is left. A press while it runs joins its queue (it is taken at the job's next call).
-// - **A long queue** (a level-3 want: a catalogue rewrite, the Favourites searches) gets one slice
+// - **A long queue** (a level-3 want: Favourites' histories, their searches) gets one slice
 //   (`SLICE_MS`) from when the job takes it, its pauses included, then is left to Background work at
 //   its level: else a press would run hours of work through playback.
 // - **The claim** with Background work, and what each job writes: `claim.ts`.

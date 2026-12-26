@@ -99,6 +99,43 @@ describe("StashDB's days to import", () => {
   );
 });
 
+describe("StashDB's days to import, changed while the import runs", () => {
+  /** An import of 365 days, `change` called before each step with how many went before. */
+  async function importing(change: (step: number, save: (recentDays: number) => void) => void) {
+    const db = new FakeStashDB();
+    db.scenes = Array.from({ length: 300 }, (_, i) => stashScene(i + 1, i + 1));
+    db.tooLargeOver = 100;
+    const h = new MemoryHost({ sources: {} });
+    h.secrets.set(API_KEY_SECRET, "key");
+    let recentDays = 365;
+    (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays }) };
+    await askForImport(h);
+    let t = Date.now();
+    const run = async () => {
+      for (let i = 0; i < 200; i++) {
+        change(i, (days) => (recentDays = days));
+        const step = await catalogueStep(h, { stashdb: db, now: () => iso((t += 1000)) });
+        if (step.done || step.continueInMs === undefined) return;
+      }
+    };
+    await run();
+    return { h, held: () => h.storedItems(KIND).length, save: (days: number) => (recentDays = days), sync: async () => (await syncWanted(h, t)) && (change = () => {}, await run(), true) };
+  }
+
+  it("made fewer, then more again after it ended: the days left out are read by the next sync", withClock(T0, async () => {
+    const t = await importing((step, save) => step === 2 && save(5));
+    assert.ok(t.held() < 300);
+    t.save(365);
+    assert.equal(await t.sync(), true);
+    assert.equal(t.held(), 300);
+  }));
+
+  it("made fewer and more again before it ended: it holds them all", withClock(T0, async () => {
+    const t = await importing((step, save) => step === 2 ? save(5) : step === 3 && save(365));
+    assert.equal(t.held(), 300);
+  }));
+});
+
 describe("A Tag or Studio left out (#167)", () => {
   const OTHER = { id: "5b0c2b1e-0000-4000-8000-0000000000c1", name: "Quay Films", parent: { id: "5b0c2b1e-0000-4000-8000-0000000000c2", name: "Quay Network" } };
   /** Scenes 1 to 3 within the 30 days; 4 to 7 older, each looked up; 4, 5 and 6 with the Tag, 7 of another Studio (those within the days are the catalogue's walk's, `stashdb-sync.test.ts`). */

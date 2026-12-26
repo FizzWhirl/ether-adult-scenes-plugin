@@ -312,8 +312,7 @@ describe("a Scene StashDB deletes while its Local file is Missing", () => {
     assert.equal((await unmatched(ctx)).includes(LOCAL), false, "hidden while its file is Missing");
     ctx.host.fakeFolders.tree[ROOT]![FILE] = file;
     await scan(ctx, T + 2 * 60 * 60_000);
-    // Shown again (lists read while it was hidden keep their remembered pages until the library's
-    // stamp changes, the next catalogue sync: `paging.ts`), Play and details as the Scene's.
+    // Shown again, Play and details as the Scene's.
     assert.equal((ctx.host.storedItems("scene").find((i) => i.id === LOCAL)?.fields ?? {}).localFile, "yes");
     assert.equal((await details(ctx, LOCAL))!.title, "Corrupting Abstinence");
     assert.deepEqual(await localFiles(ctx.host, LOCAL), [FILE]);

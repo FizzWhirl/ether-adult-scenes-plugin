@@ -8,7 +8,8 @@ import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
 import { ENABLED_SETTING, OFF_TEXT, STATUS_KEY, TEST_ROUTE } from "../src/catalogue/integration.ts";
-import { BUILD_KEY, STATE_KEY, askForImport, catalogueStep, syncWanted, type JobStep } from "../src/catalogue/job.ts";
+import { STATE_KEY, askForImport, catalogueStep, syncWanted, type JobStep } from "../src/catalogue/job.ts";
+import { BUILD_KEY } from "../src/catalogue/state.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { syncNowAction } from "../src/catalogue/sync-now.ts";
 import { catalogueTask } from "../src/catalogue/work-task.ts";

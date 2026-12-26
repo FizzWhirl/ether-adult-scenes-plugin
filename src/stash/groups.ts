@@ -67,7 +67,7 @@ export interface Group {
   criteria?: { within: Record<string, unknown>; outside: Record<string, unknown> };
 }
 
-/** What Groups are made from: the Viewer's favourites, names for their ids, and a browse. */
+/** What Groups are made from: the Viewer's favourites, and names for their ids. */
 export interface GroupContext {
   host: Host;
   viewer: string | null;

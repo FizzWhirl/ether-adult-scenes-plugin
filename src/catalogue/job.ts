@@ -61,7 +61,7 @@ import { readShowUpcoming, splitUpcoming, todayOf, type UpcomingRule } from "./u
 
 import { asJobHost } from "../job-host.ts";
 import { STATE_KEY } from "./state-key.ts";
-import { readState, type CatalogueState, type Run, type Task } from "./state.ts";
+import { BUILD_KEY, importAsked, readState, type CatalogueState, type Run, type Task } from "./state.ts";
 import { readSettings, recentDaysIn, recentFrom } from "./settings.ts";
 
 export { STATE_KEY };
@@ -130,15 +130,7 @@ async function writeState(host: Host, state: CatalogueState): Promise<void> {
   await putMakingRoom(host.kv, STATE_KEY, JSON.stringify(state));
 }
 
-/**
- * The import waits for the Owner's word (2026-11-24): saving StashDB's key (needed to try it with Test, and for
- * the Scene index's walk, which writes nothing to Ether) must not start one before What to import is
- * chosen. Set-up's "Start importing" asks for it (`askForImport`).
- */
-export const BUILD_KEY = "catalogue/build";
-
-const importAsked = async (host: Host, state: Pick<CatalogueState, "fullFinished">): Promise<boolean> => state.fullFinished !== undefined || (await host.kv.get(BUILD_KEY)) === "yes";
-
+/** The Owner's "Start importing" (`importAsked`). */
 export const askForImport = async (host: Host): Promise<void> => host.kv.put(BUILD_KEY, "yes");
 
 /** What a run writes by: the filters, and the days to import, none before the import is asked for. */
@@ -168,7 +160,7 @@ export async function syncDueAt(host: Host): Promise<number | null> {
 /** StashDB syncs here: its key saved, its card on, and a sync has something to keep in step: what the import holds, or the Scene index once StashDB's walk is finished. */
 export async function stashDbSyncs(host: Host): Promise<boolean> {
   if ((await readApiKey(host)) === null || !(await stashdbOn(host))) return false;
-  return (await importAsked(host, await readState(host))) || (await indexFollowedFrom(host)) !== null;
+  return (await importAsked(host)) || (await indexFollowedFrom(host)) !== null;
 }
 
 /** A sync the Owner asked for (Sync now, Run now), `{at}`; cleared when a run finishes. */
@@ -410,13 +402,13 @@ function describe(run: Run): string {
   return `Syncing StashDB (${doing}): ${n(c.upserted)} Scenes updated, ${n(c.deleted)} removed`;
 }
 
-function finish(state: CatalogueState, run: Run, now: string, { days }: Wanted): JobStep {
+function finish(state: CatalogueState, run: Run, now: string): JobStep {
   state.scenesSince = run.newestScene ?? state.scenesSince ?? run.startedAt;
   state.editsSince = run.startedAt;
   state.lastFinished = now;
   if (isFullRun(run)) Object.assign(state, { fullFinished: now, itemShape: run.shape, filterKey: run.writtenWith, days: run.days });
   // Fewer days now: raised again later, they are read again.
-  else if (state.days !== undefined) state.days = Math.min(state.days, days);
+  else if (state.days !== undefined) state.days = Math.min(state.days, run.days);
   state.lastError = null;
   state.run = null;
   const c = run.counts;
@@ -426,8 +418,8 @@ function finish(state: CatalogueState, run: Run, now: string, { days }: Wanted):
 }
 
 /** The run is over: its state is saved, the Scenes held counted, and a finished import noted for set-up step 3 (`status/setup.ts`). */
-async function finishAndSave(host: Host, state: CatalogueState, run: Run, now: string, wanted: Wanted): Promise<JobStep> {
-  const step = finish(state, run, now, wanted);
+async function finishAndSave(host: Host, state: CatalogueState, run: Run, now: string): Promise<JobStep> {
+  const step = finish(state, run, now);
   await writeState(host, state);
   if (run.indexSince !== undefined) await noteIndexFollowed(host, run.indexSince, run.startedAt);
   // A sync the Owner asked for is done, the run it found under way included.
@@ -476,11 +468,13 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
   if (state.run && beginsAgain(state, state.run, wanted)) state.run = null;
   if (!state.run) await publishStatus(host, "loading", state.lastFinished);
   const run = (state.run ??= newRun(state, now(), wanted, await indexFollowedFrom(host)));
+  // Made fewer while it runs, its pages from here on are written by fewer: only so many were read whole.
+  run.days = Math.min(run.days, wanted.days);
   // Set-up progress is noted as this job reaches it (`status/setup.ts`): an import under way here,
   // StashDB's answer about the key below, a finished import in `finishAndSave`.
   if (isFullRun(run)) await noteSetup(host, "buildStarted");
   const head = run.tasks[0];
-  if (!head) return finishAndSave(host, state, run, now(), wanted);
+  if (!head) return finishAndSave(host, state, run, now());
   const cursor = run.cursor ?? cursorFor(head, run, state, Date.parse(now()));
 
   let step;
@@ -583,7 +577,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
   const leftKept = await storeKept();
   if (leftKept.length > 0) run.leftKept = [...new Set([...(run.leftKept ?? []), ...leftKept])];
   if (run.tasks.length === 0) {
-    return finishAndSave(host, state, run, now(), wanted);
+    return finishAndSave(host, state, run, now());
   }
   await writeState(host, state);
   return { progress: describe(run), continueInMs: REQUEST_GAP_MS };

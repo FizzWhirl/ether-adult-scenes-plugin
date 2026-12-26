@@ -37,7 +37,7 @@ export interface Run {
   full?: boolean;
   /** A sync the Scene index follows too: from when StashDB's changes are walked for it (`index-state.ts`). */
   indexSince?: string;
-  /** What it was begun with: the `filterKey`, and the days to import (0 before the import is asked for). */
+  /** What it was begun with: the `filterKey`, and the fewest days to import it wrote by (0 before the import is asked for). */
   writtenWith: string;
   days: number;
   /** Items per write now (`nextBatch`); absent until the first write. */
@@ -73,6 +73,18 @@ export interface CatalogueState {
 
 export function emptyState(): CatalogueState {
   return { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null };
+}
+
+/**
+ * The import waits for the Owner's word (2026-11-24): saving StashDB's key (needed to try it with Test, and for
+ * the Scene index's walk, which writes nothing to Ether) must not start one before What to import is
+ * chosen. Set-up's "Start importing" asks for it (`askForImport`, `job.ts`).
+ */
+export const BUILD_KEY = "catalogue/build";
+
+/** Whether the Owner started StashDB's import: until then none of its Scenes are brought into Ether unasked. */
+export async function importAsked(host: Host, state?: Pick<CatalogueState, "fullFinished">): Promise<boolean> {
+  return (state ?? (await readState(host))).fullFinished !== undefined || (await host.kv.get(BUILD_KEY)) === "yes";
 }
 
 export async function readState(host: Host): Promise<CatalogueState> {

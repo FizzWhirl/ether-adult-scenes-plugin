@@ -1970,6 +1970,8 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **One way for every list:** the index (`stash/index-list.ts`), Available, Local files, Groups, Trending and a Viewer's history with it. `kinds.browse` is asked by `stashId` alone (`stash/scene-browse.ts`). `src/testing/ether-browse.ts` stays as what the index is held against, one page with no cursors.
 - **Two questions kept apart:** a list is always answered from the index; "is StashDB whole in it" is `!stashDbToAsk(host)`. `besideIndex` (`lookups/found-scenes.ts`) asks either source for what its part lacks; `feed-index.ts` trusts StashDB's part only once it has caught up.
 - **Before the Owner presses Start importing** the days to import are 0 (`readWanted`, `job.ts`): the walk begins with the key, and the sync then keeps the index alone. `BUILD_KEY`, `buildStarted`, the wizard's step key `build` and its route keep their names, as Ether remembers steps by key.
+- **"StashDB's Scenes were imported"** is `importedStashDbScenes` (`state-key.ts`): a sync that kept the index alone says nothing of it, else a key tried and removed would stop ThePornDB's imports.
+- **Trending Scenes** go into the index alone, no more into Ether, so Vela has those Ether holds.
 - **Settings gone:** `stashdbScope`, its year. **Kept:** `recentDays`, `theporndbRecentDays`; 0 is "none", as Ether cannot save an empty number.
 - **Names moved:** `src/scope/` is `src/rolling-window/`, its keys `rolling-window/…`; `catalogue/scope.ts` is `catalogue/settings.ts`; `scope-options.ts` is `import-options.ts`. No migration: no release wrote them.
 - **A twin whose source is asked nothing** (`IndexAsk.heldOnly`): `TWIN_HELD` marks beside `TWIN` that StashDB's Scene is held.

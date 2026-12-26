@@ -1,6 +1,6 @@
 // How far the Scene index is filled (ADR-0010): what is held in Ether put in, StashDB's walk, and since
 // when the sync keeps StashDB's Scenes in step. Apart from the task that fills it (`index-task.ts`), so
-// a list can ask whether the index answers it without the task's imports.
+// a list can ask whether StashDB is whole in it (`stashDbToAsk`) without the task's imports.
 
 import type { Host } from "../host.ts";
 import { kvRecords } from "../kv-records.ts";

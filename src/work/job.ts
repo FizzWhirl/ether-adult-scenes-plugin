@@ -262,7 +262,7 @@ export async function workStep(host: Host, body: unknown, clock: () => number = 
 }
 
 /**
- * The Owner's run of a long queue (a level-3 want: a catalogue rewrite, a queue of searches) goes
+ * The Owner's run of a long queue (a level-3 want: Favourites' histories, a queue of searches) goes
  * first for one slice from the press, its pauses included, then back at its level: else a press would put hours of work ahead of
  * everything. A level-1 or 2 want stays first until its step answers done.
  */

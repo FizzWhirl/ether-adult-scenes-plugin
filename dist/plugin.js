@@ -8514,15 +8514,16 @@
   // src/catalogue/state-key.ts
   async function catalogueHoldsStashDbScenes(kv) {
     const state = await imports.read(kv, STATE_KEY);
-    return !!state && ((state.scenesSince ?? null) !== null || (state.run ?? null) !== null);
+    return !!state && importedStashDbScenes(state);
   }
-  var STATE_KEY, imports;
+  var STATE_KEY, imports, importedStashDbScenes;
   var init_state_key = __esm({
     "src/catalogue/state-key.ts"() {
       "use strict";
       init_kv_records();
       STATE_KEY = "catalogue/state";
       imports = kvRecords((v) => v?.version === 1, () => null);
+      importedStashDbScenes = (state) => state.fullFinished !== void 0 || state.run?.kind === "import";
     }
   });
 
@@ -25480,6 +25481,10 @@ Answer with the JSON object only.` }
   function emptyState() {
     return { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null };
   }
+  var BUILD_KEY = "catalogue/build";
+  async function importAsked(host, state) {
+    return (state ?? await readState(host)).fullFinished !== void 0 || await host.kv.get(BUILD_KEY) === "yes";
+  }
   async function readState(host) {
     const raw = await host.kv.get(STATE_KEY);
     if (!raw) return emptyState();
@@ -25518,8 +25523,6 @@ Answer with the JSON object only.` }
   async function writeState2(host, state) {
     await putMakingRoom(host.kv, STATE_KEY, JSON.stringify(state));
   }
-  var BUILD_KEY = "catalogue/build";
-  var importAsked = async (host, state) => state.fullFinished !== void 0 || await host.kv.get(BUILD_KEY) === "yes";
   var askForImport = async (host) => host.kv.put(BUILD_KEY, "yes");
   async function readWanted(host, state) {
     const [filters, asked2, settings] = [await readFilters(host), await importAsked(host, state), await readSettings(host)];
@@ -25534,7 +25537,7 @@ Answer with the JSON object only.` }
   }
   async function stashDbSyncs(host) {
     if (await readApiKey(host) === null || !await stashdbOn(host)) return false;
-    return await importAsked(host, await readState(host)) || await indexFollowedFrom(host) !== null;
+    return await importAsked(host) || await indexFollowedFrom(host) !== null;
   }
   var SYNC_ASKED_KEY = "catalogue/sync-asked";
   async function askForSync(host, now) {
@@ -25689,12 +25692,12 @@ Answer with the JSON object only.` }
     const doing = !head ? "finishing" : "refetch" in head ? "re-fetching merged and renamed" : head.walk === "scenes" ? "changed Scenes" : head.walk;
     return `Syncing StashDB (${doing}): ${n(c.upserted)} Scenes updated, ${n(c.deleted)} removed`;
   }
-  function finish2(state, run, now, { days }) {
+  function finish2(state, run, now) {
     state.scenesSince = run.newestScene ?? state.scenesSince ?? run.startedAt;
     state.editsSince = run.startedAt;
     state.lastFinished = now;
     if (isFullRun(run)) Object.assign(state, { fullFinished: now, itemShape: run.shape, filterKey: run.writtenWith, days: run.days });
-    else if (state.days !== void 0) state.days = Math.min(state.days, days);
+    else if (state.days !== void 0) state.days = Math.min(state.days, run.days);
     state.lastError = null;
     state.run = null;
     const c = run.counts;
@@ -25702,8 +25705,8 @@ Answer with the JSON object only.` }
     const queued = c.queued ? `; ${n(c.queued)} new from favourites and saved filters queued to prepare` : "";
     return { progress: what + queued, done: true };
   }
-  async function finishAndSave(host, state, run, now, wanted3) {
-    const step2 = finish2(state, run, now, wanted3);
+  async function finishAndSave(host, state, run, now) {
+    const step2 = finish2(state, run, now);
     await writeState2(host, state);
     if (run.indexSince !== void 0) await noteIndexFollowed(host, run.indexSince, run.startedAt);
     await forgetAskedSync(host);
@@ -25737,9 +25740,10 @@ Answer with the JSON object only.` }
     if (state.run && beginsAgain(state, state.run, wanted3)) state.run = null;
     if (!state.run) await publishStatus(host, "loading", state.lastFinished);
     const run = state.run ??= newRun2(state, now(), wanted3, await indexFollowedFrom(host));
+    run.days = Math.min(run.days, wanted3.days);
     if (isFullRun(run)) await noteSetup(host, "buildStarted");
     const head = run.tasks[0];
-    if (!head) return finishAndSave(host, state, run, now(), wanted3);
+    if (!head) return finishAndSave(host, state, run, now());
     const cursor = run.cursor ?? cursorFor(head, run, state, Date.parse(now()));
     let step2;
     const t0 = Date.now();
@@ -25819,7 +25823,7 @@ Answer with the JSON object only.` }
     const leftKept = await storeKept();
     if (leftKept.length > 0) run.leftKept = [.../* @__PURE__ */ new Set([...run.leftKept ?? [], ...leftKept])];
     if (run.tasks.length === 0) {
-      return finishAndSave(host, state, run, now(), wanted3);
+      return finishAndSave(host, state, run, now());
     }
     await writeState2(host, state);
     return { progress: describe(run), continueInMs: REQUEST_GAP_MS3 };
@@ -29262,7 +29266,7 @@ Answer with the JSON object only.` }
     if (studios.some((id) => walks3.studios.has(id.toLowerCase()))) return true;
     return scene.performers.some(({ performer }) => walks3.performers.has(performer.id.toLowerCase()));
   }
-  var walksMayStep = async (host) => await readApiKey(host) !== null && await stashdbOn(host);
+  var walksMayStep = async (host) => await readApiKey(host) !== null && await stashdbOn(host) && await importAsked(host);
   async function withFiltersNow(host, key, walk2, now) {
     if (walk2.with === now) return walk2;
     const again = walk2.with !== void 0 && mayKeepMore(filtersOfKey(walk2.with), filtersOfKey(now));
@@ -33762,6 +33766,7 @@ ${phrase}`);
 
   // src/status/attention.ts
   init_integration();
+  init_state_key();
   init_ether_error();
   init_secret();
   init_key();
@@ -33787,7 +33792,7 @@ ${phrase}`);
     held: read6.scan.held,
     overdue: overdueTasks(read6.work, read6.now),
     now: read6.now,
-    stashDbKeyRemoved: !read6.keySaved && read6.thePornDBKeySaved && !!read6.state && (read6.state.scenesSince !== null || read6.state.run !== null),
+    stashDbKeyRemoved: !read6.keySaved && read6.thePornDBKeySaved && !!read6.state && importedStashDbScenes(read6.state),
     stashDbUnbuilt: sourceKeys(read6).stashdb === "ok" && read6.stashDbOn && (read6.thePornDBKeySaved || read6.record.newScenesKept !== void 0 || read6.record.studioImported !== void 0) && read6.record.buildStarted === void 0 && read6.state !== null && read6.state.fullFinished === void 0
   });
   function syncFailed(source, error2, at, now) {

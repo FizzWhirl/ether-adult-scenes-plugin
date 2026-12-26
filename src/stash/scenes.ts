@@ -115,7 +115,7 @@ export interface ScenePlan {
   rest?: KindBrowseQuery;
   /**
    * The search box was read for names (`understand.ts`) and that changed the query: the same
-   * query with the words as typed, for `title-search.ts`. Absent when nothing was read.
+   * query with the words as typed, for a title (`title-search.ts`). Absent when nothing was read.
    */
   plain?: ScenePlan;
   /** The words of the search box as typed (after "trending"), when `plain` is set. */
@@ -125,7 +125,7 @@ export interface ScenePlan {
   /**
    * The reading named no Performer or Studio (the names titles hold) and left one word as text,
    * as in "blonde milff kitchen": looks, Tags, ages or years and one word are not a title, so
-   * `title-search.ts` asks no title probe (2026-11-22). When `plain` is set.
+   * it is looked for as none (`mayBeTitle`, `title-search.ts`). When `plain` is set.
    */
   notTitle?: boolean;
   /**
@@ -632,7 +632,7 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
       trending = trending ? trending.filter((id) => kept.has(id)) : list;
     }
   }
-  // The query as typed, kept for `title-search.ts` when the reading changes it.
+  // The query as typed, kept for a title (`title-search.ts`) when the reading changes it.
   const asTyped = { facets: { ...facets }, allFacets: { ...allFacets }, excludeFacets: { ...excludeFacets }, blank: { ...blank }, across: [...across], ages: [...agesAsked], notWords: [...notWords], typed, empty };
   let read = false;
   let anyGroups: Record<string, string[][]> | undefined;

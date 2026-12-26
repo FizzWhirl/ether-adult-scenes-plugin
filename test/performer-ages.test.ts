@@ -1,6 +1,4 @@
-// Performers' StashDB ids on each Scene (`PERFORMER_IDS_SHAPE`, prepared 2026-11-25, not yet
-// written): a Performer filter by name also finds a namesake's Scenes. Turned on with a catalogue
-// rewrite, which the owner left for a production build.
+// An age asked of every Performer, or of one, read against the item a Scene is written as.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -12,7 +10,7 @@ import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 
 const names = async (_k: string, ids: string[]) => ids.map((id) => `name of ${id}`);
 
-describe("Performers' ids on each Scene", () => {
+describe("A Performer's age on each Scene", () => {
   it("leave out a Scene with a Performer whose age is not known from an age for every one (2026-11-25)", async () => {
     const cast = (id: number, ...births: (string | null)[]) => {
       const s = FakeStashDB.scene(id, 0);
@@ -28,5 +26,4 @@ describe("Performers' ids on each Scene", () => {
     assert.deepEqual(await listedBy({ performer_age: { value: 18, modifier: "EQUALS" } }), [items[0]!.id]);
     assert.deepEqual(await listedBy({ performers_filter: { age: { value: 18, modifier: "EQUALS" } } }), [items[0]!.id, items[1]!.id], "a Performer filter's age keeps it");
   });
-
 });

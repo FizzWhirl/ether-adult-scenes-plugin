@@ -49,7 +49,7 @@ import { isoDate } from "./stash-scene.ts";
 import { isTitleOf, mayBeTitle, MAX_TITLE_FIRST, type AnsweredBy } from "./title-search.ts";
 
 /** The most Scenes one page may hold; Stash's `per_page: -1` ("all") is capped here too. */
-export const MAX_PER_PAGE = 1000;
+const MAX_PER_PAGE = 1000;
 const PREFIX = "stash/index-list/";
 /** When each list was last begun: the longest ago go first. */
 const LISTS = "stash/index-lists";
@@ -140,7 +140,7 @@ const isNewestFirst = ({ q, sort, direction }: FindFilter, { groups, movies }: R
  * any Scene (StashFlow's Random Scene button, which asks up to three times for one that is not the
  * Scene open), so each such ask has a seed of its own.
  */
-export function randomSeed(sort: string | null | undefined, page: { page: number; perPage: number }, now = Date.now()): number | null {
+function randomSeed(sort: string | null | undefined, page: { page: number; perPage: number }, now = Date.now()): number | null {
   if (!sort || !/^random(_\d+)?$/.test(sort)) return null;
   const m = /^random_(\d+)$/.exec(sort);
   if (m) return Number(m[1]) % 2 ** 32;

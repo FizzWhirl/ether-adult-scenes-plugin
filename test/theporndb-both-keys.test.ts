@@ -707,7 +707,7 @@ describe("StashDB's key removed from an install with both keys", () => {
   /** Both keys, two searches kept (Only BBC paired with StashDB's, Solo Lounge with none), the Catalogue built; then StashDB's key removed. */
   async function removed() {
     const w = await bothKeys();
-    await w.h.kv.put(STATE_KEY, JSON.stringify({ version: 1, scenesSince: new Date(T0).toISOString(), editsSince: null, run: null, lastError: null, lastFinished: T0 }));
+    await w.h.kv.put(STATE_KEY, JSON.stringify({ version: 1, scenesSince: new Date(T0).toISOString(), fullFinished: new Date(T0).toISOString(), editsSince: null, run: null, lastError: null, lastFinished: T0 }));
     await search(w, "Late");
     await search(w, "Morning");
     await runBackgroundWork(w);

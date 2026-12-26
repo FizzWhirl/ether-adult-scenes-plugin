@@ -26,7 +26,7 @@ Two things come from StashDB, each newest first:
 
 The hourly sync then keeps both up to date.
 
-A StashDB Studio or Performer that a Viewer favourites brings their whole StashDB history into Ether, whatever its dates,
+Once you have pressed **Start importing**, a StashDB Studio or Performer that a Viewer favourites brings their whole StashDB history into Ether, whatever its dates,
 within minutes. When no Viewer favourites them any more, the import stops. What it brought then leaves like any other
 untouched Scene. A new Release brings the Scene it is Matched to, whatever its date.
 

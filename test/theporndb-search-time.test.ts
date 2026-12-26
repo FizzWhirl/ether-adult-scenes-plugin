@@ -12,7 +12,7 @@ import { ASK_PREFIX, openAsks, type AskRecord } from "../src/lookups/lookups.ts"
 import type { StashScene } from "../src/stashdb/client.ts";
 import { stashDbLookupStep } from "../src/stashdb/lookups.ts";
 import { both, bothSources as install, later, n, T0, type World } from "../src/testing/both-sources.ts";
-import { tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { tpdbUuid, isThePornDB } from "../src/testing/fake-theporndb.ts";
 import { stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { TAG_LIST_KEY } from "../src/theporndb/tags.ts";
@@ -302,7 +302,7 @@ describe("both keys: a new search whose sources find Scenes with one of its word
     const together: number[] = [];
     const http = w.h.http as unknown as { fetchMany: (rs: HostFetchRequest[]) => Promise<unknown> };
     const send = http.fetchMany;
-    http.fetchMany = (rs) => (together.push(rs.filter((r) => r.url.includes("theporndb") || /query SearchedScenes\(/.test(r.body ?? "")).length), send(rs));
+    http.fetchMany = (rs) => (together.push(rs.filter((r) => isThePornDB(r.url) || /query SearchedScenes\(/.test(r.body ?? "")).length), send(rs));
     await search(w, "Walnut Library");
     assert.equal(Math.max(...together), 5, "with StashDB's first four pages");
   }));
@@ -532,7 +532,7 @@ describe("both keys: Background work checks what a search held back", () => {
     const { fetch, fetchMany } = http;
     let calls = 0;
     const before = async (rs: HostFetchRequest[]) => {
-      if (rs.some((r) => !r.url.includes("theporndb")) && ++calls === 1) await meanwhile();
+      if (rs.some((r) => !isThePornDB(r.url)) && ++calls === 1) await meanwhile();
     };
     http.fetch = async (r) => (await before([r]), fetch(r));
     http.fetchMany = async (rs) => (await before(rs), fetchMany(rs));

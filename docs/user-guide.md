@@ -94,7 +94,7 @@ Press **Start importing**.
 
 - **From StashDB,** the first Scenes show within a minute, and 30 days take some minutes.
 - **From ThePornDB,** 30 days take 2 to 4 hours, because ThePornDB is asked only once every 3 seconds. They start with
-  the token, before you press. With both keys, StashDB's come first.
+  the token, before you press.
 
 It carries on when you close the drawer, so go on with the next steps. After the import, the plugin syncs
 every hour.
@@ -408,7 +408,7 @@ plugin makes the Groups, and they cannot be edited:
 
 | Group | What it holds |
 |---|---|
-| **Trending on StashDB** | StashDB's trending Scenes, refreshed daily. It needs a StashDB key. |
+| **Trending on StashDB** | StashDB's trending Scenes, refreshed daily. It needs a StashDB key. They show in Vela only when Ether holds them. |
 | **Newly prepared** | Up to 200 Available Scenes made ready lately, by a Play or ahead of one. |
 | **Your favourites' newest** | The newest 200 Scenes of your Favourites, once you have one. |
 | **Unmatched** | Every Local Scene, once a folder is picked. |

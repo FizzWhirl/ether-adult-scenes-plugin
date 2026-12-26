@@ -204,7 +204,7 @@ As built (#226, `src/playback/feed-index.ts`), once StashDB's walk has caught up
 StashDB's Scope and its year are gone, with the walk that wrote the whole of StashDB to Ether (#231). **StashDB's days to import** and
 **ThePornDB's days to import** stay (30 as installed): what Ether holds ahead, for Vela and for preparing Scenes. The Rolling
 window, Favourites' histories, creator sites, JAV, movies and What to import stay. Set-up asks for a key and What to import. The index
-fills once a key is saved; StashDB's days are imported only once the Owner presses **Start importing**. No
+fills once a key is saved; StashDB's days are imported, and a Favourite's history on StashDB is walked, only once the Owner presses **Start importing**. No
 migration: only this unreleased feature line wrote those settings (`CONTRIBUTING.md`, "Compatibility").
 
 ## Out of scope

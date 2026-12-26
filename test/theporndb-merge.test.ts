@@ -894,7 +894,7 @@ describe("StashDB's key removed and saved again", () => {
     w.addStashDB();
     await runBackgroundWork(w);
     // The Catalogue built from StashDB; the key removed, and a Scene StashDB holds kept from ThePornDB meanwhile (a Viewer's search).
-    await w.h.kv.put(STATE_KEY, JSON.stringify({ version: 1, scenesSince: new Date(T0).toISOString(), editsSince: null, run: null, lastError: null, lastFinished: T0 }));
+    await w.h.kv.put(STATE_KEY, JSON.stringify({ version: 1, scenesSince: new Date(T0).toISOString(), fullFinished: new Date(T0).toISOString(), editsSince: null, run: null, lastError: null, lastFinished: T0 }));
     w.removeStashDB();
     assert.equal(await stashDbKeyRemoved(w.h), true, "a task of ThePornDB's sees it gone");
     w.tpdb.scenes.push(booty);
@@ -1047,7 +1047,7 @@ describe("both keys: a held ThePornDB Scene StashDB adds later (the daily check)
     w.db.scenes = [other, stashBooty()];
     await syncNotes(w, [booty]);
     // The Catalogue built from StashDB, so a task of ThePornDB's notes the key gone.
-    await w.h.kv.put(STATE_KEY, JSON.stringify({ version: 1, scenesSince: new Date(T0).toISOString(), editsSince: null, run: null, lastError: null, lastFinished: T0 }));
+    await w.h.kv.put(STATE_KEY, JSON.stringify({ version: 1, scenesSince: new Date(T0).toISOString(), fullFinished: new Date(T0).toISOString(), editsSince: null, run: null, lastError: null, lastFinished: T0 }));
     w.removeStashDB();
     assert.equal(await stashDbKeyRemoved(w.h), true, "a task of ThePornDB's sees it gone");
     // StashDB adds another of that Studio and day with Sisi Rose: the Scene is no longer surely S1.
