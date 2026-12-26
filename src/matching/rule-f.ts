@@ -552,6 +552,16 @@ export function mayBeAnothers(scene: SceneFacts, raw: string): boolean {
   return hasDate(release) && !codeMatches(scene, release) && (titleShare(scene, release) ?? 0) < 1 && wordsBesideTitle(scene, release).length >= 2;
 }
 
+/**
+ * No other Scene of the day can take this release from the Scene (`namesAnother`), whichever there are: the
+ * Scene's code names it, or it has no word of its own that the title lacks. Stricter than
+ * `mayBeAnothers`, for a day whose Scenes may not all be known.
+ */
+export function noOthers(scene: SceneFacts, raw: string): boolean {
+  const release = raw.replace(UPLOAD_DATE, "");
+  return codeMatches(scene, release) || wordsBesideTitle(scene, release).length === 0;
+}
+
 /** The release name has every word of the Scene's title (`titleShare`). */
 export function carriesWholeTitle(scene: SceneFacts, raw: string): boolean {
   return titleShare(scene, raw.replace(UPLOAD_DATE, "")) === 1;

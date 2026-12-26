@@ -49,7 +49,8 @@ _Avoid_: new releases (a Release is a file), backfill, new days
 **Looked up**:
 A Scene outside the Scope fetched from its Catalogue source because a Viewer searched, or opened a
 Studio, Performer or Tag, within that Viewer's request (or by Background work when the request ran
-out of time). Kept like any other Scene until the Rolling window passes with it untouched.
+out of time). A Scene a new Release brought counts as Looked up that day. Kept like any other Scene until
+the Rolling window passes with it untouched.
 _Avoid_: on demand (as a state), cached, lazy-loaded, fetched
 
 **Touched**:

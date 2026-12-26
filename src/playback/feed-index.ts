@@ -8,19 +8,20 @@
 // fetched by id, the Scenes of all the Releases asked about together, and the Matching rule decides on it as
 // it does on a source's answer (`releaseMatchesScene`, then `scenesItNames` among the day's).
 //
-// **Where the index could mislead, the source is asked as before** (undefined): the index is up to a sync
-// behind StashDB, so another Scene of that Studio, day and Performer may be missing from it. A name that
-// may be another Scene's (`mayBeAnothers`), or that fits two, is therefore the source's to answer; so
+// **Where the index could mislead, the source itself is asked** (undefined): the index is up to a sync
+// behind StashDB, so another Scene of that Studio, day and Performer may be missing from it. A name with a word
+// the Scene's title lacks (`noOthers`), or that fits two Scenes, is therefore the source's to answer; so
 // is one whose Scenes were not all fetched.
 
-import { releasedAt, sceneDate } from "../catalogue/item.ts";
+import { releasedAt } from "../catalogue/item.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { CatalogueSourceName } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
-import { sceneIndex, type IndexAsk } from "../index/scene-index.ts";
+import { sceneIndex } from "../index/scene-index.ts";
+import { personKept } from "../index/terms.ts";
 import { fetchById } from "../lookups/by-id.ts";
 import { sceneFacts } from "../matching/facts.ts";
-import { mayBeAnothers, releaseMatchesScene, scenesItNames } from "../matching/rule-f.ts";
+import { noOthers, releaseMatchesScene, scenesItNames } from "../matching/rule-f.ts";
 import { SCENES_BY_ID, type StashDB, type StashScene } from "../stashdb/client.ts";
 
 /** Releases asked of the index at once: about as many Scenes as one request fetches by id. */
@@ -37,12 +38,6 @@ export interface NamedRelease {
   date: string;
   names: string[];
 }
-
-/** A Performer's name as the index compares it. */
-const person = (name: string) => name.toLowerCase().split(/\s+/).filter(Boolean).join(" ");
-
-/** Which rows a source's Scenes are: a ThePornDB Scene held before its walk came to it is "held" still. */
-const ROWS: Record<CatalogueSourceName, NonNullable<IndexAsk["sources"]>> = { stashdb: { stashdb: [] }, theporndb: { theporndb: [], held: [] } };
 
 /**
  * For each Release, in order, the source's Scene it Matches; null when the source has none; undefined
@@ -64,12 +59,12 @@ export async function scenesInIndex(host: Host, source: CatalogueSourceName, rel
   const fetched = ids.length > 0 ? await fetchById(host, ids, Date.now() + FETCH_WITHIN_MS, stashdb) : new Map<string, StashScene | null>();
   // Whose Scene is missing cannot be told.
   if (ids.some((id) => !fetched.has(id))) return unknown;
-  const scenes = ids.flatMap((id) => fetched.get(id) ?? []).filter((s) => !s.deleted);
+  const scenes = ids.flatMap((id) => fetched.get(id) ?? []);
   return releases.map((release) => {
     const matching = scenes.filter((s) => isProposedFor(s, release) && releaseMatchesScene(sceneFacts(s), release.title));
     if (matching.length === 0) return null;
     const [scene, ...others] = scenesItNames(matching, sceneFacts, release.title);
-    return scene && others.length === 0 && !mayBeAnothers(sceneFacts(scene), release.title) ? scene : undefined;
+    return scene && others.length === 0 && noOthers(sceneFacts(scene), release.title) ? scene : undefined;
   });
 }
 
@@ -84,7 +79,8 @@ async function proposed(host: Host, source: CatalogueSourceName, releases: Named
       empty: { sceneType: true },
       sort: "released:desc",
     },
-    sources: ROWS[source],
+    // Not those only held: of ThePornDB's, a creator site's, which an answer by id does not say it is.
+    sources: { [source]: [] },
     offset: 0,
     limit: MOST_SCENES,
   });
@@ -93,7 +89,8 @@ async function proposed(host: Host, source: CatalogueSourceName, releases: Named
 
 /** Whether the Scene is of the Release's day with its Performer: the others were proposed for another Release. */
 function isProposedFor(scene: StashScene, { date, names }: NamedRelease): boolean {
-  if (releasedAt(sceneDate(scene)) !== releasedAt(date)) return false;
-  const wanted = new Set(names.map(person));
-  return scene.performers.some(({ performer }) => wanted.has(person(performer.name)));
+  // The index also has a year or a month alone as a day, and the day a Scene was made.
+  if (scene.release_date !== date) return false;
+  const wanted = new Set(names.map(personKept));
+  return scene.performers.some(({ performer }) => wanted.has(personKept(performer.name)));
 }

@@ -59,7 +59,9 @@ import type { CatalogueSource } from "../catalogue/source.ts";
 import { SCENES_ON_A_DATE, type StashDB, type StashScene } from "../stashdb/client.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import { catalogueSources, type CatalogueSources } from "../catalogue/sources.ts";
+import { isUpcoming, readShowUpcoming, todayOf } from "../catalogue/upcoming.ts";
 import { writeScenes } from "../catalogue/write-scenes.ts";
+import { instanceMemory } from "../instance-memory.ts";
 import { releaseMatchesScene, scenesItNames } from "../matching/rule-f.ts";
 import { pollHintCatalogues } from "../hints/catalogues.ts";
 import { PROVIDERS } from "../hints/providers.ts";
@@ -374,11 +376,13 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
     let byReleaseOnly = false;
     // Whether ThePornDB is being asked for this release's Scene: what fails then is its answer.
     let askingThePornDB = false;
+    let waits = false;
     try {
       for (const source of toAsk) {
         if (!inIndex && source.name === "theporndb" && (s.bad?.until ?? 0) > now) {
           // Its Scenes in the index are fetched then, too.
           (s.putBack ??= []).push({ ...queued, indexAsked: undefined, retryAt: s.bad!.until! });
+          waits = true;
           break;
         }
         askingThePornDB = !inIndex && source.name === "theporndb";
@@ -415,7 +419,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
       break;
     }
     if (!scene) {
-      lookLater();
+      if (!waits) lookLater();
       continue;
     }
     run.matched++;
@@ -431,7 +435,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
       const waiting = !stored && ((await store.get(scene.id))?.releases.some(startsAtOnce) ?? false) && !(await heldSceneItem(host, scene.id));
       if (!stored && !waiting) continue;
       // Its Release stored: the Scene now, Available as the record says, and noted looked up.
-      const written = await holdMatched(host, scene, filters, now);
+      const written = await holdMatched(host, scene, filters, now, stored === "ready" || waiting);
       await noteLookedUp(host, written, now);
       if (written.length === 0) continue;
       if (stored === "ready" || waiting) await notePrepared(host.kv, scene.id, now);
@@ -468,6 +472,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
     await writeState(host, s);
     return { done: false, progress: progressOf(run, s.queue.length + (s.stashIds?.length ?? 0)), continueInMs: 1000, ...wait };
   }
+  lastFound(host).scenes = new Map();
   s.last = { ...run, at: now };
   delete s.run;
   delete s.performerIds;
@@ -478,6 +483,11 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
 /** A release's Scene as the index led to it, and the source it is of. */
 type InIndex = { scene: StashScene; source: CatalogueSource };
 
+/** How long the Scenes one ask found are used without fetching them again. */
+const FOUND_KEPT_MS = 10 * 60 * 1000;
+/** What the last ask found, by release: storing them can take several steps (each Usenet check takes seconds), often of one instance. */
+const lastFound = instanceMemory(() => ({ at: 0, scenes: new Map<string, { scene: StashScene; source: CatalogueSource["name"] }>() }));
+
 /**
  * Asks the Scene index about the next `INDEX_RELEASES` releases it was not asked about: those it leads to a
  * Scene for. The others are marked: `indexAsked`, and `notOnStashDB` where StashDB has no Scene for them,
@@ -487,6 +497,15 @@ type InIndex = { scene: StashScene; source: CatalogueSource };
  */
 async function askIndex(host: Host, s: FeedState, sources: CatalogueSources, now: number, stashdb?: StashDB): Promise<Map<QueuedRelease, InIndex>> {
   const found = new Map<QueuedRelease, InIndex>();
+  const last = lastFound(host);
+  if (Math.abs(now - last.at) < FOUND_KEPT_MS) {
+    for (const q of s.queue) {
+      const before = q.indexAsked ? undefined : last.scenes.get(releaseKey(q));
+      const source = before && sources[before.source];
+      if (source) found.set(q, { scene: before.scene, source });
+    }
+    if (found.size > 0) return found;
+  }
   const waiting = s.queue.filter((q) => !q.indexAsked).slice(0, INDEX_RELEASES);
   if (waiting.length === 0) return found;
   const named = (some: QueuedRelease[]) =>
@@ -513,12 +532,18 @@ async function askIndex(host: Host, s: FeedState, sources: CatalogueSources, now
     await ask(sources.theporndb, named(waiting.filter((q) => !found.has(q) && !q.again && q.tpdbNumber === undefined && (q.notOnStashDB || !sources.stashdb))));
   }
   for (const q of waiting) if (!found.has(q)) q.indexAsked = true;
+  last.at = now;
+  last.scenes = new Map([...found].flatMap(([q, { scene, source }]) => { const key = releaseKey(q); return key ? [[key, { scene, source: source.name }] as const] : []; }));
   return found;
 }
 
-/** Holds a Scene its Release brought, now that the Release is stored: Available as the record says. Answers its id when written. */
-async function holdMatched(host: Host, scene: StashScene, filters: CatalogueFilters, now: number): Promise<string[]> {
+/**
+ * Holds a Scene its Release brought, now that the Release is stored: Available as the record says. Answers its id
+ * when written. One dated after today waits for its day unless its Release starts at once (`catalogue/upcoming.ts`).
+ */
+async function holdMatched(host: Host, scene: StashScene, filters: CatalogueFilters, now: number, starts: boolean): Promise<string[]> {
   if (sourceOfId(scene.id) === "theporndb") return (await keepThePornDBScenes(host, [scene], now, { newScenes: true })).written.map((i) => i.id);
+  if (!starts && isUpcoming(scene, todayOf(now)) && !(await readShowUpcoming(host))) return [];
   return keepScene(scene, filters) ? (await writeScenes(host, [scene], { filters })).map((i) => i.id) : [];
 }
 
