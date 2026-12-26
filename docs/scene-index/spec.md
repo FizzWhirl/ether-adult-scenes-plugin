@@ -361,7 +361,7 @@ Nothing in the plugin can ask otherwise, so the work itself was cut.
   changed since it began to read them: then the row's are kept.
 - **A merge** changes nothing once its parts are gone or another took its turn, and deletes the files it stored. Names that others count on a part for
   stay with it when it has no row left.
-- **A file of the index gone from Ether's storage:** whoever asks next finds it out. The index begins again, empty, under a new name (`IndexStatus.begun`);
+- **A file of the index, or its list of parts, gone from Ether's storage:** whoever asks next finds it out. The index begins again, empty, under a new name (`IndexStatus.begun`);
   the state of either walk is of one name, so Ether's own Scenes are put in again and both walks start again. Lists ask the sources
   beside the index meanwhile, as in a first walk. A list during that has the Scenes held and what the sources answer.
 

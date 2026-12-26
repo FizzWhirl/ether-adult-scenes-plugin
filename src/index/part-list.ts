@@ -16,7 +16,7 @@
 // (`switchTo`), as long as that other write has landed by then (`Turn.settled`). So a write of the state must land before the
 // turn it was made in is over: one that hung for longer (`WRITING_MS`) could undo the change of whoever came next.
 //
-// **A part whose blob Ether no longer has** ends the index: it begins again, empty (`beginAgain`), and what fills it reads
+// **A part whose blob Ether no longer has,** or the list of parts gone, ends the index: it begins again, empty (`beginAgain`), and what fills it reads
 // its sources anew, told by the name of the filling (`begun`).
 
 import { reasonOf } from "../ether-error.ts";
@@ -66,13 +66,15 @@ export interface Read {
   states: Map<number, IndexState>;
   /** The state the list before stood at. */
   before?: IndexState;
+  isLost?: true;
 }
 /** States taken over from the list before: what they were asked need not be looked for again. */
 const STATES_KEPT = 2;
 const lastRead = instanceMemory<{ read?: Read; parts?: { base: string; record: PartsRecord } }>(() => ({}));
 
 /** The list of parts as it stands. */
-export async function readList(host: Host): Promise<Read> {
+/** `lost`: with its list of parts gone, what the state itself names. Else that is `BlobGone`. */
+export async function readList(host: Host, { lost }: { lost?: true } = {}): Promise<Read> {
   const memory = lastRead(host);
   for (let tries = 0; ; tries++) {
     const raw = (await host.kv.get(STATE)) || "";
@@ -82,7 +84,8 @@ export async function readList(host: Host): Promise<Read> {
       const parts = state.base ? await host.kv.get(PARTS + state.base) : '{"parts":[],"left":[],"floor":0}';
       // A new state came in between, and the list of this one is gone.
       if (!parts && tries < 5) continue;
-      if (!parts) throw new Error("the Scene index's list of parts is missing");
+      if (!parts && lost) return { raw, base: state.base, begun: state.begun ?? "", recent: state.parts.length, list: { rev: state.rev, next: state.next, parts: state.parts.map(entryOf), left: [], floor: state.rev }, states: new Map(), isLost: true };
+      if (!parts) throw new BlobGone("the Scene index's list of parts is gone");
       memory.parts = { base: state.base, record: JSON.parse(parts) as PartsRecord };
     }
     const { parts, left, floor } = memory.parts!.record;
@@ -172,12 +175,12 @@ export async function switchTo(host: Host, turn: Turn, before: Read, change: Par
   }
 }
 
-/** Empty the index when a blob of a part it lists is gone. */
+/** Empty the index when a blob of a part it lists is gone, or its list of parts. */
 export async function beginAgain(host: Host, until: number): Promise<void> {
-  const { begun, list } = await readList(host);
-  if (list.parts.every((e) => isThere(host, e))) return;
+  const { begun, list, isLost } = await readList(host, { lost: true });
+  if (!isLost && list.parts.every((e) => isThere(host, e))) return;
   await inTurn(host, until, async (turn) => {
-    const read = await readList(host);
+    const read = await readList(host, { lost: true });
     if (read.begun !== begun) return;
     await switchTo(host, turn, read, { add: [], out: new Set(read.list.parts.map((e) => e.p)), begins: true });
     host.log?.("A file of the Scene index is gone from Ether's storage: the index begins again");

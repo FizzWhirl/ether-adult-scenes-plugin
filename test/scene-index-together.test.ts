@@ -174,6 +174,17 @@ describe("the Scene index with several instances at it", () => {
     assert.ok(inTurn[0]! < 20_000, `${inTurn[0]} bytes`);
   });
 
+  it("begins again when its list of parts is gone", async () => {
+    const { host, make } = await indexOf(33);
+    await sceneIndex(host).upkeep();
+    for (const key of (await host.kv.list("scene-index/parts/")) as string[]) await host.kv.delete(key);
+    assert.deepEqual(await listed(host), []);
+    assert.notEqual(await sceneIndex(anotherInstance(host)).begun(), "");
+    const scene = make();
+    await sceneIndex(anotherInstance(host)).put("stashdb", [scene]);
+    assert.deepEqual(await listed(host), [scene.id]);
+  });
+
   it("begins again, empty, when a file of it is gone, and says so", async () => {
     const { host, make } = await indexOf(3);
     const index = () => sceneIndex(anotherInstance(host));
