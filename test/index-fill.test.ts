@@ -9,7 +9,7 @@ import { describe, it } from "node:test";
 import { readFilters } from "../src/catalogue/filters.ts";
 import { markedHeld } from "../src/catalogue/index-held.ts";
 import { noteCall } from "../src/call-kind.ts";
-import { INDEX_STATE_KEY, noteMissed, readIndexState } from "../src/catalogue/index-state.ts";
+import { INDEX_FILLING_KEY, noteMissed, readIndexFilling } from "../src/catalogue/index-filling.ts";
 import { stashDbToAsk } from "../src/catalogue/source-asked.ts";
 import { ENABLED_SETTING } from "../src/catalogue/integration.ts";
 import { indexStep, sceneIndexTask } from "../src/catalogue/index-task.ts";
@@ -198,7 +198,7 @@ describe("StashDB's walk into the Scene index", () => {
     await t.fill();
     const read = new Set(await t.list());
     assert.deepEqual(ids(t.db.scenes.filter((s) => !read.has(s.id))), []);
-    assert.equal((await readIndexState(t.h)).stashdb?.again, true);
+    assert.equal((await readIndexFilling(t.h)).stashdb?.again, true);
   });
 
   it("resumes after a restart, an outage and a removed key, from where it was", async () => {
@@ -460,6 +460,6 @@ describe("the Scenes held in Ether, in the Scene index", () => {
     t.later(HOUR);
     await t.fill();
     assert.equal((await t.list()).length, 4);
-    assert.equal((await readIndexState(t.h)).held, "in", INDEX_STATE_KEY);
+    assert.equal((await readIndexFilling(t.h)).held, "in", INDEX_FILLING_KEY);
   });
 });

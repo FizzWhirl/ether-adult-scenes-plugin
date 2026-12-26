@@ -7,14 +7,14 @@ import type { SceneFilter } from "../stashdb/client.ts";
 import type { Stream, WalkCursor } from "../stashdb/sync.ts";
 import { STATE_KEY } from "./state-key.ts";
 
-export type Task = { walk: Stream } | { refetch: SceneFilter };
+export type RunTask = { walk: Stream } | { refetch: SceneFilter };
 
 export interface Run {
   /** The first import of the days to import, or a sync. */
   kind: "import" | "sync";
   startedAt: string;
   /** In order; the head is in progress. */
-  tasks: Task[];
+  tasks: RunTask[];
   cursor: WalkCursor | null;
   /** From the Scene walk, the next run's `scenesSince`. */
   newestScene: string | null;
@@ -35,7 +35,7 @@ export interface Run {
   retries: number;
   /** A sync that reads every Scene of the days to import again, not only changed ones: more days, another choice of what to import, or a new item shape. */
   full?: boolean;
-  /** A sync the Scene index follows too: from when StashDB's changes are walked for it (`index-state.ts`). */
+  /** A sync the Scene index follows too: from when StashDB's changes are walked for it (`index-filling.ts`). */
   indexSince?: string;
   /** What it was begun with: the `filterKey`, and the fewest days to import it wrote by (0 before the import is asked for). */
   writtenWith: string;
@@ -80,11 +80,11 @@ export function emptyState(): CatalogueState {
  * the Scene index's walk, which writes nothing to Ether) must not start one before What to import is
  * chosen. Set-up's "Start importing" asks for it (`askForImport`, `job.ts`).
  */
-export const BUILD_KEY = "catalogue/build";
+export const IMPORT_ASKED_KEY = "catalogue/import-asked";
 
 /** Whether the Owner started StashDB's import: until then none of its Scenes are brought into Ether unasked. */
 export async function importAsked(host: Host, state?: Pick<CatalogueState, "fullFinished">): Promise<boolean> {
-  return (state ?? (await readState(host))).fullFinished !== undefined || (await host.kv.get(BUILD_KEY)) === "yes";
+  return (state ?? (await readState(host))).fullFinished !== undefined || (await host.kv.get(IMPORT_ASKED_KEY)) === "yes";
 }
 
 export async function readState(host: Host): Promise<CatalogueState> {

@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
-import { INDEX_STATE_KEY } from "../src/catalogue/index-state.ts";
+import { INDEX_FILLING_KEY } from "../src/catalogue/index-filling.ts";
 import type { HostFetchRequest } from "../src/host.ts";
 import { sceneIndex } from "../src/index/scene-index.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
@@ -62,7 +62,7 @@ async function install(scenes: StashScene[], { settings = {}, filled = true }: {
     return wire(request);
   });
   await sceneIndex(h).put("stashdb", scenes);
-  if (filled) await h.kv.put(INDEX_STATE_KEY, FILLED);
+  if (filled) await h.kv.put(INDEX_FILLING_KEY, FILLED);
   return { h, db, set, asked };
 }
 type World = { h: MemoryHost };
@@ -380,7 +380,7 @@ describe("with ThePornDB alone", () => {
     }));
     w.tpdb.scenes = [1, 2, 2, 3, 3, 3].map((n, i) => ({ ...tpdbScene(i + 1, "2025-06-01"), id: tpdbUuid(i + 1, 3), site: w.tpdb.sites[n - 1]!, performers: [w.tpdb.performers[n - 1]!], tags: [w.tpdb.tags[n === 3 ? 0 : 1]!] }) as (typeof w.tpdb.scenes)[number]);
     await sceneIndex(w.h).put("theporndb", scenes);
-    await w.h.kv.put(INDEX_STATE_KEY, JSON.stringify({ v: 1, held: "in" }));
+    await w.h.kv.put(INDEX_FILLING_KEY, JSON.stringify({ v: 1, held: "in" }));
     return w;
   }
 

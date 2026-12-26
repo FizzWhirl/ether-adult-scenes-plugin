@@ -1,6 +1,6 @@
 // A part of the Scene index, written: up to 65,536 rows of one source, with everything a list asks
 // of them. A part is never changed. What later parts say of its rows (gone, or marked anew) is
-// kept in those (`Changes`), until the part is written again without them.
+// kept in those (`RowChanges`), until the part is written again without them.
 //
 // Rows are numbered newest first by release date, those with no date last, then by id: the order
 // lists are asked for most is the rows' own. Its sections:
@@ -44,7 +44,7 @@ export const BITMAP = 2047;
 export const EVERY = 0;
 
 /** What a part says of rows in older parts: which are gone, and which have other marks now. By part, rows in order. */
-export interface Changes {
+export interface RowChanges {
   gone: Map<number, Uint16Array>;
   marked: Map<number, MarkedRow[]>;
 }
@@ -54,8 +54,8 @@ export interface MarkedRow {
   at: number;
   marks: Term[];
 }
-export const noChanges = (): Changes => ({ gone: new Map(), marked: new Map() });
-export const countChanges = (c: Changes): number => [...c.gone.values(), ...c.marked.values()].reduce((n, rows) => n + rows.length, 0);
+export const noChanges = (): RowChanges => ({ gone: new Map(), marked: new Map() });
+export const countChanges = (c: RowChanges): number => [...c.gone.values(), ...c.marked.values()].reduce((n, rows) => n + rows.length, 0);
 
 /** The rows of one term or word as they come: `rows` is only good until the next. */
 export interface TermRows {
@@ -384,7 +384,7 @@ interface PartWritten {
 }
 /** A part but for what it says of others, which is known last: `end` writes that and its head, one small blob. */
 export interface PartBody {
-  end(changes: Changes, made: Made): Promise<PartWritten>;
+  end(changes: RowChanges, made: Made): Promise<PartWritten>;
 }
 const putter = (file: FileWriter) => async (data: ArrayBufferView): Promise<number> => {
   const at = await file.align();
@@ -396,7 +396,7 @@ const SHORT = 1 << 20;
 const SHORT_IN_TURN = 32 << 10;
 
 /** Writes a part. `made` is told of each blob as it is stored; the part is not the index's until its head is in the list of parts. */
-export async function writePart(host: Host, c: PartContent, changes: Changes, made: Made): Promise<PartWritten> {
+export async function writePart(host: Host, c: PartContent, changes: RowChanges, made: Made): Promise<PartWritten> {
   const file = new FileWriter(host, made);
   const head = await writeRows(file, c);
   await writeChanges(changes, head, putter(file));
@@ -663,7 +663,7 @@ function markRows(c: PartContent): TermRows[] {
   return [...rows].sort((a, b) => a[0] - b[0]).map(([term, list]) => ({ term, rows: Uint16Array.from(list) }));
 }
 
-async function writeChanges(changes: Changes, head: PartHead, put: (data: ArrayBufferView) => Promise<number>): Promise<void> {
+async function writeChanges(changes: RowChanges, head: PartHead, put: (data: ArrayBufferView) => Promise<number>): Promise<void> {
   const gone = [...changes.gone].filter(([, rows]) => rows.length > 0);
   if (gone.length > 0) {
     head.gone = gone.map(([part, rows]) => [part, rows.length]);

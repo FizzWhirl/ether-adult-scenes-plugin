@@ -9,7 +9,7 @@ import { n } from "../numbers.ts";
 import type { WalkCursor } from "../stashdb/sync.ts";
 import { KEY_PLACE } from "./integration.ts";
 
-export const INDEX_STATE_KEY = "scene-index/filled";
+export const INDEX_FILLING_KEY = "scene-index/filled";
 
 /** StashDB's walk. Not begun: no such record. */
 export interface StashDbWalk {
@@ -31,7 +31,7 @@ export interface StashDbWalk {
   caughtUp?: true;
 }
 
-export interface IndexState {
+export interface IndexFilling {
   v: 1;
   /** The Scenes held in Ether, put in once: the last id read, or all of them. */
   held: { after: string } | "in";
@@ -44,17 +44,17 @@ export interface IndexState {
   begun?: string;
 }
 
-const indexStates = kvRecords<IndexState>((v) => v.v === 1, () => ({ v: 1, held: { after: "" } }));
+const indexStates = kvRecords<IndexFilling>((v) => v.v === 1, () => ({ v: 1, held: { after: "" } }));
 /** Of an index that began again since (`SceneIndex.begun`), as one not filled yet. */
-const ofFilling = (begun: string) => (state: IndexState): IndexState => ((state.begun ?? "") === begun ? state : { v: 1, held: { after: "" }, begun });
-export async function readIndexState(host: Host): Promise<IndexState> {
-  const [begun, state] = [await sceneIndex(host).begun(), await indexStates.read(host.kv, INDEX_STATE_KEY)];
+const ofFilling = (begun: string) => (state: IndexFilling): IndexFilling => ((state.begun ?? "") === begun ? state : { v: 1, held: { after: "" }, begun });
+export async function readIndexFilling(host: Host): Promise<IndexFilling> {
+  const [begun, state] = [await sceneIndex(host).begun(), await indexStates.read(host.kv, INDEX_FILLING_KEY)];
   return ofFilling(begun)(state);
 }
 /** `to` answers null to leave it as it is. */
-export async function changeIndexState(host: Host, to: (state: IndexState) => IndexState | null): Promise<void> {
+export async function changeIndexFilling(host: Host, to: (state: IndexFilling) => IndexFilling | null): Promise<void> {
   const now = ofFilling(await sceneIndex(host).begun());
-  await indexStates.change(host.kv, INDEX_STATE_KEY, (state) => to(now(state)));
+  await indexStates.change(host.kv, INDEX_FILLING_KEY, (state) => to(now(state)));
 }
 
 /**
@@ -95,19 +95,19 @@ export async function mended(host: Host, miss: string, left: string[]): Promise<
 
 /** From when StashDB's changes are still to go into the index by a sync (`StashDbWalk.since`); null while its walk is not finished. */
 export async function indexFollowedFrom(host: Host): Promise<string | null> {
-  const { stashdb } = await readIndexState(host);
+  const { stashdb } = await readIndexFilling(host);
   return stashdb && stashdb.cursor === null ? stashdb.since : null;
 }
 
 /** StashDB's walk has finished, and no sync has brought in yet what changed while it ran. */
 export async function indexWaitsForSync(host: Host): Promise<boolean> {
-  const { stashdb } = await readIndexState(host);
+  const { stashdb } = await readIndexFilling(host);
   return stashdb !== undefined && stashdb.cursor === null && !stashdb.caughtUp;
 }
 
 /** A sync that read StashDB's changes from `from` on has finished, started at `startedAt`. A walk begun again meanwhile is not told. */
 export async function noteIndexFollowed(host: Host, from: string, startedAt: string): Promise<void> {
-  await changeIndexState(host, (state) =>
+  await changeIndexFilling(host, (state) =>
     state.stashdb?.cursor === null && state.stashdb.since === from ? { ...state, stashdb: { ...state.stashdb, since: startedAt, caughtUp: true } } : null,
   );
 }
@@ -125,7 +125,7 @@ export const waitsForOwner = (saved: boolean, on: boolean, { source, key, place 
 
 /** How far StashDB's is; null while it was never walked and has no key (`saved`; `on`: its card). */
 export async function indexProgress(host: Host, saved: boolean, on: boolean): Promise<IndexProgress | null> {
-  const { held, stashdb, waits: stoodStill } = await readIndexState(host);
+  const { held, stashdb, waits: stoodStill } = await readIndexFilling(host);
   if (!stashdb && !saved) return null;
   const waits = waitsForOwner(saved, on, { source: "StashDB", key: "StashDB API key", place: KEY_PLACE }) ?? stoodStill;
   if (!stashdb) return { text: waits ? `StashDB: not started. ${waits}` : held === "in" ? "StashDB: starts soon" : "Taking in the Scenes in Ether first", stands: waits !== undefined, grows: waits === undefined };

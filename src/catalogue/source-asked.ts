@@ -14,7 +14,7 @@ import type { Host } from "../host.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { thePornDBWalked } from "../theporndb/index-state.ts";
 import { readThePornDBKey, thePornDBOn } from "../theporndb/key.ts";
-import { readIndexState } from "./index-state.ts";
+import { readIndexFilling } from "./index-filling.ts";
 import { stashdbOn } from "./integration.ts";
 import type { CatalogueSourceName } from "./source.ts";
 
@@ -29,7 +29,7 @@ export const sourceAsked = async (host: Host, source: CatalogueSourceName): Prom
 
 /** Whether the Scene index has every Scene of the source: of ThePornDB, every studio Scene (`index-walk.ts`). StashDB's walk is over once a sync has brought in what changed meanwhile (`StashDbWalk.caughtUp`). */
 export const indexHasAllOf = async (host: Host, source: CatalogueSourceName): Promise<boolean> =>
-  source === "stashdb" ? (await readIndexState(host)).stashdb?.caughtUp === true : thePornDBWalked(host);
+  source === "stashdb" ? (await readIndexFilling(host)).stashdb?.caughtUp === true : thePornDBWalked(host);
 
 /** StashDB may have Scenes the index lacks, and can be asked for them. */
 export const stashDbToAsk = async (host: Host): Promise<boolean> => !(await indexHasAllOf(host, "stashdb")) && (await sourceAsked(host, "stashdb"));

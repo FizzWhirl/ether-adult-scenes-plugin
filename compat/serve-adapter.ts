@@ -12,7 +12,7 @@ import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 
 import { HELD } from "../src/index/marks.ts";
-import { INDEX_STATE_KEY } from "../src/catalogue/index-state.ts";
+import { INDEX_FILLING_KEY } from "../src/catalogue/index-filling.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import type { KindItemInput } from "../src/host.ts";
 import { sceneIndex } from "../src/index/scene-index.ts";
@@ -59,7 +59,7 @@ stashdb.scenes = scenes;
 // Lists come from the Scene index, as on an install whose StashDB walk has finished: each Scene held in
 // Ether, as no key is saved here, and of a source without one only those held are listed and counted.
 await sceneIndex(host).put("stashdb", scenes.map((scene, i) => ({ scene, fields: { ...items[i]!.fields, ...HELD } })));
-await host.kv.put(INDEX_STATE_KEY, JSON.stringify({ v: 1, held: "in" }));
+await host.kv.put(INDEX_FILLING_KEY, JSON.stringify({ v: 1, held: "in" }));
 const times = { created: "2024-01-02T03:04:05Z", updated: "2026-11-19T19:06:35Z" };
 const image = (id: string) => [{ url: `https://stashdb.org/images/${id}`, width: 300 }];
 stashdb.details = {

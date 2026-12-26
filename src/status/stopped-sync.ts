@@ -1,7 +1,7 @@
 // A sync its source's refused key stopped. Background work leaves a task that failed alone for 15
 // minutes (`FAILED_PAUSE_MS`), so once the Owner has corrected the key and a test of it passes, the
 // sync is pressed as Run now presses it; until it has moved, the set-up step and the Status page say
-// that it is about to start, not that it is building.
+// that it is about to start, not that it is importing.
 
 import { readState, type CatalogueState } from "../catalogue/state.ts";
 import { catalogueTask } from "../catalogue/work-task.ts";

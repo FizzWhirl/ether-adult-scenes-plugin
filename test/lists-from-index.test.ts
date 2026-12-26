@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
 import { markedHeld } from "../src/catalogue/index-held.ts";
-import { INDEX_STATE_KEY } from "../src/catalogue/index-state.ts";
+import { INDEX_FILLING_KEY } from "../src/catalogue/index-filling.ts";
 import { indexStep } from "../src/catalogue/index-task.ts";
 import { indexHeld, indexStashDbScenes } from "../src/catalogue/index-writes.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
@@ -102,7 +102,7 @@ async function install(scenes: StashScene[], { settings = {}, held = [], walked 
   await sceneIndex(h).put("stashdb", read);
   if (held.length > 0) await upsertScenes(h, held.map((s) => sceneToItem(s, false, { keep: [], drop: [], list: [] })));
   const cursor = walked === undefined ? null : { page: 2, before: read.at(-1)!.release_date };
-  await h.kv.put(INDEX_STATE_KEY, JSON.stringify({ v: 1, held: "in", stashdb: { since: new Date(T0).toISOString(), cursor, tail: [], walked: read.length, total: scenes.length, caughtUp: walked === undefined } }));
+  await h.kv.put(INDEX_FILLING_KEY, JSON.stringify({ v: 1, held: "in", stashdb: { since: new Date(T0).toISOString(), cursor, tail: [], walked: read.length, total: scenes.length, caughtUp: walked === undefined } }));
   return world;
 }
 type Install = Awaited<ReturnType<typeof install>>;

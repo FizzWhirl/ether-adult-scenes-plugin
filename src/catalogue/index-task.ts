@@ -29,7 +29,7 @@ import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { ROWS_PAGE_SIZE, rowsStep, startWalk, type WalkCursor } from "../stashdb/sync.ts";
 import { QUEUE, UPKEEP, type Level } from "../work/chooser.ts";
 import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task.ts";
-import { changeIndexState, readIndexState, type IndexState, type StashDbWalk } from "./index-state.ts";
+import { changeIndexFilling, readIndexFilling, type IndexFilling, type StashDbWalk } from "./index-filling.ts";
 import { noteHeldCounts } from "./count-held.ts";
 import { markedHeld } from "./index-held.ts";
 import { hasRoom, houseStep, NO_ROOM, stashDbWalkLeft } from "./index-keeping.ts";
@@ -49,25 +49,25 @@ const UPKEEP_EVERY_MS = 60 * 60_000;
 const TAIL = 5;
 
 /** Changes how far the filling a step is of has come: nothing, once the index has begun again since the step read `of`. */
-const change = (host: Host, of: IndexState, to: (state: IndexState) => IndexState) => changeIndexState(host, (state) => (state.begun === of.begun ? to(state) : null));
+const change = (host: Host, of: IndexFilling, to: (state: IndexFilling) => IndexFilling) => changeIndexFilling(host, (state) => (state.begun === of.begun ? to(state) : null));
 
 /** The index had Scenes as far as this state knows. */
-const hadRows = ({ upkept, stashdb }: IndexState): boolean => (upkept?.rows ?? 0) > 0 || (stashdb?.walked ?? 0) > 0;
+const hadRows = ({ upkept, stashdb }: IndexFilling): boolean => (upkept?.rows ?? 0) > 0 || (stashdb?.walked ?? 0) > 0;
 
 /** An hour since the last upkeep, unless the index was empty then and no Scene was written since. */
-const upkeepDue = async (host: Host, state: IndexState, now: number): Promise<boolean> =>
+const upkeepDue = async (host: Host, state: IndexFilling, now: number): Promise<boolean> =>
   now - (state.upkept?.at ?? 0) >= UPKEEP_EVERY_MS && (hadRows(state) || (state.upkept ? await changedSince(host, state.upkept.at) : await everWritten(host)));
 
 async function indexWanted(host: Host, now: number): Promise<Level | null> {
   if (!host.kinds) return null;
-  const state = await readIndexState(host);
+  const state = await readIndexFilling(host);
   // On an install with no Scene yet there is nothing to take in: a walk's first step says so.
   if (state.held === "in" ? await anyMissed(host) : await everWritten(host)) return UPKEEP;
   if ((await stashDbWalkLeft(host, state)) && (await hasRoom(host))) return QUEUE;
   return (await upkeepDue(host, state, now)) ? UPKEEP : null;
 }
 
-async function heldStep(host: Host, of: IndexState, after: string): Promise<TaskStep> {
+async function heldStep(host: Host, of: IndexFilling, after: string): Promise<TaskStep> {
   const page = await host.kinds!.items(KIND, after, HELD_PAGE);
   const marked = await markedHeld(host, page.items.map((i) => i.id));
   const missing = page.items.filter((i) => (i.level ?? SCENE_LEVEL) === SCENE_LEVEL && !marked.has(i.id));
@@ -93,7 +93,7 @@ function overlapping(cursor: WalkCursor): WalkCursor {
 const fromTheTop = (pageSize = ROWS_PAGE_SIZE): WalkCursor => ({ ...startWalk("scenes", null, pageSize), byDate: true });
 
 /** One page of StashDB's walk. */
-async function walkPage(host: Host, db: StashDB, of: IndexState, walk: StashDbWalk): Promise<TaskStep> {
+async function walkPage(host: Host, db: StashDB, of: IndexFilling, walk: StashDbWalk): Promise<TaskStep> {
   const cursor = walk.cursor!;
   const save = (next: StashDbWalk) => change(host, of, ({ waits: _, ...state }) => ({ ...state, stashdb: next }));
   const step = await rowsStep(db, overlapping(cursor));
@@ -124,12 +124,12 @@ async function walkPage(host: Host, db: StashDB, of: IndexState, walk: StashDbWa
 const walkLine = ({ walked, total }: StashDbWalk) => `Reading StashDB into the Scene index: ${n(walked)}${total === null ? "" : ` of ${n(total)}`} Scenes`;
 
 /** The walk stands still, and why: the Status page says it. */
-async function stand(host: Host, of: IndexState, waits: string): Promise<void> {
+async function stand(host: Host, of: IndexFilling, waits: string): Promise<void> {
   await change(host, of, (state) => ({ ...state, waits }));
 }
 
 export async function indexStep(host: Host, now: number, options: { stashdb?: StashDB } = {}): Promise<TaskStep> {
-  const state = await readIndexState(host);
+  const state = await readIndexFilling(host);
   if (!host.kinds) return { done: true, progress: "Nothing to index." };
   if (state.held !== "in") return heldStep(host, state, state.held.after);
   if (await anyMissed(host)) {
@@ -176,13 +176,13 @@ export const sceneIndexTask: Task = {
   periodMs: QUEUE_PERIOD_MS,
   wanted: indexWanted,
   nextDueAt: async (host) => {
-    const state = await readIndexState(host);
+    const state = await readIndexFilling(host);
     return state.upkept && hadRows(state) ? state.upkept.at + UPKEEP_EVERY_MS : null;
   },
   step: (host, now) => indexStep(host, now).catch(stopped("Filling the Scene index")),
   runNow: async (host, now) => {
     if (!host.kinds) return false;
-    await changeIndexState(host, ({ upkept: _, ...state }) => state);
+    await changeIndexFilling(host, ({ upkept: _, ...state }) => state);
     return (await indexWanted(host, now)) !== null;
   },
 };

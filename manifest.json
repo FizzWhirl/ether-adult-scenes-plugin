@@ -633,12 +633,12 @@
             "optional": true
           },
           {
-            "key": "build",
+            "key": "start",
             "title": "Import the newest Scenes",
             "body": "It takes minutes for StashDB's days and hours for ThePornDB's, newest Scenes first, and carries on when you close this.",
-            "action": "/ether/action/setup-build",
+            "action": "/ether/action/start-import",
             "actionLabel": "Start importing",
-            "test": "/ether/v1/setup/build",
+            "test": "/ether/v1/setup/start",
             "waitFor": true,
             "required": false
           },

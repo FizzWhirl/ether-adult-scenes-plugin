@@ -47,7 +47,7 @@ function install({ stashdb = "accepts", known = [], hintsDown = [], settings = {
 /** Set-up finished: all six steps recorded, 4,321 Scenes Available, synced 12 minutes ago. */
 function setUp(world: World = {}): MemoryHost {
   const h = install(world);
-  put(h, "setup/progress", { v: 1, key: "accepted", buildStarted: 1, buildFinished: 2, indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5, finished: 5 });
+  put(h, "setup/progress", { v: 1, key: "accepted", importStarted: 1, importFinished: 2, indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5, finished: 5 });
   put(h, "catalogue/state", { version: 1, scenesSince: "2026-11-22T10:00:00Z", editsSince: "2026-11-22T10:00:00Z", lastFinished: new Date(Date.now() - 12 * MIN).toISOString(), lastError: null, run: null });
   put(h, HELD_COUNTS_KEY, { v: 1, at: Date.now(), scenes: 12_345, available: 4321, thePornDB: 0, thePornDBStudios: 0 });
   return h;
@@ -101,7 +101,7 @@ describe("the Test button", () => {
     const next = async () => (await page(h)).data.setup.find((r) => r.value !== "Done")!.label;
     assert.equal(await next(), "2. Choose what to import");
 
-    put(h, "setup/progress", { v: 1, key: "accepted", buildStarted: 1, buildFinished: 2, indexerAnswered: 3 });
+    put(h, "setup/progress", { v: 1, key: "accepted", importStarted: 1, importFinished: 2, indexerAnswered: 3 });
     assert.deepEqual(await test(h), { ok: true, message: "Next is Connect an app, in the plugin's setup, on its Overview tab." });
     assert.equal(await next(), "5. Connect an app");
   });

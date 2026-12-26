@@ -7,8 +7,8 @@ import { FileReader, readColumn, textOf, type Column, type ColumnAt } from "./by
 import { idKey, idOfBytes, ODD, SPAN, type Shape } from "./ids.ts";
 import { keptColumns, type Kept } from "./kept.ts";
 import { Texts, textsOf } from "./letters.ts";
-import { dayOf } from "./part-build.ts";
-import { BITMAP, COUNT_BITS, EVERY, ID_BYTES, LONG, NAME_BLOCK, TERM_STEP, TERM_WORDS, TITLE_BLOCK, type Changes, type HeadRef, type MarkedRow, type Names, type NumberAt, type PartHead, type TwinRows, type TwinSide, yearOf } from "./part-write.ts";
+import { dayBits } from "./part-build.ts";
+import { BITMAP, COUNT_BITS, EVERY, ID_BYTES, LONG, NAME_BLOCK, TERM_STEP, TERM_WORDS, TITLE_BLOCK, type RowChanges, type HeadRef, type MarkedRow, type Names, type NumberAt, type PartHead, type TwinRows, type TwinSide, yearOf } from "./part-write.ts";
 import { ALL, among, both, isDense, NONE, span, union, wordsFor, type Rows } from "./rows.ts";
 import type { ListedField } from "./scene-index.ts";
 import { HIGH, type Term } from "./terms.ts";
@@ -32,7 +32,7 @@ export class Part {
   private readonly beside: FileReader;
   private steps?: Uint32Array;
   private firsts?: { words: string[]; starts: Uint32Array };
-  private changed?: Changes;
+  private changed?: RowChanges;
   /** The terms any set of marks here has: of them alone can a later mark change the rows. */
   private readonly markTerms: Set<Term>;
   private readonly name: string;
@@ -549,7 +549,7 @@ export class Part {
       const want = Math.floor(keys[i]! / 65_536);
       for (let at = sorted.first(want, 0, count); at < count && list[at] === want; at++) {
         const row = this.shorts(rows + at * 2, 1)[0]!;
-        if (dayOf(this.releasedAt(row)) === keys[i]! % 65_536) found(i, row);
+        if (dayBits(this.releasedAt(row)) === keys[i]! % 65_536) found(i, row);
       }
     }
   }
@@ -565,7 +565,7 @@ export class Part {
     const [list, all] = [this.twinHashes(side), this.shorts(rows, count)];
     for (const row of asked) {
       const own: number[] = [];
-      for (let at = all.indexOf(row); at >= 0; at = all.indexOf(row, at + 1)) own.push(list[at]! * 65_536 + dayOf(this.releasedAt(row)));
+      for (let at = all.indexOf(row); at >= 0; at = all.indexOf(row, at + 1)) own.push(list[at]! * 65_536 + dayBits(this.releasedAt(row)));
       if (own.length > 0) out.set(row, own);
     }
     return out;
@@ -592,7 +592,7 @@ export class Part {
 
   // ---- what it says of older parts ----
 
-  get changes(): Changes {
+  get changes(): RowChanges {
     if (this.changed) return this.changed;
     const { head } = this;
     const file = head.apart ? this.beside : this.file;

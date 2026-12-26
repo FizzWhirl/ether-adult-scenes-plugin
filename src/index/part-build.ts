@@ -10,7 +10,7 @@ import type { IndexSource, SceneToIndex } from "./scene-index.ts";
 import { sortTitle } from "./sort-title.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import { twinKeys } from "./twins.ts";
-import { PutValues, textOf } from "./put-values.ts";
+import { PutValues, valueText } from "./put-values.ts";
 import { forGender, genderKept, HIGH, LISTED_SPAN, NUMBERS, OWN_STASH_ID_NOT, termOf, TEXTS, type Term } from "./terms.ts";
 
 export interface Draft {
@@ -86,7 +86,7 @@ export function draftOf(given: SceneToIndex, known = new PutValues()): Draft {
     numbers, twins: twinKeys(row, known.plain).map((key) => twinKeyOf(key, row.released)), names: known.names, sign: signOf(row, own, numbers),
   };
 }
-const listOf = (value: unknown): string[] => (value === undefined || value === null ? [] : Array.isArray(value) ? (value.every((v) => typeof v === "string") ? value : value.map(textOf)) : [textOf(value)]);
+const listOf = (value: unknown): string[] => (value === undefined || value === null ? [] : Array.isArray(value) ? (value.every((v) => typeof v === "string") ? value : value.map(valueText)) : [valueText(value)]);
 
 /** The order its terms and numbers come in does not count. */
 function signOf(row: Pick<IndexRow, "title" | "released">, terms: Term[], numbers: Draft["numbers"]): number {
@@ -124,9 +124,9 @@ export function twinRows(hashes: Uint32Array, rows: Uint16Array): TwinRows {
   return out;
 }
 /** A day as 16 bits, from its time in Unix seconds. */
-export const dayOf = (released: number): number => Math.floor(released / 86_400) & 65_535;
+export const dayBits = (released: number): number => Math.floor(released / 86_400) & 65_535;
 /** What is kept of a twin key: 32 bits of it and the day, which is part of what it says. Two of the few million keys are the same by chance for about two Scenes. */
-const twinKeyOf = (key: string, released: number): number => parseInt(key.slice(0, 8), 16) * 65_536 + dayOf(released);
+const twinKeyOf = (key: string, released: number): number => parseInt(key.slice(0, 8), 16) * 65_536 + dayBits(released);
 /** Whose Scene an id is, of the two a twin is of: a StashDB Scene may be only held until the walk comes to it. */
 export const twinSide = (id: string): TwinSide => (sourceOfId(id) === "theporndb" ? "theporndb" : "stashdb");
 

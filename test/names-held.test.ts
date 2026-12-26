@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
 import { NO_FILTERS } from "../src/catalogue/filters.ts";
-import { INDEX_STATE_KEY } from "../src/catalogue/index-state.ts";
+import { INDEX_FILLING_KEY } from "../src/catalogue/index-filling.ts";
 import { writeScenes } from "../src/catalogue/write-scenes.ts";
 import type { HostFetchRequest } from "../src/host.ts";
 import { sceneIndex } from "../src/index/scene-index.ts";
@@ -45,7 +45,7 @@ async function install(after: (w: { h: MemoryHost; stash: { down: boolean } }) =
     return wire(request);
   });
   await sceneIndex(h).put("stashdb", db.scenes);
-  await h.kv.put(INDEX_STATE_KEY, JSON.stringify({ v: 1, held: "in", stashdb: { since: new Date(T0).toISOString(), cursor: null, tail: [], walked: 2, total: 2, caughtUp: true } }));
+  await h.kv.put(INDEX_FILLING_KEY, JSON.stringify({ v: 1, held: "in", stashdb: { since: new Date(T0).toISOString(), cursor: null, tail: [], walked: 2, total: 2, caughtUp: true } }));
   const w = { h, db, stash };
   assert.deepEqual(await listed(w, {}), ["Pier 1", "Pier 2"]);
   await sceneIndex(h).put("stashdb", [sceneOf(3)]);

@@ -18,7 +18,7 @@
 import type { NameKind } from "../catalogue/kind.ts";
 import { isThePornDbId, sourceOfId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
-import { readIndexState } from "../catalogue/index-state.ts";
+import { readIndexFilling } from "../catalogue/index-filling.ts";
 import { stashDbToAsk } from "../catalogue/source-asked.ts";
 import type { IndexSource, ListedField } from "../index/scene-index.ts";
 import { plain, withoutWebEnding } from "../matching/fold-name.ts";
@@ -169,7 +169,7 @@ interface Todo {
 /** The first kind whose order is to be made. */
 async function next(host: Host, now: number): Promise<Todo | null> {
   // Without what is held it would be made again at once.
-  if ((await readIndexState(host)).held !== "in") return null;
+  if ((await readIndexFilling(host)).held !== "in") return null;
   const counts = await forAll(host);
   const thePornDB = await thePornDBAnswersDirectory(host);
   const walking = await stashDbToAsk(host);

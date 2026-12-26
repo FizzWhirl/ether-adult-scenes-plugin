@@ -19,7 +19,7 @@ import type { LocalFileRecord } from "../src/local/store.ts";
 import { etherShape, textMatches } from "../src/browse/browse-match.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
-import { chance, importFrom, marksFrom, queryFrom, sceneMaker, type Chance } from "../src/testing/index-cases.ts";
+import { chance, importFrom, someMarks, queryFrom, sceneMaker, type Chance } from "../src/testing/index-cases.ts";
 import { addedAt, addedAtOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { titleSortKey } from "../src/testing/title-sort.ts";
 
@@ -82,7 +82,7 @@ const library = (seed: number, size: number): Kept[] => {
     const theirs = twinKeys(rowOf(s));
     if (theirs.some((k) => keys.has(k))) continue;
     for (const k of theirs) keys.add(k);
-    rows.set(s.id, kept(s.id.startsWith("tpdb-") ? "theporndb" : c.odds(0.1) ? "held" : "stashdb", s, c.odds(0.2) ? marksFrom(c) : undefined));
+    rows.set(s.id, kept(s.id.startsWith("tpdb-") ? "theporndb" : c.odds(0.1) ? "held" : "stashdb", s, c.odds(0.2) ? someMarks(c) : undefined));
   }
   for (let n = 1; n <= 6; n++) rows.set(`local ${n}`, localScene(n));
   return [...rows.values()];
@@ -311,7 +311,7 @@ describe("the Scene index as it changes", () => {
     const c = chance(66);
     const now = new Map(rows.map((r) => [r.item([]).id, r]));
     for (let round = 0; round < 6; round++) {
-      const marks = new Map(c.some([...now.keys()], 60).map((id) => [id, c.odds(0.3) ? {} : marksFrom(c)]));
+      const marks = new Map(c.some([...now.keys()], 60).map((id) => [id, c.odds(0.3) ? {} : someMarks(c)]));
       await index.mark(new Map([...marks, ["nobody", { availability: "yes" }]]));
       for (const [id, fields] of marks) {
         const was = now.get(id)!;

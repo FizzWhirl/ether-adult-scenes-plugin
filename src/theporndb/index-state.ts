@@ -5,7 +5,7 @@
 import type { Host } from "../host.ts";
 import { sceneIndex } from "../index/scene-index.ts";
 import { kvRecords } from "../kv-records.ts";
-import type { IndexProgress } from "../catalogue/index-state.ts";
+import type { IndexProgress } from "../catalogue/index-filling.ts";
 import { n, span } from "../numbers.ts";
 import { REQUEST_GAP_MS } from "./client.ts";
 

@@ -52,6 +52,7 @@
 //   from such an install, no day is walked until it is back (`key-removed.ts`).
 
 import { filterKey, filtersOfKey, mayKeepMore, readFilters } from "../catalogue/filters.ts";
+import { isoDay } from "../catalogue/upcoming.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { catalogueHoldsStashDbScenes } from "../catalogue/state-key.ts";
 import { kvRecords } from "../kv-records.ts";
@@ -174,12 +175,11 @@ function windowDays(days: number, now: number): string[] {
   return Array.from({ length: days }, (_, i) => new Date(now - (i + 1) * DAY_MS).toISOString().slice(0, 10));
 }
 
-const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 
 /** The days to import, from the oldest to today; null while they are off. */
 export async function daysToImport(host: Host, now: number): Promise<{ from: string; upTo: string } | null> {
   const from = windowDays(await readThePornDBRecentDays(host), now).at(-1);
-  return from === undefined ? null : { from, upTo: dayOf(now) };
+  return from === undefined ? null : { from, upTo: isoDay(now) };
 }
 
 /** So many new Scenes of the days were kept. */
@@ -190,7 +190,7 @@ export async function noteNewKept(host: Host, kept: number, now: number): Promis
 }
 
 /** A day's age in whole days (UTC): yesterday is 1. */
-const ageOf = (day: string, now: number): number => Math.floor((Date.parse(dayOf(now)) - Date.parse(day)) / DAY_MS);
+const ageOf = (day: string, now: number): number => Math.floor((Date.parse(isoDay(now)) - Date.parse(day)) / DAY_MS);
 
 /** The next age a day walked at `age` is walked again at, if any. */
 const nextAgain = (age: number): number | undefined => AGAIN_AT.find((a) => a > age);
@@ -230,9 +230,9 @@ function withIndex(state: Window, index: ThePornDBIndex, days: string[], { lists
   const inIndex = inIndexFrom(index, creatorSites);
   if (days.length === 0 || index.changedFrom === undefined || inIndex === null) return state;
   // What changed since is not in it yet.
-  const upTo = dayOf(index.changedFrom);
+  const upTo = isoDay(index.changedFrom);
   const had = days.filter((d) => d >= inIndex && d < upTo && !state.walked.includes(d));
-  const today = dayOf(now);
+  const today = isoDay(now);
   const begins = upTo >= today && state.begun !== today ? [state.begun !== undefined && state.begun > days.at(-1)! ? state.begun : today] : [];
   const from = [...had, ...begins].sort()[0];
   if (from === undefined) return state;
@@ -305,7 +305,7 @@ async function daysToWalk(host: Host, now: number): Promise<{ due: string[]; wid
   const rest = resting(left, now);
   const rests = (d: string) => rest.has(restId(d));
   const inIndex = inIndexFrom(await readThePornDBIndex(host), await readCreatorSites(host));
-  const before = inIndex ?? state.onward ?? dayOf(now);
+  const before = inIndex ?? state.onward ?? isoDay(now);
   const unread = days.filter((d) => !state.walked.includes(d) && d < before);
   const onward = inIndex === null && (unread.length > 0 || (days.length > 0 && state.onward !== undefined)) ? before : null;
   const due = [...(onward === null ? [] : [onward]), ...unread].filter((d) => !rests(d));
@@ -425,7 +425,7 @@ async function chosenNext(host: Host, { from, upTo, skip, most = GRAPH_SCENES, h
 async function chooseStep(host: Host, token: string, days: string[], choose: Choosing, now: number): Promise<TaskStep> {
   const oldest = days.at(-1)!;
   const from = choose.from > oldest ? choose.from : oldest;
-  const upTo = choose.upTo ?? dayOf(now);
+  const upTo = choose.upTo ?? isoDay(now);
   const [single, ...singles] = choose.alone ?? [];
   const ids = single !== undefined ? [single] : await chosenNext(host, { ...choose, from, upTo });
   /** Unless they were asked to be chosen anew meanwhile. */
@@ -591,7 +591,7 @@ export async function windowProgress(host: Host, now: number): Promise<{ newScen
 /**
  * The level of the days to import while one is left to page through; null when none is. On a ThePornDB-only install, level 1 while the
  * window is not yet walked back to its oldest day (the days Start importing begins, or those the Owner added),
- * as the first StashDB build is; level 3 always
+ * as StashDB's first import is; level 3 always
  * with StashDB's key too, whose import comes first there. The walk into the Scene index goes beside them at the same level (`index-task.ts`).
  */
 export async function importLevel(host: Host, now: number): Promise<Level | null> {

@@ -4,7 +4,7 @@
 import type { Host } from "../host.ts";
 import { sceneIndex, type IndexStatus } from "../index/scene-index.ts";
 import type { TaskStep } from "../work/task.ts";
-import { readIndexState, type IndexState } from "./index-state.ts";
+import { readIndexFilling, type IndexFilling } from "./index-filling.ts";
 import { sourceAsked } from "./source-asked.ts";
 
 /** Of the durable quota, what Packs and the rest keep (docs/scene-index/spec.md, "Its size"). */
@@ -30,10 +30,10 @@ export async function houseStep(host: Host, again: (rows: IndexStatus["rows"]) =
 }
 
 /** StashDB can be walked, and is not walked yet. */
-export const stashDbWalkLeft = async (host: Host, { stashdb }: IndexState): Promise<boolean> => stashdb?.cursor !== null && (await sourceAsked(host, "stashdb"));
+export const stashDbWalkLeft = async (host: Host, { stashdb }: IndexFilling): Promise<boolean> => stashdb?.cursor !== null && (await sourceAsked(host, "stashdb"));
 
 /** StashDB's walk is getting on: there is more of it, and it does not stand still (its key rejected, no answer, no room). ThePornDB's waits for it. */
 export async function stashDbWalking(host: Host): Promise<boolean> {
-  const state = await readIndexState(host);
+  const state = await readIndexFilling(host);
   return state.waits === undefined && (await stashDbWalkLeft(host, state));
 }

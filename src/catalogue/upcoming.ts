@@ -32,8 +32,8 @@ type Kept = Record<string, StashScene>;
 /** Nothing else brings a kept Scene back on its day, so a list that cannot be read stops the write step. */
 const keptScenes = kvRecords<Kept>(isKeyed, () => ({}), { dropEmpty: true });
 
-/** Today in UTC, as StashDB writes a date (`YYYY-MM-DD`). */
-export const todayOf = (nowMs: number) => new Date(nowMs).toISOString().slice(0, 10);
+/** A time's day in UTC, as both sources write a date (`YYYY-MM-DD`). */
+export const isoDay = (nowMs: number) => new Date(nowMs).toISOString().slice(0, 10);
 
 /**
  * Whether StashDB dates the Scene after `today`. A partial date (`2027`, `2027-01`) compares as
@@ -50,7 +50,7 @@ export async function readShowUpcoming(host: Host): Promise<boolean> {
 
 /** How a write step treats Scenes dated after today. */
 export interface UpcomingRule {
-  /** Today in UTC (`todayOf`). */
+  /** Today in UTC (`isoDay`). */
   today: string;
   /** The Owner lists Scenes before their release date: none is kept back. */
   showAll: boolean;

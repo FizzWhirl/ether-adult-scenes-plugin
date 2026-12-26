@@ -33,7 +33,7 @@ import { heldInEther, readHeldCounts, type HeldCounts } from "../catalogue/held-
 import { removalRows } from "../rolling-window/status.ts";
 import type { Host } from "../host.ts";
 import { SYNC_DUE_MS } from "../catalogue/job.ts";
-import { indexProgress, waitsForOwner, type IndexProgress } from "../catalogue/index-state.ts";
+import { indexProgress, waitsForOwner, type IndexProgress } from "../catalogue/index-filling.ts";
 import { stashDbWalking } from "../catalogue/index-keeping.ts";
 import { readState, type CatalogueState } from "../catalogue/state.ts";
 import { isSaved } from "../secret.ts";
@@ -277,8 +277,8 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
   const catalogue = [
     row("scenes", "Scenes in Ether", inEther ? n(inEther) : "None yet", inEther ? "default" : "muted"),
     // StashDB's sync, unless the install never had StashDB (a ThePornDB-only one: no import, no key to wait for).
-    ...(keySaved || record.buildStarted !== undefined || catalogueState.lastFinished !== null || !thePornDBKeySaved
-      ? syncRows(catalogueState, keySaved, on, isWanted(work.tasks[catalogueTask.id]), facts.stashDbUnbuilt, now, { named: thePornDB !== null, keys: facts.keys })
+    ...(keySaved || record.importStarted !== undefined || catalogueState.lastFinished !== null || !thePornDBKeySaved
+      ? syncRows(catalogueState, keySaved, on, isWanted(work.tasks[catalogueTask.id]), facts.stashDbNotImported, now, { named: thePornDB !== null, keys: facts.keys })
       : []),
     // How far the Scene index is, and what is left of it.
     ...(index ? [row("index", "Scene index", index.text, index.stands ? "warning" : "default")] : []),
@@ -306,8 +306,8 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     finished: progress.finished,
     attention: attention.length > 0,
     canImport: progress.canImport,
-    importStarted: record.buildStarted !== undefined,
-    importFinished: record.buildFinished !== undefined,
+    importStarted: record.importStarted !== undefined,
+    importFinished: record.importFinished !== undefined,
     workStarted: Object.keys(work.tasks).length > 0,
     thePornDB: thePornDB !== null,
     newScenes: typeof newScenes === "string",

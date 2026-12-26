@@ -14,7 +14,7 @@ import { releasedAt, SCENE_TYPE_FIELD } from "../catalogue/item.ts";
 import { settingsForViewer } from "../catalogue/settings.ts";
 import type { CatalogueSourceName } from "../catalogue/source.ts";
 import { sourceAsked } from "../catalogue/source-asked.ts";
-import { SHOW_UPCOMING_SETTING, todayOf } from "../catalogue/upcoming.ts";
+import { SHOW_UPCOMING_SETTING, isoDay } from "../catalogue/upcoming.ts";
 import type { Host, KindBrowseQuery } from "../host.ts";
 import { INDEX_SOURCES, type IndexAsk, type IndexSource, type IndexView } from "../index/scene-index.ts";
 import { whatToImport } from "../index/what-to-import.ts";
@@ -53,7 +53,7 @@ async function rowsListed(host: Host, view: IndexView, filters: CatalogueFilters
   const settings = await settingsForViewer(host);
   const types: Record<string, string[]> = { [SCENE_TYPE_FIELD]: settings ? typesLeftOut(settings) : [] };
   const chosen = bothOf(whatToImport(filters), (await anyOfThese(view, types, filters)) ? { excludeFacets: types } : {});
-  const later = writeRange(releasedAt(todayOf(Date.now()))! + 1, Infinity);
+  const later = writeRange(releasedAt(isoDay(Date.now()))! + 1, Infinity);
   const shown: KindBrowseQuery = { excludeFacets: { [LOCAL_FILE_FIELD]: ["no"], ...(settings?.[SHOW_UPCOMING_SETTING] === true ? {} : { released: [later] }) } };
   const imported = bothOf(chosen, shown);
   const local: KindBrowseQuery = { facets: { [LOCAL_FILE_FIELD]: ["yes"] } };
