@@ -232,7 +232,10 @@ cached torrents only, a Scene with none is searched again.
 
 **New releases** reads your indexers' newest Releases every 30 minutes and Matches them to Scenes. A Release ThePornDB
 answers with an error is tried again after 5 minutes, then about hourly. It is given up if it still fails more than a
-day later.
+day later. Once the [Scene index](#background-work) has all of StashDB, a Release is Matched against every Scene in it.
+The Scene is brought into Ether with its Release, unless What to import leaves it out, and leaves again after your
+days for untouched Scenes. A Release that Matches none is looked for once more 90 minutes later or a little after, as
+StashDB may have added its Scene.
 
 **What is never taken for a Scene:** a set of photos (`IMAGESET`), and, for a Scene dated by year or month alone, a
 Release of that time under another title.

@@ -37,6 +37,9 @@ supported. The plugin is now called **Adult Scenes**. **Moving from 1.0 needs a 
   that stays the same as you scroll. A page fetches the Scenes it shows, and Background work the next page's.
 - **Lists cover ThePornDB's Scenes too,** with either key or both. A page the index fills no longer waits for ThePornDB: what
   a search or a creator's page still finds there shows when the list is opened again.
+- **A new Release brings its Scene:** once the index is built, your indexers' newest Releases are Matched with a request
+  or two to StashDB for up to 40 of them, and the Scene of a Release that Matches is kept, to be downloaded or
+  checked at Play too.
 - **Changing What to import** shows in lists at once.
 - **When StashDB or ThePornDB is slow or down,** lists show the Scenes Ether has, and the others once it answers.
 - **Untouched Scenes leave:** a Scene outside the Scope that nobody plays, rates, stars or has a file of is

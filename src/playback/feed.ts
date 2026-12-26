@@ -22,7 +22,13 @@
 //    that Scene alone: a Studio's whole history comes only from a Favourite (the Owner's
 //    decision, 2026-12-19). ThePornDB is paced (`theporndb/client.ts`): a release whose
 //    request has to wait goes back to the head of the queue, and the step comes back then; one it
-//    answers badly for is put back for a later retry (`putBack`);
+//    answers badly for is put back for a later retry (`putBack`).
+//    **Once the Scene index answers lists** (`indexAnswersLists`), it says which Scenes a release may be of
+//    (`feed-index.ts`), for up to `INDEX_RELEASES` releases at once, and those Scenes are fetched together:
+//    a request or two for all of them, not two or three each. A source is asked about one release only where
+//    the index cannot tell. StashDB's Scenes are Matched whatever the Scope then, and one not held is
+//    held once its Release is stored. The index hears of StashDB's changes by the hourly sync, so a
+//    release nothing Matches is looked for in it once more, `LATER_MS` on;
 // 4. stores the release for that Scene when it has nothing that plays now, so a Play needs no
 //    search. A debrid-cached torrent marks the Scene Available at once (`debrid_check` may run in a
 //    job). An NZB is checked on Usenet at once while the day's background checks last (Ether
@@ -36,13 +42,14 @@
 // the StashDB ids TPB holds torrents for are asked about one by one (`stashIds`), as Play does. A
 // provider or indexer that fails costs only its own part of the poll.
 //
-// One page per indexer per run is what Ether's own feed costs. Matching costs two small StashDB
-// calls per release kept in step 2 (a performer's id is remembered for the run); on ThePornDB a
+// One page per indexer per run is what Ether's own feed costs. Without the index, Matching costs two small
+// StashDB calls per release kept in step 2 (a performer's id is remembered for the run); on ThePornDB a
 // few more the first time a Performer is seen (their number, kept for good).
 
 import { plural } from "../actions.ts";
 import { countsSentence, endJobRun } from "../job-reply.ts";
-import { readFilters, keepScene } from "../catalogue/filters.ts";
+import { readFilters, keepScene, withoutScopeDate, type CatalogueFilters } from "../catalogue/filters.ts";
+import { indexAnswersLists } from "../catalogue/index-state.ts";
 import { sceneToItem } from "../catalogue/item.ts";
 import { kvRecords } from "../kv-records.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
@@ -50,7 +57,9 @@ import type { Host, KindItemInput } from "../host.ts";
 import { sceneFacts } from "../matching/facts.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import { SCENES_ON_A_DATE, type StashDB, type StashScene } from "../stashdb/client.ts";
-import { catalogueSources } from "../catalogue/sources.ts";
+import { sourceOfId } from "../catalogue/scene-id.ts";
+import { catalogueSources, type CatalogueSources } from "../catalogue/sources.ts";
+import { writeScenes } from "../catalogue/write-scenes.ts";
 import { releaseMatchesScene, scenesItNames } from "../matching/rule-f.ts";
 import { pollHintCatalogues } from "../hints/catalogues.ts";
 import { PROVIDERS } from "../hints/providers.ts";
@@ -59,6 +68,7 @@ import { MAX_PACK_FILES_TRIED } from "./verdict.ts";
 import { withSkipped } from "./indexers.ts";
 import { heldSceneItem } from "../catalogue/held-item.ts";
 import { writeReleases } from "./availability.ts";
+import { INDEX_RELEASES, scenesInIndex, type NamedRelease } from "./feed-index.ts";
 import { notePrepared } from "./prepared.ts";
 import { PutAside } from "./put-aside.ts";
 import { candidatesOf, checkDescriptors, noIndexerAnswered, NO_INDEXER_ANSWERED, debridTorrent, factsFromItem, markCached, MAX_RELEASES, rank, releaseKey, sameFile, sceneSeconds, type Candidate } from "./search.ts";
@@ -72,6 +82,7 @@ import { thePornDBKeyRejected, thePornDBWaiting } from "../theporndb/refusals.ts
 import type { TaskStep } from "../work/task.ts";
 import { noteLookedUp } from "../scope/seen.ts";
 import { creatorSiteLeftOut, keepThePornDBScenes, readCreatorSites } from "../theporndb/keep.ts";
+import { thePornDBWalked } from "../theporndb/index-state.ts";
 import { stashDbKeyRemoved } from "../theporndb/key-removed.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
 import { StashDBError } from "../stashdb/client.ts";
@@ -115,9 +126,19 @@ export type QueuedRelease = HintCandidate & {
   notOnStashDB?: true;
   /** Its bad answers from ThePornDB, and when the first came (ms). */
   badAnswers?: { count: number; first: number };
-  /** Put back: when it is asked about again (ms). */
+  /** Put back, or to be looked for once more: when (ms). */
   retryAt?: number;
+  /** The Scene index was asked about it and named no Scene surely its own: the sources are asked. */
+  indexAsked?: true;
+  /** Looked for once more: in StashDB's Scenes alone. */
+  again?: true;
 };
+
+/**
+ * How long after nothing Matched it a release is looked for in the Scene index once more: by then a sync
+ * (hourly) has brought in what StashDB had already.
+ */
+export const LATER_MS = 90 * 60 * 1000;
 
 /**
  * Bad answers from ThePornDB (an error status, no answer, an answer that cannot be read) that give a
@@ -151,6 +172,8 @@ export interface FeedState {
   tpbSkip?: number;
   /** Releases waiting for their `retryAt`, apart from the queue so that neither it nor the run waits for them. */
   putBack?: QueuedRelease[];
+  /** Releases nothing Matched, to be looked for once more (`LATER_MS`): the newest `MAX_QUEUE`, which hold up no read of the indexers. */
+  later?: QueuedRelease[];
   /**
    * Set by a bad answer from ThePornDB, removed by a good one: the release it was for, and, once two
    * different releases in a row had one, until when nothing is asked of ThePornDB (it may be down
@@ -261,7 +284,7 @@ export type FeedStep = Pick<TaskStep, "done" | "progress" | "continueInMs" | "re
 
 /** One step of New releases. */
 export async function feedStep(host: Host, now = Date.now(), clock: () => number = Date.now, stashdb?: StashDB): Promise<FeedStep> {
-  const started = clock();
+  let started = clock();
   const s = await readFeedState(host);
   const apiKey = stashdb ? null : await readApiKey(host);
   const db = stashdb ?? (apiKey ? stashdbFor(host, apiKey) : null);
@@ -318,34 +341,52 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   const store = new ReleaseStore(host);
   const ids = new Map(Object.entries(s.performerIds ?? {}));
   let looked = 0;
+  const indexed = await indexAnswersLists(host);
+  // The index holds every date, so the Scope's leaves nothing out (`catalogue/filters.ts`).
+  const toImport = await readFilters(host);
+  const filters = indexed ? withoutScopeDate(toImport) : toImport;
+  // A read of the indexers may have taken the call's time: the next one asks the index then.
+  const found = indexed && clock() - started < CALL_BUDGET_MS ? await askIndex(host, s, sources, now, stashdb) : new Map<QueuedRelease, InIndex>();
+  // The budget is for what is done with each Release: spent on fetching their Scenes, none would ever be stored.
+  if (found.size > 0) started = clock();
+  // Those found first: no request of a source is between them and their Scene.
+  if (found.size > 0) s.queue = [...found.keys(), ...s.queue.filter((q) => !found.has(q))];
+  const isNext = (q: QueuedRelease) => found.has(q) || (looked < MAX_PER_CALL && (!indexed || q.indexAsked === true));
   // Once Ether says the day's background checks are spent (or it cannot check), none is asked this call.
   const checks = { spent: false };
   // What a request put off answers: when to come back, and whether ThePornDB's pace refused it.
   let wait: Pick<FeedStep, "continueInMs" | "refused"> | null = null;
-  while (sources.list.some((source) => source.scenesOn) && s.queue.length > 0 && looked < MAX_PER_CALL && clock() - started < CALL_BUDGET_MS) {
+  while (sources.list.some((source) => source.scenesOn) && s.queue.length > 0 && isNext(s.queue[0]!) && clock() - started < CALL_BUDGET_MS) {
     const queued = s.queue.shift()!;
-    const { tpdbNumber: _number, numbered: _numbered, codeSearchesDone: _tried, days: _days, notOnStashDB: _asked, badAnswers: _bad, retryAt: _retry, ...c } = queued;
-    looked++;
+    const { tpdbNumber: _number, numbered: _numbered, codeSearchesDone: _tried, days: _days, notOnStashDB: _asked, badAnswers: _bad, retryAt: _retry, indexAsked: _index, again: _again, ...c } = queued;
+    const inIndex = found.get(queued);
+    const toAsk = inIndex ? [inIndex.source] : sources.list.filter((source) => !(source.name === "stashdb" ? queued.notOnStashDB : queued.again));
+    // StashDB was not asked itself, and a sync may yet bring its Scene.
+    const lookLater = () => {
+      if (indexed && queued.notOnStashDB && !queued.again && !toAsk.some((source) => source.name === "stashdb") && sceneName(c.title ?? "", now, Infinity)) (s.later ??= []).push({ ...c, again: true, retryAt: now + LATER_MS });
+    };
+    if (!inIndex && toAsk.length > 0) looked++;
     const hint = HINT_PROVIDER.get(c.indexer ?? "") ?? null;
     let scene: StashScene | null = null;
     let kept: Awaited<ReturnType<typeof keepThePornDBScenes>> | null = null;
-    // A creator site's Scene on "Only when looked up": its Match alone brings it, so it is kept only
-    // once its Release is stored (#83).
+    // Its Match alone brings the Scene, so it is kept only once its Release is stored: a creator site's on
+    // "Only when looked up" (#83), and one of StashDB's that Ether does not hold, with the index.
     let byReleaseOnly = false;
     // Whether ThePornDB is being asked for this release's Scene: what fails then is its answer.
     let askingThePornDB = false;
     try {
-      for (const source of sources.list) {
-        if (source.name === "stashdb" && queued.notOnStashDB) continue;
-        if (source.name === "theporndb" && (s.bad?.until ?? 0) > now) {
-          (s.putBack ??= []).push({ ...queued, retryAt: s.bad!.until! });
+      for (const source of toAsk) {
+        if (!inIndex && source.name === "theporndb" && (s.bad?.until ?? 0) > now) {
+          // Its Scenes in the index are fetched then, too.
+          (s.putBack ??= []).push({ ...queued, indexAsked: undefined, retryAt: s.bad!.until! });
           break;
         }
-        askingThePornDB = source.name === "theporndb";
-        scene = await sceneOfQueued(source, queued, now, hint ? Infinity : MAX_AGE_DAYS, ids);
+        askingThePornDB = !inIndex && source.name === "theporndb";
+        scene = inIndex?.scene ?? (await sceneOfQueued(source, queued, now, hint ? Infinity : MAX_AGE_DAYS, ids));
         if (!scene && source.name === "theporndb" && javList) scene = await javTitleOfRelease(javList, queued);
         askingThePornDB = false;
         if (scene) {
+          if (source.name === "stashdb") byReleaseOnly = indexed && !(await heldSceneItem(host, scene.id));
           // A ThePornDB Scene is in the Catalogue only once kept; one left out (What to import, a
           // creator site, a Scene StashDB holds) stores nothing.
           if (source.name === "theporndb") {
@@ -373,19 +414,26 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
       wait = paced?.wait ?? { continueInMs: FEED_RETRY_MS };
       break;
     }
-    if (!scene) continue;
+    if (!scene) {
+      lookLater();
+      continue;
+    }
     run.matched++;
-    if (kept && kept.written.length === 0) continue;
-    const stored = await keep(host, store, scene, c, now, checks, byReleaseOnly);
+    if (kept && kept.written.length === 0) {
+      // StashDB may hold it, newer than the index.
+      lookLater();
+      continue;
+    }
+    const stored = await keep(host, store, scene, c, now, checks, filters, byReleaseOnly);
     if (byReleaseOnly) {
       // Nothing stored now, yet a Release that starts and no Scene held: an earlier call stored it and
       // its keep then failed (StashDB or Ether did not answer).
       const waiting = !stored && ((await store.get(scene.id))?.releases.some(startsAtOnce) ?? false) && !(await heldSceneItem(host, scene.id));
       if (!stored && !waiting) continue;
       // Its Release stored: the Scene now, Available as the record says, and noted looked up.
-      const after = await keepThePornDBScenes(host, [scene], now, { newScenes: true });
-      await noteLookedUp(host, after.written.map((i) => i.id), now);
-      if (after.written.length === 0) continue;
+      const written = await holdMatched(host, scene, filters, now);
+      await noteLookedUp(host, written, now);
+      if (written.length === 0) continue;
       if (stored === "ready" || waiting) await notePrepared(host.kv, scene.id, now);
     }
     if (stored) run.stored++;
@@ -394,7 +442,6 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   // StashDB ids TPB holds torrents for: ask it about each, as Play does, and keep what Matches.
   const tpbBase = (s.stashIds?.length ?? 0) > 0 ? await tpbAddonBase(host, now) : null;
   if ((s.stashIds?.length ?? 0) > 0 && !tpbBase) s.stashIds = [];
-  let filters: Awaited<ReturnType<typeof readFilters>> | undefined;
   while (sources.stashdb && tpbBase && (s.stashIds?.length ?? 0) > 0 && looked < MAX_PER_CALL && clock() - started < CALL_BUDGET_MS) {
     const id = s.stashIds!.shift()!;
     looked++;
@@ -403,11 +450,11 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
     if ((await store.get(id))?.releases.some(startsAtOnce)) continue;
     const scene = await sources.stashdb.scene(id).catch(() => null);
     // Only a Scene the library holds, before asking TPB about it.
-    if (!scene || scene.deleted || !keepScene(scene, (filters ??= await readFilters(host)))) continue;
+    if (!scene || scene.deleted || !keepScene(scene, toImport)) continue;
     const hint = await tpbHints(host, tpbBase, id, sceneFacts(scene));
     if (hint.releases.length > 0) run.matched++;
     for (const c of hint.releases) {
-      const stored = await keep(host, store, scene, c, now, checks);
+      const stored = await keep(host, store, scene, c, now, checks, toImport);
       if (stored) run.stored++;
       if (stored === "ready") {
         run.ready++;
@@ -428,6 +475,53 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   return endJobRun(host, "Recent releases", sentenceOf(run), progressOf(run, 0));
 }
 
+/** A release's Scene as the index led to it, and the source it is of. */
+type InIndex = { scene: StashScene; source: CatalogueSource };
+
+/**
+ * Asks the Scene index about the next `INDEX_RELEASES` releases it was not asked about: those it leads to a
+ * Scene for. The others are marked: `indexAsked`, and `notOnStashDB` where StashDB has no Scene for them,
+ * so the sources are asked only what the index cannot tell. ThePornDB's Scenes are read there once its walk has
+ * finished: before that, another Scene of the day may be missing, the one the release is of. After it too
+ * ThePornDB is asked about a release the index has none for, as it holds no creator site's.
+ */
+async function askIndex(host: Host, s: FeedState, sources: CatalogueSources, now: number, stashdb?: StashDB): Promise<Map<QueuedRelease, InIndex>> {
+  const found = new Map<QueuedRelease, InIndex>();
+  const waiting = s.queue.filter((q) => !q.indexAsked).slice(0, INDEX_RELEASES);
+  if (waiting.length === 0) return found;
+  const named = (some: QueuedRelease[]) =>
+    some.flatMap((q): { q: QueuedRelease; release: NamedRelease }[] => {
+      const name = sceneName(q.title ?? "", now, HINT_PROVIDER.has(q.indexer ?? "") ? Infinity : MAX_AGE_DAYS);
+      return name ? [{ q, release: { title: q.title!, date: name.date, names: leadNames(name.words) } }] : [];
+    });
+  const ask = async (source: CatalogueSource, asked: ReturnType<typeof named>) => {
+    const scenes = await scenesInIndex(host, source.name, asked.map((a) => a.release), stashdb);
+    asked.forEach(({ q }, i) => {
+      if (scenes[i]) found.set(q, { scene: scenes[i], source });
+      else if (scenes[i] === null && source.name === "stashdb") q.notOnStashDB = true;
+    });
+  };
+  if (sources.stashdb) {
+    const asked = waiting.filter((q) => !q.notOnStashDB);
+    const theirs = named(asked);
+    await ask(sources.stashdb, theirs);
+    // Not named as a Scene's Release is.
+    for (const q of asked) if (!theirs.some((r) => r.q === q)) q.notOnStashDB = true;
+  }
+  if (sources.theporndb && (s.bad?.until ?? 0) <= now && (await thePornDBWalked(host))) {
+    // A Porn Tube entry names its Scene by number, which the index does not have.
+    await ask(sources.theporndb, named(waiting.filter((q) => !found.has(q) && !q.again && q.tpdbNumber === undefined && (q.notOnStashDB || !sources.stashdb))));
+  }
+  for (const q of waiting) if (!found.has(q)) q.indexAsked = true;
+  return found;
+}
+
+/** Holds a Scene its Release brought, now that the Release is stored: Available as the record says. Answers its id when written. */
+async function holdMatched(host: Host, scene: StashScene, filters: CatalogueFilters, now: number): Promise<string[]> {
+  if (sourceOfId(scene.id) === "theporndb") return (await keepThePornDBScenes(host, [scene], now, { newScenes: true })).written.map((i) => i.id);
+  return keepScene(scene, filters) ? (await writeScenes(host, [scene], { filters })).map((i) => i.id) : [];
+}
+
 /** ThePornDB's client; an answer from it ends what its bad ones said of the whole (`FeedState.bad`). */
 function notingAnswers(tpdb: ThePornDB, s: FeedState): ThePornDB {
   return {
@@ -440,8 +534,12 @@ function notingAnswers(tpdb: ThePornDB, s: FeedState): ThePornDB {
   };
 }
 
-/** Releases put back whose retry is due join the queue, those with the fewest bad answers first. */
+/** Releases put back whose retry is due join the queue, those with the fewest bad answers first, after those to be looked for once more. */
 function takeRetriesDue(s: FeedState, now: number): void {
+  if (s.later) {
+    s.queue.push(...s.later.filter((q) => (q.retryAt ?? 0) <= now));
+    s.later = s.later.filter((q) => (q.retryAt ?? 0) > now).slice(-MAX_QUEUE);
+  }
   const due = (s.putBack ?? []).filter((q) => (q.retryAt ?? 0) <= now);
   if (due.length === 0) return;
   s.putBack = s.putBack!.filter((q) => !due.includes(q));
@@ -567,9 +665,8 @@ export async function performersNamed(source: Pick<CatalogueSource, "performersN
  * downloaded at Play, or `null` when nothing was written. A Scene `notYetKept` is written by the
  * caller once its Release is stored, as Available as the record then says.
  */
-async function keep(host: Host, store: ReleaseStore, stashScene: StashScene, c: Candidate, now: number, checks: { spent: boolean }, notYetKept = false): Promise<"ready" | "kept" | null> {
+async function keep(host: Host, store: ReleaseStore, stashScene: StashScene, c: Candidate, now: number, checks: { spent: boolean }, filters: CatalogueFilters, notYetKept = false): Promise<"ready" | "kept" | null> {
   // Only a Scene the library holds: the owner's filters (Performers' genders) decide, as at import.
-  const filters = await readFilters(host);
   if (!keepScene(stashScene, filters)) return null;
   const scene: KindItemInput = sceneToItem(stashScene, false, filters);
   const before = await store.get(scene.id);

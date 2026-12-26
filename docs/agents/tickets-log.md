@@ -1942,3 +1942,14 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **`stash/counts.ts` stays, all of it:** before the walk ends every list falls back on it, and `paging.ts`, `random-scenes.ts`, `scene-finder.ts`, `title-search.ts`, `words/vocab.ts` and the Status page read it still. For #231, once nothing falls back: `counts`, `byScenes`, `sortedHere` and `EXACT_*` in `directory.ts`, `exact.ts`, `recount-task.ts`, `theporndb/popular.ts`'s numbers.
 - Left: not timed on the real index, neither the last step (it puts up to 365,000 rows in order in one call) nor a search's read of a whole order.
 - Test: `test/counts-from-index.test.ts`. No kind item field or manifest permission added.
+## #226 New Releases Matched against every indexed Scene (2026-12-27)
+
+- **The seam:** `scenesInIndex` (`playback/feed-index.ts`) answers, for up to 40 named Releases, each one's Scene, null (its source has none), or undefined (ask the source as before). `askIndex` in `feed.ts` puts those found first in the queue and marks the rest (`indexAsked`, `notOnStashDB`), so nothing is fetched twice for a Release that waits on ThePornDB's pace.
+- **The same candidates as before:** the exact day, and the name's first two or three words as a Performer's name. No alias: StashDB's Performer search by name reads none (stash-box, `internal/service/performer/query.go`), whatever `performersNamed`'s comment says. The index has none either; with them more Releases would be found.
+- **Requests:** 250 Releases, 100 of them of Scenes not held: at most 7 requests by id and no other, where there were two or three a Release. The indexers are read as before.
+- **Changed for StashDB's Scenes, with the index:** one not held is held too when its Release does not start at once (it was not before, and its Releases were stored for nobody), and is noted looked up: a Scene older than the Rolling window left at the next pass before.
+- **`FeedState.later`:** the Releases nothing Matched, 300 at most, apart from the queue so that they hold up no read of the indexers.
+- **ThePornDB:** its Scenes are fetched by id in one GraphQL request. While it answers badly (`FeedState.bad`) none is asked for, and the Releases put back are asked of the index again. A row can have a paired Performer's StashDB name and the Scene fetched ThePornDB's: ThePornDB is then asked as before.
+- **Questions to the index:** 7 for 250 Releases with one source; not timed on a real Ether with 3.8M rows.
+- **Not changed:** the StashDB ids TPB's catalogue names are still read one by one.
+- Test: `test/feed-index.test.ts`. No kind item field or manifest permission added.

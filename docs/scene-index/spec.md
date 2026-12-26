@@ -172,6 +172,26 @@ As built (#225, `src/stash/index-counts.ts`, `scene-orders.ts`, `kept-order.ts`)
   is asked by id, a Tag goes by its name. A search finds the names known; when it finds none, ThePornDB's own search answers.
 - **Until the index answers lists** the numbers are Ether's as before (`stash/counts.ts`), which nothing can drop before then.
 
+### New Releases
+
+As built (#226, `src/playback/feed-index.ts`), once `indexAnswersLists`:
+
+- **The index proposes** the Scenes of exactly the day in a Release's name that credit the Performer it starts with, by
+  name: the ones StashDB was asked for before. Those of up to 40 Releases are asked of it at once and fetched by id
+  together (`fetchById`), and the Matching rule, unchanged, decides on the Scenes fetched.
+- **StashDB is still asked about a Release by itself** when its name fits two Scenes of the day, or may be another's
+  (`mayBeAnothers`), as the index can lack one StashDB added since the last sync; and when the Scenes were not
+  fetched. Of 6,307 recorded names 23 were such, and the other 6,284 Matched as by asking StashDB about each.
+- **A Release that Matches none** is looked for in the index once more after 90 minutes, when a sync has run.
+- **A StashDB Scene not held** is held once its Release is stored, whether or not that starts at once, and noted looked up, so
+  its Rolling window begins. What to import applies without the Scope's date.
+- **ThePornDB's Scenes** are proposed so once its walk has finished (`thePornDBWalked`), and fetched in one request, at a
+  Viewer's place in its pace (`fetchById`). A Release the index has none for is still asked of ThePornDB: it may be a
+  creator site's.
+- **Questions to the index:** one of each source for up to 40 new Releases, by day and Performer, sorted by `released`, with no text
+  search: 7 for 250 Releases with StashDB alone. More are asked only when over 120 Scenes are proposed (the 40 are
+  asked in halves), or when a step ends before all it found are stored (the next asks again).
+
 ### Settings, set-up, Status
 
 StashDB's Scope and its year go, with the walk that wrote the whole of StashDB to Ether. **StashDB's days to import** and
