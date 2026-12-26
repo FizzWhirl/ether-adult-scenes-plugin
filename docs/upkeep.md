@@ -34,8 +34,8 @@ What to import applies to all of it, except the index: that has every Scene, and
 
 ## What is imported from ThePornDB
 
-- **The days in ThePornDB's days to import,** up to yesterday, the newest first. Each new day is added once it
-  ends.
+- **The days in ThePornDB's days to import,** and today, the newest first. After that a new Scene comes within an hour or
+  so of ThePornDB listing it, also one listed late.
 - **A Favourite's whole history,** newest first. This is the only way a whole Studio is imported.
 - **A Scene a new Release is Matched to:** that Scene alone, never its Studio.
 - **What Viewers look up.**
@@ -43,11 +43,11 @@ What to import applies to all of it, except the index: that has every Scene, and
 **The pace.** ThePornDB is asked at most once every 3 seconds, by the whole plugin, and more slowly after it
 refuses. A Viewer's request goes ahead of Background work. A day takes a request for every 25 Scenes
 ThePornDB lists for it, creator sites' included: about 85 when it is new, and about 150 a month later, when some 3,900
-are listed. So 30 days take 2 to 4 hours. With ThePornDB alone they go ahead of
-most Background work. With both sources they take turns with it, after StashDB's days.
+are listed. The Scene index is filled beside them, every other request, so 30 days take 4 to 8 hours. With ThePornDB alone they go ahead of
+most Background work. With both sources they take turns with it, after StashDB's days. Each day is read once.
 
-**Days are read again.** ThePornDB fills a day in over weeks: after a month it lists about 40% more studio Scenes.
-So each day is read again when it is 7 days old, and at 30 days, keeping only what is new. The read at 30 days is
+**JAV titles and movies** come a day at a time, once the day is over. ThePornDB fills a day in over weeks,
+so they are read again when the day is 7 days old, and at 30 days, keeping only what is new. The read at 30 days is
 skipped unless **ThePornDB's days to import** or **Keep untouched Scenes for (days)** is more than 30.
 
 **The most there is room for** is 2,000,000 Scenes, Ether's limit for one plugin.
@@ -61,8 +61,8 @@ they had about 1 in 70, against 2 in 5 of studios' Scenes. A creator site is any
 - a Studio named after a Performer of the Scene;
 - a Studio with no parent or network, that has one person in at least 80% of its newest 25 Scenes.
 
-The plugin reads such a Studio's newest Scenes once, and again after about 90 days. The first Scenes it meets,
-before that reading, are kept as a studio's.
+The plugin tells them apart as it fills the Scene index. In the first hours it does not know every Studio yet: a few
+creators' Scenes are kept as a studio's, and a studio's own series may come later.
 
 ### JAV titles and movies
 
@@ -107,9 +107,10 @@ nothing into Ether. Once a day it also reads StashDB's 500 trending Scenes.
 A Scene StashDB deletes leaves the Catalogue. If you have a file of it, the file becomes a Local Scene with the old
 details as Guessed, and everyone's plays and ratings move to it.
 
-**ThePornDB's sync** fetches the Scenes held that changed, renames Performers, and brings in Favourites' new Scenes.
-It checks at most 40 Favourites an hour, in turn. ThePornDB lists 10,000 changes at most. If there were more, its
-recent days are read again, and older changes are passed over.
+**ThePornDB's changes** are read each hour, as StashDB's are: into the index every studio Scene, to Ether those it holds and those of the
+days to import. **ThePornDB's sync** renames Performers, keeps JAV titles and movies current, and brings in Favourites' new Scenes.
+It checks at most 40 Favourites an hour, in turn. ThePornDB lists 10,000 changes at most, and two weeks back. If there were more, the
+Scenes of the days to import are read again, and older changes are passed over.
 
 A Scene, page or search ThePornDB always fails on is left out and tried again later, so it holds up nothing else.
 Remove the token, or turn ThePornDB's card off, and the sync stops. Its Scenes stay and still play.
@@ -354,11 +355,11 @@ Ether's **Background jobs** shows two jobs of the plugin. One is named after the
 |---|---|
 | **StashDB sync**, **ThePornDB sync** | The hourly syncs. |
 | **Scene index** | Reads every StashDB Scene, newest first, into the plugin's own small record of Scenes, and takes in those Ether holds. All of StashDB takes a few hours. It adds nothing to Ether, gives way to other work, and carries on after a restart. |
-| **Scene index: ThePornDB** | Reads ThePornDB's studio Scenes into the same record, with a ThePornDB token: the newest of every Studio first, then the older ones, about four days in all at the pace ThePornDB allows. Creators' own pages on clip platforms are left out, as are JAV titles and movies. It starts once StashDB's are read, waits while anything else asks ThePornDB, and then reads what changed once a day. When Ether's storage for the plugin has no room for more, the oldest stay out, and the Status page says so. |
+| **Scene index: ThePornDB** | Reads ThePornDB's studio Scenes into the same record, with a ThePornDB token: the newest of every Studio first, then the older ones, about four days in all at the pace ThePornDB allows. Creators' own pages on clip platforms are left out, as are JAV titles and movies. The Scenes come after StashDB's, and wait while most else asks ThePornDB. What changed on ThePornDB is read each hour, for the index and for Ether. When Ether's storage for the plugin has no room for more, the oldest stay out, and the Status page says so. |
 | **What Viewers look up on StashDB**, **… on ThePornDB** | The rest of what a search or page asked for. |
 | **The next page of lists** | The Scenes of the page after the one a Viewer scrolled to, those Ether does not hold. |
 | **Whole histories from StashDB**, **… from ThePornDB** | Every Scene of each Favourite. |
-| **New Scenes from ThePornDB** | ThePornDB's days to import. |
+| **New Scenes from ThePornDB** | ThePornDB's days to import, once each. |
 | **ThePornDB Scenes into StashDB** | [Merging](#merging-a-scene-both-sources-hold). |
 | **Removing untouched Scenes** | [Which Scenes leave](#which-scenes-leave). |
 | **Order by Scenes** | Puts Studios, Performers and Tags in order of their number of Scenes, from the Scene index: when What to import changes, daily, and hourly while someone sorts by it. |

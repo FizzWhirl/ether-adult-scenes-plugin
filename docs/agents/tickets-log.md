@@ -1980,3 +1980,15 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **A test that lists needs the index:** `indexItems(host, items)`, `indexWalked(host, "stashdb", scenes)` for StashDB's own (their ids UUIDs), then `ordersMade(host)` for a list by Scenes (`src/testing/work.ts`). An item put straight into `kinds` is in no list.
 - **Not measured** on a real Ether: lists during a walk, the removal pass on every install that holds something.
 - No kind item field or manifest permission added.
+## #242 ThePornDB asked for each thing once (2026-12-27)
+
+- **One reader of `/changes/scenes`:** `index-changes.ts`, hourly. `keepChanged(host, scenes, now)` (`changed-scenes.ts`) gives Ether what is Ether's of Scenes fetched by GraphQL, for the changes and for those chosen from the index. The Merge hears of a held one by `noteStrictTwins`, before it is kept.
+- **The days to import** (`widening.ts`): paged through once, today and later first (`Window.onward`); at its end `ThePornDBIndex.from` says from which day on the index has every Scene, and those days are never paged. `begin(host, now)` sets where the changes start. `chooseStep` takes what the index has and Ether lacks; `takeUp` says when (a day begins, What to import or the days change, the walk ends, a gap).
+- **`askScenes`** (`graph-asked.ts`): up to 100 Scenes, halved when ThePornDB fails, one left out alone; the reader of the changes asks for that one again a day later, whichever task met it.
+- **Creators:** `siteDirectory(host)` answers `{ creators, above }`. `creatorSiteLeftOut` asks it once `directoryRead`; before, `platformsShown` errs towards leaving out, as the walk's end brings in what was a studio's. Gone: the platforms learnt, rule B's queue, verdicts and requests, `underAnother`, four kinds of storage key.
+- **Turns** (`index-task.ts`, header): the changes are level 1; the walk has the level of the import (`importLevel`), so they alternate. A first import of 30 days takes twice the time for it.
+- **Kept from before:** `walkDaysAgain`, re-reads at 7 and 30 days and the sync's `behind`, for JAV titles and movies, which no index has.
+- **For tests:** `thePornDBInstall(tpdb, { newIndex, platforms, changedFrom })`. By default the index is "walked" and nothing is paged; `newIndex` for days to import, with every Studio in `tpdb.sites`, else the walk ends without its Scenes. A platform needs 10 pages of creators' in the fake's sites. `FakeThePornDB.broken` for `/scenes/<id>` fails that Scene by GraphQL too.
+- **Left:** a new Studio under nobody with fewer than 4 Scenes stays a studio; a changed Scene ThePornDB fails on is tried a day later, not the next hour; after a gap the held Scenes outside the days to import, and creators', stay as they were; with creator sites "On" a creator's Scene listed ahead of its date is not taken as its day begins.
+- **Not measured** on a real Ether: the requests "after" are counted from the code.
+- No kind item field or manifest permission added.
