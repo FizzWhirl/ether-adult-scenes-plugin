@@ -248,7 +248,7 @@ describe("What ThePornDB fails on every time, among its changes", () => {
     w.tpdb.broken = failsOn(first);
     await work(w, 2 * HOUR);
     assert.deepEqual([w.titleOf(first), w.titleOf(second)], ["Behind The Pier", "Late Checkout (new)"]);
-    assert.match((await leftOutRow(w)) ?? "", /the changed Scene "Behind The Pier"/);
+    assert.match((await leftOutRow(w)) ?? "", /the Scene "Behind The Pier"/);
 
     w.tpdb.broken = null;
     await work(w, DAY);

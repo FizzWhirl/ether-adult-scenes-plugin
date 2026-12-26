@@ -27,7 +27,7 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
 ### New
 
 - **ThePornDB as a Catalogue source,** alone or beside StashDB. It needs only a free account. With both,
-  StashDB is the record and ThePornDB adds only the Scenes StashDB lacks.
+  StashDB is the record and ThePornDB adds only the Scenes StashDB lacks. A new Scene comes within about an hour.
 - **A Scene index:** the plugin keeps a small record of every Scene of StashDB, and of ThePornDB's studio Scenes, and
   answers lists, searches, filters, sorts and counts from it. Any page of any list, in any order, has its Scenes, each
   once, and a count that stays the same as you scroll. It fills by itself once a key is saved, newest Scenes first: a

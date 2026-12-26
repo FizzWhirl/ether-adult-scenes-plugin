@@ -169,6 +169,22 @@ describe("ThePornDB's days to import on a new install", () => {
     assert.deepEqual(w.graphs().map((g) => g.length), [100, 30]);
   }));
 
+  it("raised later, come but for one ThePornDB fails on, which is asked for again a day later", withClock(T0, async () => {
+    const shown = Array.from({ length: 12 }, () => scene(meadow, 5));
+    const w = world([scene(north, 1), ...shown]);
+    await runBackgroundWork(w);
+    const [before, days] = [w.ids(), w.days().length];
+    const bad = shown[4]!;
+    w.tpdb.graphqlFailsOn.add(bad.id);
+    w.set({ theporndbRecentDays: 7 });
+    await w.later(HOUR);
+    assert.deepEqual(w.ids(), [...before, ...ids(...shown.filter((s) => s !== bad))].sort());
+    w.tpdb.graphqlFailsOn.clear();
+    for (let h = 0; h < 26; h++) await w.later(HOUR);
+    assert.ok(w.ids().includes(idOf(bad)));
+    assert.equal(w.days().length, days);
+  }));
+
   it("raised while the walk is under way, are paged through too, only those added", withClock(T0, async () => {
     const scenes = [1, 5, 6].map((d) => scene(north, d));
     const w = world(scenes, {}, [...everySite, ...quiet]);

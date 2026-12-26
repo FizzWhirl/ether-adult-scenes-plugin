@@ -115,7 +115,7 @@ export async function sourceTest(host: Host): Promise<SetupReply> {
   return Object.keys(fields).length ? { ok, detail, fields } : { ok, detail };
 }
 
-const FIRST_SCENES = "The first Scenes show within a minute, and each new day is added as it ends. Carry on with the next steps.";
+const FIRST_SCENES = "The first Scenes show within a minute, and new ones are added each hour. Carry on with the next steps.";
 
 /** Why the import stands still: its source's last answer refused the saved key; null when it did not. With both keys, ThePornDB's Scenes still come in. */
 async function buildRefused(host: Host): Promise<string | null> {

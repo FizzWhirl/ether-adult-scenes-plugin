@@ -135,7 +135,7 @@ export async function changesStep(host: Host, tpdb: ThePornDB, given: ThePornDBI
 
   const asked = run.ids.slice(0, run.size);
   const rest = run.ids.slice(asked.length);
-  const got = await askScenes(host, tpdb, "index", asked, now);
+  const got = await askScenes(host, tpdb, asked, now);
   if (got === "out") return keep({ ...run, ids: rest });
   if ("step" in got) return got;
   if ("most" in got) return keep({ ...run, size: got.most });
@@ -147,7 +147,7 @@ export async function changesStep(host: Host, tpdb: ThePornDB, given: ThePornDBI
 async function triedAgain(host: Host, tpdb: ThePornDB, state: ThePornDBIndex & { changes: ChangesRun }, { id, what, again }: LeftOut, now: number): Promise<Walked> {
   const { scene, list, page } = again as { scene?: string; list?: string; page?: number };
   if (scene !== undefined) {
-    const got: GraphAsked = await askScenes(host, tpdb, "index", [scene], now);
+    const got: GraphAsked = await askScenes(host, tpdb, [scene], now);
     if (got === "out" || "most" in got) return { state };
     if ("step" in got) return got;
     const unknown = await bringIn(host, got, now);

@@ -29606,7 +29606,7 @@ Answer with the JSON object only.` }
   init_keep();
   init_left_out();
   init_scenes_by_id();
-  async function askScenes(host, tpdb, task, uuids, now) {
+  async function askScenes(host, tpdb, uuids, now) {
     try {
       const got = await graphScenes(tpdb, uuids);
       if (uuids.length === 1 && got.failed.length > 0) throw new ThePornDBError("bad_response", "ThePornDB's GraphQL answered an error for this Scene");
@@ -29617,7 +29617,7 @@ Answer with the JSON object only.` }
       const uuid2 = uuids[0];
       const item = await keptThePornDBItem(host, thePornDbId(uuid2));
       const again = { scene: uuid2, ...item ? { held: true, ...titleAndDay(item) } : {} };
-      const left = await leaveOut(host, task, { id: `scene/${uuid2}`, what: `the changed Scene ${item?.title ? `"${item.title}"` : uuid2}`, again }, caught, now, () => answersAnotherScene(tpdb, uuid2, now));
+      const left = await leaveOut(host, "index", { id: `scene/${uuid2}`, what: `the Scene ${item?.title ? `"${item.title}"` : uuid2}`, again }, caught, now, () => answersAnotherScene(tpdb, uuid2, now));
       if (left === null) throw caught;
       return left === "out" ? "out" : { step: left };
     }
@@ -29819,7 +29819,8 @@ Answer with the JSON object only.` }
     const oldest = days.at(-1);
     const from = choose.from > oldest ? choose.from : oldest;
     const upTo = choose.upTo ?? dayOf3(now);
-    const ids = await chosenNext(host, { ...choose, from, upTo });
+    const [single, ...singles] = choose.alone ?? [];
+    const ids = single !== void 0 ? [single] : await chosenNext(host, { ...choose, from, upTo });
     const goOn = (next3) => windowKept.change(host.kv, WINDOW_KEY, (had) => JSON.stringify(had.choose) === JSON.stringify(choose) ? { ...had, choose: next3 } : null);
     const doing = "Importing ThePornDB's Scenes of the days to import from the Scene index";
     if (ids.length === 0) {
@@ -29828,8 +29829,10 @@ Answer with the JSON object only.` }
     }
     let next2;
     try {
-      const got = await askScenes(host, thePornDBFor(host, token2), "window", ids.map(thePornDBUuidOf), now);
-      if (got === "out") next2 = { ...choose, skip: [...choose.skip, ...ids] };
+      const got = await askScenes(host, thePornDBFor(host, token2), ids.map(thePornDBUuidOf), now);
+      const { alone: _, most, ...rest } = choose;
+      const left = singles.length > 0 ? { alone: singles } : {};
+      if (got === "out") next2 = { ...rest, ...left, ...most ? { most } : {}, skip: [...choose.skip, ...ids] };
       else if ("step" in got) return got.step;
       else if ("most" in got) next2 = { ...choose, most: got.most };
       else {
@@ -29839,9 +29842,9 @@ Answer with the JSON object only.` }
         await indexDropped(host, got.gone.map(thePornDbId));
         await indexThePornDBScenes(host, scenes3, now);
         await keepChanged(host, scenes3, now);
-        const later = scenes3.map((s) => s.release_date ?? "").filter((d) => d >= from && d <= upTo).sort()[0] ?? upTo;
-        const { most, ...rest } = choose;
-        next2 = { ...rest, upTo: later, skip: [...later === upTo ? choose.skip : [], ...ids], ...most && most * 2 < GRAPH_SCENES ? { most: most * 2 } : {} };
+        const later = scenes3.map((s) => s.release_date ?? "").filter((d) => single === void 0 && d >= from && d <= upTo).sort()[0] ?? upTo;
+        const failed = got.failed.map(thePornDbId);
+        next2 = { ...rest, ...left, ...failed.length > 0 ? { alone: failed } : {}, upTo: later, skip: [...later === upTo ? choose.skip : [], ...ids], ...most && most * 2 < GRAPH_SCENES ? { most: most * 2 } : {} };
       }
     } catch (caught) {
       const later = refused(caught, doing);
@@ -29962,7 +29965,7 @@ Answer with the JSON object only.` }
   var thePornDBWideningTask = {
     id: "theporndb-new-releases",
     name: "New Scenes from ThePornDB",
-    does: "Imports ThePornDB's days to import, then each new day",
+    does: "Imports ThePornDB's days to import, the newest first",
     sources: ["theporndb"],
     periodMs: QUEUE_PERIOD_MS,
     wanted: windowLevel,
@@ -30898,7 +30901,7 @@ Answer with the JSON object only.` }
     }
     const asked2 = run.ids.slice(0, run.size);
     const rest = run.ids.slice(asked2.length);
-    const got = await askScenes(host, tpdb, "index", asked2, now);
+    const got = await askScenes(host, tpdb, asked2, now);
     if (got === "out") return keep5({ ...run, ids: rest });
     if ("step" in got) return got;
     if ("most" in got) return keep5({ ...run, size: got.most });
@@ -30908,7 +30911,7 @@ Answer with the JSON object only.` }
   async function triedAgain(host, tpdb, state, { id, what, again }, now) {
     const { scene, list, page } = again;
     if (scene !== void 0) {
-      const got = await askScenes(host, tpdb, "index", [scene], now);
+      const got = await askScenes(host, tpdb, [scene], now);
       if (got === "out" || "most" in got) return { state };
       if ("step" in got) return got;
       const unknown = await bringIn(host, got, now);
@@ -34981,7 +34984,7 @@ ${phrase}`);
     const detail = ok ? `${said.join(" ")} Continue to the next step.` : said.join(" ");
     return Object.keys(fields).length ? { ok, detail, fields } : { ok, detail };
   }
-  var FIRST_SCENES = "The first Scenes show within a minute, and each new day is added as it ends. Carry on with the next steps.";
+  var FIRST_SCENES = "The first Scenes show within a minute, and new ones are added each hour. Carry on with the next steps.";
   async function buildRefused(host) {
     const record = await readSetup(host.kv);
     const alone = await thePornDBOnlyInstall(host);

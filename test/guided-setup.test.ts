@@ -149,7 +149,7 @@ describe("3. Import the newest Scenes", () => {
     h.secrets.set("stashdbApiKey", "key");
     (h as unknown as { http: unknown }).http = stashdb(true);
     const action = await call(h, "/ether/action/setup-build", {});
-    assert.deepEqual(action, { ok: true, detail: "The first Scenes show within a minute, and each new day is added as it ends. Carry on with the next steps.", job: "/ether/job/run-now", label: "$t:jobRunNow" });
+    assert.deepEqual(action, { ok: true, detail: "The first Scenes show within a minute, and new ones are added each hour. Carry on with the next steps.", job: "/ether/job/run-now", label: "$t:jobRunNow" });
     assert.deepEqual(await call(h, "/ether/v1/setup/build"), { ok: false, detail: "The import from StashDB starts within 15 minutes." }, "waiting for it to run");
     assert.ok(!steps.find((s) => s.key === "build")!.body.includes(action.detail), "the step's body does not say it too");
   });
