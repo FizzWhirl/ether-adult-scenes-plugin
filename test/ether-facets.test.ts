@@ -1,6 +1,6 @@
 // The browse double's own statement of Ether's facet rule (`src/testing/ether-facets.ts`, #205):
 // each expectation is Ether's source read by hand (the functions the module's header names, at
-// v0.4.1), and none is the plugin's model of the same rule (`src/stash/browse-match.ts`), which the
+// v0.4.1), and none is the plugin's model of the same rule (`src/browse/browse-match.ts`), which the
 // last suite sets beside it.
 
 import assert from "node:assert/strict";

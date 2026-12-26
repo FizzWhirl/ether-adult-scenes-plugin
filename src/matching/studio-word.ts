@@ -30,7 +30,7 @@ const SUFFIX_SECONDS = new Set(["co", "com", "net", "org", "ac", "gov", "edu"]);
  * never the Studio's own site) or an unreadable address.
  */
 export function siteName(url: string): string | null {
-  // The guest has no `URL` (`qs.ts`); a bare `ftvgirls.com` reads as one too.
+  // The guest has no `URL` (`http-parts.ts`); a bare `ftvgirls.com` reads as one too.
   const text = /^[a-z][a-z0-9+.-]*:\/\//i.test(url.trim()) ? url.trim() : `https://${url.trim()}`;
   const host = (httpParts(text)?.hostname ?? "").replace(/^www\d*\./, "");
   const path = text.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "");
