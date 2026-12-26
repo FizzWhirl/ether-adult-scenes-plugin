@@ -2011,5 +2011,26 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **`IndexStatus.begun`** names the filling. `readIndexState` and `readThePornDBIndex` read a state of another filling as a fresh one, one storage read more each: a list's page has 28, the Status page 13. A step that began before the index did changes nothing (`change`, `index-task.ts`).
 - **`BlobGone`** goes by Ether's words ("not found"); `MemoryHost` now says them.
 - **`anotherInstance(host, before)`** (`src/testing/instances.ts`): a second instance over a test's storage, told of each call before it is made. `test/scene-index-together.test.ts` has four of them change the index at once, some dying: 12 seeds, under 2 s. Three of the faults showed only so.
-- **Left:** a note of a Scene whose row is there puts right its marks, not what else changed of it, until a sync brings it; the files a crash left, and those of a part whose head is the file lost, are deleted by nobody; the step of upkeep a crowded index asks of whoever puts is still done by a Viewer's request.
+- **Left:** a note of a Scene whose row is there puts right its marks, not what else changed of it, until a sync brings it; the files a crash left, and those of a part whose head is the file lost, are deleted by nobody.
+- No kind item field or manifest permission added.
+## The item's shapes
+
+`ITEM_SHAPE` (`catalogue/item.ts`), as it was raised. 2: Performers' genders, network and sites (2026-11-20). 3: `featured` (2026-11-20). 4: the featured Performers'
+ages and looks (2026-11-21). 5: `availability`, `debuts` and `ageKnown` as pick lists, as Ether cannot change a field's type; `production`, the Tags' `categories` and
+`tagAliases`, a `backdrop` (2026-11-23). 6: every Tag alias, every age from 18 up (2026-11-23). 7 and 8: no Tag aliases, for their size (2026-11-24). 9: no `sites`
+and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags in the hints (58% of them), no control characters in names (2026-11-24). 10: `performerIds`, `agesAll`, ages under 18
+(2026-11-25). 11: the length in `index`, `performerCount`, `tagCount`, `studioAliases` (2026-11-29). 12: `agesByGender` and the length in minutes, for Rules; no `agesAll` (2026-11-30). 13: no
+`ageKnown` (v1).
+## #248 The Scene index's code after the Scope went (2026-12-27)
+
+- **No behaviour changed but one:** a Viewer's request tidies nothing of the index. `SceneIndex.crowded` has the index's task wanted at once past 80 small parts; `isBackgroundWork` tells the two
+  apart (`index/durable-index.ts`). Without Background work they stop at 1,000 (`MOST_TINY`), and what would come after is noted as missed.
+- **`scripts/check-exports.mjs`** (in `files:check`) refuses an export nothing imports, and one only a test imports, but for a named few.
+- **Said in one place:** a row's marks, `index/marks.ts`; what the two index tasks share (room, a step of tidying, whose walk goes first), `catalogue/index-keeping.ts`; how far the filling is,
+  `catalogue/index-filling.ts` (it was `index-state.ts`; `readIndexFilling`); a page's number and size, `pageAsked` (`stash/scenes.ts`); `ORDERED` (`stash/index-list.ts`) is raised when a list's order changes.
+- **Names:** "import" for what the Owner starts (`IMPORT_ASKED_KEY`, `importStarted`, `/ether/v1/setup/start`, the wizard's step `start`), and "build" for nothing but the bundle. v1.0.0 wrote
+  `catalogue/build` and has the step `build`; no code reads them, as moving from 1.0 is a reinstall under another plugin id (`CONTRIBUTING.md`, "Compatibility"). An install of a build from before this one is asked to start its import again.
+- **Modules cut where a caller needs one side only:** `stash/directory.ts` into `name-reader.ts` (a search read for names), `directory-criteria.ts`, `directory-rows.ts` and `stats.ts`;
+  `index/part-format.ts`, `part-terms.ts` (`part.terms`), `part-lists.ts` and `in-order.ts`; `playback/feed-scenes.ts` (a new Release's Scene); `lookups/answer-time.ts`.
+- **Left whole:** the rest of `index/part.ts` (words, numbers, ids and titles share its columns), and the asks and the request that fills them in `lookups/lookups.ts` (two requests at once speak through an ask's record).
 - No kind item field or manifest permission added.

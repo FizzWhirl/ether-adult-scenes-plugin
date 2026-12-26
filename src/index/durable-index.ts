@@ -6,6 +6,7 @@
 // A list is asked of every part and put together (`match.ts`, `order.ts`), so parts may overlap in
 // date, and a Scene is put without a look at where it belongs. The list of parts is `part-list.ts`'s.
 
+import { isBackgroundWork } from "../call-kind.ts";
 import type { Host } from "../host.ts";
 import { BlobGone, Unnamed } from "./bytes.ts";
 import { countsOf, matchesOf, valuesOf } from "./match.ts";
@@ -36,7 +37,7 @@ export function durableIndex(host: Host, until = Infinity): SceneIndex {
         drafts.set(draft.id, draft);
       }
       const plan = putting(host, source, [...drafts.values()], marksOf === undefined ? undefined : Number(marksOf));
-      if ((await changed(plan)) > CROWDED) await sound(host, until, () => upkeep(host, until));
+      if ((await changed(plan)) > CROWDED && isBackgroundWork(host)) await sound(host, until, () => upkeep(host, until));
     },
     mark: async (marks) => void (await changed(marking(marks))),
     remove: async (ids, only) =>
@@ -47,6 +48,10 @@ export function durableIndex(host: Host, until = Infinity): SceneIndex {
       })),
     at: (mark) => sound(host, Date.now() + READER_WAITS_MS, async () => viewOf(host, stateAt(host, await readList(host), mark === undefined ? undefined : Number(mark)))),
     upkeep: () => sound(host, until, () => upkeep(host, until)),
+    crowded: () => sound(host, Date.now() + READER_WAITS_MS, async () => {
+      const { parts } = (await readList(host)).list;
+      return parts.filter(isTiny).length > CROWDED && fullTier(parts) !== null;
+    }),
     status: () => sound(host, Date.now() + READER_WAITS_MS, async () => {
       const state = await now();
       const { list, begun } = await readList(host);
@@ -324,7 +329,9 @@ async function switching(host: Host, turn: Turn, stored: Unnamed, work: (read: R
 async function change(host: Host, until: number, plan: Planner): Promise<number> {
   const rows = new Unnamed();
   try {
-    let ready = await readied(host, await readList(host), plan, rows);
+    const first = await readList(host);
+    if (!isBackgroundWork(host) && first.list.parts.filter(isTiny).length >= MOST_TINY) throw new NotTidied();
+    let ready = await readied(host, first, plan, rows);
     if (!ready) return 0;
     return await inTurn(host, until, async (turn) => {
       let tiny = 0;
@@ -364,8 +371,19 @@ const TIERS = [{ from: 0, under: 512, parts: 32 }, { from: 512, under: 2048, par
 /** From this many rows, a part's names are left out that another so large has, and it is written again for the rows gone. */
 const LARGE = 4096;
 const isTiny = (e: PartEntry): boolean => e.n < TIERS[0].under;
-/** With this many of the smallest, lists get slow: whoever puts then does a step itself, as nobody else seems to. */
+/** With this many of the smallest, lists get slow: a step of Background work that puts more does one of upkeep itself, and after a Viewer's request the index's task does (`SceneIndex.crowded`). */
 const CROWDED = 80;
+/**
+ * With this many of the smallest no request adds another: Background work has not run for a day or more. Each makes a list
+ * 2 to 3 ms slower (docs/scene-index/spec.md, "The index as built").
+ */
+const MOST_TINY = 1_000;
+/** What the index does not take until Background work has tidied it. */
+class NotTidied extends Error {
+  constructor() {
+    super(`its ${MOST_TINY} small parts wait for Background work`);
+  }
+}
 /** A large part is written again once this share of its rows is gone; or the one with most, once this many rows in all are gone or marked. */
 const GONE_SHARE = 0.25;
 const MOST_CHANGES = 100_000;
@@ -391,9 +409,8 @@ async function upkeep(host: Host, until: number): Promise<boolean> {
   return more ?? false;
 }
 
-/** The parts to write as one next; null when none are. */
-function toMerge(state: IndexState): PartEntry[] | null {
-  const { entries } = state;
+/** The parts of about one size that are enough to be made into one; null when none are. */
+function fullTier(entries: PartEntry[]): PartEntry[] | null {
   // Parts that only say something of others go with the smallest of any source.
   const only = entries.filter((e) => e.n === 0);
   for (const { from, under, parts } of TIERS) {
@@ -405,6 +422,14 @@ function toMerge(state: IndexState): PartEntry[] | null {
       return [...more, ...own.filter((e) => e.n <= left && (left -= e.n) >= 0)];
     }
   }
+  return null;
+}
+
+/** The parts to write as one next; null when none are. */
+function toMerge(state: IndexState): PartEntry[] | null {
+  const { entries } = state;
+  const full = fullTier(entries);
+  if (full) return full;
   const changed = entries.map((e, i) => ({ e, gone: state.goneCount(i), all: state.goneCount(i) + (state.marked(i)?.rows.length ?? 0) }));
   const old = changed.find(({ e, gone }) => e.n > 0 && (gone === e.n || (e.n >= LARGE && gone > e.n * GONE_SHARE)));
   if (old) return [old.e];
