@@ -380,6 +380,21 @@ describe("a new Release of a ThePornDB Scene", () => {
     assert.deepEqual(w.tpdb.received.map((r) => new URL(r.url).pathname), ["/graphql"]);
   }));
 
+  it("stores the Releases of the Scenes it has fetched, though ThePornDB answers badly from then on", withClock(T0, async () => {
+    const w = await setUp(true);
+    const second = { ...theirs, ...tpdbScene(2, daysAgo(6), T0 - DAY), title: "Late Swim", site: theirs.site, performers: theirs.performers };
+    w.tpdb.scenes.push(second as never);
+    await sceneIndex(w.h).put("theporndb", [sceneFromThePornDB(second as never)]);
+    w.feed.push(cached(named("OnlyBBC", daysAgo(6), "Sisi Rose Late Swim")));
+    let at = 0;
+    const step = () => feedStep(w.h, Date.now(), () => (at += 3_000));
+    for (let i = 0; i < 10 && w.held().length === 0; i++) await step();
+    assert.equal(w.held().length, 1);
+    await w.h.kv.put(FEED_STATE_KEY, JSON.stringify({ ...(await readFeedState(w.h)), bad: { release: "x", waits: 1, until: T0 + 60_000 } }));
+    for (let i = 0; i < 10 && w.held().length === 1; i++) await step();
+    assert.deepEqual(w.held(), ["Behind The Booty", "Late Swim"]);
+  }));
+
   it("asks ThePornDB itself about a Scene only held, a creator site's say", withClock(T0, async () => {
     const w = await setUp(true);
     await sceneIndex(w.h).remove([asScene().id]);

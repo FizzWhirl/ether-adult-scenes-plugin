@@ -16091,7 +16091,7 @@
     }
     return words6.length >= 2 ? { studio, date, words: words6 } : null;
   }
-  async function askIndex(host, queue, sources, now, stashdb) {
+  async function askIndex(host, queue, sources, now, thePornDBRests, stashdb) {
     const found2 = /* @__PURE__ */ new Map();
     const last = lastFound(host);
     if (Math.abs(now - last.at) < FOUND_KEPT_MS) {
@@ -16121,7 +16121,7 @@
       await ask2(sources.stashdb, theirs);
       for (const q of asked2) if (!theirs.some((r) => r.q === q)) progressOf(q).notOnStashDB = true;
     }
-    if (sources.theporndb && await sourceAsked(host, "theporndb") && await indexHasAllOf(host, "theporndb")) {
+    if (sources.theporndb && !thePornDBRests && await sourceAsked(host, "theporndb") && await indexHasAllOf(host, "theporndb")) {
       await ask2(sources.theporndb, named3(waiting2.filter((q) => !found2.has(q) && !q.progress?.again && q.tpdbNumber === void 0 && (q.progress?.notOnStashDB || !sources.stashdb))));
     }
     for (const q of waiting2) if (!found2.has(q)) progressOf(q).indexAsked = true;
@@ -27071,7 +27071,7 @@ Answer with the JSON object only.` }
     let looked = 0;
     const indexed = !sources.stashdb || await indexHasAllOf(host, "stashdb") && (stashdb !== void 0 || await sourceAsked(host, "stashdb"));
     const filters = await readFilters(host);
-    const found2 = indexed && clock() - started < CALL_BUDGET_MS2 ? await askIndex(host, s.queue, { stashdb: sources.stashdb, theporndb: (s.bad?.until ?? 0) <= now ? sources.theporndb : null }, now, stashdb) : /* @__PURE__ */ new Map();
+    const found2 = indexed && clock() - started < CALL_BUDGET_MS2 ? await askIndex(host, s.queue, sources, now, (s.bad?.until ?? 0) > now, stashdb) : /* @__PURE__ */ new Map();
     if (found2.size > 0) started = clock();
     if (found2.size > 0) s.queue = [...found2.keys(), ...s.queue.filter((q) => !found2.has(q))];
     const isNext = (q) => found2.has(q) || looked < MAX_PER_CALL && (!indexed || q.progress?.indexAsked === true);

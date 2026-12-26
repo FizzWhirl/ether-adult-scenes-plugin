@@ -191,9 +191,10 @@ export const forgetFound = (host: Host): void => void (lastFound(host).scenes = 
  * Scene for. The others are marked: `indexAsked`, and `notOnStashDB` where StashDB has no Scene for them,
  * so the sources are asked only what the index cannot tell. ThePornDB's Scenes are read there once its walk has
  * finished: before that, another Scene of the day may be missing, the one the release is of. After it too
- * ThePornDB is asked about a release the index has none for, as it holds no creator site's.
+ * ThePornDB is asked about a release the index has none for, as it holds no creator site's. `thePornDBRests`: nothing
+ * new is fetched of it now (`FeedState.bad`).
  */
-export async function askIndex(host: Host, queue: QueuedRelease[], sources: Pick<CatalogueSources, "stashdb" | "theporndb">, now: number, stashdb?: StashDB): Promise<Map<QueuedRelease, InIndex>> {
+export async function askIndex(host: Host, queue: QueuedRelease[], sources: CatalogueSources, now: number, thePornDBRests: boolean, stashdb?: StashDB): Promise<Map<QueuedRelease, InIndex>> {
   const found = new Map<QueuedRelease, InIndex>();
   const last = lastFound(host);
   if (Math.abs(now - last.at) < FOUND_KEPT_MS) {
@@ -225,7 +226,7 @@ export async function askIndex(host: Host, queue: QueuedRelease[], sources: Pick
     // Not named as a Scene's Release is.
     for (const q of asked) if (!theirs.some((r) => r.q === q)) progressOf(q).notOnStashDB = true;
   }
-  if (sources.theporndb && (await sourceAsked(host, "theporndb")) && (await indexHasAllOf(host, "theporndb"))) {
+  if (sources.theporndb && !thePornDBRests && (await sourceAsked(host, "theporndb")) && (await indexHasAllOf(host, "theporndb"))) {
     // A Porn Tube entry names its Scene by number, which the index does not have.
     await ask(sources.theporndb, named(waiting.filter((q) => !found.has(q) && !q.progress?.again && q.tpdbNumber === undefined && (q.progress?.notOnStashDB || !sources.stashdb))));
   }

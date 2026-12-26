@@ -273,7 +273,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   const indexed = !sources.stashdb || ((await indexHasAllOf(host, "stashdb")) && (stashdb !== undefined || (await sourceAsked(host, "stashdb"))));
   const filters = await readFilters(host);
   // A read of the indexers may have taken the call's time: the next one asks the index then.
-  const found = indexed && clock() - started < CALL_BUDGET_MS ? await askIndex(host, s.queue, { stashdb: sources.stashdb, theporndb: (s.bad?.until ?? 0) <= now ? sources.theporndb : null }, now, stashdb) : new Map<QueuedRelease, InIndex>();
+  const found = indexed && clock() - started < CALL_BUDGET_MS ? await askIndex(host, s.queue, sources, now, (s.bad?.until ?? 0) > now, stashdb) : new Map<QueuedRelease, InIndex>();
   // The budget is for what is done with each Release: spent on fetching their Scenes, none would ever be stored.
   if (found.size > 0) started = clock();
   // Those found first: no request of a source is between them and their Scene.
