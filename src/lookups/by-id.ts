@@ -1,6 +1,6 @@
 // Scenes the Scene index lists and Ether does not hold, fetched by id from the source that has them
 // and kept, for a Viewer's page (`stash/index-list.ts`) and for the one after it (`fetch-ahead.ts`); and
-// those a new Release may be of (`playback/feed-index.ts`).
+// those a new Release may be of (`playback/feed-scenes.ts`).
 //
 // - **StashDB** answers them with `findScene` under aliases, `SCENES_BY_ID` a request (`scenesById`), the
 //   requests sent side by side.

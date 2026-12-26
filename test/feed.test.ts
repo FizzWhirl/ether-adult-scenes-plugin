@@ -5,7 +5,8 @@ import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
 import type { KindItemInput } from "../src/host.ts";
-import { FEED_EVERY_MS, feedStep, feedWanted, leadNames, readFeedState, sceneName } from "../src/playback/feed.ts";
+import { FEED_EVERY_MS, feedStep, feedWanted, readFeedState } from "../src/playback/feed.ts";
+import { leadNames, sceneName } from "../src/playback/feed-scenes.ts";
 import { resolve } from "../src/playback/resolve.ts";
 import type { Candidate } from "../src/playback/search.ts";
 import { ReleaseStore } from "../src/playback/store.ts";

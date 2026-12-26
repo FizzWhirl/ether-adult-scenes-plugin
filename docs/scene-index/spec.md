@@ -229,7 +229,7 @@ As built (#225, `src/stash/index-counts.ts`, `scene-orders.ts`, `kept-order.ts`)
 
 ### New Releases
 
-As built (#226, `src/playback/feed-index.ts`), once StashDB's walk has caught up (`indexHasAllOf`) and while its card is on (`sourceAsked`); else StashDB is asked about each:
+As built (#226, `src/playback/feed-scenes.ts`), once StashDB's walk has caught up (`indexHasAllOf`) and while its card is on (`sourceAsked`); else StashDB is asked about each:
 
 - **The index proposes** the Scenes of exactly the day in a Release's name that credit the Performer it starts with, by
   name: the ones StashDB was asked for before. Those of up to 40 Releases are asked of it at once and fetched by id

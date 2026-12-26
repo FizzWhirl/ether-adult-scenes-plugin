@@ -1,4 +1,4 @@
-// New Releases Matched against every Scene of the Scene index (`src/playback/feed-index.ts`; #226): the feed's
+// New Releases Matched against every Scene of the Scene index (`src/playback/feed-scenes.ts`; #226): the feed's
 // steps on an install whose StashDB answers over the host's HTTP, so its requests are counted, and the
 // Matching of recorded Release names compared with what asking StashDB about each gives.
 
@@ -10,8 +10,8 @@ import { ENABLED_SETTING } from "../src/catalogue/integration.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import { sceneIndex } from "../src/index/scene-index.ts";
 import type { HostFetchRequest, KindItemInput } from "../src/host.ts";
-import { scenesInIndex } from "../src/playback/feed-index.ts";
-import { FEED_EVERY_MS, FEED_STATE_KEY, feedStep, LATER_MS, leadNames, readFeedState, sceneName, sceneOfRelease } from "../src/playback/feed.ts";
+import { leadNames, sceneName, sceneOfRelease, scenesInIndex } from "../src/playback/feed-scenes.ts";
+import { FEED_EVERY_MS, FEED_STATE_KEY, feedStep, LATER_MS, readFeedState } from "../src/playback/feed.ts";
 import type { Candidate } from "../src/playback/search.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 import { dayOf } from "../src/rolling-window/seen.ts";

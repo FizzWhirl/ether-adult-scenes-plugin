@@ -23,7 +23,7 @@
 import { sceneDuration } from "../catalogue/item.ts";
 import { sceneFacts } from "../matching/facts.ts";
 import { dateNear, isImageSet, releaseMatchesScene, scenesItNames } from "../matching/rule-f.ts";
-import { isTagWord, leadNames, performersNamed } from "../playback/feed.ts";
+import { isTagWord, leadNames, performersNamed } from "../playback/feed-scenes.ts";
 import { squashFolded, studiosNamedBy } from "../matching/studio-word.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import { SCENES_ON_A_DATE, type StashScene } from "../stashdb/client.ts";
