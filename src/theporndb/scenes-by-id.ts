@@ -23,7 +23,7 @@ export const GRAPH_SCENES = 100;
 type Urls = { url: string }[] | null;
 
 /** A Scene as ThePornDB's GraphQL gives one: gender words and dates as StashDB spells them, ids its REST API's UUIDs, a Performer's the shared one's. */
-export interface GraphScene {
+interface GraphScene {
   id: string;
   title: string | null;
   date: string | null;

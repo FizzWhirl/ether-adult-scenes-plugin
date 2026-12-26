@@ -28,7 +28,7 @@ async function answersADay(stashdb: CatalogueSource): Promise<boolean> {
 }
 
 /** What StashDB said, day by day. */
-export interface HoldsByDay {
+interface HoldsByDay {
   holds: StashDbHolds;
   /** Those left out, with why. */
   out: { scene: StashScene; why: unknown }[];

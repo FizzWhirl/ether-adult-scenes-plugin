@@ -9,7 +9,7 @@ import { STASHDB_URL } from "../stashdb/client.ts";
 /** ThePornDB's stash-box endpoint, as Stash names it in a `StashID`. */
 export const THEPORNDB_URL = "https://theporndb.net/graphql";
 
-export interface StashId {
+interface StashId {
   endpoint: string;
   stash_id: string;
 }

@@ -36,7 +36,7 @@ import { LocalFileStore } from "./store.ts";
 /** Scenes a Local file is leaving, or whose last one went and whose fetch failed: tried again as a scan ends. */
 const LEAVING_KEY = "local/leaving";
 
-export interface LeaveOptions {
+interface LeaveOptions {
   /** The install's Catalogue sources, to fetch the Scene by id; without its source the Scene waits in the retry list. */
   sources?: CatalogueSources | null;
   /** Scenes that still have a Missing file; read from the store when not given. */

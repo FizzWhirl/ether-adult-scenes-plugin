@@ -61,13 +61,13 @@ import { checkForScene, RATE_LIMITED_WAIT_MS } from "./usenet.ts";
 import { afterPass, checkedGood } from "./readiness.ts";
 import { applyVerdict } from "./verdict.ts";
 
-export const PACK_CHECKS_KEY = "pack-fav/checks";
+const PACK_CHECKS_KEY = "pack-fav/checks";
 /** Checks kept waiting, at most (~150 bytes each); past it the last in the order are dropped. */
-export const MAX_PACK_CHECKS = 2000;
+const MAX_PACK_CHECKS = 2000;
 /** A check that fails (its indexer did not answer) is asked this many times, then ends *couldn't be checked*. */
 const CHECK_TRIES = 3;
 /** Checks waiting or held whose Scene is read again for Availability each call. */
-export const REFRESH_PER_CALL = 20;
+const REFRESH_PER_CALL = 20;
 /** A pick whose Scene changed side is followed by another, this many in all. */
 const PICK_TRIES = 5;
 
@@ -124,11 +124,6 @@ export async function queuePackChecks(host: Pick<Host, "kv">, entries: PackCheck
 /** Waiting for its check: its Scene not Available when last read. */
 const waits = (e: PackCheck) => e.x === 0;
 
-/** How many Pack files wait for their check. */
-export async function packChecksWaiting(host: Pick<Host, "kv">): Promise<number> {
-  return (await read(host)).entries.filter(waits).length;
-}
-
 /** What the Owner reads of the checks waiting, on the job's last line and Diagnostics (ticket 07). */
 export interface PackChecksOutlook {
   waiting: number;
@@ -171,7 +166,7 @@ export async function packCheckDue(host: Host, now: number): Promise<boolean> {
 }
 
 /** What one call's check did. */
-export interface PackCheckStep {
+interface PackCheckStep {
   progress: string;
   /** Scenes it made Available. */
   available: number;

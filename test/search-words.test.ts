@@ -86,10 +86,10 @@ describe("whether a Scene a source found may answer the search", () => {
         const h = new MemoryHost();
         await addLearned(h.kv, learned, T0);
         for (const q of SEARCHES) {
-          const { library, words } = readingOf(h, q, db, names);
+          const { reader, words } = readingOf(h, q, db, names);
           const may = await words.answers(scenes);
           // As the finder reads it, whatever of the names the library has already.
-          const read = names ? (await Promise.all([true, false].map(async (has) => understand(q, library.lookup, async () => has, { learned: await readLearned(h.kv, T0) })))).filter((u) => u !== null) : [];
+          const read = names ? (await Promise.all([true, false].map(async (has) => understand(q, reader.lookup, async () => has, { learned: await readLearned(h.kv, T0) })))).filter((u) => u !== null) : [];
           for (const s of scenes) {
             const on = sceneToItem(s).fields!.tags as string[];
             // The reading's Tags are criteria of the list; its other names are left out here.

@@ -32,7 +32,7 @@ import { namedAfterItsPerformer, oneCreatorIn } from "./single-creator.ts";
 import { sceneFromThePornDB, TPDB_QUERY } from "./source.ts";
 import { withStashDbTags } from "./tags.ts";
 
-export const LISTS_PREFIX = "theporndb/index/lists/";
+const LISTS_PREFIX = "theporndb/index/lists/";
 /** Lists kept in one key. */
 const LISTS_A_KEY = 500;
 

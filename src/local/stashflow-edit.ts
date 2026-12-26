@@ -35,8 +35,8 @@ import { LocalSceneDetailsStore } from "./details.ts";
 import { editLocalScene, looksLikeId, type LocalSceneEdit } from "./edit.ts";
 
 /** The switch that lets one Viewer save a Local Scene's details from StashFlow, and who that is. */
-export const LOCAL_EDIT_SETTING = "localEditInApp";
-export const LOCAL_EDIT_VIEWER_SETTING = "localEditViewer";
+const LOCAL_EDIT_SETTING = "localEditInApp";
+const LOCAL_EDIT_VIEWER_SETTING = "localEditViewer";
 
 /** What a Viewer who may not save is told: where the Owner edits, and how the Owner allows one Viewer. */
 export const OWNER_EDITS =
@@ -44,8 +44,8 @@ export const OWNER_EDITS =
   "The Owner can let one Viewer edit them here: Edit a Local Scene in StashFlow, under Local files in the plugin's settings.";
 
 /** The longest title and details StashFlow may save, in characters. */
-export const TITLE_MAX = 200;
-export const DETAILS_MAX = 5000;
+const TITLE_MAX = 200;
+const DETAILS_MAX = 5000;
 
 /**
  * Whether this Viewer (Ether's number for them, `viewerOf`) is the one the Owner named, with the
@@ -65,14 +65,14 @@ export async function mayEditLocalScenes(host: Host, viewer: string | null | und
 }
 
 /** Names for Catalogue ids of one kind; an id the Catalogue does not have is left out. */
-export type CatalogueNames = (kind: "performer" | "studio" | "tag", ids: string[]) => Promise<string[]>;
+type CatalogueNames = (kind: "performer" | "studio" | "tag", ids: string[]) => Promise<string[]>;
 
 /** Whether a `SceneUpdate` input asks for more than a rating (a StashFlow Save). */
 export function editsDetails(input: Record<string, unknown>): boolean {
   return Object.keys(input).some((k) => k !== "id" && k !== "rating100");
 }
 
-export type SceneUpdateOutcome = { ok: true } | { ok: false; reason: string; code: "NOT_FOUND" | "BAD_REQUEST" | "READ_ONLY" };
+type SceneUpdateOutcome = { ok: true } | { ok: false; reason: string; code: "NOT_FOUND" | "BAD_REQUEST" | "READ_ONLY" };
 
 const LABEL = { performer: "Performer", studio: "Studio", tag: "Tag" } as const;
 

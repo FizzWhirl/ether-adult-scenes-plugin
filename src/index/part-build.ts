@@ -125,7 +125,7 @@ export function twinRows(hashes: Uint32Array, rows: Uint16Array): TwinRows {
 /** A day as 16 bits, from its time in Unix seconds. */
 export const dayOf = (released: number): number => Math.floor(released / 86_400) & 65_535;
 /** What is kept of a twin key: 32 bits of it and the day, which is part of what it says. Two of the few million keys are the same by chance for about two Scenes. */
-export const twinKeyOf = (key: string, released: number): number => parseInt(key.slice(0, 8), 16) * 65_536 + dayOf(released);
+const twinKeyOf = (key: string, released: number): number => parseInt(key.slice(0, 8), 16) * 65_536 + dayOf(released);
 /** Whose Scene an id is, of the two a twin is of: a StashDB Scene may be only held until the walk comes to it. */
 export const twinSide = (id: string): TwinSide => (sourceOfId(id) === "theporndb" ? "theporndb" : "stashdb");
 

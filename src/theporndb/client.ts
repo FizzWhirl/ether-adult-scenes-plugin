@@ -30,14 +30,13 @@
 // (`continueInMs`), and one that had its turn comes back at the next (`untilNextTurn`).
 
 import type { HostFetchRequest, HttpService, KvService } from "../host.ts";
-import { encodeComponent } from "../qs.ts";
 import { LEAST_FETCH_MS, pause } from "../lookups/wait.ts";
 
-export const THEPORNDB_API = "https://api.theporndb.net";
+const THEPORNDB_API = "https://api.theporndb.net";
 /** Its GraphQL, which takes the token as `ApiKey` (measured 2026-12-26). */
-export const THEPORNDB_GRAPHQL = "https://theporndb.net/graphql";
+const THEPORNDB_GRAPHQL = "https://theporndb.net/graphql";
 /** Names the plugin to ThePornDB, as the measured requests did. */
-export const USER_AGENT = "Ether plugin (adult-scenes)";
+const USER_AGENT = "Ether plugin (adult-scenes)";
 /** ThePornDB serves no more a page. */
 export const PER_PAGE = 25;
 /** Every ThePornDB list stops here. */
@@ -46,8 +45,8 @@ export const RESULT_CAP = 10_000;
 export const LAST_PAGE = RESULT_CAP / PER_PAGE;
 /** One request every 3 s from the whole pool: 20 a minute, which never met a 429. */
 export const REQUEST_GAP_MS = 3_000;
-export const FIRST_COOLDOWN_MS = 60_000;
-export const LONGEST_COOLDOWN_MS = 60 * 60_000;
+const FIRST_COOLDOWN_MS = 60_000;
+const LONGEST_COOLDOWN_MS = 60 * 60_000;
 /** How far ahead an Owner's request (`getNow`, `check`) may push the pool's turns: four requests' gaps. */
 export const MOST_BORROWED_MS = 4 * REQUEST_GAP_MS;
 /**
@@ -60,7 +59,7 @@ export const PACE_KEY = "theporndb/pace";
 /** The Viewer's request now waiting on the pace, if any (`takeTurn`): one at a time, so waits never fill the pool's lanes. */
 export const VIEWER_WAIT_KEY = "theporndb/viewer-wait";
 /** When the pace last refused a request (ms): another than the one that has the turn is waiting (`untilNextTurn`). */
-export const REFUSED_KEY = "theporndb/pace-refused";
+const REFUSED_KEY = "theporndb/pace-refused";
 /** What a task leaves the others: after its turn while the pace refuses them, and after its step. More than a call of the job takes to start. */
 const YIELD_MS = 1_000;
 /** Ids `/changes/{type}` lists a page. */
@@ -151,7 +150,7 @@ export interface TpdbPerformer {
 }
 
 /** One page of a list, and whether to ask for the next. */
-export interface TpdbPage<T> {
+interface TpdbPage<T> {
   items: T[];
   /** A later page within the list and the cap. */
   more: boolean;
@@ -159,7 +158,7 @@ export interface TpdbPage<T> {
   capped: boolean;
 }
 
-export type ThePornDBFailure = "key_rejected" | "unreachable" | "bad_response" | "paced" | "cooling_down";
+type ThePornDBFailure = "key_rejected" | "unreachable" | "bad_response" | "paced" | "cooling_down";
 
 export class ThePornDBError extends Error {
   readonly failure: ThePornDBFailure;
@@ -177,7 +176,7 @@ export class ThePornDBError extends Error {
   }
 }
 
-export interface ThePornDBOptions {
+interface ThePornDBOptions {
   fetch: HttpService["fetch"];
   /** The install's storage, where the pool's pace and cooldown are kept. */
   kv: KvService;
@@ -209,7 +208,7 @@ export interface ThePornDB {
   graphql<T>(query: string, waiting?: Waiting): Promise<GraphQLAnswer<T>>;
 }
 
-export interface GraphQLAnswer<T> {
+interface GraphQLAnswer<T> {
   data?: Record<string, T | null> | null;
   errors?: { message?: string; path?: (string | number)[] }[];
 }
@@ -352,7 +351,7 @@ export function createThePornDB(options: ThePornDBOptions): ThePornDB {
   }
 
   function call<T>(path: string, query: Record<string, string | number> = {}, borrow = 0, waiting: Waiting = {}): Promise<T | null> {
-    const search = Object.entries(query).map(([k, v]) => `${encodeComponent(k)}=${encodeComponent(String(v))}`).join("&");
+    const search = Object.entries(query).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join("&");
     return ask({ method: "GET", url: `${THEPORNDB_API}${path}${search ? `?${search}` : ""}` }, borrow, waiting);
   }
 

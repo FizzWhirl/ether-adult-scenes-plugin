@@ -25,7 +25,7 @@ import type { Task } from "./task.ts";
 import { TASKS } from "./tasks.ts";
 
 /** How long the job waits for Background work's step on its task to end before it looks again. */
-export const CLAIM_WAIT_MS = 5_000;
+const CLAIM_WAIT_MS = 5_000;
 
 /** The presses not yet taken by either job, joined to the queue in press order. */
 async function queuePresses(host: Host, rn: RunNowState, background: WorkState, tasks: readonly Task[]): Promise<void> {

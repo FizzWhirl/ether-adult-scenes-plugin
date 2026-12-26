@@ -18,8 +18,8 @@ import type { Host } from "../host.ts";
 import { readJSON } from "../storage.ts";
 import type { Level } from "./chooser.ts";
 
-export const RUN_NOW_STATE_KEY = "work/run-now-state";
-export const STEPPING_KEY = "work/stepping";
+const RUN_NOW_STATE_KEY = "work/run-now-state";
+const STEPPING_KEY = "work/stepping";
 /** A Run now job whose next call is this late is gone: its claim is released. Also how long a press is the Run now job's alone. */
 export const RUN_NOW_GRACE_MS = 2 * 60_000;
 /** Background work's mark older than this is a step Ether dropped, not one under way. */
@@ -38,7 +38,7 @@ export interface Queued {
 }
 
 /** What the Run now job did to a task. */
-export interface RunNowTaskRecord {
+interface RunNowTaskRecord {
   /** When the Run now job last stepped it. */
   steppedAt: number;
   /** When its step last answered done there. */
@@ -79,7 +79,7 @@ export const runNowAlive = (s: RunNowState, now: number): boolean => s.queue.len
 export const claimedBy = (s: RunNowState, now: number): Set<string> => new Set(runNowAlive(s, now) ? s.queue.map((q) => q.id) : []);
 
 /** Background work's step under way: its task, when it began. */
-export interface Stepping {
+interface Stepping {
   task: string;
   at: number;
 }

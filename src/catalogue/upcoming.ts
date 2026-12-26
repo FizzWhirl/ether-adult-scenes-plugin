@@ -22,7 +22,6 @@
 import type { Host, KvService } from "../host.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
-import { readJSON } from "../storage.ts";
 import { readSettings } from "./settings.ts";
 
 export const UPCOMING_KEY = "catalogue/upcoming";
@@ -61,7 +60,7 @@ export interface UpcomingRule {
   leftKept: readonly string[];
 }
 
-export interface UpcomingSplit {
+interface UpcomingSplit {
   /** The page's Scenes to write now, with the kept ones whose date has come. */
   write: StashScene[];
   /** The page's Scenes kept back: to remove from Ether in case an earlier write listed them. */
@@ -129,10 +128,4 @@ export async function splitUpcoming(kv: KvService, upserts: StashScene[], delete
     return staying;
   };
   return { write, keptBack, store };
-}
-
-/** How many Scenes are kept back now (Diagnostics). */
-export async function upcomingCount(kv: Pick<KvService, "get">): Promise<number> {
-  const kept = await readJSON<Kept>(kv, UPCOMING_KEY).catch(() => null);
-  return kept ? Object.keys(kept).length : 0;
 }

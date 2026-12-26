@@ -41,7 +41,7 @@ import { logoState } from "./images.ts";
 import { keptNames, namesOf, noteStudioNames, remember } from "./known-names.ts";
 import { type FindFilter, type NameLookup } from "./scenes.ts";
 import { imageLink, logoLink } from "./stash-scene.ts";
-import { cachedHas, cachedLookup, trimAnswer, understand, type HasMemory, type LibraryHas, type PhraseMemory, type LibrarySize, type Phrase, type PhraseAnswer, type PhraseLookup, type SharedPhrases, type Understood } from "./understand.ts";
+import { cachedHas, cachedLookup, trimAnswer, understand, type HasMemory, type HasScene, type PhraseMemory, type CountScenes, type Phrase, type PhraseAnswer, type PhraseLookup, type SharedPhrases, type Understood } from "./understand.ts";
 import { noteLearnedUse, readLearned } from "../words/learned.ts";
 import { instanceMemory } from "../instance-memory.ts";
 
@@ -51,15 +51,15 @@ type Kind = "performer" | "studio" | "tag";
  * StashDB's answer to a search's phrases must come quickly or not at all: past this the search is
  * plain text (a cold lookup measured 0.4–1.1 s on 2026-11-21, one request for all phrases).
  */
-export const PHRASE_TIMEOUT_MS = 3000;
+const PHRASE_TIMEOUT_MS = 3000;
 
 /**
  * Reads a Scene search for names (`understand.ts`): phrases from StashDB, remembered for a day
- * per instance, and whether this library has a Scene for a name, remembered for ten minutes.
+ * per instance, and whether the Scene index has a Scene for a name, remembered for ten minutes.
  *
  * Whether it has one comes from the Scene index.
  */
-export function searchReader(host: Host, given?: StashDB, { lookup, has, size }: LibraryReader = libraryReader(host, given)): (q: string) => Promise<Understood | null> {
+export function searchReader(host: Host, given?: StashDB, { lookup, has, size }: NameReader = nameReader(host, given)): (q: string) => Promise<Understood | null> {
   return async (q) => {
     const learned = await learnedWords(host);
     const used: string[] = [];
@@ -70,7 +70,7 @@ export function searchReader(host: Host, given?: StashDB, { lookup, has, size }:
   };
 }
 
-/** Forgets which names the library had no Scene for: Scenes were just kept. */
+/** Forgets which names the Scene index had no Scene for: Scenes were just kept. */
 export function forgetLacks(host: Host): void {
   const memory = searchMemory(host);
   memory.kept++;
@@ -102,15 +102,15 @@ export function rereadLearned(host: Host) {
   readerHeld(host).value = undefined;
 }
 
-/** How the library is asked about names: StashDB's answers per phrase, and whether a Scene here has a value. */
-export interface LibraryReader {
+/** How the Scene index is asked about names: StashDB's answers per phrase, and whether a Scene here has a value. */
+export interface NameReader {
   lookup: PhraseLookup;
-  has: LibraryHas;
+  has: HasScene;
   /** Scenes with a value; null for a Performer, whose number says nothing of a word. */
-  size: LibrarySize;
+  size: CountScenes;
 }
 
-/** This instance's phrase answers and library checks, a day each (`cachedLookup`, `cachedHas`). */
+/** This instance's phrase answers and index checks, a day each (`cachedLookup`, `cachedHas`). */
 const searchMemory = instanceMemory(() => ({ phrases: new Map() as PhraseMemory, has: new Map() as HasMemory, /** Times Scenes were kept (`forgetLacks`). */ kept: 0 }));
 
 /** StashDB's answer for phrases, in one request. With the client given, it is started before anything is awaited (`batchingFetch`). */
@@ -122,8 +122,8 @@ export const phrasesAsked = (host: Host, given?: StashDB): PhraseLookup => {
   return async (phrases) => (given ? from(given, phrases) : from(await stashdbOf(host), phrases));
 };
 
-/** The phrase lookup and library check `searchReader` uses; the learning job uses them too. `ask`: how phrases not remembered are asked. */
-export function libraryReader(host: Host, given?: StashDB, ask: PhraseLookup = phrasesAsked(host, given)): LibraryReader {
+/** The phrase lookup and index check `searchReader` uses; the learning job uses them too. `ask`: how phrases not remembered are asked. */
+export function nameReader(host: Host, given?: StashDB, ask: PhraseLookup = phrasesAsked(host, given)): NameReader {
   const lookup = cachedLookup(ask, Date.now, sharedPhrases(host), searchMemory(host).phrases);
   // Asked for once a search, and again once it had Scenes kept.
   let index: { of: number; counts: Promise<IndexCounts> } | undefined;
@@ -133,24 +133,24 @@ export function libraryReader(host: Host, given?: StashDB, ask: PhraseLookup = p
     return (await (await index.counts).any([[{ field, values: [value] }]]))[0]!;
   };
   const has = cachedHas(async (field, value) => (await scenesOf(field, value)) > 0, Date.now, searchMemory(host).has);
-  const size: LibrarySize = async (field, value) => (field === "performers" ? null : scenesOf(field, value));
+  const size: CountScenes = async (field, value) => (field === "performers" ? null : scenesOf(field, value));
   return { lookup, has, size };
 }
 
 // ---------------------------------------------------------------------------------------------
-// StashDB's answers to a search's phrases, shared between instances (2026-11-22)
+// StashDB's answers to a search's phrases, shared between instances
 //
 // Each instance remembers StashDB's answers for a day, but Ether hands a client's requests to its
 // four instances in turn, so a search's next three requests (its next pages, the same search again)
-// each paid the StashDB request (0.4–1.1 s) on an instance that had not seen it. Now the answers a
+// would each pay the StashDB request (0.4–1.1 s) on an instance that has not seen it. So the answers a
 // search's phrases got are kept in KV for `SHARED_PHRASE_TTL_MS`, one entry per search, in one of
 // `PHRASE_BUCKETS` keys by its phrases, at most `PHRASES_PER_BUCKET` searches a key: a cold
 // instance reads one small key instead. Answers are cut to what any caller reads (`trimAnswer`).
 
-export const PHRASE_PREFIX = "stash/phrases/";
-export const PHRASE_BUCKETS = 32;
-export const PHRASES_PER_BUCKET = 6;
-export const SHARED_PHRASE_TTL_MS = 3600_000;
+const PHRASE_PREFIX = "stash/phrases/";
+const PHRASE_BUCKETS = 32;
+const PHRASES_PER_BUCKET = 6;
+const SHARED_PHRASE_TTL_MS = 3600_000;
 
 interface PhraseBucket {
   v: 1;
@@ -178,7 +178,7 @@ async function readBucket(host: Host, key: string): Promise<PhraseBucket> {
 }
 
 /** The KV store of searches' phrase answers, for `cachedLookup`. */
-export function sharedPhrases(host: Host, clock: () => number = Date.now): SharedPhrases {
+function sharedPhrases(host: Host, clock: () => number = Date.now): SharedPhrases {
   return {
     async read(phrases) {
       const id = phrasesId(phrases);
@@ -314,9 +314,9 @@ const svgOnly = (s: StudioImages) => (rasterImage(s.images) ? undefined : stashI
 export const NEW_LOGOS_PER_ANSWER = 6;
 
 /** Which Studios' SVG logos this answer links: converted ones, and a few new ones (see above). */
-export type LogoChoice = (s: StudioImages) => boolean;
+type LogoChoice = (s: StudioImages) => boolean;
 
-export async function chooseLogos(host: Host, studios: StudioImages[]): Promise<LogoChoice> {
+async function chooseLogos(host: Host, studios: StudioImages[]): Promise<LogoChoice> {
   const linked = new Set<string>();
   let fresh = 0;
   for (const s of studios) {
@@ -410,7 +410,7 @@ function studioImage(s: StudioImages, logos: LogoChoice): string | null {
 
 /** A Studio's logo for Scene answers, remembered a day (null: StashDB has none to show). */
 const sceneLogosOf = instanceMemory(() => new Map<string, { at: number; path: string | null }>());
-export const SCENE_LOGO_TTL_MS = 24 * 60 * 60 * 1000;
+const SCENE_LOGO_TTL_MS = 24 * 60 * 60 * 1000;
 
 /**
  * The logos of these Studios, for the Studio on a Scene's card and page (2026-11-23: StashFlow asks
@@ -567,7 +567,7 @@ const DIRECTORY_LABELS: Record<string, string> = {
  * Viewer's own data (favourites, rating) are left to the caller; any other StashDB cannot ask
  * throws `UnsupportedFilter`.
  */
-export function directoryCriteria(kind: Kind, criteria: Record<string, unknown>): Record<string, unknown> {
+function directoryCriteria(kind: Kind, criteria: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, raw] of Object.entries(criteria)) {
     if (!isSet(raw) || raw === false || asksNothing(raw)) continue;
@@ -665,7 +665,7 @@ export function directoryCriteria(kind: Kind, criteria: Record<string, unknown>)
 }
 
 /** A Stash list query as StashDB's `PerformerQueryInput`, `StudioQueryInput` or `TagQueryInput`. */
-export function directoryQuery(kind: Kind, filter: FindFilter, criteria: Record<string, unknown> = {}): DirectoryQuery {
+function directoryQuery(kind: Kind, filter: FindFilter, criteria: Record<string, unknown> = {}): DirectoryQuery {
   const perPage = filter.per_page ?? 25;
   const input: DirectoryQuery = {
     page: Math.max(1, filter.page ?? 1),
@@ -781,7 +781,7 @@ async function ownPage<T extends { id: string; name: string; aliases?: string[] 
 }
 
 /** Random Performers come from this many of the most popular: well-known ones, not empty entries. */
-export const RANDOM_POOL = 5000;
+const RANDOM_POOL = 5000;
 
 /** Rows a random page reads at least while some are left out. */
 const RANDOM_BATCH = 25;
@@ -890,7 +890,7 @@ interface ByScenes<T> {
  * The most rows of a search or filter that are read whole to be put in order: 20 requests, side by
  * side, for the first page. For more, all rows are gone through in order and each is checked here.
  */
-export const MOST_ORDERED = 2000;
+const MOST_ORDERED = 2000;
 /** How old the order of a search or filter may be when its first page is asked. */
 const ASKED_ORDER_MS = 10 * 60_000;
 
@@ -1144,7 +1144,7 @@ function checkedHere<T>(asked: Record<string, unknown>): ((row: T) => boolean) |
  * StashDB query input (as `directoryCriteria` builds it) as a test on one StashDB row, for lists
  * StashDB cannot search: the Viewer's favourites and rated rows. Every criterion must pass.
  */
-export function localMatch(input: Record<string, unknown>): (row: StashPerformer | StashStudio | StashTag) => boolean {
+function localMatch(input: Record<string, unknown>): (row: StashPerformer | StashStudio | StashTag) => boolean {
   const tests = Object.entries(input).map(([key, c]): ((row: Record<string, any>) => boolean) => {
     const crit = c as { value?: unknown; modifier?: string; location?: string };
     switch (key) {
@@ -1392,7 +1392,7 @@ export async function heldTag(name: string, why: string | null, indexed: IndexCo
 }
 
 /** The directory's sizes on StashFlow's home screen. */
-export interface DirectorySizes {
+interface DirectorySizes {
   performers: number;
   studios: number;
   tags: number;
@@ -1428,7 +1428,7 @@ export async function keptSizes(host: Host, ask: () => Promise<DirectorySizes>, 
 }
 
 /** Where the home counts come from, each read only when a field of it is asked. */
-export interface StatsSources {
+interface StatsSources {
   /** How many Scenes a list of everything has. */
   scenes: () => Promise<number>;
   /** The directory's sizes: StashDB's (`keptSizes`), or with ThePornDB alone `thePornDBSizes`. */

@@ -20,7 +20,7 @@ import type { Host } from "../host.ts";
 import { readHeldCounts } from "./held-counts.ts";
 import { readSettings } from "./settings.ts";
 
-export const INTEGRATION_KEY = "stashdb";
+const INTEGRATION_KEY = "stashdb";
 export const ENABLED_SETTING = `integration.${INTEGRATION_KEY}.enabled`;
 export const STATUS_KEY = `integration.${INTEGRATION_KEY}.status`;
 /** The card's Test connection (`ContentIntegration.testRoute`: one segment after `setup/`). */
@@ -34,7 +34,7 @@ export const THEPORNDB_KEY_PLACE = "ThePornDB's card on Ether's Integrations pag
 /** Why the catalogue does not sync while the card is off. */
 export const OFF_TEXT = `StashDB is turned off on ${KEY_PLACE}: the Catalogue does not sync until it is turned on again.`;
 
-export type IntegrationHealth = "loading" | "ok" | "error";
+type IntegrationHealth = "loading" | "ok" | "error";
 
 /** Whether the card is on. Ether always sends the setting; a host without it (a test's) is on. */
 export async function stashdbOn(host: Host): Promise<boolean> {

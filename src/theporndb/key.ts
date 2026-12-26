@@ -49,7 +49,7 @@ export function thePornDBFor(host: Host, apiKey: string): ThePornDB {
 /** Where the Owner saves and checks the token (`catalogue/integration.ts`, beside StashDB's). */
 export { THEPORNDB_KEY_PLACE };
 
-export type ThePornDBKeyAnswer = "accepted" | "rejected" | "not checked";
+type ThePornDBKeyAnswer = "accepted" | "rejected" | "not checked";
 
 /**
  * ThePornDB asked whether it accepts the saved token (`/auth/user`); null when none is saved. The Owner

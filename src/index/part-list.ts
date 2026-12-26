@@ -219,7 +219,7 @@ export async function deleteBlobs(host: Host, left: LeftEntry[]): Promise<void> 
 
 // ---- turns ----
 
-export class LostTurn extends Error {
+class LostTurn extends Error {
   constructor() {
     super("another request changed the Scene index");
   }

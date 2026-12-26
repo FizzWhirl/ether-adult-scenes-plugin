@@ -35,11 +35,11 @@ export const PROVIDERS: Readonly<Record<ProviderId, HintProvider>> = {
   asa: { id: "asa", label: "Adult Stremio Addon", setting: "asaHints", base: "https://asa.00696900.xyz" },
 };
 
-export const HEALTH_KEY = "hints/health";
+const HEALTH_KEY = "hints/health";
 /** How long a provider is set aside after 1, 2, 3 or more failures in a row. */
 export const BACKOFF_MS = [5 * 60_000, 15 * 60_000, 60 * 60_000];
 
-export interface ProviderHealth {
+interface ProviderHealth {
   failures: number;
   /** Not asked before this time (ms). */
   until?: number;
@@ -48,10 +48,10 @@ export interface ProviderHealth {
   okAt?: number;
 }
 
-export type HealthMap = Partial<Record<ProviderId, ProviderHealth>>;
+type HealthMap = Partial<Record<ProviderId, ProviderHealth>>;
 
 /** The switch over all three: off, no provider is asked, whatever its own switch says. */
-export const HINT_PROVIDERS_SETTING = "hintProviders";
+const HINT_PROVIDERS_SETTING = "hintProviders";
 
 /** Whether the Owner left Ask Hint providers and the provider's own switch on (both on when unset). Settings that cannot be read ask nobody: a hint is only a help, and the Owner may have turned them off. */
 export async function providerOn(host: Host, id: ProviderId): Promise<boolean> {

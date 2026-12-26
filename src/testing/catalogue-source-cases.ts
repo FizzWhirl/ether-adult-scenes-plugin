@@ -35,16 +35,15 @@ const riley = { id: "0d2f6a7e-0000-4000-8000-0000000000a2", name: "Riley Reid" }
 const scene = (n: number) => `0d2f6a7e-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
 /** Five Scenes: two Studios of one parent, one alone; two Performers, one with an alias. */
-export const SOURCE_WORLD: WorldScene[] = [
+const SOURCE_WORLD: WorldScene[] = [
   { id: scene(1), title: "Morning Light", date: "2025-09-20", created: 1, updated: 50, studio: tushy, performers: [mia], phash: "a1b2c3d4e5f60718" },
   { id: scene(2), title: "Evening Rain", date: "2025-09-20", created: 2, updated: 10, studio: blacked, performers: [riley] },
   { id: scene(3), title: "Second Morning", date: "2025-09-21", created: 3, updated: 40, studio: blacked, performers: [mia, riley] },
   { id: scene(4), title: "Poolside", date: "2025-09-20", created: 4, updated: 30, studio: vixen, performers: [mia] },
   { id: scene(5), title: "Rooftop", date: "2025-10-02", created: 5, updated: 20, studio: tushy, performers: [riley], phash: "0f0e0d0c0b0a0908" },
 ];
-export const WORLD = { vixen, group, tushy, blacked, mia, riley, scene } as const;
 
-export interface SourceUnderTest {
+interface SourceUnderTest {
   source: CatalogueSource;
   /** The adapter's id for a world id (bare for StashDB, prefixed for ThePornDB). */
   id(worldId: string): string;

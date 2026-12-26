@@ -127,7 +127,7 @@ export function rangesOf(c: IntCriterion, what: string, min = -BIG, max = BIG, s
 }
 
 /** Seconds since 1970 at the start of a `YYYY-MM-DD` (or `YYYY-MM-DD HH:MM`) day, UTC. */
-export function dayStart(value: string | null | undefined, what: string): number {
+function dayStart(value: string | null | undefined, what: string): number {
   const m = value ? /^(\d{4})-(\d{2})-(\d{2})/.exec(value) : null;
   if (!m) throw new UnsupportedFilter(what);
   return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 1000;

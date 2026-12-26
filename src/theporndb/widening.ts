@@ -163,7 +163,7 @@ interface Again {
  * The ages in days at which a day's JAV titles and movies are read again: ThePornDB fills a day in over weeks
  * (2026-12-18 listed 274 studio Scenes a day after it ended, 2026-11-18 440 a month on).
  */
-export const AGAIN_AT = [7, 30] as const;
+const AGAIN_AT = [7, 30] as const;
 /** A re-walk this many days late (the window was off, or the token gone) is dropped. */
 const LATE_DAYS = 7;
 const LAST_AGE = AGAIN_AT.at(-1)!;

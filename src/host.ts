@@ -63,7 +63,7 @@ export interface HostFetchResponse {
  *
  * The only way to verify a remote file without downloading it inside a viewer call (ether#534).
  */
-export interface HostHashRequest {
+interface HostHashRequest {
   url: string;
   /** Required by the host, which validates it: `sha256`, `sha1` or `md5`. */
   algo: "sha256" | "sha1" | "md5";
@@ -71,7 +71,7 @@ export interface HostHashRequest {
   expectSize?: number;
 }
 
-export interface HostHashResponse {
+interface HostHashResponse {
   /**
    * The digest is not ready. The host computes it in the background, deduplicated per URL, and
    * caches the answer, so the next call for the same URL usually returns it.
@@ -218,7 +218,7 @@ export interface ArchiveService {
  * the caller caught and treated as "batching unavailable": a dump then read 1,006 ms per member
  * while the fast path looked present. Measured on a live install.
  */
-export interface ArchiveReadResult {
+interface ArchiveReadResult {
   /** Position in the request, 0-based. */
   index: number;
   /** The member this result belongs to, echoed back. */
@@ -233,10 +233,10 @@ export interface ArchiveReadResult {
  * `readBytes` is the one that matters here: it is `clamp(memoryBytes / 4, 8 MiB, 512 MiB)`, so the
  * per-call ceiling for `cache.read`, `archive.open` and `archive.read` follows the granted memory.
  */
-export interface RuntimeLimitsService {  limits(): PluginRuntimeLimits | Promise<PluginRuntimeLimits>;
+interface RuntimeLimitsService {  limits(): PluginRuntimeLimits | Promise<PluginRuntimeLimits>;
 }
 
-export interface PluginRuntimeLimits {
+interface PluginRuntimeLimits {
   memoryBytes?: number;
   deadline?: string;
   unitBudget?: number;
@@ -249,13 +249,13 @@ export interface PluginRuntimeLimits {
 }
 
 /** Options for `archive.extract`: a name to store it under. */
-export interface ArchiveExtractOptions {
+interface ArchiveExtractOptions {
   libraryKey?: string;
   name?: string;
 }
 
 /** What `archive.extract` reports, in the same shape as `cache.put`. */
-export interface ArchiveExtractResult {
+interface ArchiveExtractResult {
   ref: string;
   size: number;
   sha1: string;
@@ -495,7 +495,7 @@ export interface KindBrowseQuery {
 }
 
 /** What a browse's `total` costs Ether (ether#682, v0.3.18): see `KindBrowseQuery.total`. */
-export type BrowseTotal = "cheap" | "none" | "exact";
+type BrowseTotal = "cheap" | "none" | "exact";
 
 export interface KindPage {
   items: (KindItemInput & { unavailable?: unknown })[];
@@ -508,7 +508,7 @@ export interface KindPage {
  * text, or `{body}` (text) or `{bodyBase64}` (bytes). Never a `Uint8Array`: the guest binding
  * stringifies its arguments, so raw bytes arrive as an object Ether stores nothing of.
  */
-export type CachePutData = string | { body?: string; bodyBase64?: string };
+type CachePutData = string | { body?: string; bodyBase64?: string };
 
 /** The per-library blob cache. 2 GiB by default; the only place large bytes go. */
 export interface CacheService {
@@ -551,7 +551,7 @@ export interface CacheService {
 }
 
 /** `cache.usage({durable: true})`: the plugin's durable blobs, bytes and count, and the quota. */
-export interface DurableUsage {
+interface DurableUsage {
   bytes: number;
   files: number;
   quotaBytes: number;
@@ -584,7 +584,7 @@ export interface RasterizeResult {
  * `resolve` as `source`, and opens exactly that source, with no fail-over (409 `no_source` when
  * the answer has no source with that id).
  */
-export interface StreamUrlOptions {
+interface StreamUrlOptions {
   partIndex?: number;
   source?: string;
   /**
@@ -628,7 +628,7 @@ export interface FolderEntry {
 }
 
 /** `folders.list` options: names strictly after `cursor`, at most `limit` (1,000, the default). */
-export interface FolderListOptions {
+interface FolderListOptions {
   cursor?: string;
   limit?: number;
 }
@@ -637,7 +637,7 @@ export interface FolderListOptions {
  * One page of `folders.list` (v0.3.24), name-sorted (ascending UTF-8 bytes). `nextCursor` is empty
  * at the end; pass it back with the same root and path for the next page. `truncated`: more follow.
  */
-export interface FolderPage {
+interface FolderPage {
   entries: FolderEntry[];
   nextCursor: string;
   truncated: boolean;
@@ -675,7 +675,7 @@ export interface FolderHashJob {
 }
 
 /** `folders.frame` options: a nonnegative time, a width of 16 to 1,024 px, the cache library. */
-export interface FolderFrameOptions {
+interface FolderFrameOptions {
   atSec: number;
   width: number;
   /** Defaults to the plugin's first declared media kind. */
@@ -838,30 +838,7 @@ export interface ReleaseFile {
   insideArchive?: boolean;
 }
 
-/**
- * Thrown when the plugin needs a host service the runtime does not provide.
- *
- * Distinct from a plain Error so a route can answer 503 with the ticket number
- * instead of pretending the item does not exist.
- */
-export class HostServiceMissing extends Error {
-  readonly service: string;
-  readonly requirement: string;
-
-  constructor(service: string, requirement: string, detail: string) {
-    super(`${service} is not available (needs ${requirement}): ${detail}`);
-    this.name = "HostServiceMissing";
-    this.service = service;
-    this.requirement = requirement;
-  }
-}
-
 type GlobalWithEther = typeof globalThis & { ether?: Host };
-
-/** True when running inside Ether, hosted or over the tunnel. */
-export function hasEtherHost(): boolean {
-  return typeof (globalThis as GlobalWithEther).ether !== "undefined";
-}
 
 /**
  * The runtime host.

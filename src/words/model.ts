@@ -59,9 +59,9 @@ export type ModelFailure =
 type Outcome = { ok: true; json: unknown } | { ok: false; failure: ModelFailure; message: string };
 
 /** A question's outcome, and the model calls it took (2 when it took the schema-less retry). */
-export type ModelAnswer = Outcome & { calls: number; retried: boolean };
+type ModelAnswer = Outcome & { calls: number; retried: boolean };
 
-export interface AskOptions {
+interface AskOptions {
   /**
    * Asked before the schema-less retry after `invalid_output`; it must count the retry against
    * Ether's 20 calls a minute. When it says no, the first failure is the answer.
@@ -99,9 +99,9 @@ export const hasModel = (host: Host): boolean => typeof host.ai?.complete === "f
  * thinking first: at 1,024 every learning question came back as an empty reply, both with the
  * schema and on the retry without it (seen live 2026-11-22).
  */
-export const MAX_TOKENS = 4096;
+const MAX_TOKENS = 4096;
 /** Ether's own ceiling; a job or action can wait that long. */
-export const TIMEOUT_MS = 30_000;
+const TIMEOUT_MS = 30_000;
 
 /**
  * One question, with its (loose) schema; when Ether answers `invalid_output`, asked once more

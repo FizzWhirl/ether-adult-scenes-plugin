@@ -15,13 +15,13 @@ import { indexStashDbScenes } from "./index-writes.ts";
 
 export const TRENDING_KEY = "catalogue/trending";
 /** How many trending Scenes are kept. */
-export const TRENDING_COUNT = 500;
+const TRENDING_COUNT = 500;
 /** Fetched again after a day. */
-export const TRENDING_EVERY_MS = 24 * 3600_000;
+const TRENDING_EVERY_MS = 24 * 3600_000;
 /** After a failed fetch, tried again an hour later (the next scheduled sync), not every call. */
-export const TRENDING_RETRY_MS = 3600_000;
+const TRENDING_RETRY_MS = 3600_000;
 
-export interface Trending {
+interface Trending {
   /** When the list was fetched (ms); 0 when never. */
   at: number;
   /** When the last fetch was tried, failed or not (ms). */
@@ -42,7 +42,7 @@ export async function readTrending(kv: KvService): Promise<Trending> {
 }
 
 /** Whether the list is due: over a day old, and not tried within the hour. */
-export function trendingDue(t: Trending, now: number): boolean {
+function trendingDue(t: Trending, now: number): boolean {
   return now - t.at >= TRENDING_EVERY_MS && now - t.tried >= TRENDING_RETRY_MS;
 }
 

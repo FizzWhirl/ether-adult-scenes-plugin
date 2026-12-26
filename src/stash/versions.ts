@@ -28,7 +28,7 @@ import { storedReleases } from "./stash-scene.ts";
 
 const PREFIX = "versions/";
 /** Scenes remembered in one key; past it the oldest choice goes. */
-export const CHOICES_PER_KEY = 100;
+const CHOICES_PER_KEY = 100;
 
 type Bucket = Record<string, { source: string; at: number }>;
 

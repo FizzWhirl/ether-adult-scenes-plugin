@@ -56,7 +56,7 @@ export interface LocalSceneEdit {
   tags?: Named[];
 }
 
-export type EditOutcome = { ok: true; details: LocalSceneDetails } | { ok: false; reason: string };
+type EditOutcome = { ok: true; details: LocalSceneDetails } | { ok: false; reason: string };
 
 const fail = (text: string): ActionResult => ({ toast: { text, kind: "error" }, refresh: false });
 

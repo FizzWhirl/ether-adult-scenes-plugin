@@ -41,7 +41,7 @@ import {
 } from "../host.ts";
 import { etherBrowse } from "./ether-browse.ts";
 import { etherFacetTest, type EtherFacets } from "./ether-facets.ts";
-import { base64Decode, base64Encode, utf8Encode } from "../sources/bytes.ts";
+import { base64Decode, utf8Encode } from "../sources/bytes.ts";
 import { crc32, md5, sha1, sha256, zipDirectory, zipMemberBytes } from "./digest.ts";
 import { unsafeMemberName } from "./archive-names.ts";
 import { etherRasterRefusal } from "./ether-svg.ts";
@@ -49,9 +49,9 @@ import { FakeFolders, type FakeTree } from "./fake-folders.ts";
 import { MANIFEST } from "./manifest.ts";
 
 /** The log lines Ether keeps for a plugin (`LogsCap`, internal/plugins/store.go, read at 50d70b575). */
-export const LOGS_KEPT = 200;
+const LOGS_KEPT = 200;
 /** A log line's length in UTF-8 bytes, level included (`addLog`, same file: `truncate(line, 2000)`). */
-export const LOG_LINE_BYTES = 2000;
+const LOG_LINE_BYTES = 2000;
 
 /** The longest prefix of whole characters within `LOG_LINE_BYTES`, as Ether cuts (`textclip.Bytes`). */
 function clipLogLine(line: string): string {
@@ -72,7 +72,7 @@ const PLUGIN_STRINGS = MANIFEST.ether.strings.en;
 export const JOB_LABEL_MAX_BYTES = 1024;
 
 /** A job in Ether's Background jobs: its route, and the title the owner reads there. */
-export interface BackgroundJob {
+interface BackgroundJob {
   path: string;
   title: string;
 }
@@ -97,7 +97,7 @@ export function backgroundJob(reply: unknown): BackgroundJob | null {
 }
 
 /** Ether refuses a range longer than 1 MiB; the emulator does too. */
-export const MAX_RANGE_BYTES = 1 << 20;
+const MAX_RANGE_BYTES = 1 << 20;
 
 /**
  * The bytes a `cache.put` argument carries, decoded the way the hosted host decodes them.
@@ -143,7 +143,7 @@ export interface NetworkResource {
   delayMs?: number;
 }
 
-export interface MemoryHostOptions {
+interface MemoryHostOptions {
   /**
    * The folders the owner picked, as a pretend tree (`fake-folders.ts`). Given, the host also has
    * `media.probe` for those files.
@@ -428,7 +428,7 @@ export class MemoryHost implements Host {
           // **`{bodyBase64}`, the envelope the host actually sends.** Answering a `body` byte
           // array made the double more forgiving than Ether: a caller that dereferenced `.body`
           // passed here and threw on a live install, where the fallback then hid it.
-          return { index: at, member, size: body.length, bodyBase64: base64Encode(body) };
+          return { index: at, member, size: body.length, bodyBase64: Buffer.from(body).toString("base64") };
         });
       },
     };
@@ -669,14 +669,6 @@ export class MemoryHost implements Host {
   }
 }
 
-/** Decode a fetch body the same way the plugin will, for assertions. */
-export function bodyBytes(response: HostFetchResponse): Uint8Array {
-  if (response.bodyBase64 !== undefined && response.bodyBase64 !== "") {
-    return base64Decode(response.bodyBase64);
-  }
-  return utf8Encode(response.body ?? "");
-}
-
 /**
  * One member's name, or null when the bytes are not a readable ZIP.
  *
@@ -691,8 +683,6 @@ function memberName(bytes: Uint8Array, index: number): string | null {
     return null;
   }
 }
-
-export { MAX_BROWSE_FACET_VALUES } from "./ether-facets.ts";
 
 /**
  * A browse's facets as Ether applies them to one item (`ether-facets.ts`, the doubles' own reading

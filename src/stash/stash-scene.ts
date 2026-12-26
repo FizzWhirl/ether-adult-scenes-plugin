@@ -19,7 +19,7 @@ import { ReleaseStore } from "../playback/store.ts";
 import { handOrder } from "../playback/resolve.ts";
 
 /** Where the adapter is mounted (`frontendAdapters[].pathPrefix`); media links are built on it. */
-export const MOUNT = "/stash";
+const MOUNT = "/stash";
 
 /**
  * The last part of a listed Scene's stream address while the Scene is not Available. It plays like
@@ -57,7 +57,7 @@ export const imageLink = (kind: "scene" | "performer" | "studio", _id: string, i
  * each from here, so a grid of 40 was ~12 MB; at 600 a cover is 55–65 KB. Studio logos are small
  * already and may be PNG with transparency, so they are left as StashDB has them.
  */
-export const IMAGE_SIZE = 600;
+const IMAGE_SIZE = 600;
 
 /**
  * A Local Scene's picture: the adapter's screenshot route (an image beside its video, else a
@@ -134,7 +134,7 @@ export function pictureShape(width: number | undefined, height: number | undefin
  * height, #143), as a ratio at a height of 100, plainly not a resolution; 16 × 9 when the cover's
  * size is unknown. StashFlow's masonry grid sizes each card from the first file's width ÷ height.
  */
-export function coverShape(item: Pick<Item, "art">): { width: number; height: number } {
+function coverShape(item: Pick<Item, "art">): { width: number; height: number } {
   const cover = item.art?.find((a) => a.role === "poster");
   if (!cover?.width || !cover.height || cover.width <= 0 || cover.height <= 0) return pictureShape(undefined, undefined);
   return { width: Math.round((cover.width / cover.height) * 100), height: 100 };
@@ -142,7 +142,7 @@ export function coverShape(item: Pick<Item, "art">): { width: number; height: nu
 
 export const isoDate = (seconds: number | undefined) => (seconds ? new Date(seconds * 1000).toISOString().slice(0, 10) : null);
 
-/** The per-Viewer state a Scene shows; defaults until watch history is stored (Phase 3). */
+/** The per-Viewer state a Scene shows; defaults with no watch history. */
 export interface SceneState {
   rating100: number | null;
   o_counter: number;
@@ -371,7 +371,7 @@ export async function ticketURL(host: Host, id: string, absolute = false, source
  * absolute one (Kodi) carries the address the app used, which may differ between two reads.
  * Without a Viewer nothing is kept.
  */
-export const TICKET_REUSE_MS = 60_000;
+const TICKET_REUSE_MS = 60_000;
 const sharedTicketsKey = (viewer: string) => `tickets/${viewer}`;
 type SharedTickets = Record<string, { url: string; at: number }>;
 

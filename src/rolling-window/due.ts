@@ -29,7 +29,7 @@ import type { Host, KvService } from "../host.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
 
 /** The published list: its generation, the UTC day its pass ended, and each page's last id. */
-export const DUE_KEY = "rolling-window/due";
+const DUE_KEY = "rolling-window/due";
 /** Ids a page: Ether's most a `kinds.state` call. */
 export const DUE_PAGE = 500;
 /** Pages a list at most. */
@@ -131,7 +131,7 @@ export async function addDue(kv: KvService, draft: DueDraft, ids: string[], left
  * and how many pages from the first every recently active Viewer's sweeps have read (`swept`): a
  * page past them names no Scene to remove, so its Scenes are listed again and wait a day.
  */
-export interface DueCursor {
+interface DueCursor {
   list: DueList;
   page: number;
   swept: number;

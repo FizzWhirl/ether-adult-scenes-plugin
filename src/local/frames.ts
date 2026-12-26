@@ -24,9 +24,9 @@ import { foldersOf } from "./roots.ts";
 import { fnvBucket, LocalFileStore, parse, type LocalFileRecord } from "./store.ts";
 
 const FRAMES = "local/frames/";
-export const FRAME_WIDTH = 640;
+const FRAME_WIDTH = 640;
 /** After Ether refuses a frame `rate_limited`: its limit is per minute. */
-export const FRAME_WAIT_MS = 60_000;
+const FRAME_WAIT_MS = 60_000;
 /** Set while the scan waits after a refusal (`takeFrames`). */
 const WAITED = "local/frames-waited";
 
@@ -44,7 +44,7 @@ const bucketOf = (r: { root: string; path: string }) => FRAMES + fnvBucket(fileK
 const current = (entry: FrameEntry | undefined, file: LocalFileRecord) => !!entry && entry.size === file.size && (entry.mtime ?? 0) === (file.mtime ?? 0);
 
 /** Where a frame is taken: a third of the way in. */
-export const frameAt = (durationSec: number) => Math.max(0, Math.floor(durationSec / 3));
+const frameAt = (durationSec: number) => Math.max(0, Math.floor(durationSec / 3));
 
 /** The frame of a Local Scene's best Local file, if the scan took one of the file as it is now. */
 export async function localFrame(host: Host, sceneId: string): Promise<Cached | undefined> {

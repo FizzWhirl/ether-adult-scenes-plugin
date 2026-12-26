@@ -1,5 +1,5 @@
 // Both keys (spec "Both keys", user story 9): a ThePornDB Tag is shown as the StashDB Tag of the
-// same name or alias, case and punctuation aside (`sameTagAcrossSources`), so a Tag filter in
+// same name or alias, case and punctuation aside, so a Tag filter in
 // StashFlow covers both sources' Scenes; one StashDB lacks stays ThePornDB's own. The keep
 // (`keep.ts`) renames a ThePornDB Scene's Tags before its excluded Tags are read and its item is
 // written: the item keeps Tag names (`fields.tags`), and the Tag id map (`stash/tag-ids.ts`) gives
@@ -39,12 +39,6 @@ const HELD_MS = 5 * 60_000;
 /** A StashDB Tag: id and name. */
 type Pair = [string, string];
 type TagList = Map<string, Pair>;
-
-/** Whether a ThePornDB Tag's name is this StashDB Tag: its name or an alias, case and punctuation aside. */
-export function sameTagAcrossSources(name: string, stash: Pick<StashTag, "name" | "aliases">): boolean {
-  const key = plain(name);
-  return key !== "" && [stash.name, ...(stash.aliases ?? [])].some((n) => plain(n) === key);
-}
 
 const heldOf = instanceMemory(() => ({ list: null as { at: number; readAt: number; tags: TagList } | null }));
 

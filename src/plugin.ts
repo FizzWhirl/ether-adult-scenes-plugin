@@ -86,7 +86,7 @@ export const ADAPTER_KEY = "stash";
 export const ADAPTER_PREFIX = `/ether/v1/frontend/${ADAPTER_KEY}`;
 
 /** Whether a request came through the plugin's frontend adapter. */
-export type AdapterKind = "stash" | false;
+type AdapterKind = "stash" | false;
 
 /** The route a request names, without its query string or the adapter prefix. */
 export function routeOf(rawPath: string): { path: string; adapter: AdapterKind } {

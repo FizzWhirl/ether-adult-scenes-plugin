@@ -36,7 +36,7 @@ export const PREWARM_FILTERS_PER_PAGE = 10;
 /** No filter is started this long after a page's check began. */
 export const PREWARM_FILTERS_BUDGET_MS = 5000;
 /** Where the next page's check starts in the list of filters. */
-export const FILTERS_NEXT_KEY = "prewarm/filters-next";
+const FILTERS_NEXT_KEY = "prewarm/filters-next";
 
 /** Which of these Scenes some Viewer's saved filter lists. */
 export type SavedFilterCheck = (candidates: WrittenScene[]) => Promise<Set<string>>;
@@ -48,7 +48,7 @@ interface SceneFilter {
 }
 
 /** Every Viewer's own Scene filters, distinct, in a stable order (Viewer, then as saved). */
-export async function viewersSceneFilters(kv: KvService): Promise<SceneFilter[]> {
+async function viewersSceneFilters(kv: KvService): Promise<SceneFilter[]> {
   const keys = (await kv.list("presets/")).filter((k) => /^presets\/[0-9]+$/.test(k)).sort();
   const seen = new Set<string>();
   const out: SceneFilter[] = [];

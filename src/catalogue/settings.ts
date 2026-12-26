@@ -65,7 +65,7 @@ export const IMPORT_STARTS = "The import from StashDB starts within 15 minutes";
 /** The same with ThePornDB alone. */
 export const NEW_SCENES_START = "The import from ThePornDB starts within 15 minutes";
 /** With ThePornDB alone and its days to import at 0: Start importing's answer, and step 3's in the wizard and on Status. */
-export const NO_NEW_DAYS = "ThePornDB's days to import is 0 in the ThePornDB tab: set it to import ThePornDB's newest Scenes";
+export const NO_THEPORNDB_DAYS = "ThePornDB's days to import is 0 in the ThePornDB tab: set it to import ThePornDB's newest Scenes";
 
 /** Start importing's answer, and the wizard's while it goes on, with StashDB's days to import at 0: it still syncs what is held, and Favourites' Scenes. */
 export const NO_STASHDB_DAYS = "StashDB's days to import is 0, so its newest Scenes are not imported into Ether. Lists show them all the same";

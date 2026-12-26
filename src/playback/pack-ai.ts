@@ -58,23 +58,23 @@ export const MAX_ASKS_PER_RUN = 3;
 export const ASK_WINDOW_MS = PACK_WINDOW_MS + 60_000;
 
 /** No question starts, nor is one queued, with less than this left of the run's `ASK_WINDOW_MS`. */
-export const MIN_ASK_MS = 5000;
+const MIN_ASK_MS = 5000;
 /** The tie-breaker's share of the plugin's model calls a minute (`model-ledger.ts`). */
-export const TIEBREAK_CALLS_PER_MINUTE = 6;
+const TIEBREAK_CALLS_PER_MINUTE = 6;
 /** The tie-breaker's name in the shared ledger. */
 export const TIEBREAK_CALLER = "pack-tiebreak";
 
 /** A tied file by index and path: the files inside one archive set share its first volume's index. */
 const tieKey = (f: ReleaseFile) => `${f.index}|${f.path}`;
 /** Answers kept per `pack-ai/<hex>` key (16 keys: 640 Scene-and-pack answers, ~160 KB in all). */
-export const MAX_ANSWERS_PER_BUCKET = 40;
+const MAX_ANSWERS_PER_BUCKET = 40;
 /** A remembered path is cut to this many characters (it only confirms the file is the same). */
 const PATH_KEPT = 160;
 
 const basename = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
 /** A question for the model, waiting for its own job step. */
-export interface PendingAsk {
+interface PendingAsk {
   lead: PackLead;
   /** `tied`: the rule's best files tie (`among`, as `tieKey`); `missed`: the rule found nothing. */
   kind: "tied" | "missed";
@@ -170,7 +170,7 @@ export class AnswerMemory {
 const packKeyOf = (lead: PackLead) => keptKeyOf(lead.candidate);
 
 /** What asking came to. `asked`: a model call was made (the job then ends its call). */
-export interface AskOutcome {
+interface AskOutcome {
   found: Candidate | null;
   /** `found` is the model's own pick, played at high confidence after `checkPick` (else the rule's). */
   byModel?: boolean;

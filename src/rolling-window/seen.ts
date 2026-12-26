@@ -26,7 +26,7 @@ import { fnvBucket } from "../local/store.ts";
 
 const DAY_MS = 86_400_000;
 /** Records one key holds at most. */
-export const SEEN_A_KEY = 1_000;
+const SEEN_A_KEY = 1_000;
 
 /** The UTC day number of a time. */
 export const dayOf = (ms: number): number => Math.floor(ms / DAY_MS);
@@ -75,9 +75,6 @@ export async function carryLookedUp(kv: Host["kv"], from: string, to: string): P
   if (typeof had !== "number" || (has !== undefined && has >= had)) return;
   await seenKept.change(kv, seenKey(to), (seen) => newestOf({ ...seen, [to]: had }));
 }
-
-/** The day this Scene was last looked up or opened, or null. Throws when storage fails. */
-export const lookedUpOn = (host: Pick<Host, "kv">, id: string): Promise<number | null> => lookupRecords(host.kv)(id);
 
 /**
  * Each Scene's last day looked up or opened, or null, each key read once however many Scenes share

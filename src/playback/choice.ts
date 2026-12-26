@@ -82,7 +82,7 @@ export function humanSize(bytes: number): string {
 export const DEBRID_NAME = "Debrid";
 
 /** The service a cached torrent streams from: the first Ether names (`cachedBy`, v0.3.18), else `DEBRID_NAME`. */
-export function debridName(c: Candidate): string {
+function debridName(c: Candidate): string {
   const name = c.cachedBy?.find((s) => typeof s?.name === "string" && s.name.trim() !== "")?.name?.trim();
   return name ? name.slice(0, 40) : DEBRID_NAME;
 }

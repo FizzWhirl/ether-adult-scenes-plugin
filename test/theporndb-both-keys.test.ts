@@ -8,7 +8,8 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
-import { dayOf, lookedUpOn } from "../src/rolling-window/seen.ts";
+import { dayOf } from "../src/rolling-window/seen.ts";
+import { lookedUpOn } from "../src/testing/rolling-window.ts";
 import { NO_FILTERS } from "../src/catalogue/filters.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";

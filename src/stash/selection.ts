@@ -51,7 +51,7 @@ interface FragmentNode {
 }
 export type Selection = FieldNode | FragmentNode;
 
-export interface Operation {
+interface Operation {
   kind: "query" | "mutation" | "subscription";
   name: string | null;
   selections: Selection[];

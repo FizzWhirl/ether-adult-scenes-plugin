@@ -12,14 +12,14 @@ import { runBackgroundWork, STASH_GRAPHQL, withClock } from "./theporndb-install
 
 /** `sorted`: a Tag's by title; `phrase`: a search whose words are a Tag's name; `narrowed`: one with a filter no source answers. */
 export const WALKS = ["studio", "tag", "sorted", "search", "phrase", "narrowed"] as const;
-export type WalkKind = (typeof WALKS)[number];
+type WalkKind = (typeof WALKS)[number];
 
 export interface Row {
   id: string;
   title: string;
   date: string;
 }
-export interface Page {
+interface Page {
   count: number;
   scenes: Row[];
   /** The error's, when it is one. */
@@ -55,7 +55,7 @@ const NEVER_NOW_AND_THEN = 12;
 /** Times a Viewer opens a list again whose first page is short as its sources are slow. */
 const OPENED_AGAIN = 5;
 
-export interface Walk {
+interface Walk {
   /** What is wrong with it; none: nothing. */
   faults: string[];
   pages: Page[];
@@ -103,7 +103,7 @@ const LONG = { duration: { value: 1_000, modifier: "GREATER_THAN" } };
 const TAGGED = { tags: { value: [ROOFTOP.id], modifier: "INCLUDES_ALL", depth: 0 } };
 
 /** One source answering nothing for long: from before the page `from` is asked, to before the page `until`. */
-export interface Outage {
+interface Outage {
   source: "stashdb" | "theporndb";
   from: number;
   until: number;

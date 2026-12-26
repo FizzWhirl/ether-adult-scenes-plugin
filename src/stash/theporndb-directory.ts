@@ -77,8 +77,8 @@ import { sortInWords } from "./sort-words.ts";
 export const KEPT_AT = "2000-01-01T00:00:00Z";
 
 /** How long an answer is kept for StashFlow asking again. */
-export const LIVE_KEEP_MS = 10 * 60_000;
-export const LIVE_PREFIX = "theporndb/lists/";
+const LIVE_KEEP_MS = 10 * 60_000;
+const LIVE_PREFIX = "theporndb/lists/";
 const LIVE_BUCKETS = 16;
 const ANSWERS_PER_BUCKET = 6;
 /** ThePornDB serves no more a page. */
@@ -746,7 +746,7 @@ async function rememberDirectoryRows(host: Host, kind: NameKind, rows: Row[]): P
   }
 }
 
-export interface PerformerExtrasQuery {
+interface PerformerExtrasQuery {
   filter: FindFilter;
   criteria: Record<string, unknown>;
   starred: string[];

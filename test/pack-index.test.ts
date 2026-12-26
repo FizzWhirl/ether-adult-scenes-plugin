@@ -10,7 +10,7 @@ import { sceneToItem } from "../src/catalogue/item.ts";
 import type { ReleaseFile } from "../src/host.ts";
 import { coverOf, PackIndex, spanOf } from "../src/playback/pack-index.ts";
 import { orderLeads, packQueries, seriesTarget, type PackLead } from "../src/playback/pack-leads.ts";
-import { type PrepareStep } from "../src/playback/resolve.ts";
+import { type PrepareStep } from "../src/playback/prepare.ts";
 import { prepare } from "../src/testing/job-clock.ts";
 import { factsFromItem, keptKeyOf, releaseKey } from "../src/playback/search.ts";
 import { ReleaseStore } from "../src/playback/store.ts";

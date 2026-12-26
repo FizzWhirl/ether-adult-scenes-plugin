@@ -32,13 +32,13 @@ import { isKeyed, kvRecords } from "../kv-records.ts";
 import { requestsLeft } from "../lookups/lookups.ts";
 import { fnvBucket } from "../local/store.ts";
 import { plain, withoutWebEnding } from "../matching/fold-name.ts";
-import { httpParts } from "../qs.ts";
+import { httpParts } from "../http-parts.ts";
 import type { StashStudioRef, WordStudio } from "../stashdb/client.ts";
 import { PER_PAGE, type ThePornDB, type TpdbSite } from "./client.ts";
 import { noteStudioTwin } from "./stashdb-lists.ts";
 
 /** A pairing (or its absence) is asked again after a week: StashDB may have added the Studio. */
-export const PAIR_AGAIN_MS = 7 * 24 * 60 * 60_000;
+const PAIR_AGAIN_MS = 7 * 24 * 60 * 60_000;
 
 /**
  * Studios one request asks StashDB about (`studiosLike`, up to 11 queries a Studio). ThePornDB's 50 newest Scenes of a Tag are of
@@ -47,7 +47,7 @@ export const PAIR_AGAIN_MS = 7 * 24 * 60 * 60_000;
 const STUDIOS_A_REQUEST = { size: 40, smaller: 8 };
 
 /** A web address's host, `www.` aside; null when it is not one. */
-export function siteOf(url: string | null | undefined): string | null {
+function siteOf(url: string | null | undefined): string | null {
   const text = url?.trim() ?? "";
   if (!text) return null;
   const host = httpParts(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`)?.hostname ?? "";

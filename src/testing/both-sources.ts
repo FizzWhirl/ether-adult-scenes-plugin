@@ -22,7 +22,7 @@ export const n = (i: number) => String(i).padStart(2, "0");
 export const later = (ms: number) => mock.timers.setTime(Date.now() + ms);
 
 /** One Scene on both sources, as ThePornDB has it, and as StashDB would. */
-export interface Both {
+interface Both {
   tpdb: TpdbScene;
   stash: StashScene;
 }

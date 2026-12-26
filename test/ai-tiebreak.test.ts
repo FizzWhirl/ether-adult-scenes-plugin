@@ -9,7 +9,8 @@ import { handle } from "../src/plugin.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 import { AI_CALLS_PER_STEP, AI_EVAL_PATH, AI_EVAL_REPORT_KEY, aiErrorCode, aiEvalStep, evalVersion, grade, packFiles, type EvalReport } from "../src/eval/ai-tiebreak.ts";
 import { EVAL_SET, type EvalCase, type EvalSet } from "../src/eval/ai-tiebreak-cases.ts";
-import { askTiebreak, checkPick, firstJsonObject, performerInName, readAnswer, ruleView, shortlist, tiebreakRequest, TIEBREAK_MAX_FILES, TIEBREAK_MAX_LIST_BYTES } from "../src/matching/tiebreak.ts";
+import { askTiebreak, checkPick, firstJsonObject, performerInName, readAnswer, shortlist, tiebreakRequest, TIEBREAK_MAX_FILES, TIEBREAK_MAX_LIST_BYTES } from "../src/matching/tiebreak.ts";
+import { ruleView } from "../src/testing/releases.ts";
 import { squashedNameMatches, squashedNumberAgrees } from "../src/matching/in-pack.ts";
 import type { SceneFacts } from "../src/matching/rule-f.ts";
 

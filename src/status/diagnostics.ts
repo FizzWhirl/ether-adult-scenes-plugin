@@ -47,7 +47,7 @@ export const COUNT_ACTION = "status-count";
 /** What `countPlayback` found, for the page. */
 export const PLAYBACK_KEY = "status/playback";
 
-export const DIAGNOSTICS_SPEC = {
+const DIAGNOSTICS_SPEC = {
   specVersion: 1,
   layout: "detail",
   header: [{ kind: "page-header", title: "$t:diagnosticsTitle", description: "$t:diagnosticsDescription" }],
@@ -82,7 +82,7 @@ export const DIAGNOSTICS_SPEC = {
 // ---- The playback summary -----------------------------------------------------------------------
 
 /** What `countPlayback` stores under `PLAYBACK_KEY`. */
-export interface PlaybackSummary {
+interface PlaybackSummary {
   at: number;
   /** Scenes with a Release record (searched), and those with Releases (Available). */
   scenes: number;
@@ -248,7 +248,7 @@ const CALLERS: Record<string, string> = {
 };
 
 /** How many words are learned, how many searches wait, and Learned words' last run. */
-export function wordsLine(learned: number, waiting: number, last: LastRun | undefined, now: number): string {
+function wordsLine(learned: number, waiting: number, last: LastRun | undefined, now: number): string {
   const words = learned === 0 ? "No words learned" : plural(learned, "word", "words") + " learned";
   const searches = waiting === 0 ? "no searches wait" : waiting === 1 ? "1 search waits" : `${n(waiting)} searches wait`;
   const run = last

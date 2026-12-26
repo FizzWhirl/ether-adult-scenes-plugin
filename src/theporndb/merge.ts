@@ -187,9 +187,9 @@ const logKey = (k: number) => `${LOG_KEY}/${k}`;
 const viewerKey = (viewer: string) => `theporndb/merge/viewer/${viewer}`;
 const twinKeyOf = (to: string) => fnv1a(to) % TWIN_KEYS;
 /** Merges a log key holds (~120 bytes each). */
-export const LOG_KEY_HOLDS = 200;
+const LOG_KEY_HOLDS = 200;
 /** Merges one Viewer's request moves at most: two ids each in one `kinds.state` call (500 at most). */
-export const PER_REQUEST = 100;
+const PER_REQUEST = 100;
 /** Merged items passed over in one step before it answers, when looking for one still shown. */
 const READS_A_STEP = 50;
 /** A step this long begins no other write: each one Ether is late with takes 30 s and more. */
@@ -204,7 +204,7 @@ const MERGES_A_STEP = 5;
 const MERGE_TRIES = 3;
 const LEFT_OUT_MS = 30 * DAY_MS;
 /** The daily check looks at held ThePornDB Scenes released within this many days (see the top). */
-export const DAILY_CHECK_DAYS = 30;
+const DAILY_CHECK_DAYS = 30;
 /** Held ThePornDB Scenes read in one step of the daily check (one `kinds.items` call). */
 const DAILY_CHECK_READS = 200;
 /** Held ThePornDB Scenes the daily check asks StashDB about in one step. */
@@ -1132,7 +1132,7 @@ interface HeldHints {
  * Performers' names (every name the item keeps, under its first Performer: only the set is
  * compared). Null when it has no Studio or date; no title when the item's is a stand-in.
  */
-export function heldSceneOf(item: KindItemInput): StashScene | null {
+function heldSceneOf(item: KindItemInput): StashScene | null {
   const hints = (item.hints ?? {}) as HeldHints;
   const studio = hints.stash?.studio;
   if (!studio || !hints.date) return null;

@@ -21,7 +21,7 @@ const basename = (path: string) => path.split(/[\\/]/).pop() ?? path;
 export const isVideoFile = (f: ReleaseFile) => VIDEO_FILE.test(f.path) && !SAMPLE.test(basename(f.path));
 
 /** A name that says it holds many Scenes: a pack word, and no image-set word. */
-export const isPackName = (name: string): boolean => PACK_NAME.test(name) && !isImageSet(name);
+const isPackName = (name: string): boolean => PACK_NAME.test(name) && !isImageSet(name);
 
 /** A pack that may hold this Scene: a pack name (`isPackName`), and one of its performers or its Studio. Never a movie's: such packs hold Scenes. */
 export function isPackFor(facts: SceneFacts, name: string): boolean {
@@ -40,7 +40,7 @@ export function matchFile(facts: SceneFacts, files: ReleaseFile[], pointed?: num
 }
 
 /** What the in-pack rule makes of a pack: its pick (`matchFile`), and the files tied with it. */
-export interface RuleChoice {
+interface RuleChoice {
   best: ReleaseFile | null;
   /**
    * The files sharing the best score, best first, when they carry at least two different names

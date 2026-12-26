@@ -4,7 +4,7 @@
 
 import { span } from "../numbers.ts";
 
-export type Tone = "default" | "negative" | "positive" | "warning" | "muted";
+type Tone = "default" | "negative" | "positive" | "warning" | "muted";
 export interface Row {
   key: string;
   label: string;
@@ -18,7 +18,7 @@ export interface Row {
  * is part of it. A plugin's pages are in no menu of Ether's, so each links to the others.
  */
 const PAGES = "/ether/p/community.fizzwhirl.adult-scenes";
-export const PLACES = {
+const PLACES = {
   status: { link: "Status", href: `${PAGES}/status` },
   local: { link: "Local library", href: `${PAGES}/local-library` },
   diagnostics: { link: "Diagnostics", href: `${PAGES}/diagnostics` },

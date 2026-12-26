@@ -68,11 +68,11 @@ import { debridTorrent, hashText, MAX_RELEASES, rank, sameFile } from "./search.
 import { ReleaseStore, startsNow } from "./store.ts";
 
 /** Scenes asked of the Favourite's source a page (a call); ThePornDB answers 25 of them. */
-export const SCENES_PER_PAGE = 100;
+const SCENES_PER_PAGE = 100;
 /** Scene-and-file pairs scored a call, at most (the in-pack rule runs in Ether's slow guest). */
-export const MATCH_PAIRS_PER_CALL = 30_000;
+const MATCH_PAIRS_PER_CALL = 30_000;
 /** Scenes written a call, at most: a Catalogue source read and an item write each. */
-export const WRITES_PER_CALL = 10;
+const WRITES_PER_CALL = 10;
 /** A source's page that fails is asked again this many times before the pass Matches nothing. */
 const PAGE_TRIES = 3;
 
@@ -229,7 +229,7 @@ function chosenFiles(pack: ReadPack, match: PackFileMatch): Map<string, string> 
 const ownerOf = (ids: string[]): string | 0 => (ids.length === 1 ? ids[0]! : 0);
 
 /** What a Match changes in a Pack's record, and in the Scenes' Releases. */
-export interface MatchOutcome {
+interface MatchOutcome {
   /** The record's files whose Scene changed, to keep once the Scenes below are written. */
   changes: PackFileMatch;
   /** Scenes given a file they did not have. */
@@ -266,7 +266,7 @@ export function weighMatch(pack: ReadPack, record: PackFileMatch, m: PackMatchin
 }
 
 /** What writing Scenes did, for the job's counts. */
-export interface Written {
+interface Written {
   available: number;
   versions: number;
   /** ThePornDB's pace or cooldown, which stopped the slice: the caller keeps the counts, then throws it. */

@@ -69,7 +69,7 @@ export const blobRef = (put: unknown): string | undefined =>
 // ---- SVG Studio logos (ether#630) ----
 
 /** The PNG's width; its height follows the logo's shape. Ether caps either side at 2048. */
-export const LOGO_WIDTH = 640;
+const LOGO_WIDTH = 640;
 
 /** Per cleaner version: a logo an older cleaner converted is converted again (#153). */
 const logoEntry = (svgId: string) => `svg${SVG_CLEANER_VERSION}:${svgId}`;

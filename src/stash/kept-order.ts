@@ -65,7 +65,7 @@ export interface SceneOrder {
   numbers(): Promise<ReadonlyMap<string, number>>;
 }
 
-export interface OrderAsk {
+interface OrderAsk {
   key: string;
   mark: string;
   /** How old an order may be when its first page is asked. */

@@ -143,7 +143,7 @@ interface Scroll extends Question {
   part?: Progress;
 }
 
-export interface IndexedList {
+interface IndexedList {
   host: Host;
   filter: FindFilter;
   criteria: Record<string, unknown>;

@@ -44,7 +44,7 @@ import { capFirst } from "./away.ts";
 import { debridTorrent, type Candidate } from "./search.ts";
 
 /** One Release's state. `neither`: no debrid torrent and no NZB (a bare magnet link), which never plays. */
-export type ReleaseState =
+type ReleaseState =
   | { is: "cached" }
   | { is: "notHeld" }
   | { is: "neverChecked" }

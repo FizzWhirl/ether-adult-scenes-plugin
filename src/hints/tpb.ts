@@ -16,8 +16,6 @@ import { noteOutcome, PROVIDERS, providerReady } from "./providers.ts";
 import { releaseMatchesScene, type SceneFacts } from "../matching/rule-f.ts";
 import type { Candidate } from "../playback/search.ts";
 
-/** The setting that turns the addon on. */
-export const TPB_SETTING = PROVIDERS.tpb.setting;
 /** The addon's address. */
 export const TPB_ADDRESS = PROVIDERS.tpb.base;
 /** How long `resolve` waits for the addon, out of the ~5 s Ether gives it. */
@@ -47,7 +45,7 @@ function namesOf(stream: Stream): string[] {
     .filter((line) => line !== "");
 }
 
-export interface HintAnswer {
+interface HintAnswer {
   /** Torrents whose name Matches the Scene, as Releases. */
   releases: Candidate[];
   /** Every release name the addon gave, matched or not, for exact-name searches later. */
@@ -118,7 +116,7 @@ export async function tpbHints(host: Host, base: string, sceneId: string, facts:
  * only the start of a quality or format word, so neither a label nor an exact-name search shows
  * a cut word.
  */
-export const CUT_NAME_LENGTH = 60;
+const CUT_NAME_LENGTH = 60;
 const TAIL_WORDS = ["4320p", "2160p", "1440p", "1080p", "720p", "576p", "540p", "480p", "360p", "4k", "uhd", "mp4", "mkv", "x264", "x265", "h264", "h265", "hevc", "webrip", "web-dl", "xxx"];
 const HEIGHTS = [4320, 2160, 1440, 1080, 720, 576, 540, 480, 360];
 
@@ -132,7 +130,7 @@ export function uncut(name: string): string {
 }
 
 /** The picture height a text names (`1080p`, `4K`), if any. */
-export function heightIn(text: string): number | undefined {
+function heightIn(text: string): number | undefined {
   const m = /(?:^|[^0-9a-z])(4320|2160|1440|1080|720|576|540|480|360)p(?![a-z])/i.exec(text);
   if (m) return Number(m[1]);
   return /(?:^|[^0-9a-z])(?:4k|uhd)(?![a-z0-9])/i.test(text) ? 2160 : undefined;
@@ -149,7 +147,7 @@ function heightOfCut(name: string): number | undefined {
 }
 
 /** A size a text gives (`💾 4.0 GB`, `850 MB`), in bytes. */
-export function sizeIn(text: string): number | undefined {
+function sizeIn(text: string): number | undefined {
   const m = /(?:^|[^0-9a-z.])(\d+(?:[.,]\d+)?)\s*(TB|TiB|GB|GiB|MB|MiB)(?![a-z])/i.exec(text);
   if (!m) return undefined;
   const unit = m[2]!.toUpperCase().replace("I", "");

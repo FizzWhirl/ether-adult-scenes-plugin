@@ -96,7 +96,7 @@ const workTable = () => ({
   ],
 });
 
-export interface StatusShape {
+interface StatusShape {
   /** Set-up is finished: the checklist is one line, and Playing is drawn. */
   finished: boolean;
   /** A reason holds that the checklist does not say itself. */
@@ -123,7 +123,7 @@ export interface StatusShape {
  * Needs attention when a reason holds, Catalogue, Playing. A block that depends on state is added
  * here, not hidden by a `when`, so an absent one leaves no trace in what Ether draws.
  */
-export function statusSpec(show: StatusShape) {
+function statusSpec(show: StatusShape) {
   const checklist = { kind: "panel", title: "$t:statusSetupPanel", blocks: [steps(), ...(show.canImport ? [button("$t:statusImport", SYNC_ACTION)] : [])] };
   const attention = { kind: "panel", title: "$t:statusAttentionPanel", blocks: [linkedTable("attention")] };
   // Once set-up is finished the checklist and its button are gone: an import not yet finished is started here.
@@ -258,13 +258,13 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     indexLine(host, recorded).catch(() => null),
   ]);
   // ThePornDB's figures, only while its token is saved: two reads (`held-counts.ts`).
-  const [ofThePornDB, newDays] = thePornDBKeySaved
+  const [ofThePornDB, thePornDBImport] = thePornDBKeySaved
     ? await Promise.all([thePornDBRows(host, counts, now).catch(() => []), windowProgress(host, now).catch((): Partial<Awaited<ReturnType<typeof windowProgress>>> => ({}))])
     : [[], {}];
-  const { newScenes } = newDays;
+  const { newScenes } = thePornDBImport;
   const inEther = (await heldInEther(host).catch(() => undefined)) ?? counts?.scenes;
   const catalogueState = state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null };
-  const setupFacts = { keySaved, thePornDBKeySaved, record, importing: importingNow(catalogueState), ...newDays, stopped: keySaved ? stashDbStopped(catalogueState) : newScenesStopped(work, record), ...(await indexersListed(host, record)) };
+  const setupFacts = { keySaved, thePornDBKeySaved, record, importing: importingNow(catalogueState), ...thePornDBImport, stopped: keySaved ? stashDbStopped(catalogueState) : newScenesStopped(work, record), ...(await indexersListed(host, record)) };
   const progress = setupProgress(setupFacts);
   await noteFinished(host, record, progress, now);
   const setup = progress.steps.map((s) =>

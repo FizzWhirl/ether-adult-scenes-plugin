@@ -39,7 +39,7 @@ export const packFileIdOf = (c: Candidate): string | null =>
   c.fileIndex === undefined ? null : packFileId({ index: c.fileIndex, path: c.file ?? "", insideArchive: c.insideArchive === true });
 
 /** A file's `packFileId` → the Scene id given it, or 0 for an even tie. */
-export type PackFileOwners = Record<string, string | 0>;
+type PackFileOwners = Record<string, string | 0>;
 
 /** A file's `packFileId` → the best score a Scene had for it, and the Scene given it (0 for an even tie). */
 export type PackFileMatch = Record<string, [number, string | 0]>;
@@ -50,7 +50,7 @@ const matches = kvRecords<PackFileMatch>(isKeyed, () => ({}));
 export const matchToWeigh = (host: Pick<Host, "kv">, packKey: string): Promise<PackFileMatch> => matches.read(host.kv, `${PREFIX}${packKey}`);
 
 /** A Pack's record as a Play reads it: none when it cannot be read, as the Play goes on without it. */
-export const readPackFileMatch = (host: Pick<Host, "kv">, packKey: string): Promise<PackFileMatch | null> =>
+const readPackFileMatch = (host: Pick<Host, "kv">, packKey: string): Promise<PackFileMatch | null> =>
   readJSON<PackFileMatch>(host.kv, `${PREFIX}${packKey}`, isKeyed);
 
 /** A Match's changes not yet written, and the Favourite (`kind:id`) whose pass decided them. */
@@ -64,7 +64,7 @@ const readPending = (host: Pick<Host, "kv">, packKey: string): Promise<Pending |
   readJSON<Pending>(host.kv, `${PENDING_PREFIX}${packKey}`, (p) => typeof p.m === "object" && p.m !== null);
 
 /** Who holds a Pack's files: each file's Scene now, and every Scene a Match gave one of them. */
-export interface PackFileHolders {
+interface PackFileHolders {
   /** Each file's Scene (0 for an even tie): the record, with a Match's pending changes over it. */
   owners: PackFileOwners;
   /** Every Scene given a file in the record or the pending changes: one a pending change took its file from still holds it until withdrawn. */

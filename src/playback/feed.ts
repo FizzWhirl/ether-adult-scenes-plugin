@@ -99,17 +99,17 @@ export const FEED_EVERY_MS = 30 * 60 * 1000;
  * the minute of slack every poll has (`readDueAt`). The Hint providers are read again with it.
  */
 export const FEED_RETRY_MS = 5 * 60 * 1000;
-export const MAX_SEEN = 3000;
+const MAX_SEEN = 3000;
 /** Hint catalogue entries already read (`hints/catalogues.ts`). */
-export const MAX_HINT_SEEN = 6000;
+const MAX_HINT_SEEN = 6000;
 /** StashDB ids from TPB's catalogue waiting to be asked about. */
-export const MAX_STASH_IDS = 500;
+const MAX_STASH_IDS = 500;
 const HINT_PROVIDER = new Map(Object.values(PROVIDERS).map((p) => [p.label, p.id]));
-export const MAX_QUEUE = 300;
-export const MAX_AGE_DAYS = 60;
-export const MAX_PER_CALL = 8;
+const MAX_QUEUE = 300;
+const MAX_AGE_DAYS = 60;
+const MAX_PER_CALL = 8;
 /** A job call stops starting new lookups after this long. */
-export const CALL_BUDGET_MS = 4000;
+const CALL_BUDGET_MS = 4000;
 
 /**
  * A release waiting to be Matched; a Porn Tube one with its ThePornDB Scene once read
@@ -117,7 +117,7 @@ export const CALL_BUDGET_MS = 4000;
  * (`javTitleOfRelease`); one whose Performers' days are asked one by one (`daysMatches`): so a
  * lookup thrown back by ThePornDB's pace goes on from the next request, never from the first again.
  */
-export type QueuedRelease = HintCandidate & {
+type QueuedRelease = HintCandidate & {
   numbered?: StashScene | null;
   codeSearchesDone?: number;
   /** ThePornDB's Scenes of its date that it Matches, by the Performer asked about (`daysMatches`). */
@@ -146,8 +146,8 @@ export const LATER_MS = 90 * 60 * 1000;
  * hours while the rest answers, and a release waiting then is as good as any. An outage longer than
  * that can still cost the releases asked about in it.
  */
-export const MAX_BAD_ANSWERS = 3;
-export const GIVE_UP_AFTER_MS = 24 * 60 * 60 * 1000;
+const MAX_BAD_ANSWERS = 3;
+const GIVE_UP_AFTER_MS = 24 * 60 * 60 * 1000;
 /** The wait before ThePornDB is asked again after its first bad answer is `FEED_RETRY_MS`; after a later one, this. */
 const LATER_RETRY_MS = 60 * 60 * 1000;
 const retryWait = (badAnswers: number) => (badAnswers <= 1 ? FEED_RETRY_MS : LATER_RETRY_MS);
@@ -186,7 +186,7 @@ export interface FeedState {
   last?: FeedRun & { at: number };
 }
 
-export interface FeedRun {
+interface FeedRun {
   read: number;
   fresh: number;
   named: number;
@@ -206,7 +206,7 @@ export const readFeedState = (host: Host): Promise<FeedState> => states.read(hos
 const writeState = (host: Host, s: FeedState) => host.kv.put(FEED_STATE_KEY, JSON.stringify(s));
 
 /** A scene release's name: Studio, date, and the words after it up to the first tag. */
-export interface SceneName {
+interface SceneName {
   studio: string;
   /** `YYYY-MM-DD`. */
   date: string;
@@ -280,7 +280,7 @@ export async function runFeedNow(host: Host): Promise<boolean> {
   return true;
 }
 
-export type FeedStep = Pick<TaskStep, "done" | "progress" | "continueInMs" | "refused">;
+type FeedStep = Pick<TaskStep, "done" | "progress" | "continueInMs" | "refused">;
 
 /** One step of New releases. */
 export async function feedStep(host: Host, now = Date.now(), clock: () => number = Date.now, stashdb?: StashDB): Promise<FeedStep> {

@@ -18,7 +18,7 @@ import { otherNamesOf } from "./tag-ids.ts";
 
 export type Kind = "performer" | "studio" | "tag";
 /** A Studio, Performer or Tag to count: a Tag no source has an id for has its name as one. */
-export interface CountedRow {
+interface CountedRow {
   id: string;
   name: string;
 }

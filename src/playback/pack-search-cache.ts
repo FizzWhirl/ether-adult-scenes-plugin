@@ -15,13 +15,13 @@ import type { Host } from "../host.ts";
 import { candidatesOf, FIRST_RESULTS, noIndexerAnswered, type Candidate } from "./search.ts";
 import { noteIndexerAnswer } from "../status/setup.ts";
 
-export const PACK_SEARCH_PREFIX = "pack-search/";
+const PACK_SEARCH_PREFIX = "pack-search/";
 export const PACK_SEARCH_TTL_MS = 24 * 60 * 60 * 1000;
 export const EMPTY_TTL_MS = 60 * 60 * 1000;
 /** 16 keys of this: 1 MiB in all. */
-export const PACK_SEARCH_BUCKET_BYTES = 64 * 1024;
+const PACK_SEARCH_BUCKET_BYTES = 64 * 1024;
 /** Candidates kept per query: pack searches are ranked, the first are the ones listed. */
-export const MAX_KEPT = 40;
+const MAX_KEPT = 40;
 
 interface Entry {
   at: number;

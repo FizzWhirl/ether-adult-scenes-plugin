@@ -21,7 +21,7 @@ import { TASKS } from "./tasks.ts";
 export const RUN_TASK_ACTION = "run-task";
 
 /** A task wanted this many of its periods without a step is overdue. */
-export const OVERDUE_AFTER_PERIODS = 2;
+const OVERDUE_AFTER_PERIODS = 2;
 
 export interface Overdue {
   id: string;

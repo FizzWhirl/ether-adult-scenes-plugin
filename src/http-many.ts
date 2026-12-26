@@ -11,10 +11,10 @@ import type { HostFetchManyResult, HostFetchRequest, HostFetchResponse, HttpServ
 export type Fetched = { response: HostFetchResponse; error?: undefined } | { response?: undefined; error: Error };
 
 /** Ether's bounds on `http.fetchMany` (v0.3.18, `internal/plugins/host_fetch_many.go`). */
-export const FETCH_MANY_MAX_REQUESTS = 64;
-export const FETCH_MANY_CONCURRENCY = 8;
+const FETCH_MANY_MAX_REQUESTS = 64;
+const FETCH_MANY_CONCURRENCY = 8;
 /** Fetches Ether runs at once per origin, across the server (`DefaultMaxFetchPerHost`). */
-export const FETCH_PER_ORIGIN = 6;
+const FETCH_PER_ORIGIN = 6;
 /** `timeoutMs` as Ether clamps it per request: 30 s when unset, 60 s at most. */
 const DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_TIMEOUT_MS = 60_000;
@@ -27,7 +27,7 @@ const MAX_TIMEOUT_MS = 60_000;
 const PLANNED_CALL_MS = 100_000;
 
 /** A fault as `http.fetch` throws it: `__ETHER_FAULT__{code, message}`, with `code` on the error. */
-export function faultError(fault: { code: string; message: string }): Error {
+function faultError(fault: { code: string; message: string }): Error {
   return Object.assign(new Error(`__ETHER_FAULT__${JSON.stringify({ code: fault.code, message: fault.message })}`), { code: fault.code });
 }
 
@@ -143,7 +143,7 @@ export async function askTogether<T, R>(items: T[], ask: (item: T) => Promise<R>
 }
 
 /** What is asked about several a request: `size` of them, and `smaller` once such a request failed, as a large one may where a small one does not. */
-export interface InGroups<T> {
+interface InGroups<T> {
   items: T[];
   size: number;
   smaller: number;
@@ -206,7 +206,7 @@ export function batchingFetch(http: HttpService): (request: HostFetchRequest) =>
 }
 
 /** A request that goes with the next one sent (`takingAlong`). */
-export interface TakenAlong {
+interface TakenAlong {
   /** The HTTP whose next call takes it along. */
   http: HttpService;
   /** The `fetch` it is given to: a second request goes at once. */

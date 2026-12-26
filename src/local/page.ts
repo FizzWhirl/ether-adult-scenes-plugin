@@ -32,10 +32,10 @@ import { readFolds } from "./fold.ts";
 export const LOCAL_LIBRARY_PAGE = "/ether/view/local-library";
 
 /** Rows of a table on one page: Ether draws a table's first 100 rows; its `pagination` block pages the rest. */
-export const TABLE_PAGE_ROWS = 100;
+const TABLE_PAGE_ROWS = 100;
 /** The view parameters the two paged tables' Previous and Next set (Ether passes them as the query). */
-export const SCENES_PAGE_PARAM = "scenesPage";
-export const MATCHED_PAGE_PARAM = "matchedPage";
+const SCENES_PAGE_PARAM = "scenesPage";
+const MATCHED_PAGE_PARAM = "matchedPage";
 
 /** A paged table's Previous and Next, drawn only when it has more than one page. */
 const pager = (prefix: "scenes" | "matched", param: string) =>
@@ -96,7 +96,7 @@ interface FoldRow {
 }
 
 /** A row of `localScanCountRows`, shaped as the Status page's rows are. */
-export type LocalScanCountRow = Row;
+type LocalScanCountRow = Row;
 
 /** What the feature does and where folders are picked: the page is where the Owner meets "Your own files". */
 const ABOUT = ["$t:localAboutWhat", "$t:localAboutRead", "$t:localAboutPlay", "$t:localAboutWhere"] as const;

@@ -21,7 +21,7 @@ import { fnvBucket } from "../local/store.ts";
 import { sha256Hex } from "../playback/sha256.ts";
 import { readJSON } from "../storage.ts";
 
-export const PLACES_PREFIX = "stash/places/";
+const PLACES_PREFIX = "stash/places/";
 /** Lists whose places one of the 16 keys holds, the longest unused dropped. */
 const LISTS_A_KEY = 4;
 const PLACES_KEEP_MS = 24 * 3600_000;

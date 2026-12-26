@@ -33,10 +33,10 @@ import { changeIndexState, readIndexState, type IndexState, type StashDbWalk } f
 import { noteHeldCounts } from "./count-held.ts";
 import { markedHeld } from "./index-held.ts";
 import { anyMissed, indexHeld, indexStashDbScenes, takeMissed } from "./index-writes.ts";
-import { stashdbOn } from "./integration.ts";
 import { SCENE_LEVEL } from "./item.ts";
 import { KIND } from "./kind.ts";
 import { changedSince, everWritten } from "./scene-writes.ts";
+import { sourceAsked } from "./source-asked.ts";
 
 /** Held Scenes read a step: `kinds.items`' most. */
 const HELD_PAGE = 1_000;
@@ -63,7 +63,7 @@ export async function hasRoom(host: Host): Promise<boolean> {
 }
 
 /** StashDB can be walked, and is not walked yet. */
-const walkLeft = async (host: Host, { stashdb }: IndexState): Promise<boolean> => stashdb?.cursor !== null && (await readApiKey(host)) !== null && (await stashdbOn(host));
+const walkLeft = async (host: Host, { stashdb }: IndexState): Promise<boolean> => stashdb?.cursor !== null && (await sourceAsked(host, "stashdb"));
 
 /** StashDB's walk is getting on: there is more of it, and it does not stand still (its key rejected, no answer, no room). ThePornDB's waits for it (`theporndb/index-task.ts`). */
 export async function stashDbWalking(host: Host): Promise<boolean> {
@@ -98,7 +98,7 @@ async function heldStep(host: Host, of: IndexState, after: string): Promise<Task
 }
 
 /** The same place, by a page size that begins a little before it: a twentieth of a page or more, and as little more as a size near the asked one gives. */
-export function overlapping(cursor: WalkCursor): WalkCursor {
+function overlapping(cursor: WalkCursor): WalkCursor {
   if (cursor.offset === 0) return cursor;
   const size = cursor.pageSize;
   const least = Math.max(1, Math.ceil(size / 20));

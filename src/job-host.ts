@@ -3,7 +3,7 @@
 import type { Host, KindsService } from "./host.ts";
 
 /** Ether's answer to `kinds.browse` and `kinds.visible` outside a frontend adapter request. */
-export const ADAPTER_ONLY = "requires an authenticated frontend adapter viewer";
+const ADAPTER_ONLY = "requires an authenticated frontend adapter viewer";
 
 /**
  * The host as Ether serves it to a job: `kinds.browse` and `kinds.visible` refused, as Ether

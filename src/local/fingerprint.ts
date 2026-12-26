@@ -30,8 +30,8 @@ import { mayBeStashDbs, stashDbKeyRemoved } from "../theporndb/key-removed.ts";
 import { DURATION_AGREES } from "./identify.ts";
 
 /** The fingerprints Ether can give, each asked for every new or changed file. */
-export const FINGERPRINT_ALGORITHMS = ["oshash", "phash"] as const;
-export type FingerprintAlgorithm = (typeof FINGERPRINT_ALGORITHMS)[number];
+const FINGERPRINT_ALGORITHMS = ["oshash", "phash"] as const;
+type FingerprintAlgorithm = (typeof FINGERPRINT_ALGORITHMS)[number];
 
 /**
  * A file's fingerprints: the hash, or null when Ether could not give one (a file under 64 KiB has no
@@ -75,7 +75,7 @@ const CLEARLY_SEC = 2;
  * Scene's length is that of its fingerprint matching the file's (the closest, if several), or the
  * Scene's own when StashDB matched it otherwise (a near PHASH).
  */
-export function decideByFingerprint(found: StashScene[], asked: FingerprintQuery[], durationSec: number): FingerprintVerdict {
+function decideByFingerprint(found: StashScene[], asked: FingerprintQuery[], durationSec: number): FingerprintVerdict {
   const hashes = new Set(asked.map((q) => q.hash.toLowerCase()));
   const byId = new Map<string, StashScene>();
   for (const s of found) if (!s.deleted && !byId.has(s.id)) byId.set(s.id, s);

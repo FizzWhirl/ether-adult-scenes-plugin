@@ -33,7 +33,7 @@ import { LocalFileStore, type LocalFileRecord } from "./store.ts";
 
 /** The owner's setting: the share of a folder's files one scan may lose without asking (percent). */
 export const LOCAL_LOSS_PERCENT_SETTING = "localLossPercent";
-export const LOCAL_LOSS_PERCENT = 10;
+const LOCAL_LOSS_PERCENT = 10;
 /** The owner's setting: days of healthy scans a file stays Missing before it is removed. */
 export const LOCAL_MISSING_DAYS_SETTING = "localMissingDays";
 export const LOCAL_MISSING_DAYS = 7;
@@ -55,7 +55,7 @@ export const lossPercent = (host: Host) => numberSetting(host, LOCAL_LOSS_PERCEN
 export const missingWaitMs = async (host: Host) => (await numberSetting(host, LOCAL_MISSING_DAYS_SETTING, LOCAL_MISSING_DAYS, 0)) * DAY_MS;
 
 /** One Missing file as the page lists it. */
-export interface MissingFile {
+interface MissingFile {
   root: string;
   path: string;
   since: number;
@@ -76,7 +76,7 @@ export function missingSummary(records: LocalFileRecord[]): MissingSummary {
   };
 }
 
-export interface MissingOptions {
+interface MissingOptions {
   sources?: CatalogueSources | null;
 }
 

@@ -28,7 +28,7 @@ export interface AIRequest {
 }
 
 /** Ether refuses the model on these (a subset of `isClientRequestPath`). */
-export function refusedPath(path: string): boolean {
+function refusedPath(path: string): boolean {
   return path.startsWith("/ether/v1/frontend/") || path.startsWith("/ether/view") || path === "/ether/health" || path === "/ether/configure" || path.startsWith("/ether/stream/");
 }
 

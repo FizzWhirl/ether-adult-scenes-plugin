@@ -61,20 +61,20 @@ export const RECHECK_EVERY_MS = 7 * 24 * 3600_000;
 /** Release-store keys read a call for due Scenes: all 256 in about 21 hours at a call every 15 minutes. */
 export const BUCKETS_PER_CALL = 3;
 /** Due Scenes rechecked a call, at most; the rest stay due for the key's next reading. */
-export const DUE_PER_CALL = 60;
+const DUE_PER_CALL = 60;
 /** Running-time checks a call, at most (each up to 10 s). */
 export const PROBES_PER_CALL = 6;
 /**
  * Torrents known by Ether's descriptor alone asked about per call (`checkDescriptors`): each is a
  * torrent fetch through its indexer; the rest keep what they were last found until their next recheck.
  */
-export const RECHECK_DESCRIPTORS = 6;
+const RECHECK_DESCRIPTORS = 6;
 /** Newly Available Scenes taken a call, at most. */
-export const FRESH_PER_CALL = 20;
+const FRESH_PER_CALL = 20;
 /** Scenes waiting for a running-time check, at most. */
-export const PROBE_QUEUE_MAX = 2000;
+const PROBE_QUEUE_MAX = 2000;
 /** Scenes waiting to be written as not Available, at most. */
-export const UNMARK_MAX = 1000;
+const UNMARK_MAX = 1000;
 /** Scenes settled as not Available a call, at most (a read of Ether's item and a write each); the rest wait. */
 export const UNMARK_PER_CALL = 50;
 /** How often the recheck is meant to run. */
@@ -82,7 +82,7 @@ export const RECHECK_PERIOD_MS = 15 * 60_000;
 /** Wanted this long after the last call: a minute short of its period, so a want read late still keeps it. */
 export const RECHECK_GAP_MS = RECHECK_PERIOD_MS - 60_000;
 
-export interface RecheckCounts {
+interface RecheckCounts {
   /** Available Scenes looked at. */
   checked: number;
   /** Torrents the debrid services no longer hold. */
@@ -94,7 +94,7 @@ export interface RecheckCounts {
   unmarked: number;
 }
 
-export interface RecheckState {
+interface RecheckState {
   v: 1;
   /** The first call (ms): Scenes Available before it fall due over the week after it. */
   since?: number;
@@ -168,7 +168,7 @@ export async function runRecheckNow(host: Host, now = Date.now()): Promise<boole
   return true;
 }
 
-export interface RecheckStep {
+interface RecheckStep {
   done: boolean;
   progress: string;
 }

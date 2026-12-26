@@ -163,7 +163,7 @@ export function titleFound(facts: SceneFacts, name: string): { found: number; wa
  * scene number counts as one), or four words or more written whole, performers aside
  * (`Yummy Big Black Cocks`, `wants it big in her hairy pussy`).
  */
-export function titleStrong(facts: SceneFacts, path: string, agree = numbersAgree(facts, path)): boolean {
+function titleStrong(facts: SceneFacts, path: string, agree = numbersAgree(facts, path)): boolean {
   const { found, wanted } = titleFound(facts, path);
   if (found > 0 && found + Math.min(agree, 1) >= 2 && found / wanted >= 0.6) return true;
   const performer = new Set(facts.performers.flatMap(words));

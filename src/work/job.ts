@@ -35,7 +35,7 @@ import { TASKS } from "./tasks.ts";
 import { claimedBy, clearStepping, markStepping, readRunNowState, RUN_NOW_GRACE_MS, runNowAlive, type RunNowState } from "./claim.ts";
 import { pressRunNow, readPress, WORK_JOB } from "./routes.ts";
 
-export { runNowKey, WORK_JOB, WORK_SCHEDULE } from "./routes.ts";
+export { WORK_JOB, WORK_SCHEDULE } from "./routes.ts";
 export const WORK_STATE_KEY = "work/state";
 /** Wants are read again after this long. */
 export const WANTS_READ_EVERY_MS = 60_000;
@@ -44,7 +44,7 @@ export const RAN_PAUSE_MS = 60_000;
 /** A task's step failed: not stepped again before the schedule's next call would have tried it. */
 export const FAILED_PAUSE_MS = 15 * 60_000;
 /** End a Background work run cleanly before Ether's 12 h ActionJobTotal limit so the schedule starts a fresh run. */
-export const WORK_MAX_RUN_MS = 10 * 60 * 60_000;
+const WORK_MAX_RUN_MS = 10 * 60 * 60_000;
 
 /** What the job keeps of one task. */
 export interface TaskRecord {

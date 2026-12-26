@@ -44,7 +44,7 @@ import { readWorkFacts, type WorkState } from "../work/job.ts";
 import { overdueTasks, type Overdue } from "../work/status.ts";
 
 /** Why Ether cannot read a saved key or the plugin's settings, for each it cannot. */
-export interface Unread {
+interface Unread {
   stashdb?: string;
   thePornDB?: string;
   settings?: string;
@@ -60,7 +60,7 @@ export async function readUnread(host: Host): Promise<Unread> {
   return { ...(stashdb !== undefined ? { stashdb } : {}), ...(thePornDB !== undefined ? { thePornDB } : {}), ...(settings !== undefined ? { settings } : {}) };
 }
 
-export interface AttentionFacts {
+interface AttentionFacts {
   unread: Unread;
   /** Each Catalogue source's key: missing, rejected or ok. */
   keys: SourceKeys;
@@ -83,7 +83,7 @@ export interface AttentionFacts {
 }
 
 /** What a route has read; the catalogue job's state may be left unread (null) when neither key is saved. */
-export interface AttentionRead {
+interface AttentionRead {
   keySaved: boolean;
   thePornDBKeySaved: boolean;
   record: SetupRecord;
@@ -113,7 +113,7 @@ export const attentionFacts = (read: AttentionRead): AttentionFacts => ({
   stashDbUnbuilt: sourceKeys(read).stashdb === "ok" && read.stashDbOn && (read.thePornDBKeySaved || read.record.newScenesKept !== undefined || read.record.studioImported !== undefined) && read.record.buildStarted === undefined && read.state !== null && read.state.fullFinished === undefined,
 });
 
-export interface AttentionReason {
+interface AttentionReason {
   key: "key-unread" | "theporndb-key-unread" | "settings-unread" | "key-missing" | "key-rejected" | "theporndb-key-rejected" | "stashdb-key-removed" | "stashdb-unbuilt" | "sync-failed" | "theporndb-sync-failed" | "storage-full" | "scan-held" | `work-overdue-${string}`;
   /** What it is about, in a few words. */
   label: string;

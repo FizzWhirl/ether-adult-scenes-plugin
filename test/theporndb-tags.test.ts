@@ -18,7 +18,7 @@ import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { runBackgroundWork, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 import type { TpdbScene, TpdbSite, TpdbTag } from "../src/theporndb/client.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
-import { sameTagAcrossSources } from "../src/theporndb/tags.ts";
+import { withStashDbTags } from "../src/theporndb/tags.ts";
 
 const T0 = Date.parse("2026-12-18T10:00:00Z");
 
@@ -131,11 +131,16 @@ describe("both keys: ThePornDB Tags shown as the matching StashDB Tags", () => {
 });
 
 describe("the same Tag across sources", () => {
-  const stash = { name: "Big Tits", aliases: ["Large Breasts"] };
-  it("by name or alias, case and punctuation aside", () => {
-    for (const name of ["Big Tits", "big-tits", "BIG_TITS", "big tits!", "large breasts", "Large-Breasts"]) assert.ok(sameTagAcrossSources(name, stash), name);
+  /** The name a ThePornDB Tag is shown by, beside StashDB's Big Tits (Large Breasts). */
+  const shownAs = async (name: string) => {
+    const { h } = await bothKeys();
+    const [scene] = await withStashDbTags(h, [{ ...stashScene(9, "Any"), tags: [{ id: `tpdb-${bigTits.uuid}`, name }] }], T0);
+    return scene!.tags[0]!.name;
+  };
+  it("by name or alias, case and punctuation aside", async () => {
+    for (const name of ["Big Tits", "big-tits", "BIG_TITS", "big tits!", "large breasts", "Large-Breasts"]) assert.equal(await shownAs(name), "Big Tits", name);
   });
-  it("refuses the ones that nearly fit", () => {
-    for (const name of ["Big Tit", "Big Tits Worship", "Tits", ""]) assert.ok(!sameTagAcrossSources(name, stash), name);
+  it("refuses the ones that nearly fit", async () => {
+    for (const name of ["Big Tit", "Big Tits Worship", "Tits", ""]) assert.equal(await shownAs(name), name);
   });
 });

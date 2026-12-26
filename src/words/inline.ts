@@ -35,13 +35,13 @@
 // line, or set no model) for `REFUSAL_HOLD_MS`.
 //
 // **Every answer is checked as the job checks it** (`readAnswers`: words this search left, names
-// from the lists and in the library, `fitsWord`) and kept as the job keeps it (`keepAnswers`), and,
+// from the lists and in the Scene index, `fitsWord`) and kept as the job keeps it (`keepAnswers`), and,
 // like every learned word, forgotten once no search has used it for 30 days (`learned.ts`).
 
 import type { Host } from "../host.ts";
 import { ModelLedger, SEARCH_CALLER } from "../model-ledger.ts";
 import { utf8Encode } from "../sources/bytes.ts";
-import { libraryReader, rereadLearned } from "../stash/directory.ts";
+import { nameReader, rereadLearned } from "../stash/directory.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import { keepAnswers, learnQuestion, readAnswers } from "./learn.ts";
 import { toAsk, type Miss } from "./learned.ts";
@@ -87,10 +87,10 @@ async function markTried(host: Host, key: string, now: number): Promise<void> {
 }
 
 /** Ether's bound on `searchQuery` (`MaxAISearchQueryBytes`). */
-export const MAX_SEARCH_QUERY_BYTES = 1000;
+const MAX_SEARCH_QUERY_BYTES = 1000;
 
 /** What a search's own question did; `learned` > 0 means the search should be read again. */
-export interface InlineOutcome {
+interface InlineOutcome {
   asked: boolean;
   /** Nothing new in this search to ask about or record (`toAsk`): every word learned or tried, or a good search. */
   nothingToAsk?: true;
@@ -122,7 +122,7 @@ export async function learnInline(host: Host, q: string, left: string[], results
     if ((await ledger.room(start, SEARCH_CALLER).catch(() => 0)) < 1) return { asked: false, learned: 0, failure: "rate_limited" };
 
     const batch: Miss[] = [{ q: ask.key, left: ask.words, n: 1, at: start, results }];
-    const reader = libraryReader(host, options.db);
+    const reader = nameReader(host, options.db);
     const candidates = fitCandidates(await candidatesFor(host, reader, phrasesFor(ask.words)));
     const { messages, schema } = learnQuestion(batch, candidates);
     const reply = await askModel(host, messages, schema, {

@@ -75,9 +75,9 @@ export const FOUND_PREFIX = "lookups/found/";
 /** Asks kept at most, every source's together: past it the oldest done ask is forgotten first. */
 export const MAX_ASKS = 1_000;
 /** An ask fetched is not fetched again for a day. */
-export const ASK_AGAIN_MS = 24 * 60 * 60_000;
+const ASK_AGAIN_MS = 24 * 60 * 60_000;
 /** A fetched ask is forgotten after a week. */
-export const FORGET_AFTER_MS = 7 * 24 * 60 * 60_000;
+const FORGET_AFTER_MS = 7 * 24 * 60 * 60_000;
 /** Pages of a search in a row without a Scene that answers its words, after which no more are asked for: what does can lie past a page that has none. */
 const DRY_PAGES = 3;
 /** The longest search kept as asked. */
@@ -120,7 +120,7 @@ export function askStepEnd(source: string, record: AskRecord, left: number, cont
   return { done: false, progress: `${said}; ${count(left, "lookup")} left.`, ...(continueInMs !== undefined ? { continueInMs } : {}) };
 }
 /** A list of one Studio's, Performer's or Tag's Scenes. */
-export type ListKind = "studio" | "performer" | "tag";
+type ListKind = "studio" | "performer" | "tag";
 
 export interface AskRecord {
   v: 1;
@@ -257,7 +257,7 @@ export interface ViewersPage {
 export type Lacks = (through?: string, again?: boolean) => Promise<number>;
 
 /** One ask's list as a Viewer's request reads it, until `fetchUntil`. */
-export interface LookupReader {
+interface LookupReader {
   /**
    * The list's page `n` (of the adapter's `perPage`), kept, but for its Scenes `settled` before. Of a
    * search's, once the Viewer's page is full the rest may be left for later (`PageKept.fullTo`). Those of a list newest
@@ -270,7 +270,7 @@ export interface LookupReader {
 }
 
 /** A source as a Viewer's request asks it (its key read). */
-export interface LookupConnection {
+interface LookupConnection {
   /** `checks`: the answer's (`LookupAdapter.checksAnAnswer`), counted down as they are sent. `key`, `askedAt`, `dated`: the ask's. `words`: a search's. `ahead`: its first page, asked for already. */
   reader(ask: Ask, given: { key: string; askedAt: number; dated?: true; fetchUntil: number; answerBy: number; now: number; checks: RequestsLeft; words?: SearchWords; ahead?: Promise<SearchAhead> }): LookupReader;
   /** A search's lists Background work still fetches after the request kept its first page; none: the ask is done. */
@@ -473,7 +473,7 @@ export interface FoundScenesAsked extends Known {
 }
 
 /** StashFlow's GraphQL timeout: it gives up on an answer this long after sending the request. */
-export const STASHFLOW_WAITS_MS = 15_000;
+const STASHFLOW_WAITS_MS = 15_000;
 /** Ether's deadline for an adapter request, from when it took it: `X-Ether-Deadline` is that moment plus this. */
 const ETHER_DEADLINE_MS = 30_000;
 /** Kept back from StashFlow's 15 s: the rest of the answer, and its way back. */
@@ -484,13 +484,13 @@ const ANSWER_MARGIN_MS = 2_000;
  * As long as a search's (`SHORT_SEARCH_EARLIER_MS`): a Tag has forty of its Scenes a day, so a page takes two
  * of its pages and StashDB's checks, 7 s, and a first page without them leaves ThePornDB out of the whole list.
  */
-export const BESIDE_EARLIER_MS = 2_000;
+const BESIDE_EARLIER_MS = 2_000;
 /** Kept back from the answer's end for keeping the last page fetched (with StashDB's key, asking StashDB which it holds). */
 export const KEEP_MS = 2_000;
 /** What Ether takes to write a Scene, about (measured 2026-12-25). */
 export const WRITE_MS = 30;
 /** A Viewer's request that asked the source for pages is not repeated for the same pages this soon (the same words sent again, or another request still fetching them). */
-export const TRY_AGAIN_MS = 10_000;
+const TRY_AGAIN_MS = 10_000;
 /** The most a request of a search given longer waits once the time it had before is over (`RequestsLeft.patientTo`). */
 const SLOW_ASK_MS = 3_000;
 /** The longest a request that asks about many is waited for (`Asking.trying`): StashDB answers one in 0.3 to 1.8 s, and what is left is for asking about fewer. */
@@ -871,7 +871,7 @@ interface Answered extends Known {
  *
  * An ask `beside` another source's list ends `BESIDE_EARLIER_MS` sooner on a first page what is held fills.
  */
-export async function answerInRequest(
+async function answerInRequest(
   host: Host,
   adapter: LookupAdapter,
   given: Ask,

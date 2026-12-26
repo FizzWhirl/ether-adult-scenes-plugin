@@ -38,16 +38,16 @@ import { StashDBError } from "./client.ts";
 import { readApiKey, stashdbFor } from "./key.ts";
 import { stashdbSource } from "./source.ts";
 
-export const STASHDB_HISTORY_PREFIX = "stashdb/history/";
+const STASHDB_HISTORY_PREFIX = "stashdb/history/";
 /** A walk's reason while a Viewer favours it. */
-export const FAVOURITE = "favourite";
+const FAVOURITE = "favourite";
 /** Scenes a page: one StashDB request. */
-export const HISTORY_PER_PAGE = 100;
+const HISTORY_PER_PAGE = 100;
 /** StashDB unreachable: asked again after this long. */
 const RETRY_MS = 5 * 60_000;
 
 /** A StashDB Studio (its child Studios with it) or Performer, by its id. */
-export interface StashDbHistoryOf {
+interface StashDbHistoryOf {
   kind: "studio" | "performer";
   id: string;
 }

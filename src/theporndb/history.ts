@@ -314,7 +314,7 @@ async function toWalk(host: Host, kept: readonly ThePornDBList[], stashdbToo: bo
 }
 
 /** One step: the longest-wanted walk's next page, its Scenes kept. */
-export async function historyStep(host: Host, now: number): Promise<TaskStep> {
+async function historyStep(host: Host, now: number): Promise<TaskStep> {
   const token = await readThePornDBKey(host);
   const stashKey = await readApiKey(host);
   const kept = await listsKept(host);

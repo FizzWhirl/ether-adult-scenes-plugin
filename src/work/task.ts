@@ -68,7 +68,7 @@ export const QUEUE_PERIOD_MS = 15 * 60_000;
  * A step that answers in a job's words (the catalogue's, the Favourites searches', the Packs',
  * Learned words'): its run's tally in `continuation`, `failed` when it ended on a failure.
  */
-export interface JobShapedStep {
+interface JobShapedStep {
   done?: boolean;
   progress?: string;
   continueInMs?: number;

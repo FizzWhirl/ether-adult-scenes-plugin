@@ -21,7 +21,7 @@ import { keysToRead } from "../storage.ts";
 import type { Fingerprints } from "./fingerprint.ts";
 
 /** A file's place in the library. */
-export type FileState =
+type FileState =
   /** A video identified as a Scene: it is that Scene's Local file. */
   | "identified"
   /** Not a valid video (the probe failed `host_error`); not looked at again until it changes. */
@@ -48,7 +48,7 @@ export interface Probe {
 }
 
 /** What the Local library page shows of the StashDB Scene a file was Matched to. */
-export interface MatchedScene {
+interface MatchedScene {
   title: string;
   studio?: string;
   date?: string;

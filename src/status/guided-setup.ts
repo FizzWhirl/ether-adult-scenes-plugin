@@ -49,7 +49,7 @@ import { StashDBError } from "../stashdb/client.ts";
 import { checkThePornDBKey, readThePornDBKey, THEPORNDB_KEY_PLACE } from "../theporndb/key.ts";
 import { KEY_PLACE } from "../catalogue/integration.ts";
 import { windowProgress } from "../theporndb/widening.ts";
-import { IMPORT_STARTS, NEW_SCENES_START, NO_NEW_DAYS, NO_STASHDB_DAYS, readSettings, recentDaysIn } from "../catalogue/settings.ts";
+import { IMPORT_STARTS, NEW_SCENES_START, NO_THEPORNDB_DAYS, NO_STASHDB_DAYS, readSettings, recentDaysIn } from "../catalogue/settings.ts";
 
 export const SETUP_SOURCE_TEST = "/ether/v1/setup/catalogue";
 export const SETUP_BUILD_ACTION = "setup-build";
@@ -62,7 +62,7 @@ export const SETUP_PLAY_TEST = "/ether/v1/setup/play";
  * A step test's answer as Ether reads it (`SetupTestResult`), and a setup action's
  * (`RunSetupAction`): `detail` is shown in the step; an action's `ok: false` shows it as an error.
  */
-export interface SetupReply {
+interface SetupReply {
   ok: boolean;
   detail: string;
   /** A settings field's key to what is wrong with it, shown beside the field. */
@@ -70,7 +70,7 @@ export interface SetupReply {
 }
 
 /** An action's answer may also name a job for Ether to start, as Run now's does (`runTaskAnswer`). */
-export interface SetupActionReply extends SetupReply {
+interface SetupActionReply extends SetupReply {
   job?: string;
 }
 
@@ -155,7 +155,7 @@ export async function buildTest(host: Host): Promise<SetupReply> {
   if (await thePornDBOnlyInstall(host)) {
     const [{ newScenes }, record, work] = await Promise.all([windowProgress(host, Date.now()), readSetup(host.kv), readWorkFacts(host)]);
     const imported = record.newScenesKept !== undefined || record.studioImported !== undefined;
-    if (newScenes === null) return { ok: imported, detail: `${NO_NEW_DAYS}.` };
+    if (newScenes === null) return { ok: imported, detail: `${NO_THEPORNDB_DAYS}.` };
     if (!imported && newScenesStopped(work, record)) return { ok: false, detail: `${NEW_SCENES_START}.` };
     if (record.newScenesAsked === undefined && !imported) return { ok: false, detail: "Press Start importing." };
     return { ok: true, detail: `New ThePornDB Scenes: ${newScenes}.` };

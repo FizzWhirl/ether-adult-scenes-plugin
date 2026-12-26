@@ -24,7 +24,7 @@
     "plugin:check": "node scripts/package.mjs check",
     "pack": "node scripts/package.mjs pack",
     "prepare": "git config core.hooksPath .githooks",
-    "files:check": "node scripts/check-files.mjs"
+    "files:check": "node scripts/check-files.mjs && node scripts/check-exports.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

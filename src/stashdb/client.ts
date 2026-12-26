@@ -90,7 +90,7 @@ export interface StashStudioRef {
 }
 
 /** A Studio named after its parent with a dash: `Vixen Media Group - Behind The Scenes`. */
-export const namedAfterParent = (studio: { name: string; parent: { name: string } | null } | null | undefined): boolean =>
+const namedAfterParent = (studio: { name: string; parent: { name: string } | null } | null | undefined): boolean =>
   !!studio?.parent && studio.name.toLowerCase().startsWith(`${studio.parent.name.toLowerCase()} - `);
 
 export interface StashScene {
@@ -287,7 +287,7 @@ export interface RowScene extends Pick<StashScene, "id" | "title" | "code" | "re
 export type RowPerformer = Pick<StashPerformerRef, "id" | "name" | "gender" | "birth_date" | "ethnicity" | "country" | "hair_color" | "eye_color" | "breast_type" | "career_start_year">;
 
 /** Why a call failed, in the terms the owner page and Test button report. */
-export type StashDBFailure = "key_rejected" | "unreachable" | "bad_response" | "too_large";
+type StashDBFailure = "key_rejected" | "unreachable" | "bad_response" | "too_large";
 
 export class StashDBError extends Error {
   readonly failure: StashDBFailure;
@@ -435,7 +435,7 @@ function filterInput(filter: SceneFilter | undefined): Record<string, unknown> {
   return { [filter.by]: { value: filter.ids, modifier: "INCLUDES" } };
 }
 
-export interface StashDBOptions {
+interface StashDBOptions {
   fetch: HttpService["fetch"];
   apiKey: string;
   url?: string;
@@ -575,7 +575,7 @@ const oneWord = (text: string) => /^[\p{L}\p{N}]{5,}$/u.test(text.trim());
  * matches a stored address exactly, though its schema says "like" (checked 2026-12-15: `ftvgirls`
  * and `%ftvgirls%` find nothing, `https://ftvgirls.com/` finds FTV Girls; #182).
  */
-export const siteUrls = (word: string): string[] => {
+const siteUrls = (word: string): string[] => {
   const w = word.trim().toLowerCase();
   return ["https://", "https://www.", "http://", "http://www."].map((p) => `${p}${w}.com/`);
 };
@@ -606,7 +606,7 @@ const LETTERS_APART_FROM = 5;
  * out does not count. `apart`: every letter and digit joined by `%` (`OnlyBBC` finds `Only BBC`).
  * Null when nothing is left.
  */
-export function studioNamePattern(name: string, apart = false): string | null {
+function studioNamePattern(name: string, apart = false): string | null {
   const chars = [...name.normalize("NFC").toLowerCase()].map((c) => (/[a-z0-9]/.test(c) ? c : /[\p{L}\p{N}]/u.test(c) ? "_" : " "));
   const words = chars.join("").split(" ").filter((w) => w !== "");
   if (words.length === 0) return null;
@@ -614,7 +614,7 @@ export function studioNamePattern(name: string, apart = false): string | null {
 }
 
 /** The root addresses a Studio at `url` may be stored as on StashDB, which matches an address exactly (`siteUrls`). */
-export function studioUrls(url: string | null | undefined): string[] {
+function studioUrls(url: string | null | undefined): string[] {
   const host = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:www\.)?([^/?#:\s]+)/i.exec(url?.trim() ?? "")?.[1]?.toLowerCase();
   if (!host || !host.includes(".")) return [];
   return ["https://", "https://www.", "http://", "http://www."].map((p) => `${p}${host}/`);

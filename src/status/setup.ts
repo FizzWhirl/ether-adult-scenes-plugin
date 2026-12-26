@@ -39,7 +39,7 @@
 // writes it again.
 
 import { KEY_PLACE, THEPORNDB_KEY_PLACE } from "../catalogue/integration.ts";
-import { IMPORT_STARTS, NEW_SCENES_START, NO_NEW_DAYS, SETUP_PLACE } from "../catalogue/settings.ts";
+import { IMPORT_STARTS, NEW_SCENES_START, NO_THEPORNDB_DAYS, SETUP_PLACE } from "../catalogue/settings.ts";
 import { listedIndexers } from "../playback/indexers.ts";
 import type { Host, KvService } from "../host.ts";
 import { kvRecords } from "../kv-records.ts";
@@ -53,7 +53,7 @@ export const SETUP_KEY = "setup/progress";
 export const APP_SERVED = "stashflowServed";
 
 /** The events written once, each with when it first happened (ms). */
-export type SetupEvent = "buildStarted" | "buildFinished" | "newScenesAsked" | "newScenesKept" | "studioImported" | "indexerSearched" | "indexerAnswered" | "indexerListed" | typeof APP_SERVED | "scenePlayed";
+type SetupEvent = "buildStarted" | "buildFinished" | "newScenesAsked" | "newScenesKept" | "studioImported" | "indexerSearched" | "indexerAnswered" | "indexerListed" | typeof APP_SERVED | "scenePlayed";
 
 export interface SetupRecord {
   v: 1;
@@ -212,10 +212,10 @@ export async function noteIndexerAnswer(host: Host, answer: unknown): Promise<vo
 
 // ---- The steps ----------------------------------------------------------------------------------
 
-export type KeyState = "missing" | "rejected" | "ok";
+type KeyState = "missing" | "rejected" | "ok";
 
 /** A saved key's state from its source's last answer: step 1's rule, which Needs attention and health read too. */
-export const keyState = (keySaved: boolean, answer: SetupRecord["key"]): KeyState => (!keySaved ? "missing" : answer === "rejected" ? "rejected" : "ok");
+const keyState = (keySaved: boolean, answer: SetupRecord["key"]): KeyState => (!keySaved ? "missing" : answer === "rejected" ? "rejected" : "ok");
 
 /** Step 1's state over both sources: each saved key's, and whether any is saved at all. */
 export interface SourceKeys {
@@ -232,7 +232,7 @@ export const sourceKeys = (facts: Pick<SetupFacts, "keySaved" | "thePornDBKeySav
 export const sourceConnected = (keys: SourceKeys) => (keys.stashdb === "ok" || keys.thePornDB === "ok") && keys.stashdb !== "rejected" && keys.thePornDB !== "rejected";
 
 /** What step 1 asks for while it is not done: the rejected key's fix, or which key to choose. */
-export function sourceInstruction(keys: SourceKeys): string {
+function sourceInstruction(keys: SourceKeys): string {
   const fixes = [
     ...(keys.stashdb === "rejected" ? [`StashDB rejected the API key: check it on ${KEY_PLACE}.`] : []),
     ...(keys.thePornDB === "rejected" ? [`ThePornDB rejected the API token: check it on ${THEPORNDB_KEY_PLACE}.`] : []),
@@ -271,9 +271,9 @@ export async function indexersListed(host: Host, record: SetupRecord): Promise<{
 }
 
 /** `stashdb` is step 1, Connect a Catalogue source: the name is the wizard step's (`guided-setup.ts`). */
-export type StepKey = "stashdb" | "import" | "build" | "sources" | "stashflow" | "play";
+type StepKey = "stashdb" | "import" | "build" | "sources" | "stashflow" | "play";
 
-export interface SetupStep {
+interface SetupStep {
   key: StepKey;
   /** 1 to 6. */
   number: number;
@@ -285,7 +285,7 @@ export interface SetupStep {
   waiting: string;
 }
 
-export interface SetupProgress {
+interface SetupProgress {
   steps: SetupStep[];
   /** The first step not done; null when set-up is finished. */
   next: SetupStep | null;
@@ -321,7 +321,7 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
       "import",
       "Choose what to import",
       thePornDBOnly ? asked || kept || imported : record.buildStarted !== undefined,
-      thePornDBOnly && noDays ? `${NO_NEW_DAYS}, then press Start importing.` : "Optional. Choose what to import in the plugin's settings. Then press Start importing.",
+      thePornDBOnly && noDays ? `${NO_THEPORNDB_DAYS}, then press Start importing.` : "Optional. Choose what to import in the plugin's settings. Then press Start importing.",
     ),
     thePornDBOnly
       ? step(
@@ -329,7 +329,7 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
           "build",
           "Import the newest Scenes",
           kept || imported,
-          noDays ? `${NO_NEW_DAYS}.` : facts.stopped ? `${NEW_SCENES_START}.` : asked ? `Importing new ThePornDB Scenes: ${facts.newScenes ?? "starting"} so far.` : PRESS,
+          noDays ? `${NO_THEPORNDB_DAYS}.` : facts.stopped ? `${NEW_SCENES_START}.` : asked ? `Importing new ThePornDB Scenes: ${facts.newScenes ?? "starting"} so far.` : PRESS,
           asked ? "Done when the first new Scene is kept" : "Not done yet",
         )
       : step(
@@ -362,7 +362,7 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
 }
 
 /** What is true while nothing is counted and no sync has finished, and what to do next. */
-export interface NothingYet {
+interface NothingYet {
   fact: string;
   next: string;
 }
@@ -384,7 +384,7 @@ export function nothingYet(facts: SetupFacts): NothingYet {
     }
     return facts.record.studioImported !== undefined
       ? { fact: "Studios are being imported from ThePornDB, not synced yet.", next: "" }
-      : { fact: "Nothing is imported from ThePornDB yet.", next: facts.newScenes === null ? `${NO_NEW_DAYS}.` : `Press Start importing ${SETUP_PLACE}.` };
+      : { fact: "Nothing is imported from ThePornDB yet.", next: facts.newScenes === null ? `${NO_THEPORNDB_DAYS}.` : `Press Start importing ${SETUP_PLACE}.` };
   }
   if (!facts.keySaved) return { fact: "Nothing is imported yet.", next: sourceInstruction(sourceKeys(facts)) };
   const { newScenesKept, studioImported } = facts.record;

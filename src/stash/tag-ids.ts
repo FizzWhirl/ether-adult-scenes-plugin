@@ -1,8 +1,7 @@
-// A Tag's id by its name, kept once for the library instead of on every Scene (2026-11-24).
+// A Tag's id by its name, kept once for every Scene.
 //
-// StashFlow links a Scene's Tag to its page by the Tag's id. Items carried every Tag's id and name
-// in their hints: 58% of the hints, about 1 KB a Scene. A Scene's Tag names are in its `tags` field
-// already, so the ids come from here.
+// StashFlow links a Scene's Tag to its page by the Tag's id. An item has its Tags' names alone (`tags`):
+// with their ids its hints would be more than twice as long, about 1 KB a Scene more (2026-11-24).
 //
 // - **StashDB's** from one map, `stash/tag-ids` in KV: names StashFlow shows that the map lacks are
 //   asked of StashDB in one request (`tagsNamed`, at most `ASK_AT_ONCE`) and kept. A Tag StashDB no
@@ -26,11 +25,11 @@ import { instanceMemory } from "../instance-memory.ts";
 
 export const TAG_IDS_KEY = "stash/tag-ids";
 /** Names asked of StashDB in one request. */
-export const ASK_AT_ONCE = 100;
+const ASK_AT_ONCE = 100;
 /** An unknown name is asked again after this long. */
 export const UNKNOWN_TTL_MS = 24 * 60 * 60 * 1000;
 /** Names kept (StashDB has about 3,000 Tags; renamed ones linger until dropped). */
-export const MAX_NAMES = 6000;
+const MAX_NAMES = 6000;
 /** How long an instance trusts the map it read. */
 const HELD_MS = 5 * 60 * 1000;
 
@@ -171,7 +170,7 @@ export async function tagIds(host: Host, db: StashDB | null, names: string[], no
 export const isTagName = (id: string): boolean => id !== "" && !isSourceId(id);
 
 /** What a bare Tag name is: a source's Tag, or none, with why it cannot be starred when each source saved was asked. */
-export type NamedTag = { id: string } | { id: null; why: string | null };
+type NamedTag = { id: string } | { id: null; why: string | null };
 
 /**
  * The Tag a Viewer means by its bare name: StashDB's, else ThePornDB's, by the names kept Scenes

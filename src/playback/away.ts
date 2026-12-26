@@ -21,16 +21,16 @@
 // put back): that Play is handed the best resolution first, as at home.
 
 import type { Host } from "../host.ts";
-import { httpParts } from "../qs.ts";
+import { httpParts } from "../http-parts.ts";
 import { instanceMemory } from "../instance-memory.ts";
 
 export const AWAY_SETTING = "awayMaxResolution";
 /** The owner's cap away from home (lines), or 0 for none. */
-export const AWAY_DEFAULT = 1080;
+const AWAY_DEFAULT = 1080;
 /** A note lasts this long: Ether asks the resolver right after the stream request. */
 export const AWAY_TTL_MS = 60_000;
 /** At most this many Scenes are noted at once (about 55 bytes each): more Plays from away in one minute than a household makes. */
-export const AWAY_KEPT = 100;
+const AWAY_KEPT = 100;
 const KEY = "away/recent";
 
 /** The notes still within their minute, by Scene id. */

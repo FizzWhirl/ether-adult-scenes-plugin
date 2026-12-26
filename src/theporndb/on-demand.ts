@@ -112,7 +112,7 @@ import { listsKept, releaseProductCodes, type ThePornDBList } from "./jav-movies
 import { rememberThePornDBNumbers, thePornDBListsFor, thePornDBSourceFor, TPDB_QUERY, type ThePornDBLists } from "./source.ts";
 
 /** How long one ThePornDB request a Viewer waits on may take. */
-export const VIEWER_FETCH_MS = 4_000;
+const VIEWER_FETCH_MS = 4_000;
 /**
  * With StashDB's key, ThePornDB's part of a search ends this much before the answer is due
  * (`viewerAnswerBy`: 13 s after Ether took it), so the search answers within 8 s with what is
@@ -353,7 +353,7 @@ function thePornDBReader(host: Host, tpdb: ThePornDB, ask: Ask, answerBy: number
     return read;
   };
   /** Pages read together, checked and kept together: a check takes StashDB's three rounds, whether of one page or of two (2026-12-25, #208). */
-  const keptTogether = async (read: Read[], settled: ReadonlySet<string>, byDate: boolean): Promise<PageKept> => {
+  const keptTogether = async (read: Read[], byDate: boolean): Promise<PageKept> => {
     const fresh = read.flatMap((r) => r.fresh);
     // As many as these take a while to write, once checked.
     const checkBy = answerBy - fresh.length * WRITE_MS;
@@ -385,7 +385,7 @@ function thePornDBReader(host: Host, tpdb: ThePornDB, ask: Ask, answerBy: number
       const { through } = frontierOn(read.at(-1)!.scenes);
       return through !== undefined && (await lacks(through).catch(() => 0)) > read.reduce((n, r) => n + r.likely, 0);
     });
-    return keptTogether(read, settled, true);
+    return keptTogether(read, true);
   };
   /** Best first, on to the pages an answer reads while those read leave fewer than this to check. */
   const bestOn = (most: number) => async (read: Read[]) => read.length < SEARCH_PAGES && read.reduce((n, r) => n + r.fresh.length, 0) < most;
@@ -397,7 +397,7 @@ function thePornDBReader(host: Host, tpdb: ThePornDB, ask: Ask, answerBy: number
   const searched = async (asked: Record<string, string | number>, page: number, settled: ReadonlySet<string>, lacks: Lacks): Promise<PageKept> => {
     const newest = { ...asked, ...TPDB_QUERY.newestReleased };
     if (dated && (page > 1 || settled.size > 0)) return byDay(newest, page, settled, lacks);
-    if (page > 1) return keptTogether(await pagesFrom(asked, page, settled, null, bestOn(PAGES_TOGETHER * PER_PAGE)), settled, false);
+    if (page > 1) return keptTogether(await pagesFrom(asked, page, settled, null, bestOn(PAGES_TOGETHER * PER_PAGE)), false);
     if (dated !== undefined || settled.size === 0) {
       const byDate = await (ahead ?? lists.scenes(newest, 1, PER_PAGE));
       const days = byDate.scenes.flatMap((s) => s.release_date ?? []);
@@ -414,7 +414,7 @@ function thePornDBReader(host: Host, tpdb: ThePornDB, ask: Ask, answerBy: number
     }
     const got = await pageAt(asked, 1);
     const first = await readOf(got, settled);
-    return { ...(await keptTogether(await pagesFrom(asked, 1, settled, first, bestOn(FEW_TO_CHECK)), settled, false)), dated: false };
+    return { ...(await keptTogether(await pagesFrom(asked, 1, settled, first, bestOn(FEW_TO_CHECK)), false)), dated: false };
   };
   return {
     async page(page: number, settled: ReadonlySet<string> = new Set(), _viewers?: ViewersPage, lacks?: Lacks): Promise<PageKept> {

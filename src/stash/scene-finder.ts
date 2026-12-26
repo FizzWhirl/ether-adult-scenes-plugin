@@ -25,7 +25,7 @@ import type { Understood } from "./understand.ts";
 import type { Watched } from "./viewer-state.ts";
 
 /** Who the Scenes are found for, and how their words are read. */
-export interface FinderViewer {
+interface FinderViewer {
   /** The Ether Viewer; absent when none is named. */
   id?: string | null;
   names: NameLookup;
@@ -46,12 +46,12 @@ export interface FinderViewer {
 }
 
 /** What the caller knows already (the catalogue job, mid-write): else read from storage. */
-export interface FinderKnown {
+interface FinderKnown {
   /** The genders the Performers screens list (`CatalogueFilters.list`). */
   featured?: string[];
 }
 
-export interface PageAsked {
+interface PageAsked {
   /** The search's words, for what a source finds by them. */
   words: SearchWords;
   /** Told how the search box was read. */
@@ -60,7 +60,7 @@ export interface PageAsked {
   newest?: boolean;
 }
 
-export interface SceneFinder {
+interface SceneFinder {
   /** A page as FindScenes answers it, within the Group its criteria name (an unknown Group has no Scenes). */
   find(filter: FindFilter, criteria: Record<string, unknown>, asked: PageAsked): Promise<IndexedPage>;
   /** The ids of these Scenes the filter lists. Throws when the filter cannot be answered (`UnsupportedFilter`). */

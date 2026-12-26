@@ -58,7 +58,7 @@ export const MAX_LISTINGS_PER_CALL = 2;
 /** Packs kept to list per Scene, in order (a Studio's SiteRip comes in 50+ parts). */
 export const MAX_LEADS = 80;
 /** A numbered series this long is opened in the middle while none of its parts is placed. */
-export const MIDDLE_FIRST_PARTS = 6;
+const MIDDLE_FIRST_PARTS = 6;
 /**
  * No cheap step (a debrid listing, about a second) starts once a call has run this long. Every
  * job call holds one of the plugin's instances, of which Ether lets jobs have all but one: Play's
@@ -77,13 +77,13 @@ export const PACK_WINDOW_MS = 30_000;
 /** The TPB addon's name as an indexer, on the leads its MegaPacks give. */
 const TPB_INDEXER = "TPB 4K Porn";
 /** TPB MegaPacks whose video list is read per job. */
-export const MAX_TPB_PACKS = 2;
+const MAX_TPB_PACKS = 2;
 /** The TPB addon's catalogue is read again after this long. */
-export const TPB_CATALOGUE_TTL_MS = 24 * 60 * 60 * 1000;
+const TPB_CATALOGUE_TTL_MS = 24 * 60 * 60 * 1000;
 /** How long one request to the TPB addon may take inside the job. */
-export const TPB_PACK_TIMEOUT_MS = 5000;
+const TPB_PACK_TIMEOUT_MS = 5000;
 /** The TPB addon's catalogue of curated packs (`mp-*` series). */
-export const MEGAPACKS_CATALOGUE = "megapacks_all";
+const MEGAPACKS_CATALOGUE = "megapacks_all";
 const TPB_CATALOGUE_KEY = "packs/tpb-catalogue";
 
 /**
@@ -328,7 +328,7 @@ export function packPart(name: string): { series: string; part: number } | null 
 }
 
 /** What the order of a Scene's packs goes by: its day and year, and the packs listed so far (`pack-index.ts`). */
-export interface LeadContext {
+interface LeadContext {
   /** The Scene's release day (UTC ms), or null. */
   day: number | null;
   year: number | null;
@@ -337,13 +337,13 @@ export interface LeadContext {
 }
 
 /** The Scene's day and year, from `YYYY-MM-DD`. */
-export function sceneDayOf(date: string | null | undefined): { day: number | null; year: number | null } {
+function sceneDayOf(date: string | null | undefined): { day: number | null; year: number | null } {
   const m = date ? /^(\d{4})-(\d{2})-(\d{2})/.exec(date) : null;
   return m ? { day: Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!), year: +m[1]! } : { day: null, year: null };
 }
 
 /** A Scene's lead context: its date, and what the index knows of these packs (`keptKey`s). */
-export async function leadContext(host: Host, facts: SceneFacts, keys: string[]): Promise<LeadContext> {
+async function leadContext(host: Host, facts: SceneFacts, keys: string[]): Promise<LeadContext> {
   const spans = new Map<string, PackSpan>();
   const index = new PackIndex(host);
   for (const key of new Set(keys)) {

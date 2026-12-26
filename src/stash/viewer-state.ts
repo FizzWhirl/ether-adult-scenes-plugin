@@ -53,7 +53,7 @@ export type FavouriteKind = "performer" | "studio" | "tag";
 export type Favourites = Record<FavouriteKind, string[]>;
 
 /** Ratings (1–100) a Viewer gave Performers and Studios, by StashDB id. */
-export type Ratings = Record<"performer" | "studio", Record<string, number>>;
+type Ratings = Record<"performer" | "studio", Record<string, number>>;
 
 /** A StashFlow preset, kept as StashFlow sent it: the plugin only stores and returns it. */
 export interface Preset {
@@ -66,16 +66,16 @@ export interface Preset {
 }
 
 /** At most this many presets per Viewer. */
-export const MAX_PRESETS = 200;
+const MAX_PRESETS = 200;
 /**
  * A preset's stored form is at most this long. The plugin's storage is shared by every Viewer and
  * the Releases (50 MiB), and a full write sheds Release records to make room (`putMakingRoom`),
  * so what one Viewer can keep is bounded: 200 of these are 1.6 MiB. One with forty Tags, forty
  * Performers and forty Studios by id is about 5 KB.
  */
-export const MAX_PRESET_BYTES = 8 * 1024;
+const MAX_PRESET_BYTES = 8 * 1024;
 /** A preset's name is at most this many characters. */
-export const MAX_PRESET_NAME = 100;
+const MAX_PRESET_NAME = 100;
 
 /** A preset that is not stored, with the reason as the Viewer reads it in the app. */
 export class PresetRefused extends Error {}
@@ -104,7 +104,7 @@ export function merged(w: Watched | undefined, e: KindItemState | undefined): Sc
   };
 }
 
-export function stateOf(w: Watched | undefined): SceneState {
+function stateOf(w: Watched | undefined): SceneState {
   return {
     rating100: w?.rating ?? null,
     o_counter: w?.o ?? 0,

@@ -1,12 +1,11 @@
 // What the index keeps of a Scene: every value its Ether item can be filtered, searched or sorted
 // by, apart from any setting. A value that depends on the genders the Performers screens list
 // (`featured`, `ages`, the looks, `debuts`) is kept for each gender, and put together as a list is
-// asked (`fieldsOf`). Read by the functions the item itself is built with (`catalogue/item.ts`), so
+// asked (`match.ts`). Read by the functions the item itself is built with (`catalogue/item.ts`), so
 // the two cannot disagree.
 
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { AGE_FIELDS, ageAt, itemTitle, Looks, plainFields, releasedAt, rowWithoutControls, sceneDate, sceneDuration } from "../catalogue/item.ts";
-import type { KindItemInput } from "../host.ts";
 import type { RowScene } from "../stashdb/client.ts";
 import type { SceneToIndex } from "./scene-index.ts";
 
@@ -30,12 +29,12 @@ export const DEBUTS = "debuts";
  * Two number fields and a text one the index has and an item has not, for What to import, which
  * judges a Performer without a gender too, and one born after the Scene (`keepScene`).
  */
-export const NO_GENDER_AGES = { youngest: "youngestNoGender", oldest: "oldestNoGender" } as const;
+const NO_GENDER_AGES = { youngest: "youngestNoGender", oldest: "oldestNoGender" } as const;
 export const BORN_AFTER = "bornAfter";
 /** Each gender's youngest and oldest age fields, a Performer's without one among them. */
 export const ALL_AGE_FIELDS: Record<string, { youngest: string; oldest: string }> = { ...AGE_FIELDS, [NO_GENDER]: NO_GENDER_AGES };
 
-export interface GenderLooks {
+interface GenderLooks {
   values: Partial<Record<(typeof LOOKS)[number], string[]>>;
   debut: boolean;
 }
@@ -74,8 +73,6 @@ function looksIn(fields: Record<string, unknown>): GenderLooks {
 
 const NOT_OWN: ReadonlySet<string> = new Set([...LOOKS, DEBUTS]);
 const withoutLooks = (fields: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(fields).filter(([key]) => !NOT_OWN.has(key)));
-
-export const idOf = (given: SceneToIndex): string => ("scene" in given ? given.scene.id : given.id);
 
 export function rowOf(given: SceneToIndex): IndexRow {
   if ("level" in given) {
@@ -125,16 +122,6 @@ export function rowOf(given: SceneToIndex): IndexRow {
   };
 }
 
-/** A row with these marks in place of those it had. */
-export function withMarks(row: IndexRow, marks: Record<string, unknown>): IndexRow {
-  const fields = { ...row.fields };
-  for (const key of ITEM_ONLY) {
-    if (marks[key] === undefined) delete fields[key];
-    else fields[key] = marks[key];
-  }
-  return { ...row, fields };
-}
-
 /** The index's own fields (`NO_GENDER_AGES`, `BORN_AFTER`). */
 function agesForImport(scene: RowScene, date: string | null, fields: Record<string, unknown>): void {
   if (!date) return;
@@ -152,15 +139,3 @@ function agesForImport(scene: RowScene, date: string | null, fields: Record<stri
 
 /** Whether a gender's looks show when these genders are listed (`listsPerformer`). */
 export const showsLooks = (gender: string, listed: CatalogueFilters["list"]): boolean => gender === AS_ITS_ITEM || listed.length === 0 || listed.includes(gender);
-
-/** A row's fields as its item has them with these genders listed. */
-export function fieldsOf(row: IndexRow, listed: CatalogueFilters["list"]): NonNullable<KindItemInput["fields"]> {
-  const out = { ...row.fields };
-  const shown = [...row.looks].filter(([gender]) => showsLooks(gender, listed)).map(([, looks]) => looks);
-  for (const key of LOOKS) {
-    const values = [...new Set(shown.flatMap((l) => l.values[key] ?? []))];
-    if (values.length > 0) out[key] = values;
-  }
-  if (row.saysDebuts) out[DEBUTS] = shown.some((l) => l.debut) ? "yes" : "no";
-  return out;
-}

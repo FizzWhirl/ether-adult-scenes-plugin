@@ -15,7 +15,7 @@ import type { Option } from "../catalogue/import-options.ts";
 
 export const SKIP_INDEXERS_SETTING = "skipIndexers";
 /** Ether's limit on `skipIndexers` entries (`MaxSourceIndexerFilters`). */
-export const MAX_SKIPPED = 256;
+const MAX_SKIPPED = 256;
 
 /** The indexers the owner left out, as saved (an array, or one comma-separated string). Throws when they cannot be read: the search is tried again, never sent to one left out. */
 export async function skippedIndexers(host: Host): Promise<string[]> {
@@ -31,7 +31,7 @@ export async function withSkipped<Q extends Record<string, unknown>>(host: Host,
 }
 
 /** One of the owner's enabled indexers as Ether lists them: never a URL or key. */
-export interface ListedIndexer {
+interface ListedIndexer {
   indexerId?: string;
   /** The row's name, else its id, else its URL's host (`Client.Name`, `internal/newznab/client.go`). */
   indexer?: string;

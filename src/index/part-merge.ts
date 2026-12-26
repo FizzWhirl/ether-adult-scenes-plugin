@@ -21,7 +21,7 @@ export interface MergeInput {
 }
 
 /** The new row of each old one, by input; -1 for one left out. */
-export type RowMaps = Int32Array[];
+type RowMaps = Int32Array[];
 
 /** Rows of the new part gathered from several, each list in order. */
 class Gathered {

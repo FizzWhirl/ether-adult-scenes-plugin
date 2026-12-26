@@ -78,7 +78,7 @@ export interface GraphQLRequest {
   variables?: Record<string, unknown> | null;
 }
 
-export interface GraphQLResult {
+interface GraphQLResult {
   data?: unknown;
   errors?: { message: string; extensions?: Record<string, unknown> }[];
 }
@@ -249,7 +249,7 @@ const toSavedFilter = (p: Preset) => ({
  * trending Scenes in their order (`catalogue/trending.ts`). Ids are words, so they never meet a
  * Viewer's numbered ones.
  */
-export const BUILT_IN_PRESETS: readonly Preset[] = [
+const BUILT_IN_PRESETS: readonly Preset[] = [
   {
     id: "available",
     mode: "SCENES",
@@ -488,7 +488,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
     const groups: GroupContext = { host, viewer: options.viewer ?? null, favourites, names, stashdb: options.stashdb !== undefined };
     // StashFlow's search box is read for names; Kodi's add-on searches as before.
     const reading = readingOf(host, ((vars.filter ?? {}) as FindFilter).q ?? "", options.stashdb, !options.kodi);
-    const reader = options.kodi ? null : searchReader(host, options.stashdb, reading.library);
+    const reader = options.kodi ? null : searchReader(host, options.stashdb, reading.reader);
     const finder = sceneFinder(host, {
       id: options.viewer ?? null,
       names,

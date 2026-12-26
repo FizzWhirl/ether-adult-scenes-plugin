@@ -12,7 +12,7 @@ import { ThePornDBError } from "./client.ts";
 export const STASHDB_RETRY_MS = 5 * 60_000;
 
 /** What a step ThePornDB's pace put off answers: when to come back, and that it was refused (`TaskStep.refused`). */
-export type PaceWait = Required<Pick<TaskStep, "continueInMs" | "refused">>;
+type PaceWait = Required<Pick<TaskStep, "continueInMs" | "refused">>;
 
 /**
  * ThePornDB's pace or cooldown, in words, and how long until it may be asked, with what a job's

@@ -154,7 +154,7 @@
   async function readThePornDBKeptByDateDays(host) {
     return thePornDBKeptByDateDays(await readSettings(host));
   }
-  var RECENT_DAYS_SETTING, THEPORNDB_RECENT_DAYS_SETTING, DEFAULT_RECENT_DAYS, MOST_RECENT_DAYS, SETUP_PLACE, recentDaysOf, recentDaysIn, thePornDBRecentDaysIn, lastRead, settingsForViewer, IMPORT_STARTS, NEW_SCENES_START, NO_NEW_DAYS, NO_STASHDB_DAYS, KEEP_UNTOUCHED_SETTING, MOST_KEEP_DAYS, DEFAULT_KEEP_DAYS, stashDbKeptByDateDays, thePornDBKeptByDateDays, recentFrom;
+  var RECENT_DAYS_SETTING, THEPORNDB_RECENT_DAYS_SETTING, DEFAULT_RECENT_DAYS, MOST_RECENT_DAYS, SETUP_PLACE, recentDaysOf, recentDaysIn, thePornDBRecentDaysIn, lastRead, settingsForViewer, IMPORT_STARTS, NEW_SCENES_START, NO_THEPORNDB_DAYS, NO_STASHDB_DAYS, KEEP_UNTOUCHED_SETTING, MOST_KEEP_DAYS, DEFAULT_KEEP_DAYS, stashDbKeptByDateDays, thePornDBKeptByDateDays, recentFrom;
   var init_settings = __esm({
     "src/catalogue/settings.ts"() {
       "use strict";
@@ -176,7 +176,7 @@
       settingsForViewer = (host) => readSettings(host).catch(() => lastRead(host).settings);
       IMPORT_STARTS = "The import from StashDB starts within 15 minutes";
       NEW_SCENES_START = "The import from ThePornDB starts within 15 minutes";
-      NO_NEW_DAYS = "ThePornDB's days to import is 0 in the ThePornDB tab: set it to import ThePornDB's newest Scenes";
+      NO_THEPORNDB_DAYS = "ThePornDB's days to import is 0 in the ThePornDB tab: set it to import ThePornDB's newest Scenes";
       NO_STASHDB_DAYS = "StashDB's days to import is 0, so its newest Scenes are not imported into Ether. Lists show them all the same";
       KEEP_UNTOUCHED_SETTING = "keepUntouchedDays";
       MOST_KEEP_DAYS = 365;
@@ -938,25 +938,6 @@
     }
   });
 
-  // src/qs.ts
-  function encodeComponent(value) {
-    return encodeURIComponent(value);
-  }
-  function httpParts(value) {
-    const match = /^([a-zA-Z][a-zA-Z0-9+.-]*):\/\/([^/?#]*)/.exec(value.trim());
-    if (match === null) return null;
-    const protocol = `${(match[1] ?? "").toLowerCase()}:`;
-    const authority = (match[2] ?? "").replace(/^.*@/, "");
-    const colon = authority.lastIndexOf(":");
-    const hostname = colon >= 0 && !authority.includes("]") ? authority.slice(0, colon) : authority;
-    return { protocol, hostname: hostname.toLowerCase() };
-  }
-  var init_qs = __esm({
-    "src/qs.ts"() {
-      "use strict";
-    }
-  });
-
   // src/lookups/wait.ts
   var LEAST_FETCH_MS, pause;
   var init_wait = __esm({
@@ -1052,7 +1033,7 @@
       throw coolingDown(cooldownMs);
     }
     function call2(path, query = {}, borrow = 0, waiting2 = {}) {
-      const search2 = Object.entries(query).map(([k, v]) => `${encodeComponent(k)}=${encodeComponent(String(v))}`).join("&");
+      const search2 = Object.entries(query).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join("&");
       return ask2({ method: "GET", url: `${THEPORNDB_API}${path}${search2 ? `?${search2}` : ""}` }, borrow, waiting2);
     }
     async function ask2(request, borrow, waiting2 = {}) {
@@ -1131,7 +1112,6 @@
   var init_client2 = __esm({
     "src/theporndb/client.ts"() {
       "use strict";
-      init_qs();
       init_wait();
       THEPORNDB_API = "https://api.theporndb.net";
       THEPORNDB_GRAPHQL = "https://theporndb.net/graphql";
@@ -1483,14 +1463,14 @@
         "import",
         "Choose what to import",
         thePornDBOnly ? asked2 || kept7 || imported : record.buildStarted !== void 0,
-        thePornDBOnly && noDays ? `${NO_NEW_DAYS}, then press Start importing.` : "Optional. Choose what to import in the plugin's settings. Then press Start importing."
+        thePornDBOnly && noDays ? `${NO_THEPORNDB_DAYS}, then press Start importing.` : "Optional. Choose what to import in the plugin's settings. Then press Start importing."
       ),
       thePornDBOnly ? step2(
         3,
         "build",
         "Import the newest Scenes",
         kept7 || imported,
-        noDays ? `${NO_NEW_DAYS}.` : facts.stopped ? `${NEW_SCENES_START}.` : asked2 ? `Importing new ThePornDB Scenes: ${facts.newScenes ?? "starting"} so far.` : PRESS,
+        noDays ? `${NO_THEPORNDB_DAYS}.` : facts.stopped ? `${NEW_SCENES_START}.` : asked2 ? `Importing new ThePornDB Scenes: ${facts.newScenes ?? "starting"} so far.` : PRESS,
         asked2 ? "Done when the first new Scene is kept" : "Not done yet"
       ) : step2(
         3,
@@ -1529,7 +1509,7 @@
         if (facts.newScenes === null) return { fact: "ThePornDB's days to import is 0, so no new Scenes are imported.", next: "" };
         return { fact: facts.newScenesDone ? "ThePornDB's days to import are all imported, not synced yet." : "New Scenes are being imported from ThePornDB, not synced yet.", next: "" };
       }
-      return facts.record.studioImported !== void 0 ? { fact: "Studios are being imported from ThePornDB, not synced yet.", next: "" } : { fact: "Nothing is imported from ThePornDB yet.", next: facts.newScenes === null ? `${NO_NEW_DAYS}.` : `Press Start importing ${SETUP_PLACE}.` };
+      return facts.record.studioImported !== void 0 ? { fact: "Studios are being imported from ThePornDB, not synced yet.", next: "" } : { fact: "Nothing is imported from ThePornDB yet.", next: facts.newScenes === null ? `${NO_THEPORNDB_DAYS}.` : `Press Start importing ${SETUP_PLACE}.` };
     }
     if (!facts.keySaved) return { fact: "Nothing is imported yet.", next: sourceInstruction(sourceKeys(facts)) };
     const { newScenesKept, studioImported } = facts.record;
@@ -8951,7 +8931,6 @@
     "src/catalogue/upcoming.ts"() {
       "use strict";
       init_kv_records();
-      init_storage();
       init_settings();
       UPCOMING_KEY = "catalogue/upcoming";
       SHOW_UPCOMING_SETTING = "showUpcoming";
@@ -10266,6 +10245,22 @@
     }
   });
 
+  // src/http-parts.ts
+  function httpParts(value) {
+    const match = /^([a-zA-Z][a-zA-Z0-9+.-]*):\/\/([^/?#]*)/.exec(value.trim());
+    if (match === null) return null;
+    const protocol = `${(match[1] ?? "").toLowerCase()}:`;
+    const authority = (match[2] ?? "").replace(/^.*@/, "");
+    const colon = authority.lastIndexOf(":");
+    const hostname = colon >= 0 && !authority.includes("]") ? authority.slice(0, colon) : authority;
+    return { protocol, hostname: hostname.toLowerCase() };
+  }
+  var init_http_parts = __esm({
+    "src/http-parts.ts"() {
+      "use strict";
+    }
+  });
+
   // src/playback/away.ts
   async function recentNotes(host, now) {
     const raw = await Promise.resolve(host.kv.get(KEY)).catch(() => null);
@@ -10341,7 +10336,7 @@
   var init_away = __esm({
     "src/playback/away.ts"() {
       "use strict";
-      init_qs();
+      init_http_parts();
       init_instance_memory();
       AWAY_SETTING = "awayMaxResolution";
       AWAY_DEFAULT = 1080;
@@ -11503,7 +11498,7 @@
     if (found2.size < ids.length) await takeOut(sceneIndex(host), ids.filter((id) => !found2.has(id)));
     await mended(host, miss, all.slice(most));
   }
-  var MARKS, marksOf, NOT_HELD, REQUEST_WAITS_MS, indexHeld, isMerged, indexWritten, indexRemoved, indexStashDbScenes, anyMissed;
+  var MARKS, marksOf, NOT_HELD, REQUEST_WAITS_MS, indexHeld, isMerged, indexWritten, indexRemoved, indexStashDbScenes, indexDeleted, anyMissed;
   var init_index_writes = __esm({
     "src/catalogue/index-writes.ts"() {
       "use strict";
@@ -11526,6 +11521,7 @@
       indexWritten = (host, items, from) => orNote(host, items.map((i) => i.id), (index) => putWritten(index, items, from));
       indexRemoved = (host, ids) => orNote(host, ids, (index) => takeOut(index, ids));
       indexStashDbScenes = (host, scenes3) => indexWalked(host, "stashdb", scenes3);
+      indexDeleted = (host, ids) => sceneIndex(host).remove(ids);
       anyMissed = async (host) => (await misses(host)).length > 0;
     }
   });
@@ -12680,7 +12676,7 @@
       init_scene_id();
       init_http_many();
       init_client();
-      init_qs();
+      init_http_parts();
       init_lookups();
       init_client();
       init_fold_name();
@@ -14365,7 +14361,7 @@
       init_lookups();
       init_store();
       init_fold_name();
-      init_qs();
+      init_http_parts();
       init_client2();
       init_stashdb_lists();
       PAIR_AGAIN_MS = 7 * 24 * 60 * 6e4;
@@ -14408,6 +14404,27 @@
       init_studio_pairs();
       KEY_REMOVED_TEXT = "StashDB's key was removed: ThePornDB adds only what Viewers look up until it is back";
       KEY_GONE_KEY = "theporndb/merge/key-gone";
+    }
+  });
+
+  // src/catalogue/source-asked.ts
+  async function keyWhileAsked(host, source) {
+    const [read6, on] = source === "stashdb" ? [readApiKey, stashdbOn] : [readThePornDBKey, thePornDBOn];
+    const key = await read6(host);
+    return key !== null && await on(host) ? key : null;
+  }
+  var sourceAsked, indexHasAllOf, stashDbToAsk;
+  var init_source_asked = __esm({
+    "src/catalogue/source-asked.ts"() {
+      "use strict";
+      init_key();
+      init_index_state2();
+      init_key2();
+      init_index_state();
+      init_integration();
+      sourceAsked = async (host, source) => await keyWhileAsked(host, source) !== null;
+      indexHasAllOf = async (host, source) => source === "stashdb" ? (await readIndexState(host)).stashdb?.caughtUp === true : thePornDBWalked(host);
+      stashDbToAsk = async (host) => !await indexHasAllOf(host, "stashdb") && await sourceAsked(host, "stashdb");
     }
   });
 
@@ -15207,27 +15224,6 @@
     }
   });
 
-  // src/catalogue/source-asked.ts
-  async function keyWhileAsked(host, source) {
-    const [read6, on] = source === "stashdb" ? [readApiKey, stashdbOn] : [readThePornDBKey, thePornDBOn];
-    const key = await read6(host);
-    return key !== null && await on(host) ? key : null;
-  }
-  var sourceAsked, indexHasAllOf, stashDbToAsk;
-  var init_source_asked = __esm({
-    "src/catalogue/source-asked.ts"() {
-      "use strict";
-      init_key();
-      init_index_state2();
-      init_key2();
-      init_index_state();
-      init_integration();
-      sourceAsked = async (host, source) => await keyWhileAsked(host, source) !== null;
-      indexHasAllOf = async (host, source) => source === "stashdb" ? (await readIndexState(host)).stashdb?.caughtUp === true : thePornDBWalked(host);
-      stashDbToAsk = async (host) => !await indexHasAllOf(host, "stashdb") && await sourceAsked(host, "stashdb");
-    }
-  });
-
   // src/hints/providers.ts
   async function providerOn(host, id) {
     const settings = await readSettings(host).catch(() => null);
@@ -15387,13 +15383,12 @@
   function exactNameQuery(name) {
     return name.replace(/\s*\[[^\]]*\]\s*$/, "").trim();
   }
-  var TPB_SETTING, TPB_ADDRESS, HINT_TIMEOUT_MS, CUT_NAME_LENGTH, TAIL_WORDS, HEIGHTS;
+  var TPB_ADDRESS, HINT_TIMEOUT_MS, CUT_NAME_LENGTH, TAIL_WORDS, HEIGHTS;
   var init_tpb = __esm({
     "src/hints/tpb.ts"() {
       "use strict";
       init_providers();
       init_rule_f();
-      TPB_SETTING = PROVIDERS.tpb.setting;
       TPB_ADDRESS = PROVIDERS.tpb.base;
       HINT_TIMEOUT_MS = 2e3;
       CUT_NAME_LENGTH = 60;
@@ -16265,7 +16260,7 @@
       if (afterRound) await afterRound();
     }
   }
-  var USENET_CHECKS_KEPT_PER_MINUTE, USENET_CHECKS_PER_CALL, MAX_CHECK_ROUNDS, RATE_LIMITED_WAIT_MS, USENET_RECHECK_MS, CANDIDATES_KEPT_MS, PLAYBACK_FAILURE_MEMORY_MS, DAILY_WAIT_SEC, NOT_AVAILABLE, CANNOT_CHECK, LEDGER_KEY2, CheckLedger, keptOf, checkKey, keptCheckKey;
+  var USENET_CHECKS_KEPT_PER_MINUTE, USENET_CHECKS_PER_CALL, MAX_CHECK_ROUNDS, RATE_LIMITED_WAIT_MS, USENET_RECHECK_MS, DAILY_WAIT_SEC, NOT_AVAILABLE, CANNOT_CHECK, LEDGER_KEY2, CheckLedger, keptOf, checkKey, keptCheckKey;
   var init_usenet = __esm({
     "src/playback/usenet.ts"() {
       "use strict";
@@ -16283,8 +16278,6 @@
       MAX_CHECK_ROUNDS = 8;
       RATE_LIMITED_WAIT_MS = 2e4;
       USENET_RECHECK_MS = 5 * 60 * 1e3;
-      CANDIDATES_KEPT_MS = 15 * 60 * 1e3;
-      PLAYBACK_FAILURE_MEMORY_MS = CANDIDATES_KEPT_MS + BAD_VERDICT_KEPT_MS;
       DAILY_WAIT_SEC = 5 * 60;
       NOT_AVAILABLE = /not available yet/i;
       CANNOT_CHECK = new RegExp(`permission denied|unknown source query kind|${NOT_AVAILABLE.source}|no sources service|no usenetCheck`, "i");
@@ -17823,7 +17816,7 @@ Answer with the JSON object only.` }
       }
       return read6;
     };
-    const keptTogether = async (read6, settled, byDate) => {
+    const keptTogether = async (read6, byDate) => {
       const fresh2 = read6.flatMap((r) => r.fresh);
       const checkBy = answerBy - fresh2.length * WRITE_MS;
       const kept7 = await keepInRequest(boundedBy(host, checkBy, checks), fresh2, now, checkBy);
@@ -17859,13 +17852,13 @@ Answer with the JSON object only.` }
         const { through } = frontierOn(read7.at(-1).scenes);
         return through !== void 0 && await lacks(through).catch(() => 0) > read7.reduce((n2, r) => n2 + r.likely, 0);
       });
-      return keptTogether(read6, settled, true);
+      return keptTogether(read6, true);
     };
     const bestOn = (most) => async (read6) => read6.length < SEARCH_PAGES && read6.reduce((n2, r) => n2 + r.fresh.length, 0) < most;
     const searched = async (asked2, page, settled, lacks) => {
       const newest = { ...asked2, ...TPDB_QUERY.newestReleased };
       if (dated && (page > 1 || settled.size > 0)) return byDay(newest, page, settled, lacks);
-      if (page > 1) return keptTogether(await pagesFrom(asked2, page, settled, null, bestOn(PAGES_TOGETHER * PER_PAGE)), settled, false);
+      if (page > 1) return keptTogether(await pagesFrom(asked2, page, settled, null, bestOn(PAGES_TOGETHER * PER_PAGE)), false);
       if (dated !== void 0 || settled.size === 0) {
         const byDate = await (ahead ?? lists.scenes(newest, 1, PER_PAGE));
         const days = byDate.scenes.flatMap((s) => s.release_date ?? []);
@@ -17880,7 +17873,7 @@ Answer with the JSON object only.` }
       }
       const got = await pageAt(asked2, 1);
       const first = await readOf(got, settled);
-      return { ...await keptTogether(await pagesFrom(asked2, 1, settled, first, bestOn(FEW_TO_CHECK)), settled, false), dated: false };
+      return { ...await keptTogether(await pagesFrom(asked2, 1, settled, first, bestOn(FEW_TO_CHECK)), false), dated: false };
     };
     return {
       async page(page, settled = /* @__PURE__ */ new Set(), _viewers, lacks) {
@@ -19790,7 +19783,7 @@ Answer with the JSON object only.` }
   var init_studio_word = __esm({
     "src/matching/studio-word.ts"() {
       "use strict";
-      init_qs();
+      init_http_parts();
       init_understand();
       squashFolded = (s) => fold(s).replace(/[^\p{L}\p{N}]/gu, "");
       SUFFIX_SECONDS = /* @__PURE__ */ new Set(["co", "com", "net", "org", "ac", "gov", "edu"]);
@@ -22317,14 +22310,14 @@ Answer with the JSON object only.` }
         throw why;
       }
     };
-    const library = libraryReader(host, given2, ask2);
+    const reader = nameReader(host, given2, ask2);
     const readWords = async () => {
       const typed = trendingWord(q).rest;
       const known2 = /* @__PURE__ */ new Map();
       let unread2 = false;
       const lookup = async (phrases) => {
         if (!names4) return /* @__PURE__ */ new Map();
-        const got = await library.lookup(phrases).catch((why) => {
+        const got = await reader.lookup(phrases).catch((why) => {
           if (!(why instanceof NoCatalogueSource)) unread2 = true;
           return /* @__PURE__ */ new Map();
         });
@@ -22362,7 +22355,7 @@ Answer with the JSON object only.` }
     let read6;
     const wordsAsked = () => read6 ??= readWords().catch(() => null);
     return {
-      library,
+      reader,
       words: {
         async beside() {
           if (read6) return null;
@@ -22896,7 +22889,7 @@ Answer with the JSON object only.` }
   });
 
   // src/stash/directory.ts
-  function searchReader(host, given2, { lookup, has, size } = libraryReader(host, given2)) {
+  function searchReader(host, given2, { lookup, has, size } = nameReader(host, given2)) {
     return async (q) => {
       const learned = await learnedWords(host);
       const used2 = [];
@@ -22920,7 +22913,7 @@ Answer with the JSON object only.` }
   function rereadLearned(host) {
     readerHeld(host).value = void 0;
   }
-  function libraryReader(host, given2, ask2 = phrasesAsked(host, given2)) {
+  function nameReader(host, given2, ask2 = phrasesAsked(host, given2)) {
     const lookup = cachedLookup(ask2, Date.now, sharedPhrases(host), searchMemory(host).phrases);
     let index;
     const scenesOf2 = async (field, value) => {
@@ -24900,11 +24893,9 @@ Answer with the JSON object only.` }
   // src/playback/prewarm-filters.ts
   var prewarm_filters_exports = {};
   __export(prewarm_filters_exports, {
-    FILTERS_NEXT_KEY: () => FILTERS_NEXT_KEY,
     PREWARM_FILTERS_BUDGET_MS: () => PREWARM_FILTERS_BUDGET_MS,
     PREWARM_FILTERS_PER_PAGE: () => PREWARM_FILTERS_PER_PAGE,
-    savedFilterCheck: () => savedFilterCheck,
-    viewersSceneFilters: () => viewersSceneFilters
+    savedFilterCheck: () => savedFilterCheck
   });
   async function viewersSceneFilters(kv) {
     const keys = (await kv.list("presets/")).filter((k) => /^presets\/[0-9]+$/.test(k)).sort();
@@ -25590,10 +25581,10 @@ Answer with the JSON object only.` }
   // src/catalogue/index-task.ts
   init_index_held();
   init_index_writes();
-  init_integration();
   init_item();
   init_kind();
   init_scene_writes();
+  init_source_asked();
   var HELD_PAGE = 1e3;
   var MISSED_A_STEP = 100;
   var REQUEST_GAP_MS2 = 1e3;
@@ -25607,7 +25598,7 @@ Answer with the JSON object only.` }
     const { quotaBytes } = await host.cache.usage({ durable: true });
     return (await sceneIndex(host).status()).bytes < quotaBytes - KEPT_FOR_OTHERS;
   }
-  var walkLeft = async (host, { stashdb }) => stashdb?.cursor !== null && await readApiKey(host) !== null && await stashdbOn(host);
+  var walkLeft = async (host, { stashdb }) => stashdb?.cursor !== null && await sourceAsked(host, "stashdb");
   async function stashDbWalking(host) {
     const state = await readIndexState(host);
     return state.waits === void 0 && await walkLeft(host, state);
@@ -25938,7 +25929,6 @@ Answer with the JSON object only.` }
   init_write_scenes();
   init_index_held();
   init_index_writes();
-  init_scene_index();
   init_index_state();
   init_source_asked();
   init_trending();
@@ -26266,7 +26256,7 @@ Answer with the JSON object only.` }
     const before = JSON.parse(JSON.stringify(run));
     let applied;
     try {
-      if (step2.changes.deletes.length > 0) await sceneIndex(host).remove(step2.changes.deletes);
+      if (step2.changes.deletes.length > 0) await indexDeleted(host, step2.changes.deletes);
       await indexStashDbScenes(host, step2.changes.upserts);
       applied = await apply({ host, run, changes: step2.changes, wanted: wanted3, db, nowMs: Date.parse(now()), upcoming: { showAll: showUpcoming, releaseDue: isSceneWalk } });
     } catch (caught) {
@@ -30078,6 +30068,7 @@ Answer with the JSON object only.` }
   init_scene_orders();
 
   // src/theporndb/index-task.ts
+  init_source_asked();
   init_ether_error();
   init_scene_index();
   init_numbers();
@@ -31496,7 +31487,7 @@ Answer with the JSON object only.` }
   var atRounds = ({ rounds, studios }) => rounds !== void 0 && !studios;
   var stand2 = (host, why, wrong) => changeThePornDBIndex(host, (state) => ({ ...state, waits: { why, wrong } }));
   var standForRoom = (host) => stand2(host, `${NO_ROOM}: the oldest are left out`, false);
-  var asksThePornDB = async (host) => host.kinds !== void 0 && await readThePornDBKey(host) !== null && await thePornDBOn(host);
+  var asksThePornDB = async (host) => host.kinds !== void 0 && await sourceAsked(host, "theporndb");
   async function wanted2(host, now) {
     if (!await asksThePornDB(host)) return null;
     const state = await readThePornDBIndex(host);
@@ -31590,6 +31581,7 @@ Answer with the JSON object only.` }
 
   // src/theporndb/sync.ts
   init_scene_id();
+  init_source_asked();
   init_kv_records();
   init_numbers();
   init_plain_failure();
@@ -31644,13 +31636,8 @@ Answer with the JSON object only.` }
     } catch {
     }
   }
-  async function syncKey(host) {
-    const key = await readThePornDBKey(host);
-    if (!key || !await thePornDBOn(host)) return null;
-    return key;
-  }
   async function thePornDBSyncFailure(host) {
-    if (!await syncKey(host)) return null;
+    if (!await sourceAsked(host, "theporndb")) return null;
     const { lastError, failedAt } = await readThePornDBSync(host);
     return lastError && failedAt !== void 0 ? { lastError, failedAt } : null;
   }
@@ -31845,7 +31832,7 @@ Answer with the JSON object only.` }
     }
   }
   async function syncStep(host, now) {
-    const key = await syncKey(host);
+    const key = await keyWhileAsked(host, "theporndb");
     const state = await readThePornDBSync(host);
     if (!key) return { done: true, progress: "ThePornDB is not synced: no token, or its card is off." };
     if (!state.run && !await syncNeeded(host, state, now)) return { done: true, progress: "ThePornDB is not synced: nothing needs it." };
@@ -31903,7 +31890,7 @@ Answer with the JSON object only.` }
     return { done: true, progress: `Synced ThePornDB: ${count(run.refreshed, "Scene")} kept again.` };
   }
   async function thePornDBSyncWanted(host, now) {
-    if (!await syncKey(host)) return null;
+    if (!await sourceAsked(host, "theporndb")) return null;
     const state = await readThePornDBSync(host);
     if (state.run !== void 0) return FIRST;
     const due = state.lastFinished === void 0 || state.lastFinished + THEPORNDB_SYNC_PERIOD_MS <= now;
@@ -31922,7 +31909,7 @@ Answer with the JSON object only.` }
     },
     step: (host, now) => thePornDBSyncStep(host, now).catch(stopped("Syncing ThePornDB")),
     runNow: async (host, now) => {
-      if (!await syncKey(host)) return false;
+      if (!await sourceAsked(host, "theporndb")) return false;
       const state = await readThePornDBSync(host);
       if (!state.run && !await syncNeeded(host, state, now)) return false;
       if (!state.run) await writeState4(host, { ...state, lastFinished: void 0 });
@@ -32104,7 +32091,7 @@ ${phrase}`);
     if (store.misses.length === 0) return endJobRun(host, LOG_NAME4, NOTHING_NEW, "No searches to learn from.");
     if (!hasModel(host)) return { done: true, progress: failureText("absent") };
     const batch = [...store.misses].sort((a, b) => b.n - a.n || b.at - a.at).slice(0, batchSize);
-    const reader = libraryReader(host, db);
+    const reader = nameReader(host, db);
     const phrases = [...new Set(batch.flatMap((m) => phrasesFor(m.left)))];
     const candidates = fitCandidates(await candidatesFor(host, reader, phrases));
     const { messages, schema } = learnQuestion(batch, candidates);
@@ -32460,7 +32447,7 @@ ${phrase}`);
   init_settings();
   var thePornDBOnlyInstall = async (host) => await readThePornDBKey(host) !== null && await thePornDBAlone(host);
   async function newScenesAction(host, now = Date.now()) {
-    if (await readThePornDBRecentDays(host) === 0) return { toast: { text: NO_NEW_DAYS, kind: "info" } };
+    if (await readThePornDBRecentDays(host) === 0) return { toast: { text: NO_THEPORNDB_DAYS, kind: "info" } };
     await noteSetup(host, "newScenesAsked", now);
     return runTaskAnswer(host, thePornDBWideningTask, now);
   }
@@ -33244,7 +33231,7 @@ ${phrase}`);
       const ledger = new ModelLedger(host.kv);
       if (await ledger.room(start, SEARCH_CALLER).catch(() => 0) < 1) return { asked: false, learned: 0, failure: "rate_limited" };
       const batch = [{ q: ask2.key, left: ask2.words, n: 1, at: start, results }];
-      const reader = libraryReader(host, options.db);
+      const reader = nameReader(host, options.db);
       const candidates = fitCandidates(await candidatesFor(host, reader, phrasesFor(ask2.words)));
       const { messages, schema } = learnQuestion(batch, candidates);
       const reply = await askModel(host, messages, schema, {
@@ -34035,7 +34022,7 @@ ${phrase}`);
       };
       const groups = { host, viewer: options.viewer ?? null, favourites, names: names4, stashdb: options.stashdb !== void 0 };
       const reading = readingOf(host, (vars.filter ?? {}).q ?? "", options.stashdb, !options.kodi);
-      const reader = options.kodi ? null : searchReader(host, options.stashdb, reading.library);
+      const reader = options.kodi ? null : searchReader(host, options.stashdb, reading.reader);
       const finder = sceneFinder(host, {
         id: options.viewer ?? null,
         names: names4,
@@ -34680,11 +34667,11 @@ ${phrase}`);
       thePornDBSyncRow(host, now).catch(() => null),
       indexLine(host, recorded2).catch(() => null)
     ]);
-    const [ofThePornDB, newDays] = thePornDBKeySaved ? await Promise.all([thePornDBRows(host, counts, now).catch(() => []), windowProgress(host, now).catch(() => ({}))]) : [[], {}];
-    const { newScenes } = newDays;
+    const [ofThePornDB, thePornDBImport] = thePornDBKeySaved ? await Promise.all([thePornDBRows(host, counts, now).catch(() => []), windowProgress(host, now).catch(() => ({}))]) : [[], {}];
+    const { newScenes } = thePornDBImport;
     const inEther = await heldInEther(host).catch(() => void 0) ?? counts?.scenes;
     const catalogueState = state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null };
-    const setupFacts = { keySaved, thePornDBKeySaved, record, importing: importingNow(catalogueState), ...newDays, stopped: keySaved ? stashDbStopped(catalogueState) : newScenesStopped(work, record), ...await indexersListed(host, record) };
+    const setupFacts = { keySaved, thePornDBKeySaved, record, importing: importingNow(catalogueState), ...thePornDBImport, stopped: keySaved ? stashDbStopped(catalogueState) : newScenesStopped(work, record), ...await indexersListed(host, record) };
     const progress = setupProgress(setupFacts);
     await noteFinished(host, record, progress, now);
     const setup = progress.steps.map(
@@ -35470,8 +35457,8 @@ ${phrase}`);
       stashdbOn(host).catch(() => true)
     ]);
     const saved = { keySaved: key !== null, thePornDBKeySaved: tpdb !== null };
-    const newDays = !key && tpdb ? await windowProgress(host, now).catch(() => ({})) : {};
-    const setupFacts = { ...saved, record, importing: state ? importingNow(state) : null, ...newDays, stopped: key ? stashDbStopped(state) : newScenesStopped(work, record), ...await indexersListed(host, record) };
+    const thePornDBImport = !key && tpdb ? await windowProgress(host, now).catch(() => ({})) : {};
+    const setupFacts = { ...saved, record, importing: state ? importingNow(state) : null, ...thePornDBImport, stopped: key ? stashDbStopped(state) : newScenesStopped(work, record), ...await indexersListed(host, record) };
     const progress = setupProgress(setupFacts);
     await noteFinished(host, record, progress, now);
     const facts = attentionFacts({ unread: await readUnread(host), ...saved, record, state, thePornDBFailure, usage, scan, work, now, stashDbOn });
@@ -35597,7 +35584,7 @@ ${phrase}`);
     if (await thePornDBOnlyInstall(host)) {
       const [{ newScenes }, record2, work] = await Promise.all([windowProgress(host, Date.now()), readSetup(host.kv), readWorkFacts(host)]);
       const imported = record2.newScenesKept !== void 0 || record2.studioImported !== void 0;
-      if (newScenes === null) return { ok: imported, detail: `${NO_NEW_DAYS}.` };
+      if (newScenes === null) return { ok: imported, detail: `${NO_THEPORNDB_DAYS}.` };
       if (!imported && newScenesStopped(work, record2)) return { ok: false, detail: `${NEW_SCENES_START}.` };
       if (record2.newScenesAsked === void 0 && !imported) return { ok: false, detail: "Press Start importing." };
       return { ok: true, detail: `New ThePornDB Scenes: ${newScenes}.` };

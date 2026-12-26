@@ -36,7 +36,7 @@ interface Range {
   hi: number;
 }
 /** A range as Ether writes one (`ParseIntRange`): `lo..hi` with an end left open, `<n`, `<=n`, `>n`, `>=n`. */
-export function askedRange(value: string): Range | null {
+function askedRange(value: string): Range | null {
   const whole = (s: string) => (/^[+-]?\d+$/.test(s) ? Number(s) : NaN);
   const end = (text: string, sign: "<" | ">", open: number): number => {
     const t = text.trim();
@@ -114,7 +114,7 @@ function anyAtoms(field: string, listed: string[]): Atom[] {
 
 const MANY_IDS = 50;
 
-export function planOf(query: KindBrowseQuery, listed: string[] = []): Plan {
+function planOf(query: KindBrowseQuery, listed: string[] = []): Plan {
   const { query: text, excludeQuery, sort: _s, desc: _d, cursor: _c, limit: _l, total: _t, ...asked } = query;
   const q = etherShape(asked);
   const plan: Plan = { all: [], none: [] };

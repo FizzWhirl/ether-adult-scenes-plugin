@@ -48,7 +48,7 @@ export type PutAsideReason = "incomplete" | "failedToPlay" | "mayHaveFailed" | "
  * How long Ether keeps a bad verdict, a playback failure included, for every plugin and Scene
  * (`UsenetVerdictNegativeTTL`, `internal/resolver/usenet_verdict.go` at b6a22ac22).
  */
-export const BAD_VERDICT_KEPT_MS = 30 * 60 * 1000;
+const BAD_VERDICT_KEPT_MS = 30 * 60 * 1000;
 
 /** At most this many entries are kept a Scene. */
 const MAX_PUT_ASIDE = 20;

@@ -72,7 +72,7 @@ export const TPDB_QUERY = {
 const NAMED_PERFORMERS = 10;
 
 /** Where the numbers are kept (`kvIds`). */
-export const IDS_PREFIX = "theporndb/n/";
+const IDS_PREFIX = "theporndb/n/";
 
 /** Where a site's or Performer's ThePornDB number is kept once looked up (they never change). */
 export interface ThePornDBIds {
@@ -127,7 +127,7 @@ async function writeNumbers(kv: KvService, key: string, numbers: [string, number
  * network's, each shared Performer's, and each Tag's by its plain name (`tags/<plain>`: a Tag's
  * page finds ThePornDB's Tags by name, `ThePornDBLists.tagsNamed`), as `ThePornDBIds` keys.
  */
-export function numbersOf(s: TpdbScene): [string, number][] {
+function numbersOf(s: TpdbScene): [string, number][] {
   const out: [string, number][] = [];
   for (const site of [s.site, s.site?.parent, s.site?.network]) {
     if (site?.uuid && Number.isSafeInteger(site.id)) out.push([`sites/${site.uuid.toLowerCase()}`, site.id]);
@@ -184,7 +184,7 @@ export function memoryIds(): ThePornDBIds {
 const owns = (id: string) => sourceOfId(id) === "theporndb";
 const uuidOf = thePornDBUuidOf;
 /** A page of ThePornDB's Scenes, with the site and Performer numbers they name (`numbersOf`). */
-export interface ThePornDBPage extends ScenePage {
+interface ThePornDBPage extends ScenePage {
   numbers: [string, number][];
 }
 
@@ -250,7 +250,7 @@ function studioOf(site: TpdbSite | null): StashScene["studio"] {
 const STASHDB_PERFORMER = /^https?:\/\/(?:www\.)?stashdb\.org\/performers\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[/?#]|$)/i;
 
 /** What a ThePornDB Performer's record says that can show them to be a StashDB Performer (`StashPerformerRef.identity`). */
-export type PerformerIdentity = NonNullable<StashScene["performers"][number]["performer"]["identity"]>;
+type PerformerIdentity = NonNullable<StashScene["performers"][number]["performer"]["identity"]>;
 
 /**
  * What a ThePornDB Performer's record says that can show them to be a StashDB Performer: an exact
@@ -356,7 +356,7 @@ export interface ThePornDBLists {
   scenes(query: Record<string, string | number>, pageNo: number, perPage: number, list?: ThePornDBList): Promise<ThePornDBPage>;
 }
 
-export function thePornDBLists(tpdb: ThePornDB, ids: ThePornDBIds): ThePornDBLists {
+function thePornDBLists(tpdb: ThePornDB, ids: ThePornDBIds): ThePornDBLists {
   return {
     async numberOf(kind, id) {
       const key = `${kind}/${uuidOf(id)}`;

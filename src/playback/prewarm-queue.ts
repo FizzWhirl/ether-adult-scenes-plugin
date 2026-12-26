@@ -32,7 +32,7 @@ import { allFavourites } from "../stash/viewer-state.ts";
 import type { SavedFilterCheck } from "./prewarm-filters.ts";
 
 /** Only Scenes released this recently are prewarmed: new Scenes are the ones people go looking for. */
-export const PREWARM_RELEASED_WITHIN_MS = 90 * 24 * 60 * 60 * 1000;
+const PREWARM_RELEASED_WITHIN_MS = 90 * 24 * 60 * 60 * 1000;
 /** A release date this far ahead still counts (StashDB dates are days; time zones differ). */
 const RELEASE_DATE_SLACK_MS = 24 * 60 * 60 * 1000;
 /** At most this many Scenes queued by one catalogue run (one hourly sync). */
@@ -50,7 +50,7 @@ export const PREWARM_PER_DAY = 40;
 export const utcDay = (now: number) => new Date(now).toISOString().slice(0, 10);
 
 /** The Owner's switch "Prepare new Scenes ahead" (on unless switched off). */
-export const PREPARE_AHEAD_SETTING = "prepareAhead";
+const PREPARE_AHEAD_SETTING = "prepareAhead";
 
 /**
  * Whether new, trending and Group Scenes are Prepared ahead. Off, none is queued and none queued
@@ -76,7 +76,7 @@ export const QUEUE_KEY = "prewarm/queue";
 export const STATE_KEY = "prewarm/state";
 export const ITEM_PREFIX = "prewarm/items/";
 
-export interface PrewarmQueue {
+interface PrewarmQueue {
   version: 1;
   /** Oldest first. */
   ids: string[];
@@ -116,7 +116,7 @@ export interface PreparedCurrent {
 }
 
 /** A Scene waiting to be tried again. */
-export interface PrewarmRetry {
+interface PrewarmRetry {
   id: string;
   /** When it was first tried (ms): its retries count from here. */
   firstAt: number;
@@ -127,7 +127,7 @@ export interface PrewarmRetry {
 }
 
 /** A queued Scene: its item, and when it was queued (ms). */
-export interface QueuedItem {
+interface QueuedItem {
   queuedAt: number;
   item: KindItemInput;
 }
@@ -171,12 +171,6 @@ export function dueRetries(state: PrewarmState, now: number): PrewarmRetry[] {
   return (state.retries ?? []).filter((r) => r.dueAt <= now).sort((a, b) => a.dueAt - b.dueAt);
 }
 
-/** How many Scenes wait to be prewarmed, and how many wait for a retry (for the owner's Test message). */
-export async function waitingCount(kv: KvService): Promise<{ waiting: number; retries: number }> {
-  const state = await readPrewarmState(kv);
-  return { waiting: waiting(await readQueue(kv), state).length, retries: state.retries?.length ?? 0 };
-}
-
 /** Whether a Scene released at `released` (Unix seconds) counts as new at `now` (ms). */
 export function releasedLately(released: number | undefined, now: number): boolean {
   if (released === undefined) return false;
@@ -199,7 +193,7 @@ export interface WrittenScene {
 }
 
 /** At most this many of one Group page's Scenes are queued at once. */
-export const PREWARM_PER_GROUP_PAGE = 10;
+const PREWARM_PER_GROUP_PAGE = 10;
 
 /**
  * Queue Scenes a Group shows (2026-11-23): StashFlow listed them, so someone is likely to press
