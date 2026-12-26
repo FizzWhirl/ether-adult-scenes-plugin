@@ -50,13 +50,15 @@ import { PageNotFoundYet } from "./list-places.ts";
 import { bothOf } from "./query-both.ts";
 import { askOfRows, rowsAsked, type RowsAsked } from "./rows-listed.ts";
 import { heldScenes, type Item } from "./scene-browse.ts";
-import { trendingWord, type FindFilter, type ScenePlan } from "./scenes.ts";
+import { trendingWord, type FindFilter, type ScenePlan, pageAsked } from "./scenes.ts";
 import { isoDate } from "./stash-scene.ts";
 import { isTitleOf, mayBeTitle, MAX_TITLE_FIRST, type AnsweredBy } from "./title-search.ts";
 
 /** The most Scenes one page may hold; Stash's `per_page: -1` ("all") is capped here too. */
 const MAX_PER_PAGE = 1000;
 const PREFIX = "stash/index-list/";
+/** Raise it with any change to how a list is ordered: a scroll begun before, whose places are of the order it had, is then not gone on with. */
+const ORDERED = 1;
 /** When each list was last begun: the longest ago go first. */
 const LISTS = "stash/index-lists";
 const MOST_LISTS = 64;
@@ -181,7 +183,7 @@ function randomSeed(sort: string | null | undefined, page: { page: number; perPa
   if (!sort || !/^random(_\d+)?$/.test(sort)) return null;
   const m = /^random_(\d+)$/.exec(sort);
   if (m) return Number(m[1]) % 2 ** 32;
-  return page.page <= 1 && page.perPage === 1 ? Math.floor(Math.random() * 2 ** 32) : Math.floor(now / 3_600_000);
+  return page.page === 1 && page.perPage === 1 ? Math.floor(Math.random() * 2 ** 32) : Math.floor(now / 3_600_000);
 }
 
 /** The count an app is shown while a source still has Scenes for the list: what it seems to find when that is known, and one more than shown at least, as an app that pages by the count would stop. A page that is not full ends the list there. */
@@ -192,9 +194,7 @@ function countWhileAdding(count: number, shown: number, found: number, page: num
 /** A page of the list from the Scene index. */
 export async function indexedPage(list: IndexedList): Promise<IndexedPage> {
   const { host, filter } = list;
-  const page = Math.max(1, filter.page ?? 1);
-  const perPage = filter.per_page || 25;
-  const size = perPage < 0 ? MAX_PER_PAGE : Math.min(MAX_PER_PAGE, perPage);
+  const { page, perPage: size } = pageAsked(filter, MAX_PER_PAGE);
   const key = keyOf(list);
   const opening = page === 1 ? openingKey(list) : key;
   const scrolls = size === 1 && page === 1 ? [] : await scrollsOf(host, opening);
@@ -392,7 +392,7 @@ async function withoutShown(reading: Reading, question: Question, shown: string[
 
 const keyOf = ({ viewer, filter, criteria }: IndexedList): string => {
   const { page: _page, ...unpaged } = filter;
-  return `${PREFIX}${sha256Hex(JSON.stringify([viewer, unpaged, criteria])).slice(0, 32)}`;
+  return `${PREFIX}${sha256Hex(JSON.stringify([ORDERED, viewer, unpaged, criteria])).slice(0, 32)}`;
 };
 
 /** Where a first page not found yet is kept: StashFlow asks for a random list again under another seed. */
@@ -628,7 +628,7 @@ async function questionOf(list: IndexedList, reading: Reading, size: number, { t
   const listed: RowsAsked = heldAlone ? { ...asks, heldOnly: ["stashdb", "theporndb"] } : asks;
   const rowsOfAll = askOfRows(listed);
   const { any, ...whose } = listed;
-  const seed = randomSeed(filter.sort, { page: filter.page ?? 1, perPage: filter.per_page ?? 25 });
+  const seed = randomSeed(filter.sort, pageAsked(filter, MAX_PER_PAGE));
   const asked = (query: KindBrowseQuery, rows = any) => reading.part(query, rows, whose, size, seed ?? undefined);
   const question = (parts: Part[], answeredBy: AnsweredBy, asTyped = false): Question => ({ parts, ...whose, ...(asTyped ? { asTyped } : {}), answeredBy, count: countOf(parts) });
 

@@ -18,6 +18,7 @@
 // which the GraphQL answer passes on. Measured (`scripts/measure-storage.ts`): about 130 bytes
 // per watched Scene, 39 per favourite, 42 per rating, about 420 per preset.
 
+import type { NameKind } from "../catalogue/kind.ts";
 import type { Host, KindItemState, KvService } from "../host.ts";
 import { utf8Length } from "../catalogue/item.ts";
 import { KIND } from "../catalogue/kind.ts";
@@ -48,9 +49,8 @@ export interface Watched {
 /** A record's numbers: what lists sort and filter by. */
 export type WatchedNumber = Exclude<keyof Watched, "mergedFrom">;
 
-export type FavouriteKind = "performer" | "studio" | "tag";
 
-export type Favourites = Record<FavouriteKind, string[]>;
+export type Favourites = Record<NameKind, string[]>;
 
 /** Ratings (1–100) a Viewer gave Performers and Studios, by StashDB id. */
 type Ratings = Record<"performer" | "studio", Record<string, number>>;
@@ -278,7 +278,7 @@ export class ViewerState {
   }
 
   /** Star or unstar one item: a parent Studio alone, never its sub-studios with it (#151). A paired ThePornDB Performer is their StashDB one. */
-  async setFavourite(kind: FavouriteKind, given: string, on: boolean): Promise<void> {
+  async setFavourite(kind: NameKind, given: string, on: boolean): Promise<void> {
     const id = kind === "performer" ? await this.meant(given) : given;
     const p = await this.personal(true);
     const list = new Set(p.favourites[kind]);

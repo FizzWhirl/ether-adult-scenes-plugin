@@ -15,7 +15,7 @@ import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import type { Host } from "../host.ts";
 import { askTogether } from "../http-many.ts";
 import { instanceMemory } from "../instance-memory.ts";
-import { fnv1a } from "../local/store.ts";
+import { fnv1a } from "../fnv.ts";
 import type { StashDB, StashScene, StashTag } from "../stashdb/client.ts";
 import { isQuotaError, readJSON } from "../storage.ts";
 import { plain } from "../matching/fold-name.ts";

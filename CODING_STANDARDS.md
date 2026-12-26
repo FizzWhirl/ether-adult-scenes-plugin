@@ -45,7 +45,7 @@ Read at review. Judgement calls only: anything mechanical is a check in `npm run
   written on its word. Ether finds a stored 0 with any range that holds 0 (`ExcludesZero`,
   `internal/libraryfilter/plugin_facets.go`; on live `0..0` listed the Scenes with no Tag). So
   what goes into the double is what Ether's source and a live check both say.
-- **A change to how a list is ordered changes the key its scrolls are kept under** (`src/stash/index-list.ts`).
+- **A change to how a list is ordered raises `ORDERED`** (`src/stash/index-list.ts`), which is in the key its scrolls are kept under.
   A scroll kept under an unchanged key is taken up again: after the shortest-first fix of 2026-11-29,
   pages 49 to 60 still opened at the old place.
 - **What an instance keeps in memory is an `instanceMemory` slot** (`src/instance-memory.ts`),

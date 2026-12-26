@@ -12,7 +12,7 @@ import { TRENDING_KEY } from "../src/catalogue/trending.ts";
 import { PREPARED_KEY } from "../src/playback/prepared.ts";
 import { indexItems } from "../src/testing/work.ts";
 import { answer } from "../src/stash/graphql.ts";
-import { etherShape } from "../src/stash/browse-match.ts";
+import { etherShape } from "../src/browse/browse-match.ts";
 import { sceneQuery } from "../src/stash/scenes.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";

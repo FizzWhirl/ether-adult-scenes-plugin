@@ -22,7 +22,7 @@
 import type { Host } from "../host.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
-import { fnvBucket } from "../local/store.ts";
+import { fnvBucket } from "../fnv.ts";
 
 const DAY_MS = 86_400_000;
 /** Records one key holds at most. */

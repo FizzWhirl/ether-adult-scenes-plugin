@@ -5,6 +5,7 @@
 // (`local-<md5>`, `catalogue/scene-id.ts`), which has no `stash_ids`. Stash's GraphQL `ID` is a
 // string; whether StashFlow ever needs it to be numeric is checked against the app itself.
 
+import type { NameKind } from "../catalogue/kind.ts";
 import { AGE_FIELDS, BREAST_TYPES, EVERY_AGE, MAX_AGE, MIN_AGE, readable } from "../catalogue/item.ts";
 import { COUNTRIES, countryName } from "../catalogue/countries.ts";
 import type { AgesAsked, BrowseFacetAlt, KindBrowseQuery } from "../host.ts";
@@ -24,6 +25,12 @@ export interface FindFilter {
   per_page?: number | null;
   sort?: string | null;
   direction?: "ASC" | "DESC" | null;
+}
+
+/** The page a filter asks for and its size: 25 when it says none, never over `most`, and `all` for Stash's `per_page: -1` ("all"). */
+export function pageAsked(filter: FindFilter, most: number, all = most): { page: number; perPage: number } {
+  const asked = filter.per_page || 25;
+  return { page: Math.max(1, filter.page ?? 1), perPage: asked < 0 ? all : Math.min(most, asked) };
 }
 
 /**
@@ -56,7 +63,7 @@ function sortOf(sort: string | null | undefined, direction: "asc" | "desc"): str
 }
 
 /** Names for StashDB ids, so a Stash filter by id becomes an Ether facet by name. */
-export type NameLookup = (kind: "performer" | "studio" | "tag", ids: string[]) => Promise<string[]>;
+export type NameLookup = (kind: NameKind, ids: string[]) => Promise<string[]>;
 
 /** What a Scene query needs besides the filter itself. */
 export interface SceneContext {

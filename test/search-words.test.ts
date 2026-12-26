@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
-import { textMatches } from "../src/stash/browse-match.ts";
+import { textMatches } from "../src/browse/browse-match.ts";
 import { readingOf } from "../src/stash/search-words.ts";
 import { tagFamily, understand } from "../src/stash/understand.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";

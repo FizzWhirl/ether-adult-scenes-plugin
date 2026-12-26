@@ -15,7 +15,8 @@
 
 import type { KvService } from "../host.ts";
 import type { Named } from "./auto-fill.ts";
-import { fnvBucket, parse } from "./store.ts";
+import { parse } from "./store.ts";
+import { fnvBucket } from "../fnv.ts";
 
 /**
  * A detail filled for the owner, and so marked Guessed: by auto fill (title, date, Studio,

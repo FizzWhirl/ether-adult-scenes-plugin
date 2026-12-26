@@ -19,7 +19,7 @@
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { KvService } from "../host.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
-import { fnvBucket } from "../local/store.ts";
+import { fnvBucket } from "../fnv.ts";
 import type { StashPerformerRef } from "../stashdb/client.ts";
 
 export interface PerformerPair {

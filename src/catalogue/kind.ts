@@ -5,6 +5,9 @@ import type { Host, KindsService } from "../host.ts";
 
 export const KIND = "scene";
 
+/** What a Scene has by name, each with an id and a page of its own in StashFlow. */
+export type NameKind = "studio" | "performer" | "tag";
+
 /** Ether's kinds service, which the manifest's `scene` kind brings: missing, it fails loudly (`host.ts`). */
 export function kindsOf(host: Pick<Host, "kinds">): KindsService {
   if (!host.kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");

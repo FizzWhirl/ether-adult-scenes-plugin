@@ -1,7 +1,7 @@
 // One model of Ether's browse on an item (#159).
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { etherShape, matcher, queryMatches } from "../src/stash/browse-match.ts";
+import { etherShape, matcher, queryMatches } from "../src/browse/browse-match.ts";
 
 const item = { title: "Red Door", year: 2024, fields: { tags: ["Kissing", "Outdoors"], studio: { name: "North" }, length: "300" } };
 

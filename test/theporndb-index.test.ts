@@ -7,7 +7,7 @@ import { describe, it, mock } from "node:test";
 
 import { markedHeld } from "../src/catalogue/index-held.ts";
 import { INDEX_STATE_KEY } from "../src/catalogue/index-state.ts";
-import { KEPT_FOR_OTHERS } from "../src/catalogue/index-task.ts";
+import { KEPT_FOR_OTHERS } from "../src/catalogue/index-keeping.ts";
 import { upsertScenes } from "../src/catalogue/scene-writes.ts";
 import { sceneIndex } from "../src/index/scene-index.ts";
 import { statusPage } from "../src/status/page.ts";

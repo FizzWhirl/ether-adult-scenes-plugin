@@ -17,6 +17,8 @@
 // What StashDB does not have is answered empty: ratings, Tag images, Performer Tags, galleries
 // and groups.
 
+import type { NameKind } from "../catalogue/kind.ts";
+import { fnv1a } from "../fnv.ts";
 import { stashDbToAsk } from "../catalogue/source-asked.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { askStashDb } from "../stashdb/lookups.ts";
@@ -39,13 +41,12 @@ import { type DirectoryQuery, type StashDB, type StashPerformer, type StashStudi
 import { asksNothing, idsOf, isSet, passes, UnsupportedFilter, withModifier, type DateCriterion, type IntCriterion, type StringCriterion } from "./criteria.ts";
 import { logoState } from "./images.ts";
 import { keptNames, namesOf, noteStudioNames, remember } from "./known-names.ts";
-import { type FindFilter, type NameLookup } from "./scenes.ts";
+import { type FindFilter, type NameLookup, pageAsked } from "./scenes.ts";
 import { imageLink, logoLink } from "./stash-scene.ts";
 import { cachedHas, cachedLookup, trimAnswer, understand, type HasMemory, type HasScene, type PhraseMemory, type CountScenes, type Phrase, type PhraseAnswer, type PhraseLookup, type SharedPhrases, type Understood } from "./understand.ts";
 import { noteLearnedUse, readLearned } from "../words/learned.ts";
 import { instanceMemory } from "../instance-memory.ts";
 
-type Kind = "performer" | "studio" | "tag";
 
 /**
  * StashDB's answer to a search's phrases must come quickly or not at all: past this the search is
@@ -160,11 +161,7 @@ interface PhraseBucket {
 
 const phrasesId = (phrases: Phrase[]) => phrases.map((p) => p.key).join("|");
 
-function bucketOf(id: string): string {
-  let h = 2166136261;
-  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
-  return PHRASE_PREFIX + ((h >>> 0) % PHRASE_BUCKETS);
-}
+const bucketOf = (id: string): string => PHRASE_PREFIX + (fnv1a(id) % PHRASE_BUCKETS);
 
 async function readBucket(host: Host, key: string): Promise<PhraseBucket> {
   try {
@@ -266,12 +263,12 @@ function countTests(criteria: Record<string, unknown>): { none: boolean; keep: (
 type Counted = { id: string; name: string };
 
 /** A page's rows with their Scene counts. They were picked by their number already, so one that has changed since stays, or its page would be short. */
-async function counted<T extends Counted>(indexed: IndexCounts, kind: Kind, list: T[]): Promise<[T, number][]> {
+async function counted<T extends Counted>(indexed: IndexCounts, kind: NameKind, list: T[]): Promise<[T, number][]> {
   const n = await indexed.of(kind, list);
   return list.map((x, i) => [x, n[i]!]);
 }
 
-const sceneCount = async (indexed: IndexCounts, kind: Kind, row: Counted): Promise<number> => (await indexed.of(kind, [row]))[0]!;
+const sceneCount = async (indexed: IndexCounts, kind: NameKind, row: Counted): Promise<number> => (await indexed.of(kind, [row]))[0]!;
 
 /** The rows whose exact numbers one answer asks the Scene index for at once: about 0.9 s of its time. */
 const MOST_COUNTED = 100;
@@ -282,7 +279,7 @@ const MOST_COUNTED = 100;
  * take those of the order Background work keeps (`scene-orders.ts`): then not `exact`, and the rows shown are counted
  * apart. While there is no order, exact.
  */
-function numbersToPick(host: Host, kind: Kind, indexed: IndexCounts, many = false) {
+function numbersToPick(host: Host, kind: NameKind, indexed: IndexCounts, many = false) {
   let kept: Promise<ReadonlyMap<string, number> | null> | undefined;
   return async (list: Counted[]): Promise<{ n: number[]; exact: boolean }> => {
     const numbers = many || list.length > MOST_COUNTED ? await (kept ??= sceneOrder(host, kind, false, false).then((order) => order?.numbers() ?? null)) : null;
@@ -502,7 +499,7 @@ export const MAX_DIRECTORY_PAGE = 200;
  * a Studio's or Tag's Scene count are answered before this (`rows`). Career length is refused as
  * Stash refuses it: no sort of Stash's (`performerSortOptions`, pkg/sqlite/performer.go, v0.32.1).
  */
-function sortOf(kind: Kind, filter: FindFilter): { sort: string; direction: "ASC" | "DESC" } {
+function sortOf(kind: NameKind, filter: FindFilter): { sort: string; direction: "ASC" | "DESC" } {
   const direction = filter.direction === "DESC" ? "DESC" : "ASC";
   const common: Record<string, string> = { name: "NAME", created_at: "CREATED_AT", updated_at: "UPDATED_AT" };
   const performer: Record<string, string> = {
@@ -523,7 +520,7 @@ function sortOf(kind: Kind, filter: FindFilter): { sort: string; direction: "ASC
  * the filter asks about the same thing itself. Career start puts them first too, but StashDB
  * ignores a career start criterion, so they cannot be left out.
  */
-function knownForSort(kind: Kind, filter: FindFilter, criteria: Record<string, unknown>): Record<string, unknown> {
+function knownForSort(kind: NameKind, filter: FindFilter, criteria: Record<string, unknown>): Record<string, unknown> {
   if (kind !== "performer") return {};
   if (filter.sort === "birthdate" && !isSet(criteria.birthdate) && !isSet(criteria.age) && !isSet(criteria.birth_year)) return { birthdate: { value: "1900-01-01", modifier: "GREATER_THAN" } };
   return {};
@@ -567,7 +564,7 @@ const DIRECTORY_LABELS: Record<string, string> = {
  * Viewer's own data (favourites, rating) are left to the caller; any other StashDB cannot ask
  * throws `UnsupportedFilter`.
  */
-function directoryCriteria(kind: Kind, criteria: Record<string, unknown>): Record<string, unknown> {
+function directoryCriteria(kind: NameKind, criteria: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, raw] of Object.entries(criteria)) {
     if (!isSet(raw) || raw === false || asksNothing(raw)) continue;
@@ -665,11 +662,11 @@ function directoryCriteria(kind: Kind, criteria: Record<string, unknown>): Recor
 }
 
 /** A Stash list query as StashDB's `PerformerQueryInput`, `StudioQueryInput` or `TagQueryInput`. */
-function directoryQuery(kind: Kind, filter: FindFilter, criteria: Record<string, unknown> = {}): DirectoryQuery {
-  const perPage = filter.per_page ?? 25;
+function directoryQuery(kind: NameKind, filter: FindFilter, criteria: Record<string, unknown> = {}): DirectoryQuery {
+  const { page, perPage } = pageAsked(filter, MAX_DIRECTORY_PAGE);
   const input: DirectoryQuery = {
-    page: Math.max(1, filter.page ?? 1),
-    per_page: Math.max(1, Math.min(MAX_DIRECTORY_PAGE, perPage < 0 ? MAX_DIRECTORY_PAGE : perPage || 25)),
+    page,
+    per_page: perPage,
     ...sortOf(kind, filter),
   };
   const q = filter.q?.trim();
@@ -741,7 +738,7 @@ function namedBatches<T>(names: string[], size: number, read: (names: string[]) 
 }
 
 /** A page of StashDB's list less the rows `fill` leaves out, filled to its end (`list-places.ts`). */
-function filledPage<T>(host: Host, kind: Kind, query: DirectoryQuery, page: (input: DirectoryQuery) => Promise<{ count: number; list: T[] }>, fill: Fill<T>): Promise<ListPage<T>> {
+function filledPage<T>(host: Host, kind: NameKind, query: DirectoryQuery, page: (input: DirectoryQuery) => Promise<{ count: number; list: T[] }>, fill: Fill<T>): Promise<ListPage<T>> {
   const { page: n, per_page, ...asked } = query;
   return rowsFrom(host, JSON.stringify(["filled", kind, asked, fill.keyParts]), stashDbBatches(query, page, fill.batch, fill), (n - 1) * per_page, per_page);
 }
@@ -760,7 +757,7 @@ function filledPage<T>(host: Host, kind: Kind, query: DirectoryQuery, page: (inp
  */
 async function ownPage<T extends { id: string; name: string; aliases?: string[] }>(
   host: Host,
-  kind: Kind,
+  kind: NameKind,
   ids: string[],
   filter: FindFilter,
   read: (id: string) => Promise<T | null>,
@@ -797,7 +794,7 @@ const RANDOM_BATCH = 25;
  */
 async function randomPage<T>(
   host: Host,
-  kind: Kind,
+  kind: NameKind,
   filter: FindFilter,
   criteria: Record<string, unknown>,
   page: (input: DirectoryQuery) => Promise<{ count: number; list: T[] }>,
@@ -840,7 +837,7 @@ async function ratedFirst<T extends { id: string; name: string; aliases?: string
   ratings: Record<string, number>,
   read: (id: string) => Promise<T | null>,
   page: (input: DirectoryQuery) => Promise<{ count: number; list: T[] }>,
-  kind: Kind,
+  kind: NameKind,
   asked: Record<string, unknown>,
   keep?: (row: T) => boolean,
   fill?: Fill<T>,
@@ -901,7 +898,7 @@ const ASKED_ORDER_MS = 10 * 60_000;
  */
 async function byIndex<T extends SortableRow>(
   host: Host,
-  kind: Kind,
+  kind: NameKind,
   filter: FindFilter,
   criteria: Record<string, unknown>,
   page: (input: DirectoryQuery) => Promise<{ count: number; list: T[] }>,
@@ -979,7 +976,7 @@ function notAValue<T>(page: (input: DirectoryQuery) => Promise<T>): (input: Dire
  */
 async function rows<T extends SortableRow>(
   host: Host,
-  kind: Kind,
+  kind: NameKind,
   filter: FindFilter,
   criteria: Record<string, unknown>,
   mine: Mine,
@@ -1046,7 +1043,7 @@ type SortableRow = { id: string; name: string; aliases?: string[]; created?: str
  * Rows without the value go last either way, as Stash lists them; ties by name. Your rating
  * sorts your rated rows, the rest after them.
  */
-async function sortRows<T extends SortableRow>(host: Host, kind: Kind, list: T[], filter: FindFilter, mine: Mine): Promise<T[]> {
+async function sortRows<T extends SortableRow>(host: Host, kind: NameKind, list: T[], filter: FindFilter, mine: Mine): Promise<T[]> {
   const key = filter.sort ?? "";
   const sign = filter.direction === "DESC" ? -1 : 1;
   const scenes = key === "scenes_count" ? (await numbersToPick(host, kind, mine.indexed)(list)).n : [];
@@ -1214,7 +1211,7 @@ export async function findPerformers(host: Host, db: StashDB, filter: FindFilter
   if (tests.none) return { __typename: "FindPerformersResultType", count: 0, performers: [] };
   const walking = await stashDbToAsk(host);
   const own = favouritesOnly(criteria) || isSet(criteria.rating100);
-  const perPage = Math.max(1, Math.min(MAX_DIRECTORY_PAGE, (filter.per_page ?? 25) < 0 ? MAX_DIRECTORY_PAGE : filter.per_page || 25));
+  const { perPage } = pageAsked(filter, MAX_DIRECTORY_PAGE);
   const multiGender = limited && shown.length > 1;
   const { indexed } = mine;
   const hasCountTest = isSet(criteria.scene_count);
@@ -1327,7 +1324,7 @@ export async function findTags(host: Host, db: StashDB, filter: FindFilter, crit
 }
 
 /** One of the Viewer's own rows: read from StashDB, or ThePornDB's by the name kept for it (`make`). */
-async function ownRow<T>(host: Host, kind: Kind, id: string, read: (id: string) => Promise<T | null>, make: (id: string, name: string) => T): Promise<T | null> {
+async function ownRow<T>(host: Host, kind: NameKind, id: string, read: (id: string) => Promise<T | null>, make: (id: string, name: string) => T): Promise<T | null> {
   if (sourceOfId(id) !== "theporndb") return read(id);
   const name = (await thePornDBNames(host, kind, [id])).get(id);
   return name ? make(id, name) : null;
@@ -1377,7 +1374,7 @@ const ROW_OF_NAME = {
 };
 
 /** One of StashDB's while StashDB cannot be asked: by its kept name, over the Scenes there are; null when none is kept. */
-export async function keptRow<K extends Kind>(host: Host, kind: K, id: string, mine: Mine): Promise<Awaited<ReturnType<(typeof ROW_OF_NAME)[K]>> | null> {
+export async function keptRow<K extends NameKind>(host: Host, kind: K, id: string, mine: Mine): Promise<Awaited<ReturnType<(typeof ROW_OF_NAME)[K]>> | null> {
   const name = (await keptNames(host, kind, [id])).get(id);
   return name ? ((await ROW_OF_NAME[kind](id, name, mine)) as Awaited<ReturnType<(typeof ROW_OF_NAME)[K]>>) : null;
 }

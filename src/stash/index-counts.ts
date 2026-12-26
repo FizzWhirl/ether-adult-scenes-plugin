@@ -7,16 +7,14 @@
 // - **The Scenes listed** are a list's (`rowsAsked`): What to import, Local files, the Scenes the
 //   Viewer touched, dates after today; and none hidden. A Rule is not applied, as to no count here.
 
+import { twinContext } from "./scene-context.ts";
+import type { NameKind } from "../catalogue/kind.ts";
 import type { BrowseFacetAlt, Host, KindBrowseQuery, KvService } from "../host.ts";
 import { inGroups } from "../http-many.ts";
 import { sceneIndex, type IndexAsk, type IndexView } from "../index/scene-index.ts";
-import { performerTwins } from "../theporndb/performer-pair-store.ts";
-import { studioTwins } from "../theporndb/stashdb-lists.ts";
 import { askOfRows, rowsAsked } from "./rows-listed.ts";
 import { sceneQuery, type NameLookup } from "./scenes.ts";
-import { otherNamesOf } from "./tag-ids.ts";
 
-export type Kind = "performer" | "studio" | "tag";
 /** A Studio, Performer or Tag to count: a Tag no source has an id for has its name as one. */
 interface CountedRow {
   id: string;
@@ -28,14 +26,14 @@ export interface IndexCounts {
   /** What its counts ask of every Scene. */
   ask: IndexAsk;
   /** The Scenes of each row, in order. */
-  of(kind: Kind, rows: CountedRow[]): Promise<number[]>;
+  of(kind: NameKind, rows: CountedRow[]): Promise<number[]>;
   /** The Scenes of each group of values, any of them. */
   any(groups: BrowseFacetAlt[][]): Promise<number[]>;
 }
 
 /** Groups one question of the index holds: about 1.5 s of its time (docs/scene-index/spec.md, "The index as built"). A page is one question. */
 const GROUPS_AT_ONCE = 200;
-const CRITERION: Record<Kind, string> = { performer: "performers", studio: "studios", tag: "tags" };
+const CRITERION: Record<NameKind, string> = { performer: "performers", studio: "studios", tag: "tags" };
 
 /** The counts for a Viewer who touched these Scenes. `names`: of the ids beside the rows' own. `mark`: of that state of the index, while it is kept. */
 export async function indexCounts(host: Host, names: NameLookup, touched: () => Promise<string[]> = async () => [], mark?: string): Promise<IndexCounts> {
@@ -69,12 +67,10 @@ export async function indexCounts(host: Host, names: NameLookup, touched: () => 
 }
 
 /** What the page of a row asks, as one any-of. */
-async function groupOf(host: Host, kv: Pick<KvService, "get">, kind: Kind, { id }: CountedRow, names: NameLookup): Promise<BrowseFacetAlt[]> {
+async function groupOf(host: Host, kv: Pick<KvService, "get">, kind: NameKind, { id }: CountedRow, names: NameLookup): Promise<BrowseFacetAlt[]> {
   const { query } = await sceneQuery({}, { [CRITERION[kind]]: { value: [id], modifier: "INCLUDES" } }, {
     names,
-    performerTwins: (ids) => performerTwins(kv, ids),
-    studioTwins: (ids) => studioTwins(kv, ids),
-    otherTagNames: (tag) => otherNamesOf(host, tag),
+    ...twinContext(host, kv),
     // Asked as a network whether or not it is one: no Scene is then missed, nor counted twice.
     isNetwork: async () => true,
   });

@@ -54,6 +54,7 @@
 // call on any instance; at most `MAX_ASKS`, a fetched ask forgotten after a week, and past the cap
 // the oldest done ask first (`openAsks`).
 
+import type { NameKind } from "../catalogue/kind.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
 import { filterKey, filtersIn } from "../catalogue/filters.ts";
 import { readSettings } from "../catalogue/settings.ts";
@@ -83,7 +84,7 @@ const DRY_PAGES = 3;
 /** The longest search kept as asked. */
 const MAX_TERM = 200;
 
-export type Ask = { kind: "search"; term: string; within?: SearchWithin } | { kind: ListKind; id: string };
+export type Ask = { kind: "search"; term: string; within?: SearchWithin } | { kind: NameKind; id: string };
 
 /** What of a filtered search's filter its source's Scenes are looked up by too (`LookupAdapter.within`): with this Tag, or longer than this (seconds). */
 export interface SearchWithin {
@@ -120,7 +121,6 @@ export function askStepEnd(source: string, record: AskRecord, left: number, cont
   return { done: false, progress: `${said}; ${count(left, "lookup")} left.`, ...(continueInMs !== undefined ? { continueInMs } : {}) };
 }
 /** A list of one Studio's, Performer's or Tag's Scenes. */
-type ListKind = "studio" | "performer" | "tag";
 
 export interface AskRecord {
   v: 1;
@@ -129,7 +129,7 @@ export interface AskRecord {
   /** What the Owner chose to import then (`choiceNow`). */
   choice?: string;
   /** Background work: it is asked beside this list of another source's, and whether the source has more for it is still to be judged. */
-  beside?: { kind: ListKind; id: string };
+  beside?: { kind: NameKind; id: string };
   /** Background work: the pages of the list under way still to fetch, in order; absent until its first page said how many there are. */
   pages?: number[];
   /** Background work: the source's lists still to fetch it from, the one under way first (the adapter's); absent until its first step. */
@@ -323,9 +323,9 @@ export interface LookupAdapter {
    * The list of another source's one Studio, Performer or Tag, alone on a page: this source's ask
    * to fetch beside it, or null. What it keeps shows among the other's Scenes, counted as held.
    */
-  besideList?(host: Host, list: { kind: ListKind; id: string }, answerBy: number, now: number): Promise<Ask | null>;
+  besideList?(host: Host, list: { kind: NameKind; id: string }, answerBy: number, now: number): Promise<Ask | null>;
   /** As `besideList`, for Background work: asks nothing, and whether the ask is worth it is judged by its step (`AskRecord.beside`). */
-  besideLater?(host: Host, list: { kind: ListKind; id: string }): Promise<Ask | null>;
+  besideLater?(host: Host, list: { kind: NameKind; id: string }): Promise<Ask | null>;
 }
 
 /** An ask's key. A search's holds the source's lists read for it too: with one more switched on, the same words are asked again at once. */
@@ -606,7 +606,7 @@ interface ListAsked {
   /** The criteria given. */
   given: string[];
   /** It is one Studio's, Performer's or Tag's alone. */
-  sole: { kind: ListKind; id: string } | null;
+  sole: { kind: NameKind; id: string } | null;
   /** `FoundScenesAsked.narrowed`. */
   narrowed?: true;
 }
@@ -693,7 +693,7 @@ function noteFound(out: FoundScenesAsked, sources: Known[], asked: Answered | nu
 const LIST_KINDS = { studios: "studio", performers: "performer", tags: "tag" } as const;
 
 /** The one Studio, Performer or Tag the criteria name (`onlyCriterion`), or null. */
-function soleList(criteria: Record<string, unknown>): { kind: ListKind; id: string } | null {
+function soleList(criteria: Record<string, unknown>): { kind: NameKind; id: string } | null {
   for (const key of ["studios", "performers", "tags"] as const) {
     const [id] = idsOf(criteria[key]);
     if (id) return { kind: LIST_KINDS[key], id };

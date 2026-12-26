@@ -24,7 +24,7 @@ import { noteLookedUp } from "../rolling-window/seen.ts";
 import { SCENES_BY_ID, type StashDB, type StashScene } from "../stashdb/client.ts";
 import { stashdbFor } from "../stashdb/key.ts";
 import { siteDirectory } from "../theporndb/index-studios.ts";
-import { withKnownPairs } from "../theporndb/index-walk.ts";
+import { withKnownPairs } from "../theporndb/performer-pairs.ts";
 import { noteThePornDBHeld } from "../theporndb/keep.ts";
 import { thePornDBFor } from "../theporndb/key.ts";
 import { mergedInto } from "../theporndb/merged.ts";

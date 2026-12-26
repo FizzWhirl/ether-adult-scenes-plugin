@@ -44,6 +44,7 @@
 // - **A single read** remembers the name (`rememberThePornDBNames`), so its Scene list, which
 //   filters kept Scenes by name, finds its Scenes before any kept Scene named it.
 
+import { fnv1a } from "../fnv.ts";
 import { isThePornDbId, thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import { HELD_ONLY } from "../index/marks.ts";
@@ -53,7 +54,8 @@ import type { StashScene } from "../stashdb/client.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { type ThePornDB, type TpdbSite } from "../theporndb/client.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
-import { allThePornDBNames, rememberNames, rememberThePornDBNames, rememberThePornDBTagId, thePornDBNames, type NameKind } from "../theporndb/names.ts";
+import { allThePornDBNames, rememberNames, rememberThePornDBNames, rememberThePornDBTagId, thePornDBNames } from "../theporndb/names.ts";
+import { type NameKind } from "../catalogue/kind.ts";
 import { stashDbPerformerOf } from "../theporndb/performer-pair-store.ts";
 import { viewerAnswerBy } from "../lookups/lookups.ts";
 import { askThePornDB, viewerThePornDB } from "../theporndb/on-demand.ts";
@@ -67,7 +69,7 @@ import { answeredPage, rowsFrom, type ListSource } from "./list-places.ts";
 import { randomBatch, randomSeed } from "./random-order.ts";
 import { heldScenes } from "./scene-browse.ts";
 import type { StashHints } from "../catalogue/item.ts";
-import type { FindFilter } from "./scenes.ts";
+import { type FindFilter, pageAsked } from "./scenes.ts";
 import { sceneOrder } from "./scene-orders.ts";
 import { sortInWords } from "./sort-words.ts";
 
@@ -86,8 +88,6 @@ const ANSWERS_PER_BUCKET = 6;
 const TPDB_PAGE = 25;
 /** The most one Stash page may hold. */
 const MOST_ROWS = 200;
-/** Cap Kodi's `per_page: -1` to 2 ThePornDB pages so paced requests finish inside the deadline. */
-const KODI_TPDB_ROWS = TPDB_PAGE * 2;
 /** A Performer list stops here (`RESULT_CAP`); `/sites` and `/tags` were measured past it. */
 const LAST_TPDB_PAGE = 400;
 /** The most ThePornDB pages one answer reads to fill a page; its time (`answerBy`) allows fewer when none is kept. */
@@ -320,11 +320,7 @@ interface LiveBucket {
   e: Record<string, { at: number; a: unknown }>;
 }
 
-function bucketOf(key: string): string {
-  let h = 2166136261;
-  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619);
-  return LIVE_PREFIX + ((h >>> 0) % LIVE_BUCKETS);
-}
+const bucketOf = (key: string): string => LIVE_PREFIX + (fnv1a(key) % LIVE_BUCKETS);
 
 const readBucket = async (host: Host, key: string): Promise<LiveBucket> =>
   (await readJSON<LiveBucket>(host.kv, key, (v) => typeof v === "object" && v !== null && (v as LiveBucket).v === 1 && typeof (v as LiveBucket).e === "object").catch(() => null)) ?? { v: 1, e: {} };
@@ -448,10 +444,8 @@ function searchOf(filter: FindFilter, criteria: Record<string, unknown>): string
   return words;
 }
 
-function pageOf(filter: FindFilter): { page: number; perPage: number } {
-  const asked = filter.per_page ?? TPDB_PAGE;
-  return { page: Math.max(1, filter.page ?? 1), perPage: asked < 0 ? KODI_TPDB_ROWS : Math.max(1, Math.min(MOST_ROWS, asked || TPDB_PAGE)) };
-}
+/** Kodi's `per_page: -1` is 2 of ThePornDB's pages, so that paced requests finish inside the deadline. */
+const pageOf = (filter: FindFilter) => pageAsked(filter, MOST_ROWS, 2 * TPDB_PAGE);
 
 /** A Stash page of ThePornDB's list, from its pages of 25 that hold it, as far as they come. */
 async function listPage(kind: NameKind, ask: Live, filter: FindFilter, words: string): Promise<{ count: number; rows: Row[] }> {

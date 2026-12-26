@@ -27,6 +27,7 @@
 // (`graphql.ts`). The title and details StashFlow sends are held to a length: a Viewer's text is
 // stored in the plugin's own storage and in Ether's item.
 
+import type { NameKind } from "../catalogue/kind.ts";
 import { n } from "../numbers.ts";
 import type { Host } from "../host.ts";
 import { isSourceId } from "../catalogue/scene-id.ts";
@@ -65,7 +66,7 @@ export async function mayEditLocalScenes(host: Host, viewer: string | null | und
 }
 
 /** Names for Catalogue ids of one kind; an id the Catalogue does not have is left out. */
-type CatalogueNames = (kind: "performer" | "studio" | "tag", ids: string[]) => Promise<string[]>;
+type CatalogueNames = (kind: NameKind, ids: string[]) => Promise<string[]>;
 
 /** Whether a `SceneUpdate` input asks for more than a rating (a StashFlow Save). */
 export function editsDetails(input: Record<string, unknown>): boolean {

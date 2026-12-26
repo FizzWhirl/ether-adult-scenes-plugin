@@ -75,7 +75,7 @@ import { releasedAt } from "../catalogue/item.ts";
 import { HELD_ONLY } from "../index/marks.ts";
 import { sceneIndex } from "../index/scene-index.ts";
 import { whatToImport } from "../index/what-to-import.ts";
-import { writeRange } from "../stash/number-range.ts";
+import { writeRange } from "../browse/number-range.ts";
 import { bothOf } from "../stash/query-both.ts";
 import { indexDropped } from "../catalogue/index-writes.ts";
 import { thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";

@@ -7,15 +7,15 @@
 // Tags are kept the other way round too (`thePornDBTagIds`): an item holds its Tags' names only, and
 // a Scene's Tag links to its page by id (`stash/tag-ids.ts`).
 
+import type { NameKind } from "../catalogue/kind.ts";
 import { THEPORNDB_PREFIX, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import type { ThePornDB } from "./client.ts";
 import { instanceMemory } from "../instance-memory.ts";
-import { fnv1a } from "../local/store.ts";
+import { fnv1a } from "../fnv.ts";
 
-export type NameKind = "studio" | "performer" | "tag";
 
 /** ThePornDB names grouped by the UUID's first two hex digits, one key a group (`theporndb/names/studio/3e`). */
 const namesKey = (kind: NameKind, id: string) => `theporndb/names/${kind}/${thePornDBUuidOf(id).slice(0, 2)}`;

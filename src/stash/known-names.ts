@@ -8,6 +8,7 @@
 //
 // They change by a StashDB rename, whose Scenes the sync reads again and notes here (`noteNamesOf`).
 
+import type { NameKind } from "../catalogue/kind.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import { KIND } from "../catalogue/kind.ts";
 import type { Host } from "../host.ts";
@@ -16,14 +17,13 @@ import { isKeyed, kvRecords } from "../kv-records.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { noteTagIds, tagNameOf } from "./tag-ids.ts";
 
-type Kind = "performer" | "studio" | "tag";
 
 const MAX_NAMES = 20_000;
 
 /** Names by `<kind>:<id>`. */
 export const namesOf = instanceMemory(() => new Map<string, string>());
 
-export function remember(host: Host, kind: Kind, id: string, name: string): void {
+export function remember(host: Host, kind: NameKind, id: string, name: string): void {
   const names = namesOf(host);
   if (names.size >= MAX_NAMES) names.delete(names.keys().next().value!);
   names.set(`${kind}:${id}`, name);
@@ -69,7 +69,7 @@ export async function noteNamesOf(host: Host, scenes: StashScene[], now: number)
 }
 
 /** The names of these StashDB ids that need no StashDB; one unknown is left out. Never throws. */
-export async function keptNames(host: Host, kind: Kind, ids: string[]): Promise<Map<string, string>> {
+export async function keptNames(host: Host, kind: NameKind, ids: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   for (const id of ids) {
     if (sourceOfId(id) !== "stashdb") continue;
@@ -81,7 +81,7 @@ export async function keptNames(host: Host, kind: Kind, ids: string[]): Promise<
   return out;
 }
 
-async function storedName(host: Host, kind: Kind, id: string): Promise<string | undefined> {
+async function storedName(host: Host, kind: NameKind, id: string): Promise<string | undefined> {
   if (kind === "studio") return (await studioNames.read(host.kv, studioKey(id)))[id];
   if (kind === "tag") return tagNameOf(host, id);
   // A job may not browse: it asks StashDB.

@@ -3,7 +3,7 @@
 // stops where the run has nothing to step for a while: no task wanted, or each wanted one held
 // back past `WAIT_LIMIT_MS` (a failed step's pause).
 
-import { KEPT_FOR_OTHERS } from "../catalogue/index-task.ts";
+import { KEPT_FOR_OTHERS } from "../catalogue/index-keeping.ts";
 import { INDEX_STATE_KEY, type IndexState } from "../catalogue/index-state.ts";
 import { indexHeld } from "../catalogue/index-writes.ts";
 import type { Host, KindItemInput } from "../host.ts";

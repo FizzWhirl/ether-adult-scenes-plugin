@@ -9,7 +9,7 @@
 // number are in the same order either way. A test on the number leaves out whole runs, so a list's count is exact.
 
 import type { Host } from "../host.ts";
-import { asciiJson, asciiOf } from "../playback/pack-store.ts";
+import { asciiJson, asciiOf } from "../ascii-json.ts";
 import { sha256Hex } from "../playback/sha256.ts";
 import { toBytes } from "../sources/bytes.ts";
 import { readJSON } from "../storage.ts";

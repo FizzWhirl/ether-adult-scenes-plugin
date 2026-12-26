@@ -1,7 +1,7 @@
 // Scenes as a new part of the Scene index: each as its terms, numbers and words (`Draft`), then all
 // of them in the part's order.
 
-import { wordsIn } from "../stash/browse-match.ts";
+import { wordsIn } from "../browse/browse-match.ts";
 import { digitsOf, idKey, ODD, shapeOf, type Shape } from "./ids.ts";
 import { sortedBy, sortedById, type PartContent, type TwinRows, type TwinSide } from "./part-write.ts";
 import { MARKS } from "./marks.ts";

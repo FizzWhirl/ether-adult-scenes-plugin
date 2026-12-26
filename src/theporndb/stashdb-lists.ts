@@ -26,7 +26,7 @@ import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host, KvService } from "../host.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
-import { fnv1a, fnvBucket } from "../local/store.ts";
+import { fnv1a, fnvBucket } from "../fnv.ts";
 import { readJSON } from "../storage.ts";
 import { RESULT_CAP, type ThePornDB } from "./client.ts";
 import { idsOfStashDbPerformer } from "./performer-pair-store.ts";

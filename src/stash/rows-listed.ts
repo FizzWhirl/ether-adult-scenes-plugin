@@ -20,7 +20,7 @@ import { INDEX_SOURCES, type IndexAsk, type IndexSource, type IndexView } from "
 import { whatToImport } from "../index/what-to-import.ts";
 import { LOCAL_FILE_FIELD } from "../local/file-marks.ts";
 import { typesLeftOut } from "../theporndb/jav-movies.ts";
-import { writeRange } from "./number-range.ts";
+import { writeRange } from "../browse/number-range.ts";
 import { bothOf } from "./query-both.ts";
 
 /** What a list asks of the rows beside its own query, and a count beside it the same: `any`, one of these. */

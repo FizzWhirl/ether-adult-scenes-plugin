@@ -34,7 +34,7 @@ import { readApiKey } from "../stashdb/key.ts";
 import { idsOf, isSet, UnsupportedFilter } from "./criteria.ts";
 import { indexCounts } from "./index-counts.ts";
 import { bothOf } from "./query-both.ts";
-import { type FindFilter, type NameLookup } from "./scenes.ts";
+import { type FindFilter, type NameLookup, pageAsked } from "./scenes.ts";
 import { performerTwins } from "../theporndb/performer-pair-store.ts";
 import { studioTwins } from "../theporndb/stashdb-lists.ts";
 import { isoDate, toStashScene } from "./stash-scene.ts";
@@ -330,8 +330,8 @@ export async function findGroups(ctx: GroupContext, filter: FindFilter, run: Sce
     const hash = (id: string) => [...id].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, seed >>> 0);
     groups = [...groups].sort((a, b) => hash(a.id) - hash(b.id));
   }
-  const perPage = filter.per_page == null || filter.per_page === 0 ? 25 : filter.per_page < 0 ? groups.length : filter.per_page;
-  const start = (Math.max(1, filter.page ?? 1) - 1) * perPage;
+  const { page: at, perPage } = pageAsked(filter, Infinity, groups.length);
+  const start = (at - 1) * perPage;
   const page = groups.slice(start, start + perPage);
   const stats = await Promise.all(page.map((g) => groupStats(g, run)));
   return { __typename: "FindGroupsResultType", count: groups.length, groups: page.map((g, i) => toStashGroup(g, stats[i]!)) };

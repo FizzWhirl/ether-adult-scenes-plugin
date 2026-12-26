@@ -15,6 +15,7 @@
 //   v0.3.15), and a Scene is ~2.2–2.6 KB, so a page tops out near 4,000 Scenes.
 // - There is no `findScenes(ids)` on v0.10.3, only `findScene(id)`.
 
+import type { NameKind } from "../catalogue/kind.ts";
 import { isStashDbId } from "../catalogue/scene-id.ts";
 import type { HttpService } from "../host.ts";
 import type { Phrase, PhraseAnswer } from "../stash/understand.ts";
@@ -534,7 +535,7 @@ export interface StashDB {
   /** Studios' images by id, in one request; an unknown id is null. For logos on Scenes. */
   studioImages(ids: string[]): Promise<({ id: string; images: { url: string; width: number }[] } | null)[]>;
   /** Names of Performers, Studios or Tags by id, in order; an unknown id is left out. */
-  names(kind: "performer" | "studio" | "tag", ids: string[]): Promise<string[]>;
+  names(kind: NameKind, ids: string[]): Promise<string[]>;
   /** A page of Performers, Studios or Tags, straight from StashDB (the adapter's lists). */
   performers(input: DirectoryQuery, timeoutMs?: number): Promise<{ count: number; performers: StashPerformer[] }>;
   studios(input: DirectoryQuery, timeoutMs?: number): Promise<{ count: number; studios: StashStudio[] }>;

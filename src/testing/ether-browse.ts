@@ -13,7 +13,7 @@
 // visibility.go:49, from `buildBrowsePlan`, browse.go:515, v0.3.28): a hidden item is in no page
 // and no total. Nothing tells the plugin a Rule changed.
 
-import { searchedWords, searchTokens, textMatches } from "../stash/browse-match.ts";
+import { searchedWords, searchTokens, textMatches } from "../browse/browse-match.ts";
 import type { EtherBrowseQuery, KindBrowseQuery, KindItemInput, KindPage } from "../host.ts";
 import { fieldSortColumn, parseFieldSort } from "../stash/field-sort.ts";
 import { MANIFEST } from "./manifest.ts";
