@@ -111,14 +111,16 @@ const MAX_PER_CALL = 8;
 /** A job call stops starting new lookups after this long. */
 const CALL_BUDGET_MS = 4000;
 
-/**
- * A release waiting to be Matched; a Porn Tube one with its ThePornDB Scene once read
- * (`sceneOfQueued`); one named by a product code with how many of its searches were answered
- * (`javTitleOfRelease`); one whose Performers' days are asked one by one (`daysMatches`): so a
- * lookup thrown back by ThePornDB's pace goes on from the next request, never from the first again.
- */
-type QueuedRelease = HintCandidate & {
+/** A release waiting to be Matched, with how far that is, which is no part of the Release stored of it. */
+interface QueuedRelease extends HintCandidate {
+  progress?: Progress;
+}
+
+/** What was found out of a release, so that a lookup thrown back by ThePornDB's pace goes on from the next request, never from the first again. */
+interface Progress {
+  /** The Scene of its ThePornDB number, once read (`sceneOfQueued`). */
   numbered?: StashScene | null;
+  /** How many of its product code's searches were answered (`javTitleOfRelease`). */
   codeSearchesDone?: number;
   /** ThePornDB's Scenes of its date that it Matches, by the Performer asked about (`daysMatches`). */
   days?: Record<string, StashScene[]>;
@@ -132,7 +134,10 @@ type QueuedRelease = HintCandidate & {
   indexAsked?: true;
   /** Looked for once more: in StashDB's Scenes alone. */
   again?: true;
-};
+}
+/** To be written to. */
+const progressOf = (q: QueuedRelease): Progress => (q.progress ??= {});
+const retryAt = (q: QueuedRelease): number => q.progress?.retryAt ?? 0;
 
 /**
  * How long after nothing Matched it a release is looked for in the Scene index once more: by then a sync
@@ -260,7 +265,7 @@ const readDueAt = (s: FeedState): number | null => (full(s) ? Infinity : s.polle
 /** When the feed next has work with an empty queue: its next read or its next retry, whichever is first. */
 function dueAt(s: FeedState): number | null {
   const read = readDueAt(s);
-  return read === null ? null : Math.min(read, ...(s.putBack ?? []).map((q) => q.retryAt ?? 0));
+  return read === null ? null : Math.min(read, ...(s.putBack ?? []).map(retryAt));
 }
 
 /** When the feed next falls due; null when it cannot be read here or has never been read (due now). */
@@ -350,19 +355,20 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   if (found.size > 0) started = clock();
   // Those found first: no request of a source is between them and their Scene.
   if (found.size > 0) s.queue = [...found.keys(), ...s.queue.filter((q) => !found.has(q))];
-  const isNext = (q: QueuedRelease) => found.has(q) || (looked < MAX_PER_CALL && (!indexed || q.indexAsked === true));
+  const isNext = (q: QueuedRelease) => found.has(q) || (looked < MAX_PER_CALL && (!indexed || q.progress?.indexAsked === true));
   // Once Ether says the day's background checks are spent (or it cannot check), none is asked this call.
   const checks = { spent: false };
   // What a request put off answers: when to come back, and whether ThePornDB's pace refused it.
   let wait: Pick<FeedStep, "continueInMs" | "refused"> | null = null;
   while (sources.list.some((source) => source.scenesOn) && s.queue.length > 0 && isNext(s.queue[0]!) && clock() - started < CALL_BUDGET_MS) {
     const queued = s.queue.shift()!;
-    const { tpdbNumber: _number, numbered: _numbered, codeSearchesDone: _tried, days: _days, notOnStashDB: _asked, badAnswers: _bad, retryAt: _retry, indexAsked: _index, again: _again, ...c } = queued;
+    const { tpdbNumber: _number, progress: _progress, ...c } = queued;
+    const progress = progressOf(queued);
     const inIndex = found.get(queued);
-    const toAsk = inIndex ? [inIndex.source] : sources.list.filter((source) => !(source.name === "stashdb" ? queued.notOnStashDB : queued.again));
+    const toAsk = inIndex ? [inIndex.source] : sources.list.filter((source) => !(source.name === "stashdb" ? progress.notOnStashDB : progress.again));
     // StashDB was not asked itself, and a sync may yet bring its Scene.
     const lookLater = () => {
-      if (indexed && queued.notOnStashDB && !queued.again && !toAsk.some((source) => source.name === "stashdb") && sceneName(c.title ?? "", now, Infinity)) (s.later ??= []).push({ ...c, again: true, retryAt: now + LATER_MS });
+      if (indexed && progress.notOnStashDB && !progress.again && !toAsk.some((source) => source.name === "stashdb") && sceneName(c.title ?? "", now, Infinity)) (s.later ??= []).push({ ...c, progress: { again: true, retryAt: now + LATER_MS } });
     };
     if (!inIndex && toAsk.length > 0) looked++;
     const hint = HINT_PROVIDER.get(c.indexer ?? "") ?? null;
@@ -378,7 +384,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
       for (const source of toAsk) {
         if (!inIndex && source.name === "theporndb" && (s.bad?.until ?? 0) > now) {
           // Its Scenes in the index are fetched then, too.
-          (s.putBack ??= []).push({ ...queued, indexAsked: undefined, retryAt: s.bad!.until! });
+          (s.putBack ??= []).push({ ...queued, progress: { ...progress, indexAsked: undefined, retryAt: s.bad!.until! } });
           waits = true;
           break;
         }
@@ -401,7 +407,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
           }
           break;
         }
-        if (source.name === "stashdb") queued.notOnStashDB = true;
+        if (source.name === "stashdb") progress.notOnStashDB = true;
       }
     } catch (caught) {
       const paced = thePornDBWaiting(caught);
@@ -410,7 +416,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
         continue;
       }
       // StashDB unreachable while asked whether it holds a ThePornDB Scene: tried again later.
-      if (!paced && !(caught instanceof StashDBError && caught.failure === "unreachable" && queued.notOnStashDB)) throw caught;
+      if (!paced && !(caught instanceof StashDBError && caught.failure === "unreachable" && progress.notOnStashDB)) throw caught;
       s.queue.unshift(queued);
       wait = paced?.wait ?? { continueInMs: FEED_RETRY_MS };
       break;
@@ -467,14 +473,14 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   s.performerIds = Object.fromEntries([...ids].slice(-500));
   if (s.queue.length > 0 || (s.stashIds?.length ?? 0) > 0) {
     await writeState(host, s);
-    return { done: false, progress: progressOf(run, s.queue.length + (s.stashIds?.length ?? 0)), continueInMs: 1000, ...wait };
+    return { done: false, progress: runLine(run, s.queue.length + (s.stashIds?.length ?? 0)), continueInMs: 1000, ...wait };
   }
   lastFound(host).scenes = new Map();
   s.last = { ...run, at: now };
   delete s.run;
   delete s.performerIds;
   await writeState(host, s);
-  return endJobRun(host, "Recent releases", sentenceOf(run), progressOf(run, 0));
+  return endJobRun(host, "Recent releases", sentenceOf(run), runLine(run, 0));
 }
 
 /** A release's Scene as the index led to it, and the source it is of. */
@@ -497,13 +503,13 @@ async function askIndex(host: Host, s: FeedState, sources: CatalogueSources, now
   const last = lastFound(host);
   if (Math.abs(now - last.at) < FOUND_KEPT_MS) {
     for (const q of s.queue) {
-      const before = q.indexAsked ? undefined : last.scenes.get(releaseKey(q));
+      const before = q.progress?.indexAsked ? undefined : last.scenes.get(releaseKey(q));
       const source = before && sources[before.source];
       if (source) found.set(q, { scene: before.scene, source });
     }
     if (found.size > 0) return found;
   }
-  const waiting = s.queue.filter((q) => !q.indexAsked).slice(0, INDEX_RELEASES);
+  const waiting = s.queue.filter((q) => !q.progress?.indexAsked).slice(0, INDEX_RELEASES);
   if (waiting.length === 0) return found;
   const named = (some: QueuedRelease[]) =>
     some.flatMap((q): { q: QueuedRelease; release: NamedRelease }[] => {
@@ -514,21 +520,21 @@ async function askIndex(host: Host, s: FeedState, sources: CatalogueSources, now
     const scenes = await scenesInIndex(host, source.name, asked.map((a) => a.release), stashdb);
     asked.forEach(({ q }, i) => {
       if (scenes[i]) found.set(q, { scene: scenes[i], source });
-      else if (scenes[i] === null && source.name === "stashdb") q.notOnStashDB = true;
+      else if (scenes[i] === null && source.name === "stashdb") progressOf(q).notOnStashDB = true;
     });
   };
   if (sources.stashdb) {
-    const asked = waiting.filter((q) => !q.notOnStashDB);
+    const asked = waiting.filter((q) => !q.progress?.notOnStashDB);
     const theirs = named(asked);
     await ask(sources.stashdb, theirs);
     // Not named as a Scene's Release is.
-    for (const q of asked) if (!theirs.some((r) => r.q === q)) q.notOnStashDB = true;
+    for (const q of asked) if (!theirs.some((r) => r.q === q)) progressOf(q).notOnStashDB = true;
   }
   if (sources.theporndb && (s.bad?.until ?? 0) <= now && (await sourceAsked(host, "theporndb")) && (await indexHasAllOf(host, "theporndb"))) {
     // A Porn Tube entry names its Scene by number, which the index does not have.
-    await ask(sources.theporndb, named(waiting.filter((q) => !found.has(q) && !q.again && q.tpdbNumber === undefined && (q.notOnStashDB || !sources.stashdb))));
+    await ask(sources.theporndb, named(waiting.filter((q) => !found.has(q) && !q.progress?.again && q.tpdbNumber === undefined && (q.progress?.notOnStashDB || !sources.stashdb))));
   }
-  for (const q of waiting) if (!found.has(q)) q.indexAsked = true;
+  for (const q of waiting) if (!found.has(q)) progressOf(q).indexAsked = true;
   last.at = now;
   last.scenes = new Map([...found].flatMap(([q, { scene, source }]) => { const key = releaseKey(q); return key ? [[key, { scene, source: source.name }] as const] : []; }));
   return found;
@@ -559,13 +565,13 @@ function notingAnswers(tpdb: ThePornDB, s: FeedState): ThePornDB {
 /** Releases put back whose retry is due join the queue, those with the fewest bad answers first, after those to be looked for once more. */
 function takeRetriesDue(s: FeedState, now: number): void {
   if (s.later) {
-    s.queue.push(...s.later.filter((q) => (q.retryAt ?? 0) <= now));
-    s.later = s.later.filter((q) => (q.retryAt ?? 0) > now).slice(-MAX_QUEUE);
+    s.queue.push(...s.later.filter((q) => retryAt(q) <= now));
+    s.later = s.later.filter((q) => retryAt(q) > now).slice(-MAX_QUEUE);
   }
-  const due = (s.putBack ?? []).filter((q) => (q.retryAt ?? 0) <= now);
+  const due = (s.putBack ?? []).filter((q) => retryAt(q) <= now);
   if (due.length === 0) return;
   s.putBack = s.putBack!.filter((q) => !due.includes(q));
-  s.queue.push(...due.sort((a, b) => (a.badAnswers?.count ?? 0) - (b.badAnswers?.count ?? 0)));
+  s.queue.push(...due.sort((a, b) => (a.progress?.badAnswers?.count ?? 0) - (b.progress?.badAnswers?.count ?? 0)));
 }
 
 /**
@@ -578,10 +584,10 @@ function putBack(s: FeedState, queued: QueuedRelease, now: number): boolean {
   // The same release again says nothing of ThePornDB as a whole.
   if (!s.bad || s.bad.release === release) s.bad = { release, waits };
   else s.bad = { release, waits: waits + 1, until: now + retryWait(waits + 1) };
-  const { count, first } = queued.badAnswers ?? { count: 0, first: now };
+  const { count, first } = queued.progress?.badAnswers ?? { count: 0, first: now };
   const badAnswers = { count: count + 1, first };
   if (badAnswers.count >= MAX_BAD_ANSWERS && now - first > GIVE_UP_AFTER_MS) return false;
-  (s.putBack ??= []).push({ ...queued, badAnswers, retryAt: now + retryWait(badAnswers.count) });
+  (s.putBack ??= []).push({ ...queued, progress: { ...queued.progress, badAnswers, retryAt: now + retryWait(badAnswers.count) } });
   return true;
 }
 
@@ -624,13 +630,14 @@ async function daysMatches(source: Pick<CatalogueSource, "scenesOn"> & { name?: 
  */
 async function javTitleOfRelease(jav: CatalogueSource, queued: QueuedRelease): Promise<StashScene | null> {
   const title = queued.title ?? "";
+  const progress = progressOf(queued);
   const searches = releaseProductCodes(title).flatMap((code) => codeSearches(code).map((query) => ({ query, code })));
-  for (let i = queued.codeSearchesDone ?? 0; i < searches.length; i++) {
+  for (let i = progress.codeSearchesDone ?? 0; i < searches.length; i++) {
     const { query, code } = searches[i]!;
     const found = (await jav.search(query, PER_PAGE)).filter((sc) => !sc.deleted && sameProductCode(sc.code, code));
     const best = scenesItNames(found, sceneFacts, title)[0] ?? found[0];
     if (best) return best;
-    queued.codeSearchesDone = i + 1;
+    progress.codeSearchesDone = i + 1;
   }
   return null;
 }
@@ -645,22 +652,23 @@ async function javTitleOfRelease(jav: CatalogueSource, queued: QueuedRelease): P
  */
 async function sceneOfQueued(source: CatalogueSource, queued: QueuedRelease, now: number, maxAgeDays: number, ids: Map<string, string[]>): Promise<StashScene | null> {
   const title = queued.title ?? "";
+  const progress = progressOf(queued);
   if (queued.tpdbNumber !== undefined && source.sceneByNumber && source.scenesOn) {
     const name = sceneName(title, now, maxAgeDays);
     if (name) {
-      if (queued.numbered === undefined) queued.numbered = await source.sceneByNumber(queued.tpdbNumber);
-      const numbered = queued.numbered;
+      if (progress.numbered === undefined) progress.numbered = await source.sceneByNumber(queued.tpdbNumber);
+      const numbered = progress.numbered;
       if (numbered && !numbered.deleted) {
-        const day = await daysMatches(source, title, name.date, numbered.performers.map((p) => p.performer.id), (queued.days ??= {}));
+        const day = await daysMatches(source, title, name.date, numbered.performers.map((p) => p.performer.id), (progress.days ??= {}));
         const tried = [...[numbered].filter((sc) => releaseMatchesScene(sceneFacts(sc), title)), ...day.filter((d) => d.id !== numbered.id)];
         const found = scenesItNames(tried, sceneFacts, title)[0];
         if (found) return found;
       }
     }
     delete queued.tpdbNumber;
-    delete queued.numbered;
+    delete progress.numbered;
   }
-  return sceneOfRelease(source, title, now, maxAgeDays, ids, (queued.days ??= {}));
+  return sceneOfRelease(source, title, now, maxAgeDays, ids, (progress.days ??= {}));
 }
 
 /**
@@ -765,7 +773,7 @@ function sentenceOf(run: FeedRun): string {
 }
 
 /** A run so far, in detail: a running job's line, and the finished run's line in the plugin's log. */
-function progressOf(run: FeedRun, left: number): string {
+function runLine(run: FeedRun, left: number): string {
   const hints = run.hints ? `, ${run.hints} from Hint providers` : "";
   const head = `Read ${run.read} recent release${run.read === 1 ? "" : "s"}, ${run.fresh} new${hints}, ${run.named} named after a Scene's date`;
   const tail = `; ${run.matched} matched a Scene, ${run.stored} stored for Play, ${run.ready} ready now`;
