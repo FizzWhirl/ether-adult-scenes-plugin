@@ -4,16 +4,15 @@
 // - **The Scenes of a row** (`groupOf`) are what `sceneQuery` asks for its page: a Studio's own and its
 //   sub-studios', under its ThePornDB twins' names too; a Performer's under each of their ids; a Tag's
 //   under the names it had. So a number and the list it opens cannot differ in what they ask.
-// - **The Scenes listed** are a list's (`rowsListed`): What to import, Local files, the Scenes the
+// - **The Scenes listed** are a list's (`rowsAsked`): What to import, Local files, the Scenes the
 //   Viewer touched, dates after today; and none hidden. A Rule is not applied, as to no count here.
 
-import { filtersForViewer } from "../catalogue/filters.ts";
 import type { BrowseFacetAlt, Host, KindBrowseQuery, KvService } from "../host.ts";
 import { inGroups } from "../http-many.ts";
 import { sceneIndex, type IndexAsk, type IndexView } from "../index/scene-index.ts";
 import { performerTwins } from "../theporndb/performer-pair-store.ts";
 import { studioTwins } from "../theporndb/stashdb-lists.ts";
-import { heldOnlySources, ofAnySource, rowsListed } from "./rows-listed.ts";
+import { askOfRows, rowsAsked } from "./rows-listed.ts";
 import { sceneQuery, type NameLookup } from "./scenes.ts";
 import { otherNamesOf } from "./tag-ids.ts";
 
@@ -41,9 +40,7 @@ const CRITERION: Record<Kind, string> = { performer: "performers", studio: "stud
 /** The counts for a Viewer who touched these Scenes. `names`: of the ids beside the rows' own. `mark`: of that state of the index, while it is kept. */
 export async function indexCounts(host: Host, names: NameLookup, touched: () => Promise<string[]> = async () => [], mark?: string): Promise<IndexCounts> {
   const view = await sceneIndex(host).at(mark);
-  const filters = await filtersForViewer(host);
-  const rows = await rowsListed(host, view, filters, touched);
-  const ask: IndexAsk = { query: {}, sources: ofAnySource(rows), heldOnly: await heldOnlySources(host), listed: filters.list };
+  const ask: IndexAsk = { query: {}, ...askOfRows(await rowsAsked(host, view, touched)) };
   // The twins are kept in 256 keys: each is read once for all the rows of an answer.
   const read = new Map<string, Promise<string | null>>();
   const kv: Pick<KvService, "get"> = {

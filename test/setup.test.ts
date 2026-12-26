@@ -105,7 +105,7 @@ describe("the set-up checklist", () => {
       assert.equal(step(body, 2).value, "Optional. Choose which Scenes are kept in the plugin's settings. Then press Start importing.");
       assert.equal(step(body, 3).value, "Not done yet");
       assert.deepEqual(buttons(body), ["Start importing -> catalogue"]);
-      assert.deepEqual(panelTitles(body.spec), ["$t:statusSetupPanel"]);
+      assert.deepEqual(panelTitles(body.spec), ["$t:statusSetupPanel", "$t:statusCataloguePanel"]);
     });
 
     it("stays done when StashDB accepts the key (Test)", async () => {

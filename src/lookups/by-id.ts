@@ -12,20 +12,20 @@
 // (`theporndb/merge.ts`). So a page costs no check of each Scene with StashDB, as a lookup's does.
 
 import { readFilters } from "../catalogue/filters.ts";
-import { stashdbOn } from "../catalogue/integration.ts";
 import { maybeStored } from "../catalogue/index-held.ts";
 import { sourceOfId, thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
+import { keyWhileAsked } from "../catalogue/source-asked.ts";
 import { writeScenes } from "../catalogue/write-scenes.ts";
 import type { Host } from "../host.ts";
 import { askTogether, inGroups, takingAlong } from "../http-many.ts";
 import { noteLookedUp } from "../rolling-window/seen.ts";
 import { noteNamesOf } from "../stash/known-names.ts";
 import { SCENES_BY_ID, type StashDB, type StashScene } from "../stashdb/client.ts";
-import { readApiKey, stashdbFor } from "../stashdb/key.ts";
+import { stashdbFor } from "../stashdb/key.ts";
 import { siteDirectory } from "../theporndb/index-studios.ts";
 import { withKnownPairs } from "../theporndb/index-walk.ts";
 import { noteThePornDBHeld } from "../theporndb/keep.ts";
-import { readThePornDBKey, thePornDBFor, thePornDBOn } from "../theporndb/key.ts";
+import { thePornDBFor } from "../theporndb/key.ts";
 import { mergedInto } from "../theporndb/merged.ts";
 import { viewerThePornDB } from "../theporndb/on-demand.ts";
 import { GRAPH_SCENES, graphScenes, sceneFromGraph } from "../theporndb/scenes-by-id.ts";
@@ -35,7 +35,7 @@ import { boundedBy, withHttp } from "./lookups.ts";
 type ById = Map<string, StashScene | null>;
 const none = (ids: string[]): ById => new Map(ids.map((id) => [id, null]));
 
-/** The Scenes of these ids as their source gives them now, null for one it no longer has, or whose source is asked nothing now (`heldOnlySources`); an id it did not answer by `until` is absent. Never throws. */
+/** The Scenes of these ids as their source gives them now, null for one it no longer has, or whose source is asked nothing now (`sourceAsked`); an id it did not answer by `until` is absent. Never throws. */
 export async function fetchById(host: Host, ids: string[], until: number, given?: StashDB): Promise<ById> {
   const [ours, theirs] = [ids.filter((id) => sourceOfId(id) === "stashdb"), ids.filter((id) => sourceOfId(id) === "theporndb")];
   if (theirs.length === 0) return fromStashDB(host, ours, until, given);
@@ -52,7 +52,7 @@ async function fromStashDB(host: Host, asked: string[], until: number, given?: S
   const out: ById = new Map();
   if (asked.length === 0) return out;
   try {
-    const key = given || !(await stashdbOn(host)) ? null : await readApiKey(host);
+    const key = given ? null : await keyWhileAsked(host, "stashdb");
     const db = given ?? (key ? stashdbFor(boundedBy(host, until), key) : null);
     if (!db) return none(asked);
     if (!db.scenesById) return out;
@@ -70,8 +70,8 @@ async function fromStashDB(host: Host, asked: string[], until: number, given?: S
 async function fromThePornDB(host: Host, asked: string[], until: number): Promise<ById> {
   const out: ById = new Map();
   try {
-    const key = await readThePornDBKey(host);
-    if (!key || !(await thePornDBOn(host))) return none(asked);
+    const key = await keyWhileAsked(host, "theporndb");
+    if (!key) return none(asked);
     const tpdb = viewerThePornDB(thePornDBFor(host, key), until);
     const directory = siteDirectory(host);
     for (const group of inGroups(asked, GRAPH_SCENES)) {

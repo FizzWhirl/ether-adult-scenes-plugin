@@ -1,13 +1,12 @@
 // How far the Scene index is filled (ADR-0010): what is held in Ether put in, StashDB's walk, and since
 // when the sync keeps StashDB's Scenes in step. Apart from the task that fills it (`index-task.ts`), so
-// a list can ask whether StashDB is whole in it (`stashDbToAsk`) without the task's imports.
+// a list can ask whether StashDB is whole in it (`source-asked.ts`) without the task's imports.
 
 import type { Host } from "../host.ts";
 import { kvRecords } from "../kv-records.ts";
 import { n } from "../numbers.ts";
-import { readApiKey } from "../stashdb/key.ts";
 import type { WalkCursor } from "../stashdb/sync.ts";
-import { stashdbOn } from "./integration.ts";
+import { KEY_PLACE } from "./integration.ts";
 
 export const INDEX_STATE_KEY = "scene-index/filled";
 
@@ -69,16 +68,6 @@ export async function noteIndexFollowed(host: Host, from: string, startedAt: str
   );
 }
 
-/**
- * Whether StashDB may have Scenes the index lacks, and can be asked for them: its key saved, its card on, and its
- * walk not finished, or what changed meanwhile not brought in (`StashDbWalk.caughtUp`). Once it has caught up it stays so,
- * through an outage or a key removed. A storage failure throws.
- */
-export async function stashDbToAsk(host: Host): Promise<boolean> {
-  const { stashdb } = await readIndexState(host);
-  return !stashdb?.caughtUp && (await readApiKey(host)) !== null && (await stashdbOn(host));
-}
-
 /** How far a source's part of the index is, for the Status page: one line, whether it stands still, and whether more comes in now. */
 export interface IndexProgress {
   text: string;
@@ -86,12 +75,18 @@ export interface IndexProgress {
   grows: boolean;
 }
 
-/** How far StashDB's is. Null while StashDB is not to be walked (`walks`: its key saved, its card on) and never was. */
-export async function indexProgress(host: Host, walks: boolean): Promise<IndexProgress | null> {
-  const { held, stashdb, waits } = await readIndexState(host);
-  if (!stashdb) return walks ? { text: waits ? `StashDB: not started. ${waits}` : held === "in" ? "StashDB: starts soon" : "Taking in the Scenes in Ether first", stands: waits !== undefined, grows: waits === undefined } : null;
+/** Why a source's walk waits for the Owner, as the Status page says it: no key, or its card off; null when it does not. */
+export const waitsForOwner = (saved: boolean, on: boolean, { source, key, place }: { source: string; key: string; place: string }): string | null =>
+  !saved ? `Waits for a ${key} on ${place}` : !on ? `Waits: ${source} is turned off on ${place}` : null;
+
+/** How far StashDB's is; null while it was never walked and has no key (`saved`; `on`: its card). */
+export async function indexProgress(host: Host, saved: boolean, on: boolean): Promise<IndexProgress | null> {
+  const { held, stashdb, waits: stoodStill } = await readIndexState(host);
+  if (!stashdb && !saved) return null;
+  const waits = waitsForOwner(saved, on, { source: "StashDB", key: "StashDB API key", place: KEY_PLACE }) ?? stoodStill;
+  if (!stashdb) return { text: waits ? `StashDB: not started. ${waits}` : held === "in" ? "StashDB: starts soon" : "Taking in the Scenes in Ether first", stands: waits !== undefined, grows: waits === undefined };
   const { cursor, walked, total, caughtUp } = stashdb;
   if (cursor === null) return { text: caughtUp ? `All ${n(total ?? walked)} StashDB Scenes` : `All ${n(total ?? walked)} StashDB Scenes, but for changes the next sync brings in`, stands: false, grows: false };
-  const left = total === null ? "" : ` of ${n(total)} Scenes, ${n(Math.max(0, total - walked))} to go`;
+  const left = total === null ? " Scenes so far" : ` of ${n(total)} Scenes, ${n(Math.max(0, total - walked))} to go`;
   return { text: `StashDB: ${n(walked)}${left}${waits ? `. ${waits}` : ""}`, stands: waits !== undefined, grows: waits === undefined };
 }

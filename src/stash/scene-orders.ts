@@ -17,7 +17,8 @@
 
 import { isThePornDbId, sourceOfId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
-import { readIndexState, stashDbToAsk } from "../catalogue/index-state.ts";
+import { readIndexState } from "../catalogue/index-state.ts";
+import { stashDbToAsk } from "../catalogue/source-asked.ts";
 import type { IndexSource, ListedField } from "../index/scene-index.ts";
 import { plain, withoutWebEnding } from "../matching/fold-name.ts";
 import { asciiJson, asciiOf } from "../playback/pack-store.ts";

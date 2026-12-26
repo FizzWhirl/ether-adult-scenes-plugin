@@ -1,8 +1,8 @@
 // The owner's page, "Status" (`/ether/view/status`, `contributes.pages`): what an Owner acts on.
 // Until set-up is finished it leads with the checklist (`setup.ts`): six steps, each done or not,
 // the first one not done saying what to do, with the Start importing button while there is an
-// import to start; then Needs attention when something else needs them, and Catalogue once one
-// has started, and Background work once it has run. Once all six are done the checklist is one line for good (`workingLine`; a key
+// import to start; then Needs attention when something else needs them, Catalogue once a source
+// has a key, and Background work once it has run. Once all six are done the checklist is one line for good (`workingLine`; a key
 // later removed or rejected is a reason, not a step again) and the page is Needs attention
 // (only when something needs them; `attention.ts`, the health route's reasons), Catalogue (Scenes
 // in it, the last and next sync, Sync now, how far the Scene index is, ThePornDB's Recent days, and the
@@ -33,7 +33,7 @@ import { heldInEther, readHeldCounts, type HeldCounts } from "../catalogue/held-
 import { removalRows } from "../rolling-window/status.ts";
 import type { Host } from "../host.ts";
 import { SYNC_DUE_MS } from "../catalogue/job.ts";
-import { indexProgress } from "../catalogue/index-state.ts";
+import { indexProgress, waitsForOwner, type IndexProgress } from "../catalogue/index-state.ts";
 import { stashDbWalking } from "../catalogue/index-task.ts";
 import { readState, type CatalogueState } from "../catalogue/state.ts";
 import { isSaved } from "../secret.ts";
@@ -45,14 +45,14 @@ import { PREWARM_PER_DAY, preparesAhead, readPrewarmState, readQueue, utcDay, wa
 import { scanStateForPage } from "../local/scan.ts";
 import { kvUsage, readJSON } from "../storage.ts";
 import { attentionFacts, attentionReasons, besideChecklist, readUnread } from "./attention.ts";
-import { indexersListed, noteFinished, nothingYet, readSetup, setupProgress, workingLine, type SourceKeys } from "./setup.ts";
+import { indexersListed, noteFinished, nothingYet, readSetup, setupProgress, workingLine, type SetupRecord, type SourceKeys } from "./setup.ts";
 import { newScenesStopped, stashDbStopped } from "./stopped-sync.ts";
 import { button, linked, linkedTable, otherPages, PAGES_PANEL, relative, row, table, when, whenIso, type LinkedRow, type PageRow, type Row } from "./view.ts";
 import { readWorkFacts } from "../work/job.ts";
 import { PACE_KEY } from "../theporndb/client.ts";
 import { readThePornDBSync, thePornDBSyncFailure, thePornDBSyncRow } from "../theporndb/sync.ts";
-import { thePornDBIndexProgress } from "../theporndb/index-state.ts";
-import { readThePornDBKey, thePornDBOn } from "../theporndb/key.ts";
+import { readThePornDBIndex, thePornDBIndexProgress } from "../theporndb/index-state.ts";
+import { readThePornDBKey, THEPORNDB_KEY_PLACE, thePornDBOn } from "../theporndb/key.ts";
 import { windowProgress } from "../theporndb/widening.ts";
 import { isWanted, RUN_TASK_ACTION, workRows, type WorkRow } from "../work/status.ts";
 
@@ -109,6 +109,8 @@ export interface StatusShape {
   importFinished: boolean;
   /** ThePornDB's Recent days are on: the Catalogue panel shows how far they are. */
   newScenes?: boolean;
+  /** The Scene index is being filled, or waits to be: the Catalogue panel says how far it is. */
+  index?: boolean;
   /** Background work has run: its panel is drawn before set-up is finished too. */
   workStarted: boolean;
   /** The Catalogue holds ThePornDB Scenes: the Catalogue panel says how their sync stands. */
@@ -117,7 +119,7 @@ export interface StatusShape {
 
 /**
  * The page's document for what there is to show. Until set-up is finished: the checklist, Needs
- * attention when a reason holds, Catalogue once the import has started. After: the one-line summary,
+ * attention when a reason holds, Catalogue once a source has a key. After: the one-line summary,
  * Needs attention when a reason holds, Catalogue, Playing. A block that depends on state is added
  * here, not hidden by a `when`, so an absent one leaves no trace in what Ether draws.
  */
@@ -136,7 +138,7 @@ export function statusSpec(show: StatusShape) {
     body: [
       ...(show.finished ? [{ kind: "text", content: { $: "summary" } }] : [checklist]),
       ...(show.attention ? [attention] : []),
-      ...(show.finished || show.importStarted || show.thePornDB || show.newScenes ? [catalogue] : []),
+      ...(show.finished || show.importStarted || show.thePornDB || show.newScenes || show.index ? [catalogue] : []),
       ...(show.finished ? [playing] : []),
       ...(show.finished || show.workStarted ? [work] : []),
       PAGES_PANEL,
@@ -211,19 +213,32 @@ export function availableAndSynced(state: CatalogueState | null, counts: HeldCou
   return { available, share: early ? null : share, synced: Number.isFinite(finishedAt) ? relative(finishedAt, now) : null };
 }
 
-/** How far each source's part of the Scene index is, in one line; null while neither is walked. */
-async function indexLine(host: Host): Promise<{ text: string; stands: boolean } | null> {
+/** How far each source's part of the Scene index is, in one line; null while neither has a key or was walked. */
+async function indexLine(host: Host, record: Promise<SetupRecord>): Promise<{ text: string; stands: boolean } | null> {
   const [stashdb, thePornDB] = await Promise.all([
-    Promise.all([isSaved(readApiKey(host)), stashdbOn(host)]).then(([saved, on]) => indexProgress(host, saved && on)),
-    Promise.all([isSaved(readThePornDBKey(host)), thePornDBOn(host)]).then(([saved, on]) => (saved && on ? thePornDBIndexProgress(host, () => stashDbWalking(host)) : null)),
+    Promise.all([isSaved(readApiKey(host)), stashdbOn(host)]).then(([saved, on]) => indexProgress(host, saved, on)),
+    Promise.all([isSaved(readThePornDBKey(host)), thePornDBOn(host)]).then(([saved, on]) => thePornDBProgress(host, saved, on, record)),
   ]);
   const parts = [stashdb, thePornDB].filter((p) => p !== null);
   return parts.length === 0 ? null : { text: `${parts.map((p) => p.text).join(". ")}${parts.some((p) => p.grows) ? ". Lists and their counts grow as it fills" : ""}`, stands: parts.some((p) => p.stands) };
 }
 
+/** ThePornDB's part, as `indexProgress` says StashDB's. */
+async function thePornDBProgress(host: Host, saved: boolean, on: boolean, record: Promise<SetupRecord>): Promise<IndexProgress | null> {
+  // No token has answered since the install: nothing was walked.
+  if (!saved && (await record).thePornDB === undefined) return null;
+  const waits = waitsForOwner(saved, on, { source: "ThePornDB", key: "ThePornDB API token", place: THEPORNDB_KEY_PLACE });
+  if (waits === null) return thePornDBIndexProgress(host, () => stashDbWalking(host));
+  const { changedFrom, walked } = await readThePornDBIndex(host);
+  if (changedFrom === undefined) return saved ? { text: `ThePornDB: not started. ${waits}`, stands: true, grows: false } : null;
+  const { text } = await thePornDBIndexProgress(host, async () => false);
+  return { text: walked ? text : `${text}. ${waits}`, stands: !walked, grows: false };
+}
+
 /** The page: under a dozen small reads, no network. */
 export async function statusPage(host: Host, now = Date.now()): Promise<StatusPage> {
   const kv = host.kv;
+  const recorded = readSetup(kv);
   const [state, keySaved, thePornDBKeySaved, thePornDBSync, thePornDBFailure, on, queue, prewarm, aheadOn, usage, scan, counts, record, work, thePornDB, index] = await Promise.all([
     readState(host).catch(() => null),
     isSaved(readApiKey(host)),
@@ -237,10 +252,10 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     kvUsage(kv),
     scanStateForPage(host),
     readHeldCounts(host),
-    readSetup(kv),
+    recorded,
     readWorkFacts(host),
     thePornDBSyncRow(host, now).catch(() => null),
-    indexLine(host).catch(() => null),
+    indexLine(host, recorded).catch(() => null),
   ]);
   // ThePornDB's figures, only while its token is saved: two reads (`held-counts.ts`).
   const [ofThePornDB, newDays] = thePornDBKeySaved
@@ -296,6 +311,7 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     workStarted: Object.keys(work.tasks).length > 0,
     thePornDB: thePornDB !== null,
     newScenes: typeof newScenes === "string",
+    index: index !== null,
   });
   return { spec, data: { setup, summary, attention, catalogue, playing, work: workRows(work, now, { stashdb: keySaved, theporndb: thePornDBKeySaved }), pages: otherPages("status") } };
 }

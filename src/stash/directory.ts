@@ -17,7 +17,7 @@
 // What StashDB does not have is answered empty: ratings, Tag images, Performer Tags, galleries
 // and groups.
 
-import { stashDbToAsk } from "../catalogue/index-state.ts";
+import { stashDbToAsk } from "../catalogue/source-asked.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { askStashDb } from "../stashdb/lookups.ts";
 import { readThePornDBKey } from "../theporndb/key.ts";

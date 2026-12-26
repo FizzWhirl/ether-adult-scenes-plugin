@@ -25,7 +25,7 @@
 
 import { filterKey, filtersOfKey, mayKeepMore, readFilters } from "../catalogue/filters.ts";
 import { keepStashDbScenes } from "../catalogue/keep-stashdb.ts";
-import { stashdbOn } from "../catalogue/integration.ts";
+import { sourceAsked } from "../catalogue/source-asked.ts";
 import { isStashDbId } from "../catalogue/scene-id.ts";
 import { importAsked } from "../catalogue/state.ts";
 import type { Host } from "../host.ts";
@@ -157,7 +157,7 @@ export function ofWalkedHistory(scene: WalkedScene, walks: { studios: Set<string
 }
 
 /** Whether walks may step: a StashDB key, its card on, and the import started (a Favourite of ThePornDB's can be StashDB's too, so a key alone would bring in years of Scenes). */
-const walksMayStep = async (host: Host): Promise<boolean> => (await readApiKey(host)) !== null && (await stashdbOn(host)) && (await importAsked(host));
+const walksMayStep = async (host: Host): Promise<boolean> => (await sourceAsked(host, "stashdb")) && (await importAsked(host));
 
 /** This walk under What to import as it is now: from its first page again when that may keep a Scene it left out. */
 async function withFiltersNow(host: Host, key: string, walk: Walk, now: string): Promise<Walk> {

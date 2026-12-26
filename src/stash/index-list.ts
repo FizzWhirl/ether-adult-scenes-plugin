@@ -23,12 +23,11 @@
 //
 // The Scenes of the page after are left for Background work to fetch ahead (`lookups/fetch-ahead.ts`).
 
-import { filtersForViewer, type CatalogueFilters } from "../catalogue/filters.ts";
 import { heldSceneIds } from "../catalogue/held-item.ts";
 import { markedHeld } from "../catalogue/index-held.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { Host, KindBrowseQuery } from "../host.ts";
-import { sceneIndex, type IndexSource, type IndexView } from "../index/scene-index.ts";
+import { sceneIndex, type IndexView } from "../index/scene-index.ts";
 import { LOCAL_SCENE_FIELD } from "../local/scenes.ts";
 import { fetchById, keepFetched } from "../lookups/by-id.ts";
 import { fetchAhead } from "../lookups/fetch-ahead.ts";
@@ -42,7 +41,7 @@ import { forgetLacks } from "./directory.ts";
 import { hasLocalScenes } from "./groups.ts";
 import { PageNotFoundYet } from "./list-places.ts";
 import { bothOf } from "./query-both.ts";
-import { heldOnlySources, ofAnySource, rowsListed } from "./rows-listed.ts";
+import { askOfRows, rowsAsked, type RowsAsked } from "./rows-listed.ts";
 import { heldScenes, type Item } from "./scene-browse.ts";
 import { trendingWord, type FindFilter, type ScenePlan } from "./scenes.ts";
 import { isoDate } from "./stash-scene.ts";
@@ -69,25 +68,21 @@ const MOST_AT_ONCE = 200;
 /** Scenes a search's words find best, looked at for the one whose title they are: the index keeps no titles. */
 const TITLES_READ = 10;
 
-/** One list of a question: set Scenes, or a query, `any` one of these asked of each row besides (`IndexAsk.sources`). */
+/** One list of a question: set Scenes, or a query, `any` one of these asked of each row besides (`RowsAsked`). */
 type Part = { ids: string[] } | { query: KindBrowseQuery; any: KindBrowseQuery[]; count: number; random?: number };
 
-interface Question {
+/** Whose rows, and for which genders. */
+type Rows = Omit<RowsAsked, "any">;
+
+interface Question extends Rows {
   parts: Part[];
-  /** The genders the Performers screens list. */
-  listed: CatalogueFilters["list"];
   count: number;
   answeredBy: AnsweredBy;
-  /** Sources whose Scenes not held cannot be fetched (`heldOnlySources`). */
-  heldOnly: IndexSource[];
   /** A search listing the Scenes of the words as typed, so those a source finds by them come into it. */
   asTyped?: true;
 }
 
 const countOf = (parts: Part[]): number => parts.reduce((n, p) => n + ("ids" in p ? p.ids.length : p.count), 0);
-
-/** Whose rows, and for which genders. */
-type Rows = Pick<Question, "listed" | "heldOnly">;
 
 interface Scroll extends Question {
   /** The state of the index its pages are cut from. */
@@ -362,8 +357,8 @@ class Reading {
     return part;
   }
 
-  private ask({ query, any, random }: Exclude<Part, { ids: string[] }>, { listed, heldOnly }: Rows, offset: number, limit: number) {
-    return this.view.page({ query, sources: ofAnySource(any), heldOnly, listed, offset, limit, ...(random === undefined ? {} : { random }) });
+  private ask({ query, any, random }: Exclude<Part, { ids: string[] }>, rows: Rows, offset: number, limit: number) {
+    return this.view.page({ query, ...askOfRows({ any, ...rows }), offset, limit, ...(random === undefined ? {} : { random }) });
   }
 
   /** The ids of a question's list from a place on. */
@@ -482,18 +477,17 @@ class Reading {
 async function questionOf(list: IndexedList, reading: Reading, size: number, titled = true): Promise<Question> {
   const plan = await list.plan(reading.view, list.filter);
   const { host, filter } = list;
-  const filters = await filtersForViewer(host);
-  const listed = filters.list;
-  const rowsAsked: Rows = { listed, heldOnly: (await heldOnlySources(host)).filter((source) => source !== "stashdb" || !list.stashdb) };
-  const any = await rowsListed(host, reading.view, filters, list.touched);
+  const listed = await rowsAsked(host, reading.view, list.touched, list.stashdb ? ["stashdb"] : []);
+  const rowsOfAll = askOfRows(listed);
+  const { any, ...whose } = listed;
   const seed = randomSeed(filter.sort, { page: filter.page ?? 1, perPage: filter.per_page ?? 25 });
-  const asked = (query: KindBrowseQuery, rows = any) => reading.part(query, rows, rowsAsked, size, seed ?? undefined);
-  const question = (parts: Part[], answeredBy: AnsweredBy, asTyped = false): Question => ({ parts, ...rowsAsked, ...(asTyped ? { asTyped } : {}), answeredBy, count: countOf(parts) });
+  const asked = (query: KindBrowseQuery, rows = any) => reading.part(query, rows, whose, size, seed ?? undefined);
+  const question = (parts: Part[], answeredBy: AnsweredBy, asTyped = false): Question => ({ parts, ...whose, ...(asTyped ? { asTyped } : {}), answeredBy, count: countOf(parts) });
 
   /** The Scenes of a set order that are listed, then the rest. */
   const inOrder = async ({ query, order = [], rest, empty }: ScenePlan, by: AnsweredBy): Promise<Question> => {
     if (empty) return question([], by);
-    const { ids } = await reading.view.page({ query, sources: ofAnySource(any), heldOnly: rowsAsked.heldOnly, listed, offset: 0, limit: order.length });
+    const { ids } = await reading.view.page({ query, ...rowsOfAll, offset: 0, limit: order.length });
     const found = new Set(ids);
     return question([{ ids: order.filter((id) => found.has(id)) }, ...(rest ? [await asked(rest)] : [])], by);
   };
@@ -528,17 +522,17 @@ async function questionOf(list: IndexedList, reading: Reading, size: number, tit
     return plain.empty ? { part: read, by: "read", asTyped: false } : { part: await asked(less(plain.query)), by: "typed", asTyped: true };
   };
   const found = await main([]);
-  const firsts = titled && seed === null && !plain.empty && plain.query.query ? await firstOf(list, reading, plan, any, rowsAsked, async () => (found.part ? await reading.ids(question([found.part], found.by), 0, size) : [])) : [];
+  const firsts = titled && seed === null && !plain.empty && plain.query.query ? await firstOf(list, reading, plan, rowsOfAll, async () => (found.part ? await reading.ids(question([found.part], found.by), 0, size) : [])) : [];
   if (firsts.length === 0) return question(found.part ? [found.part] : [], found.by, found.asTyped);
   const { part, asTyped } = await main(firsts);
   return question([{ ids: firsts }, ...(part ? [part] : [])], "title", asTyped);
 }
 
 /** The Scenes a search shows first: those whose title it is, then the Local Scenes with its words, which have few Tags for a reading to find them by (`title-search.ts`). */
-async function firstOf({ host }: IndexedList, reading: Reading, plan: ScenePlan, any: KindBrowseQuery[], { listed, heldOnly }: Rows, page: () => Promise<string[]>): Promise<string[]> {
+async function firstOf({ host }: IndexedList, reading: Reading, plan: ScenePlan, rowsOfAll: ReturnType<typeof askOfRows>, page: () => Promise<string[]>): Promise<string[]> {
   // Best first, whatever the list's sort.
   const { sort: _sort, ...query } = plan.plain!.query;
-  const best = async (q: KindBrowseQuery, limit: number) => (await reading.view.page({ query: q, sources: ofAnySource(any), heldOnly, listed, offset: 0, limit })).ids;
+  const best = async (q: KindBrowseQuery, limit: number) => (await reading.view.page({ query: q, ...rowsOfAll, offset: 0, limit })).ids;
   const typed = plan.typed ?? "";
   const titled: string[] = [];
   if (mayBeTitle(typed, plan.leftText ?? false, plan.notTitle ?? false)) {

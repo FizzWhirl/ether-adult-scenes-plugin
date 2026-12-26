@@ -8,7 +8,9 @@ import { describe, it } from "node:test";
 
 import { readFilters } from "../src/catalogue/filters.ts";
 import { markedHeld } from "../src/catalogue/index-held.ts";
-import { INDEX_STATE_KEY, readIndexState, stashDbToAsk } from "../src/catalogue/index-state.ts";
+import { INDEX_STATE_KEY, readIndexState } from "../src/catalogue/index-state.ts";
+import { stashDbToAsk } from "../src/catalogue/source-asked.ts";
+import { ENABLED_SETTING } from "../src/catalogue/integration.ts";
 import { indexStep, KEPT_FOR_OTHERS, sceneIndexTask } from "../src/catalogue/index-task.ts";
 import { askForImport, catalogueStep, syncWanted } from "../src/catalogue/job.ts";
 import { keepStashDbScenes } from "../src/catalogue/keep-stashdb.ts";
@@ -28,6 +30,7 @@ import { stashDbKeyRemoved } from "../src/theporndb/key-removed.ts";
 import { FakeStashDB, iso } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 import { QUEUE, UPKEEP } from "../src/work/chooser.ts";
+import { panelTitles } from "./status-helpers.ts";
 
 const T0 = Date.parse("2026-12-26T10:00:00Z");
 const DAY = 86_400_000;
@@ -70,6 +73,8 @@ function install(scenes: StashScene[], { settings = { recentDays: 5 }, pageMost,
     list: async (query: KindBrowseQuery = {}) => (await (await sceneIndex(h).at()).page({ query: { sort: "released:desc", ...query }, offset: 0, limit: 5000 })).ids,
     rows: async () => (await sceneIndex(h).status()).rows,
     statusSays: async () => (await statusPage(h, now)).data.catalogue.find((r) => r.key === "index")?.value,
+    panels: async () => panelTitles((await statusPage(h, now)).spec),
+    settings,
     now: () => now,
     later: (ms: number) => void (now += ms),
     /** StashDB closes this edit now. */
@@ -77,6 +82,8 @@ function install(scenes: StashScene[], { settings = { recentDays: 5 }, pageMost,
     held: () => h.storedItems(KIND).map((i) => i.id).sort(),
   };
 }
+
+type Installed = ReturnType<typeof install>;
 
 describe("StashDB's walk into the Scene index", () => {
   it("reads every Scene, newest first, and writes none to Ether", async () => {
@@ -90,6 +97,28 @@ describe("StashDB's walk into the Scene index", () => {
     assert.deepEqual(await t.list(), ids(many(420)));
     assert.deepEqual(t.held(), []);
   });
+
+  it("is on Status from the moment a key is saved, before an import is asked for", async () => {
+    const t = install(many(420), { pageMost: 100, pressed: false });
+    const says = async () => ((await t.panels()).includes("$t:statusCataloguePanel") ? t.statusSays() : undefined);
+    assert.equal(await says(), "Taking in the Scenes in Ether first. Lists and their counts grow as it fills");
+    await t.fill(() => t.db.askedByDate.some(([page]) => page === 2));
+    assert.match((await says())!, /^StashDB: \d+ of 420 Scenes/);
+  });
+
+  for (const [what, stop, why] of [
+    ["its key is removed", (t: Installed) => void t.h.secrets.delete(API_KEY_SECRET), "Waits for a StashDB API key on StashDB's card on Ether's Integrations page"],
+    ["its card is off", (t: Installed) => void (t.settings[ENABLED_SETTING] = false), "Waits: StashDB is turned off on StashDB's card on Ether's Integrations page"],
+  ] as const) {
+    it(`says on Status that it waits while ${what}, and not that lists grow`, async () => {
+      const t = install(many(420), { pageMost: 100 });
+      await t.fill(() => t.db.askedByDate.some(([page]) => page === 2));
+      stop(t);
+      const says = (await t.statusSays())!;
+      assert.match(says, /^StashDB: \d+ of 420 Scenes, \d+ to go\. Waits/);
+      assert.ok(says.endsWith(`to go. ${why}`), says);
+    });
+  }
 
   it("makes of what it asks the row the whole Scene gives, so neither writes the other's again", async () => {
     const { scenes } = JSON.parse(await readFile(new URL("./fixtures/catalogue-items/stashdb-scenes-2026-11-21.json", import.meta.url), "utf8")) as { scenes: StashScene[] };

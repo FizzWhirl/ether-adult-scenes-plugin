@@ -191,7 +191,7 @@ describe("the feed on a ThePornDB-only install", () => {
     await backgroundWork(w);
     assert.deepEqual(w.kept(), []);
     const page = await statusPage(w.h);
-    assert.ok(!page.spec.body.some((b) => (b as { title?: string }).title === "$t:statusCataloguePanel"), "nothing to list");
+    assert.equal(page.data.catalogue.find((r) => r.key === "scenes")?.value, "None yet");
   }));
 
   it("Matches a release whose Performer's name two Performers share, though the pace lets one request through at a time", withClock(async () => {

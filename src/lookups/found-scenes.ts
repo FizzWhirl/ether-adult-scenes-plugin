@@ -9,16 +9,14 @@
 //   movies. A Studio the walk read whole is not asked for.
 
 import type { Host } from "../host.ts";
-import { stashDbToAsk } from "../catalogue/index-state.ts";
+import { indexHasAllOf, sourceAsked, stashDbToAsk } from "../catalogue/source-asked.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import { idsOf } from "../stash/criteria.ts";
 import { trendingWord } from "../stash/scenes.ts";
 import { stashDbLookups } from "../stashdb/lookups.ts";
 import { siteDirectory } from "../theporndb/index-studios.ts";
-import { thePornDBWalked } from "../theporndb/index-state.ts";
 import { listsKept } from "../theporndb/jav-movies.ts";
 import { readCreatorSites } from "../theporndb/keep.ts";
-import { readThePornDBKey, thePornDBOn } from "../theporndb/key.ts";
 import { thePornDBLookups } from "../theporndb/on-demand.ts";
 import { thePornDBTwinOf } from "../theporndb/stashdb-lists.ts";
 import { leaveFoundScenes, lookUpFoundScenes, type FoundScenesAsked, type Held, type LookupAdapter } from "./lookups.ts";
@@ -53,8 +51,8 @@ export async function besideIndex(host: Host, filter: Filter, criteria: Record<s
 }
 
 async function thePornDBToAsk(host: Host, filter: Filter, criteria: Record<string, unknown>): Promise<LookupAdapter | null> {
-  if (!(await readThePornDBKey(host)) || !(await thePornDBOn(host))) return null;
-  if (!(await thePornDBWalked(host))) return thePornDBLookups;
+  if (!(await sourceAsked(host, "theporndb"))) return null;
+  if (!(await indexHasAllOf(host, "theporndb"))) return thePornDBLookups;
   const creators = (await readCreatorSites(host)) !== "off";
   const others = (filter.q ?? "").trim() !== "" && (await listsKept(host)).some((list) => list !== "scenes");
   return creators || others ? withoutWholeStudios(host, criteria) : null;
