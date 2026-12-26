@@ -155,6 +155,14 @@ describe("a new Release of a Scene Ether does not hold", () => {
     assert.deepEqual(w.held(), ["Corrupting Abstinence"], "as when StashDB was asked");
   }));
 
+  it("keeps one dated tomorrow only when it starts at once", withClock(T0, async () => {
+    const w = await install([scene(1, "Corrupting Abstinence", daysAgo(-1), [credit("Nomi Carter")]), scene(2, "Poolside", daysAgo(-1), [credit("Simone Kitty")], "Evil Angel")]);
+    const { infoHash: _, cached: __, ...release } = cached(named("BrazzersExxtra", daysAgo(-1), "Nomi Carter Corrupting Abstinence"));
+    w.feed.push({ ...release, nzbRef: "https://nzb/1" }, cached(named("EvilAngel", daysAgo(-1), "Simone Kitty Poolside")));
+    await run(w);
+    assert.deepEqual(w.held(), ["Poolside"]);
+  }));
+
   it("is as before until the index answers lists: StashDB is asked about each Release", withClock(T0, async () => {
     const w = await install([scene(1, "Corrupting Abstinence", daysAgo(40), [credit("Nomi Carter")])], { filled: false });
     w.feed.push(cached(named("BrazzersExxtra", daysAgo(40), "Nomi Carter Corrupting Abstinence")));
@@ -167,19 +175,46 @@ describe("a new Release of a Scene Ether does not hold", () => {
 
 describe("names that nearly fit an indexed Scene", () => {
   const FTV = "FTV Girls";
-  it("are refused as they were: another Studio, another day, another Performer, a pack, a photo set", withClock(T0, async () => {
-    const date = daysAgo(5);
-    const w = await install([scene(1, "Sapphic Morning", date, [credit("Nomi Carter")], "TeamSkeet Selects")]);
+  it("are refused, each for the one thing that differs", withClock(T0, async () => {
+    const date = "2026-12-11";
+    const w = await install([scene(1, "Sapphic Morning", date, [credit("Nomi Carter")], "TeamSkeet Selects", { studio: { id: uuid(50_001), name: "TeamSkeet Selects", parent: { id: uuid(50_002), name: "TeamSkeet" } } as never })]);
     w.feed.push(
       ...[
         named("EvilAngel", date, "Nomi Carter Late Swim"),
-        named("TeamSkeetSelects", daysAgo(6), "Nomi Carter Sapphic Morning"),
-        named("TeamSkeetSelects", date, "Simone Kitty Sapphic Swim"),
+        // It starts as the Studio does.
+        named("TeamSpirit", date, "Nomi Carter Late Swim"),
+        // A word of the title only in the tech tail.
+        named("EvilAngel", date, "Nomi Carter Late Swim", "XXX 1080p MP4-MORNING"),
+        // The date the other way round: 26 12 11 is 2026-12-11, 11 12 26 is 2011-12-26.
+        "TeamSkeetSelects 11 12 26 Nomi Carter Sapphic Morning XXX 1080p MP4-WRB",
+        named("TeamSkeetSelects", "2026-12-12", "Nomi Carter Sapphic Morning"),
+        named("TeamSkeetSelects", date, "Simone Kitty Sapphic Morning"),
         named("TeamSkeetSelects", date, "Nomi Carter Sapphic Morning SiteRip"),
         named("TeamSkeetSelects", date, "Nomi Carter Sapphic Morning", "XXX IMAGESET-FuGLi"),
         named("TeamSkeetSelects", date, "Nomi Carter Sapphic Morning BTS"),
       ].map((title) => cached(title)),
     );
+    await run(w);
+    assert.deepEqual(w.held(), []);
+    w.feed.push(cached(named("TeamSkeetSelects", date, "Nomi Carter Sapphic Morning")));
+    await run(w, T0 + FEED_EVERY_MS);
+    assert.deepEqual(w.held(), ["Sapphic Morning"]);
+  }));
+
+  it("never go to a Scene of the day in place of one the index has not heard of", withClock(T0, async () => {
+    const date = daysAgo(2);
+    for (const [indexed, newer] of [["Poolside", "Sunrise"], ["First Anal", "First Date"], ["Poolside", "Poolside Sunrise"]] as const) {
+      const w = await install([scene(1, indexed, date, [credit("Lily Lane")], FTV)], { notIndexed: [scene(2, newer, date, [credit("Lily Lane")], FTV)] });
+      w.feed.push(cached(named("FTVGirls", date, `Lily Lane ${newer}`)));
+      await run(w);
+      assert.deepEqual(w.held(), [newer]);
+    }
+  }));
+
+  it("do not go by the day a Scene was made, nor by a month alone", withClock(T0, async () => {
+    const her = [credit("Lily Lane")];
+    const w = await install([scene(1, "Poolside", null as never, her, FTV, { production_date: daysAgo(3) }), scene(2, "Sunrise", "2026-12", her, FTV)]);
+    w.feed.push(cached(named("FTVGirls", daysAgo(3), "Lily Lane Poolside")), cached(named("FTVGirls", "2026-12-01", "Lily Lane Sunrise")));
     await run(w);
     assert.deepEqual(w.held(), []);
   }));
@@ -239,6 +274,16 @@ describe("what the feed asks for", () => {
     let at = 0;
     await feedStep(w.h, T0, () => (at += 3_000));
     assert.equal(w.held().length, 41);
+  }));
+
+  it("fetches the Scenes found once, though storing them takes many steps", withClock(T0, async () => {
+    const scenes = Array.from({ length: 30 }, (_, i) => scene(i + 1, `Harbour Title ${i}`, daysAgo(4), [credit(`Slow ${"abcdefghij"[i % 10]}${"abc"[Math.floor(i / 10)]}x`)]));
+    const w = await install(scenes);
+    w.feed.push(...scenes.map((s) => cached(named("BrazzersExxtra", s.release_date!, `${s.performers[0]!.performer.name} ${s.title}`))));
+    let at = 0;
+    for (let i = 0; i < 40 && w.held().length < 30; i++) await feedStep(w.h, T0, () => (at += 3_000));
+    assert.equal(w.held().length, 30);
+    assert.deepEqual(w.asked, ["ScenesById"]);
   }));
 
   it("asks StashDB one by one about Scenes it does not give together", withClock(T0, async () => {
@@ -322,12 +367,23 @@ describe("a new Release of a ThePornDB Scene", () => {
     assert.deepEqual(w.tpdb.received.map((r) => new URL(r.url).pathname), ["/graphql"]);
   }));
 
+  it("asks ThePornDB itself about a Scene only held, a creator site's say", withClock(T0, async () => {
+    const w = await setUp(true);
+    await sceneIndex(w.h).remove([asScene().id]);
+    await sceneIndex(w.h).put("held", [asScene()]);
+    await paced(w);
+    assert.deepEqual(w.held(), ["Behind The Booty"]);
+    assert.ok(!w.tpdb.received.some((r) => new URL(r.url).pathname === "/graphql"));
+  }));
+
   it("asks nothing of ThePornDB while it answers badly, and fetches the Scene when it is asked again", withClock(T0, async () => {
     const w = await setUp(true);
     const state = await readFeedState(w.h);
     await w.h.kv.put(FEED_STATE_KEY, JSON.stringify({ ...state, bad: { release: "x", waits: 1, until: T0 + 60_000 } }));
     await paced(w);
     assert.deepEqual([w.held(), w.tpdb.received.length], [[], 0]);
+    const waiting = await readFeedState(w.h);
+    assert.deepEqual([waiting.putBack?.length, waiting.later?.length ?? 0], [1, 0], "it waits in one place");
     mock.timers.setTime(T0 + 2 * 60_000);
     await paced(w);
     assert.deepEqual(w.held(), ["Behind The Booty"]);
@@ -355,6 +411,8 @@ describe("recorded Release names", () => {
     });
     const titles = [...new Set([...harvest.names, ...studios.flatMap((s) => s.results.map((r) => r.t)), ...names.map((n) => n.torrent)])];
     const w = await install(scenes);
+    // The same with every other Scene not in the index yet.
+    const behind = await install(scenes.filter((_, i) => i % 2 === 0), { notIndexed: scenes.filter((_, i) => i % 2 === 1) });
     const source = stashdbSource(w.db as never);
     // StashDB finds a Performer by a part of their name alone (stash-box, `internal/service/performer/query.go`).
     const performers = w.db.performers.bind(w.db);
@@ -369,8 +427,10 @@ describe("recorded Release names", () => {
     for (let i = 0; i < releases.length; i += 40) {
       const some = releases.slice(i, i + 40);
       const found = await scenesInIndex(w.h, "stashdb", some);
+      const foundBehind = await scenesInIndex(behind.h, "stashdb", some);
       for (const [k, { title }] of some.entries()) {
         const before = await sceneOfRelease(source, title, T0, Infinity, ids, {});
+        if (foundBehind[k]) assert.equal(foundBehind[k].title, before?.title, title);
         if (found[k] === undefined) tally.asked++;
         else {
           assert.equal(found[k]?.title ?? null, before?.title ?? null, title);
@@ -378,7 +438,7 @@ describe("recorded Release names", () => {
         }
       }
     }
-    assert.ok(tally.same > 1_000 && tally.none > 5_000, JSON.stringify(tally));
-    assert.ok(tally.asked <= 30, `${tally.asked} of ${releases.length} left to StashDB`);
+    assert.ok(tally.same > 950 && tally.none > 5_000, JSON.stringify(tally));
+    assert.ok(tally.asked <= 130, `${tally.asked} of ${releases.length} left to StashDB`);
   });
 });

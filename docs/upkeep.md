@@ -24,6 +24,8 @@ On those two, a StashDB Studio or Performer that a Viewer favourites brings thei
 its dates, within minutes. When no Viewer favourites them any more, the import stops. What it brought then leaves
 like any other untouched Scene.
 
+A new Release brings the Scene it is Matched to, whatever its date.
+
 What to import still applies to all of it. Until StashDB's first build finishes, other Background work waits.
 
 ## What is imported from ThePornDB

@@ -92,7 +92,7 @@ its card on Ether's **Integrations** page.
 | **Last N days** | The newest Scenes: 30 days, unless you change it. | Minutes |
 
 On the last two, older Scenes are not out of reach. A search in StashFlow, or a Studio's, Performer's or
-Tag's page, [looks them up](upkeep.md#looking-scenes-up) in a few seconds.
+Tag's page, [looks them up](upkeep.md#looking-scenes-up) in a few seconds. A new Release from your indexers brings its Scene too.
 
 **With ThePornDB,** the newest Scenes are imported: 30 days, unless you change it.
 
@@ -530,7 +530,8 @@ Changing these after the first build checks every StashDB Scene again. What that
 ## Untouched Scenes leave
 
 A Scene from outside its source's Scope does not stay for good. Once a day, the plugin removes those that
-nobody touched, and that nobody looked up or opened for the days in **Keep untouched Scenes for (days)**. An
+nobody touched, and that nobody looked up or opened for the days in **Keep untouched Scenes for (days)**. A Scene a
+new Release brought is counted from that day. An
 imported recent Scene is counted from its date. A removed Scene comes back when a search or page next reaches
 it.
 
