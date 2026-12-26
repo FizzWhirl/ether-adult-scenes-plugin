@@ -23,7 +23,7 @@ import { utf8Length } from "../catalogue/item.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { LOCAL_SCENE_PREFIX, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
-import { etherTouchedBy } from "../scope/ether-touches.ts";
+import { etherTouchedBy } from "../rolling-window/ether-touches.ts";
 import { asPairedPerformers } from "../theporndb/performer-pair-store.ts";
 import type { SceneState } from "./stash-scene.ts";
 

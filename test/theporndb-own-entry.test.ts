@@ -15,10 +15,9 @@ import type { HostFetchRequest } from "../src/host.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
-import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { FakeThePornDB, tpdbScene, tpdbUuid, isThePornDB } from "../src/testing/fake-theporndb.ts";
 import { httpOf } from "../src/testing/memory-host.ts";
 import { runBackgroundWork, stashGraphQL, thePornDBInstall, withClock, type ThePornDBInstall } from "../src/testing/theporndb-install.ts";
-import { countThePornDBCatalogue } from "../src/theporndb/catalogue-counts.ts";
 import type { TpdbPerformer, TpdbScene, TpdbScenePerformer, TpdbSite } from "../src/theporndb/client.ts";
 
 const T0 = Date.parse("2026-12-18T10:00:00Z");
@@ -102,9 +101,8 @@ describe("a gender ThePornDB gives on a site's own entry", () => {
     w.tpdb.performers = [cal];
     await favour(w);
     await runBackgroundWork(w);
-    await countThePornDBCatalogue(w.h, Date.now());
-    const data = await stashGraphQL(w, "FindPerformers", "query FindPerformers($filter: FindFilterType) { findPerformers(filter: $filter) { count performers { id name gender } } }", { filter: { page: 1, per_page: 25 } });
-    assert.deepEqual((data.findPerformers as { performers: { name: string; gender: string }[] }).performers.map((p) => [p.name, p.gender]), [["Bea Moss", "FEMALE"], ["Fay Lund", "FEMALE"]]);
+    const data = await stashGraphQL(w, "FindPerformers", "query FindPerformers($filter: FindFilterType) { findPerformers(filter: $filter) { count performers { id name } } }", { filter: { page: 1, per_page: 25 } });
+    assert.deepEqual((data.findPerformers as { performers: { name: string }[] }).performers.map((p) => p.name).sort(), ["Bea Moss", "Fay Lund"]);
   }));
 
   it("leaves their age unknown, whatever birthday the entry has: no age filter judges it", withClock(T0, async () => {
@@ -134,7 +132,7 @@ describe("a site's own entry and StashDB's Performer of the same name", () => {
     db.details.performer = () => ({ birth_date: "1999-04-02" });
     w.h.secrets.set(API_KEY_SECRET, "key");
     const stashdb = stashdbFetch(db);
-    (w.h as unknown as { http: unknown }).http = httpOf((r: HostFetchRequest) => (r.url.startsWith("https://api.theporndb.net/") ? w.tpdb.fetch(r) : stashdb(r)));
+    (w.h as unknown as { http: unknown }).http = httpOf((r: HostFetchRequest) => (isThePornDB(r.url) ? w.tpdb.fetch(r) : stashdb(r)));
     await w.h.kinds!.upsert(KIND, db.scenes.map((s) => sceneToItem(s, false, NO_FILTERS)));
     await w.h.kv.put(STATE_KEY, JSON.stringify({ ...emptyState(), itemShape: ITEM_SHAPE }));
     await favour(w);

@@ -1,7 +1,7 @@
 // One `kinds.browse` run and timed on this Ether, for the owner's own measuring
 // (`~/.ether-test/bin/live-browse`, docs/agents/implementer.md): what a list shape costs is found
 // out before it is built on, in one request rather than a minute of measuring by hand: the count
-// sorts' field sort (`stash/count-sort.ts`), say, beside a Viewer's filters.
+// sorts' field sort, say, beside a Viewer's filters.
 //
 // It is a route of the Stash adapter (`POST /browse-probe`, `stash/routes.ts`), not an action:
 // Ether answers `kinds.browse` only inside a frontend adapter's request, for its Viewer

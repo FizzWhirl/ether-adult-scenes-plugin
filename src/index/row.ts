@@ -28,7 +28,7 @@ export const DEBUTS = "debuts";
 
 /**
  * Two number fields and a text one the index has and an item has not, for What to import, which
- * judges a Performer without a gender too, and one born after the Scene (`inScope`).
+ * judges a Performer without a gender too, and one born after the Scene (`keepScene`).
  */
 export const NO_GENDER_AGES = { youngest: "youngestNoGender", oldest: "oldestNoGender" } as const;
 export const BORN_AFTER = "bornAfter";

@@ -13,7 +13,6 @@ import { releaseLabel } from "../src/playback/choice.ts";
 import { HINT_RECHECK_MS, PREPARE_JOB, resolve, RESOLUTION_MEMORY_MS } from "../src/playback/resolve.ts";
 import { prepare } from "../src/testing/job-clock.ts";
 import { factsFromItem, type Candidate } from "../src/playback/search.ts";
-import { handle } from "../src/plugin.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 

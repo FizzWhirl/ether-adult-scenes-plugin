@@ -255,10 +255,10 @@ describe("ThePornDB's walk into the Scene index", () => {
   it("waits for StashDB's walk, and is not wanted without a token or with its card off", withClock(T0, async () => {
     const w = world([lone], scenesOf(lone, 3));
     assert.equal(await thePornDBIndexTask.wanted(w.h, T0), QUEUE);
-    assert.equal((await w.says())!.value, "ThePornDB: starts soon");
+    assert.equal((await w.says())!.value, "ThePornDB: starts soon. Lists and their counts grow as it fills");
     w.h.secrets.set(API_KEY_SECRET, "key");
     assert.equal(await thePornDBIndexTask.wanted(w.h, T0), null);
-    assert.match((await w.says())!.value, /ThePornDB: after StashDB's$/);
+    assert.match((await w.says())!.value, /ThePornDB: after StashDB's\./);
     // One that stands still is not waited for: a rejected key, no answer, no room.
     await w.h.kv.put(INDEX_STATE_KEY, JSON.stringify({ v: 1, held: "in", waits: "StashDB rejected the API key" }));
     assert.equal(await thePornDBIndexTask.wanted(w.h, T0), QUEUE);
@@ -279,13 +279,13 @@ describe("ThePornDB's walk into the Scene index", () => {
     const lones = Array.from({ length: 120 }, (_, i) => site(200 + i, `Studio ${i}`));
     const w = world(lones, lones.flatMap((s) => scenesOf(s, 30)));
     await w.step();
-    assert.equal((await w.says())!.value, "ThePornDB: reading its list of Studios, page 2 of 2");
+    assert.equal((await w.says())!.value, "ThePornDB: reading its list of Studios, page 2 of 2. Lists and their counts grow as it fills");
     await w.step();
     await w.step();
-    assert.equal((await w.says())!.value, "ThePornDB: 0 studio Scenes so far, the newest first");
+    assert.equal((await w.says())!.value, "ThePornDB: 0 studio Scenes so far, the newest first. Lists and their counts grow as it fills");
     await w.run(() => w.asked().length === 60);
     // 60 first pages and 120 second ones, three seconds each.
-    assert.equal((await w.says())!.value, "ThePornDB: 1,500 studio Scenes so far, the newest first, about 9 minutes left");
+    assert.equal((await w.says())!.value, "ThePornDB: 1,500 studio Scenes so far, the newest first, about 9 minutes left. Lists and their counts grow as it fills");
   }));
 });
 

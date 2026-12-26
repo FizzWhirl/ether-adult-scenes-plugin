@@ -1,8 +1,8 @@
 // StashDB's adapter of Lookups (`lookups/lookups.ts`; ADR-0009, spec "Lookups: one module, two
-// adapters"): on every StashDB Scope but the whole (from a year on included), a Viewer's search and
+// adapters"): until every StashDB Scene is in the Scene index (`stashDbToAsk`), a Viewer's search and
 // a StashDB Studio's, Performer's or Tag's page have StashDB's Scenes fetched and kept within their request,
-// so a Scene outside the Scope is found, opens and plays. On the whole of StashDB nothing is looked
-// up (`connect` answers null): every Scene is held already.
+// so a Scene the walk has not come to is found, opens and plays. After that nothing is looked
+// up (`connect` answers null).
 //
 // - **Its pages:** pages of 100 (one request covers four of StashFlow's pages): a search's what StashDB finds
 //   for it, newest first (`found.ts`), its Scenes asked for by id, only as many as the Viewer's page needs; a Studio's (`parentStudio`, its child
@@ -11,8 +11,7 @@
 // - **Its pace:** none (StashDB has no measured limit); each request ends by the answer's time
 //   (`boundedBy`).
 // - **Its keep:** the Catalogue's write of a StashDB Scene (`keepStashDbScenes`): What to import's
-//   filters apply, the Scope's date does not (a Scene before the year or the Recent days is what a
-//   lookup is for). Each Scene kept is noted looked up that day (`noteLookedUp`), restarting its
+//   filters apply, not the days to import. Each Scene kept is noted looked up that day (`noteLookedUp`), restarting its
 //   Rolling window, as ThePornDB's keep does.
 //
 // Background work ("What Viewers look up on StashDB", level 1, as ThePornDB's) fetches what a
@@ -21,15 +20,15 @@
 
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { readFilters } from "../catalogue/filters.ts";
-import { keepStashDbScenes, withoutScopeDate } from "../catalogue/keep-stashdb.ts";
-import { readSettings, stashDbAllKept } from "../catalogue/scope.ts";
+import { keepStashDbScenes } from "../catalogue/keep-stashdb.ts";
+import { stashDbToAsk } from "../catalogue/index-state.ts";
 import { isStashDbId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import { askTogether, inGroups } from "../http-many.ts";
-import { noteLookedUp } from "../scope/seen.ts";
+import { noteLookedUp } from "../rolling-window/seen.ts";
 import { noteNamesOf } from "../stash/known-names.ts";
 import { readingOf } from "../stash/search-words.ts";
-import { askNamed, askStepEnd, BACKGROUND_SCENES, boundedBy, changeAsk, frontierOn, isOpen, LAST_DAY, leaveForBackground, openAsks, searchWithin, settledOf, withPage, writeAsk, WRITE_MS, type Ask, type AskRecord, type Lacks, type LookupAdapter, type PageKept, type SearchWords, type ViewersPage } from "../lookups/lookups.ts";
+import { askNamed, askStepEnd, BACKGROUND_SCENES, boundedBy, changeAsk, frontierOn, isOpen, leaveForBackground, openAsks, searchWithin, settledOf, withPage, writeAsk, WRITE_MS, type Ask, type AskRecord, type Lacks, type LookupAdapter, type PageKept, type SearchWords, type ViewersPage } from "../lookups/lookups.ts";
 import { FIRST } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
 import { SCENES_BY_ID, StashDBError, type SceneFilter, type ScenePage, type StashDB, type StashScene } from "./client.ts";
@@ -45,23 +44,18 @@ const LEAST_WRITTEN = 10;
 /** How long Background work waits for StashDB once it did not answer. */
 const UNREACHABLE_RETRY_MS = 5 * 60_000;
 
-/** Whether StashDB is looked up: a key saved and a Scope that is not the whole (nor unchosen). */
-async function lookingUp(host: Host): Promise<string | null> {
-  const key = await readApiKey(host);
-  if (!key) return null;
-  const settings = await readSettings(host);
-  return !stashDbAllKept(settings) ? key : null;
-}
+/** The key StashDB is looked up with; null when it is not. */
+const lookingUp = async (host: Host): Promise<string | null> => ((await stashDbToAsk(host)) ? readApiKey(host) : null);
 
-/** What to import's filters as a lookup keeps by them: the Scope's date left out. */
-const lookupFilters = async (host: Host): Promise<CatalogueFilters> => withoutScopeDate(await readFilters(host));
-
-/** Keeps a page of StashDB Scenes a lookup fetched, each kept noted looked up today (`scope/seen.ts`); answers the ids kept. */
+/** Keeps a page of StashDB Scenes a lookup fetched, each kept noted looked up today (`rolling-window/seen.ts`); answers the ids kept. */
 async function keepLookedUp(host: Host, scenes: StashScene[], filters: CatalogueFilters, now: number): Promise<string[]> {
   const kept = await keepStashDbScenes(host, scenes, filters, now);
   await noteLookedUp(host, kept, now);
   return kept;
 }
+
+/** A frontier no Scene is released after: nothing is known of the list. */
+const NO_DAY_YET = "9999-12-31";
 
 type ListAsk = Exclude<Ask, { kind: "search" }>;
 
@@ -88,7 +82,7 @@ async function searchPage({ host, db, keep, inTime, now }: Keeping, search: Foun
   const written: string[] = [];
   let done = 0;
   // Read in part, others may be newer than any of these: no day is known yet.
-  const through = (upTo: number) => (found.whole ? frontierOn(scenes, new Set([...settled, ...todo.slice(0, upTo).map((s) => s.id)])).through : LAST_DAY);
+  const through = (upTo: number) => (found.whole ? frontierOn(scenes, new Set([...settled, ...todo.slice(0, upTo).map((s) => s.id)])).through : NO_DAY_YET);
   /** How many more the Viewer's page needs, were each of them listed; `again`: by what is listed now. */
   const wanted = async (again: boolean): Promise<number> => {
     if (!lacks) return !viewers ? Infinity : !again && viewers.need > 0 ? viewers.need : viewers.short(written.length).catch(() => Infinity);
@@ -147,7 +141,7 @@ export const stashDbLookups: LookupAdapter = {
       reader: (ask, { fetchUntil, answerBy, now, words, key: askKey, askedAt }) => {
         const db = stashdbFor(boundedBy(host, fetchUntil), key);
         let filters: Promise<CatalogueFilters> | undefined;
-        const keep = async (scenes: StashScene[]) => keepLookedUp(host, scenes, await (filters ??= lookupFilters(host)), now);
+        const keep = async (scenes: StashScene[]) => keepLookedUp(host, scenes, await (filters ??= readFilters(host)), now);
         /** Scenes there is time left to write. */
         const inTime = () => Math.floor((answerBy - Date.now()) / WRITE_MS);
         if (ask.kind === "search") {
@@ -188,7 +182,7 @@ function pagesWanted(record: AskRecord): number {
   return record.total === undefined ? pages : Math.min(pages, Math.ceil(record.total / STASHDB_LOOKUP_PAGE));
 }
 
-/** Leaves a StashDB lookup ask for Background work when a key is saved and the Scope is not the whole. */
+/** Leaves a StashDB lookup ask for Background work, while StashDB is looked up. */
 export async function askStashDb(host: Host, ask: Ask, now = Date.now()): Promise<boolean> {
   if (!(await lookingUp(host))) return false;
   return leaveForBackground(host, stashDbLookups, ask, now);
@@ -214,7 +208,7 @@ export async function stashDbLookupStep(host: Host, now: number): Promise<TaskSt
   if (fetched < pagesWanted(record)) {
     try {
       const db = stashdbFor(host, key);
-      const filters = await lookupFilters(host);
+      const filters = await readFilters(host);
       if (record.ask.kind === "search") {
         const search = { key: head.key, term: record.ask.term, within: record.ask.within, askedAt: record.askedAt };
         const keeping: Keeping = { host, db, keep: (scenes) => keepLookedUp(host, scenes, filters, now), inTime: () => Infinity, now };

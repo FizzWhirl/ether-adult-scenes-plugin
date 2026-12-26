@@ -1,12 +1,12 @@
 // Scenes StashDB dates after today are kept back until their release date (`catalogue/upcoming.ts`),
-// unless the Owner lists them ("List Scenes before their release date"); and a walk of every Scene
+// unless the Owner lists them ("List Scenes before their release date"); and the import
 // goes newest released first (`stashdb/sync.ts`, `byDate`), 2026-12-11, both after how Ether keeps
 // its own film catalogue.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { catalogueStep, type JobStep } from "../src/catalogue/job.ts";
+import { askForImport, catalogueStep, type JobStep } from "../src/catalogue/job.ts";
 import { readState } from "../src/catalogue/state.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { KIND } from "../src/catalogue/kind.ts";
@@ -19,10 +19,11 @@ import { MemoryHost } from "../src/testing/memory-host.ts";
 const DAY = 24 * 60 * MIN;
 const day = (ms: number) => iso(ms).slice(0, 10);
 
-function hostWith(settings: Record<string, unknown> = {}): MemoryHost {
+async function hostWith(settings: Record<string, unknown> = {}): Promise<MemoryHost> {
   const host = new MemoryHost();
   host.secrets.set(API_KEY_SECRET, "key");
   (host as unknown as { settings: { get(): unknown } }).settings = { get: () => settings };
+  await askForImport(host);
   return host;
 }
 
@@ -59,7 +60,7 @@ describe("a Scene dated after today", () => {
   });
 
   it("is kept back by the import, and listed by the first sync on or after its date", async () => {
-    const host = hostWith();
+    const host = await hostWith();
     const db = library();
     const clock = { t: T0 };
     await runJob(host, db, clock);
@@ -79,7 +80,7 @@ describe("a Scene dated after today", () => {
   });
 
   it("is listed at once when the Owner lists Scenes before their release date", async () => {
-    const host = hostWith({ [SHOW_UPCOMING_SETTING]: true });
+    const host = await hostWith({ [SHOW_UPCOMING_SETTING]: true });
     await runJob(host, library(), { t: T0 });
     assert.equal(ids(host).has("s9"), true);
     assert.deepEqual(kept(host), []);
@@ -87,7 +88,7 @@ describe("a Scene dated after today", () => {
 
   it("kept back, is listed by the next sync once the Owner turns the setting on", async () => {
     const settings: Record<string, unknown> = {};
-    const host = hostWith(settings);
+    const host = await hostWith(settings);
     const db = library();
     const clock = { t: T0 };
     await runJob(host, db, clock);
@@ -99,7 +100,7 @@ describe("a Scene dated after today", () => {
   });
 
   it("is taken out of the library when an edit moves a listed Scene's date past today", async () => {
-    const host = hostWith();
+    const host = await hostWith();
     const db = library();
     const clock = { t: T0 };
     await runJob(host, db, clock);
@@ -114,7 +115,7 @@ describe("a Scene dated after today", () => {
   });
 
   it("leaves the kept list when StashDB deletes it, and is never listed", async () => {
-    const host = hostWith();
+    const host = await hostWith();
     const db = library();
     const clock = { t: T0 };
     await runJob(host, db, clock);
@@ -142,7 +143,7 @@ describe("a kept Scene whose date has come", () => {
   }
 
   it("is listed by the retry when Ether refuses the write that lists it", async () => {
-    const host = hostWith();
+    const host = await hostWith();
     const db = library();
     const clock = { t: T0 };
     await runJob(host, db, clock);
@@ -157,7 +158,7 @@ describe("a kept Scene whose date has come", () => {
   });
 
   it("is written again, never lost, when the job stops after Ether took the write and before the kept list is stored", async () => {
-    const host = hostWith();
+    const host = await hostWith();
     const db = library();
     const clock = { t: T0 };
     await runJob(host, db, clock);
@@ -186,7 +187,7 @@ describe("a kept Scene whose date has come", () => {
     ["Ether refuses as an item", 'pluginitems: kind item "s9": statement timeout'],
   ] as const) {
     it(`stays kept when it is the one Scene ${what}, tried once by the sync, and listed by the next`, async () => {
-      const host = hostWith();
+      const host = await hostWith();
       const db = library();
       const clock = { t: T0 };
       await runJob(host, db, clock);
@@ -221,47 +222,15 @@ describe("a kept Scene whose date has come", () => {
       assert.deepEqual(kept(host), []);
     });
   }
-
-  /**
-   * An import under a limit of 3 keeps s9 back; after its date `newer` later releases arrive and
-   * the limit is raised to as many, so the walk of every Scene that follows has room for them alone.
-   */
-  async function leftNoRoom(newer: number): Promise<{ host: MemoryHost; db: FakeStashDB; clock: { t: number } }> {
-    const settings: Record<string, unknown> = { importLimit: 3 };
-    const host = hostWith(settings);
-    const db = library();
-    const clock = { t: T0 };
-    await runJob(host, db, clock);
-    assert.deepEqual(kept(host), ["s9"]);
-
-    clock.t += 5 * DAY;
-    for (let i = 0; i < newer; i++) db.scenes.push({ ...FakeStashDB.scene(100 + i, clock.t), release_date: day(T0 + 4 * DAY) });
-    settings.importLimit = newer;
-    await runJob(host, db, clock);
-    assert.equal(ids(host).has("s100"), true, "the walk of every Scene ran");
-    assert.equal(ids(host).has("s9"), false, "no room under the limit");
-    return { host, db, clock };
-  }
-
-  for (const [where, newer] of [["on a later page", FULL_PAGE_SIZE], ["on the walk's own page", 4]] as const) {
-    it(`stays kept when the import limit leaves it no room (${where}), and is listed by the next sync`, async () => {
-      const { host, db, clock } = await leftNoRoom(newer);
-      assert.deepEqual(kept(host), ["s9"]);
-      clock.t += 2 * 60 * MIN;
-      await runJob(host, db, clock);
-      assert.equal(ids(host).has("s9"), true, "listed by the next sync");
-      assert.deepEqual(kept(host), []);
-    });
-  }
 });
 
-describe("a walk of every Scene", () => {
-  it("goes newest released first, so a first build's first page holds the newest Scenes", async () => {
-    const host = hostWith();
+describe("the import", () => {
+  it("goes newest released first, so its first page holds the newest Scenes", async () => {
+    const host = await hostWith({ recentDays: 365 });
     const db = new FakeStashDB();
     const n = FULL_PAGE_SIZE * 2;
     // Updated order and release order disagree: the most recently edited are the oldest releases.
-    for (let i = 0; i < n; i++) db.scenes.push({ ...FakeStashDB.scene(i, T0 - i * MIN), release_date: day(T0 - (n - i) * DAY) });
+    for (let i = 0; i < n; i++) db.scenes.push({ ...FakeStashDB.scene(i, T0 - i * MIN), release_date: day(T0 - Math.ceil((n - i) / 10) * DAY) });
     await catalogueStep(host, { stashdb: db, now: () => iso(T0) });
     const first = ids(host);
     assert.equal(first.size, FULL_PAGE_SIZE);

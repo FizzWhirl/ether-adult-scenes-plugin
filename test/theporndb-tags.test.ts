@@ -12,9 +12,8 @@ import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import type { HostFetchRequest } from "../src/host.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
-import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
-import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { FakeThePornDB, tpdbScene, tpdbUuid, isThePornDB } from "../src/testing/fake-theporndb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { runBackgroundWork, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 import type { TpdbScene, TpdbSite, TpdbTag } from "../src/theporndb/client.ts";
@@ -57,7 +56,7 @@ async function bothKeys(tpdbKeyOnly = false) {
   /** StashDB not answering its Tag list, and how many times that was asked. */
   const stash = { tagsDown: false, tagPages: 0 };
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => {
-    if (request.url.startsWith("https://api.theporndb.net/")) return tpdb.fetch(request);
+    if (isThePornDB(request.url)) return tpdb.fetch(request);
     if (String(request.body ?? "").includes("queryTags")) {
       if (stash.tagsDown) return { status: 503, headers: {}, body: "" };
       stash.tagPages++;
@@ -65,7 +64,6 @@ async function bothKeys(tpdbKeyOnly = false) {
     return stashdb(request);
   });
   (h as unknown as { sources: unknown }).sources = { resolve: () => ({ candidates: [] }) };
-  (h.kinds as { browse?: unknown }).browse = (kind: string, q: never) => etherBrowse(h.storedItems(KIND)).browse(kind, q);
   if (!tpdbKeyOnly) await h.kinds!.upsert(KIND, db.scenes.map((sc) => sceneToItem(sc, false, NO_FILTERS)));
   return { h, tpdb, db, stash };
 }

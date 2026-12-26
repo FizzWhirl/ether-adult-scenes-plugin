@@ -7,8 +7,6 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it, mock } from "node:test";
 
-import { ITEM_SHAPE } from "../src/catalogue/item.ts";
-import { STATE_KEY } from "../src/catalogue/job.ts";
 import { handle } from "../src/plugin.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { JOB_TEXT_MAX_BYTES } from "../src/job-reply.ts";

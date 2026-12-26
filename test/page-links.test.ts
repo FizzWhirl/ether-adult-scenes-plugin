@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
+import { HELD_COUNTS_KEY } from "../src/catalogue/held-counts.ts";
 import { LOCAL_LIBRARY_PAGE } from "../src/local/page.ts";
 import { handle } from "../src/plugin.ts";
 import { DIAGNOSTICS_PAGE } from "../src/status/diagnostics.ts";
@@ -31,7 +32,6 @@ async function open(h: MemoryHost, path: string): Promise<Page> {
 function setUp(): MemoryHost {
   const h = new MemoryHost({ folders: { "/media": {} } });
   h.secrets.set("stashdbApiKey", "k");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
   put(h, "setup/progress", { v: 1, key: "accepted", buildStarted: 1, buildFinished: 2, indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5, finished: 5 });
   return h;
 }
@@ -63,13 +63,6 @@ describe("a Needs attention row", () => {
     assert.equal((await rows(h))["key-missing"], "/ether/services");
   });
 
-  it("says a missing year, and opens the plugin's own setup", async () => {
-    const h = setUp();
-    (h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "fromYear", importFromYear: 0 }) };
-    const found = (await open(h, STATUS_PAGE)).data.attention!.find((r) => /year/.test(r.value!));
-    assert.ok(found, "the year is what is missing");
-    assert.match(found.href, /^\/ether\/plugins\//);
-  });
 });
 
 describe("a Background task on the Status page", () => {
@@ -88,9 +81,8 @@ describe("the one line of a finished set-up", () => {
   it("gives the Scenes Available of the Scenes in Ether", async () => {
     const h = setUp();
     holding(h, 16_167);
-    put(h, "catalogue/state", { version: 1, scenesSince: "2026-11-22T10:00:00Z", editsSince: "2026-11-22T10:00:00Z", lastFinished: new Date(Date.now() - 12 * 60_000).toISOString(), lastError: null, run: null, scenesInEther: 16_100 });
-    put(h, "counts/meta", { version: 1, live: { scenes: 16_167, expected: 16_167, fromStart: true, at: new Date().toISOString(), coverage: 1 } });
-    put(h, "counts/live/availability", { yes: 538, no: 15_629 });
+    put(h, "catalogue/state", { version: 1, scenesSince: "2026-11-22T10:00:00Z", editsSince: "2026-11-22T10:00:00Z", lastFinished: new Date(Date.now() - 12 * 60_000).toISOString(), lastError: null, run: null });
+    put(h, HELD_COUNTS_KEY, { v: 1, at: Date.now(), scenes: 16_167, available: 538, thePornDB: 0, thePornDBStudios: 0 });
     const { data } = await open(h, STATUS_PAGE);
     assert.equal(data.summary as unknown as string, "Working: 538 of 16,167 Scenes Available, synced 12 minutes ago.");
     assert.equal(data.playing!.find((r) => r.key === "available")!.value, "538");

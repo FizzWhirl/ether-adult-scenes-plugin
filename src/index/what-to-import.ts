@@ -1,6 +1,5 @@
 // What to import as a query of the Scene index: the Scenes `keepScene` (`catalogue/filters.ts`)
-// keeps, asked of the rows, so that changing the setting shows in lists at once. The Scope's dates
-// are no part of it: the index holds every date.
+// keeps, asked of the rows, so that changing the setting shows in lists at once.
 
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { GENDERS } from "../catalogue/item.ts";

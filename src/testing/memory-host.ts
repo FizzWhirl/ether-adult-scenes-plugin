@@ -25,7 +25,6 @@ import {
   type DataRange,
   type FetchCacheRequest,
   type FetchCacheResult,
-  type FolderEntry,
   type FoldersService,
   type FrontendService,
   type Host,
@@ -40,6 +39,7 @@ import {
   type ReleaseFile,
   type HostFetchManyResult,
 } from "../host.ts";
+import { etherBrowse } from "./ether-browse.ts";
 import { etherFacetTest, type EtherFacets } from "./ether-facets.ts";
 import { base64Decode, base64Encode, utf8Encode } from "../sources/bytes.ts";
 import { crc32, md5, sha1, sha256, zipDirectory, zipMemberBytes } from "./digest.ts";
@@ -504,6 +504,7 @@ export class MemoryHost implements Host {
         const items = after.slice(0, n);
         return { items, ...(after.length > n ? { nextCursor: items.at(-1)!.id } : {}), total: all.length };
       },
+      browse: (kind, q) => etherBrowse(this.storedItems(kind)).browse(kind, q),
     };
 
     this.folders = this.fakeFolders.service;
@@ -700,12 +701,6 @@ export { MAX_BROWSE_FACET_VALUES } from "./ether-facets.ts";
 export function facetFilter(q: EtherFacets, values: (item: KindItemInput, field: string) => string[]): (item: KindItemInput) => boolean {
   return etherFacetTest(q, values);
 }
-
-/** Ether's `excludeQuery` as the fakes model `query`: drops an item whose title holds every word. */
-export const textKept = (excludeQuery: string | undefined) => {
-  const words = (excludeQuery ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-  return (item: KindItemInput) => words.length === 0 || !words.every((w) => item.title.toLowerCase().includes(w));
-};
 
 /** What a fake `sources.resolve` knows: search results, the debrid cache, and releases' files. */
 export interface FakeSourcesOptions {

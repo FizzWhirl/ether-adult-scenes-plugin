@@ -2,13 +2,13 @@
 // whole history comes from a Viewer's Favourite (`favourites.ts`, `history.ts`): there is no list of
 // Studios to always import (#88), since a Favourite does the same and its Scenes are Touched.
 //
-// - **ThePornDB's days to import** (`theporndbRecentDays`, `catalogue/scope.ts`; 0 = off):
-//   ThePornDB's Recent days, whatever StashDB's Scope. Every Scene ThePornDB dates
+// - **ThePornDB's days to import** (`theporndbRecentDays`, `catalogue/settings.ts`; 0 = off):
+//   ThePornDB's Recent days. Every Scene ThePornDB dates
 //   on each of the last N days is kept, creator sites' and what What to import leaves out aside
 //   (`keepThePornDBScenes`). A day is walked once it is over (UTC), the newest first, 25 a page, a
 //   request a step: the window runs up to yesterday and rolls forward a day each day. A day that
 //   leaves the window no longer keeps what it kept: its untouched Scenes leave with the Rolling
-//   window after their date (`scope/removal.ts`); a day's JAV titles and movies are read after its Scenes
+//   window after their date (`rolling-window/removal.ts`); a day's JAV titles and movies are read after its Scenes
 //   while the Owner keeps them (`jav-movies.ts`).
 // - **Each day walked is walked again** when it is 7 and when it is 30 days old (`AGAIN_AT`; the
 //   Owner's decision, 2026-12-19): ThePornDB fills a day in over weeks, and `/changes` keeps only
@@ -28,16 +28,16 @@
 //   page after it answers, and asked for again a day later; a day that fails there too rests a day,
 //   and the others go on.
 // - **30 as installed** (`DEFAULT_RECENT_DAYS`, the schema's default too), with StashDB's key too
-//   (the Owner's decisions, 2026-12-19, #45, and docs/stashdb-scopes Q3): a fresh install has the
+//   (the Owner's decisions, 2026-12-19, #45): a fresh install has the
 //   last month to browse, the newest first so the newest show at once (up to 4,650 requests, 4 hours
 //   at the pace, on a ThePornDB-only install), and with both keys StashDB's lag on its newest days is
 //   filled from ThePornDB. An Owner's 0 stops it.
-// - **Build the Catalogue** on a ThePornDB-only install (`catalogue/sync-now.ts`) is Run now on
+// - **Start importing** on a ThePornDB-only install (`catalogue/sync-now.ts`) is Run now on
 //   this task, so the newest day's first Scenes are kept within a minute. Until the window is walked back
 //   to its oldest day the task is level 1, so Run now carries the press to its end and Background
 //   work puts it ahead of upkeep (`windowLevel`), though upkeep that asks ThePornDB too alternates
 //   with it at the pace (`work/job.ts`); a day added as it ends is level 3. With StashDB's
-//   key too it is always level 3: StashDB's build is the first build there.
+//   key too it is always level 3: StashDB's import comes first there.
 //   ThePornDB's `/scenes` cannot leave creator sites out in the request (`site_operation` only
 //   includes: Network, Parent, Site and their joins), so they are left out after the fetch.
 //   Set-up's steps 2 and 3 note the press (`newScenesAsked`) and the first Scene kept
@@ -50,7 +50,7 @@ import { filterKey, filtersOfKey, mayKeepMore, readFilters } from "../catalogue/
 import { catalogueHoldsStashDbScenes } from "../catalogue/state-key.ts";
 import { kvRecords } from "../kv-records.ts";
 import { readApiKey } from "../stashdb/key.ts";
-import { readThePornDBKeptByDateDays, readThePornDBRecentDays } from "../catalogue/scope.ts";
+import { readThePornDBKeptByDateDays, readThePornDBRecentDays } from "../catalogue/settings.ts";
 import { noteSetup } from "../status/setup.ts";
 import type { Host } from "../host.ts";
 import { n } from "../numbers.ts";
@@ -91,7 +91,7 @@ interface Window {
   total?: number;
   /** Each day walked within `AGAIN_AT`'s last age (and `LATE_DAYS` after): when it is due again, and how often it was. */
   again?: Record<string, Again>;
-  /** What the days were walked with: What to import (`filterKey`, without StashDB's Recent days), creator sites and the lists kept; absent: not noted yet. */
+  /** What the days were walked with: What to import (`filterKey`), creator sites and the lists kept; absent: not noted yet. */
   with?: { filters: string; creatorSites: CreatorSites; lists: ThePornDBList[] };
   /** Days to walk again, and the lists of each: walked before What to import was widened, or before changes were passed over (`walkDaysAgain`). */
   widened?: Record<string, ThePornDBList[]>;
@@ -140,7 +140,7 @@ function againKept(again: Window["again"], now: number): Record<string, Again> {
 
 /** The window under What to import as it is now: the days walked are to walk again when it may keep a Scene they left out. */
 async function withChoicesNow(host: Host): Promise<void> {
-  const now = { filters: filterKey({ ...(await readFilters(host)), recentDays: undefined }), creatorSites: await readCreatorSites(host), lists: await listsKept(host) };
+  const now = { filters: filterKey(await readFilters(host)), creatorSites: await readCreatorSites(host), lists: await listsKept(host) };
   await windowKept.change(host.kv, WINDOW_KEY, (state) => {
     const before = state.with;
     if (before && JSON.stringify(before) === JSON.stringify(now)) return null;
@@ -406,9 +406,9 @@ export async function windowProgress(host: Host, now: number): Promise<{ newScen
 
 /**
  * The window's level while a day is due: on a ThePornDB-only install, level 1 while it is not yet
- * walked back to its oldest day (the week Build the Catalogue starts, or the days the Owner added),
+ * walked back to its oldest day (the days Start importing begins, or those the Owner added),
  * as the first StashDB build is; level 3 for a day added as it ends, the oldest walked, and always
- * with StashDB's key too, whose build is the first build there.
+ * with StashDB's key too, whose import comes first there.
  */
 async function windowLevel(host: Host, now: number): Promise<Level | null> {
   if (!(await readThePornDBKey(host)) || (await stashDbKeyRemoved(host))) return null;

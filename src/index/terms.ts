@@ -77,5 +77,8 @@ export const anyOf = (field: string): Term => termOf("any", field);
 export const OWN_STASH_ID_NOT = termOf("odd", "stashId");
 /** A mark no item has: a ThePornDB row that is a StashDB row's twin, and not listed for it (`twins.ts`). */
 export const TWIN = termOf("twin", "yes");
+/** The same, of a StashDB row held in Ether. */
+export const TWIN_HELD = termOf("twin", "held");
+export const HELD = termOf("held", "yes");
 /** The marks a twin is listed for all the same (`listedAllTheSame`). */
 export const LISTED_ALL_THE_SAME: readonly Term[] = [termOf("availability", "yes"), termOf("localFile", "yes")];

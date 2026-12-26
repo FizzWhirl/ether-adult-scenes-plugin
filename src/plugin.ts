@@ -17,7 +17,7 @@ import { fitJobReply, prepareJobLabel } from "./job-reply.ts";
 import { syncNowAction } from "./catalogue/sync-now.ts";
 import { etherHost, type Host } from "./host.ts";
 import { json, pluginError, type Response } from "./http.ts";
-import { OPTIONS_PATH, scopeOptions } from "./catalogue/scope-options.ts";
+import { OPTIONS_PATH, importOptions } from "./catalogue/import-options.ts";
 import { editorOptions } from "./local/pickers.ts";
 import { indexerOptions, SKIP_INDEXERS_SETTING } from "./playback/indexers.ts";
 import { prepare, PREPARE_JOB, resolve, type ResolveRequest } from "./playback/resolve.ts";
@@ -32,12 +32,10 @@ import { THEPORNDB_TEST_ROUTE, thePornDBCardTest } from "./theporndb/key.ts";
 import { buildTest, playTest, SETUP_BUILD_ACTION, SETUP_BUILD_TEST, SETUP_PLAY_TEST, SETUP_SOURCE_TEST, SETUP_SOURCES_TEST, SETUP_CONNECTED_TEST, setupBuildAction, sourceTest, sourcesTest, connectedTest } from "./status/guided-setup.ts";
 import { foldersChangedEvent } from "./local/roots.ts";
 import { plainCaught, viewerWords } from "./plain-failure.ts";
-import { yearRefused } from "./catalogue/scope.ts";
 import { isPictureSourceId } from "./local/pictures.ts";
 import { kodiHanded } from "./status/setup.ts";
-import { playEventsDelivered } from "./scope/ether-touches.ts";
-import { noteScopeBeforeSave } from "./scope/removal.ts";
-import { noteWidenedBeforeSave } from "./lookups/widened.ts";
+import { playEventsDelivered } from "./rolling-window/ether-touches.ts";
+import { noteNamesLeftOut } from "./rolling-window/removal.ts";
 import { LOCAL_SCAN_ACTION } from "./local/scan.ts";
 import { scanNowAction } from "./local/scan-now.ts";
 import { LOCAL_LIBRARY_PAGE, localLibraryPage } from "./local/page.ts";
@@ -98,7 +96,7 @@ export function routeOf(rawPath: string): { path: string; adapter: AdapterKind }
   return { path, adapter: false };
 }
 
-/** The Status page's catalogue button: Build the Catalogue, then Sync now (`catalogue/sync-now.ts`). */
+/** The Status page's Catalogue button: Start importing, then Sync now (`catalogue/sync-now.ts`). */
 export const START_PATH = `/ether/action/${SYNC_ACTION}`;
 
 /** The request body as an object, however Ether hands it over. */
@@ -129,13 +127,8 @@ async function route(
   if (path === "/ether/health") return json(200, await health(host()));
   if (path === "/ether/configure" && (method === "POST" || method === "GET")) {
     // Ether stores the values only after this answer, so the settings still read the old ones.
-    if (method !== "POST") return json(200, { errors: {} });
-    const errors = await yearRefused(host(), bodyOf(body));
-    if (Object.keys(errors).length === 0) {
-      await noteScopeBeforeSave(host(), bodyOf(body));
-      await noteWidenedBeforeSave(host(), bodyOf(body));
-    }
-    return json(200, { errors });
+    if (method === "POST") await noteNamesLeftOut(host(), bodyOf(body));
+    return json(200, { errors: {} });
   }
   if (path === "/ether/test") return json(200, await carryOnOnceAccepted(host(), () => testVerdict(host())).catch(testFailed(host())));
   // StashDB's card on Ether's Integrations page: Test connection (`catalogue/integration.ts`).
@@ -152,7 +145,7 @@ async function route(
     return json(200, await setupBuildAction(host()).catch((caught: unknown) => setupFailed(host(), path, caught)));
   }
   // Ether's events: the folders picked for it changing (`local/roots.ts`), and Scenes played in
-  // Ether's own apps (`scope/ether-touches.ts`). An event is acknowledged when both took it.
+  // Ether's own apps (`rolling-window/ether-touches.ts`). An event is acknowledged when both took it.
   if (path === "/ether/event" && method === "POST") {
     const delivered = bodyOf(body);
     const folders = await foldersChangedEvent(host(), delivered);
@@ -167,10 +160,10 @@ async function route(
     const q = query.q;
     const key = decodeURIComponent(path.slice(OPTIONS_PATH.length));
     const words = (Array.isArray(q) ? q[0] : q) ?? "";
-    const options = (await editorOptions(host(), key, words)) ?? (await scopeOptions(host(), key, words));
+    const options = (await editorOptions(host(), key, words)) ?? (await importOptions(host(), key, words));
     return options === null ? json(404, { error: "no options for this setting" }) : json(200, options);
   }
-  // The catalogue button: it asks for the first build, then a sync, and answers the Run now job.
+  // The catalogue button: it asks for the import, then a sync, and answers the Run now job.
   if (path === START_PATH && method === "POST") return acted(host(), path, (h) => syncNowAction(h));
   // The owner's Status and Diagnostics pages (`src/status/`): small reads only; counting Releases
   // and clearing learned words are Diagnostics' buttons.
@@ -260,7 +253,7 @@ const testFailed = (host: Host) => (caught: unknown) => {
   const why = `${plainCaught(host, "Test", caught).words}.`;
   return { ok: false, message: why, detail: why };
 };
-/** The set-up wizard's Build the Catalogue threw: the step stays unpassed, saying why. */
+/** The set-up wizard's Start importing threw: the step stays unpassed, saying why. */
 const setupFailed = (host: Host, path: string, caught: unknown) => ({ ok: false, detail: `Could not start: ${whyNot(host, path, caught)}.` });
 
 /** What each button that saves nothing says it could not do; every other one is a form's, or changes what is kept. */

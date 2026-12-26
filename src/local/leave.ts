@@ -3,8 +3,8 @@
 // Tag and Studio exclusions say (`catalogue/job.ts` `apply` never removes it), and Available. When
 // its last Local file goes (removed, Ignored, or Missing past the wait) the import's rules apply
 // again: a Scene they leave out is removed from Ether, and one they keep is written again with its
-// Releases' Available state alone. The Scope's date (the year) is no such rule here, as in every walk
-// of the Catalogue: the Scene stays, and the removal task judges it (`scope/removal.ts`), which keeps
+// Releases' Available state alone. The days to import are no such rule:
+// the Scene stays, and the removal task judges it (`rolling-window/removal.ts`), which keeps
 // one a Viewer played whatever its date.
 //
 // Every way a file stops being a Scene's Local file ends here: `removeLocalFile` for a file
@@ -23,9 +23,8 @@
 // store, so the same file found again (same contents, same id) brings it back.
 
 import { deleteScenes } from "../catalogue/scene-writes.ts";
-import { keepScene, readFilters, withoutScopeDate } from "../catalogue/filters.ts";
+import { keepScene, readFilters } from "../catalogue/filters.ts";
 import { isLocalSceneId, sourceOfId } from "../catalogue/scene-id.ts";
-import { KIND, kindsOf } from "../catalogue/kind.ts";
 import { rewriteHeld, withTagsOf, writeScene } from "../catalogue/write-scenes.ts";
 import type { Host } from "../host.ts";
 import { kvRecords } from "../kv-records.ts";
@@ -75,7 +74,7 @@ async function reapply(host: Host, sceneId: string, options: LeaveOptions): Prom
   }
   const filters = await readFilters(host);
   const byMissing = await heldByMissing(host, sceneId, options);
-  const keeps = (s: StashScene | null) => !!s && !s.deleted && (byMissing || keepScene(s, withoutScopeDate(filters)));
+  const keeps = (s: StashScene | null) => !!s && !s.deleted && (byMissing || keepScene(s, filters));
   if (sourceOfId(sceneId) === "theporndb") {
     // One not held has nothing to leave, and one Merged into StashDB's meanwhile stays, hidden.
     const available = (await new ReleaseStore(host).availability([sceneId])).has(sceneId);

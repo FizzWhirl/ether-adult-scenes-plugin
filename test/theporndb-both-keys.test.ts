@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
-import { dayOf, lookedUpOn } from "../src/scope/seen.ts";
+import { dayOf, lookedUpOn } from "../src/rolling-window/seen.ts";
 import { NO_FILTERS } from "../src/catalogue/filters.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
@@ -19,9 +19,8 @@ import type { Candidate } from "../src/playback/search.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { stashdbSource } from "../src/stashdb/source.ts";
 import { statusPage } from "../src/status/page.ts";
-import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
-import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { FakeThePornDB, tpdbScene, tpdbUuid, isThePornDB } from "../src/testing/fake-theporndb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { runBackgroundWork, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 import type { ThePornDB, TpdbPerformer, TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
@@ -95,14 +94,13 @@ async function bothKeys(settings: Record<string, unknown> = {}) {
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
   h.secrets.set(API_KEY_SECRET, "key");
   // Days of recent Scenes 0, so a test sees only what it drives (left empty, it is 30).
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, stashdbScope: "whole", theporndbRecentDays: 0, ...settings }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 0, ...settings }) };
   const stashdb = stashdbFetch(db);
   /** StashDB not answering, as Ether's fetch reports a 503. */
   const stash = { down: false, rejected: false };
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) =>
-    request.url.startsWith("https://api.theporndb.net/") ? tpdb.fetch(request) : stash.down ? { status: 503, headers: {}, body: "" } : stash.rejected ? { status: 401, headers: {}, body: "" } : stashdb(request));
+    isThePornDB(request.url) ? tpdb.fetch(request) : stash.down ? { status: 503, headers: {}, body: "" } : stash.rejected ? { status: 401, headers: {}, body: "" } : stashdb(request));
   (h as unknown as { sources: unknown }).sources = { resolve: (q: { kind: string }) => ({ candidates: q.kind === "indexer_search" ? indexed : [] }) };
-  (h.kinds as { browse?: unknown }).browse = (kind: string, q: never) => etherBrowse(h.storedItems(KIND)).browse(kind, q);
   await h.kinds!.upsert(KIND, db.scenes.map((sc) => sceneToItem(sc, false, NO_FILTERS)));
   const kept = () => h.storedItems(KIND).map((i) => i.title).sort();
   return { h, tpdb, db, kept, indexed, stash };
@@ -307,7 +305,7 @@ describe("both keys, within the Viewer's request", () => {
     const stashdb = stashdbFetch(w.db);
     // Each of the gap fill's StashDB requests (the Studio's pairing, its Scenes) takes 9 s, or gives up at its own timeout.
     (w.h as unknown as { http: unknown }).http = httpOf(async (request: HostFetchRequest) => {
-      if (request.url.startsWith("https://api.theporndb.net/")) return w.tpdb.fetch(request);
+      if (isThePornDB(request.url)) return w.tpdb.fetch(request);
       if (/query (StudiosLike|StudioScenesFrom)/.test(request.body ?? "")) {
         const took = Math.min(9_000, request.timeoutMs ?? 30_000);
         mock.timers.setTime(Date.now() + took);
@@ -326,7 +324,7 @@ describe("both keys, within the Viewer's request", () => {
   /**
    * ThePornDB finds 25 Scenes for "Garden", of 20 Studios and with 25 Performers never looked up;
    * StashDB holds four of them. Each StashDB request takes 450 ms, six at once, as on live; `down`
-   * says when it stops answering, by the StashDB requests sent so far.
+   * says when it stops answering, by the StashDB requests sent so far about ThePornDB's Scenes.
    */
   async function garden(down: (sent: number) => boolean = () => false) {
     const w = await bothKeys();
@@ -345,13 +343,15 @@ describe("both keys, within the Viewer's request", () => {
     const stashdb = stashdbFetch(w.db);
     let sent = 0;
     const answer = async (request: HostFetchRequest) => {
-      if (request.url.startsWith("https://api.theporndb.net/")) return w.tpdb.fetch(request);
+      if (isThePornDB(request.url)) return w.tpdb.fetch(request);
+      // StashDB searched and its own Scenes fetched, beside ThePornDB's.
+      if (/query (SearchedScenes|ScenesById)/.test(request.body ?? "")) return stashdb(request);
       return down(sent++) ? { status: 503, headers: {}, body: "" } : stashdb(request);
     };
     const many = httpOf(answer).fetchMany;
     const passes = (requests: number) => mock.timers.setTime(Date.now() + Math.ceil(requests / 6) * 450);
     (w.h as unknown as { http: unknown }).http = {
-      fetch: (r: HostFetchRequest) => (r.url.startsWith("https://api.theporndb.net/") || passes(1), answer(r)),
+      fetch: (r: HostFetchRequest) => (isThePornDB(r.url) || passes(1), answer(r)),
       fetchMany: (rs: HostFetchRequest[]) => (passes(rs.length), many(rs)),
     };
     const start = Date.now();
@@ -370,7 +370,7 @@ describe("both keys, within the Viewer's request", () => {
   it("loses only the Studios StashDB failed on when one request about them fails", withClock(T0, async () => {
     // Request 0 asks what the words name, 1 pairs the 20 Studios; 2 to 4 pair them again, eight a request.
     const { plots } = await garden((sent) => sent === 1 || sent === 3);
-    assert.equal(plots.length, 17, "12 Studios' Scenes, five of them with two");
+    assert.equal(plots.length, 19, "12 Studios' Scenes, five of them with two, and StashDB's own two of the others");
   }));
 
   it("asks about the Studios' days once more, ten a request, when a request about all of them fails", withClock(T0, async () => {
@@ -381,8 +381,8 @@ describe("both keys, within the Viewer's request", () => {
   it("loses only the Studios whose days StashDB failed on twice", withClock(T0, async () => {
     // 2 reads the Studios' days, 3 and 4 read them again, ten Studios' each.
     const { plots } = await garden((sent) => sent === 2 || sent === 4);
-    assert.equal(plots.length, 15, "the first ten Studios, five with two Scenes");
-    assert.equal(plots.some((i) => i.title === "Garden 10"), false, "not known to be StashDB's or not: not kept");
+    assert.equal(plots.length, 17, "the first ten Studios', five with two Scenes, and StashDB's own two of the others");
+    assert.equal(plots.some((i) => i.title === "Garden 11"), false, "not known to be StashDB's or not: not kept");
   }));
 
   it("never writes that a Performer has no StashDB twin over a pairing another keep made meanwhile", withClock(T0, async () => {

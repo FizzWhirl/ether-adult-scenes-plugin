@@ -1,23 +1,17 @@
-// The owner's catalogue filters (decided 2026-11-20): which Scenes are imported at all, by their
-// Performers' genders, and which genders the Performers screens list; and (2026-11-24) by release
-// year, Tags and Studios left out, and a shortest length.
+// What to import: which Scenes are held in Ether, and shown in lists, by their Performers' genders and
+// ages, the Tags and Studios left out, and a shortest length; and which genders the Performers screens list.
 //
-// StashDB cannot filter Scenes by gender (`SceneQueryInput` has none), but every Scene it returns
-// already carries each Performer's gender, so the catalogue job checks Scenes as it walks them:
-// a Scene that fails is not written, and one written before is removed. Changing a filter makes
-// the next run walk every Scene again (`filterKey`), like a change of item shape.
-//
-// The year, Tags and Studios StashDB filters itself (`date`, `tags` and `studios` with EXCLUDES,
-// `SceneScope`): Scenes left out are not even fetched, which shortens every walk. They are
-// checked on each Scene too, as the length is, since other walks (re-fetches of a Tag's or a
-// Performer's Scenes) do not carry them.
+// Every Scene a source answers with carries each Performer's gender, so each is checked as it is
+// written (`keepScene`): one that fails is not written, and one written before is removed. Changing a
+// choice makes the next sync read StashDB's days to import again (`filterKey`), like a change of item shape.
+// The Scene index holds every Scene whatever the choice, and a list asks it for those kept (`index/what-to-import.ts`).
 
 import type { Host, KindItemInput } from "../host.ts";
 import type { StashDB, StashScene } from "../stashdb/client.ts";
 import { ageAt, sceneDuration } from "./item.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
-import { readSettings, scopeIn, scopeNarrowed, settingsForViewer, type StashDbScope } from "./scope.ts";
+import { readSettings, settingsForViewer } from "./settings.ts";
 
 /** StashDB's Performer genders, as the settings list them. */
 export const GENDER_VALUES = ["FEMALE", "MALE", "TRANSGENDER_FEMALE", "TRANSGENDER_MALE", "INTERSEX", "NON_BINARY"] as const;
@@ -29,8 +23,6 @@ export interface CatalogueFilters {
   drop: string[];
   /** The Performers screens (StashFlow's and Ether's Performers tab) list only these. Empty: everyone. */
   list: string[];
-  /** Only Scenes released (or produced) in this year or later; 0 or absent: any year. */
-  fromYear?: number;
   /** Leave out Scenes with any of these Tags (StashDB names). */
   noTags?: string[];
   /** Leave out Scenes of these Studios, or of a Studio whose parent is one (StashDB names). */
@@ -43,18 +35,12 @@ export interface CatalogueFilters {
    */
   minAge?: number;
   maxAge?: number;
-  /**
-   * StashDB's Scope is Recent days only, this many days (`scope.ts`; 0: none). Its date rolls
-   * forward each day, so only the days join the `filterKey`; the date is asked of StashDB
-   * (`SceneScope.from`) and never removes a Scene through a walk: the removal task does (ADR-0009).
-   */
-  recentDays?: number;
 }
 
 export const NO_FILTERS: CatalogueFilters = { keep: [], drop: [], list: [] };
 
-/** The settings the import's scope reads. */
-export const SCOPE_SETTINGS = { fromYear: "importFromYear", noTags: "excludeTags", noStudios: "excludeStudios", minMinutes: "minMinutes", minAge: "minAge", maxAge: "maxAge" } as const;
+/** The settings beside the genders'. */
+export const IMPORT_SETTINGS = { noTags: "excludeTags", noStudios: "excludeStudios", minMinutes: "minMinutes", minAge: "minAge", maxAge: "maxAge" } as const;
 
 /** Each gender's setting (2026-11-24): `required`, `allowed` (the default) or `excluded`. */
 export const GENDER_SETTING = (g: (typeof GENDER_VALUES)[number]) => `gender${GENDER_KEYS[g]}`;
@@ -105,127 +91,75 @@ export function filtersIn(s: Record<string, unknown>): CatalogueFilters {
   const chosen = (value: string) => GENDER_VALUES.filter((g) => s[GENDER_SETTING(g)] === value);
   const keep = chosen("required");
   const out: CatalogueFilters = { keep, drop: chosen("excluded"), list: listedGenders(s[LIST_GENDERS_SETTING], keep) };
-  const minAge = whole(s[SCOPE_SETTINGS.minAge]);
-  const maxAge = whole(s[SCOPE_SETTINGS.maxAge]);
+  const minAge = whole(s[IMPORT_SETTINGS.minAge]);
+  const maxAge = whole(s[IMPORT_SETTINGS.maxAge]);
   if (minAge) out.minAge = minAge;
   if (maxAge) out.maxAge = maxAge;
-  // The year applies only on the Scope "From a year on".
-  const scope = scopeIn(s);
-  const fromYear = scope?.kind === "fromYear" ? scope.year : 0;
-  if (scope?.kind === "recent") out.recentDays = scope.days;
-  const minMinutes = whole(s[SCOPE_SETTINGS.minMinutes]);
-  const noTags = names(s[SCOPE_SETTINGS.noTags]);
-  const noStudios = names(s[SCOPE_SETTINGS.noStudios]);
-  if (fromYear) out.fromYear = fromYear;
+  const minMinutes = whole(s[IMPORT_SETTINGS.minMinutes]);
+  const noTags = names(s[IMPORT_SETTINGS.noTags]);
+  const noStudios = names(s[IMPORT_SETTINGS.noStudios]);
   if (minMinutes) out.minMinutes = minMinutes;
   if (noTags.length) out.noTags = noTags;
   if (noStudios.length) out.noStudios = noStudios;
   return out;
 }
 
-/** The genders a Viewer's Performers screens list; everyone when the settings were never read (`settingsForViewer`). */
-export const listedForViewer = async (host: Host): Promise<string[]> => {
+/** What to import, for a Viewer's request: as last read while the settings cannot be; no filter when they never were (`settingsForViewer`). */
+export const filtersForViewer = async (host: Host): Promise<CatalogueFilters> => {
   const settings = await settingsForViewer(host);
-  return settings ? filtersIn(settings).list : [];
+  return settings ? filtersIn(settings) : NO_FILTERS;
 };
 
-/**
- * What to import without the Scope's date (the year or the Recent days): a lookup's, a Favourite's
- * history's or a trending Scene, and an edit to any Scene held, are kept whatever their date.
- */
-export function withoutScopeDate(f: CatalogueFilters): CatalogueFilters {
-  const out = { ...f };
-  delete out.fromYear;
-  delete out.recentDays;
-  return out;
-}
+/** The genders a Viewer's Performers screens list. */
+export const listedForViewer = async (host: Host): Promise<string[]> => (await filtersForViewer(host)).list;
 
-/** Whether any of the year, Recent days, Tag, Studio or length filters is set. */
-export const hasScope = (f: CatalogueFilters) => !!(f.fromYear || f.recentDays !== undefined || f.minMinutes || f.minAge || f.maxAge || f.noTags?.length || f.noStudios?.length);
+/** Whether any of the Tag, Studio, length or age filters is set. */
+const narrows = (f: CatalogueFilters) => !!(f.minMinutes || f.minAge || f.maxAge || f.noTags?.length || f.noStudios?.length);
 
-/** What decides which Scenes are in the catalogue; a change means walking every Scene again. */
+/** What decides which Scenes are in the catalogue; a change means reading the days to import again. */
 export function filterKey(f: CatalogueFilters): string {
   const genders = f.keep.length === 0 && f.drop.length === 0 ? "" : `keep=${f.keep.join(",")};drop=${f.drop.join(",")}`;
-  if (!hasScope(f)) return genders;
-  // The Recent days only when set: the key of any other Scope does not name them.
-  const scope = JSON.stringify({ y: f.fromYear ?? 0, m: f.minMinutes ?? 0, a: f.minAge ?? 0, b: f.maxAge ?? 0, t: f.noTags ?? [], s: f.noStudios ?? [], ...(f.recentDays !== undefined ? { r: f.recentDays } : {}) });
-  return `${genders || "keep=;drop="};scope=${scope}`;
+  if (!narrows(f)) return genders;
+  const others = JSON.stringify({ m: f.minMinutes ?? 0, a: f.minAge ?? 0, b: f.maxAge ?? 0, t: f.noTags ?? [], s: f.noStudios ?? [] });
+  return `${genders || "keep=;drop="};more=${others}`;
 }
 
-/**
- * The catalogue's key after a run that saw What to import change (#54): its pages were written
- * with more than one choice. No `filterKey` equals it, so the next sync walks every Scene, and
- * `filtersOfKey` reads it as no filters, the widest, so that walk removes whatever the current
- * choice leaves out.
- */
-export const MIXED_FILTER_KEY = "mixed";
-
-/** The filters a `filterKey` was made from; "" (or absent) is no filters, as is `MIXED_FILTER_KEY`. */
+/** The filters a `filterKey` was made from; "" (or absent) is no filters. */
 export function filtersOfKey(key: string | undefined): CatalogueFilters {
-  const m = key ? /^keep=([^;]*);drop=([^;]*)(?:;scope=(.*))?$/.exec(key) : null;
+  const m = key ? /^keep=([^;]*);drop=([^;]*)(?:;more=(.*))?$/.exec(key) : null;
   if (!m) return NO_FILTERS;
   const list = (s: string) => s.split(",").filter((v) => v !== "");
   const out: CatalogueFilters = { keep: list(m[1]!), drop: list(m[2]!), list: [] };
   if (m[3]) {
     try {
-      const s = JSON.parse(m[3]) as { y?: number; m?: number; a?: number; b?: number; t?: string[]; s?: string[]; r?: number };
-      if (s.y) out.fromYear = s.y;
-      if (typeof s.r === "number") out.recentDays = s.r;
+      const s = JSON.parse(m[3]) as { m?: number; a?: number; b?: number; t?: string[]; s?: string[] };
       if (s.m) out.minMinutes = s.m;
       if (s.a) out.minAge = s.a;
       if (s.b) out.maxAge = s.b;
       if (s.t?.length) out.noTags = s.t;
       if (s.s?.length) out.noStudios = s.s;
     } catch {
-      // An unreadable scope: as none.
+      // Unreadable: as none.
     }
   }
   return out;
 }
 
-/**
- * Whether StashDB, asked with `now`'s import scope (`scopeFor`: the year, Tags and Studios left
- * out), still answers with every Scene `before` kept that a walk could remove. When not, a walk that
- * must remove what `now` leaves out asks without a scope: StashDB would never answer with the Scenes
- * to remove (#54). The Scope's date (the year, the Recent days) removes nothing through a walk
- * (#68: the removal task removes what a narrower Scope leaves out, keeping Touched Scenes), so a
- * later year is safe to ask with.
- */
-export function scopeKeepsAllOf(before: CatalogueFilters, now: CatalogueFilters): boolean {
-  return (
-    (now.noTags ?? []).every((t) => (before.noTags ?? []).includes(t)) &&
-    (now.noStudios ?? []).every((t) => (before.noStudios ?? []).includes(t))
-  );
-}
+/** Whether every Tag and Studio `now` leaves out was left out by `before`. */
+export const leavesOutNoMore = (before: Pick<CatalogueFilters, "noTags" | "noStudios">, now: Pick<CatalogueFilters, "noTags" | "noStudios">): boolean =>
+  (now.noTags ?? []).every((t) => (before.noTags ?? []).includes(t)) && (now.noStudios ?? []).every((t) => (before.noStudios ?? []).includes(t));
 
 /**
- * Whether `now` differs from `before` only by a narrower Scope date: the whole to from a year or
- * Recent days, a year to a later year or to Recent days, fewer Recent days. A walk of every Scene
- * then has nothing to add, and removes nothing for the date, so none is made: the removal task
- * removes what the narrower Scope leaves out (`scope/removal.ts`, #68).
- */
-export function onlyScopeDateNarrowed(before: CatalogueFilters, now: CatalogueFilters): boolean {
-  return filterKey(withoutScopeDate(before)) === filterKey(withoutScopeDate(now)) && scopeNarrowed(scopeOfFilters(before), scopeOfFilters(now));
-}
-
-/** The Scope a set of filters was made with, by its date. */
-const scopeOfFilters = (f: CatalogueFilters): StashDbScope =>
-  f.recentDays !== undefined ? { kind: "recent", days: f.recentDays } : f.fromYear ? { kind: "fromYear", year: f.fromYear } : { kind: "whole" };
-
-/**
- * Whether every Scene `before` kept is still kept by `now`, so a walk under `now` cannot find
- * one it must remove. The Scope's date is left out (`scopeKeepsAllOf`): it removes nothing
- * through a walk. Checked on the sets, not per Scene, so it may say no when a removal is in fact
- * impossible, never the reverse.
+ * Whether every Scene `before` kept is still kept by `now`. Checked on the sets, not per Scene, so it may say
+ * no when none is lost, never the reverse.
  */
 export function keepsAllOf(before: CatalogueFilters, now: CatalogueFilters): boolean {
-  // The scope is only ever narrower or wider: every Tag, Studio and length the old one kept.
-  const scopeWider =
-    scopeKeepsAllOf(before, now) &&
+  const wider =
+    leavesOutNoMore(before, now) &&
     (now.minMinutes ?? 0) <= (before.minMinutes ?? 0) &&
     (now.minAge ?? 0) <= (before.minAge ?? 0) &&
     (!now.maxAge || (!!before.maxAge && now.maxAge >= before.maxAge));
-  if (!scopeWider) return false;
+  if (!wider) return false;
   // The ages judge the Required genders' Performers, or everyone when none is Required.
   const judgesNoMore = before.keep.length === 0 || (now.keep.length > 0 && now.keep.every((g) => before.keep.includes(g)));
   if ((now.minAge || now.maxAge) && !judgesNoMore) return false;
@@ -237,21 +171,15 @@ export function keepsAllOf(before: CatalogueFilters, now: CatalogueFilters): boo
   return dropsNoMore && keepsWider;
 }
 
-/**
- * Whether `now` may keep a Scene that `before` left out: a walk made with `before` is then made
- * again. The year counts; the Recent days do not, since no history and no day of ThePornDB's is
- * walked by them.
- */
-export function mayKeepMore(before: CatalogueFilters, now: CatalogueFilters): boolean {
-  return !keepsAllOf(now, before) || (now.fromYear ?? 0) < (before.fromYear ?? 0);
-}
+/** Whether `now` may keep a Scene that `before` left out: a walk made with `before` is then made again. */
+export const mayKeepMore = (before: CatalogueFilters, now: CatalogueFilters): boolean => !keepsAllOf(now, before);
 
 /**
  * Whether a Scene belongs in the catalogue. With any gender rule set, a Scene whose Performers
  * have no gender on StashDB (or that lists none) is skipped: nothing shows that it matches.
  */
 export function keepScene(scene: StashScene, f: CatalogueFilters): boolean {
-  if (hasScope(f) && !inScope(scene, f)) return false;
+  if (narrows(f) && !passes(scene, f)) return false;
   if (f.keep.length === 0 && f.drop.length === 0) return true;
   const present = new Set(scene.performers.flatMap(({ performer }) => (performer.gender ? [performer.gender] : [])));
   if (present.size === 0) return false;
@@ -259,19 +187,15 @@ export function keepScene(scene: StashScene, f: CatalogueFilters): boolean {
   return !f.drop.some((g) => present.has(g));
 }
 
-/** Whether a held Scene has a Tag, or is of a Studio or parent Studio, left out: `inScope`'s rule on what its item says. */
+/** Whether a held Scene has a Tag, or is of a Studio or parent Studio, left out: `passes`' rule on what its item says. */
 export function hasNameLeftOut(item: { fields?: KindItemInput["fields"] }, f: Pick<CatalogueFilters, "noTags" | "noStudios">): boolean {
   const { tags, studio, network } = item.fields ?? {};
   if (f.noTags?.length && Array.isArray(tags) && tags.some((t) => f.noTags!.includes(t))) return true;
   return !!f.noStudios?.length && [studio, network].some((name) => typeof name === "string" && f.noStudios!.includes(name));
 }
 
-/** The year, Tag, Studio and length filters on one Scene. An undated Scene passes no year filter. */
-export function inScope(scene: StashScene, f: CatalogueFilters): boolean {
-  if (f.fromYear) {
-    const year = Number((scene.release_date ?? scene.production_date ?? "").slice(0, 4));
-    if (!year || year < f.fromYear) return false;
-  }
+/** The Tag, Studio, length and age filters on one Scene. */
+function passes(scene: StashScene, f: CatalogueFilters): boolean {
   if (f.noTags?.length && scene.tags.some((t) => f.noTags!.includes(t.name))) return false;
   if (f.noStudios?.length && scene.studio && (f.noStudios.includes(scene.studio.name) || (scene.studio.parent && f.noStudios.includes(scene.studio.parent.name)))) return false;
   if (f.minMinutes) {
@@ -302,7 +226,7 @@ const THEPORNDB_NAMES_ASKED = 4;
  * lacks it too; one ThePornDB could not be asked about is not named. Null when every name is known,
  * or none is set, or neither source has a key.
  */
-export async function scopeNamesNote(host: Host, given?: StashDB): Promise<string | null> {
+export async function leftOutNamesNote(host: Host, given?: StashDB): Promise<string | null> {
   const f = await readFilters(host);
   if (!f.noTags?.length && !f.noStudios?.length) return null;
   const key = given ? null : await readApiKey(host);

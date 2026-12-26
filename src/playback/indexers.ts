@@ -9,9 +9,9 @@
 // makes (Play's, the pack search's, the recent-release feed's) leaves the chosen ones out; Ether's
 // own searches for its movies and series are unaffected.
 
-import { readSettings } from "../catalogue/scope.ts";
+import { readSettings } from "../catalogue/settings.ts";
 import type { Host } from "../host.ts";
-import type { Option } from "../catalogue/scope-options.ts";
+import type { Option } from "../catalogue/import-options.ts";
 
 export const SKIP_INDEXERS_SETTING = "skipIndexers";
 /** Ether's limit on `skipIndexers` entries (`MaxSourceIndexerFilters`). */

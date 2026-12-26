@@ -56,7 +56,8 @@ describe("both keys: a search with a filter", () => {
     const w = world(LONG);
     await askPage(w, 1, { q: "harbour light" }, LONG);
     later(20_000);
-    const got = await askPage(w, 1, { q: "harbour light" });
-    assert.ok(got.scenes.some((s) => /^Harbour Light [1-9]$/.test(s.title)), "a short one of ThePornDB's");
+    const shown = [];
+    for (let page = 1; shown.length === (page - 1) * PAGE_SIZE; page++, later(5_000)) shown.push(...(await askPage(w, page, { q: "harbour light" })).scenes);
+    assert.ok(shown.some((s) => /^Harbour Light [1-9]$/.test(s.title)), "a short one of ThePornDB's");
   }));
 });

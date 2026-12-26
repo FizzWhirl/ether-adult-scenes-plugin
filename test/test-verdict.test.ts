@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { HELD_COUNTS_KEY } from "../src/catalogue/held-counts.ts";
 import type { HostFetchRequest } from "../src/host.ts";
 import { handle } from "../src/plugin.ts";
 import { STATUS_PAGE, type StatusPage } from "../src/status/page.ts";
@@ -25,7 +26,7 @@ interface World {
 function install({ stashdb = "accepts", known = [], hintsDown = [], settings = {} }: World = {}): MemoryHost {
   const h = new MemoryHost();
   h.secrets.set("stashdbApiKey", "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole", ...settings }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ ...settings }) };
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => {
     if (request.url.endsWith("/manifest.json")) {
       if (hintsDown.some((part) => request.url.includes(part))) throw new Error("did not answer in time");
@@ -48,8 +49,7 @@ function setUp(world: World = {}): MemoryHost {
   const h = install(world);
   put(h, "setup/progress", { v: 1, key: "accepted", buildStarted: 1, buildFinished: 2, indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5, finished: 5 });
   put(h, "catalogue/state", { version: 1, scenesSince: "2026-11-22T10:00:00Z", editsSince: "2026-11-22T10:00:00Z", lastFinished: new Date(Date.now() - 12 * MIN).toISOString(), lastError: null, run: null });
-  put(h, "counts/meta", { version: 1, live: { scenes: 12_345, expected: 12_345, fromStart: true, at: new Date().toISOString(), coverage: 1 } });
-  put(h, "counts/live/availability", { yes: 4321, no: 8024 });
+  put(h, HELD_COUNTS_KEY, { v: 1, at: Date.now(), scenes: 12_345, available: 4321, thePornDB: 0, thePornDBStudios: 0 });
   return h;
 }
 
@@ -117,11 +117,11 @@ describe("the Test button", () => {
     assert.doesNotMatch(answer.message, /wait|searched again|learned|Storage|Hint|key works/i);
   });
 
-  it("set up with nothing built, says so and how to build it, as the Status page does", async () => {
+  it("set up with nothing imported, says so and how to import, as the Status page does", async () => {
     const h = install();
     put(h, "setup/progress", { v: 1, key: "accepted", indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5, finished: 5 });
     const answer = await test(h);
-    assert.match(answer.message, /^Nothing is built yet\. Press Build the Catalogue in the plugin's setup, on its Overview tab/);
+    assert.match(answer.message, /^Nothing is imported yet\. Press Start importing in the plugin's setup, on its Overview tab/);
     assert.equal(answer.message, (await page(h)).data.summary);
   });
 

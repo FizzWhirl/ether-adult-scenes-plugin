@@ -16,12 +16,9 @@
 // `catalogue/write-scenes.ts` for a Catalogue Scene).
 
 import { upsertScenes } from "../catalogue/scene-writes.ts";
-import type { CatalogueFilters } from "../catalogue/filters.ts";
-import { fitSummary, ITEM_SHAPE, LENGTH_MINUTES_FIELD, PERFORMER_IDS_SHAPE, releasedAt, SCENE_LEVEL, sceneToItem } from "../catalogue/item.ts";
-import { KIND, kindsOf } from "../catalogue/kind.ts";
-import { isThePornDbId, localSceneId } from "../catalogue/scene-id.ts";
+import { fitSummary, LENGTH_MINUTES_FIELD, releasedAt, SCENE_LEVEL } from "../catalogue/item.ts";
+import { localSceneId } from "../catalogue/scene-id.ts";
 import type { Host, KindItemInput } from "../host.ts";
-import type { StashScene } from "../stashdb/client.ts";
 import type { Filled } from "./auto-fill.ts";
 import { GUESS_LABEL, GUESSED_FIELD, LocalSceneDetailsStore, type Guess, type LocalSceneDetails } from "./details.ts";
 import { scenePicture, type ScenePicture } from "./frames.ts";
@@ -72,7 +69,7 @@ export function localSceneItem(file: LocalFileRecord, details: LocalSceneDetails
     const people = details.performers.map((p) => ({ name: p.name }));
     fields.performers = people;
     fields.featured = people;
-    if (ITEM_SHAPE >= PERFORMER_IDS_SHAPE) fields.performerIds = details.performers.map((p) => p.id);
+    fields.performerIds = details.performers.map((p) => p.id);
   }
   if (details.tags && details.tags.length > 0) fields.tags = details.tags.map((t) => t.name);
   // As a StashDB Scene's (`sceneToItem`), for StashFlow's count filters and sorts (#141).

@@ -57,14 +57,7 @@ function etherAnswers(items: KindItemInput[], asked: KindBrowseQuery): { ids: st
     items = items.filter((i) => textMatches(query, i));
     q = rest;
   }
-  const browse = etherBrowse(items);
-  const ids: string[] = [];
-  let cursor: string | undefined;
-  do {
-    const page = browse.browse("scene", { ...etherShape(q), limit: 1000, total: "exact", ...(cursor ? { cursor } : {}) });
-    ids.push(...page.items.map((i) => i.id));
-    cursor = page.nextCursor;
-  } while (cursor);
+  const ids = etherBrowse(items).browse("scene", { ...etherShape(q), limit: items.length }).items.map((i) => i.id);
   return { ids, count: ids.length };
 }
 

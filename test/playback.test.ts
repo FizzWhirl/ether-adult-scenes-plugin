@@ -7,7 +7,7 @@ import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
-import { catalogueStep } from "../src/catalogue/job.ts";
+import { askForImport, catalogueStep } from "../src/catalogue/job.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import type { KindItemInput } from "../src/host.ts";
@@ -751,7 +751,9 @@ describe("the catalogue keeps the Available flag", () => {
   it("writes each Scene's Available state on every import and sync write", async () => {
     const host = new MemoryHost();
     host.secrets.set(API_KEY_SECRET, "key");
+    await askForImport(host);
     const db = fakeWith(5);
+    for (const s of db.scenes) s.release_date = new Date().toISOString().slice(0, 10);
     await new ReleaseStore(host).update("s2", () => ({ releases: [{ title: "t", infoHash: "AA", cached: true }], checkedAt: 1 }));
     // Only a torrent nobody holds: it waits for a download, so the Scene is not Available.
     await new ReleaseStore(host).update("s3", () => ({ releases: [{ title: "t", infoHash: "BB", cached: false }], checkedAt: 1 }));

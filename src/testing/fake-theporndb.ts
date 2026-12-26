@@ -53,6 +53,9 @@ const BURST = 25;
 const BURST_WINDOW_MS = 60_000;
 const CHANGES_PER_PAGE = 100;
 
+/** Whether a request goes to ThePornDB: its API, or GraphQL on its own site. */
+export const isThePornDB = (url: string): boolean => ["api.theporndb.net", "theporndb.net"].includes(new URL(url).host);
+
 /** How many of these words a title has. */
 const wordsIn = (title: string, words: string) => words.split(/\s+/).filter((w) => title.toLowerCase().split(/\s+/).includes(w)).length;
 

@@ -1,5 +1,5 @@
-// A number range in a browse, as Ether reads one: the one reader for the walk (`paging.ts`), the
-// saved-filter check (`prewarm-filters.ts`), the ranges an age is asked beside (`age-query.ts`)
+// A number range in a browse, as Ether reads one: the one reader for the
+// Scene index (`index/match.ts`), the saved-filter check (`prewarm-filters.ts`)
 // and the shared browse double (`testing/memory-host.ts`), so that none can disagree with another.
 //
 // `lo..hi`, `lo..` or `..hi`, both ends included (`ParseIntRange`,

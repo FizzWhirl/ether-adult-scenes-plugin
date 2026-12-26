@@ -9,8 +9,7 @@ export const ADAPTER_ONLY = "requires an authenticated frontend adapter viewer";
  * The host as Ether serves it to a job: `kinds.browse` and `kinds.visible` refused, as Ether
  * refuses them without a frontend adapter viewer (`host_kinds.go` `KindBrowse`/`KindVisible`,
  * v0.3.17). Ether would refuse them anyway; refusing them here too means a test host that allows
- * them (MemoryHost with a browse attached) cannot hide a job that relies on them, as the first
- * Scene recount did (2026-11-22).
+ * them (MemoryHost with a browse attached) cannot hide a job that relies on them.
  */
 export function asJobHost(host: Host): Host {
   const kinds = host.kinds;

@@ -29,18 +29,14 @@
 
 import { deleteScenes, upsertScenes } from "../catalogue/scene-writes.ts";
 import type { CatalogueFilters } from "../catalogue/filters.ts";
-import { KIND } from "../catalogue/kind.ts";
-import { localSceneId } from "../catalogue/scene-id.ts";
 import type { Host, KindItemState, KvService } from "../host.ts";
 import { kvRecords } from "../kv-records.ts";
-import { putMakingRoom } from "../making-room.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { forgetDeletedSceneVersion, moveVersion } from "../stash/versions.ts";
 import { etherStateOf, ViewerState, type EtherState, type Watched } from "../stash/viewer-state.ts";
 import { LocalSceneDetailsStore } from "./details.ts";
 import { addPendingMerge, dropPendingMerges, FOLD_MERGE_DAYS, mergedBy, mergeKey, noteMerged, pendingMerges, type PendingMerge } from "./fold-merges.ts";
-import { markHidden } from "./hidden.ts";
-import { hiddenLocalSceneItem, kindsOf, titleOf } from "./scenes.ts";
+import { hiddenLocalSceneItem, titleOf } from "./scenes.ts";
 import { writeSceneWithFile } from "./scene-with-file.ts";
 import { localSceneIdOf, LocalFileStore, matchedScene, type LocalFileRecord } from "./store.ts";
 
@@ -245,7 +241,6 @@ export async function foldLocalScene(host: Host, localId: string, scene: StashSc
     const item = hiddenLocalSceneItem(first, details ?? undefined);
     await upsertScenes(host, [{ ...item, id: localId, fields: { ...item.fields, stashId: localId } }]);
     await addPendingMerge(host.kv, { from: localId, to: scene.id, at: now });
-    await markHidden(host.kv, localId);
   } else await deleteScenes(host, [localId]);
   await detailsStore.delete(localId);
   await writeSceneWithFile(host, scene, filters);

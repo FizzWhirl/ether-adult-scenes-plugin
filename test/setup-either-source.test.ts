@@ -9,7 +9,7 @@ import { describe, it, mock } from "node:test";
 import type { HostFetchRequest } from "../src/host.ts";
 import { handle } from "../src/plugin.ts";
 import { STATUS_PAGE, type StatusPage } from "../src/status/page.ts";
-import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { FakeThePornDB, tpdbScene, tpdbUuid, isThePornDB } from "../src/testing/fake-theporndb.ts";
 import { fakeSources, httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { runBackgroundWork, STASH_GRAPHQL, stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 import type { TpdbSite } from "../src/theporndb/client.ts";
@@ -42,7 +42,7 @@ function install(keys: { stashdb?: string; tpdb?: string }) {
   if (keys.tpdb) h.secrets.set(THEPORNDB_KEY_SECRET, keys.tpdb);
   (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false }) };
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => {
-    if (request.url.startsWith("https://api.theporndb.net/")) return tpdb.fetch(request);
+    if (isThePornDB(request.url)) return tpdb.fetch(request);
     if (request.headers?.ApiKey !== "key") return { status: 401, headers: {}, body: "" };
     return { status: 200, headers: {}, body: JSON.stringify({ data: { version: { version: "v0.10.3" }, me: { name: "x", roles: ["READ"] }, queryScenes: { count: 0, scenes: [] }, queryEdits: { count: 0, edits: [] } } }) };
   });
@@ -133,21 +133,21 @@ describe("a ThePornDB-only install", () => {
   const network: TpdbSite = { uuid: tpdbUuid(10, 1), id: 10, parent_id: null, network_id: null, name: "Blue Network", url: null };
   const harbour: TpdbSite = { uuid: tpdbUuid(11, 1), id: 11, parent_id: 10, network_id: 10, name: "Harbour Studio", url: null, network, parent: network };
 
-  it("says what really happens in Choose what to import and Build the Catalogue, and offers the button", async () => {
+  it("says what really happens in Choose what to import, and offers the button", async () => {
     const { h } = install({ tpdb: FakeThePornDB.TOKEN });
     const setup = await rows(h);
     assert.deepEqual(done(setup), [true, false, false, false, false, false]);
     // Choose what to import is next, then the press.
-    assert.match(setup[1]!.value, /^Optional\. Choose which Scenes are kept in the ThePornDB and What to import tabs of settings\./);
-    assert.match(setup[1]!.value, /Then press Build the Catalogue\.$/);
+    assert.match(setup[1]!.value, /^Optional\. Choose which Scenes are kept in the plugin's settings\./);
+    assert.match(setup[1]!.value, /Then press Start importing\.$/);
     assert.equal(setup[2]!.value, "Not done yet");
     assert.deepEqual(await testButton(h), { ok: true, message: "Next is Choose what to import, in the plugin's setup, on its Overview tab. ThePornDB accepted the API token." });
-    assert.match(JSON.stringify((await page(h)).spec), /"action":"catalogue"/, "Build the Catalogue imports ThePornDB's Recent days");
+    assert.match(JSON.stringify((await page(h)).spec), /"action":"catalogue"/, "Start importing takes ThePornDB's Recent days");
   });
 
   it("the wizard's build step waits for the press, then passes with the walk's progress", async () => {
     const { h } = install({ tpdb: FakeThePornDB.TOKEN });
-    assert.deepEqual(await wizard(h, "/ether/v1/setup/build"), { ok: false, detail: "Press Build the Catalogue to start." });
+    assert.deepEqual(await wizard(h, "/ether/v1/setup/build"), { ok: false, detail: "Press Start importing." });
     const action = (await handle({ method: "POST", path: "/ether/action/setup-build" }, h)).body as unknown as { ok: boolean; detail: string };
     assert.equal(action.ok, true);
     assert.match(action.detail, /^The first Scenes show within a minute/);
@@ -186,7 +186,7 @@ describe("a ThePornDB-only install", () => {
 describe("the Status page's Catalogue panel names each source's sync (#19)", () => {
   const catalogue = async (h: MemoryHost) => (await page(h)).data.catalogue as Row[];
 
-  it("with ThePornDB alone, shows ThePornDB's sync and no StashDB build or key it never had", async () => {
+  it("with ThePornDB alone, shows ThePornDB's sync and no StashDB sync or key it never had", async () => {
     const { h } = install({ tpdb: FakeThePornDB.TOKEN });
     await h.kv.put("theporndb/held", "1");
     const rows = await catalogue(h);
@@ -199,16 +199,16 @@ describe("the Status page's Catalogue panel names each source's sync (#19)", () 
     await h.kv.put("theporndb/held", "1");
     await h.kv.put("setup/progress", JSON.stringify({ v: 1, buildStarted: 1 }));
     const rows = await catalogue(h);
-    assert.deepEqual(rows.map((r) => r.label), ["Scenes in Ether", "Last StashDB sync", "Next StashDB sync", "Scene index", "StashDB's Scope", "Last ThePornDB sync", "ThePornDB's days to import"]);
+    assert.deepEqual(rows.map((r) => r.label), ["Scenes in Ether", "Last StashDB sync", "Next StashDB sync", "Scene index", "Last ThePornDB sync", "ThePornDB's days to import"]);
   });
 });
 
 describe("a StashDB-only install sees no change in its steps' meaning", () => {
-  it("still has a Build the Catalogue button, and Choose what to import waits for the build", async () => {
+  it("has a Start importing button, and Choose what to import waits for the press", async () => {
     const { h } = install({ stashdb: "key" });
     const setup = await rows(h);
     assert.deepEqual(done(setup), [true, false, false, false, false, false]);
-    assert.match(setup[1]!.value, /^Choose StashDB's Scope in the StashDB tab of settings, then press Build the Catalogue\. A smaller Scope later removes untouched Scenes\.$/);
+    assert.match(setup[1]!.value, /^Optional\. Choose which Scenes are kept in the plugin's settings\. Then press Start importing\.$/);
     assert.match(JSON.stringify((await page(h)).spec), /"action":"catalogue"/);
   });
 });

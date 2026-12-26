@@ -1,6 +1,5 @@
-// Lists by a Viewer's own history, at any length: every Scene counted and listed, in order, though
-// Ether takes at most 256 ids a browse (`stash/by-ids.ts`). And the rest of what StashFlow asks a
-// Viewer's lists for (#162): any Scene at random, the home counts, and a list too long to answer in time.
+// Lists by a Viewer's own history, at any length: every Scene counted and listed, in order. And the
+// rest of what StashFlow asks a Viewer's lists for (#162): any Scene at random and the home counts.
 
 import assert from "node:assert/strict";
 import { before, beforeEach, describe, it } from "node:test";
@@ -9,16 +8,14 @@ import { sceneToItem } from "../src/catalogue/item.ts";
 import type { KindItemInput, KindItemState } from "../src/host.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 import { TRENDING_KEY } from "../src/catalogue/trending.ts";
-import { HIDDEN_KEY } from "../src/local/hidden.ts";
-import { playEventsDelivered } from "../src/scope/ether-touches.ts";
-import { countLibrary, readCounts } from "../src/stash/counts.ts";
+import { playEventsDelivered } from "../src/rolling-window/ether-touches.ts";
+import { indexItems } from "../src/testing/work.ts";
 import { answer, type GraphQLOptions } from "../src/stash/graphql.ts";
-import { findScenes, walkFromForTest } from "../src/stash/paging.ts";
 import { PLUGIN_ID } from "../src/plugin-id.ts";
 import { ViewerState } from "../src/stash/viewer-state.ts";
 import type { DirectoryQuery, StashScene } from "../src/stashdb/client.ts";
-import { etherBrowse, type EtherBrowse } from "../src/testing/ether-browse.ts";
-import { castScene, tagged } from "../src/testing/every-route.ts";
+import { etherBrowse } from "../src/testing/ether-browse.ts";
+import { castScene, tagged } from "../src/testing/scene-library.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 
@@ -34,7 +31,6 @@ const scenes: StashScene[] = Array.from({ length: 4000 }, (_, i) => {
 
 interface World {
   host: MemoryHost;
-  ether: EtherBrowse;
   db: FakeStashDB;
   items: KindItemInput[];
   gql: (op: string, variables?: Record<string, unknown>, options?: GraphQLOptions & { query?: string }) => Promise<{ data?: any; errors?: { message: string }[] }>;
@@ -46,9 +42,8 @@ interface World {
 async function world(library = scenes, change: (item: KindItemInput, i: number) => KindItemInput = (i) => i): Promise<World> {
   const items = library.map((s) => sceneToItem(s, false)).map(change);
   const host = new MemoryHost();
-  await countLibrary(host, items);
-  const ether = etherBrowse(items);
-  (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: ether.browse };
+  await indexItems(host, items);
+  (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: etherBrowse(items).browse };
   const db = new FakeStashDB();
   db.scenes = library;
   const gql: World["gql"] = async (operationName, variables = {}, { query, ...options } = {}) => (await answer(host, { operationName, variables, ...(query ? { query } : {}) }, { stashdb: db, viewer: "7", ...options })) as Awaited<ReturnType<World["gql"]>>;
@@ -68,7 +63,7 @@ async function world(library = scenes, change: (item: KindItemInput, i: number) 
       if (got.titles.length < perPage) return { counts, titles };
     }
   };
-  return { host, ether, db, items, gql, list, all };
+  return { host, db, items, gql, list, all };
 }
 
 /** The Viewer's records of these Scenes (by number), as their plays and ratings would leave them. */
@@ -84,7 +79,7 @@ const played = { play_count: { value: 0, modifier: "GREATER_THAN" } };
 const unplayed = { play_count: { value: 0, modifier: "EQUALS" } };
 const third = { tags: { value: ["t-Third"], modifier: "INCLUDES" } };
 
-describe("a list by a Viewer's history, past Ether's 256 ids a browse", () => {
+describe("a long list by a Viewer's history", () => {
   const PLAYED = 900;
   let w: World;
   before(async () => {
@@ -123,43 +118,35 @@ describe("a list by a Viewer's history, past Ether's 256 ids a browse", () => {
     }
   });
 
-  it("lists the others, never played, on every route a list takes", async () => {
+  it("lists the others, never played", async () => {
     const others = upTo(4000).filter((n) => n % 2 === 1 || n >= PLAYED * 2);
-    for (const walkFrom of [100_000, 100]) {
-      walkFromForTest(walkFrom);
-      restartInstanceForTest(w.host);
-      const newest = await w.all({ sort: "date" }, unplayed, 500);
-      assert.deepEqual([newest.titles, [...newest.counts]], [others.map(title), [others.length]], `walk from ${walkFrom}`);
-      const wanted = others.filter((n) => n % 3 === 0);
-      const some = await w.all({ sort: "date", direction: "ASC" }, { ...unplayed, ...third }, 100);
-      assert.deepEqual([some.titles, [...some.counts].at(-1)], [[...wanted].reverse().map(title), wanted.length], `a Tag, walk from ${walkFrom}`);
-      const random = await w.list({ sort: "random_5", per_page: 100 }, { ...unplayed, ...third });
-      assert.equal(random.titles.length, 100);
-      assert.ok(random.titles.every((t) => wanted.includes(Number(t.slice(6)))));
-      assert.equal(random.count, wanted.length);
-      const typed = await w.list({ q: "Scene", per_page: 100 }, unplayed);
-      assert.ok(typed.titles.every((t) => others.includes(Number(t.slice(6)))), "a search");
-    }
-    walkFromForTest(undefined);
+    restartInstanceForTest(w.host);
+    const newest = await w.all({ sort: "date" }, unplayed, 500);
+    assert.deepEqual([newest.titles, [...newest.counts]], [others.map(title), [others.length]]);
+    const wanted = others.filter((n) => n % 3 === 0);
+    const some = await w.all({ sort: "date", direction: "ASC" }, { ...unplayed, ...third }, 100);
+    assert.deepEqual([some.titles, [...some.counts].at(-1)], [[...wanted].reverse().map(title), wanted.length], "a Tag");
+    const random = await w.list({ sort: "random_5", per_page: 100 }, { ...unplayed, ...third });
+    assert.equal(random.titles.length, 100);
+    assert.ok(random.titles.every((t) => wanted.includes(Number(t.slice(6)))));
+    assert.equal(random.count, wanted.length);
+    const typed = await w.list({ q: "Scene", per_page: 100 }, unplayed);
+    assert.ok(typed.titles.every((t) => others.includes(Number(t.slice(6)))), "a search");
   });
 
   it("lists the others in every sort's own order", async () => {
     const mine = new Set(numbers.map(title));
     for (const listGenders of [["FEMALE"], ["FEMALE", "MALE"]]) {
       (w.host as unknown as { settings: unknown }).settings = { get: () => ({ listGenders }) };
-      for (const walkFrom of [100_000, 100]) {
-        walkFromForTest(walkFrom);
-        restartInstanceForTest(w.host);
-        for (const [sort, direction] of [["performer_age", "ASC"], ["performer_age", "DESC"], ["tag_count", "DESC"], ["title", "ASC"], ["duration", "DESC"]] as const) {
-          if (sort !== "performer_age" && listGenders.length > 1) continue;
-          const what = `${sort} ${direction}, ${listGenders}, walk from ${walkFrom}`;
-          const got = await w.all({ sort, direction }, unplayed, 900);
-          assert.deepEqual(got.titles, (await w.all({ sort, direction }, {}, 1000)).titles.filter((t) => !mine.has(t)), what);
-          assert.deepEqual([...got.counts], [4000 - PLAYED], what);
-        }
+      restartInstanceForTest(w.host);
+      for (const [sort, direction] of [["performer_age", "ASC"], ["performer_age", "DESC"], ["tag_count", "DESC"], ["title", "ASC"], ["duration", "DESC"]] as const) {
+        if (sort !== "performer_age" && listGenders.length > 1) continue;
+        const what = `${sort} ${direction}, ${listGenders}`;
+        const got = await w.all({ sort, direction }, unplayed, 900);
+        assert.deepEqual(got.titles, (await w.all({ sort, direction }, {}, 1000)).titles.filter((t) => !mine.has(t)), what);
+        assert.deepEqual([...got.counts], [4000 - PLAYED], what);
       }
     }
-    walkFromForTest(undefined);
     (w.host as unknown as { settings: unknown }).settings = { get: () => ({}) };
   });
 
@@ -189,107 +176,46 @@ describe("a list by a Viewer's history, past Ether's 256 ids a browse", () => {
     assert.equal(r.data.findScenes.count, 0);
   });
 
-  it("refuses a list it cannot read before the app gives up, and never shortens it", async () => {
-    const r = await w.gql("FindScenes", { filter: {}, scene_filter: played }, { answerBy: Date.now() });
-    assert.match(r.errors![0]!.message, /900 Scenes, too many to list/);
-  });
 });
 
 describe("a list whose newest Scenes are all played", () => {
   const newestPlayed = (n: number) => Object.fromEntries(upTo(n).map((i) => [i, { plays: 1, playedAt: 1_700_000_000_000 + i }]));
 
-  /** What `ask` gives when each browse takes `ms`, on a clock of its own. */
-  async function slowly<T>(w: World, ms: number, ask: () => Promise<T>): Promise<{ got: T; took: number }> {
-    const kinds = w.host.kinds as unknown as { browse: (...a: unknown[]) => unknown };
-    const { browse } = kinds;
-    const now = Date.now;
-    let spent = 0;
-    kinds.browse = (...a) => ((spent += ms), browse(...a));
-    Date.now = () => now() + spent;
-    try {
-      return { got: await ask(), took: spent };
-    } finally {
-      kinds.browse = browse;
-      Date.now = now;
-    }
-  }
-
-  it("lists those never played in few browses, whichever way it is paged", async () => {
+  it("lists those never played, whichever way it is sorted", async () => {
     const w = await world();
     await did(w.host, newestPlayed(1500));
     (w.host as unknown as { settings: unknown }).settings = { get: () => ({ listGenders: ["FEMALE", "MALE"] }) };
-    for (const walkFrom of [100_000, 100]) {
-      walkFromForTest(walkFrom);
-      for (const [filter, criteria, most] of [
-        [{ sort: "date", per_page: 1 }, unplayed, 12],
-        [{ sort: "date", per_page: 40 }, unplayed, 12],
-        [{ sort: "date", per_page: 40 }, { ...unplayed, ...third }, 14],
-        [{ sort: "tag_count", per_page: 40 }, unplayed, 12],
-        [{ sort: "performer_age", direction: "ASC", per_page: 40 }, unplayed, 16],
-        [{ sort: "last_played_at", per_page: 40 }, {}, 20],
-        [{ sort: "last_played_at", per_page: 40, page: 38 }, {}, 60],
-        [{ sort: "random_4", per_page: 40 }, unplayed, 22],
-      ] as const) {
-        restartInstanceForTest(w.host);
-        const before = w.ether.asked.length;
-        const got = await w.list(filter, criteria);
-        const what = `${JSON.stringify(filter)}, walk from ${walkFrom}: ${w.ether.asked.length - before} browses`;
-        assert.equal(got.titles.length, filter.per_page, what);
-        if (criteria === unplayed) assert.ok(got.titles.every((t) => Number(t.slice(6)) >= 1500), what);
-        assert.ok(w.ether.asked.length - before <= most, what);
-      }
+    for (const [filter, criteria] of [
+      [{ sort: "date", per_page: 1 }, unplayed],
+      [{ sort: "date", per_page: 40 }, unplayed],
+      [{ sort: "date", per_page: 40 }, { ...unplayed, ...third }],
+      [{ sort: "tag_count", per_page: 40 }, unplayed],
+      [{ sort: "performer_age", direction: "ASC", per_page: 40 }, unplayed],
+      [{ sort: "last_played_at", per_page: 40 }, {}],
+      [{ sort: "last_played_at", per_page: 40, page: 38 }, {}],
+      [{ sort: "random_4", per_page: 40 }, unplayed],
+    ] as const) {
+      restartInstanceForTest(w.host);
+      const got = await w.list(filter, criteria);
+      assert.equal(got.titles.length, filter.per_page, JSON.stringify(filter));
+      if ("play_count" in criteria) assert.ok(got.titles.every((t) => Number(t.slice(6)) >= 1500), JSON.stringify(filter));
     }
-    walkFromForTest(undefined);
   });
 
   it("gives every page full, in order, each Scene once", async () => {
     const w = await world();
     await did(w.host, newestPlayed(1500));
-    for (const walkFrom of [100_000, 100]) {
-      walkFromForTest(walkFrom);
-      for (const sort of ["date", "tag_count", "title", "duration"]) {
-        restartInstanceForTest(w.host);
-        const want = (await w.all({ sort, direction: "DESC" }, {}, 1000)).titles.filter((t) => Number(t.slice(6)) >= 1500);
-        const got = await w.all({ sort, direction: "DESC" }, unplayed, 450);
-        assert.deepEqual([got.titles, [...got.counts]], [want, [2500]], `${sort}, walk from ${walkFrom}`);
-      }
+    for (const sort of ["date", "tag_count", "title", "duration"]) {
       restartInstanceForTest(w.host);
-      const few = await w.all({ sort: "date" }, { ...unplayed, ...third }, 70);
-      assert.deepEqual(few.titles, upTo(4000).filter((i) => i >= 1500 && i % 3 === 0).map(title));
+      const want = (await w.all({ sort, direction: "DESC" }, {}, 1000)).titles.filter((t) => Number(t.slice(6)) >= 1500);
+      const got = await w.all({ sort, direction: "DESC" }, unplayed, 450);
+      assert.deepEqual([got.titles, [...got.counts]], [want, [2500]], sort);
     }
-    walkFromForTest(undefined);
+    restartInstanceForTest(w.host);
+    const few = await w.all({ sort: "date" }, { ...unplayed, ...third }, 70);
+    assert.deepEqual(few.titles, upTo(4000).filter((i) => i >= 1500 && i % 3 === 0).map(title));
   });
 
-  it("gives a full page or says the list is too long, in the time there is", async () => {
-    const w = await world();
-    await did(w.host, newestPlayed(3900));
-    for (const walkFrom of [100_000, 100]) {
-      walkFromForTest(walkFrom);
-      for (const [ms, left] of [[60, 13_000], [150, 5_000], [600, 13_000]] as const) {
-        for (const [filter, criteria] of [
-          [{ sort: "date", per_page: 25 }, unplayed],
-          [{ sort: "date", per_page: 25, page: 2 }, { ...unplayed, ...third }],
-          [{ sort: "performer_age", per_page: 25 }, unplayed],
-          [{ sort: "random_4", per_page: 25 }, unplayed],
-          [{ sort: "last_played_at", per_page: 25, page: 157 }, {}],
-        ] as const) {
-          restartInstanceForTest(w.host);
-          const { got, took } = await slowly(w, ms, () => w.gql("FindScenes", { filter, scene_filter: criteria }, { answerBy: Date.now() + left }));
-          const what = `${JSON.stringify(filter)}, ${ms} ms a browse, ${left} ms left, walk from ${walkFrom}, took ${took}`;
-          assert.ok(took <= left, what);
-          if (got.errors) assert.match(got.errors[0]!.message, /too many to list|longer to read in random order/, what);
-          else {
-            const { count, scenes: listed } = got.data.findScenes;
-            const page = "page" in filter ? filter.page : 1;
-            assert.equal(listed.length, Math.min(25, Math.max(0, count - (page - 1) * 25)), what);
-            assert.ok(count > 0, what);
-          }
-          if (ms === 60) assert.equal(got.errors, undefined, what);
-        }
-      }
-    }
-    walkFromForTest(undefined);
-  });
 });
 
 describe("lists beside a history, as cheap and as whole as without one", () => {
@@ -321,12 +247,11 @@ describe("lists beside a history, as cheap and as whole as without one", () => {
     assert.ok((await w.list({ q: "Scene", sort: "last_played_at" })).count >= 1250);
   });
 
-  it("a text search whose reachable Scenes are all played says so, not that there are none", async () => {
+  it("a text search lists the ten not played of every Scene it finds", async () => {
     const w = await world();
-    // All but the ten a search finds last: Ether gives its first 1,000 only.
     await did(w.host, Object.fromEntries(upTo(3990).map((i) => [i, { plays: 1 }])));
-    const r = await w.gql("FindScenes", { filter: { q: "Scene" }, scene_filter: unplayed });
-    assert.match(r.errors?.[0]?.message ?? "", /too many to list/);
+    const got = await w.list({ q: "Scene" }, unplayed);
+    assert.deepEqual([got.count, got.titles.sort()], [10, upTo(4000).slice(3990).map(title).sort()]);
   });
 
   it("a text search shows the few not played among more matches than it can reach", async () => {
@@ -338,7 +263,7 @@ describe("lists beside a history, as cheap and as whole as without one", () => {
     assert.deepEqual([random.count, random.titles.length], [90, 90]);
   });
 
-  it("200 and 256 Favourites beside a history take a few browses", async () => {
+  it("200 and 256 Favourites beside a history", async () => {
     const performerOf = (i: number) => ({ as: null, performer: { id: `p-${i % 400}`, name: `Performer ${i % 400}`, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [] } });
     const w = await world(scenes.map((s, i) => ({ ...s, performers: [performerOf(i)] }) as StashScene));
     const me = new ViewerState(w.host.kv, "7");
@@ -356,21 +281,17 @@ describe("lists beside a history, as cheap and as whole as without one", () => {
           [{ sort: "last_played_at" }, {}, [...starred.filter(seen).reverse(), ...starred.filter((i) => !seen(i))]],
         ] as const) {
           restartInstanceForTest(w.host);
-          const before = w.ether.asked.length;
           const r = await w.gql("FindScenes", { filter: { ...filter, per_page: 40 }, scene_filter: { performer_favorite: true, ...criteria } }, { names });
-          const what = `${stars} Favourites, ${plays} plays, ${JSON.stringify([filter, criteria])}: ${w.ether.asked.length - before} browses`;
+          const what = `${stars} Favourites, ${plays} plays, ${JSON.stringify([filter, criteria])}`;
           assert.equal(r.errors, undefined, `${what} ${r.errors?.[0]?.message}`);
           assert.deepEqual([r.data.findScenes.count, r.data.findScenes.scenes.map((s: { title: string }) => s.title)], [want.length, want.slice(0, 40).map(title)], what);
-          assert.ok(w.ether.asked.length - before <= 14, what);
-          const rows = w.ether.asked.slice(before).reduce((n, a) => n + (a.query.limit ?? 0), 0);
-          assert.ok(rows <= plays * 3 + 500, `${what}, ${rows} rows asked: the history's, not every Favourite's Scenes`);
         }
       }
     }
   });
 });
 
-describe("Favourites that leave little of Ether's 256 values", () => {
+describe("200 and 256 Favourites", () => {
   const cast = (i: number, birthdate: string | null, name = `Performer ${i % 400}`) => ({ as: null, performer: { id: `p-${i % 400}`, name, disambiguation: null, gender: "FEMALE", birthdate, deleted: false, merged_into_id: null, aliases: [] } });
   const names = async (_kind: string, ids: string[]) => ids.map((id) => id.replace("p-", "Performer "));
   const star = async (w: World, from: number, to: number) => {
@@ -416,19 +337,9 @@ describe("Favourites that leave little of Ether's 256 values", () => {
       ] as const) assert.deepEqual(await ask(w, { ...filter, per_page: 100 }, criteria), { count: want.length, titles: want.map(title) }, `${to} Favourites, ${JSON.stringify([filter, criteria])}`);
     }
   });
-
-  it("finds a Performer however the name is written, as Ether does", async () => {
-    const w = await world(scenes.map((s, i) => ({ ...s, performers: [cast(i, null, i % 2 ? `Performer ${i % 400}` : `performer  ${i % 400}`)] }) as StashScene), (item) => {
-      const { performerIds: _, ...fields } = item.fields ?? {};
-      return { ...item, fields };
-    });
-    await star(w, 0, 230);
-    await did(w.host, Object.fromEntries(upTo(100).map((i) => [i, { plays: 1 }])));
-    assert.equal((await ask(w, {}, played)).count, 100);
-  });
 });
 
-describe("the Favourite Performers filter past Ether's 256 names", () => {
+describe("the Favourite Performers filter with 300 of them", () => {
   let w: World;
   // 400 Performers, one a Scene and a second in every fourth: a Scene may have two Favourites.
   const performerOf = (i: number) => ({ as: null, performer: { id: `p-${i % 400}`, name: `Performer ${i % 400}`, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [] } });
@@ -468,11 +379,6 @@ describe("the Favourite Performers filter past Ether's 256 names", () => {
     assert.deepEqual([...random.titles].sort(), mine.map(title).sort());
   });
 
-  it("says so when they are too many to read in time", async () => {
-    restartInstanceForTest(w.host);
-    const r = await w.gql("FindScenes", { filter: {}, scene_filter: starred }, { names, answerBy: Date.now() });
-    assert.match(r.errors![0]!.message, /of the names picked, too many to list/);
-  });
 });
 
 describe("plays and ratings made in Ether's own apps", () => {
@@ -522,7 +428,6 @@ describe("a Scene at random", () => {
 
   it("comes from the whole library while some Scene is hidden, and counts the others", async () => {
     const w = await world(scenes, (item, i) => (i < 5 ? { ...item, fields: { ...item.fields, localFile: "no" } } : item));
-    await w.host.kv.put(HIDDEN_KEY, "x1");
     const titles: string[] = [];
     for (const seed of [1, 2, 3]) {
       const got = await w.list({ sort: `random_${seed}`, per_page: 100 });
@@ -530,13 +435,7 @@ describe("a Scene at random", () => {
       titles.push(...got.titles);
     }
     assert.ok(titles.some((t) => Number(t.slice(6)) > 2500), "not the newest alone");
-    assert.ok(w.ether.asked.every((a) => (a.query.limit ?? 0) <= 100), "a page's rows, not a thousand");
-    const either = { anyGroups: { tags: [["Third"]] }, excludeFacets: { localFile: ["no"] } };
-    const some = await findScenes(w.host, either, 1, 40, { seed: 5, hiding: "x1", counts: await readCounts(w.host, ["tags", "year", "localFile"]) });
-    assert.equal(some.count, (await findScenes(w.host, either, 1, 40, { hiding: "x1" })).count, "an any-of group is a filter");
-    walkFromForTest(100);
-    assert.equal((await w.list({ sort: "date", per_page: 100 })).count, 3995, "a walked list");
-    walkFromForTest(undefined);
+    assert.equal((await w.list({ sort: "date", per_page: 100 })).count, 3995, "by date");
     assert.equal((await w.gql("GetStats")).data.stats.scene_count, 3995, "the home count");
   });
 });

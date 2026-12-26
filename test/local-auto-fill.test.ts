@@ -9,10 +9,10 @@ import { describe, it } from "node:test";
 import { localScanStep } from "../src/local/scan.ts";
 import { answer } from "../src/stash/graphql.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
+import { fieldValues } from "../src/testing/ether-browse.ts";
 import type { FakeFile } from "../src/testing/fake-folders.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
-import { facetFilter, MemoryHost } from "../src/testing/memory-host.ts";
-import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
+import { MemoryHost } from "../src/testing/memory-host.ts";
 
 const ROOT = "/Volumes/media/own";
 const MD5 = "9e107d9d372bb6826bd81d3542a419d6";
@@ -55,23 +55,10 @@ const video = (durationSec = 1260, more: Partial<FakeFile> = {}): FakeFile => ({
   ...more,
 });
 
-const values = (item: KindItemInput, field: string): string[] => {
-  const v = (item.fields ?? {})[field];
-  const list = Array.isArray(v) ? v : v === undefined ? [] : [v];
-  return list.map((x) => (typeof x === "object" && x !== null ? (x as { name: string }).name : String(x)));
-};
-
 function setup(files: Record<string, FakeFile>) {
   const host = new MemoryHost({ folders: { [ROOT]: files } });
   const h = host as unknown as Record<string, unknown>;
   h.settings = { get: () => ({}) };
-  h.kinds = {
-    ...host.kinds,
-    browse: (_kind: string, q: KindBrowseQuery) => {
-      const list = host.storedItems("scene").filter(facetFilter(q, values));
-      return { items: list.slice(0, q.limit ?? 200), total: list.length };
-    },
-  };
   h.frontend = { streamURL: (ref: string) => ({ url: `/stash/.ether-media/ticket-for-${ref.split(":").at(-1)}` }) };
   const db = new FakeStashDB();
   db.scenes = [catalogueScene()];
@@ -99,7 +86,7 @@ async function shown(ctx: ReturnType<typeof setup>, id = LOCAL): Promise<Record<
 }
 
 /** The Local Scene's Guessed details, as Ether's console shows the item's field. */
-const guessed = (ctx: ReturnType<typeof setup>, id = LOCAL) => values(ctx.host.storedItems("scene").find((i) => i.id === id)!, "guessed");
+const guessed = (ctx: ReturnType<typeof setup>, id = LOCAL) => fieldValues(ctx.host.storedItems("scene").find((i) => i.id === id)!, "guessed");
 
 describe("a Local Scene's file name", () => {
   it("fills in a known Studio, Performer and date, marked Guessed", async () => {

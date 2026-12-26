@@ -44,7 +44,6 @@ describe("the Diagnostics page", () => {
     const body = await page(h);
     const d = body.data;
     assert.deepEqual(d.catalogue.filter((r) => /sync error/.test(r.label)), [], "no source is connected");
-    assert.equal(value(d.catalogue, "counts"), "Not counted yet");
     assert.equal(value(d.playback, "counted"), "Not counted yet: press Count Releases now");
     assert.equal(value(d.prepared, "retries"), "None");
     assert.equal(value(d.prepared, "feed"), "Not read yet");
@@ -85,7 +84,6 @@ describe("the Diagnostics page", () => {
   it("holds every number that left Status, from small keys only, never the Release buckets", async () => {
     const { h, reads } = counted();
     h.secrets.set("stashdbApiKey", "k");
-    (h as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
     h.ai = new FakeAI();
     (h as { http: unknown }).http = { ...h.http, fetchMany: () => [] };
     put(h, "catalogue/state", {
@@ -96,7 +94,6 @@ describe("the Diagnostics page", () => {
       lastError: { failure: "unreachable", message: "StashDB: timeout", at: new Date(NOW - 5 * MIN).toISOString() },
       run: null,
     });
-    put(h, "counts/meta", { version: 1, live: { scenes: 12_345, expected: 12_345, fromStart: true, at: new Date(NOW - 3 * HOUR).toISOString(), coverage: 1 } });
     put(h, "prewarm/queue", { version: 1, ids: ["a", "b", "c"] });
     put(h, "prewarm/state", {
       version: 1,
@@ -141,7 +138,6 @@ describe("the Diagnostics page", () => {
 
     assert.match(value(d.catalogue, "error"), /^5 minutes ago \(.*\): StashDB: timeout$/);
     assert.match(value(d.catalogue, "since"), /^2 hours ago \(/);
-    assert.match(value(d.catalogue, "counts"), /^Counted 3 hours ago \(/);
     assert.match(value(d.playback, "counted"), /^Not counted yet/);
     assert.match(value(d.prepared, "retries"), /^1; next in 11 hours/);
     assert.equal(value(d.prepared, "prepared"), "7 ready to play, 2 with nothing yet, 1 skipped");
@@ -155,7 +151,7 @@ describe("the Diagnostics page", () => {
     // Between them the two pages keep every row Status had before the split.
     const status = ((await handle({ method: "GET", path: STATUS_PAGE }, h)).body as unknown as StatusPage).data;
     const keys = [...status.catalogue, ...status.playing, ...d.catalogue, ...d.playback, ...d.prepared, ...d.model, ...d.storage].map((r) => r.key);
-    for (const kept of ["last", "next", "error", "since", "counts", "counted", "waiting", "today", "retries", "prepared", "feed", "calls", "hold", "tried", "words", "bytes", "keys"]) assert.ok(keys.includes(kept), kept);
+    for (const kept of ["last", "next", "error", "since", "counted", "waiting", "today", "retries", "prepared", "feed", "calls", "hold", "tried", "words", "bytes", "keys"]) assert.ok(keys.includes(kept), kept);
 
     // "Count Releases now" reads the big keys once and the page shows what it found.
     assert.ok(JSON.stringify((await page(h)).spec).includes(`"action":"${COUNT_ACTION}"`));

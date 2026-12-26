@@ -6,13 +6,11 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
-import { KIND } from "../src/catalogue/kind.ts";
 import type { HostFetchRequest } from "../src/host.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
-import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
-import { FakeThePornDB } from "../src/testing/fake-theporndb.ts";
+import { FakeThePornDB, isThePornDB } from "../src/testing/fake-theporndb.ts";
 import { heldCatalogue, type HeldCatalogue } from "../src/testing/held-catalogue.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { withClock } from "../src/testing/theporndb-install.ts";
@@ -41,10 +39,9 @@ async function install(c: HeldCatalogue, { unnoted = false } = {}) {
   db.details.studio = (s) => (c.addresses.has(s.id) ? { urls: [{ url: c.addresses.get(s.id)! }] } : {});
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, stashdbScope: "whole", creatorSites: "true", recentDays: 0, theporndbRecentDays: 0 }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, creatorSites: "true", recentDays: 0, theporndbRecentDays: 0 }) };
   const stashdb = stashdbFetch(db);
-  (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => (request.url.startsWith("https://api.theporndb.net/") ? tpdb.fetch(request) : stashdb(request)));
-  (h.kinds as { browse?: unknown }).browse = (kind: string, q: never) => etherBrowse(h.storedItems(KIND)).browse(kind, q);
+  (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => (isThePornDB(request.url) ? tpdb.fetch(request) : stashdb(request)));
   await keepThePornDBScenes(h, c.held.map(sceneFromThePornDB), Date.now());
   h.secrets.set(API_KEY_SECRET, "key");
   await until(() => thePornDBSyncStep(h, Date.now()));

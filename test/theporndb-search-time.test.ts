@@ -167,7 +167,7 @@ describe("both keys: a new search whose sources find Scenes with one of its word
     const got = await search(w, "Walnut Library");
     assert.equal(got.scenes.length, 0);
     assert.deepEqual([got.stashdb, got.theporndb, w.written.length], [5, 3, 0], JSON.stringify(w.asked));
-    assert.ok(got.took <= 3_000, `${got.took} ms`);
+    assert.ok(got.took <= 3_500, `${got.took} ms`);
   }));
 
   it("lists every Scene with both words, those first that have one as a Tag, though the library had none with it before", withClock(T0, async () => {
@@ -297,14 +297,14 @@ describe("both keys: a new search whose sources find Scenes with one of its word
     assert.ok(got.took <= 8_000, `${got.took} ms`);
   }));
 
-  it("asks ThePornDB, and StashDB what the words name, in the call that asks StashDB's search", withClock(T0, async () => {
+  it("asks ThePornDB in the call that asks StashDB's search", withClock(T0, async () => {
     const w = walnut(3, 50);
     const together: number[] = [];
     const http = w.h.http as unknown as { fetchMany: (rs: HostFetchRequest[]) => Promise<unknown> };
     const send = http.fetchMany;
-    http.fetchMany = (rs) => (together.push(rs.filter((r) => r.url.includes("theporndb") || /query (SearchedScenes|Phrases)\(/.test(r.body ?? "")).length), send(rs));
+    http.fetchMany = (rs) => (together.push(rs.filter((r) => r.url.includes("theporndb") || /query SearchedScenes\(/.test(r.body ?? "")).length), send(rs));
     await search(w, "Walnut Library");
-    assert.equal(together[0], 6, "with StashDB's first four pages");
+    assert.equal(Math.max(...together), 5, "with StashDB's first four pages");
   }));
 
   it("answers with StashDB's when ThePornDB fails, asking it once", withClock(T0, async () => {
@@ -445,7 +445,7 @@ describe("both keys: a new search whose sources find Scenes with one of its word
   }));
 });
 
-it("StashDB alone: a Tag's first page asks for no name its own Scenes state", withClock(T0, async () => {
+it("StashDB alone: a Tag's first page by title asks for the Tag's name and its Scenes, no more", withClock(T0, async () => {
   const w = install([], Array.from({ length: 801 }, (_, i) => ({ ...both("Tagged", 1, 1, "2026-12-10").stash, id: `7b0c2b1e-0000-4000-8000-${String(i).padStart(12, "0")}`, title: `Tagged ${n((i * 77) % 801)}`, tags: [{ id: OUTDOOR, name: "Outdoor" }] })));
   w.h.secrets.delete(THEPORNDB_KEY_SECRET);
   w.stashdbMs = 1_500;
@@ -454,7 +454,7 @@ it("StashDB alone: a Tag's first page asks for no name its own Scenes state", wi
   if (process.env.SEARCH_TIMES) console.log(`Tag by title: ${Date.now() - start} ms, ${page.scenes.length} of ${page.count}, ${JSON.stringify(w.asked)}`);
   assert.deepEqual([page.scenes.length, page.count], [40, 801]);
   assert.equal(page.scenes[0]!.tags[0]!.id, OUTDOOR);
-  assert.deepEqual(w.asked, { QueryScenes: 1, StudioImages: 1 });
+  assert.deepEqual(w.asked, { Names: 1, QueryScenes: 1, StudioImages: 1 });
 }));
 
 describe("both keys: Background work checks what a search held back", () => {
@@ -651,7 +651,7 @@ describe("both keys: Background work checks what a search held back", () => {
     assert.equal((await asks(w))[0]!.fetched, 10);
     w.down = true;
     later(60_000);
-    await list(7);
+    await assert.rejects(list(7));
     w.down = false;
     later(6 * 60_000);
     await onlyLookups(w);

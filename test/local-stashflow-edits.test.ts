@@ -11,10 +11,10 @@ import { describe, it } from "node:test";
 import { localScanStep } from "../src/local/scan.ts";
 import { answer } from "../src/stash/graphql.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
+import { fieldValues } from "../src/testing/ether-browse.ts";
 import type { FakeFile } from "../src/testing/fake-folders.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
-import { facetFilter, MemoryHost } from "../src/testing/memory-host.ts";
-import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
+import { MemoryHost } from "../src/testing/memory-host.ts";
 
 const ROOT = "/Volumes/media/own";
 const MD5 = "9e107d9d372bb6826bd81d3542a419d6";
@@ -53,24 +53,11 @@ const catalogueScene = (): StashScene =>
 
 const video = (): FakeFile => ({ size: 700_000_000, mtime: 1_732_000_000, md5: MD5, video: { durationSec: 1260, width: 1280, height: 720 } });
 
-const values = (item: KindItemInput, field: string): string[] => {
-  const v = (item.fields ?? {})[field];
-  const list = Array.isArray(v) ? v : v === undefined ? [] : [v];
-  return list.map((x) => (typeof x === "object" && x !== null ? (x as { name: string }).name : String(x)));
-};
-
 async function setup() {
   const host = new MemoryHost({ folders: { [ROOT]: { [FILE]: video() } } });
   const h = host as unknown as Record<string, unknown>;
   // The Owner named Viewer 7 as the one who may edit from StashFlow (#208, `local-owner-edits.test.ts`).
   h.settings = { get: () => ({ localEditInApp: true, localEditViewer: 7 }) };
-  h.kinds = {
-    ...host.kinds,
-    browse: (kind: string, q: KindBrowseQuery) => {
-      const list = host.storedItems(kind).filter(facetFilter(q, values));
-      return { items: list.slice(0, q.limit ?? 200), total: list.length };
-    },
-  };
   h.frontend = { streamURL: (ref: string) => ({ url: `/stash/.ether-media/ticket-for-${ref.split(":").at(-1)}` }) };
   const db = new FakeStashDB();
   db.scenes = [catalogueScene()];
@@ -140,8 +127,8 @@ describe("StashFlow's Save on a Local Scene", () => {
       tags: ["Pool", "Outdoors"],
     });
     assert.equal(item(ctx).title, "Pool Day at Noon");
-    assert.deepEqual(values(item(ctx), "performers"), ["Kira Noir", "Nomi Carter"]);
-    assert.deepEqual(values(item(ctx), "guessed"), [], "every edited detail is confirmed");
+    assert.deepEqual(fieldValues(item(ctx), "performers"), ["Kira Noir", "Nomi Carter"]);
+    assert.deepEqual(fieldValues(item(ctx), "guessed"), [], "every edited detail is confirmed");
   });
 
   it("with a title and Performers only leaves the rest, and the Tags it sends (none) replace them", async () => {
@@ -152,7 +139,7 @@ describe("StashFlow's Save on a Local Scene", () => {
     const r = await save(ctx, { id: LOCAL, organized: true, title: "Just a title", performer_ids: ["p-kira"], tag_ids: [] });
     assert.equal(r.errors, undefined);
     assert.deepEqual(await shown(ctx), { ...before, title: "Just a title", performers: ["p-kira"], tags: [] });
-    assert.deepEqual(values(item(ctx), "guessed"), ["Date", "Studio"]);
+    assert.deepEqual(fieldValues(item(ctx), "guessed"), ["Date", "Studio"]);
   });
 
   it("moves the Scene's updated_at to the time of the Save, and leaves created_at", async () => {

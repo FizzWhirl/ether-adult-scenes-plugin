@@ -14,7 +14,7 @@ import { handle } from "../src/plugin.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import type { FakeFile } from "../src/testing/fake-folders.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
-import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { FakeThePornDB, tpdbScene, tpdbUuid, isThePornDB } from "../src/testing/fake-theporndb.ts";
 import { localFilesPlayed } from "../src/testing/local-play.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import type { TpdbScene } from "../src/theporndb/client.ts";
@@ -62,9 +62,8 @@ function install(files: Record<string, FakeFile>, options: { stashdb?: StashScen
   const tpdb = new FakeThePornDB(() => Date.now());
   const host = new MemoryHost({ folders: { [ROOT]: files } });
   host.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
-  (host as unknown as { settings: unknown }).settings = { get: () => ({}) };
   (host as unknown as { http: unknown }).http = httpOf((request) => {
-    if (request.url.startsWith("https://api.theporndb.net/")) return tpdb.fetch(request);
+    if (isThePornDB(request.url)) return tpdb.fetch(request);
     return { status: 404, headers: {}, body: "" };
   });
   let db: FakeStashDB | undefined;
@@ -301,7 +300,7 @@ describe("with both keys, a file whose pHash ThePornDB knows and StashDB's Scene
     w.db!.details.studio = (s) => (s.id === STUDIO ? { urls: [{ url: "https://www.onlybbc.com/" }] } : {});
     w.host.secrets.set(API_KEY_SECRET, "key");
     const wire = stashdbFetch(w.db!);
-    (w.host as unknown as { http: unknown }).http = httpOf((request) => (request.url.startsWith("https://api.theporndb.net/") ? w.tpdb.fetch(request) : wire(request)));
+    (w.host as unknown as { http: unknown }).http = httpOf((request) => (isThePornDB(request.url) ? w.tpdb.fetch(request) : wire(request)));
     w.tpdb.scenes = [hit()];
     return w;
   }

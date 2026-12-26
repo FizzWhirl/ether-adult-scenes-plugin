@@ -18,6 +18,7 @@ import { STASHDB_URL } from "../src/stashdb/client.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, T0 } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
+import { mineOf } from "../src/testing/counts.ts";
 
 const UUID = "1f0c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
 const TPDB = `tpdb-${UUID}`;
@@ -83,9 +84,9 @@ describe("an id names its source", () => {
     db.studio = async (id) => (asked.push(id), null);
     db.tag = async (id) => (asked.push(id), null);
     db.tagsNamed = async (names) => (asked.push(...names), names.map(() => null));
-    assert.equal(await findPerformer(host, db, TPDB), null);
-    assert.equal(await findStudio(host, db, TPDB), null);
-    assert.equal(await findTag(host, db, TPDB), null);
+    assert.equal(await findPerformer(host, db, TPDB, await mineOf(host)), null);
+    assert.equal(await findStudio(host, db, TPDB, await mineOf(host)), null);
+    assert.equal(await findTag(host, db, TPDB, await mineOf(host)), null);
     assert.deepEqual(asked, []);
   });
 

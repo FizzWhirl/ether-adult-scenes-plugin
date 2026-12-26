@@ -1,6 +1,5 @@
 // The owner's page, "Diagnostics" (`/ether/view/diagnostics`, `contributes.pages`): numbers for
-// tracking down a problem, which an Owner never needs to open. The catalogue job's last error and
-// its Scene counts, playback (stored Releases and packs, with "Count Releases now"; how full the
+// tracking down a problem, which an Owner never needs to open. The last sync errors, playback (stored Releases and packs, with "Count Releases now"; how full the
 // Release store is; Favourites' Packs: Packs kept, their blob space, Scenes Available from Packs,
 // and the Usenet checks waiting, read live, with a pointer to Ether's daily budget), Scenes
 // Prepared ahead, the language model and the words search learned (with "Clear learned words"),
@@ -29,8 +28,6 @@ import { readThePornDBKey } from "../theporndb/key.ts";
 import { lastCallTiming } from "../catalogue/job.ts";
 import { readState, type CatalogueState } from "../catalogue/state.ts";
 import { n } from "../numbers.ts";
-import { timingLine } from "../catalogue/build-timing.ts";
-import { readMeta, recountCursor, recountGaveUp, type CountsMeta } from "../stash/counts.ts";
 import { dueRetries, readPrewarmState } from "../playback/prewarm-queue.ts";
 import { ModelLedger, SEARCH_CALLER, WORDS_CALLER } from "../model-ledger.ts";
 import { plural } from "../actions.ts";
@@ -183,8 +180,8 @@ function leftOutLine(all: LeftOut[]): string {
 
 type ThePornDBError = NonNullable<Awaited<ReturnType<typeof thePornDBSyncFailure>>>;
 
-/** Each connected source's last sync error in full, how far StashDB has synced, and the Scene counts (the facet numbers). */
-function catalogueRows(state: CatalogueState, thePornDB: ThePornDBError | null, connected: Record<CatalogueSourceName, boolean>, meta: CountsMeta | null, thePornDBSynced: boolean, now: number): Row[] {
+/** Each connected source's last sync error in full and how far StashDB has synced. */
+function catalogueRows(state: CatalogueState, thePornDB: ThePornDBError | null, connected: Record<CatalogueSourceName, boolean>, thePornDBSynced: boolean, now: number): Row[] {
   const rows: Row[] = [];
   const errorRow = (key: string, label: string, error: string | null, synced: boolean) => {
     if (error !== null) rows.push(row(key, label, error, "negative"));
@@ -197,20 +194,8 @@ function catalogueRows(state: CatalogueState, thePornDB: ThePornDBError | null, 
   if (connected.theporndb) errorRow("theporndb-error", "Last ThePornDB sync error", thePornDB && `${when(thePornDB.failedAt, now)}: ${thePornDB.lastError}`, thePornDBSynced);
   const since = whenIso(state.scenesSince, now);
   if (since) rows.push(row("since", "Synced up to", since));
-  // Recounted from Ether when a walk could not count them.
-  const gaveUp = recountGaveUp(meta);
-  if (gaveUp) rows.push(row("counts", "Scene counts", `Recounting from Ether failed; trying again within a day (${gaveUp})`, "warning"));
-  else if (recountCursor(meta)) rows.push(row("counts", "Scene counts", "Being recounted from Ether", "default"));
-  else if (meta?.live) {
-    const at = whenIso(meta.live.at, now);
-    const cover = meta.live.coverage < 1 ? `, from ${pct(meta.live.coverage, 1)} of the library` : "";
-    rows.push(row("counts", "Scene counts", `Counted ${at ?? "earlier"}${cover}`));
-  } else rows.push(row("counts", "Scene counts", meta?.next ? "Being counted by the import" : "Not counted yet", "muted"));
   const call = lastCallTiming(state);
   if (call) rows.push(row("call", "Last call of the run under way", call));
-  // Where the last whole build's time went: what building it elsewhere could save (`build-timing.ts`).
-  const build = state.lastBuild;
-  if (build?.finishedAt) rows.push(row("build", "Last full build", `${timingLine(build, "Scenes")}; finished ${when(build.finishedAt, now)}`));
   return rows;
 }
 
@@ -301,7 +286,6 @@ const PREFIXES: Record<string, string> = {
   "favourites/": "Viewers' favourites",
   "presets/": "Saved filters",
   "prewarm/": "Prepared ahead queue",
-  "counts/": "Scene counts",
   "stash/": "Adapter caches",
   "words/": "Search words",
   "catalogue/": "Catalogue job",
@@ -348,9 +332,8 @@ function storageRows(usage: KvUsage | null, keys: string[], playback: PlaybackSu
 /** The page: about a dozen small reads, no network. */
 export async function diagnosticsPage(host: Host, now = Date.now()): Promise<DiagnosticsPage> {
   const kv = host.kv;
-  const [state, meta, prewarm, minute, tried, playback, usage, keys, feed, learned, misses, packChecks, thePornDBFailure, stashdb, theporndb] = await Promise.all([
+  const [state, prewarm, minute, tried, playback, usage, keys, feed, learned, misses, packChecks, thePornDBFailure, stashdb, theporndb] = await Promise.all([
     readState(host).catch(() => null),
-    readMeta(kv).catch(() => null),
     readPrewarmState(kv),
     new ModelLedger(kv).minute(now).catch(() => ({ byCaller: {} as Record<string, number> }) as Awaited<ReturnType<ModelLedger["minute"]>>),
     readJSON<Record<string, number>>(kv, TRIED_KEY),
@@ -367,7 +350,7 @@ export async function diagnosticsPage(host: Host, now = Date.now()): Promise<Dia
   ]);
 
   const thePornDBSync = await readThePornDBSync(host).catch(() => null);
-  const catalogue = catalogueRows(state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null }, thePornDBFailure, { stashdb, theporndb }, meta, thePornDBSync?.lastFinished !== undefined, now);
+  const catalogue = catalogueRows(state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null }, thePornDBFailure, { stashdb, theporndb }, thePornDBSync?.lastFinished !== undefined, now);
 
   const without = await everythingLeftOut(kv, keys).catch(() => []);
   if (without.length > 0) catalogue.push(row("left-out", "ThePornDB and StashDB failures", leftOutLine(without), "warning"));

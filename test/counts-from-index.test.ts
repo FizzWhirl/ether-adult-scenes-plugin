@@ -9,13 +9,11 @@ import { INDEX_STATE_KEY } from "../src/catalogue/index-state.ts";
 import type { HostFetchRequest } from "../src/host.ts";
 import { sceneIndex } from "../src/index/scene-index.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
-import { markHidden } from "../src/local/hidden.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { ORDERS_KEY } from "../src/stash/kept-order.ts";
 import { NEXT_KEY, sceneOrdersTask } from "../src/stash/scene-orders.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
-import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
@@ -63,7 +61,6 @@ async function install(scenes: StashScene[], { settings = {}, filled = true }: {
     asked.push(/^query (\w+)/.exec((JSON.parse(request.body ?? "{}") as { query: string }).query)?.[1] ?? "");
     return wire(request);
   });
-  (h.kinds as { browse?: unknown }).browse = (kind: string, q: never) => etherBrowse(h.storedItems("scene")).browse(kind, q);
   await sceneIndex(h).put("stashdb", scenes);
   if (filled) await h.kv.put(INDEX_STATE_KEY, FILLED);
   return { h, db, set, asked };
@@ -135,7 +132,6 @@ describe("a Scene count from the Scene index", () => {
     assert.deepEqual(await numbers(w, "studio", {}, {}, "13"), { "Studio 001": 4 }, "by one Viewer only");
     const item = sceneToItem(hidden, false, { keep: [], drop: [], list: [] });
     await sceneIndex(w.h).put("stashdb", [{ scene: hidden, fields: { ...item.fields, localFile: "no" } }]);
-    await markHidden(w.h.kv, hidden.id);
     restartInstanceForTest(w.h);
     assert.deepEqual(await numbers(w, "studio"), { "Studio 001": 4 }, "one hidden");
   }));
@@ -161,10 +157,10 @@ describe("a Scene count from the Scene index", () => {
     assert.deepEqual(await numbers(w, "studio", {}, { scene_count: { value: 0, modifier: "GREATER_THAN" } }), { "Studio 001": 2 });
   }));
 
-  it("stays Ether's until StashDB's walk has finished", withClock(T0, async () => {
+  it("counts what the index has while its walks go on", withClock(T0, async () => {
     const w = await install(times(3, () => ({ studio: studioOf(1), performers: [person(1)] })), { filled: false });
-    assert.deepEqual(await numbers(w, "studio"), { "Studio 001": 0 }, "none is held");
-    assert.equal(await sceneOrdersTask.wanted(w.h, T0), null, "no order is made");
+    assert.deepEqual(await numbers(w, "studio"), { "Studio 001": 3 });
+    assert.equal(await sceneOrdersTask.wanted(w.h, T0), null, "no order is made before what is held is in");
     assert.equal(await w.h.kv.get(ORDERS_KEY), null);
   }));
 });

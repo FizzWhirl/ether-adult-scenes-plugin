@@ -8,11 +8,11 @@ import type { Host } from "../host.ts";
 import type { Response } from "../http.ts";
 import { answer, type GraphQLOptions, type GraphQLRequest } from "./graphql.ts";
 import { viewerAnswerBy } from "../lookups/lookups.ts";
-import { findScene } from "./scenes.ts";
+import { findScene } from "./scene-browse.ts";
 import { PLUGIN_ID } from "../plugin-id.ts";
 import { viewerOf } from "./viewer-state.ts";
-import { sweepEtherState } from "../scope/ether-touches.ts";
-import { noteLookedUp } from "../scope/seen.ts";
+import { sweepEtherState } from "../rolling-window/ether-touches.ts";
+import { noteLookedUp } from "../rolling-window/seen.ts";
 import { askForReleases, wouldAsk } from "../playback/asked.ts";
 import { preparesAhead, queueItemsForPrewarm } from "../playback/prewarm-queue.ts";
 import { chosenVersion, rememberVersion, sourceOfLink } from "./versions.ts";
@@ -162,7 +162,7 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
     // Set-up step 5: an app reached this plugin with a token Ether accepted (`status/setup.ts`).
     // Free once recorded: no stored read or write on the requests that follow.
     await noteSetup(host, APP_SERVED);
-    // Once a day, the Viewer's touches in Ether's own apps, read after the answer is built (`scope/ether-touches.ts`).
+    // Once a day, the Viewer's touches in Ether's own apps, read after the answer is built (`rolling-window/ether-touches.ts`).
     const viewer = viewerOf(request.headers);
     if (viewer) await sweepEtherState(host, viewer, answerBy);
     return graphqlReply(reply);
@@ -184,13 +184,13 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
     // A StashDB Scene or a Local Scene (`scene-id.ts`).
     if (!isSceneId(id)) return notFound("scene");
     if (scene[2] === "screenshot") {
-      // Not an opening: every card of a list asks for its picture (`scope/seen.ts`).
+      // Not an opening: every card of a list asks for its picture (`rolling-window/seen.ts`).
       if (isLocalSceneId(id)) return localScreenshot(host, id);
       // A ThePornDB Scene's poster, which Ether fetches from the kept item's art (`artLink`).
       if (sourceOfId(id) === "theporndb") return { status: 200, body: "", art: { itemRef: `pk:${PLUGIN_ID}:scene:${id}`, role: "poster" } };
       return image(host, queryValue(request.query, "i"));
     }
-    // Opened: the Scene's lookup record restarts its Rolling window (`scope/seen.ts`); the next
+    // Opened: the Scene's lookup record restarts its Rolling window (`rolling-window/seen.ts`); the next
     // Scene's warm-up is not an opening.
     if (!isNextSceneWarmUp(request.headers)) await noteLookedUp(host, [id]);
     // `stream.m3u8?resolution=<token>` is one Release chosen in StashFlow's menu (plan §5.5): its

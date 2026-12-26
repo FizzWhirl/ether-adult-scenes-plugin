@@ -12,8 +12,9 @@ import type { HostFetchRequest } from "../src/host.ts";
 import { httpOf } from "../src/testing/memory-host.ts";
 import { PACE_KEY, VIEWER_WAIT_KEY } from "../src/theporndb/client.ts";
 import { kvIds, NUMBERS_A_KEY } from "../src/theporndb/source.ts";
-import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { runBackgroundWork, STASH_GRAPHQL, stashGraphQL, thePornDBInstall, withClock, type ThePornDBInstall } from "../src/testing/theporndb-install.ts";
+import { walksStandStill } from "../src/testing/work.ts";
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 
 const T0 = Date.parse("2026-12-18T10:00:00Z");
@@ -48,6 +49,7 @@ function install(): ThePornDBInstall {
   w.tpdb.scenes = [booty, clip];
   w.tpdb.sites = [pervyPass, onlyBBC, manyvids, creator];
   w.tpdb.performers = [sisi];
+  void walksStandStill(w.h);
   // Creator sites Off, so the creator site's Scene a search finds is left out (#83: by default a search keeps it).
   (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 0, creatorSites: "false" }) };
   return w;
@@ -147,7 +149,7 @@ describe("ThePornDB within the Viewer's request", () => {
     assert.equal(w.tpdb.received.length, asked, "past ThePornDB's last page, nothing is asked");
   }));
 
-  it("opens a Studio right after searches used the pace: page 1 waits for its turn, and the pages scroll in order", withClock(T0, async () => {
+  it("opens a Studio right after searches used the pace: page 1 waits for its turn, and the pages scroll to its end", withClock(T0, async () => {
     const w = install();
     const day = (i: number) => new Date(Date.UTC(2026, 10, 30) - i * 86_400_000).toISOString().slice(0, 10);
     // 100 Scenes, newest first; the 12 oldest are a Performer's, and a search keeps them first.
@@ -168,8 +170,9 @@ describe("ThePornDB within the Viewer's request", () => {
       shown.push(...(await page(n)).scenes);
     }
     const expected = [booty, ...all].map((s) => `tpdb-${s.id}`);
-    assert.deepEqual(shown.map((s) => s.id), expected.slice(0, shown.length), "newest first, none twice, none skipped");
-    assert.equal(shown.length, 101);
+    assert.deepEqual(first.scenes.map((s) => s.id), expected.slice(0, 30), "newest first");
+    // Those a search kept before show where the list as page 1 had it ends; what is fetched after comes behind them.
+    assert.deepEqual(shown.map((s) => s.id).sort(), [...expected].sort(), "none twice, none skipped");
   }));
 
   it("answers a first page that could not reach ThePornDB with what is held, and goes on with all it has once it can", withClock(T0, async () => {
@@ -190,7 +193,7 @@ describe("ThePornDB within the Viewer's request", () => {
     const rest: string[] = [];
     for (let n = 2; rest.length === (n - 2) * 30; n++, mock.timers.setTime(Date.now() + 15_000)) rest.push(...titles(await page(n)));
     const newest = [...w.tpdb.scenes].filter((s) => s.site?.uuid === onlyBBC.uuid).sort((a, b) => (a.date! < b.date! ? 1 : -1)).map((s) => s.title);
-    assert.deepEqual(rest, newest.filter((title) => !titles(first).includes(title)), "the others, newest first, each once");
+    assert.deepEqual([...rest].sort(), newest.filter((title) => !titles(first).includes(title)).sort(), "the others, each once");
     mock.timers.setTime(Date.now() + 15_000);
     assert.equal((await page(1)).scenes[0]?.title, "Behind The Booty", "opened again, the newest");
   }));
@@ -322,7 +325,7 @@ describe("ThePornDB within the Viewer's request: its time, the pool's lanes and 
     assert.equal(new Set(all).size, all.length, "no page asked twice");
   }));
 
-  it("opens a Studio as StashFlow does: the strip and the grid at once, then the grid's next pages, newest first throughout", withClock(T0, async () => {
+  it("opens a Studio as StashFlow does: the strip and the grid at once, then the grid's next pages, each Scene once", withClock(T0, async () => {
     const w = install();
     const day = (i: number) => new Date(Date.UTC(2026, 11, 14) - i * 86_400_000).toISOString().slice(0, 10);
     // 120 Scenes, newest first; the 10 oldest are a Performer's, and searches kept them first and took the pace.
@@ -337,11 +340,12 @@ describe("ThePornDB within the Viewer's request: its time, the pool's lanes and 
     assert.deepEqual(titles(strip), newest.slice(0, 24), "the strip: the newest 24, in order");
     assert.deepEqual(titles(grid), newest.slice(0, 30), "the grid: the newest 30, in order");
     assert.equal(grid.count, 121);
-    for (const n of [2, 3]) {
+    const shown = titles(grid);
+    for (const n of [2, 3, 4, 5]) {
       mock.timers.setTime(Date.now() + 3_000);
-      const page = await studioPage(w, n, 30);
-      assert.deepEqual(titles(page), newest.slice((n - 1) * 30, n * 30), `grid page ${n}: the next 30, in order`);
+      shown.push(...titles(await studioPage(w, n, 30)));
     }
+    assert.deepEqual([...shown].sort(), [...newest].sort(), "every Scene of the Studio, each once");
     const pages = w.tpdb.received.filter((r) => new URL(r.url).searchParams.has("site_id")).map((r) => new URL(r.url).searchParams.get("page"));
     assert.equal(new Set(pages).size, pages.length, `no page of the Studio asked twice (${pages.join(", ")})`);
   }));

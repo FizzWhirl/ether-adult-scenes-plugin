@@ -1,7 +1,5 @@
 // A Favourite StashDB Studio's or Performer's whole StashDB history walked into the Catalogue
-// (ADR-0009; docs/stashdb-scopes/spec.md, "Favourites' histories on StashDB"). On every Scope but
-// the whole, the Scope holds only recent Scenes (or those from a year on): a Favourite is made
-// complete by walking every Scene StashDB lists for it, whatever its date.
+// (ADR-0009): held in Ether, a Favourite's Scenes show in Vela and are Prepared ahead, whatever their date.
 //
 // - **Who wants a walk:** as `theporndb/history.ts`: each walk keeps the reasons it is wanted for
 //   (`"favourite"`), `wantStashDbHistory` adds one, `unwantStashDbHistory` takes one away, and a
@@ -11,28 +9,24 @@
 //   favouring it again does not walk it again.
 // - **The Favourites' upkeep** is the task's own: each step first wants the walk of every Favourite
 //   StashDB Studio and Performer (`allFavourites`: a paired ThePornDB Performer reads as StashDB's)
-//   and unwants those no Viewer favours any more, so a Favourite made on the whole of StashDB, or
-//   before the key was saved, is walked once the Scope is not whole. A star or unstar does the same
-//   at once (`stashDbFavouriteChanged`, from StashFlow's mutation; on the whole of StashDB it writes
-//   nothing).
+//   and unwants those no Viewer favours any more. A star or unstar does the same
+//   at once (`stashDbFavouriteChanged`, from StashFlow's mutation).
 // - **The walk:** `stashdbSource`'s `studioScenes` (its child Studios too) or `performerScenes`,
 //   oldest created first (an order an edit does not change), pages of 100, no pace: StashDB has no
 //   measured limit. One walk at a time, the one wanted longest first, as a task of Background work
 //   (level 3, a long queue). One key per walk (`stashdb/history/<studio|performer>/<uuid>`).
 // - **The keep** is the Catalogue's write of a StashDB Scene (`catalogue/keep-stashdb.ts`): What to
-//   import's filters apply but not the Scope's date (`withoutScopeDate`). A walk remembers the
+//   import's filters apply, the days to import do not. A walk remembers the
 //   filters it was made with (`Walk.with`): once they may keep a Scene they left out (a Tag or
 //   Studio wanted again), it is walked again from its first page.
-// - **On the whole of StashDB** nothing is walked: the Catalogue holds every Scene already. No walk
-//   steps while the Scope is unchosen, the key is missing or StashDB's card is off.
+// - No walk steps while the key is missing or StashDB's card is off.
 // - **Touched** (#66, #67): `stashDbHistoryWalks` and `ofWalkedHistory` say whether a Scene is a
 //   Favourite's walked history.
 
 import { filterKey, filtersOfKey, mayKeepMore, readFilters } from "../catalogue/filters.ts";
-import { keepStashDbScenes, withoutScopeDate } from "../catalogue/keep-stashdb.ts";
+import { keepStashDbScenes } from "../catalogue/keep-stashdb.ts";
 import { stashdbOn } from "../catalogue/integration.ts";
 import { isStashDbId } from "../catalogue/scene-id.ts";
-import { readSettings, stashDbAllKept } from "../catalogue/scope.ts";
 import type { Host } from "../host.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
 import { count, n } from "../numbers.ts";
@@ -67,7 +61,7 @@ interface Walk {
   /** The page to ask next. */
   page: number;
   kept: number;
-  /** What to import when it was walked (`filterKey`, without the Scope's date); absent: not noted yet. */
+  /** What to import when it was walked (`filterKey`); absent: not noted yet. */
   with?: string;
   /** When its last page was read. */
   doneAt?: number;
@@ -113,8 +107,7 @@ const favouredIn = (favourites: Set<string>, id: string) => [...favourites].some
 
 /**
  * After a star or unstar of a StashDB Studio or Performer: its walk wanted while any Viewer favours
- * it. Wanted only while walks may step (`walksMayStep`), so an install on the whole of StashDB writes
- * none of these keys: the task's upkeep wants it once the Scope is not whole.
+ * it. Wanted only while walks may step (`walksMayStep`): the task's upkeep wants it then.
  */
 export async function stashDbFavouriteChanged(host: Host, kind: StashDbHistoryOf["kind"], id: string, now = Date.now()): Promise<void> {
   if (!isStashDbId(id)) return;
@@ -162,12 +155,8 @@ export function ofWalkedHistory(scene: WalkedScene, walks: { studios: Set<string
   return scene.performers.some(({ performer }) => walks.performers.has(performer.id.toLowerCase()));
 }
 
-/** Whether walks may step: a StashDB key, its card on, and a Scope chosen that is not the whole. */
-async function walksMayStep(host: Host): Promise<boolean> {
-  if ((await readApiKey(host)) === null || !(await stashdbOn(host))) return false;
-  const settings = await readSettings(host);
-  return !stashDbAllKept(settings);
-}
+/** Whether walks may step: a StashDB key, and its card on. */
+const walksMayStep = async (host: Host): Promise<boolean> => (await readApiKey(host)) !== null && (await stashdbOn(host));
 
 /** This walk under What to import as it is now: from its first page again when that may keep a Scene it left out. */
 async function withFiltersNow(host: Host, key: string, walk: Walk, now: string): Promise<Walk> {
@@ -183,7 +172,7 @@ async function withFiltersNow(host: Host, key: string, walk: Walk, now: string):
 }
 
 async function openWalks(host: Host): Promise<{ key: string; walk: Walk }[]> {
-  const now = filterKey(withoutScopeDate(await readFilters(host)));
+  const now = filterKey(await readFilters(host));
   const all = [];
   for (const { key, walk } of await allWalks(host)) all.push({ key, walk: await withFiltersNow(host, key, walk, now) });
   return all.filter((w) => w.walk.doneAt === undefined).sort((a, b) => a.walk.since - b.walk.since);
@@ -214,7 +203,7 @@ export async function stashDbHistoryStep(host: Host, now: number): Promise<TaskS
   }
   // Unwanted while the page was asked for: nothing written, so it stays forgotten.
   if (!(await readWalk(host, head.key))) return { done: walks.length <= 1, progress: `Stopped walking ${whose} history on StashDB.` };
-  const written = (await keepStashDbScenes(host, page.scenes, withoutScopeDate(await readFilters(host)), now)).length;
+  const written = (await keepStashDbScenes(host, page.scenes, await readFilters(host), now)).length;
   const still = await readWalk(host, head.key);
   if (!still) return { done: walks.length <= 1, progress: `Stopped walking ${whose} history on StashDB.` };
   const next: Walk = { ...still, page: head.walk.page + 1, kept: still.kept + written };

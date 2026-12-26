@@ -60,7 +60,6 @@
 // cannot read) fails alone: it is noted done with the reason and logged, and the next ask goes on.
 // ThePornDB's pace, its cooldown and StashDB not answering put the step off.
 
-import { indexAnswersLists } from "../catalogue/index-state.ts";
 import { isStashDbId, isThePornDbId, sourceOfId, THEPORNDB_PREFIX, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import { keepScene, readFilters } from "../catalogue/filters.ts";
 import { plain } from "../matching/fold-name.ts";
@@ -107,7 +106,7 @@ import { stashDbBeside } from "./gap-fill.ts";
 import { mayBeStashDbs, stashDbKeyRemoved } from "./key-removed.ts";
 import { refused, STASHDB_RETRY_MS } from "./refusals.ts";
 import { keepThePornDBScenes } from "./keep.ts";
-import { noteLookedUp } from "../scope/seen.ts";
+import { noteLookedUp } from "../rolling-window/seen.ts";
 import { thePornDBTwinOf, twinVerdict } from "./stashdb-lists.ts";
 import { listsKept, releaseProductCodes, type ThePornDBList } from "./jav-movies.ts";
 import { rememberThePornDBNumbers, thePornDBListsFor, thePornDBSourceFor, TPDB_QUERY, type ThePornDBLists } from "./source.ts";
@@ -502,11 +501,11 @@ async function keepInRequest(host: Host, scenes: StashScene[], now: number, unti
 }
 
 /**
- * Those of these Scenes ThePornDB's walk put in the Scene index, once lists are answered from it: they
+ * Those of these Scenes ThePornDB's walk put in the Scene index: they
  * are listed, held or not, and fetched by a page that shows them, so StashDB is not asked about them.
  */
 async function listedAlready(host: Host, scenes: StashScene[]): Promise<Set<string>> {
-  if (scenes.length === 0 || !(await indexAnswersLists(host))) return new Set();
+  if (scenes.length === 0) return new Set();
   const known = await (await sceneIndex(host).at()).known(scenes.map((s) => s.id));
   return new Set([...known].flatMap(([id, { source }]) => (source === "theporndb" ? [id] : [])));
 }
@@ -516,8 +515,8 @@ async function keepFetched(host: Host, scenes: StashScene[], now: number, partly
   const fits = (await stashDbKeyRemoved(host)) ? await mayBeStashDbs(host, scenes) : new Set<string>();
   const listed = await listedAlready(host, scenes);
   const kept = await keepThePornDBScenes(host, scenes.filter((s) => !fits.has(s.id) && !listed.has(s.id)), now, { inPlace: true, ...(partly ? { partly: true } : {}) });
-  // Looked up: each kept Scene's lookup record restarts its Rolling window (`scope/seen.ts`), a
-  // StashDB Scene's shown in place of ThePornDB's too: outside the Scope nothing else keeps it.
+  // Looked up: each kept Scene's lookup record restarts its Rolling window (`rolling-window/seen.ts`), a
+  // StashDB Scene's shown in place of ThePornDB's too.
   await noteLookedUp(host, [...kept.written.map((i) => i.id), ...kept.inPlace], now);
   return { ...kept, inPlace: [...kept.inPlace, ...listed] };
 }

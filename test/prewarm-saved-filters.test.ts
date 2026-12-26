@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { catalogueStep, type JobStep } from "../src/catalogue/job.ts";
+import { askForImport, catalogueStep, type JobStep } from "../src/catalogue/job.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { Host } from "../src/host.ts";
 import { PREWARM_FILTERS_BUDGET_MS, PREWARM_FILTERS_PER_PAGE, savedFilterCheck } from "../src/playback/prewarm-filters.ts";
@@ -28,6 +28,7 @@ function newScene(id: string, at: number, extra: Partial<StashScene> = {}): Stas
 function libraryHost(): MemoryHost {
   const host = new MemoryHost();
   host.secrets.set(API_KEY_SECRET, "key");
+  void askForImport(host);
   return host;
 }
 
@@ -147,7 +148,7 @@ describe("the catalogue sync queues new Scenes a Viewer's saved filter lists", (
     const db = fakeWith(3);
     // Each look at the clock finds the budget spent: one filter a page.
     let t = 0;
-    const check = savedFilterCheck(host, db, { performerIds: true, clock: () => (t += PREWARM_FILTERS_BUDGET_MS) });
+    const check = savedFilterCheck(host, db, { clock: () => (t += PREWARM_FILTERS_BUDGET_MS) });
     const candidates = Array.from({ length: count }, (_, i) => {
       const scene = newScene(`s${i}`, T0);
       return { scene, isNew: true, item: { id: `s${i}`, level: "scene", title: `Title w${i}x`, fields: { stashId: `s${i}` } } };

@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
 import { handle } from "../src/plugin.ts";
-import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { FakeThePornDB, tpdbScene, tpdbUuid, isThePornDB } from "../src/testing/fake-theporndb.ts";
 import { httpOf } from "../src/testing/memory-host.ts";
 import { runBackgroundWork, stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 import type { ThePornDB, TpdbPerformer, TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
@@ -185,7 +185,7 @@ describe("creator-site Scenes only when looked up", () => {
         tries++;
         return { status: 200, headers: {}, body: "<html>oops</html>" };
       }
-      if (request.url.startsWith("https://api.theporndb.net/")) return tpdb.fetch(request);
+      if (isThePornDB(request.url)) return tpdb.fetch(request);
       return { status: 404, headers: {}, body: "" };
     });
     await build(w);

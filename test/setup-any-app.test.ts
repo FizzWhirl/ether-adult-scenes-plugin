@@ -12,7 +12,6 @@ import { rank, type Candidate } from "../src/playback/search.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 import { ADAPTER_PREFIX, handle } from "../src/plugin.ts";
 import { STATUS_PAGE, type StatusPage } from "../src/status/page.ts";
-import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 import { failSetupRead } from "./status-helpers.ts";
@@ -28,7 +27,6 @@ const itemOf = (id: string) => ({ id, level: "scene", playable: true, title: "Co
 async function install(): Promise<MemoryHost> {
   const h = new MemoryHost();
   h.origin = "http://192.168.1.20:32720";
-  (h.kinds as { browse?: unknown }).browse = (kind: string, q: never) => etherBrowse(h.storedItems(KIND)).browse(kind, q);
   await h.kinds!.upsert(KIND, [itemOf(SCENE), itemOf(OTHER)] as never);
   restartInstanceForTest(h);
   const release = { title: "Corrupting Abstinence 1080p", infoHash: "a".repeat(40), cached: true, protocol: "torrent", source: "torrent" } as unknown as Candidate;

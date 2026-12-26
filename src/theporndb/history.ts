@@ -6,7 +6,7 @@
 //   Studio's twin). `wantHistory` adds one, `unwantHistory` takes one away, and a walk no
 //   reason wants is forgotten at once: its next step finds nothing and asks ThePornDB nothing. The
 //   Scenes it kept are never removed while a walk of theirs is wanted (they are Touched,
-//   `thePornDBHistoryWalks`); once none is they are ordinary, and those untouched leave with the Rolling window (`scope/removal.ts`). A finished walk is kept as finished while any reason wants it, so wanting
+//   `thePornDBHistoryWalks`); once none is they are ordinary, and those untouched leave with the Rolling window (`rolling-window/removal.ts`). A finished walk is kept as finished while any reason wants it, so wanting
 //   it again does not walk it again. The first Studio wanted is set-up's first Studio imported
 //   (`studioImported`, `status/setup.ts`): a ThePornDB-only install's steps 2 and 3.
 // - **Newest first, past the 10,000-result cap:** the list is asked newest release date first
@@ -129,7 +129,7 @@ export async function walksWantedFor(host: Host, kind: HistoryOf["kind"], reason
 
 /**
  * Every ThePornDB Studio and Performer whose history is wanted (a Favourite, a Favourite StashDB
- * Studio's twin), by `tpdb-` id lower-cased: Touched reads them (`scope/touched.ts`, with
+ * Studio's twin), by `tpdb-` id lower-cased: Touched reads them (`rolling-window/touched.ts`, with
  * `ofWalkedHistory`). Storage that cannot be read throws, so nothing is removed for want of it.
  */
 export async function thePornDBHistoryWalks(host: Host): Promise<{ studios: Set<string>; performers: Set<string> }> {
@@ -200,7 +200,7 @@ async function withChoicesNow(host: Host, key: string, walk: Walk, kept: readonl
 async function openWalks(host: Host, kept: readonly ThePornDBList[], stashdbToo: boolean): Promise<{ key: string; walk: Walk }[]> {
   const keys = await host.kv.list(HISTORY_PREFIX);
   const out: { key: string; walk: Walk }[] = [];
-  const choices = keys.length === 0 ? null : { filters: filterKey({ ...(await readFilters(host)), recentDays: undefined }), creatorSites: await readCreatorSites(host) };
+  const choices = keys.length === 0 ? null : { filters: filterKey(await readFilters(host)), creatorSites: await readCreatorSites(host) };
   for (const key of keys) {
     let walk = await readWalk(host, key);
     if (!walk || walk.for.length === 0) continue;

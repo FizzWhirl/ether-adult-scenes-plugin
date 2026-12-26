@@ -16,9 +16,7 @@
 // - **A Tag found only through an alias whose every word is a Tag itself is split** into those
 //   Tags: StashDB lists "Lesbian Threesome" as an alias of "Threesome (Lesbian)", and the owner
 //   asked for Lesbian AND Threesome (on StashDB that is 23 of Riley Reid's Scenes, against 7).
-// - **Only names this library has a Scene for count** (the Scene counts for Tags, Studios and
-//   looks, `counts.ts`; a `kinds.browse` of one item for Performers: `searchReader` in
-//   `directory.ts`): a name with none stays a word, so an obscure Performer named like a common
+// - **Only names this library has a Scene for count** (`searchReader` in `directory.ts`): a name with none stays a word, so an obscure Performer named like a common
 //   word does not empty the search. A Studio counts as its own name or, for a network such as
 //   Brazzers, as the `network` its sub-studios' Scenes carry; `scenes.ts` then asks for the
 //   network's own Scenes too.
@@ -222,7 +220,7 @@ export const LOOK_WORDS: Record<string, { field: string; value: string }> = (() 
   return out;
 })();
 
-/** Ages a search can name (`MIN_AGE`, `MAX_AGE` in item.ts); from `PERFORMER_IDS_SHAPE` ages under 18 are kept too, never asked for. */
+/** Ages a search can name (`MIN_AGE`, `MAX_AGE` in item.ts); ages under 18 are kept too, never asked for. */
 const YOUNGEST = 18;
 const OLDEST = 120;
 const UNDER = new Set(["under", "below", "younger", "less"]);
@@ -858,17 +856,10 @@ export type LearnedWords = ReadonlyMap<string, Meaning>;
  * What a search means, or null when nothing in it is recognised (then it is searched as typed).
  * Never throws for a lookup failure: the caller treats one as "nothing recognised".
  *
- * `looks: false` (the catalogue not yet fully written with item shape 4): look words are not read
- * as looks, so "blonde" is StashDB's Tag (Blonde Hair (Female), 46,787 Scenes) rather than the
- * `hair` field only rewritten Scenes have (11,241 mid-rewrite, 2026-11-21), and "brazzers blonde
- * 2019" is not empty. Ages have no Tag to fall back to and are read either way: until the rewrite
- * finishes they find only rewritten Scenes.
- *
  * `genderAges: false` reads no gender word as whose age is meant: every age is the Featured
  * Performers', which is also what a search that is not plain gets (`whoseAges`).
  */
-export async function understand(q: string, lookup: PhraseLookup, has: LibraryHas, options: { looks?: boolean; learned?: LearnedWords; size?: LibrarySize; onLearned?: (phrase: string) => void; genderAges?: boolean } = {}): Promise<Understood | null> {
-  const looks = options.looks ?? true;
+export async function understand(q: string, lookup: PhraseLookup, has: LibraryHas, options: { learned?: LearnedWords; size?: LibrarySize; onLearned?: (phrase: string) => void; genderAges?: boolean } = {}): Promise<Understood | null> {
   const learned = options.learned;
   const typed = wordsOf(q);
   if (typed.length === 0) return null;
@@ -886,7 +877,7 @@ export async function understand(q: string, lookup: PhraseLookup, has: LibraryHa
   const wholeKey = `=${whole}`;
   if (!beside && whole !== typed.map((w) => w.raw).join(" ") && /[\p{L}\p{N}]/u.test(whole)) phrases.push({ key: wholeKey, text: whole });
   // Ages and looks need no StashDB: when it cannot be asked they are still read, names are not.
-  const ownWords = beside !== null || (looks && typed.some((w) => LOOK_WORDS[w.key])) || (learned !== undefined && phrases.some((p) => learned.has(p.key)));
+  const ownWords = beside !== null || typed.some((w) => LOOK_WORDS[w.key]) || (learned !== undefined && phrases.some((p) => learned.has(p.key)));
   const ask = async (asked: Phrase[]) =>
     asked.length > 0
       ? lookup(asked).catch((caught: unknown) => {
@@ -937,7 +928,7 @@ export async function understand(q: string, lookup: PhraseLookup, has: LibraryHa
     const asTag = async () => (tag && (await has("tags", tag)) ? ({ kind: "tag", name: tag } as Meaning) : null);
     // A look in several words reads as the word they make: "red head" is "redhead" (2026-11-24:
     // 3,713 Scenes for "lesbian red head", the Red Hair Tags, against 7,964 for "lesbian redhead").
-    const look = !looks ? undefined : several ? LOOK_WORDS[key.replace(/ /g, "")] : LOOK_WORDS[key];
+    const look = several ? LOOK_WORDS[key.replace(/ /g, "")] : LOOK_WORDS[key];
     const asLook = async () => (look && (await has(look.field, look.value)) ? ({ kind: "look", ...look } as Meaning) : null);
     // Learned last: the rules' own reading always wins. The name is checked again, as the
     // library may have changed since it was learned.
@@ -950,7 +941,7 @@ export async function understand(q: string, lookup: PhraseLookup, has: LibraryHa
         case "studio":
           return studioMeaning(m.name);
         case "look":
-          return looks && (await has(m.field, m.value)) ? m : null;
+          return (await has(m.field, m.value)) ? m : null;
         default:
           return m;
       }

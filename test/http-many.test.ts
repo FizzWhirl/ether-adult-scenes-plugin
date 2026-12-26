@@ -10,6 +10,7 @@ import type { HostFetchManyResult, HostFetchRequest, HostFetchResponse, HttpServ
 import { askTogether, batchesOf, batchingFetch, fetchAll, originOf } from "../src/http-many.ts";
 import { findPerformers, findStudios, nameLookup, stashDbSizes, stats } from "../src/stash/directory.ts";
 import type { StashDB } from "../src/stashdb/client.ts";
+import { mineOf } from "../src/testing/counts.ts";
 import { fakeWith, type FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 
@@ -181,17 +182,16 @@ describe("StashDB reads made together", () => {
   it("reads a page of the Viewer's starred Performers in one host call instead of one each", async () => {
     const ids = (await fake.performers({ page: 1, per_page: 100, sort: "NAME", direction: "ASC" })).performers.map((p) => p.id).slice(0, 12);
     assert.equal(ids.length, 12);
-    const mine = { starred: ids };
     const filter = { page: 1, per_page: 25 };
     const many = await hostWith(true);
-    const a = await findPerformers(many.host, many.db, filter, { filter_favorites: true }, mine);
+    const a = await findPerformers(many.host, many.db, filter, { filter_favorites: true }, await mineOf(many.host, { starred: ids }));
     assert.deepEqual(many.calls, ["fetchMany×12"], "Ether 0.3.18: one");
     assert.equal(a.performers.length, 12);
   });
 
   it("answers the home counts' three StashDB queries in one host call", async () => {
     const many = await hostWith(true);
-    const counted = await stats(many.host, null, { sizes: () => stashDbSizes(many.db), groups: async () => 0 });
+    const counted = await stats(null, { scenes: async () => 0, sizes: () => stashDbSizes(many.db), groups: async () => 0 });
     assert.ok(counted);
     assert.deepEqual(many.calls, ["fetchMany×3"]);
   });
@@ -205,9 +205,8 @@ describe("StashDB reads made together", () => {
 
   it("reads starred Studios together too, with the same rows", async () => {
     const ids = (await fake.studios({ page: 1, per_page: 100, sort: "NAME", direction: "ASC" })).studios.map((s) => s.id).slice(0, 4);
-    const mine = { starred: ids };
     const many = await hostWith(true);
-    const a = await findStudios(many.host, many.db, { page: 1, per_page: 25 }, { favorite: true }, mine);
+    const a = await findStudios(many.host, many.db, { page: 1, per_page: 25 }, { favorite: true }, await mineOf(many.host, { starred: ids }));
     assert.deepEqual(many.calls, [`fetchMany×${ids.length}`]);
   });
 });

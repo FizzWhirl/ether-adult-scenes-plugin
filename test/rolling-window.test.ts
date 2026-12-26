@@ -1,5 +1,5 @@
 // The Rolling window (#67, spec docs/stashdb-scopes/spec.md, "The Rolling window and removal"): a
-// Scene of a Catalogue source that nobody Touched, outside the Scope, not dated within the Rolling
+// Scene of a Catalogue source that nobody Touched, not dated within the Rolling
 // window or the Recent days and with no lookup record within the Rolling window, is removed by
 // Background work's daily pass "Removing untouched Scenes". A Touched Scene is never removed.
 // Driven as Ether drives it, through `handle`, on a ThePornDB-only install and with StashDB's key.
@@ -11,8 +11,8 @@ import { handle } from "../src/plugin.ts";
 import { withLocalFile } from "../src/local/file-marks.ts";
 import { LocalFileStore } from "../src/local/store.ts";
 import { updatePackFileMatch } from "../src/playback/pack-match-record.ts";
-import { DUE_PAGE, MOST_DUE_PAGES, readDueList, readDuePage, SWEEP_MS, SWEEP_PAGES } from "../src/scope/due.ts";
-import { noteLookedUp } from "../src/scope/seen.ts";
+import { DUE_PAGE, MOST_DUE_PAGES, readDueList, readDuePage, SWEEP_MS, SWEEP_PAGES } from "../src/rolling-window/due.ts";
+import { noteLookedUp } from "../src/rolling-window/seen.ts";
 import { EtherStores } from "../src/testing/ether-stores.ts";
 import { tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { runBackgroundWork, stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
@@ -20,13 +20,11 @@ import { writePair } from "../src/theporndb/performer-pair-store.ts";
 import { noteMergedInto } from "../src/theporndb/merged.ts";
 import { noteStudioTwin } from "../src/theporndb/stashdb-lists.ts";
 import { localSceneId } from "../src/catalogue/scene-id.ts";
-import { catalogueStep } from "../src/catalogue/job.ts";
+import { askForImport, catalogueStep } from "../src/catalogue/job.ts";
 import { lateScenes, noteLate } from "../src/catalogue/late-scenes.ts";
-import { removalTask, STATE_KEY } from "../src/scope/removal.ts";
 import { statusPage } from "../src/status/page.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
-import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, iso, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
@@ -113,7 +111,6 @@ describe("The Rolling window", () => {
       assert.deepEqual(held(w), [ID(1), ID(2)].sort(), "both within the window");
       const rows = (await statusPage(w.h)).data.catalogue;
       assert.equal(rows.find((r) => r.key === "looked-up")?.value, "1 (counted just now)", "the Status page: Scene 2 looked up and kept");
-      assert.equal(rows.find((r) => r.key === "scope"), undefined, "no StashDB key, no StashDB Scope");
       days(5);
       await noteLookedUp(w.h, [ID(2)]);
       await twoPasses(w);
@@ -257,7 +254,7 @@ describe("The Rolling window", () => {
   it(
     "uses StashDB's recentDays for StashDB Scenes and theporndbRecentDays for ThePornDB Scenes",
     withClock(T0, async () => {
-      const w = await install({ stashdbScope: "recent", keepUntouchedDays: 5, recentDays: 25, theporndbRecentDays: 5 }, [other(1, "2026-12-05")]);
+      const w = await install({ keepUntouchedDays: 5, recentDays: 25, theporndbRecentDays: 5 }, [other(1, "2026-12-05")]);
       w.h.secrets.set(API_KEY_SECRET, "stash-key");
       const stashId = "6a1f0c52-0000-4000-8000-00000000aa01";
       await w.h.kinds.upsert(KIND, [{ id: stashId, level: "scene", title: "Stash 14d", released: Date.parse("2026-12-05T00:00:00Z") / 1000, hints: { date: "2026-12-05", stash: { studio: null, performers: [] } } }]);
@@ -478,11 +475,11 @@ describe("The due list, paged (#68)", () => {
       const reads: string[] = [];
       let states = 0;
       const get = w.h.kv.get.bind(w.h.kv);
-      w.h.kv.get = (key: string) => (key.startsWith("scope/") && reads.push(key), get(key));
+      w.h.kv.get = (key: string) => (key.startsWith("rolling-window/") && reads.push(key), get(key));
       const state = w.ether.state;
       (w.h.kinds as unknown as Record<string, unknown>).state = (kind: string, asked: string[]) => (states++, state(kind, asked));
       await version(w, "40");
-      assert.deepEqual([reads, states], [["scope/ether/40"], 0]);
+      assert.deepEqual([reads, states], [["rolling-window/ether/40"], 0]);
     }),
   );
 
@@ -491,7 +488,7 @@ describe("The due list, paged (#68)", () => {
     withClock(T0, async () => {
       const w = await install({ keepUntouchedDays: 10 }, [scene(2, "2019-05-01"), other(3, "2019-05-02")]);
       days(40);
-      await w.h.kv.put("scope/due", "{not json");
+      await w.h.kv.put("rolling-window/due", "{not json");
       await runBackgroundWork(w, 400);
       assert.equal(held(w).length, 2);
       assert.deepEqual(await dueIds(w), [ID(2), ID(3)].sort(), "written anew");
@@ -525,7 +522,7 @@ async function stashInstall(settings: Record<string, unknown>) {
   h.secrets.set(API_KEY_SECRET, "key");
   (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, ...settings }) };
   (h as unknown as { http: unknown }).http = httpOf(stashdbFetch(db));
-  (h.kinds as { browse?: unknown }).browse = (kind: string, q: never) => etherBrowse(h.storedItems(KIND)).browse(kind, q);
+  await askForImport(h);
   let t = Date.now();
   for (let i = 0; i < 200; i++) {
     const step = await catalogueStep(h, { stashdb: db, now: () => iso((t += 1000)) });
@@ -541,7 +538,7 @@ describe("The Rolling window on StashDB", () => {
   it(
     "Recent days only: a Scene older than the window goes, and a removed Scene is looked up again by a search",
     withClock(T0, async () => {
-      const t = await stashInstall({ stashdbScope: "recent" });
+      const t = await stashInstall({});
       assert.deepEqual(t.held(), [uuid(1), uuid(2), uuid(3)], "the 30 Recent days built");
       assert.deepEqual(await search(t.w, "Lighthouse Keepers"), [uuid(500)]);
       days(19);
@@ -555,43 +552,4 @@ describe("The Rolling window on StashDB", () => {
     }),
   );
 
-  it(
-    "with both keys and no Scope chosen, removes an untouched ThePornDB Scene and keeps every StashDB one",
-    withClock(T0, async () => {
-      const w = await install({ keepUntouchedDays: 10, stashdbScope: null }, [other(1, "2019-01-01")]);
-      w.h.secrets.set(API_KEY_SECRET, "stash-key");
-      await w.h.kinds.upsert(KIND, [{ id: uuid(1), level: "scene", title: "StashDB, 2015", released: Date.parse("2015-01-01T00:00:00Z") / 1000, hints: { date: "2015-01-01", stash: { studio: null, performers: [] } } }]);
-      await twoPasses(w);
-      assert.deepEqual(held(w), [uuid(1)]);
-    }),
-  );
-
-  it(
-    "the whole of StashDB, with no ThePornDB Scenes, runs no pass",
-    withClock(T0, async () => {
-      const t = await stashInstall({ stashdbScope: "whole" });
-      const before = t.held();
-      assert.equal(before.length, 6);
-      assert.equal(await removalTask.runNow(t.w.h, Date.now()), false, "Run now has nothing to do");
-      days(400);
-      await runBackgroundWork(t.w, 400);
-      assert.deepEqual(t.held(), before);
-      assert.equal(await t.w.h.kv.get(STATE_KEY), null, "no pass was made");
-    }),
-  );
-
-  it(
-    "From a year on: the year's Scenes never roll off; a Scene looked up from before the year goes after the window",
-    withClock(T0, async () => {
-      const t = await stashInstall({ stashdbScope: "fromYear", importFromYear: 2024 });
-      assert.deepEqual(t.held(), [uuid(1), uuid(2), uuid(3), uuid(4), uuid(5)]);
-      assert.deepEqual(await search(t.w, "Lighthouse Keepers"), [uuid(500)]);
-      days(1);
-      await runBackgroundWork(t.w, 400);
-      assert.deepEqual(t.held(), [uuid(1), uuid(2), uuid(3), uuid(4), uuid(5), uuid(500)], "the first pass");
-      days(400);
-      await twoPasses(t.w);
-      assert.deepEqual(t.held(), [uuid(1), uuid(2), uuid(3), uuid(4), uuid(5)], "the year's Scenes never roll off");
-    }),
-  );
 });

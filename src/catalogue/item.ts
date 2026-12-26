@@ -60,7 +60,7 @@ export function stashImageId(url: string | undefined): string | undefined {
  * returned with each item by `kinds.browse`.
  */
 export interface StashHints {
-  /** Its Studio, and the Studio's parent's id (StashDB's parent, ThePornDB's parent or network), which the removal task reads for a Favourite parent Studio (`scope/touched.ts`). */
+  /** Its Studio, and the Studio's parent's id (StashDB's parent, ThePornDB's parent or network), which the removal task reads for a Favourite parent Studio (`rolling-window/touched.ts`). */
   studio: { id: string; name: string; parent?: string } | null;
   performers: { id: string; name: string; image?: string }[];
   urls: string[];
@@ -141,11 +141,11 @@ function unique(values: string[]): string[] {
  * 9 (2026-11-24): no `sites` and no tag `categories` (Rules and Ether's console filter only, 7 rows
  * a Scene; Rules by Studio use `studio` and `network`), and no Tags in the hints (their ids, 58% of
  * the hints, come from one shared list, `stash/tag-ids.ts`); control characters left out of names.
- * 10 (2026-11-25): `performerIds`, `agesAll` and ages under 18 (`PERFORMER_IDS_SHAPE`).
+ * 10 (2026-11-25): `performerIds`, `agesAll` and ages under 18.
  * 11 (2026-11-29): the length in the item's `index` column, and `performerCount` and `tagCount`,
  * for three Stash Scene sorts (Ether sorts by an item's own columns only, so `duration` could not
  * be sorted on; the counts are indexed numbers, to be read in ranges as `performer_age` reads its
- * buckets, `stash/age-sort.ts`). A single-level kind shown only through an adapter shows its
+ * buckets). A single-level kind shown only through an adapter shows its
  * `index` nowhere (`pluginitems/project.go`: it is a season or episode number, for those levels).
  * The same rewrite brings each Scene of a Studio named after its parent its sister Studios' names
  * (`studioAliases`, docs/research/release-matching.md).
@@ -156,17 +156,6 @@ function unique(values: string[]): string[] {
  * and the manifest declares none of the fields no longer written.
  */
 export const ITEM_SHAPE = 13;
-
-/**
- * The item shape that adds `performerIds`, each credited Performer's StashDB id, and ages under 18
- * in `ages`. A Performer filter by name also finds a namesake's Scenes (Charli Rose: 4 of 37 on
- * live); by id it finds only theirs. The manifest's scene kind declares `performerIds` (indexed
- * `strings`; `test/performer-ids.test.ts` keeps the two together). Until the rewrite finishes, the
- * filters ask by name (`SceneContext.performerIds`). Whether a Featured Performer's age is unknown
- * is in `unknownAgeGenders`; `agesAll` is only a term of the estimate (`agesCounted`, `estimates.ts`),
- * never a field.
- */
-export const PERFORMER_IDS_SHAPE = 10;
 
 
 /** Ether refuses an item whose hints exceed 16 KiB ("hints are larger than 16 KiB", v0.3.16). */
@@ -475,7 +464,7 @@ export function plainFields(scene: RowScene, state: Record<string, unknown> = {}
   const tags = unique(scene.tags.map((t) => t.name));
   const fields: Record<string, unknown> = {
     tags: fitList(tags),
-    ...(ITEM_SHAPE >= PERFORMER_IDS_SHAPE ? { performerIds: unique(scene.performers.map(({ performer }) => performer.id)) } : {}),
+    performerIds: unique(scene.performers.map(({ performer }) => performer.id)),
   };
   if (scene.studio) fields.studio = scene.studio.name;
   // The Stash adapter reads a Scene back by this (Ether has no get-by-id call).

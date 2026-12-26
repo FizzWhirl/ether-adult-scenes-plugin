@@ -15,11 +15,10 @@ import type { HostFetchRequest } from "../src/host.ts";
 import { handle } from "../src/plugin.ts";
 import type { StashPerformerRef, StashScene } from "../src/stashdb/client.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
-import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
-import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { FakeThePornDB, tpdbScene, tpdbUuid, isThePornDB } from "../src/testing/fake-theporndb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
-import { STASH_GRAPHQL, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
+import { runBackgroundWork, STASH_GRAPHQL, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 import type { TpdbPerformer, TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { writePair } from "../src/theporndb/performer-pair-store.ts";
@@ -74,11 +73,10 @@ async function install(held: number[], listed: number[], settings: Record<string
   const stashdb = stashdbFetch(db);
   const stashdbAsked: HostFetchRequest[] = [];
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => {
-    if (request.url.startsWith("https://api.theporndb.net/")) return tp.fetch(request);
+    if (isThePornDB(request.url)) return tp.fetch(request);
     stashdbAsked.push(request);
     return stashdb(request);
   });
-  (h.kinds as { browse?: unknown }).browse = (kind: string, q: never) => etherBrowse(h.storedItems(KIND)).browse(kind, q);
   await h.kinds!.upsert(KIND, db.scenes.map((sc) => sceneToItem(sc, false, NO_FILTERS)));
   return { h, tpdb: tp, db, stashdbAsked };
 }
@@ -100,6 +98,8 @@ async function pairBySearch(w: Install, d: number) {
 }
 
 const totalsAsked = (w: Install) => w.tpdb.received.filter((r) => /[?&]per_page=1(&|$)/.test(r.url)).length;
+/** StashDB asked how many Scenes the Studio has: a page of 1. */
+const stashDbCounted = (w: Install) => w.stashdbAsked.filter((r) => String(r.body).includes('"parentStudio"') && /"per_page":1\b/.test(String(r.body))).length;
 const pagesAsked = (w: Install) => w.tpdb.received.filter((r) => r.url.includes("/scenes?") && /[?&]per_page=25(&|$)/.test(r.url) && r.url.includes("site_id=")).length;
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 const days = (found: Found) => found.scenes.map((s) => s.title);
@@ -126,16 +126,20 @@ describe("both keys: a StashDB Studio's page with its ThePornDB twin's extra Sce
     await pairBySearch(w, 59);
     await studioPage(w);
     assert.equal(totalsAsked(w), 1, "ThePornDB's total, a page of 1");
-    const counted = w.stashdbAsked.filter((r) => String(r.body).includes('"parentStudio"')).length;
+    const counted = stashDbCounted(w);
     assert.equal(counted, 1, "StashDB's count, a page of 1");
+    await runBackgroundWork(w);
     // Opened again ten days on: the pages are fetched again (a day passed), the verdict is not asked.
     mock.timers.setTime(Date.now() + 10 * DAY);
     await studioPage(w);
+    // The Scene index fills the page, so what more there is is Background work's to ask.
+    await runBackgroundWork(w);
     assert.equal(totalsAsked(w), 1);
-    assert.equal(w.stashdbAsked.filter((r) => String(r.body).includes('"parentStudio"')).length, counted);
+    assert.equal(stashDbCounted(w), counted);
     // A month on, asked again.
     mock.timers.setTime(Date.now() + VERDICT_AGAIN_MS);
     await studioPage(w);
+    await runBackgroundWork(w);
     assert.equal(totalsAsked(w), 2);
   }));
 
@@ -161,7 +165,7 @@ describe("both keys: a StashDB Studio's page with its ThePornDB twin's extra Sce
     const first = await studioPage(w);
     assert.equal(w.tpdb.received.length, before + 1, "the total alone");
     assert.equal(pagesAsked(w), 0);
-    assert.equal(w.stashdbAsked.filter((r) => String(r.body).includes('"parentStudio"')).length, 0, "StashDB is not asked to count");
+    assert.equal(stashDbCounted(w), 0, "StashDB is not asked to count");
     assert.deepEqual(days(first), range(11, 40).reverse().map(title), "StashDB's Scenes as before");
     mock.timers.setTime(Date.now() + 10 * DAY);
     await studioPage(w);

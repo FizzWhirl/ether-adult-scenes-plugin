@@ -11,7 +11,6 @@ import { handle } from "../plugin.ts";
 import { pause } from "../lookups/wait.ts";
 import { THEPORNDB_KEY_SECRET } from "../theporndb/key.ts";
 import { WORK_JOB } from "../work/job.ts";
-import { etherBrowse } from "./ether-browse.ts";
 import { FakeThePornDB } from "./fake-theporndb.ts";
 import { httpOf, MemoryHost } from "./memory-host.ts";
 import { thePornDBIndexFilled, workIdle } from "./work.ts";
@@ -30,7 +29,6 @@ export function thePornDBInstall(tpdb = new FakeThePornDB(() => Date.now())) {
   });
   void thePornDBIndexFilled(h);
   const kept = () => h.storedItems(KIND);
-  (h.kinds as { browse?: unknown }).browse = (kind: string, q: never) => etherBrowse(kept()).browse(kind, q);
   return { h, tpdb, kept };
 }
 export type ThePornDBInstall = ReturnType<typeof thePornDBInstall>;

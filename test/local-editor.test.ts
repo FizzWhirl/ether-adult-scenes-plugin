@@ -10,16 +10,16 @@ import { describe, it } from "node:test";
 import { LOCAL_CONFIRM_ACTION, LOCAL_EDIT_ACTION, LOCAL_EDIT_CLOSE_ACTION, LOCAL_EDIT_PICK_ACTION, localConfirmAction, localEditAction } from "../src/local/edit.ts";
 import { localRemoveAction } from "../src/local/ignored.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
-import type { Option } from "../src/catalogue/scope-options.ts";
+import type { Option } from "../src/catalogue/import-options.ts";
 import { LOCAL_LIBRARY_PAGE, LOCAL_LIBRARY_SPEC, localLibraryPage } from "../src/local/page.ts";
 import { localScanStep } from "../src/local/scan.ts";
 import { handle } from "../src/plugin.ts";
 import { answer } from "../src/stash/graphql.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
+import { fieldValues } from "../src/testing/ether-browse.ts";
 import type { FakeFile } from "../src/testing/fake-folders.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
-import { facetFilter, httpOf, MemoryHost } from "../src/testing/memory-host.ts";
-import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
+import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { checkSpecStrings, validatePluginSpec } from "./viewspec.ts";
 
 const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
@@ -68,23 +68,10 @@ const video = (more: Partial<FakeFile> = {}): FakeFile => ({
   ...more,
 });
 
-const values = (item: KindItemInput, field: string): string[] => {
-  const v = (item.fields ?? {})[field];
-  const list = Array.isArray(v) ? v : v === undefined ? [] : [v];
-  return list.map((x) => (typeof x === "object" && x !== null ? (x as { name: string }).name : String(x)));
-};
-
 function setup(files: Record<string, FakeFile> = { "Brazzers Exxtra - 2024-03-15 - Nomi Carter - Pool Day.mp4": video() }) {
   const host = new MemoryHost({ folders: { [ROOT]: files } });
   const h = host as unknown as Record<string, unknown>;
   h.settings = { get: () => ({}) };
-  h.kinds = {
-    ...host.kinds,
-    browse: (_kind: string, q: KindBrowseQuery) => {
-      const list = host.storedItems("scene").filter(facetFilter(q, values));
-      return { items: list.slice(0, q.limit ?? 200), total: list.length };
-    },
-  };
   h.frontend = { streamURL: (ref: string) => ({ url: `/stash/.ether-media/ticket-for-${ref.split(":").at(-1)}` }) };
   const db = new FakeStashDB();
   db.scenes = [catalogueScene()];
@@ -122,7 +109,7 @@ async function shown(ctx: Ctx, id = LOCAL): Promise<Record<string, any>> {
 }
 
 const item = (ctx: Ctx, id = LOCAL) => ctx.host.storedItems("scene").find((i) => i.id === id)!;
-const guessed = (ctx: Ctx, id = LOCAL) => values(item(ctx, id), "guessed");
+const guessed = (ctx: Ctx, id = LOCAL) => fieldValues(item(ctx, id), "guessed");
 
 describe("saving an edit", () => {
   it("updates the Local Scene's title, date and details in StashFlow and Ether", async () => {
@@ -328,7 +315,7 @@ describe("Studio, Performers and Tags", () => {
       { id: "5b0c2b1e-0000-4000-8000-000000000003", name: "Nomi Carter" },
     ]);
     assert.deepEqual(scene.tags, ["Pool", "Outdoors"]);
-    assert.deepEqual(values(item(ctx), "studio"), ["Brazzers Exxtra"]);
+    assert.deepEqual(fieldValues(item(ctx), "studio"), ["Brazzers Exxtra"]);
   });
 
   it("refuse an id the Catalogue does not have, and save nothing", async () => {
@@ -427,10 +414,10 @@ describe("edits", () => {
     await scan(ctx);
     delete ctx.host.fakeFolders!.tree[ROOT]![FILE];
     await scan(ctx);
-    assert.deepEqual(values(item(ctx), "localFile"), ["no"]);
+    assert.deepEqual(fieldValues(item(ctx), "localFile"), ["no"]);
     assert.equal((await edit(ctx, { scene: LOCAL, title: "Kept for later" })).toast.kind, "success");
     assert.equal(item(ctx).title, "Kept for later");
-    assert.deepEqual(values(item(ctx), "localFile"), ["no"]);
+    assert.deepEqual(fieldValues(item(ctx), "localFile"), ["no"]);
   });
 
   it("are the same for every Viewer", async () => {

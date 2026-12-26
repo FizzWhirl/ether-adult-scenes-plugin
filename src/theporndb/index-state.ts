@@ -5,6 +5,7 @@
 import type { Host } from "../host.ts";
 import { sceneIndex } from "../index/scene-index.ts";
 import { kvRecords } from "../kv-records.ts";
+import type { IndexProgress } from "../catalogue/index-state.ts";
 import { n, span } from "../numbers.ts";
 import { REQUEST_GAP_MS } from "./client.ts";
 
@@ -107,19 +108,19 @@ export function requestsLeft({ rounds, since }: Pick<ThePornDBIndex, "rounds" | 
 }
 
 /** How far ThePornDB's part is, for the Status page: one line, and whether something is wrong. `afterStashDb`: whether StashDB's walk is not over yet, asked only before this one began. */
-export async function thePornDBIndexProgress(host: Host, afterStashDb: () => Promise<boolean>): Promise<{ text: string; stands: boolean }> {
+export async function thePornDBIndexProgress(host: Host, afterStashDb: () => Promise<boolean>): Promise<IndexProgress> {
   const state = await readThePornDBIndex(host);
-  if (state.changedFrom === undefined) return { text: `ThePornDB: ${(await afterStashDb()) ? "after StashDB's" : "starts soon"}`, stands: false };
+  if (state.changedFrom === undefined) return { text: `ThePornDB: ${(await afterStashDb()) ? "after StashDB's" : "starts soon"}`, stands: false, grows: true };
   const waits = state.waits ? `. ${state.waits.why}` : "";
   const stands = state.waits?.wrong === true;
   if (state.studios && !state.walked) {
     const { page, of } = state.studios;
-    return { text: `ThePornDB: reading its list of Studios, page ${n(page)}${of === null ? "" : ` of ${n(of)}`}${waits}`, stands };
+    return { text: `ThePornDB: reading its list of Studios, page ${n(page)}${of === null ? "" : ` of ${n(of)}`}${waits}`, stands, grows: !state.waits };
   }
   const scenes = n((await sceneIndex(host).status()).rows.theporndb);
   const left = requestsLeft(state);
   const time = left === null || state.waits ? "" : `, about ${span(left * REQUEST_GAP_MS)} left`;
-  if (!state.walked) return { text: `ThePornDB: ${scenes} studio Scenes so far, the newest first${time}${waits}`, stands };
+  if (!state.walked) return { text: `ThePornDB: ${scenes} studio Scenes so far, the newest first${time}${waits}`, stands, grows: !state.waits };
   const catching = state.studios || state.rounds ? `, catching up on what it missed${time}` : "";
-  return { text: `All ${scenes} studio Scenes of ThePornDB${catching}${waits}`, stands };
+  return { text: `All ${scenes} studio Scenes of ThePornDB${catching}${waits}`, stands, grows: false };
 }

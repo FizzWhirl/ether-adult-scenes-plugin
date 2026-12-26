@@ -4,12 +4,9 @@
 // A Viewer saves a filter with StashFlow's Save filter (`presets/<viewer>`, `viewer-state.ts`).
 // Each distinct Scene filter is read by the Scene query a search uses (`sceneQuery`), limited to
 // the page's candidates (its `listed` ids), with no history (a Scene new to the library has been
-// played and rated by no one). **The query is answered here, not by Ether**: Ether refuses
-// `kinds.browse` in a job (`host_kinds.go` `KindBrowse`, needs an adapter viewer), so the plan's
-// facets are checked against the items the sync just wrote, as Ether applies them, and its text
-// against the title, Tags, Performers and Studio (`textMatches`). A Scene whose title the search is
-// counts too (`title-search.ts` puts it first). Not modelled: the fallback to the words as typed
-// when the reading finds nothing in the whole library (only Ether could tell), and the viewer's
+// played and rated by no one). Its facets and text are checked against the items the sync just wrote
+// (`queryMatches`). A Scene whose title the search is counts too (`title-search.ts`). Not modelled: the
+// fallback to the words as typed when the reading finds nothing, and the Viewer's
 // library Rules (prewarming is for the server).
 //
 // Left out of the check: `organized` (Available: a new Scene is not, yet), and a filter with
@@ -83,7 +80,7 @@ export async function viewersSceneFilters(kv: KvService): Promise<SceneFilter[]>
 const isTrue = (c: unknown): boolean => c === true || c === "true" || (typeof c === "object" && c !== null && isTrue((c as { value?: unknown }).value));
 
 /** The check the catalogue job hands `queueForPrewarm`. */
-export function savedFilterCheck(host: Host, db: StashDB, options: { performerIds: boolean; featured?: string[]; clock?: () => number }): SavedFilterCheck {
+export function savedFilterCheck(host: Host, db: StashDB, options: { featured?: string[]; clock?: () => number }): SavedFilterCheck {
   const clock = options.clock ?? Date.now;
   return async (candidates) => {
     const found = new Set<string>();
@@ -92,7 +89,7 @@ export function savedFilterCheck(host: Host, db: StashDB, options: { performerId
     if (filters.length === 0) return found;
     const start = Number(await quietly(() => host.kv.get(FILTERS_NEXT_KEY))) || 0;
     // No Viewer: nothing watched, no favourites; the search box read as StashFlow's is.
-    const finder = sceneFinder(host, { names: nameLookup(host, db), history: async () => ({}), understand: searchReader(host, db) }, { performerIds: options.performerIds, ...(options.featured ? { featured: options.featured } : {}) });
+    const finder = sceneFinder(host, { names: nameLookup(host, db), history: async () => ({}), understand: searchReader(host, db) }, options.featured ? { featured: options.featured } : {});
     const items = candidates.map((c) => c.item);
     const began = clock();
     let checked = 0;

@@ -23,7 +23,7 @@ function newScenesFailed(work: WorkState): boolean {
   return !rec?.underWay && rec?.lastRanAt !== undefined && rec.notBefore !== undefined && rec.notBefore - rec.lastRanAt >= FAILED_PAUSE_MS;
 }
 
-/** The same with no Scene of those days kept yet: nothing is being imported, though Build was pressed. */
+/** The same with no Scene of those days kept yet: nothing is being imported, though Start importing was pressed. */
 export const newScenesStopped = (work: WorkState, record: SetupRecord): boolean => record.newScenesKept === undefined && newScenesFailed(work);
 
 /** Run now's press for `task`, only while it has work to do. */

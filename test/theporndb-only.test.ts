@@ -12,7 +12,6 @@ import { handle } from "../src/plugin.ts";
 import { PREPARE_JOB } from "../src/playback/resolve.ts";
 import type { Candidate } from "../src/playback/search.ts";
 import { THEPORNDB_URL } from "../src/stash/stash-ids.ts";
-import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { workIdle } from "../src/testing/work.ts";
@@ -69,7 +68,6 @@ function install() {
     return { status: 404, headers: {}, body: "" };
   });
   const kept = () => h.storedItems(KIND);
-  (h.kinds as { browse?: unknown }).browse = (kind: string, q: never) => etherBrowse(kept()).browse(kind, q);
   (h as unknown as { sources: unknown }).sources = {
     resolve: (q: { kind: string }) => ({ candidates: q.kind === "indexer_search" ? indexed : [] }),
   };

@@ -6,15 +6,11 @@
 //   under the names it had. So a number and the list it opens cannot differ in what they ask.
 // - **The Scenes listed** are a list's (`rowsListed`): What to import, Local files, the Scenes the
 //   Viewer touched, dates after today; and none hidden. A Rule is not applied, as to no count here.
-//
-// Null (`indexCounts`) until the index answers lists: Ether's own counts stand till then (`counts.ts`).
 
-import { readFilters } from "../catalogue/filters.ts";
-import { indexAnswersLists } from "../catalogue/index-state.ts";
+import { filtersForViewer } from "../catalogue/filters.ts";
 import type { BrowseFacetAlt, Host, KindBrowseQuery, KvService } from "../host.ts";
 import { inGroups } from "../http-many.ts";
 import { sceneIndex, type IndexAsk, type IndexView } from "../index/scene-index.ts";
-import { hidingStamp } from "../local/hidden.ts";
 import { performerTwins } from "../theporndb/performer-pair-store.ts";
 import { studioTwins } from "../theporndb/stashdb-lists.ts";
 import { heldOnlySources, ofAnySource, rowsListed } from "./rows-listed.ts";
@@ -42,15 +38,12 @@ export interface IndexCounts {
 const GROUPS_AT_ONCE = 200;
 const CRITERION: Record<Kind, string> = { performer: "performers", studio: "studios", tag: "tags" };
 
-/** The counts for a Viewer who touched these Scenes; null while Ether's own stand. `names`: of the ids beside the rows' own. `mark`: of that state of the index, while it is kept. */
-export async function indexCounts(host: Host, names: NameLookup, touched: () => Promise<string[]> = async () => [], mark?: string): Promise<IndexCounts | null> {
-  if (!(await indexAnswersLists(host))) return null;
+/** The counts for a Viewer who touched these Scenes. `names`: of the ids beside the rows' own. `mark`: of that state of the index, while it is kept. */
+export async function indexCounts(host: Host, names: NameLookup, touched: () => Promise<string[]> = async () => [], mark?: string): Promise<IndexCounts> {
   const view = await sceneIndex(host).at(mark);
-  const filters = await readFilters(host);
+  const filters = await filtersForViewer(host);
   const rows = await rowsListed(host, view, filters, touched);
-  const { query } = await sceneQuery({}, {}, { names, hideMissing: (await hidingStamp(host.kv)) !== "" });
-  const { sort: _sort, desc: _desc, ...every } = query;
-  const ask: IndexAsk = { query: every, sources: ofAnySource(rows, await heldOnlySources(host)), listed: filters.list };
+  const ask: IndexAsk = { query: {}, sources: ofAnySource(rows), heldOnly: await heldOnlySources(host), listed: filters.list };
   // The twins are kept in 256 keys: each is read once for all the rows of an answer.
   const read = new Map<string, Promise<string | null>>();
   const kv: Pick<KvService, "get"> = {
@@ -82,7 +75,6 @@ export async function indexCounts(host: Host, names: NameLookup, touched: () => 
 async function groupOf(host: Host, kv: Pick<KvService, "get">, kind: Kind, { id }: CountedRow, names: NameLookup): Promise<BrowseFacetAlt[]> {
   const { query } = await sceneQuery({}, { [CRITERION[kind]]: { value: [id], modifier: "INCLUDES" } }, {
     names,
-    performerIds: true,
     performerTwins: (ids) => performerTwins(kv, ids),
     studioTwins: (ids) => studioTwins(kv, ids),
     otherTagNames: (tag) => otherNamesOf(host, tag),

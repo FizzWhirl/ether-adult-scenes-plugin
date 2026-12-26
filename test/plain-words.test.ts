@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 
-import { STATE_KEY } from "../src/catalogue/job.ts";
+import { BUILD_KEY, STATE_KEY } from "../src/catalogue/job.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 import { ADAPTER_PREFIX, handle } from "../src/plugin.ts";
@@ -31,8 +31,8 @@ function install(options: { stashdb?: string; theporndb?: string; failure?: stri
   Date.now = () => T0;
   const h = new MemoryHost();
   h.secrets.set(API_KEY_SECRET, "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
   put(h, "setup/progress", FINISHED);
+  put(h, BUILD_KEY, "yes");
   put(h, STATE_KEY, {
     version: 1,
     scenesSince: "2026-12-24T10:00:00Z",

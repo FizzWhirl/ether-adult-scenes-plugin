@@ -8,7 +8,7 @@ import { describe, it, mock } from "node:test";
 
 import { markedHeld } from "../src/catalogue/index-held.ts";
 import { INDEX_STATE_KEY } from "../src/catalogue/index-state.ts";
-import { indexStashDbScenes } from "../src/catalogue/index-writes.ts";
+import { indexHeld, indexStashDbScenes } from "../src/catalogue/index-writes.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import { noteLate } from "../src/catalogue/late-scenes.ts";
@@ -19,7 +19,7 @@ import { restartInstanceForTest } from "../src/instance-memory.ts";
 import { withLocalFile } from "../src/local/scenes.ts";
 import { LocalFileStore } from "../src/local/store.ts";
 import { handle } from "../src/plugin.ts";
-import { dayOf, lookedUpOn } from "../src/scope/seen.ts";
+import { dayOf, lookedUpOn } from "../src/rolling-window/seen.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
@@ -49,12 +49,12 @@ const woman = (n: number, age: number) => [{ as: null, performer: { id: uuid(910
 interface World {
   settings?: Record<string, unknown>;
   held?: StashScene[];
-  /** Whether the walk has finished. */
-  filled?: boolean;
+  /** How many the walk has read so far; all, and it has finished, when not said. */
+  walked?: number;
 }
 
 /** An install whose index holds all of `scenes`, StashDB's, and whose Ether holds a few. */
-async function install(scenes: StashScene[], { settings = {}, held = [], filled = true }: World = {}) {
+async function install(scenes: StashScene[], { settings = {}, held = [], walked }: World = {}) {
   const db = new FakeStashDB();
   db.scenes = scenes;
   const h = new MemoryHost({ sources: {} });
@@ -95,9 +95,11 @@ async function install(scenes: StashScene[], { settings = {}, held = [], filled 
     if (world.rule) ether.rule = world.rule;
     return ether.browse(kind, q);
   };
-  await sceneIndex(h).put("stashdb", scenes);
+  const read = scenes.slice(0, walked);
+  await sceneIndex(h).put("stashdb", read);
   if (held.length > 0) await upsertScenes(h, held.map((s) => sceneToItem(s, false, { keep: [], drop: [], list: [] })));
-  if (filled) await h.kv.put(INDEX_STATE_KEY, JSON.stringify({ v: 1, held: "in", stashdb: { since: new Date(T0).toISOString(), cursor: null, tail: [], walked: scenes.length, total: scenes.length, caughtUp: true } }));
+  const cursor = walked === undefined ? null : { page: 2, before: read.at(-1)!.release_date };
+  await h.kv.put(INDEX_STATE_KEY, JSON.stringify({ v: 1, held: "in", stashdb: { since: new Date(T0).toISOString(), cursor, tail: [], walked: read.length, total: scenes.length, caughtUp: walked === undefined } }));
   return world;
 }
 type Install = Awaited<ReturnType<typeof install>>;
@@ -148,11 +150,17 @@ describe("a page of the Scene index's Scenes", () => {
     assert.equal(t.byId.length, 1, "from what is held");
   }));
 
-  it("is as before until StashDB's walk has finished", withClock(T0, async () => {
-    const scenes = harbour(50);
-    const t = await install(scenes, { settings: { stashdbScope: "recent" }, held: scenes.slice(0, 5), filled: false });
-    assert.equal((await studio(t, 1)).count, 50);
+  it("is what was walked before StashDB's walk has finished, StashDB asked for the rest of a page that does not fill", withClock(T0, async () => {
+    const scenes = harbour(150);
+    const t = await install(scenes, { walked: 50 });
+    assert.deepEqual([numbers(await all(t, 1)), (await all(t, 1)).count], [upTo(40), 50], "the list with no filter grows with the walk");
+    assert.deepEqual(numbers(await studio(t, 1)), upTo(40));
+    assert.deepEqual(t.others, [], "a page the index fills waits for nothing");
+    const { shown } = await scroll(t, (page) => studio(t, page));
+    assert.deepEqual([...shown].sort((a, b) => a - b), upTo(150), "a Studio's page has every Scene, each once");
     assert.ok(t.others.length > 0, "StashDB asked for the Studio's Scenes");
+    t.others.length = 0;
+    assert.equal((await find(t, { q: "Harbour 149" })).count, 1, "and so has a search");
   }));
 
   it("passes over what a Rule hides and what StashDB no longer has, and is full to the list's end", withClock(T0, async () => {
@@ -317,7 +325,7 @@ describe("the page after", () => {
     assert.equal(t.byId.length, 1, "nothing ahead of page 1");
     await studio(t, 2);
     mock.timers.setTime(Date.now() + 60_000);
-    await runBackgroundWork(t.w, 10);
+    await runBackgroundWork(t.w, 30);
     assert.ok(t.held().includes(uuid(120)), "page 3 kept");
     assert.ok(!t.held().includes(uuid(121)), "and no more");
     const before = t.byId.length;
@@ -385,10 +393,12 @@ describe("every kind of list from the index", () => {
     assert.deepEqual(numbers(await kodi(2)), upTo(60, 41));
   }));
 
-  it("leaves Available to Ether", withClock(T0, async () => {
+  it("lists Available from what is held", withClock(T0, async () => {
     const scenes = harbour(60);
     const t = await install(scenes);
-    await t.w.h.kinds!.upsert(KIND, [sceneToItem(scenes[3]!, true, { keep: [], drop: [], list: [] })]);
+    const held = [sceneToItem(scenes[3]!, true, { keep: [], drop: [], list: [] })];
+    await t.w.h.kinds!.upsert(KIND, held);
+    await indexHeld(t.w.h, held);
     assert.deepEqual(numbers(await find(t, NEWEST, { organized: true })), [4]);
   }));
 });

@@ -16,7 +16,7 @@ import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { backgroundJob, httpOf } from "../src/testing/memory-host.ts";
 import { STATUS_PAGE, type StatusPage } from "../src/status/page.ts";
-import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { FakeThePornDB, tpdbScene, tpdbUuid, isThePornDB } from "../src/testing/fake-theporndb.ts";
 import { runBackgroundWork, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 import { thePornDBWideningTask } from "../src/theporndb/widening.ts";
@@ -212,9 +212,9 @@ describe("Build the Catalogue on a ThePornDB-only install", () => {
     const { w } = world();
     let page = await statusPage(w);
     let setup = page.data.setup as Row[];
-    assert.match(setup[1]!.value, /Then press Build the Catalogue\.$/, "step 2 is next: it says to press Build");
+    assert.match(setup[1]!.value, /Then press Start importing\.$/, "step 2 is next");
     assert.match(setup[2]!.value, /^Not done yet/);
-    assert.match(JSON.stringify(page.spec), /"action":"catalogue"/, "the checklist carries Build the Catalogue");
+    assert.match(JSON.stringify(page.spec), /"action":"catalogue"/, "the checklist carries Start importing");
     await build(w);
     await runBackgroundWork(w, 2);
     page = await statusPage(w);
@@ -247,19 +247,6 @@ describe("Build the Catalogue on a ThePornDB-only install", () => {
     }
   }));
 
-  it("has no StashDB Scope to choose, and nothing says to, a year saved or not", withClock(T0, async () => {
-    for (const settings of [{}, { stashdbScope: null, importFromYear: 2027 }]) {
-      const { w, meadows, harbours } = world(settings);
-      await build(w);
-      await runBackgroundWork(w);
-      assert.deepEqual([...keptIds(w)].sort(), [...meadows, ...harbours].filter(inWeek).map(idOf).sort());
-      const page = await statusPage(w);
-      assert.equal((page.data.catalogue as Row[]).find((r) => r.key === "scope"), undefined);
-      assert.doesNotMatch(JSON.stringify(page.data), /StashDB's Scope/);
-      assert.deepEqual(((await handle({ method: "GET", path: "/ether/health" }, w.h)).body as { status: string; reason: string }).status, "ok");
-    }
-  }));
-
   it("the wizard's build step passes once pressed, saying each thing once", withClock(T0, async () => {
     const { w } = world();
     assert.equal((await wizardTest(w)).ok, false, "not before the press");
@@ -280,7 +267,7 @@ describe("Build the Catalogue on a ThePornDB-only install", () => {
 function addStashDB(w: Install, db = new FakeStashDB()) {
   const stashdb = stashdbFetch(db);
   const tpdb = w.tpdb;
-  (w.h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => (request.url.startsWith("https://api.theporndb.net/") ? tpdb.fetch(request) : stashdb(request)));
+  (w.h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => (isThePornDB(request.url) ? tpdb.fetch(request) : stashdb(request)));
   w.h.secrets.set(API_KEY_SECRET, "key");
 }
 
@@ -293,28 +280,19 @@ describe("Days of recent Scenes with StashDB's key too", () => {
     assert.deepEqual([...keptIds(w)].sort(), [...meadows, ...harbours].filter(inWeek).map(idOf).sort());
   }));
 
-  it("with no StashDB Scope chosen: the days are walked, nothing of StashDB is built, and the Owner is told to choose", withClock(T0, async () => {
+  it("before Start importing: the days are imported, nothing of StashDB is, and the Owner is told what to press", withClock(T0, async () => {
     const { w, meadows, harbours } = world();
     const db = new FakeStashDB();
     db.scenes = [FakeStashDB.scene(1, T0 - DAY), FakeStashDB.scene(2, T0 - 2 * DAY)];
     addStashDB(w, db);
-    const pressed = await build(w);
-    assert.match(pressed.toast.text, /^Choose StashDB's Scope/);
     await runBackgroundWork(w);
     assert.deepEqual([...keptIds(w)].sort(), [...meadows, ...harbours].filter(inWeek).map(idOf).sort(), "ThePornDB's Scenes alone");
-    const { data } = await statusPage(w);
-    assert.equal((data.catalogue as Row[]).find((r) => r.key === "scope")?.value, "Not chosen: nothing is built until it is");
-    assert.match(JSON.stringify((await handle({ method: "GET", path: "/ether/health" }, w.h)).body), /Choose StashDB's Scope in the StashDB tab of settings, then press Build the Catalogue in the plugin's setup, on its Overview tab\./);
-
-    // Chosen, and the build not asked for: said until it is.
-    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
     const said = async () => JSON.stringify((await handle({ method: "GET", path: "/ether/health" }, w.h)).body);
-    assert.equal(((await statusPage(w)).data.catalogue as Row[]).find((r) => r.key === "next")?.value, "Waits for Build the Catalogue");
-    assert.match(await said(), /StashDB's Scenes are not imported yet\. Press Build the Catalogue in the plugin's setup, on its Overview tab\./);
-    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole", [ENABLED_SETTING]: false }) };
-    assert.doesNotMatch(await said(), /not imported yet/, "StashDB's card off: a build would not start");
-    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
-    const unbuilt = attentionFacts({ unread: {}, keySaved: true, thePornDBKeySaved: true, record: { v: 1 }, state: { lastError: null, scenesSince: null, run: null }, thePornDBFailure: { lastError: "down", failedAt: T0 }, usage: null, scan: {}, work: { v: 1, tasks: {} }, now: T0, scopeMissing: null, stashDbOn: true });
+    assert.match(await said(), /StashDB's newest Scenes are not imported yet\. Press Start importing in the plugin's setup, on its Overview tab\./);
+    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ [ENABLED_SETTING]: false }) };
+    assert.doesNotMatch(await said(), /not imported yet/, "StashDB's card off: an import would not start");
+    (w.h as unknown as { settings: unknown }).settings = { get: () => ({}) };
+    const unbuilt = attentionFacts({ unread: {}, keySaved: true, thePornDBKeySaved: true, record: { v: 1 }, state: { lastError: null, scenesSince: null, run: null }, thePornDBFailure: { lastError: "down", failedAt: T0 }, usage: null, scan: {}, work: { v: 1, tasks: {} }, now: T0, stashDbOn: true });
     assert.deepEqual(attentionReasons(unbuilt).map((r) => r.key), ["theporndb-sync-failed", "stashdb-unbuilt"], "a failed sync is never hidden behind it");
     await build(w);
     assert.doesNotMatch(await said(), /not imported yet/);

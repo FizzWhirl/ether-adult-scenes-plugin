@@ -22,7 +22,6 @@ import { thePornDbId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import { plain } from "../matching/fold-name.ts";
 import type { StashScene } from "../stashdb/client.ts";
-import type { TaskStep } from "../work/task.ts";
 import { CHANGES_PER_PAGE, PER_PAGE, ThePornDBError, type ThePornDB } from "./client.ts";
 import { prefixOf } from "./index-sites.ts";
 import type { ChangesRun, ThePornDBIndex } from "./index-state.ts";

@@ -8,7 +8,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { catalogueStep } from "../src/catalogue/job.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
-import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { LocalSceneDetailsStore } from "../src/local/details.ts";
 import { localRemoveAction, localRestoreAction } from "../src/local/ignored.ts";
 import { LOCAL_SCAN_MINUTES_SETTING, localScanStep } from "../src/local/scan.ts";
@@ -20,7 +19,7 @@ import type { FakeFile } from "../src/testing/fake-folders.ts";
 import { EtherStores } from "../src/testing/ether-stores.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { localFilesPlayed } from "../src/testing/local-play.ts";
-import { facetFilter, MemoryHost } from "../src/testing/memory-host.ts";
+import { MemoryHost } from "../src/testing/memory-host.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 
 const ROOT = "/Volumes/media/scenes";
@@ -67,13 +66,6 @@ const video = (more: Partial<FakeFile> = {}): FakeFile => ({
 /** The Local Scene a file identified by its oshash alone becomes when its Scene is deleted (#133). */
 const unfolded = (md5: string) => `local-${"0".repeat(16)}${md5.slice(16)}`;
 
-const values = (item: KindItemInput, field: string): string[] => {
-  if (field === "released") return item.released ? [String(item.released)] : [];
-  const v = (item.fields ?? {})[field];
-  const list = Array.isArray(v) ? v : v === undefined ? [] : [v];
-  return list.map((x) => (typeof x === "object" && x !== null ? (x as { name: string }).name : String(x)));
-};
-
 function setup(files: Record<string, FakeFile>, settings: Record<string, unknown> = {}) {
   const host = new MemoryHost({ folders: { [ROOT]: files } });
   const h = host as unknown as Record<string, unknown>;
@@ -84,12 +76,6 @@ function setup(files: Record<string, FakeFile>, settings: Record<string, unknown
     state: ether.state,
     played: ether.played,
     rate: ether.rate,
-    browse: (_kind: string, q: KindBrowseQuery) => {
-      const list = host.storedItems("scene").filter(facetFilter(q, values));
-      const start = Number(q.cursor ?? 0);
-      const limit = q.limit ?? 200;
-      return { items: list.slice(start, start + limit), total: list.length, ...(start + limit < list.length ? { nextCursor: String(start + limit) } : {}) };
-    },
   };
   host.secrets.set(API_KEY_SECRET, "key");
   const db = new FakeStashDB();

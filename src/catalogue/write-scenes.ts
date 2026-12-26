@@ -147,7 +147,6 @@ const LATE_A_CALL = 3;
  * it is down or busy, and the caller's page is held.
  */
 async function writeItems(host: Host, items: KindItemInput[], from: ReadonlyMap<string, StashScene>): Promise<KindItemInput[]> {
-  const kinds = kindsOf(host);
   const now = Date.now();
   const listed = await lateScenes(host.kv);
   const written = new Set<string>();

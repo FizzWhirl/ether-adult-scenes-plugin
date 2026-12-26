@@ -13,7 +13,6 @@ import { LOCAL_SCAN_ACTION, localScanStep } from "../src/local/scan.ts";
 import { handle } from "../src/plugin.ts";
 import { DIAGNOSTICS_PAGE, type DiagnosticsPage } from "../src/status/diagnostics.ts";
 import type { FakeFile } from "../src/testing/fake-folders.ts";
-import { LocalFileStore } from "../src/local/store.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";

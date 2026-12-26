@@ -137,7 +137,7 @@ export async function askThePornDBName(tpdb: ThePornDB, kind: "studio" | "perfor
 
 /**
  * The ThePornDB names kept so far that hold `text` (any case), at most `max`: What to import's
- * pickers offer them when ThePornDB cannot be asked (`catalogue/scope-options.ts`). Reads every
+ * pickers offer them when ThePornDB cannot be asked (`catalogue/import-options.ts`). Reads every
  * group of the kind, at most 256 small keys.
  */
 export async function keptThePornDBNamesHolding(host: Host, kind: NameKind, text: string, max: number): Promise<string[]> {

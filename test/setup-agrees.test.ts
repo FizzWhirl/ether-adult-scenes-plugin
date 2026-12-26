@@ -1,5 +1,5 @@
-// What a real install showed at odds with itself: the build after a refused key, how long a build
-// takes, the pages with neither key or with ThePornDB alone, a key corrected, the sources step in
+// What a real install showed at odds with itself: the import after a refused key,
+// the pages with neither key or with ThePornDB alone, a key corrected, the sources step in
 // the wizard and on Status, and a job's line. Through Ether's own routes, as the Owner sees them.
 
 import assert from "node:assert/strict";
@@ -33,7 +33,6 @@ function withKey(accepts: boolean, options: ConstructorParameters<typeof MemoryH
   const h = new MemoryHost(options);
   h.secrets.set(API_KEY_SECRET, "key");
   answers(h, accepts);
-  choose(h, { stashdbScope: "whole" });
   return h;
 }
 
@@ -52,50 +51,35 @@ async function runBuild(h: MemoryHost): Promise<void> {
 const running = (upserted: number, sceneTotal: number | null) => ({ version: 1, scenesSince: null, editsSince: null, lastFinished: null, lastError: null, run: { kind: "import", startedAt: "2026-12-25T10:00:00Z", tasks: [{ walk: "scenes" }], cursor: null, newestScene: null, sceneTotal, counts: { upserted, deleted: 0, performerMoves: 0, refetches: 0 }, retries: 0, shape: 1 } });
 const FINISHED = { v: 1, key: "accepted", buildStarted: 1, buildFinished: 1, indexerAnswered: 1, stashflowServed: 1, scenePlayed: 1, finished: 1 };
 
-describe("a build whose StashDB key was refused", () => {
-  const REFUSED = "StashDB rejected the API key, so its Scenes are not being imported. Correct it in the first step, then press Build the Catalogue.";
+describe("an import whose StashDB key was refused", () => {
+  const REFUSED = "StashDB rejected the API key, so its Scenes are not being imported. Correct it in the first step, then press Start importing.";
 
-  it("says so in the wizard's build step, not how many Scenes so far", async () => {
+  it("says so in the wizard's import step, not how many Scenes so far", async () => {
     const h = withKey(false);
     put(h, "setup/progress", { v: 1, buildStarted: 1 });
     await runBuild(h);
     assert.deepEqual(await wizard(h, "build"), { ok: false, detail: REFUSED });
   });
 
-  it("says so when Build the Catalogue is pressed, and builds once the key is corrected", async () => {
+  it("says so when Start importing is pressed, and imports once the key is corrected", async () => {
     const h = withKey(false);
     await wizard(h, "catalogue");
     assert.deepEqual(await press(h), { ok: false, detail: REFUSED });
     answers(h, true);
-    assert.deepEqual(await press(h), { ok: true, detail: "The StashDB build starts within 15 minutes." });
+    assert.equal((await press(h)).ok, true);
   });
 
-  it("is not a build under way on the Status page of a finished set-up", async () => {
+  it("is not an import under way on the Status page of a finished set-up", async () => {
     const h = withKey(false);
     put(h, "setup/progress", { ...FINISHED, key: "rejected" });
     put(h, "catalogue/state", running(0, null));
     const data = await status(h);
-    assert.equal(data.summary, "Nothing is built yet. See Needs attention.");
+    assert.equal(data.summary, "Nothing is imported yet. See Needs attention.");
     assert.equal(value(data.catalogue, "next"), "Waits for an API key StashDB accepts");
   });
 });
 
 describe("how long a build takes", () => {
-  it("is said by the Scope: minutes for the last days, hours for the whole", async () => {
-    for (const [settings, words] of [
-      [{ stashdbScope: "whole" }, "A full build takes hours"],
-      [{ stashdbScope: "fromYear", importFromYear: 2020 }, "A build from 2020 on can take hours"],
-      [{ stashdbScope: "recent", recentDays: 3 }, "A build of the last 3 days takes minutes"],
-      [{ stashdbScope: "recent", recentDays: 1 }, "A build of the last day takes minutes"],
-    ] as const) {
-      const h = withKey(true);
-      choose(h, settings);
-      put(h, "setup/progress", { v: 1, buildStarted: 1 });
-      put(h, "catalogue/state", running(120, 400));
-      assert.equal(await stepOn(h, "build"), `Building: 120 of 400 Scenes so far. ${words} and carries on while this page is closed.`);
-      assert.equal((await wizard(h, "build")).detail, `Building: 120 of 400 Scenes so far. ${words} and carries on after you close this.`);
-    }
-  });
 });
 
 describe("with neither key", () => {
@@ -138,10 +122,9 @@ describe("the Scenes of a ThePornDB install whose sync has not counted them", ()
   it("with StashDB's key added later, are not nothing", async () => {
     const h = await holding();
     h.secrets.set(API_KEY_SECRET, "key");
-    choose(h, { stashdbScope: "whole" });
-    const data = await status(h);
+      const data = await status(h);
     assert.equal(value(data.catalogue, "scenes"), "46");
-    assert.match(data.summary, /^ThePornDB's Scenes are in the Catalogue; StashDB's are not built yet\./);
+    assert.match(data.summary, /^ThePornDB's Scenes are imported; StashDB's are not yet\./);
   });
 });
 
@@ -161,7 +144,7 @@ describe("a refused key, corrected", () => {
 describe("a sync a refused key stopped", () => {
   const T0 = Date.parse("2026-12-25T10:00:00Z");
   const MIN = 60_000;
-  const STARTS = "The StashDB build starts within 15 minutes.";
+  const STARTS = "The import from StashDB starts within 15 minutes.";
   const CARD = "/ether/v1/setup/stashdb";
   const pressed = async (h: MemoryHost, id: string) => (await h.kv.get(runNowKey(id))) !== null;
 
@@ -179,12 +162,12 @@ describe("a sync a refused key stopped", () => {
   }
 
   for (const [name, path] of [["Test", "/ether/test"], ["Check the keys", "/ether/v1/setup/catalogue"], ["the card's Test connection", CARD]] as const) {
-    it(`goes on without its pause when ${name} finds the key accepted, and is not said to be building before it moves`, withClock(T0, async () => {
+    it(`goes on without its pause when ${name} finds the key accepted, and is not said to be importing before it moves`, withClock(T0, async () => {
       const h = await refusedBuild();
       answers(h, true);
       await post(h, path);
       assert.deepEqual(await wizard(h, "build"), { ok: false, detail: STARTS });
-      assert.match(await stepOn(h, "build"), /^The build starts within 15 minutes\./);
+      assert.match(await stepOn(h, "build"), /^The import from StashDB starts within 15 minutes\./);
       assert.doesNotMatch(JSON.stringify(await status(h)), /0 Scenes so far/);
       const later = Date.now() + 3 * MIN;
       mock.timers.setTime(later);
@@ -202,17 +185,17 @@ describe("a sync a refused key stopped", () => {
     assert.equal((await status(h)).summary, STARTS);
   }));
 
-  it("is not pressed when the key was not refused, when another failure stopped it, or when it is not wanted", withClock(T0, async () => {
+  it("is not pressed when the key was not refused, or when another failure stopped it", withClock(T0, async () => {
     const change: Record<string, (h: MemoryHost) => void> = {
       "still refused": (h) => answers(h, false),
       "accepted all along": (h) => put(h, "setup/progress", { v: 1, key: "accepted", buildStarted: 1 }),
       "another failure": (h) => put(h, "catalogue/state", { ...running(3, null), lastError: { failure: "bad_response", message: "StashDB answered badly", at: "2026-12-25T09:00:00Z" } }),
-      "no Scope": (h) => choose(h, {}),
     };
     for (const [why, alter] of Object.entries(change)) {
       const h = await refusedBuild();
       answers(h, true);
       alter(h);
+      await h.kv.delete(runNowKey("catalogue"));
       await post(h, "/ether/test");
       assert.equal(await pressed(h, "catalogue"), false, why);
     }
@@ -225,7 +208,7 @@ describe("a sync a refused key stopped", () => {
       h.secrets.set(THEPORNDB_KEY_SECRET, "refused");
       put(h, "setup/progress", { v: 1, thePornDB: "accepted", newScenesAsked: 1 });
       await runBackgroundWork({ h });
-      const paused = { ok: false, detail: "ThePornDB rejected the API token, so its Scenes are not being imported. Correct it in the first step, then press Build the Catalogue." };
+      const paused = { ok: false, detail: "ThePornDB rejected the API token, so its Scenes are not being imported. Correct it in the first step, then press Start importing." };
       assert.deepEqual(await wizard(h, "build"), paused);
       h.secrets.set(THEPORNDB_KEY_SECRET, (tpdb.constructor as unknown as { TOKEN: string }).TOKEN);
       await post(h, path);
@@ -362,12 +345,10 @@ describe("a job's line", () => {
 });
 
 describe("what each step and reason asks for", () => {
-  it("step 2 asks only for Build once a Scope is chosen", async () => {
+  it("step 2 is optional: it asks for the press", async () => {
     const h = withKey(true);
     put(h, "setup/progress", { v: 1, key: "accepted" });
-    assert.equal(await stepOn(h, "import"), "Press Build the Catalogue. A smaller Scope later removes untouched Scenes.");
-    choose(h, {});
-    assert.match(await stepOn(h, "import"), /^Choose StashDB's Scope in the StashDB tab of settings, then press Build the Catalogue\./);
+    assert.equal(await stepOn(h, "import"), "Optional. Choose which Scenes are kept in the plugin's settings. Then press Start importing.");
   });
 
   it("the connect step names what the sign-in gives", async () => {

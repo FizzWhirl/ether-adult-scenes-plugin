@@ -291,10 +291,10 @@ export function createThePornDB(options: ThePornDBOptions): ThePornDB {
    * the turns are no further ahead (`getNow`); `deadline`: a later turn is taken and waited for, if
    * it comes `LEAST_FETCH_MS` before then and no other Viewer's request is waiting
    * (`VIEWER_WAIT_KEY`). KV has no compare-and-set: each turn taken is read back, and when another
-   * request wrote the same turn after it, this one is `paced`. Two requests can still share a turn
+   * request wrote the same turn after it, this one takes the next, once, when it has a `deadline`, else is `paced`. Two requests can still share a turn
    * when each reads its own write back before the other writes (a few milliseconds apart).
    */
-  async function takeTurn(borrow = 0, deadline?: number): Promise<void> {
+  async function takeTurn(borrow = 0, deadline?: number, again = false): Promise<void> {
     const pace = await readPace(kv);
     const at = now();
     if (pace.until > at) throw coolingDown(pace.until - at);
@@ -308,6 +308,7 @@ export function createThePornDB(options: ThePornDBOptions): ThePornDB {
     const back = await readPace(kv);
     if (back.by !== me && back.next === next) {
       if (delay > 0) await unmarkWaiting(me);
+      if (deadline !== undefined && !again) return takeTurn(borrow, deadline, true);
       throw paced(REQUEST_GAP_MS, "Another request took the same turn of ThePornDB's pace");
     }
     if (delay <= 0) return;

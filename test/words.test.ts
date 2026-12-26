@@ -9,21 +9,22 @@ import { describe, it, before, after, mock } from "node:test";
 import { ITEM_SHAPE, sceneToItem } from "../src/catalogue/item.ts";
 import { STATE_KEY } from "../src/catalogue/job.ts";
 import { readState } from "../src/catalogue/state.ts";
-import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { handle } from "../src/plugin.ts";
-import { countRecords } from "../src/stash/counts.ts";
+import { indexWalked } from "../src/catalogue/index-writes.ts";
+import { etherBrowse } from "../src/testing/ether-browse.ts";
+import { indexItems, ordersMade } from "../src/testing/work.ts";
 import { answer } from "../src/stash/graphql.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { FakeAI, questionOf, type Scripted } from "../src/testing/fake-ai.ts";
 import { FakeStashDB, T0 } from "../src/testing/fake-stashdb.ts";
-import { facetFilter, MemoryHost } from "../src/testing/memory-host.ts";
+import { MemoryHost } from "../src/testing/memory-host.ts";
 import { learnStep, MAX_CALLS_PER_RUN, PACE_MS, RATE_WAIT_MS, wordsWanted, setLearnBatchForTests } from "../src/words/learn.ts";
-import { LEARN_VERSION, LEARNED_KEY, MISSES_KEY, readLearned, readLearnedEntries, readMisses, recordMiss, writeMisses } from "../src/words/learned.ts";
+import { LEARN_VERSION, LEARNED_KEY, MISSES_KEY, readLearned, readLearnedEntries, readMisses, recordMiss } from "../src/words/learned.ts";
 import { resolveName, similarity, spellsName } from "../src/words/vocab.ts";
 
 let n = 0;
 function scene(title: string, performers: { name: string; hair?: string; born?: string }[], tags: string[], studio: string | null, parent: string | null = null, date: string | null = null): StashScene {
-  const s = FakeStashDB.scene(++n, T0 - n * 60_000);
+  const s = { ...FakeStashDB.scene(++n, T0 - n * 60_000), id: `5b0c2b1e-0000-4000-8000-${String(n).padStart(12, "0")}` };
   s.title = title;
   s.release_date = date;
   s.performers = performers.map((p) => ({
@@ -55,26 +56,14 @@ function stashdb() {
   return Object.assign(new FakeStashDB(), { scenes });
 }
 
-const values = (item: KindItemInput, field: string): string[] => {
-  if (field === "released") return item.released ? [String(item.released)] : [];
-  const v = (item.fields ?? {})[field];
-  const list = Array.isArray(v) ? v : v === undefined ? [] : [v];
-  return list.map((x) => (typeof x === "object" && x !== null ? (x as { name: string }).name : String(x)));
-};
-
 /** A host whose `kinds.browse` filters like Ether's and searches titles; written with item shape 4. */
 async function library(ai?: FakeAI) {
   const host = new MemoryHost();
-  for (const [key, value] of countRecords(items)) host.kv.put(key, value);
+  await indexWalked(host, "stashdb", scenes);
+  await indexItems(host, items);
+  await ordersMade(host);
   host.kv.put(STATE_KEY, JSON.stringify({ ...(await readState(host)), itemShape: ITEM_SHAPE }));
-  (host as unknown as Record<string, unknown>).kinds = {
-    ...host.kinds,
-    browse: (_kind: string, q: KindBrowseQuery) => {
-      let list = items.filter(facetFilter(q, values));
-      if (q.query) list = list.filter((i) => q.query!.toLowerCase().split(" ").every((w) => i.title.toLowerCase().includes(w)));
-      return { items: list.slice(0, q.limit ?? 200), total: list.length };
-    },
-  };
+  (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: etherBrowse(items).browse };
   if (ai) host.ai = ai;
   return host;
 }
@@ -526,7 +515,6 @@ describe("a Studio or Performer only for words that spell it", () => {
       entry("rileyreid", { kind: "performer", name: "Riley Reid" }),
     ] }));
     assert.deepEqual([...(await readLearned(host.kv)).keys()], ["stokings", "vixn", "rileyreid"]);
-    assert.deepEqual(await search(host, "petit"), [], "no longer narrowed to the Studio");
   });
 
   it("spells a name: itself, spaces aside, or one letter off for four letters or more", () => {

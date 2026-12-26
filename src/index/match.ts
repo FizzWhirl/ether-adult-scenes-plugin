@@ -8,7 +8,7 @@ import { AS_ITS_ITEM, DEBUTS, LISTED_FIELDS, showsLooks, type ListedField } from
 import { ALL, among, both, NONE, overlap, toBits, union, type Counted, type Rows } from "./rows.ts";
 import type { IndexAsk } from "./scene-index.ts";
 import type { IndexState } from "./state.ts";
-import { anyOf, DATES, forGender, LISTED_SPAN, LOOK_GENDERS, NUMBERS, OWN_STASH_ID_NOT, PEOPLE, personKept, saysByGender, termOf, TEXTS, type Term } from "./terms.ts";
+import { anyOf, DATES, forGender, LISTED_SPAN, LOOK_GENDERS, NUMBERS, OWN_STASH_ID_NOT, PEOPLE, HELD, personKept, saysByGender, termOf, TEXTS, type Term } from "./terms.ts";
 
 /** Rows of a part that one value asks for. */
 type Atom =
@@ -233,19 +233,22 @@ export function matchesOf(host: Host, state: IndexState, ask: IndexAsk): Matches
   const listed = ask.listed ?? [];
   const plan = planOf(ask.query, listed);
   const own = new Map(Object.entries(ask.sources ?? {}).map(([source, any]) => [source, any!.map((q) => planOf(q, listed))]));
-  const isAll = plan.all.length + plan.none.length === 0;
+  const isAll = plan.all.length + plan.none.length === 0 && !ask.heldOnly?.length;
+  const stashDbHeldOnly = ask.heldOnly?.includes("stashdb") ?? false;
   let count = 0;
   const parts = state.parts.map((part, i): Counted => {
     const of = ask.sources ? own.get(state.entries[i]!.source) : [];
     if (!of || part.n === 0) return { rows: NONE, count: 0 };
-    const question = plan.key !== undefined && of.every((p) => p.key !== undefined) ? [plan, ...of].map((p) => p.key).join("|") : undefined;
+    const heldOnly = ask.heldOnly?.includes(state.entries[i]!.source) ?? false;
+    const question = plan.key !== undefined && of.every((p) => p.key !== undefined) ? [...[plan, ...of].map((p) => p.key), heldOnly, stashDbHeldOnly].join("|") : undefined;
     const found = isAll && of.length === 0 ? state.shown(i) : keptAnswer(host, state, i, question, () => {
       const sets = setsOf(state, i, plan, places);
       if (!sets) return { rows: NONE, count: 0 };
       const { all, none } = sets;
       // What a source's rows must pass is the same for list after list.
       if (of.length > 0) all.push(union(of.map((p) => keptAnswer(host, state, i, p.key, () => ({ rows: passing(state, i, p, places), count: 0 })).rows), part.n));
-      return both(all, [...none, state.unlisted(i)], part.n);
+      if (heldOnly) all.push(state.term(i, HELD));
+      return both(all, [...none, state.unlisted(i, stashDbHeldOnly)], part.n);
     });
     count += found.count;
     return found;

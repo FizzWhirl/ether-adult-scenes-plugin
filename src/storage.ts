@@ -26,7 +26,7 @@
 // | `watch/<viewer>/<hex>` (16 per Viewer), `favourites/<viewer>`, `presets/<viewer>` | Each Viewer's own | the rest, never dropped |
 // | `catalogue/state` | The catalogue job | under 2 KB |
 // | `theporndb/sync`, `theporndb/held` | ThePornDB's sync and its run's held ids; whether the Catalogue holds ThePornDB Scenes (`theporndb/sync.ts`, `keep.ts`) | under 8 KB |
-// | `theporndb/pace`, `theporndb/pace-refused`, `theporndb/viewer-wait`, `theporndb/catalogue`, `theporndb/platforms`, `theporndb/window` | ThePornDB's pace and cooldown, when it last refused a request, and the one Viewer's request waiting on it (`client.ts`); the Status page's figures (`catalogue-counts.ts`); the clip platforms learnt (`keep.ts`); the window of new releases (`widening.ts`) | under 50 KB in all |
+// | `theporndb/pace`, `theporndb/pace-refused`, `theporndb/viewer-wait`, `theporndb/platforms`, `theporndb/window` | ThePornDB's pace and cooldown, when it last refused a request, and the one Viewer's request waiting on it (`client.ts`); the clip platforms learnt (`keep.ts`); the window of new releases (`widening.ts`) | under 50 KB in all |
 // | `theporndb/names/<studio, performer or tag>/<2 hex>` (768), `theporndb/n/<2 hex>` (256) | The names of ThePornDB's Studios, Performers and Tags kept (`names.ts`); ThePornDB's numeric ids by uuid (`source.ts` `kvIds`: looked up, or stored by a Viewer's request; 200 a key at most, the oldest dropped) | ~60 bytes a name or id; the ids at most ~3 MB |
 // | `theporndb/names/tag-ids`, `theporndb/names/tag-ids/<hex>` (16) | ThePornDB's Tag ids by name, for the Tags of a Scene (`names.ts`), and the mark that every kept Tag name is in them | ~70 bytes a Tag |
 // | `theporndb/pair/studio/<2 hex>` (256), `theporndb/pair/tags`, `theporndb/pair/tags/<hex>` (16) | Each ThePornDB Studio's StashDB Studios, asked again in a week (`studio-pairs.ts`); StashDB's Tag list by plain name, read a week (`tags.ts`) | ~100 bytes a Studio; ~400 KB the Tags |
@@ -36,27 +36,24 @@
 // | `theporndb/index/state` | How far ThePornDB's part of the Scene index is, written each step (`theporndb/index-state.ts`) | under 20 KB |
 // | `theporndb/index/sites/<0-63>`, `theporndb/index/above` | What each ThePornDB Studio is under, or that it is a creator's, but for creators' named after their platform; and the names of those above (`theporndb/index-studios.ts`) | about 750 KB; under 300 KB |
 // | `theporndb/index/studios/<n>` (about 110), `theporndb/index/lists/<0 or 1>/<n>` (at most about 90) | ThePornDB's list of Studios while it is read, 1,000 a key; then the lists of the walk's round and of the next, 500 a key (`theporndb/index-walk.ts`) | under 5 MB, deleted once the lists are made; under 500 KB, deleted once the walk ends |
-// | `theporndb/popular`, `theporndb/popular-next` | The 600 Performers with most Scenes in a Catalogue of ThePornDB alone, and a count under way (`theporndb/popular.ts`) | under 120 KB each |
 // | `stash/places/<hex>` (16) | Where the pages of a list with rows left out start in its source, kept a day (`stash/list-places.ts`) | 4 lists a key, 4 bytes or so a batch read, and how far the search for a list's start got |
 // | `stash/scene-orders` | Which lists are kept in order of their number of Scenes, each a blob in Ether's cache (`stash/kept-order.ts`) | at most 18, ~100 bytes and 80 a blob of 20,000 rows each |
 // | `stash/scene-orders-next` | The order Background work is making, and the blobs of its shares (`stash/scene-orders.ts`) | under 5 KB, deleted when it is made |
-// | `stash/scroll/<hex>`, `stash/scroll-index` | Which Scenes each page of a Viewer's list showed, while a source is asked for it, kept a day; and when each was last used (`stash/scroll.ts`) | ~24 bytes a Scene shown, 20,000 Scenes a scroll and two scrolls a list; 64 lists and 2 MB beside the one in use |
 // | `stash/sizes` | How many Performers, Studios and Tags StashDB has, for the home counts, asked once a day (`stash/directory.ts` `keptSizes`) | under 100 bytes |
 // | `theporndb/lists/<n>` (16) | ThePornDB's answers to StashFlow's Studios, Performers and Tags with ThePornDB alone, kept 10 minutes (`stash/theporndb-directory.ts`) | at most 6 answers a key (~8 KB each, a page's rows) |
 // | `lookups/ask/<source>/<search, studio or performer>/<id or hash>` | A Viewer's ask of a Catalogue source and how far it is fetched (`lookups/lookups.ts`; StashDB's `stashdb/lookups.ts`, ThePornDB's `theporndb/on-demand.ts`) | ~200 bytes each; one per distinct search, Studio or Performer looked up, forgotten a week after it is fetched; at most 1,000 (`MAX_ASKS`), the oldest done ask forgotten first |
 // | `lookups/found/<hash>` | The ids and release days of what StashDB finds for a search, newest first, beside its ask (`stashdb/found.ts`) | ~55 bytes a Scene, at most 1,000 (~55 KB); one a search asked within a day, forgotten by Background work after that |
 // | `lookups/ask-smaller` | Until when large requests of StashDB's are not tried (`lookups/lookups.ts`) | 13 bytes |
-// | `lookups/widened-at` | When a settings save last let more Scenes in, so a lookup answered before it is asked again (`lookups/widened.ts`) | 13 bytes |
 // | `local/scan-parked/<files or relook>/<n>` | The files a scan has still to read, and the Local Scenes its relook has still to ask ThePornDB of, after those in `local/scan` (`local/parked.ts`) | 50 a key (~8 KB), deleted when the next scan starts |
-// | `scope/seen/<2 hex>` (256, by a hash of the id) | Each looked-up or opened Scene's last day (`scope/seen.ts`), read by the removal task; on the whole of StashDB too | ~50 bytes a Scene, at most 1,000 a key (~50 KB); a full key drops its oldest record |
-// | `scope/seen/page/<2 hex>` (256, by a hash of the first id) | The same of the Scenes of a page, noted together (`scope/seen.ts`) | the same; a Scene is in the one or the other, or both |
-// | `scope/played/<hex>` (16, by a hash of the id) | Scenes played in Ether's own apps, from Ether's watch events, for good (`scope/ether-touches.ts`) | ~40 bytes a Scene |
-// | `scope/ether/<viewer>` | A Viewer's Ether stars, playlist entries and the due Scenes they played or rated, from their last daily sweep (`scope/ether-touches.ts`) | ~40 bytes a Scene, one key a Viewer |
+// | `rolling-window/seen/<2 hex>` (256, by a hash of the id) | Each looked-up or opened Scene's last day (`rolling-window/seen.ts`), read by the removal task | ~50 bytes a Scene, at most 1,000 a key (~50 KB); a full key drops its oldest record |
+// | `rolling-window/seen/page/<2 hex>` (256, by a hash of the first id) | The same of the Scenes of a page, noted together (`rolling-window/seen.ts`) | the same; a Scene is in the one or the other, or both |
+// | `rolling-window/played/<hex>` (16, by a hash of the id) | Scenes played in Ether's own apps, from Ether's watch events, for good (`rolling-window/ether-touches.ts`) | ~40 bytes a Scene |
+// | `rolling-window/ether/<viewer>` | A Viewer's Ether stars, playlist entries and the due Scenes they played or rated, from their last daily sweep (`rolling-window/ether-touches.ts`) | ~40 bytes a Scene, one key a Viewer |
 // | `scene-index/state`, `scene-index/parts/<list>`, `scene-index/writing`, `scene-index/upkeep` | The Scene index's list of parts, which are durable blobs; whose turn it is to change it, and to write parts anew (`index/part-list.ts`) | ~120 bytes a part: the parts come since the last list (64 at most), and one list of all, with those replaced in the last half hour (~100 KB on a busy walk) |
 // | `scene-index/filled` | What of Ether's own is in the Scene index, how far StashDB's walk is, why it stands still, and the last upkeep (`catalogue/index-state.ts`) | under 1 KB |
 // | `scene-index/missed` | The Scenes whose writes the index missed, until its task puts them right (`catalogue/index-state.ts`) | ~40 bytes a Scene, the newest 2,000 |
 // | `scene-index/ahead` | The pages after those opened, whose Scenes are to be fetched (`lookups/fetch-ahead.ts`) | at most 8 pages of ids, for ten minutes (~40 bytes a Scene) |
-// | `scope/state`, `scope/left-out-at`, `scope/due`, `scope/due/<gen>/<n>` | The removal task's pass and figures; when a save last left out a Tag or Studio on Recent days; the due list published (each page's last id) and its pages, the Scenes about to go for the Viewers' sweeps (`scope/due.ts`), a pass writing the next list as the walk deletes the last one's pages behind it | under 8 KB; under 5 KB; at most 100 pages of 500 (~20 KB each, ~2 MB; ~50 KB each when every Scene is listed for a Tag or Studio left out), up to twice that while a pass writes the next list |
+// | `rolling-window/state`, `rolling-window/left-out-at`, `rolling-window/due`, `rolling-window/due/<gen>/<n>` | The removal task's pass and figures; when a save last left out a Tag or Studio; the due list published (each page's last id) and its pages, the Scenes about to go for the Viewers' sweeps (`rolling-window/due.ts`), a pass writing the next list as the walk deletes the last one's pages behind it | under 8 KB; under 5 KB; at most 100 pages of 500 (~20 KB each, ~2 MB; ~50 KB each when every Scene is listed for a Tag or Studio left out), up to twice that while a pass writes the next list |
 // | `theporndb/merge/pass`, `theporndb/merge/log`, `theporndb/merge/log/<n>`, `theporndb/merge/first`, `theporndb/merge/key-gone`, `theporndb/merge/viewer/<viewer>`, `theporndb/merge/moving/<viewer>` | ThePornDB Scenes Merged into StashDB's: the task's run, the log (200 a key, kept 30 days; the expiry's own first kept number; StashDB's key seen removed, so the run starts again when it is back), how far each Viewer's history has moved and a request's short claim on moving it (`theporndb/merge.ts`) | ~25 KB a 200 Merges, a few bytes a Viewer |
 // | `theporndb/merge/candidate/<tpdb- id>`, `theporndb/turn/<sync, merge or removal>` | A held Scene ThePornDB's sync or the daily check found a strict twin for (its twin, day and time), until the task takes it or the run starts afresh; the sync's, the task's and the removal's turns, so the task steps beside neither (`merge.ts`, `turns.ts`) | ~60 bytes each |
 // | `theporndb/merge/outdated`, `theporndb/merge/titles/<n>` (64) | The held Scenes ThePornDB has given another Studio or day than their items have, so the Merge run asks about them (`outdated.ts`); while a run is under way, the titles of the StashDB Scenes proposed (`merge.ts`) | ~60 bytes a Scene |
@@ -65,7 +62,8 @@
 // | `theporndb/merge/twins/<n>` (64), `theporndb/merge/into/<2 hex>` (256) | Twins proposed for Merging, by StashDB Scene; each Merged ThePornDB Scene's StashDB twin, never dropped (`merge.ts`, `merged.ts`) | ~80 bytes a Scene |
 // | `theporndb/pair/performer/<2 hex>` (256), `theporndb/pair/stashdb-performer/<2 hex>` (256) | Each ThePornDB Performer's pairing with a StashDB Performer (or none, asked again in a week); each StashDB Performer's paired ThePornDB ids and the StashDB merges followed (`theporndb/performer-pair-store.ts`) | ~100 bytes a Performer |
 // | `theporndb/pair/stashdb-studio/<2 hex>` (256), `theporndb/more/<2 hex>` (64) | Each StashDB Studio's ThePornDB twins (name and address agree); whether ThePornDB clearly has more Scenes of a twin than StashDB, kept 30 days and dropped after (`theporndb/stashdb-lists.ts`) | ~80 bytes a Studio; ~80 bytes a twin opened within the month |
-// | `stashdb/history/<studio or performer>/<uuid>` | A Favourite StashDB Studio's or Performer's whole StashDB history wanted, and how far its walk is (`stashdb/history.ts`) | ~150 bytes each; one per Favourite, written only on a StashDB Scope that is not whole |
+// | `stashdb/history/<studio or performer>/<uuid>` | A Favourite StashDB Studio's or Performer's whole StashDB history wanted, and how far its walk is (`stashdb/history.ts`) | ~150 bytes each; one per Favourite |
+// | `catalogue/held-counts` | The Scenes held in Ether, and those Available, counted as a sync ends (`catalogue/held-counts.ts`) | under 200 bytes |
 // | `catalogue/trending` | StashDB's 500 trending Scene ids, fetched daily (`catalogue/trending.ts`) | ~20 KB, skipped if storage is full |
 // | `words/misses`, `words/learned` | Searches waiting to be learned from, and learned words (`words/learned.ts`) | ~15 KB and ~30 KB, capped |
 // | `damaged/<key>` | What a record's key held when it was no JSON or not of the record's shape, kept as the record is changed or dropped; a task's position keeps none (`kv-records.ts`) | none on a sound install; one a damaged key, the size of its value |
@@ -74,7 +72,7 @@
 // With a ThePornDB token, ThePornDB's fixed keys are 2,584 (`names` 785, `n` 256, the four
 // pairings 1,024, `more` 64, `merge/into` 256 and `merge/twins` 64, `pair/tags` 17, `lists` 16, `solo` 16, `index/sites` 64, 22 singletons; the Scene index's walk adds about 200 while it runs) and two a
 // Viewer (`merge/viewer`, `merge/moving`); an install of StashDB alone writes one of them, the removal's turn. The
-// `scope/` keys, written on any install, are 530 fixed (`seen` 512, `played` 16, `state`, `due`), one
+// `rolling-window/` keys, written on any install, are 530 fixed (`seen` 512, `played` 16, `state`, `due`), one
 // a Viewer (`ether`) and at most 100 due pages (200 while a pass writes the next list). The per-item
 // keys of both sources: one an ask (`lookups/ask`, every source's together, for at most a week, 1,000
 // at most), one a search StashDB answered within a day (`lookups/found`), one a wanted history (`theporndb/history`, `stashdb/history`: a Favourite),
@@ -82,7 +80,7 @@
 // one a 200 Merges for 30 days. With the rest of the plugin's (about 3,000 fixed), the fixed keys
 // and the due pages come to about 6,510 (2,584 + 530 + 3,000 + 200, and the walk's 200), which leaves some 3,500 of the
 // 10,000 keys for the per-item ones (the asks up to 1,000 of them) and the Viewers' (about 20 each).
-// `test/storage-budget.test.ts` fails when a `theporndb/`, `lookups/`, `stashdb/`, `scope/` or `scene-index/` key family is not listed.
+// `test/storage-budget.test.ts` fails when a `theporndb/`, `lookups/`, `stashdb/`, `rolling-window/` or `scene-index/` key family is not listed.
 //
 // The Scene index is in durable blobs too, 2 MB each at most (`index/part-write.ts`): some 700 MB with
 // every StashDB Scene and ThePornDB's studio Scenes.
@@ -115,24 +113,6 @@ export class StorageFull extends Error {
   constructor() {
     super("This server's storage is full, so the change was not saved. Ask the owner to check the plugin in Ether.");
     this.name = "StorageFull";
-  }
-}
-
-/**
- * Write a capped cache key: `items`, oldest first, as JSON, the oldest dropped until it fits in
- * `maxBytes` (the last always kept). A write past the plugin's storage is skipped, as for every cache.
- */
-export async function putNewestThatFit<T>(kv: KvService, key: string, items: T[], maxBytes: number): Promise<void> {
-  const kept = [...items];
-  let json = JSON.stringify(kept);
-  while (json.length > maxBytes && kept.length > 1) {
-    kept.shift();
-    json = JSON.stringify(kept);
-  }
-  try {
-    await kv.put(key, json);
-  } catch (caught) {
-    if (!isQuotaError(caught)) throw caught;
   }
 }
 

@@ -51,7 +51,6 @@
 //   fails from its first page stays where it is: nothing was read, and it costs a request a run.
 // - **Paced:** one request a step; `paced` / `cooling_down` come back after `retryInMs`.
 
-import { KIND } from "../catalogue/kind.ts";
 import { thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
@@ -66,7 +65,7 @@ import { CHANGES_PER_PAGE, PER_PAGE, RESULT_CAP, untilNextTurn, type ThePornDB, 
 import { wantedHistories, type HistoryOf } from "./history.ts";
 import { stashDbBeside } from "./gap-fill.ts";
 import { stashDbRefused, thePornDBKeyRejected, THEPORNDB_KEY_REJECTED, thePornDBWaiting } from "./refusals.ts";
-import { countThePornDBCatalogue } from "./catalogue-counts.ts";
+import { noteHeldCounts } from "../catalogue/count-held.ts";
 import { favouriteWalksDue, upkeepFavouriteWalks } from "./favourites.ts";
 import { stashDbKeyRemoved } from "./key-removed.ts";
 import { anyPairings, PAIR_BUCKETS, pairedStashDbPerformersIn, repointPairs } from "./performer-pair-store.ts";
@@ -209,7 +208,7 @@ const writeState = (host: Host, state: SyncState) => host.kv.put(SYNC_STATE_KEY,
 /**
  * Which of these ThePornDB Scene UUIDs the Catalogue holds: one keyset read each (`keptThePornDBItem`).
  */
-export async function heldThePornDBScenes(host: Host, uuids: string[]): Promise<string[]> {
+async function heldThePornDBScenes(host: Host, uuids: string[]): Promise<string[]> {
   const out: string[] = [];
   for (const uuid of uuids) if (await keptThePornDBItem(host, thePornDbId(uuid))) out.push(uuid);
   return out;
@@ -525,8 +524,7 @@ async function syncStep(host: Host, now: number): Promise<TaskStep> {
   const passedOverAt = run.passedOver ? now : state.passedOverAt;
   const finished: SyncState = { v: 1, syncedFrom: run.startedAt, lastFinished: now, ...(run.behind ? { behind: run.behind } : {}), ...(passedOverAt !== undefined ? { passedOverAt } : {}), ...(pairsCheckedAt !== undefined ? { pairsCheckedAt } : {}), ...(wantedAfter !== undefined ? { wantedAfter } : {}) };
   await writeState(host, finished);
-  // The Status page's figures (`catalogue-counts.ts`); a failure leaves the last ones.
-  await countThePornDBCatalogue(host, now).catch(() => undefined);
+  await noteHeldCounts(host, now);
   await publishCard(host, "ok", now);
   return { done: true, progress: `Synced ThePornDB: ${count(run.refreshed, "Scene")} kept again.` };
 }

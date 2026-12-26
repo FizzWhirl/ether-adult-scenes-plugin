@@ -125,33 +125,32 @@ describe("1. Connect a Catalogue source: StashDB's card test", () => {
   });
 });
 
-describe("3. Build the Catalogue", () => {
-  it("asks for Build the Catalogue until the build has been asked for", async () => {
-    assert.deepEqual(await call(new MemoryHost(), "/ether/v1/setup/build"), { ok: false, detail: "Press Build the Catalogue to start." });
+describe("3. Import the newest Scenes", () => {
+  it("asks for Start importing until the import has been asked for", async () => {
+    assert.deepEqual(await call(new MemoryHost(), "/ether/v1/setup/build"), { ok: false, detail: "Press Start importing." });
   });
 
-  it("waits once the build is asked for, until it is running", async () => {
-    assert.deepEqual(await call(withRecord({ buildStarted: 1 }), "/ether/v1/setup/build"), { ok: false, detail: "The StashDB build starts within 15 minutes." });
+  it("waits once the import is asked for, until it is running", async () => {
+    assert.deepEqual(await call(withRecord({ buildStarted: 1 }), "/ether/v1/setup/build"), { ok: false, detail: "The import from StashDB starts within 15 minutes." });
   });
 
-  it("passes once the build is running, with how far it has got", async () => {
+  it("passes once the import is running, with how far it has got", async () => {
     const h = withRecord({ buildStarted: 1 });
     await h.kv.put("catalogue/state", JSON.stringify({ version: 1, scenesSince: null, editsSince: null, lastFinished: null, lastError: null, run: { kind: "import", startedAt: "2026-11-22T10:00:00Z", tasks: [{ walk: "scenes" }], cursor: null, newestScene: null, sceneTotal: 1_100_000, counts: { upserted: 12_345, deleted: 0, performerMoves: 0, refetches: 0 }, retries: 0, shape: 1 } }));
-    assert.deepEqual(await call(h, "/ether/v1/setup/build"), { ok: true, detail: "Building: 12,345 of 1,100,000 Scenes so far. A full build takes hours and carries on after you close this." });
+    assert.deepEqual(await call(h, "/ether/v1/setup/build"), { ok: true, detail: "Importing: 12,345 of 1,100,000 Scenes so far." });
   });
 
-  it("passes once the build has finished", async () => {
-    assert.deepEqual(await call(withRecord({ buildStarted: 1, buildFinished: 2 }), "/ether/v1/setup/build"), { ok: true, detail: "The Catalogue is built. It syncs every hour from now on." });
+  it("passes once the import has finished", async () => {
+    assert.deepEqual(await call(withRecord({ buildStarted: 1, buildFinished: 2 }), "/ether/v1/setup/build"), { ok: true, detail: "The newest Scenes are imported. New ones are added every hour." });
   });
 
-  it("says once that the first build starts: the action and the waiting test answer the same sentence, which Ether shows once", async () => {
+  it("the button starts the import at once, and says when its first Scenes show", async () => {
     const h = new MemoryHost();
     h.secrets.set("stashdbApiKey", "key");
     (h as unknown as { http: unknown }).http = stashdb(true);
-    (h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
     const action = await call(h, "/ether/action/setup-build", {});
-    assert.deepEqual(action, { ok: true, detail: "The StashDB build starts within 15 minutes." });
-    assert.deepEqual(await call(h, "/ether/v1/setup/build"), { ok: false, detail: action.detail }, "waiting for it to run");
+    assert.deepEqual(action, { ok: true, detail: "The first Scenes show within a minute, and each new day is added as it ends. Carry on with the next steps.", job: "/ether/job/run-now", label: "$t:jobRunNow" });
+    assert.deepEqual(await call(h, "/ether/v1/setup/build"), { ok: false, detail: "The import from StashDB starts within 15 minutes." }, "waiting for it to run");
     assert.ok(!steps.find((s) => s.key === "build")!.body.includes(action.detail), "the step's body does not say it too");
   });
 

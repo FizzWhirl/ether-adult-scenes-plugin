@@ -10,10 +10,9 @@ import type { HostFetchRequest } from "../src/host.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { diagnosticsPage } from "../src/status/diagnostics.ts";
-import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { EtherStores } from "../src/testing/ether-stores.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
-import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { FakeThePornDB, tpdbScene, tpdbUuid, isThePornDB } from "../src/testing/fake-theporndb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { runBackgroundWork, stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 import type { TpdbPerformer, TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
@@ -59,11 +58,11 @@ async function bothKeys(scenes: TpdbScene[], twins: StashScene[]) {
   db.details.studio = (s) => (s.id === HARBOUR ? { urls: [{ url: "https://harbour.example/" }] } : {});
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, stashdbScope: "whole", theporndbRecentDays: 0 }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 0 }) };
   const stashdb = stashdbFetch(db);
-  (h as unknown as { http: unknown }).http = httpOf((r: HostFetchRequest) => (r.url.startsWith("https://api.theporndb.net/") ? tpdb.fetch(r) : stashdb(r)));
+  (h as unknown as { http: unknown }).http = httpOf((r: HostFetchRequest) => (isThePornDB(r.url) ? tpdb.fetch(r) : stashdb(r)));
   const { state, played, rate, favorite, playlists, playlist, playlistUpdate } = new EtherStores(h);
-  Object.assign(h.kinds, { browse: (kind: string, q: never) => etherBrowse(h.storedItems(KIND)).browse(kind, q), state, played, rate, favorite, playlists, playlist, playlistUpdate });
+  Object.assign(h.kinds, { state, played, rate, favorite, playlists, playlist, playlistUpdate });
   await keepThePornDBScenes(h, scenes.map(sceneFromThePornDB), Date.now());
   h.secrets.set(API_KEY_SECRET, "key");
   return { h, tpdb, db };
@@ -157,7 +156,7 @@ describe("A Scene ThePornDB fails on every time, in the Merge's run", () => {
   it("holds back nothing once it has failed for 30 days", withClock(T0, async () => {
     const [moved, other] = [scene(2, "Late Checkout", "2026-12-10"), scene(3, "Late Checkout", "2026-12-14")];
     const w = await bothKeys([moved, other], [twinOf(other, 62)]);
-    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, stashdbScope: "whole", theporndbRecentDays: 0, keepUntouchedDays: 365 }) };
+    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 0, keepUntouchedDays: 365 }) };
     w.tpdb.broken = failsOn(moved);
     await work(w, 2 * HOUR);
     const daysOn = async (k: number) => {
@@ -489,7 +488,7 @@ describe("A Studio's day StashDB fails on every time, as ThePornDB's Scenes are 
     const w = await bothKeys([], [twinOf(second, 62)]);
     w.tpdb.scenes = [second, { ...scene(5, "Hay Day", "2026-12-14"), site: meadow }, { ...scene(6, "Barn Dance", "2026-12-12"), site: meadow }];
     w.tpdb.sites = [only, meadow];
-    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, stashdbScope: "whole", theporndbRecentDays: 7, creatorSites: "true" }) };
+    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 7, creatorSites: "true" }) };
     return { ...w, fails: failing(w, "2026-12-14") };
   }
 

@@ -20,19 +20,16 @@
 //   (`leave.ts`): its Local Scene goes, and a StashDB Scene the import excludes leaves too.
 
 import type { Toast } from "../actions.ts";
-import { readSettings } from "../catalogue/scope.ts";
+import { readSettings } from "../catalogue/settings.ts";
 import { installSources, type CatalogueSources } from "../catalogue/sources.ts";
 import { isLocalSceneId } from "../catalogue/scene-id.ts";
-import type { Host, KvService } from "../host.ts";
+import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
-import { mergedThePornDBHidden } from "../theporndb/merge.ts";
-import { pendingMerges } from "./fold-merges.ts";
-import { noteHidden } from "./hidden.ts";
 import { localFileLeft, removeLocalFile } from "./leave.ts";
 import { LOCAL_SCAN_TASK_NAME, readScanState, runScanNow, writeScanState, type ScanState } from "./scan.ts";
 import { RUN_NOW_JOB } from "../work/routes.ts";
 import { writeLocalScene } from "./scenes.ts";
-import { LocalFileStore, sceneOfRecord, type LocalFileRecord } from "./store.ts";
+import { LocalFileStore, type LocalFileRecord } from "./store.ts";
 
 /** The owner's setting: the share of a folder's files one scan may lose without asking (percent). */
 export const LOCAL_LOSS_PERCENT_SETTING = "localLossPercent";
@@ -70,14 +67,9 @@ export interface MissingSummary {
   files: MissingFile[];
 }
 
-/** The page's Missing list, and the adapter's hiding flag, from every record. */
-export async function noteMissing(host: Host, records: LocalFileRecord[]): Promise<MissingSummary> {
+/** The page's Missing list, from every record. */
+export function missingSummary(records: LocalFileRecord[]): MissingSummary {
   const missing = records.filter((r) => r.state === "missing").sort((a, b) => (a.missingSince ?? 0) - (b.missingSince ?? 0));
-  const present = new Set(records.map(sceneOfRecord).filter((id): id is string => !!id));
-  const hidden = missing.flatMap((r) => (r.sceneId && isLocalSceneId(r.sceneId) && !present.has(r.sceneId) ? [r.sceneId] : []));
-  // A folded Local Scene's item is hidden too while its Viewers' history is merged (`fold.ts`).
-  // So are ThePornDB Scenes Merged into StashDB's, by a stamp of their log (`theporndb/merge.ts`).
-  await noteHidden(host.kv, [...hidden, ...(await pendingMerges(host.kv)).map((m) => m.from), ...(await mergedThePornDBHidden(host.kv))]);
   return {
     count: missing.length,
     files: missing.slice(0, LISTED).map((r) => ({ root: r.root, path: r.path, since: r.missingSince ?? 0, missingAt: r.missingAt ?? 0 })),
@@ -151,7 +143,7 @@ export async function removeMissingAction(host: Host, options: { stashdb?: Stash
   const missing = all.filter((r) => r.state === "missing");
   if (missing.length === 0) return { toast: { text: "No file is Missing.", kind: "info" } };
   await removeMissing(host, missing, all, { sources: await installSources(host, { stashdb: options.stashdb }) });
-  const summary = await noteMissing(host, await store.all());
+  const summary = missingSummary(await store.all());
   await writeScanState(host, { ...(await readScanState(host)), missing: summary });
   return { toast: { text: `Removed ${missing.length} Missing ${missing.length === 1 ? "file" : "files"}.`, kind: "info" }, refresh: true };
 }

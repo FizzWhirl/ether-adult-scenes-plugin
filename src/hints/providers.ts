@@ -15,7 +15,7 @@
 //
 // Research: docs/research/tpb-addon.md, porn-tube-addon.md, adult-stremio-addon.md.
 
-import { readSettings } from "../catalogue/scope.ts";
+import { readSettings } from "../catalogue/settings.ts";
 import type { Host } from "../host.ts";
 
 export type ProviderId = "tpb" | "porntube" | "asa";

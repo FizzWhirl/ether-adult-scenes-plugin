@@ -36,7 +36,7 @@
 // NZB itself.
 
 import { plural } from "../actions.ts";
-import { readSettings } from "../catalogue/scope.ts";
+import { readSettings } from "../catalogue/settings.ts";
 import { countsSentence, endJobRun } from "../job-reply.ts";
 import { asJobHost } from "../job-host.ts";
 import type { Host } from "../host.ts";

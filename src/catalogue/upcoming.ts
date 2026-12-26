@@ -11,9 +11,8 @@
 //   Scene edited meanwhile) replaces the kept one, and a Scene StashDB deletes leaves the list.
 // - The kept list is stored when the step is done, after Ether has taken its Scenes (`store`): a
 //   step Ether refuses or one stopped partway is done again from its page, and finds the due Scenes
-//   still kept. One Ether did not take (refused as an item, or too slow to write even alone), or
-//   one the import limit left no room for, stays kept, and the next run of the job hands it over
-//   again: not a later step of the same run, where one Ether cannot write would cost every page of
+//   still kept. One Ether did not take (refused as an item, or too slow to write even
+//   alone) stays kept, and the next run of the job hands it over again: not a later step of the same run, where one Ether cannot write would cost every page of
 //   a walk the time of its failure (30 s for one too slow).
 // - A Scene with a Local file is never kept back: the Owner has it.
 // - The setting "List Scenes before their release date" (`showUpcoming`) turns this off, and the
@@ -24,7 +23,7 @@ import type { Host, KvService } from "../host.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
 import { readJSON } from "../storage.ts";
-import { readSettings } from "./scope.ts";
+import { readSettings } from "./settings.ts";
 
 export const UPCOMING_KEY = "catalogue/upcoming";
 export const SHOW_UPCOMING_SETTING = "showUpcoming";
@@ -71,8 +70,7 @@ export interface UpcomingSplit {
    * Stores the kept list as the step leaves it, once Ether holds the step's Scenes and not before:
    * a step Ether refuses, or one stopped partway, is done again from its page, and a kept Scene
    * whose date has come is in no page, only here. `unwritten` names the Scenes of `write` Ether
-   * does not hold after the step (refused as an item, too slow to write, or left no room by the
-   * import limit): those that were kept stay kept, and are the answer, for the run to leave them
+   * does not hold after the step (refused as an item, or too slow to write): those that were kept stay kept, and are the answer, for the run to leave them
    * to the next one (`UpcomingRule.leftKept`). Stores only a list that changed.
    */
   store(unwritten: string[]): Promise<string[]>;

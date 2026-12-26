@@ -49,9 +49,6 @@ const V1_SETTINGS: Record<string, Record<string, unknown>> = {
   genderTransMale: { kind: "select", default: "allowed", options: ALLOWED },
   genderIntersex: { kind: "select", default: "allowed", options: ALLOWED },
   genderNonBinary: { kind: "select", default: "allowed", options: ALLOWED },
-  // Its 0 read as no year chosen, so its default moved (#163). No lowest year here: Ether checks it on
-  // every save, hidden or not, and would refuse each one of an install that stored the 0.
-  importFromYear: { kind: "number", default: 2020, max: 2100 },
   showUpcoming: { kind: "bool", default: false },
   excludeTags: { kind: "multiSelect", default: [] },
   excludeStudios: { kind: "multiSelect", default: [] },
@@ -76,7 +73,6 @@ const V1_SETTINGS: Record<string, Record<string, unknown>> = {
   localEditViewer: { kind: "viewer" },
 };
 const ADDED_SINCE_V1: Record<string, Record<string, unknown>> = {
-  stashdbScope: { kind: "select", default: null, options: ["whole", "fromYear", "recent"] },
   recentDays: { kind: "number", default: 30, min: 0, max: 365 },
   theporndbRecentDays: { kind: "number", default: 30, min: 0, max: 365 },
   keepUntouchedDays: { kind: "number", default: 30, min: 1, max: 365 },
@@ -90,7 +86,7 @@ const ADDED_SINCE_V1: Record<string, Record<string, unknown>> = {
 };
 
 describe("the settings' keys", () => {
-  it("keep every key, kind, default, option value and bound of v1.0.0 and of those added since", () => {
+  it("keep every kind, default, option value and bound of the keys v1.0.0 had and of those added since", () => {
     const declared = Object.fromEntries(
       fields.map((f) => {
         const { kind, options, min, max } = f as Field & { min?: number; max?: number };
@@ -131,19 +127,12 @@ describe("the settings an Owner sees", () => {
     assert.deepEqual(labels("StashDB"), [
       // Shown only while no key is saved (#136): a tab cannot be hidden.
       "StashDB is not connected",
-      // StashDB's Scope first, with no default (docs/stashdb-scopes; declared null, #90), its year, and its Recent days.
-      "StashDB's Scope",
-      "Released from (year)",
       "StashDB's days to import",
       // Where the import is started (#145): settings have no button of their own.
       "Start StashDB's import",
       // Shown only on StashDB's card on Ether's Integrations page: Ether prunes it from the drawer.
       "StashDB API key",
     ]);
-    assert.deepEqual(
-      field("stashdbScope").options!.find((o) => o.value === "recent"),
-      { value: "recent", label: "Last N days" },
-    );
     assert.deepEqual(labels("What to import"), [
       "Women",
       "Men",
@@ -213,15 +202,9 @@ describe("the settings an Owner sees", () => {
     for (const key of ["statusDescription", "diagnosticsDescription", "localDescription"]) assert.ok(en[key]!.length <= 36, `${key}: ${en[key]}`);
   });
 
-  // Its select has room for about 142 px at 1,200 px wide; "Last N days (set below)" took 152 and was cut (#196).
-  it("name StashDB's Scopes in what the picker shows whole", () => {
-    for (const o of field("stashdbScope").options!) assert.ok(o.label.length <= 20, o.label);
-  });
-
-  // They show before the first build and after it alike.
-  it("say how StashDB's import starts in words true before and after the first build", () => {
-    assert.equal(group("StashDB").description, "Which StashDB Scenes are imported ahead: those in the Scope you choose, none while it is not chosen.");
-    assert.equal(field("stashdbStartImport").description, "The first import starts when you press Build the Catalogue in the plugin's setup, on its Overview tab.");
+  // It shows before the first import and after it alike.
+  it("say how StashDB's import starts in words true before it and after", () => {
+    assert.equal(field("stashdbStartImport").description, "The import starts when you press Start importing in the plugin's setup, on its Overview tab.");
   });
 
   it("offer one Performers screens list, automatic when left empty, in place of six switches", () => {
@@ -245,18 +228,13 @@ describe("the settings an Owner sees", () => {
     for (const key of ["tpbHints", "porntubeHints", "asaHints"]) assert.deepEqual([field(key).kind, field(key).default], ["bool", true]);
   });
 
-  it("say what each Scope imports, and warn before saving that a smaller one removes untouched Scenes (#68)", () => {
-    assert.match(field("stashdbScope").description!, /A smaller Scope later removes untouched Scenes\./);
-    assert.equal(field("importFromYear").description, "StashDB Scenes from this year on are imported ahead; older ones are looked up when a Viewer reaches them.");
-    assert.match(field("importFromYear").description!, /StashDB/);
-    assert.doesNotMatch(field("importFromYear").description!, /ThePornDB/);
+  it("say what each source's days to import brings in", () => {
     assert.equal(field("recentDays").description, "StashDB imports Scenes from that many recent days, then each new day. 0: none.");
     assert.match(field("recentDays").description!, /StashDB/);
     assert.doesNotMatch(field("recentDays").description!, /ThePornDB/);
     assert.equal(field("theporndbRecentDays").description, "ThePornDB imports Scenes from that many recent days, then each new day. 0: none.");
     assert.match(field("theporndbRecentDays").description!, /ThePornDB/);
     assert.doesNotMatch(field("theporndbRecentDays").description!, /StashDB/);
-    assert.match(field("keepUntouchedDays").description!, /either source/);
   });
 
   it("say on each source's tab, while its key is not saved, where the key goes, and name no source on the settings both use", () => {
@@ -323,7 +301,7 @@ describe("the settings' and set-up's texts", () => {
       { keySaved: false, thePornDBKeySaved: false, record: { v: 1 } },
       { keySaved: true, thePornDBKeySaved: true, record: { v: 1, key: "rejected", thePornDB: "rejected" } },
       { keySaved: true, record: { v: 1 } },
-      { keySaved: true, record: { v: 1, buildStarted: 1 }, building: "12,345 of 1,100,000 Scenes" },
+      { keySaved: true, record: { v: 1, buildStarted: 1 }, importing: "1,234 of 6,000 Scenes" },
       { keySaved: false, thePornDBKeySaved: true, record: { v: 1 } },
       { keySaved: false, thePornDBKeySaved: true, record: { v: 1, newScenesAsked: 1 }, newScenes: "3 of 30 days, 1,234 Scenes kept" },
     ];
@@ -346,8 +324,6 @@ describe("the settings' and set-up's texts", () => {
   });
 
   it("keep each warning, in one short sentence", () => {
-    assert.match(field("stashdbScope").description!, /smaller Scope later removes untouched Scenes/);
-    assert.match(field("stashdbScope").description!, /PostgreSQL/);
     assert.match(field("keepUntouchedDays").description!, /Ether's own apps/);
   });
 });

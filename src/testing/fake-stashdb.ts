@@ -2,8 +2,8 @@
 // server-side page cap, an Ether over-size refusal, and filters. Shared by the tests.
 
 import {
-  createStashDB, StashDBError, type DirectoryQuery, type EditPage, type FingerprintQuery, type EditStream, type RowScene, type SceneFilter, type SceneScope, type StashDB, type StashPerformer,
-  type StashScene, type StudioDay, type StudioLike, type StashStudio, type StashTag, type WordStudio,
+  createStashDB, StashDBError, type DirectoryQuery, type EditPage, type FingerprintQuery, type EditStream, type RowScene, type SceneFilter, type SceneDays, type StashDB, type StashPerformer,
+  type StashScene, type StudioDay, type StudioLike, type StashStudio, type StashTag,
 } from "../stashdb/client.ts";
 import type { HostFetchRequest, HostFetchResponse, HttpService } from "../host.ts";
 import { isoMs } from "../stashdb/sync.ts";
@@ -58,8 +58,8 @@ export class FakeStashDB implements StashDB {
   async check() {
     return { version: "fake", roles: ["READ"] };
   }
-  /** Every import scope a walk asked StashDB for. */
-  scopesAsked: SceneScope[] = [];
+  /** The days each walk of days asked for. */
+  daysAsked: (SceneDays | undefined)[] = [];
   /** Every page a walk asked by release date (`scenesByDate`), as `[page, perPage]`. */
   askedByDate: [number, number][] = [];
   /**
@@ -67,12 +67,12 @@ export class FakeStashDB implements StashDB {
    * StashDB breaks a tie by id; the fake keeps its own order (`sorted`) for one, so a test's
    * undated Scenes come as they did by `updated`.
    */
-  async scenesByDate(page: number, perPage: number, scope?: SceneScope, filter?: SceneFilter) {
+  async scenesByDate(page: number, perPage: number, days?: SceneDays, filter?: SceneFilter) {
     this.askedByDate.push([page, perPage]);
-    if (scope) this.scopesAsked.push(scope);
+    this.daysAsked.push(days);
     const date = (s: StashScene) => s.release_date ?? "\uffff";
     const byDate = this.sorted().sort((a, b) => (date(a) === date(b) ? 0 : date(a) < date(b) ? 1 : -1));
-    const all = byDate.filter((s) => this.inScope(s, filter, scope));
+    const all = byDate.filter((s) => this.matches(s, filter, days));
     const scenes = this.slice(all, page, perPage);
     this.afterPage?.(page);
     return { count: all.length, scenes };
@@ -82,20 +82,17 @@ export class FakeStashDB implements StashDB {
     const { count, scenes } = await this.scenesByDate(page, perPage);
     return { count, scenes: scenes.map(rowOfScene) };
   }
-  async scenesByUpdated(page: number, perPage: number, filter?: SceneFilter, scope?: SceneScope) {
-    if (scope) this.scopesAsked.push(scope);
-    const all = this.sorted().filter((s) => this.inScope(s, filter, scope));
+  async scenesByUpdated(page: number, perPage: number, filter?: SceneFilter) {
+    const all = this.sorted().filter((s) => this.matches(s, filter));
     const scenes = this.slice(all, page, perPage);
     this.afterPage?.(page);
     return { count: all.length, scenes };
   }
-  /** What `queryScenes` returns for a filter and the import scope. */
-  private inScope(s: StashScene, filter?: SceneFilter, scope?: SceneScope): boolean {
+  /** Whether `queryScenes` returns it for a filter and the days asked. */
+  private matches(s: StashScene, filter?: SceneFilter, days?: SceneDays): boolean {
     // StashDB's `queryScenes` never returns a deleted Scene (its `findScene` does).
     if (s.deleted) return false;
-    if (scope?.from && !((s.release_date ?? "") > scope.from)) return false;
-    if (scope?.noTags?.length && filter?.by !== "tags" && s.tags.some((t) => scope.noTags!.includes(t.id))) return false;
-    if (scope?.noStudios?.length && s.studio && scope.noStudios.includes(s.studio.id)) return false;
+    if (days?.from && !((s.release_date ?? "") > days.from)) return false;
     if (!filter) return true;
     if (filter.by === "parentStudio") return s.studio?.id === filter.id || s.studio?.parent?.id === filter.id;
     if (filter.by === "tags") return s.tags.some((t) => filter.ids.includes(t.id));
@@ -461,8 +458,8 @@ export function fakeWith(n: number): FakeStashDB {
  * console's editor makes: `queryPerformers`, `queryStudios`, `queryTags`, `findStudio` /
  * `findTag` by name, and `findPerformer`, `findStudio`, `findTag` and `findScene` by id; Scenes by
  * fingerprints; the name
- * lookups (`names`, `scenesOn`); and the catalogue's walk of every Scene without an import scope
- * (no trending Scenes, no edits).
+ * lookups (`names`, `scenesOn`); and the walks of every Scene or of days
+ * (no edits).
  */
 export function stashdbFetch(db: FakeStashDB): HttpService["fetch"] {
   return async (request: HostFetchRequest): Promise<HostFetchResponse> => {
@@ -550,16 +547,15 @@ export function stashdbFetch(db: FakeStashDB): HttpService["fetch"] {
       const filter = variables.input.parentStudio ? { by: "parentStudio" as const, id: String(variables.input.parentStudio) } : { by, ids: variables.input[by].value as string[] };
       data = { queryScenes: await db.scenesByDate(variables.input.page, variables.input.per_page, undefined, filter) };
     } else if (query.includes("queryScenes") && variables.input?.sort === "TRENDING") {
-      // The ids alone or the whole Scenes, as the query asks; a fake without trending Scenes has none.
-      const trending = (db as StashDB).trendingScenes?.bind(db);
-      const scenes = trending ? await trending(variables.input.per_page) : [];
-      data = { queryScenes: { count: scenes.length, scenes: query.includes("TrendingScenes") ? scenes.map((x) => ({ id: x.id })) : scenes } };
+      // A fake without trending Scenes has none.
+      const scenes = (await (db as StashDB).trending?.(variables.input.per_page)) ?? [];
+      data = { queryScenes: { count: scenes.length, scenes } };
     }
-    else if (query.includes("queryScenes") && variables.input?.sort === "DATE" && !variables.input.performers && !variables.input.parentStudio && !variables.input.tags && !variables.input.studios && !variables.input.date) {
-      // The catalogue's walk of every Scene, newest released first, without an import scope.
-      data = { queryScenes: await db.scenesByDate(variables.input.page, variables.input.per_page) };
+    else if (query.includes("queryScenes") && variables.input?.sort === "DATE" && !variables.input.performers && !variables.input.parentStudio && !variables.input.tags && !variables.input.studios) {
+      // The walk of every Scene, or of days, newest released first.
+      data = { queryScenes: await db.scenesByDate(variables.input.page, variables.input.per_page, variables.input.date && { from: variables.input.date.value }) };
     } else if (query.includes("queryScenes") && variables.input?.sort === "UPDATED_AT" && !variables.input.performers && !variables.input.tags && !variables.input.parentStudio && !variables.input.studios && !variables.input.date) {
-      // The catalogue's walk of every Scene, or of those changed, without an import scope.
+      // The walk of every Scene, or of those changed.
       data = { queryScenes: await db.scenesByUpdated(variables.input.page, variables.input.per_page) };
     } else if (query.includes("queryScenes") && variables.input?.sort === "CREATED_AT" && (variables.input.parentStudio || variables.input.performers)) {
       // A Studio's (its child Studios' too) or Performers' Scenes, oldest created first.

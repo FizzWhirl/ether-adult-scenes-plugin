@@ -9,7 +9,7 @@ import { describe, it } from "node:test";
 import type { HostFetchRequest } from "../src/host.ts";
 import { handle } from "../src/plugin.ts";
 import { THEPORNDB_KEY_SECRET, THEPORNDB_TEST_ROUTE } from "../src/theporndb/key.ts";
-import { FakeThePornDB } from "../src/testing/fake-theporndb.ts";
+import { FakeThePornDB, isThePornDB } from "../src/testing/fake-theporndb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 
 const root = new URL("../", import.meta.url);
@@ -24,7 +24,7 @@ function install(token: string | null = FakeThePornDB.TOKEN, stashdbKey = true) 
   if (stashdbKey) h.secrets.set("stashdbApiKey", "key");
   (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false }) };
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => {
-    if (request.url.startsWith("https://api.theporndb.net/")) return tpdb.fetch(request);
+    if (isThePornDB(request.url)) return tpdb.fetch(request);
     return { status: 200, headers: {}, body: JSON.stringify({ data: { version: { version: "v0.10.3" }, me: { name: "x", roles: ["READ"] } } }) };
   });
   return { h, tpdb };
@@ -77,7 +77,7 @@ describe("Test connection on ThePornDB's card", () => {
     await post(h, THEPORNDB_TEST_ROUTE);
     const answer = await post(h, THEPORNDB_TEST_ROUTE);
     assert.equal(answer.ok, false);
-    assert.match(answer.message, /^ThePornDB refused too many requests\. The token was not checked; try again in 1 min\.$/);
+    assert.match(answer.message, /^ThePornDB refused too many requests\. The token was not checked; try again in 1 minute\.$/);
     assert.equal(tpdb.received.length, 1);
   });
 });

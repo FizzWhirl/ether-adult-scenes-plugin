@@ -54,7 +54,7 @@ export async function redirected(kv: KvService, id: string): Promise<string> {
 
 /**
  * The redirects the other way: the ThePornDB Scenes Merged into a StashDB Scene (ids lower-cased),
- * which the removal task reads to judge the StashDB Scene (`scope/touched.ts`). Every redirect is
+ * which the removal task reads to judge the StashDB Scene (`rolling-window/touched.ts`). Every redirect is
  * read, once, when the first Scene is asked about: one listing where nothing was ever Merged, at most
  * 256 keys where something was. A redirect that cannot be read throws, each time it is asked:
  * answered as none, it would have a Touched Scene removed. A damaged key's are taken from the twins

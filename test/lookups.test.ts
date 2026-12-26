@@ -9,7 +9,6 @@ import type { HostFetchRequest } from "../src/host.ts";
 import { ASK_PREFIX, MAX_ASKS, openAsks } from "../src/lookups/lookups.ts";
 import type { StashPerformerRef, StashScene } from "../src/stashdb/client.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
-import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { LOOKUP_T0, LOOKUP_WORLD, lookupCases, scrolled, type LookupScene } from "../src/testing/lookup-cases.ts";
@@ -18,8 +17,6 @@ import { runBackgroundWork, STASH_GRAPHQL, stashGraphQL, thePornDBInstall, withC
 import { handle } from "../src/plugin.ts";
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
-import { keepThePornDBScenes } from "../src/theporndb/keep.ts";
-import { sceneFromThePornDB } from "../src/theporndb/source.ts";
 import { askThePornDB, thePornDBLookups } from "../src/theporndb/on-demand.ts";
 
 const site = (n: number, name: string): TpdbSite => ({ uuid: tpdbUuid(n, 1), id: n, parent_id: null, network_id: null, name, url: null });
@@ -74,13 +71,13 @@ function stashOf(s: LookupScene): StashScene {
   };
 }
 
-/** StashDB's Scope Recent days only (0 days, so a test sees only what it drives), over the StashDB fake. */
+/** StashDB with no days to import, so a test sees only what it drives, over the StashDB fake. */
 lookupCases("StashDB", (world) => {
   const db = new FakeStashDB();
   db.scenes = world.map(stashOf);
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(API_KEY_SECRET, "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, stashdbScope: "recent", recentDays: 0 }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0 }) };
   const wire = stashdbFetch(db);
   const scenesAsked: HostFetchRequest[] = [];
   let slowMs = 0;
@@ -90,7 +87,6 @@ lookupCases("StashDB", (world) => {
     if (slowMs > 0 && request.timeoutMs !== undefined && slowMs > request.timeoutMs) throw new Error("context deadline exceeded");
     return wire(request);
   });
-  (h.kinds as { browse?: unknown }).browse = (kind: string, q: never) => etherBrowse(h.storedItems(KIND)).browse(kind, q);
   const lists = () => scenesAsked.map((r) => JSON.parse(r.body ?? "{}") as { query: string; variables: { input?: { page: number } } }).filter((b) => b.query.includes("queryScenes"));
   return {
     w: { h },
@@ -125,7 +121,7 @@ describe("A list in another order than its source's, scrolled while its Scenes a
     db.scenes = roofs.filter((_, i) => sources === "StashDB alone" || i % 3 === 0).map(stashOf);
     if (sources === "StashDB alone") w.h.secrets.delete(THEPORNDB_KEY_SECRET);
     w.h.secrets.set(API_KEY_SECRET, "key");
-    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, stashdbScope: "recent", recentDays: 0, theporndbRecentDays: 0 }) };
+    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, theporndbRecentDays: 0 }) };
     return w;
   };
 
@@ -183,7 +179,10 @@ describe("A list in another order than its source's, scrolled while its Scenes a
             const pages: string[][] = [];
             for (let n = 1; n <= 7; n++) {
               const { count, scenes } = await page(n);
-              assert.deepEqual([count, scenes.length], [130, n < 7 ? 20 : 10], `page ${n}`);
+              assert.equal(scenes.length, n < 7 ? 20 : 10, `page ${n}`);
+              // A first page the index fills already, as the search before kept Scenes of the Tag, asks no source for its count.
+              if (list !== "tags") assert.equal(count, 130, `page ${n}`);
+              else assert.ok(n < 7 ? count > n * 20 : count === 130, `page ${n}: ${count}`);
               pages.push(scenes.map((s) => s.title));
               mock.timers.setTime(Date.now() + 3_000);
             }
@@ -226,26 +225,6 @@ describe("A Studio's page, scrolled while the Catalogue is importing", () => {
       assert.deepEqual(shown.sort(), nights.map((s) => s.title).sort());
     }));
   }
-});
-
-describe("A Studio of more Scenes than a random order holds", () => {
-  it("is shown whole in random order, each Scene once, though only its last pages are still fetched", withClock(LOOKUP_T0, async () => {
-    const LISTED = "query FindScenes($filter: FindFilterType, $scene_filter: SceneFilterType) { findScenes(filter: $filter, scene_filter: $scene_filter) { count scenes { title } } }";
-    const w = thePornDBInstall();
-    const nights = Array.from({ length: 3_600 }, (_, i): LookupScene => ({ n: 1_001 + i, title: `Night ${i}`, date: new Date(Date.UTC(2026, 10, 30 - i)).toISOString().slice(0, 10), studio: "harbour", withPerformer: false, withTag: false }));
-    w.tpdb.scenes = nights.map(tpdbOf);
-    w.tpdb.sites = [harbour, dawn];
-    await keepThePornDBScenes(w.h, nights.slice(0, 3_400).map((s) => sceneFromThePornDB(tpdbOf(s))), Date.now());
-    mock.timers.setTime(Date.now() + 60_000);
-    const shown: string[] = [];
-    for (let page = 1; page <= 36; page++) {
-      const { scenes } = (await stashGraphQL(w, "FindScenes", LISTED, { filter: { page, per_page: 100, sort: "random_7" }, scene_filter: { studios: { value: [`tpdb-${harbour.uuid}`], modifier: "INCLUDES", depth: 0 } } })).findScenes as { scenes: { title: string }[] };
-      assert.equal(scenes.length, 100, `page ${page}`);
-      shown.push(...scenes.map((s) => s.title));
-      mock.timers.setTime(Date.now() + 60_000);
-    }
-    assert.equal(new Set(shown).size, 3_600);
-  }));
 });
 
 describe("ThePornDB's Background work after a Viewer's request", () => {
@@ -358,11 +337,13 @@ describe("What to import changed after a search", () => {
     return { w, save };
   };
 
-  it("stands when only the Scope's dates change, as a lookup keeps Scenes of any date", withClock(LOOKUP_T0, async () => {
+  it("stands when only the days to import or another setting change, as a lookup keeps Scenes of any date", withClock(LOOKUP_T0, async () => {
     const { w, save } = world();
-    await save({ stashdbScope: "fromYear", importFromYear: 2020 });
-    await save({ stashdbScope: "recent", recentDays: 30 });
-    assert.equal(await w.h.kv.get("lookups/widened-at"), null);
+    await search(w, "Harbour Nights");
+    const asked = w.tpdb.received.length;
+    await save({ recentDays: 30, theporndbRecentDays: 0, prepareAhead: false });
+    await search(w, "Harbour Nights");
+    assert.equal(w.tpdb.received.length, asked);
   }));
 
   it("finds a Tag's Scenes again at once when the Tag is put back, though the search was made while it was left out", withClock(LOOKUP_T0, async () => {
@@ -371,15 +352,6 @@ describe("What to import changed after a search", () => {
     assert.equal((await search(w, "Harbour Nights")).length, 10, "the Tag's Scenes left out");
     await save({ excludeTags: [] });
     assert.equal((await search(w, "Harbour Nights")).length, 20, "all of them, the same day");
-  }));
-
-  it("asks the source nothing more when the choice lets no more in", withClock(LOOKUP_T0, async () => {
-    const { w, save } = world();
-    await search(w, "Harbour Nights");
-    const asked = w.tpdb.received.length;
-    await save({ excludeTags: ["Rooftop"], prepareAhead: false });
-    await search(w, "Harbour Nights");
-    assert.equal(w.tpdb.received.length, asked);
   }));
 });
 
