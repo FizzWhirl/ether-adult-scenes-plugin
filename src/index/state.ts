@@ -6,7 +6,7 @@ import type { Host } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { keptAnswers } from "./kept.ts";
 import { changesOf } from "./part-merge.ts";
-import type { HeadRef, TwinSide } from "./part-write.ts";
+import type { HeadRef, TwinSide } from "./part-format.ts";
 import { inKeyOrder, Part } from "./part.ts";
 import { ALL, both, countBits, isList, NONE, setBits, union, wordsFor, type Counted, type Rows } from "./rows.ts";
 import { tagWords, type TagWords } from "./tag-words.ts";
@@ -270,7 +270,7 @@ export class IndexState {
     let found = this.found.get(asked);
     if (!found) this.found.set(asked, (found = this.tags().found(sought)));
     const tags = found.flatMap(([word, terms]) => (full.has(word) ? [] : terms));
-    const anywhere = union([inTitle, elsewhere, ...(tags.length > 0 ? part.terms(tags).values() : [])], part.n);
+    const anywhere = union([inTitle, elsewhere, ...(tags.length > 0 ? part.terms.rowsOf(tags).values() : [])], part.n);
     const own = (rows: Rows): Counted => ({ rows: rows !== ALL && rows.byteLength < rows.buffer.byteLength ? rows.slice() : rows, count: 0 });
     memory.set(`${key}/title`, own(inTitle));
     memory.set(key, own(anywhere));
@@ -278,7 +278,7 @@ export class IndexState {
   }
 
   /** The rows of a part with a term, later marks taken in; those gone are still among them. `own`: what the part itself says, when it is read already. */
-  term(i: number, term: Term, own: Rows = this.parts[i]!.term(term)): Rows {
+  term(i: number, term: Term, own: Rows = this.parts[i]!.terms.rows(term)): Rows {
     const part = this.parts[i]!;
     const marked = this.marked(i);
     if (!marked || !(part.mayBeMarked(term) || marked.byTerm.has(term))) return own;
@@ -299,7 +299,7 @@ export class IndexState {
   }
   /** Whether any row of a part may have a term. */
   hasTerm(i: number, term: Term): boolean {
-    return this.parts[i]!.termCount(term) > 0 || (this.marked(i)?.byTerm.has(term) ?? false);
+    return this.parts[i]!.terms.count(term) > 0 || (this.marked(i)?.byTerm.has(term) ?? false);
   }
   /** The marks a row has now. */
   marksOf(i: number, row: number): Term[] {

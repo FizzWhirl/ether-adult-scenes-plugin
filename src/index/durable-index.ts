@@ -1,5 +1,5 @@
 // The Scene index in durable blobs (docs/scene-index/spec.md, "The index"). Scenes are in parts of up
-// to 65,536 rows of one source (`part-write.ts`), none ever changed: what is put becomes a small part
+// to 65,536 rows of one source (`part-format.ts`), none ever changed: what is put becomes a small part
 // of its own, which also says which rows of older parts are gone or marked anew. `upkeep` makes one
 // larger part of several small ones, and writes a part again once much of it is gone.
 //
@@ -13,7 +13,8 @@ import { pageOf } from "./order.ts";
 import { contentOf, draftOf, markTerms, twinSide, type Draft } from "./part-build.ts";
 import { beginAgain, deleteBlobs, deleteOldLists, inTurn, MaybeSwitched, readList, stateAt, switchTo, whileUpkeep, type PartsChange, type Read, type Turn } from "./part-list.ts";
 import { changesOf, mergedContent, withoutKnown, type MergeInput } from "./part-merge.ts";
-import { countChanges, noChanges, PART_ROWS, writeBody, writePart, type RowChanges, type MarkedRow, type PartBody } from "./part-write.ts";
+import { writeBody, writePart, type PartBody } from "./part-write.ts";
+import { countChanges, noChanges, PART_ROWS, type RowChanges, type MarkedRow } from "./part-format.ts";
 import { INDEX_SOURCES, type IndexSource, type IndexStatus, type IndexView, type KnownScene, type SceneIndex } from "./scene-index.ts";
 import { putValues } from "./put-values.ts";
 import { readPart, type IndexState, type PartEntry } from "./state.ts";
