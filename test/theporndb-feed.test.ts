@@ -19,7 +19,7 @@ import { dayOf, lookedUpOn } from "../src/rolling-window/seen.ts";
 import { statusPage } from "../src/status/page.ts";
 import { FakeThePornDB, tpdbScene, tpdbUuid, isThePornDB } from "../src/testing/fake-theporndb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
-import { workIdle } from "../src/testing/work.ts";
+import { thePornDBIndexFilled, workIdle } from "../src/testing/work.ts";
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { WORK_JOB } from "../src/work/job.ts";
@@ -141,7 +141,8 @@ describe("the feed on a ThePornDB-only install", () => {
 
   it("keeps no creator site's Scene on Off; a Studio inside a network is kept", withClock(async () => {
     const w = install({ creatorSites: "false" });
-    // Two Studios named `ManyVids: <creator>` make ManyVids a platform, so its plainly named page is a creator's too.
+    // ManyVids is a platform, so its plainly named page is a creator's too.
+    await thePornDBIndexFilled(w.h, { platforms: [manyvids] });
     w.indexed.push(...creator2Scenes.map((s, k) => release("Manyvids", s, k + 30)), ...creatorScenes.map((s, k) => release("Manyvids", s, k + 1)), ...plainScenes.map((s, k) => release("SisisKinkyClips", s, k + 10)), ...bbc.map((s, k) => release("OnlyBBC", s, k + 20)));
     await backgroundWork(w);
     assert.deepEqual(w.kept(), ["Behind The Booty", "Late Checkout", "Pool Party"], "Only BBC's, and no creator site's");

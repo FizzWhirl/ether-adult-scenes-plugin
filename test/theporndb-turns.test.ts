@@ -6,10 +6,10 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
-import { FakeThePornDB, tpdbScene } from "../src/testing/fake-theporndb.ts";
+import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { httpOf } from "../src/testing/memory-host.ts";
 import { runBackgroundWork, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
-import { untilNextTurn } from "../src/theporndb/client.ts";
+import { untilNextTurn, type TpdbSite } from "../src/theporndb/client.ts";
 import { thePornDBFor } from "../src/theporndb/key.ts";
 import { refused } from "../src/theporndb/refusals.ts";
 import { FIRST, QUEUE, UPKEEP, type Level } from "../src/work/chooser.ts";
@@ -22,8 +22,8 @@ const MIN = 60_000;
 const REQUEST_MS = 700;
 
 /** An install whose requests to ThePornDB take `REQUEST_MS` of the clock. */
-function slowInstall() {
-  const w = thePornDBInstall();
+function slowInstall(options: Parameters<typeof thePornDBInstall>[1] = {}) {
+  const w = thePornDBInstall(undefined, options);
   (w.h as unknown as { http: unknown }).http = httpOf((request) => {
     mock.timers.setTime(Date.now() + REQUEST_MS);
     return w.tpdb.fetch(request);
@@ -76,9 +76,11 @@ const shares = (answered: Map<string, number>) => JSON.stringify(Object.fromEntr
 
 describe("a walk alone with ThePornDB's pace", () => {
   it("asks at every turn it is allowed, 20 a minute and never more, however long its requests take", withClock(T0, async () => {
-    const w = slowInstall();
+    const w = slowInstall({ newIndex: true });
     (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, theporndbRecentDays: 2 }) };
-    w.tpdb.scenes = [1, 2].flatMap((back) => Array.from({ length: 1000 }, (_, i) => tpdbScene(back * 10_000 + i, new Date(T0 - back * 86_400_000).toISOString().slice(0, 10))));
+    const on: TpdbSite = { uuid: tpdbUuid(1, 1), id: 1, name: "Harbour Studio", url: null, parent_id: null, network_id: null };
+    w.tpdb.sites = [on];
+    w.tpdb.scenes = [1, 2].flatMap((back) => Array.from({ length: 1000 }, (_, i) => tpdbScene(back * 10_000 + i, new Date(T0 - back * 86_400_000).toISOString().slice(0, 10)))).map((s) => ({ ...s, site: on }));
     await runBackgroundWork(w);
     const at = w.tpdb.receivedAt;
     assert.ok(at.length >= 80, `every page read: ${at.length}`);

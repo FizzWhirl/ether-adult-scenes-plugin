@@ -15,7 +15,8 @@
 // - **Kept in storage**, a key a task (`theporndb/left-out/<task>`), so a restart loses no count.
 //   What a left-out Scene may have been is the task's to mind: the Merge takes none for "no twin".
 
-import type { Host, KvService } from "../host.ts";
+import { standInTitle } from "../catalogue/item.ts";
+import type { Host, KindItemInput, KvService } from "../host.ts";
 import { thePornDbId } from "../catalogue/scene-id.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
 import type { TaskStep } from "../work/task.ts";
@@ -84,8 +85,14 @@ export async function noLongerLeftOut(kv: KvService, task: LeavesOut, which: str
 export async function goneFromCatalogue(kv: KvService, ids: string[]): Promise<void> {
   const gone = new Set(ids.map((id) => id.toLowerCase()));
   await noLongerLeftOut(kv, "merge", (id) => gone.has(id.toLowerCase()));
-  // The sync's are a stream and a UUID.
-  await noLongerLeftOut(kv, "sync", (id) => gone.has(thePornDbId(id.slice(id.indexOf("/") + 1))));
+  // The sync's are a stream and a UUID, the changed Scenes' too.
+  for (const task of ["sync", "index"] as const) await noLongerLeftOut(kv, task, (id) => gone.has(thePornDbId(id.slice(id.indexOf("/") + 1))));
+}
+
+/** A held Scene's title (none when the item's is a stand-in) and day: what the Merge knows of one ThePornDB fails on (`merge.ts`, `mayBeTwin`). */
+export function titleAndDay(item: KindItemInput): { title?: string; day?: string } {
+  const { date, code } = (item.hints ?? {}) as { date?: string; code?: string };
+  return { ...(item.title && !standInTitle(item.title, code) ? { title: item.title } : {}), ...(date ? { day: date } : {}) };
 }
 
 /** A left-out one is tried further from here (`again`), its day of rest left as it is. */

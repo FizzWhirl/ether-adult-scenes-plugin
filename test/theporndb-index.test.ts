@@ -15,14 +15,14 @@ import type { StashScene } from "../src/stashdb/client.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { TpdbPerformer, TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 import { readList, siteRow, sortSites, type Above } from "../src/theporndb/index-sites.ts";
-import { readThePornDBIndex, THEPORNDB_INDEX_KEY, thePornDBWalked, type ThePornDBIndex } from "../src/theporndb/index-state.ts";
+import { changeThePornDBIndex, readThePornDBIndex, THEPORNDB_INDEX_KEY, thePornDBWalked, type ThePornDBIndex } from "../src/theporndb/index-state.ts";
 import { thePornDBIndexStep, thePornDBIndexTask } from "../src/theporndb/index-task.ts";
 import { sceneFromThePornDB } from "../src/theporndb/source.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 import { thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
-import { QUEUE, UPKEEP } from "../src/work/chooser.ts";
+import { FIRST, QUEUE } from "../src/work/chooser.ts";
 import type { TaskStep } from "../src/work/task.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 
@@ -252,19 +252,22 @@ describe("ThePornDB's walk into the Scene index", () => {
     assert.equal((await w.listed()).length, kept.length);
   }));
 
-  it("waits for StashDB's walk, and is not wanted without a token or with its card off", withClock(T0, async () => {
-    const w = world([lone], scenesOf(lone, 3));
+  it("reads the list of sites beside StashDB's walk and the Scenes after it, and is not wanted without a token or with its card off", withClock(T0, async () => {
+    const w = world([lone], scenesOf(lone, 30));
     assert.equal(await thePornDBIndexTask.wanted(w.h, T0), QUEUE);
     assert.equal((await w.says())!.value, "ThePornDB: starts soon. Lists and their counts grow as it fills");
     w.h.secrets.set(API_KEY_SECRET, "key");
+    assert.equal(await thePornDBIndexTask.wanted(w.h, T0), QUEUE);
+    while (!(await w.state()).rounds) await w.step();
     assert.equal(await thePornDBIndexTask.wanted(w.h, T0), null);
     assert.match((await w.says())!.value, /ThePornDB: after StashDB's\./);
     // One that stands still is not waited for: a rejected key, no answer, no room.
     await w.h.kv.put(INDEX_STATE_KEY, JSON.stringify({ v: 1, held: "in", waits: "StashDB rejected the API key" }));
     assert.equal(await thePornDBIndexTask.wanted(w.h, T0), QUEUE);
-    assert.equal((await thePornDBIndexStep(w.h, T0)).done, false);
-    await w.h.kv.delete(THEPORNDB_INDEX_KEY);
+    await thePornDBIndexStep(w.h, T0);
+    assert.equal(w.asked().length, 1);
     await w.h.kv.delete(INDEX_STATE_KEY);
+    await changeThePornDBIndex(w.h, (state) => ({ ...state, waits: undefined }));
     (w.h as unknown as { settings: unknown }).settings = { get: () => ({ "integration.stashdb.enabled": false }) };
     assert.equal(await thePornDBIndexTask.wanted(w.h, T0), QUEUE, "its card is off");
     (w.h as unknown as { settings: unknown }).settings = { get: () => ({}) };
@@ -296,7 +299,7 @@ describe("ThePornDB's changes in the Scene index", () => {
     await w.run();
     assert.equal(await thePornDBIndexTask.wanted(w.h, Date.now()), null);
     w.later(DAY);
-    assert.equal(await thePornDBIndexTask.wanted(w.h, Date.now()), UPKEEP);
+    assert.equal(await thePornDBIndexTask.wanted(w.h, Date.now()), FIRST);
     return w;
   }
 
@@ -457,7 +460,7 @@ describe("ThePornDB's changes in the Scene index", () => {
     w.tpdb.scenes.push(...fresh);
     assert.equal(await thePornDBIndexTask.wanted(w.h, Date.now()), QUEUE);
     await thePornDBIndexTask.runNow(w.h, Date.now());
-    assert.equal(await thePornDBIndexTask.wanted(w.h, Date.now()), UPKEEP);
+    assert.equal(await thePornDBIndexTask.wanted(w.h, Date.now()), FIRST);
     await w.run();
     assert.ok((await w.listed()).includes(idOf(fresh[0]!)));
     assert.equal(await thePornDBIndexTask.wanted(w.h, Date.now()), QUEUE, "the walk goes on");

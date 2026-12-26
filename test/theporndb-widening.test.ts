@@ -1,5 +1,5 @@
 // ThePornDB's Recent days on a ThePornDB-only install (#10): a window of the last N days of new
-// releases imports every Scene of those days but creator sites', rolling forward daily without
+// releases imports every Scene of those days and today's but creator sites', rolling forward daily without
 // dropping what it kept. Driven through `handle`, ThePornDB's fake answering over the host's HTTP, the clock mocked.
 
 import assert from "node:assert/strict";
@@ -24,6 +24,8 @@ const meadow = site(12, "Meadow Films");
 const clips = site(20, "ClipHub");
 const creatorA = site(21, "ClipHub: anna", clips);
 const creatorB = site(22, "ClipHub: bella", clips);
+/** Enough pages of creators' for ThePornDB's list of sites to show a platform. */
+const others = Array.from({ length: 8 }, (_, i) => site(23 + i, `ClipHub: creator ${i}`, clips));
 
 let next = 1;
 /** A Scene of `on`, dated `daysAgo` days before T0. */
@@ -39,8 +41,8 @@ function world(settings: Record<string, unknown> = {}) {
   const meadows = Array.from({ length: 10 }, (_, i) => scene(meadow, i));
   const creators = Array.from({ length: 10 }, (_, i) => [scene(creatorA, i), scene(creatorB, i)]).flat();
   tpdb.scenes = [...harbours, ...meadows, ...creators];
-  tpdb.sites = [network, harbour, meadow, clips, creatorA, creatorB];
-  const w = thePornDBInstall(tpdb);
+  tpdb.sites = [network, harbour, meadow, clips, creatorA, creatorB, ...others];
+  const w = thePornDBInstall(tpdb, { newIndex: true });
   let saved: Record<string, unknown> = { hintProviders: false, theporndbRecentDays: 0, ...settings };
   (w.h as unknown as { settings: unknown }).settings = { get: () => saved };
   const set = (more: Record<string, unknown>) => void (saved = { ...saved, ...more });
@@ -63,8 +65,7 @@ describe("A window of new releases", () => {
     const { w, harbours, meadows, creators } = world({ theporndbRecentDays: 3 });
     await runBackgroundWork(w);
     const kept = keptIds(w);
-    // Up to yesterday: the window's days are walked once they are over.
-    const inWindow = (s: TpdbScene) => s.date! >= dayOf(T0 - 3 * DAY) && s.date! <= dayOf(T0 - DAY);
+    const inWindow = (s: TpdbScene) => s.date! >= dayOf(T0 - 3 * DAY) && s.date! <= dayOf(T0);
     const want = [...harbours, ...meadows].filter(inWindow).map(idOf).sort();
     assert.ok(want.length >= 4);
     assert.deepEqual([...kept].sort(), want);
@@ -78,7 +79,8 @@ describe("A window of new releases", () => {
     const before = keptIds(w);
     const asked = w.tpdb.received.length;
 
-    const today = tpdbScene(9000, dayOf(T0), T0);
+    // Added after the days were read.
+    const today = tpdbScene(9000, dayOf(T0), Date.now());
     w.tpdb.scenes.push({ ...today, site: meadow });
     mock.timers.setTime(T0 + DAY);
     await runBackgroundWork(w);
@@ -87,13 +89,13 @@ describe("A window of new releases", () => {
     assert.ok(after.has(`tpdb-${today.id}`), "the new day is imported");
     assert.ok(after.has(idOf(meadows[1]!)));
     const days = w.tpdb.received.slice(asked).map((r) => new URL(r.url).searchParams.get("date")).filter(Boolean);
-    assert.deepEqual([...new Set(days)], [dayOf(T0)], "only the new day is asked");
+    assert.deepEqual(days, [], "no day is read again, nor the new one");
   }));
 
   it("does nothing while both are off", withClock(T0, async () => {
     const { w } = world();
     await runBackgroundWork(w);
     assert.equal(keptIds(w).size, 0);
-    assert.equal(w.tpdb.received.filter((r) => new URL(r.url).pathname.startsWith("/scenes")).length, 0);
+    assert.equal(w.tpdb.received.filter((r) => new URL(r.url).searchParams.has("date")).length, 0);
   }));
 });

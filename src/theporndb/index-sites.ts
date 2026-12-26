@@ -2,7 +2,7 @@
 // (ADR-0010; docs/scene-index/spec.md, "Filling it"). Pure: `index-studios.ts` reads the list of sites and
 // keeps it, 1,000 a key, until every one is known.
 //
-// - **A clip platform** is told by structure alone, as `keep.ts` tells one, but with every site known: a
+// - **A clip platform** is told by structure alone, with every site known: a
 //   parent or network at least `PLATFORM_SITES` sites are named after with a colon, and more than half of all
 //   its sites. So a studio with a few series named after it is none (of 5,500 sites sampled on 2026-12-26, four
 //   parents had 99.9% or more of their sites named so, in the hundreds, and one studio 4 of 8). Every site under
@@ -122,12 +122,13 @@ export function sortSites(rows: readonly string[], own: ReadonlySet<string> = ne
 
 // The directory of sites, kept once the lists are made: ThePornDB's changes give a site's id and name
 // and nothing of what it is under (`index-changes.ts`). In `SITE_KEYS` texts by `siteId`, each
-// ` <siteId>.<what is known> …`: the number of its parent, else of its network; nothing, under nobody; or `CREATORS`.
+// ` <siteId>.<what is known> …`: the number of its parent, else of its network, or nothing, under nobody; after
+// `CREATORS` for a creator's.
 // A creator's site named after its platform is not in it: the name says so, and they are most of all sites.
 
 export const SITE_KEYS = 64;
 export const siteKeyOf = (uuid: string): number => parseInt(uuid.slice(-2), 16) % SITE_KEYS;
-/** A creator's site: under a platform; or one's own, by its first page. */
+/** Before what a creator's site under a platform is under; and one's own, by its first page. */
 export const CREATORS = "!";
 export const CREATORS_OWN = "?";
 
@@ -139,7 +140,7 @@ export function filedSites(rows: readonly string[], platforms: readonly string[]
     const [id, parent, network, after, uuid] = row.split(".") as [string, string, string, string, string];
     if (isPlatform.has(after)) continue;
     const up = parent !== "0" ? parent : network !== "0" ? network : "";
-    const known = isPlatform.has(id) || isPlatform.has(parent) || isPlatform.has(network) ? CREATORS : up === "" && own.has(uuid) ? CREATORS_OWN : up;
+    const known = isPlatform.has(id) || isPlatform.has(parent) || isPlatform.has(network) ? CREATORS + up : up === "" && own.has(uuid) ? CREATORS_OWN : up;
     out[siteKeyOf(uuid)]!.push(`${uuid}.${known}`);
   }
   return out.map((sites) => (sites.length === 0 ? "" : ` ${sites.join(" ")} `));
@@ -164,6 +165,6 @@ export const ownIn = (text: string): string[] => [...text.matchAll(/ ([0-9a-f]{1
 /** What is known of a site ThePornDB gave by itself. Its parent or network is added to `above`. */
 export function knownOf(site: TpdbSite, above: Above, isPlatform: (uuid: string) => boolean): string {
   const ups = upOf(site, above).filter((n) => n !== 0).map((n) => n.toString(36));
-  if (isPlatform(site.uuid.toLowerCase()) || ups.some((n) => above[n] && isPlatform(above[n][0]))) return CREATORS;
-  return ups[0] ?? "";
+  const creators = isPlatform(site.uuid.toLowerCase()) || ups.some((n) => above[n] && isPlatform(above[n][0]));
+  return `${creators ? CREATORS : ""}${ups[0] ?? ""}`;
 }

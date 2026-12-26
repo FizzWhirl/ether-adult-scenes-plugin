@@ -37,11 +37,11 @@ function scene(title: string, on: TpdbSite, who: TpdbPerformer, releasedDaysAgo:
 }
 
 /** A ThePornDB-only install whose indexers record every search. */
-function install(settings: Record<string, unknown> = {}) {
+function install(settings: Record<string, unknown> = {}, newIndex = false) {
   const tpdb = new FakeThePornDB(() => Date.now());
   tpdb.sites = [solo, meadow];
   tpdb.performers = [ada, bea];
-  const w = thePornDBInstall(tpdb);
+  const w = thePornDBInstall(tpdb, { newIndex });
   const calls: Record<string, unknown>[] = [];
   w.h.sources = fakeSources({ calls });
   (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, ...settings }) };
@@ -71,7 +71,7 @@ describe("Prepared ahead for ThePornDB Favourites", () => {
   }));
 
   it("a Favourite Studio's new Scene among ThePornDB's Recent days is prepared ahead; another Studio's is not", withClock(T0, async () => {
-    const { w, tpdb, searched } = install({ theporndbRecentDays: 2 });
+    const { w, tpdb, searched } = install({ theporndbRecentDays: 2 }, true);
     tpdb.scenes = [scene("Fresh Start", solo, bea, 1, 0), scene("Elsewhere", meadow, bea, 1, 0)];
     await favourite(w, "Studio", `tpdb-${solo.uuid}`);
     await runBackgroundWork(w);

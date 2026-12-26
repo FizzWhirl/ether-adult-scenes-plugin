@@ -1,8 +1,8 @@
-// ThePornDB's Recent days walked again (the Owner's decision, 2026-12-19): ThePornDB fills a day
-// in over weeks (2026-12-18 listed 539 Scenes a day after it ended; 2026-11-18 listed 3,610 a month
-// on), so each day the window imports is walked again when it is 7 days old and again at 30 days,
-// keeping what was added since. A Scene already held is not written again; the same filters apply,
-// with gap-fill on a both-keys install. The re-walks are level 3, after the window's own days,
+// JAV titles of ThePornDB's days to import read again (the Owner's decision, 2026-12-19): ThePornDB fills a day
+// in over weeks, and its JAV titles and movies are not in the Scene index, which has a day's late Scenes as
+// ThePornDB lists their change (theporndb-changes-once.test.ts). So each day is read again when it is 7 days old and
+// again at 30 days, keeping what was added since. One already held is not written again; the same filters apply,
+// with gap-fill on a both-keys install. Reading again is level 3, after the days not read yet,
 // newest first. Driven through Background work, ThePornDB's fake answering, the clock mocked.
 
 import assert from "node:assert/strict";
@@ -29,24 +29,21 @@ const site = (n: number, name: string, network?: TpdbSite): TpdbSite => ({
   ...(network ? { network, parent: network } : {}),
 });
 const meadow = site(12, "Meadow Films");
-const clips = site(20, "ClipHub");
-const creatorA = site(21, "ClipHub: anna", clips);
-const creatorB = site(22, "ClipHub: bella", clips);
 
 let next = 1;
 /** A Scene of `on` dated `day`, added to ThePornDB a month before T0. */
 function scene(on: TpdbSite, day: string): TpdbScene {
   const n = next++;
-  return { ...tpdbScene(n, day, T0 - 30 * DAY), created: new Date(T0 - 30 * DAY).toISOString(), site: on };
+  return { ...tpdbScene(n, day, T0 - 30 * DAY), created: new Date(T0 - 30 * DAY).toISOString(), site: on, type: "JAV" };
 }
 
 /** Meadow's one Scene a day on each of the 40 days before T0. */
 function world(settings: Record<string, unknown> = {}) {
   const tpdb = new FakeThePornDB(() => Date.now());
-  tpdb.scenes = Array.from({ length: 40 }, (_, i) => scene(meadow, dayOf(T0 - (i + 1) * DAY)));
-  tpdb.sites = [meadow, clips, creatorA, creatorB];
-  const w = thePornDBInstall(tpdb);
-  const saved: Record<string, unknown> = { hintProviders: false, theporndbRecentDays: 7, ...settings };
+  tpdb.jav = Array.from({ length: 40 }, (_, i) => scene(meadow, dayOf(T0 - (i + 1) * DAY)));
+  tpdb.sites = [meadow];
+  const w = thePornDBInstall(tpdb, { newIndex: true });
+  const saved: Record<string, unknown> = { hintProviders: false, theporndbRecentDays: 7, jav: true, ...settings };
   (w.h as unknown as { settings: unknown }).settings = { get: () => saved };
   const written: string[] = [];
   const upsert = w.h.kinds!.upsert.bind(w.h.kinds);
@@ -61,7 +58,7 @@ type Install = ReturnType<typeof thePornDBInstall>;
 const keptIds = (w: Install) => new Set(w.kept().map((i) => i.id));
 const idOf = (s: TpdbScene) => `tpdb-${s.id}`;
 const scenesAsked = (w: Install, from = 0) =>
-  w.tpdb.received.slice(from).map((r) => new URL(r.url)).filter((u) => u.pathname === "/scenes" && u.searchParams.has("date")).map((u) => u.searchParams.get("date"));
+  w.tpdb.received.slice(from).map((r) => new URL(r.url)).filter((u) => u.pathname === "/jav" && u.searchParams.has("date")).map((u) => u.searchParams.get("date"));
 const daysAsked = (w: Install, from = 0) => [...new Set(scenesAsked(w, from))];
 type Row = { key: string; label: string; value: string };
 const newScenesRow = async (w: Install) =>
@@ -84,7 +81,7 @@ describe("ThePornDB's Recent days walked again", () => {
     const lateAt3 = scene(meadow, yesterday);
     const lateAt20 = scene(meadow, yesterday);
     const lateAt40 = scene(meadow, yesterday);
-    w.tpdb.scenes.push(lateAt3);
+    w.tpdb.jav.push(lateAt3);
     let asked = w.tpdb.received.length;
     await daily(w, 1, 5);
     assert.ok(!scenesAsked(w, asked).includes(yesterday), "not walked again before it is 7 days old");
@@ -92,14 +89,14 @@ describe("ThePornDB's Recent days walked again", () => {
     await daily(w, 6, 6);
     assert.ok(scenesAsked(w, asked).includes(yesterday), "walked again at 7 days old");
     assert.ok(keptIds(w).has(idOf(lateAt3)), "a Scene added since is kept");
-    w.tpdb.scenes.push(lateAt20);
+    w.tpdb.jav.push(lateAt20);
     asked = w.tpdb.received.length;
     await daily(w, 7, 28);
     assert.ok(!scenesAsked(w, asked).includes(yesterday), "not walked between 7 and 30 days old");
     await daily(w, 29, 29);
     assert.ok(scenesAsked(w, asked).includes(yesterday), "walked again at 30 days old");
     assert.ok(keptIds(w).has(idOf(lateAt20)));
-    w.tpdb.scenes.push(lateAt40);
+    w.tpdb.jav.push(lateAt40);
     asked = w.tpdb.received.length;
     await daily(w, 30, 45);
     assert.ok(!scenesAsked(w, asked).includes(yesterday), "never a third time");
@@ -126,23 +123,13 @@ describe("ThePornDB's Recent days walked again", () => {
     const { w, written } = world();
     await runBackgroundWork(w);
     const yesterday = dayOf(T0 - DAY);
-    const held = w.tpdb.scenes.find((s) => s.date === yesterday)!;
+    const held = w.tpdb.jav.find((s) => s.date === yesterday)!;
     assert.equal(written.filter((id) => id === idOf(held)).length, 1);
     const late = scene(meadow, yesterday);
-    w.tpdb.scenes.push(late);
+    w.tpdb.jav.push(late);
     const from = written.length;
     await daily(w, 6, 6);
     assert.deepEqual(written.slice(from).filter((id) => id === idOf(held) || id === idOf(late)), [idOf(late)], "only the new Scene is written");
-  }));
-
-  it("keeps the same filters: a creator site's Scene added since is left out", withClock(T0, async () => {
-    const { w } = world();
-    await runBackgroundWork(w);
-    const yesterday = dayOf(T0 - DAY);
-    const creators = [scene(creatorA, yesterday), scene(creatorB, yesterday)];
-    w.tpdb.scenes.push(...creators);
-    await daily(w, 6, 6);
-    assert.ok(creators.every((s) => !keptIds(w).has(idOf(s))));
   }));
 
   it("walks the window's new day first, then the days due again, newest first", withClock(T0, async () => {
@@ -164,11 +151,9 @@ describe("ThePornDB's Recent days walked again", () => {
     await runBackgroundWork(w);
     await daily(w, 1, 1);
     assert.equal(await thePornDBWideningTask.wanted(w.h, Date.now()), null, "nothing left that day");
-    // The next day: its own day walked (one page, empty), then only the day 7 days old is due.
+    // The next day, the day 7 days old is due.
     const at = T0 + 2 * DAY;
     mock.timers.setTime(at);
-    assert.equal((await thePornDBWideningTask.step(w.h, at, undefined)).done, false);
-    assert.deepEqual(daysAsked(w).at(-1), dayOf(T0 + DAY));
     assert.equal(await thePornDBWideningTask.wanted(w.h, at), QUEUE);
   }));
 
@@ -179,7 +164,7 @@ describe("ThePornDB's Recent days walked again", () => {
     await runBackgroundWork(w);
     const old = dayOf(T0 - 35 * DAY);
     const late = scene(meadow, old);
-    w.tpdb.scenes.push(late);
+    w.tpdb.jav.push(late);
     const asked = w.tpdb.received.length;
     await daily(w, 1, 10);
     assert.ok(!scenesAsked(w, asked).includes(old));
@@ -191,7 +176,7 @@ describe("ThePornDB's Recent days walked again", () => {
     await runBackgroundWork(w);
     assert.equal(await newScenesRow(w), "7 of 7 days, 7 Scenes kept");
     // The days 6 and 5 days old are 7 days old over the next two days.
-    w.tpdb.scenes.push(scene(meadow, dayOf(T0 - 6 * DAY)));
+    w.tpdb.jav.push(scene(meadow, dayOf(T0 - 6 * DAY)));
     await daily(w, 1, 2);
     assert.equal(await newScenesRow(w), "7 of 7 days, 8 Scenes kept; 2 days checked again");
   }));
@@ -206,7 +191,7 @@ describe("ThePornDB's Recent days walked again with StashDB's key too", () => {
     w.h.secrets.set(API_KEY_SECRET, "key");
     await runBackgroundWork(w);
     const late = scene(meadow, dayOf(T0 - DAY));
-    w.tpdb.scenes.push(late);
+    w.tpdb.jav.push(late);
     await daily(w, 6, 6);
     assert.ok(keptIds(w).has(idOf(late)));
     assert.equal(await thePornDBWideningTask.wanted(w.h, Date.now()), null);

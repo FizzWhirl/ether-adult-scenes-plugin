@@ -191,7 +191,7 @@ export interface ThePornDB {
   /** Test: the token's account, or `key_rejected`. `aheadMs`: how far ahead of the pool's turns it may go, as `getNow`'s. */
   check(aheadMs?: number): Promise<{ name: string }>;
   /** One page of the Scenes, JAV titles or movies dated `date` (YYYY-MM-DD). */
-  scenesOn(kind: "scenes" | "jav" | "movies", date: string, page: number): Promise<TpdbPage<TpdbScene>>;
+  scenesOn(kind: "scenes" | "jav" | "movies", date: string, page: number, onward?: true): Promise<TpdbPage<TpdbScene>>;
   /** One page of the ids (UUIDs) of the Scenes, JAV titles, movies or Performers changed since `from` (RFC 3339). */
   changes(type: "scenes" | "jav" | "movies" | "performers", from: string, page: number): Promise<{ ids: string[]; more: boolean; capped: boolean }>;
   /** One paced GET of a path (`/scenes/<id>`), its JSON answer whole; null for a 404. */
@@ -416,10 +416,10 @@ export function createThePornDB(options: ThePornDBOptions): ThePornDB {
       return { name };
     },
 
-    async scenesOn(kind, date, page) {
+    async scenesOn(kind, date, page, onward) {
       if (!ONE_DAY.test(date)) throw new Error(`ThePornDB lists are walked a day at a time, not by "${date}"`);
       if (page > LAST_PAGE) return { items: [], more: false, capped: true };
-      return listPage<TpdbScene>(`/${kind}`, { date }, page, PER_PAGE);
+      return listPage<TpdbScene>(`/${kind}`, { date, ...(onward ? { date_operation: ">=" } : {}) }, page, PER_PAGE);
     },
 
     async changes(type, from, page) {

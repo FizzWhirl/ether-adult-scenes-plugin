@@ -8,6 +8,7 @@ import { INDEX_STATE_KEY, type IndexState } from "../catalogue/index-state.ts";
 import { indexHeld } from "../catalogue/index-writes.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { THEPORNDB_INDEX_KEY, type ThePornDBIndex } from "../theporndb/index-state.ts";
+import type { TpdbSite } from "../theporndb/client.ts";
 import type { MemoryHost } from "./memory-host.ts";
 import { WAIT_LIMIT_MS } from "../work/chooser.ts";
 import { readWorkState } from "../work/job.ts";
@@ -37,9 +38,12 @@ export async function ordersMade(host: Host, now = Date.now()): Promise<void> {
   while ((await sceneOrdersTask.wanted(host, now)) !== null) await sceneOrdersTask.step(host, now, Date.now);
 }
 
-/** ThePornDB's part of the Scene index walked, its changes due in ten years: the other tasks have ThePornDB's turns to themselves. */
-export async function thePornDBIndexFilled(host: Pick<Host, "kv">): Promise<void> {
-  const state: ThePornDBIndex = { v: 1, walked: true, read: 0, platforms: {}, changedFrom: Date.now() + 10 * 365 * 86_400_000 };
+/**
+ * ThePornDB's part of the Scene index walked, with every Scene of the days to import, and what ThePornDB changes followed from
+ * `changedFrom`: in ten years when not given, so the other tasks have ThePornDB's turns to themselves. `platforms`: the clip platforms its list of sites showed.
+ */
+export async function thePornDBIndexFilled(host: Pick<Host, "kv">, { platforms = [], changedFrom = Date.now() + 10 * 365 * 86_400_000 }: { platforms?: TpdbSite[]; changedFrom?: number } = {}): Promise<void> {
+  const state: ThePornDBIndex = { v: 1, walked: true, read: 0, platforms: Object.fromEntries(platforms.map((s) => [s.uuid, s.name])), changedFrom };
   await host.kv.put(THEPORNDB_INDEX_KEY, JSON.stringify(state));
 }
 

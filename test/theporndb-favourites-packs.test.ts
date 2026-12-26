@@ -51,7 +51,7 @@ describe("Favourites' Packs for ThePornDB Favourites", () => {
     tpdb.sites = [solo, clips, adasPage, bobsPage];
     tpdb.performers = [ada];
     tpdb.scenes = [morning, noon, own];
-    const w = thePornDBInstall(tpdb);
+    const w = thePornDBInstall(tpdb, { platforms: [clips] });
     // Creator sites Off: a Favourite's history keeps her own page's Scenes otherwise (#83).
     (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 0, creatorSites: "false" }) };
     const searches: string[] = [];

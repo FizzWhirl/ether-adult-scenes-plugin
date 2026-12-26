@@ -1,13 +1,15 @@
 // ThePornDB's list of sites read for its walk into the Scene index, a page a request, and what is kept of
 // it from then on: the lists to walk (`index-walk.ts`), and a directory that says what each site is
-// under, or that it is a creator's (`index-sites.ts`). ThePornDB's changes need that: GraphQL gives a Scene's site with no
-// parent, whatever it is under (measured 2026-12-26). A site added since is asked for by itself, once (`learnSite`).
+// under, and whether it is a creator's (`index-sites.ts`). ThePornDB's changes need that: GraphQL gives a Scene's site with no
+// parent, whatever it is under (measured 2026-12-26). What keeps Scenes in Ether asks it too (`keep.ts`), so
+// whether a Studio is a creator's costs no request. A site added since is asked for by itself, once (`learnSite`).
 
 import type { Host, KvService } from "../host.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
 import { ThePornDBError, type ThePornDB, type TpdbSite } from "./client.ts";
-import { CREATORS, CREATORS_OWN, filedSites, knownOf, ownIn, SITE_KEYS, siteIn, siteKeyOf, siteRow, sortSites, withSite, type Above } from "./index-sites.ts";
-import type { ThePornDBIndex } from "./index-state.ts";
+import { plain } from "../matching/fold-name.ts";
+import { CREATORS, CREATORS_OWN, filedSites, knownOf, ownIn, prefixOf, SITE_KEYS, siteIn, siteKeyOf, siteRow, sortSites, withSite, type Above } from "./index-sites.ts";
+import { readThePornDBIndex, type ThePornDBIndex } from "./index-state.ts";
 import { besides, leaveOut, noLongerLeftOut } from "./left-out.ts";
 import type { TaskStep } from "../work/task.ts";
 
@@ -78,22 +80,34 @@ export async function sortStudios(host: Host, { studios }: ThePornDBIndex): Prom
   return { lists, platforms: Object.fromEntries(platforms.flatMap((id) => (above[id] ? [above[id]] : []))) };
 }
 
-/** What a site is under, `"creators"`, or undefined for one not in the directory. */
-export type SiteKnown = { id: string; name: string } | "creators" | null | undefined;
+/** What the directory knows of a site: whether it is a creator's, and what it is under. */
+export interface SiteKnown {
+  creators: boolean;
+  above: { id: string; name: string } | null;
+}
 
-/** Looks sites up in the directory by UUID, each key and the names read once. */
-export function siteDirectory(host: Host): (uuid: string) => Promise<SiteKnown> {
+/** Looks sites up in the directory by UUID (or a Studio's id) and name, each key and the names read once; undefined for one it does not have. A creator's site named after its platform is known by the name alone. */
+export function siteDirectory(host: Host): (site: { id: string; name?: string }) => Promise<SiteKnown | undefined> {
   const texts = new Map<number, string>();
   let above: Above | undefined;
-  return async (uuid) => {
+  let named: Map<string, { id: string; name: string }> | undefined;
+  return async (site) => {
+    const uuid = site.id.slice(-36);
+    const prefix = prefixOf(site.name ?? "");
+    if (prefix !== null) {
+      named ??= new Map(Object.entries((await readThePornDBIndex(host)).platforms).map(([id, name]) => [plain(name), { id, name }]));
+      const platform = named.get(prefix);
+      if (platform) return { creators: true, above: platform };
+    }
     const k = siteKeyOf(uuid);
     if (!texts.has(k)) texts.set(k, (await host.kv.get(siteKey(k))) ?? "");
     const known = siteIn(texts.get(k)!, uuid);
     if (known === undefined) return undefined;
-    if (known === CREATORS || known === CREATORS_OWN) return "creators";
-    if (known === "") return null;
-    const up = (above ??= await aboveKept.read(host.kv, ABOVE_KEY))[known];
-    return up ? { id: up[0], name: up[1] } : null;
+    if (known === CREATORS_OWN) return { creators: true, above: null };
+    const creators = known.startsWith(CREATORS);
+    const number = creators ? known.slice(CREATORS.length) : known;
+    const up = number === "" ? undefined : (above ??= await aboveKept.read(host.kv, ABOVE_KEY))[number];
+    return { creators, above: up ? { id: up[0], name: up[1] } : null };
   };
 }
 
@@ -105,8 +119,8 @@ async function noteSite(kv: KvService, uuid: string, known: string): Promise<voi
 /** A site's first page showed it to be a creator's own. */
 export const noteCreatorsOwn = (host: Host, uuid: string): Promise<void> => noteSite(host.kv, uuid, CREATORS_OWN);
 
-/** Asks ThePornDB for a site not in the directory, and adds it. One it has not, or fails on every time, is noted as under nobody. Answers the step to answer when it is to be tried again. */
-export async function learnSite(host: Host, tpdb: ThePornDB, uuid: string, platforms: Record<string, string>, now: number): Promise<TaskStep | null> {
+/** Asks ThePornDB for a site not in the directory, and adds it. One it has not, or fails on every time, is noted as under nobody. Answers its number when it may be a single creator's own, null when not, or the step to answer when it is to be tried again. */
+export async function learnSite(host: Host, tpdb: ThePornDB, uuid: string, platforms: Record<string, string>, now: number): Promise<TaskStep | number | null> {
   let site: TpdbSite | undefined;
   try {
     site = (await tpdb.get<{ data?: TpdbSite }>(`/sites/${uuid}`))?.data;
@@ -119,7 +133,7 @@ export async function learnSite(host: Host, tpdb: ThePornDB, uuid: string, platf
   }
   const above: Above = {};
   const known = site?.uuid ? knownOf(site, above, (id) => platforms[id] !== undefined) : "";
-  if (known in above) await aboveKept.change(host.kv, ABOVE_KEY, (had) => (had[known] ? null : { ...had, ...above }));
+  if (Object.keys(above).length > 0) await aboveKept.change(host.kv, ABOVE_KEY, (had) => (Object.keys(above).every((n) => had[n]) ? null : { ...above, ...had }));
   await noteSite(host.kv, uuid, known);
-  return null;
+  return site?.uuid && known === "" ? site.id : null;
 }

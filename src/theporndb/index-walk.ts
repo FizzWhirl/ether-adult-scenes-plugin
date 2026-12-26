@@ -113,9 +113,7 @@ export async function roundPage(host: Host, tpdb: ThePornDB, state: ThePornDBInd
 
   const scenes = got.rows.map(sceneFromThePornDB);
   const single = r.round === 1 && list.kind !== "n";
-  const site = got.rows[0]?.site?.uuid;
-  if (list.kind === "c" && page === 1 && site && (oneCreatorIn(got.rows) || scenes.every(namedAfterItsPerformer))) {
-    await noteCreatorsOwn(host, site);
+  if (list.kind === "c" && page === 1 && (await notedIfCreatorsOwn(host, got.rows))) {
     return { state: await turned(host, state, { ...r, at: r.at + 1, asked: r.asked + 1, ...(single ? { single: { ...r.single, asked: r.single.asked + 1 } } : {}) }, lists.length) };
   }
   const read = await indexThePornDBScenes(host, scenes, now);
@@ -130,6 +128,23 @@ export async function roundPage(host: Host, tpdb: ThePornDB, state: ThePornDBInd
     ...(single ? { single: { asked: r.single.asked + 1, pages: r.single.pages + pagesAfter } } : {}),
   };
   return { state: await turned(host, { ...state, read: state.read + read }, after, lists.length) };
+}
+
+/** Whether these, the newest Scenes of a site under nobody, show it to be a single creator's own, which is noted. */
+async function notedIfCreatorsOwn(host: Host, rows: TpdbScene[]): Promise<boolean> {
+  const site = rows[0]?.site?.uuid;
+  if (!site || !(oneCreatorIn(rows) || rows.map(sceneFromThePornDB).every(namedAfterItsPerformer))) return false;
+  await noteCreatorsOwn(host, site);
+  return true;
+}
+
+/** Asks for the first page of a site under nobody added since the list of sites was read, by its number, and notes it when it is a single creator's own. One ThePornDB does not answer for stays a studio's. */
+export async function noteIfCreatorsOwn(host: Host, tpdb: ThePornDB, site: number): Promise<void> {
+  try {
+    await notedIfCreatorsOwn(host, (await scenesPage(tpdb, { kind: "c", site, from: 0 }, 1)).rows);
+  } catch (caught) {
+    if (!(caught instanceof ThePornDBError) || (caught.failure !== "unreachable" && caught.failure !== "bad_response")) throw caught;
+  }
 }
 
 /** The walk with this list done: what is due to be stored stored, and the next part or round begun, or the walk ended. `length`: how many lists this part has. */

@@ -31,7 +31,6 @@ import { FakeStashDB, iso } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 import { STASH_GRAPHQL, stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 import { wantHistory } from "../src/theporndb/history.ts";
-import { learnPlatforms } from "../src/theporndb/keep.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { KEY_GONE_KEY, stashDbKeyRemoved } from "../src/theporndb/key-removed.ts";
 import { thePornDBMergeStep } from "../src/theporndb/merge.ts";
@@ -75,7 +74,6 @@ describe("a change after a failed read writes nothing, whatever the record", () 
     ["a StashDB history wanted", "stashdb/history/", (h, n) => wantStashDbHistory(h, { kind: "studio", id: STASH(1) }, `reason ${n}`, n)],
     ["a fold still to merge", "local/", (h, n) => addPendingMerge(h.kv, { from: `local-${n}`, to: STASH(n), at: n })],
     ["a Viewer's Watch history", "watch/", (h, n) => new ViewerState(h.kv, "12").update(STASH(1), (w) => ({ ...w, plays: (w.plays ?? 0) + n }))],
-    ["a clip platform", "theporndb/platforms", (h, n) => learnPlatforms(h, [{ ...FakeStashDB.scene(n, T0), studio: { id: `s${n}`, name: `Clips: Creator ${n}`, parent: { id: "p", name: "Clips" } } } as StashScene])],
   ];
   for (const [what, prefix, note] of records) {
     it(what, async () => {

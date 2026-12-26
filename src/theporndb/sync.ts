@@ -1,13 +1,14 @@
-// ThePornDB's sync (#11, ADR-0008 "Sync"): the ThePornDB Scenes the Catalogue holds stay current.
-// ThePornDB has no edit streams: `/changes/{scenes,performers}?from=` lists the ids (UUIDs) changed
+// ThePornDB's sync (#11, ADR-0008 "Sync"): what the Catalogue holds of ThePornDB stays current, but for its
+// studio Scenes: those are read once, for the Scene index and for Ether together (`index-changes.ts`).
+// ThePornDB has no edit streams: `/changes/{performers,jav,movies}?from=` lists the ids (UUIDs) changed
 // since a time, 100 a page, and each one the Catalogue holds is fetched again. Nothing else is
-// fetched, so a day of ThePornDB's changes (2,866 Scenes and 112 Performers measured on one day)
-// costs a request a page plus one per held item.
+// fetched, so a day of its changed Performers (112 measured on one day)
+// costs a request a page plus one per held one.
 //
-// - **Held:** a Scene is held when the Catalogue has its `tpdb-` item (`heldThePornDBScenes`, by
+// - **Held:** a JAV title or movie is held when the Catalogue has its `tpdb-` item (`heldThePornDBScenes`, by
 //   Ether's keyset read of the plugin's own items: a job has no read by id); a Performer when a kept
-//   Scene named them (`thePornDBNames`). Held Scenes are kept again through `keepThePornDBScenes`,
-//   so the Owner's What to import still applies. A Scene ThePornDB no longer serves (404) stays.
+//   Scene named them (`thePornDBNames`). Held ones are kept again through `keepThePornDBScenes`,
+//   so the Owner's What to import still applies. One ThePornDB no longer serves (404) stays.
 // - **A Performer renamed** has the held Scenes crediting them kept again from their Scene list
 //   (oldest created first, a page a request), which writes the new name into each item and into
 //   the names by id StashFlow reads. Other changes to a Performer (a picture, a biography) are not
@@ -20,11 +21,11 @@
 //   turn from where the last run stopped (`wantedAfter`), so the sync never takes more than about
 //   two-thirds of the hour's pace however many histories are wanted; with more, each is read every
 //   few hours. None while StashDB's key is removed from a both-keys install (`key-removed.ts`).
-// - **A walk** reads the Scenes' changes (and the JAV titles' and movies', `/changes/jav` and
+// - **A walk** reads the JAV titles' and movies' changes (`/changes/jav` and
 //   `/changes/movies`, while the Owner keeps them; each fetched again from its own list, as
 //   ThePornDB answers a JAV title by id only there), then the Performers', then the wanted histories, from the time the last finished run
 //   started less `OVERLAP_MS`; an interrupted run resumes where it stopped (`theporndb/sync`).
-//   The first run looks back `FIRST_LOOKBACK_MS`: on-demand asks fetch again after a day anyway.
+//   The first run begins as the first Scene is held, and reads what changed from then on.
 // - **It runs** while a ThePornDB token is saved and its card is on (`integration.theporndb.enabled`,
 //   which Ether forces off without a token), whenever anything needs it (`syncNeeded`): held
 //   ThePornDB Scenes (`HELD_KEY`), wanted histories, Favourites whose walks the upkeep has to want
@@ -40,13 +41,13 @@
 //   pairings of one it merged away to the survivor (`repointPairs`); the run keeps only its place
 //   among the pairings' 256 keys and that key's Performers left to ask.
 // - **What ThePornDB fails on every time** (`left-out.ts`) is left out and the run goes on: a changed
-//   Scene or Performer, or a page of a renamed Performer's Scenes, is asked for again as the next
+//   title or Performer, or a page of a renamed Performer's Scenes, is asked for again as the next
 //   run comes to that stream; a wanted history's newest page when the rotation is back at it.
 // - **A stream not read to its end is read once more** (`SyncState.behind`): `/changes` stops at
-//   10,000 (3 or 4 days of Scenes), answers ids only and does not say in which order, so what a cut
+//   10,000, answers ids only and does not say in which order, so what a cut
 //   list left out cannot be told; and a page may be left out. The next run asks from the same time
-//   again. Cut again, or with a page that has failed for `BEHIND_FOR_MS`, the rest is passed over: the
-//   Recent days are walked again, their held Scenes kept again too (`walkDaysAgain`), Diagnostics
+//   again. Cut again, or with a page that has failed for `BEHIND_FOR_MS`, the rest is passed over: of
+//   JAV titles and movies the days to import are walked again, those held kept again too (`walkDaysAgain`), Diagnostics
 //   says so, and the position moves on. So no run reads the same list for ever. A stream whose list
 //   fails from its first page stays where it is: nothing was read, and it costs a request a run.
 // - **Paced:** one request a step; `paced` / `cooling_down` come back after `retryInMs`.
@@ -71,9 +72,9 @@ import { stashDbKeyRemoved } from "./key-removed.ts";
 import { anyPairings, PAIR_BUCKETS, pairedStashDbPerformersIn, repointPairs } from "./performer-pair-store.ts";
 import { aliveStashDbPerformer, refOf } from "./performer-pairs.ts";
 import { PERFORMERS_BY_ID, StashDBError } from "../stashdb/client.ts";
-import { answersAnother, answersList, besides, leaveOut, leaveOutPage, leftOut, LEFT_OUT_PREFIX, noLongerLeftOut } from "./left-out.ts";
+import { answersAnother, answersList, besides, leaveOut, leaveOutPage, leftOut, LEFT_OUT_PREFIX, noLongerLeftOut, titleAndDay } from "./left-out.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
-import { noteStrictTwin, titleAndDay } from "./merge.ts";
+import { noteStrictTwins } from "./merge.ts";
 import { noteOutdated } from "./outdated.ts";
 import { holdsThePornDBScenes, keepThePornDBScenes, keptThePornDBItem } from "./keep.ts";
 import { thePornDBNames } from "./names.ts";
@@ -91,20 +92,18 @@ export const OVERLAP_MS = 10 * 60_000;
 const LAST_CHANGES_PAGE = RESULT_CAP / CHANGES_PER_PAGE;
 /** How long a stream with a page left out is read again from there before the page is passed over. */
 const BEHIND_FOR_MS = 24 * 60 * 60_000;
-/** The first run's look back. */
-export const FIRST_LOOKBACK_MS = 24 * 60 * 60_000;
 /** What ThePornDB's card shows: `{lastSync, health}` (`catalogue/integration.ts` explains the card). */
 export const THEPORNDB_STATUS_KEY = `integration.${THEPORNDB_INTEGRATION_KEY}.status`;
 
-type Stream = "scenes" | "jav" | "movies" | "performers" | "pairs" | "wanted";
+type Stream = "jav" | "movies" | "performers" | "pairs" | "wanted";
 
-const STREAM_WORDS: Record<Stream, string> = { scenes: "Scenes", jav: "JAV titles", movies: "Movies", performers: "Performers", pairs: "Paired Performers", wanted: "Wanted histories" };
+const STREAM_WORDS: Record<Stream, string> = { jav: "JAV titles", movies: "Movies", performers: "Performers", pairs: "Paired Performers", wanted: "Wanted histories" };
 
 /** Wanted histories' newest pages a run reads at most (`wantedAfter`): two minutes of ThePornDB's pace. */
 export const WANTED_READS = 40;
 
-/** The `/changes` streams read, in order: Scenes, the JAV titles and movies the Owner keeps (`jav-movies.ts`), Performers. */
-const changeStreams = (kept: readonly ThePornDBList[]): Stream[] => [...kept, "performers"];
+/** The `/changes` streams read, in order: the JAV titles and movies the Owner keeps (`jav-movies.ts`), Performers. */
+const changeStreams = (kept: readonly ThePornDBList[]): ChangeStream[] => [...kept.filter((list) => list !== "scenes"), "performers"];
 
 /** A stream's changes not all read: since when, and when the first run that did not started. */
 interface Behind {
@@ -112,7 +111,7 @@ interface Behind {
   at: number;
 }
 /** The streams read from `/changes`. */
-type ChangeStream = "scenes" | "jav" | "movies" | "performers";
+type ChangeStream = "jav" | "movies" | "performers";
 type StreamsBehind = Partial<Record<Stream, Behind>>;
 
 interface Run {
@@ -275,7 +274,8 @@ async function endOfStream(host: Host, run: Run, stream: ChangeStream, cut: bool
   // Nothing asks for its pages again.
   await noLongerLeftOut(host.kv, "sync", (id) => id.startsWith(`changes/${stream}`));
   if (whole) return run;
-  await walkDaysAgain(host, stream === "performers" ? await listsKept(host) : [stream]);
+  const lists = stream === "performers" ? changeStreams(await listsKept(host)).filter((s) => s !== "performers") : [stream];
+  if (lists.length > 0) await walkDaysAgain(host, lists);
   return { ...run, passedOver: true };
 }
 
@@ -344,7 +344,7 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
   }
   const [next, ...rest] = run.pending;
   if (next !== undefined) {
-    if (run.stream === "scenes" || run.stream === "jav" || run.stream === "movies") {
+    if (run.stream === "jav" || run.stream === "movies") {
       // From its own list: ThePornDB answers a JAV title or movie by id nowhere else.
       let scene;
       try {
@@ -354,10 +354,10 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
       }
       await noLongerLeftOut(host.kv, "sync", `${run.stream}/${next}`);
       // One surely StashDB's is noted for the task to Merge (`merge.ts`); one Merged is left as it is.
-      if (scene && (await noteStrictTwin(host, scene, now))) return { ...run, pending: rest };
-      const kept = scene ? await keepThePornDBScenes(host, [scene], now) : { written: [] };
+      const again = scene ? await noteStrictTwins(host, [scene], now) : [];
+      const kept = again.length > 0 ? await keepThePornDBScenes(host, again, now) : { written: [] };
       // Left out (StashDB holds it, say): its item stays as it was.
-      if (scene) await noteOutdated(host, [scene], kept.written);
+      await noteOutdated(host, again, kept.written);
       return { ...run, pending: rest, refreshed: run.refreshed + kept.written.length };
     }
     const id = thePornDbId(next);
@@ -476,17 +476,18 @@ async function syncStep(host: Host, now: number): Promise<TaskStep> {
   if (!state.run && !(await syncNeeded(host, state, now))) return { done: true, progress: "ThePornDB is not synced: nothing needs it." };
   // With no ThePornDB Scene held, no change is anyone's: straight on to the Favourites, pairings and wanted histories.
   const held = state.run ? true : await holdsThePornDBScenes(host);
+  const first = changeStreams(await listsKept(host))[0]!;
   const begun = (): Run => ({
     startedAt: now,
-    from: new Date((state.syncedFrom ?? now - FIRST_LOOKBACK_MS) - OVERLAP_MS).toISOString(),
-    stream: held ? "scenes" : "performers",
+    from: new Date((state.syncedFrom ?? now) - OVERLAP_MS).toISOString(),
+    stream: held ? first : "performers",
     page: 1,
     more: held,
     pending: [],
     refreshed: 0,
     ...(state.wantedAfter !== undefined ? { wantedAfter: state.wantedAfter } : {}),
   });
-  let run: Run = state.run ?? (held ? await atStream(host, begun(), "scenes") : begun());
+  let run: Run = state.run ?? (held ? await atStream(host, begun(), first) : begun());
   if (!held) await host.kv.delete(`${LEFT_OUT_PREFIX}sync`);
   if (!state.run) await publishCard(host, "loading", state.lastFinished);
   const tpdb = thePornDBFor(host, key);
@@ -541,7 +542,7 @@ async function thePornDBSyncWanted(host: Host, now: number) {
 export const thePornDBSyncTask: Task = {
   id: "theporndb-sync",
   name: "ThePornDB sync",
-  does: "Brings in changes to ThePornDB's Scenes, and Favourites' newest",
+  does: "Brings in ThePornDB's changed Performers, JAV titles and movies, and Favourites",
   sources: ["theporndb"],
   periodMs: THEPORNDB_SYNC_PERIOD_MS,
   wanted: thePornDBSyncWanted,

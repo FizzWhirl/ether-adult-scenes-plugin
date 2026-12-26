@@ -10,7 +10,7 @@
 
 import type { Host } from "../host.ts";
 import { stashDbToAsk } from "../catalogue/index-state.ts";
-import { sourceOfId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
+import { sourceOfId } from "../catalogue/scene-id.ts";
 import { idsOf } from "../stash/criteria.ts";
 import { trendingWord } from "../stash/scenes.ts";
 import { stashDbLookups } from "../stashdb/lookups.ts";
@@ -65,8 +65,7 @@ async function withoutWholeStudios(host: Host, criteria: Record<string, unknown>
   const { owns, besideList, besideLater } = thePornDBLookups;
   const directory = siteDirectory(host);
   const isWhole = async (id: string) => {
-    const known = await directory(thePornDBUuidOf(id));
-    return known !== undefined && known !== "creators";
+    return (await directory({ id }))?.creators === false;
   };
   const whole = new Set<string>();
   for (const id of idsOf(criteria.studios)) if (sourceOfId(id) === "theporndb" && (await isWhole(id))) whole.add(id);

@@ -37,12 +37,13 @@ import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { FakeThePornDB, tpdbScene, tpdbUuid, isThePornDB } from "../src/testing/fake-theporndb.ts";
 import { fakeSources, httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { withClock } from "../src/testing/theporndb-install.ts";
+import { thePornDBIndexFilled } from "../src/testing/work.ts";
 import type { TpdbPerformer, TpdbScene, TpdbSite, TpdbTag } from "../src/theporndb/client.ts";
 import { keepThePornDBScenes } from "../src/theporndb/keep.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { noteMergedInto } from "../src/theporndb/merged.ts";
 import { sceneFromThePornDB } from "../src/theporndb/source.ts";
-import { thePornDBSyncStep } from "../src/theporndb/sync.ts";
+import { thePornDBIndexStep } from "../src/theporndb/index-task.ts";
 
 const T0 = Date.parse("2026-12-18T10:00:00Z");
 const DAY = 86_400_000;
@@ -508,16 +509,16 @@ describe("a Scene Ether does not take", () => {
     }
   }));
 
-  it("in time does not hold ThePornDB's sync on a changed Scene", withClock(T0, async () => {
+  it("in time does not hold ThePornDB's changes on a held Scene", withClock(T0, async () => {
     const w = install();
     await keep(w, page);
-    await untilDone(() => thePornDBSyncStep(w.h, Date.now()));
+    await thePornDBIndexFilled(w.h, { changedFrom: Date.now() });
     mock.timers.setTime(Date.now() + DAY);
     w.tpdb.scenes = page.map((s) => (s === noon ? { ...s, title: "Noon Light, Longer", last_updated: new Date(Date.now()).toISOString() } : s));
     const mend = failing(w, [idOf(noon)], () => LATE);
     let last;
     for (let i = 0; i < 40 && !last?.done; i++) {
-      last = await thePornDBSyncStep(w.h, Date.now());
+      last = await thePornDBIndexStep(w.h, Date.now());
       mock.timers.setTime(Date.now() + Math.max(1, last.continueInMs ?? 60_000));
     }
     assert.deepEqual([last!.done, last!.failed], [true, undefined]);
