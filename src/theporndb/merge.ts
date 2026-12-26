@@ -132,6 +132,7 @@
 
 import { keepScene, readFilters } from "../catalogue/filters.ts";
 import { standInTitle } from "../catalogue/item.ts";
+import { keyWhileAsked } from "../catalogue/source-asked.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { sourceOfId, THEPORNDB_PREFIX, thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
@@ -164,7 +165,7 @@ import { listOfItem } from "./jav-movies.ts";
 import { answersAnother, leaveOut, leftOut, noLongerLeftOut, STASHDB_FAILING, titleAndDay, type LeftOut } from "./left-out.ts";
 import { holdsByDay, holdsUnlessFailing, NO_ID } from "./stashdb-failing.ts";
 import { HELD_KEY, holdsThePornDBScenes, keptThePornDBItem } from "./keep.ts";
-import { readThePornDBKey, thePornDBFor, thePornDBOn } from "./key.ts";
+import { thePornDBFor } from "./key.ts";
 import { KEY_GONE_KEY } from "./key-removed.ts";
 import { mendRedirects, mergedInto, noteMergedInto, TWIN_KEYS, twinKey, twinsKept } from "./merged.ts";
 import { thePornDBSceneIn } from "./source.ts";
@@ -634,8 +635,8 @@ async function expireOldest(host: Host, log: Log): Promise<number> {
 
 /** The token and StashDB when the task may run: both keys, ThePornDB's card on, and a ThePornDB Scene held. */
 async function bothKeysHolding(host: Host): Promise<{ key: string; stashdb: CatalogueSource } | null> {
-  const key = await readThePornDBKey(host);
-  if (!key || !(await thePornDBOn(host)) || !(await holdsThePornDBScenes(host))) return null;
+  const key = await keyWhileAsked(host, "theporndb");
+  if (!key || !(await holdsThePornDBScenes(host))) return null;
   const stashdb = await stashDbBeside(host);
   return stashdb ? { key, stashdb } : null;
 }

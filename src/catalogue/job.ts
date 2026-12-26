@@ -54,6 +54,7 @@ import { maybeStored } from "./index-held.ts";
 import { indexStashDbScenes } from "./index-writes.ts";
 import { sceneIndex } from "../index/scene-index.ts";
 import { indexFollowedFrom, indexWaitsForSync, noteIndexFollowed } from "./index-state.ts";
+import { sourceAsked } from "./source-asked.ts";
 import { refreshTrending } from "./trending.ts";
 import { noteKeyAnswer, noteSetup } from "../status/setup.ts";
 import { n } from "../numbers.ts";
@@ -159,7 +160,7 @@ export async function syncDueAt(host: Host): Promise<number | null> {
 
 /** StashDB syncs here: its key saved, its card on, and a sync has something to keep in step: what the import holds, or the Scene index once StashDB's walk is finished. */
 export async function stashDbSyncs(host: Host): Promise<boolean> {
-  if ((await readApiKey(host)) === null || !(await stashdbOn(host))) return false;
+  if (!(await sourceAsked(host, "stashdb"))) return false;
   return (await importAsked(host)) || (await indexFollowedFrom(host)) !== null;
 }
 

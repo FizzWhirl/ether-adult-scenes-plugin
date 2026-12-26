@@ -13,7 +13,8 @@ import { FakeThePornDB, tpdbScene, tpdbUuid, isThePornDB } from "../src/testing/
 import { fakeSources, httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { runBackgroundWork, STASH_GRAPHQL, stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 import type { TpdbSite } from "../src/theporndb/client.ts";
-import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
+import { THEPORNDB_INDEX_KEY, type ThePornDBIndex } from "../src/theporndb/index-state.ts";
+import { THEPORNDB_ENABLED_SETTING, THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 
 const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
 
@@ -200,6 +201,44 @@ describe("the Status page's Catalogue panel names each source's sync (#19)", () 
     await h.kv.put("setup/progress", JSON.stringify({ v: 1, buildStarted: 1 }));
     const rows = await catalogue(h);
     assert.deepEqual(rows.map((r) => r.label), ["Scenes in Ether", "Last StashDB sync", "Next StashDB sync", "Scene index", "Last ThePornDB sync", "ThePornDB's days to import"]);
+  });
+});
+
+describe("Start importing with StashDB's days to import at 0", () => {
+  it("says that none is imported, not that the first Scenes show within a minute", async () => {
+    const { h } = install({ stashdb: "key" });
+    (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0 }) };
+    const none = "StashDB's days to import is 0, so its newest Scenes are not imported into Ether. Lists show them all the same.";
+    assert.deepEqual(await wizard(h, "/ether/v1/setup/build"), { ok: false, detail: "Press Start importing." });
+    const pressed = await wizard(h, manifest.ether.contributes.setup.steps.find((s: { key: string }) => s.key === "build").action);
+    assert.deepEqual({ ok: pressed.ok, detail: pressed.detail }, { ok: true, detail: none });
+    assert.deepEqual(await wizard(h, "/ether/v1/setup/build"), { ok: true, detail: none });
+    await h.kv.put("setup/progress", JSON.stringify({ v: 1, buildStarted: 1, buildFinished: 2 }));
+    assert.deepEqual(await wizard(h, "/ether/v1/setup/build"), { ok: true, detail: none });
+  });
+});
+
+describe("the Status page's Scene index row, of ThePornDB", () => {
+  const index = async (h: MemoryHost) => (await rowsOf(h)).find((r) => r.key === "index")?.value;
+  const rowsOf = async (h: MemoryHost) => (await page(h)).data.catalogue as Row[];
+  const begun = async (h: MemoryHost) => h.kv.put(THEPORNDB_INDEX_KEY, JSON.stringify({ v: 1, read: 40, platforms: {}, changedFrom: 1 } satisfies ThePornDBIndex));
+
+  it("says that a walk under way waits for its token, or its card, and not that lists grow", async () => {
+    const { h } = install({ tpdb: FakeThePornDB.TOKEN });
+    const set = (settings: Record<string, unknown>) => void ((h as unknown as { settings: unknown }).settings = { get: () => settings });
+    await begun(h);
+    assert.match((await index(h))!, /^ThePornDB: 0 studio Scenes so far, the newest first\. Lists and their counts grow as it fills$/);
+    set({ [THEPORNDB_ENABLED_SETTING]: false });
+    assert.equal(await index(h), "ThePornDB: 0 studio Scenes so far, the newest first. Waits: ThePornDB is turned off on ThePornDB's card on Ether's Integrations page");
+    set({});
+    h.secrets.delete(THEPORNDB_KEY_SECRET);
+    await h.kv.put("setup/progress", JSON.stringify({ v: 1, thePornDB: "accepted" }));
+    assert.equal(await index(h), "ThePornDB: 0 studio Scenes so far, the newest first. Waits for a ThePornDB API token on ThePornDB's card on Ether's Integrations page");
+  });
+
+  it("is not there for a token never saved", async () => {
+    const { h } = install({ stashdb: "key" });
+    assert.equal(await index(h), "Taking in the Scenes in Ether first. Lists and their counts grow as it fills");
   });
 });
 

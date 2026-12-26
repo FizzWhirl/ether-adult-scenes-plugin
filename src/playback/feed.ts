@@ -23,7 +23,7 @@
 //    decision, 2026-12-19). ThePornDB is paced (`theporndb/client.ts`): a release whose
 //    request has to wait goes back to the head of the queue, and the step comes back then; one it
 //    answers badly for is put back for a later retry (`putBack`).
-//    **Once all of StashDB is in the Scene index** (`stashDbToAsk`), it says which Scenes a release may be of
+//    **Once all of StashDB is in the Scene index** (`indexHasAllOf`), and while its card is on, it says which Scenes a release may be of
 //    (`feed-index.ts`), for up to `INDEX_RELEASES` releases at once, and those Scenes are fetched together:
 //    a request or two for all of them, not two or three each. A source is asked about one release only where
 //    the index cannot tell. A StashDB Scene not held is held once its Release is stored. The index hears of StashDB's changes by the hourly sync, so a
@@ -48,7 +48,7 @@
 import { plural } from "../actions.ts";
 import { countsSentence, endJobRun } from "../job-reply.ts";
 import { readFilters, keepScene, type CatalogueFilters } from "../catalogue/filters.ts";
-import { stashDbToAsk } from "../catalogue/index-state.ts";
+import { indexHasAllOf, sourceAsked } from "../catalogue/source-asked.ts";
 import { sceneToItem } from "../catalogue/item.ts";
 import { kvRecords } from "../kv-records.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
@@ -83,7 +83,6 @@ import { thePornDBKeyRejected, thePornDBWaiting } from "../theporndb/refusals.ts
 import type { TaskStep } from "../work/task.ts";
 import { noteLookedUp } from "../rolling-window/seen.ts";
 import { creatorSiteLeftOut, keepThePornDBScenes, readCreatorSites } from "../theporndb/keep.ts";
-import { thePornDBWalked } from "../theporndb/index-state.ts";
 import { stashDbKeyRemoved } from "../theporndb/key-removed.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
 import { StashDBError } from "../stashdb/client.ts";
@@ -342,7 +341,8 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   const store = new ReleaseStore(host);
   const ids = new Map(Object.entries(s.performerIds ?? {}));
   let looked = 0;
-  const indexed = !(await stashDbToAsk(host));
+  // StashDB's Scenes are found in the index once it has them all, and while they can be fetched: else StashDB is asked itself.
+  const indexed = !sources.stashdb || ((await indexHasAllOf(host, "stashdb")) && (stashdb !== undefined || (await sourceAsked(host, "stashdb"))));
   const filters = await readFilters(host);
   // A read of the indexers may have taken the call's time: the next one asks the index then.
   const found = indexed && clock() - started < CALL_BUDGET_MS ? await askIndex(host, s, sources, now, stashdb) : new Map<QueuedRelease, InIndex>();
@@ -524,7 +524,7 @@ async function askIndex(host: Host, s: FeedState, sources: CatalogueSources, now
     // Not named as a Scene's Release is.
     for (const q of asked) if (!theirs.some((r) => r.q === q)) q.notOnStashDB = true;
   }
-  if (sources.theporndb && (s.bad?.until ?? 0) <= now && (await thePornDBWalked(host))) {
+  if (sources.theporndb && (s.bad?.until ?? 0) <= now && (await sourceAsked(host, "theporndb")) && (await indexHasAllOf(host, "theporndb"))) {
     // A Porn Tube entry names its Scene by number, which the index does not have.
     await ask(sources.theporndb, named(waiting.filter((q) => !found.has(q) && !q.again && q.tpdbNumber === undefined && (q.notOnStashDB || !sources.stashdb))));
   }

@@ -1,0 +1,35 @@
+// The two questions asked of a Catalogue source in many places, each with one answer:
+//
+// - **Is it asked?** (`sourceAsked`): its key is saved and its card on Ether's Integrations page is on. Else
+//   it is not walked or synced, and its Scenes are not fetched for a list.
+// - **Has the Scene index all of it?** (`indexHasAllOf`): once so it stays so, through an outage, a key removed or a card turned off.
+//
+// Neither says the other: a source that is not asked may still have Scenes the index lacks. What looks for the
+// Scene of a file or a Release asks a source whose card is off all the same (`integration.ts`).
+//
+// Both throw when Ether's storage or settings cannot tell (of ThePornDB's part of the index: not all of it); each
+// caller says what it goes by then.
+
+import type { Host } from "../host.ts";
+import { readApiKey } from "../stashdb/key.ts";
+import { thePornDBWalked } from "../theporndb/index-state.ts";
+import { readThePornDBKey, thePornDBOn } from "../theporndb/key.ts";
+import { readIndexState } from "./index-state.ts";
+import { stashdbOn } from "./integration.ts";
+import type { CatalogueSourceName } from "./source.ts";
+
+/** The source's key, while the source is asked; null when none is saved or its card is off. */
+export async function keyWhileAsked(host: Host, source: CatalogueSourceName): Promise<string | null> {
+  const [read, on] = source === "stashdb" ? [readApiKey, stashdbOn] : [readThePornDBKey, thePornDBOn];
+  const key = await read(host);
+  return key !== null && (await on(host)) ? key : null;
+}
+
+export const sourceAsked = async (host: Host, source: CatalogueSourceName): Promise<boolean> => (await keyWhileAsked(host, source)) !== null;
+
+/** Whether the Scene index has every Scene of the source: of ThePornDB, every studio Scene (`index-walk.ts`). StashDB's walk is over once a sync has brought in what changed meanwhile (`StashDbWalk.caughtUp`). */
+export const indexHasAllOf = async (host: Host, source: CatalogueSourceName): Promise<boolean> =>
+  source === "stashdb" ? (await readIndexState(host)).stashdb?.caughtUp === true : thePornDBWalked(host);
+
+/** StashDB may have Scenes the index lacks, and can be asked for them. */
+export const stashDbToAsk = async (host: Host): Promise<boolean> => !(await indexHasAllOf(host, "stashdb")) && (await sourceAsked(host, "stashdb"));

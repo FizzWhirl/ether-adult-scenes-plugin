@@ -21,7 +21,7 @@
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { readFilters } from "../catalogue/filters.ts";
 import { keepStashDbScenes } from "../catalogue/keep-stashdb.ts";
-import { stashDbToAsk } from "../catalogue/index-state.ts";
+import { stashDbToAsk } from "../catalogue/source-asked.ts";
 import { isStashDbId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import { askTogether, inGroups } from "../http-many.ts";

@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it, mock } from "node:test";
 
+import { ENABLED_SETTING } from "../src/catalogue/integration.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import { sceneIndex } from "../src/index/scene-index.ts";
 import type { HostFetchRequest, KindItemInput } from "../src/host.ts";
@@ -171,6 +172,17 @@ describe("a new Release of a Scene Ether does not hold", () => {
     assert.ok(!w.asked.includes("ScenesById"));
     assert.equal(w.db.scenesOnAsked.length, 1);
   }));
+
+  for (const filled of [true, false]) {
+    it(`asks StashDB itself while its card is off, the index ${filled ? "whole" : "not filled"}`, withClock(T0, async () => {
+      const release = scene(1, "Corrupting Abstinence", daysAgo(40), [credit("Nomi Carter")]);
+      const w = await install(filled ? [release] : [], { settings: { [ENABLED_SETTING]: false }, filled, notIndexed: filled ? [] : [release] });
+      w.feed.push(cached(named("BrazzersExxtra", daysAgo(40), "Nomi Carter Corrupting Abstinence")));
+      await run(w);
+      assert.deepEqual(w.held(), ["Corrupting Abstinence"]);
+      assert.equal(await w.releases(1), 1);
+    }));
+  }
 });
 
 describe("names that nearly fit an indexed Scene", () => {

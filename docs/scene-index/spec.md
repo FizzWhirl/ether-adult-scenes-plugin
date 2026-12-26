@@ -174,7 +174,7 @@ As built (#230, both sources):
 
 As built (#225, `src/stash/index-counts.ts`, `scene-orders.ts`, `kept-order.ts`):
 
-- **A number** asks the index what the row's page asks (`sceneQuery`), of the rows a list shows (`rowsListed`): sub-studios,
+- **A number** asks the index what the row's page asks (`sceneQuery`), of the rows a list shows (`rowsAsked`): sub-studios,
   a ThePornDB twin's Scenes and a Tag's old names are in it. It is the asking Viewer's, exact as the page is read.
 - **A request counts about a page's worth** of rows in the index, 100 at most at once ("The index as built"). What is chosen or sorted
   among more takes its numbers from the order below, and only the rows shown are counted exactly.
@@ -195,7 +195,7 @@ As built (#225, `src/stash/index-counts.ts`, `scene-orders.ts`, `kept-order.ts`)
 
 ### New Releases
 
-As built (#226, `src/playback/feed-index.ts`), once StashDB's walk has caught up (`stashDbToAsk` says no); until then StashDB is asked about each:
+As built (#226, `src/playback/feed-index.ts`), once StashDB's walk has caught up (`indexHasAllOf`) and while its card is on (`sourceAsked`); else StashDB is asked about each:
 
 - **The index proposes** the Scenes of exactly the day in a Release's name that credit the Performer it starts with, by
   name: the ones StashDB was asked for before. Those of up to 40 Releases are asked of it at once and fetched by id
@@ -221,6 +221,8 @@ StashDB's Scope and its year are gone, with the walk that wrote the whole of Sta
 window, Favourites' histories, creator sites, JAV, movies and What to import stay. Set-up asks for a key and What to import. The index
 fills once a key is saved; StashDB's days are imported, and a Favourite's history on StashDB is walked, only once the Owner presses **Start importing**. No
 migration: only this unreleased feature line wrote those settings (`CONTRIBUTING.md`, "Compatibility").
+As built (#244): Status says how far each source's part is once a key is saved, and that a walk waits when its key is removed or its card
+is off. With StashDB's days to import at 0, Start importing says that none of its newest Scenes are imported into Ether.
 
 ## Out of scope
 
