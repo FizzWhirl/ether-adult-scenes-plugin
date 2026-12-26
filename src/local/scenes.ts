@@ -20,10 +20,10 @@ import { fitSummary, LENGTH_MINUTES_FIELD, releasedAt, SCENE_LEVEL } from "../ca
 import { localSceneId } from "../catalogue/scene-id.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import type { Filled } from "./auto-fill.ts";
-import { GUESS_LABEL, GUESSED_FIELD, LocalSceneDetailsStore, type Guess, type LocalSceneDetails } from "./details.ts";
+import { GUESS_LABEL, LocalSceneDetailsStore, type Guess, type LocalSceneDetails } from "./details.ts";
 import { scenePicture, type ScenePicture } from "./frames.ts";
 import { nameOf } from "./identify.ts";
-import { hiddenFromLists, LOCAL_SCENE_FIELD, withLocalFile } from "./file-marks.ts";
+import { GUESSED_FIELD, hiddenFromLists, LOCAL_SCENE_FIELD, withLocalFile } from "./file-marks.ts";
 import { localSceneIdOf, type LocalFileRecord } from "./store.ts";
 
 export { kindsOf } from "../catalogue/kind.ts";

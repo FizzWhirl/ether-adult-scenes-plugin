@@ -1,4 +1,4 @@
-// The two item fields that mark Scenes with Local files (`scenes.ts` explains them), apart from the
+// The item fields that mark Scenes with Local files and Local Scenes (`scenes.ts` explains them), apart from the
 // Local library's writes so that ThePornDB's keep (`theporndb/keep.ts`) and the Merge mark an item
 // without the scan's imports.
 
@@ -8,6 +8,8 @@ import type { KindItemInput } from "../host.ts";
 export const LOCAL_FILE_FIELD = "localFile";
 /** "yes" on a Local Scene: the Unmatched Group, and the console's filter. */
 export const LOCAL_SCENE_FIELD = "localScene";
+/** The details of a Local Scene that are Guessed (`details.ts`). */
+export const GUESSED_FIELD = "guessed";
 
 /** The item with its Local-file marks: Available, "has a Local file", and listed. */
 export function withLocalFile({ hidden: _, ...item }: KindItemInput): KindItemInput {

@@ -3,7 +3,8 @@
 // 300,000 Performers that two are is one chance in 25,000.
 
 import { GENDERS, LENGTH_MINUTES_FIELD } from "../catalogue/item.ts";
-import { ALL_AGE_FIELDS, AS_ITS_ITEM, BORN_AFTER, DEBUTS, ITEM_ONLY, LISTED_FIELDS, LOOKS, NO_GENDER, type ListedField } from "./row.ts";
+import { ALL_AGE_FIELDS, AS_ITS_ITEM, BORN_AFTER, DEBUTS, LISTED_FIELDS, LOOKS, NO_GENDER, type ListedField } from "./row.ts";
+import { HELD, MARKS, PLAYABLE } from "./marks.ts";
 
 export type Term = number;
 /** The upper 32 bits of a term's number, which a part's list of terms is searched by. */
@@ -53,7 +54,7 @@ export const NUMBERS: ReadonlySet<string> = new Set([
 ]);
 /** Its text fields, and the index's own. A field in neither set holds nothing: Ether drops its value as an item is written. */
 export const TEXTS: ReadonlySet<string> = new Set([
-  "studio", "tags", ...ITEM_ONLY, "genders", "network", "stashId", "ages", "hair", "eyes", "ethnicity", "country", "breasts", DEBUTS,
+  "studio", "tags", ...MARKS, "genders", "network", "stashId", "ages", "hair", "eyes", "ethnicity", "country", "breasts", DEBUTS,
   "performerIds", "unknownAgeGenders", "sceneType", BORN_AFTER,
 ]);
 export const PEOPLE: ReadonlySet<string> = new Set(["performers", "featured"]);
@@ -79,6 +80,7 @@ export const OWN_STASH_ID_NOT = termOf("odd", "stashId");
 export const TWIN = termOf("twin", "yes");
 /** The same, of a StashDB row held in Ether. */
 export const TWIN_HELD = termOf("twin", "held");
-export const HELD = termOf("held", "yes");
-/** The marks a twin is listed for all the same (`listedAllTheSame`). */
-export const LISTED_ALL_THE_SAME: readonly Term[] = [termOf("availability", "yes"), termOf("localFile", "yes")];
+/** Marks as terms (`marks.ts`). */
+const termsOf = (marks: Readonly<Record<string, string>>): Term[] => Object.entries(marks).map(([field, value]) => termOf(field, value));
+export const HELD_TERM = termsOf(HELD)[0]!;
+export const PLAYABLE_TERMS: readonly Term[] = termsOf(PLAYABLE);
