@@ -78,7 +78,7 @@ async function install(scenes: StashScene[], { settings = {}, filled = true, not
     releases: async (n: number) => (await new ReleaseStore(h).get(uuid(n)))?.releases.length ?? 0,
   };
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => {
-    if (new URL(request.url).host.endsWith("theporndb.net")) return tpdb.fetch(request);
+    if (new URL(request.url).hostname !== "stashdb.org") return tpdb.fetch(request);
     const { query, variables } = JSON.parse(request.body ?? "{}") as { query: string; variables: Record<string, unknown> };
     world.asked.push(/^query (\w+)/.exec(query)?.[1] ?? "?");
     if (query.startsWith("query ScenesById(")) world.byId.push(Object.keys(variables).length);
