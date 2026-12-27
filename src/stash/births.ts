@@ -11,12 +11,14 @@
 // - **ThePornDB's Performers** (#39): ThePornDB's record of the Scene, one request at once
 //   (`getNow`: a Viewer is waiting), names each Performer with their birthday
 //   (`birthDateOf`). A Performer paired with StashDB's is named on the Scene by StashDB's id, so
-//   StashDB's birth date is theirs. A Local Scene's Performers have none.
+//   StashDB's birth date is theirs.
+// - **JAVStash's Performers:** all of them in one request, ahead of what nobody waits for. A Local Scene's Performers have none.
 
 import { sourceOfId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import { instanceMemory } from "../instance-memory.ts";
+import { javStashOf } from "./known-names.ts";
 import type { TpdbScene } from "../theporndb/client.ts";
 import { keptListOf } from "../theporndb/keep.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
@@ -30,7 +32,7 @@ const knownOf = instanceMemory(() => new Map<string, { at: number; birth: string
 
 /**
  * Each id's birth date (`YYYY`, `YYYY-MM` or `YYYY-MM-DD`), or null when unknown: StashDB's ids
- * asked of `db` (none without it), ThePornDB's read from the ThePornDB Scene `sceneId`'s record.
+ * asked of `db` (none without it), JAVStash's of JAVStash, ThePornDB's read from the ThePornDB Scene `sceneId`'s record.
  */
 export async function birthDates(host: Host, db: StashDB | null, sceneId: string, ids: string[], now = Date.now()): Promise<Map<string, string | null>> {
   const known = knownOf(host);
@@ -49,6 +51,11 @@ export async function birthDates(host: Host, db: StashDB | null, sceneId: string
   const answers = await Promise.all(fromStashDb.map((id) => db!.performer(id).catch(() => undefined)));
   // A failed lookup is not remembered: asked again next time.
   fromStashDb.forEach((id, i) => answers[i] !== undefined && remember(id, answers[i]?.birth_date ?? null));
+  const fromJavStash = ask.filter((id) => sourceOfId(id) === "javstash");
+  if (fromJavStash.length > 0) {
+    const found = await javStashOf(host).then((site) => site?.performersListed(fromJavStash)).catch(() => undefined);
+    if (found) fromJavStash.forEach((id, i) => remember(id, found[i]?.birth_date ?? null));
+  }
   if (ask.some((id) => sourceOfId(id) === "theporndb") && sourceOfId(sceneId) === "theporndb") {
     const scene = await thePornDBSceneNow(host, sceneId);
     // One that came by GraphQL has no trailer: this answer has it, so it is kept (`theporndb/trailers.ts`).

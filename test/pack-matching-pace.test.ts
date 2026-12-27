@@ -33,7 +33,7 @@ function pacedAfter(answered: number): CatalogueSources {
     if (++reads > answered) throw new ThePornDBError("paced", "ThePornDB's pace", undefined, 2000);
     return scenes.find((s) => s.id === id) ?? null;
   };
-  return { list: [], stashdb: null, theporndb: null, forId: () => null, scene };
+  return { list: [], stashdb: null, theporndb: null, javstash: null, forId: () => null, scene };
 }
 
 async function setup() {

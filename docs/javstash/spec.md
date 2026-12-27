@@ -44,6 +44,15 @@ turn of the pace and names the plugin. A 429 or `Retry-After` rests every instan
 `javs-` before every Scene, Studio, Performer and Tag id coming in, taken off going out. `CatalogueSourceName`,
 `sourceOfId`, `catalogueSources` and `index/ids.ts` learn the third. Pictures come through Ether's `art` reply, as ThePornDB's do.
 
+As built (#301):
+
+- **The prefix is put on and taken off around the whole client** (`withJavStashIds`), so `rowsByDate`, `edits` and every other method speak the plugin's ids.
+- **JAVStash answers for its ids** (`CatalogueSources.forId`), but is not in `CatalogueSources.list`, which the feed, the folder scan and Packs ask by name, until files are Matched by product code.
+- **A looked-up Scene is a `held` row of the Scene index** until the index walks JAVStash. The index's packed ids have a shape of their own for `javs-`, and an index written before is read as it is.
+- **Its Performers' and Studios' own pictures show nowhere,** and Kodi shows none of its Scenes': an app would load them from JAVStash itself.
+- **Its Scenes have no days to import yet:** an untouched one leaves by the Rolling window from when it was looked up.
+- **A file's hash is not asked of it.**
+
 ### Bringing Scenes in
 
 Recent days, the hourly sync from the edit stream, Favourites' whole histories and Scenes looked up are StashDB's tasks, told which

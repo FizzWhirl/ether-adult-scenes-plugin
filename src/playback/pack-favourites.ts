@@ -217,12 +217,13 @@ export async function readPackFavouritesState(host: Host, now: number): Promise<
 const write = (host: Host, s: PackFavouritesState) => host.kv.put(STATE_KEY, JSON.stringify(s));
 
 /**
- * Every Viewer's favourites of either Catalogue source, Studios first, as `kind:id` keys (a
- * ThePornDB Performer paired with StashDB's is StashDB's, `allFavourites`). A Local id has no Packs.
+ * Every Viewer's favourites of StashDB and ThePornDB, Studios first, as `kind:id` keys (a
+ * ThePornDB Performer paired with StashDB's is StashDB's, `allFavourites`). A Local id has no Packs, and
+ * JAVStash's have none looked for: their files are named by product code, which Pack Matching does not read.
  */
 async function favouriteKeys(host: Host): Promise<string[]> {
   const f = await allFavourites(host.kv);
-  const sourced = (ids: Set<string>) => [...ids].filter((id) => sourceOfId(id) !== "local");
+  const sourced = (ids: Set<string>) => [...ids].filter((id) => !["local", "javstash"].includes(sourceOfId(id)));
   return [...sourced(f.studio).map((id) => `studio:${id}`), ...sourced(f.performer).map((id) => `performer:${id}`)];
 }
 

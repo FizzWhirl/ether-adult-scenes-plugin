@@ -181,7 +181,7 @@ function leftOutLine(all: LeftOut[]): string {
 type ThePornDBError = NonNullable<Awaited<ReturnType<typeof thePornDBSyncFailure>>>;
 
 /** Each connected source's last sync error in full and how far StashDB has synced. */
-function catalogueRows(state: CatalogueState, thePornDB: ThePornDBError | null, connected: Record<CatalogueSourceName, boolean>, thePornDBSynced: boolean, now: number): Row[] {
+function catalogueRows(state: CatalogueState, thePornDB: ThePornDBError | null, connected: Partial<Record<CatalogueSourceName, boolean>>, thePornDBSynced: boolean, now: number): Row[] {
   const rows: Row[] = [];
   const errorRow = (key: string, label: string, error: string | null, synced: boolean) => {
     if (error !== null) rows.push(row(key, label, error, "negative"));

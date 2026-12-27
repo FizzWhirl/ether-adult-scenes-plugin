@@ -6,6 +6,7 @@
 //   requests sent side by side.
 // - **ThePornDB** answers `GRAPH_SCENES` in one request (`theporndb/scenes-by-id.ts`), at a Viewer's place in its pace
 //   (`viewerThePornDB`), sent with StashDB's first in one round.
+// - **JAVStash** answers as StashDB does, a request after another: each takes a turn of its pace, ahead of what nobody waits for.
 //
 // A ThePornDB Scene the index lists is kept as it is: it asked StashDB nothing when it was indexed
 // either, and one that is surely StashDB's too is not listed (`index/twins.ts`) or is Merged later
@@ -20,6 +21,8 @@ import { writeScenes } from "../catalogue/write-scenes.ts";
 import type { Host } from "../host.ts";
 import { sceneIndex } from "../index/scene-index.ts";
 import { askTogether, inGroups, takingAlong } from "../http-many.ts";
+import { OWNER_AHEAD_MS } from "../javstash/client.ts";
+import { javStashFor } from "../javstash/key.ts";
 import { noteLookedUp } from "../rolling-window/seen.ts";
 import { SCENES_BY_ID, type StashDB, type StashScene } from "../stashdb/client.ts";
 import { stashdbFor } from "../stashdb/key.ts";
@@ -38,6 +41,12 @@ const none = (ids: string[]): ById => new Map(ids.map((id) => [id, null]));
 
 /** The Scenes of these ids as their source gives them now, null for one it no longer has, or whose source is asked nothing now (`sourceAsked`); an id it did not answer by `until` is absent. Never throws. */
 export async function fetchById(host: Host, ids: string[], until: number, given?: StashDB): Promise<ById> {
+  const javs = ids.filter((id) => sourceOfId(id) === "javstash");
+  if (javs.length > 0) {
+    const others = ids.filter((id) => sourceOfId(id) !== "javstash");
+    const [found, rest] = await Promise.all([fromJavStash(host, javs, until), others.length > 0 ? fetchById(host, others, until, given) : new Map()]);
+    return new Map([...found, ...rest]);
+  }
   const [ours, theirs] = [ids.filter((id) => sourceOfId(id) === "stashdb"), ids.filter((id) => sourceOfId(id) === "theporndb")];
   if (theirs.length === 0) return fromStashDB(host, ours, until, given);
   if (ours.length === 0) return fromThePornDB(host, theirs, until);
@@ -49,6 +58,22 @@ export async function fetchById(host: Host, ids: string[], until: number, given?
   return new Map([...found, ...(await asked)]);
 }
 
+/** Notes what a stash-box answered for these ids: a deleted Scene is one it no longer has. */
+const answered = (out: ById, ids: string[], scenes: (StashScene | null)[]): void => ids.forEach((id, i) => out.set(id, scenes[i] && !scenes[i]!.deleted ? scenes[i]! : null));
+
+async function fromJavStash(host: Host, asked: string[], until: number): Promise<ById> {
+  const out: ById = new Map();
+  try {
+    const key = await keyWhileAsked(host, "javstash");
+    if (!key) return none(asked);
+    const db = javStashFor(boundedBy(host, until), key, OWNER_AHEAD_MS);
+    for (const group of inGroups(asked, SCENES_BY_ID)) answered(out, group, await db.scenesById!(group));
+  } catch {
+    // Paced, resting, slow or failing: the rest are not answered.
+  }
+  return out;
+}
+
 async function fromStashDB(host: Host, asked: string[], until: number, given?: StashDB): Promise<ById> {
   const out: ById = new Map();
   if (asked.length === 0) return out;
@@ -57,11 +82,7 @@ async function fromStashDB(host: Host, asked: string[], until: number, given?: S
     const db = given ?? (key ? stashdbFor(boundedBy(host, until), key) : null);
     if (!db) return none(asked);
     if (!db.scenesById) return out;
-    await askTogether(
-      inGroups(asked, SCENES_BY_ID),
-      (group) => db.scenesById!(group),
-      (group, scenes) => group.forEach((id, i) => out.set(id, scenes[i] && !scenes[i]!.deleted ? scenes[i]! : null)),
-    );
+    await askTogether(inGroups(asked, SCENES_BY_ID), (group) => db.scenesById!(group), (group, scenes) => answered(out, group, scenes));
   } catch {
     // Its key cannot be read now: as if it did not answer.
   }

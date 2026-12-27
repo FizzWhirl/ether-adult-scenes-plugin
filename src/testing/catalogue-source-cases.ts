@@ -1,6 +1,5 @@
 // The Catalogue source interface's cases (`catalogue/source.ts`), run against each adapter with
-// the same Scenes: `test/catalogue-source.test.ts` runs them for StashDB, and ThePornDB's adapter
-// joins it there. An adapter's test builds its own fake from `SOURCE_WORLD` and says how its ids
+// the same Scenes: `test/catalogue-source.test.ts` runs them for StashDB, ThePornDB and JAVStash. An adapter's test builds its own fake from `SOURCE_WORLD` and says how its ids
 // are written (`id`), and names an id of another source it must never be asked about.
 
 import assert from "node:assert/strict";
@@ -45,12 +44,14 @@ const SOURCE_WORLD: WorldScene[] = [
 
 interface SourceUnderTest {
   source: CatalogueSource;
-  /** The adapter's id for a world id (bare for StashDB, prefixed for ThePornDB). */
+  /** The adapter's id for a world id (bare for StashDB, prefixed for the others). */
   id(worldId: string): string;
   /** An id of another source this one must answer null for without asking. */
   foreignId: string;
   /** Ids the source's fake was asked about by id, to show the foreign one never was. */
   askedById(): string[];
+  /** It has no search to ask: one finds nothing. */
+  noSearch?: true;
 }
 
 export function catalogueSourceCases(name: string, setup: (world: WorldScene[]) => SourceUnderTest): void {
@@ -96,7 +97,7 @@ export function catalogueSourceCases(name: string, setup: (world: WorldScene[]) 
 
     it("searches by the words of a title", async () => {
       const t = setup(SOURCE_WORLD);
-      assert.equal((await t.source.search("Rooftop", 10))[0]?.title, "Rooftop");
+      assert.equal((await t.source.search("Rooftop", 10))[0]?.title, t.noSearch ? undefined : "Rooftop");
     });
 
     it("finds each file's Scene by its pHash, in the files' order", async () => {

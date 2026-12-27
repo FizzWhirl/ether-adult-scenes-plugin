@@ -27,7 +27,7 @@
 import type { NameKind } from "../catalogue/kind.ts";
 import { KEY_PLACE } from "../catalogue/integration.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
-import { isLocalSceneId, isStashDbId, isThePornDbId } from "../catalogue/scene-id.ts";
+import { isJavStashId, isLocalSceneId, isStashDbId, isThePornDbId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import { actionValues, type ActionResult } from "../actions.ts";
@@ -66,6 +66,7 @@ function notEditable(id: string): string | null {
   if (isLocalSceneId(id)) return null;
   if (isStashDbId(id)) return "Scenes from StashDB cannot be edited: their details are StashDB's.";
   if (isThePornDbId(id)) return "Scenes from ThePornDB cannot be edited: their details are ThePornDB's.";
+  if (isJavStashId(id)) return "Scenes from JAVStash cannot be edited: their details are JAVStash's.";
   return `No Local Scene has the id ${id}.`;
 }
 

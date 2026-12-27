@@ -216,9 +216,11 @@ async function judge(host: Host, items: KindItemInput[], settings: Record<string
     if (merged.has(item.id.toLowerCase()) || (sourceOfId(item.id) === "theporndb" && isHiddenFromLists(item))) continue;
     const held = heldSceneOf(item);
     const dated = dateDayOf(item);
-    const ofStashDb = sourceOfId(item.id) === "stashdb";
-    const byItsDate = dated !== null && dated >= today - (ofStashDb ? stashRecentDays : tpdbRecentDays);
-    const byDate = ofStashDb ? stashByDate : tpdbByDate;
+    const source = sourceOfId(item.id);
+    const ofStashDb = source === "stashdb";
+    // JAVStash has no days to import: its Scenes have the Rolling window alone.
+    const [recentDays, byDate] = ofStashDb ? [stashRecentDays, stashByDate] : source === "theporndb" ? [tpdbRecentDays, tpdbByDate] : [0, windowDays];
+    const byItsDate = dated !== null && dated >= today - recentDays;
     const leftOut = ofStashDb && !byItsDate && hasNameLeftOut(item, names);
     let seen = await seenOn(item.id);
     // The last day it is kept, by its date and by its lookup record.

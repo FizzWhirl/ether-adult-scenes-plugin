@@ -34,8 +34,8 @@ A few words used throughout:
     invite key, how to join, and where your API key is. The READ role is enough.
   - **ThePornDB** is open to anyone with a free account.
   - **With both,** StashDB is the record, and ThePornDB adds only the Scenes StashDB lacks.
-  - **JAVStash** can be connected beside them, and its key tested. Its titles are not listed yet. It is
-    invite-only: the invite codes are on its Discord.
+  - **JAVStash** can be connected beside them, and its key tested. For now a title of its is found only by its
+    [link or id](#searching). It is invite-only: the invite codes are on its Discord.
 - **Sources in Ether:** an indexer that covers adult releases, and a debrid service or a Usenet provider.
   Without them you can browse Scenes, but only your own files play.
 - **An app:** StashFlow, Kodi with its Stash add-on, or Vela. For VR Scenes, DeoVR Classic or HereSphere.
@@ -407,7 +407,7 @@ Scenes tagged Outdoor.
 | `2019` | Scenes released that year. |
 | `trending` | StashDB's trending Scenes, most trending first. |
 | A full title | That Scene first. |
-| A Scene's link on StashDB or ThePornDB, its id, or a file's OSHASH or PHASH | That one Scene, whether Ether holds it or not. |
+| A Scene's link on StashDB, ThePornDB or JAVStash, its id, or a file's OSHASH or PHASH | That one Scene, whether Ether holds it or not. |
 | Anything else | A text search of titles, and of Studio, Performer and Tag names. |
 
 You can mix them. `recent`, `new` and `latest` mean the normal newest-first order. Once a name is recognised,
@@ -420,7 +420,7 @@ words such as `and`, `with` and `scenes` are ignored.
   typed. When words read as Tags or looks run out of Scenes (`garden hose`: the Tag Garden), the Scenes with
   the words as typed follow them, and the count grows. A single word that is a Tag lists that Tag alone.
   StashFlow does not show how a search was read.
-- A pasted link, id or hash finds the Scene in Kodi too. What to import and Rules still apply: a Scene they leave
+- A pasted link, id or hash finds the Scene in Kodi too. A hash is not asked of JAVStash. What to import and Rules still apply: a Scene they leave
   out is not found.
 - A new phrase asks StashDB once, which takes about a second. The answer is remembered for a day.
 - With a language model in Ether, words that were not understood can be [learned](upkeep.md#learned-words).
@@ -615,6 +615,7 @@ More days mean more waiting: a day is 80 to 150 requests, 3 seconds apart, and o
 ### JAVStash
 
 Its API key is on its card on Ether's **Integrations** page. There is nothing to set yet.
+Its other titles are not listed yet: [paste a link or id](#searching) to open one. Kodi shows its titles without pictures.
 
 JAVStash asks that every request says who it is from, so the plugin sends it your JAVStash username, and asks it
 at most 50 times a minute.

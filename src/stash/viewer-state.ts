@@ -21,7 +21,7 @@
 import { KIND, type NameKind } from "../catalogue/kind.ts";
 import type { Host, KindItemState, KvService } from "../host.ts";
 import { utf8Length } from "../catalogue/item.ts";
-import { LOCAL_SCENE_PREFIX, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
+import { JAVSTASH_PREFIX, LOCAL_SCENE_PREFIX, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
 import { etherTouchedBy } from "../rolling-window/ether-touches.ts";
 import { asPairedPerformers } from "../theporndb/performer-pair-store.ts";
@@ -80,9 +80,9 @@ const MAX_PRESET_NAME = 100;
 export class PresetRefused extends Error {}
 
 const watchKey = (viewer: string, sceneId: string) => {
-  // A Local Scene's by its MD5's first digit, a ThePornDB Scene's by its UUID's: the `c` of `local-`
-  // or the `d` of `tpdb-` would put every one in one key.
-  const hex = sceneId.toLowerCase().replace(LOCAL_SCENE_PREFIX, "").replace(THEPORNDB_PREFIX, "").replace(/[^0-9a-f]/g, "");
+  // A Local Scene's by its MD5's first digit, a ThePornDB or JAVStash Scene's by its UUID's: the `c` of `local-`,
+  // the `d` of `tpdb-` or the `a` of `javs-` would put every one in one key.
+  const hex = sceneId.toLowerCase().replace(LOCAL_SCENE_PREFIX, "").replace(THEPORNDB_PREFIX, "").replace(JAVSTASH_PREFIX, "").replace(/[^0-9a-f]/g, "");
   return `watch/${viewer}/${hex[0] ?? "0"}`;
 };
 const favouritesKey = (viewer: string) => `favourites/${viewer}`;

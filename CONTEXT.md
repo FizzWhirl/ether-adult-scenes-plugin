@@ -9,12 +9,13 @@ sources, and presents them to Stash client apps as if it were a Stash server.
 
 **Catalogue**:
 Everything known to exist, whether or not anyone has found a file for it. Drawn from its
-Catalogue sources: StashDB, ThePornDB, or both (StashDB first).
+Catalogue sources: StashDB, ThePornDB and JAVStash, whichever have a key (StashDB first).
 _Avoid_: library, database, index
 
 **Catalogue source**:
-StashDB or ThePornDB, each used when the Owner has given its key. With both, StashDB is the
-record and ThePornDB adds only Scenes StashDB does not hold. Both are in the Scene index. Ether holds of
+StashDB, ThePornDB or JAVStash, each used when the Owner has given its key. With the first two, StashDB is the
+record and ThePornDB adds only Scenes StashDB does not hold. Both are in the Scene index. JAVStash's Scenes are so far
+only Looked up, by link or id. Ether holds of
 each its Recent days, the whole history of each Favourite Studio or Performer (a Favourite is how a
 Studio is always imported), the Scenes the recent-release feed Matches, and those Looked up. No Studio is
 imported from its Releases alone (the Owner's decision, 2026-12-19).
@@ -63,7 +64,7 @@ _Avoid_: TTL, expiry, cache lifetime, retention
 
 **Scene**:
 One piece of content: a single release by a studio, with its performers and date. The unit a
-person browses and plays. Either recorded by a Catalogue source (StashDB or ThePornDB), or a Local Scene.
+person browses and plays. Either recorded by a Catalogue source (StashDB, ThePornDB or JAVStash), or a Local Scene.
 _Avoid_: video, movie (but for the Scene type Movie), item, torrent
 
 **Scene type**:

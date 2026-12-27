@@ -358,8 +358,10 @@ export class FakeStashDB implements StashDB {
     const more = this.details.tag;
     return [...by.values()].map((t) => (more ? { ...t, ...more(t) } : t));
   }
+  /** `names` finds a Performer by their aliases too, as a stash-box's does (see `directory`). */
+  byAlias = false;
   async performers(input: DirectoryQuery) {
-    const { count, list } = this.directory(this.allPerformers(), input);
+    const { count, list } = this.directory(this.allPerformers(), input, this.byAlias ? (x, q) => [x.name, ...x.aliases].some((n) => n.toLowerCase().includes(q)) : undefined);
     return { count, performers: list };
   }
   /** As StashDB's `queryStudios`: `names` over the name, the parent's name and the aliases, `name` over the name alone (both `LIKE`, `studiosNameHolds`). */

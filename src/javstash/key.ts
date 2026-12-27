@@ -3,22 +3,31 @@
 // card's Test connection, set-up's Check the keys and the Test button.
 
 import { JAVSTASH_KEY_PLACE } from "../catalogue/integration.ts";
+import { readSettings } from "../catalogue/settings.ts";
 import type { Host } from "../host.ts";
 import { plainCaught } from "../plain-failure.ts";
 import { readSecret } from "../secret.ts";
 import { StashDBError, type StashDB } from "../stashdb/client.ts";
 import { createJavStash, OWNER_AHEAD_MS } from "./client.ts";
+import { withJavStashIds } from "./source.ts";
 
 /** The secret's name is the settings field's key (Ether derives it), and is declared. */
 export const JAVSTASH_KEY_SECRET = "javstashApiKey";
+const JAVSTASH_INTEGRATION_KEY = "javstash";
+
+/** Whether JAVStash's card is on. Ether always sends the setting; a host without it (a test's) is on. */
+export async function javStashOn(host: Host): Promise<boolean> {
+  return (await readSettings(host))[`integration.${JAVSTASH_INTEGRATION_KEY}.enabled`] !== false;
+}
 /** The card's Test connection (`ContentIntegration.testRoute`: one segment after `setup/`). */
-export const JAVSTASH_TEST_ROUTE = "/ether/v1/setup/javstash";
+export const JAVSTASH_TEST_ROUTE = `/ether/v1/setup/${JAVSTASH_INTEGRATION_KEY}`;
 
 /** The saved key, or null when none is saved. Throws when Ether cannot tell. */
-const readJavStashKey = (host: Host): Promise<string | null> => readSecret(host, JAVSTASH_KEY_SECRET);
+export const readJavStashKey = (host: Host): Promise<string | null> => readSecret(host, JAVSTASH_KEY_SECRET);
 
-/** A client with the saved key, paced with the rest of the pool through the install's storage. */
-const javStashFor = (host: Host, apiKey: string, aheadMs?: number): StashDB => createJavStash({ fetch: (request) => host.http.fetch(request), kv: host.kv, apiKey, ...(aheadMs === undefined ? {} : { aheadMs }) });
+/** A client with the saved key and the plugin's ids, paced with the rest of the pool through the install's storage. `aheadMs`: `OWNER_AHEAD_MS` for someone waiting on it. */
+export const javStashFor = (host: Host, apiKey: string, aheadMs?: number): StashDB =>
+  withJavStashIds(createJavStash({ fetch: (request) => host.http.fetch(request), kv: host.kv, apiKey, ...(aheadMs === undefined ? {} : { aheadMs }) }));
 
 /** JAVStash asked whether it accepts the saved key, in a sentence; null when none is saved. */
 export async function checkJavStashKey(host: Host): Promise<{ answer: "accepted" | "rejected" | "not checked"; text: string } | null> {

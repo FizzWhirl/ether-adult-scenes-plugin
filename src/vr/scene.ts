@@ -1,7 +1,7 @@
 // A Scene as any VR player needs it, written from what is stored: no search, no request to a source and no write, as a
 // player may ask for every Scene it lists the moment it opens. Each player's own shapes are elsewhere (`deovr.ts`).
 
-import { isLocalSceneId, isSceneId } from "../catalogue/scene-id.ts";
+import { isLocalSceneId, isSceneId, sourceOfId } from "../catalogue/scene-id.ts";
 import { isVrScene, VR_TAGS } from "../catalogue/vr.ts";
 import type { Host } from "../host.ts";
 import { versionName } from "../playback/pc-order.ts";
@@ -114,9 +114,10 @@ export async function vrScene(host: Host, item: Item, links: VrLinks, reading: R
   return { ...vrTile(item, markFor(item, stored, projection), links), trailer, projection, versions: [first, ...others] };
 }
 
-/** Its source's own https address, as DeoVR shows none over http; of ThePornDB's a JPEG or PNG first, as no player says it shows WebP. */
+/** Its source's own https address, but for JAVStash, which no player asks itself: DeoVR shows none over http; of ThePornDB's a JPEG or PNG first, as no player says it shows WebP. */
 function pictureOf(item: Item, links: VrLinks): string {
   if (isLocalSceneId(item.id)) return links.picture(item.id);
+  if (sourceOfId(item.id) === "javstash") return item.art?.length ? links.picture(item.id) : "";
   const stashDB = imageLink("scene", item.id, (item.hints as { stash?: { image?: string } } | undefined)?.stash?.image);
   if (stashDB) return stashDB;
   const pictures = (item.art ?? []).flatMap(({ url }) => (url && /^https:\/\//i.test(url) ? [url] : []));

@@ -55,9 +55,9 @@ export function viewerWords(host: Pick<Host, "log">, doing: string, caught: unkn
   // Written for a Viewer already, and it says that the change was lost.
   if (caught instanceof StorageFull) return caught.message;
   if (caught instanceof StashDBError || caught instanceof ThePornDBError) {
-    const source = caught instanceof StashDBError ? "StashDB" : "ThePornDB";
+    const source = !(caught instanceof StashDBError) ? "ThePornDB" : /\bJAVStash\b/.test(caught.message) ? "JAVStash" : "StashDB";
     if (caught.failure === "key_rejected") return `${source} refused this server's key. Ask the person who runs it to check it.`;
-    if (caught.failure === "paced" || caught.failure === "cooling_down") return "ThePornDB is busy. Try again in a minute.";
+    if (caught.failure === "paced" || caught.failure === "cooling_down") return `${source} is busy. Try again in a minute.`;
     return `${source} is not answering right now, so this cannot be shown. Scenes still browse and play.`;
   }
   const ether = etherWords(reasonOf(caught));

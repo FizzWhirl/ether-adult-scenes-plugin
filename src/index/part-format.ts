@@ -135,7 +135,7 @@ export interface PartHead {
   n: number;
   blobs: BlobRef[];
   size: number;
-  /** Where each kind of id starts in the order of the ids: UUIDs, `local-`, `tpdb-`. */
+  /** Where each zone of ids starts in their order, and where the last ends (`ZONES`). A part with no JAVStash id leaves its zone out: four numbers, not five. */
   zones: number[];
   shapes: ColumnAt;
   odd: [row: number, id: string][];

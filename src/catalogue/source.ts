@@ -1,18 +1,18 @@
 // A Catalogue source: what the Catalogue, the recent-release feed, Favourites work and Local files
-// ask of StashDB or ThePornDB for Scenes (ADR-0008, spec "A source seam").
+// ask of StashDB, ThePornDB or JAVStash for Scenes (ADR-0008, ADR-0012, spec "A source seam").
 //
 // **One interface, one adapter per source.** StashDB's is `src/stashdb/source.ts`, ThePornDB's
-// `src/theporndb/source.ts`; an install's are chosen by id in `sources.ts`. Both answer `StashScene`-shaped records, so matching reads the same Scene facts
+// `src/theporndb/source.ts`, JAVStash's `src/javstash/source.ts`; an install's are chosen by id in `sources.ts`. All answer `StashScene`-shaped records, so matching reads the same Scene facts
 // (`matching/facts.ts`) whichever source a Scene came from. What only StashDB has (its edits, its
 // trending list, its Performer, Studio and Tag directory for StashFlow, the days to import's
 // filters) stays on the StashDB client.
 //
-// **An id names its source** (`sourceOfId`): an adapter answers only its own ids, so a ThePornDB id
-// is never asked of StashDB, nor a StashDB one of ThePornDB.
+// **An id names its source** (`sourceOfId`): an adapter answers only its own ids, so none
+// is ever asked of another source.
 
 import type { FingerprintQuery, NamedPerformer, ScenePage, StashScene, StudioDay, StudioLike, WordStudio } from "../stashdb/client.ts";
 
-export type CatalogueSourceName = "stashdb" | "theporndb";
+export type CatalogueSourceName = "stashdb" | "theporndb" | "javstash";
 
 export interface CatalogueSource {
   readonly name: CatalogueSourceName;

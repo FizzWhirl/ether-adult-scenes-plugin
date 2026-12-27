@@ -10,6 +10,7 @@ import { count } from "../numbers.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { localPictureReply } from "../local/picture-reply.ts";
 import { isLocalSceneId } from "../catalogue/scene-id.ts";
+import { artReply } from "../stash/stash-scene.ts";
 import { viewerWords } from "../plain-failure.ts";
 import { headerOf } from "../request-headers.ts";
 import { isAway, originHeader } from "../playback/away.ts";
@@ -113,7 +114,7 @@ async function answer(host: Host, request: VrRequest, { what, sceneId, version }
   }
   const item = await findVrScene(host, id);
   if (!item) return notFound("scene");
-  if (what === "picture") return isLocalSceneId(id) ? localPictureReply(host, id) : notFound("picture");
+  if (what === "picture") return isLocalSceneId(id) ? localPictureReply(host, id) : (artReply(id) ?? notFound("picture"));
   const links = await linksFor(host, headers, id, lock.coded);
   return links ? json(200, deovrScene(await vrScene(host, item, links, { away: isAway(originHeader(headers)) }))) : text(503, NO_ADDRESS);
 }

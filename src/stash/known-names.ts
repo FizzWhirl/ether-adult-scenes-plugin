@@ -1,5 +1,5 @@
-// What StashDB calls its Studios, Performers and Tags, so that their pages open and list by name, while StashDB
-// is down or its key is gone too: remembered per instance as its answers name them, and after a restart (`keptNames`)
+// What StashDB and JAVStash call their Studios, Performers and Tags, so that their pages open and list by name, while the
+// source is down or its key is gone too: remembered per instance as its answers name them, and after a restart (`keptNames`)
 //
 // - a **Performer's** from a Scene Ether holds;
 // - a **Tag's** from the ids kept by name (`tag-ids.ts`);
@@ -7,14 +7,18 @@
 //   by a Studio's id.
 //
 // They change by a StashDB rename, whose Scenes the sync reads again and notes here (`noteNamesOf`). A name not kept is asked of
-// StashDB (`nameLookup`).
+// its source (`nameLookup`).
 
 import { KIND, type NameKind } from "../catalogue/kind.ts";
-import { sourceOfId, isStashDbId } from "../catalogue/scene-id.ts";
+import { isJavStashId, isStashDbId, javStashUuidOf, sourceOfId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
+import { OWNER_AHEAD_MS } from "../javstash/client.ts";
+import { javStashFor } from "../javstash/key.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
+import { boundedBy, viewerAnswerBy } from "../lookups/answer-time.ts";
 import type { StashScene, StashDB } from "../stashdb/client.ts";
+import { keyWhileAsked } from "../catalogue/source-asked.ts";
 import { noteTagIds, tagNameOf } from "./tag-ids.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { readThePornDBKey } from "../theporndb/key.ts";
@@ -33,19 +37,22 @@ export function remember(host: Host, kind: NameKind, id: string, name: string): 
   names.set(`${kind}:${id}`, name);
 }
 
-/** StashDB's Studio names by id, 16 keys by the id's first digit. */
+/** Whether the id is of a source whose names are kept here: a stash-box's (ThePornDB's are in `theporndb/names.ts`). */
+const keptHere = (id: string) => sourceOfId(id) === "stashdb" || sourceOfId(id) === "javstash";
+
+/** The Studio names by id, 16 keys by the first digit of the id at its source. */
 const STUDIO_NAMES = "stash/names/studio/";
 const studioNames = kvRecords<Record<string, string>>(isKeyed, () => ({}));
-const studioKey = (id: string) => STUDIO_NAMES + id[0]!.toLowerCase();
+const studioKey = (id: string) => STUDIO_NAMES + (isJavStashId(id) ? javStashUuidOf(id) : id)[0]!.toLowerCase();
 /** The Studio names this instance knows to be stored. */
 const storedOf = instanceMemory(() => new Map<string, string>());
 
-/** Keeps StashDB's names of these Studios. Never throws: they come again with their next Scene. */
+/** Keeps the names of these Studios. Never throws: they come again with their next Scene. */
 export async function noteStudioNames(host: Host, studios: Iterable<{ id: string; name: string }>): Promise<void> {
   const stored = storedOf(host);
   const given = new Map<string, Record<string, string>>();
   for (const { id, name } of studios) {
-    if (sourceOfId(id) !== "stashdb") continue;
+    if (!keptHere(id)) continue;
     remember(host, "studio", id, name);
     if (stored.get(id) !== name) given.set(studioKey(id), { ...given.get(studioKey(id)), [id]: name });
   }
@@ -60,7 +67,7 @@ export async function noteStudioNames(host: Host, studios: Iterable<{ id: string
   }
 }
 
-/** The names and Tag ids StashDB's Scenes state, so the answer that fetched them does not ask StashDB for them. */
+/** The names and Tag ids these Scenes state, so the answer that fetched them does not ask their source for them. */
 export async function noteNamesOf(host: Host, scenes: StashScene[], now: number): Promise<void> {
   const tags = new Map<string, string>();
   for (const s of scenes) {
@@ -72,11 +79,11 @@ export async function noteNamesOf(host: Host, scenes: StashScene[], now: number)
   await noteTagIds(host, tags, now);
 }
 
-/** The names of these StashDB ids that need no StashDB; one unknown is left out. Never throws. */
+/** The names of these ids of StashDB's or JAVStash's that ask neither; one unknown is left out. Never throws. */
 export async function keptNames(host: Host, kind: NameKind, ids: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   for (const id of ids) {
-    if (sourceOfId(id) !== "stashdb") continue;
+    if (!keptHere(id)) continue;
     const name = namesOf(host).get(`${kind}:${id}`) ?? (await storedName(host, kind, id).catch(() => undefined));
     if (!name) continue;
     remember(host, kind, id, name);
@@ -110,7 +117,13 @@ export async function stashdbOf(host: Host, given?: StashDB): Promise<StashDB> {
   return stashdbFor(host, key);
 }
 
-/** Names by id, from what is kept (`keptNames`), else StashDB in one request. An id of no source (a bare name) is left out. */
+/** The JAVStash to read for someone waiting, ending by `until`; null without a key, or while its card is off. */
+export async function javStashOf(host: Host, until = viewerAnswerBy(undefined, Date.now())): Promise<StashDB | null> {
+  const key = await keyWhileAsked(host, "javstash");
+  return key ? javStashFor(boundedBy(host, until), key, OWNER_AHEAD_MS) : null;
+}
+
+/** Names by id, from what is kept (`keptNames`), else their source in one request. An id of no source (a bare name) is left out. */
 export function nameLookup(host: Host, given?: StashDB): NameLookup {
   return async (kind, ids) => {
     const names = namesOf(host);
@@ -125,6 +138,13 @@ export function nameLookup(host: Host, given?: StashDB): NameLookup {
       // `names` leaves unknown ids out, so ask one at a time to keep ids and names paired.
       const found = await Promise.all(missing.map(async (id) => [id, (await db?.names(kind, [id]))?.[0]] as const));
       for (const [id, name] of found) if (name) remember(host, kind, id, name);
+    }
+    // JAVStash is asked one after another, at its pace; one it does not answer now has no name.
+    const javs = ids.filter((id) => !names.has(`${kind}:${id}`) && sourceOfId(id) === "javstash");
+    const site = javs.length > 0 ? await javStashOf(host).catch(() => null) : null;
+    for (const id of site ? javs : []) {
+      const [name] = await site!.names(kind, [id]).catch(() => []);
+      if (name) remember(host, kind, id, name);
     }
     return ids.flatMap((id) => {
       const name = names.get(`${kind}:${id}`);

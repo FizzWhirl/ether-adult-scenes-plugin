@@ -11,6 +11,7 @@
 // caller says what it goes by then.
 
 import type { Host } from "../host.ts";
+import { javStashOn, readJavStashKey } from "../javstash/key.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { thePornDBWalked } from "../theporndb/index-state.ts";
 import { readThePornDBKey, thePornDBOn } from "../theporndb/key.ts";
@@ -20,16 +21,16 @@ import type { CatalogueSourceName } from "./source.ts";
 
 /** The source's key, while the source is asked; null when none is saved or its card is off. */
 export async function keyWhileAsked(host: Host, source: CatalogueSourceName): Promise<string | null> {
-  const [read, on] = source === "stashdb" ? [readApiKey, stashdbOn] : [readThePornDBKey, thePornDBOn];
+  const [read, on] = { stashdb: [readApiKey, stashdbOn] as const, theporndb: [readThePornDBKey, thePornDBOn] as const, javstash: [readJavStashKey, javStashOn] as const }[source];
   const key = await read(host);
   return key !== null && (await on(host)) ? key : null;
 }
 
 export const sourceAsked = async (host: Host, source: CatalogueSourceName): Promise<boolean> => (await keyWhileAsked(host, source)) !== null;
 
-/** Whether the Scene index has every Scene of the source: of ThePornDB, every studio Scene (`index-walk.ts`). StashDB's walk is over once a sync has brought in what changed meanwhile (`StashDbWalk.caughtUp`). */
+/** Whether the Scene index has every Scene of the source: of ThePornDB, every studio Scene (`index-walk.ts`). StashDB's walk is over once a sync has brought in what changed meanwhile (`StashDbWalk.caughtUp`). Of JAVStash, whose Scenes it does not walk yet, never. */
 export const indexHasAllOf = async (host: Host, source: CatalogueSourceName): Promise<boolean> =>
-  source === "stashdb" ? (await readIndexFilling(host)).stashdb?.caughtUp === true : thePornDBWalked(host);
+  source === "stashdb" ? (await readIndexFilling(host)).stashdb?.caughtUp === true : source === "theporndb" && thePornDBWalked(host);
 
 /** StashDB may have Scenes the index lacks, and can be asked for them. */
 export const stashDbToAsk = async (host: Host): Promise<boolean> => !(await indexHasAllOf(host, "stashdb")) && (await sourceAsked(host, "stashdb"));

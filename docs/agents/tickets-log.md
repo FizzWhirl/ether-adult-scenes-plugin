@@ -2262,3 +2262,13 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **`PLUGIN_VERSION`** (`plugin-id.ts`) is `manifest.json`'s; a release writes both and builds the bundle.
 - **Not yet:** its key alone passes no step, imports nothing, and is not in the Status page's checklist or Needs attention (#303).
 - Manifest: network `javstash.org`, secret `javstashApiKey`, integration `javstash`. KV: `javstash/pace`, `javstash/pace-refused`, `javstash/viewer-wait`, `javstash/user`. No kind item field.
+
+## #301 JAVStash's Scenes are ids of the plugin's own, and open and Play by link or id (2026-12-28)
+
+- **`javs-<uuid>`** goes on in `withJavStashIds` (`javstash/source.ts`), round the client that `javStashFor` gives, and comes off there; nothing else handles bare JAVStash ids. `stashBoxSource` is StashDB's adapter told its name; JAVStash's has no word search.
+- **Index ids:** shape 4. A part with JAVStash's ids has a fifth zone; one without is written as before, and an older one is read (`test/fixtures/scene-index-2026-12-28.json`, written by the build before).
+- **By id:** `fetchById` and `lookUpPasted` ask JAVStash a request after another, ahead of Background work (`OWNER_AHEAD_MS`). A Performer's, Studio's or Tag's page is JAVStash's record, else the name kept (`known-names.ts`). Birthdays take one request a Scene page.
+- **Pictures:** `artReply` for a Scene's (StashFlow, VR); none in Kodi, and none for a Performer or Studio. Ether fetches the kept item's picture from javstash.org itself, outside the plugin's pace and `User-Agent`.
+- **Harmless until later:** not in `CatalogueSources.list` nor asked for hashes, Packs or twins; no days to import; no Favourite's history; `held` rows in the index.
+- **For the index's walk:** `INDEX_SOURCES` is stored by position, so `javstash` goes last.
+- KV: Studio names of JAVStash's join `stash/names/studio/<hex>`. No kind item field, manifest permission or key added.

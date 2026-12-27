@@ -115,9 +115,10 @@ export async function writeReleases(
 /** Write the Scene in this state (`write-scenes.ts`); false when it was left as it is. */
 async function write(host: Host, sceneId: string, scene: SceneItem, state: SceneState): Promise<boolean> {
   if ("item" in scene) return (await rewriteHeld(host, sceneId, state, { inHand: scene.item })) === "written";
-  const ofThePornDB = sourceOfId(sceneId) === "theporndb";
-  // Not read for a ThePornDB Scene: its item is all the write needs, and a request spends ThePornDB's pace.
-  if (ofThePornDB && typeof scene.stash === "function") return (await rewriteHeld(host, sceneId, state)) === "written";
+  const source = sourceOfId(sceneId);
+  const ofThePornDB = source === "theporndb";
+  // Not read for a ThePornDB or JAVStash Scene: its item is all the write needs, and a request spends its source's pace.
+  if ((ofThePornDB || source === "javstash") && typeof scene.stash === "function") return (await rewriteHeld(host, sceneId, state)) === "written";
   const stash = typeof scene.stash === "function" ? await scene.stash() : scene.stash;
   if (!stash || stash.deleted) return false;
   const filters = scene.filters ?? (await readFilters(host));

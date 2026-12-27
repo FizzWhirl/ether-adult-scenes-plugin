@@ -2,6 +2,7 @@
 // Background work: one a step, fetched again from its Catalogue source and kept as a lookup keeps a
 // Scene, so what is written is the Scene as it is now, if What to import still keeps it.
 
+import { javStashRefused } from "../javstash/refusals.ts";
 import { noteLookedUp } from "../rolling-window/seen.ts";
 import type { Host } from "../host.ts";
 import type { StashScene } from "../stashdb/client.ts";
@@ -34,7 +35,7 @@ async function lateScenesStep(host: Host, now: number): Promise<TaskStep> {
   } catch (caught) {
     // Its try was put off, not counted (`noteHeld`).
     if (caught instanceof EtherWritesNothing) return { done: true, failed: true, progress: `${DOING}: Ether saves no Scene in time now.` };
-    const later = refused(caught, DOING);
+    const later = (sourceOfId(id) === "javstash" ? javStashRefused : refused)(caught, DOING);
     if (later && !later.failed) return later;
     // Its source fails on this one: one of its tries, so it does not keep the others waiting.
     const givenUp = await noteLate(host.kv, { written: [], late: [{ id }], untried: [] }, now);
