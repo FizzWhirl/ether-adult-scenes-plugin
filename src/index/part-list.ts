@@ -11,10 +11,12 @@
 //
 // Blobs are written before the state that names them, and deleted after no state can be asked that does.
 //
-// **A turn is a record whoever holds it wrote and read back,** as storage has no write on a condition. Two may
-// both find it free and write theirs: the later write holds, and the other sees that before it writes the state
-// (`switchTo`), as long as that other write has landed by then (`Turn.settled`). So a write of the state must land before the
-// turn it was made in is over: one that hung for longer (`WRITING_MS`) could undo the change of whoever came next.
+// **A turn is a record whoever holds it wrote and read back,** as storage has no write on a condition. Two may both think they
+// have it: both found it free, or one stood still until its turn was over. What keeps one from undoing the other's change is the
+// order of the last calls (`switchTo`), whatever each of them takes: a write, a look at the state, a look at whose turn it is, and
+// at once the state. Ether makes a plugin's writes one after another in the order they are asked (`kvPut`, `internal/plugins/store.go`:
+// each locks the plugin's row first; `writeGate`, `internal/store/write_gate.go`, with SQLite; v0.4.2). So once a write of ours is
+// made, so is the state of whoever still had the turn before us, and the look at the state after it sees that one.
 //
 // **A part whose blob Ether no longer has,** or the list of parts gone, ends the index: it begins again, empty (`beginAgain`), and what fills it reads
 // its sources anew, told by the name of the filling (`begun`).
@@ -32,6 +34,8 @@ const STATE = "scene-index/state";
 const PARTS = "scene-index/parts/";
 const WRITING = "scene-index/writing";
 const UPKEEP = "scene-index/upkeep";
+/** Written for its place in the order of writes alone. */
+const IN_ORDER = "scene-index/in-order";
 
 /** An entry as it is stored; a blob's ref without what every one starts with. */
 type Stored = [p: number, source: number, n: number, blob: string, at: number, length: number, bytes: number, says: number, from: number];
@@ -146,6 +150,7 @@ export async function switchTo(host: Host, turn: Turn, before: Read, change: Par
   const begun = change.begins ? turn.token : before.begun;
   let state: StateRecord = { v: 1, rev, next: list.next + add.length, base: before.base, parts: [...list.parts.slice(list.parts.length - before.recent), ...add].map(stored), ...(begun ? { begun } : {}) };
   const whole = change.out !== undefined || change.drop !== undefined || state.parts.length > RECENT;
+  await turn.renew();
   if (whole) {
     const until = Date.now() + (change.begins ? 0 : MARK_KEPT_MS);
     const left = [...list.left.filter((l) => !change.drop?.has(l.p)), ...list.parts.filter((p) => change.out?.has(p.p)).map((p) => ({ ...p, to: rev, until }))];
@@ -156,15 +161,15 @@ export async function switchTo(host: Host, turn: Turn, before: Read, change: Par
     };
     state = { ...state, base: `${rev}-${turn.token}`, parts: [] };
     await kv.put(PARTS + state.base, JSON.stringify(record));
-  }
-  await turn.settled();
-  await turn.renew();
-  if (!(await turn.isOurs()) || ((await kv.get(STATE)) || "") !== before.raw) {
+  } else await kv.put(IN_ORDER, "1");
+  const raw = JSON.stringify(state);
+  // Whose turn it is comes last: nothing is waited for between that and the write.
+  if (((await kv.get(STATE)) || "") !== before.raw || !(await turn.isOurs())) {
     if (whole) await kv.delete(PARTS + state.base);
     throw new LostTurn();
   }
   try {
-    await kv.put(STATE, JSON.stringify(state));
+    await kv.put(STATE, raw);
   } catch (caught) {
     throw new MaybeSwitched(caught);
   }
@@ -196,9 +201,9 @@ function isThere(host: Host, entry: PartEntry): boolean {
   }
 }
 
-/** Delete the lists a stop left behind, in the writer's turn. */
+/** Delete the lists a stop left behind, in the writer's turn; not one of a later revision, which may be about to become the index's. */
 export async function deleteOldLists(host: Host, before: Read): Promise<void> {
-  for (const key of await host.kv.list(PARTS)) if (key !== PARTS + before.base) await host.kv.delete(key);
+  for (const key of await host.kv.list(PARTS)) if (key !== PARTS + before.base && parseInt(key.slice(PARTS.length)) <= before.list.rev) await host.kv.delete(key);
 }
 
 /** Delete the blobs of parts that left. Done again after a stop, those deleted already are passed over. */
@@ -239,9 +244,6 @@ export class Turn {
   private readonly key: string;
   private readonly ms: number;
   private made: BlobRef[] = [];
-  /** When it was taken, and how long that write took. */
-  private at = 0;
-  private wrote = 0;
   private until = 0;
   constructor(host: Host, key: string, ms: number) {
     this.kv = host.kv;
@@ -255,10 +257,7 @@ export class Turn {
   /** Take it; `made`: the blobs of the one who held it and stopped. Answers whether it is ours. */
   async take(made: BlobRef[] = []): Promise<boolean> {
     this.made = made;
-    const from = Date.now();
     await this.write();
-    this.at = Date.now();
-    this.wrote = this.at - from;
     return this.isOurs();
   }
   private async write(): Promise<void> {
@@ -276,14 +275,12 @@ export class Turn {
   async renew(): Promise<void> {
     if (this.until - Date.now() < (2 / 3) * this.ms) await this.goOn();
   }
-  /**
-   * Waits until any write that was under way as this turn was taken has landed: the turn of one who found it free too, or the state of
-   * one this turn was taken from. A write is taken to need no more than twice what this turn's own did. The blob a change
-   * stores in its turn has nearly always taken longer.
-   */
-  async settled(): Promise<void> {
-    const left = this.at + 2 * this.wrote - Date.now();
-    if (left > 0) await pause.idle(left);
+  /** Have all of it left again; false when it was over by then, as another may have taken it for one that stopped, and be deleting what it stored. */
+  async stillGoesOn(): Promise<boolean> {
+    const { until } = this;
+    if (!(await this.isOurs()) || Date.now() >= until) return false;
+    await this.write();
+    return Date.now() < until;
   }
   async isOurs(): Promise<boolean> {
     return (await this.read())?.token === this.token;

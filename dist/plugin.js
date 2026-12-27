@@ -8387,6 +8387,7 @@
     const begun3 = change5.begins ? turn.token : before.begun;
     let state = { v: 1, rev, next: list.next + add5.length, base: before.base, parts: [...list.parts.slice(list.parts.length - before.recent), ...add5].map(stored), ...begun3 ? { begun: begun3 } : {} };
     const whole3 = change5.out !== void 0 || change5.drop !== void 0 || state.parts.length > RECENT;
+    await turn.renew();
     if (whole3) {
       const until2 = Date.now() + (change5.begins ? 0 : MARK_KEPT_MS);
       const left = [...list.left.filter((l) => !change5.drop?.has(l.p)), ...list.parts.filter((p) => change5.out?.has(p.p)).map((p) => ({ ...p, to: rev, until: until2 }))];
@@ -8397,15 +8398,14 @@
       };
       state = { ...state, base: `${rev}-${turn.token}`, parts: [] };
       await kv.put(PARTS + state.base, JSON.stringify(record));
-    }
-    await turn.settled();
-    await turn.renew();
-    if (!await turn.isOurs() || (await kv.get(STATE) || "") !== before.raw) {
+    } else await kv.put(IN_ORDER, "1");
+    const raw = JSON.stringify(state);
+    if ((await kv.get(STATE) || "") !== before.raw || !await turn.isOurs()) {
       if (whole3) await kv.delete(PARTS + state.base);
       throw new LostTurn();
     }
     try {
-      await kv.put(STATE, JSON.stringify(state));
+      await kv.put(STATE, raw);
     } catch (caught) {
       throw new MaybeSwitched(caught);
     }
@@ -8433,7 +8433,7 @@
     }
   }
   async function deleteOldLists(host, before) {
-    for (const key of await host.kv.list(PARTS)) if (key !== PARTS + before.base) await host.kv.delete(key);
+    for (const key of await host.kv.list(PARTS)) if (key !== PARTS + before.base && parseInt(key.slice(PARTS.length)) <= before.list.rev) await host.kv.delete(key);
   }
   async function deleteBlobs(host, left) {
     for (const entry of left) {
@@ -8484,7 +8484,7 @@
       return null;
     }
   }
-  var STATE, PARTS, WRITING, UPKEEP2, DURABLE, stored, entryOf, STATES_KEPT, lastRead2, RECENT, MaybeSwitched, LostTurn, Turn, TurnTaken, WRITING_MS, WAIT_MS, MOST_LOST, UPKEEP_MS;
+  var STATE, PARTS, WRITING, UPKEEP2, IN_ORDER, DURABLE, stored, entryOf, STATES_KEPT, lastRead2, RECENT, MaybeSwitched, LostTurn, Turn, TurnTaken, WRITING_MS, WAIT_MS, MOST_LOST, UPKEEP_MS;
   var init_part_list = __esm({
     "src/index/part-list.ts"() {
       "use strict";
@@ -8499,6 +8499,7 @@
       PARTS = "scene-index/parts/";
       WRITING = "scene-index/writing";
       UPKEEP2 = "scene-index/upkeep";
+      IN_ORDER = "scene-index/in-order";
       DURABLE = "durable:";
       stored = ({ p, source, n: n2, head: [blob, at, length], bytes, says, from }) => [p, INDEX_SOURCES.indexOf(source), n2, blob.startsWith(DURABLE) ? blob.slice(DURABLE.length) : blob, at, length, bytes, says, from];
       entryOf = ([p, source, n2, blob, at, length, bytes, says, from]) => ({ p, source: INDEX_SOURCES[source], n: n2, head: [blob.includes(":") ? blob : DURABLE + blob, at, length], bytes, says, from });
@@ -8519,9 +8520,6 @@
         constructor(host, key, ms) {
           this.token = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
           this.made = [];
-          /** When it was taken, and how long that write took. */
-          this.at = 0;
-          this.wrote = 0;
           this.until = 0;
           this.kv = host.kv;
           this.key = key;
@@ -8534,10 +8532,7 @@
         /** Take it; `made`: the blobs of the one who held it and stopped. Answers whether it is ours. */
         async take(made = []) {
           this.made = made;
-          const from = Date.now();
           await this.write();
-          this.at = Date.now();
-          this.wrote = this.at - from;
           return this.isOurs();
         }
         async write() {
@@ -8555,14 +8550,12 @@
         async renew() {
           if (this.until - Date.now() < 2 / 3 * this.ms) await this.goOn();
         }
-        /**
-         * Waits until any write that was under way as this turn was taken has landed: the turn of one who found it free too, or the state of
-         * one this turn was taken from. A write is taken to need no more than twice what this turn's own did. The blob a change
-         * stores in its turn has nearly always taken longer.
-         */
-        async settled() {
-          const left = this.at + 2 * this.wrote - Date.now();
-          if (left > 0) await pause2.idle(left);
+        /** Have all of it left again; false when it was over by then, as another may have taken it for one that stopped, and be deleting what it stored. */
+        async stillGoesOn() {
+          const { until: until2 } = this;
+          if (!await this.isOurs() || Date.now() >= until2) return false;
+          await this.write();
+          return Date.now() < until2;
         }
         async isOurs() {
           return (await this.read())?.token === this.token;
@@ -9738,7 +9731,7 @@
     await turn.goOn();
     const done = await inTurn(host, until2, (writing) => switching(host, writing, new Unnamed(), async (read6, stored3) => {
       const listed2 = new Set(read6.list.parts.map((e) => e.p));
-      if (!await turn.isOurs() || inputs.some((e) => !listed2.has(e.p))) return null;
+      if (!await turn.stillGoesOn() || inputs.some((e) => !listed2.has(e.p))) return null;
       const since = read6.list.parts.filter((e) => e.from > built.rev && e.says > 0).map((e) => readPart(host, e).changes);
       const now = translated(since, withRows.map((e) => e.p), maps, read6.list.next);
       if (countChanges(now) === 0) return { add: add5, out };

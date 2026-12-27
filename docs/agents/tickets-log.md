@@ -2443,3 +2443,13 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **The Local library** asks both ways too (`isSceneLeftOut`): no part, fold or Local Scene is made of such a Scene's file (`test/local-adults-only.test.ts`, each claim step).
 - New row field `underAge`, "yes" on every row the rule leaves out by its own answer. New KV family `theporndb/minors/<hex>`: whom ThePornDB Scenes are left out for, and by which birthday. The changes' run (`theporndb/index`) has `births`, the Scenes still to ask of REST. `rolling-window/state` has `adultsOnly` once a pass has removed what was held.
 - No kind item field or manifest permission added.
+## #321 The Scene index's random test with other seeds (2026-12-28)
+
+- **All 40 failures of the seeds 1 to 200 were one fault of the index:** two instances both had the turn to write, and the later one's state was made of the one before the other's,
+  so that change was undone. It took a turn that ran out while its holder stood still, or two that found it free at once. `Turn.settled` waited by the clock and could not rule it out.
+  `switchTo` now goes by the order Ether makes a plugin's puts in (`upstream/contract.md`): a put, the look at the state, the look at whose turn it is, the state.
+- **Two more, each of which emptied the index:** a merge that waited over three minutes for the turn to write could name files that another had just deleted (`Turn.stillGoesOn`), and
+  `deleteOldLists` could delete the list another was about to name.
+- **The test's model** let a later put land before an earlier one, which Ether does not. It now keeps their order, and in exchange lets the clock go on while a state is being written, and sleep 4 or 40 minutes.
+  40 seeds, some 5 s; 1 to 1000 pass.
+- One KV key added, `scene-index/in-order`, written with each change: a page none of whose Scenes is held makes six writes of KV, not five. No kind item field or manifest permission added.
