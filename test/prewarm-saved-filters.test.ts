@@ -91,6 +91,22 @@ describe("the catalogue sync queues new Scenes a Viewer's saved filter lists", (
     assert.deepEqual((await readQueue(host.kv)).ids, ["a-anal"]);
   });
 
+  it("reads a filter as StashFlow keeps it: what it leaves out, and both ends of a range", async () => {
+    const host = libraryHost();
+    // Its `saved_filter_config.dart`: a list as `{items, excluded, depth}`, two numbers as `{value, value2}`, both under `value`.
+    const kept = (items: { id: string }[], excluded: { id: string }[]) => ({ modifier: "INCLUDES", value: { items: items.map(({ id }) => ({ id, label: id })), excluded: excluded.map(({ id }) => ({ id, label: id })), depth: 0 } });
+    const outside = tag("t-outside", "Outdoor");
+    await saveFilter(host, "1", "Not outside", { tags: kept([anal], [outside]) });
+    await saveFilter(host, "1", "Twenty to thirty minutes", { duration: { modifier: "BETWEEN", value: { value: 1200, value2: 1800 } } });
+    await importThenSync(host, (at) => [
+      newScene("a-anal", at, { tags: [anal], duration: 60 }),
+      newScene("b-outside", at + 1, { tags: [anal, outside], duration: 60 }),
+      newScene("c-between", at + 2, { duration: 1500 }),
+      newScene("d-longer", at + 3, { duration: 3600 }),
+    ], [knownScene, { ...FakeStashDB.scene(91, T0 - 91 * MIN), tags: [outside] }]);
+    assert.deepEqual((await readQueue(host.kv)).ids.sort(), ["a-anal", "c-between"]);
+  });
+
   it("skips a filter the query refuses, and still checks the others", async () => {
     const host = libraryHost();
     await saveFilter(host, "1", "By URL", { url: { value: "example", modifier: "INCLUDES" } });

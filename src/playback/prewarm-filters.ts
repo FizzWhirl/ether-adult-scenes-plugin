@@ -1,7 +1,7 @@
 // Which new Scenes a Viewer's saved filter would list (saved filters 01, 2026-11-28), so the
 // catalogue sync can queue them for prewarming beside the favourites' (`prewarm-queue.ts`).
 //
-// A Viewer saves a filter with StashFlow's Save filter (`presets/<viewer>`, `viewer-state.ts`).
+// A Viewer saves a filter with StashFlow's Save filter (`presets/<viewer>`, `viewer-state.ts`), in a form of its own (`stash/saved-form.ts`).
 // Each distinct Scene filter is read by the Scene query a search uses (`sceneQuery`), limited to
 // the page's candidates (its `listed` ids), with no history (a Scene new to the library has been
 // played and rated by no one). Its facets and text are checked against the items the sync just wrote
@@ -26,6 +26,7 @@ import type { Host, KvService } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import { searchReader } from "../stash/name-reader.ts";
 import { nameLookup } from "../stash/known-names.ts";
+import { savedCriteria } from "../stash/saved-form.ts";
 import type { FindFilter } from "../stash/scenes.ts";
 import { sceneFinder } from "../stash/scene-finder.ts";
 import { isSet } from "../stash/criteria.ts";
@@ -63,8 +64,8 @@ async function viewersSceneFilters(kv: KvService): Promise<SceneFilter[]> {
     if (!Array.isArray(list)) continue;
     for (const p of list as Preset[]) {
       if (!p || p.mode !== "SCENES") continue;
-      const { organized: _o, ...criteria } = (p.object_filter && typeof p.object_filter === "object" ? p.object_filter : {}) as Record<string, unknown>;
-      if (isTrue(criteria.performer_favorite)) continue;
+      const { organized: _o, ...criteria } = savedCriteria(p.object_filter);
+      if (criteria.performer_favorite === true) continue;
       const f = (p.find_filter ?? {}) as FindFilter;
       const find: FindFilter = { ...(f.q ? { q: f.q } : {}), ...(f.sort ? { sort: f.sort } : {}), ...(f.direction ? { direction: f.direction } : {}) };
       // A filter that narrows nothing lists the whole library: no choice to prewarm for.
@@ -77,8 +78,6 @@ async function viewersSceneFilters(kv: KvService): Promise<SceneFilter[]> {
   }
   return out;
 }
-
-const isTrue = (c: unknown): boolean => c === true || c === "true" || (typeof c === "object" && c !== null && isTrue((c as { value?: unknown }).value));
 
 /** The check the catalogue job hands `queueForPrewarm`. */
 export function savedFilterCheck(host: Host, db: StashDB, options: { featured?: string[]; clock?: () => number }): SavedFilterCheck {

@@ -2153,7 +2153,7 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
   the task without. `vrLists` (`vr/lists.ts`) shares 350 tiles out among them and reads the Scenes. `viewersLately` (`vr/viewers.ts`) says as whom a player asked.
 - **For the Stash side too:** `sceneFinder(…).ids` with `listedIds` (`stash/index-list.ts`), a filter's ids with nothing fetched or noted; `savedCriteria` (`stash/saved-form.ts`), StashFlow's saved form as a request has it.
 - **The held VR Scenes are read once** (`MOST_HELD`), and lists of ids picked out of them: looking ids up in the whole index costs a new instance 0.4 s for 500.
-- **Left:** `playback/prewarm-filters.ts` reads a saved filter without `savedCriteria`, so what StashFlow leaves out, and the second number of a range, are lost there.
+- **`playback/prewarm-filters.ts` reads saved filters by `savedCriteria` too** since: before, what StashFlow leaves out, and the second number of a range, were lost there.
 - **Joined with #258 and #260:** every list has the titles' marks and the marked Local Scenes, on one clock (the spec, "The lists"). `compat/vr-ether.ts` has all of it: `--filters`, two files a Scene, a Local Scene by its name alone, and a search
   longer than Ether's 18 s. A search counts there only when a Play began it, as Background work now Prepares the lists' first Scenes.
 - No kind item field or manifest permission added.
