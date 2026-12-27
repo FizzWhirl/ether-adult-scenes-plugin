@@ -387,21 +387,22 @@ export class ReleaseStore {
     return record ? this.whole(record) : null;
   }
 
-  /** `get` of many, each bucket read once and nothing written, in the order given until `until`; null for a Scene with no record. */
+  /** `get` of many, each bucket read once and nothing written, in the order given until `until`; null for a Scene with no record, and none for one that was not reached or could not be read. */
   async getMany(sceneIds: string[], until: number): Promise<Map<string, SceneReleases | null>> {
     const byBucket = new Map<string, string[]>();
     for (const id of new Set(sceneIds)) byBucket.set(bucketOf(id), [...(byBucket.get(bucketOf(id)) ?? []), id]);
     const out = new Map<string, SceneReleases | null>(sceneIds.map((id) => [id, null]));
-    const there = new Set(await keysToRead(this.kv, RELEASES, [...byBucket.keys()]));
+    const there = new Set(await keysToRead(this.kv, RELEASES, [...byBucket.keys()]).catch(() => byBucket.keys()));
     for (const [key, ids] of byBucket) {
-      if (Date.now() >= until) {
+      try {
+        if (Date.now() >= until) throw new Error("no time is left");
+        const raw = there.has(key) ? await this.kv.get(key) : null;
+        for (const id of raw ? ids : []) {
+          const record = recordIn(raw!, id);
+          if (record) out.set(id, await this.whole(record, false));
+        }
+      } catch {
         for (const id of ids) out.delete(id);
-        continue;
-      }
-      const raw = there.has(key) ? await this.kv.get(key) : null;
-      for (const id of raw ? ids : []) {
-        const record = recordIn(raw!, id);
-        if (record) out.set(id, await this.whole(record, false));
       }
     }
     return out;

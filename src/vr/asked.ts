@@ -12,9 +12,10 @@
 import { fnv1a } from "../fnv.ts";
 import type { Host } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
+import { headerOf, isFromStart } from "../request-headers.ts";
 import { readJSON } from "../storage.ts";
 
-export const ASKED_PREFIX = "vr/asked/";
+export const REQUESTS_PREFIX = "vr/asked/";
 const MOST_ROWS = 50;
 const KEPT_MS = 7 * 86_400_000;
 /** Ether runs a plugin in four instances at most, so with this many keys of others one of them is of an instance that is gone. */
@@ -51,11 +52,6 @@ interface AskedRequest {
   at: number;
 }
 
-const headerOf = (headers: AskedRequest["headers"], name: string): string => {
-  const found = Object.entries(headers ?? {}).find(([k]) => k.toLowerCase() === name)?.[1];
-  return (Array.isArray(found) ? found[0] : found) ?? "";
-};
-
 /** One line of at most `most` characters, the middle left out: DeoVR says who it is at the end. */
 function clipped(text: string, most: number): string {
   const line = text.replace(/[\u0000-\u001f\u007f\s]+/g, " ").trim();
@@ -63,10 +59,7 @@ function clipped(text: string, most: number): string {
 }
 
 /** A range as it is asked for by a player; anything else is not kept, as a header can hold any words. */
-const rangeOf = (header: string): string | undefined => (header === "" ? undefined : /^bytes=[\d,\s-]{1,60}$/.test(header) ? header : "of another kind");
-
-/** A row's first range, and so whether it reads a file from its start: a press, or a player gone back there. */
-export const fromStart = (row: AskedRow): boolean => row.range === undefined || /^bytes=0-/.test(row.range);
+const keptRange = (header: string): string | undefined => (header === "" ? undefined : /^bytes=[\d,\s-]{1,60}$/.test(header) ? header : "of another kind");
 
 // ---- Rows ---------------------------------------------------------------------------------------
 
@@ -80,7 +73,7 @@ const AGAIN_MS = 2_000;
 /** Whether `next` goes on where `row` is. */
 function goesOn(row: AskedRow, next: AskedRow): boolean {
   const gap = next.at - row.last;
-  return gap <= (next.what !== "file" ? BURST_MS : fromStart(next) ? AGAIN_MS : READING_MS);
+  return gap <= (next.what !== "file" ? BURST_MS : isFromStart(next.range) ? AGAIN_MS : READING_MS);
 }
 
 const alike = (a: AskedRow, b: AskedRow): boolean =>
@@ -116,7 +109,7 @@ async function readRows(host: Host, keys: string[]): Promise<AskedRow[]> {
 
 /** What all instances have noted, oldest first; `keys` are storage's. */
 export async function readAsked(host: Host, keys: string[], now: number): Promise<AskedRow[]> {
-  const ours = keys.filter((k) => k.startsWith(ASKED_PREFIX));
+  const ours = keys.filter((k) => k.startsWith(REQUESTS_PREFIX));
   if (ours.length === 0) return [];
   const all: AskedRow[] = [];
   for (const row of kept(await readRows(host, ours), now)) add(all, row);
@@ -134,10 +127,10 @@ export async function noteAsked(host: Host, asked: AskedRequest, now = Date.now(
     const notes = notesOf(host);
     // An instance that starts anew takes a new key: its old rows are still the page's to read.
     const starts = notes.key === null;
-    notes.key ??= `${ASKED_PREFIX}${now.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-    const range = rangeOf(headerOf(asked.headers, "range"));
+    notes.key ??= `${REQUESTS_PREFIX}${now.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    const range = keptRange(headerOf(asked.headers, "range"));
     const row = add(notes.rows, {
-      id: `${notes.key.slice(ASKED_PREFIX.length)}-${notes.made++}`, at: asked.at, last: asked.at, n: 1, what: asked.what,
+      id: `${notes.key.slice(REQUESTS_PREFIX.length)}-${notes.made++}`, at: asked.at, last: asked.at, n: 1, what: asked.what,
       ...(asked.what === "file" ? { of: (fnv1a(asked.sceneId ?? "") & 0xffff).toString(16).padStart(4, "0") } : {}),
       method: clipped(asked.method, 10), player: clipped(headerOf(asked.headers, "user-agent"), 160), answer: clipped(asked.answer, 160), ...(range ? { range } : {}), ms: Math.max(0, now - asked.at),
     });
@@ -145,7 +138,7 @@ export async function noteAsked(host: Host, asked: AskedRequest, now = Date.now(
     if (written && row.n < 4 * written.n && now - written.at < Math.max(1_000, (now - row.at) / 4)) return;
     notes.rows = kept(notes.rows, now);
     notes.written = new Map(notes.rows.map((r) => [r.id, r === row ? { n: r.n, at: now } : (notes.written.get(r.id) ?? { n: r.n, at: now })]));
-    const others = starts ? (await host.kv.list(ASKED_PREFIX)).filter((k) => k !== notes.key) : [];
+    const others = starts ? (await host.kv.list(REQUESTS_PREFIX)).filter((k) => k !== notes.key) : [];
     if (others.length < MOST_OTHERS) return void (await host.kv.put(notes.key, JSON.stringify(notes.rows)));
     // One of a living instance may be among them: it writes its key again with its next row, and a row held twice counts once.
     const theirs = await readRows(host, others);

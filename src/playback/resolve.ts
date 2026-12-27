@@ -48,6 +48,7 @@
 import { onSceneItIsNow } from "./now-of.ts";
 import { awayCap, capFirst, ownerAwayCap } from "./away.ts";
 import { isLocalSceneId, sourceOfId } from "../catalogue/scene-id.ts";
+import { isVrScene } from "../catalogue/vr.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { tpbAddonBase, tpbHints } from "../hints/tpb.ts";
 import { releaseDescription, releaseToken, sourceIdOf, tokenOfSource } from "./choice.ts";
@@ -56,7 +57,6 @@ import { writeReleases } from "./availability.ts";
 import { PutAside } from "./put-aside.ts";
 import { factsFromItem, markCached, rank, refreshCached, releaseKey, sceneSeconds, type Candidate } from "./search.ts";
 import { handTier, inTiers, type Tiered, withoutState } from "./readiness.ts";
-import { isVrSceneOrMarked } from "../vr/marked.ts";
 import { fileOfPlay, fileToStart, type VrFile, vrOrder, waitsForAService } from "./vr-files.ts";
 import { didNotOpen, fileOfRest, isVrSource, noteVrPlay, stillPlaying, vrPlayOf } from "./vr-play.ts";
 import { sha256Hex } from "./sha256.ts";
@@ -66,7 +66,6 @@ import { isPictureSourceId, localPicture } from "../local/pictures.ts";
 import { span } from "../numbers.ts";
 
 export { prepare } from "./prepare.ts";
-export { NOTHING_FOUND_TTL_MS } from "./store.ts";
 
 export const PREPARE_JOB = "/ether/job/prepare";
 /** Ether's longest memory of a working source (`ResolutionCacheMaxTTL`). */
@@ -271,7 +270,7 @@ export async function resolve(host: Host, given: ResolveRequest, now = Date.now(
   const request = isPictureSourceId(given.source) ? given : await onSceneItIsNow(host, given);
   const item = request.item!;
   const reply = isVrSource(request.source) ? await forVrPlayer(host, request.source, item, now) : await answer(host, request, item, now);
-  return (await isVrSceneOrMarked(host, item)) ? { ...reply, allowStereo: true } : reply;
+  return (await isVrScene(host, item)) ? { ...reply, allowStereo: true } : reply;
 }
 
 async function answer(host: Host, request: ResolveRequest, item: KindItemInput & { unavailable?: unknown }, now: number): Promise<object> {

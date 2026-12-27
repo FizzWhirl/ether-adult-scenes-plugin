@@ -21,6 +21,7 @@ import { noteNamesOf } from "../src/stash/known-names.ts";
 import { ViewerState } from "../src/stash/viewer-state.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
+import { WORK_JOB } from "../src/work/job.ts";
 import { statusPage } from "../src/status/page.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
@@ -139,23 +140,22 @@ describe("a VR player's lists", () => {
     assert.deepEqual(await names(t, "3"), ["Continue watching", "Recent", "Top rated by you", "Not watched yet", "Theirs"]);
   }));
 
-  it("are at most 25 with 350 Scenes in all, the Studios making room for saved filters first", withClock(T0, async () => {
+  it("are at most 25 with 250 Scenes in all, the Studios making room for saved filters first", withClock(T0, async () => {
     const t = await install(scenes(130, (i) => ({ studio: studio(i % 10) })), { available: upTo(130) });
     await library(t);
     await runBackgroundWork(t.w);
     const few = await library(t);
     assert.equal(few.length, 4 + 10);
     const sizes = few.map(([, l]) => l.length);
-    assert.ok(Math.max(...sizes) <= 50 && sizes.reduce((a, b) => a + b, 0) <= 350, sizes.join());
-    assert.deepEqual(few.at(-1)![1].length, 13, "a short list leaves its room to the others");
-    assert.equal(few[0]![1].length, 50);
+    assert.ok(Math.max(...sizes) <= 50 && sizes.reduce((a, b) => a + b, 0) <= 250, sizes.join());
+    assert.deepEqual([few.at(-1)![1].length, few[0]![1].length], [13, 30], "a short list leaves its room to the others");
     for (let i = 1; i <= 16; i++) await save(t, `Filter ${i}`, {});
     const some = await library(t);
     assert.deepEqual([some.length, some.filter(([n]) => n.startsWith("Filter")).length, some.filter(([n]) => n.startsWith("Studio")).length], [25, 16, 5]);
-    assert.ok(some.reduce((n, [, l]) => n + l.length, 0) <= 350);
+    assert.ok(some.reduce((n, [, l]) => n + l.length, 0) <= 250);
     for (let i = 17; i <= 40; i++) await save(t, `Filter ${i}`, {});
     const most = await library(t);
-    assert.deepEqual([most.length, most.at(-1)![0], most[0]![1].length], [25, "Filter 21", 14]);
+    assert.deepEqual([most.length, most.at(-1)![0], most[0]![1].length], [25, "Filter 21", 10]);
   }));
 
   it("have no Scene that is hidden, gone or no longer a VR Scene, its place taken by the next", withClock(T0, async () => {
@@ -186,7 +186,7 @@ describe("a VR player's lists", () => {
     const where = shown.filter((l) => l.list.some((s) => s.video_url.endsWith(boat))).map((l) => l.name);
     assert.deepEqual(where.filter((name) => name !== "Random"), ["Ready to play", "Continue watching", "Recent", "Top rated by you", "By title", "Long ones"]);
     for (const { list } of shown) for (const s of list) assert.equal(s.title, s.video_url.endsWith(boat) ? "Boat [360 TB]" : `Scene ${Number(s.video_url.slice(-12))}`);
-    assert.deepEqual([shown[0]!.list.length, shown[0]!.list[0]!.title], [50, "Boat [360 TB]"], "the newest, and one of the 50");
+    assert.deepEqual([shown[0]!.list.length, shown[0]!.list[0]!.title], [49, "Boat [360 TB]"], "the newest, and one of as many as there is room for");
   }));
 
   it("have a Scene's marks after its title in each of them", withClock(T0, async () => {
@@ -214,6 +214,60 @@ describe("a VR player's lists", () => {
     assert.ok(marked > 0 && marked < 50, `${marked} with their marks`);
     slow(0);
     assert.ok((await tiles(t)).every((l) => l.list.every((s) => s.title.endsWith(" [MKX200]"))));
+  }));
+
+  it("lose no Scene to a read that fails, only what it would have said of it", withClock(T0, async () => {
+    const t = await install(scenes(60), { available: upTo(60) });
+    const boat = await localScene(t, "trips/Boat_360_TB.mp4", 0);
+    const store = new ReleaseStore(t.h);
+    for (const n of upTo(60)) await store.update(uuid(n), () => ({ releases: [{ title: "Lake_MKX200", infoHash: "a".repeat(40), cached: true }], checkedAt: T0, searchedAt: T0 }));
+    const before = await tiles(t);
+    const get = t.h.kv.get.bind(t.h.kv);
+    const failing = (fails: (key: string) => boolean) => ((t.h.kv as { get: typeof get }).get = async (key) => (fails(key) ? Promise.reject(new Error("storage is busy")) : get(key)));
+    const shown = async () => (await tiles(t)).map((l) => [l.name, l.list.length]);
+    const all = before.map((l) => [l.name, l.list.length]);
+    let failed = 0;
+    failing((key) => key.startsWith("releases/") && failed++ === 0);
+    const bare = (await tiles(t))[0]!.list.filter((s) => !s.title.endsWith("]")).length;
+    assert.ok(bare > 0 && bare < 10, `${bare} without their marks`);
+    for (const prefix of ["releases/", "local/files/", "vr/plays", "vr/lists", "vr/viewers"]) {
+      failing((key) => key.startsWith(prefix));
+      assert.deepEqual(await shown(), all, prefix);
+    }
+    const said = await handle({ method: "GET", path: `${VR_ADAPTER_PREFIX}/scene/${boat}`, headers: { "X-Ether-Viewer": VIEWER, "X-Ether-Origin": t.h.origin! } }, t.h);
+    assert.equal(said.status, 200);
+  }));
+
+  it("have the Local Scenes a file's name alone says are VR in time, however many Local files there are and however slow storage is", withClock(T0, async () => {
+    const t = await install(scenes(5), { available: upTo(5) });
+    for (const n of upTo(300)) await localScene(t, `trips/${n % 10 === 0 ? `Boat${n}_360_TB` : `Lake${n}`}.mp4`, n);
+    await library(t);
+    await runBackgroundWork(t.w);
+    later(2 * 60_000);
+    const get = t.h.kv.get.bind(t.h.kv);
+    (t.h.kv as { get: typeof get }).get = (key) => (later(50), get(key));
+    const from = Date.now();
+    const shown = await tiles(t);
+    assert.ok(Date.now() - from <= 5_000, `${Date.now() - from} ms`);
+    assert.equal(shown.find((l) => l.name === "Recent")!.list.length, 35);
+  }));
+
+  it("list a Local Scene from when its file is there until it is gone or renamed", withClock(T0, async () => {
+    const t = await install(scenes(1), { available: [1] });
+    const store = new LocalFileStore(t.h.kv);
+    const recent = async () => (await tiles(t)).find((l) => l.name === "Recent")!.list.map((s) => s.title);
+    await localScene(t, "trips/Early_360_TB.mp4", 0);
+    assert.deepEqual(await recent(), ["Early [360 TB]", "Scene 1"]);
+    const boat = await localScene(t, "trips/Boat_360_TB.mp4", 2);
+    assert.deepEqual(await recent(), ["Early [360 TB]", "Scene 1", "Boat [360 TB]"], "at once");
+    const record = (await store.forScene(boat))[0]!;
+    // The same file under another folder: the Scene is one until the last file with a mark is gone.
+    await store.put({ ...record, path: "more/Boat_360_TB.mp4" });
+    await store.remove("/media", record.path);
+    assert.equal((await recent()).length, 3);
+    await store.put({ ...record, path: "more/Boat.mp4" });
+    await store.remove("/media", "more/Boat_360_TB.mp4");
+    assert.deepEqual(await recent(), ["Early [360 TB]", "Scene 1"]);
   }));
 
   it("ask no source, and list only what Ether holds", withClock(T0, async () => {
@@ -270,21 +324,22 @@ describe("a saved filter as a VR player's list", () => {
     assert.deepEqual(await list(t, "Trending"), [3, 5]);
   }));
 
-  it("is left out when it cannot be read, and the others are listed", withClock(T0, async () => {
+  it("is left out when it cannot be read, and the others are listed, one in no order there is among them", withClock(T0, async () => {
     const t = await install(all);
     await save(t, "First", {});
     await save(t, "Resolution", { resolution: { value: "FOUR_K", modifier: "EQUALS" } });
     await save(t, "A Tag nobody knows", { tags: ids([VR.id], [uuid(8999)]) });
     await save(t, "Not a filter", { duration: "long" } as never);
+    await save(t, "No order", {}, { sort: 5 });
     await save(t, "Last", {});
-    assert.deepEqual(await names(t), ["Recent", "Not watched yet", "First", "Last"]);
+    assert.deepEqual(await names(t), ["Recent", "Not watched yet", "First", "No order", "Last"]);
   }));
 });
 
 describe("the VR lists' Background work", () => {
   const isListed = async (t: Install) => (await statusPage(t.h, Date.now())).data.work.find((r) => r.label === "VR lists");
 
-  it("runs only once a VR player has asked, and no longer than 30 days after", withClock(T0, async () => {
+  it("runs only once a VR player has asked, and no longer than 7 days after", withClock(T0, async () => {
     const all = scenes(8);
     const t = await install(all, { held: [] });
     await runBackgroundWork(t.w);
@@ -305,9 +360,13 @@ describe("the VR lists' Background work", () => {
     await runBackgroundWork(t.w);
     assert.ok(heldNow(t).includes(20), "each hour");
     await add(21);
-    later(31 * DAY);
+    later(6 * DAY);
     await runBackgroundWork(t.w);
-    assert.ok(!heldNow(t).includes(21));
+    assert.ok(heldNow(t).includes(21));
+    await add(22);
+    later(2 * DAY);
+    await runBackgroundWork(t.w);
+    assert.ok(!heldNow(t).includes(22));
   }));
 
   it("takes a Viewer it has not seen at once", withClock(T0, async () => {
@@ -353,6 +412,25 @@ describe("the VR lists' Background work", () => {
     later(60_000);
     await runBackgroundWork(t.w);
     assert.deepEqual([await list(t, "Not outside"), await list(t, "Not indoors")], [upTo(3), upTo(6)]);
+  }));
+
+  it("carries little from one step to the next, however many filters there are", withClock(T0, async () => {
+    const tags = upTo(25).map((i) => tag(`Tag ${"x".repeat(i)}`));
+    const all = scenes(25 * 50 + 300, (i) => ({ studio: studio(i % 10), more: i > 300 ? [tags[(i - 301) % 25]!] : [] }));
+    const t = await install(all, { held: [] });
+    for (const [i, { id }] of tags.entries()) await save(t, `Filter ${i}`, { tags: ids([id]) });
+    await library(t);
+    later(60_000);
+    let [continuation, most]: [unknown, number] = [undefined, 0];
+    for (let i = 0; i < 300; i++) {
+      const reply = (await handle({ method: "POST", path: WORK_JOB, body: continuation === undefined ? {} : { continuation } }, t.h)).body as { done?: boolean; continuation?: unknown; continueInMs?: number };
+      if (reply.done) break;
+      continuation = reply.continuation;
+      most = Math.max(most, JSON.stringify(continuation).length);
+      later(Math.max(100, reply.continueInMs ?? 0));
+    }
+    assert.ok(most < 20_000, `${most} characters, of the 65,536 Ether takes`);
+    assert.ok(heldNow(t).length >= 25 * 50, `${heldNow(t).length} fetched`);
   }));
 
   it("chooses other Scenes for Random each day", withClock(T0, async () => {

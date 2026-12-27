@@ -1,7 +1,7 @@
 // The stand-in for DeoVR (vr-player.ts) against a real Ether: a throwaway one of its own, with made-up Scenes and videos and
 // the plugin built from this checkout. It says what held and what did not, and ends with 1 where something did not.
 //
-//   node compat/vr-ether.ts [--scenes 40] [--videos 6] [--filters 10] [--pause SECONDS] [--home-address ADDRESS] [--keep]
+//   node compat/vr-ether.ts [--scenes 40] [--videos 6] [--filters 25] [--pause SECONDS] [--home-address ADDRESS] [--keep]
 //
 // - The first `--videos` Scenes each have a video in a folder of the plugin's, every other one two; the rest are not Available. One video more is
 //   nobody's: a Local Scene, which its name alone says is a VR Scene.
@@ -26,10 +26,11 @@ import type { MadeScene } from "./vr-entry.ts";
 import { overHttp, VrPlayer, type Tile } from "./vr-player.ts";
 
 const { values: told } = parseArgs({
-  options: { scenes: { type: "string", default: "40" }, videos: { type: "string", default: "6" }, filters: { type: "string", default: "10" }, pause: { type: "string", default: "20" }, "home-address": { type: "string" }, keep: { type: "boolean", default: false } },
+  options: { scenes: { type: "string", default: "40" }, videos: { type: "string", default: "6" }, filters: { type: "string", default: "25" }, pause: { type: "string", default: "20" }, "home-address": { type: "string" }, keep: { type: "boolean", default: false } },
 });
 const [SCENES, VIDEOS, FILTERS] = [Number(told.scenes), Number(told.videos), Number(told.filters)];
-if (!(VIDEOS >= 3 && VIDEOS < 50 && SCENES > VIDEOS + 1)) throw new Error("--videos must be 3 to 49, and --scenes two more at least");
+// In a full library a list has ten Scenes, and the first ones have to have the videos, a Local Scene and one that is not Available.
+if (!(VIDEOS >= 3 && VIDEOS <= 8 && SCENES > VIDEOS + 1)) throw new Error("--videos must be 3 to 8, and --scenes two more at least");
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const PLUGIN = "community.fizzwhirl.adult-scenes";
@@ -256,7 +257,7 @@ async function run(): Promise<void> {
   const tiles = await deovr.open();
   const took = Date.now() - from;
   const lists = [...new Set(tiles.map((t) => t.list))];
-  check(`the library opens, by HEAD, GET and POST, with ${tiles.length} tiles, 350 at most, in ${lists.length} lists`, tiles.length > 0 && tiles.length <= 350 && lists.length <= 25);
+  check(`the library opens, by HEAD, GET and POST, with ${tiles.length} tiles, 250 at most, in ${lists.length} lists`, tiles.length > 0 && tiles.length <= 250 && lists.length <= 25);
   check("each time within 5 s", took < 15_000, `${took} ms for all three`);
   check("it has the Viewer's own lists", ["Continue watching", ...Array.from({ length: Math.min(FILTERS, 15) }, (_, i) => `Filter ${i + 1}`)].every((name) => lists.includes(name)), lists.join(", "));
   const [plain, topBottom, lens, harbour] = ["Vale House 0", "Vale House 1 [360 TB]", "Vale House 2 [MKX200]", "Harbour 360 TB"].map((title) => tiles.filter((t) => t.title === title).map((t) => t.list));
@@ -270,6 +271,11 @@ async function run(): Promise<void> {
   const refused = deovr.report().filter((t) => t.startsWith("A Scene: "));
   check(`all ${tiles.length} Scenes at once and again are answered`, refused.length === 0, refused.join("; "));
   check("and that starts no search", (await searches()) === before);
+  // Somebody closes the player and opens it again: Ether's allowance for the Viewer has to last for both.
+  await sleep(Math.max(0, from + 30_000 - Date.now()));
+  const [again, after] = [new VrPlayer(reach, HERE), Math.round((Date.now() - from) / 1000)];
+  await again.askForEach(await again.open());
+  check(`opened again ${after} s after the first time, all is answered once more`, after < 60 && again.report().length === 0, again.report().join("; "));
 
   // Each kind of video, from its first version and its last.
   const kinds = inList(tiles, READY).slice(0, KINDS.length + 1);

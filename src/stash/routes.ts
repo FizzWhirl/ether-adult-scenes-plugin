@@ -11,6 +11,7 @@ import { viewerAnswerBy } from "../lookups/answer-time.ts";
 import { findScene } from "./scene-browse.ts";
 import { PLUGIN_ID } from "../plugin-id.ts";
 import { viewerOf } from "./viewer-state.ts";
+import { headerOf } from "../request-headers.ts";
 import { sweepEtherState } from "../rolling-window/ether-touches.ts";
 import { playReply } from "../playback/play-reply.ts";
 import { preparesAhead, queueItemsForPrewarm } from "../playback/prewarm-queue.ts";
@@ -88,11 +89,6 @@ function queryValue(query: Record<string, string | string[]> | undefined, key: s
   return Array.isArray(v) ? v[0] : v;
 }
 
-function header(headers: Record<string, string | string[]> | undefined, name: string): string {
-  for (const [k, v] of Object.entries(headers ?? {})) if (k.toLowerCase() === name) return (Array.isArray(v) ? v[0] : v)?.trim() ?? "";
-  return "";
-}
-
 /**
  * StashFlow's network warm-up of the Scene after the one playing (`StreamPrewarmer`, up to 1.47; 1.48
  * opens it in a player instead, see `NOT_AVAILABLE_STREAM` in `stash-scene.ts`): Dart's
@@ -101,7 +97,7 @@ function header(headers: Record<string, string | string[]> | undefined, name: st
  * cancelled it, a Failed Play each time ("The app stopped waiting").
  */
 function isNextSceneWarmUp(headers: Record<string, string | string[]> | undefined): boolean {
-  return header(headers, "range") === "bytes=0-2097151" && header(headers, "user-agent").startsWith("Dart/");
+  return headerOf(headers, "range") === "bytes=0-2097151" && headerOf(headers, "user-agent").startsWith("Dart/");
 }
 
 interface AdapterRequest {
@@ -110,12 +106,6 @@ interface AdapterRequest {
   query?: Record<string, string | string[]>;
   headers?: Record<string, string | string[]>;
   body?: unknown;
-}
-
-/** A request header's first value, by its name in lower case. */
-function headerOf(headers: Record<string, string | string[]> | undefined, name: string): string | undefined {
-  const found = Object.entries(headers ?? {}).find(([k]) => k.toLowerCase() === name)?.[1];
-  return Array.isArray(found) ? found[0] : found;
 }
 
 export async function stashRoute(host: Host, request: AdapterRequest, options: GraphQLOptions = {}): Promise<Response> {

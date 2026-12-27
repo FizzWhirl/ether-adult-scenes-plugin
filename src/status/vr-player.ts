@@ -2,7 +2,8 @@
 
 import type { Host } from "../host.ts";
 import { n } from "../numbers.ts";
-import { fromStart, readAsked, type AskedRow } from "../vr/asked.ts";
+import { isFromStart } from "../request-headers.ts";
+import { readAsked, type AskedRow } from "../vr/asked.ts";
 import { row, table, when, type Row } from "./view.ts";
 
 export interface VrAskedRow {
@@ -51,7 +52,7 @@ const seconds = (ms: number) => `${n(Math.round(ms / 1000))} s`;
 /** The questions the first evening in a real player is to answer (docs/vr-players/spec.md, "The ten unknowns"). */
 function whatToLookFor(rows: AskedRow[], now: number): Row[] {
   const library = rows.filter((r) => r.what === "library").at(-1);
-  const files = rows.filter((r) => r.what === "file" && fromStart(r));
+  const files = rows.filter((r) => r.what === "file" && isFromStart(r.range));
   // Each press after the first one for the same file, with what came before it.
   const presses = files.flatMap((r, i) => {
     const before = files.slice(0, i).filter((b) => b.of === r.of && b.player === r.player).at(-1);

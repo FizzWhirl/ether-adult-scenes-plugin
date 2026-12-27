@@ -22,6 +22,9 @@ in Apps, and not at all until they do. The Owner agreed on 2026-12-27.
 ## Consequences
 
 - Anyone on the home network can list and play what that Viewer may see. A Viewer made for the headset, with Rules, limits it.
+- **To play is more than to read:** a request for a file, with nothing else, starts a search of the Owner's indexers where nothing is stored, and opens a Release at their debrid or Usenet service. A web page open
+  at home can make such a request too, for a Scene whose id it knows, though it cannot read the answer. Ether passes on neither `Origin` nor `Sec-Fetch-Site` (`forwardedRequestHeaders`,
+  `internal/plugins/frontendadapter/headers.go`, v0.4.2-beta.10), so the plugin cannot tell it from a player's.
 - Two people with one headset are one Viewer.
 - Home is judged by the address a request comes from. A Docker or a proxy that hides it makes the whole internet home, where Ether's port is open to it.
   The plugin refuses a request made to a public IP, and the guide says how to check.

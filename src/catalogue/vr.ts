@@ -1,6 +1,6 @@
-// A VR Scene (ether-0330 spec, "A VR Scene"): one carrying any of StashDB's VR Tags. Ether
-// leaves a Release it reads as 3D out of an automatic Play unless the resolve reply allows it
-// (`allowStereo`, `playback/resolve.ts`).
+// What a VR Scene is: one carrying any of StashDB's VR Tags, or a Local Scene whose file's name has a mark that players go by
+// (`vr-marks.ts`), as no Tag says so of a file that matched nothing. Ether leaves a Release it reads as 3D out of an automatic
+// Play unless the resolve reply allows it (`allowStereo`, `playback/resolve.ts`), and the VR lists have no other Scenes.
 //
 // The Tags, confirmed by the Owner on 2026-12-06 after a count of live's Catalogue (995,987 Scenes):
 // Virtual Reality is on 37,584 Scenes; the others add 1,913 more, nearly all from VR Studios. Share
@@ -9,10 +9,28 @@
 // reads as 3D too), Augmented Reality 93%. Not VR: Reality Porn (0.1%), Virtual Sex (0.4%),
 // Virtual Date, Side-by-Side (a position), Spatial Audio (sound). No Studio or title words.
 
+import type { Host, KindItemInput } from "../host.ts";
+import { LocalFileStore } from "../local/store.ts";
+import { isLocalSceneId } from "./scene-id.ts";
+import { hasPlayersMark } from "./vr-marks.ts";
+
 export const VR_TAGS: ReadonlySet<string> = new Set(["Virtual Reality", "180°", "190°", "200°", "220°", "360°", "Fisheye", "3D Available", "Augmented Reality"]);
 
-/** Whether a Scene item's Tags (its `tags` field, as the Catalogue stores them) make it a VR Scene. */
-export function isVrScene(item: { fields?: Record<string, unknown> | null }): boolean {
+/** Whether a Scene item's Tags (its `tags` field, as the Catalogue stores them) alone make it a VR Scene. */
+export function hasVrTag(item: { fields?: Record<string, unknown> | null }): boolean {
   const tags = item.fields?.tags;
   return Array.isArray(tags) && tags.some((t) => typeof t === "string" && VR_TAGS.has(t));
 }
+
+/** Whether a Scene is a VR Scene. */
+export async function isVrScene(host: Host, item: KindItemInput): Promise<boolean> {
+  if (hasVrTag(item)) return true;
+  if (!isLocalSceneId(item.id)) return false;
+  return (await new LocalFileStore(host.kv).forScene(item.id).catch(() => [])).some((r) => hasPlayersMark(r.path));
+}
+
+/** More in one house have most likely been given Tags, and every list asks for these by id. */
+const MOST_MARKED = 256;
+
+/** The Local Scenes that are VR Scenes by their files' names, for the lists: the Scene index knows Tags and no file's name. */
+export const markedScenes = async (host: Host, until = Infinity): Promise<string[]> => (await new LocalFileStore(host.kv).markedScenes(until)).slice(0, MOST_MARKED);

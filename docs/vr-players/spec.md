@@ -14,7 +14,7 @@ Stash, and worked for the Owner; it cannot sit on this plugin, as it asks for Sc
 
 1. With VR players switched on in Ether's Apps and a Viewer picked, DeoVR Classic on a PC in the home shows the VR Scenes as lists
    after `http://<Ether's address>:<port>` is typed once. Until then `/deovr` answers nobody.
-2. The library answers within 5 s (the 95th percentile, live's kind of Mac), with at most 350 Scenes in at most 25 lists.
+2. The library answers within 5 s (the 95th percentile, live's kind of Mac), with at most 250 Scenes in at most 25 lists.
 3. A Scene that is Available plays from one press, and can be sought through hours later. Its address never goes stale.
 4. A Scene that is not Available yet says so after its title. Pressing it searches, as a Play in StashFlow does. If it does
    not start, pressing it again within minutes plays what was found, without a second search.
@@ -63,13 +63,14 @@ that path. As built (#262): what a person sees names VR players, not DeoVR alone
 
 ### The lists (`src/vr/lists.ts`)
 
-VR Scenes only (`isVrScene`; and a Local Scene whose file's name has a player's mark: `vr/marked.ts`), in this order, an empty one left out:
+VR Scenes only (`catalogue/vr.ts`: by a VR Tag, or a Local Scene by a player's mark in its file's name), in this order, an empty one left out:
 Ready to play (Available, or with a Local file); Continue watching; Recent; Your Favourites; Trending; Top rated by you; Not watched yet; Random, new each day;
 each of the Viewer's saved filters, narrowed to VR Scenes; the ten Studios with most VR Scenes.
 
-- **At most 25 lists**, the Studios making room for saved filters first, and as many Scenes in each as makes 350 in all, 50 at
-  most. As built (#259, #256): 350, not 500, a Scene in two lists counted twice. Ether allows a Viewer 600 requests at once and then 10 a second
+- **At most 25 lists**, the Studios making room for saved filters first, and as many Scenes in each as makes 250 in all, 50 at
+  most. As built (#276): 250, not 500, a Scene in two lists counted twice. Ether allows a Viewer 600 requests at once and then 10 a second
   (`limits.go`, v0.4.2-beta.10), and DeoVR was seen asking for every Scene twice, 16 s apart: of 500 Scenes 242 were refused, of 375 none.
+  With 350 a library opened again after 40 s had 242 refused; with 250 none is from 25 s on. Two headsets as one Viewer share the allowance.
 - **As built (#259): the request makes the lists itself**, from the Scene index, of the Scenes Ether holds (`listsOf`, `src/vr/viewer-lists.ts`). The plan was for Background
   work to keep each Viewer's ids; the index answers a list in tens of milliseconds, so nothing is kept for a Viewer. What they star, rate, play or save shows
   the next time, with no run after a Play; the first request ever, and one after an update, is as good as any; and a Scene gone, Merged or
@@ -78,10 +79,13 @@ each of the Viewer's saved filters, narrowed to VR Scenes; the ten Studios with 
   Where the machine is so busy that 3.5 s have passed, the last lists are left out.
 - **One clock for lists and titles** (#258, #259): the library ends its work at 4.5 s. The lists are chosen until 3.5 s and their Scenes read by 4 s; the titles' marks take what is left, half a second as a rule, and
   a Scene not reached has its bare title there.
+  As built (#276): so has one whose Releases cannot be read, and a saved filter that cannot be read costs its own list alone.
 - **A Local Scene whose file's name has a player's mark** is in every list a Tag would put it in, by its id beside the VR Tags in what each list asks of the index (`vrRows`), as the index knows no file's name.
-  256 of them at most. They are among the 350.
+  256 of them at most. They are among the 250. As built (#276): the Local library keeps their ids in one record (`local/marked-scenes`) as files come and go, and the task makes it anew each day; to go
+  through every Scene's files took 10.5 s with 50 ms a read. Before the task's first run a request looks for them itself, for a second at most.
 - **Background work fetches what the lists would have with every Scene held** (**VR lists**, `src/vr/lists-task.ts`), for each Viewer a VR player asked as in the
-  last 30 days (`vr/viewers`): hourly, and at once for a new Viewer. With no such Viewer it never runs.
+  last 7 days (`vr/viewers`; 30 before #276): hourly, and at once for a new Viewer or one that comes back. With no such Viewer it never runs, so it ends a week after VR players are switched off.
+  A step begins no other list once it has 200 ids, as Ether fails a job that carries over 64 KiB to its next step: 25 filters had come to 69 KB (#276).
 - **It chooses two things once a day**, for all Viewers alike (`vr/lists`): the random Scenes, as a random order holds only until the index changes; and the ten
   Studios with most VR Scenes. That count goes through every VR Scene: 1.2 s, and 3.4 to 4.1 s on slow cores, too long for a request. No count is kept in the index for it.
 - **The first Scenes of Recent, Your Favourites and Trending are Prepared ahead,** five of each, when the Owner has Prepared ahead on and within its
@@ -97,7 +101,7 @@ It is written from what is stored: no search, no request to a source, no write. 
 are versions the one encoding is named "Play". A version the Viewer picked in StashFlow is not what `play` opens: a pick is opened alone, and may be the one a headset cannot show.
 
 **The tile is not a Play.** DeoVR was seen asking StashVR for all seven Scenes of a library in the second it opened, so a search
-at this point could be 350 searches. The search starts when the file is asked for, the only sure sign of a press.
+at this point could be 250 searches. The search starts when the file is asked for, the only sure sign of a press.
 
 **On demand.** `play` answers `media` with the Scene alone, as the Stash stream route does: Ether resolves it, holds the request up to 18 s while the
 search and checks go on, then sends the file at that address, each range let in anew. Past 18 s it answers 503, and the search goes on for the next press. As built (#256): where a search ends with nothing, Ether answers 409 and
@@ -124,15 +128,18 @@ Names and numbers in, `screenType` and `stereoMode` out; nothing stored. The nam
 3. **An angle in the name, the layout by shape:** 180° at 2:1 is side by side, at 1:1 top and bottom; 360° at 1:1 is top and bottom, at 2:1 one eye, at 4:1 side by side.
 4. **180° in the name and no shape:** side by side, as nearly all are.
 5. **Nothing in the name, but a shape:** 2:1 is 180° side by side and 1:1 is 360° top and bottom, as XBVR reads them.
-6. **Else** all left empty and `is3d` false, as StashVR sends it: also `360` alone, and any other shape. DeoVR then keeps its own button for the
+6. **Else** all left empty and `is3d` false, as StashVR sends it: also `360` alone, and any other shape, such as a flat file's. DeoVR then keeps its own button for the
    Projection, which it hides when it is told one.
 
 - **StashDB's Tags never state a Projection.** They describe a Scene, not the file; a fork of StashVR gave up going by such Tags. They only hold rule 5
   back: on a Scene tagged `360°`, `Fisheye` or with a lens's angle, and on one that is a VR Scene by `3D Available` alone.
 - **DeoVR keeps the Projection a title was first opened with,** and later answers do not change it. As any but the common one is in the title,
-  a corrected answer is a new title. Nothing has to be remembered for that.
+  a corrected answer is a new title. Nothing has to be remembered for that. As built (#276): but for a guess of 180° side by side that is withdrawn
+  to "not known": both have the bare title, so DeoVR may keep the old Projection until the person sets it with DeoVR's own button. A mark for "not known" was tried and taken out: it would be on many titles, and tells nobody what to do.
 - **Versions that differ in Projection:** all is left empty, as DeoVR takes one for the Scene. XBVR came to the same.
-  As built (#258): a version that says nothing counts as 180° side by side. Beside such a one it changes nothing; beside any other, all is left empty.
+  As built (#258): a version of which nothing is known counts as 180° side by side. Beside such a one it changes nothing; beside any other, all is left empty.
+  As built (#276): one of which something is known that is not 180° side by side, though no rule fits it, counts as differing from every other: a file measured flat (1920×1080), or `360` alone. Before, a flat file beside
+  `Lake.VR180.2880p.MP4` was wrapped as a dome.
 - **As built (#258):** a file's own name is read first, then its Release's. `FISHEYE` without its number is a mark in capitals only, as it may be a word of a title. The marks that make a Local Scene a VR Scene
   are a lens, an angle with a layout, and `VR180` or `VR360`; a bare `180` is none. A title that says the same itself, as a Local Scene's made of its file's name does (`Harbour 360 TB`), gets no mark (#262). The marks in titles are `[MKX200]` and the other lenses, `[360 TB]`, `[360 SBS]`, `[360 mono]`, `[180 TB]` and `[180 mono]`.
 - **As built (#258), the library's titles** need the stored Releases of every Scene listed. With every storage key full that took 2.5 s for 500 Scenes, so it ends when the library's time does ("The lists"); a Scene
@@ -176,7 +183,7 @@ three Scenes in ten (`theporndb/trailers.ts`). A Scene without one has no such f
   `video_url`. StashVR and XBVR send it there too. DeoVR shows it as the cursor is on the Scene in the list, so it has to have asked for the Scene by then, as it was seen to.
 - **DeoVR loads it from the Studio's server,** which so sees the Viewer's address. It has no token of the Viewer's to send on (ADR-0011). The plugin neither
   fetches the clip nor tries it, and the library and a Scene ask nobody for one.
-- **Kept from ThePornDB's walk** for VR Scenes alone (`isVrScene`), beside the items, as most of those came by GraphQL, which has no trailers, or are StashDB's. One is
+- **Kept from ThePornDB's walk** for VR Scenes alone (`hasVrTag`), beside the items, as most of those came by GraphQL, which has no trailers, or are StashDB's. One is
   kept as the StashDB Scene's where the ThePornDB one was Merged into it or the index has one that is surely the same (`IndexView.stashDbTwins`). A twin StashDB adds only after the
   walk read the page has none until the two are Merged.
 - **What it takes:** no key more; 2.0 MB for 13,400 trailers, a third of 40,000 VR Scenes, 3 MB at most, of the 50 MB Ether gives. A page of
@@ -229,11 +236,11 @@ Each is to be read off Diagnostics and the picture on the first evening in the r
 | 5 | What a 503 shows, and whether pressing again asks again | The search is kept, so a second press plays at once; the title says the Scene was not Available | No second request in Diagnostics after a second press: then the clip |
 | 6 | What a PC decodes (MKV, 10-bit, AV1) | MP4 with HEVC or H.264 first; others last and named | A black picture on the first version and not on another |
 | 7 | The best resolution for the PC | No ceiling: Play's tiers as they are, every height in the menu | Dropped frames at 6K or 8K: then a setting, as for away from home |
-| 8 | Whether a Projection is still remembered by title | A title carries any but the common one | Cannot be wrong; the marks could go if it is not |
+| 8 | Whether a Projection is still remembered by title | A title carries any but the common one | Only a guess withdrawn to "not known" stays; the marks could go if it is not |
 | 9 | Seeking after a long pause; whether the address is kept | An address that holds for good, with nothing in it that lapses | A seek after an hour that fails |
 | 10 | HereSphere's own API without Ether passing its version header | Only `/deovr` for now | HereSphere shows no library there |
 
-Two more came up in reading: whether DeoVR asks about **every** tile or those in sight (350 in all fits both), and **which version it starts** (first and last are the same).
+Two more came up in reading: whether DeoVR asks about **every** tile or those in sight (250 in all fits both), and **which version it starts** (first and last are the same).
 
 ## Settings, set-up, Status
 

@@ -10,6 +10,7 @@ import { instanceMemory } from "../instance-memory.ts";
 import { localPictureReply } from "../local/picture-reply.ts";
 import { isLocalSceneId } from "../catalogue/scene-id.ts";
 import { viewerWords } from "../plain-failure.ts";
+import { headerOf } from "../request-headers.ts";
 import { isAway, originHeader } from "../playback/away.ts";
 import { playReply } from "../playback/play-reply.ts";
 import { isVersionId, vrSource } from "../playback/vr-play.ts";
@@ -20,7 +21,7 @@ import { linksFor, madeToPublicIp } from "./address.ts";
 import { noteAsked, type AskedRow } from "./asked.ts";
 import { deovrLibrary, deovrNotice, deovrScene } from "./deovr.ts";
 import { vrLists } from "./lists.ts";
-import { listsFilled } from "./lists-task.ts";
+import { listsFilled } from "./lists-record.ts";
 import { findVrScene, vrScene, vrTiles } from "./scene.ts";
 
 interface VrRequest {
@@ -82,7 +83,7 @@ async function answer(host: Host, { method, headers }: VrRequest, { what, sceneI
   if (what === "file") {
     const item = await openedScene(host, viewerOf(headers), id);
     if (!item) return notFound("scene");
-    const source = version ?? (await vrSource(host, id, rangeOf(headers)));
+    const source = version ?? (await vrSource(host, id, headerOf(headers, "range")));
     // Ether answers a POST for the file 405 itself (`writeHostMedia`, plugins/frontendadapter/hostmedia.go, v0.4.2-beta.10).
     return playReply(host, id, { origin: originHeader(headers), source, lookUp: async () => item });
   }
@@ -91,12 +92,6 @@ async function answer(host: Host, { method, headers }: VrRequest, { what, sceneI
   if (what === "picture") return isLocalSceneId(id) ? localPictureReply(host, id) : notFound("picture");
   const links = await linksFor(host, headers, id);
   return links ? json(200, deovrScene(await vrScene(host, item, links, { away: isAway(originHeader(headers)) }))) : text(503, NO_ADDRESS);
-}
-
-/** The bytes asked for, as Ether relays them (`outboundHeaders`, plugins/frontendadapter/headers.go). */
-function rangeOf(headers: VrRequest["headers"]): string | null {
-  const range = Object.entries(headers ?? {}).find(([name]) => name.toLowerCase() === "range")?.[1];
-  return (Array.isArray(range) ? range[0] : range)?.trim() ?? null;
 }
 
 /** The library, or one empty list whose name says why there is none: a player shows no other words. */

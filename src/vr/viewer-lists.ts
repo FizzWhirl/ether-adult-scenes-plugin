@@ -2,10 +2,10 @@
 // Background work for all of them, to fetch those not held (`lists-task.ts`).
 //
 // None of a Viewer's ids are kept: a list is asked of the index in some tens of milliseconds, so what they star, rate, play or save shows at
-// once, and nothing kept can name a Scene that is gone or Merged since. Only what no request has the time for is kept (`DayChoice`).
+// once, and nothing kept can name a Scene that is gone or Merged since. Only what no request has the time for is kept (`lists-record.ts`).
 
 import { readTrending } from "../catalogue/trending.ts";
-import { VR_TAGS } from "../catalogue/vr.ts";
+import { markedScenes, VR_TAGS } from "../catalogue/vr.ts";
 import type { BrowseFacetAlt, Host, KindBrowseQuery } from "../host.ts";
 import { sceneIndex, type IndexView } from "../index/scene-index.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
@@ -18,11 +18,10 @@ import { sceneFinder } from "../stash/scene-finder.ts";
 import type { FindFilter, NameLookup } from "../stash/scenes.ts";
 import { noteTagIds } from "../stash/tag-ids.ts";
 import { etherStateOf, ViewerState, type Preset, type Watched } from "../stash/viewer-state.ts";
-import { readJSON } from "../storage.ts";
 import { thePornDBNames } from "../theporndb/names.ts";
 import { performerTwins } from "../theporndb/performer-pair-store.ts";
 import { studioTwins } from "../theporndb/stashdb-lists.ts";
-import { markedScenes } from "./marked.ts";
+import { type DayChoice, readLists } from "./lists-record.ts";
 
 interface Stretch {
   ids: string[];
@@ -38,13 +37,7 @@ export interface ViewerList {
   prepared?: true;
 }
 
-/** What Background work chooses once a day, for every Viewer alike: going through every Studio takes seconds, and a random order holds for one state of the index alone. */
-export interface DayChoice {
-  random: string[];
-  /** The Studios with most VR Scenes, by name. */
-  studios: string[];
-}
-export const CHOICE_KEY = "vr/lists";
+/** The most Studios with a list of their own. */
 const STUDIOS = 10;
 /** A list has at most as many. */
 export const LIST_SIZE = 50;
@@ -52,14 +45,12 @@ export const LIST_SIZE = 50;
 const MOST_HELD = 2_000;
 export const MOST_LISTS = 25;
 
-export const readChoice = (host: Host) => readJSON<DayChoice>(host.kv, CHOICE_KEY, (c) => Array.isArray(c?.random) && Array.isArray(c.studios)).catch(() => null);
-
 const NONE: Stretch = { ids: [], count: 0 };
 const NEWEST = "released:desc";
 const VR: KindBrowseQuery = { facets: { tags: [...VR_TAGS] } };
-/** The rows of a Viewer's lists that are VR Scenes: by their Tags, or Local Scenes by their files' names (`marked.ts`). */
-async function vrRows(host: Host, view: IndexView, touched: () => Promise<string[]>): Promise<RowsAsked> {
-  const [rows, marked] = await Promise.all([rowsAsked(host, view, touched), markedScenes(host)]);
+/** The rows of a Viewer's lists that are VR Scenes: by their Tags, or by id those a file's name says are (`marked`). */
+async function vrRows(host: Host, view: IndexView, marked: string[], touched: () => Promise<string[]>): Promise<RowsAsked> {
+  const rows = await rowsAsked(host, view, touched);
   const among: KindBrowseQuery[] = marked.length > 0 ? [VR, { facets: { stashId: marked } }] : [VR];
   return { ...rows, any: among.flatMap((vr) => rows.any.map((q) => bothOf(q, vr))) };
 }
@@ -81,12 +72,15 @@ const failed = (why: string): never => {
   throw new Error(why);
 };
 
-/** A Viewer's lists in their order, some of which may turn out empty. `held`: of the Scenes held, and no source is asked anything. */
-export async function listsOf(host: Host, viewer: string | null, { held }: { held: boolean }): Promise<ViewerList[]> {
+/**
+ * A Viewer's lists in their order, some of which may turn out empty. `held`: of the Scenes held, and no source is asked anything.
+ * `marked`: the Local Scenes that are VR Scenes by their files' names (`markedScenes`).
+ */
+export async function listsOf(host: Host, viewer: string | null, { held, marked }: { held: boolean; marked: string[] }): Promise<ViewerList[]> {
   const view = await sceneIndex(host).at();
   const state = viewer ? new ViewerState(host.kv, viewer, etherStateOf(host)) : null;
   const history: Record<string, Watched> = (await state?.history()) ?? {};
-  const asked = await vrRows(host, view, async () => Object.keys(history));
+  const asked = await vrRows(host, view, marked, async () => Object.keys(history));
   const rowsHeld: RowsAsked = { ...asked, heldOnly: ["stashdb", "theporndb"] };
   const rows = held ? rowsHeld : asked;
   const favourites = (await state?.favourites()) ?? { performer: [], studio: [], tag: [] };
@@ -114,7 +108,7 @@ export async function listsOf(host: Host, viewer: string | null, { held }: { hel
     if (all) return cut(all.filter((id) => !those.has(id)));
     return newest(ids.length > 0 ? { excludeFacets: { stashId: ids } } : {});
   };
-  const day = await readChoice(host);
+  const day = await readLists(host);
   const finder = sceneFinder(host, {
     id: viewer,
     names,
@@ -124,24 +118,21 @@ export async function listsOf(host: Host, viewer: string | null, { held }: { hel
     understand: held ? searchReader(host, undefined, nameReader(host, undefined, async () => failed("no source is asked"))) : searchReader(host),
     groups: { host, viewer, favourites, names },
   });
-  const saved = ({ name, find_filter, object_filter }: Preset): ViewerList => {
-    const { q, sort, direction } = (find_filter ?? {}) as FindFilter;
-    const of = (rows: RowsAsked, offset: number, limit: number) => finder.ids({ q, sort, direction }, savedCriteria(object_filter), rows, offset, limit);
-    const isRandom = sort?.startsWith("random") === true;
-    return {
-      name,
-      async ids(offset, limit) {
-        try {
-          // In a random order each run would bring as many others.
-          if (!held && isRandom && (await of(rowsHeld, 0, 1)).count >= LIST_SIZE) return NONE;
-          return await of(rows, offset, limit);
-        } catch {
-          // One that cannot be read is left out.
-          return NONE;
-        }
-      },
-    };
-  };
+  const saved = ({ name, find_filter, object_filter }: Preset): ViewerList => ({
+    name,
+    async ids(offset, limit) {
+      try {
+        const { q, sort, direction } = (find_filter ?? {}) as FindFilter;
+        const of = (rows: RowsAsked, offset: number, limit: number) => finder.ids({ q, sort, direction }, savedCriteria(object_filter), rows, offset, limit);
+        // In a random order each run would bring as many others.
+        if (!held && String(sort).startsWith("random") && (await of(rowsHeld, 0, 1)).count >= LIST_SIZE) return NONE;
+        return await of(rows, offset, limit);
+      } catch {
+        // One that cannot be read is left out.
+        return NONE;
+      }
+    },
+  });
 
   return [
     { name: "Ready to play", ids: newest({ facets: { availability: ["yes"] } }) },
@@ -170,7 +161,7 @@ async function anyFavourite(host: Host, { performer, studio }: { performer: stri
 /** The day's choice, of the Scenes any Viewer may list. */
 export async function chooseForDay(host: Host, day: number): Promise<DayChoice> {
   const view = await sceneIndex(host).at();
-  const ask = { query: {}, ...askOfRows(await vrRows(host, view, async () => [])) };
+  const ask = { query: {}, ...askOfRows(await vrRows(host, view, await markedScenes(host), async () => [])) };
   const scenes = new Map<string, number>();
   for (let from: number | null = 0; from !== null; ) {
     const { values, counts, next } = await view.values("studio", ask, from);

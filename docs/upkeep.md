@@ -366,7 +366,7 @@ Ether's **Background jobs** shows two jobs of the plugin. One is named after the
 | **ThePornDB Scenes into StashDB** | [Merging](#merging-a-scene-both-sources-hold). |
 | **Removing untouched Scenes** | [Which Scenes leave](#which-scenes-leave). |
 | **Order by Scenes** | Puts Studios, Performers and Tags in order of their number of Scenes, from the Scene index: when What to import changes, daily, and hourly while someone sorts by it. |
-| **VR lists** | The Scenes of the lists a VR player shows, those Ether does not hold: hourly, for each Viewer one asked as in the last 30 days. |
+| **VR lists** | The Scenes of the lists a VR player shows, those Ether does not hold: hourly, for each Viewer one asked as in the last 7 days. |
 | **New releases**, **Recheck** | [Finding a Release](#finding-a-release). |
 | **Folder scan** | Your own files. |
 | **Prepared ahead**, **Favourites' Packs**, **Learned words** | As above. |
