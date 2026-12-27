@@ -1,8 +1,6 @@
 // An in-memory StashDB with offset paging, newest first, like the real one: optional
 // server-side page cap, an Ether over-size refusal, and filters. Shared by the tests.
 
-import { mock } from "node:test";
-
 import type { NameKind } from "../catalogue/kind.ts";
 import {
   createStashDB, StashDBError, type DirectoryQuery, type EditPage, type FingerprintQuery, type EditStream, type RowScene, type SceneFilter, type SceneDays, type StashDB, type StashPerformer,
@@ -37,8 +35,8 @@ export class FakeStashDB implements StashDB {
   cap: number | undefined;
   /** Ether refuses a page bigger than this, as it refuses a body over 10 MiB. */
   tooLargeOver: number | undefined;
-  /** Milliseconds a Scene of a page takes to arrive: the mocked clock moves on by it, and Ether waits `LATE_MS` for a page. */
-  msAScene: number | undefined;
+  /** Milliseconds a Scene of a page takes to arrive, and what lets them pass (`arriveSlowly`): Ether waits `LATE_MS` for a page. */
+  arrival: { msAScene: number; pass: (ms: number) => void } | undefined;
   /** Called after each page is served, to change the data between pages. */
   afterPage: ((page: number) => void) | undefined;
   /** Every (page, per_page) asked for. */
@@ -62,9 +60,9 @@ export class FakeStashDB implements StashDB {
       throw new StashDBError("too_large", "plugins: response larger than 10485760 bytes");
     }
     const served = all.slice((page - 1) * size, page * size);
-    if (this.msAScene !== undefined) {
-      const ms = served.length * this.msAScene;
-      mock.timers.setTime(Date.now() + Math.min(ms, LATE_MS));
+    if (this.arrival) {
+      const ms = served.length * this.arrival.msAScene;
+      this.arrival.pass(Math.min(ms, LATE_MS));
       if (ms >= LATE_MS) throw new StashDBError("unreachable", "StashDB unreachable: host call timed out", undefined, 0, true);
     }
     return served;

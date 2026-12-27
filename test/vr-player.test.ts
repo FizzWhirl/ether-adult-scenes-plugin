@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 
+import { vrBundle } from "../compat/vr-bundle.ts";
 import { VrPlayer, type PlayerRequest, type Reach, type Tile } from "../compat/vr-player.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import type { KindItemInput } from "../src/host.ts";
@@ -265,6 +266,10 @@ describe("the plugin in the stand-in for DeoVR", () => {
     assert.deepEqual(await p.open(), []);
     assert.match(p.report().join(), /an error page, 403/);
   });
+});
+
+it("the plugin of the stand-in's throwaway Ether builds, of modules a plugin may have", async () => {
+  assert.match(await vrBundle([]), /findScenes/);
 });
 
 describe("Ether's limit on a player's requests", () => {

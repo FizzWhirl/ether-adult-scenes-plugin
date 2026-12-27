@@ -21,8 +21,7 @@ import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { build } from "esbuild";
-
+import { vrBundle } from "./vr-bundle.ts";
 import type { MadeScene } from "./vr-entry.ts";
 import { overHttp, VrPlayer, type Tile } from "./vr-player.ts";
 
@@ -144,7 +143,7 @@ function oshash(file: string): string {
 async function install(made: MadeScene[]): Promise<void> {
   const stage = join(DIR, "package");
   mkdirSync(join(stage, "dist"), { recursive: true });
-  await build({ entryPoints: [join(ROOT, "compat/vr-entry.ts")], outfile: join(stage, "dist/plugin.js"), bundle: true, format: "iife", platform: "neutral", target: ["es2022"], logLevel: "error", define: { MADE: JSON.stringify(made) } });
+  writeFileSync(join(stage, "dist/plugin.js"), await vrBundle(made));
   const file = join(stage, "plugin.etherpkg");
   for (const [command, args, cwd] of [["node", ["scripts/package.mjs", "pack", file], ROOT], ["zip", ["-X", "-q", file, "dist/plugin.js"], stage]] as const) {
     if (spawnSync(command, args, { cwd, stdio: ["ignore", "ignore", "inherit"] }).status !== 0) throw new Error(`${command} ${args[0]} failed`);

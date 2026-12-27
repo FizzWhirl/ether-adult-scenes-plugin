@@ -34,6 +34,7 @@ import { FakeStashDB, iso } from "../src/testing/fake-stashdb.ts";
 import { anotherInstance } from "../src/testing/instances.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 import { withClock } from "../src/testing/theporndb-install.ts";
+import { arriveSlowly } from "../src/testing/slow-pages.ts";
 import { QUEUE, UPKEEP } from "../src/work/chooser.ts";
 import { WORK_JOB, workSchedule } from "../src/work/job.ts";
 import { panelTitles } from "./status-helpers.ts";
@@ -208,13 +209,13 @@ describe("StashDB's walk into the Scene index", () => {
 
   it("asks for smaller pages while they arrive too late, and for its own size again after", withClock(T0, async () => {
     const t = install(many(9000));
-    t.db.msAScene = 20;
+    arriveSlowly(t.db, 20);
     const sizes = () => t.db.askedByDate.map(([, size]) => size);
     await t.fill(() => t.db.askedByDate.length === 1);
     assert.match((await t.statusSays())!, /^StashDB: 0 Scenes so far\. StashDB's answers arrive slowly, so it is asked for fewer Scenes at a time\. Lists/);
     await t.fill(() => sizes().length === 3);
     assert.equal(sizes()[1], 1500);
-    t.db.msAScene = 1;
+    arriveSlowly(t.db, 1);
     await t.fill();
     assert.ok(sizes().at(-1)! > 2400, String(sizes()));
     assert.equal((await t.rows()).stashdb, 9000);

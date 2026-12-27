@@ -25,6 +25,7 @@ import { MemoryHost, httpOf } from "../src/testing/memory-host.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 import { statusPage } from "../src/status/page.ts";
 import { withClock } from "../src/testing/theporndb-install.ts";
+import { arriveSlowly } from "../src/testing/slow-pages.ts";
 
 const HOUR = 3_600_000;
 
@@ -609,7 +610,7 @@ describe("StashDB trouble", () => {
   it("asks for smaller pages when they arrive too late, soon, and says so on Status", withClock(T0, async () => {
     const host = hostWith();
     const db = newScenes(400);
-    db.msAScene = 100;
+    arriveSlowly(db, 100);
     // 400 of its 1,500 there are: late at 750 too, and at 375.
     for (const size of [750, 375, 188]) {
       assert.deepEqual(await catalogueStep(host, { stashdb: db }), { progress: `StashDB's answer did not arrive in time; asking for ${size} at a time`, continueInMs: REQUEST_GAP_MS });
@@ -629,7 +630,7 @@ describe("StashDB trouble", () => {
     const db = newScenes(400);
     await runJob(host, db);
     db.scenes.forEach((s, i) => (s.updated = iso(T0 + HOUR + i)));
-    db.msAScene = 100;
+    arriveSlowly(db, 100);
     db.asked.length = 0;
     mock.timers.setTime(T0 + 2 * HOUR);
     await runJob(host, db, { t: T0 + 2 * HOUR });
