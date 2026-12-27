@@ -265,6 +265,19 @@ describe("the pace", () => {
     assert.equal((await refusal(b.check()))?.retryInMs, MIN, "the next 429 starts again from 60 s");
   });
 
+  it("waits as long as a Retry-After says, in seconds or as a date, between 3 s and an hour", async () => {
+    for (const [says, waits] of [["90", 90_000], [new Date(Date.UTC(2026, 11, 18, 10, 5)).toUTCString(), 5 * MIN], ["0", 3_000], ["99999999", HOUR], ["soon", MIN]] as const) {
+      const { clock, fake, instance } = world();
+      Object.assign(fake, { refuseAll: true, retryAfter: says });
+      assert.equal((await refusal(instance().check()))?.retryInMs, waits, says);
+      fake.refuseAll = false;
+      clock.t += waits - 1;
+      assert.equal((await refusal(instance().check()))?.failure, "cooling_down");
+      clock.t += 1;
+      assert.deepEqual(await instance().check(), { name: FakeThePornDB.USER });
+    }
+  });
+
   it("the fake refuses a burst as Cloudflare did: past 25 requests a minute", async () => {
     const { clock, fake } = world();
     const ask = () => fake.fetch({ url: "https://api.theporndb.net/auth/user", headers: { Authorization: `Bearer ${FakeThePornDB.TOKEN}` } });

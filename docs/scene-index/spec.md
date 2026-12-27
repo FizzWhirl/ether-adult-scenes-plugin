@@ -119,6 +119,8 @@ field's values, and one step of its own upkeep.
    "Only when looked up"; after the answer, by Background work, unless the index does not fill the page.
 7. Until StashDB's walk has finished, a list has what is held and what was walked, and StashDB is asked as ThePornDB is in 6 (this said:
    answered as before this feature; changed by #231, so that the old lists could go).
+8. A search that is one Scene's link, id, OSHASH or PHASH is that Scene (#251, `lookups/pasted.ts`): by the index when it knows it, else
+   StashDB is asked, then ThePornDB. What to import and Rules hold; its words are read by nothing.
 
 A Viewer's request is due in 13 s (`viewerAnswerBy`). A source that does not answer in time leaves out the Scenes not
 held: the page shows the held ones, and the next look asks again.

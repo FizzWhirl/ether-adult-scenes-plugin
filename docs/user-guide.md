@@ -278,6 +278,7 @@ Scenes tagged Outdoor.
 | `2019` | Scenes released that year. |
 | `trending` | StashDB's trending Scenes, most trending first. |
 | A full title | That Scene first. |
+| A Scene's link on StashDB or ThePornDB, its id, or a file's OSHASH or PHASH | That one Scene, whether Ether holds it or not. |
 | Anything else | A text search of titles, and of Studio, Performer and Tag names. |
 
 You can mix them. `recent`, `new` and `latest` mean the normal newest-first order. Once a name is recognised,
@@ -290,6 +291,8 @@ words such as `and`, `with` and `scenes` are ignored.
   typed. When words read as Tags or looks run out of Scenes (`garden hose`: the Tag Garden), the Scenes with
   the words as typed follow them, and the count grows. A single word that is a Tag lists that Tag alone.
   StashFlow does not show how a search was read.
+- A pasted link, id or hash finds the Scene in Kodi too. What to import and Rules still apply: a Scene they leave
+  out is not found.
 - A new phrase asks StashDB once, which takes about a second. The answer is remembered for a day.
 - With a language model in Ether, words that were not understood can be [learned](upkeep.md#learned-words).
 

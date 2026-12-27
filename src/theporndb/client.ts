@@ -14,7 +14,7 @@
 //   3 s (20 a minute) never met one.
 //
 // So every request is paced, at most one each `REQUEST_GAP_MS` from the whole pool, and a 429
-// starts a cooldown (60 s, doubling to an hour, until a request succeeds). Both live in one KV
+// starts a cooldown (as long as its `Retry-After` says, else 60 s, doubling to an hour, until a request succeeds). Both live in one KV
 // value (`PACE_KEY`), since Ether runs up to four instances of the plugin over one storage and a
 // request lands on any of them. KV has no compare-and-set, so two instances reading the value at
 // the same moment can both take one slot: a pair at most per slot, far under the burst.
@@ -31,6 +31,7 @@
 
 import type { HostFetchRequest, HttpService, KvService } from "../host.ts";
 import { LEAST_FETCH_MS, pause } from "../lookups/wait.ts";
+import { LONGEST_RETRY_AFTER_MS, retryAfterMs } from "../retry-after.ts";
 
 const THEPORNDB_API = "https://api.theporndb.net";
 /** Its GraphQL, which takes the token as `ApiKey` (measured 2026-12-26). */
@@ -46,7 +47,7 @@ export const LAST_PAGE = RESULT_CAP / PER_PAGE;
 /** One request every 3 s from the whole pool: 20 a minute, which never met a 429. */
 export const REQUEST_GAP_MS = 3_000;
 const FIRST_COOLDOWN_MS = 60_000;
-const LONGEST_COOLDOWN_MS = 60 * 60_000;
+const LONGEST_COOLDOWN_MS = LONGEST_RETRY_AFTER_MS;
 /** How far ahead an Owner's request (`getNow`, `check`) may push the pool's turns: four requests' gaps. */
 export const MOST_BORROWED_MS = 4 * REQUEST_GAP_MS;
 /**
@@ -340,14 +341,16 @@ export function createThePornDB(options: ThePornDBOptions): ThePornDB {
     }
   }
 
-  async function startCooldown(): Promise<never> {
+  /** `saysMs`: how long ThePornDB said to wait, if it did. */
+  async function startCooldown(saysMs: number | null): Promise<never> {
     const pace = await readPace(kv);
     const at = now();
     // Another instance may have started this cooldown already: it is not doubled again.
     if (pace.until > at) throw coolingDown(pace.until - at);
     const cooldownMs = pace.cooldownMs > 0 ? Math.min(pace.cooldownMs * 2, LONGEST_COOLDOWN_MS) : FIRST_COOLDOWN_MS;
-    await writePace(kv, { ...pace, until: at + cooldownMs, cooldownMs });
-    throw coolingDown(cooldownMs);
+    const waitMs = saysMs ?? cooldownMs;
+    await writePace(kv, { ...pace, until: at + waitMs, cooldownMs });
+    throw coolingDown(waitMs);
   }
 
   function call<T>(path: string, query: Record<string, string | number> = {}, borrow = 0, waiting: Waiting = {}): Promise<T | null> {
@@ -379,7 +382,8 @@ export function createThePornDB(options: ThePornDBOptions): ThePornDB {
       throw new ThePornDBError("unreachable", `ThePornDB unreachable: ${caught instanceof Error ? caught.message : String(caught)}`);
     }
     const { status } = response;
-    if (status === 429) return startCooldown();
+    const saysMs = status === 429 || status === 503 ? retryAfterMs(response.headers, now()) : null;
+    if (status === 429 || saysMs !== null) return startCooldown(saysMs);
     if (status === 401) throw new ThePornDBError("key_rejected", "ThePornDB rejected the API token", status);
     if (status === 404) return null;
     if (status === 403 || status >= 500) throw new ThePornDBError("unreachable", `ThePornDB answered HTTP ${status}`, status);

@@ -18,6 +18,7 @@
 import type { NameKind } from "../catalogue/kind.ts";
 import { isStashDbId } from "../catalogue/scene-id.ts";
 import type { HttpService } from "../host.ts";
+import { retryAfterMs } from "../retry-after.ts";
 import type { Phrase, PhraseAnswer } from "../stash/understand.ts";
 
 export const STASHDB_URL = "https://stashdb.org/graphql";
@@ -293,11 +294,14 @@ type StashDBFailure = "key_rejected" | "unreachable" | "bad_response" | "too_lar
 export class StashDBError extends Error {
   readonly failure: StashDBFailure;
   readonly status: number | undefined;
-  constructor(failure: StashDBFailure, message: string, status?: number) {
+  /** How long StashDB said to wait (`Retry-After`), still to go; 0 when it did not say. */
+  readonly retryInMs: number;
+  constructor(failure: StashDBFailure, message: string, status?: number, retryInMs = 0) {
     super(message);
     this.name = "StashDBError";
     this.failure = failure;
     this.status = status;
+    this.retryInMs = retryInMs;
   }
 }
 
@@ -440,6 +444,8 @@ interface StashDBOptions {
   fetch: HttpService["fetch"];
   apiKey: string;
   url?: string;
+  /** Nothing is sent before `until`, which a refusal's `Retry-After` sets: shared by an instance's clients (`stashdbFor`). */
+  pause?: { until: number };
 }
 
 /** Scenes asked of StashDB for one date and its Performers (`scenesOn`), at most: a performer rarely has more in a day. */
@@ -636,7 +642,11 @@ export function createStashDB(options: StashDBOptions): StashDB {
     return names.map((_, i) => data[`n${i}`] ?? null);
   }
 
+  const pause = options.pause ?? { until: 0 };
+
   async function call<T>(query: string, variables: Record<string, unknown>, timeoutMs?: number): Promise<T> {
+    const toWait = pause.until - Date.now();
+    if (toWait > 0) throw new StashDBError("unreachable", "StashDB refused too many requests; waiting as long as it said", 429, toWait);
     let response;
     try {
       response = await options.fetch({
@@ -659,7 +669,9 @@ export function createStashDB(options: StashDBOptions): StashDB {
       throw new StashDBError("key_rejected", "StashDB rejected the API key", status);
     }
     if (status === 429 || status >= 500) {
-      throw new StashDBError("unreachable", `StashDB answered HTTP ${status}`, status);
+      const saysMs = status === 429 || status === 503 ? retryAfterMs(response.headers, Date.now()) : null;
+      if (saysMs !== null) pause.until = Date.now() + saysMs;
+      throw new StashDBError("unreachable", `StashDB answered HTTP ${status}`, status, saysMs ?? 0);
     }
     let parsed: { data?: T | null; errors?: { message?: string }[] };
     try {

@@ -160,6 +160,10 @@ interface IndexedList {
   stashdb?: StashDB;
   /** The app takes a page that is not full for what it is (Kodi). */
   shortPages?: boolean;
+}
+
+/** A list an app scrolls through. */
+interface ScrolledList extends IndexedList {
   /** The search's words, for what a source finds by them. */
   words: SearchWords;
 }
@@ -193,7 +197,7 @@ function countWhileAdding(count: number, shown: number, found: number, page: num
 }
 
 /** A page of the list from the Scene index. */
-export async function indexedPage(list: IndexedList): Promise<IndexedPage> {
+export async function indexedPage(list: ScrolledList): Promise<IndexedPage> {
   const { host, filter } = list;
   const { page, perPage: size } = pageAsked(filter, MAX_PER_PAGE);
   const key = keyOf(list);
@@ -252,6 +256,21 @@ export async function indexedPage(list: IndexedList): Promise<IndexedPage> {
   if (items.length === size && !shown.heldRest && (page > 1 || passedOver >= size)) await ahead(end, size);
   const { count, answeredBy } = shown;
   return { count: expects === undefined ? count : countWhileAdding(count, items.length, expects, page, size), items, answeredBy };
+}
+
+/**
+ * The first Scenes of the list, for what asks for no page after: one Scene pasted, and Vela's search. As the index has them now: no source
+ * is asked for more of the list, no scroll is begun and nothing is fetched ahead. Its `count` is the index's, those a Rule hides among them.
+ */
+export async function firstPage(list: IndexedList): Promise<IndexedPage> {
+  const { perPage: size } = pageAsked(list.filter, MAX_PER_PAGE);
+  const view = await sceneIndex(list.host).at();
+  const reading = readingOf(list, view);
+  const question = await questionOf(list, reading, size);
+  const { items, unfinished, question: shown } = await cutPage(list, { question, reading, mark: view.mark }, { page: 1, size, start: 0, owed: [], run: { hidden: 0 } });
+  await noteShown(list.host, [reading], items);
+  if (unfinished && items.length === 0 && !list.shortPages) throw new PageNotFoundYet();
+  return { count: shown.count, items, answeredBy: shown.answeredBy };
 }
 
 /** The page's Scenes; past `MOST_HIDDEN` fetched in vain, those held alone from there on. */
@@ -314,7 +333,7 @@ interface Live extends Cut {
  * A page the index does not fill, once the sources it lacks, if any still does, were asked: the list as the index now has it, less what the
  * pages before `start` showed. Null when nothing changes.
  */
-async function filledLive(list: IndexedList, beside: BesideIndex | null, cut: Cut, place: Place): Promise<Live | null> {
+async function filledLive(list: ScrolledList, beside: BesideIndex | null, cut: Cut, place: Place): Promise<Live | null> {
   const { host, filter, criteria } = list;
   const { page, size, start } = place;
   const newest: FindFilter = { ...filter, sort: "date", direction: "DESC" };

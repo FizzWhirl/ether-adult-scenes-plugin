@@ -41,6 +41,7 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
 - **A new Release brings its Scene:** your indexers' newest Releases are Matched against every Scene of the index, and the
   Scene of one that Matches is kept, to be downloaded or checked at Play too.
 - **Changing What to import** shows in lists at once, and so does turning JAV titles or movies off.
+- **When StashDB or ThePornDB says how long to wait** before asking again, the plugin waits that long, up to an hour.
 - **When StashDB or ThePornDB is slow or down,** lists show the Scenes Ether has, and the others once it answers. A list
   with none to show says so, and can be asked again. A Studio's, Performer's or Tag's page opens by the name kept, with the
   key removed too.
@@ -56,6 +57,8 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
 - **JAV titles and movies** from ThePornDB, each with its own switch, off as installed.
 - **Vela, Ether's own app,** can show and play the Scenes. It stays off until you turn it on: see
   [Watching in Vela](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#watching-in-vela).
+- **Paste a Scene's link** from StashDB or ThePornDB into the search, or its id, or a file's OSHASH or PHASH, and you
+  get that one Scene, whether Ether holds it or not.
 - **A search read as Tags** goes on with the Scenes that have the words as typed, once the Tags' own run out.
 - **Local files are looked up on ThePornDB** too, when StashDB does not know them.
 - **Search finds a Studio's Scenes** by any plain word of the Studio's name, in Kodi too.
@@ -67,6 +70,8 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
   Catalogue source as you browse. It can no longer filter all Performers by hair or eye colour,
   measurements, career dates, tattoos or piercings, nor sort them by height. Those filters still work on
   your own Favourites and rated Performers. Rules on the Performers library go with it.
+- **Ether is told that the plugin is for adults.** Should a Marketplace offer it, Ether lists it there only with
+  **Show adult content** on. An installed plugin, its updates and what Viewers see are not affected.
 - **The settings, pages and guide say "plugin",** as Ether does. They said "add-on".
 - **Settings are five tabs:** StashDB, ThePornDB, What to import, Playing Scenes and Local files. Fine
   tuning is gone.
