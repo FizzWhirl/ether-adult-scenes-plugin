@@ -29,7 +29,7 @@
 // fetch that fails throws before anything changes, and the sync tries the page again. A Scene
 // StashDB does not know at all becomes Local Scenes with their file names as titles.
 
-import { leftOutByAge } from "../catalogue/adults-only.ts";
+import { isSceneLeftOut } from "../catalogue/index-held.ts";
 import { upsertScenes } from "../catalogue/scene-writes.ts";
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { sceneToItem, SCENE_LEVEL } from "../catalogue/item.ts";
@@ -99,7 +99,7 @@ export async function deletedScenesLeave(host: Host, db: StashDB, ids: string[],
   const detailsStore = new LocalSceneDetailsStore(host.kv);
   for (const [id, own] of bySceneId) {
     const scene = scenes.get(id) ?? null;
-    if (scene && leftOutByAge(scene)) continue;
+    if (scene && (await isSceneLeftOut(host, scene))) continue;
     const groups = new Map<string, LocalFileRecord[]>();
     for (const r of own) {
       // Its contents not read yet: forgotten, so the next scan reads the file afresh as a new one.

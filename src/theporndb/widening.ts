@@ -83,9 +83,8 @@ import { thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import { keepChanged } from "./changed-scenes.ts";
 import { askScenes } from "./graph-asked.ts";
 import { begin, changeThePornDBIndex, hasEvery, readThePornDBIndex, type ThePornDBIndex } from "./index-state.ts";
-import { siteDirectory } from "./index-studios.ts";
 import { indexThePornDBScenes } from "./index-walk.ts";
-import { GRAPH_SCENES, sceneFromGraph } from "./scenes-by-id.ts";
+import { GRAPH_SCENES, scenesFromGraph } from "./scenes-by-id.ts";
 
 /** The window's walk: the days walked and the one under way. */
 export const WINDOW_KEY = "theporndb/window";
@@ -445,9 +444,7 @@ async function chooseStep(host: Host, token: string, days: string[], choose: Cho
     else if ("step" in got) return got.step;
     else if ("most" in got) next = { ...choose, most: got.most };
     else {
-      const directory = siteDirectory(host);
-      const scenes: StashScene[] = [];
-      for (const s of got.found) scenes.push(sceneFromGraph(s, (s.studio && (await directory(s.studio)))?.above ?? null));
+      const scenes = await scenesFromGraph(host, got.found);
       await indexDropped(host, got.gone.map(thePornDbId));
       // Their rows as they are now, or one whose date changed would be chosen again and again.
       await indexThePornDBScenes(host, scenes, now);

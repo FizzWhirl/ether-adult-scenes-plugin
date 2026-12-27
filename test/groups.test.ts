@@ -22,13 +22,13 @@ import { MemoryHost } from "../src/testing/memory-host.ts";
 const SIZE = 60;
 
 /** Scenes s0…s59, dated out of id order; Performers, Studios, a network and Tags in turn; even ones Available. */
-function library(): KindItemInput[] {
+function library(births: Record<number, string> = {}): KindItemInput[] {
   const scenes: StashScene[] = [];
   for (let n = 0; n < SIZE; n++) {
     const s = FakeStashDB.scene(n, Date.UTC(2026, 0, 1));
     s.release_date = new Date(Date.UTC(2025, 0, 1) + ((n * 37) % SIZE) * 86_400_000).toISOString().slice(0, 10);
     const p = n % 5;
-    s.performers = [{ as: null, performer: { id: `p-${p}`, name: `Performer ${p}`, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [] } }] as StashScene["performers"];
+    s.performers = [{ as: null, performer: { id: `p-${p}`, name: `Performer ${p}`, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [], ...(births[n] ? { birth_date: births[n] } : {}) } }] as StashScene["performers"];
     const st = n % 4;
     s.studio = { id: `st-${st}`, name: `Studio ${st}`, ...(st === 0 ? { parent: { id: "net-a", name: "Network A" } } : {}) } as StashScene["studio"];
     s.tags = [{ id: `t-${n % 3}`, name: `Tag ${n % 3}` }];
@@ -45,8 +45,7 @@ const NAMES: Record<string, string> = {
 };
 const names = async (_kind: string, ids: string[]) => ids.flatMap((id) => (NAMES[id] ? [NAMES[id]!] : []));
 
-async function setUp() {
-  const items = library();
+async function setUp(items = library()) {
   const host = new MemoryHost();
   host.secrets.set(API_KEY_SECRET, "key");
   await indexItems(host, items);
@@ -107,6 +106,21 @@ describe("StashFlow's Groups", () => {
       assert.equal(g.director, null);
       assert.equal(g.sub_group_count, 0);
       assert.ok(g.synopsis.length > 0);
+    }
+  });
+
+  it("have no Scene with a Performer under 18 on its date, nor count one (ADR-0013)", async () => {
+    // Trending names 3 and 40, "Newly prepared" 4; all are of the Favourite's or another's.
+    const barred = [3, 4, 40, 1, 6];
+    const { host } = await setUp(library(Object.fromEntries(barred.map((n) => [n, "2010-01-01"]))));
+    await new ViewerState(host.kv, "7").setFavourite("performer", "p-1", true);
+    const { groups } = (await ask(host, "FindGroups", { filter: {} }, "7")).data!.findGroups;
+    assert.deepEqual(groups.map((g: { id: string }) => g.id), ["trending", "prepared", "fav-newest"]);
+    for (const g of groups) {
+      const { ids, count } = await allPages(host, g.id, "7");
+      assert.ok(count > 0, g.id);
+      assert.equal(g.scene_count, count, g.id);
+      assert.deepEqual(ids.filter((id) => barred.some((n) => id === `s${n}`)), [], g.id);
     }
   });
 

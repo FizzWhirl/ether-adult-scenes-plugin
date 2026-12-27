@@ -101,6 +101,16 @@ describe("favourites' packs Matched ahead of Play", () => {
     assert.match(steps.at(-1)!.progress, /2 Scenes made Available/);
   });
 
+  it("gives a file of a Scene with a Performer under 18 on its date to none (ADR-0013)", async () => {
+    const born = (birth_date: string) => [{ as: null, performer: { ...performer("Ada Quay").performer, birth_date } }];
+    const a = scene("Harbour Lights", "2023-05-01", { performers: born("2006-01-01") });
+    const b = scene("Harbour Morning", "2023-06-12", { performers: born("1990-01-01") });
+    const { host, db } = setup({ scenes: [a, b], packFiles: files("WowGirls.23.05.01.Harbour.Lights.mp4", "WowGirls.23.06.12.Harbour.Morning.mp4") });
+    await run(host, db, T);
+    assert.deepEqual([(await releasesOf(host, a.id)).length, (await releasesOf(host, b.id)).length], [0, 1]);
+    assert.notEqual(availability(host, a.id), "yes");
+  });
+
   it("gives a file two Scenes Match to the stronger, and an even tie of Same-day Scenes to neither", async () => {
     const a = scene("Sunny Smile", "2023-05-01");
     const b = scene("Morning Light", "2023-05-01");

@@ -165,6 +165,17 @@ describe("a new Release of a Scene Ether does not hold", () => {
     assert.deepEqual(w.held(), ["Poolside"]);
   }));
 
+  it("does not keep one with a Performer under 18 on its date, found in the index or by asking StashDB (ADR-0013)", withClock(T0, async () => {
+    const born = (name: string, birth_date: string) => ({ ...credit(name), performer: { ...credit(name).performer, birth_date } });
+    const scenes = [scene(1, "Harbour Lights", daysAgo(40), [born("Ada Quay", "2010-01-01")]), scene(2, "Harbour Morning", daysAgo(41), [born("Eve Shore", "1990-01-01")])];
+    for (const filled of [true, false]) {
+      const w = await install(scenes, { filled });
+      for (const s of scenes) w.feed.push(cached(named("BrazzersExxtra", s.release_date!, `${s.performers[0]!.performer.name} ${s.title}`)));
+      await run(w);
+      assert.deepEqual([w.held(), await w.releases(1), await w.releases(2)], [["Harbour Morning"], 0, 1], `the index ${filled ? "whole" : "not filled"}`);
+    }
+  }));
+
   it("is as before until the index answers lists: StashDB is asked about each Release", withClock(T0, async () => {
     const w = await install([scene(1, "Corrupting Abstinence", daysAgo(40), [credit("Nomi Carter")])], { filled: false });
     w.feed.push(cached(named("BrazzersExxtra", daysAgo(40), "Nomi Carter Corrupting Abstinence")));

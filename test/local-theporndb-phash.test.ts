@@ -119,6 +119,19 @@ describe("with only a ThePornDB key, a file whose pHash ThePornDB knows", () => 
     }),
   );
 
+  it(
+    "is shown nowhere when a Performer in it was under 18 on its date, and is not looked up again for it (ADR-0013)",
+    withClock(async () => {
+      const w = install({ "clip.mp4": video() });
+      const who = { id: tpdbUuid(7, 2), _id: 7, name: "Ada Quay", extras: { gender: "Female", birthday: "2010-01-01" } } as never;
+      w.tpdb.scenes = [{ ...onThePornDB(1, "Harbour Lights", PHASH), performers: [{ id: tpdbUuid(8, 3), _id: 8, name: "Ada Quay", parent: who }] }];
+      await scan(w);
+      assert.deepEqual([w.host.storedItems("scene"), hashLookups(w.tpdb).length], [[], 1]);
+      await scan(w);
+      assert.deepEqual([w.host.storedItems("scene"), hashLookups(w.tpdb).length], [[], 1]);
+    }),
+  );
+
   // #83: a fingerprint hit is a lookup, so on "Only when looked up" (the default) a creator site's Scene takes its file; on Off it does not.
   it(
     "is a creator site's Scene's Local file on Only when looked up, and a Local Scene on Off",

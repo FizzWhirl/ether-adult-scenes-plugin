@@ -202,7 +202,7 @@ export class IndexState {
   }
   private readonly offs: Rows[] = [];
   private readonly offsHeld: Rows[] = [];
-  /** The rows of a part no list has: those gone, those with a Performer under 18, and those listed as their StashDB twin; `stashDbHeldOnly`: as one held in Ether. */
+  /** The rows of a part no list has: those gone, those with a Performer under 18, and those with such a twin or listed as their StashDB one; `stashDbHeldOnly`: as one held in Ether. */
   unlisted(i: number, stashDbHeldOnly = false): Rows {
     return ((stashDbHeldOnly ? this.offsHeld : this.offs)[i] ??= union([this.gone(i)?.bits ?? NONE, this.parts[i]!.underAge(), this.term(i, stashDbHeldOnly ? TWIN_HELD : TWIN)], this.entries[i]!.n));
   }

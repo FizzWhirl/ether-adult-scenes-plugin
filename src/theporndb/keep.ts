@@ -27,13 +27,11 @@
 //   Background work steps one task at a time, so this and the catalogue sync never write the
 //   queue at once.
 
-import { leftOutByAge } from "../catalogue/adults-only.ts";
-import { heldSceneIds, heldSceneItem } from "../catalogue/held-item.ts";
-import { indexWalked } from "../catalogue/index-writes.ts";
+import { heldSceneItem } from "../catalogue/held-item.ts";
+import { leaveByAge } from "../catalogue/leave-by-age.ts";
 import { thePornDbId } from "../catalogue/scene-id.ts";
 import { keepStashDbScenes } from "../catalogue/keep-stashdb.ts";
 import { keepScene, readFilters, type CatalogueFilters } from "../catalogue/filters.ts";
-import { deleteScenes } from "../catalogue/scene-writes.ts";
 import { readSettings } from "../catalogue/settings.ts";
 import { isUpcoming, readShowUpcoming, isoDay } from "../catalogue/upcoming.ts";
 import { writeScenes } from "../catalogue/write-scenes.ts";
@@ -141,21 +139,6 @@ export async function noteThePornDBHeld(host: Host, scenes: StashScene[]): Promi
  * history's newest page every hour or so, and the Recent days are walked once each is over.
  */
 const NEW_SCENE_WITHIN_MS = 2 * 24 * 60 * 60 * 1000;
-
-/**
- * Those of these the plugin leaves out for a Performer's age (`catalogue/adults-only.ts`) taken out of Ether,
- * whatever held them there, and out of every list: their rows in the index say so from now on.
- */
-export async function leaveByAge(host: Host, scenes: StashScene[]): Promise<void> {
-  const barred = scenes.filter(leftOutByAge);
-  if (barred.length === 0) return;
-  const ids = barred.map((s) => s.id);
-  const held = await heldSceneIds(host, ids);
-  if (held.size > 0) await deleteScenes(host, [...held]);
-  const view = await sceneIndex(host).at();
-  const [known, hidden] = [await view.known(ids), await view.leftOutByAge(ids)];
-  await indexWalked(host, "theporndb", barred.filter((s) => known.has(s.id) && !hidden.has(s.id)));
-}
 
 /** What a keep wrote and left out. */
 interface Kept {
