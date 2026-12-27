@@ -7,6 +7,7 @@
 // 256 keys by the image id's first two hex digits, `images/a3`), and remembered per instance too.
 
 import type { Host } from "../host.ts";
+import type { Response } from "../http.ts";
 import { IMAGE_BUCKET_BYTES } from "../storage.ts";
 import { cleanSvg, SVG_CLEANER_VERSION } from "./svg-clean.ts";
 import { instanceMemory } from "../instance-memory.ts";
@@ -24,6 +25,14 @@ export const IMAGE_TIMEOUT_MS = 5000;
 
 /** Where an image already in Ether's blob cache is: its ref and media type. `["", ""]`: none. */
 export type Cached = [ref: string, type: string];
+
+/** Ether serves this image from the cache. */
+export const blobReply = (cached: Cached, maxAge = 86400): Response => ({
+  status: 200,
+  headers: { "Content-Type": cached[1], "Cache-Control": `private, max-age=${maxAge}` },
+  body: "",
+  blob: { libraryKey: LIBRARY_KEY, ref: cached[0] },
+});
 
 const blobsOf = instanceMemory(() => new Map<string, Cached>());
 const groupKey = (id: string) => `images/${id.slice(0, 2)}`;

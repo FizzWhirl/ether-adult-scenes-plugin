@@ -174,6 +174,10 @@ export function addedAt(item: KindItemInput, seconds: number): KindItemInput {
 export class MemoryHost implements Host {
   /** The address the app used, as Ether passes it in `X-Ether-Origin`; absolute links use it. */
   origin: string | null = null;
+  /** The mount of the adapter the request came through; its tickets lie under it. */
+  mount = "/stash";
+  /** The address the Owner published for that adapter in Apps, which absolute links use when Ether cannot tell the one the app used (`adapterStreamOrigin`, internal/app/frontend_adapter.go, v0.4.2-beta.10). */
+  published: string | null = null;
   /** Told of each `kinds.delete`, as Ether's per-Viewer stores are (`EtherStores`). */
   readonly onKindsDelete: ((kind: string, ids: string[]) => void)[] = [];
   private readonly store = new Map<string, string>();
@@ -321,9 +325,9 @@ export class MemoryHost implements Host {
           ...(opts.source === undefined ? [] : [`source=${encodeURIComponent(opts.source)}`]),
           ...(opts.fallback ? ["fallback=1"] : []),
         ].join("&");
-        const path = `/stash/.ether-media/${encodeURIComponent(itemRef)}${query ? `?${query}` : ""}`;
+        const path = `${this.mount}/.ether-media/${encodeURIComponent(itemRef)}${query ? `?${query}` : ""}`;
         // `absolute`: Ether prefixes the address the app used (`X-Ether-Origin`, ether#772).
-        return { url: opts.absolute && this.origin ? this.origin + path : path };
+        return { url: opts.absolute ? (this.origin ?? this.published ?? "") + path : path };
       },
       // Ether v0.4.2's, for a stored image alone (`adapterArtURL`, internal/app/frontend_adapter_art.go):
       // one that is not stored is not found.

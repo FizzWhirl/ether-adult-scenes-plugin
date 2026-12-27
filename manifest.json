@@ -562,6 +562,19 @@
             "/graphql"
           ],
           "icon": "assets/stash.png"
+        },
+        {
+          "key": "deovr",
+          "label": "DeoVR",
+          "protocolHint": "custom",
+          "pathPrefix": "/deovr",
+          "auth": "none_lan",
+          "clients": [
+            "DeoVR Classic (PC)"
+          ],
+          "libraries": [
+            "scene"
+          ]
         }
       ],
       "integrations": [

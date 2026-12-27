@@ -9,7 +9,7 @@
 // reads as 3D too), Augmented Reality 93%. Not VR: Reality Porn (0.1%), Virtual Sex (0.4%),
 // Virtual Date, Side-by-Side (a position), Spatial Audio (sound). No Studio or title words.
 
-const VR_TAGS: ReadonlySet<string> = new Set(["Virtual Reality", "180°", "190°", "200°", "220°", "360°", "Fisheye", "3D Available", "Augmented Reality"]);
+export const VR_TAGS: ReadonlySet<string> = new Set(["Virtual Reality", "180°", "190°", "200°", "220°", "360°", "Fisheye", "3D Available", "Augmented Reality"]);
 
 /** Whether a Scene item's Tags (its `tags` field, as the Catalogue stores them) make it a VR Scene. */
 export function isVrScene(item: { fields?: Record<string, unknown> | null }): boolean {

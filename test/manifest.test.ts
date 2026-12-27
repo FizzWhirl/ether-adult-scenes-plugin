@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
 import { DECLARED_LIMITS } from "../src/limits.ts";
-import { ADAPTER_KEY, KIND_KEY } from "../src/plugin.ts";
+import { ADAPTER_KEY, DEOVR_ADAPTER_KEY, KIND_KEY } from "../src/plugin.ts";
 import { WORK_SCHEDULE } from "../src/work/routes.ts";
 
 const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
@@ -89,6 +89,17 @@ describe("manifest", () => {
     assert.equal(adapter.auth, "ether_token");
     // Only the Scene kind is the adapter's; Performers are queried live.
     assert.deepEqual(adapter.libraries, [KIND_KEY]);
+  });
+
+  it("declares VR players' adapter at the one path DeoVR asks for, for the home network alone", () => {
+    const adapter = ether.contributes.frontendAdapters[1];
+    assert.equal(adapter.key, DEOVR_ADAPTER_KEY);
+    assert.equal(adapter.pathPrefix, "/deovr");
+    // ADR-0011: nobody signs in; Ether asks for a request from the home network and a Viewer the Owner picked.
+    assert.equal(adapter.auth, "none_lan");
+    assert.deepEqual(adapter.libraries, [KIND_KEY]);
+    // No search path: a request of a player never reaches the language model.
+    assert.equal(adapter.searchPaths, undefined);
   });
 
   it("only facets on indexed or people fields, or Ether's envelope keys (validateMediaKind, v0.3.16)", () => {

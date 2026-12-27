@@ -3,25 +3,23 @@
 // Paths arrive relative to the adapter's mount (`/graphql`, `/scene/<id>/stream`).
 
 import { redirected } from "../theporndb/merged.ts";
-import { isAway, noteAway, originHeader } from "../playback/away.ts";
+import { isAway, originHeader } from "../playback/away.ts";
 import type { Host } from "../host.ts";
-import type { Response } from "../http.ts";
+import { notFound, type Response } from "../http.ts";
 import { answer, type GraphQLOptions, type GraphQLRequest } from "./graphql.ts";
 import { viewerAnswerBy } from "../lookups/answer-time.ts";
 import { findScene } from "./scene-browse.ts";
 import { PLUGIN_ID } from "../plugin-id.ts";
 import { viewerOf } from "./viewer-state.ts";
 import { sweepEtherState } from "../rolling-window/ether-touches.ts";
-import { noteLookedUp } from "../rolling-window/seen.ts";
-import { askForReleases, wouldAsk } from "../playback/asked.ts";
+import { playReply } from "../playback/play-reply.ts";
 import { preparesAhead, queueItemsForPrewarm } from "../playback/prewarm-queue.ts";
 import { chosenVersion, rememberVersion, sourceOfLink } from "./versions.ts";
 import { BROWSE_PROBE_PATH, browseProbe } from "../status/browse-probe.ts";
 import { APP_SERVED, noteSetup } from "../status/setup.ts";
-import { blobRef, cachedImage, IMAGE_TIMEOUT_MS, LIBRARY_KEY, rememberImage, svgLogo } from "./images.ts";
+import { blobRef, blobReply, cachedImage, IMAGE_TIMEOUT_MS, LIBRARY_KEY, rememberImage, svgLogo } from "./images.ts";
 import { isLocalSceneId, isSceneId, isStashDbId, sourceOfId } from "../catalogue/scene-id.ts";
-import { localPicture, localResolution, placeholderPicture } from "../local/pictures.ts";
-import { localFrame } from "../local/frames.ts";
+import { localPictureReply } from "../local/picture-reply.ts";
 
 export { IMAGE_TIMEOUT_MS, LIBRARY_KEY } from "./images.ts";
 
@@ -31,8 +29,6 @@ const graphqlReply = (body: unknown): Response => ({
   headers: { "Content-Type": "application/graphql-response+json" },
   body: JSON.stringify(body),
 });
-
-const notFound = (what: string): Response => ({ status: 404, headers: { "Content-Type": "text/plain" }, body: `${what} not found` });
 
 function parseBody(body: unknown): GraphQLRequest {
   if (typeof body === "string") {
@@ -46,13 +42,6 @@ function parseBody(body: unknown): GraphQLRequest {
 }
 
 const notNow = (): Response => ({ status: 504, headers: { "Content-Type": "text/plain", "Cache-Control": "no-store" }, body: "image not reachable just now" });
-
-const blobReply = (cached: [string, string], maxAge = 86400): Response => ({
-  status: 200,
-  headers: { "Content-Type": cached[1], "Cache-Control": `private, max-age=${maxAge}` },
-  body: "",
-  blob: { libraryKey: LIBRARY_KEY, ref: cached[0] },
-});
 
 /**
  * A StashDB image, served through Ether rather than linked (decided 2026-11-20): the phone
@@ -93,29 +82,6 @@ async function logo(host: Host, imageId: string | undefined): Promise<Response> 
   if (png === "none") return notFound("image");
   return png ? blobReply(png) : notNow();
 }
-
-/**
- * A Local Scene's picture (`local/pictures.ts`): an image beside its video, which Ether serves
- * from the folder (`media` naming the picture's source), else a frame from its video the scan took
- * (`local/frames.ts`), else its placeholder card, both from the cache. The card is kept by the app
- * for ten minutes only: the scan may take a frame for the same link.
- *
- * Ether opens a `media` reply's Scene as the Viewer, a 404 when they may not see it. A blob it
- * checks only against the library (`OpenFrontendBlob`, internal/app/frontend_adapter.go, v0.4.1),
- * so the frame and the card are served only once Ether has listed the Scene for this Viewer.
- */
-async function localScreenshot(host: Host, id: string): Promise<Response> {
-  const picture = await localPicture(host, id);
-  if (picture) return { status: 200, body: "", media: { itemRef: `pk:${PLUGIN_ID}:scene:${id}`, source: picture.id } };
-  const item = await findScene(host, id).catch(() => null);
-  if (!item) return notFound("scene");
-  const frame = await localFrame(host, id);
-  if (frame) return blobReply(frame);
-  const card = await placeholderPicture(host, id, item.title, await localResolution(host, id));
-  return card ? blobReply(card, CARD_MAX_AGE) : notFound("image");
-}
-
-const CARD_MAX_AGE = 600;
 
 function queryValue(query: Record<string, string | string[]> | undefined, key: string): string | undefined {
   const v = query?.[key];
@@ -185,14 +151,11 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
     if (!isSceneId(id)) return notFound("scene");
     if (scene[2] === "screenshot") {
       // Not an opening: every card of a list asks for its picture (`rolling-window/seen.ts`).
-      if (isLocalSceneId(id)) return localScreenshot(host, id);
+      if (isLocalSceneId(id)) return localPictureReply(host, id);
       // A ThePornDB Scene's poster, which Ether fetches from the kept item's art (`artLink`).
       if (sourceOfId(id) === "theporndb") return { status: 200, body: "", art: { itemRef: `pk:${PLUGIN_ID}:scene:${id}`, role: "poster" } };
       return image(host, queryValue(request.query, "i"));
     }
-    // Opened: the Scene's lookup record restarts its Rolling window (`rolling-window/seen.ts`); the next
-    // Scene's warm-up is not an opening.
-    if (!isNextSceneWarmUp(request.headers)) await noteLookedUp(host, [id]);
     // `stream.m3u8?resolution=<token>` is one Release chosen in StashFlow's menu (plan §5.5): its
     // ticket names that Release's source (`r-<token>`, ether#661), which Ether passes to the
     // resolver and opens alone. Without a token, automatic.
@@ -213,25 +176,7 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
     const viewer = viewerOf(request.headers);
     if (picked && viewer) await rememberVersion(host.kv, viewer, id, picked);
     const source = picked ?? (await chosenVersion(host, viewer, id).catch(() => undefined));
-    // Playing a Scene with a Local file has its Releases searched in the background (`asked.ts`);
-    // the Scene is looked up only when it would be asked for (every Range request comes here).
-    // One browse at most: a look-up that failed rejects for each use, `noteAway` telling it from
-    // a Scene not listed.
-    let looked: ReturnType<typeof findScene> | undefined;
-    const visibleScene = () => (looked ??= findScene(host, id));
-    if (await wouldAsk(host, id)) {
-      const item = await visibleScene().catch(() => null);
-      if (item) await askForReleases(host, item);
-    }
-    // Ether serves the bytes here itself (`media`): it checks the Scene is this plugin's and the
-    // viewer may see it (404 otherwise), and every Range request re-authenticates, so a long
-    // Scene seeks after the 2-minute life of a ticket. Until 2026-11-25 this looked the Scene up
-    // twice and redirected to a ticket.
-    const ref = `pk:${PLUGIN_ID}:scene:${id}`;
-    // Asked for from away (a Tailscale or public address): `resolve` puts lower resolutions first (`away.ts`).
-    // Noted only for a Scene this Viewer can see: Ether's own check comes after this reply.
-    if (source === undefined && isAway(originHeader(request.headers))) await noteAway(host, id, async () => (await visibleScene()) !== null);
-    return { status: 200, body: "", media: { itemRef: ref, ...(source === undefined ? {} : { source }) } };
+    return playReply(host, id, { origin: originHeader(request.headers), source, opening: !isNextSceneWarmUp(request.headers) });
   }
 
   if (/^\/studio\/[^/]+\/logo$/.test(path) && (method === "GET" || method === "HEAD")) {

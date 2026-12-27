@@ -9,7 +9,8 @@ short version. How the plugin works underneath is in [Upkeep](upkeep.md).
 [The Scene index](#the-scene-index) · [The plugin's pages](#the-plugins-pages)
 
 **Use:** [Connecting StashFlow](#connecting-stashflow) · [Connecting Kodi](#connecting-kodi) ·
-[Watching in Vela](#watching-in-vela) · [Searching](#searching) · [Filters and sorts](#filters-and-sorts) ·
+[Watching in Vela](#watching-in-vela) · [Watching in DeoVR](#watching-in-deovr) ·
+[Searching](#searching) · [Filters and sorts](#filters-and-sorts) ·
 [Favourites, saved filters and Groups](#favourites-saved-filters-and-groups) ·
 [Choosing a version](#choosing-a-version) · [Your own files](#your-own-files)
 
@@ -274,6 +275,28 @@ Known limits in Ether's own code:
 Jellyfin, Emby, Plex or DLNA can show the Scenes too, turned on in the same place. This is **not tested or
 supported**. Check what each app lets in: one with no sign-in, such as DLNA, shows the Scenes to anyone on
 your network. The point above about stars, ratings and playlists applies there too.
+
+## Watching in DeoVR
+
+DeoVR Classic, from Steam on a PC, can show and play your VR Scenes. This is new, and off as installed.
+
+**There is no sign-in.** Anyone on your home network can list and play what the Viewer you pick may see. To
+limit that, make a Viewer for the headset and give it [Rules](#rules). If Ether can be reached from outside your
+home, close the path `/deovr` in your proxy first.
+
+1. In Ether, open **Apps**, then **DeoVR**, and switch it on.
+2. Under **Browse as**, pick the Viewer, and save.
+3. In DeoVR, type Ether's home address, such as `http://192.168.1.20:32720`. If that does not open the library,
+   type it with `/deovr` after it. Use the address, not a public name.
+
+You get one list, **Ready to play**: the 50 newest VR Scenes that are Available or that you have a file of. A
+VR Scene is one with a VR Tag, such as Virtual Reality or 180°. Rules apply as they do in StashFlow.
+
+- **Pick the Projection in DeoVR** if the picture looks wrong: the plugin does not name it yet.
+- **A Local Scene shows its title without a picture,** as DeoVR shows no picture from a plain `http` address.
+- **A Play in DeoVR is not in Watch history,** and no resume point is kept.
+- **"Set DeoVR's address in Ether"** as the only list means that Ether cannot tell its own address, as can happen
+  in Docker. Put its home address under **Published addresses** on the same page.
 
 ## Searching
 
