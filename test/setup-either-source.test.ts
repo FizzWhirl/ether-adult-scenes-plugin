@@ -238,7 +238,7 @@ describe("the Status page's Scene index row, of ThePornDB", () => {
 
   it("is not there for a token never saved", async () => {
     const { h } = install({ stashdb: "key" });
-    assert.equal(await index(h), "Taking in the Scenes in Ether first. Lists and their counts grow as it fills");
+    assert.equal(await index(h), "StashDB: starts soon. Lists and their counts grow as it fills");
   });
 });
 
