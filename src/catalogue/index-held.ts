@@ -15,7 +15,7 @@ import { lateScenes } from "./late-scenes.ts";
 export async function markedHeld(host: Host, ids: string[]): Promise<Set<string>> {
   if (ids.length === 0) return new Set();
   const view = await sceneIndex(host).at();
-  return new Set((await view.page({ query: { facets: { stashId: ids, ...HELD_ONLY } }, offset: 0, limit: ids.length })).ids);
+  return new Set((await view.page({ query: { facets: { stashId: ids, ...HELD_ONLY } }, everyRow: true, offset: 0, limit: ids.length })).ids);
 }
 
 /** What a row says of a Scene the plugin has something of. */
@@ -34,7 +34,7 @@ export async function maybeStored(host: Host, ids: string[]): Promise<string[]> 
   const view = await sceneIndex(host).at();
   const known = await view.known(ids);
   const sources = Object.fromEntries(INDEX_SOURCES.map((source) => [source, HAS_SOMETHING]));
-  const something = await view.page({ query: { facets: { stashId: ids } }, sources, offset: 0, limit: ids.length });
+  const something = await view.page({ query: { facets: { stashId: ids } }, sources, everyRow: true, offset: 0, limit: ids.length });
   const asked = new Set([...something.ids, ...(await missedScenes(host)), ...Object.keys(await lateScenes(host.kv))]);
   return ids.filter((id) => !known.has(id) || asked.has(id));
 }

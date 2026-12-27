@@ -81,10 +81,17 @@ export const personKept = (name: string): string => name.toLowerCase().split(/\s
 export const anyOf = (field: string): Term => termOf("any", field);
 /** The rows whose `stashId` is not their own id: none, of what the plugin writes. */
 export const OWN_STASH_ID_NOT = termOf("odd", "stashId");
-/** A mark no item has: a ThePornDB row that is a StashDB row's twin, and not listed for it (`twins.ts`). */
+/** Marks no item has, of a row not listed for another of its title (`twins.ts`): for a StashDB row. */
 export const TWIN = termOf("twin", "yes");
-/** The same, of a StashDB row held in Ether. */
+/** For a JAVStash row. */
+export const TWIN_JAVSTASH = termOf("twin", "javstash");
+/** For a row held in Ether, of whichever source. */
 export const TWIN_HELD = termOf("twin", "held");
+/** For a row of its product code: what this one is found by counts for that one (`carried.ts`). */
+export const TWIN_BY_CODE = termOf("twin", "code");
+/** Of every row of a title that product codes tell, the one listed too: what a list asks besides is asked of such a title's rows together (`chosen.ts`). */
+export const TWIN_CODED = termOf("twin", "coded");
+export const TWIN_TERMS: readonly Term[] = [TWIN, TWIN_JAVSTASH, TWIN_HELD, TWIN_BY_CODE, TWIN_CODED];
 /** Marks as terms (`marks.ts`). */
 const termsOf = (marks: Readonly<Record<string, string>>): Term[] => Object.entries(marks).map(([field, value]) => termOf(field, value));
 export const HELD_TERM = termsOf(HELD)[0]!;

@@ -9,7 +9,7 @@
 //   pass (`countPage`). The rest, a day each day once an install is some weeks old, is asked for by a task of its own (`popular-task.ts`):
 //   by then nothing else reads a day whole. Its new Scenes come by id, by GraphQL, which is not known to say who has a file.
 // - **What is listed** is the Scene index's to say, as the list is made: of a day's Scenes it holds no creator's or clip, and none taken off
-//   ThePornDB. One Merged into StashDB's, or surely the same (`index/twins.ts`), stands as StashDB's. What to import is asked by whoever lists them.
+//   ThePornDB. One Merged into StashDB's stands as StashDB's. What to import is asked by whoever lists them.
 
 import { keepTrending } from "../catalogue/trending.ts";
 import { thePornDbId } from "../catalogue/scene-id.ts";
@@ -110,9 +110,8 @@ export async function listPopular(host: Host, now: number): Promise<void> {
   const index = await sceneIndex(host).at();
   const known = await index.known(ids);
   // One only held is a creator's that a Viewer looked up.
-  const inIndex = ids.filter((id) => known.get(id)?.source === "theporndb");
+  const shown = new Set(ids.filter((id) => known.get(id)?.source === "theporndb"));
   const merged = await mergedInto(host.kv, ids.filter((id) => !known.has(id)));
-  const shown = new Set(inIndex);
-  await keepTrending(host, "theporndb", ids.flatMap((id) => (shown.has(id) ? id : (merged.get(id) ?? []))), Object.fromEntries(await index.stashDbTwins(inIndex)), now);
+  await keepTrending(host, "theporndb", ids.flatMap((id) => (shown.has(id) ? id : (merged.get(id) ?? []))), now);
   await changePopular(host, (had) => ({ ...had, listed: changed }));
 }

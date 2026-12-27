@@ -10,11 +10,15 @@
 //     `known` what it holds of some ids.
 //
 // **It answers a query as Ether's browse does** (`testing/ether-browse.ts` is the reference), but for
-// five things: a text search takes the sort it is asked (Ether ignores it; with no sort it is best
+// six things: a text search takes the sort it is asked (Ether ignores it; with no sort it is best
 // first, as Ether's); it finds any part of a run of Japanese letters (`cut-words.ts`), and a JAVStash Scene by its
-// code and its Performers' aliases (`IndexRow.also`); `added` is when the Scene's source recorded it, as most are never in Ether; and a
-// ThePornDB Scene surely the same as a StashDB one it holds is neither listed nor counted (`twins.ts`).
-// `known` and `status` still have it. One of the two just put may show until upkeep has folded both in.
+// code and its Performers' aliases (`IndexRow.also`); `added` is when the Scene's source recorded it, as most are never in Ether; of
+// the rows that are surely one title one is listed and counted (`twins.ts`), though `known` and `status` have them all;
+// and one listed for another of its product code is found by that one's Performers, Studio, Tags and words too (`carried.ts`). Of a title told by
+// product code the row listed is the first that passes `sources` (`chosen.ts`).
+//
+// A question that names a Scene by its id is of that Scene: it is listed though another of its product code would be in its place, unless
+// that one is named too; and one that leaves a Scene out by its id leaves the title out.
 
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import type { BrowseFacetAlt, Host, KindBrowseQuery, KindItemInput } from "../host.ts";
@@ -50,8 +54,10 @@ export interface IndexAsk {
    * Absent: every row of every source.
    */
   sources?: Partial<Record<IndexSource, KindBrowseQuery[]>>;
-  /** Sources of which only the Scenes held in Ether are listed, as the others cannot be fetched: such a StashDB Scene hides no twin of it either. */
+  /** Sources of which only the Scenes held in Ether are listed, as the others cannot be fetched: none of those hides another of its title either. */
   heldOnly?: IndexSource[];
+  /** With those not listed for another of their title (`twins.ts`): for a caller that asks of the rows, not for a list. */
+  everyRow?: boolean;
   /** The genders the Performers screens list (`CatalogueFilters.list`), for `featured`, `ages` and the looks; empty or absent: every Performer. */
   listed?: CatalogueFilters["list"];
 }
@@ -93,10 +99,16 @@ export interface IndexView {
    * Every value of one of these fields that the list's Scenes have, with how many have it; in no order.
    * For Background work, as it goes through every value: a share of them a time, each whole, and as many shares as
    * are begun before `until` (ms), one at least. Asked again with `next` until that is null, on the same state.
+   * A title that two sources have by one product code counts for the values each gives it, and twice for one both give.
    */
   values(field: ListedField, ask: IndexAsk, from?: number, until?: number): Promise<{ values: string[]; counts: number[]; next: number | null }>;
   /** The Scenes of these ids it holds, by id. */
   known(ids: string[]): Promise<Map<string, KnownScene>>;
+  /**
+   * Of these ids, those that a list which asks so of its rows has as another of their title (`twins.ts`), each with the id it has: the first of the title that
+   * passes. Of a title of which none does, none is here.
+   */
+  listedAs(ids: string[], ask?: Omit<IndexAsk, "query" | "everyRow">): Promise<Map<string, string>>;
   /** The StashDB Scene that each of these of ThePornDB's surely is (`twins.ts`), by ThePornDB's id: one not in the index, or with no such Scene or several, is absent. */
   stashDbTwins(ids: string[]): Promise<Map<string, string>>;
 }

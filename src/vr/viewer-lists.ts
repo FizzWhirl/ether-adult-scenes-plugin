@@ -90,12 +90,16 @@ export async function listsOf(host: Host, viewer: string | null, { held, marked 
   // Read once for the lists that need no more than which Scenes these are: to look 500 ids up in the whole index costs as much as to read this.
   const near = held ? await newest({})(0, MOST_HELD) : null;
   const all = near && near.count <= near.ids.length ? near.ids : null;
+  const listed = new Set(all ?? []);
+  // A title played or rated as the Scene of a source that is not listed stays that Scene in a list that names it, which the index alone settles.
+  const unlisted = new Set(all ? (await view.page({ query: {}, ...askOfRows(rows), everyRow: true, offset: 0, limit: MOST_HELD })).ids.filter((id) => !listed.has(id)) : []);
+  const tellsAll = (ids: string[]): boolean => all !== null && !ids.some((id) => unlisted.has(id));
   const cut = (ids: string[]) => async (offset: number, limit: number): Promise<Stretch> => ({ ids: ids.slice(offset, offset + limit), count: ids.length });
   /** Those of these the index lists, in this order. */
   const inOrder = (ids: string[]) => async (offset: number, limit: number): Promise<Stretch> => {
     if (ids.length === 0) return NONE;
-    const listed = new Set(all ?? (await view.page({ query: { facets: { stashId: ids } }, ...askOfRows(rows), offset: 0, limit: ids.length })).ids);
-    return cut(ids.filter((id) => listed.has(id)))(offset, limit);
+    const found = tellsAll(ids) ? listed : new Set((await view.page({ query: { facets: { stashId: ids } }, ...askOfRows(rows), offset: 0, limit: ids.length })).ids);
+    return cut(ids.filter((id) => found.has(id)))(offset, limit);
   };
   /** The Scenes with a value of the Viewer's own, by a number of theirs, the highest first. */
   const theirs = (value: (w: Watched) => number | undefined, by: (w: Watched) => number | undefined) =>
@@ -106,7 +110,7 @@ export async function listsOf(host: Host, viewer: string | null, { held, marked 
   const played = Object.entries(history).flatMap(([id, w]) => (w.plays ? [id] : []));
   const without = (ids: string[]) => {
     const those = new Set(ids);
-    if (all) return cut(all.filter((id) => !those.has(id)));
+    if (all && tellsAll(ids)) return cut(all.filter((id) => !those.has(id)));
     return newest(ids.length > 0 ? { excludeFacets: { stashId: ids } } : {});
   };
   const day = await readLists(host);

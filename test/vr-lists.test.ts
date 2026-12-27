@@ -130,6 +130,19 @@ describe("a VR player's lists", () => {
     assert.deepEqual([of["Continue watching"], of["Your Favourites"], of["Top rated by you"], of["Not watched yet"], of.Mine], [[6, 3], [1, 2, 3, 5], [4, 1], [1, 2, 4, 5], upTo(6)]);
   }));
 
+  it("keep what was watched and rated as StashDB's Scene of a title that JAVStash's is listed for", withClock(T0, async () => {
+    const ours = [scene(1, { code: "PIER-001" }), scene(2, { code: "PIER-002" }), scene(3)];
+    const t = await install(ours);
+    const theirs = [101, 102].map((n) => ({ ...scene(n, { code: `pier0000${n - 100}`, release_date: ours[n - 101]!.release_date }), id: `javs-${uuid(n)}` }) as StashScene);
+    await sceneIndex(t.h).put("javstash", theirs);
+    await upsertScenes(t.h, theirs.map((s) => sceneToItem(s, false, { keep: [], drop: [], list: [] })));
+    await library(t);
+    assert.deepEqual([await list(t, "Recent"), await list(t, "Not watched yet")], [[101, 102, 3], [101, 102, 3]]);
+    await state(t).update(uuid(1), () => ({ plays: 1, playedAt: T0, resume: 60, rating: 80 }));
+    const of = Object.fromEntries(await library(t));
+    assert.deepEqual([of["Continue watching"], of["Top rated by you"], of["Not watched yet"], of.Recent], [[1], [1], [102, 3], [101, 102, 3]]);
+  }));
+
   it("are the Viewer's own", withClock(T0, async () => {
     const t = await install(scenes(5));
     await state(t, "3").update(uuid(1), () => ({ rating: 80, resume: 5, plays: 2, playedAt: T0 }));

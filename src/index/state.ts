@@ -5,15 +5,15 @@
 import type { Host } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { keptAnswers } from "./kept.ts";
-import { changesOf } from "./part-merge.ts";
-import type { HeadRef, TwinSide } from "./part-format.ts";
+import { bySide, type HeadRef, type KeySide } from "./part-format.ts";
+import { lowerBound } from "./in-order.ts";
 import { inKeyOrder, Part } from "./part.ts";
 import { ALL, both, countBits, isList, NONE, setBits, union, wordsFor, type Counted, type Rows } from "./rows.ts";
 import { tagWords, type TagWords } from "./tag-words.ts";
 import type { SoughtWord } from "../browse/browse-match.ts";
 import { codeOf, piecesOf } from "./cut-words.ts";
 import type { IndexSource } from "./scene-index.ts";
-import { TWIN, TWIN_HELD, type Term } from "./terms.ts";
+import { TWIN, TWIN_HELD, TWIN_JAVSTASH, type Term } from "./terms.ts";
 
 /** A part as the list of parts names it. */
 export interface PartEntry {
@@ -52,13 +52,59 @@ export function partsAt(list: PartList, rev: number): PartEntry[] | null {
   return [...list.parts.filter((p) => p.from <= rev), ...left].sort((a, b) => a.p - b.p);
 }
 
-/** Later marks of a part's rows: the rows, and those that have a term now. */
-interface Marked {
-  rows: Uint16Array;
-  byRow: Map<number, Term[]>;
-  byTerm: Map<Term, Uint16Array>;
+/** Later marks of a part's rows: the rows, in order, and those that have a term now. */
+class Marked {
+  readonly rows: Uint16Array;
+  readonly byTerm: ReadonlyMap<Term, Rows>;
   /** Which parts say so. */
-  key: string;
+  readonly key: string;
+  /** Of each row, which of `sets` it has. */
+  private readonly set: Uint16Array;
+  private readonly sets: Term[][];
+  constructor(host: Host, { p, n }: PartEntry, by: PartEntry[], key: string) {
+    this.key = key;
+    const said = by.map((e) => {
+      const part = readPart(host, e);
+      return { ...part.marksSaid.get(p)!, sets: part.head.changedSets };
+    });
+    if (said.length === 1) [this.rows, this.set, this.sets] = [said[0]!.rows, said[0]!.set, said[0]!.sets];
+    else {
+      this.sets = said.flatMap((s) => s.sets);
+      const [when, last] = [new Uint32Array(n), new Uint16Array(n)];
+      const all = new Uint16Array(said.reduce((sum, s) => sum + s.rows.length, 0));
+      let [filled, first] = [0, 0];
+      for (const { rows, at, set, sets } of said) {
+        for (let i = 0; i < rows.length; i++) {
+          const row = rows[i]!;
+          if (when[row] === 0) all[filled++] = row;
+          // The newest marks of a row are those it has.
+          if (at[i]! < when[row]!) continue;
+          when[row] = at[i]!;
+          last[row] = first + set[i]!;
+        }
+        first += sets.length;
+      }
+      this.rows = all.slice(0, filled).sort();
+      this.set = this.rows.map((row) => last[row]!);
+    }
+    const bySet = this.sets.map((): number[] => []);
+    for (let i = 0; i < this.rows.length; i++) bySet[this.set[i]!]!.push(this.rows[i]!);
+    const byTerm = new Map<Term, Rows[]>();
+    bySet.forEach((rows, k) => {
+      if (rows.length === 0) return;
+      const own = Uint16Array.from(rows);
+      for (const term of this.sets[k]!) byTerm.set(term, [...(byTerm.get(term) ?? []), own]);
+    });
+    this.byTerm = new Map([...byTerm].map(([term, sets]) => [term, union(sets, n)]));
+  }
+  /** The marks a row has by it; undefined when it says nothing of the row. */
+  of(row: number): Term[] | undefined {
+    const at = lowerBound(this.rows, row);
+    return this.rows[at] === row ? this.sets[this.set[at]!] : undefined;
+  }
+  byRow(): Map<number, Term[]> {
+    return new Map(Array.from(this.rows, (row, i) => [row, this.sets[this.set[i]!]!]));
+  }
 }
 interface Gone {
   /** The parts that say so, in order. */
@@ -68,6 +114,7 @@ interface Gone {
 
 const partsRead = instanceMemory(() => new Map<string, Part>());
 const goneRead = instanceMemory(() => new Map<string, Gone>());
+const markedRead = instanceMemory(() => new Map<string, Marked>());
 const placesRead = instanceMemory(() => new Map<string, { head: string; row: number }>());
 const PLACES_KEPT = 40_000;
 
@@ -118,7 +165,7 @@ const byIds: Finds<string> = (asked) => {
   const { ids, keys } = inKeyOrder(asked);
   return (part, found) => part.findIds(ids, keys, (at, row) => found(ids[at]!, row));
 };
-const byTwins = (side: TwinSide): Finds<number> => (asked) => {
+const byTwins = (side: KeySide): Finds<number> => (asked) => {
   const keys = asked.sort((a, b) => a - b);
   return (part, found) => part.findTwins(side, keys, (at, row) => found(keys[at]!, row));
 };
@@ -132,8 +179,13 @@ export function readPart(host: Host, entry: PartEntry): Part {
 /** Forget what is held in memory of parts that are in no state any more. */
 export function forgetParts(host: Host, list: PartList): void {
   const known = new Set([...list.parts, ...list.left].map((p) => p.head[0]));
-  for (const memory of [partsRead(host), goneRead(host)]) for (const key of memory.keys()) if (!known.has(key)) memory.delete(key);
+  for (const memory of [partsRead(host), goneRead(host), markedRead(host)]) for (const key of memory.keys()) if (!known.has(key)) memory.delete(key);
 }
+
+/** The sources of which only the Scenes held in Ether are listed (`IndexAsk.heldOnly`). */
+export type HeldOnly = readonly IndexSource[];
+/** Answers a state remembers besides what is kept by part: some for each of its parts, and some for each question. */
+const MOST_WORKED = 2_000;
 
 export class IndexState {
   readonly rev: number;
@@ -161,7 +213,7 @@ export class IndexState {
     });
     this.byNumber = new Map(entries.map((e, i) => [e.p, i]));
     this.ids = new Looked(this, byIds, before?.ids);
-    this.twins = { stashdb: new Looked(this, byTwins("stashdb"), before?.twins.stashdb), theporndb: new Looked(this, byTwins("theporndb"), before?.twins.theporndb) };
+    this.twins = bySide((side) => new Looked(this, byTwins(side), before?.twins[side]));
   }
   private readonly byNumber: ReadonlyMap<number, number>;
   /** The place of the part of this number; undefined when the state has none. */
@@ -201,38 +253,44 @@ export class IndexState {
     const gone = this.gone(i);
     return gone !== null && ((gone.bits[row >>> 5]! >>> (row & 31)) & 1) === 1;
   }
-  private readonly offs: Rows[] = [];
-  private readonly offsHeld: Rows[] = [];
-  /** The rows of a part no list has: those gone, and those listed as their StashDB twin; `stashDbHeldOnly`: as one held in Ether. */
-  unlisted(i: number, stashDbHeldOnly = false): Rows {
-    return ((stashDbHeldOnly ? this.offsHeld : this.offs)[i] ??= union([this.gone(i)?.bits ?? NONE, this.term(i, stashDbHeldOnly ? TWIN_HELD : TWIN)], this.entries[i]!.n));
+  /** The rows of a part no list has, whatever it asks. */
+  absent(i: number): Rows {
+    return this.gone(i)?.bits ?? NONE;
+  }
+  /** The rows of a part listed as another of their title (`twins.ts`). Of the sources in `heldOnly` only a row held in Ether stands for others. */
+  hidden(i: number, heldOnly: HeldOnly = []): Rows {
+    const whose = [heldOnly.includes("stashdb") ? TWIN_HELD : TWIN, heldOnly.includes("javstash") ? TWIN_HELD : TWIN_JAVSTASH];
+    return this.once(`hidden/${whose}/${i}`, () => union([...new Set(whose)].map((term) => this.withMark(i, term)), this.entries[i]!.n));
+  }
+  /** Both. */
+  unlisted(i: number, heldOnly: HeldOnly = []): Rows {
+    return this.once(`unlisted/${heldOnly.includes("stashdb")}/${heldOnly.includes("javstash")}/${i}`, () => union([this.absent(i), this.hidden(i, heldOnly)], this.entries[i]!.n));
+  }
+  private readonly worked = new Map<string, unknown>();
+  /** What `make` gives of this state, worked out once. */
+  once<T>(name: string, make: () => T): T {
+    if (this.worked.has(name)) return this.worked.get(name) as T;
+    const made = make();
+    if (this.worked.size > MOST_WORKED) this.worked.clear();
+    this.worked.set(name, made);
+    return made;
   }
   /** The marks later parts gave a part's rows; null when none has any. */
   marked(i: number): Marked | null {
     const known = this.marks.get(i);
     if (known !== undefined) return known;
-    const { p } = this.entries[i]!;
-    const by = this.markedBy.get(p);
+    const entry = this.entries[i]!;
+    const by = this.markedBy.get(entry.p);
     let marked: Marked | null = null;
     if (by) {
-      const { marked: rows } = changesOf(by.map((e) => ({ gone: new Map(), marked: new Map([[p, readPart(this.host, e).changes.marked.get(p)!]]) })), () => true);
-      const own = rows.get(p)!;
-      const byTerm = new Map<Term, number[]>();
-      for (const { row, marks } of own) for (const term of marks) this.add(byTerm, term, row);
-      marked = {
-        rows: Uint16Array.from(own, (m) => m.row),
-        byRow: new Map(own.map((m) => [m.row, m.marks])),
-        byTerm: new Map([...byTerm].map(([term, list]) => [term, Uint16Array.from(list)])),
-        key: by.map((e) => e.p).join("."),
-      };
+      // Mostly as the state before had it.
+      const memory = markedRead(this.host);
+      const key = by.map((e) => e.p).join(".");
+      marked = memory.get(entry.head[0]) ?? null;
+      if (marked?.key !== key) memory.set(entry.head[0], (marked = new Marked(this.host, entry, by, key)));
     }
     this.marks.set(i, marked);
     return marked;
-  }
-  private add(map: Map<Term, number[]>, term: Term, row: number): void {
-    const have = map.get(term);
-    if (have) have.push(row);
-    else map.set(term, [row]);
   }
 
   /** Names what the later parts say of a part's rows: while it is the same, so is every answer the part gives. */
@@ -309,8 +367,11 @@ export class IndexState {
     // A bitmap is copied natively, and few rows have marks.
     const bits = own.slice();
     for (const r of marked.rows) bits[r >>> 5]! &= ~(1 << (r & 31));
-    setBits(bits, now);
-    return bits;
+    return union([bits, now], n);
+  }
+  /** `term` of a mark: the head says which a part has, so one it has not is no read. */
+  withMark(i: number, mark: Term): Rows {
+    return this.parts[i]!.mayBeMarked(mark) || this.marked(i)?.byTerm.has(mark) ? this.term(i, mark) : NONE;
   }
   /** Whether any row of a part may have a term. */
   hasTerm(i: number, term: Term): boolean {
@@ -318,19 +379,19 @@ export class IndexState {
   }
   /** The marks a row has now. */
   marksOf(i: number, row: number): Term[] {
-    return this.marked(i)?.byRow.get(row) ?? this.parts[i]!.marksOf(row);
+    return this.marked(i)?.of(row) ?? this.parts[i]!.marksOf(row);
   }
 
   private readonly ids: Looked<string>;
-  private readonly twins: Record<TwinSide, Looked<number>>;
+  private readonly twins: Record<KeySide, Looked<number>>;
   /** Every row of these ids that is not gone, once, as `found(place in ids, part, row)`. */
   find(ids: string[], found: (at: number, i: number, row: number) => void): void {
     const at = new Map(ids.map((id, i) => [id, i]));
     const looked = this.ids.look(at.keys());
     for (const [id, place] of at) for (const [i, row] of looked.get(id)!) found(place, i, row);
   }
-  /** The same of one source's rows with these twin keys. */
-  findTwins(side: TwinSide, keys: Iterable<number>, found: (key: number, i: number, row: number) => void): void {
+  /** The same of one side's rows with these keys (`KEY_SIDES`). */
+  findTwins(side: KeySide, keys: Iterable<number>, found: (key: number, i: number, row: number) => void): void {
     const asked = [...new Set(keys)];
     const looked = this.twins[side].look(asked);
     for (const key of asked) for (const [i, row] of looked.get(key)!) found(key, i, row);

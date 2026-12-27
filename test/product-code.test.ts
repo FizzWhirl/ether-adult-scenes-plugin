@@ -3,7 +3,7 @@
 
 import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
-import { productCode, sameProductCode, titleCode } from "../src/matching/product-code.ts";
+import { pairingCode, productCode, sameProductCode, titleCode } from "../src/matching/product-code.ts";
 import { codeSearches, releaseProductCodes } from "../src/theporndb/jav-movies.ts";
 
 const readsAs = (cases: Record<string, string | null>, read: (s: string) => string | null) => {
@@ -84,5 +84,25 @@ describe("the product code a release name starts with", () => {
   it("is searched padded to five digits too, unless it has a part, letters or a grouped label", () => {
     assert.deepEqual(codeSearches("QXZV-751"), ["QXZV-751", "QXZV-00751"]);
     for (const code of ["QXZV751-06", "QXZV-633AI", "QX2-ABC-1234567"]) assert.deepEqual(codeSearches(code), [code]);
+  });
+});
+
+describe("the code two sources' records of one title are told by", () => {
+  it("is one whatever the case, the dash, the leading zeros or a shop's spelling", () => {
+    for (const written of [
+      ["QXZV-718", "qxzv-718", "qxzv00718", "QXZV718", "1qxzv00718", "h_1100qxzv00718", " QXZV-0718 "],
+      ["QXZVB-209", "1qxzvb209"], ["QXZ-99", "qxz-099"], ["n0995", "N-0995"], ["QXZ-BF999", "qxzbf00999"], ["FC2-PPV-1234567", "fc2-ppv-01234567"], ["QXZV-633AI", "qxzv633ai"], ["QXZV751-06", "qxzv-751-06"],
+    ]) assert.equal(new Set(written.map(pairingCode)).size, 1, JSON.stringify(written.map((w) => [w, pairingCode(w)])));
+  });
+
+  it("is another for another number, label, part, site or site's ending", () => {
+    const codes = ["021415_01-10mu", "021415_01", "021415-01", "021415-001-carib", "050225-001-mura", "050225-001-carib", "4017-238", "QXZV-718", "QXZV-7180", "QXZV-718A", "QXZV-718-2", "259QXZV-718", "3QXZV-718", "Q28-718", "QXZW-718", "n0718"];
+    const read = codes.map(pairingCode);
+    assert.ok(!read.includes(null), JSON.stringify(read));
+    assert.equal(new Set(read).size, codes.length, JSON.stringify(read));
+  });
+
+  it("is none for a bare number, a title in place of a code, or nothing", () => {
+    for (const code of ["424646", "9242", "Q-5", "The_Harbour_Lights_scene1", "1506y0f1", "", null, undefined]) assert.equal(pairingCode(code), null, String(code));
   });
 });

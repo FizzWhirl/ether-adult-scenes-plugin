@@ -117,7 +117,7 @@ As built (#302): the walk is StashDB's (`catalogue/index-walk.ts` has what both 
   the Scenes of what was Merged or renamed, read again.
 - **A row has what StashDB's has,** each Performer's birth date and so the ages among it, and two things to be found by: the product code, whole or
   without its hyphen (`sone718`), and the Performers' aliases, which is where their Latin names are. A search for a Performer StashDB knows
-  also lists the JAVStash Scenes with that name among them. A Performer's own page does not: whose it is, is for the pairing to say.
+  also lists the JAVStash Scenes with that name among them. A Performer's own page lists those of them that StashDB has too, by its record of the title (below, "One title, once").
 - **Japanese has no spaces,** so a run of its letters is kept as each two that stand together, and any part of a title, name or Tag is found (`index/cut-words.ts`).
   That goes by the letters and not by the source. A title that has all the pairs apart is found too.
 - **Its size,** of made-up Scenes with titles of 48 Japanese letters (Node on a Mac): 427 B a Scene, 19 of them the aliases and 100 the pairs, or some 170 MB
@@ -136,14 +136,36 @@ As built (#314):
 - **The Group and the filter** are "Trending on StashDB", "Trending on JAVStash", or "Trending" with both, always with the id `trending`. With no key they are not there.
 - **ThePornDB's popular Scenes** are a third list, after JAVStash's in turn (#317; docs/theporndb-catalogue/spec.md, "Popular on ThePornDB").
 - **An error or an empty answer** leaves the last list, is tried again within the hour, and is said in the log alone. JAVStash has not been asked for this order yet (its schema has it).
-- **A title in both lists shows once when the pairing below is in,** and is then to stand at the better of its two places: until it is joined here, the row that is hidden just drops out.
+- **A title in both lists shows once,** as the row that lists have of it (below), at the better of its two places (#304).
 
-### One title, once (`index/twins.ts`)
+### One title, once (`index/twins.ts`, `titles.ts`, `chosen.ts`, `carried.ts`)
 
-Two rows are the same title when both are JAV, their product codes are equal and their dates are not more than two months apart
-(228 of 229 measured). A code is compared whole, leading zeros and a shop's spelling aside (`sone00718` is `SONE-718`), and a
-site's ending stays in it (`021415_01-10mu`). A code two rows of one source share pairs nothing. JAVStash's row is listed, else StashDB's,
-else ThePornDB's. One Available or with a Local file is listed all the same.
+As built (#304): the index settles it from its own rows as they are put, taken away or marked, whichever source came first, as it does for StashDB's and ThePornDB's.
+
+- **Two rows are one title** when their product codes read the same and their dates are at most 62 days apart (228 of 229 measured). Every JAVStash title is JAV, so a row
+  that pairs with one is: no list says which Studios or words are.
+- **A code is compared whole** (`pairingCode`), letter case, the dash, leading zeros and a shop's spelling aside (`sone00718` is `SONE-718`). A site's ending stays in it
+  (`021415_01-10mu`), and so does whatever else could tell two titles apart. A bare number, or a name in place of a code, pairs nothing.
+- **A code two rows of one source share within those dates pairs nothing,** nor do three rows of which two are further apart than 62 days: which of them are one cannot be told.
+- **JAVStash's row is listed, else StashDB's, else ThePornDB's.** Three rows are one title too when ThePornDB's is StashDB's by name and only one of them has JAVStash's code.
+  One Available or with a Local file is listed all the same. Without JAVStash's key, or with its card off, the others' rows are back, beside those of its Scenes that Ether holds.
+- **The first that passes is listed** (`chosen.ts`): one that What to import leaves out, or that is still to come, gives way to the next in that order that passes. One source's record may
+  name no Performer (368 of 5,000 of JAVStash's), or have another length or date, and says no more of the title by that.
+- **But a Tag or Studio left out leaves the title out,** whichever row has it: one record says what the title is, and another that does not say so takes nothing back. The two are told apart
+  by the field asked: what What to import leaves out by Tag or Studio counts for all of the title's rows; a gender, a length, an age or a date counts for the row that has it. One Available, with
+  a Local file, or that the Viewer watched or rated is listed by its own.
+- **Found by what either row says:** a title is found by the English title, the Performers, the Studio and the Tags StashDB gives it, and counts in their numbers. What else a list or
+  a search asks (a date, a length, an age, a mark, what the search itself leaves out) is asked of the row listed.
+- **A Scene asked for by its own id or link** is that Scene. One in a Group or a saved list is so too, unless the title's other row is there as well. The Trending list has the row listed.
+- **Watched, rated and Favourite Scenes** stay with their own Scene: a title watched as StashDB's is not marked watched as JAVStash's. Lists of what was watched
+  or rated, in StashFlow and in a VR player, have StashDB's Scene, and lists of unwatched Scenes leave the title out.
+- **Its cost,** with 1,150,000 made-up Scenes of StashDB's, 402,000 of JAVStash's and 18,000 titles in both (Node on a Mac): 6 bytes a row with a code, 1.3% of the index.
+  A put of 1,000 Scenes takes 28 ms where it took 22, and a list 0.6 ms as before. The first list by a Tag or word in a new instance takes 10 to 60 ms where it took 5, by how many of
+  its Scenes are such titles; after that 0.3 ms, and after a change 1 to 7. Where What to import leaves the listed row out of 1,500
+  titles, an instance's first list takes 32 ms, and with a Tag left out that a sixth of all Scenes have 100 ms; the lists after it, and after a change, take what they do without.
+  An index with no such title pays nothing. Not measured on an Ether.
+- **Of real titles:** StashDB's 280 measured and 5,000 of JAVStash's have 8 titles in common, and all 8 pair. All 5,000 codes of JAVStash's could be read, and 257 of StashDB's.
+- **An index filled by an earlier build** has no codes for StashDB's and ThePornDB's rows: they get them as each is put again. The key is kept with no JAVStash key too, so one added later pairs at once.
 
 ### Names
 

@@ -2336,3 +2336,17 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **For #304:** the pairing by product code can fill `twins` in the same way; `keepTrending` takes them.
 - **The tests' installs** have every day counted already (`popularCounted`), so other tests count their own requests.
 - KV: `theporndb/popular`, `theporndb/popular/days`, `theporndb/left-out/popular`. No kind item field or manifest permission added.
+
+## #304 A JAV title several sources hold is listed once (2026-12-28)
+
+- **`index/twins.ts`** has the rules and keys, **`index/titles.ts`** settles them (`settleTitles`, in place of `settleTwins`), and **`index/carried.ts`** finds the row listed by what the one not listed has.
+  `testing/twins.ts` is the plain reference, which random rows and questions are checked against.
+- **What else hides a title whole** goes in `marksOfTitle` (`titles.ts`), which has all its rows together: for #309, its age rule.
+- **`index/chosen.ts`** says which row of a title a list has when `IndexAsk.sources` leaves some out. An instance keeps its answer for a question, and works out only what a new part turns.
+- **`IndexView.listedAs(ids, ask?)`** says which of some ids a list has as another of their title, and as which. `trendingIds` goes by it for all three sources, ThePornDB's by name too, so `keepTrending` takes no `twins`.
+- **`IndexAsk.everyRow`** is for a caller that asks of rows and not for a list: what Ether holds, counts of it, the feed.
+- **`pairingCode`** (`matching/product-code.ts`) is a reading of its own. Matching's `productCode` and `titleCode` are as they were; #305 may take it up.
+- **A key of codes is not in an index filled before this:** the unreleased feature has no migration. A walk begun again writes them.
+- **Orders of Studios, Performers and Tags** count a value that both rows of a title have twice (`values`); the numbers shown do not.
+- **`scene-index-together.test.ts` fails for other seeds than its own,** before this change too: its writers' turns go by timing.
+- No kind item field, manifest permission or KV key added.

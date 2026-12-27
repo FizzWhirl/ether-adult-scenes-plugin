@@ -89,17 +89,22 @@ export interface PartContent {
   /** Every term but the marks', in order; null after the last. */
   nextTerm(): TermRows | null;
   nextWord(): WordRows | null;
-  /** The keys of ThePornDB's rows and of StashDB's (`twins.ts`), by whose row it is. */
-  twins: Record<TwinSide, TwinRows>;
+  /** The keys rows are one title by (`twins.ts`), by whose row it is. */
+  twins: Record<KeySide, TwinRows>;
   /** The values of the listed fields as they are written, in the order of their terms. */
   names: Map<ListedField, Names>;
   /** Every Tag the index knows, by the words of its name; not needed of a part too small to have any word's Tags in it. */
   tags?: TagWords;
 }
 
-export const TWIN_SIDES = ["stashdb", "theporndb"] as const;
-export type TwinSide = (typeof TWIN_SIDES)[number];
-/** Rows' twin keys: 32 bits of each, in order, and the row, whose day is the rest of the key. */
+/** Twin keys of the two sources that have them, and each source's product codes. */
+export const KEY_SIDES = ["stashdb", "theporndb", "javstashCodes", "stashdbCodes", "theporndbCodes"] as const;
+export type KeySide = (typeof KEY_SIDES)[number];
+export type TwinSide = "stashdb" | "theporndb";
+export type CodeSide = Exclude<KeySide, TwinSide>;
+/** For each side, what `of` it is. */
+export const bySide = <T>(of: (side: KeySide) => T): Record<KeySide, T> => Object.fromEntries(KEY_SIDES.map((side) => [side, of(side)])) as Record<KeySide, T>;
+/** Rows' keys: 32 bits of each, in order, and the row, whose day is the rest of a twin key. */
 export interface TwinRows {
   hashes: Uint32Array;
   rows: Uint16Array;
@@ -156,7 +161,8 @@ export interface PartHead {
   titles: { order: number; place: number; keys: number; starts: number; numbers: number; blocks: number };
   terms: { count: number; list: number; steps: number; rows: number };
   vocabulary: { blocks: number; firsts: number; firstsSize: number; starts: number; data: number };
-  twins: Record<TwinSide, { count: number; hashes: number; rows: number }>;
+  /** A side no row has a key of may be left out. */
+  twins: Partial<Record<KeySide, { count: number; hashes: number; rows: number }>>;
   /** By listed field, in blocks of `NAME_BLOCK`, each a JSON list; or, of ids alone, each its shape and 16 bytes. */
   names: Partial<Record<ListedField, { count: number; terms: number; starts: number; data: number; ids: boolean }>>;
   /** What it says of other parts lies in the head's blob, before the head (`PartBody`); absent: with the rest. */

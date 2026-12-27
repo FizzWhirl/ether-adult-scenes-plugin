@@ -4,6 +4,8 @@
 // Ether's engine takes about 1 to 2 µs a turn of a loop, so what a page costs is turns: a bitmap of a
 // full part is 2,048 words, and the sets of one question are taken together in one loop, not each in its own.
 
+import { lowerBound } from "./in-order.ts";
+
 export const ALL = "all";
 export type Rows = Uint16Array | Uint32Array | typeof ALL;
 
@@ -51,6 +53,12 @@ export function span(from: number, to: number, n: number): Rows {
   bits.fill(0, 0, from >>> 5);
   if (from & 31) bits[from >>> 5]! &= ~(2 ** (from & 31) - 1);
   return bits;
+}
+
+/** Whether a set has a row. */
+export function has(rows: Rows, row: number): boolean {
+  if (rows === ALL) return true;
+  return isList(rows) ? rows[lowerBound(rows, row)] === row : ((rows[row >>> 5]! >>> (row & 31)) & 1) === 1;
 }
 
 export function setBits(bits: Uint32Array, rows: Uint16Array): void {
@@ -140,6 +148,12 @@ export function both(all: Rows[], none: Rows[], n: number): Counted {
   if (must.length + not.length === 0) return { rows: ALL, count: n };
   if (must.some((s) => s.length === 0)) return { rows: NONE, count: 0 };
   if (must.length === 1 && not.length === 0) return { rows: must[0]!, count: countRows(must[0]!, n) };
+  if (must.length === 0 && not.length === 1 && isList(not[0]!)) {
+    // Every row but a few, as of most parts for a list that asks nothing: a turn a row left out.
+    const [out, less] = [firstBits(n, n), not[0]];
+    for (let i = 0; i < less.length; i++) out[less[i]! >>> 5]! &= ~(1 << (less[i]! & 31));
+    return { rows: out, count: n - less.length };
+  }
   const lists = must.filter(isList).sort((a, b) => a.length - b.length);
   let small = lists[0];
   if (small) {
