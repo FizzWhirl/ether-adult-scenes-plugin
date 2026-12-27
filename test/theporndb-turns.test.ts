@@ -176,4 +176,63 @@ describe("Background work's tasks sharing ThePornDB's pace", () => {
     await run(w, [busy, asking("import", FIRST, answered), asking("feed", UPKEEP, answered)], 60 * MIN);
     assert.ok((answered.get("feed") ?? 0) >= 8, `the feed had turns: ${shares(answered)}`);
   }));
+
+  // The mix of a new install with both sites, in seconds a step as Ether's log had them (#280). Turns taken step by step gave
+  // StashDB's walk 86% of these six hours, and ThePornDB 0.9 requests a minute, of which the list of Studios had two in all.
+  it("beside StashDB's walk, whose pages take 27 to 154 s, ThePornDB is asked four times a minute, and the walk keeps most of the time", withClock(T0, async () => {
+    const PAGES = [30, 74, 50, 45, 71, 45, 154, 42, 30, 28, 30, 40, 40, 80, 33, 36, 106, 41, 78, 44];
+    const DAYS = [0.2, 2.8, 2.6, 3.8, 7.4, 3.9, 0, 0.7, 8, 0.2, 5.3, 2.5, 0.4, 4.2, 7.1, 9.4, 0.3, 0.8, 43];
+    const SPAN = 6 * 60 * MIN;
+    const w = slowInstall();
+    const answered = new Map<string, number>();
+    const steps = new Map<string, number>();
+    const share = new Map<string, number>();
+    /** A task whose steps take `seconds`, one after another; `runs`: so many steps a run, one run every so many minutes. */
+    const taking = (id: string, level: Level, seconds: number[], runs?: { steps: number; everyMin: number }): Task => {
+      let at = 0;
+      let from = T0;
+      return {
+        id, name: id, does: "", periodMs: 15 * MIN, runNow: async () => true,
+        wanted: async (_, now) => (now >= from ? level : null),
+        step: async () => {
+          const ms = seconds[at++ % seconds.length]! * 1000;
+          steps.set(id, at);
+          share.set(id, (share.get(id) ?? 0) + ms / SPAN);
+          mock.timers.setTime(Date.now() + ms);
+          const done = runs !== undefined && at % runs.steps === 0;
+          if (done) from = Date.now() + runs.everyMin * MIN;
+          return { done, progress: "", continueInMs: 1000 };
+        },
+      };
+    };
+    let read = 0;
+    const asked = asking("days", QUEUE, answered);
+    const days: Task = {
+      ...asked,
+      periodMs: 15 * MIN,
+      step: async (...given) => {
+        const step = await asked.step(...given);
+        if (!step.refused) mock.timers.setTime(Date.now() + DAYS[read++ % DAYS.length]! * 1000);
+        return step;
+      },
+    };
+    const studios = { ...asking("studios", QUEUE, answered), periodMs: 60 * MIN };
+    const others = [taking("sync", FIRST, [32, 50, 32], { steps: 3, everyMin: 60 }), taking("feed", UPKEEP, [4.5], { steps: 18, everyMin: 30 }), taking("removal", QUEUE, [40], { steps: 5, everyMin: 60 })];
+    await run(w, [...others, taking("walk", QUEUE, PAGES), studios, days], SPAN);
+    const said = `${shares(answered)} ${JSON.stringify(Object.fromEntries(share))} ${JSON.stringify(Object.fromEntries(steps))}`;
+    const all = [...answered.values()].reduce((x, y) => x + y);
+    assert.ok(all / (SPAN / MIN) >= 4, `ThePornDB is asked: ${said}`);
+    assert.ok(answered.get("days")! >= 0.4 * all, `the days to import have their turns of it: ${said}`);
+    assert.ok(share.get("walk")! >= 0.55, `the walk goes on: ${said}`);
+    for (const [id, least] of [["sync", 15], ["feed", 144], ["removal", 20]] as const) assert.ok(steps.get(id)! >= least, `${id} has its runs: ${said}`);
+  }));
+
+  it("a walk of long steps has all the time while no other task is wanted, or ThePornDB is not to be asked for a while", withClock(T0, async () => {
+    const w = slowInstall();
+    let steps = 0;
+    const walk: Task = { ...asking("walk", QUEUE, new Map()), step: async () => (steps++, mock.timers.setTime(Date.now() + 39_000), { done: false, progress: "", continueInMs: 1000 }) };
+    const cooling: Task = { ...asking("days", QUEUE, new Map()), step: async () => ({ done: false, progress: "", continueInMs: 60_000, refused: { hadTurn: false } }) };
+    await run(w, [walk, cooling], 60 * MIN);
+    assert.ok(steps >= 86, `${steps} steps of 90`);
+  }));
 });
