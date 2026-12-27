@@ -21,6 +21,7 @@ import type { TpdbScene } from "../theporndb/client.ts";
 import { keptListOf } from "../theporndb/keep.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
 import { sceneFromThePornDB } from "../theporndb/source.ts";
+import { noteTrailers } from "../theporndb/trailers.ts";
 
 /** How long a birth date (or its absence) is remembered. */
 export const BIRTH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -49,7 +50,10 @@ export async function birthDates(host: Host, db: StashDB | null, sceneId: string
   // A failed lookup is not remembered: asked again next time.
   fromStashDb.forEach((id, i) => answers[i] !== undefined && remember(id, answers[i]?.birth_date ?? null));
   if (ask.some((id) => sourceOfId(id) === "theporndb") && sourceOfId(sceneId) === "theporndb") {
-    for (const { performer } of (await thePornDBSceneNow(host, sceneId))?.performers ?? []) {
+    const scene = await thePornDBSceneNow(host, sceneId);
+    // One that came by GraphQL has no trailer: this answer has it, so it is kept (`theporndb/trailers.ts`).
+    if (scene?.trailer) await noteTrailers(host.kv, [{ id: sceneId, trailer: scene.trailer }]);
+    for (const { performer } of scene?.performers ?? []) {
       if (sourceOfId(performer.id) === "theporndb" && ask.includes(performer.id)) remember(performer.id, performer.birth_date ?? null);
     }
   }

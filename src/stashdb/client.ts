@@ -125,6 +125,8 @@ export interface StashScene {
   sceneType?: SceneType;
   /** ThePornDB only: a JAV title's second copy among its movies, never kept (`keptKind`). */
   listedAmongMovies?: true;
+  /** ThePornDB's REST API only: the address of its trailer, a file a player can open (`theporndb/trailers.ts`). */
+  trailer?: string;
 }
 
 /** What a ThePornDB Scene is besides a Scene, as the `sceneType` field spells it (the manifest declares the values). */

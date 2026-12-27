@@ -2071,3 +2071,12 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **In tests only:** ThePornDB's Scenes, a source that is down.
 - **Left:** what a Viewer's Rules hide is fetched and stored all the same, as Ether does not say who asks; a page opened again does not count as looked up while nothing is brought.
 - No kind item field or permission added; two manifest fields.
+## #266 Trailers from ThePornDB (2026-12-27)
+
+- **`trailersOf(kv, items)`** (`theporndb/trailers.ts`) says the trailers of some Scenes from their items and what is kept beside them, for a player that may be given one: the VR
+  players' `videoPreview` (#267). It asks nobody. `noteTrailers` keeps one beside an item; `trailerFile` is the one rule of what counts as an address.
+- **Not built: `paths.preview` for StashFlow.** Its player sends the token to any server (the spec, "As built (#230, both sources)", has what was tried). Once a StashFlow release
+  takes its headers from `mediaHeadersForUrl` there, `toStashScene` can be given the address; how to tell an older app is still to be decided, as its requests do not name its version.
+- **Not built: a request for a trailer alone.** The one `births.ts` makes already tells it.
+- **ThePornDB's GraphQL gives JAV titles and movies by id,** without saying so. Nothing asks it for one: the comment in `scenes-by-id.ts` says why, `trailers.test.ts` holds it.
+- `hints.trailer` is new; it is no declared field, so `ITEM_SHAPE` stays. No kind item field or manifest permission added.
