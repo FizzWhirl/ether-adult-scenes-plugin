@@ -1,9 +1,8 @@
 # What this plugin relies on from Ether
 
-**Read at Ether v0.4.1** (tag `v0.4.1`, commit `ddf83ae46`, 2026-12-15), but for "New in v0.4.2",
-read at v0.4.2-beta.10 (commit `0e9887a2e`, 2026-12-23): the oldest supported
-(`.github/ether-release`, the manifest's `minEther`) and the newest checked (`.github/ether-latest`)
-until stable v0.4.2 is out, when every row is read again. `.github/ether-release.sha256` holds its builds.
+**Read at Ether v0.4.2** (tag `v0.4.2`, commit `651eb9587`, 2026-12-26): the oldest supported
+(`.github/ether-release`, the manifest's `minEther`) and the newest checked (`.github/ether-latest`).
+`.github/ether-release.sha256` holds its builds.
 
 Each line names where the behaviour is in Ether's source (paths under `internal/` at that tag,
 with the symbol), or where it was measured, and where the plugin depends on it. For each new
@@ -19,9 +18,10 @@ that moved, keeping what the oldest supported Ether needs.
 | The guest has no `URL` or `URLSearchParams`; `TextEncoder`, `atob` and friends may be missing or slow. | Measured on the first install | `httpParts` in `src/qs.ts`, `src/sources/bytes.ts` |
 | `toLocaleString` ignores the locale. | Measured on v0.3.15 | `n` in `src/numbers.ts` |
 | Limits come from `runtime.limits` in the manifest, each capped by the Owner's ceilings; `poolSize` up to the Owner's ceiling (4 by default, at most 16). Memory is per instance, so in-memory caches are per instance and kv is shared. | `runtimeLimitsWithCeilings`, `plugins/runtime_limits.go`; `wasm.MaxPoolSize` | `manifest.json`, `DECLARED_LIMITS` in `src/limits.ts`, `src/instance-memory.ts` |
+| An instance does not last. Beyond the one that last took the settings, an idle one is closed after 10 minutes unused. One that has grown by 16 MiB and rested 10 minutes is replaced, at most once in 6 hours, and the new one gets the saved settings in a `/ether/configure` that no save caused. What is held in memory is then read again. | `poolIdleAge`, `grownBytes`, `replaceRest`, `plugins/wasm/wasm.go` | `src/instance-memory.ts`; `noteScopeBeforeSave` in `src/scope/removal.ts` writes nothing when the settings are the same |
 | Each route has its own deadline: `/ether/health` and `/ether/configure` 5 s, `/ether/view/` and `/ether/options/` 2 s, `/ether/test` 15 s, a resolve 12 s, an adapter request and a schedule 30 s; jobs, actions, `/ether/v1/setup/` and `/ether/event` run on the granted `deadline`. A timed-out call is recorded as slow and costs only its instance (#628). | `DeadlineFor`, `GrantedLimitsPath`, `plugins/wasm/background.go`; `Call`, `plugins/manager.go` | `IMAGE_TIMEOUT_MS` in `src/stash/images.ts`, `src/playback/call-clock.ts`, `src/words/inline.ts` |
 | Host calls are synchronous: `Promise.all` over them runs one at a time. Per call: `http.fetch` 60 s, `http.fetchMany` 2 min, `sources.resolve` and `ai.complete` 35 s, `media.probe` 15 s, `folders.*` and `cache.*` 10 min, the rest 30 s. | `hostCallTimeout`, `plugins/wasm/wasm.go` | `src/http-many.ts`, `src/playback/call-clock.ts` |
-| A host call past its time throws `host call <name> exceeded its 30 s deadline`, or `host call timed out` for a deadline met further in; when the whole request is over, `call exceeded its … deadline` or `context canceled`, and no host call answers after it. The database's own words (`canceling statement due to …`, `interrupted (9)`, `sql: transaction has already been committed or rolled back`) can come instead (read at v0.4.2-beta.10). | `dispatch`, `timeoutMessage`, `plugins/wasm/wasm.go`; `mapHostError`, `plugins/hosted.go` | `src/ether-error.ts` |
+| A host call past its time throws `host call <name> exceeded its 30 s deadline`, or `host call timed out` for a deadline met further in; when the whole request is over, `call exceeded its … deadline` or `context canceled`, and no host call answers after it. The database's own words (`canceling statement due to …`, `interrupted (9)`, `sql: transaction has already been committed or rolled back`) can come instead. | `dispatch`, `timeoutMessage`, `plugins/wasm/wasm.go`; `mapHostError`, `plugins/hosted.go` | `src/ether-error.ts` |
 | Five failures within ten minutes, with no success between, disable the plugin. Pool waits (`ErrPoolBusy`), calls cut by a restart, and temporary upstream failures (429, 503, `rate_limited`, `upstream_unavailable`) do not count. | `recordFailure`, `recordUnhealthy`, `plugins/manager.go` | StashDB trouble never fails a call (`src/catalogue/job.ts`); a work step that throws ends its run with a line (`jobCall` in `src/plugin.ts`) |
 | `minEther` makes an older Ether refuse the install (409 `plugin_needs_newer_ether`). | `CheckMinEther`, `plugins/manifest.go` | `manifest.json`; `test/manifest.test.ts` |
 
@@ -33,15 +33,15 @@ that moved, keeping what the oldest supported Ether needs.
 | `/ether/health`, `/ether/view/`, `/ether/action/`, `/ether/job/`, `/ether/schedule/`, `/ether/event`, `/ether/test`, `/ether/configure`, `/ether/options/`, `/ether/v1/setup/`, `/ether/v1/kinds/` | Ether parses the body itself: it must be a JSON object, not a JSON string. A string fails silently (a schedule's `{job}` is ignored), a resolve with "cannot unmarshal string into … KindResolveResponse", since v0.4.1 every settings save with 500, and health (`{status, reason}`; only `attention` and `error` are shown) as Healthy. | `runScheduledCall`, `plugins/events.go`; `configureResponse`, `CheckHealth`, `plugins/install.go` | `forEther` in `src/plugin.ts`, for every `/ether/` route |
 | `GET /ether/health` | `{status, reason}`; status `ok`, `attention` or `error`. `attention` is recorded with its reason and counts no failure; `error` marks the plugin failing. | `CheckHealth`, `plugins/install.go`; `plugins/kit/check.go` | `health` in `src/plugin.ts` |
 | `POST /ether/test` | `{ok, message}` | `TestResult`, `plugins/install.go` | `testVerdict` in `src/status/test-button.ts` |
-| `POST /ether/configure` | `{errors: {}}`; the save waits for it, and a non-2xx or unreadable reply fails the save | `configureResponse`, `plugins/install.go` | `src/plugin.ts` |
+| `POST /ether/configure` | `{errors: {}}`; the save waits for it, and a non-2xx or unreadable reply fails the save. A new instance is sent the saved settings the same way. | `configureResponse`, `plugins/install.go` | `src/plugin.ts` |
 | `GET /ether/options/<key>?q=` | The choices of a `search` setting as the Owner types | `Options`, `plugins/install.go` | `scopeOptions` in `src/catalogue/scope-options.ts`, `indexerOptions` in `src/playback/indexers.ts`, `editorOptions` in `src/local/pickers.ts` |
 | Pages (`/ether/view/<key>`) | 2 s. A top-level `job` in the answer starts that job, so a page never carries one. | `QueueViewJob`, `plugins/action_jobs.go` | `src/status/page.ts`, `src/status/diagnostics.ts`, `src/local/page.ts` |
 | Actions (`/ether/action/<key>`) | Ether starts a `{job}` the answer names, as interactive (no yielding to playback); the console shows `toast`. | `handleAction`, `plugins/http.go` | `src/work/status.ts`, `src/catalogue/sync-now.ts`, `src/local/` |
-| Schedule (`/ether/schedule/work`, every 15 min, the shortest Ether allows) | Answering `{job}` makes Ether start that job | `runScheduledCall`, `plugins/events.go`; `ether.schedule[].every`, `plugins/manifest.go` | `workSchedule` in `src/work/job.ts` |
+| Schedule (`/ether/schedule/work`, every 15 min, the shortest Ether allows) | Answering `{job}` makes Ether start that job. An update of the plugin stops its running jobs and starts the scheduled ones again. | `runScheduledCall`, `plugins/events.go`; `ether.schedule[].every`, `plugins/manifest.go` | `workSchedule` in `src/work/job.ts` |
 | Jobs (`/ether/job/work`, `/ether/job/run-now`, `/ether/job/prepare`) | `{progress, done?, continueInMs?, continuation?, label?}`; Ether calls again after `continueInMs` with the last `continuation` (≤ 64 KiB). A `progress` or `failed` over 1,024 bytes fails the job. Two jobs per plugin at once, a third refused, not queued; a Play's job has four places of its own. A scheduled job yields to playback. | `runActionJob`, `startResolverJob`, `ActionJobConcurrency`, `ResolverJobConcurrency`, `plugins/action_jobs.go` | `src/work/job.ts`, `src/work/run-now.ts`, `prepare` in `src/playback/resolve.ts`, `fitJobReply` in `src/job-reply.ts`, `withJobLabel` in `src/plugin.ts` |
 | `POST /ether/event` | `{events: [{id, name, payload}]}`; the ids answered in `{ack}` are not delivered again | `DeliverOutbox`, `plugins/events.go` | `foldersChangedEvent` in `src/local/roots.ts` |
-| `POST /ether/v1/setup/stashdb` (the StashDB card's test) | POST with no body; Ether reads `ok` only | `handleContentIntegration`, `plugins/content_integrations.go` | `keyTest` in `src/status/test-button.ts` |
-| `POST /ether/v1/kinds/scene/resolve` | `{sources}`, or `{pending, retryInMs, job}` (with `sources` to try first), or `{sources: []}`; Ether ignores anything else. Ether retries a pending resolve for up to 25 s, then answers the client 503 "preparing". It sends `source` for a source-scoped ticket, and `client.exclude` with the releases that failed (`client.host_refused`, those it refused at open, for 10 minutes). It reopens a working source for 15 minutes without asking. | `KindResolveRequest`, `KindResolveResponse`, `core/kinditem.go`; `ResolverTotal`, `plugins/pending.go`; `plugins/adapters/kindresolver.go`, `kindresolver_refused.go`; `defaultKindCandidateCacheTTL` | `resolve` in `src/playback/resolve.ts` |
+| `POST /ether/v1/setup/stashdb` (the StashDB card's test) | POST with no body; Ether reads `ok`, and `options` for a card's `optionsFrom` fields, which we have none of | `handleContentIntegration`, `plugins/content_integrations.go` | `keyTest` in `src/status/test-button.ts` |
+| `POST /ether/v1/kinds/scene/resolve` | `{sources}`, or `{pending, retryInMs, job}` (with `sources` to try first), or `{sources: []}`; Ether ignores anything else. Ether retries a pending resolve for up to 25 s, then answers the client 503 "preparing". It sends `source` for a source-scoped ticket, and `client.exclude` with the releases that failed (`client.host_refused`, those it refused at open, for 10 minutes). It reopens a working source for 15 minutes without asking; after that a Play opens it and asks again beside it, to take a copy of a higher resolution if one opens in time (at most every 30 s a source). A Release or file named as a program is never opened. | `KindResolveRequest`, `KindResolveResponse`, `core/kinditem.go`; `ResolverTotal`, `plugins/pending.go`; `plugins/adapters/kindresolver.go`, `kindresolver_refused.go`, `kindresolver_priority.go` (`openWithSourcePriority`); `defaultKindCandidateCacheTTL` | `resolve` in `src/playback/resolve.ts` |
 | A source | `pattern: "release"` with `release` (`infoHash`, `magnet`, `torrentRef`, `nzbRef`, `candidate`, `file`/`fileIndex`/`fileHint`); `pattern: "file"` with an absolute `path` inside a picked folder; `durationSec` with `durationToleranceSec` makes Ether refuse a copy of another length; `tier` lets Ether reorder equal sources by measured speed | `PlayableSource`, `core/kinditem.go`; `releaseFromHint`, `plugins/adapters/kindresolver.go` | `toSource` in `src/playback/resolve.ts`, `localFileSources` in `src/local/sources.ts` |
 
 ## The frontend adapter
@@ -59,7 +59,7 @@ that moved, keeping what the oldest supported Ether needs.
 | `searchPaths: ["/graphql"]` with `permissions.ai: "complete+search"`: `ai.complete` is allowed on that path with a non-empty `searchQuery`, 10 a minute per Viewer, 20 s, answers cached 10 minutes per query; refused on every other client path | `isFrontendAdapterSearchPath`, `isClientRequestPath`, `DefaultAISearchCompletePerMin`, `plugins/host_ai.go` | `src/words/inline.ts`, `src/words/model.ts` |
 | `present.adapterOnly` keeps the Scenes and Performers out of Ether's own apps | `AdapterOnly`, `core/library.go` | `manifest.json` |
 
-## Plugin setup (read at v0.4.1)
+## Plugin setup
 
 | Behaviour | Source | Plugin |
 |---|---|---|
@@ -68,7 +68,7 @@ that moved, keeping what the oldest supported Ether needs.
 | A `waitFor` step's test runs every 4 s while the drawer is open on it; an unchanged answer is not written again. | `SetupWizard.tsx` (`web/`), `saveSetupTestResult` | the tests read small records, no network |
 | A step's action is `POST /ether/action/<key>` with `{}`; Ether reads `{ok, detail, toast, job}`, `toast` a string. | `RunSetupAction` | `setupBuildAction` in `src/status/guided-setup.ts` |
 | A required step not passed or skipped hides the plugin's libraries and stops their sync. | `SetupBlockers`; `recordAllowsCatalogSync`, `plugins/adapters/kindcatalog.go` | only `stashdb` is required |
-| The drawer's Overview tab always has a "Plugin setup" row ("Continue setup" while a step is neither passed nor skipped) that opens the guided set-up again, on step 1 once every step has passed; a passed step keeps its action's button. Plugin pages are in no menu: only search and links reach them. (v0.4.2-beta.10) | `openSetup`, `InstalledPluginDrawer.tsx`; `SetupWizard.tsx`; `extend-nav.test.tsx` (`web/`) | `SETUP_PLACE` in `src/catalogue/scope.ts` |
+| The drawer's Overview tab always has a "Plugin setup" row ("Continue setup" while a step is neither passed nor skipped) that opens the guided set-up again, on step 1 once every step has passed; a passed step keeps its action's button. Plugin pages are in no menu: only search and links reach them. | `openSetup`, `InstalledPluginDrawer.tsx`; `SetupWizard.tsx`; `extend-nav.test.tsx` (`web/`) | `SETUP_PLACE` in `src/catalogue/scope.ts` |
 | A `grant: "folders"` step picks the folders the plugin may read (needs `permissions.folders: "read"`) | `validateSetup` | the `folders` step |
 | An `appToken` step makes a Connect apps sign-in for a Viewer; its Server address is the adapter's path prefix (`/stash`), no `/graphql`. | `adapterServerURL`, `admin/connect_apps.go` | `POST /` answered as `/graphql`, `src/stash/routes.ts` |
 | A plugin's frontend adapter starts turned off: until the Owner turns it on in **Apps** (`PUT /api/frontends/{id}/enabled`), its path answers 404 and Connect apps cannot make a sign-in for it ("app unavailable"). | `frontendControl.Toggle`, `app/frontend_admin.go`; `admin/connect_apps.go` | the `stashflow` step links `/apps/plugin:community.fizzwhirl.adult-scenes:stash` |
@@ -84,8 +84,8 @@ that moved, keeping what the oldest supported Ether needs.
 | `secret.get` | A declared secret setting. One never saved throws `unavailable: secret <name> is not saved`; any other failure means it could not be read. | `permissions.secrets`; `secretFromSettings`, `plugins/host.go` | `readSecret` in `src/secret.ts` |
 | `settings.get` | The Owner's settings as an object | | `src/catalogue/filters.ts`, `src/playback/indexers.ts`, `src/local/scan.ts`, `src/hints/providers.ts` |
 | `log(text)` | Stored as `info: <text>`, cut at 2,000 bytes; the newest 200 lines kept | `Log`, `plugins/host.go`; `LogsCap`, `plugins/store.go` | `src/job-reply.ts` |
-| `http.fetch` | Only the hosts in `permissions.network`. Honours `timeoutMs` (30 s unset, 60 s at most); text comes back as text, anything not UTF-8 as `bodyBase64`; capped at 10 MiB whatever `fetchBytes` grants | `FetchResult`, `plugins/hosted.go`; `clampHostHTTPFetchTimeout`, `plugins/host_fetch_many.go`; `wasm.MaxFetchBodyBytes` | `src/stashdb/client.ts`, `src/stash/images.ts`, `src/hints/tpb.ts` |
-| `http.fetchMany(requests)` | Up to 64 requests in one call, 8 at once, 6 per origin across the server; one answer or error each, in order | `plugins/host_fetch_many.go` | `src/http-many.ts` |
+| `http.fetch` | Only the hosts in `permissions.network`, and never the host and port of an indexer the Owner set up. Honours `timeoutMs` (30 s unset, 60 s at most); text comes back as text, anything not UTF-8 as `bodyBase64`; capped at 10 MiB whatever `fetchBytes` grants | `FetchResult`, `plugins/hosted.go`; `clampHostHTTPFetchTimeout`, `plugins/host_fetch_many.go`; `wasm.MaxFetchBodyBytes` | `src/stashdb/client.ts`, `src/stash/images.ts`, `src/hints/tpb.ts` |
+| `http.fetchMany(requests)` | Up to 64 requests in one call, 8 at once, 6 per origin across the server, of which background work leaves one free; one answer or error each, in order | `plugins/host_fetch_many.go` | `src/http-many.ts` |
 | `cache.put` | Answers `{blob: "<ref>"}`, not a bare string; with `{durable: true}` the blob is never evicted (`permissions.storage: "durable"`) | `plugins/wasm/js.go`, `plugins/host_storage.go` | `blobRef` in `src/stash/images.ts`, `src/playback/pack-store.ts` |
 | `cache.open`, `cache.delete`, `cache.usage({durable: true})` | A blob's bytes; deleting one; `{bytes, files, quotaBytes, quotaFiles}` against the Owner's durable quota | `CacheUsage`, `plugins/host_storage.go` | `PackStore` in `src/playback/pack-store.ts` |
 | `cache.rasterize(libraryKey, name, sourceBlob, {width, height, format})` | SVG up to 512 KiB, sides up to 2048; a refused document throws "artwork: SVG cannot be safely rasterized". Answers `{blob, contentType, width, height, size}`. | `CacheRasterize`, `plugins/host_data.go`; `artwork/svg.go` | `svgLogo` in `src/stash/images.ts`, `src/local/pictures.ts` |
@@ -105,20 +105,24 @@ that moved, keeping what the oldest supported Ether needs.
 
 ## New in v0.4.2
 
-Read at v0.4.2-beta.10.
-
 | Behaviour | Source | Plugin |
 |---|---|---|
 | `hidden: true` on an upserted item leaves it out of Ether's own browse, search and shelves. `kinds.items`, the adapter's `kinds.browse` and direct reads still have it, so the adapter keeps its own filter. A write without it lists the item again (ether#1801). | `docs/plugin-kinds.md`; checked on a test Ether | `src/local/file-marks.ts` |
 | `allowStereo: true` on a resolve reply lets an automatic Play open its sources read as 3D (ether#1803) | `ResolveAllowStereo`, `plugins/adapters/kindresolver.go` | `resolve` in `src/playback/resolve.ts` |
-| `art[].blobRef` in place of `url`: a stored image as an item's artwork (ether#1802) | `validateKindItem`, `plugins/host_kinds.go` | `src/local/scenes.ts` |
+| `art[].blobRef` in place of `url`: a stored image as an item's artwork (ether#1802) | `CheckKindItem`, `plugins/host_kinds.go` | `src/local/scenes.ts` |
 | `frontend.artURL({blobRef, absolute})`: a link to a stored image that needs no sign-in, for 20 minutes, minted only while answering an adapter request. Any query on it answers 404. | `adapterDirectoryArtwork`, `ServeAdapterArtwork`, `app/frontend_adapter_art.go` | `src/stash/kodi-pictures.ts` |
 | `visibleWhen` can name a field an integration card owns: `equals: true` while it is saved, in the Settings drawer and guided set-up (ether#1807). A field takes one condition. | `IntegrationSettingPresence`, `plugins/content_integrations.go`; checked on a test Ether | `settings.schema.json`; `test/settings-visible.test.ts` |
 
 ## Upstream changes not used yet
 
-- ether#1446 (v0.4.2): a set-up step can pair an app (`pairing: {adapter}`). StashFlow cannot pair, so
+- ether#1446: a set-up step can pair an app (`pairing: {adapter}`). StashFlow cannot pair, so
   the app step hands out a sign-in to paste.
-- ether#1505 (v0.4.2): adapter plays count as started,
-  and watched time, resume and completion need `frontend.streamURL(item, {deviceName})` and
-  `frontend.reportPlayback`. Adopting it adds a row under Host calls.
+- ether#1505: adapter plays count as started, and watched time, resume and completion need
+  `frontend.streamURL(item, {deviceName})` and `frontend.reportPlayback`. Adopting it adds a row
+  under Host calls.
+- ether#1921, not in v0.4.2 (it comes with the next beta): `kinds.delete(kind, ids, {keepTouched: true})`
+  leaves what any Viewer starred, rated, listed or half watched and names it in `kept`. No event tells of
+  a Favourite made in Ether's own apps, so until then an Untouched Scene can leave with one.
+- Still open: ether#1923 (`kinds.replace`, a Viewer's state moved with a Merge), ether#1925 (a Play's
+  reason shown), ether#2032 (new items written one to three at a time), ether#2034 (a set-up link to
+  another site replaces the console).

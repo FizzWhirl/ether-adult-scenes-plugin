@@ -21,7 +21,7 @@ supported. The plugin is now called **Adult Scenes**. **Moving from 1.0 needs a 
   list of Ignored files; the Rules and app switches of the Scenes library; and the Catalogue, which is
   built again.
 - **You keep** your video files, and Ether's own sources, Viewers and other libraries.
-- **Ether v0.4.2-beta.10 or later is needed.** An older Ether refuses the install.
+- **Ether v0.4.2 or later is needed.** An older Ether refuses the install.
 - **Choose StashDB's Scope in set-up.** Nothing is built from StashDB until you do. For all of StashDB,
   as in 1.0, choose **The whole of StashDB**.
 
