@@ -124,6 +124,27 @@
       ]
     },
     {
+      "id": "javstash",
+      "title": "JAVStash",
+      "description": "JAVStash holds Japanese titles, with their Performers and makers.",
+      "fields": [
+        {
+          "key": "javstashNotConnected",
+          "kind": "readonly",
+          "label": "JAVStash is not connected",
+          "description": "To use it, save your API key on its card on Ether's Integrations page.",
+          "default": "No API key",
+          "visibleWhen": { "key": "javstashApiKey", "equals": false }
+        },
+        {
+          "key": "javstashApiKey",
+          "kind": "secret",
+          "label": "JAVStash API key",
+          "description": "From your JAVStash account page. Sent only to javstash.org."
+        }
+      ]
+    },
+    {
       "id": "import",
       "title": "What to import",
       "description": "Which Scenes lists show and the plugin keeps, from either source. Required: at least one Performer of that gender. Left out: none of that gender.",

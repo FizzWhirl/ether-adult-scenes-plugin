@@ -34,6 +34,8 @@ A few words used throughout:
     invite key, how to join, and where your API key is. The READ role is enough.
   - **ThePornDB** is open to anyone with a free account.
   - **With both,** StashDB is the record, and ThePornDB adds only the Scenes StashDB lacks.
+  - **JAVStash** can be connected beside them, and its key tested. Its titles are not listed yet. It is
+    invite-only: the invite codes are on its Discord.
 - **Sources in Ether:** an indexer that covers adult releases, and a debrid service or a Usenet provider.
   Without them you can browse Scenes, but only your own files play.
 - **An app:** StashFlow, Kodi with its Stash add-on, or Vela. For VR Scenes, DeoVR Classic or HereSphere.
@@ -609,6 +611,13 @@ With more days, the older Scenes are imported at the next sync. With fewer, thos
 
 More days mean more waiting: a day is 80 to 150 requests, 3 seconds apart, and older days are the fuller ones. See
 [What is imported from ThePornDB](upkeep.md#what-is-imported-from-theporndb).
+
+### JAVStash
+
+Its API key is on its card on Ether's **Integrations** page. There is nothing to set yet.
+
+JAVStash asks that every request says who it is from, so the plugin sends it your JAVStash username, and asks it
+at most 50 times a minute.
 
 ### What to import
 

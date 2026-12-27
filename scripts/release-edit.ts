@@ -3,7 +3,7 @@
 // scripts/release.sh (the Owner's machine) and .github/workflows/release.yml write the same.
 //
 //   node scripts/release-edit.ts check <version>            may this version be released from this tree?
-//   node scripts/release-edit.ts apply <version> <date>     write manifest.json and CHANGELOG.md
+//   node scripts/release-edit.ts apply <version> <date>     write manifest.json, src/plugin-id.ts and CHANGELOG.md
 //   node scripts/release-edit.ts body <version>             the release's text, from the version's section
 //   node scripts/release-edit.ts body <version> --unreleased   the same from "Unreleased", before `apply`
 
@@ -64,6 +64,13 @@ export function setVersion(manifest: string, version: string): string {
   return next;
 }
 
+/** `src/plugin-id.ts` with the version the plugin names itself by, `manifest.json`'s: the bundle is built again after. */
+export function setPluginVersion(source: string, version: string): string {
+  const line = /^export const PLUGIN_VERSION = "[^"\n]*";$/m;
+  if (!line.test(source)) throw new Error("src/plugin-id.ts has no `export const PLUGIN_VERSION = \"…\";` line");
+  return source.replace(line, `export const PLUGIN_VERSION = "${version}";`);
+}
+
 /** A release's text on GitHub: what changed, then the oldest Ether it installs on. */
 export function releaseBody(notes: string, etherPin: string): string {
   return `${unwrap(notes.trim())}\n\nRequires Ether ${etherPin} or later.\n`;
@@ -119,6 +126,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       if (why) fail(why);
       writeFileSync(new URL("CHANGELOG.md", root), moveUnreleased(read("CHANGELOG.md"), version, extra));
       writeFileSync(new URL("manifest.json", root), setVersion(read("manifest.json"), version));
+      writeFileSync(new URL("src/plugin-id.ts", root), setPluginVersion(read("src/plugin-id.ts"), version));
     } else if (command === "body" && version && (extra === "" || extra === "--unreleased")) {
       const notes = section(read("CHANGELOG.md"), extra ? "Unreleased" : version);
       if (!notes) fail(`CHANGELOG.md has no lines under ${extra ? '"Unreleased"' : `a section for ${version}`}`);

@@ -47,6 +47,7 @@ import { readWorkFacts } from "../work/job.ts";
 import { readState } from "../catalogue/state.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { StashDBError } from "../stashdb/client.ts";
+import { checkJavStashKey } from "../javstash/key.ts";
 import { checkThePornDBKey, readThePornDBKey, THEPORNDB_KEY_PLACE } from "../theporndb/key.ts";
 import { KEY_PLACE } from "../catalogue/integration.ts";
 import { windowProgress } from "../theporndb/widening.ts";
@@ -111,6 +112,12 @@ export async function sourceTest(host: Host): Promise<SetupReply> {
   } else if (tpdb) {
     ok = false;
     said.push(tpdb.why);
+  }
+  const javstash = await checkJavStashKey(host);
+  if (javstash) {
+    said.push(javstash.text);
+    ok &&= javstash.answer === "accepted";
+    if (javstash.answer === "rejected") fields.javstashApiKey = "JAVStash rejected this key.";
   }
   const detail = ok ? `${said.join(" ")} Continue to the next step.` : said.join(" ");
   return Object.keys(fields).length ? { ok, detail, fields } : { ok, detail };

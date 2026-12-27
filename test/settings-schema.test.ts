@@ -80,6 +80,8 @@ const ADDED_SINCE_V1: Record<string, Record<string, unknown>> = {
   jav: { kind: "bool", default: false },
   movies: { kind: "bool", default: false },
   theporndbApiKey: { kind: "secret" },
+  javstashNotConnected: { kind: "readonly", default: "No API key" },
+  javstashApiKey: { kind: "secret" },
   stashdbNotConnected: { kind: "readonly", default: "No API key" },
   stashdbStartImport: { kind: "readonly", default: "Started in setup" },
   theporndbNotConnected: { kind: "readonly", default: "No API token" },
@@ -112,12 +114,13 @@ describe("the settings' keys", () => {
 describe("the settings an Owner sees", () => {
   // Each Catalogue source has its own tab; nothing folded under every tab (Ether draws an
   // `advanced` group at the foot of each one).
-  it("are six tabs in the order an Owner decides, none folded", () => {
+  it("are seven tabs in the order an Owner decides, none folded", () => {
     assert.deepEqual(
       schema.groups.map((g) => [g.id, g.title, g.advanced === true]),
       [
         ["stashdb", "StashDB", false],
         ["theporndb", "ThePornDB", false],
+        ["javstash", "JAVStash", false],
         ["import", "What to import", false],
         ["playing", "Playing Scenes", false],
         ["local", "Local files", false],

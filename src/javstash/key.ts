@@ -1,0 +1,40 @@
+// The JAVStash API key: a secret settings field that JAVStash's card on Ether's Integrations page holds (as
+// StashDB's card holds its key; `catalogue/integration.ts` explains the card), and its check, for the
+// card's Test connection, set-up's Check the keys and the Test button.
+
+import { JAVSTASH_KEY_PLACE } from "../catalogue/integration.ts";
+import type { Host } from "../host.ts";
+import { plainCaught } from "../plain-failure.ts";
+import { readSecret } from "../secret.ts";
+import { StashDBError, type StashDB } from "../stashdb/client.ts";
+import { createJavStash, OWNER_AHEAD_MS } from "./client.ts";
+
+/** The secret's name is the settings field's key (Ether derives it), and is declared. */
+export const JAVSTASH_KEY_SECRET = "javstashApiKey";
+/** The card's Test connection (`ContentIntegration.testRoute`: one segment after `setup/`). */
+export const JAVSTASH_TEST_ROUTE = "/ether/v1/setup/javstash";
+
+/** The saved key, or null when none is saved. Throws when Ether cannot tell. */
+const readJavStashKey = (host: Host): Promise<string | null> => readSecret(host, JAVSTASH_KEY_SECRET);
+
+/** A client with the saved key, paced with the rest of the pool through the install's storage. */
+const javStashFor = (host: Host, apiKey: string, aheadMs?: number): StashDB => createJavStash({ fetch: (request) => host.http.fetch(request), kv: host.kv, apiKey, ...(aheadMs === undefined ? {} : { aheadMs }) });
+
+/** JAVStash asked whether it accepts the saved key, in a sentence; null when none is saved. */
+export async function checkJavStashKey(host: Host): Promise<{ answer: "accepted" | "rejected" | "not checked"; text: string } | null> {
+  const key = await readJavStashKey(host);
+  if (!key) return null;
+  try {
+    await javStashFor(host, key, OWNER_AHEAD_MS).check();
+    return { answer: "accepted", text: "JAVStash accepted the key." };
+  } catch (caught) {
+    if (caught instanceof StashDBError && caught.failure === "key_rejected") return { answer: "rejected", text: `JAVStash rejected the API key; check it on ${JAVSTASH_KEY_PLACE}.` };
+    return { answer: "not checked", text: `${plainCaught(host, "JAVStash's Test connection", caught).words}, so its key was not checked. Try again in a few minutes.` };
+  }
+}
+
+/** JAVStash's card's Test connection. */
+export async function javStashCardTest(host: Host): Promise<{ ok: boolean; message: string }> {
+  const checked = await checkJavStashKey(host);
+  return checked ? { ok: checked.answer === "accepted", message: checked.text } : { ok: false, message: "No JAVStash API key is saved." };
+}

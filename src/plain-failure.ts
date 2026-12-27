@@ -16,7 +16,7 @@ import { ThePornDBError } from "./theporndb/client.ts";
 /** What happened, as a sentence without its full stop, and whether the source gave no answer at all. */
 interface PlainFailure {
   words: string;
-  /** StashDB or ThePornDB did not answer: nothing to fix, it is asked again. */
+  /** The source did not answer: nothing to fix, it is asked again. */
   noAnswer: boolean;
 }
 
@@ -32,10 +32,11 @@ export function plainFailure({ message, failure }: { message: string; failure?: 
   const text = reasonOf(message);
   // Its own words already (`readSettings`, `readSecret`).
   if (text.startsWith("Ether could not read")) return { words: text, noAnswer: false };
-  const source = failure === "ether" ? null : (/^(StashDB|ThePornDB)\b/.exec(text)?.[1] ?? null);
+  const source = failure === "ether" ? null : (/^(StashDB|ThePornDB|JAVStash)\b/.exec(text)?.[1] ?? null);
   if (!source) return { words: etherWords(text) ?? "Something went wrong in the plugin", noAnswer: false };
   // Its own words already, with where the key is saved (`THEPORNDB_KEY_REJECTED`).
   if (failure === "key_rejected" || /^\w+ rejected the API/.test(text)) return { words: text, noAnswer: false };
+  if (failure === "paced") return { words: `${source} is busy with the plugin's other requests`, noAnswer: true };
   if (/^\w+ answered HTTP 403$/.test(text)) return { words: `${source} refused the request`, noAnswer: false };
   if (failure === "unreachable" || /^\w+ (unreachable\b|answered HTTP (429|5\d\d)$)/.test(text)) return { words: `${source} did not answer`, noAnswer: true };
   return { words: `${source} sent an answer the plugin could not read`, noAnswer: false };

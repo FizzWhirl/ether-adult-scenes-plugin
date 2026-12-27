@@ -66,8 +66,8 @@ To check a download, run `sha256sum -c adult-scenes-<version>.etherpkg.sha256`, 
 
 ## Privacy
 
-The plugin asks stashdb.org only when you save a StashDB key, and theporndb.net only when you save a
-ThePornDB token. Your app loads StashDB's pictures, and some of ThePornDB's, straight from those sites. A VR
+The plugin asks stashdb.org only when you save a StashDB key, theporndb.net only when you save a
+ThePornDB token, and javstash.org only when you save a JAVStash key, with your JAVStash username in each request. Your app loads StashDB's pictures, and some of ThePornDB's, straight from those sites. A VR
 player also loads a Scene's trailer, where it has one, from the Studio's own server.
 
 It also asks three **Hint providers**, third-party Stremio addons that suggest torrents. They are on
@@ -85,6 +85,7 @@ Ether shows these when you install.
 |---|---|
 | Network: `stashdb.org` | StashDB: the Catalogue, images and lists. |
 | Network: `api.theporndb.net`, `cdn.theporndb.net`, `thumb.theporndb.net`, `theporndb.net` | ThePornDB, when you give it a token. |
+| Network: `javstash.org` | JAVStash, when you give it a key. |
 | Network: `tpb-adult-addon.click`, `ptube.ers.pw`, `asa.00696900.xyz` | The three Hint providers. |
 | Secrets: `stashdbApiKey`, `theporndbApiKey`, `vrPassword` | Your key and token, each sent only to its own source, and the password you may set for VR players, which is sent nowhere. Ether keeps them. |
 | Sources: search and check | Searching Ether's indexers, and checking Usenet and debrid. |

@@ -30,6 +30,8 @@ export const TEST_ROUTE = `/ether/v1/setup/${INTEGRATION_KEY}`;
 export const KEY_PLACE = "StashDB's card on Ether's Integrations page";
 /** Where the Owner saves and checks the ThePornDB token, as every sentence names it. */
 export const THEPORNDB_KEY_PLACE = "ThePornDB's card on Ether's Integrations page";
+/** Where the Owner saves and checks the JAVStash key, as every sentence names it. */
+export const JAVSTASH_KEY_PLACE = "JAVStash's card on Ether's Integrations page";
 
 /** Why the catalogue does not sync while the card is off. */
 export const OFF_TEXT = `StashDB is turned off on ${KEY_PLACE}: the Catalogue does not sync until it is turned on again.`;

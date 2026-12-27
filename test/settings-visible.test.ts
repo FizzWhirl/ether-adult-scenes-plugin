@@ -71,10 +71,11 @@ describe("settings shown only when they apply", () => {
   // Ether draws a tab whatever its fields do, so without this a source's tab is empty (#136).
   it("says a source is not connected while its key is not saved, and only then", () => {
     const said = (keys: string[]) => fields.filter((f) => f.key.endsWith("NotConnected") && drawn(f, servedValues({}, keys))).map((f) => f.key);
-    assert.deepEqual(said([]), ["stashdbNotConnected", "theporndbNotConnected"]);
-    assert.deepEqual(said([THEPORNDB]), ["stashdbNotConnected"]);
-    assert.deepEqual(said([STASHDB]), ["theporndbNotConnected"]);
-    assert.deepEqual(said([STASHDB, THEPORNDB]), []);
+    assert.deepEqual(said([]), ["stashdbNotConnected", "theporndbNotConnected", "javstashNotConnected"]);
+    assert.deepEqual(said([THEPORNDB]), ["stashdbNotConnected", "javstashNotConnected"]);
+    assert.deepEqual(said([STASHDB]), ["theporndbNotConnected", "javstashNotConnected"]);
+    assert.deepEqual(said([STASHDB, THEPORNDB]), ["javstashNotConnected"]);
+    assert.deepEqual(said([STASHDB, THEPORNDB, "javstashApiKey"]), []);
   });
 
   // The import waits for the Owner's press, which no setting can be (#145).

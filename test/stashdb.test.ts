@@ -172,9 +172,9 @@ describe("StashDB client", () => {
     assert.match(sent[0]!.request.body!, /StudioEdit \{ name parent \{ id \} \}/);
   });
 
-  it("reports the key's roles for the Test button", async () => {
+  it("reports the key's user and roles for the Test button", async () => {
     const { fetch } = fakeFetch(() => ok(JSON.stringify({ data: { version: { version: "v0.10.3" }, me: { name: "x", roles: ["READ"] } } })));
-    assert.deepEqual(await createStashDB({ fetch, apiKey: "k" }).check(), { version: "v0.10.3", roles: ["READ"] });
+    assert.deepEqual(await createStashDB({ fetch, apiKey: "k" }).check(), { version: "v0.10.3", roles: ["READ"], name: "x" });
   });
 
   const failures: [string, Partial<HostFetchResponse> | Error, string][] = [
