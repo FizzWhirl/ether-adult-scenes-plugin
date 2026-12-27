@@ -214,11 +214,47 @@ function counted(out: Uint32Array, ands: Uint32Array[], nots: Uint32Array[]): nu
   return count;
 }
 
+/** How many rows two bitmaps have in common. */
+export function commonBits(a: Uint32Array, b: Uint32Array): number {
+  const P = POP;
+  let count = 0;
+  for (let i = 0; i < a.length; i++) {
+    const w = a[i]! & b[i]!;
+    if (w) count += P[w & 2047]! + P[(w >>> 11) & 2047]! + P[w >>> 22]!;
+  }
+  return count;
+}
+
 /** How many of `rows` a set has. */
 export function overlap(rows: Rows, count: number, set: Rows, n: number): number {
   if (set === ALL) return count;
   if (rows === ALL) return countRows(set, n);
   return both([rows, set], [], n).count;
+}
+
+/** Of each byte of a bitmap, its eight rows as a byte each. */
+const EIGHT = (() => {
+  const each = new Uint8Array(2048);
+  for (let i = 0; i < 2048; i++) each[i] = ((i >>> 3) >>> (i & 7)) & 1;
+  return new Float64Array(each.buffer);
+})();
+
+/** A set that many others are counted against (`PartTerms.countWithin`). */
+export interface Tally {
+  count: number;
+  bits: Uint32Array;
+  /** 1 for each row that is in it: a list's rows are added up by it, at a quarter of the cost of looking at bits. */
+  each: Uint8Array;
+  /** The rows that are not in it, when they are fewer than the words of a bitmap: of a bitmap those are looked at instead. */
+  not: Uint16Array | null;
+}
+export function tallyOf(rows: Rows, count: number, n: number): Tally {
+  const bits = toBits(rows, n);
+  const each = new Float64Array(bits.length * 4);
+  const bytes = new Uint8Array(bits.buffer, bits.byteOffset, each.length);
+  const eight = EIGHT;
+  for (let i = 0; i < bytes.length; i++) each[i] = eight[bytes[i]!]!;
+  return { count, bits, each: new Uint8Array(each.buffer), not: n - count < bits.length ? listed(both([], [bits], n).rows, n - count, n) : null };
 }
 
 /** Every row of a set, in order. */

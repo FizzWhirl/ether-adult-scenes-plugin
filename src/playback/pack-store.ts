@@ -4,9 +4,8 @@
 // (`pack-leads.ts`), Favourites' Packs and the Release store's short Pack Releases (`store.ts`) read
 // it.
 
-import { asciiJson, asciiOf } from "../ascii-json.ts";
+import { asciiJson, blobText } from "../ascii-json.ts";
 import type { Host, ReleaseFile } from "../host.ts";
-import { toBytes } from "../sources/bytes.ts";
 import { blobRef } from "../stash/images.ts";
 import { isQuotaError } from "../storage.ts";
 import { PackIndex, spanOf, type PackSpan } from "./pack-index.ts";
@@ -74,7 +73,7 @@ export class PackStore {
     if (!span?.b || !cache) return null;
     let record: PackRecord;
     try {
-      record = JSON.parse(asciiOf(toBytes(await cache.open(span.b)))) as PackRecord;
+      record = JSON.parse(blobText(await cache.open(span.b))) as PackRecord;
       if (!Array.isArray(record.files) || !record.release) return null;
     } catch {
       return null;

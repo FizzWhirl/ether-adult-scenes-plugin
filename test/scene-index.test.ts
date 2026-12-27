@@ -225,19 +225,35 @@ describe("the Scene index", () => {
     assert.deepEqual(await view.counts(groups, { query, listed: ["FEMALE"] }), want);
   });
 
-  it("lists every value of a field its Scenes have, with how many", async () => {
-    const rows = library(35, 300);
-    const { index } = await filled(rows);
-    const view = await index.at();
-    const items = rows.map((r) => r.item([]));
-    for (const query of [{}, { facets: { tags: ["Blonde"] } }] as KindBrowseQuery[]) {
-      const listed = new Set(etherAnswers(items, query).ids);
-      for (const field of LISTED_FIELDS) {
-        const want = new Map<string, number>();
-        for (const item of items) if (listed.has(item.id)) for (const v of new Set([(item.fields![field] ?? []) as string | string[]].flat())) want.set(v, (want.get(v) ?? 0) + 1);
-        const { values, counts } = await view.values(field, { query });
-        assert.deepEqual(new Map(values.map((v, i) => [v, counts[i]!])), new Map([...want]), field);
-        assert.equal(values.length, want.size);
+  it("lists every value of a field its Scenes have, with how many, in as many steps as asked", async () => {
+    for (const [seed, size] of [[35, 300], [36, 1500]] as const) {
+      const rows = library(seed, size);
+      const { index } = await filled(rows);
+      const view = await index.at();
+      const items = rows.map((r) => r.item([]));
+      // All of them, most of them (a few left out), and a few.
+      const few = items.filter((_, i) => i % 211 === 0).map((i) => i.id);
+      for (const query of [{}, { exclude: few }, { facets: { tags: ["Blonde"] } }, { excludeFacets: { tags: ["POV", "Blonde"] } }] as (KindBrowseQuery & { exclude?: string[] })[]) {
+        const { exclude = [], ...own } = query;
+        if (exclude.length > 0) await index.remove(exclude);
+        const seen = exclude.length > 0 ? await index.at() : view;
+        const listed = new Set(etherAnswers(items, own).ids.filter((id) => !exclude.includes(id)));
+        for (const field of LISTED_FIELDS) {
+          const want = new Map<string, number>();
+          for (const item of items) if (listed.has(item.id)) for (const v of new Set([(item.fields![field] ?? []) as string | string[]].flat())) want.set(v, (want.get(v) ?? 0) + 1);
+          for (const until of [Infinity, 0]) {
+            const got: [string, number][] = [];
+            let steps = 0;
+            for (let from: number | null = 0; from !== null; steps++) {
+              const { values, counts, next } = await seen.values(field, { query: own }, from, until);
+              values.forEach((v, i) => got.push([v, counts[i]!]));
+              from = next;
+            }
+            assert.deepEqual(new Map(got), want, `${field} of ${JSON.stringify(own)}`);
+            assert.equal(got.length, want.size, "each once");
+            assert.equal(steps > 1, until === 0);
+          }
+        }
       }
     }
   });

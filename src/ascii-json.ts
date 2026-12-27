@@ -1,9 +1,11 @@
-/** JSON in ASCII alone (`\uXXXX` escapes), so Ether's `cache.open` answers it as text and no UTF-8 decoder is needed. */
-export const asciiJson = (value: unknown) => JSON.stringify(value).replace(/[\u007f-￿]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+import { textOf } from "./index/bytes.ts";
+import { toBytes } from "./sources/bytes.ts";
 
-/** Such a blob's bytes as text. */
-export function asciiOf(bytes: Uint8Array): string {
-  let out = "";
-  for (let i = 0; i < bytes.length; i += 8192) out += String.fromCharCode(...bytes.subarray(i, i + 8192));
-  return out;
+/** JSON in ASCII alone (`\uXXXX` escapes), so a byte is a letter, and a blob of it can be read by ranges. */
+export const asciiJson = (value: unknown) => JSON.stringify(value).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+
+/** What `cache.open` or `cache.read` gave of a blob of text. Ether opens one as its text (`cache.open`, `internal/plugins/hosted.go`, v0.4.2-beta.10); a range of one, and a test's, is bytes. */
+export function blobText(given: unknown): string {
+  const { body } = given as { body?: unknown };
+  return typeof body === "string" && body !== "" ? body : textOf(toBytes(given));
 }

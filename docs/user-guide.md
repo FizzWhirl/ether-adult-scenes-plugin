@@ -376,7 +376,7 @@ the page of one that Ether has Scenes of still opens, and lists those Scenes; it
   to import keeps, and those you played, rated or have a file of. A Studio's has its sub-studios'. Scenes a Rule hides
   are still counted.
 - **Sorting by number of Scenes** takes any number of rows, with a search or filter too. The order is made
-  again each hour while someone uses it, so a row can stand a place or two from where its number puts it. A filter
+  again once a day while someone uses it, so a row can stand a place or two from where its number puts it. A filter
   of Performers by Studio works for up to 2,000 of them.
 - **With ThePornDB alone,** a filter by number of Scenes lists the most Scenes first, whatever the sort. A Studio
   ThePornDB does not name in time is missing until you open the list again.

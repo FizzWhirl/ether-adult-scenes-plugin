@@ -6,7 +6,7 @@ import { RowWindow } from "./part-lists.ts";
 import type { Part } from "./part.ts";
 import { type Term, HIGH } from "./terms.ts";
 import { lowerBound } from "./in-order.ts";
-import { type Rows, ALL, both, wordsFor, NONE } from "./rows.ts";
+import { type Rows, type Tally, ALL, commonBits, wordsFor, NONE } from "./rows.ts";
 import { NEAR } from "./bytes.ts";
 
 /** A term's record in a part. */
@@ -116,42 +116,59 @@ export class PartTerms {
     if (found.code === EVERY) return this.part.n;
     return found.code < LONG ? found.code : this.part.ints(this.at.rows + found.at * 2 - 4, 1)[0]!;
   }
-  /** Of the terms from `lo` to `hi`, how many of some rows have each (`has`: their bits, null for every row): `found` for each that has any. */
-  countWithin(lo: number, hi: number, has: Uint32Array | null, count: number, found: (term: Term, count: number) => void): void {
-    const { count: all, list, rows } = this.at;
+  /**
+   * Adds to `found`, for each term from `lo` to `hi`, how many of some rows have it (null: of all). One pass over the lists of
+   * all of them, a few turns a term and a part of one a row: it goes through most of an index.
+   */
+  countWithin(lo: number, hi: number, rows: Tally | null, found: Map<Term, number>): void {
+    const { count: all, list, rows: start } = this.at;
     if (all === 0) return;
     const firsts = this.firsts();
     const from = Math.max(0, lowerBound(firsts, Math.floor(lo / HIGH)) - 1) * TERM_STEP;
     const to = Math.min(all, lowerBound(firsts, Math.floor((hi - 1) / HIGH) + 1) * TERM_STEP);
     const recs = this.part.ints(list + from * TERM_WORDS * 4, (to - from) * TERM_WORDS);
-    // The rows of terms in order are in order too, so one read has those of many.
-    const lists = new RowWindow(this.part, rows);
-    const one = (r: number): number => (has ? (has[r >>> 5]! >>> (r & 31)) & 1 : 1);
+    const { n } = this.part;
+    const lists = new RowWindow(this.part, start);
+    const each = rows?.each ?? null;
     for (let i = 0; i < recs.length; i += TERM_WORDS) {
       const second = recs[i + 1]!;
       const term = recs[i]! * HIGH + Math.floor(second / COUNT_BITS);
-      if (term < lo || term >= hi) continue;
+      if (term < lo) continue;
+      if (term >= hi) break;
       const code = second % COUNT_BITS;
       const at = recs[i + 2]!;
-      let n = 0;
-      if (code === EVERY) n = count;
-      else if (code === 1) n = one(at);
-      else if (code === 2) n = one(at & 65_535) + one(at >>> 16);
+      let own = code;
+      if (code === EVERY) own = rows ? rows.count : n;
+      else if (!each) own = code < LONG ? code : lists.long(at);
+      else if (code === 1) own = each[at]!;
+      else if (code === 2) own = each[at & 65_535]! + each[at >>> 16]!;
+      else if (code === BITMAP) own = overlapOf(rows!, lists.long(at), lists.bits(at, wordsFor(n)));
       else {
-        const many = code < LONG ? code : lists.long(at);
-        if (!has) n = many;
-        else if (code === BITMAP) n = both([has, lists.bits(at, wordsFor(this.part.n))], [], this.part.n).count;
-        else {
-          const own = lists.get(at, many);
-          for (let k = 0; k < many; k++) {
-            const r = own[k]!;
-            n += (has[r >>> 5]! >>> (r & 31)) & 1;
-          }
+        const many = code === LONG ? lists.long(at) : code;
+        const window = lists.around(at, many);
+        const { data } = window;
+        let k = at - window.from;
+        const end = k + many;
+        own = 0;
+        for (const last = end - 7; k < last; k += 8) {
+          own += each[data[k]!]! + each[data[k + 1]!]! + each[data[k + 2]!]! + each[data[k + 3]!]! + each[data[k + 4]!]! + each[data[k + 5]!]! + each[data[k + 6]!]! + each[data[k + 7]!]!;
         }
+        for (; k < end; k++) own += each[data[k]!]!;
       }
-      if (n > 0) found(term, n);
+      if (own > 0) found.set(term, (found.get(term) ?? 0) + own);
     }
   }
+}
+
+/** How many of some rows a bitmap of `many` has. */
+function overlapOf({ bits, not }: Tally, many: number, own: Uint32Array): number {
+  if (!not) return commonBits(bits, own);
+  let without = 0;
+  for (let i = 0; i < not.length; i++) {
+    const r = not[i]!;
+    without += (own[r >>> 5]! >>> (r & 31)) & 1;
+  }
+  return many - without;
 }
 
 /** Terms looked for that a part remembers. */

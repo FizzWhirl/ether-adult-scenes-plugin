@@ -89,12 +89,15 @@ function viewOf(host: Host, first: IndexState): IndexView {
     get mark() {
       return String(state.rev);
     },
+    get size() {
+      return state.size;
+    },
     page: (asked) => ask(() => {
       const matches = matchesOf(host, state, asked);
       return { ids: pageOf(state, matches, asked), count: matches.count };
     }),
     counts: (groups, asked) => ask(() => countsOf(state, matchesOf(host, state, asked), groups, asked.listed)),
-    values: (field, asked, from = 0) => ask(() => valuesOf(state, matchesOf(host, state, asked), field, from)),
+    values: (field, asked, from = 0, until = Infinity) => ask(() => valuesOf(state, matchesOf(host, state, asked), field, from, until)),
     known: (ids) => ask(() => {
       const asked = [...new Set(ids)];
       const rows = new Map<number, [id: string, row: number][]>();

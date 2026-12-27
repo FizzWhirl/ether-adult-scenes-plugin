@@ -4,25 +4,43 @@ import { Texts } from "./letters.ts";
 import { isDense, wordsFor } from "./rows.ts";
 import type { Part } from "./part.ts";
 
+/** Rows read together, those asked for among them. */
+const WINDOW = 65_536;
+
 /** The rows of terms or words read a window at a time, asked in order. Places are counted in rows. */
 export class RowWindow {
-  private data: Uint16Array = new Uint16Array(0);
-  private from = 0;
+  data: Uint16Array = new Uint16Array(0);
+  /** The place `data` starts at. */
+  from = 0;
   private readonly part: Part;
   private readonly start: number;
   constructor(part: Part, start: number) {
     this.part = part;
     this.start = start;
   }
+  private read(from: number, count: number): void {
+    this.data = this.part.shorts(this.start + from * 2, Math.min(Math.floor((this.part.head.size - this.start) / 2) - from, count));
+    this.from = from;
+  }
+  private has(at: number, count: number): boolean {
+    return at >= this.from && at + count <= this.from + this.data.length;
+  }
   get(at: number, count: number): Uint16Array {
     // A list shared with an earlier term is behind: it is read by itself, as the next will be ahead again.
     if (at < this.from) return this.part.shorts(this.start + at * 2, count);
-    if (at + count > this.from + this.data.length) {
-      const most = Math.floor((this.part.head.size - this.start) / 2) - at;
-      this.data = this.part.shorts(this.start + at * 2, Math.min(most, Math.max(count, 65_536)));
-      this.from = at;
-    }
+    if (!this.has(at, count)) this.read(at, Math.max(count, WINDOW));
     return this.data.subarray(at - this.from, at - this.from + count);
+  }
+  private shared?: RowWindow;
+  /** The window a list is in. One behind is had from a window of its own, with what lies about it: a network's lists are nearly all its Studios'. */
+  around(at: number, count: number): RowWindow {
+    if (at < this.from) {
+      const shared = (this.shared ??= new RowWindow(this.part, this.start));
+      if (!shared.has(at, count)) shared.read(Math.max(0, at - WINDOW), count + 2 * WINDOW);
+      return shared;
+    }
+    if (!this.has(at, count)) this.read(at, Math.max(count, WINDOW));
+    return this;
   }
   bits(at: number, words: number): Uint32Array {
     return new Uint32Array(this.get(at, words * 2).slice().buffer as ArrayBuffer);

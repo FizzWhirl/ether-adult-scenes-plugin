@@ -42,11 +42,9 @@ export function idKey(id: string): number {
 }
 
 const HEX = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
-/** An id from its first four bytes as a number and the other twelve. */
+/** An id from its first four bytes as a number and the other twelve. Each byte by itself, as a loop takes twice as long: a field's values are ids by the hundred thousand. */
 export function idOfBytes(shape: Shape, high: number, low: Uint8Array, at: number): string {
-  const first = (high >>> 0).toString(16).padStart(8, "0");
-  let s = "";
-  for (let i = 0; i < 12; i++) s += HEX[low[at + i]!];
-  if (shape === 1) return `local-${first}${s}`;
-  return `${STARTS[shape as 0]}${first}-${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8, 12)}-${s.slice(12)}`;
+  const H = HEX;
+  const dash = shape === 1 ? "" : "-";
+  return `${STARTS[shape as 0]}${H[high >>> 24]}${H[(high >>> 16) & 255]}${H[(high >>> 8) & 255]}${H[high & 255]}${dash}${H[low[at]!]}${H[low[at + 1]!]}${dash}${H[low[at + 2]!]}${H[low[at + 3]!]}${dash}${H[low[at + 4]!]}${H[low[at + 5]!]}${dash}${H[low[at + 6]!]}${H[low[at + 7]!]}${H[low[at + 8]!]}${H[low[at + 9]!]}${H[low[at + 10]!]}${H[low[at + 11]!]}`;
 }
