@@ -62,6 +62,9 @@ field's values, and one step of its own upkeep.
   before, so a deletion under the walk makes it miss none. With no StashDB key, what is held is enough.
   As built (#238): the walk asks only for what a row is made of (`rowsByDate`), 3,000 Scenes a page, and by their ids for the
   fingerprints of those without a length. The row is the one the whole Scene gives, so the sync does not write it again.
+  As built (#274, `stashdb/sync.ts`, the sync's walks too): a page that does not arrive within Ether's 30 s is asked again a second later at half the size, down to 100, and
+  only then is StashDB taken for one that does not answer. A page within 12 s doubles the next, up to the size before. Status says that
+  StashDB's answers arrive slowly. What was slow is the way from StashDB (below, "Measured"), so a smaller page is no quicker by the Scene; it is one that arrives.
 - **ThePornDB:** the list of sites is read (100 a page). A site is a creator's when the rules in `theporndb/keep.ts`
   and `single-creator.ts` say so; with every site known, a platform is a parent most of whose many sites carry
   `<its name>: `, not one with two such (Dorcel's series are not creators' pages). Sites under one studio network are
@@ -448,6 +451,20 @@ Nothing in the plugin can ask otherwise, so the work itself was cut.
   (0.8 to 1.0); the index's rows 0.4 s (0.3 to 0.6); the question to the index 0.3 s (0.2 to 1.1); the rest 0.3 s. The Studios' logos were 0.3 to 0.8 s more, once 2 s,
   and are nothing now. So such a page is not within 3 s: StashDB alone takes that long for 40 Scenes from all over its years. Only marking the rows whose Scene had not changed saved
   0.05 s and is not done.
+
+**StashDB's pages over a slow connection** (#274; 2026-12-27; one packet in ten lost on the way to StashDB, and 300 ms there and back; one request
+at a time, asked through Ether with 60 s to answer):
+
+| Page | Time | Size, unpacked |
+|---|---|---|
+| 3,000 ids alone | 3.7 s | 0.1 MB |
+| 750 rows; 1,500; 3,000 | 15 and 18 s; 27 s; 59 s, and once over 60 s | 1.0; 2.0; 3.9 MB |
+| 375 whole Scenes; 750; 1,500 | 55 and 56 s; over 60 s; over 60 s | 2.1 MB; |
+| 3,000 rows and 1,500 whole Scenes at once | both over 60 s | |
+
+- **StashDB was not slow:** the bytes came at about 14 KB/s, packed, from soon after the request to its end. Half a page takes half the time, so the Scenes a minute stay as
+  they were: some 3,000 rows, or 400 whole Scenes.
+- **Two pages at once share that,** and make each other late. Background work asks for one at a time; only a Run now pressed meanwhile adds another.
 
 **Several instances at once** (#243):
 

@@ -128,8 +128,10 @@ interface AttentionReason {
 function syncFailed(source: "StashDB" | "ThePornDB", error: { message: string; failure?: string }, at: number, now: number | undefined): string {
   const { words, noAnswer } = plainFailure(error);
   const ago = now !== undefined && Number.isFinite(at) ? relative(at, now) : null;
-  if (noAnswer) return `${words} ${ago ?? "at its last sync"}. Nothing to do: the sync is tried again within the hour, and your Scenes still browse and play.`;
-  return `The last ${source} sync failed${ago ? ` ${ago}` : ""}: ${words}. It is tried again within the hour; Diagnostics has the whole error.`;
+  // A failed task's pause (`FAILED_PAUSE_MS`, `work/job.ts`); ThePornDB's sync may wait for its hour.
+  const again = source === "StashDB" ? "within 15 minutes" : "within the hour";
+  if (noAnswer) return `${words} ${ago ?? "at its last sync"}. Nothing to do: the sync is tried again ${again}, and your Scenes still browse and play.`;
+  return `The last ${source} sync failed${ago ? ` ${ago}` : ""}: ${words}. It is tried again ${again}; Diagnostics has the whole error.`;
 }
 
 /** The reasons these facts give, in the order the Owner should read them: faults before warnings, since Test says the first alone. */

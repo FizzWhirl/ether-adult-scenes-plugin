@@ -33,7 +33,7 @@ import { heldInEther, readHeldCounts, type HeldCounts } from "../catalogue/held-
 import { removalRows } from "../rolling-window/status.ts";
 import type { Host } from "../host.ts";
 import { SYNC_DUE_MS } from "../catalogue/job.ts";
-import { indexProgress, waitsForOwner, type IndexProgress } from "../catalogue/index-filling.ts";
+import { indexProgress, SLOW, waitsForOwner, type IndexProgress } from "../catalogue/index-filling.ts";
 import { stashDbWalking } from "../catalogue/index-keeping.ts";
 import { readState, type CatalogueState } from "../catalogue/state.ts";
 import { isSaved } from "../secret.ts";
@@ -166,7 +166,7 @@ function syncRows(state: CatalogueState, keySaved: boolean, on: boolean, wanted:
   else if (wanted || (Number.isFinite(finishedAt) && finishedAt + SYNC_DUE_MS <= now)) next = "Due now; it syncs every hour";
   else if (Number.isFinite(finishedAt)) next = `Due ${when(finishedAt + SYNC_DUE_MS, now)}; it syncs every hour`;
   else next = "Within the hour; it syncs every hour";
-  if (state.run !== null && keySaved && !refused && on) next += ". The run in progress continues first";
+  if (state.run !== null && keySaved && !refused && on) next += `. The run in progress continues first${state.run.cursor?.fullSize !== undefined ? `. ${SLOW}` : ""}`;
   return [last, row("next", named ? "Next StashDB sync" : "Next sync", next, keySaved && !refused && on && !unasked ? "default" : "warning")];
 }
 

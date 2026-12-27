@@ -1,6 +1,8 @@
 // An in-memory StashDB with offset paging, newest first, like the real one: optional
 // server-side page cap, an Ether over-size refusal, and filters. Shared by the tests.
 
+import { mock } from "node:test";
+
 import type { NameKind } from "../catalogue/kind.ts";
 import {
   createStashDB, StashDBError, type DirectoryQuery, type EditPage, type FingerprintQuery, type EditStream, type RowScene, type SceneFilter, type SceneDays, type StashDB, type StashPerformer,
@@ -9,6 +11,9 @@ import {
 import type { HostFetchRequest, HostFetchResponse, HttpService } from "../host.ts";
 import { isoMs } from "../stashdb/sync.ts";
 import type { Phrase, PhraseAnswer } from "../stash/understand.ts";
+
+/** How long Ether waits for an answer (`defaultHostHTTPFetchTimeout`, `internal/plugins/host.go`, v0.4.2-beta.10). */
+const LATE_MS = 30_000;
 
 const rowOfScene = (s: StashScene): RowScene => ({
   id: s.id, title: s.title, code: s.code, release_date: s.release_date, production_date: s.production_date, duration: s.duration, created: s.created,
@@ -32,6 +37,8 @@ export class FakeStashDB implements StashDB {
   cap: number | undefined;
   /** Ether refuses a page bigger than this, as it refuses a body over 10 MiB. */
   tooLargeOver: number | undefined;
+  /** Milliseconds a Scene of a page takes to arrive: the mocked clock moves on by it, and Ether waits `LATE_MS` for a page. */
+  msAScene: number | undefined;
   /** Called after each page is served, to change the data between pages. */
   afterPage: ((page: number) => void) | undefined;
   /** Every (page, per_page) asked for. */
@@ -54,7 +61,13 @@ export class FakeStashDB implements StashDB {
     if (this.tooLargeOver !== undefined && size > this.tooLargeOver) {
       throw new StashDBError("too_large", "plugins: response larger than 10485760 bytes");
     }
-    return all.slice((page - 1) * size, page * size);
+    const served = all.slice((page - 1) * size, page * size);
+    if (this.msAScene !== undefined) {
+      const ms = served.length * this.msAScene;
+      mock.timers.setTime(Date.now() + Math.min(ms, LATE_MS));
+      if (ms >= LATE_MS) throw new StashDBError("unreachable", "StashDB unreachable: host call timed out", undefined, 0, true);
+    }
+    return served;
   }
   async check() {
     return { version: "fake", roles: ["READ"] };
