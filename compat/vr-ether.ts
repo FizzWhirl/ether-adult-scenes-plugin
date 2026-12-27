@@ -259,7 +259,7 @@ async function run(): Promise<void> {
   check(`the library opens, by HEAD, GET and POST, with ${tiles.length} tiles, 350 at most, in ${lists.length} lists`, tiles.length > 0 && tiles.length <= 350 && lists.length <= 25);
   check("each time within 5 s", took < 15_000, `${took} ms for all three`);
   check("it has the Viewer's own lists", ["Continue watching", ...Array.from({ length: Math.min(FILTERS, 15) }, (_, i) => `Filter ${i + 1}`)].every((name) => lists.includes(name)), lists.join(", "));
-  const [plain, topBottom, lens, harbour] = ["Vale House 0", "Vale House 1 [360 TB]", "Vale House 2 [MKX200]", "Harbour 360 TB [360 TB]"].map((title) => tiles.filter((t) => t.title === title).map((t) => t.list));
+  const [plain, topBottom, lens, harbour] = ["Vale House 0", "Vale House 1 [360 TB]", "Vale House 2 [MKX200]", "Harbour 360 TB"].map((title) => tiles.filter((t) => t.title === title).map((t) => t.list));
   check("its titles have their marks", [plain, topBottom, lens].every((all) => all!.length > 0) && tiles.some((t) => t.title.endsWith(NOT_YET)));
   check("a Local Scene that its name alone says is a VR Scene is in more lists than one", harbour!.includes(READY) && harbour!.length > 1, harbour!.join(", "));
   const versions = (await read(linkOf(0)))!.encodings.map((e) => e.name);

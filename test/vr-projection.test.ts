@@ -102,13 +102,13 @@ const headers = { "X-Ether-Viewer": "7", "X-Ether-Origin": HOME };
 let n = 0;
 const release = (title: string, more: Partial<Candidate> = {}): Candidate => ({ title, infoHash: (++n).toString(16).padStart(40, "0"), cached: true, ...more });
 
-async function ether(releases: Candidate[], { tags = ["Virtual Reality"], file }: { tags?: string[]; file?: string } = {}) {
+async function ether(releases: Candidate[], { tags = ["Virtual Reality"], file, fileTitle = "Mine" }: { tags?: string[]; file?: string; fileTitle?: string } = {}) {
   const host = new MemoryHost();
   const probe = { durationSec: 1800, width: 5760, height: 2880 };
   const record = { root: "/media", path: file ?? "", size: 9e9, mtime: 1, md5: LOCAL.slice(6), state: "unmatched", sceneId: LOCAL, seenAt: Date.now(), probe } as LocalFileRecord;
   const items: KindItemInput[] = [
     sceneToItem({ ...FakeStashDB.scene(1, T0), id: ID, title: "Lake", tags: tags.map((name) => ({ id: name, name })) } as unknown as StashScene, true),
-    ...(file ? [withLocalFile(localSceneItem(record, { title: "Mine", performers: [], guessed: [] }))] : []),
+    ...(file ? [withLocalFile(localSceneItem(record, { title: fileTitle, performers: [], guessed: [] }))] : []),
   ];
   await indexItems(host, items);
   (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: etherBrowse(items).browse };
@@ -172,6 +172,19 @@ describe("a Local Scene with no VR Tag", () => {
     assert.deepEqual((await titles(host)).sort(), ["Lake", "Mine [360 TB]"]);
     const reply = (await resolve(host, { item: items[1]! })) as { allowStereo?: boolean; sources: unknown[] };
     assert.deepEqual([reply.allowStereo, reply.sources.length], [true, 1]);
+  });
+
+  it("has its mark once where its title, made of the file's name, has it already", async () => {
+    for (const [file, fileTitle, wanted] of [
+      ["Boat_360_TB.mp4", "Boat 360 TB", "Boat 360 TB"],
+      ["Boat_MKX200.mp4", "Boat MKX200", "Boat MKX200"],
+      ["Boat_360_TB.mp4", "Boat 360", "Boat 360 [360 TB]"],
+      ["Boat_360_TB.mp4", "Boat 360 SBS", "Boat 360 SBS [360 TB]"],
+    ] as const) {
+      const { host } = await ether([], { file: `trips/${file}`, fileTitle });
+      assert.equal((await scene(host, LOCAL)).title, wanted);
+      assert.ok((await titles(host)).includes(wanted), wanted);
+    }
   });
 
   it("is none without one", async () => {

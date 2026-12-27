@@ -35748,7 +35748,8 @@ ${phrase}`);
     if (item.fields?.availability !== "yes") return stored3?.nothingFound ? " (nothing found)" : " (not Available yet)";
     const projection = projectionFor(item, stored3);
     const mark = projection ? markOf(projection) : "";
-    return mark && ` [${mark}]`;
+    const said = projectionOf({ names: [item.title] }, true);
+    return mark && !(said && markOf(said) === mark) ? ` [${mark}]` : "";
   }
   function vrTile(item, stored3, links) {
     const title = item.title.trim();
