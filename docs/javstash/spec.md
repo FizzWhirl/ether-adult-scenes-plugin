@@ -33,6 +33,12 @@ From JAVStash's Discord, 2026-12-28. Breaking one loses access at once, so the c
 
 Filling the index takes about 900 requests of 500 Scenes, some 40 minutes, once an install; then only what changed.
 
+**A key JAVStash rejected is not sent again for a day,** as asking on and on with one could cost the Owner their access (`src/javstash/rejected-key.ts`). The client itself
+refuses every request, pictures too, whoever asks and on whichever instance. Till then JAVStash counts as not asked, as with its card off: lists have the Scenes Ether holds. Only the Owner's test (the card's,
+set-up's, the plugin's) is sent all the same; one that is accepted ends it, and another key is asked with at once. What counts is a 401 to a query, "not authorized" in its answer, or no user of the key. A
+picture's 401 does not: it is asked for without the key. The Status page (its index line and Needs attention) and health say so. Three days with the walk under way, 40 covers looked at each minute, new Releases, files and
+lookups: 3 requests, where each finding out for itself made 503.
+
 Its pictures are on its own host, so they keep the same rules: the few that are asked for are fetched by the plugin, named and counted, and kept ("Pictures", below).
 
 ## How it works
@@ -50,7 +56,7 @@ request and names the plugin. A 429 or `Retry-After` rests every instance, as Th
 As built (#301):
 
 - **The prefix is put on and taken off around the whole client** (`withJavStashIds`), so `rowsByDate`, `edits` and every other method speak the plugin's ids.
-- **JAVStash answers for its ids** (`CatalogueSources.forId`), but is not in `CatalogueSources.list`, which the feed, the folder scan and Packs ask by name, until files are Matched by product code.
+- **JAVStash answers for its ids** (`CatalogueSources.forId`), and since #305 is in `CatalogueSources.list`, which the feed and the folder scan ask.
 - **A looked-up Scene is a `held` row of the Scene index** until the index walks JAVStash. The index's packed ids have a shape of their own for `javs-`, and an index written before is read as it is.
 - **Its Performers' and Studios' own pictures show nowhere,** Ether's Performers tab included: they would be requests more, at the same pace.
 - **Its Scenes have no days to import yet:** an untouched one leaves by the Rolling window from when it was looked up.
@@ -124,6 +130,30 @@ As built (#302): the walk is StashDB's (`catalogue/index-walk.ts` has what both 
   in all. The same with Latin titles is 159 B. Real titles share more of their pairs, so they should take less.
 - **With StashDB's 200 MB and ThePornDB's 530 MB** that is about 900 MB of the 939 (896 MiB) the index may use of Ether's quota as installed (#313). Past it each walk stops, and Status says where the Owner
   raises the quota: a plugin cannot raise its own.
+
+### By product code (`matching/jav-name.ts`, `javstash/by-code.ts`)
+
+As built (#305). A JAV title is one of JAVStash's or of ThePornDB's JAV list (`SceneFacts.jav`). StashDB's Tag does not make one: Studios
+that number Scenes their own way have it too. Of 5,000 of JAVStash's codes 4,999 are read (4,669 before); the last is `4017-238`.
+
+- **A Play searches for the code,** and for a second spelling where that is other words to an indexer: without a shop's three digits
+  (`259LUXU-1234`), without zeros beyond three digits, `FC2PPV-` for `FC2-PPV-`. A date and number go without the site's ending. Over the 5,000 titles that is 1.01 searches
+  each where it was 3.94, and 0.05 for Packs where it was 4.32; no title takes more than it did. A Pack is searched for only by a Performer's name in Latin letters.
+- **A name is the title's when it has the code** and no other: any case, padding or joining, with a subtitle ending (`-C`, `ch`). Not a neighbour's, a part's (`-A`, `-2`, `CD1`),
+  a range's, nor one with a second code. `LUXU-1234` is `259LUXU-1234`'s; `259LUXU-1234` is not that of a title written `LUXU-1234`.
+- **A date and number** need the site beside them, by the code's own ending or a word it begins (`10musume` for `10mu`), or the Studio's Japanese name. With another site named, or none, it is no Match.
+- **Without a code in the name,** a title in Japanese letters is never Matched; one in Latin letters (ThePornDB's) is judged by rule (f).
+- **A new Release or a Local file with a code** is looked up in the Scene index, then by `queryScenes(code:)`: up to 20 codes and ids in a request, those of the
+  names behind it among them, one a turn of the pace. A code JAVStash lacks is asked for again after a day. The rules above, and for a file the length, decide on what is found. A file is
+  asked of StashDB by fingerprint and name first, a Release of ThePornDB's JAV list last.
+- **The index is asked for whole words** (`ALSO_NAMED`), so `SIRO-1230` is no answer for `SIRO-123`. Where it has only titles that mention the code, JAVStash is asked for the code itself.
+- **After a failure** (`javstash/at-rest.ts`) the feed and the scan go by one note of it. With a rejected key (above) all goes on as without a
+  key. Out of reach or refused as too many: 20 minutes, from the fourth failure on an hour, or as long as JAVStash says. Releases with a code then wait in a list of their own, a day at most, and one is tried
+  first; files whose name is surely a code, or whose code the index has, wait for a later scan, a day at most. Three days of failure, ten code names a half hour: 3 requests with a rejected key, 74
+  without a connection, 145 when all is well.
+- **Not found:** a new Release or file named `LUXU-1234`, as the index and JAVStash have only `259LUXU-1234` (a Play Matches it); a date and number the index lacks, as JAVStash is
+  asked for whole codes; a code without a dash that is not at the name's start.
+- **Not confirmed on JAVStash:** that `EQUALS` on `code` answers whatever the case, and what 20 in one request cost it.
 
 ### Trending (`catalogue/trending.ts`)
 

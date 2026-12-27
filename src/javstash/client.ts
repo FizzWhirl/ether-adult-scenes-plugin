@@ -7,11 +7,12 @@
 // - **No `searchScenes` or `searchPerformers`,** nor the older `searchScene` and `searchPerformer`: refused before anything is sent.
 // - **At most 60 requests a minute:** each is counted, and one too many is refused (`minute.ts`). What somebody waits on goes at
 //   once; Background work's go one each `JAVSTASH_GAP_MS` (`pace.ts`). A 429, a 403 or a `Retry-After` rests the whole pool.
+// - **A key it rejected is not sent again** for a day (`rejected-key.ts`): every request is refused here as `key_rejected`, its pictures
+//   too. Only `check` asks all the same, for the Owner who tests the key. A picture's own refusal says nothing of the key, which it is not sent.
 // - **Its pictures are on the same host,** so one is a request as any other (`pictures`).
 //
 // A request whose turn has not come throws a `StashDBError` ("paced") saying how long to wait.
 
-import { fnv1a } from "../fnv.ts";
 import type { HostFetchRequest, HostFetchResponse, HttpService, KvService } from "../host.ts";
 import { fetchAll } from "../http-many.ts";
 import { paceClient, untilNextTurn, type PaceOf } from "../pace.ts";
@@ -21,6 +22,7 @@ import { createStashDB, StashDBError, type StashDB } from "../stashdb/client.ts"
 import { readJSON } from "../storage.ts";
 import { base64Decode } from "../sources/bytes.ts";
 import { countRequest, MOST_A_MINUTE, MOST_IN_BACKGROUND } from "./minute.ts";
+import { isRejected, keyMark, noteAccepted, noteRejected } from "./rejected-key.ts";
 
 export const JAVSTASH_URL = "https://javstash.org/graphql";
 /** Where its pictures are, each by its id (`coverIdOf`, `cover.ts`). */
@@ -103,7 +105,7 @@ const asRefusal = (caught: unknown): StashDBError => {
 
 export function createJavStash({ http, kv, apiKey, waitedOn, rowsAlone, now = Date.now }: JavStashOptions): JavStash {
   const pace = paceClient(PACE, { kv, now });
-  const keyMark = fnv1a(apiKey).toString(36);
+  const mark = keyMark(apiKey);
   let user: string | null = null;
 
   /** Lets one request go, or throws how long until it may. */
@@ -133,34 +135,38 @@ export function createJavStash({ http, kv, apiKey, waitedOn, rowsAlone, now = Da
   async function knownUser(): Promise<void> {
     if (user !== null) return;
     const kept = await readJSON<KeptUser>(kv, JAVSTASH_USER_KEY, (v) => v.v === 1 && typeof v.name === "string").catch(() => null);
-    if (kept?.key === keyMark) user = kept.name;
+    if (kept?.key === mark) user = kept.name;
   }
 
-  const asked = { name: "JAVStash", url: JAVSTASH_URL, apiKey };
+  // Storage that fails must not hide that the key is rejected.
+  const asked = { name: "JAVStash", url: JAVSTASH_URL, apiKey, keyRejected: () => noteRejected(kv, apiKey, now()).catch(() => undefined) };
   /** Asks who the key's user is, which any other request has to say. */
   const first = createStashDB({ ...asked, fetch: send });
   async function check(): Promise<Awaited<ReturnType<StashDB["check"]>>> {
     await knownUser();
     const answer = await first.check();
+    await noteAccepted(kv);
     if (answer.name && answer.name !== user) {
       user = answer.name;
-      await kv.put(JAVSTASH_USER_KEY, JSON.stringify({ v: 1, key: keyMark, name: user } satisfies KeptUser));
+      await kv.put(JAVSTASH_USER_KEY, JSON.stringify({ v: 1, key: mark, name: user } satisfies KeptUser));
     }
     return answer;
   }
-  async function canName(): Promise<void> {
+  /** Before anything but `check`: the key may be used, and whose it is is known. */
+  async function ready(): Promise<void> {
+    if (await isRejected(kv, apiKey, now())) throw new StashDBError("key_rejected", "JAVStash rejected the API key", 401);
     await knownUser();
     if (user === null) await check();
   }
   async function sendNamed(request: HostFetchRequest): Promise<HostFetchResponse> {
-    await canName();
+    await ready();
     return send(request);
   }
   async function pictures(ids: string[]): Promise<PictureAnswer[]> {
     const answers = new Map<string, PictureAnswer>();
     const going: string[] = [];
     try {
-      await canName();
+      await ready();
     } catch (caught) {
       const refusal = asRefusal(caught);
       return ids.map(() => refusal);

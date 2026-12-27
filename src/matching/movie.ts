@@ -31,7 +31,7 @@ const PART_OF_MOVIE = /\b(?:split(?: ?scenes?)?|trailers?|samples?|(?:scenes?|sc
 /** Many films, or a film among others. */
 const MANY_MOVIES = /\b(?:mega\s*packs?|packs?|site\s*rips?|collections?)\b/i;
 /** A word of the tech tail: resolution, source, codec, container. */
-const TECH_WORD = /^(?:xxx|\d{3,4}p|\d+bit|\d+fps|4k|[uf]hd|fullhd|ultrahd|hdr|web|dl|webdl|webrip|hdrip|vod|dvd[r59]?|dvdrip|bdrip|brrip|blu|ray|bluray|rip|xvid|divx|hevc|avc|[xh]26[45]|aac|ac3|mp[34]|m4v|mkv|avi|wmv|mov)$/;
+export const TECH_WORD = /^(?:xxx|\d{3,4}p|\d+bit|\d+fps|4k|[uf]hd|fullhd|ultrahd|hdr|web|dl|webdl|webrip|hdrip|vod|dvd[r59]?|dvdrip|bdrip|brrip|blu|ray|bluray|rip|xvid|divx|hevc|avc|[xh]26[45]|aac|ac3|mp[34]|m4v|mkv|avi|wmv|mov)$/;
 /** Other words that say nothing of which film. */
 const TAGS = new Set([
   "hd", "sd", "full", "movie", "film", "new", "internal", "repack", "proper", "remastered", "uncut",

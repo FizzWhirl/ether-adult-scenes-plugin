@@ -10,7 +10,7 @@ does. You need none of this to use it: start with the [user guide](user-guide.md
 
 **Playing:** [Finding a Release](#finding-a-release) · [Packs](#packs) · [Hint providers](#hint-providers) ·
 [Prepared ahead](#prepared-ahead) · [Favourites' Packs](#favourites-packs) ·
-[Matching your files](#matching-your-files) · [Learned words](#learned-words)
+[JAV titles](#jav-titles) · [Matching your files](#matching-your-files) · [Learned words](#learned-words)
 
 **Watching over it:** [Background work](#background-work) · [Needs attention](#needs-attention) ·
 [Diagnostics](#diagnostics) · [Storage](#storage)
@@ -315,6 +315,26 @@ Nothing is downloaded but the NZBs whose lists are read.
 
 Each Favourite is looked at again every 7 days, for at most 60 Packs at a time.
 
+## JAV titles
+
+JAVStash's titles, and those from ThePornDB's JAV list, are found by product code. A Play searches your indexers for the code
+and nothing else, twice at most as a rule: `259LUXU-1234` is searched as `LUXU-1234` too.
+
+- **Read as the same code:** `SONE-718`, `sone718`, `sone00718`, and `SONE-718-C` or `SONE-718ch`, which have subtitles.
+- **Not a Match:** another number, one part of a title (`SONE-718-A`, `CD2`), or a name with several codes.
+- **A date and a number** (`021415_01`) are used by several sites, so the name must say the site too: `10musume 021415_01`.
+- **A title without a code,** or with one of another shape, is found as any other Scene is.
+
+A new Release or a file with a code is looked for in the Scene index, then on JAVStash. A code JAVStash does not know is
+asked for again after a day. A file that is a Local Scene already is not looked up by code.
+
+**When JAVStash does not answer,** it is asked a few times an hour at most. New Releases with a code, and files named by one, wait
+for it for up to a day; nothing else does.
+
+**When JAVStash rejects your key,** it is asked nothing more with that key for a day: no titles, pictures or codes. Lists then
+have only the JAVStash titles that are in Ether. **Status** says so under **Needs attention**. Correct the key, or press **Test
+connection** on its card once it works again, and all goes on.
+
 ## Matching your files
 
 A video is matched to its Scene in this order:
@@ -325,6 +345,8 @@ A video is matched to its Scene in this order:
    StashDB's Scene when StashDB surely holds the same one.
 3. **By its name, on StashDB.** The name must hold a Performer's full name and the title, fit exactly one Scene, and the
    video's length must be within about 5% of the Scene's. A date in the name is used, with the Performers or the Studio.
+4. **By a product code in its name, on JAVStash,** with a key saved: `SONE-718.mp4`, or the folder `SONE-718`. The length must
+   agree here too. [How codes are read](#jav-titles).
 
 Otherwise it is read whole, once, and becomes a Local Scene. Each week, Local Scenes are looked up again. One a source
 has come to know is **folded** into its Scene, with its files and everyone's Watch history. Links to it work for another

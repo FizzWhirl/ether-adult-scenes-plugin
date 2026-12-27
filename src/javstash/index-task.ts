@@ -16,7 +16,7 @@
 // - **It stops at the index's share of storage** (`hasRoom`), and goes on when there is room. The changes go on without.
 // - **Once a day a step asks for JAVStash's trending Scenes instead** (`catalogue/trending.ts`), before the walk's next page and
 //   without room for the walk too: they are few.
-// - **Off while JAVStash's card is off or its key gone:** what was read stays, and it goes on from there.
+// - **Off while JAVStash's card is off, or its key gone or rejected:** what was read stays, and it goes on from there.
 
 import { NO_ROOM, hasRoom, houseStep } from "../catalogue/index-keeping.ts";
 import { indexDropped, indexWalked } from "../catalogue/index-writes.ts";
@@ -170,7 +170,8 @@ async function indexStep(host: Host, now: number): Promise<TaskStep> {
   } catch (caught) {
     if (!(caught instanceof StashDBError)) throw caught;
     const step = javStashRefused(caught, doing);
-    if (caught.failure !== "paced") await stand(host, caught.failure === "key_rejected" ? "JAVStash rejected the API key" : caught.status === 429 ? "JAVStash asked for a wait; it is asked again after" : "JAVStash did not answer; it is asked again later", true);
+    // A rejected key the Status page says by itself.
+    if (caught.failure !== "paced" && caught.failure !== "key_rejected") await stand(host, caught.status === 429 ? "JAVStash asked for a wait; it is asked again after" : "JAVStash did not answer; it is asked again later", true);
     return step ?? { done: true, failed: true, progress: `${doing} stopped, and carries on from here: ${reasonOf(caught)}` };
   }
   const over = changes ? !into.state.changes : isWalked(into.state);

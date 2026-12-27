@@ -8,7 +8,9 @@ import type { Host } from "../host.ts";
 import { plainCaught } from "../plain-failure.ts";
 import { readSecret } from "../secret.ts";
 import { StashDBError, type StashDB } from "../stashdb/client.ts";
+import { noteJavStashAnswered } from "./at-rest.ts";
 import { createJavStash, type JavStash } from "./client.ts";
+import { isRejected } from "./rejected-key.ts";
 import { withJavStashIds } from "./source.ts";
 
 /** The secret's name is the settings field's key (Ether derives it), and is declared. */
@@ -24,6 +26,12 @@ export const JAVSTASH_TEST_ROUTE = `/ether/v1/setup/${JAVSTASH_INTEGRATION_KEY}`
 
 /** The saved key, or null when none is saved. Throws when Ether cannot tell. */
 export const readJavStashKey = (host: Host): Promise<string | null> => readSecret(host, JAVSTASH_KEY_SECRET);
+
+/** Whether JAVStash rejected the saved key, so that nothing is asked with it now. */
+export async function javStashKeyRejected(host: Host): Promise<boolean> {
+  const key = await readJavStashKey(host);
+  return key !== null && isRejected(host.kv, key);
+}
 
 /** A client with the saved key and the plugin's ids, for Background work: paced with the rest of the pool through the install's storage. */
 export const javStashFor = (host: Host, apiKey: string): StashDB => withJavStashIds(clientFor(host, apiKey));
@@ -42,6 +50,7 @@ export async function checkJavStashKey(host: Host): Promise<{ answer: "accepted"
   if (!key) return null;
   try {
     await javStashNow(host, key).check();
+    await noteJavStashAnswered(host.kv);
     return { answer: "accepted", text: "JAVStash accepted the key." };
   } catch (caught) {
     if (caught instanceof StashDBError && caught.failure === "key_rejected") return { answer: "rejected", text: `JAVStash rejected the API key; check it on ${JAVSTASH_KEY_PLACE}.` };

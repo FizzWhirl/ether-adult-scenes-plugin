@@ -118,7 +118,8 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
   const setupFacts = { ...saved, record, importing: state ? importingNow(state) : null, ...thePornDBImport, stopped: key ? stashDbStopped(state) : newScenesStopped(work, record), ...(await indexersListed(host, record)) };
   const progress = setupProgress(setupFacts);
   await noteFinished(host, record, progress, now);
-  const facts = attentionFacts({ unread: await readUnread(host), ...saved, record, state, thePornDBFailure, usage, scan, work, now, stashDbOn });
+  // What JAVStash says of its key now is a sentence of its own, below.
+  const facts = attentionFacts({ unread: await readUnread(host), ...saved, record, state, thePornDBFailure, usage, scan, work, now, stashDbOn, javStashKeyRejected: false });
   const reasons = besideChecklist(attentionReasons(facts), progress.finished);
   const problem = reasons[0];
   // ThePornDB's sentence, unless step 1 or a reason says its rejection already.

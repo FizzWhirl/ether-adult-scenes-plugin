@@ -8,8 +8,11 @@ import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
 import { installSources } from "../src/catalogue/sources.ts";
+import { JAVSTASH_KEY_SECRET } from "../src/javstash/key.ts";
+import { feedStep } from "../src/playback/feed.ts";
 import type { Candidate } from "../src/playback/search.ts";
 import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { httpOf } from "../src/testing/memory-host.ts";
 import { runBackgroundWork, stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 
@@ -259,6 +262,21 @@ describe("JAV titles and movies from ThePornDB", () => {
     await runBackgroundWork(w);
     assert.deepEqual(keptTitles(w), [javTitle.title]);
     assert.equal(w.kept()[0]!.fields?.availability, "yes", "its Release is stored: it plays now");
+  }));
+
+  it("is asked by product code at once while JAVStash rejects its key", withClock(T0, async () => {
+    const w = install({ jav: true });
+    w.h.secrets.set(JAVSTASH_KEY_SECRET, "a rejected key");
+    const theirs = w.h.http.fetch.bind(w.h.http);
+    let asks = 0;
+    (w.h as unknown as { http: unknown }).http = httpOf((request) => {
+      if (!request.url.startsWith("https://javstash.org/")) return theirs(request);
+      asks++;
+      return { status: 401, headers: {}, body: "Unauthorized" };
+    });
+    w.indexed.push({ title: "SAVR-1242 Adult Breast Sucking 1080p", infoHash: "1".padStart(40, "0"), seeders: 10, indexer: "x", cached: true });
+    for (let i = 0; i < 50 && !(await feedStep(w.h, Date.now())).done; i++) mock.timers.setTime(Date.now() + 3_000);
+    assert.deepEqual([keptTitles(w), asks], [[javTitle.title], 1]);
   }));
 
   it("takes a JAV title only when its product code is the release's, whatever else the release names", withClock(T0, async () => {

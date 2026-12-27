@@ -10,6 +10,7 @@ import { kvRecords } from "../kv-records.ts";
 import { n } from "../numbers.ts";
 import type { SceneFilter } from "../stashdb/client.ts";
 import type { Stream, WalkCursor } from "../stashdb/sync.ts";
+import { JAVSTASH_KEY_REJECTED } from "./rejected-key.ts";
 
 const JAVSTASH_INDEX_KEY = "javstash/index/state";
 /** Scenes a page of the walk: JAVStash gives up to 1,000 at once, and took about 1 s for 100 with their names (2026-12-28). One that is late or too large is asked for in halves (`stashdb/sync.ts`). */
@@ -67,10 +68,11 @@ export async function javStashWalked(host: Host): Promise<boolean> {
   return (await readJavStashIndex(host).catch(() => null))?.caughtUp === true;
 }
 
-/** How far JAVStash's part is, for the Status page; `waits`: for the Owner (`waitsForOwner`). Null without a key, with nothing read for it: the page keeps to few reads. */
-export async function javStashIndexProgress(host: Host, saved: boolean, waits: string | null): Promise<IndexProgress | null> {
+/** How far JAVStash's part is, for the Status page; `waits`: for the Owner (`waitsForOwner`); `rejected`: its key. Null without a key, with nothing read for it: the page keeps to few reads. */
+export async function javStashIndexProgress(host: Host, saved: boolean, waits: string | null, rejected: boolean): Promise<IndexProgress | null> {
   if (!saved) return null;
-  const { walk, caughtUp, waits: stoodStill } = await readJavStashIndex(host);
+  const { walk, caughtUp, waits: stood } = await readJavStashIndex(host);
+  const stoodStill = rejected ? { why: JAVSTASH_KEY_REJECTED, wrong: true } : stood;
   const why = waits ?? stoodStill?.why;
   const stands = waits !== null || stoodStill?.wrong === true;
   const says = why === undefined ? "" : `. ${why}`;

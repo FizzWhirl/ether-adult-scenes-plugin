@@ -4,7 +4,7 @@
 // alias), then that Performer's Scenes on the name's date, kept when the Release Matches by rule (f). Ether's own
 // library search (`kinds.browse`) is refused in a job. A Porn Tube entry names its ThePornDB Scene
 // (`porndb:<number>`), which is read by that number first and held to the same rule; a JAV title is found by its
-// product code.
+// product code, on JAVStash (`javTitleNamed`), then on ThePornDB's JAV list.
 //
 // **In the Scene index** (`askIndex`; ADR-0010, docs/scene-index/spec.md "New Releases"): which Scenes a Release may
 // be of, for up to `INDEX_RELEASES` Releases at once, so that all of them cost a request or two, not two or three
@@ -32,7 +32,9 @@ import { sceneIndex } from "../index/scene-index.ts";
 import { personKept } from "../index/terms.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { fetchById } from "../lookups/by-id.ts";
+import { titlesCoded } from "../javstash/by-code.ts";
 import { sceneFacts } from "../matching/facts.ts";
+import { codesNamed } from "../matching/jav-name.ts";
 import { sameProductCode } from "../matching/product-code.ts";
 import { noOthers, releaseMatchesScene, scenesItNames } from "../matching/rule-f.ts";
 import { SCENES_BY_ID, type StashDB, type StashScene, SCENES_ON_A_DATE } from "../stashdb/client.ts";
@@ -128,6 +130,10 @@ interface Progress {
   days?: Record<string, StashScene[]>;
   /** With both keys: StashDB was asked and has no Scene for it, so ThePornDB is asked next. */
   notOnStashDB?: true;
+  /** JAVStash was asked and has no title for it, or never answered. */
+  notOnJavStash?: true;
+  /** Since when it waits for JAVStash to answer again (ms). */
+  waitsSince?: number;
   /** Its bad answers from ThePornDB, and when the first came (ms). */
   badAnswers?: { count: number; first: number };
   /** Put back, or to be looked for once more: when (ms). */
@@ -287,6 +293,16 @@ async function javTitleOfRelease(jav: CatalogueSource, queued: QueuedRelease): P
     progress.codeSearchesDone = i + 1;
   }
   return null;
+}
+
+/** Whether JAVStash is asked about a release's name: it has a product code, and is not named as a studio Scene's is, by Studio and date. */
+export const namedByCode = (title: string, now: number): boolean => codesNamed(title).length > 0 && !sceneName(title, now, Infinity);
+
+/** The one JAVStash title a release's product code names (`javstash/by-code.ts`), or null. `queue`: those behind it, looked up with it. */
+export async function javTitleNamed(host: Host, javstash: CatalogueSource, title: string, queue: QueuedRelease[], now: number): Promise<StashScene | null> {
+  const ahead = queue.flatMap((q) => (q.title && !q.progress?.notOnJavStash && namedByCode(q.title, now) ? [q.title] : []));
+  const named = (await titlesCoded(host, javstash, title, ahead)).filter((s) => releaseMatchesScene(sceneFacts(s), title));
+  return named.length === 1 ? named[0]! : null;
 }
 
 /**

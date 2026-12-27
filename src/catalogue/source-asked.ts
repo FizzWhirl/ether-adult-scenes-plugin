@@ -1,7 +1,7 @@
 // The two questions asked of a Catalogue source in many places, each with one answer:
 //
-// - **Is it asked?** (`sourceAsked`): its key is saved and its card on Ether's Integrations page is on. Else
-//   it is not walked or synced, and its Scenes are not fetched for a list.
+// - **Is it asked?** (`sourceAsked`): its key is saved and its card on Ether's Integrations page is on, and JAVStash did not
+//   reject the key within the last day (`javstash/rejected-key.ts`). Else it is not walked or synced, and its Scenes are not fetched for a list.
 // - **Has the Scene index all of it?** (`indexHasAllOf`): once so it stays so, through an outage, a key removed or a card turned off.
 //
 // Neither says the other: a source that is not asked may still have Scenes the index lacks. What looks for the
@@ -13,6 +13,7 @@
 import type { Host } from "../host.ts";
 import { javStashWalked } from "../javstash/index-state.ts";
 import { javStashOn, readJavStashKey } from "../javstash/key.ts";
+import { isRejected } from "../javstash/rejected-key.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { thePornDBWalked } from "../theporndb/index-state.ts";
 import { readThePornDBKey, thePornDBOn } from "../theporndb/key.ts";
@@ -20,11 +21,12 @@ import { readIndexFilling } from "./index-filling.ts";
 import { stashdbOn } from "./integration.ts";
 import type { CatalogueSourceName } from "./source.ts";
 
-/** The source's key, while the source is asked; null when none is saved or its card is off. */
+/** The source's key, while the source is asked; null when it is not. */
 export async function keyWhileAsked(host: Host, source: CatalogueSourceName): Promise<string | null> {
   const [read, on] = { stashdb: [readApiKey, stashdbOn] as const, theporndb: [readThePornDBKey, thePornDBOn] as const, javstash: [readJavStashKey, javStashOn] as const }[source];
   const key = await read(host);
-  return key !== null && (await on(host)) ? key : null;
+  if (key === null || !(await on(host)) || (source === "javstash" && (await isRejected(host.kv, key)))) return null;
+  return key;
 }
 
 export const sourceAsked = async (host: Host, source: CatalogueSourceName): Promise<boolean> => (await keyWhileAsked(host, source)) !== null;

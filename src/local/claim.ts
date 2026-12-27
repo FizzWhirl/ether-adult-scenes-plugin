@@ -29,12 +29,14 @@ import type { FolderHashJob, Host } from "../host.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { CatalogueSources } from "../catalogue/sources.ts";
 import { ThePornDBError } from "../theporndb/client.ts";
-import type { StashDB, StashScene } from "../stashdb/client.ts";
+import { StashDBError, type StashDB, type StashScene } from "../stashdb/client.ts";
 import { faultCode } from "../words/model.ts";
 import { autoFill } from "./auto-fill.ts";
 import type { LocalSceneDetailsStore } from "./details.ts";
 import { fingerprintQuery, lookUpFingerprintInTurn, lookUpFingerprints, OSHASH_MIN_BYTES, sceneOf, usableHash, type FingerprintVerdict } from "./fingerprint.ts";
-import { identifyByName } from "./identify.ts";
+import { identifyByCode, identifyByName, maybeCodedFile } from "./identify.ts";
+import { javStashRest } from "../javstash/at-rest.ts";
+import { javStashKeyRejected, readJavStashKey } from "../javstash/key.ts";
 import { partNumber, partOfLocalScene, splitParts, splittable } from "./parts.ts";
 import { ignoredRecord } from "./ignored.ts";
 import { ByContent, movedRecord, undoPairing } from "./moves.ts";
@@ -70,6 +72,8 @@ export interface ClaimContext {
   record: (next: LocalFileRecord) => Promise<void>;
   /** Fold a Local Scene into a StashDB Scene (`fold.ts`); the contents index is read again. */
   fold: (localId: string, scene: StashScene) => Promise<void>;
+  /** Whether a file may still wait for JAVStash (`CODES_WAIT_MS`); notes that one does. */
+  codeWaits: () => boolean;
   /** What the recorded files' contents are (`moves.ts`), read again after a fold or an undone pairing. */
   contents: { current: ByContent };
 }
@@ -241,14 +245,39 @@ const copied: Step = async (ctx, file) => {
   return "taken";
 };
 
-/** 8. A Fingerprint match first (ticket 18), else a name Match, else a Local Scene. */
+/** How long files wait for JAVStash to answer about their product codes, all together. */
+export const CODES_WAIT_MS = 24 * 60 * 60_000;
+
+/**
+ * JAVStash's title by the product code in the file's name (`identifyByCode`), or null. After one failure JAVStash is asked nothing more in this
+ * scan. "later": it cannot be asked now and the name is surely a code, so the file is looked at again next scan; for a day at most, from
+ * the first file that waited. Any other file goes on, and all of them once JAVStash has rejected the key.
+ */
+async function byCode({ host, run, sources, codeWaits }: ClaimContext, file: Queued): Promise<StashScene | null | "later" | { wait: number }> {
+  if (!sources.javstash || (await readJavStashKey(host)) === null) return null;
+  if (!run.javStashFailed && !(((await javStashRest(host))?.until ?? 0) > Date.now())) {
+    try {
+      return await identifyByCode(host, sources.javstash, file.path, file.probe!.durationSec, run.queue.slice(1).map((next) => next.path));
+    } catch (caught) {
+      if (caught instanceof StashDBError && caught.failure === "paced") {
+        file.codeLeft = true;
+        return { wait: caught.retryInMs };
+      }
+      run.javStashFailed = true;
+    }
+  }
+  if ((await javStashKeyRejected(host)) || !(await maybeCodedFile(host, file.path))) return null;
+  return codeWaits() ? "later" : null;
+}
+
+/** 8. A Fingerprint match first (ticket 18), else a name Match, StashDB's before JAVStash's by product code, else a Local Scene. */
 const identified: Step = async (ctx, file) => {
   const { host, run, store, clock } = ctx;
   const { db, source } = ctx;
   const key = contentKey(file)!;
   // A Fingerprint match first (ticket 18): it beats any name. A file already found to be no
   // Catalogue Scene waits only for its MD5.
-  const verdict = file.local ? null : await fingerprintStage(host, run, file, ctx.sources, ctx.clock());
+  const verdict = file.local || file.codeLeft ? null : await fingerprintStage(host, run, file, ctx.sources, ctx.clock());
   if (verdict === "wait") return { wait: 2000 };
   if (typeof verdict === "object" && verdict && "wait" in verdict) return verdict;
   if (verdict === "retry") {
@@ -264,7 +293,17 @@ const identified: Step = async (ctx, file) => {
   const ofLocalScene = held?.same ? held.id : null;
   const replacedOf = held && !held.same ? held.id : null;
   // A fingerprint on several Scenes, none clearly closest, leaves the file Unmatched: no name settles it.
-  const found = file.local ? null : byFingerprint ?? (verdict || ofLocalScene || !source ? null : await identifyByName(source, file.path, file.probe!.durationSec, ctx.performers));
+  const byName = !file.local && !verdict && !ofLocalScene;
+  let found = file.local ? null : byFingerprint ?? (byName && source && !file.codeLeft ? await identifyByName(source, file.path, file.probe!.durationSec, ctx.performers) : null);
+  if (byName && !found) {
+    const coded = await byCode(ctx, file);
+    if (coded === "later") {
+      run.counts.retry++;
+      return "taken";
+    }
+    if (coded && "wait" in coded) return coded;
+    found = coded;
+  }
   // A part split from this Scene (`parts.ts`), or a file of its Local Scene, found to be it again
   // stays that Local Scene's.
   const partOf = was?.partOf ?? (held ? await partOfLocalScene(store, held.id) : undefined);

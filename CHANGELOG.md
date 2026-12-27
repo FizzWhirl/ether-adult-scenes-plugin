@@ -33,6 +33,9 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
   Japanese or Latin name. None is imported ahead yet. One that StashDB or ThePornDB also has is listed once, as JAVStash
   has it unless What to import leaves that out, and found by what either says of it. A title's cover comes from the shop
   that sells it, or from JAVStash through the plugin.
+- **JAV titles are found by product code:** a Play searches your indexers for the code alone, one or two searches where there were
+  about four, and never takes a Release with another code. New Releases and your own files named by a code are Matched to JAVStash's
+  titles. A neighbour's code, one part of a title, or several codes in one name is no Match.
 - **JAVStash's trending titles** are in the Trending Group, the built-in saved filter and a search for `trending`. With a StashDB key
   too, they take turns with StashDB's Scenes, and the Group is called Trending.
 - **Popular on ThePornDB:** the Scenes of the last weeks that most people have a file of, counted 8 days after each came out. With ThePornDB
