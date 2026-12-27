@@ -33,6 +33,7 @@ import {
   type Stream,
 } from "../src/stashdb/sync.ts";
 import { FakeStashDB, fakeWith, iso, MIN, T0 } from "../src/testing/fake-stashdb.ts";
+import { arriveSlowly } from "../src/testing/slow-pages.ts";
 
 const fixture = async (name: string) =>
   readFile(new URL(`./fixtures/stashdb-2026-11-19/${name}`, import.meta.url), "utf8");
@@ -379,8 +380,8 @@ describe("page-size check", () => {
 
   it("halves a page that does not arrive in time, and grows back once pages come quickly", withClock(T0, async () => {
     const live = fakeWith(6000);
-    live.msAScene = 100;
-    live.afterPage = () => { if (live.asked.length === 6) live.msAScene = 1; };
+    arriveSlowly(live, 100);
+    live.afterPage = () => { if (live.asked.length === 6) arriveSlowly(live, 1); };
     const r = await walk(live, "scenes", null);
     assert.equal(r.ids.size, 6000, "every Scene");
     assert.deepEqual(live.asked.slice(0, 5), [[1, 1500], [1, 750], [1, 375], [1, 188], [2, 188]]);
@@ -390,9 +391,9 @@ describe("page-size check", () => {
 
   it("does not grow past what Ether takes", withClock(T0, async () => {
     const live = fakeWith(6000);
-    live.msAScene = 50;
+    arriveSlowly(live, 50);
     live.tooLargeOver = 500;
-    live.afterPage = () => (live.msAScene = 1);
+    live.afterPage = () => arriveSlowly(live, 1);
     const r = await walk(live, "scenes", null, 1000);
     assert.equal(r.ids.size, 6000);
     assert.equal(r.pageSize, 500);
@@ -401,7 +402,7 @@ describe("page-size check", () => {
 
   it("says StashDB did not answer once the least page is late", withClock(T0, async () => {
     const live = fakeWith(3000);
-    live.msAScene = 1000;
+    arriveSlowly(live, 1000);
     await assert.rejects(walk(live, "scenes", null), (e: unknown) => e instanceof StashDBError && e.failure === "unreachable" && e.late);
     assert.deepEqual(live.asked.map(([, size]) => size), [1500, 750, 375, 188, 100]);
   }));
