@@ -18000,52 +18000,96 @@
     }
   });
 
+  // src/in-turn.ts
+  function inTurn2(lists) {
+    const seen = /* @__PURE__ */ new Set();
+    const out = [];
+    for (let i = 0; i < Math.max(0, ...lists.map((l) => l.length)); i++) {
+      for (const l of lists) {
+        const id = l[i];
+        if (id !== void 0 && !seen.has(id)) {
+          seen.add(id);
+          out.push(id);
+        }
+      }
+    }
+    return out;
+  }
+  var init_in_turn = __esm({
+    "src/in-turn.ts"() {
+      "use strict";
+    }
+  });
+
   // src/catalogue/trending.ts
-  async function readTrending(kv) {
+  async function readTrending(kv, source) {
     try {
-      const raw = await kv.get(TRENDING_KEY);
+      const raw = await kv.get(LISTS[source].key);
       const parsed = raw ? JSON.parse(raw) : null;
       if (parsed && Array.isArray(parsed.ids)) return { at: parsed.at ?? 0, tried: parsed.tried ?? 0, ids: parsed.ids.filter((id) => typeof id === "string") };
     } catch {
     }
     return { at: 0, tried: 0, ids: [] };
   }
-  function trendingDue(t, now) {
-    return now - t.at >= TRENDING_EVERY_MS && now - t.tried >= TRENDING_RETRY_MS;
+  async function sourcesShown(host, given2) {
+    const asked2 = await Promise.all(SOURCES.map((source) => given2.includes(source) || sourceAsked(host, source).catch(() => true)));
+    return SOURCES.filter((_, i) => asked2[i]);
   }
-  async function refreshTrending(host, db, now) {
-    if (!db.trending) return null;
-    const kv = host.kv;
-    const tried2 = tries(host);
-    if (now - tried2.last < TRENDING_RETRY_MS) return null;
-    const old = await readTrending(kv);
-    if (!trendingDue(old, now)) return null;
-    tried2.last = now;
+  async function trendingIds(host, given2 = []) {
+    const shown = await sourcesShown(host, given2);
+    return inTurn2((await Promise.all(shown.map((source) => readTrending(host.kv, source)))).map(({ ids }) => ids));
+  }
+  async function trendingTexts(host, given2 = []) {
+    const names4 = (await sourcesShown(host, given2)).map((source) => LISTS[source].name);
+    if (names4.length === 0) return null;
+    return { name: names4.length === 1 ? `Trending on ${names4[0]}` : "Trending", synopsis: `What is trending on ${names4.join(" and ")} this week, most trending first, refreshed daily.` };
+  }
+  async function trendingDue(host, source, now) {
+    if (now - (tries(host)[source] ?? 0) < TRENDING_RETRY_MS) return false;
+    const { at, tried: tried2 } = await readTrending(host.kv, source);
+    return now - at >= TRENDING_EVERY_MS && now - tried2 >= TRENDING_RETRY_MS;
+  }
+  async function refreshTrending(host, source, ask3, now) {
+    if (!await trendingDue(host, source, now)) return null;
+    const { name, key } = LISTS[source];
     let next2;
     try {
-      const scenes3 = await db.trending(TRENDING_COUNT);
+      const scenes3 = await ask3(TRENDING_COUNT);
+      if (scenes3.length === 0) throw new Error("it named none");
       next2 = { at: now, tried: now, ids: scenes3.map((s) => s.id) };
-      await indexStashDbScenes(host, scenes3).catch(() => void 0);
-    } catch {
-      next2 = { ...old, tried: now };
+      await indexWalked(host, source, scenes3).catch(() => void 0);
+    } catch (caught) {
+      if (caught instanceof StashDBError && caught.failure === "paced") throw caught;
+      host.log?.(`${name}'s trending Scenes could not be fetched, and are asked for again within the hour: ${reasonOf(caught)}`);
+      next2 = { ...await readTrending(host.kv, source), tried: now };
     }
+    tries(host)[source] = now;
     try {
-      await kv.put(TRENDING_KEY, JSON.stringify(next2));
+      await host.kv.put(key, JSON.stringify(next2));
     } catch {
     }
     return next2.at === now ? next2.ids.length : 0;
   }
-  var TRENDING_KEY, TRENDING_COUNT, TRENDING_EVERY_MS, TRENDING_RETRY_MS, tries;
+  var TRENDING_KEY, LISTS, SOURCES, TRENDING_COUNT, TRENDING_EVERY_MS, TRENDING_RETRY_MS, tries;
   var init_trending = __esm({
     "src/catalogue/trending.ts"() {
       "use strict";
+      init_ether_error();
+      init_in_turn();
       init_instance_memory();
+      init_client();
       init_index_writes();
+      init_source_asked();
       TRENDING_KEY = "catalogue/trending";
+      LISTS = {
+        stashdb: { name: "StashDB", key: TRENDING_KEY },
+        javstash: { name: "JAVStash", key: "javstash/trending" }
+      };
+      SOURCES = Object.keys(LISTS);
       TRENDING_COUNT = 500;
       TRENDING_EVERY_MS = 24 * 36e5;
       TRENDING_RETRY_MS = 36e5;
-      tries = instanceMemory(() => ({ last: 0 }));
+      tries = instanceMemory(() => ({}));
     }
   });
 
@@ -20663,7 +20707,7 @@
       init_store();
       init_scene_id();
       init_vr_marks();
-      VR_TAGS = /* @__PURE__ */ new Set(["Virtual Reality", "180\xB0", "190\xB0", "200\xB0", "220\xB0", "360\xB0", "Fisheye", "3D Available", "Augmented Reality"]);
+      VR_TAGS = /* @__PURE__ */ new Set(["Virtual Reality", "180\xB0", "190\xB0", "200\xB0", "220\xB0", "360\xB0", "Fisheye", "3D Available", "Augmented Reality", "VR\u5C02\u7528"]);
       MOST_MARKED = 256;
       markedScenes = async (host, until2 = Infinity) => (await new LocalFileStore(host.kv).markedScenes(until2)).slice(0, MOST_MARKED);
     }
@@ -23136,16 +23180,10 @@ Answer with the JSON object only.` }
 
   // src/stash/groups.ts
   async function listGroups(ctx) {
-    const { kv } = ctx.host;
     const groups = [];
-    if (ctx.stashdb || await isSaved(readApiKey(ctx.host))) {
-      groups.push({
-        id: TRENDING_GROUP,
-        name: "Trending on StashDB",
-        synopsis: "What is trending on StashDB this week, most trending first. Refreshed daily.",
-        list: async () => (await readTrending(kv)).ids.slice(0, GROUP_SCENES_MAX)
-      });
-    }
+    const given2 = ctx.stashdb ? ["stashdb"] : [];
+    const trending = await trendingTexts(ctx.host, given2);
+    if (trending) groups.push({ id: TRENDING_GROUP, ...trending, list: async () => (await trendingIds(ctx.host, given2)).slice(0, GROUP_SCENES_MAX) });
     groups.push({
       id: PREPARED_GROUP,
       name: "Newly prepared",
@@ -23228,20 +23266,6 @@ Answer with the JSON object only.` }
     const ids = inTurn2(await Promise.all(groups.map(async (g) => g.list ? await g.list() : [])));
     const more = Object.keys(criteria).length > 0 ? { criteria } : {};
     return mode === "in-any" ? { listed: ids, ...more } : { unlisted: ids, ...more };
-  }
-  function inTurn2(lists) {
-    const seen = /* @__PURE__ */ new Set();
-    const out = [];
-    for (let i = 0; i < Math.max(0, ...lists.map((l) => l.length)); i++) {
-      for (const l of lists) {
-        const id = l[i];
-        if (id !== void 0 && !seen.has(id)) {
-          seen.add(id);
-          out.push(id);
-        }
-      }
-    }
-    return out;
   }
   async function withinGroups(found2, all, sceneFilter) {
     if (all && found2.some((g) => g === null)) return null;
@@ -23327,12 +23351,11 @@ Answer with the JSON object only.` }
     "src/stash/groups.ts"() {
       "use strict";
       init_trending();
+      init_in_turn();
       init_roots();
       init_store();
       init_prepared();
       init_prewarm_queue();
-      init_secret();
-      init_key();
       init_criteria();
       init_index_counts();
       init_query_both();
@@ -24243,14 +24266,14 @@ Answer with the JSON object only.` }
       const next2 = at < 0 ? [scroll, ...others].slice(0, scroll.sort ? MOST_SEEDS : MOST_SCROLLS) : scrolls.map((s, i) => i === at ? scroll : s);
       await host.kv.put(key, JSON.stringify(next2));
       if (at >= 0) return;
-      const lists = await readJSON(host.kv, LISTS, (v) => typeof v === "object" && !Array.isArray(v)).catch(() => null) ?? {};
+      const lists = await readJSON(host.kv, LISTS2, (v) => typeof v === "object" && !Array.isArray(v)).catch(() => null) ?? {};
       const now = Date.now();
       const sweep = now - swept(host).at >= SWEEP_MS2;
       if (sweep) swept(host).at = now;
       const kept9 = /* @__PURE__ */ new Set([...sweep ? await host.kv.list(PREFIX3) : Object.keys(lists), key]);
       const newest = [...kept9].map((k) => [k, k === key ? now : lists[k] ?? now]).sort(([, a], [, b]) => b - a);
       for (const [old] of newest.slice(MOST_LISTS)) await host.kv.delete(old);
-      await host.kv.put(LISTS, JSON.stringify(Object.fromEntries(newest.slice(0, MOST_LISTS))));
+      await host.kv.put(LISTS2, JSON.stringify(Object.fromEntries(newest.slice(0, MOST_LISTS))));
     } catch {
     }
   }
@@ -24324,7 +24347,7 @@ Answer with the JSON object only.` }
     const local2 = await hasLocalScenes(host).catch(() => false) ? await best(bothOf(query, { facets: { [LOCAL_SCENE_FIELD]: ["yes"] } }), MAX_TITLE_FIRST) : [];
     return [.../* @__PURE__ */ new Set([...titled, ...local2])].slice(0, MAX_TITLE_FIRST);
   }
-  var MAX_PER_PAGE, PREFIX3, ORDERED, LISTS, MOST_LISTS, SWEEP_MS2, swept, MOST_SCROLLS, MOST_SEEDS, SAME_PAGE_MS, REST_MS, LOOK_ON, MOST_SHOWN, MOST_STALLS, MOST_AT_ONCE, ANY_SCENE, MOST_HIDDEN, FEW_HIDDEN, NARROW, NARROW_MS, MOST_AHEAD, TITLES_READ, countOf2, isNewestFirst, noteShown, narrowViewers, isNarrow, readingOf2, bare, randomSort, keyOf6, scrollsOf, Reading;
+  var MAX_PER_PAGE, PREFIX3, ORDERED, LISTS2, MOST_LISTS, SWEEP_MS2, swept, MOST_SCROLLS, MOST_SEEDS, SAME_PAGE_MS, REST_MS, LOOK_ON, MOST_SHOWN, MOST_STALLS, MOST_AT_ONCE, ANY_SCENE, MOST_HIDDEN, FEW_HIDDEN, NARROW, NARROW_MS, MOST_AHEAD, TITLES_READ, countOf2, isNewestFirst, noteShown, narrowViewers, isNarrow, readingOf2, bare, randomSort, keyOf6, scrollsOf, Reading;
   var init_index_list = __esm({
     "src/stash/index-list.ts"() {
       "use strict";
@@ -24357,7 +24380,7 @@ Answer with the JSON object only.` }
       MAX_PER_PAGE = 1e3;
       PREFIX3 = "stash/index-list/";
       ORDERED = 2;
-      LISTS = "stash/index-lists";
+      LISTS2 = "stash/index-lists";
       MOST_LISTS = 64;
       SWEEP_MS2 = 36e5;
       swept = instanceMemory(() => ({ at: 0 }));
@@ -24572,7 +24595,7 @@ Answer with the JSON object only.` }
       ...twinContext(host),
       ...viewer.favouritePerformers ? { favouritePerformers: viewer.favouritePerformers } : {},
       ...viewer.history ? { history: viewer.history } : {},
-      trending: async () => (await readTrending(host.kv)).ids,
+      trending: () => trendingIds(host, viewer.stashdb ? ["stashdb"] : []),
       tagNames: () => namesListed(host, "tag"),
       alsoNamed: await sourceAsked(host, "javstash").catch(() => false),
       featured: featuredGenders({ featured: known3.featured ?? await listedForViewer(host) }),
@@ -26061,7 +26084,7 @@ Answer with the JSON object only.` }
       db = stashdbFor(host, key);
     }
     if (!await stashdbOn(host)) return { progress: OFF_TEXT, done: true };
-    const trending = await refreshTrending(host, db, Date.parse(now()));
+    const trending = db.trending ? await refreshTrending(host, "stashdb", (most) => db.trending(most), Date.parse(now())) : null;
     if (trending !== null) {
       const what = trending > 0 ? `Fetched StashDB's ${n(trending)} trending Scenes` : "StashDB's trending Scenes could not be fetched; trying again within the hour";
       return { progress: what, continueInMs: REQUEST_GAP_MS3 };
@@ -26207,6 +26230,7 @@ Answer with the JSON object only.` }
   // src/javstash/index-task.ts
   init_index_writes();
   init_source_asked();
+  init_trending();
   init_ether_error();
   init_instance_memory();
   init_numbers();
@@ -26229,6 +26253,10 @@ Answer with the JSON object only.` }
   var standForRoom = (host) => stand2(host, `${NO_ROOM}: the oldest are left out`, false);
   async function wanted(host, now) {
     if (!await asksJavStash(host)) return null;
+    const level = await indexWanted2(host, now);
+    return level !== FIRST && await trendingDue(host, "javstash", now) ? UPKEEP : level;
+  }
+  async function indexWanted2(host, now) {
     const state = await readJavStashIndex(host);
     if (isWalked(state)) return !changesDue(state, now) ? null : state.changes?.streams.length === 0 ? QUEUE : FIRST;
     if (await hasRoom(host)) return QUEUE;
@@ -26278,12 +26306,24 @@ Answer with the JSON object only.` }
     into.state = left.streams.length > 0 || left.refetch.length > 0 ? { ...state, changes: left } : { ...state, walk: { ...walk2, since: run.startedAt }, caughtUp: true };
   }
   var walkLine2 = ({ walk: walk2 }) => `Reading JAVStash into the Scene index: ${n(walk2.walked)}${walk2.total === null ? "" : ` of ${n(walk2.total)}`} Scenes`;
+  async function trendingStep(host, db, now) {
+    const doing = "Asking JAVStash for its trending Scenes";
+    try {
+      await refreshTrending(host, "javstash", (most) => db.trending(most), now);
+    } catch (caught) {
+      const step3 = javStashRefused(caught, doing);
+      if (step3 === null) throw caught;
+      return step3;
+    }
+    return { done: false, progress: doing, continueInMs: await untilJavStashTurn(host.kv) };
+  }
   async function indexStep2(host, now) {
     const key = host.kinds === void 0 ? null : await keyWhileAsked(host, "javstash");
     if (key === null) return { done: true, progress: "JAVStash is not asked for Scenes." };
     const stored3 = await readJavStashIndex(host);
     const changes = isWalked(stored3);
-    if (changes && !changesDue(stored3, now)) return { done: true, progress: "JAVStash's Scenes in the Scene index are up to date." };
+    const trending = await trendingDue(host, "javstash", now);
+    if (changes && !trending && !changesDue(stored3, now)) return { done: true, progress: "JAVStash's Scenes in the Scene index are up to date." };
     if (gathered(host).now?.after !== markOf(stored3)) {
       const kept9 = await houseStep(host, async (rows2) => {
         if (rows2.javstash > 0 || (stored3.walk?.walked ?? 0) === 0) return null;
@@ -26291,11 +26331,12 @@ Answer with the JSON object only.` }
         return "reading JAVStash again";
       });
       if (kept9) return kept9;
-      if (!changes && !await hasRoom(host)) {
+      if (!changes && !trending && !await hasRoom(host)) {
         await standForRoom(host);
         return { done: true, progress: `JAVStash's walk stands still: ${NO_ROOM}.` };
       }
     }
+    if (trending) return trendingStep(host, javStashForRows(host, key), now);
     const into = await goOn(host, stored3, now);
     const doing = changes ? "Bringing JAVStash's changes into the Scene index" : "Reading JAVStash into the Scene index";
     try {
@@ -29201,12 +29242,12 @@ Answer with the JSON object only.` }
 
   // src/playback/prewarm.ts
   init_readiness();
-  init_key();
   init_numbers();
   init_filters();
   init_item();
   init_trending();
-  init_sources();
+  init_answer_time();
+  init_by_id();
   init_prepare();
   init_length_check();
   init_job_reply();
@@ -29270,9 +29311,9 @@ Answer with the JSON object only.` }
   var PREWARM_YIELD_MS = 2e4;
   var PREWARM_SCENE_MAX_MS = 15 * 60 * 1e3;
   var PLAY_RUNS_READ = 8;
-  async function preparedAheadWanted(host, now = Date.now(), stashdb) {
+  async function preparedAheadWanted(host, now = Date.now()) {
     const on = await preparesAhead(host);
-    if (on) await queueTrending(host, now, stashdb).catch(() => 0);
+    if (on) await queueTrending(host, now).catch(() => 0);
     const state = await readPrewarmState(host.kv);
     if (!on) await dropUnasked(host, state);
     if (state.current?.asked || (await askedScenes(host)).length > 0) return "opened";
@@ -29293,30 +29334,26 @@ Answer with the JSON object only.` }
   }
   var TRENDING_PREWARM = 10;
   var TRENDING_DAY_KEY = "prewarm/trending-day";
-  async function queueTrending(host, now, stashdb) {
+  async function queueTrending(host, now) {
     const day = utcDay(now);
     if (await host.kv.get(TRENDING_DAY_KEY) === day) return 0;
-    const { ids } = await readTrending(host.kv);
+    const ids = await trendingIds(host);
     if (ids.length === 0) return 0;
-    const key = stashdb ? null : await readApiKey(host);
-    const db = stashdb ?? (key ? stashdbFor(host, key) : null);
-    if (!db) return 0;
     await host.kv.put(TRENDING_DAY_KEY, day);
     const store = new ReleaseStore(host);
     const locals = new LocalFileStore(host.kv);
     const filters = await readFilters(host);
     const [queue, state] = await Promise.all([readQueue(host.kv), readPrewarmState(host.kv)]);
     const known3 = /* @__PURE__ */ new Set([...queue.ids, ...state.done, ...(state.retries ?? []).map((r) => r.id)]);
-    const items = [];
+    const wanted4 = [];
     for (const id of ids.filter((i) => !known3.has(i)).slice(0, TRENDING_PREWARM * 2)) {
-      if (items.length >= TRENDING_PREWARM) break;
       if ((await store.get(id))?.releases.some(startsAtOnce)) continue;
       if ((await locals.forScene(id).catch(() => [])).length > 0) continue;
-      const scene = await catalogueSources({ stashdb: db }).scene(id).catch(() => null);
-      if (!scene || scene.deleted || !keepScene(scene, filters)) continue;
-      items.push(sceneToItem(scene, false, filters));
+      wanted4.push(id);
     }
-    return queueItemsForPrewarm(host.kv, items, now, TRENDING_PREWARM);
+    const found2 = await fetchById(host, wanted4, viewerAnswerBy(void 0, Date.now()));
+    const scenes3 = wanted4.flatMap((id) => found2.get(id) ?? []).filter((scene) => keepScene(scene, filters));
+    return queueItemsForPrewarm(host.kv, scenes3.map((scene) => sceneToItem(scene, false, filters)), now, TRENDING_PREWARM);
   }
   function withoutModel(host) {
     const job = Object.create(asJobHost(host));
@@ -32646,7 +32683,7 @@ Answer with the JSON object only.` }
       { name: "Continue watching", ids: theirs((w) => w.resume, (w) => w.playedAt) },
       { name: "Recent", ids: without4([]), prepared: true },
       ...favourite ? [{ name: "Your Favourites", ids: newest({ anyOf: [favourite] }), prepared: true }] : [],
-      { name: "Trending", ids: inOrder2((await readTrending(host.kv)).ids), prepared: true },
+      { name: "Trending", ids: inOrder2(await trendingIds(host)), prepared: true },
       { name: "Top rated by you", ids: theirs((w) => w.rating, (w) => w.rating) },
       { name: "Not watched yet", ids: without4(played) },
       { name: "Random", ids: inOrder2(day?.random ?? []) },
@@ -33709,6 +33746,7 @@ ${phrase}`);
   init_away();
 
   // src/stash/graphql.ts
+  init_trending();
   init_plain_failure();
   init_setup();
   init_scene_id();
@@ -35551,7 +35589,7 @@ ${phrase}`);
     {
       id: "trending",
       mode: "SCENES",
-      name: "Trending on StashDB",
+      name: "Trending",
       // The word for StashFlow, the sort for Kodi's add-on, which keeps a preset's sort but not its words.
       find_filter: { q: "trending", sort: "trending", direction: "DESC", page: 1 },
       object_filter: {},
@@ -35559,12 +35597,13 @@ ${phrase}`);
     }
   ];
   var isBuiltIn = (id) => BUILT_IN_PRESETS.some((p) => p.id === String(id ?? ""));
-  async function answerPresets(op, vars, state, hideTrending = false) {
+  async function answerPresets(op, vars, state, trending) {
     switch (op) {
       case "FindSavedFiltersByMode":
       case "FindSceneSavedFilters": {
         const mode = op === "FindSceneSavedFilters" ? "SCENES" : typeof vars.mode === "string" ? vars.mode : null;
-        const builtIn = hideTrending ? BUILT_IN_PRESETS.filter((p) => p.id !== "trending") : BUILT_IN_PRESETS;
+        const called = await trending();
+        const builtIn = BUILT_IN_PRESETS.flatMap((p) => p.id !== "trending" ? [p] : called === null ? [] : [{ ...p, name: called }]);
         const list = [...builtIn, ...state ? await state.presets() : []];
         return { data: { findSavedFilters: list.filter((p) => !mode || p.mode === mode).map(toSavedFilter) } };
       }
@@ -35686,7 +35725,7 @@ ${phrase}`);
         return { data };
       }
       const alone2 = async () => !options.stashdb && await thePornDBAnswersDirectory(host);
-      const presets = await answerPresets(op, vars, state, op === "FindSavedFiltersByMode" || op === "FindSceneSavedFilters" ? await alone2() : false);
+      const presets = await answerPresets(op, vars, state, async () => (await trendingTexts(host, options.stashdb ? ["stashdb"] : []))?.name ?? null);
       if (presets) return presets;
       const favourites = state ? await state.favourites() : NO_FAVOURITES;
       const ratings = state && /Performer|Studio/.test(op) ? await state.ratings() : { performer: {}, studio: {} };

@@ -9,7 +9,7 @@
 //
 // | Id | Group | Scenes, in this order |
 // |---|---|---|
-// | `trending` | Trending on StashDB | StashDB's trending list (`catalogue/trending.ts`), most trending first; listed only with a StashDB key |
+// | `trending` | Trending on StashDB, or JAVStash, or Trending with both | their trending lists (`catalogue/trending.ts`), a Scene of each in turn, most trending first; listed while either is asked |
 // | `prepared` | Newly prepared | Scenes lately made Available (`playback/prepared.ts`, then the prewarm job's finished ids), newest first, Available only |
 // | `fav-newest` | Your favourites' newest | the newest Scenes with the Viewer's favourite Performers or Studios (a Studio alone, not its sub-studios), newest first; listed only to a Viewer with favourites |
 // | `unmatched` | Unmatched: every Local Scene (`local/scenes.ts`), newest first; listed once a folder is picked for the local library |
@@ -23,14 +23,13 @@
 // **Cost.** Listing Groups reads a few small keys (trending, prepared, the local library's) and,
 // for each Group on the page asked, its count and newest Scene from the Scene index.
 
-import { readTrending } from "../catalogue/trending.ts";
+import { trendingIds, trendingTexts } from "../catalogue/trending.ts";
 import type { Host, KindItemInput } from "../host.ts";
+import { inTurn } from "../in-turn.ts";
 import { knownLocalRoots } from "../local/roots.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { readPrepared } from "../playback/prepared.ts";
 import { readPrewarmState } from "../playback/prewarm-queue.ts";
-import { isSaved } from "../secret.ts";
-import { readApiKey } from "../stashdb/key.ts";
 import { idsOf, isSet, UnsupportedFilter } from "./criteria.ts";
 import { indexCounts } from "./index-counts.ts";
 import { bothOf } from "./query-both.ts";
@@ -80,20 +79,14 @@ export interface GroupContext {
 const hasFavourites = (f: Favourites) => f.performer.length > 0 || f.studio.length > 0;
 
 /**
- * Every Group this Viewer has, in the default order: Trending (with a StashDB key only: the list is
- * StashDB's), Newly prepared, favourites' newest, Unmatched, Matched files.
+ * Every Group this Viewer has, in the default order: Trending (while a source with a trending list is
+ * asked), Newly prepared, favourites' newest, Unmatched, Matched files.
  */
 export async function listGroups(ctx: GroupContext): Promise<Group[]> {
-  const { kv } = ctx.host;
   const groups: Group[] = [];
-  if (ctx.stashdb || (await isSaved(readApiKey(ctx.host)))) {
-    groups.push({
-      id: TRENDING_GROUP,
-      name: "Trending on StashDB",
-      synopsis: "What is trending on StashDB this week, most trending first. Refreshed daily.",
-      list: async () => (await readTrending(kv)).ids.slice(0, GROUP_SCENES_MAX),
-    });
-  }
+  const given = ctx.stashdb ? (["stashdb"] as const) : [];
+  const trending = await trendingTexts(ctx.host, given);
+  if (trending) groups.push({ id: TRENDING_GROUP, ...trending, list: async () => (await trendingIds(ctx.host, given)).slice(0, GROUP_SCENES_MAX) });
   groups.push({
     id: PREPARED_GROUP,
     name: "Newly prepared",
@@ -213,22 +206,6 @@ export async function groupMembers(
   const ids = inTurn(await Promise.all(groups.map(async (g) => (g.list ? await g.list() : []))));
   const more = Object.keys(criteria).length > 0 ? { criteria } : {};
   return mode === "in-any" ? { listed: ids, ...more } : { unlisted: ids, ...more };
-}
-
-/** A Scene from each list in turn, each once. */
-function inTurn(lists: string[][]): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (let i = 0; i < Math.max(0, ...lists.map((l) => l.length)); i++) {
-    for (const l of lists) {
-      const id = l[i];
-      if (id !== undefined && !seen.has(id)) {
-        seen.add(id);
-        out.push(id);
-      }
-    }
-  }
-  return out;
 }
 
 /**

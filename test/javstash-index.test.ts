@@ -212,8 +212,7 @@ describe("JAVStash's walk into the Scene index", () => {
   it("stops while JAVStash rejects the key, and goes on with one it takes", withClock(T0, async () => {
     const w = install(many(300));
     w.instead.answer = () => ({ status: 401, headers: {}, body: "" });
-    await w.workUntil(() => w.at.length > 0);
-    assert.equal(await w.statusSays(), "JAVStash: not started. JAVStash rejected the API key");
+    await w.workUntil(async () => (await w.statusSays()) === "JAVStash: not started. JAVStash rejected the API key");
     delete w.instead.answer;
     await w.workUntil(async () => (await w.statusSays()) === "All 300 JAVStash Scenes");
   }));
@@ -223,7 +222,7 @@ describe("JAVStash's walk into the Scene index", () => {
     const quota = w.h.durableQuotaBytes;
     w.h.durableQuotaBytes = KEPT_FOR_OTHERS;
     await w.work();
-    assert.deepEqual([w.at.length, (await w.rows()).javstash], [0, 0]);
+    assert.deepEqual([w.db.askedByDate.length, (await w.rows()).javstash], [0, 0]);
     assert.match((await w.statusSays())!, /^JAVStash: not started\. Ether's storage for the plugin has no room for more/);
     w.h.durableQuotaBytes = quota;
     await w.workUntil(async () => (await w.statusSays()) === "All 300 JAVStash Scenes");

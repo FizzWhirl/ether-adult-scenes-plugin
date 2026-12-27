@@ -450,7 +450,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
   if (!(await stashdbOn(host))) return { progress: OFF_TEXT, done: true };
 
   // Once a day, one call fetches StashDB's trending list instead of a page (`trending.ts`).
-  const trending = await refreshTrending(host, db, Date.parse(now()));
+  const trending = db.trending ? await refreshTrending(host, "stashdb", (most) => db.trending!(most), Date.parse(now())) : null;
   if (trending !== null) {
     const what = trending > 0 ? `Fetched StashDB's ${n(trending)} trending Scenes` : "StashDB's trending Scenes could not be fetched; trying again within the hour";
     return { progress: what, continueInMs: REQUEST_GAP_MS };

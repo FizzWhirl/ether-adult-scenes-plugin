@@ -270,13 +270,13 @@ describe("the background Release search", () => {
     const { calls, sources } = indexer();
     const { host, db } = setup({ [FHD_FILE]: FHD }, sources);
     await scan(host, db);
-    assert.equal(await preparedAheadWanted(host, Date.now(), db), null, "nothing asked for yet");
+    assert.equal(await preparedAheadWanted(host, Date.now()), null, "nothing asked for yet");
 
     await openScene(host, db, "1");
     // The Play answers from disk straight away, no preparation job.
     const now = await play(host);
     assert.deepEqual(now.sources.map((s) => s.pattern), ["file"]);
-    assert.equal(await preparedAheadWanted(host, Date.now(), db), "opened");
+    assert.equal(await preparedAheadWanted(host, Date.now()), "opened");
 
     await runPrewarm(host);
     assert.ok(calls.some((c) => c.kind === "indexer_search"), "the owner's indexers searched");
@@ -290,7 +290,7 @@ describe("the background Release search", () => {
     const { host, db } = setup({ [FHD_FILE]: FHD }, sources);
     await scan(host, db);
     await openLink(host, `/stash/scene/${SCENE_ID}/stream`, "1");
-    assert.equal(await preparedAheadWanted(host, Date.now(), db), "opened");
+    assert.equal(await preparedAheadWanted(host, Date.now()), "opened");
   });
 
   it("starts for a Scene holding no Release that starts at once, but not within the hour after its search (play-tiers decision 27)", async () => {
@@ -300,10 +300,10 @@ describe("the background Release search", () => {
     const never: Candidate = { title: RELEASE_TITLE, nzbRef: "https://nzb/never" };
     await new ReleaseStore(host).update(SCENE_ID, () => ({ releases: [never], checkedAt: Date.now() - 60_000, searchedAt: Date.now() - 60_000 }));
     await openScene(host, db, "1");
-    assert.equal(await preparedAheadWanted(host, Date.now(), db), null, "searched lately");
+    assert.equal(await preparedAheadWanted(host, Date.now()), null, "searched lately");
     await new ReleaseStore(host).update(SCENE_ID, () => ({ releases: [never], checkedAt: Date.now() - 2 * 60 * 60_000, searchedAt: Date.now() - 2 * 60 * 60_000 }));
     await openScene(host, db, "1");
-    assert.equal(await preparedAheadWanted(host, Date.now(), db), "opened", "only a never-checked NZB, searched two hours ago");
+    assert.equal(await preparedAheadWanted(host, Date.now()), "opened", "only a never-checked NZB, searched two hours ago");
   });
 
   it("starts for a Scene the recent-release feed stored a never-checked NZB for a minute ago: the feed's is no search (play-tiers decision 29)", async () => {
@@ -314,7 +314,7 @@ describe("the background Release search", () => {
     // As the feed writes it: its Releases refreshed, no search.
     await new ReleaseStore(host).update(SCENE_ID, () => ({ releases: [never], checkedAt: Date.now() - 60_000 }));
     await openScene(host, db, "1");
-    assert.equal(await preparedAheadWanted(host, Date.now(), db), "opened");
+    assert.equal(await preparedAheadWanted(host, Date.now()), "opened");
   });
 
   it("is not started again for a Scene already searched", async () => {
@@ -325,7 +325,7 @@ describe("the background Release search", () => {
     await runPrewarm(host);
     const searched = calls.length;
     await openScene(host, db, "1");
-    assert.equal(await preparedAheadWanted(host, Date.now(), db), null);
+    assert.equal(await preparedAheadWanted(host, Date.now()), null);
     await runPrewarm(host);
     assert.equal(calls.length, searched);
   });

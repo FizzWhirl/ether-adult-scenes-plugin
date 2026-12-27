@@ -13,7 +13,7 @@ import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import { n } from "../src/numbers.ts";
 import { catalogueTask } from "../src/catalogue/work-task.ts";
-import { readTrending } from "../src/catalogue/trending.ts";
+import { trendingIds } from "../src/catalogue/trending.ts";
 import type { Host, KindItemInput } from "../src/host.ts";
 import { handle, START_PATH } from "../src/plugin.ts";
 import { RUN_NOW_JOB } from "../src/work/routes.ts";
@@ -338,7 +338,7 @@ describe("StashDB's trending Scenes", () => {
     assert.match(steps[0]!.progress, /Fetched StashDB's 3 trending Scenes/);
     assert.equal(steps[0]!.continueInMs, REQUEST_GAP_MS);
     assert.match(steps.at(-1)!.progress, /Imported 10 Scenes/);
-    assert.deepEqual((await readTrending(host.kv)).ids, ["s0", "s1", "s2"]);
+    assert.deepEqual(await trendingIds(host, ["stashdb"]), ["s0", "s1", "s2"]);
     await runJob(host, db, clock);
     assert.equal(db.trendingAsked, 1, "not again the same day");
     clock.t += 25 * 3600_000;

@@ -13,6 +13,7 @@
 // (galleries, images, markers, jobs), plus each Viewer's watch history and favourites
 // (`viewer-state.ts`), saved filters, and the plugin's own Groups (`groups.ts`).
 
+import { trendingTexts } from "../catalogue/trending.ts";
 import type { NameKind } from "../catalogue/kind.ts";
 import { viewerWords } from "../plain-failure.ts";
 import { playAsked, noteSetup } from "../status/setup.ts";
@@ -250,9 +251,9 @@ const toSavedFilter = (p: Preset) => ({
  * Presets every Viewer has, listed before their own and read-only. "Available to play" is
  * StashFlow's Organized criterion, which the adapter answers as Available (`sceneQuery`), written
  * as StashFlow saves a boolean (`saved_filter_config.dart`), so loading it sets the Organized
- * chips. "Everything" clears them. "Trending" searches for the word, which lists StashDB's
- * trending Scenes in their order (`catalogue/trending.ts`). Ids are words, so they never meet a
- * Viewer's numbered ones.
+ * chips. "Everything" clears them. "Trending" searches for the word, which lists the
+ * trending Scenes in their order; it is listed under the Group's name, while there is one (`catalogue/trending.ts`). Ids are words, so
+ * they never meet a Viewer's numbered ones.
  */
 const BUILT_IN_PRESETS: readonly Preset[] = [
   {
@@ -274,7 +275,7 @@ const BUILT_IN_PRESETS: readonly Preset[] = [
   {
     id: "trending",
     mode: "SCENES",
-    name: "Trending on StashDB",
+    name: "Trending",
     // The word for StashFlow, the sort for Kodi's add-on, which keeps a preset's sort but not its words.
     find_filter: { q: "trending", sort: "trending", direction: "DESC", page: 1 },
     object_filter: {},
@@ -286,13 +287,15 @@ const isBuiltIn = (id: unknown) => BUILT_IN_PRESETS.some((p) => p.id === String(
 /**
  * StashFlow's presets (Stash's saved filters), kept per Viewer as sent, after the built-in ones.
  * Null when `op` is not one. Without a Viewer only the built-ins are listed and saving is refused.
+ * `trending`: what the Trending one is called now; null leaves it out.
  */
-async function answerPresets(op: string, vars: Record<string, unknown>, state: ViewerState | null, hideTrending = false): Promise<GraphQLResult | null> {
+async function answerPresets(op: string, vars: Record<string, unknown>, state: ViewerState | null, trending: () => Promise<string | null>): Promise<GraphQLResult | null> {
   switch (op) {
     case "FindSavedFiltersByMode":
     case "FindSceneSavedFilters": {
       const mode = op === "FindSceneSavedFilters" ? "SCENES" : typeof vars.mode === "string" ? vars.mode : null;
-      const builtIn = hideTrending ? BUILT_IN_PRESETS.filter((p) => p.id !== "trending") : BUILT_IN_PRESETS;
+      const called = await trending();
+      const builtIn = BUILT_IN_PRESETS.flatMap((p) => (p.id !== "trending" ? [p] : called === null ? [] : [{ ...p, name: called }]));
       const list = [...builtIn, ...(state ? await state.presets() : [])];
       return { data: { findSavedFilters: list.filter((p) => !mode || p.mode === mode).map(toSavedFilter) } };
     }
@@ -457,7 +460,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
     }
     // ThePornDB answers the directory: a token saved, no StashDB key, none handed in (the tests').
     const alone = async () => !options.stashdb && (await thePornDBAnswersDirectory(host));
-    const presets = await answerPresets(op, vars, state, op === "FindSavedFiltersByMode" || op === "FindSceneSavedFilters" ? await alone() : false);
+    const presets = await answerPresets(op, vars, state, async () => (await trendingTexts(host, options.stashdb ? ["stashdb"] : []))?.name ?? null);
     if (presets) return presets;
     const favourites = state ? await state.favourites() : NO_FAVOURITES;
     const ratings = state && /Performer|Studio/.test(op) ? await state.ratings() : { performer: {}, studio: {} };

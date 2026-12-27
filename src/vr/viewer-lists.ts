@@ -4,7 +4,7 @@
 // None of a Viewer's ids are kept: a list is asked of the index in some tens of milliseconds, so what they star, rate, play or save shows at
 // once, and nothing kept can name a Scene that is gone or Merged since. Only what no request has the time for is kept (`lists-record.ts`).
 
-import { readTrending } from "../catalogue/trending.ts";
+import { trendingIds } from "../catalogue/trending.ts";
 import { markedScenes, VR_TAGS } from "../catalogue/vr.ts";
 import type { BrowseFacetAlt, Host, KindBrowseQuery } from "../host.ts";
 import { sceneIndex, type IndexView } from "../index/scene-index.ts";
@@ -140,7 +140,7 @@ export async function listsOf(host: Host, viewer: string | null, { held, marked 
     { name: "Continue watching", ids: theirs((w) => w.resume, (w) => w.playedAt) },
     { name: "Recent", ids: without([]), prepared: true },
     ...(favourite ? [{ name: "Your Favourites", ids: newest({ anyOf: [favourite] }), prepared: true as const }] : []),
-    { name: "Trending", ids: inOrder((await readTrending(host.kv)).ids), prepared: true },
+    { name: "Trending", ids: inOrder(await trendingIds(host)), prepared: true },
     { name: "Top rated by you", ids: theirs((w) => w.rating, (w) => w.rating) },
     { name: "Not watched yet", ids: without(played) },
     { name: "Random", ids: inOrder(day?.random ?? []) },
