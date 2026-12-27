@@ -9,6 +9,7 @@ import { sceneToItem } from "../src/catalogue/item.ts";
 import type { KindItemInput } from "../src/host.ts";
 import type { ResolveRequest } from "../src/playback/resolve.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
+import { ViewerState } from "../src/stash/viewer-state.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { deovrDoor, etherLimit } from "../src/testing/deovr-door.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
@@ -189,16 +190,18 @@ describe("the plugin in the stand-in for DeoVR", () => {
     const { host } = await ether([1, 2, 3].map((n) => held(n)));
     const p = player(deovrDoor(host, { now, pass }), { signIn: { login: "somebody", password: "made-up" } });
     const tiles = await p.open();
-    assert.equal(tiles.length, 3);
-    assert.deepEqual(await p.showPictures(tiles), { shown: 0, blank: 0, elsewhere: 3, none: 0 });
+    assert.deepEqual(["Ready to play", "Recent", "Not watched yet"].map((list) => tiles.filter((t) => t.list === list).length), [3, 3, 3]);
+    assert.deepEqual(await p.showPictures(tiles), { shown: 0, blank: 0, elsewhere: tiles.length, none: 0 });
     assert.deepEqual(p.report(), []);
   });
 
-  it("answers for every Scene listed, asked at once and twice, refuses none and starts no search", async () => {
+  it("answers for every Scene of a full library, asked at once and twice, refuses none and starts no search", async () => {
     const { host, calls } = await ether(Array.from({ length: 60 }, (_, i) => held(i + 1)), [RELEASE]);
+    // Saved filters enough for as many Scenes as a library has at most.
+    for (let i = 1; i <= 11; i++) await new ViewerState(host.kv, "7").savePreset({ id: String(i), mode: "SCENES", name: `Filter ${i}`, find_filter: {}, object_filter: {}, ui_options: {} });
     const p = player(deovrDoor(host, { now, pass }));
     const tiles = await p.open();
-    assert.ok(tiles.length >= 50);
+    assert.equal(tiles.length, 350);
     await p.askForEach(tiles);
     assert.deepEqual(p.report(), []);
     assert.deepEqual([calls, host.requests], [[], []]);
@@ -238,7 +241,7 @@ describe("the plugin in the stand-in for DeoVR", () => {
     const p = player(deovrDoor(host, { now, pass }));
     await p.askForEach(await p.open());
     assert.deepEqual(p.report(), []);
-    assert.match(p.story.at(-1)!, /11 of 11/);
+    assert.match(p.story.at(-1)!, /33 of 33/);
   });
 
   it("searches at a press, and plays at the next one what was found after the player gave up", async () => {

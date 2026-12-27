@@ -286,6 +286,8 @@ A Scene Prepared ahead has its Releases looked for before anyone presses Play. T
   in the last 90 days. For ThePornDB, it means added there in the last two days.
 - **StashDB's top 10 trending Scenes,** once a day.
 - **Up to 10 Scenes of a Group page** that StashFlow lists.
+- **The first five of a VR player's Recent, Your Favourites and Trending,** once an hour while
+  [DeoVR](user-guide.md#watching-in-deovr) is used.
 
 It reads only the results Ether already saved, and asks your indexers nothing. So many Scenes have nothing found this
 way. Pressing Play on one searches your indexers then.
@@ -364,6 +366,7 @@ Ether's **Background jobs** shows two jobs of the plugin. One is named after the
 | **ThePornDB Scenes into StashDB** | [Merging](#merging-a-scene-both-sources-hold). |
 | **Removing untouched Scenes** | [Which Scenes leave](#which-scenes-leave). |
 | **Order by Scenes** | Puts Studios, Performers and Tags in order of their number of Scenes, from the Scene index: when What to import changes, daily, and hourly while someone sorts by it. |
+| **VR lists** | The Scenes of the lists DeoVR shows, those Ether does not hold: hourly, for each Viewer DeoVR asked as in the last 30 days. |
 | **New releases**, **Recheck** | [Finding a Release](#finding-a-release). |
 | **Folder scan** | Your own files. |
 | **Prepared ahead**, **Favourites' Packs**, **Learned words** | As above. |

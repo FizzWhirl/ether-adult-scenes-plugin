@@ -18,8 +18,9 @@ import { preparesAhead, queueItemsForPrewarm } from "../playback/prewarm-queue.t
 import type { StashDB } from "../stashdb/client.ts";
 import { queryMatches } from "../browse/browse-match.ts";
 import { groupById, groupMembers, groupsAsked, listGroups, withinGroups, type GroupContext } from "./groups.ts";
-import { firstPage, indexedPage, type IndexedPage } from "./index-list.ts";
+import { firstPage, indexedPage, listedIds, type IndexedPage } from "./index-list.ts";
 import { PageNotFoundYet } from "./list-places.ts";
+import type { RowsAsked } from "./rows-listed.ts";
 import { namesListed } from "./scene-orders.ts";
 import { featuredGenders, pageAsked, sceneQuery, type FindFilter, type NameLookup, type SceneContext, type ScenePlan } from "./scenes.ts";
 import { isTitleOf } from "./title-search.ts";
@@ -67,6 +68,8 @@ interface PageAsked {
 interface SceneFinder {
   /** A page as FindScenes answers it, within the Group its criteria name (an unknown Group has no Scenes); a Scene pasted in the search alone, held or not. */
   find(filter: FindFilter, criteria: Record<string, unknown>, asked: PageAsked): Promise<IndexedPage>;
+  /** A stretch of the list's ids, of these rows alone, and its count (`listedIds`): nothing is fetched. Throws as `lists` does. */
+  ids(filter: FindFilter, criteria: Record<string, unknown>, rows: RowsAsked, offset: number, limit: number): Promise<{ ids: string[]; count: number }>;
   /** The ids of these Scenes the filter lists. Throws when the filter cannot be answered (`UnsupportedFilter`). */
   lists(filter: FindFilter, criteria: Record<string, unknown>, items: KindItemInput[]): Promise<string[]>;
 }
@@ -177,6 +180,15 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
       // A Group's Scenes, listed or counted: queue the ones not ready for prewarming (2026-11-23).
       if (groupsAsked(asked)?.mode === "in" && (await preparesAhead(host).catch(() => false))) await queueItemsForPrewarm(host.kv, found.items, Date.now());
       return found;
+    },
+
+    async ids(filter, asked, rows, offset, limit) {
+      const within = await inGroups(asked);
+      if (!within) return { ids: [], count: 0 };
+      const { criteria, ...named } = within;
+      const { understand } = viewer;
+      const plan = async (index: IndexView, filter: FindFilter) => sceneQuery(filter, criteria, await contextOf({ ...(understand ? { understand } : {}), ...named }, async () => index));
+      return listedIds({ host, viewer: viewer.id ?? null, filter, criteria: asked, plan, ...ofViewer }, rows, offset, limit);
     },
 
     async lists(filter, criteria, items) {

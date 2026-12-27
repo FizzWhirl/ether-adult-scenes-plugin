@@ -121,9 +121,10 @@ async function ether(releases: Candidate[], { tags = ["Virtual Reality"], file }
 type Told = { title: string; is3d: boolean; screenType: string; stereoMode: string };
 const get = async (host: MemoryHost, path: string) => handle({ method: "GET", path: PREFIX + path, headers }, host);
 const scene = async (host: MemoryHost, id = ID) => (await get(host, `/scene/${id}`)).body as unknown as Told;
+/** Each title once: a Scene is in several lists. */
 async function titles(host: MemoryHost): Promise<string[]> {
   const { scenes } = (await get(host, "/")).body as unknown as { scenes: { list: { title: string }[] }[] };
-  return scenes.flatMap(({ list }) => list.map(({ title }) => title));
+  return [...new Set(scenes.flatMap(({ list }) => list.map(({ title }) => title)))];
 }
 
 describe("a Scene's Projection in DeoVR", () => {

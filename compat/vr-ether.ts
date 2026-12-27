@@ -1,9 +1,11 @@
 // The stand-in for DeoVR (vr-player.ts) against a real Ether: a throwaway one of its own, with made-up Scenes and videos and
 // the plugin built from this checkout. It says what held and what did not, and ends with 1 where something did not.
 //
-//   node compat/vr-ether.ts [--scenes 40] [--videos 6] [--pause SECONDS] [--home-address ADDRESS] [--keep]
+//   node compat/vr-ether.ts [--scenes 40] [--videos 6] [--filters 10] [--pause SECONDS] [--home-address ADDRESS] [--keep]
 //
-// - The first `--videos` Scenes each have a video in a folder of the plugin's; the rest are not Available.
+// - The first `--videos` Scenes each have a video in a folder of the plugin's, every other one two; the rest are not Available. One video more is
+//   nobody's: a Local Scene, which its name alone says is a VR Scene.
+// - The Viewer has watched a bit of one Scene and saved `--filters` filters, as StashFlow does it.
 // - StashDB and the indexers are made up inside the plugin (vr-entry.ts): no request leaves this machine.
 // - The Ether is $ETHER_BIN, else ~/.ether-test/bin/ether, else `ether` on the PATH, on a free port and in a new folder. It is a child of this
 //   program, which stops that child and nothing else, and deletes the folder unless told to `--keep` it.
@@ -24,14 +26,15 @@ import type { MadeScene } from "./vr-entry.ts";
 import { overHttp, VrPlayer, type Tile } from "./vr-player.ts";
 
 const { values: told } = parseArgs({
-  options: { scenes: { type: "string", default: "40" }, videos: { type: "string", default: "6" }, pause: { type: "string", default: "20" }, "home-address": { type: "string" }, keep: { type: "boolean", default: false } },
+  options: { scenes: { type: "string", default: "40" }, videos: { type: "string", default: "6" }, filters: { type: "string", default: "10" }, pause: { type: "string", default: "20" }, "home-address": { type: "string" }, keep: { type: "boolean", default: false } },
 });
-const [SCENES, VIDEOS] = [Number(told.scenes), Number(told.videos)];
-if (!(VIDEOS >= 1 && SCENES > VIDEOS)) throw new Error("--scenes must be more than --videos, and --videos 1 at least");
+const [SCENES, VIDEOS, FILTERS] = [Number(told.scenes), Number(told.videos), Number(told.filters)];
+if (!(VIDEOS >= 3 && VIDEOS < 50 && SCENES > VIDEOS + 1)) throw new Error("--videos must be 3 to 49, and --scenes two more at least");
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const PLUGIN = "community.fizzwhirl.adult-scenes";
 const ADAPTER = `plugin:${PLUGIN}:deovr`;
+const STASH = `plugin:${PLUGIN}:stash`;
 const DIR = mkdtempSync(join(tmpdir(), "vr-ether-"));
 const DATA = join(DIR, "data");
 const MEDIA = join(DIR, "media");
@@ -109,17 +112,18 @@ const KINDS = [
 ];
 const SECONDS = 20;
 
-/** A video like no other of its kind: the same pictures, and bytes at its end that a player passes over. */
-function makeVideo(n: number): string {
-  const { mark, size, type } = KINDS[n % KINDS.length]!;
+/** A video like no other of its kind: the same pictures, and bytes at its end that a player passes over. `other`: of the same Scene, in the other type. */
+function makeVideo(n: number, name = `Vale_House_${n}`, other = false): string {
+  const { mark, size, type: usual } = KINDS[n % KINDS.length]!;
+  const type = other ? (usual === "mp4" ? "mkv" : "mp4") : usual;
   const pattern = join(DIR, `pattern-${size}.${type}`);
   if (!existsSync(pattern)) {
     const made = spawnSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", `testsrc2=size=${size}:rate=30:duration=${SECONDS}`, "-f", "lavfi", "-i", `sine=duration=${SECONDS}`, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30", "-pix_fmt", "yuv420p", "-c:a", "aac", ...(type === "mp4" ? ["-movflags", "+faststart"] : []), pattern], { stdio: ["ignore", "inherit", "inherit"] });
     if (made.status !== 0) throw new Error("ffmpeg made no video");
   }
-  const file = join(DIR, `Vale_House_${n}${mark && `_${mark}`}.${type}`);
+  const file = join(DIR, `${name}${mark && `_${mark}`}.${type}`);
   cpSync(pattern, file);
-  const own = Buffer.alloc(64, `made up ${n} `);
+  const own = Buffer.alloc(64, `made up ${name} `);
   // An MP4's `free` box, or Matroska's Void element.
   appendFileSync(file, type === "mp4" ? Buffer.concat([Buffer.from([0, 0, 0, 72]), Buffer.from("free"), own]) : Buffer.concat([Buffer.from([0xec, 0xc0]), own]));
   return file;
@@ -159,32 +163,37 @@ async function libraryStatus(headers: Record<string, string> = {}, connectTo?: s
 
 const searches = async () => (await api<{ lines: unknown[] }>("GET", `plugins/${PLUGIN}/logs`)).lines.filter((l) => JSON.stringify(l).includes("made-up search")).length;
 
-/** Asks until `done`, a second apart. */
-async function until(what: string, done: () => Promise<boolean>, seconds = 180): Promise<void> {
+/** Asks until `done`, a second apart; what it says while it is not is told when that never comes. */
+async function until(what: string, done: () => Promise<boolean | string>, seconds = 180): Promise<void> {
+  let said: boolean | string = false;
   for (let i = 0; i < seconds; i++) {
-    if (await done()) return;
+    said = await done();
+    if (said === true) return;
     await sleep(1_000);
   }
-  throw new Error(`gave up waiting for ${what}`);
+  throw new Error(`gave up waiting for ${what}${said ? `: ${said}` : ""}`);
 }
 
 async function run(): Promise<void> {
   mkdirSync(DATA, { recursive: true, mode: 0o700 });
   mkdirSync(MEDIA);
-  // One video more than is there at first: it comes while a Scene that is not Available is pressed.
-  const files = Array.from({ length: VIDEOS + 1 }, (_, n) => makeVideo(n));
+  // Two more than are there at first: each comes while a Scene that is not Available is pressed.
+  const files = Array.from({ length: VIDEOS + 2 }, (_, n) => (n < VIDEOS && n % 2 === 0 ? [makeVideo(n), makeVideo(n, `Vale_House_${n}_b`, true)] : [makeVideo(n)]));
+  const nobodys = makeVideo(1, "Harbour");
   // A file changed lately counts as still being written, and the scan leaves it for later.
   const old = new Date(Date.now() - 86_400_000);
-  const place = (n: number) => {
-    utimesSync(files[n]!, old, old);
-    renameSync(files[n]!, join(MEDIA, basename(files[n]!)));
+  const place = (all: string[]) => {
+    for (const file of all) {
+      utimesSync(file, old, old);
+      renameSync(file, join(MEDIA, basename(file)));
+    }
   };
   const uuid = (n: number) => `5b0c2b1e-0000-4000-8000-${String(n).padStart(12, "0")}`;
   const made = Array.from({ length: SCENES }, (_, n): MadeScene => ({
     id: uuid(n), title: `Vale House ${n}`, date: new Date(Date.now() - (1 + Math.floor(n / 4)) * 86_400_000).toISOString().slice(0, 10), tags: ["Virtual Reality", ...KINDS[n % KINDS.length]!.tags],
-    ...(files[n] ? { video: { oshash: oshash(files[n]!), seconds: SECONDS } } : {}),
+    ...(files[n] ? { videos: { oshash: files[n]!.map(oshash), seconds: SECONDS } } : {}),
   }));
-  for (let n = 0; n < VIDEOS; n++) place(n);
+  place([...files.slice(0, VIDEOS).flat(), nobodys]);
 
   writeConfig("127.0.0.1");
   await start();
@@ -213,15 +222,48 @@ async function run(): Promise<void> {
   await api("POST", `plugins/${PLUGIN}/actions/local-scan`, {});
   const reach = overHttp();
   const deovr = new VrPlayer(reach, HERE, { signIn: { login: "stand-in", password: "made-up" } });
-  const later = `${HERE}/deovr/scene/${uuid(VIDEOS)}`;
-  const listed = async () => new Map((await new VrPlayer(reach, HERE).open()).map((t) => [t.link, t]));
-  const status = async (url: string) => (await reach({ method: "GET", url, headers: {}, giveUpMs: 30_000 }))?.status;
-  await until(`${VIDEOS} videos in the library`, async () => (await listed()).size >= Math.min(VIDEOS, 50));
-  await until("a Scene that is not Available", async () => (await status(later)) === 200);
+  const linkOf = (n: number) => `${HERE}/deovr/scene/${uuid(n)}`;
+  const read = async (url: string) => {
+    const reply = await reach({ method: "GET", url, headers: {}, giveUpMs: 30_000 });
+    return reply?.status === 200 ? (JSON.parse(new TextDecoder().decode(reply.body)) as { title: string; encodings: { name: string }[] }) : null;
+  };
+  const NOT_YET = " (not Available yet)";
+  const READY = "Ready to play";
+  const inList = (all: Tile[], name: string) => all.filter((t) => t.list === name);
+  await until(`${VIDEOS + 1} videos in the library`, async () => {
+    const all = await new VrPlayer(reach, HERE).open();
+    return inList(all, READY).length === VIDEOS + 1 || all.map((t) => `${t.list}: ${t.title}`).slice(0, 30).join("; ");
+  });
+  await until("the Scenes that are not Available", async () => (await read(linkOf(VIDEOS + 1))) !== null);
+  await until("both files of a Scene", async () => (await read(linkOf(0)))?.encodings.length === 3);
+
+  // What the Viewer does in StashFlow, in its words.
+  await api("PUT", `frontends/${STASH}/enabled`, { enabled: true });
+  const app = await api<{ token: string }>("POST", `viewers/${viewerId}/apps/${STASH}`, {});
+  const stash = async (operationName: string, query: string, variables: unknown) => {
+    const reply = await fetch(`${HERE}/stash/graphql`, { method: "POST", headers: { Authorization: `Bearer ${app.token}`, "Content-Type": "application/json" }, body: JSON.stringify({ operationName, query, variables }) });
+    const said = (await reply.json()) as { errors?: unknown };
+    if (!reply.ok || said.errors) throw new Error(`${operationName}: ${reply.status} ${JSON.stringify(said.errors)}`);
+  };
+  await stash("SceneSaveActivity", "mutation SceneSaveActivity($id: ID!, $resume_time: Float, $playDuration: Float) { sceneSaveActivity(id: $id, resume_time: $resume_time, playDuration: $playDuration) }", { id: uuid(1), resume_time: 5, playDuration: 5 });
+  for (let i = 1; i <= FILTERS; i++) {
+    const object_filter = { duration: { modifier: "BETWEEN", value: { value: 1, value2: i % 2 ? 1799 : 1800 } } };
+    await stash("SaveSceneSavedFilter", "mutation SaveSceneSavedFilter($input: SaveFilterInput!) { saveFilter(input: $input) { id } }", { input: { mode: "SCENES", name: `Filter ${i}`, find_filter: { page: 1, sort: "title", direction: "ASC" }, object_filter, ui_options: {} } });
+  }
 
   // The library, and every Scene in it at once.
+  const from = Date.now();
   const tiles = await deovr.open();
-  check(`the library opens, by HEAD, GET and POST, with ${tiles.length} tiles`, tiles.length > 0);
+  const took = Date.now() - from;
+  const lists = [...new Set(tiles.map((t) => t.list))];
+  check(`the library opens, by HEAD, GET and POST, with ${tiles.length} tiles, 350 at most, in ${lists.length} lists`, tiles.length > 0 && tiles.length <= 350 && lists.length <= 25);
+  check("each time within 5 s", took < 15_000, `${took} ms for all three`);
+  check("it has the Viewer's own lists", ["Continue watching", ...Array.from({ length: Math.min(FILTERS, 15) }, (_, i) => `Filter ${i + 1}`)].every((name) => lists.includes(name)), lists.join(", "));
+  const [plain, topBottom, lens, harbour] = ["Vale House 0", "Vale House 1 [360 TB]", "Vale House 2 [MKX200]", "Harbour 360 TB [360 TB]"].map((title) => tiles.filter((t) => t.title === title).map((t) => t.list));
+  check("its titles have their marks", [plain, topBottom, lens].every((all) => all!.length > 0) && tiles.some((t) => t.title.endsWith(NOT_YET)));
+  check("a Local Scene that its name alone says is a VR Scene is in more lists than one", harbour!.includes(READY) && harbour!.length > 1, harbour!.join(", "));
+  const versions = (await read(linkOf(0)))!.encodings.map((e) => e.name);
+  check("a Scene of two files has both in its menu, the MP4 first and again last", versions.length === 3 && versions[0]!.startsWith("MP4") && versions[1]!.startsWith("MKV") && versions[2] === versions[0], versions.join(", "));
   const before = await searches();
   await deovr.showPictures(tiles);
   await deovr.askForEach(tiles);
@@ -230,29 +272,33 @@ async function run(): Promise<void> {
   check("and that starts no search", (await searches()) === before);
 
   // Each kind of video, from its first version and its last.
-  const kinds: Tile[] = tiles.slice(0, KINDS.length);
+  const kinds = inList(tiles, READY).slice(0, KINDS.length + 1);
   for (const [i, tile] of kinds.entries()) {
     const pauseMs = i === 0 ? Number(told.pause) * 1000 : 0;
     for (const start of ["first", "last"] as const) check(`"${tile.title}" plays from its ${start} version`, await deovr.press(tile, { start, pauseMs }), pauseMs ? `and on after ${told.pause} s` : "");
   }
 
-  // A Scene that is not Available: given up on, and pressed again once there is a file of it.
-  let came = false;
-  const impatient = new VrPlayer(reach, HERE, {
-    giveUpMs: 5_000,
-    wait: async () => {
-      check("a press on a Scene that is not Available searches", (await searches()) > before);
-      place(VIDEOS);
-      await api("POST", `plugins/${PLUGIN}/actions/local-scan`, {});
-      await until("the video that came meanwhile", async () => (await listed()).has(later));
-      came = true;
-    },
-  });
-  const played = await impatient.press({ list: "", title: "", picture: "", link: later }, { presses: 2 });
-  check("it is given up on after 5 s, and plays when pressed again", played && came, impatient.story.join("; "));
+  // Two Scenes that are not Available: one press is given up on, the other Ether ends with a 503, as the search takes longer. Pressed again once there is a file.
+  const impatient = new VrPlayer(reach, HERE, { giveUpMs: 5_000 });
+  const patient = new VrPlayer(reach, HERE);
+  for (const [i, [player, ends]] of ([[impatient, "given up after 5 s"], [patient, '"Error playing video file", 503']] as const).entries()) {
+    const n = VIDEOS + i;
+    const tile = { list: "", title: "", picture: "", link: linkOf(n) };
+    const title = (await read(tile.link))!.title;
+    const [had, pressed] = [await searches(), Date.now()];
+    await player.press(tile);
+    const waited = Date.now() - pressed;
+    check(`a press on "${title}" searches, and is ${ends}`, title.endsWith(NOT_YET) && (await searches()) > had && player.story[0]!.endsWith(ends), `after ${waited} ms`);
+    place(files[n]!);
+    await api("POST", `plugins/${PLUGIN}/actions/local-scan`, {});
+    await until("the video that came meanwhile", async () => !(await read(tile.link))!.title.endsWith(NOT_YET));
+    const now = await searches();
+    const again = new VrPlayer(reach, HERE);
+    check("pressed again it plays, with no other search", (await again.press(tile)) && (await searches()) === now, [...again.story, ...again.report()].join("; "));
+  }
 
   console.log(`\n${[...deovr.story].map((s) => `  ${s}`).join("\n")}\n`);
-  for (const trouble of [...deovr.report(), ...impatient.report()]) check(trouble, false);
+  for (const trouble of deovr.report()) check(trouble, false);
 
   // What an Owner sees of all that, on Diagnostics.
   const page = await api<{ data?: { vrLook?: { label: string; value: string }[]; vrAsked?: Record<"asked" | "method" | "range" | "answer" | "took", string>[] } }>("POST", `plugins/${PLUGIN}/views/diagnostics`, {});

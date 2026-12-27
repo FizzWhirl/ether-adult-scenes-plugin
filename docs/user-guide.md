@@ -289,9 +289,20 @@ home, close the path `/deovr` in your proxy first.
 3. In DeoVR, type Ether's home address, such as `http://192.168.1.20:32720`. If that does not open the library,
    type it with `/deovr` after it. Use the address, not a public name.
 
-You get one list, **Ready to play**: the 50 newest VR Scenes that are Available or that you have a file of. A
-VR Scene is one with a VR Tag, such as Virtual Reality or 180°, or a Local Scene whose file's name says so (below).
-Rules apply as they do in StashFlow.
+You get up to 25 lists of VR Scenes: those with a VR Tag, such as Virtual Reality or 180°, and Local Scenes whose file's name says so (below).
+A list with nothing in it is left out:
+
+- **Ready to play:** Available, or you have a file of it.
+- **Continue watching** and **Not watched yet**, by what the Viewer watched in StashFlow or Kodi.
+- **Recent**, **Trending** and **Random**, which is new each day.
+- **Your Favourites:** the newest with a starred Performer or Studio. **Top rated by you:** the best rated first.
+- **Each filter the Viewer saved in StashFlow,** under its name.
+- **The ten Studios** with most VR Scenes, as far as there is room.
+
+**To search in DeoVR, save a filter in StashFlow** as the same Viewer: it is a list the next time DeoVR opens the library. One
+that cannot be read is left out. Lists have the Scenes Ether holds, 350 in all at most. The first time, there may be few: the plugin
+fetches more in the background, at once and then every hour, until 30 days after DeoVR last asked. With
+**Prepare new Scenes ahead** on, it also prepares the first five of Recent, Your Favourites and Trending. Rules apply as they do in StashFlow.
 
 - **A Scene's files are in DeoVR's quality menu,** five at most, such as `MP4 HEVC 3840p 9.1 GB`. The first is one your PC most likely plays: MP4 comes before MKV,
   and AV1 last. If the picture is black or stutters, pick another.

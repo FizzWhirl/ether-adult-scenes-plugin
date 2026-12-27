@@ -2135,10 +2135,9 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 
 - **Seams:** `vr/projection.ts` is pure: `projectionOf(facts, noGuess)`, `oneProjection(versions)`, `markOf` for the title, `hasPlayersMark` for a file's name. DeoVR's own words for them are in `deovr.ts`.
 - **`playback/vr-files.ts`** (`vrFilesOf`) reads the files of many Scenes at once, for the library, one Scene and `resolve` alike, on `ReleaseStore.getMany` (cuts a record out of its bucket's text) and `LocalFileStore.forScenes`.
-- **`vr/marked.ts`:** `isVrSceneOrMarked` in place of `isVrScene` where one Scene is asked about; `withMarked` puts the marked Local Scenes in Ready to play after `vrLists`, so `lists.ts` knows nothing of names.
+- **`vr/marked.ts`:** `isVrSceneOrMarked` in place of `isVrScene` where one Scene is asked about; `markedScenes`, their ids for the lists (`vrRows`, `vr/viewer-lists.ts`, since #259).
 - **Decided:** a version that says nothing counts as the usual one, since DeoVR hides its Projection button once it is told one.
 - **Seen on a test Ether:** `Boat_360_TB.mp4` without a Tag, listed and opened as `[360 TB]`, `sphere`, `tb`. Not seen in the player itself.
-- **Left:** a marked Local Scene is in no other list than Ready to play.
 - No kind item field or manifest permission added.
 ## #260 What DeoVR's titles say of a Scene with nothing to play yet (2026-12-27)
 
@@ -2147,4 +2146,14 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **Seen on a test Ether** (SQLite, port 32756, `~/.ether-test/scene-vr-257`; a stand-in with slow searches and files of this Mac in place of a debrid service's): the 18 s, the 503, the second press without a second search, a press given up. For #257: a VR player's
   MP4 beside another app's MKV of one Scene, one `ETag` for both names of a file, and the next file at the second press when the first would not open.
 - **A test Ether answers 404 for every file until the set-up step StashDB is done or skipped** (`vr.py skip stashdb`).
+## #259 All the VR lists (2026-12-27)
+
+- **No ids are kept for a Viewer:** the request makes the lists from the Scene index. Why is in `docs/vr-players/spec.md`, "The lists", with the figures under "Measured".
+- **Seams:** `listsOf(host, viewer, {held})` (`vr/viewer-lists.ts`) gives the lists in their order, each with `ids(offset, limit)`: a new list is a line there. The request asks with `held`,
+  the task without. `vrLists` (`vr/lists.ts`) shares 350 tiles out among them and reads the Scenes. `viewersLately` (`vr/viewers.ts`) says as whom a player asked.
+- **For the Stash side too:** `sceneFinder(…).ids` with `listedIds` (`stash/index-list.ts`), a filter's ids with nothing fetched or noted; `savedCriteria` (`stash/saved-form.ts`), StashFlow's saved form as a request has it.
+- **The held VR Scenes are read once** (`MOST_HELD`), and lists of ids picked out of them: looking ids up in the whole index costs a new instance 0.4 s for 500.
+- **Left:** `playback/prewarm-filters.ts` reads a saved filter without `savedCriteria`, so what StashFlow leaves out, and the second number of a range, are lost there.
+- **Joined with #258 and #260:** every list has the titles' marks and the marked Local Scenes, on one clock (the spec, "The lists"). `compat/vr-ether.ts` has all of it: `--filters`, two files a Scene, a Local Scene by its name alone, and a search
+  longer than Ether's 18 s. A search counts there only when a Play began it, as Background work now Prepares the lists' first Scenes.
 - No kind item field or manifest permission added.

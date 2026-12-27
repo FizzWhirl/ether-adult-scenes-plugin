@@ -1,0 +1,401 @@
+// All the lists of a VR player (docs/vr-players/spec.md, "The lists"): asked for as DeoVR does, once a Viewer has starred, rated, played
+// and saved filters in StashFlow, and Background work has run as Ether runs it. StashDB answers over the host's HTTP.
+
+import assert from "node:assert/strict";
+import { describe, it, mock } from "node:test";
+
+import { INDEX_FILLING_KEY } from "../src/catalogue/index-filling.ts";
+import { sceneToItem } from "../src/catalogue/item.ts";
+import { KIND } from "../src/catalogue/kind.ts";
+import { upsertScenes } from "../src/catalogue/scene-writes.ts";
+import { TRENDING_KEY } from "../src/catalogue/trending.ts";
+import type { HostFetchRequest, KindItemInput } from "../src/host.ts";
+import { sceneIndex } from "../src/index/scene-index.ts";
+import { withLocalFile } from "../src/local/file-marks.ts";
+import { localSceneItem } from "../src/local/scenes.ts";
+import { LocalFileStore, type LocalFileRecord } from "../src/local/store.ts";
+import { readQueue } from "../src/playback/prewarm-queue.ts";
+import { ReleaseStore } from "../src/playback/store.ts";
+import { DEOVR_ADAPTER_PREFIX, handle } from "../src/plugin.ts";
+import { noteNamesOf } from "../src/stash/known-names.ts";
+import { ViewerState } from "../src/stash/viewer-state.ts";
+import type { StashScene } from "../src/stashdb/client.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
+import { statusPage } from "../src/status/page.ts";
+import { etherBrowse } from "../src/testing/ether-browse.ts";
+import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
+import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
+import { runBackgroundWork, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
+import { vrListsTask } from "../src/vr/lists-task.ts";
+
+const T0 = Date.parse("2026-12-26T10:00:00Z");
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const uuid = (n: number) => `5b0c2b1e-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const VIEWER = "12";
+
+const studio = (n: number) => ({ id: uuid(9000 + n), name: `Studio ${String(n).padStart(2, "0")}`, parent: null });
+const tag = (name: string) => ({ id: uuid(8000 + [...name].reduce((n, c) => n + c.charCodeAt(0), 0)), name });
+const VR = tag("Virtual Reality");
+const performer = (n: number) => ({ as: null, performer: { id: uuid(7000 + n), name: `Performer ${n}`, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [], birth_date: null } });
+
+/** VR Scene `n`, `n` days old, of a Studio of its own; `more` tags beside. */
+const scene = (n: number, { more = [] as { id: string; name: string }[], ...over }: Partial<StashScene> & { more?: { id: string; name: string }[] } = {}): StashScene =>
+  ({ ...FakeStashDB.scene(n, T0 - n * DAY), id: uuid(n), title: `Scene ${n}`, release_date: new Date(T0 - n * DAY).toISOString().slice(0, 10), duration: 600 + n, tags: [VR, ...more], ...over }) as StashScene;
+const scenes = (n: number, over: (i: number) => Parameters<typeof scene>[1] = () => ({})) => Array.from({ length: n }, (_, i) => scene(i + 1, over(i + 1)));
+
+/** An install whose index has all these Scenes of StashDB's, and whose Ether holds some, `available` or not. */
+async function install(all: StashScene[], { held = all, available = [], trending = [] }: { held?: StashScene[]; available?: number[]; trending?: number[] } = {}) {
+  const db = new FakeStashDB();
+  db.scenes = [...all];
+  const h = new MemoryHost({ sources: {} });
+  h.origin = "http://192.168.1.20:32720";
+  h.mount = "/deovr";
+  h.secrets.set(API_KEY_SECRET, "key");
+  const settings: Record<string, unknown> = { hintProviders: false, recentDays: 0 };
+  (h as unknown as { settings: unknown }).settings = { get: () => settings };
+  const t = { w: { h }, h, db, settings, asked: [] as string[], rule: (_item: KindItemInput) => true };
+  const wire = stashdbFetch(db);
+  (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => (t.asked.push(request.url), wire(request)));
+  (h.kinds as { browse?: unknown }).browse = (kind: string, q: never) => {
+    const ether = etherBrowse(h.storedItems(KIND));
+    ether.rule = (item) => t.rule(item);
+    return ether.browse(kind, q);
+  };
+  await sceneIndex(h).put("stashdb", all);
+  if (held.length > 0) await upsertScenes(h, held.map((s) => sceneToItem(s, available.some((n) => uuid(n) === s.id), { keep: [], drop: [], list: [] })));
+  await noteNamesOf(h, held, T0);
+  await h.kv.put(INDEX_FILLING_KEY, JSON.stringify({ v: 1, held: "in", stashdb: { since: new Date(T0).toISOString(), cursor: null, tail: [], walked: all.length, total: all.length, caughtUp: true }, upkept: { at: Date.now(), rows: 0 } }));
+  await h.kv.put(TRENDING_KEY, JSON.stringify({ at: T0, tried: T0, ids: trending.map(uuid) }));
+  t.asked.length = 0;
+  return t;
+}
+type Install = Awaited<ReturnType<typeof install>>;
+
+/** The library as DeoVR is given it. */
+async function tiles({ h }: Install, viewer = VIEWER): Promise<{ name: string; list: { title: string; video_url: string }[] }[]> {
+  const reply = await handle({ method: "GET", path: `${DEOVR_ADAPTER_PREFIX}/`, headers: { "X-Ether-Viewer": viewer, "X-Ether-Origin": h.origin! } }, h);
+  assert.equal(reply.status, 200);
+  return (reply.body as unknown as { scenes: Awaited<ReturnType<typeof tiles>> }).scenes;
+}
+/** The library as `[list, Scene numbers]`. */
+const library = async (t: Install, viewer?: string): Promise<[string, number[]][]> => (await tiles(t, viewer)).map((l) => [l.name, l.list.map((s) => Number(s.video_url.slice(-12)))]);
+/** A Local Scene of this file, `days` old, as a folder scan leaves it; its id. */
+async function localScene({ h }: Install, path: string, days: number): Promise<string> {
+  const md5 = String(days + 1).padStart(32, "a");
+  const record = { root: "/media", path, size: 9e9, mtime: 1, md5, state: "unmatched", sceneId: `local-${md5}`, seenAt: T0, probe: { durationSec: 1800, width: 2880, height: 2880 } } as LocalFileRecord;
+  await new LocalFileStore(h.kv).put(record);
+  const title = path.split("/").pop()!.split(/[_ ]/)[0]!;
+  await upsertScenes(h, [withLocalFile(localSceneItem(record, { title, date: new Date(T0 - days * DAY).toISOString().slice(0, 10), performers: [], guessed: [] }))]);
+  return record.sceneId!;
+}
+const list = async (t: Install, name: string, viewer?: string) => (await library(t, viewer)).find(([n]) => n === name)?.[1];
+const names = async (t: Install, viewer?: string) => (await library(t, viewer)).map(([name]) => name);
+const upTo = (n: number, from = 1) => Array.from({ length: n - from + 1 }, (_, i) => from + i);
+const state = (t: Install, viewer = VIEWER) => new ViewerState(t.h.kv, viewer);
+/** Saved as StashFlow saves one. */
+const save = (t: Install, name: string, object_filter: Record<string, unknown>, find_filter: Record<string, unknown> = {}, viewer = VIEWER) =>
+  stashGraphQL(t.w, "SaveSceneSavedFilter", "mutation SaveSceneSavedFilter($input: SaveFilterInput!) { saveFilter(input: $input) { id } }", { input: { mode: "SCENES", name, find_filter: { page: 1, sort: "date", direction: "DESC", ...find_filter }, object_filter, ui_options: {} } }, viewer);
+/** As StashFlow keeps a list of ids. */
+const ids = (items: string[], excluded: string[] = [], modifier = "INCLUDES") => ({ modifier, value: { items: items.map((id) => ({ id, label: id })), excluded: excluded.map((id) => ({ id, label: id })), depth: 0 } });
+const later = (ms: number) => mock.timers.setTime(Date.now() + ms);
+const heldNow = (t: Install) => t.h.storedItems(KIND).map((i) => Number(i.id.slice(-12))).sort((a, b) => a - b);
+
+describe("a VR player's lists", () => {
+  it("come in the spec's order, an empty one left out", withClock(T0, async () => {
+    const all = scenes(6, (i) => ({ studio: studio(i <= 3 ? 1 : 2), performers: i === 5 ? [performer(1)] : [] }) as never);
+    const t = await install([...all, scene(7, { tags: [] })], { available: [2, 7], trending: [4, 7, 1] });
+    await library(t);
+    await runBackgroundWork(t.w);
+    assert.deepEqual((await library(t)).map(([name, l]) => [name, name === "Random" ? [...l].sort() : l]), [
+      ["Ready to play", [2]],
+      ["Recent", upTo(6)],
+      ["Trending", [4, 1]],
+      ["Not watched yet", upTo(6)],
+      ["Random", upTo(6)],
+      ["Studio 01", [1, 2, 3]],
+      ["Studio 02", [4, 5, 6]],
+    ]);
+    await state(t).update(uuid(3), () => ({ plays: 1, playedAt: T0, resume: 60 }));
+    await state(t).update(uuid(6), () => ({ plays: 1, playedAt: T0 + 1, resume: 90 }));
+    await state(t).update(uuid(1), () => ({ rating: 40 }));
+    await state(t).update(uuid(4), () => ({ rating: 90 }));
+    await state(t).setFavourite("performer", uuid(7001), true);
+    await state(t).setFavourite("studio", studio(1).id, true);
+    await save(t, "Mine", {});
+    const now = await library(t);
+    assert.deepEqual(now.map(([name]) => name), ["Ready to play", "Continue watching", "Recent", "Your Favourites", "Trending", "Top rated by you", "Not watched yet", "Random", "Mine", "Studio 01", "Studio 02"]);
+    const of = Object.fromEntries(now);
+    assert.deepEqual([of["Continue watching"], of["Your Favourites"], of["Top rated by you"], of["Not watched yet"], of.Mine], [[6, 3], [1, 2, 3, 5], [4, 1], [1, 2, 4, 5], upTo(6)]);
+  }));
+
+  it("are the Viewer's own", withClock(T0, async () => {
+    const t = await install(scenes(5));
+    await state(t, "3").update(uuid(1), () => ({ rating: 80, resume: 5, plays: 2, playedAt: T0 }));
+    await state(t, "3").setFavourite("studio", studio(1).id, true);
+    await save(t, "Theirs", {}, {}, "3");
+    assert.deepEqual(await names(t), ["Recent", "Not watched yet"]);
+    assert.deepEqual(await list(t, "Not watched yet"), upTo(5));
+    assert.deepEqual(await names(t, "3"), ["Continue watching", "Recent", "Top rated by you", "Not watched yet", "Theirs"]);
+  }));
+
+  it("are at most 25 with 350 Scenes in all, the Studios making room for saved filters first", withClock(T0, async () => {
+    const t = await install(scenes(130, (i) => ({ studio: studio(i % 10) })), { available: upTo(130) });
+    await library(t);
+    await runBackgroundWork(t.w);
+    const few = await library(t);
+    assert.equal(few.length, 4 + 10);
+    const sizes = few.map(([, l]) => l.length);
+    assert.ok(Math.max(...sizes) <= 50 && sizes.reduce((a, b) => a + b, 0) <= 350, sizes.join());
+    assert.deepEqual(few.at(-1)![1].length, 13, "a short list leaves its room to the others");
+    assert.equal(few[0]![1].length, 50);
+    for (let i = 1; i <= 16; i++) await save(t, `Filter ${i}`, {});
+    const some = await library(t);
+    assert.deepEqual([some.length, some.filter(([n]) => n.startsWith("Filter")).length, some.filter(([n]) => n.startsWith("Studio")).length], [25, 16, 5]);
+    assert.ok(some.reduce((n, [, l]) => n + l.length, 0) <= 350);
+    for (let i = 17; i <= 40; i++) await save(t, `Filter ${i}`, {});
+    const most = await library(t);
+    assert.deepEqual([most.length, most.at(-1)![0], most[0]![1].length], [25, "Filter 21", 14]);
+  }));
+
+  it("have no Scene that is hidden, gone or no longer a VR Scene, its place taken by the next", withClock(T0, async () => {
+    const t = await install(scenes(60));
+    t.rule = (item) => item.id !== uuid(1);
+    await t.h.kinds!.delete(KIND, [uuid(2)]);
+    await sceneIndex(t.h).remove([uuid(3)]);
+    assert.deepEqual(await list(t, "Recent"), upTo(53, 4));
+    t.rule = (item) => Number(item.id.slice(-12)) > 55;
+    assert.deepEqual(await list(t, "Recent"), upTo(60, 56));
+    t.rule = () => false;
+    assert.deepEqual(await library(t), [["No VR Scene is ready to play yet", []]]);
+  }));
+
+  it("have a Local Scene whose file's name alone says it is one, wherever a Tag would have it", withClock(T0, async () => {
+    const t = await install(scenes(60), { available: upTo(60) });
+    const boat = await localScene(t, "trips/Boat_360_TB.mp4", 0);
+    await localScene(t, "trips/Lake 180.mp4", 1);
+    await state(t).update(boat, () => ({ rating: 90, resume: 60, plays: 1, playedAt: T0 }));
+    await save(t, "By title", {}, { q: "boat" });
+    await save(t, "Long ones", { duration: { modifier: "GREATER_THAN", value: { value: 600 } } });
+    await save(t, "Short ones", { duration: { modifier: "LESS_THAN", value: { value: 600 } } });
+    await library(t);
+    await runBackgroundWork(t.w);
+    const shown = await tiles(t);
+    const where = shown.filter((l) => l.list.some((s) => s.video_url.endsWith(boat))).map((l) => l.name);
+    assert.deepEqual(where.filter((name) => name !== "Random"), ["Ready to play", "Continue watching", "Recent", "Top rated by you", "By title", "Long ones"]);
+    for (const { list } of shown) for (const s of list) assert.equal(s.title, s.video_url.endsWith(boat) ? "Boat [360 TB]" : `Scene ${Number(s.video_url.slice(-12))}`);
+    assert.deepEqual([shown[0]!.list.length, shown[0]!.list[0]!.title], [50, "Boat [360 TB]"], "the newest, and one of the 50");
+  }));
+
+  it("have a Scene's marks after its title in each of them", withClock(T0, async () => {
+    const t = await install(scenes(3), { available: [1, 2] });
+    await new ReleaseStore(t.h).update(uuid(2), () => ({ releases: [{ title: "Lake_MKX200", infoHash: "a".repeat(40), cached: true }], checkedAt: T0, searchedAt: T0 }));
+    await save(t, "Mine", {});
+    const said = (await tiles(t)).map((l) => [l.name, l.list.map((s) => s.title)]);
+    const [one, two, three] = ["Scene 1", "Scene 2 [MKX200]", "Scene 3 (not Available yet)"];
+    assert.deepEqual(said, [["Ready to play", [one, two]], ["Recent", [one, two, three]], ["Not watched yet", [one, two, three]], ["Mine", [one, two, three]]]);
+  }));
+
+  it("are all there in time when storage is slow, the titles not reached without their marks", withClock(T0, async () => {
+    const t = await install(scenes(60), { available: upTo(60) });
+    const store = new ReleaseStore(t.h);
+    for (const n of upTo(60)) await store.update(uuid(n), () => ({ releases: [{ title: "Lake_MKX200", infoHash: "a".repeat(40), cached: true }], checkedAt: T0, searchedAt: T0 }));
+    await tiles(t);
+    const get = t.h.kv.get.bind(t.h.kv);
+    const slow = (ms: number) => ((t.h.kv as { get: typeof get }).get = (key) => (key.startsWith("releases/") && later(ms), get(key)));
+    slow(500);
+    const from = Date.now();
+    const shown = await tiles(t);
+    assert.ok(Date.now() - from <= 5_000, `${Date.now() - from} ms`);
+    assert.deepEqual(shown.map((l) => [l.name, l.list.length]), [["Ready to play", 50], ["Recent", 50], ["Not watched yet", 50]]);
+    const marked = shown[0]!.list.filter((s) => s.title.endsWith(" [MKX200]")).length;
+    assert.ok(marked > 0 && marked < 50, `${marked} with their marks`);
+    slow(0);
+    assert.ok((await tiles(t)).every((l) => l.list.every((s) => s.title.endsWith(" [MKX200]"))));
+  }));
+
+  it("ask no source, and list only what Ether holds", withClock(T0, async () => {
+    const all = scenes(10);
+    const t = await install(all, { held: all.slice(4) });
+    assert.deepEqual(await list(t, "Recent"), upTo(10, 5));
+    await save(t, "By words", {}, { q: "scene" });
+    await save(t, "By chance", {}, { sort: "random_5" });
+    assert.deepEqual((await list(t, "By words"))!.length, 6);
+    assert.deepEqual((await list(t, "By chance"))!.length, 6);
+    assert.deepEqual(t.asked, []);
+  }));
+});
+
+describe("a saved filter as a VR player's list", () => {
+  const [OUTSIDE, INDOORS] = [tag("Outdoor"), tag("Indoors")];
+  const all = scenes(8, (i) => ({ studio: studio(i <= 4 ? 1 : 2), performers: i % 4 === 0 ? [performer(1)] : [], more: [i % 2 ? OUTSIDE : INDOORS] }) as never);
+
+  const cases: [string, Record<string, unknown>, Record<string, unknown>, number[]][] = [
+    ["a Studio", { studios: ids([studio(2).id]) }, {}, [5, 6, 7, 8]],
+    ["a Tag, another left out", { tags: ids([VR.id], [OUTSIDE.id]) }, {}, [2, 4, 6, 8]],
+    ["a Performer left out", { performers: { modifier: "EXCLUDES", value: { items: [{ id: uuid(7001), label: "" }], excluded: [] } } }, {}, [1, 2, 3, 5, 6, 7]],
+    ["Available", { organized: { value: "true", modifier: "EQUALS" } }, {}, [3]],
+    ["not Available", { organized: { value: "false", modifier: "EQUALS" } }, {}, [1, 2, 4, 5, 6, 7, 8]],
+    ["a length between two", { duration: { modifier: "BETWEEN", value: { value: 602, value2: 604 } } }, {}, [2, 3, 4]],
+    ["a length as a request has it", { duration: { modifier: "GREATER_THAN", value: 606 } }, {}, [7, 8]],
+    ["days between two", { date: { modifier: "BETWEEN", value: { value: "2026-12-22", value2: "2026-12-24" } } }, {}, [2, 3, 4]],
+    ["its own rating", { rating100: { modifier: "GREATER_THAN", value: { value: 50 } } }, {}, [6]],
+    ["what is missing", { is_missing: { value: "performers", modifier: "EQUALS" } }, {}, [1, 2, 3, 5, 6, 7]],
+    ["a StashDB id", { stash_id_endpoint: { modifier: "EQUALS", value: { endpoint: "https://stashdb.org/graphql", stashID: uuid(5) } } }, {}, [5]],
+    ["words", {}, { q: "Scene 7" }, [7]],
+    ["another order", {}, { sort: "duration", direction: "DESC" }, upTo(8).reverse()],
+  ];
+  for (const [what, criteria, find, want] of cases)
+    it(`lists the VR Scenes of ${what}`, withClock(T0, async () => {
+      const t = await install([...all, scene(9, { tags: [OUTSIDE] })], { available: [3] });
+      await state(t).update(uuid(6), () => ({ rating: 80 }));
+      await save(t, "Mine", criteria, find);
+      assert.deepEqual(await list(t, "Mine"), want);
+    }));
+
+  it("lists the held VR Scenes alone in every order, by words too", withClock(T0, async () => {
+    const others = [scene(20, { tags: [OUTSIDE] }), scene(21), scene(22, { duration: null })];
+    const t = await install([...all, ...others], { held: [...all, others[0]!, others[2]!], trending: [20, 21, 3, 5] });
+    for (const id of [2, 20, 21]) await state(t).update(uuid(id), () => ({ rating: 80, plays: 1, playedAt: T0 }));
+    const orders = ["date", "title", "duration", "rating", "play_count", "last_played_at", "created_at", "performer_age", "tag_count", "random", "random_1", "random_7"].flatMap((sort) => ["ASC", "DESC"].map((direction) => ({ sort, direction })));
+    for (const q of ["", "scene"])
+      for (const some of [orders.slice(0, 12), orders.slice(12)]) {
+        for (const [i, order] of some.entries()) await state(t).savePreset({ id: String(i + 1), mode: "SCENES", name: `Filter ${i}`, find_filter: { ...order, q }, object_filter: {}, ui_options: {} });
+        const filters = (await library(t)).filter(([n]) => n.startsWith("Filter"));
+        assert.equal(filters.length, 12);
+        for (const [name, listed] of filters) assert.deepEqual([...listed].sort((a, b) => a - b), [...upTo(8), 22], `${q} ${JSON.stringify(some[Number(name.slice(7))])}`);
+      }
+    assert.deepEqual(await list(t, "Trending"), [3, 5]);
+  }));
+
+  it("is left out when it cannot be read, and the others are listed", withClock(T0, async () => {
+    const t = await install(all);
+    await save(t, "First", {});
+    await save(t, "Resolution", { resolution: { value: "FOUR_K", modifier: "EQUALS" } });
+    await save(t, "A Tag nobody knows", { tags: ids([VR.id], [uuid(8999)]) });
+    await save(t, "Not a filter", { duration: "long" } as never);
+    await save(t, "Last", {});
+    assert.deepEqual(await names(t), ["Recent", "Not watched yet", "First", "Last"]);
+  }));
+});
+
+describe("the VR lists' Background work", () => {
+  const isListed = async (t: Install) => (await statusPage(t.h, Date.now())).data.work.find((r) => r.label === "VR lists");
+
+  it("runs only once a VR player has asked, and no longer than 30 days after", withClock(T0, async () => {
+    const all = scenes(8);
+    const t = await install(all, { held: [] });
+    await runBackgroundWork(t.w);
+    assert.deepEqual(heldNow(t), []);
+    assert.deepEqual(await library(t), [["No VR Scene is ready to play yet", []]], "the first answers with what is held");
+    later(60_000);
+    await runBackgroundWork(t.w);
+    assert.deepEqual(heldNow(t), upTo(8));
+    assert.deepEqual(await list(t, "Recent"), upTo(8));
+
+    const add = async (n: number) => {
+      const s = scene(n);
+      t.db.scenes.push(s);
+      await sceneIndex(t.h).put("stashdb", [s]);
+    };
+    await add(20);
+    later(2 * HOUR);
+    await runBackgroundWork(t.w);
+    assert.ok(heldNow(t).includes(20), "each hour");
+    await add(21);
+    later(31 * DAY);
+    await runBackgroundWork(t.w);
+    assert.ok(!heldNow(t).includes(21));
+  }));
+
+  it("takes a Viewer it has not seen at once", withClock(T0, async () => {
+    const all = scenes(8, (i) => ({ more: i === 8 ? [tag("Outdoor")] : [] }));
+    const t = await install(all, { held: all.slice(0, 7) });
+    await library(t);
+    later(60_000);
+    await runBackgroundWork(t.w);
+    assert.deepEqual(heldNow(t), upTo(8));
+    const s = scene(30);
+    t.db.scenes.push(s);
+    await sceneIndex(t.h).put("stashdb", [s]);
+    await library(t, "3");
+    later(2 * 60_000);
+    await runBackgroundWork(t.w);
+    assert.ok(heldNow(t).includes(30));
+  }));
+
+  it("brings the Scenes of saved filters, and no more of one in random order once it is full", withClock(T0, async () => {
+    const OUTSIDE = tag("Outdoor");
+    const all = scenes(200, (i) => ({ studio: studio(i), more: i > 190 ? [OUTSIDE] : [] }));
+    const t = await install(all, { held: [] });
+    await save(t, "Outside", { tags: ids([OUTSIDE.id]) });
+    await save(t, "Any", {}, { sort: "random_5" });
+    await library(t);
+    later(60_000);
+    await runBackgroundWork(t.w);
+    assert.deepEqual(await list(t, "Outside"), upTo(200, 191));
+    assert.ok((await library(t)).every(([, l]) => l.length <= 50));
+    const before = heldNow(t).length;
+    later(2 * HOUR);
+    await runBackgroundWork(t.w);
+    assert.equal(heldNow(t).length, before);
+  }));
+
+  it("learns the names a saved filter needs that no held Scene has", withClock(T0, async () => {
+    const [OUTSIDE, INDOORS] = [tag("Outdoor"), tag("Indoors")];
+    const t = await install(scenes(6, (i) => ({ more: i > 3 ? [OUTSIDE] : [] })), { held: [] });
+    await save(t, "Not outside", { tags: ids([VR.id], [OUTSIDE.id]) });
+    await save(t, "Not indoors", { tags: ids([VR.id], [INDOORS.id]) });
+    t.db.scenes.push(scene(90, { tags: [INDOORS] }));
+    await library(t);
+    later(60_000);
+    await runBackgroundWork(t.w);
+    assert.deepEqual([await list(t, "Not outside"), await list(t, "Not indoors")], [upTo(3), upTo(6)]);
+  }));
+
+  it("chooses other Scenes for Random each day", withClock(T0, async () => {
+    const t = await install(scenes(300));
+    await library(t);
+    later(60_000);
+    await runBackgroundWork(t.w);
+    const first = (await list(t, "Random"))!;
+    later(2 * HOUR);
+    await runBackgroundWork(t.w);
+    assert.deepEqual(await list(t, "Random"), first);
+    later(DAY);
+    await runBackgroundWork(t.w);
+    const other = (await list(t, "Random"))!;
+    assert.notDeepEqual(other, first);
+    // One gone since it was chosen.
+    await t.h.kinds!.delete(KIND, [uuid(other[0]!)]);
+    assert.deepEqual(await list(t, "Random"), other.slice(1));
+  }));
+
+  it("leaves the first five of Recent, Your Favourites and Trending to be Prepared ahead, when that is on", withClock(T0, async () => {
+    for (const on of [true, false]) {
+      const t = await install(scenes(60, (i) => ({ studio: studio(i > 50 ? 1 : 2) })), { held: [], trending: [31, 32, 33, 34, 35, 36], available: [] });
+      t.settings.prepareAhead = on;
+      await state(t).setFavourite("studio", studio(1).id, true);
+      await library(t);
+      later(60_000);
+      let carry: unknown;
+      for (let i = 0; i < 50; i++) {
+        const step = await vrListsTask.step(t.h, Date.now(), carry);
+        assert.ok(!step.failed, step.progress);
+        if (step.done) break;
+        carry = step.carry;
+      }
+      const queued = (await readQueue(t.h.kv)).ids.map((id) => Number(id.slice(-12))).sort((a, b) => a - b);
+      assert.deepEqual(queued, on ? [...upTo(5), ...upTo(35, 31), ...upTo(55, 51)] : []);
+    }
+  }));
+
+  it("has a row on Status as the others have", withClock(T0, async () => {
+    const t = await install(scenes(3), { held: [] });
+    assert.equal((await isListed(t))?.value, "Not run yet");
+    await library(t);
+    later(60_000);
+    await runBackgroundWork(t.w);
+    assert.equal((await isListed(t))?.value, "Last run just now");
+  }));
+});

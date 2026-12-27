@@ -14,7 +14,7 @@ Stash, and worked for the Owner; it cannot sit on this plugin, as it asks for Sc
 
 1. With DeoVR switched on in Ether's Apps and a Viewer picked, DeoVR Classic on a PC in the home shows the VR Scenes as lists
    after `http://<Ether's address>:<port>` is typed once. Until then `/deovr` answers nobody.
-2. The library answers within 5 s (the 95th percentile, live's kind of Mac), with at most 500 Scenes in at most 25 lists.
+2. The library answers within 5 s (the 95th percentile, live's kind of Mac), with at most 350 Scenes in at most 25 lists.
 3. A Scene that is Available plays from one press, and can be sought through hours later. Its address never goes stale.
 4. A Scene that is not Available yet says so after its title. Pressing it searches, as a Play in StashFlow does. If it does
    not start, pressing it again within minutes plays what was found, without a second search.
@@ -61,21 +61,32 @@ one Viewer the Owner picks, and has it off until then. DeoVR looks for exactly `
 
 ### The lists (`src/vr/lists.ts`)
 
-VR Scenes only (`isVrScene`; and, as built in #258, in Ready to play alone, a Local Scene whose file's name has a player's mark: `vr/marked.ts`), in this order, an empty one left out:
+VR Scenes only (`isVrScene`; and a Local Scene whose file's name has a player's mark: `vr/marked.ts`), in this order, an empty one left out:
 Ready to play (Available, or with a Local file); Continue watching; Recent; Your Favourites; Trending; Top rated by you; Not watched yet; Random, new each day;
 each of the Viewer's saved filters, narrowed to VR Scenes; the ten Studios with most VR Scenes.
 
-- **At most 25 lists**, the Studios making room for saved filters first, and as many Scenes in each as makes 500 in all, 50 at
-  most. 500 is two reads of Ether (`heldScenes`), and under the 600 requests a minute Ether allows a Viewer, in case DeoVR
-  asks about every Scene at once.
-  As built (#256): **500 is too many.** Ether allows 600 requests at once and then 10 a second (`limits.go`, v0.4.2-beta.10), and DeoVR was seen asking for every
-  Scene twice, 16 s apart: of 500 Scenes the second round has 242 refused with a 429, of 375 none. So no more than 350 in all, which leaves room for the library itself and a Play.
-- **Background work chooses the ids** from the Scene index, fetches the Scenes Ether does not hold, and keeps the ids for each
-  Viewer an adapter request has come from in the last 30 days: each hour, and soon after a Play. A request reads the ids
-  and then the Scenes as the Viewer, so Rules are Ether's own.
-- **The very first request** has no ids yet: it lists what is held, within its 5 s, and wants the task.
+- **At most 25 lists**, the Studios making room for saved filters first, and as many Scenes in each as makes 350 in all, 50 at
+  most. As built (#259, #256): 350, not 500, a Scene in two lists counted twice. Ether allows a Viewer 600 requests at once and then 10 a second
+  (`limits.go`, v0.4.2-beta.10), and DeoVR was seen asking for every Scene twice, 16 s apart: of 500 Scenes 242 were refused, of 375 none.
+- **As built (#259): the request makes the lists itself**, from the Scene index, of the Scenes Ether holds (`listsOf`, `src/vr/viewer-lists.ts`). The plan was for Background
+  work to keep each Viewer's ids; the index answers a list in tens of milliseconds, so nothing is kept for a Viewer. What they star, rate, play or save shows
+  the next time, with no run after a Play; the first request ever, and one after an update, is as good as any; and a Scene gone, Merged or
+  hidden by What to import is never listed. The Scenes are read as the Viewer, so Rules are Ether's own, and what they hide makes room for the next.
+  The request asks no source: a saved filter with a name the plugin has not kept is left out until the task has asked for it.
+  Where the machine is so busy that 3.5 s have passed, the last lists are left out.
+- **One clock for lists and titles** (#258, #259): the library ends its work at 4.5 s. The lists are chosen until 3.5 s and their Scenes read by 4 s; the titles' marks take what is left, half a second as a rule, and
+  a Scene not reached has its bare title there.
+- **A Local Scene whose file's name has a player's mark** is in every list a Tag would put it in, by its id beside the VR Tags in what each list asks of the index (`vrRows`), as the index knows no file's name.
+  256 of them at most. They are among the 350.
+- **Background work fetches what the lists would have with every Scene held** (**VR lists**, `src/vr/lists-task.ts`), for each Viewer a VR player asked as in the
+  last 30 days (`vr/viewers`): hourly, and at once for a new Viewer. With no such Viewer it never runs.
+- **It chooses two things once a day**, for all Viewers alike (`vr/lists`): the random Scenes, as a random order holds only until the index changes; and the ten
+  Studios with most VR Scenes. That count goes through every VR Scene: 1.2 s, and 3.4 to 4.1 s on slow cores, too long for a request. No count is kept in the index for it.
 - **The first Scenes of Recent, Your Favourites and Trending are Prepared ahead,** five of each, when the Owner has Prepared ahead on and within its
   daily limit, so that more of what is shown plays at one press.
+- **The task cannot know a Viewer's Rules:** what they hide is fetched, and may be Prepared ahead, all the same.
+- **A saved filter** is read as StashFlow keeps it, which is not as it sends it (`stash/saved-form.ts`). The first 25 are looked at. Its words are read as Tags or names only where Background work asked about
+  them within the hour, else as typed.
 - **No settings.** Lists cannot be switched off or ordered until someone asks.
 
 ### A Scene (`src/vr/scene.ts`)
@@ -84,7 +95,7 @@ It is written from what is stored: no search, no request to a source, no write. 
 are versions the one encoding is named "Play". A version the Viewer picked in StashFlow is not what `play` opens: a pick is opened alone, and may be the one a headset cannot show.
 
 **The tile is not a Play.** DeoVR was seen asking StashVR for all seven Scenes of a library in the second it opened, so a search
-at this point could be 500 searches. The search starts when the file is asked for, the only sure sign of a press.
+at this point could be 350 searches. The search starts when the file is asked for, the only sure sign of a press.
 
 **On demand.** `play` answers `media` with the Scene alone, as the Stash stream route does: Ether resolves it, holds the request up to 18 s while the
 search and checks go on, then sends the file at that address, each range let in anew. Past 18 s it answers 503, and the search goes on for the next press. As built (#256): where a search ends with nothing, Ether answers 409 and
@@ -122,7 +133,7 @@ Names and numbers in, `screenType` and `stereoMode` out; nothing stored. The nam
   As built (#258): a version that says nothing counts as 180° side by side. Beside such a one it changes nothing; beside any other, all is left empty.
 - **As built (#258):** a file's own name is read first, then its Release's. `FISHEYE` without its number is a mark in capitals only, as it may be a word of a title. The marks that make a Local Scene a VR Scene
   are a lens, an angle with a layout, and `VR180` or `VR360`; a bare `180` is none. The marks in titles are `[MKX200]` and the other lenses, `[360 TB]`, `[360 SBS]`, `[360 mono]`, `[180 TB]` and `[180 mono]`.
-- **As built (#258), the library's titles** need the stored Releases of every Scene listed. With every storage key full that took 2.5 s for 500 Scenes, so it ends when the library's 4 s do; a Scene
+- **As built (#258), the library's titles** need the stored Releases of every Scene listed. With every storage key full that took 2.5 s for 500 Scenes, so it ends when the library's time does ("The lists"); a Scene
   not reached by then has its bare title there, and its marks when it is opened.
 
 ### Which Release on a PC (`playback/pc-order.ts`, `playback/vr-play.ts`)
@@ -215,7 +226,7 @@ Each is to be read off Diagnostics and the picture on the first evening in the r
 | 9 | Seeking after a long pause; whether the address is kept | An address that holds for good, with nothing in it that lapses | A seek after an hour that fails |
 | 10 | HereSphere's own API without Ether passing its version header | Only `/deovr` for now | HereSphere shows no library there |
 
-Two more came up in reading: whether DeoVR asks about **every** tile or those in sight (500 in all fits both), and **which version it starts** (first and last are the same).
+Two more came up in reading: whether DeoVR asks about **every** tile or those in sight (350 in all fits both), and **which version it starts** (first and last are the same).
 
 ## Settings, set-up, Status
 
@@ -241,3 +252,18 @@ in `npm test` and against a throwaway Ether with a stand-in for StashDB and made
 to what is written here, not that DeoVR does.
 As built (#256): `node compat/vr-ether.ts` is the run against a throwaway Ether, and `node compat/vr-player.ts <address>` asks a running one. In `npm test` Ether is stood in for by
 `src/testing/deovr-door.ts`: its limit, the headers it passes on, its 18 s and its ranges.
+
+## Measured
+
+The library (#259), on a throwaway Ether v0.4.2-beta.10 (SQLite) with a copy of a real Scene index: 942,840 Scenes, about 42,000 of them VR Scenes. Everything asked
+of StashDB was made up. The Viewer has 400 Scenes watched or rated, 43 Favourites and 10 saved filters, so all 25 lists have Scenes. The titles' marks
+were not in it yet: they take what the lists leave of the 4.5 s.
+
+| | Median | 95th percentile | Longest |
+|---|---|---|---|
+| The first after Ether starts (20) | 3.4 s | 4.0 s | 4.0 s |
+| The next ones (120) | 0.8 s | 1.3 s | 1.5 s |
+
+- **The Mac was busy** with other work all the while (load average 24 to 30), so a quiet one is faster. Of the 20 first ones 14 had all 25 lists, and 6 had 16 to 21, as 3.5 s had passed.
+- **Before the held VR Scenes were read once** (`MOST_HELD`) 14 of 20 first ones had 4 to 17 lists, though the Mac was busier still (30 to 89), Ether had just started and 500 Scenes were listed: 500 trending ids looked up in the whole index took 0.5 to 0.9 s.
+- **The task's first run** found none held and fetched 913 Scenes for this Viewer in under 2 minutes, in steps of 1.5 to 7 s, with sources that answer at once. Real ones take longer.
