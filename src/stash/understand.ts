@@ -218,7 +218,7 @@ export const LOOK_WORDS: Record<string, { field: string; value: string }> = (() 
   return out;
 })();
 
-/** Ages a search can name (`MIN_AGE`, `MAX_AGE` in item.ts); ages under 18 are kept too, never asked for. */
+/** Ages a search can name (`MIN_AGE`, `MAX_AGE` in item.ts); no Scene listed has one under 18 (`adults-only.ts`). */
 const YOUNGEST = 18;
 const OLDEST = 120;
 const UNDER = new Set(["under", "below", "younger", "less"]);

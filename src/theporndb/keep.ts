@@ -27,16 +27,20 @@
 //   Background work steps one task at a time, so this and the catalogue sync never write the
 //   queue at once.
 
-import { heldSceneItem } from "../catalogue/held-item.ts";
+import { leftOutByAge } from "../catalogue/adults-only.ts";
+import { heldSceneIds, heldSceneItem } from "../catalogue/held-item.ts";
+import { indexWalked } from "../catalogue/index-writes.ts";
 import { thePornDbId } from "../catalogue/scene-id.ts";
 import { keepStashDbScenes } from "../catalogue/keep-stashdb.ts";
 import { keepScene, readFilters, type CatalogueFilters } from "../catalogue/filters.ts";
+import { deleteScenes } from "../catalogue/scene-writes.ts";
 import { readSettings } from "../catalogue/settings.ts";
 import { isUpcoming, readShowUpcoming, isoDay } from "../catalogue/upcoming.ts";
 import { writeScenes } from "../catalogue/write-scenes.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { preparesAhead, PREWARM_PER_SYNC, queueForPrewarm } from "../playback/prewarm-queue.ts";
+import { sceneIndex } from "../index/scene-index.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { plain } from "../matching/fold-name.ts";
 import { keptKind, listOfItem, listsKept, type ThePornDBList } from "./jav-movies.ts";
@@ -138,6 +142,21 @@ export async function noteThePornDBHeld(host: Host, scenes: StashScene[]): Promi
  */
 const NEW_SCENE_WITHIN_MS = 2 * 24 * 60 * 60 * 1000;
 
+/**
+ * Those of these the plugin leaves out for a Performer's age (`catalogue/adults-only.ts`) taken out of Ether,
+ * whatever held them there, and out of every list: their rows in the index say so from now on.
+ */
+export async function leaveByAge(host: Host, scenes: StashScene[]): Promise<void> {
+  const barred = scenes.filter(leftOutByAge);
+  if (barred.length === 0) return;
+  const ids = barred.map((s) => s.id);
+  const held = await heldSceneIds(host, ids);
+  if (held.size > 0) await deleteScenes(host, [...held]);
+  const view = await sceneIndex(host).at();
+  const [known, hidden] = [await view.known(ids), await view.leftOutByAge(ids)];
+  await indexWalked(host, "theporndb", barred.filter((s) => known.has(s.id) && !hidden.has(s.id)));
+}
+
 /** What a keep wrote and left out. */
 interface Kept {
   written: KindItemInput[];
@@ -169,6 +188,7 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
   // A Scene Merged into StashDB's is never written again, with a StashDB key or without (`merge.ts`).
   const merged = await mergedInto(host.kv, given.map((s) => s.id));
   const unmerged = merged.size === 0 ? given : given.filter((s) => !merged.has(s.id.toLowerCase()));
+  await leaveByAge(host, unmerged);
   // With a StashDB key, Tags StashDB holds are StashDB's before the excluded Tags are read (`tags.ts`).
   const scenes = await withStashDbTags(host, unmerged, nowMs, options.partly);
   const filters = await readFilters(host);
@@ -203,6 +223,8 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
   const inPlace = options.inPlace && held.size > 0 ? await keepStashDbInPlace(host, [...held.values()], filters, nowMs) : [];
   if (wanted.length === 0) return { written: [], leftOut: given.length, inPlace, creatorSites, unchecked, unpaired, failure };
   const named = wanted.map((each) => withStashDbPerformers(each, performers.twins));
+  // StashDB may know a birth date ThePornDB does not.
+  await leaveByAge(host, named);
   const items = new Map((await writeScenes(host, named, { filters, local })).map((item) => [item.id, item]));
   if (options.newScenes) {
     const isNew = (s: StashScene) => nowMs - Date.parse(s.created) <= NEW_SCENE_WITHIN_MS;

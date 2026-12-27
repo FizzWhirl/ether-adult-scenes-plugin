@@ -23,6 +23,7 @@
 // A step answers null (not its file: the next step), "taken" (done with: off the queue), "again"
 // (changed so it is claimed afresh from step 1) or `{ wait }` (an Ether job runs: the call pauses).
 
+import { goneAtSource, leftOutByAge } from "../catalogue/adults-only.ts";
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { isLocalSceneId, localSceneId } from "../catalogue/scene-id.ts";
 import type { FolderHashJob, Host } from "../host.ts";
@@ -78,10 +79,11 @@ type Step = (ctx: ClaimContext, file: Queued) => Promise<Claim>;
 
 /**
  * A Fingerprint match's file at `path` that is a numbered part of `scene`: with another part beside
- * it, each becomes its own Local Scene (#176, `parts.ts`). A name Match is never a part.
+ * it, each becomes its own Local Scene (#176, `parts.ts`), but for one the plugin leaves out for a
+ * Performer's age: its files stay its own. A name Match is never a part.
  */
 async function splitIfPart(ctx: ClaimContext, path: string, scene: StashScene): Promise<void> {
-  if (partNumber(path)) await splitParts({ ...ctx, counts: ctx.run.counts }, scene);
+  if (partNumber(path) && !leftOutByAge(scene)) await splitParts({ ...ctx, counts: ctx.run.counts }, scene);
 }
 
 /** 1. A Missing file listed again unchanged: its record and Scene as they were. */
@@ -230,7 +232,7 @@ const copied: Step = async (ctx, file) => {
     return "taken";
   }
   const known = await ctx.sources.scene(original.sceneId!).catch(() => null);
-  if (!known || known.deleted) return null;
+  if (!known || goneAtSource(known)) return null;
   second.matched = matchedScene(known);
   // A Local Scene's file replaced in place by a copy of a Fingerprint match folds it (decision 25).
   const held = original.matchedBy === "fingerprint" ? localSceneFileAt(await ctx.store.get(file.root, file.path), contentKey(file)!) : null;
@@ -544,7 +546,7 @@ async function restore(host: Host, file: Queued, store: LocalFileStore, sources:
   } catch {
     return false;
   }
-  if (!scene || scene.deleted) return false;
+  if (!scene || goneAtSource(scene)) return false;
   await store.put(restored);
   await writeSceneWithFile(host, scene, filters);
   await after(scene, restored);

@@ -5,17 +5,34 @@
 // The mark can be behind Ether for a moment, or until the index's task puts right what it missed. So
 // what is to be done on a "yes" that would lose a Scene is asked of Ether first.
 
-import type { Host, KindBrowseQuery } from "../host.ts";
+import type { Host, KindBrowseQuery, KindItemInput } from "../host.ts";
 import { HELD_ONLY, PLAYABLE } from "../index/marks.ts";
 import { INDEX_SOURCES, sceneIndex } from "../index/scene-index.ts";
+import { itemLeftOutByAge } from "./adults-only.ts";
 import { missedScenes, readIndexFilling } from "./index-filling.ts";
 import { lateScenes } from "./late-scenes.ts";
+import { sourceOfId } from "./scene-id.ts";
 
 /** Those of these Scenes the index has as held in Ether. */
 export async function markedHeld(host: Host, ids: string[]): Promise<Set<string>> {
   if (ids.length === 0) return new Set();
   const view = await sceneIndex(host).at();
-  return new Set((await view.page({ query: { facets: { stashId: ids, ...HELD_ONLY } }, offset: 0, limit: ids.length })).ids);
+  const { ids: listed } = await view.page({ query: { facets: { stashId: ids, ...HELD_ONLY } }, offset: 0, limit: ids.length });
+  // Those a Performer's age leaves out of every list say it of themselves.
+  return new Set([...listed, ...[...(await view.leftOutByAge(ids))].filter(([, { held }]) => held).map(([id]) => id)]);
+}
+
+/**
+ * These items but those of Scenes the plugin leaves out for a Performer's age (`adults-only.ts`), written before
+ * that was so and not removed yet: by what each says, and by its row, which alone has a birth after the Scene.
+ * For what is asked by id; a list from the index has none.
+ */
+export async function withoutLeftOut<I extends KindItemInput>(host: Host, items: I[]): Promise<I[]> {
+  const some = items.filter((i) => !itemLeftOutByAge(i));
+  const ids = some.map((i) => i.id).filter((id) => sourceOfId(id) !== "local");
+  if (ids.length === 0) return some;
+  const leftOut = await (await sceneIndex(host).at()).leftOutByAge(ids);
+  return leftOut.size === 0 ? some : some.filter((i) => !leftOut.has(i.id));
 }
 
 /** What a row says of a Scene the plugin has something of. */
@@ -35,6 +52,6 @@ export async function maybeStored(host: Host, ids: string[]): Promise<string[]> 
   const known = await view.known(ids);
   const sources = Object.fromEntries(INDEX_SOURCES.map((source) => [source, HAS_SOMETHING]));
   const something = await view.page({ query: { facets: { stashId: ids } }, sources, offset: 0, limit: ids.length });
-  const asked = new Set([...something.ids, ...(await missedScenes(host)), ...Object.keys(await lateScenes(host.kv))]);
+  const asked = new Set([...something.ids, ...(await view.leftOutByAge(ids)).keys(), ...(await missedScenes(host)), ...Object.keys(await lateScenes(host.kv))]);
   return ids.filter((id) => !known.has(id) || asked.has(id));
 }

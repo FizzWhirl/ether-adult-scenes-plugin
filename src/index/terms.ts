@@ -2,8 +2,8 @@
 // values are listed, 52 for the others). Two values of one number could not be told apart: among
 // 300,000 Performers that two are is one chance in 25,000.
 
-import { GENDERS, LENGTH_MINUTES_FIELD } from "../catalogue/item.ts";
-import { ALL_AGE_FIELDS, AS_ITS_ITEM, BORN_AFTER, DEBUTS, LISTED_FIELDS, LOOKS, NO_GENDER, type ListedField } from "./row.ts";
+import { GENDERS, LENGTH_MINUTES_FIELD, MIN_AGE } from "../catalogue/item.ts";
+import { ALL_AGE_FIELDS, AS_ITS_ITEM, BORN_AFTER, DEBUTS, LISTED_FIELDS, LOOKS, NO_GENDER, UNDER_AGE, type ListedField } from "./row.ts";
 import { HELD, MARKS, PLAYABLE } from "./marks.ts";
 
 export type Term = number;
@@ -55,7 +55,7 @@ export const NUMBERS: ReadonlySet<string> = new Set([
 /** Its text fields, and the index's own. A field in neither set holds nothing: Ether drops its value as an item is written. */
 export const TEXTS: ReadonlySet<string> = new Set([
   "studio", "tags", ...MARKS, "genders", "network", "stashId", "ages", "hair", "eyes", "ethnicity", "country", "breasts", DEBUTS,
-  "performerIds", "unknownAgeGenders", "sceneType", BORN_AFTER,
+  "performerIds", "unknownAgeGenders", "sceneType", BORN_AFTER, UNDER_AGE,
 ]);
 export const PEOPLE: ReadonlySet<string> = new Set(["performers", "featured"]);
 
@@ -76,6 +76,12 @@ export const personKept = (name: string): string => name.toLowerCase().split(/\s
 export const anyOf = (field: string): Term => termOf("any", field);
 /** The rows whose `stashId` is not their own id: none, of what the plugin writes. */
 export const OWN_STASH_ID_NOT = termOf("odd", "stashId");
+/** What says of a row that a Performer in it is under 18, besides the youngest ages of `ALL_AGE_FIELDS`: a birth after the Scene, its source's answer, and the ages of the genders that have no such field. */
+export const UNDER_AGE_TERMS: readonly Term[] = [
+  anyOf(BORN_AFTER),
+  termOf(UNDER_AGE, "yes"),
+  ...[OTHER, AS_ITS_ITEM].flatMap((gender) => Array.from({ length: MIN_AGE }, (_, age) => termOf(forGender("ages", gender), String(age)))),
+];
 /** A mark no item has: a ThePornDB row that is a StashDB row's twin, and not listed for it (`twins.ts`). */
 export const TWIN = termOf("twin", "yes");
 /** The same, of a StashDB row held in Ether. */

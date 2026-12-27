@@ -5,6 +5,7 @@
 // act on that one: else the job would write what it finds where Play never reads it, and Play wait for good.
 
 import { heldSceneItem } from "../catalogue/held-item.ts";
+import { withoutLeftOut } from "../catalogue/index-held.ts";
 import { isLocalSceneId } from "../catalogue/scene-id.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { pendingMerges } from "../local/fold-merges.ts";
@@ -22,6 +23,11 @@ export async function onSceneItIsNow<R extends { item?: PlayedItem }>(host: Host
   const item = await heldSceneItem(host, id).catch(() => null);
   return item ? { ...request, item } : request;
 }
+
+/** Whether the plugin leaves this Scene out for a Performer's age (`catalogue/adults-only.ts`), its item still in Ether: nothing of it is played or prepared. */
+export const isLeftOut = async (host: Host, item: PlayedItem): Promise<boolean> => (await withoutLeftOut(host, [item])).length === 0;
+/** What a Play of one is told: what it is told of a Scene the plugin does not have. */
+export const NOT_HERE = "The plugin does not have this Scene.";
 
 /** The Scene a Local Scene's hidden item (`localFile: "no"`, kept 30 days for Viewers' history) was folded into. */
 async function foldedInto(host: Host, item: PlayedItem): Promise<string | undefined> {

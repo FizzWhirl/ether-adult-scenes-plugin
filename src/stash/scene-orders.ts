@@ -186,13 +186,15 @@ async function namedOf(host: Host, kind: "studio" | "tag", thePornDB: boolean, s
   return [...out].map(([key, n]) => ({ key, name: key, n }));
 }
 
+/** Changed when the index leaves other Scenes out of every list, so that the orders from before are made again: now, those with a Performer under 18 (`catalogue/adults-only.ts`). */
+const NOT_LISTED = "under-18";
 /**
  * What an order is of, the key of the one as things are now, and what is asked of every Scene for it. The key is without the day from
  * which on Scenes are not listed yet (`rowsAsked`), or each would be another question.
  */
 const keysOf = (kind: NameKind, thePornDB: boolean, { ask }: IndexCounts) => {
   const of = `${kind}:${thePornDB ? "theporndb" : "stashdb"}`;
-  return { of, key: JSON.stringify([of, ask], (name, value: unknown) => (name === "released" ? "later" : value)), asked: JSON.stringify([of, ask]) };
+  return { of, key: JSON.stringify([of, ask, NOT_LISTED], (name, value: unknown) => (name === "released" ? "later" : value)), asked: JSON.stringify([of, ask, NOT_LISTED]) };
 };
 /** The counts as they are for no Viewer in particular. */
 const forAll = (host: Host) => indexCounts(host, async () => []);

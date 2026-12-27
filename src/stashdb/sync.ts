@@ -179,7 +179,9 @@ const EDIT_RULES: Record<EditStream, (edit: StashEdit, target: string, out: Chan
     out.refetch.push({ by: "parentStudio", id: target });
   },
   "performer-renames": (edit, target, out) => {
-    if (renamed(edit, "name", "disambiguation")) out.refetch.push({ by: "performers", ids: [target] });
+    // Their Scenes are left out by their age, or not (`catalogue/adults-only.ts`).
+    const born = edit.details?.birthdate != null || edit.old_details?.birthdate != null;
+    if (born || renamed(edit, "name", "disambiguation")) out.refetch.push({ by: "performers", ids: [target] });
   },
   "tag-renames": (edit, target, out) => {
     if (renamed(edit, "name")) out.refetch.push({ by: "tags", ids: [target] });

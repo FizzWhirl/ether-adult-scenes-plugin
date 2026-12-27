@@ -6,13 +6,14 @@ import { digitsOf, idKey, ODD, shapeOf, type Shape } from "./ids.ts";
 import { sortedBy, sortedById } from "./in-order.ts";
 import type { PartContent, TwinRows, TwinSide } from "./part-format.ts";
 import { MARKS } from "./marks.ts";
-import { AS_ITS_ITEM, DEBUTS, LISTED_FIELDS, LOOKS, rowOf, type IndexRow, type ListedField } from "./row.ts";
+import { ALL_AGE_FIELDS, AS_ITS_ITEM, DEBUTS, LISTED_FIELDS, LOOKS, rowOf, type IndexRow, type ListedField } from "./row.ts";
 import type { IndexSource, SceneToIndex } from "./scene-index.ts";
 import { sortTitle } from "./sort-title.ts";
+import { MIN_AGE } from "../catalogue/item.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import { twinKeys } from "./twins.ts";
 import { PutValues, valueText } from "./put-values.ts";
-import { forGender, genderKept, HIGH, LISTED_SPAN, NUMBERS, OWN_STASH_ID_NOT, termOf, TEXTS, type Term } from "./terms.ts";
+import { forGender, genderKept, HIGH, LISTED_SPAN, NUMBERS, OWN_STASH_ID_NOT, termOf, TEXTS, UNDER_AGE_TERMS, type Term } from "./terms.ts";
 
 export interface Draft {
   id: string;
@@ -27,6 +28,8 @@ export interface Draft {
   twins: number[];
   /** Values of the listed fields by their terms: those of all the Scenes put with it, and of others. */
   names: ReadonlyMap<Term, [ListedField, string]>;
+  /** It has a Performer under 18 (`Part.underAge`). */
+  underAge: boolean;
   /** The same for the same Scene, its marks apart. */
   sign: number;
 }
@@ -84,7 +87,8 @@ export function draftOf(given: SceneToIndex, known = new PutValues()): Draft {
   const own = [...terms];
   return {
     id: row.id, released: row.released, title: sortTitle(row.title), words: { inTitle, elsewhere, count: had.size + elsewhere.length }, terms: own, marks: markTerms(fields, known),
-    numbers, twins: twinKeys(row, known.plain).map((key) => twinKeyOf(key, row.released)), names: known.names, sign: signOf(row, own, numbers),
+    numbers, twins: twinKeys(row, known.plain).map((key) => twinKeyOf(key, row.released)), names: known.names,
+    underAge: UNDER_AGE_TERMS.some((t) => terms.has(t)) || Object.values(ALL_AGE_FIELDS).some(({ youngest }) => (numbers.get(youngest) ?? MIN_AGE) < MIN_AGE), sign: signOf(row, own, numbers),
   };
 }
 const listOf = (value: unknown): string[] => (value === undefined || value === null ? [] : Array.isArray(value) ? (value.every((v) => typeof v === "string") ? value : value.map(valueText)) : [valueText(value)]);

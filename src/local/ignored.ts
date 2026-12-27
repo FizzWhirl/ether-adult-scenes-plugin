@@ -19,6 +19,7 @@
 // The page names a file by its path (relative to the picked folder, or in full) or a whole Scene
 // by its id: a page form cannot draw a button per row (only `ether.settingsForm` posts values).
 
+import { goneAtSource } from "../catalogue/adults-only.ts";
 import { readFilters } from "../catalogue/filters.ts";
 import { isLocalSceneId, isSceneId } from "../catalogue/scene-id.ts";
 import type { Host, KvService } from "../host.ts";
@@ -121,7 +122,7 @@ async function unignore(host: Host, r: LocalFileRecord, sources: CatalogueSource
     return true;
   }
   const scene = await sources.scene(r.sceneId).catch(() => null);
-  if (!scene || scene.deleted) {
+  if (!scene || goneAtSource(scene)) {
     // Read again by the next scan, as a new file.
     await store.remove(r.root, r.path);
     return false;

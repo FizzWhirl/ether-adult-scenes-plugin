@@ -11,8 +11,9 @@
 //   so the Owner's What to import still applies. One ThePornDB no longer serves (404) stays.
 // - **A Performer renamed** has the held Scenes crediting them kept again from their Scene list
 //   (oldest created first, a page a request), which writes the new name into each item and into
-//   the names by id StashFlow reads. Other changes to a Performer (a picture, a biography) are not
-//   on any item, so they cost one request and nothing more.
+//   the names by id StashFlow reads. So are those of one whose birthday, as ThePornDB gives it now, makes them
+//   under 18 in a Scene still listed (`catalogue/adults-only.ts`). Other changes to a Performer (a picture, a
+//   biography) are not on any item, so they cost one request and nothing more.
 // - **Wanted:** `/changes` names no Studio, so a new Scene of a Studio or Performer whose whole
 //   history is wanted (a Favourite, `history.ts`) is not told apart there; instead each run reads
 //   wanted histories' newest pages (25 Scenes, a request each; and of its JAV titles and its
@@ -52,10 +53,13 @@
 //   fails from its first page stays where it is: nothing was read, and it costs a request a run.
 // - **Paced:** one request a step; `paced` / `cooling_down` come back after `retryInMs`.
 
+import { writeRange } from "../browse/number-range.ts";
+import { MIN_AGE } from "../catalogue/item.ts";
 import { thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import { keyWhileAsked, sourceAsked } from "../catalogue/source-asked.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
+import { sceneIndex } from "../index/scene-index.ts";
 import { kvRecords } from "../kv-records.ts";
 import { count, n } from "../numbers.ts";
 import { plainFailure } from "../plain-failure.ts";
@@ -77,12 +81,12 @@ import { answersAnother, answersList, besides, leaveOut, leaveOutPage, leftOut, 
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
 import { noteStrictTwins } from "./merge.ts";
 import { noteOutdated } from "./outdated.ts";
-import { holdsThePornDBScenes, keepThePornDBScenes, keptThePornDBItem } from "./keep.ts";
+import { holdsThePornDBScenes, keepThePornDBScenes, keptThePornDBItem, leaveByAge } from "./keep.ts";
 import { thePornDBNames } from "./names.ts";
 import { walkDaysAgain } from "./widening.ts";
 import { THEPORNDB_INTEGRATION_KEY, THEPORNDB_KEY_PLACE, readThePornDBKey, thePornDBFor, thePornDBOn } from "./key.ts";
 import { endTurn, takeTurn, TURN_WAIT_MS } from "./turns.ts";
-import { thePornDBListsFor, thePornDBSceneIn, thePornDBSourceFor, TPDB_QUERY } from "./source.ts";
+import { birthDateOf, thePornDBListsFor, thePornDBSceneIn, thePornDBSourceFor, TPDB_QUERY } from "./source.ts";
 
 const SYNC_STATE_KEY = "theporndb/sync";
 /** How often it syncs. */
@@ -303,6 +307,15 @@ async function changesPage(host: Host, tpdb: ThePornDB, run: Run, stream: Change
   return read.more ? read : endOfStream(host, read, stream, got.capped && run.page === LAST_CHANGES_PAGE && got.ids.length > 0);
 }
 
+/** Whether a Scene of ThePornDB's that a list still has credits the Performer of this name on a day they were under 18, born then. */
+async function listedUnderAge(host: Host, name: string, born: string | null): Promise<boolean> {
+  const [year, month = 1, day = 1] = (born ?? "").split("-").map(Number);
+  if (!year) return false;
+  const adultFrom = Date.UTC(year + MIN_AGE, month - 1, day) / 1000;
+  const view = await sceneIndex(host).at();
+  return (await view.page({ query: { facets: { performers: [name], released: [writeRange(-Infinity, adultFrom - 1)] } }, sources: { theporndb: [], held: [] }, offset: 0, limit: 1 })).count > 0;
+}
+
 /** One request's worth of the run. Answers the run, null when it finished, or the step to answer while ThePornDB fails on what it asked (`left-out.ts`). */
 async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run: Run, now: number, pairsDue: boolean): Promise<Run | null | { step: TaskStep }> {
   if (!run.renamed && run.renamedAgain?.length) run = { ...run, renamed: run.renamedAgain[0]!, renamedAgain: run.renamedAgain.slice(1) };
@@ -331,6 +344,8 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
     await noLongerLeftOut(host.kv, "sync", (x) => x === whose || x === `${whose}/${page}`);
     const held = new Set(await heldThePornDBScenes(host, got.scenes.map((s) => thePornDBUuidOf(s.id))));
     const theirs = got.scenes.filter((s) => held.has(thePornDBUuidOf(s.id)));
+    // Those not held too: their rows are listed.
+    await leaveByAge(host, got.scenes);
     const kept = await keepThePornDBScenes(host, theirs, now);
     await noteOutdated(host, theirs, kept.written);
     const more = !only && got.scenes.length > 0 && page * PER_PAGE < got.count;
@@ -364,7 +379,8 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
     await noLongerLeftOut(host.kv, "sync", `performers/${next}`);
     const name = found?.data?.name;
     const known = (await thePornDBNames(host, "performer", [id])).get(id);
-    return { ...run, pending: rest, ...(name && name !== known ? { renamed: { id, page: 1 } } : {}) };
+    const again = name && (name !== known || (await listedUnderAge(host, name, birthDateOf(found?.data?.extras))));
+    return { ...run, pending: rest, ...(again ? { renamed: { id, page: 1 } } : {}) };
   }
   if (run.more && run.stream !== "wanted" && run.stream !== "pairs") {
     return changesPage(host, tpdb, run, run.stream, now);

@@ -2253,3 +2253,19 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **The link goes to StashDB's own guide, and no key is copied:** StashDB replaces them. It is in set-up's first step, the README and the user guide.
 - **A field's help is plain text in Ether** (`SchemaForm.tsx`, v0.4.2), so the key's help in Settings names the site without a link.
 - No kind item field, manifest permission or KV key added.
+
+## #309 No Scene with a Performer under 18 (2026-12-28)
+
+- **One rule, `leftOutByAge`** (`catalogue/adults-only.ts`, ADR-0013). It is applied where the sources' clients answer (`marked`: such a Scene says it is deleted and stays in its page, so no walk's count of a page changes),
+  where Scenes are written (`write-scenes.ts`, `job.ts`, ThePornDB's `leaveByAge`), and in the index by every question (`IndexState.unlisted`).
+- **Rows stay, hidden:** a StashDB row with the birth date keeps its ThePornDB twin without one out of the lists, also one Available or with a Local file. `known` and `status` still have them;
+  `IndexView.leftOutByAge` says which they are. `markedHeld` and `maybeStored` ask it too, or a held one would not be found to be removed.
+- **From before the rule:** a row has every gender's youngest age and a birth after the Scene. An item has the ages but not such a birth, so what is asked by id asks the row as well (`withoutLeftOut`). Where an item is all there is of a
+  ThePornDB Scene (a JAV title or movie), it says nothing of a birth after it, nor of a Performer with no gender unless everyone is listed, until it is written again.
+- **A year or month alone:** `ageAt` took the first day of both dates; the Scene's is now the last, so an age in such a Scene can be one higher than before.
+- **Birth dates corrected:** StashDB's edits of a Performer's birth date refetch their Scenes. ThePornDB says only that a Performer changed: the held Scenes of theirs are asked for again when the index lists one they were under 18 in by
+  the birthday given now. One corrected the other way comes back once ThePornDB says the Scene itself changed.
+- **Matching** still weighs such a Scene, so that a file or Release that is surely its own is not given to another (`goneAtSource`).
+- **Measured** on a generated index: the first question of an instance takes 1 to 3 ms more at a million rows (9 to 12 ms), about 1 ms at 300,000; later ones take what they did.
+- New row field `underAge`, "yes" only when a source's answer says more than the ages kept (a ThePornDB entry's own birthday). `rolling-window/state` has `adultsOnly` once a pass has removed what was held.
+- No kind item field, manifest permission or KV key added.

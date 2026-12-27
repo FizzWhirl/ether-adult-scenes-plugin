@@ -112,7 +112,8 @@ export async function keepFetched(host: Host, scenes: StashScene[], now: number,
 /** Fetches and keeps a Scene the index has and Ether does not hold (an app may still have its id), by `answerBy`; whether it did. Never throws. */
 export async function holdAgain(host: Host, id: string, answerBy?: number, given?: StashDB): Promise<boolean> {
   try {
-    if (!(await (await sceneIndex(host).at()).known([id])).has(id) || (await heldSceneIds(host, [id])).size > 0) return false;
+    const index = await sceneIndex(host).at();
+    if (!(await index.known([id])).has(id) || (await index.leftOutByAge([id])).size > 0 || (await heldSceneIds(host, [id])).size > 0) return false;
     const until = (answerBy ?? viewerAnswerBy(undefined, Date.now())) - KEEP_MS;
     const scene = (await fetchById(host, [id], until, given)).get(id);
     if (!scene) return false;

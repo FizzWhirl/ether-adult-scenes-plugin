@@ -15,6 +15,7 @@
 // pass for a Scene, whatever the Owner's switches say. It is asked for the ids of `/changes/scenes`, which has neither, and of the Scene
 // index's rows, whose walk leaves both out: one held has a row only while it is held (`IndexSource`), and is not asked for then.
 
+import { marked } from "../catalogue/adults-only.ts";
 import { thePornDbId } from "../catalogue/scene-id.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { ThePornDBError, type ThePornDB, type Waiting } from "./client.ts";
@@ -62,7 +63,7 @@ export function sceneFromGraph(s: GraphScene, above: { id: string; name: string 
   const studioUrl = s.studio?.urls?.[0]?.url;
   const seen = new Set<string>();
   const performers = (s.performers ?? []).filter(({ performer: { id } }) => !seen.has(id) && seen.add(id));
-  return {
+  return marked({
     id: thePornDbId(s.id),
     title: s.title,
     details: s.details ?? null,
@@ -91,7 +92,7 @@ export function sceneFromGraph(s: GraphScene, above: { id: string; name: string 
     }),
     tags: (s.tags ?? []).map((t) => ({ id: thePornDbId(t.id), name: t.name })),
     images: http(image) ? [{ url: largeOf(image), width: 1280, height: 720 }] : [],
-  };
+  });
 }
 
 export interface ScenesById {

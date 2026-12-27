@@ -202,9 +202,14 @@ export class IndexState {
   }
   private readonly offs: Rows[] = [];
   private readonly offsHeld: Rows[] = [];
-  /** The rows of a part no list has: those gone, and those listed as their StashDB twin; `stashDbHeldOnly`: as one held in Ether. */
+  /** The rows of a part no list has: those gone, those with a Performer under 18, and those listed as their StashDB twin; `stashDbHeldOnly`: as one held in Ether. */
   unlisted(i: number, stashDbHeldOnly = false): Rows {
-    return ((stashDbHeldOnly ? this.offsHeld : this.offs)[i] ??= union([this.gone(i)?.bits ?? NONE, this.term(i, stashDbHeldOnly ? TWIN_HELD : TWIN)], this.entries[i]!.n));
+    return ((stashDbHeldOnly ? this.offsHeld : this.offs)[i] ??= union([this.gone(i)?.bits ?? NONE, this.parts[i]!.underAge(), this.term(i, stashDbHeldOnly ? TWIN_HELD : TWIN)], this.entries[i]!.n));
+  }
+  /** Whether a row is in no list for a Performer's age. */
+  isUnderAge(i: number, row: number): boolean {
+    const rows = this.parts[i]!.underAge();
+    return rows === ALL || (isList(rows) ? rows.includes(row) : ((rows[row >>> 5]! >>> (row & 31)) & 1) === 1);
   }
   /** The marks later parts gave a part's rows; null when none has any. */
   marked(i: number): Marked | null {

@@ -12,7 +12,9 @@ import { dayBits } from "./part-build.ts";
 import { ID_BYTES, NAME_BLOCK, TITLE_BLOCK, type RowChanges, type HeadRef, type MarkedRow, type Names, type NumberAt, type PartHead, type TwinRows, type TwinSide, yearOf } from "./part-format.ts";
 import { ALL, among, isDense, NONE, span, union, wordsFor, type Rows } from "./rows.ts";
 import type { ListedField } from "./scene-index.ts";
-import type { Term } from "./terms.ts";
+import { MIN_AGE } from "../catalogue/item.ts";
+import { ALL_AGE_FIELDS } from "./row.ts";
+import { type Term, UNDER_AGE_TERMS } from "./terms.ts";
 import { lowerBound, firstNot, lowerBoundOfSpread } from "./in-order.ts";
 import { WordBlock } from "./part-lists.ts";
 
@@ -189,6 +191,15 @@ export class Part {
     if (!isDense(b - a, n)) return this.order(at, a, b).sort();
     const over = this.fromPlace(at, a);
     return b === at.count ? over : among([over], [this.fromPlace(at, b)], n);
+  }
+  private ofUnderAge?: Rows;
+  /** The rows with a Performer under 18, a birth after the Scene among them: in no list, search or count (`catalogue/adults-only.ts`). Worked out once in an instance, as every question asks for them. */
+  underAge(): Rows {
+    if (this.ofUnderAge) return this.ofUnderAge;
+    const sets = [...Object.values(ALL_AGE_FIELDS).map(({ youngest }) => this.range(youngest, -Infinity, MIN_AGE - 1)), ...this.terms.rowsOf([...UNDER_AGE_TERMS]).values()];
+    const rows = union(sets, this.n);
+    // A copy: a set may be a view of a larger buffer.
+    return (this.ofUnderAge = rows === ALL ? ALL : rows.slice());
   }
   /** How many rows have a smaller number than `v`. */
   private before(field: string, at: NumberAt, v: number): number {

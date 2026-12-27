@@ -20,6 +20,7 @@
 // about 5%, so a trailer, a preview or a misnamed file never lands on a Scene. Two Scenes named
 // are never settled by length either: the file is left for a Local Scene.
 
+import { goneAtSource } from "../catalogue/adults-only.ts";
 import { sceneDuration } from "../catalogue/item.ts";
 import { sceneFacts } from "../matching/facts.ts";
 import { dateNear, isImageSet, releaseMatchesScene, scenesItNames } from "../matching/rule-f.ts";
@@ -125,7 +126,7 @@ async function scenesNamed(source: CatalogueSource, text: string, performers: Ma
     if (performerIds.length > 0) {
       const scenes = await source.scenesOn(read.date, performerIds, SCENES_ON_A_DATE);
       // Of the day's Scenes the name Matches, not one it is another's of (`scenesItNames`).
-      const named = scenesItNames(scenes.filter((s) => !s.deleted && releaseMatchesScene(sceneFacts(s), text)), sceneFacts, text);
+      const named = scenesItNames(scenes.filter((s) => !goneAtSource(s) && releaseMatchesScene(sceneFacts(s), text)), sceneFacts, text);
       if (named.length > 0) return named;
     }
     // Its Performers named nobody StashDB knows by those words (a Studio that lists them by first
@@ -142,7 +143,7 @@ async function scenesNamed(source: CatalogueSource, text: string, performers: Ma
   const dated = dateIn(text) !== null;
   const scenes = await source.search(undated, SEARCHED_SCENES);
   return scenes.filter((s) => {
-    if (s.deleted) return false;
+    if (goneAtSource(s)) return false;
     const facts = sceneFacts(s);
     if (dated && facts.date && !dateNear(facts.date, text)) return false;
     return releaseMatchesScene(facts, undated);
@@ -183,7 +184,7 @@ async function studioScenesNamed(source: CatalogueSource, text: string, date: st
     }
     if (ids.length === 0) continue;
     const scenes = await source.studioScenesNear(date, ids, STUDIO_SCENES_NEAR);
-    return scenesItNames(scenes.filter((s) => !s.deleted && dateNear(sceneFacts(s).date, date) && releaseMatchesScene(sceneFacts(s), text)), sceneFacts, text);
+    return scenesItNames(scenes.filter((s) => !goneAtSource(s) && dateNear(sceneFacts(s).date, date) && releaseMatchesScene(sceneFacts(s), text)), sceneFacts, text);
   }
   return [];
 }
