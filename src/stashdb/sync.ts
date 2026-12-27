@@ -40,9 +40,14 @@
 // the next sync. A deletion shifts pages up, as above.
 //
 // **Page size.** A full import asks for 2,000 Scenes a page (~4.2 MiB, measured), well under
-// Ether's 10 MiB fetch cap; an incremental walk asks for 500. Two things can make a page
-// smaller, and the walk adapts to both without losing its place:
+// Ether's 10 MiB fetch cap; an incremental walk asks for 500. Three things can make a page
+// smaller, and the walk adapts to each without losing its place:
 //
+// - **The page does not arrive in time** (`StashDBError.late`; Ether waits 30 s): halve the size and ask again, down to 100;
+//   there it fails as when StashDB is down. Measured 2026-12-27 over a route that lost one packet in ten: StashDB
+//   had 3,000 ids ready in 4 s, but the rest came at 14 KB/s, so that 3,000 rows took 58 s, 1,500 27 s and 750 15 s, and 375 whole
+//   Scenes 56 s. A smaller page brings no more Scenes a second; it is one that arrives. A page that came quickly (`QUICK_MS`)
+//   doubles the next, up to the size before (`WalkCursor.fullSize`).
 // - **Ether refuses the page** (`too_large`, a page of unusually big Scenes): halve the size and
 //   ask again from the same offset, down to 100.
 // - **StashDB serves fewer than asked** (stash-box `main` caps at 100): a short page that is not
@@ -77,6 +82,8 @@ export const INCREMENTAL_PAGE_SIZE = 500;
  */
 export const ROWS_PAGE_SIZE = 3000;
 export const MIN_PAGE_SIZE = 100;
+/** A page made smaller for being late that comes within this: one twice the size comes within Ether's 30 s too. */
+const QUICK_MS = 12_000;
 
 export interface WalkCursor {
   stream: Stream;
@@ -84,6 +91,8 @@ export interface WalkCursor {
   offset: number;
   /** The page size to ask for; shrinks if Ether or StashDB needs it to. */
   pageSize: number;
+  /** Pages came late: the size to grow back to. Absent: `pageSize` is as large as it gets. */
+  fullSize?: number;
   /** Stop once items are older than this, less `OVERLAP_MS`. Null walks to the end. */
   since: string | null;
   /** The newest timestamp seen on page 1, once fetched. */
@@ -115,12 +124,17 @@ interface WalkStep<Got = Changes> {
   newest: string | null;
   /** StashDB's total for the stream, or null when this step fetched nothing (page shrunk). */
   total: number | null;
+  /** It fetched nothing as the page did not arrive in time: StashDB has said nothing. */
+  late?: true;
 }
 
 export function startWalk(stream: Stream, since: string | null, pageSize?: number): WalkCursor {
   const size = pageSize ?? (since === null ? FULL_PAGE_SIZE : INCREMENTAL_PAGE_SIZE);
   return { stream, offset: 0, pageSize: size, since, newest: null };
 }
+
+/** A walk begun after one whose pages came late: at the size that one had come to, to grow to its own. */
+export const startSlow = (cursor: WalkCursor, pageSize: number): WalkCursor => (pageSize < cursor.pageSize ? { ...cursor, pageSize, fullSize: cursor.pageSize } : cursor);
 
 /** Walk every Scene of some Tags or Performers, or of one Studio, after a merge or rename. */
 export function startRefetch(filter: SceneFilter, pageSize = FULL_PAGE_SIZE): WalkCursor {
@@ -243,14 +257,18 @@ export const rowsStep = (db: StashDB, cursor: WalkCursor): Promise<WalkStep<RowS
 
 async function pageStep<Got>(cursor: WalkCursor, floor: number | null, nothing: () => Got, fetch: (page: number) => Promise<Fetched<Got>>): Promise<WalkStep<Got>> {
   const page = Math.floor(cursor.offset / cursor.pageSize) + 1;
+  const { fullSize, ...at } = cursor;
+  const asked = Date.now();
 
   let got: Fetched<Got>;
   try {
     got = await fetch(page);
   } catch (caught) {
-    if (caught instanceof StashDBError && caught.failure === "too_large" && cursor.pageSize > MIN_PAGE_SIZE) {
-      const smaller = Math.max(MIN_PAGE_SIZE, Math.floor(cursor.pageSize / 2));
-      return { changes: nothing(), next: { ...cursor, pageSize: smaller }, newest: cursor.newest, total: null };
+    if (caught instanceof StashDBError && (caught.failure === "too_large" || caught.late) && cursor.pageSize > MIN_PAGE_SIZE) {
+      // Rounded up, so that twice it is not a little less than the size before, whose pages would then begin just past this walk's places.
+      const smaller = { ...at, pageSize: Math.max(MIN_PAGE_SIZE, Math.ceil(cursor.pageSize / 2)) };
+      const step = { changes: nothing(), newest: cursor.newest, total: null };
+      return caught.late ? { ...step, next: { ...smaller, fullSize: fullSize ?? cursor.pageSize }, late: true } : { ...step, next: smaller };
     }
     throw caught;
   }
@@ -258,17 +276,23 @@ async function pageStep<Got>(cursor: WalkCursor, floor: number | null, nothing: 
   const fetched = got.stamps.length;
   let size = cursor.pageSize;
   let start = (page - 1) * size;
+  let full = fullSize;
   if (fetched > 0 && fetched < size && start + fetched < got.total) {
     // A short page that is not the end: StashDB capped the page size and paged by its own.
     size = fetched;
     start = (page - 1) * size;
+    full = undefined;
   }
 
   const newest = cursor.byDate ? null : (cursor.newest ?? (start === 0 ? got.stamps.find((s): s is string => s !== null) ?? null : null));
   const reachedSince = floor !== null && got.stamps.some((s) => s !== null && isoMs(s) < floor);
   const reachedEnd = fetched === 0 || start + fetched >= got.total;
-  const next = reachedSince || reachedEnd
-    ? null
-    : { ...cursor, offset: Math.max(cursor.offset, start + fetched), pageSize: size, newest };
+  const offset = Math.max(cursor.offset, start + fetched);
+  if (full !== undefined && Date.now() - asked < QUICK_MS) {
+    const larger = size * 2 < full * 0.9 ? size * 2 : full;
+    // Where a larger page begins near this place, so that little is read again.
+    if (offset % larger < larger / 4) size = larger;
+  }
+  const next = reachedSince || reachedEnd ? null : { ...at, offset, pageSize: size, ...(full !== undefined && size < full ? { fullSize: full } : {}), newest };
   return { changes: got.changes, next, newest, total: got.total };
 }

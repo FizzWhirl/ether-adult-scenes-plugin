@@ -92,28 +92,33 @@ function overlapping(cursor: WalkCursor): WalkCursor {
   return { ...cursor, pageSize: best.pageSize };
 }
 
-const fromTheTop = (pageSize = ROWS_PAGE_SIZE): WalkCursor => ({ ...startWalk("scenes", null, pageSize), byDate: true });
+const fromTheTop = (size: Pick<WalkCursor, "pageSize" | "fullSize"> = { pageSize: ROWS_PAGE_SIZE }): WalkCursor => ({ ...startWalk("scenes", null), ...size, byDate: true });
 
 /** One page of StashDB's walk. */
 async function walkPage(host: Host, db: StashDB, of: IndexFilling, walk: StashDbWalk): Promise<TaskStep> {
   const cursor = walk.cursor!;
   const save = (next: StashDbWalk) => change(host, of, ({ waits: _, ...state }) => ({ ...state, stashdb: next }));
-  const step = await rowsStep(db, overlapping(cursor));
+  const asked = overlapping(cursor);
+  const step = await rowsStep(db, asked);
+  if (!step.late) await noteKeyAnswer(host, true);
   const scenes = step.changes;
-  // The size to ask for is the walk's own, unless Ether or StashDB made this page smaller.
-  const pageSize = step.next && step.next.pageSize < overlapping(cursor).pageSize ? step.next.pageSize : cursor.pageSize;
+  // The size to ask for is the walk's own, unless this page changed it (`pageStep`).
+  const { fullSize, ...at } = cursor;
+  const changed = step.next !== null && step.next.pageSize !== asked.pageSize ? step.next : null;
+  const full = changed && changed.fullSize === undefined ? undefined : (fullSize ?? (changed ? cursor.pageSize : undefined));
+  const size = { pageSize: changed?.pageSize ?? cursor.pageSize, ...(full !== undefined ? { fullSize: full } : {}) };
   if (step.total === null) {
-    await save({ ...walk, cursor: { ...cursor, pageSize } });
+    await save({ ...walk, cursor: { ...at, ...size } });
     return { done: false, progress: walkLine(walk), continueInMs: REQUEST_GAP_MS };
   }
   if (walk.tail.length > 0 && !walk.again && !scenes.some((s) => walk.tail.includes(s.id))) {
-    await save({ ...walk, cursor: fromTheTop(pageSize), tail: [], walked: 0, again: true });
+    await save({ ...walk, cursor: fromTheTop(size), tail: [], walked: 0, again: true });
     return { done: false, progress: "StashDB's Scenes moved while the walk stood still: walking them again", continueInMs: REQUEST_GAP_MS };
   }
   await indexStashDbScenes(host, scenes);
   const next: StashDbWalk = {
     ...walk,
-    cursor: step.next && { ...step.next, pageSize },
+    cursor: step.next && { ...at, offset: step.next.offset, ...size },
     tail: scenes.slice(-TAIL).map((s) => s.id),
     walked: step.next ? step.next.offset : step.total,
     total: step.total,
@@ -159,9 +164,7 @@ export async function indexStep(host: Host, now: number, options: { stashdb?: St
   // The sync brings in what changed from here on once the last page is in.
   const walk = state.stashdb ?? { since: new Date(now).toISOString(), cursor: fromTheTop(), tail: [], walked: 0, total: null };
   try {
-    const step = await walkPage(host, db, state, walk);
-    await noteKeyAnswer(host, true);
-    return step;
+    return await walkPage(host, db, state, walk);
   } catch (caught) {
     if (!(caught instanceof StashDBError)) throw caught;
     const refused = caught.failure === "key_rejected";

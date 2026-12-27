@@ -206,6 +206,21 @@ describe("StashDB's walk into the Scene index", () => {
     assert.equal((await readIndexFilling(t.h)).stashdb?.again, true);
   });
 
+  it("asks for smaller pages while they arrive too late, and for its own size again after", withClock(T0, async () => {
+    const t = install(many(9000));
+    t.db.msAScene = 20;
+    const sizes = () => t.db.askedByDate.map(([, size]) => size);
+    await t.fill(() => t.db.askedByDate.length === 1);
+    assert.match((await t.statusSays())!, /^StashDB: 0 Scenes so far\. StashDB's answers arrive slowly, so it is asked for fewer Scenes at a time\. Lists/);
+    await t.fill(() => sizes().length === 3);
+    assert.equal(sizes()[1], 1500);
+    t.db.msAScene = 1;
+    await t.fill();
+    assert.ok(sizes().at(-1)! > 2400, String(sizes()));
+    assert.equal((await t.rows()).stashdb, 9000);
+    assert.equal(await t.statusSays(), "All 9,000 StashDB Scenes, but for changes the next sync brings in");
+  }));
+
   it("resumes after a restart, an outage and a removed key, from where it was", async () => {
     const t = install(many(400), { pageMost: 100 });
     await t.fill(() => t.db.askedByDate.some(([page]) => page === 2));

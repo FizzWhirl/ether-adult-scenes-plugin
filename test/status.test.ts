@@ -152,9 +152,9 @@ describe("the Status page", () => {
       const { data } = await page(h);
       assert.equal(data.attention.length, 1);
       assert.equal(data.attention[0]!.label, "StashDB sync failed");
-      assert.match(data.attention[0]!.value, /^StashDB did not answer \d+ (hours|days) ago\. Nothing to do: the sync is tried again within the hour/);
+      assert.match(data.attention[0]!.value, /^StashDB did not answer \d+ (hours|days) ago\. Nothing to do: the sync is tried again within 15 minutes/);
       // The same reason without its age, which Ether would store anew at each check.
-      assert.match((await health(h)).reason, /^StashDB did not answer at its last sync\. Nothing to do: the sync is tried again within the hour/);
+      assert.match((await health(h)).reason, /^StashDB did not answer at its last sync\. Nothing to do: the sync is tried again within 15 minutes/);
     });
 
     it("says StashDB rejected the key, once set-up is finished", async () => {

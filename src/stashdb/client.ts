@@ -17,6 +17,7 @@
 
 import type { NameKind } from "../catalogue/kind.ts";
 import { isStashDbId } from "../catalogue/scene-id.ts";
+import { isTimeout } from "../ether-error.ts";
 import type { HttpService } from "../host.ts";
 import { retryAfterMs } from "../retry-after.ts";
 import type { Phrase, PhraseAnswer } from "../stash/understand.ts";
@@ -300,12 +301,15 @@ export class StashDBError extends Error {
   readonly status: number | undefined;
   /** How long StashDB said to wait (`Retry-After`), still to go; 0 when it did not say. */
   readonly retryInMs: number;
-  constructor(failure: StashDBFailure, message: string, status?: number, retryInMs = 0) {
+  /** Ether gave up waiting for the answer: a smaller one may arrive in time (`pageStep`, `sync.ts`). Ether says the same of a connection never made. */
+  readonly late: boolean;
+  constructor(failure: StashDBFailure, message: string, status?: number, retryInMs = 0, late = false) {
     super(message);
     this.name = "StashDBError";
     this.failure = failure;
     this.status = status;
     this.retryInMs = retryInMs;
+    this.late = late;
   }
 }
 
@@ -666,7 +670,7 @@ export function createStashDB(options: StashDBOptions): StashDB {
       if (/response larger than/i.test(message)) {
         throw new StashDBError("too_large", `StashDB page too large for Ether: ${message}`);
       }
-      throw new StashDBError("unreachable", `StashDB unreachable: ${message}`);
+      throw new StashDBError("unreachable", `StashDB unreachable: ${message}`, undefined, 0, isTimeout(caught));
     }
     const { status } = response;
     if (status === 401 || status === 403) {

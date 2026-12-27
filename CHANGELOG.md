@@ -42,6 +42,7 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
   Scene of one that Matches is kept, to be downloaded or checked at Play too.
 - **Changing What to import** shows in lists at once, and so does turning JAV titles or movies off.
 - **When StashDB or ThePornDB says how long to wait** before asking again, the plugin waits that long, up to an hour.
+- **Over a slow connection** the import from StashDB goes on, a smaller page at a time, where it stood still before.
 - **When StashDB or ThePornDB is slow or down,** lists show the Scenes Ether has, and the others once it answers. A list
   with none to show says so, and can be asked again. A Studio's, Performer's or Tag's page opens by the name kept, with the
   key removed too.
