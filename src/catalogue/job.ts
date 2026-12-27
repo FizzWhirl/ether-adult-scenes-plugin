@@ -400,8 +400,8 @@ function describe({ name }: StashBox, run: Run): string {
 /** The source is asked again when its pace gives a turn; the run is as it was. */
 const waitsForTurn = (box: StashBox, run: Run, { retryInMs }: StashDBError): JobStep => ({ progress: `${describe(box, run)}; waiting for its turn to ask ${box.name}`, continueInMs: Math.max(retryInMs, REQUEST_GAP_MS) });
 
-function finish({ name }: StashBox, state: CatalogueState, run: Run, now: string): JobStep {
-  state.scenesSince = run.newestScene ?? state.scenesSince ?? run.startedAt;
+function finish({ name, followsFrom }: StashBox, state: CatalogueState, run: Run, now: string): JobStep {
+  state.scenesSince = followsFrom === "start" ? run.startedAt : (run.newestScene ?? state.scenesSince ?? run.startedAt);
   state.editsSince = run.startedAt;
   state.lastFinished = now;
   if (isFullRun(run)) Object.assign(state, { fullFinished: now, itemShape: run.shape, filterKey: run.writtenWith, days: run.days });

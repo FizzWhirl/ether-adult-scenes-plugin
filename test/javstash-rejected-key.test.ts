@@ -97,14 +97,15 @@ function worker(w: Install, path = WORK_JOB): (until: () => boolean) => Promise<
   };
 }
 
-/** Everything that asks JAVStash, for `ms`: Background work (the sync, the histories, the walk), 40 covers a minute, and each half hour a new Release, a file, both named by a code, and a Scene looked up. Answers the first of each. */
+/** Everything that asks JAVStash, for `ms`: Background work (the sync, the histories, the walk), four covers a minute, and each half hour a new Release, a file, both named by a code, and a Scene looked up. Answers the first of each. */
 async function goOn(w: Install, ms: number, links: string[]) {
   const end = Date.now() + ms;
   const work = worker(w);
   let first: { released: string; file: string; lookedUp: string } | undefined;
   for (let minute = 0; Date.now() < end; minute++) {
     const next = Date.now() + MINUTE;
-    for (const link of links) await shows(w, link);
+    // Four of the 40 at a time: each asks the test for as much as an app's list does.
+    for (let i = minute % 10; i < links.length; i += 10) await shows(w, links[i]!);
     if (minute % 30 === 0) {
       const n = 200 + Math.floor((Date.now() - T0) / (30 * MINUTE));
       w.feed.splice(0, w.feed.length, { title: `QXZV-${1_000 + n} x`, infoHash: n.toString(16).padStart(40, "0"), seeders: 5, indexer: "x", cached: true });

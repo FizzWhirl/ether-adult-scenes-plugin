@@ -149,10 +149,10 @@ async function importRefused(host: Host): Promise<string | null> {
   }
   const { keys, boxes } = await importing(host);
   if (boxes.length === 0 || boxes.some(({ source }) => keys[source] !== "rejected")) return null;
-  return notImported(boxes.map(({ name }) => `${name} rejected the API key`).join(" and "));
+  return notImported(boxes.map(({ name }) => `${name} rejected the API key`).join(" and "), boxes.length > 1 ? "their" : "its");
 }
 
-const notImported = (why: string): string => `${why}, so its Scenes are not being imported. Correct it in the first step, then press Start importing.`;
+const notImported = (why: string, whose = "its"): string => `${why}, so ${whose} Scenes are not being imported. Correct it in the first step, then press Start importing.`;
 
 /** **Start importing**, as the Status page's button, in the words the wizard shows. */
 export async function startImportAction(host: Host, now = Date.now()): Promise<SetupActionReply> {

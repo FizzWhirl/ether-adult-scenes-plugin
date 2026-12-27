@@ -221,6 +221,26 @@ describe("JAVStash's Scenes in Ether, kept in step", () => {
     assert.equal(lists.length, 1, "the list of what changed is read once");
   }));
 
+  it("takes in many changed at once, and in the quiet hours after them reads and writes none again", withClock(T0, async () => {
+    const w = await imported(months());
+    for (let n = 1; n <= 20; n++) change(w, n, { title: `Renamed ${n}` });
+    await hour(w);
+    assert.equal(w.item(javs(20))?.title, "Renamed 20");
+    const kinds = w.h.kinds!;
+    const upsert = kinds.upsert.bind(kinds);
+    let written = 0;
+    kinds.upsert = (kind, items) => {
+      written += items.length;
+      return upsert(kind, items);
+    };
+    for (let i = 0; i < 3; i++) await hour(w);
+    assert.equal(written, 0);
+    change(w, 7, { title: "Renamed again" });
+    await hour(w);
+    assert.equal(w.item(javs(7))?.title, "Renamed again");
+    assert.equal(written, 1);
+  }));
+
   it("follows deletions, Merges and renames of its Studios, Performers and Tags", withClock(T0, async () => {
     const w = months();
     w.db.scenes = w.db.scenes.map((s) => ({ ...s, studio: maker(900, "Pier Pictures"), performers: [credit(700, "Wren Alder")], tags: [tag(800, "Outdoors")] }));
