@@ -1,4 +1,4 @@
-// What a VR player asked for and what the plugin answered: the last 50 requests, a week at most, for the Diagnostics page
+// What a VR player asked for and what the plugin answered: the last 50 rows, a week at most, each one request or many alike, for the Diagnostics page
 // (`status/vr-player.ts`). DeoVR shows no error of its own, so this is what an Owner reads after an evening with a headset.
 //
 // **Nothing that tells who watches what:** no title, no Scene's id (a file has four digits of a hash, to tell it from the next), no address,

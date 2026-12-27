@@ -70,7 +70,7 @@
 // | `vr/viewers`, `vr/lists` | As which Viewers a VR player asked lately (`vr/viewers.ts`); the day's random VR Scenes and the Studios with most, and the last run for the lists (`vr/lists-task.ts`) | under 100 bytes a Viewer; ~3 KB |
 // | `damaged/<key>` | What a record's key held when it was no JSON or not of the record's shape, kept as the record is changed or dropped; a task's position keeps none (`kv-records.ts`) | none on a sound install; one a damaged key, the size of its value |
 // | `vr/plays` | Which file each VR player's Play has, for 6 hours (`playback/vr-play.ts`) | 50 Scenes, ~25 KB |
-// | `vr/asked/<instance>` | The last requests of VR players that an instance answered, for Diagnostics (`vr/asked.ts`) | at most 50 rows (~20 KB) a key; 5 keys or so |
+// | `vr/asked/<instance>` | The last requests of VR players that an instance answered, those alike in one row, for Diagnostics (`vr/asked.ts`) | at most 50 rows (~20 KB) a key; 5 keys or so |
 // | `prewarm/filters-next` | Where the next sync page starts checking Viewers' saved filters (`playback/prewarm-filters.ts`) | a few bytes |
 //
 // With a ThePornDB token, ThePornDB's fixed keys are 2,630 (`names` 785, `n` 256, `trailers` 64, the four

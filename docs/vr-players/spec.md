@@ -53,7 +53,7 @@ that path. As built (#262): what a person sees names VR players, not DeoVR alone
   `title`, `videoLength`, `is3d`, `screenType`, `stereoMode`, `skipIntro`, `thumbnailUrl`, `encodings`, and `videoPreview` when it has one ("Previews").
 - **`id` is a whole number** made from the Scene's id, under 2^31. Both servers known to work send digits; a UUID was never tried.
 - **One Scene that cannot be written is left out**, not the library. A library that cannot be made is one empty list whose name says why.
-  As built (#255): so is one with nothing to show, "No VR Scene is ready to play yet".
+  As built (#255): so is one with nothing to show: "VR Scenes are being fetched: look again in a few minutes" until Background work has gone through the Viewer's lists once, then "No VR Scenes, or this Viewer's Rules hide them".
 - **Links** are absolute, from the address DeoVR used (`X-Ether-Origin`). Ether gives none for an address in 172.16.0.0/12; the
   address published for the adapter is used then, and without one the library is a list named "Type this server's name, not its 172 address".
   As built (#255): Ether tells the published address only as the start of a ticket's address, made for a Scene the Viewer may see, so it is asked with the first Scene listed.
@@ -187,16 +187,21 @@ three Scenes in ten (`theporndb/trailers.ts`). A Scene without one has no such f
 
 ### Who can reach it
 
-`none_lan` goes by the address a request comes from (`LocalClientNet`, Ether v0.4.2-beta.10). What an Owner must be told:
+`none_lan` goes by the address a request comes from (`LocalClientNet`, Ether v0.4.2-beta.10). As tried (#262) with Ether's own image in Docker 29.10, a caller at 203.0.113.9
+and one at 192.168.177.30, and nginx in front; what an Owner must be told:
 
 | Ether | A request from outside |
 |---|---|
-| On the machine itself, or in Docker with host networking | refused |
-| In Docker behind a bridge that keeps the caller's address (usual on Linux) | refused |
-| In Docker where the bridge hides it: Docker Desktop, rootless, Docker's own proxy process | **taken for home**: every caller has the bridge's address, 172.x |
-| Behind a proxy Ether was told of, that names the caller | refused; at home let in |
+| On the machine itself, or in Docker with host networking | refused (read in Ether's source) |
+| In Docker behind a bridge that keeps the caller's address (usual on Linux) | refused, 401; the caller at home 200 |
+| In Docker where that is hidden: Docker Desktop, rootless, Docker's own proxy process | **taken for home**. Docker Desktop on a Mac gave everyone's address as 192.168.65.1; rootless, and the proxy process for IPv6 callers of an IPv4 container, as Docker's documentation has them, not tried |
+| Behind a proxy Ether was told of, that names the caller | refused; at home let in. A forged `X-Forwarded-For` changes nothing |
+| The same, but the proxy itself is where addresses are hidden (Docker Desktop, rootless) | **taken for home**: it names 192.168.65.1, all it sees |
 | Behind a proxy Ether was not told of, that names the caller | refused, **and so is everyone at home** through it |
-| Behind a proxy or tunnel that does not name the caller | **taken for home** |
+| Behind a proxy that does not name the caller, as nginx does not unless told to | **taken for home**, told of or not |
+
+**Where a Mac is unlike a Linux server:** Docker Desktop hides callers from the Mac and the network behind it, but inside its Linux the bridge works as on any server, so the refusals were seen with callers in that Linux.
+A refused browser shows a question for a name and password (`WWW-Authenticate: Basic`), or "unauthorized"; no answer to it lets anyone in (tried with the owner's). Ether's console offers to trust a proxy it has seen, by a button.
 
 Tailscale's addresses count as home. So the guide says, beside the switch: type the home address into DeoVR, not the public name; if Ether is
 reachable from outside, close `/deovr` in the proxy, and do not forward Ether's port straight to a Docker that hides addresses; then
@@ -204,7 +209,7 @@ open `<public address>/deovr` on a phone with Wi-Fi off, which must be refused. 
 
 ### Diagnostics
 
-The last 50 requests of a VR player: when, what (library, Scene, file), method, player's name (`User-Agent`), the range asked for, the answer and
+The last 50 rows of requests of a VR player: when, what (library, Scene, file), method, player's name (`User-Agent`), the range asked for, the answer and
 how long it took. No titles, no addresses of people. Kept for a week.
 
 As built (#261, `vr/asked.ts`): requests alike are one row, with a number that is the least there were, as several instances of the plugin answer and each writes seldom. What Ether refuses before the plugin
@@ -213,7 +218,7 @@ the same file asked for again sooner than the 18 s Ether may take, with nothing 
 
 ## The ten unknowns
 
-Each is to be read off Diagnostics and the picture on the first evening in the real player.
+Each is to be read off Diagnostics and the picture on the first evening in the real player. What is still open is a list to go through in issue #254, in the order it is met; 3, 8 and 9's address need no trial.
 
 | | Not known | Chosen, to work either way | What would show it wrong |
 |---|---|---|---|
@@ -232,7 +237,7 @@ Two more came up in reading: whether DeoVR asks about **every** tile or those in
 
 ## Settings, set-up, Status
 
-No setting of the plugin's. Ether's Apps has the switch and the Viewer. The setup wizard does not mention it. The user guide has a page's worth:
+No setting of the plugin's. Ether's Apps has the switch and the Viewer; its card also says to sign in with a viewer account, which is wrong here and Ether's own text. The setup wizard does not mention it. The user guide has a page's worth:
 switching it on, who can reach it, what to type, Microsoft's HEVC extension with "Direct Show" off for 8K, and the titles' marks.
 
 ## Out of scope

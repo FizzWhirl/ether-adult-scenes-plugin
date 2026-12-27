@@ -31921,6 +31921,7 @@ Answer with the JSON object only.` }
   var FETCH_MS2 = 2e4;
   var PREPARED = 5;
   var readMade = (host) => readChoice(host);
+  var listsFilled = async (host, viewer) => (await readMade(host))?.viewers.includes(viewer ?? "") === true;
   var keep5 = (host, made) => host.kv.put(CHOICE_KEY, JSON.stringify(made));
   async function isDue2(host, now) {
     const viewers2 = await viewersLately(host, now);
@@ -35782,7 +35783,8 @@ ${phrase}`);
   var LIBRARY_MS = 4500;
   var TITLES_MS = 500;
   var NO_ADDRESS = "Type this server's name, not its 172 address";
-  var NOTHING_READY = "No VR Scene is ready to play yet";
+  var FETCHING = "VR Scenes are being fetched: look again in a few minutes";
+  var NONE4 = "No VR Scenes, or this Viewer's Rules hide them";
   function askedFor(path) {
     if (path === "/") return { what: "library" };
     const [, sceneId, part, version] = /^\/scene\/([^/]+)(?:\/(play|picture)|\/play\/([^/]+))?$/.exec(path) ?? [];
@@ -35837,7 +35839,7 @@ ${phrase}`);
     try {
       const until2 = Date.now() + LIBRARY_MS;
       const lists = await vrLists(host, viewerOf(headers), until2 - TITLES_MS);
-      if (lists.length === 0) return deovrNotice(NOTHING_READY);
+      if (lists.length === 0) return deovrNotice(await listsFilled(host, viewerOf(headers)) ? NONE4 : FETCHING);
       const links = await linksFor(host, headers, lists[0].scenes[0].id);
       if (!links) return deovrNotice(NO_ADDRESS);
       const tiles = await vrTiles(host, [...new Set(lists.flatMap(({ scenes: scenes3 }) => scenes3))], links, { away: isAway(originHeader(headers)), until: until2 });
@@ -36645,7 +36647,7 @@ ${phrase}`);
     return [
       library2 ? row("library", "The library", `Asked for ${when(library2.last, now)}`, "positive") : row("library", "The library", "Not asked for in the last week: check the address typed into the player", "warning"),
       files2.length === 0 ? row("again", "A second press", "No file asked for yet", "muted") : again ? row("again", "A second press", `Seen: a file was asked for from its start again after ${seconds2(again.gap)}`, "positive") : row("again", "A second press", "Not seen: no file was asked for from its start again", "muted"),
-      early ? row("early", "A request that ended early", `Perhaps: a file was asked for again after ${seconds2(early.gap)}, sooner than the ${seconds2(HOLD_MS)} Ether may take to answer`, "warning") : row("early", "A request that ended early", `No sign of one: only a file asked for again within ${seconds2(HOLD_MS)} shows it here, as Ether does not say when a player hangs up`, "muted")
+      early ? row("early", "A request that ended early", `Perhaps: a file was asked for again after ${seconds2(early.gap)}, sooner than the ${seconds2(HOLD_MS)} Ether may take to answer`, "warning") : row("early", "A request that ended early", "None seen", "muted")
     ];
   }
   async function vrPlayerRows(host, keys, now) {
@@ -36839,7 +36841,7 @@ ${phrase}`);
     "usenet/": "Usenet checks",
     "status/": "The Status and Diagnostics pages",
     "ether/": "Ether upgrade notes",
-    "vr/": "What VR players asked for"
+    "vr/": "VR players"
   };
   var BUDGETS = { "releases/": 32 * 1024 * 1024, "images/": 8 * 1024 * 1024, "pack-index/": 4 * 1024 * 1024 };
   function storageRows(usage, keys, playback) {

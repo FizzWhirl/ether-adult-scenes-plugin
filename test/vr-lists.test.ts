@@ -167,7 +167,9 @@ describe("a VR player's lists", () => {
     t.rule = (item) => Number(item.id.slice(-12)) > 55;
     assert.deepEqual(await list(t, "Recent"), upTo(60, 56));
     t.rule = () => false;
-    assert.deepEqual(await library(t), [["No VR Scene is ready to play yet", []]]);
+    assert.deepEqual(await library(t), [["VR Scenes are being fetched: look again in a few minutes", []]], "nobody has looked for more yet");
+    await runBackgroundWork(t.w);
+    assert.deepEqual(await library(t), [["No VR Scenes, or this Viewer's Rules hide them", []]]);
   }));
 
   it("have a Local Scene whose file's name alone says it is one, wherever a Tag would have it", withClock(T0, async () => {
@@ -287,7 +289,7 @@ describe("the VR lists' Background work", () => {
     const t = await install(all, { held: [] });
     await runBackgroundWork(t.w);
     assert.deepEqual(heldNow(t), []);
-    assert.deepEqual(await library(t), [["No VR Scene is ready to play yet", []]], "the first answers with what is held");
+    assert.deepEqual(await library(t), [["VR Scenes are being fetched: look again in a few minutes", []]], "the first answers with what is held");
     later(60_000);
     await runBackgroundWork(t.w);
     assert.deepEqual(heldNow(t), upTo(8));

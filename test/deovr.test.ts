@@ -135,9 +135,9 @@ describe("DeoVR's library", () => {
     assert.deepEqual([seen.length, seen[0], seen.at(-1)], [50, "Scene 68", "Scene 19"]);
   });
 
-  it("says that nothing is ready with one empty list", async () => {
+  it("says that its Scenes are being fetched with one empty list", async () => {
     const reply = await library(await ether([held(2, { tags: [] })]));
-    assert.deepEqual(reply, { authorized: "1", scenes: [{ name: "No VR Scene is ready to play yet", list: [] }] });
+    assert.deepEqual(reply, { authorized: "1", scenes: [{ name: "VR Scenes are being fetched: look again in a few minutes", list: [] }] });
   });
 
   it("says why it cannot be made with one empty list", async () => {

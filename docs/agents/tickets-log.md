@@ -2157,3 +2157,11 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **Joined with #258 and #260:** every list has the titles' marks and the marked Local Scenes, on one clock (the spec, "The lists"). `compat/vr-ether.ts` has all of it: `--filters`, two files a Scene, a Local Scene by its name alone, and a search
   longer than Ether's 18 s. A search counts there only when a Play began it, as Background work now Prepares the lists' first Scenes.
 - No kind item field or manifest permission added.
+## #262 The guide for VR players, and who can reach them (2026-12-27)
+
+- **Tried in Docker** with `ghcr.io/braedonsaunders/ether:0.4.2-beta.10`: what Ether takes for home behind a bridge and behind three kinds of proxy. The table is in `docs/vr-players/spec.md`, "Who can reach it". To play someone outside
+  on one machine: a Docker network of a public range with `com.docker.network.bridge.enable_ip_masquerade=false`, whose containers ask at the network's gateway and keep their addresses.
+- **Named for all VR players:** the adapter is `vr`, "VR players" in Apps; the path stays `/deovr`. DeoVR's own shapes stay in `vr/deovr.ts`.
+- **Seams:** `listsFilled` (`vr/lists-task.ts`) tells a library still being fetched from an empty one. `markFor` (`vr/scene.ts`) leaves the mark out where the title says it.
+- **Found:** Ether's console has no Published addresses for an adapter without sign-in, so a player that used a 172.16 to 172.31 address is told to use the server's name.
+- No kind item field or manifest permission added.

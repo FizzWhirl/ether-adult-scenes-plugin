@@ -71,7 +71,7 @@ function whatToLookFor(rows: AskedRow[], now: number): Row[] {
         : row("again", "A second press", "Not seen: no file was asked for from its start again", "muted"),
     early
       ? row("early", "A request that ended early", `Perhaps: a file was asked for again after ${seconds(early.gap)}, sooner than the ${seconds(HOLD_MS)} Ether may take to answer`, "warning")
-      : row("early", "A request that ended early", `No sign of one: only a file asked for again within ${seconds(HOLD_MS)} shows it here, as Ether does not say when a player hangs up`, "muted"),
+      : row("early", "A request that ended early", "None seen", "muted"),
   ];
 }
 

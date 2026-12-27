@@ -296,7 +296,7 @@ const PREFIXES: Record<string, string> = {
   "usenet/": "Usenet checks",
   "status/": "The Status and Diagnostics pages",
   "ether/": "Ether upgrade notes",
-  "vr/": "What VR players asked for",
+  "vr/": "VR players",
 };
 
 /** Design budgets for the capped caches (`storage.ts`). */
