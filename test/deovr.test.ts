@@ -233,7 +233,7 @@ describe("a Scene in DeoVR", () => {
       stereoMode: "",
       skipIntro: 0,
       thumbnailUrl: `https://stashdb.org/images/${IMAGE}?size=600`,
-      encodings: [{ name: "Play", videoSources: [{ resolution: 2700, url: `${HOME}/deovr/scene/${uuid(1)}/play` }] }],
+      encodings: [{ name: "2700p 8.4 GB", videoSources: [{ resolution: 2700, url: `${HOME}/deovr/scene/${uuid(1)}/play` }] }],
     });
   });
 
@@ -268,7 +268,7 @@ describe("a Scene's file in DeoVR", () => {
   it("is Ether's own media reply, with no redirect and no ticket", async () => {
     const host = await ether([held(1)]);
     const link = `/scene/${uuid(1)}/play`;
-    for (const method of ["GET", "HEAD"]) assert.deepEqual(await ask(host, link, { method }), { status: 200, media: { itemRef: REF(uuid(1)) } }, method);
+    for (const method of ["GET", "HEAD"]) assert.deepEqual(await ask(host, link, { method }), { status: 200, media: { itemRef: REF(uuid(1)), source: "vr" } }, method);
   });
 
   it("counts as opening the Scene, and as a Play from away when it is one", async () => {
@@ -310,8 +310,8 @@ describe("a Local Scene in DeoVR", () => {
     const host = await withLocalScene(HOME);
     assert.deepEqual((await library(host)).scenes, [{ name: "Ready to play", list: [{ title: "Lake", videoLength: 1260, thumbnailUrl: "", video_url: `${HOME}/deovr/scene/${LOCAL}` }] }]);
     const scene = (await ask(host, `/scene/${LOCAL}`)).body as { encodings: unknown };
-    assert.deepEqual(scene.encodings, [{ name: "Play", videoSources: [{ resolution: 2880, url: `${HOME}/deovr/scene/${LOCAL}/play` }] }]);
-    assert.deepEqual((await ask(host, `/scene/${LOCAL}/play`)).media, { itemRef: REF(LOCAL) });
+    assert.deepEqual(scene.encodings, [{ name: "MP4 2880p 668 MB", videoSources: [{ resolution: 2880, url: `${HOME}/deovr/scene/${LOCAL}/play` }] }]);
+    assert.deepEqual((await ask(host, `/scene/${LOCAL}/play`)).media, { itemRef: REF(LOCAL), source: "vr" });
   });
 
   it("has its picture through Ether where the player shows one: over https or localhost", async () => {

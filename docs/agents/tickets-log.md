@@ -2122,3 +2122,12 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **Seen on the throwaway Ether** of `compat/vr-ether.ts` (now a check there): the rows of the whole run, and the press given up after 5 s named as such.
 - **Left:** rows older than a week are no longer shown, and are deleted with the next request of a VR player, not before.
 - No kind item field or permission added; eight strings in the manifest.
+## #257 The file a PC can play, and each version in DeoVR's menu (2026-12-27)
+
+- **Built otherwise than the spec said** ("Which Release on a PC", as built): a VR player's Play is a named source (`vr`, then `vr-<file>`), not a note that turns `handOrder` round, as Ether shares a Scene's answer
+  between apps. No other app's Play reads or writes anything new.
+- **Seams:** `pc-order.ts` says what is known of a file (`FileFacts`, from its name and probe) and puts what a PC decodes first; `vr-play.ts` has the source names and the note (`vr/plays`, one key);
+  `vrFiles` and `forVrPlayer` in `resolve.ts` choose. `revisited`, `searchAfresh` and `lookFor` were parts of `answer` and are shared now.
+- **Decided:** a VR Scene whose width is not known is taken to be twice as wide as high, for "H.264 wider than 4,096"; a type nobody states is no MP4; a torrent nobody holds is not held on to for the next press.
+- **Left:** the fall-back comes with the next request, not within the first.
+- No kind item field or manifest permission added.

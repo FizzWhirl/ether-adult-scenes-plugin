@@ -216,6 +216,19 @@ describe("the plugin in the stand-in for DeoVR", () => {
     }
   });
 
+  it("plays the file a PC can from its first version and its last, though the menu has another", async () => {
+    const { host } = await ether([held(1)]);
+    const releases = ["MKV", "MP4"].map((type, i) => ({ ...RELEASE, title: RELEASE.title.replace("MP4", type), infoHash: `${i}a`.repeat(20), cached: true, resolution: 2880 }));
+    await new ReleaseStore(host).update(uuid(1), () => ({ releases, checkedAt: now(), searchedAt: now() }));
+    const door = deovrDoor(host, { now, pass });
+    const p = player(door);
+    const [first] = await p.open();
+    const read = JSON.parse(new TextDecoder().decode((await door({ method: "GET", url: first!.link, headers: {}, giveUpMs: 1000 }))!.body)) as { encodings: { name: string }[] };
+    assert.deepEqual(read.encodings.map((e) => e.name), ["MP4 2880p 8.4 GB", "MKV 2880p 8.4 GB", "MP4 2880p 8.4 GB"]);
+    for (const start of ["first", "last"] as const) assert.equal(await p.press(first!, { start, pauseMs: 3_600_000 }), true, p.report().join());
+    assert.deepEqual(p.report(), []);
+  });
+
   it("searches at a press, and plays at the next one what was found after the player gave up", async () => {
     for (const [searchMs, giveUpMs, first] of [[12_000, 10_000, "given up after 10 s"], [25_000, 30_000, '"Error playing video file", 503']] as const) {
       const { host, calls, search } = await ether([held(1, false)], [RELEASE]);

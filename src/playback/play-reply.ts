@@ -11,11 +11,12 @@ import { noteLookedUp } from "../rolling-window/seen.ts";
 import { findScene, type Item } from "../stash/scene-browse.ts";
 import { askForReleases, wouldAsk } from "./asked.ts";
 import { isAway, noteAway } from "./away.ts";
+import { isVrSource } from "./vr-play.ts";
 
 interface PlayAsk {
   /** The address the app used (`originHeader`). */
   origin: string | null;
-  /** The version to open alone (`choice.ts`); absent, the Scene's best with the others to fall back on. */
+  /** The version to open alone (`choice.ts`), or a VR player's Play (`vr-play.ts`); absent, the Scene's best with the others to fall back on. */
   source?: string | undefined;
   /** False: the app only gets ready for the next Scene. */
   opening?: boolean;
@@ -38,6 +39,6 @@ export async function playReply(host: Host, id: string, { origin, source, openin
   }
   // Asked for from away (a Tailscale or public address): `resolve` puts lower resolutions first (`away.ts`).
   // Noted only for a Scene this Viewer can see: Ether's own check comes after this reply.
-  if (source === undefined && isAway(origin)) await noteAway(host, id, async () => (await visibleScene()) !== null);
+  if ((source === undefined || isVrSource(source)) && isAway(origin)) await noteAway(host, id, async () => (await visibleScene()) !== null);
   return { status: 200, body: "", media: { itemRef: `pk:${PLUGIN_ID}:scene:${id}`, ...(source === undefined ? {} : { source }) } };
 }

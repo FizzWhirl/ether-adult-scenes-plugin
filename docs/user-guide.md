@@ -292,6 +292,9 @@ home, close the path `/deovr` in your proxy first.
 You get one list, **Ready to play**: the 50 newest VR Scenes that are Available or that you have a file of. A
 VR Scene is one with a VR Tag, such as Virtual Reality or 180°. Rules apply as they do in StashFlow.
 
+- **A Scene's files are in DeoVR's quality menu,** five at most, such as `MP4 HEVC 3840p 9.1 GB`. The first is one your PC most likely plays: MP4 comes before MKV,
+  and AV1 last. If the picture is black or stutters, pick another.
+- **If a Scene does not start, press it again.** The next file is tried.
 - **Pick the Projection in DeoVR** if the picture looks wrong: the plugin does not name it yet.
 - **A Local Scene shows its title without a picture,** as DeoVR shows no picture from a plain `http` address.
 - **Some Scenes have a preview,** a short clip DeoVR can show in its list: the trailer ThePornDB names. DeoVR loads it from the

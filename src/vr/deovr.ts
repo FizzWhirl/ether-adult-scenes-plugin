@@ -33,8 +33,11 @@ export const deovrScene = (s: VrScene) => ({
   thumbnailUrl: s.picture,
   // Shown as the cursor is on the Scene's tile. The library's short form has no field for it: DeoVR asks for each Scene shown.
   ...(s.trailer ? { videoPreview: s.trailer } : {}),
-  encodings: s.versions.map((v) => ({ name: v.name, videoSources: [{ resolution: v.height, url: v.link }] })),
+  encodings: startEitherWay(s.versions).map((v) => ({ name: v.name, videoSources: [{ resolution: v.height, url: v.link }] })),
 });
+
+/** The first version first and again last: which of several DeoVR starts with is not known, and either way it is the one Play would open. */
+const startEitherWay = <T>(versions: T[]): T[] => (versions.length > 1 ? [...versions, versions[0]!] : versions);
 
 /** A Scene's number, from 1 to 2^31 - 1 and always the same: the servers known to work send digits. */
 const numberOf = (id: string): number => fnv1a(id) >>> 1 || 1;
