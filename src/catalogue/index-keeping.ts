@@ -7,9 +7,9 @@ import type { TaskStep } from "../work/task.ts";
 import { readIndexFilling, type IndexFilling } from "./index-filling.ts";
 import { sourceAsked } from "./source-asked.ts";
 
-/** Of the durable quota, what Packs and the rest keep (docs/scene-index/spec.md, "Its size"). */
-export const KEPT_FOR_OTHERS = 256 * 1024 * 1024;
-export const NO_ROOM = "Ether's storage for the plugin has no room for more";
+/** Of the durable quota, what Packs and the rest keep (docs/scene-index/spec.md, "Its size"): under 2 MiB on the Owner's Ether (2026-12-28). */
+export const KEPT_FOR_OTHERS = 128 * 1024 * 1024;
+export const NO_ROOM = "Ether's storage for the plugin has no room for more (raise \"Saved data\" in the plugin's Limits)";
 
 /** Whether the index is within its share of the durable quota. */
 export async function hasRoom(host: Host): Promise<boolean> {

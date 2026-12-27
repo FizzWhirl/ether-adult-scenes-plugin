@@ -80,7 +80,8 @@ As built (#302): the walk is StashDB's (`catalogue/index-walk.ts` has what both 
   That goes by the letters and not by the source. A title that has all the pairs apart is found too.
 - **Its size,** of made-up Scenes with titles of 48 Japanese letters (Node on a Mac): 427 B a Scene, 19 of them the aliases and 100 the pairs, or some 170 MB
   in all. The same with Latin titles is 159 B. Real titles share more of their pairs, so they should take less.
-- **With StashDB's 200 MB and ThePornDB's 530 MB** that is more than the index may use of Ether's quota as installed (768 MiB, 805 MB). Each walk stops there and Status says so.
+- **With StashDB's 200 MB and ThePornDB's 530 MB** that is about 900 MB of the 939 (896 MiB) the index may use of Ether's quota as installed (#313). Past it each walk stops, and Status says where the Owner
+  raises the quota: a plugin cannot raise its own.
 
 ### One title, once (`index/twins.ts`)
 

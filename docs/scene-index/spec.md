@@ -50,7 +50,8 @@ field's values, and one step of its own upkeep.
 - **A crash at any point** leaves the last whole state. It can leave files that nothing names: the rows of one change, about 0.6 MB for a
   page of the walk. A change that fails without a crash deletes its own (#243).
 - **Its size** stays under what Ether's quota (`cache.usage({durable: true})`, which the Owner may change)
-  leaves after 256 MiB for Packs and the rest. Past it the oldest of ThePornDB's and JAVStash's are left out, and Status says so.
+  leaves after 128 MiB for Packs and the rest (256 until 2026-12-28; they had 1.3 MiB on the Owner's Ether). Past it the oldest of ThePornDB's
+  and JAVStash's are left out, and Status says so.
 - **Memory:** no step or request holds the whole index; an instance stays under the manifest's 256 MiB.
 
 ### Filling it

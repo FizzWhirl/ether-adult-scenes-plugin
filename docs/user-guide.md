@@ -171,7 +171,8 @@ seconds, and what it finds stays.
 The **Status** page says how far each source is from the moment its key is saved, and when one waits for its key or its card. After that, the hourly sync keeps StashDB's part up to date.
 JAVStash's changes are read each hour, and ThePornDB's once a day.
 
-**With all three sources** the index can reach its share of the plugin's storage in Ether. The oldest Scenes are then left out, and **Status** says so.
+**With all three sources** the index is about 900 MB, nearly all the plugin may store as Ether is installed (1 GiB). If it is ever full,
+the oldest Scenes are left out and **Status** says so. To make room, open the plugin in Ether, and raise **Saved data** under **Limits**.
 
 ## The plugin's pages
 

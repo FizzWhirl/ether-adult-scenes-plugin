@@ -25411,8 +25411,8 @@ Answer with the JSON object only.` }
   init_scene_index();
   init_index_filling();
   init_source_asked();
-  var KEPT_FOR_OTHERS = 256 * 1024 * 1024;
-  var NO_ROOM = "Ether's storage for the plugin has no room for more";
+  var KEPT_FOR_OTHERS = 128 * 1024 * 1024;
+  var NO_ROOM = `Ether's storage for the plugin has no room for more (raise "Saved data" in the plugin's Limits)`;
   async function hasRoom(host) {
     if (!host.cache) return true;
     const { quotaBytes } = await host.cache.usage({ durable: true });
