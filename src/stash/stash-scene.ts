@@ -213,6 +213,10 @@ export function toStashScene(item: Item, state: SceneState = NO_STATE, stream?: 
     paths: {
       __typename: "ScenePathsType",
       screenshot: isLocalSceneId(id) ? localPictureLink(id, item.title, (item.hints as { picture?: string } | undefined)?.picture) : sourceOfId(id) === "theporndb" ? artLink(item, kodi) : imageLink("scene", id, h.image),
+      // Not the trailer, though one may be known (`theporndb/trailers.ts`): StashFlow 1.48.0's Scene info page opens this address
+      // with the Viewer's Ether token among its headers, whatever server it names (`preparePlaybackRequestProvider`,
+      // `media_headers_provider.dart`; only a sign-in by password goes by the server). An address here that led to the Studio's
+      // would tell it too: Ether drops such a redirect (`copyRedirect`), and ffmpeg sends the headers on, to a playlist's files as well.
       preview: null,
       stream: stream ?? `${MOUNT}/scene/${encodeURIComponent(id)}/${kodi || fields.availability === "yes" ? "stream" : NOT_AVAILABLE_STREAM}`,
       webp: null,

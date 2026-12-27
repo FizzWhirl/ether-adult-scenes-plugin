@@ -12,7 +12,7 @@
 // One item is found by its UUID or its number (`/scenes/<_id>`, as namer's `metadataapi.py` asks),
 // in its own list only: a JAV title's UUID under `/scenes` is a 404, under `/jav` a 200 (2026-12-19).
 // `/sites` gives 100 a page; `/changes` goes back two weeks and no further; and GraphQL answers `findScene`
-// under aliases, with the token as `ApiKey` (2026-12-26).
+// under aliases, with the token as `ApiKey` (2026-12-26), for JAV titles and movies too, not saying which (2026-12-27).
 
 import type { HostFetchRequest, HostFetchResponse } from "../host.ts";
 import type { TpdbPerformer, TpdbScene, TpdbSite, TpdbTag } from "../theporndb/client.ts";
@@ -217,7 +217,7 @@ export class FakeThePornDB {
     if (asked.length > this.graphqlMost) return answer(500, { message: "Server Error" });
     const fails = (id: string) => this.graphqlFailsOn.has(id) || !!this.broken?.(new URL(`https://api.theporndb.net/scenes/${id}`));
     const errors = asked.filter(([, , id]) => fails(id!)).map(([, alias]) => ({ message: "Internal server error", path: [alias] }));
-    const data = Object.fromEntries(asked.map(([, alias, id]) => [alias, fails(id!) ? null : (this.graphqlSays.get(id!) ?? graphScene(this.scenes.find((s) => s.id === id)))]));
+    const data = Object.fromEntries(asked.map(([, alias, id]) => [alias, fails(id!) ? null : (this.graphqlSays.get(id!) ?? graphScene([...this.scenes, ...this.jav, ...this.movies].find((s) => s.id === id)))]));
     return answer(200, { ...(errors.length > 0 ? { errors } : {}), data });
   }
 

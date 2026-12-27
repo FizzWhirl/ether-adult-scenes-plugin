@@ -26,6 +26,7 @@ import type { ScenePage, StashImage, StashScene } from "../stashdb/client.ts";
 import { productCode } from "../matching/product-code.ts";
 import { plain } from "../matching/fold-name.ts";
 import { sceneKindOf, type ThePornDBList } from "./jav-movies.ts";
+import { trailerFile } from "./trailers.ts";
 import { CHANGES_PER_PAGE, PER_PAGE, RESULT_CAP, type ThePornDB, type TpdbPerformer, type TpdbScene, type TpdbScenePerformer, type TpdbSite } from "./client.ts";
 
 /** The genders ThePornDB is asked for by, in its words. */
@@ -288,6 +289,7 @@ const known = (identity: PerformerIdentity) => (identity.birthday || identity.st
  */
 export function sceneFromThePornDB(s: TpdbScene): StashScene {
   const kind = sceneKindOf(s);
+  const trailer = trailerFile(s.trailer);
   const seen = new Set<string>();
   const performers: StashScene["performers"] = [];
   for (const p of s.performers ?? []) {
@@ -331,6 +333,7 @@ export function sceneFromThePornDB(s: TpdbScene): StashScene {
     tags: (s.tags ?? []).filter((t) => t.uuid && t.name).map((t) => ({ id: thePornDbId(t.uuid), name: t.name })),
     images: images(s),
     ...kind,
+    ...(trailer ? { trailer } : {}),
   };
   return scene;
 }

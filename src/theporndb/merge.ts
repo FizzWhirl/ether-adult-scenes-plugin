@@ -10,7 +10,7 @@
 //   that same twin (`theporndb/merge/twins/<n>`, every pairing proposed; two for one: neither).
 // - **At once** (`mergeIntoStashDB`): the StashDB Scene is written to the Catalogue, as Available as
 //   the two are together; only once Ether holds it do the Local files (and Missing ones still waiting)
-//   become its own and the stored Releases join its own; its lookup record the later of the two (`rolling-window/seen.ts`); the Merge is logged and the redirect noted (`merged.ts`); and only then is the
+//   become its own and the stored Releases join its own; its lookup record the later of the two (`rolling-window/seen.ts`), its trailer its own (`trailers.ts`); the Merge is logged and the redirect noted (`merged.ts`); and only then is the
 //   ThePornDB Scene's item hidden from every list (`hiddenFromLists`), so a failure on the way never
 //   leaves an item hidden with no Merge to account for it. A StashDB Scene the Owner's What to
 //   import leaves out (`keepScene`) is never Merged into: the ThePornDB Scene stays as it is. The
@@ -173,6 +173,7 @@ import { thePornDBSceneIn } from "./source.ts";
 import { freshStashDbStudios, rememberedStashDbStudios } from "./studio-pairs.ts";
 import { daysLeftToImport } from "./widening.ts";
 import { askedAboutOutdated, forgetOutdated, outdatedScenes } from "./outdated.ts";
+import { noteTrailers, trailersOf } from "./trailers.ts";
 import { endTurn, takeTurn, TURN_WAIT_MS } from "./turns.ts";
 
 const DAY_MS = 86_400_000;
@@ -434,6 +435,8 @@ export async function mergeIntoStashDB(host: Host, from: string, to: StashScene,
     }
     // What kept the ThePornDB Scene in the Catalogue keeps the StashDB Scene.
     await carryLookedUp(host.kv, from, to.id);
+    const trailer = (await trailersOf(host.kv, [held])).get(held.id);
+    if (trailer) await noteTrailers(host.kv, [{ id: to.id, trailer }]);
     // To be hidden, noted before it is Merged: stopped after that, the daily checks hide it (`hideAgain`).
     await unhidden.change(host.kv, UNHIDDEN_KEY, (all) => ({ ...all, [from]: { at: now } }));
     // Logged before it is noted (a Merge noted is not Merged again), and both before the item is hidden.
