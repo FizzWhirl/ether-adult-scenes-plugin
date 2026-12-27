@@ -80,6 +80,8 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
 - **Ether is told that the plugin is for adults.** Should a Marketplace offer it, Ether lists it there only with
   **Show adult content** on. An installed plugin, its updates and what Viewers see are not affected.
 - **The settings, pages and guide say "plugin",** as Ether does. They said "add-on".
+- **Set-up links to [StashDB's guide](https://guidelines.stashdb.org/docs/faq_getting-started/stashdb/accessing-stashdb/)** on where to
+  get an invite key, for anyone without an account.
 - **Settings are five tabs:** StashDB, ThePornDB, What to import, Playing Scenes and Local files. Fine
   tuning is gone.
 - **Fewer numbers to set:** New Scenes prepared a day is now the switch **Prepare new Scenes ahead** (at most

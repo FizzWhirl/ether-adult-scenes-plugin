@@ -38,7 +38,7 @@
           "key": "stashdbApiKey",
           "kind": "secret",
           "label": "StashDB API key",
-          "description": "From your StashDB account page. Sent only to stashdb.org."
+          "description": "From your StashDB account page. No account yet? See guidelines.stashdb.org for an invite key. Sent only to stashdb.org."
         }
       ]
     },

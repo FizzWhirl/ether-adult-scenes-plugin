@@ -121,7 +121,8 @@ describe("1. Connect a Catalogue source", () => {
     assert.equal(sourceStep.title, "Connect a Catalogue source");
     assert.deepEqual(sourceStep.fields, ["stashdbApiKey", "theporndbApiKey"]);
     assert.equal(sourceStep.required, true);
-    assert.match(sourceStep.body, /invite-only/);
+    // StashDB's own page: it replaces its invite keys, so none is copied here (#295).
+    assert.ok(sourceStep.body.includes("StashDB is invite-only: [its guide](https://guidelines.stashdb.org/docs/faq_getting-started/stashdb/accessing-stashdb/)"));
   });
 
   it("the wizard's step fails with no key saved, and says to save either", async () => {
