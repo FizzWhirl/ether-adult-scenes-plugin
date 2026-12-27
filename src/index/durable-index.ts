@@ -540,7 +540,7 @@ async function merge(host: Host, until: number, turn: Turn): Promise<void> {
   const done = await inTurn(host, until, (writing) => switching(host, writing, new Unnamed(), async (read, stored) => {
     // Another merged them meanwhile, or the index began again.
     const listed = new Set(read.list.parts.map((e) => e.p));
-    if (!(await turn.isOurs()) || inputs.some((e) => !listed.has(e.p))) return null;
+    if (!(await turn.stillGoesOn()) || inputs.some((e) => !listed.has(e.p))) return null;
     // What was said of the inputs while they were merged is said of the new part.
     const since = read.list.parts.filter((e) => e.from > built.rev && e.says > 0).map((e) => readPart(host, e).changes);
     const now = translated(since, withRows.map((e) => e.p), maps, read.list.next);
