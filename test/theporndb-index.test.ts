@@ -243,7 +243,7 @@ describe("ThePornDB's walk into the Scene index", () => {
     let quotaBytes = KEPT_FOR_OTHERS;
     Object.assign(w.h.cache!, { usage: async () => ({ quotaBytes, bytes: 0 }) });
     assert.equal(await thePornDBIndexTask.wanted(w.h, Date.now()), null);
-    assert.equal((await w.says())!.value, "ThePornDB: 50 studio Scenes so far, the newest first. Ether's storage for the plugin has no room for more: the oldest are left out");
+    assert.equal((await w.says())!.value, "ThePornDB: 50 studio Scenes so far, the newest first. Ether's storage for the plugin has no room for more (raise \"Saved data\" in the plugin's Limits): the oldest are left out");
     assert.equal((await w.says())!.tone, "default");
     assert.equal(await thePornDBWalked(w.h), false);
     quotaBytes = 4 * KEPT_FOR_OTHERS;

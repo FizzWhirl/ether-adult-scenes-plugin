@@ -2294,3 +2294,9 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **`IndexRow.also`**: a JAVStash row's code and aliases, words only. **`ALSO_NAMED`** is asked in a query, no field: a search that names a Performer lists the JAVStash Scenes with that name among theirs (`SceneContext.alsoNamed`). #304 and #306 can replace it by a pairing.
 - **Once after the update** the orders of Studios, Performers and Tags are made again, as what they are kept by names a third source.
 - KV: `javstash/index/state`. No kind item field or manifest permission added.
+
+## #313 The Scene index has room for all three sources (2026-12-28)
+
+- **`KEPT_FOR_OTHERS`** is 128 MiB: StashDB, ThePornDB and JAVStash are about 900 MB together, and the index may use 939.
+- **A plugin cannot raise its own durable quota** (Ether v0.4.2: 1 GiB, `RuntimeOverrides[id].DurableBytes`, the Owner's alone), so Status says where to.
+- No kind item field, manifest permission or KV key added.
