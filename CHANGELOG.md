@@ -62,7 +62,7 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
 - **Paste a Scene's link** from StashDB or ThePornDB into the search, or its id, or a file's OSHASH or PHASH, and you
   get that one Scene, whether Ether holds it or not.
 - **VR players:** DeoVR Classic and HereSphere can show and play VR Scenes on your home network, some with a preview, in lists of their own and one for
-  each filter you save in StashFlow. Not tried with the real apps yet. There is no sign-in, so it is off until you turn it on and pick a Viewer: see
+  each filter you save in StashFlow. Not tried with the real apps yet. There is no sign-in unless you set a name and password, and it is off until you turn it on and pick a Viewer: see
   [Watching in a VR player](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#watching-in-a-vr-player).
   Diagnostics lists what a VR player asked for and what it was answered.
 - **A search read as Tags** goes on with the Scenes that have the words as typed, once the Tags' own run out.

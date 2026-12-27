@@ -21,6 +21,7 @@ import type { AIService, ArchiveMember, ArchiveService, CacheService, DataRange,
 import { etherBrowse } from "./ether-browse.ts";
 import { etherFacetTest, type EtherFacets } from "./ether-facets.ts";
 import { base64Decode, utf8Encode } from "../sources/bytes.ts";
+import { createHmac, randomBytes } from "node:crypto";
 import { crc32, md5, sha1, sha256, zipDirectory, zipMemberBytes } from "./digest.ts";
 import { unsafeMemberName } from "./archive-names.ts";
 import { etherRasterRefusal } from "./ether-svg.ts";
@@ -225,6 +226,17 @@ export class MemoryHost implements Host {
    */
   readonly secrets = new Map<string, string>();
   readonly secret: { get(name: string): string };
+
+  /** As Ether has them (`callCrypto`, internal/plugins/host_crypto.go, v0.4.2-beta.10); only the operations the plugin uses. */
+  readonly crypto = {
+    run: (operation: string, ...args: unknown[]): unknown => {
+      const bytes = (at: number) => Buffer.from(String(args[at]), "base64");
+      if (operation === "random") return randomBytes(Number(args[0])).toString("base64");
+      if ((operation !== "hmac256" && operation !== "verifyHmac256") || bytes(0).length < 16 || bytes(0).length > 128) throw new Error("invalid cryptographic input");
+      const mac = createHmac("sha256", bytes(0)).update(bytes(1)).digest();
+      return operation === "hmac256" ? mac.toString("base64") : mac.equals(bytes(2));
+    },
+  };
 
   /** The plugin's log, oldest first, as Ether keeps it: the newest `LOGS_KEPT` lines, each cut to `LOG_LINE_BYTES`. */
   readonly logs: string[] = [];

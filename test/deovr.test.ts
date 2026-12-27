@@ -114,7 +114,7 @@ describe("DeoVR's library", () => {
     }
   });
 
-  it("neither reads nor logs the name and password a player posts", async () => {
+  it("neither reads nor logs the name and password a player posts, where the Owner set none", async () => {
     const host = await ether([held(1)]);
     const got = await library(host);
     const form = "login=somebody&password=hunter2";

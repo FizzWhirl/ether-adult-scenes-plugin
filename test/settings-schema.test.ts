@@ -1,4 +1,4 @@
-// The settings an Owner sees: five tabs in the order an Owner decides (#92), and the keys v1.0.0 saved.
+// The settings an Owner sees: six tabs in the order an Owner decides (#92), and the keys v1.0.0 saved.
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -83,6 +83,8 @@ const ADDED_SINCE_V1: Record<string, Record<string, unknown>> = {
   stashdbNotConnected: { kind: "readonly", default: "No API key" },
   stashdbStartImport: { kind: "readonly", default: "Started in setup" },
   theporndbNotConnected: { kind: "readonly", default: "No API token" },
+  vrName: { kind: "text", default: "" },
+  vrPassword: { kind: "secret" },
 };
 
 describe("the settings' keys", () => {
@@ -110,7 +112,7 @@ describe("the settings' keys", () => {
 describe("the settings an Owner sees", () => {
   // Each Catalogue source has its own tab; nothing folded under every tab (Ether draws an
   // `advanced` group at the foot of each one).
-  it("are five tabs in the order an Owner decides, none folded", () => {
+  it("are six tabs in the order an Owner decides, none folded", () => {
     assert.deepEqual(
       schema.groups.map((g) => [g.id, g.title, g.advanced === true]),
       [
@@ -119,6 +121,7 @@ describe("the settings an Owner sees", () => {
         ["import", "What to import", false],
         ["playing", "Playing Scenes", false],
         ["local", "Local files", false],
+        ["vr", "VR players", false],
       ],
     );
   });

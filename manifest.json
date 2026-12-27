@@ -55,7 +55,8 @@
       ],
       "secrets": [
         "stashdbApiKey",
-        "theporndbApiKey"
+        "theporndbApiKey",
+        "vrPassword"
       ],
       "sources": "search+check",
       "media": "probe",

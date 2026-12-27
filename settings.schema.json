@@ -484,6 +484,26 @@
           }
         }
       ]
+    },
+    {
+      "id": "vr",
+      "title": "VR players",
+      "description": "One name and password for DeoVR, HereSphere and the like, which otherwise show your VR Scenes to anyone on your home network.",
+      "fields": [
+        {
+          "key": "vrName",
+          "kind": "text",
+          "label": "Name",
+          "description": "Any name you like, to type in the VR player; leave this and the password empty for no sign-in.",
+          "default": ""
+        },
+        {
+          "key": "vrPassword",
+          "kind": "secret",
+          "label": "Password",
+          "description": "Use one that you use nowhere else, as VR players send it unencrypted over your home network."
+        }
+      ]
     }
   ]
 }

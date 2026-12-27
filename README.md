@@ -86,7 +86,7 @@ Ether shows these when you install.
 | Network: `stashdb.org` | StashDB: the Catalogue, images and lists. |
 | Network: `api.theporndb.net`, `cdn.theporndb.net`, `thumb.theporndb.net`, `theporndb.net` | ThePornDB, when you give it a token. |
 | Network: `tpb-adult-addon.click`, `ptube.ers.pw`, `asa.00696900.xyz` | The three Hint providers. |
-| Secrets: `stashdbApiKey`, `theporndbApiKey` | Your key and token. Ether keeps them, and each is sent only to its own source. |
+| Secrets: `stashdbApiKey`, `theporndbApiKey`, `vrPassword` | Your key and token, each sent only to its own source, and the password you may set for VR players, which is sent nowhere. Ether keeps them. |
 | Sources: search and check | Searching Ether's indexers, and checking Usenet and debrid. |
 | Media: probe | Reading a Release's length and resolution, to tell the Scene from a trailer. |
 | Folders: read | Reading the folders you pick. Nothing is written there. |

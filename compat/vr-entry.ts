@@ -46,7 +46,7 @@ function madeUpHost(pressed: boolean): Host {
     Promise.all(all.map(async (request) => fetch(request).then((response) => ({ response }), (caught: unknown) => ({ error: { code: "made_up", message: String(caught) } }))));
   const stands = {
     http: { ...real.http, fetch, fetchMany, fetchToCache: () => { throw new Error("no request leaves the throwaway"); } },
-    secret: { get: (name: string) => { if (name === "stashdbApiKey") return "made-up"; throw new Error(`secret ${name} is not saved`); } },
+    secret: { get: (name: string) => (name === "stashdbApiKey" ? "made-up" : real.secret!.get(name)) },
     settings: { ...real.settings, get: async () => ({ ...(await real.settings?.get()), [ENABLED_SETTING]: true }) },
     // vr-ether.ts counts these lines: only a press may begin a search. Background work's own finds at once that Ether saved no results, as it reaches no indexer.
     sources: {

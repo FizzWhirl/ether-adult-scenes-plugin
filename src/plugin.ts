@@ -25,6 +25,7 @@ import { prepare, PREPARE_JOB, resolve, type ResolveRequest } from "./playback/r
 import { stashRoute } from "./stash/routes.ts";
 import { expandFacet } from "./vela/expand.ts";
 import { liveSearch } from "./vela/live-search.ts";
+import { lockSettingsErrors } from "./vr/lock.ts";
 import { vrRoute } from "./vr/routes.ts";
 import { CLEAR_WORDS_ACTION, clearWordsAction } from "./words/learned.ts";
 import { STATUS_PAGE, statusPage, SYNC_ACTION } from "./status/page.ts";
@@ -74,6 +75,8 @@ export interface RawRequest {
   query?: Record<string, string | string[]>;
   headers?: Record<string, string | string[]>;
   body?: unknown;
+  /** The body's exact bytes, whatever it is; `body` is JSON alone (`setRequestBody`, internal/plugins/frontendadapter/proxy.go, v0.4.2-beta.10). */
+  bodyBase64?: string;
 }
 
 /** The kind this plugin publishes, and the frontend adapters' keys: Stash apps' and VR players'. */
@@ -129,16 +132,18 @@ async function route(
   body: unknown = {},
   query: Record<string, string | string[]> = {},
   headers: Record<string, string | string[]> = {},
+  bodyBase64?: string,
 ): Promise<Response> {
-  if (adapter === VR_ADAPTER_KEY) return vrRoute(host(), { method, path, headers });
+  if (adapter === VR_ADAPTER_KEY) return vrRoute(host(), { method, path, query, headers, bodyBase64 });
   if (adapter) return stashRoute(host(), { method, path, query, headers, body });
 
   // Ether's own routes.
   if (path === "/ether/health") return json(200, await health(host()));
   if (path === "/ether/configure" && (method === "POST" || method === "GET")) {
     // Ether stores the values only after this answer, so the settings still read the old ones.
-    if (method === "POST") await noteNamesLeftOut(host(), bodyOf(body));
-    return json(200, { errors: {} });
+    const errors = method === "POST" ? await lockSettingsErrors(host(), bodyOf(body)) : {};
+    if (method === "POST" && Object.keys(errors).length === 0) await noteNamesLeftOut(host(), bodyOf(body));
+    return json(200, { errors });
   }
   if (path === "/ether/test") return json(200, await carryOnOnceAccepted(host(), () => testVerdict(host())).catch(testFailed(host())));
   // StashDB's card on Ether's Integrations page: Test connection (`catalogue/integration.ts`).
@@ -336,7 +341,7 @@ export async function handle(request: RawRequest, host?: Host): Promise<EtherAns
   try {
     // Awaited inside the try, so a rejected route becomes an error response instead of
     // escaping the handler.
-    const response = await route(method, path, adapter, () => noteCall(host ?? etherHost(), path), request.body, queryOf(request), request.headers ?? {});
+    const response = await route(method, path, adapter, () => noteCall(host ?? etherHost(), path), request.body, queryOf(request), request.headers ?? {}, request.bodyBase64);
     const answer = forEther(path, adapter, withoutBodyWhenBlob(response));
     if (adapter || typeof answer.body !== "object") return answer;
     return { ...answer, body: withJobLabel(answer.body, request.body) };

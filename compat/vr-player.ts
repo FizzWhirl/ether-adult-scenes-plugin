@@ -243,9 +243,12 @@ export class VrPlayer {
       const reply = await this.ask(this.library, "The library", how);
       shown = reply && this.read<LibraryRead>(reply, LIBRARY, "The library is empty");
       if (!shown) return [];
+      // Fact: "0" has it show its sign-in form (its documentation; XBVR #1933).
+      if (String(shown.authorized) === "0") this.story.push("The library asks for a name and password");
     }
     if (String(shown!.authorized) !== "1") {
-      this.trouble("The library: it asks for a name and password");
+      // Fact: these are its words for "-1".
+      this.trouble(String(shown!.authorized) === "-1" ? 'The library: "Invalid login or password!"' : "The library: it asks for a name and password");
       return [];
     }
     const tiles = shown!.scenes.flatMap(({ name, list }) => list.map((s) => ({ list: name, title: s.title, picture: s.thumbnailUrl, link: s.video_url })));
