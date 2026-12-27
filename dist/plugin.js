@@ -8164,7 +8164,8 @@
     const { held: held2, stashdb, waits: stoodStill } = await readIndexFilling(host);
     if (!stashdb && !saved) return null;
     const waits2 = waitsForOwner(saved, on, { source: "StashDB", key: "StashDB API key", place: KEY_PLACE }) ?? stoodStill;
-    if (!stashdb) return { text: waits2 ? `StashDB: not started. ${waits2}` : held2 === "in" ? "StashDB: starts soon" : "Taking in the Scenes in Ether first", stands: waits2 !== void 0, grows: waits2 === void 0 };
+    const takesIn = held2 !== "in" && held2.after !== "";
+    if (!stashdb) return { text: waits2 ? `StashDB: not started. ${waits2}` : !takesIn ? "StashDB: starts soon" : "Taking in the Scenes in Ether first", stands: waits2 !== void 0, grows: waits2 === void 0 };
     const { cursor, walked, total, caughtUp } = stashdb;
     if (cursor === null) return { text: caughtUp ? `All ${n(total ?? walked)} StashDB Scenes` : `All ${n(total ?? walked)} StashDB Scenes, but for changes the next sync brings in`, stands: false, grows: false };
     const left = total === null ? " Scenes so far" : ` of ${n(total)} Scenes, ${n(Math.max(0, total - walked))} to go`;

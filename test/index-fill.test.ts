@@ -35,7 +35,7 @@ import { anotherInstance } from "../src/testing/instances.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 import { withClock } from "../src/testing/theporndb-install.ts";
 import { QUEUE, UPKEEP } from "../src/work/chooser.ts";
-import { WORK_JOB } from "../src/work/job.ts";
+import { WORK_JOB, workSchedule } from "../src/work/job.ts";
 import { panelTitles } from "./status-helpers.ts";
 
 const T0 = Date.parse("2026-12-26T10:00:00Z");
@@ -112,7 +112,8 @@ describe("StashDB's walk into the Scene index", () => {
   it("is on Status from the moment a key is saved, before an import is asked for", async () => {
     const t = install(many(420), { pageMost: 100, pressed: false });
     const says = async () => ((await t.panels()).includes("$t:statusCataloguePanel") ? t.statusSays() : undefined);
-    assert.equal(await says(), "Taking in the Scenes in Ether first. Lists and their counts grow as it fills");
+    assert.equal(await says(), "StashDB: starts soon. Lists and their counts grow as it fills");
+    assert.deepEqual(await workSchedule(t.h, t.now()), { job: WORK_JOB }, "and it does, at Background work's next call");
     await t.fill(() => t.db.askedByDate.some(([page]) => page === 2));
     assert.match((await says())!, /^StashDB: \d+ of 420 Scenes/);
   });
