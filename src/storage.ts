@@ -66,6 +66,7 @@
 // | `rolling-window/played/<hex>` (16, by a hash of the id) | Scenes played in Ether's own apps, from Ether's watch events, for good (`rolling-window/ether-touches.ts`) | ~40 bytes a Scene |
 // | `rolling-window/ether/<viewer>` | A Viewer's Ether stars, playlist entries and the due Scenes they played or rated, from their last daily sweep (`rolling-window/ether-touches.ts`) | ~40 bytes a Scene, one key a Viewer |
 // | `scene-index/state`, `scene-index/parts/<list>`, `scene-index/writing`, `scene-index/upkeep` | The Scene index's list of parts, which are durable blobs; whose turn it is to change it, and to write parts anew (`index/part-list.ts`) | ~120 bytes a part: the parts come since the last list (64 at most), and one list of all, with those replaced in the last half hour (~100 KB on a busy walk) |
+// | `scene-index/in-order` | Nothing: written before the state, for its place in the order of writes (`index/part-list.ts`) | 1 byte |
 // | `scene-index/filled` | What of Ether's own is in the Scene index, how far StashDB's walk is, why it stands still, and the last upkeep (`catalogue/index-filling.ts`) | under 1 KB |
 // | `scene-index/missed/<time>-<random>`, `scene-index/any-missed` | The Scenes whose writes the index missed, until its task puts them right, and whether there are any (`catalogue/index-filling.ts`) | ~40 bytes a Scene, the newest 100 misses |
 // | `scene-index/ahead` | The pages after those opened, whose Scenes are to be fetched (`lookups/fetch-ahead.ts`) | at most 8 pages of ids, for ten minutes (~40 bytes a Scene) |

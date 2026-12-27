@@ -26,7 +26,9 @@ afterEach(() => {
   pause.idle = idle;
 });
 
+const STATE = "scene-index/state";
 const WRITING = "scene-index/writing";
+const UPKEEP = "scene-index/upkeep";
 const ALL = { query: { sort: "released:desc" }, offset: 0, limit: 100_000 };
 const listed = async (host: MemoryHost) => (await (await sceneIndex(anotherInstance(host)).at()).page(ALL)).ids.sort();
 const files = (host: MemoryHost) => host.cache.usage({ durable: true }) as { files: number; bytes: number };
@@ -48,6 +50,17 @@ async function indexOf(parts: number, rows = 5) {
   const make = (): StashScene => ({ ...every(), performers: [] });
   for (let i = 0; i < parts; i++) await sceneIndex(host).put("stashdb", Array.from({ length: rows }, () => make()));
   return { host, make };
+}
+/** Something waited for until it is told to have come. */
+function awaited() {
+  let come = () => {};
+  const it = new Promise<void>((done) => (come = done));
+  return { it, come };
+}
+/** Writes made in the order they were asked, as Ether makes a plugin's: one at which something is waited for holds up those after it. */
+function oneByOne() {
+  let last = Promise.resolve();
+  return (until?: Promise<void>) => (last = last.then(() => until));
 }
 const keep = (host: MemoryHost, key: string, value: unknown) => host.kv.put(key, JSON.stringify(value));
 
@@ -89,6 +102,80 @@ describe("the Scene index with several instances at it", () => {
       assert.equal(files(host).files, 1, "one part, and no file of the other's");
     });
   }
+
+  for (const [what, key, nth, free] of [["at the state", STATE, 3, 1], ["at whose turn it was", WRITING, 3, 0]] as const) {
+    it(`keeps the changes of both when one stood still at its last look ${what}, and another took its turn`, async () => {
+      const { host, make } = await indexOf(1);
+      const had = await listed(host);
+      const [mine, theirs] = [make(), make()];
+      const [wentOn, asksAgain] = [awaited(), awaited()];
+      const inOrder = oneByOne();
+      let writes = 0;
+      const second = anotherInstance(host, (call) => {
+        if (call !== "put") return;
+        if (++writes === 2) asksAgain.come();
+        return inOrder(writes <= free ? undefined : wentOn.it);
+      });
+      let looks = 0;
+      let other: Promise<void> | undefined;
+      const first = anotherInstance(host, async (call, asked) => {
+        if (other) wentOn.come();
+        if (call === "put") return inOrder(asked === STATE ? asksAgain.it : undefined);
+        if (call !== "get" || asked !== key || ++looks !== nth) return;
+        mock.timers.tick(11_000);
+        other = sceneIndex(second).put("stashdb", [theirs]);
+        // The other comes as far as it can meanwhile: to its second write, or with its first asked.
+        if (free > 0) await asksAgain.it;
+        else while (writes === 0) await new Promise((r) => setImmediate(r));
+      });
+      await sceneIndex(first).put("stashdb", [mine]);
+      await other;
+      assert.deepEqual(await listed(host), [...had, mine.id, theirs.id].sort());
+    });
+  }
+
+  it("changes nothing by a merge whose files another deletes just after it last looked whether it still goes on", async () => {
+    const { host } = await indexOf(33);
+    const before = await listed(host);
+    let [waited, looked, done] = [false, false, false];
+    const slow = anotherInstance(host, async (call, key) => {
+      if (looked && !done) {
+        done = true;
+        await sceneIndex(anotherInstance(host), Date.now()).upkeep();
+      }
+      // It waited for the turn to write for longer than its own lasts.
+      if (!waited && key === WRITING) mock.timers.tick(4 * MINUTE);
+      waited ||= key === WRITING;
+      looked ||= waited && call === "get" && key === UPKEEP;
+    });
+    await sceneIndex(slow).upkeep();
+    assert.ok(done);
+    assert.deepEqual(await listed(host), before);
+  });
+
+  it("leaves the list of parts of another that took its turn as it deleted old ones", async () => {
+    const { host } = await indexOf(33);
+    const before = await listed(host);
+    await sceneIndex(host).upkeep();
+    mock.timers.tick(MARK_KEPT_MS + 10 * MINUTE);
+    const [ready, wentOn] = [awaited(), awaited()];
+    let other: Promise<boolean> | undefined;
+    const second = anotherInstance(host, (call, key) => {
+      if (call !== "put" || key !== STATE) return;
+      ready.come();
+      return wentOn.it;
+    });
+    const first = anotherInstance(host, async (call) => {
+      if (other && call === "put") wentOn.come();
+      if (other || call !== "list") return;
+      mock.timers.tick(4 * MINUTE);
+      other = sceneIndex(second).upkeep();
+      await ready.it;
+    });
+    await sceneIndex(first).upkeep();
+    await other;
+    assert.deepEqual(await listed(host), before);
+  });
 
   it("leaves no file of a change that failed or came to nothing", async () => {
     const { host, make } = await indexOf(1);
@@ -207,17 +294,16 @@ describe("the Scene index with several instances at it", () => {
 });
 
 /**
- * Four instances put, mark, remove and tidy at once, each Scenes of its own, their calls of storage ending in any
- * order; an instance may die in a call, and another does the same change again.
+ * Four instances put, mark, remove and tidy at once, each Scenes of its own; an instance may die in a call, and another does the
+ * same change again. Their calls of storage end in any order, however long each takes, but for the writes of KV: Ether makes those of
+ * a plugin in the order they were asked (`kvPut`, `internal/plugins/store.go`; `writeGate`, `internal/store/write_gate.go`; v0.4.2).
  */
 async function together(seed: number): Promise<void> {
   const c = chance(seed);
   const host = new MemoryHost();
   const make = sceneMaker(seed * 7 + 1);
-  const waiting: (() => void)[] = [];
-  const turn = () => new Promise<void>((go) => waiting.push(go));
-  /** Writes of the state under way: Ether's storage does not hang on one for as long as a turn lasts. */
-  let states = 0;
+  const waiting: { go: () => void; isPut: boolean }[] = [];
+  const turn = (isPut = false) => new Promise<void>((go) => waiting.push({ go, isPut }));
   pause.idle = async (ms) => {
     mock.timers.tick(ms);
     await turn();
@@ -230,11 +316,8 @@ async function together(seed: number): Promise<void> {
     let life = { over: false };
     const born = (): SceneIndex => {
       const mine = (life = { over: false });
-      const own: Host = anotherInstance(host, async (call, key) => {
-        const isState = call === "put" && key === "scene-index/state";
-        if (isState) states++;
-        await turn();
-        if (isState) states--;
+      const own: Host = anotherInstance(host, async (call) => {
+        await turn(call === "put");
         if (mine.over) await new Promise(() => {});
       });
       return sceneIndex(own);
@@ -274,13 +357,19 @@ async function together(seed: number): Promise<void> {
     running--;
   };
   const owns = Array.from({ length: 4 }, () => new Map<string, Row>());
-  const all = Promise.all(owns.map(actor));
-  while (running > 0) {
+  let failed: unknown;
+  const all = Promise.all(owns.map(actor)).catch((caught) => (failed = caught));
+  while (running > 0 && !failed) {
     await new Promise((r) => setImmediate(r));
     if (waiting.length === 0) continue;
-    if (c.odds(0.02) && states === 0) mock.timers.tick(20_000);
-    waiting.splice(c.under(waiting.length), 1)[0]!();
+    if (c.odds(0.02)) mock.timers.tick(20_000);
+    // The computer slept.
+    if (c.odds(0.002)) mock.timers.tick(c.one([4, 4, 40]) * MINUTE);
+    const any = c.under(waiting.length);
+    const next = waiting[any]!.isPut ? waiting.findIndex((w) => w.isPut) : any;
+    waiting.splice(next, 1)[0]!.go();
   }
+  if (failed) throw failed;
   await all;
   pause.idle = async (ms) => mock.timers.tick(ms);
 
@@ -304,6 +393,6 @@ async function together(seed: number): Promise<void> {
 
 describe("the Scene index after many changes at once", () => {
   it("has what every instance put, marked and removed, though some died", async () => {
-    for (let seed = 1; seed <= 12; seed++) await together(seed);
+    for (let seed = 1; seed <= 40; seed++) await together(seed);
   });
 });
