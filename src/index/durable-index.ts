@@ -110,6 +110,17 @@ function viewOf(host: Host, first: IndexState): IndexView {
       }
       return out;
     }),
+    stashDbTwins: (ids) => ask(() => {
+      const theirs: { id: string; keys: number[] }[] = [];
+      const asked = [...new Set(ids)];
+      state.find(asked, (at, i, row) => theirs.push({ id: asked[at]!, keys: state.parts[i]!.twinKeysOf("theporndb", [row]).get(row) ?? [] }));
+      const byKey = new Map<number, string[]>();
+      state.findTwins("stashdb", theirs.flatMap(({ keys }) => keys), (key, i, row) => byKey.set(key, [...(byKey.get(key) ?? []), state.parts[i]!.id(row)]));
+      return new Map(theirs.flatMap(({ id, keys }): [string, string][] => {
+        const twins = [...new Set(keys.flatMap((k) => byKey.get(k) ?? []))];
+        return twins.length === 1 ? [[id, twins[0]!]] : [];
+      }));
+    }),
   };
 }
 

@@ -7,7 +7,11 @@
 //   is written or fetched for its sake; one kept again from GraphQL keeps the one it had (`changed-scenes.ts`).
 // - **Beside the items** (`theporndb/trailers/<n>`), where the item cannot have it: a StashDB Scene's, which is its ThePornDB
 //   twin's and would go each time the Scene is written from StashDB; and one learned as a Scene's page was opened
-//   (`stash/births.ts` asks ThePornDB for the Scene then, for its Performers' birthdays). No request is made for a trailer.
+//   (`stash/births.ts` asks ThePornDB for the Scene then, for its Performers' birthdays); and every VR Scene's that ThePornDB's walk
+//   of its studios reads in passing (`index-walk.ts`), as few of those are ever kept from REST or opened in StashFlow. No request is
+//   made for a trailer.
+//
+// **A VR player is sent it** (`vr/scene.ts`): it has no token of the Viewer's to send on.
 //
 // **StashFlow is given none** (`stash-scene.ts`, `preview`): 1.48.0's player sends the Viewer's Ether token to whatever
 // server the address names.
@@ -16,9 +20,9 @@ import { fnv1a } from "../fnv.ts";
 import type { KindItemInput, KvService } from "../host.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
 
-/** 64 keys of 150 at some 150 bytes each: 1.4 MB at most, the oldest dropped. */
+/** 64 keys of 48 KB, 3 MB at most, the oldest dropped: some 20,000 at 150 bytes each, where the VR Scenes' are about 13,000. */
 const KEYS = 64;
-const TRAILERS_A_KEY = 150;
+const KEY_BYTES = 48 * 1024;
 const LONGEST = 1_000;
 
 /**
@@ -36,7 +40,8 @@ export function trailerFile(address: string | null | undefined): string | null {
 /** The trailer an item has itself. */
 export const trailerOfItem = (item: Pick<KindItemInput, "hints">): string | null => trailerFile((item.hints as { trailer?: string } | undefined)?.trailer);
 
-const beside = kvRecords<Record<string, string>>(isKeyed, () => ({}));
+/** No Release is dropped to make room for one. */
+const beside = kvRecords<Record<string, string>>(isKeyed, () => ({}), { takesNoRoom: true });
 
 function byKey<T>(all: T[], idOf: (one: T) => string): Map<string, T[]> {
   const out = new Map<string, T[]>();
@@ -54,12 +59,18 @@ export async function noteTrailers(kv: KvService, trailers: { id: string; traile
       await beside.change(kv, key, (had) => {
         const fresh = some.filter((t) => had[t.id.toLowerCase()] !== t.trailer);
         if (fresh.length === 0) return null;
-        const all = new Map(Object.entries(had));
         for (const { id, trailer } of fresh) {
-          all.delete(id.toLowerCase());
-          all.set(id.toLowerCase(), trailer);
+          delete had[id.toLowerCase()];
+          had[id.toLowerCase()] = trailer;
         }
-        return Object.fromEntries([...all].slice(-TRAILERS_A_KEY));
+        let over = JSON.stringify(had).length - KEY_BYTES;
+        for (const id in had) {
+          if (over <= 0) break;
+          // Its quotes, colon and comma too.
+          over -= id.length + had[id]!.length + 6;
+          delete had[id];
+        }
+        return had;
       });
     } catch {
       // Storage busy or full: noted when ThePornDB next gives the Scene.

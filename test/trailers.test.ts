@@ -173,13 +173,32 @@ describe("a StashDB Scene's trailer", () => {
 });
 
 describe("trailers kept beside the items", () => {
-  it("are at most 150 a key, the oldest dropped, and survive a key that cannot be written", withClock(T0, async () => {
+  /** A third of 40,000 VR Scenes, with ids and addresses as long as real ones. */
+  const many = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({ id: idOf(tpdbScene(from + i, "2026-12-18", T0)), trailer: `${TRAILER}?tm=${String(from + i).padStart(40, "0")}` }));
+  async function sizes(w: ThePornDBInstall) {
+    const values = await Promise.all((await w.h.kv.list("theporndb/trailers/"))!.map(async (k) => (await w.h.kv.get(k))!.length));
+    return { keys: values.length, most: Math.max(...values), all: values.reduce((a, b) => a + b, 0) };
+  }
+
+  it("have room for every VR Scene's, and stay at 3 MB with the oldest dropped", withClock(T0, async () => {
     const w = install([]);
-    const all = Array.from({ length: 12_000 }, (_, i) => ({ id: `scene-${i}`, trailer: `${TRAILER}?${i}` }));
-    await noteTrailers(w.h.kv, all);
-    const kept = await trailersOf(w.h.kv, all.map(({ id }) => ({ id })));
-    assert.ok(kept.size <= 64 * 150 && kept.size > 8_000, String(kept.size));
-    assert.equal(kept.get("scene-11999"), `${TRAILER}?11999`);
+    const vr = many(0, 13_400);
+    await noteTrailers(w.h.kv, vr);
+    assert.equal((await trailersOf(w.h.kv, vr.map(({ id }) => ({ id })))).size, vr.length);
+    const first = await sizes(w);
+    assert.ok(first.keys === 64 && first.all < 2_200_000, JSON.stringify(first));
+
+    const more = many(vr.length, 20_000);
+    await noteTrailers(w.h.kv, more);
+    const full = await sizes(w);
+    assert.ok(full.keys === 64 && full.most <= 48 * 1024, JSON.stringify(full));
+    const kept = await trailersOf(w.h.kv, [...vr, ...more].map(({ id }) => ({ id })));
+    assert.equal(kept.has(vr[0]!.id), false);
+    assert.equal(kept.get(more.at(-1)!.id), more.at(-1)!.trailer);
+  }));
+
+  it("survive a key that cannot be written", withClock(T0, async () => {
+    const w = install([]);
     await noteTrailers({ ...w.h.kv, put: () => { throw new Error("busy"); } } as typeof w.h.kv, [{ id: "scene-x", trailer: TRAILER }]);
     assert.equal((await trailersOf(w.h.kv, [{ id: "scene-x" }])).size, 0);
   }));

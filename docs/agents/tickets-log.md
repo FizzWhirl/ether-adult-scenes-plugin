@@ -2092,3 +2092,13 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **Not built: a request for a trailer alone.** The one `births.ts` makes already tells it.
 - **ThePornDB's GraphQL gives JAV titles and movies by id,** without saying so. Nothing asks it for one: the comment in `scenes-by-id.ts` says why, `trailers.test.ts` holds it.
 - `hints.trailer` is new; it is no declared field, so `ITEM_SHAPE` stays. No kind item field or manifest permission added.
+## #267 Trailers as DeoVR's previews (2026-12-27)
+
+- **`VrScene.trailer`** (`vr/scene.ts`), null for none, from `trailersOf`: any VR player's. `deovr.ts` alone names it `videoPreview`, and leaves the field out without one.
+- **`noteVrTrailers`** (`theporndb/index-walk.ts`) keeps the VR Scenes' trailers from whatever puts ThePornDB's Scenes in the index: the walk and the days paged through on a new install. The
+  hourly changes come by GraphQL and bring none.
+- **`IndexView.stashDbTwins(ids)`** gives the StashDB Scene each ThePornDB one surely is, by the index's own twin keys, whether or not the ThePornDB one is listed.
+- **The side store is bounded by bytes now** (48 KB a key, 3 MB in all), not by 150 a key: 13,400 would not have fitted, and as the walk reads the newest first, the newest would have been dropped.
+  It drops no Release for a trailer any more when storage is full (`takesNoRoom`).
+- **Left:** an install whose walk is over has the trailers of what it reads from then on only; the walk reads its lists again after a gap. A VR Scene ThePornDB adds later has none unless REST brings it.
+- No kind item field or manifest permission added.

@@ -7708,6 +7708,17 @@
           for (const [id, row2] of own) out.set(id, { source: state.entries[i].source, released: part.releasedAt(row2), duration: length(row2) });
         }
         return out;
+      }),
+      stashDbTwins: (ids) => ask2(() => {
+        const theirs = [];
+        const asked2 = [...new Set(ids)];
+        state.find(asked2, (at, i, row2) => theirs.push({ id: asked2[at], keys: state.parts[i].twinKeysOf("theporndb", [row2]).get(row2) ?? [] }));
+        const byKey2 = /* @__PURE__ */ new Map();
+        state.findTwins("stashdb", theirs.flatMap(({ keys }) => keys), (key, i, row2) => byKey2.set(key, [...byKey2.get(key) ?? [], state.parts[i].id(row2)]));
+        return new Map(theirs.flatMap(({ id, keys }) => {
+          const twins2 = [...new Set(keys.flatMap((k) => byKey2.get(k) ?? []))];
+          return twins2.length === 1 ? [[id, twins2[0]]] : [];
+        }));
       })
     };
   }
@@ -9599,12 +9610,17 @@
         await beside.change(kv, key, (had) => {
           const fresh2 = some.filter((t) => had[t.id.toLowerCase()] !== t.trailer);
           if (fresh2.length === 0) return null;
-          const all = new Map(Object.entries(had));
           for (const { id, trailer } of fresh2) {
-            all.delete(id.toLowerCase());
-            all.set(id.toLowerCase(), trailer);
+            delete had[id.toLowerCase()];
+            had[id.toLowerCase()] = trailer;
           }
-          return Object.fromEntries([...all].slice(-TRAILERS_A_KEY));
+          let over = JSON.stringify(had).length - KEY_BYTES;
+          for (const id in had) {
+            if (over <= 0) break;
+            over -= id.length + had[id].length + 6;
+            delete had[id];
+          }
+          return had;
         });
       } catch {
       }
@@ -9626,18 +9642,18 @@
     }));
     return out;
   }
-  var KEYS, TRAILERS_A_KEY, LONGEST, VIDEO_FILE, trailerOfItem, beside;
+  var KEYS, KEY_BYTES, LONGEST, VIDEO_FILE, trailerOfItem, beside;
   var init_trailers = __esm({
     "src/theporndb/trailers.ts"() {
       "use strict";
       init_fnv();
       init_kv_records();
       KEYS = 64;
-      TRAILERS_A_KEY = 150;
+      KEY_BYTES = 48 * 1024;
       LONGEST = 1e3;
       VIDEO_FILE = /^https:\/\/[a-z0-9.-]+(?::\d+)?\/(?:[!"$->@-~]*\/)?(?:[^/?#]*\.(?:mp4|m4v|mov|webm)|[0-9a-f]{16,})(?:[?#][!-~]*)?$/i;
       trailerOfItem = (item) => trailerFile(item.hints?.trailer);
-      beside = kvRecords(isKeyed, () => ({}));
+      beside = kvRecords(isKeyed, () => ({}), { takesNoRoom: true });
     }
   });
 
@@ -29499,6 +29515,8 @@ Answer with the JSON object only.` }
 
   // src/theporndb/index-walk.ts
   init_index_writes();
+  init_vr();
+  init_scene_index();
   init_client2();
   init_index_sites();
   init_index_studios();
@@ -29508,6 +29526,7 @@ Answer with the JSON object only.` }
   init_single_creator();
   init_source2();
   init_tags();
+  init_trailers();
   var LISTS_PREFIX = "theporndb/index/lists/";
   var LISTS_A_KEY2 = 500;
   var listsKey = (round, part) => `${LISTS_PREFIX}${round % 2}/${part}`;
@@ -29623,9 +29642,17 @@ Answer with the JSON object only.` }
   async function indexThePornDBScenes(host, scenes3, now) {
     const studios = scenes3.filter((s) => !s.sceneType && !namedAfterItsPerformer(s));
     const merged3 = await mergedInto(host.kv, studios.map((s) => s.id));
-    const kept8 = studios.filter((s) => !merged3.has(s.id.toLowerCase()));
-    if (kept8.length > 0) await indexWalked(host, "theporndb", await withKnownPairs(host, await withStashDbTags(host, kept8, now)));
+    const tagged = await withStashDbTags(host, studios, now);
+    const kept8 = tagged.filter((s) => !merged3.has(s.id.toLowerCase()));
+    if (kept8.length > 0) await indexWalked(host, "theporndb", await withKnownPairs(host, kept8));
+    await noteVrTrailers(host, tagged, merged3);
     return kept8.length;
+  }
+  async function noteVrTrailers(host, scenes3, merged3) {
+    const vr = scenes3.filter((s) => s.trailer && isVrScene({ fields: { tags: s.tags.map((t) => t.name) } }));
+    if (vr.length === 0) return;
+    const twins2 = await (await sceneIndex(host).at()).stashDbTwins(vr.map((s) => s.id));
+    await noteTrailers(host.kv, vr.map((s) => ({ id: merged3.get(s.id.toLowerCase()) ?? twins2.get(s.id) ?? s.id, trailer: s.trailer })));
   }
 
   // src/theporndb/widening.ts
@@ -34967,6 +34994,8 @@ ${phrase}`);
     stereoMode: "",
     skipIntro: 0,
     thumbnailUrl: s.picture,
+    // Shown as the cursor is on the Scene's tile. The library's short form has no field for it: DeoVR asks for each Scene shown.
+    ...s.trailer ? { videoPreview: s.trailer } : {},
     encodings: s.versions.map((v) => ({ name: v.name, videoSources: [{ resolution: v.height, url: v.link }] }))
   });
   var numberOf = (id) => fnv1a(id) >>> 1 || 1;
@@ -35002,6 +35031,7 @@ ${phrase}`);
   init_sources2();
   init_scene_browse();
   init_stash_scene();
+  init_trailers();
   async function findVrScene(host, id) {
     const item = isSceneId(id) ? await findScene(host, id) : null;
     return item && isVrScene(item) ? item : null;
@@ -35020,7 +35050,8 @@ ${phrase}`);
     return { id: item.id, title, seconds: duration > 0 ? Math.round(duration) : 0, picture: pictureOf(item, links), link: links.scene(item.id) };
   }
   async function vrScene(host, item, links) {
-    return { ...vrTile(item, links), versions: [{ name: "Play", height: await heightOf(host, item.id), link: links.play(item.id) }] };
+    const trailer = (await trailersOf(host.kv, [item])).get(item.id) ?? null;
+    return { ...vrTile(item, links), trailer, versions: [{ name: "Play", height: await heightOf(host, item.id), link: links.play(item.id) }] };
   }
   async function heightOf(host, id) {
     const [local2] = await localFileSources(host, id);

@@ -294,6 +294,8 @@ VR Scene is one with a VR Tag, such as Virtual Reality or 180°. Rules apply as 
 
 - **Pick the Projection in DeoVR** if the picture looks wrong: the plugin does not name it yet.
 - **A Local Scene shows its title without a picture,** as DeoVR shows no picture from a plain `http` address.
+- **Some Scenes have a preview,** a short clip DeoVR can show in its list: the trailer ThePornDB names. DeoVR loads it from the
+  Studio's own server, which so sees your address.
 - **A Play in DeoVR is not in Watch history,** and no resume point is kept.
 - **"Set DeoVR's address in Ether"** as the only list means that Ether cannot tell its own address, as can happen
   in Docker. Put its home address under **Published addresses** on the same page.
