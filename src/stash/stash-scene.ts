@@ -110,6 +110,19 @@ export function coverOfLink(link: string): { id: string; ref: string | undefined
   return id ? { id, ref: hash && `blob:${hash}` } : undefined;
 }
 
+/**
+ * The picture of a JAVStash Performer or Studio: the plugin's own copy too, fetched as the app asks (`javstash/people-pictures.ts`). It names
+ * the picture, which JAVStash tells apart by an id, as an app keeps it by its address.
+ */
+export const portraitLink = (kind: "performer" | "studio", id: string, picture: string) => `${MOUNT}/${kind}/${encodeURIComponent(id)}/image?c=${picture}`;
+
+/** The picture a `portraitLink` is of. */
+export const portraitOf = (link: string): string | undefined => /^\/stash\/(?:performer|studio)\/[^/]+\/image\?c=([0-9a-f-]{36})(?:&|$)/.exec(link)?.[1];
+
+/** A Performer or Studio as shown on their own page or a Scene's, whose picture is asked for before a list's (`MOST_FOR_A_LIST`). */
+export const onOwnPage = <T extends { image_path: string | null }>(row: T | null): T | null =>
+  row?.image_path && portraitOf(row.image_path) ? { ...row, image_path: `${row.image_path}&own=1` } : row;
+
 /** The link an app is given of a Scene's picture, by where it is from. */
 function pictureLink(item: Item, stashImage: string | undefined, kodi: boolean): string | null {
   if (isLocalSceneId(item.id)) return localPictureLink(item.id, item.title, (item.hints as { picture?: string } | undefined)?.picture);

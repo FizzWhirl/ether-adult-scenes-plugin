@@ -32,9 +32,9 @@ const knownOf = instanceMemory(() => new Map<string, { at: number; birth: string
 
 /**
  * Each id's birth date (`YYYY`, `YYYY-MM` or `YYYY-MM-DD`), or null when unknown: StashDB's ids
- * asked of `db` (none without it), JAVStash's of JAVStash, ThePornDB's read from the ThePornDB Scene `sceneId`'s record.
+ * asked of `db` (none without it), JAVStash's of JAVStash unless `javStashRows` were just read there, ThePornDB's read from the ThePornDB Scene `sceneId`'s record.
  */
-export async function birthDates(host: Host, db: StashDB | null, sceneId: string, ids: string[], now = Date.now()): Promise<Map<string, string | null>> {
+export async function birthDates(host: Host, db: StashDB | null, sceneId: string, ids: string[], now = Date.now(), javStashRows?: ReadonlyMap<string, { birth_date: string | null }>): Promise<Map<string, string | null>> {
   const known = knownOf(host);
   const out = new Map<string, string | null>();
   const ask: string[] = [];
@@ -52,7 +52,9 @@ export async function birthDates(host: Host, db: StashDB | null, sceneId: string
   // A failed lookup is not remembered: asked again next time.
   fromStashDb.forEach((id, i) => answers[i] !== undefined && remember(id, answers[i]?.birth_date ?? null));
   const fromJavStash = ask.filter((id) => sourceOfId(id) === "javstash");
-  if (fromJavStash.length > 0) {
+  if (javStashRows) {
+    for (const id of fromJavStash) if (javStashRows.has(id)) remember(id, javStashRows.get(id)!.birth_date);
+  } else if (fromJavStash.length > 0) {
     const found = await javStashOf(host).then((site) => site?.performersListed(fromJavStash)).catch(() => undefined);
     if (found) fromJavStash.forEach((id, i) => remember(id, found[i]?.birth_date ?? null));
   }

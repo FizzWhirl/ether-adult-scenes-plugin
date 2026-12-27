@@ -24,7 +24,6 @@ export class FakeJavStash {
 
   constructor(scenes: StashScene[] = []) {
     this.db.scenes = scenes;
-    this.db.byAlias = true;
   }
 
   owns(request: HostFetchRequest): boolean {

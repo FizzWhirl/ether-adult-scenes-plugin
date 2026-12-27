@@ -342,7 +342,7 @@ asked for again after a day. A file that is a Local Scene already is not looked 
 for it for up to a day; nothing else does.
 
 **When JAVStash rejects your key,** it is asked nothing more with that key for a day: no titles, pictures or codes, and no
-import, sync or Favourite's history. Lists then have only the JAVStash titles that are in Ether. **Status** says so under **Needs
+import, sync or Favourite's history. Lists then have only the JAVStash titles that are in Ether, and their Performers, Studios and Tags. **Status** says so under **Needs
 attention** until JAVStash accepts a key. Correct the key, or press **Test connection** on its card once it works again: an import or sync
 goes on from where it stopped, without a restart.
 

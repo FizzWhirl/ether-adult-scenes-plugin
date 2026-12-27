@@ -8,7 +8,7 @@
 //   goes (the removal task, #67, decides). A finished walk is kept as finished while wanted, so
 //   favouring it again does not walk it again.
 // - **The Favourites' upkeep** is the task's own: each step first wants the walk of every Favourite
-//   Studio and Performer of its source (`allFavourites`: a paired ThePornDB Performer reads as StashDB's)
+//   Studio and Performer of its source (`allFavourites`: a paired Performer reads as StashDB's; `favouredIds`: JAVStash's with it)
 //   and unwants those no Viewer favours any more. A star or unstar does the same
 //   at once (`boxFavouriteChanged`, from StashFlow's mutation).
 // - **The walk:** the source's `studioScenes` (its child Studios too) or `performerScenes`,
@@ -34,6 +34,7 @@ import type { Host } from "../host.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
 import { count, n } from "../numbers.ts";
 import { allFavourites } from "../stash/viewer-state.ts";
+import { performerTwins } from "../theporndb/performer-pair-store.ts";
 import { QUEUE } from "../work/chooser.ts";
 import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task.ts";
 import { StashDBError, type StashScene } from "./client.ts";
@@ -112,28 +113,35 @@ export async function unwantBoxHistory(host: Host, of: HistoryOf, reason: string
 /** Whether any Viewer favours this Studio or Performer. */
 const favouredIn = (favourites: Set<string>, id: string) => [...favourites].some((f) => f.toLowerCase() === id.toLowerCase());
 
+/** Every Viewer's Favourites, for JAVStash's walks with the ids its own Performers have: one paired with StashDB's or ThePornDB's is starred under that one's. */
+async function favouredIds(host: Host, box: StashBox) {
+  const { performer, studio } = await allFavourites(host.kv);
+  return { performer: box === JAVSTASH ? new Set(await performerTwins(host.kv, [...performer])) : performer, studio };
+}
+
 /**
- * After a star or unstar of a stash-box's Studio or Performer: its walk wanted while any Viewer favours
+ * After a star or unstar of a Studio or Performer: the walk of each id that is them on a stash-box wanted while any Viewer favours
  * it. Wanted only while walks may step (`walksMayStep`): the task's upkeep wants it then.
  */
 export async function boxFavouriteChanged(host: Host, kind: HistoryOf["kind"], id: string, now = Date.now()): Promise<void> {
-  const box = boxOf(id);
-  if (!box) return;
-  if (!(await walksMayStep(host, box))) return unwantBoxHistory(host, { kind, id }, FAVOURITE);
-  if (favouredIn((await allFavourites(host.kv))[kind], id)) await wantBoxHistory(host, { kind, id }, FAVOURITE, now);
-  else await unwantBoxHistory(host, { kind, id }, FAVOURITE);
+  for (const one of kind === "studio" ? [id] : await performerTwins(host.kv, [id])) {
+    const box = boxOf(one);
+    if (!box || (one !== id && box !== JAVSTASH)) continue;
+    if ((await walksMayStep(host, box)) && favouredIn((await favouredIds(host, box))[kind], one)) await wantBoxHistory(host, { kind, id: one }, FAVOURITE, now);
+    else await unwantBoxHistory(host, { kind, id: one }, FAVOURITE);
+  }
 }
 
 /** Every Favourite Studio and Performer of the source walked, and the walks of Favourites gone stopped. */
 async function upkeepFavourites(host: Host, box: StashBox, now: number): Promise<void> {
-  const favourites = await allFavourites(host.kv);
+  const favourites = await favouredIds(host, box);
   for (const kind of ["studio", "performer"] as const) for (const id of favourites[kind]) if (isOf(box, id)) await wantBoxHistory(host, { kind, id }, FAVOURITE, now);
   for (const { walk } of await allWalks(host, box)) if (walk.for.includes(FAVOURITE) && !favouredIn(favourites[walk.of.kind], walk.of.id)) await unwantBoxHistory(host, walk.of, FAVOURITE);
 }
 
 /** Whether a Favourite is not walked yet, or a walk's Favourite is gone. */
 async function upkeepDue(host: Host, box: StashBox): Promise<boolean> {
-  const favourites = await allFavourites(host.kv);
+  const favourites = await favouredIds(host, box);
   const walks = await allWalks(host, box);
   const wanted = new Set(walks.filter((w) => w.walk.for.includes(FAVOURITE)).map((w) => `${w.walk.of.kind}/${w.walk.of.id}`));
   for (const kind of ["studio", "performer"] as const) for (const id of favourites[kind]) if (isOf(box, id) && !wanted.has(`${kind}/${id.toLowerCase()}`)) return true;

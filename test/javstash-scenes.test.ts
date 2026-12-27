@@ -119,7 +119,7 @@ describe("a JAVStash Scene looked up", () => {
     const shown = (await page(w, javs(1)))!;
     assert.deepEqual([shown.title, shown.code, shown.details, shown.date], ["Harbour Night 1", "PIER-001", "By the water.", "2026-12-10"]);
     assert.deepEqual([shown.studio.id, shown.studio.name], [javs(900), "Pier Pictures"]);
-    assert.deepEqual(shown.performers.map((p) => [p.id, p.name, p.image_path]), [[javs(700), "Wren Alder", null]]);
+    assert.deepEqual(shown.performers.map((p) => [p.id, p.name, p.image_path]), [[javs(700), "Wren Alder", `/stash/performer/${javs(700)}/image?c=${uuid(70)}&own=1`]]);
     assert.ok(shown.tags.some((t) => t.name === "Outdoors"));
     assert.deepEqual(shown.stash_ids.map(({ endpoint, stash_id }) => [endpoint, stash_id]), [["https://javstash.org/graphql", uuid(1)]]);
     assert.doesNotMatch(shown.files[0]!.path, /^(stashdb|theporndb):/);
@@ -184,12 +184,12 @@ describe("a JAVStash Studio, Performer and Tag", () => {
     return w;
   };
 
-  it("open as JAVStash has them, with their Scenes, and no picture of JAVStash's", withClock(T0, async () => {
+  it("open as JAVStash has them, with their Scenes, and a picture by the plugin's own link", withClock(T0, async () => {
     for (const world of [{}, { stashdb: [] }, { stashdb: [], theporndb: true }]) {
       const w = await kept(world);
       w.site.db.details.performer = () => ({ images: [{ url: `https://javstash.org/images/${uuid(70)}`, width: 300 }] });
       const [performer, studio, tag] = await rows(w);
-      assert.deepEqual([performer.id, performer.name, performer.alias_list, performer.image_path, performer.scene_count], [javs(700), "Wren Alder", ["Alder"], null, 1]);
+      assert.deepEqual([performer.id, performer.name, performer.alias_list, performer.image_path, performer.scene_count], [javs(700), "Wren Alder", ["Alder"], `/stash/performer/${javs(700)}/image?c=${uuid(70)}&own=1`, 1]);
       assert.deepEqual(performer.stash_ids.map(({ endpoint, stash_id }) => [endpoint, stash_id]), [["https://javstash.org/graphql", uuid(700)]]);
       assert.deepEqual([studio.id, studio.name, studio.image_path, studio.scene_count], [javs(900), "Pier Pictures", null, 1]);
       assert.deepEqual([tag.id, tag.name, tag.scene_count], [javs(800), "Outdoors", 1]);

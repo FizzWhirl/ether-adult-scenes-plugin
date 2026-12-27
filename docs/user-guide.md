@@ -234,8 +234,8 @@ Scenes. A resume point saved in StashFlow is offered, and the O-count is kept.
 What differs from StashFlow:
 
 - Kodi keeps its own resume points and play counts, and does not send them back.
-- The Performers, Studios and Tags screens show only StashDB's first 200 by name, less those with no Scenes. With
-  ThePornDB alone they show its first 50. A saved filter, or
+- The Performers, Studios and Tags screens show only the first 200 by name of StashDB, or of JAVStash alone, less those with no Scenes. With
+  ThePornDB and no StashDB key they show its first 50. A saved filter, or
   StashFlow, reaches the others.
 - Kodi's search does not read names and ages as [StashFlow's does](#searching).
 - There are no markers and no Tag images. A Local Scene with an image beside its video shows a card with its
@@ -528,10 +528,22 @@ the page of one that Ether has Scenes of still opens, and lists those Scenes; it
   listed all the same, and opening it asks StashDB for its Scenes.
 - **With both sources,** a search for a Performer's name also asks ThePornDB, and lists those only it has
   after StashDB's. ThePornDB's own Tags are listed under **Favourites only**.
+- **With JAVStash beside another source,** a search by name also lists JAVStash's own Performers, Studios and Tags, after the
+  others. Without a search the list is the other source's. A Performer in both is listed once when JAVStash links to them, or when
+  a name and the birthday or a web address agree. If only the name agrees, both are listed.
 - **A Tag that has been renamed** still opens from a Scene that carries the old name. If no source has the Tag
   any more, its page lists its Scenes and says that it cannot be starred.
 
-**With ThePornDB alone:**
+**With JAVStash alone:**
+
+- The lists are JAVStash's, with the same sorts and filters. A name is found in Japanese or in Latin letters.
+- A Latin name many Performers share lists those with the most Scenes, not all: add the family name. A former name in Japanese
+  is not found.
+- Performers and Tags are listed once the Scene index has a Scene of theirs, so the lists grow while it fills.
+- A search or filter that finds more than 500 cannot be put in order of number of Scenes. It keeps the usual order.
+- While JAVStash rejects the key, or its card is off, the lists have only those of the Scenes in Ether.
+
+**With ThePornDB and no StashDB key:**
 
 - Performers list those with Scenes here, the most first. Name, date added, date changed and random work too. Another
   sort is refused.
@@ -643,7 +655,8 @@ Studio you leave out leaves out the title, whichever source gives it.
 A title's Releases are found [by its product code](upkeep.md#jav-titles), and so are new Releases and your own files named by one.
 
 A title's cover comes from the shop that sells it (DMM), so Ether contacts that shop's picture server, and so do Kodi and
-VR players. Where the plugin knows no shop's picture, it fetches JAVStash's own and keeps it in Ether.
+VR players. Where the plugin knows no shop's picture, it fetches JAVStash's own and keeps it in Ether. It does the same with pictures of
+JAVStash's Performers and Studios.
 
 JAVStash asks that every request says who it is from, so the plugin sends it your JAVStash username, and asks it
 at most 54 times a minute, pictures included.
@@ -831,7 +844,9 @@ from **Diagnostics**. Please leave out titles and names.
 
 - **When StashDB is down,** Scenes still browse and play, and imports wait. Performer, Studio and Tag lists
   need it.
-- **With JAVStash alone,** Performer, Studio and Tag lists are not there: JAVStash does not let an app ask for them. Scenes still list and play.
+- **Some of JAVStash's pictures come late.** JAVStash allows few requests a minute, so past the first 45 new pictures of
+  Performers or Studios in a minute a card stays blank until you look again a minute later. On the cards of Scenes, their
+  Performers have a picture only once you have opened one of their pages.
 - **Pictures** of StashDB's Scenes load straight from stashdb.org, so the device must reach it. A ThePornDB
   Scene's picture comes through Ether, except in Kodi, and so does a JAVStash title's.
 - **Some Studio logos stay blank.** Ether converts StashDB's SVG logos a few at a time, and cannot convert

@@ -7,6 +7,8 @@
 // Neither says the other: a source that is not asked may still have Scenes the index lacks. What looks for the
 // Scene of a file or a Release asks a source whose card is off all the same (`integration.ts`).
 //
+// `listsFrom` says whose lists of Performers, Studios and Tags an app is shown.
+//
 // Both throw when Ether's storage or settings cannot tell (of ThePornDB's and JAVStash's part of the index: not all of it); each
 // caller says what it goes by then.
 
@@ -14,6 +16,7 @@ import type { Host } from "../host.ts";
 import { javStashWalked } from "../javstash/index-state.ts";
 import { javStashOn, readJavStashKey } from "../javstash/key.ts";
 import { isLeftAlone } from "../javstash/rejected-key.ts";
+import { isSaved } from "../secret.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { thePornDBWalked } from "../theporndb/index-state.ts";
 import { readThePornDBKey, thePornDBOn } from "../theporndb/key.ts";
@@ -37,3 +40,13 @@ export const indexHasAllOf = async (host: Host, source: CatalogueSourceName): Pr
 
 /** StashDB may have Scenes the index lacks, and can be asked for them. */
 export const stashDbToAsk = async (host: Host): Promise<boolean> => !(await indexHasAllOf(host, "stashdb")) && (await sourceAsked(host, "stashdb"));
+
+/**
+ * The source whose Performers, Studios and Tags an app's lists are: StashDB's while its key is saved, else ThePornDB's, else
+ * JAVStash's; null with no key of any. JAVStash's are of what Ether holds while it is asked nothing (`stash/held-lists.ts`). StashDB's too while Ether cannot tell of its key.
+ */
+export async function listsFrom(host: Host): Promise<CatalogueSourceName | null> {
+  if (await isSaved(readApiKey(host))) return "stashdb";
+  if ((await readThePornDBKey(host).catch(() => null)) !== null) return "theporndb";
+  return (await readJavStashKey(host).catch(() => null)) === null ? null : "javstash";
+}

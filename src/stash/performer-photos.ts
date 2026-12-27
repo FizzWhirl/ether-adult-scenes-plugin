@@ -1,4 +1,4 @@
-// Photos for a Local Scene's Performers. Its details hold their ids and names only
+// StashDB's photos of Performers whose row or Scene does not say them: a Local Scene's, and one of JAVStash's who is StashDB's too (`javstash-extras.ts`). Its details hold their ids and names only
 // (`local/details.ts`), where a StashDB Scene's item carries each photo's id, so StashDB is asked for
 // them, as a Studio's logo is (`studioLogos`): the Performers of a page together in one request
 // (`PERFORMERS_BY_ID`), each answer remembered a day. A Viewer waits for the
@@ -29,9 +29,16 @@ const photosOf = instanceMemory(() => new Map<string, { until: number; link: str
  * not be asked about is left without a photo, and asked for again after `FAILED_TTL_MS`. Never throws.
  */
 export async function withPerformerPhotos<T extends { id: string; performers: { id: string; image_path: string | null }[] }>(host: Host, connect: () => Promise<StashDB>, scenes: T[], now = Date.now()): Promise<T[]> {
-  const photos = photosOf(host);
   const wanted = new Set(scenes.filter((s) => isLocalSceneId(s.id)).flatMap((s) => s.performers.filter((p) => !p.image_path && sourceOfId(p.id) === "stashdb").map((p) => p.id)));
   if (wanted.size === 0) return scenes;
+  const photoOf = await stashDbPhotos(host, connect, [...wanted], now);
+  return scenes.map((s) => (isLocalSceneId(s.id) ? { ...s, performers: s.performers.map((p) => (p.image_path ? p : { ...p, image_path: photoOf(p.id) })) } : s));
+}
+
+/** StashDB's photo of each of these of its Performers; null for one it has none of, or was not asked about in time. Never throws. */
+export async function stashDbPhotos(host: Host, connect: () => Promise<StashDB>, ids: string[], now = Date.now()): Promise<(id: string) => string | null> {
+  const photos = photosOf(host);
+  const wanted = new Set(ids);
   const fresh = (id: string) => (photos.get(id)?.until ?? 0) > now;
   const ask = [...wanted].filter((id) => !fresh(id)).slice(0, MAX_REQUESTS * PERFORMERS_BY_ID);
   if (ask.length > 0) {
@@ -48,6 +55,5 @@ export async function withPerformerPhotos<T extends { id: string; performers: { 
       }
     }));
   }
-  const linkOf = (id: string) => (wanted.has(id) ? (photos.get(id)?.link ?? null) : null);
-  return scenes.map((s) => (isLocalSceneId(s.id) ? { ...s, performers: s.performers.map((p) => (p.image_path ? p : { ...p, image_path: linkOf(p.id) })) } : s));
+  return (id) => (wanted.has(id) ? (photos.get(id)?.link ?? null) : null);
 }

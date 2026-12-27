@@ -28,7 +28,7 @@ From JAVStash's Discord, 2026-12-28. Breaking one loses access at once, so the c
 |---|---|
 | Name yourself in `User-Agent`, as `myscript/0.6.7 (user: your_javstash_username)` | Every request carries the plugin's name and version and the Owner's username, read once with the key (`me { name }`) and kept |
 | No commercial use | The plugin is free |
-| No `searchPerformers`, no `searchScenes` | A request whose query names either, or the older `searchPerformer` and `searchScene`, is refused before it is sent. Words are answered by the Scene index, a code by `queryScenes(code:)`, a name by `queryPerformers(names:)` |
+| No `searchPerformers`, no `searchScenes` | A request whose query names either, or the older `searchPerformer` and `searchScene`, is refused before it is sent. Words are answered by the Scene index, a code by `queryScenes(code:)`, a Performer's Japanese name by `queryPerformers(names:)`, their Latin one by the index too. `queryStudios` and `queryTags` are not barred |
 | At most 60 requests a minute | Each request is counted before it goes, over the whole pool (`src/javstash/minute.ts`), and there are never more than 54 in any minute. What somebody waits on goes at once; Background work's go one each 2.4 s (`src/pace.ts`), and none while the minute has 27 |
 
 Filling the index takes about 900 requests of 500 Scenes, some 40 minutes, once an install; then only what changed.
@@ -60,7 +60,7 @@ As built (#301):
 - **The prefix is put on and taken off around the whole client** (`withJavStashIds`), so `rowsByDate`, `edits` and every other method speak the plugin's ids.
 - **JAVStash answers for its ids** (`CatalogueSources.forId`), and since #305 is in `CatalogueSources.list`, which the feed and the folder scan ask.
 - **A looked-up Scene is a `held` row of the Scene index** until the index walks JAVStash. The index's packed ids have a shape of their own for `javs-`, and an index written before is read as it is.
-- **Its Performers' and Studios' own pictures show nowhere,** Ether's Performers tab included: they would be requests more, at the same pace.
+- **Its Performers' and Studios' own pictures show in the apps' lists and pages of them** and on a Scene's page (#324, "Pictures"), not in Ether's Performers tab.
 - **A file's hash is not asked of it.**
 
 ### Pictures (`src/javstash/shop.ts`, `cover.ts`, `covers.ts`, `covers-task.ts`; #310)
@@ -97,7 +97,20 @@ The item holds no address of it, as Ether would fetch that itself, under its own
 - **An answer that is no JPEG, PNG, WebP or GIF, or is over 2 MB,** is noted on the item as none, and not asked for again for a week.
 - **A 403, a 429 or a `Retry-After`** rests every request to JAVStash.
 
-**Background work fetches them ahead** for the Scenes Ether holds (`picturesTask`), one a turn of its pace, so that they are seldom waited for, and so that Ether's own pages
+**3. Its pictures of Performers and Studios** (`people-pictures.ts`, #324), fetched as the second kind are, by the app's own request, and counted in the same 54 a minute:
+
+- **A row's picture is a link of the plugin's** that names it by JAVStash's id. Its address on JAVStash is dropped as the list is read (`kept-lists.ts`): neither storage, an app nor Ether has it.
+- **Where the copy is** is kept with those of StashDB's images (`images/<hex>`), as no item of Ether's is a Performer or Studio. The copy stays while Ether's cache keeps it.
+- **A list's pictures stop at 45 in a minute,** so that the page one of its rows is opened on has its own at once: that link says it is for the page. The rest of a list are 504s until there is room.
+- **On a Scene's page** its Performers have theirs as on their own pages (`stash/scene-portraits.ts`): one request reads them all, with their birthdays. StashFlow 1.48.0 draws no Studio logo on a Scene.
+- **On a card of a list of Scenes** StashFlow draws three (`ScenePerformerAvatarRow`), 120 for a page of 40, which the covers would pay for. So a card has only those whose copy is kept and whose own or
+  Scene's page was opened before; they ask JAVStash nothing.
+- **None is fetched ahead,** as nobody can tell which of 60,000 will be looked at.
+- **A row without a picture says so,** and one with an SVG alone too, which the plugin does not convert. One JAVStash had not, or that cannot be shown, is noted for a week (`javstash/pictures-lacking`), and its rows say it has none.
+- **A person surely StashDB's too** has StashDB's picture, when it has one.
+- **Kodi's list** fetches those it lacks, six at once, in what is left of the 3 s it gives pictures.
+
+**Background work fetches the covers ahead** for the Scenes Ether holds (`picturesTask`), one a turn of its pace, so that they are seldom waited for, and so that Ether's own pages
 and Vela have them: those read only the item, and show the poster Ether draws until then. Never for the titles of the index. It goes through the items once after any was written without a copy. A later write of the Scene keeps its copy (`upsertScenes`).
 
 **What is kept has a limit.** Ether's cache gives a library 2 GiB, or less when the disk is small, and drops what was opened longest ago first; the covers of
@@ -124,7 +137,6 @@ As built:
 - **Removal** counts a Scene by JAVStash's days to import or the Rolling window, the longer. The Tags and Studios left out reach JAVStash's older Scenes as they do StashDB's.
 - **The sync asks no names of sister Studios** (`withoutSisters`): they would be requests more, for what only Matching by Studio reads.
 - **A request whose turn has not come is no failure:** the step comes back at its turn, and no retry is counted.
-- **Performers, Studios and Tags have no list with JAVStash alone:** it allows no search of them. An app is told so in a sentence; Scenes list and play.
 
 What it asks JAVStash, by the tests with its fake:
 
@@ -136,6 +148,46 @@ What it asks JAVStash, by the tests with its fake:
 | A Merge or rename there | One or more besides, to read again the Scenes it touched |
 
 The Scenes a Viewer looks up, covers and Favourites' histories come besides.
+
+### Performers, Studios and Tags (`stash/directory.ts`, `stash/javstash-extras.ts`, `src/javstash/kept-lists.ts`, `performer-pairs.ts`; #324)
+
+**From the Scene index, with nothing asked:** every number of Scenes, the order by number of Scenes, and the Scenes a page of one lists. **From JAVStash:** the
+rows themselves, with its own sorts and filters, by `queryPerformers`, `queryStudios` and `queryTags`.
+
+- **With JAVStash alone** its lists are the apps' lists, with what StashDB's have.
+- **A Performer's Latin name is found by the index** (`named-performers.ts`). JAVStash has it as an alias, and `queryPerformers` reads no alias: `names` goes by the name and the
+  disambiguation. The index has the aliases among each Scene's words, but not whose they are. So a page of 40 Scenes with the words is asked for, whose Performers tell their aliases, then
+  one of Scenes without those found, four at most. The words may be in any order. Those found are sorted and filtered here; a sort only JAVStash has goes by number of Scenes.
+  A name shared by very many finds those with most Scenes, not all. Words in Japanese go to `queryPerformers`, so a former name in Japanese, an alias, is not found.
+  JAVStash reads a Studio's and a Tag's aliases itself.
+- **A request reads a hundred rows,** whatever a page holds, and an answer makes six at most. Each answer is kept 10 minutes in Ether's cache, for every Viewer and instance.
+  A Viewer's Favourites, and the rows a picker holds, are read a page in one request, never one each.
+- **Only a Performer or Tag with a Scene listed is shown,** and none before the index has its first Scenes.
+- **A search or filter that finds more than 500** has JAVStash's own order when it is sorted by number of Scenes: to order more would take too much of the minute.
+- **Beside StashDB or ThePornDB** a list is the other source's, as ThePornDB's are not in StashDB's lists. A search by name has JAVStash's own after the other's, for the requests of a search.
+- **The same person, once:** when JAVStash links to them on StashDB or ThePornDB; or a name or alias agrees, and so do the whole birthday or a web address. A shared name alone
+  is not enough, and then both are listed, so that nobody's Scenes are lost. The pairing is kept where ThePornDB's are, and the two are one: their Scenes, their number, and the star.
+  It is made when a search lists both. A star on StashDB's or ThePornDB's then brings the JAVStash history too.
+- **The same Studio or Tag, once:** when the name is the same letter for letter, or, for a Studio, when a name and the web address agree.
+- **Their pictures** are the third kind below ("Pictures").
+- **While JAVStash is asked nothing** (it rejected the key, or its card is off), and from the answer on that tells of the rejection, the lists with JAVStash alone are of the Scenes Ether holds
+  (`stash/held-lists.ts`): the index says who is in them and how often, and the names are those kept. Performers are then in order of their Scenes whatever the sort, found by the name JAVStash lists
+  and not a Latin one, and a filter by what only JAVStash knows finds none. The Owner is told of the key where they are told of any (above); no list says it.
+- **The names pass one place** on their way to an app (`directory-rows.ts`), where the choice of Latin or Japanese names (#306) can be made.
+
+What it asks JAVStash, by the tests with its fake, for lists of 25 rows a page:
+
+| What a Viewer does | Requests |
+|---|---|
+| Opens Performers, Studios or Tags | 1, or 2 in random order |
+| Scrolls ten pages | 3 in all |
+| Opens it again within 10 minutes | 0 |
+| Searches Performers by a Latin name | 2 for a whole name as a rule, 5 at most for up to a hundred found |
+| Searches by a Japanese name | 1 |
+| The same, sorted by number of Scenes | 1 for each hundred found, and 1 for each hundred shown |
+| Opens one Performer, Studio or Tag | 1, and none for the numbers |
+| Looks at 25 rows of Performers or Studios for the first time | 25 more, one a picture |
+| Looks at them again | 0 |
 
 ### In the Scene index (`src/javstash/index-task.ts`)
 

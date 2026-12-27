@@ -60,29 +60,44 @@ export async function keepCovers(host: Host, fetched: FetchedCover[]): Promise<s
   }
 }
 
+/** What came of a picture: where its copy is, with its size when this request fetched it; null when JAVStash has none there that can be shown. */
+type Came = { ref: string; bytes?: number } | null;
+
+/** Asks for these pictures together and puts each in Ether's cache; what came of each, without those that do not come by `until`. `copyOf`: where the copy is that another request fetches, once that one has kept it. */
+export async function fetchPictures(host: Host, pictures: string[], until: number, copyOf: (picture: string) => Promise<string | null | undefined>, forList = false): Promise<Map<string, Came>> {
+  const came = new Map<string, Came>();
+  const wanted = [...new Set(pictures)];
+  if (wanted.length === 0 || until - Date.now() < LEAST_FETCH_MS || (Number(await host.kv.get(RESTS_KEY)) || 0) > Date.now()) return came;
+  const key = await keyWhileAsked(host, "javstash");
+  if (key === null) return came;
+  const answers = await javStashPictures(boundedBy(host, until), key, { waitedOn: true })(wanted, forList);
+  for (const [i, answer] of answers.entries()) {
+    const picture = wanted[i]!;
+    if (answer instanceof AlreadyAsked) {
+      const ref = await copyOfAnother(host, () => copyOf(picture), Math.min(until, answer.at + PICTURE_MS));
+      if (ref) came.set(picture, { ref });
+    } else if (answer instanceof StashDBError) {
+      // No answer at all: a refusal has a status, and rests what it has to by itself (`client.ts`).
+      if (answer.failure === "unreachable" && answer.status === undefined) await host.kv.put(RESTS_KEY, String(Date.now() + RESTS_MS));
+    } else came.set(picture, answer && { ref: await keepPicture(host, picture, answer.bodyBase64), bytes: answer.bytes });
+  }
+  return came;
+}
+
 /** Asks for the covers of these Scenes together, and keeps them; where each copy is, by Scene. Without those that do not come by `until`. */
 export async function fetchCovers(host: Host, items: Pick<KindItemInput, "id" | "hints">[], until: number): Promise<Map<string, string>> {
   const copies = new Map<string, string>();
   const wanted = items.flatMap((item) => coverOf(item) ? [{ id: item.id, cover: coverOf(item)!.id }] : []);
-  if (wanted.length === 0 || until - Date.now() < LEAST_FETCH_MS || (Number(await host.kv.get(RESTS_KEY)) || 0) > Date.now()) return copies;
-  const key = await keyWhileAsked(host, "javstash");
-  if (key === null) return copies;
-  const answers = await javStashPictures(boundedBy(host, until), key, { waitedOn: true })(wanted.map((w) => w.cover));
+  const came = await fetchPictures(host, wanted.map((w) => w.cover), until, async (cover) => {
+    const held = await heldSceneItem(host, wanted.find((w) => w.cover === cover)!.id);
+    return held && keptCover(held);
+  });
   const fetched: FetchedCover[] = [];
-  for (const [i, answer] of answers.entries()) {
-    const one = wanted[i]!;
-    if (answer instanceof AlreadyAsked) {
-      const ref = await copyOfAnother(host, one.id, Math.min(until, answer.at + PICTURE_MS));
-      if (ref) copies.set(one.id, ref);
-    } else if (answer instanceof StashDBError) {
-      // No answer at all: a refusal has a status, and rests what it has to by itself (`client.ts`).
-      if (answer.failure === "unreachable" && answer.status === undefined) await host.kv.put(RESTS_KEY, String(Date.now() + RESTS_MS));
-    } else if (answer === null) fetched.push(one);
-    else {
-      const ref = await keepPicture(host, one.cover, answer.bodyBase64);
-      fetched.push({ ...one, ref, bytes: answer.bytes });
-      copies.set(one.id, ref);
-    }
+  for (const one of wanted) {
+    const copy = came.get(one.cover);
+    if (copy) copies.set(one.id, copy.ref);
+    if (copy === null) fetched.push(one);
+    else if (copy?.bytes !== undefined) fetched.push({ ...one, ref: copy.ref, bytes: copy.bytes });
   }
   // The copy is there to answer with, though Ether writes nothing now.
   await keepCovers(host, fetched).catch(() => undefined);
@@ -96,11 +111,10 @@ export async function keepPicture(host: Host, cover: string, bodyBase64: string)
   return ref;
 }
 
-/** The copy another request is fetching, once its Scene's item says where it is. */
-async function copyOfAnother(host: Host, id: string, until: number): Promise<string | null> {
+/** The copy another request is fetching, once it is kept. */
+async function copyOfAnother(host: Host, copyOf: () => Promise<string | null | undefined>, until: number): Promise<string | null> {
   for (;;) {
-    const held = await heldSceneItem(host, id);
-    const ref = held && keptCover(held);
+    const ref = await copyOf();
     if (ref && isCached(host, ref)) return ref;
     if (Date.now() >= until) return null;
     await pause.idle(LOOK_EVERY_MS);

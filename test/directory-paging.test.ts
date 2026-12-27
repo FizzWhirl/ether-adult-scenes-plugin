@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
-import { findPerformers, findTags } from "../src/stash/directory.ts";
+import { findPerformers, findTags, stashDbLists } from "../src/stash/directory.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { thePornDBPerformers } from "../src/stash/theporndb-directory.ts";
 import type { DirectoryQuery, StashDB, StashPerformer, StashTag } from "../src/stashdb/client.ts";
@@ -96,9 +96,9 @@ describe("full-page directory pagination", () => {
     const host = hostWith({ walking: true });
     const db = fakeDb(all);
 
-    const p1 = await findPerformers(host, db, { page: 1, per_page: 4 }, {}, await mineOf(host), ["FEMALE"]);
-    const p2 = await findPerformers(host, db, { page: 2, per_page: 4 }, {}, await mineOf(host), ["FEMALE"]);
-    const p3 = await findPerformers(host, db, { page: 3, per_page: 4 }, {}, await mineOf(host), ["FEMALE"]);
+    const p1 = await findPerformers(host, stashDbLists(db), { page: 1, per_page: 4 }, {}, await mineOf(host), ["FEMALE"]);
+    const p2 = await findPerformers(host, stashDbLists(db), { page: 2, per_page: 4 }, {}, await mineOf(host), ["FEMALE"]);
+    const p3 = await findPerformers(host, stashDbLists(db), { page: 3, per_page: 4 }, {}, await mineOf(host), ["FEMALE"]);
 
     assert.equal(p1.performers.length, 4);
     assert.equal(p2.performers.length, 4);
@@ -114,9 +114,9 @@ describe("full-page directory pagination", () => {
     const host = hostWith();
     const db = fakeDb(all);
 
-    const p1 = await findPerformers(host, db, { page: 1, per_page: 3 }, {}, await mineOf(host, { told: scenesOf(all) }), ["FEMALE", "TRANSGENDER_FEMALE"]);
-    const p2 = await findPerformers(host, db, { page: 2, per_page: 3 }, {}, await mineOf(host, { told: scenesOf(all) }), ["FEMALE", "TRANSGENDER_FEMALE"]);
-    const p3 = await findPerformers(host, db, { page: 3, per_page: 3 }, {}, await mineOf(host, { told: scenesOf(all) }), ["FEMALE", "TRANSGENDER_FEMALE"]);
+    const p1 = await findPerformers(host, stashDbLists(db), { page: 1, per_page: 3 }, {}, await mineOf(host, { told: scenesOf(all) }), ["FEMALE", "TRANSGENDER_FEMALE"]);
+    const p2 = await findPerformers(host, stashDbLists(db), { page: 2, per_page: 3 }, {}, await mineOf(host, { told: scenesOf(all) }), ["FEMALE", "TRANSGENDER_FEMALE"]);
+    const p3 = await findPerformers(host, stashDbLists(db), { page: 3, per_page: 3 }, {}, await mineOf(host, { told: scenesOf(all) }), ["FEMALE", "TRANSGENDER_FEMALE"]);
 
     assert.equal(p1.performers.length, 3);
     assert.equal(p2.performers.length, 3);
@@ -136,8 +136,8 @@ describe("full-page directory pagination", () => {
     const mine = await mineOf(host, { told: counts });
     const db = fakeDb([], tags);
 
-    const p1 = await findTags(host, db, { page: 1, per_page: 3 }, {}, mine);
-    const p2 = await findTags(host, db, { page: 2, per_page: 3 }, {}, mine);
+    const p1 = await findTags(host, stashDbLists(db), { page: 1, per_page: 3 }, {}, mine);
+    const p2 = await findTags(host, stashDbLists(db), { page: 2, per_page: 3 }, {}, mine);
 
     assert.deepEqual(p1.tags.map((t) => t.name), ["Tag 1", "Tag 3", "Tag 5"]);
     assert.deepEqual(p2.tags.map((t) => t.name), ["Tag 7", "Tag 9"]);
@@ -181,12 +181,12 @@ describe("full-page directory pagination", () => {
     const db = fakeDb(all);
     const seen = new Set<string>();
     for (let page = 1; page <= 60; page++) {
-      const got = await findPerformers(host, db, { page, per_page: 25 }, {}, await mineOf(host, { told: scenesOf(all) }), ["FEMALE", "TRANSGENDER_FEMALE"]);
+      const got = await findPerformers(host, stashDbLists(db), { page, per_page: 25 }, {}, await mineOf(host, { told: scenesOf(all) }), ["FEMALE", "TRANSGENDER_FEMALE"]);
       assert.equal(got.performers.length, 25, `page ${page}`);
       for (const p of got.performers) seen.add(p.id);
     }
     assert.equal(seen.size, 1500);
-    const past = await findPerformers(host, db, { page: 61, per_page: 25 }, {}, await mineOf(host, { told: scenesOf(all) }), ["FEMALE", "TRANSGENDER_FEMALE"]);
+    const past = await findPerformers(host, stashDbLists(db), { page: 61, per_page: 25 }, {}, await mineOf(host, { told: scenesOf(all) }), ["FEMALE", "TRANSGENDER_FEMALE"]);
     assert.deepEqual([past.performers.length, past.count], [0, 1500]);
   });
 
@@ -198,11 +198,11 @@ describe("full-page directory pagination", () => {
     const real = db.performers.bind(db);
     db.performers = (input) => (asked++, real(input));
     const shown = ["FEMALE", "TRANSGENDER_FEMALE"];
-    const jump = await findPerformers(host, db, { page: 300, per_page: 25 }, {}, await mineOf(host, { told: scenesOf(all) }), shown);
+    const jump = await findPerformers(host, stashDbLists(db), { page: 300, per_page: 25 }, {}, await mineOf(host, { told: scenesOf(all) }), shown);
     assert.equal(jump.performers.length, 25);
     assert.ok(asked <= 3, `the jump asked ${asked}`);
     asked = 0;
-    const next = await findPerformers(host, db, { page: 301, per_page: 25 }, {}, await mineOf(host, { told: scenesOf(all) }), shown);
+    const next = await findPerformers(host, stashDbLists(db), { page: 301, per_page: 25 }, {}, await mineOf(host, { told: scenesOf(all) }), shown);
     assert.equal(next.performers.length, 25);
     assert.ok(asked <= 2, `the page after it asked ${asked}`);
     assert.equal(next.performers.filter((p) => jump.performers.some((j) => j.id === p.id)).length, 0);
@@ -214,7 +214,7 @@ describe("full-page directory pagination", () => {
     const host = hostWith();
     const mine = await mineOf(host, { starred: all.map((p) => p.id).reverse(), told: scenesOf(all) });
     const pages: string[] = [];
-    for (let page = 1; page <= 3; page++) pages.push(...(await findPerformers(host, db, { page, per_page: 3 }, { filter_favorites: true }, mine)).performers.map((p) => p.name));
+    for (let page = 1; page <= 3; page++) pages.push(...(await findPerformers(host, stashDbLists(db), { page, per_page: 3 }, { filter_favorites: true }, mine)).performers.map((p) => p.name));
     assert.deepEqual(pages, all.filter((_, i) => i !== 1).map((p) => p.name));
   });
 
@@ -224,12 +224,12 @@ describe("full-page directory pagination", () => {
     const shown = ["FEMALE", "TRANSGENDER_FEMALE"];
     const seen: string[] = [];
     for (let page = 1; page <= 4; page++) {
-      const got = await findPerformers(host, fakeDb(all), { page, per_page: 25, sort: "random_77" }, {}, await mineOf(host, { told: scenesOf(all) }), shown);
+      const got = await findPerformers(host, stashDbLists(fakeDb(all)), { page, per_page: 25, sort: "random_77" }, {}, await mineOf(host, { told: scenesOf(all) }), shown);
       assert.equal(got.performers.length, 25, `page ${page}`);
       seen.push(...got.performers.map((p) => p.id));
     }
     assert.equal(new Set(seen).size, 100);
-    const one = await findPerformers(host, fakeDb(all), { page: 1, per_page: 1, sort: "random_5" }, {}, await mineOf(host, { told: scenesOf(all) }), shown);
+    const one = await findPerformers(host, stashDbLists(fakeDb(all)), { page: 1, per_page: 1, sort: "random_5" }, {}, await mineOf(host, { told: scenesOf(all) }), shown);
     assert.equal(one.performers.length, 1, "StashFlow's random button");
   });
 
@@ -239,7 +239,7 @@ describe("full-page directory pagination", () => {
     const ratings = { [all[1]!.id]: 100, [all[2]!.id]: 80, [all[40]!.id]: 60 };
     const seen: string[] = [];
     for (let page = 1; page <= 3; page++) {
-      const got = await findPerformers(host, fakeDb(all), { page, per_page: 10, sort: "rating", direction: "DESC" }, { scene_count: { value: 0, modifier: "GREATER_THAN" } }, await mineOf(host, { ratings, told: scenesOf(all) }));
+      const got = await findPerformers(host, stashDbLists(fakeDb(all)), { page, per_page: 10, sort: "rating", direction: "DESC" }, { scene_count: { value: 0, modifier: "GREATER_THAN" } }, await mineOf(host, { ratings, told: scenesOf(all) }));
       assert.equal(got.performers.length, 10);
       assert.equal(got.count, 30);
       seen.push(...got.performers.map((p) => p.id));
@@ -268,7 +268,7 @@ describe("full-page directory pagination", () => {
     /** The names of a page, or what the Viewer is told; and what it asked of StashDB. */
     const page = async (n: number, shown = ["FEMALE"]) => {
       state.asked = 0;
-      const got = await findPerformers(host, db, { page: n, per_page: 25, sort: "scenes_count", direction: "ASC" }, {}, await mineOf(host), shown).then(
+      const got = await findPerformers(host, stashDbLists(db), { page: n, per_page: 25, sort: "scenes_count", direction: "ASC" }, {}, await mineOf(host), shown).then(
         (r) => r.performers.map((p) => p.name),
         (e: Error) => e.message,
       );
@@ -299,7 +299,7 @@ describe("full-page directory pagination", () => {
     const tags = Array.from({ length: 2500 }, (_, i) => tag(i + 1, `Tag ${i + 1}`));
     const host = hostWith({ walking: true });
     const mine = await mineOf(host, { told: { "Tag 2450": 9 } });
-    const ask = () => findTags(host, fakeDb([], tags), { page: 1, per_page: 25, sort: "name" }, { scene_count: { value: 5, modifier: "GREATER_THAN" } }, mine);
+    const ask = () => findTags(host, stashDbLists(fakeDb([], tags)), { page: 1, per_page: 25, sort: "name" }, { scene_count: { value: 5, modifier: "GREATER_THAN" } }, mine);
     await assert.rejects(ask, /took too long to find/);
     await assert.rejects(ask, /took too long to find/);
     const got = await ask();
@@ -311,7 +311,7 @@ describe("full-page directory pagination", () => {
     for (let seed = 1; seed <= 8; seed++) {
       const host = hostWith({ walking: true });
       const lengths: number[] = [];
-      for (let page = 1; page <= 6; page++) lengths.push((await findPerformers(host, db, { page, per_page: 25, sort: `random_${seed}` }, {}, await mineOf(host), ["FEMALE"])).performers.length);
+      for (let page = 1; page <= 6; page++) lengths.push((await findPerformers(host, stashDbLists(db), { page, per_page: 25, sort: `random_${seed}` }, {}, await mineOf(host), ["FEMALE"])).performers.length);
       assert.deepEqual(lengths, [25, 25, 25, 25, 10, 0], `seed ${seed}`);
     }
   });
@@ -324,9 +324,9 @@ describe("full-page directory pagination", () => {
     const finished = hostWith();
     const starred = await mineOf(finished, { starred: tags.map((t) => t.id), told: Object.fromEntries(tags.slice(0, 30).map((t) => [t.name, 3])) });
     for (const [page, length] of [[1, 25], [2, 5]] as const) {
-      const few = await findTags(walking, db, { page, per_page: 25, sort: "scenes_count", direction: "DESC" }, { scene_count: { value: 5, modifier: "LESS_THAN" } }, some);
+      const few = await findTags(walking, stashDbLists(db), { page, per_page: 25, sort: "scenes_count", direction: "DESC" }, { scene_count: { value: 5, modifier: "LESS_THAN" } }, some);
       assert.equal(few.tags.length, length);
-      const mine = await findTags(finished, db, { page, per_page: 25 }, { favorite: true }, starred);
+      const mine = await findTags(finished, stashDbLists(db), { page, per_page: 25 }, { favorite: true }, starred);
       assert.deepEqual([mine.tags.length, mine.count], [length, 30]);
     }
   });
@@ -337,7 +337,7 @@ describe("full-page directory pagination", () => {
     const mine = await mineOf(host, { ratings: Object.fromEntries(all.map((p) => [p.id, 50])), told: scenesOf(all) });
     const seen = new Set<string>();
     for (let page = 1; page <= 6; page++)
-      for (const p of (await findPerformers(host, fakeDb(all), { page, per_page: 100, sort: "rating", direction: "DESC" }, { scene_count: { value: 0, modifier: "GREATER_THAN" } }, mine)).performers) seen.add(p.id);
+      for (const p of (await findPerformers(host, stashDbLists(fakeDb(all)), { page, per_page: 100, sort: "rating", direction: "DESC" }, { scene_count: { value: 0, modifier: "GREATER_THAN" } }, mine)).performers) seen.add(p.id);
     assert.equal(seen.size, 600);
   });
 });

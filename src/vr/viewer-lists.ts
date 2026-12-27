@@ -10,7 +10,7 @@ import type { BrowseFacetAlt, Host, KindBrowseQuery } from "../host.ts";
 import { sceneIndex, type IndexView } from "../index/scene-index.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import { CATALOGUE_SOURCES } from "../catalogue/source.ts";
-import { keptNames, nameLookup, noteStudioNames } from "../stash/known-names.ts";
+import { keptNames, nameLookup, noteNames } from "../stash/known-names.ts";
 import { nameReader, searchReader } from "../stash/name-reader.ts";
 import { bothOf } from "../stash/query-both.ts";
 import { askOfRows, rowsAsked, type RowsAsked } from "../stash/rows-listed.ts";
@@ -65,7 +65,7 @@ const namesKept = (host: Host): NameLookup => async (kind, ids) => {
 const namesAsked = (host: Host): NameLookup => async (kind, ids) => {
   const lookUp = nameLookup(host);
   const known = (await Promise.all(ids.map(async (id) => (await lookUp(kind, [id])).map((name) => ({ id, name }))))).flat();
-  if (kind === "studio") await noteStudioNames(host, known);
+  await noteNames(host, kind, known);
   if (kind === "tag") await noteTagIds(host, new Map(known.map(({ id, name }) => [name, id])));
   return known.map(({ name }) => name);
 };

@@ -56,7 +56,7 @@ export function clearlyMore(thePornDB: number, stashDB: number): boolean {
   return thePornDB - stashDB >= Math.max(MORE_AT_LEAST, Math.ceil(stashDB * MORE_SHARE));
 }
 
-/** A ThePornDB Studio is surely this StashDB Studio (its name and site address agree): kept as its twin. Storage failing: noted again next time. */
+/** Another source's Studio is surely this StashDB Studio (name and site address agree): kept as its twin. Storage failing: noted again next time. */
 export async function noteStudioTwin(kv: KvService, stashId: string, tpdbId: string): Promise<void> {
   try {
     await twinsKept.change(kv, twinsKey(stashId), (all) => {
@@ -68,20 +68,20 @@ export async function noteStudioTwin(kv: KvService, stashId: string, tpdbId: str
   }
 }
 
-/** The ThePornDB Studios surely this StashDB Studio, first noted first. */
+/** The other sources' Studios surely this StashDB Studio, first noted first. */
 async function studioTwinsOf(kv: Pick<KvService, "get">, stashId: string): Promise<string[]> {
   const found = (await twinsKept.read(kv, twinsKey(stashId)))[lower(stashId)];
   return Array.isArray(found) ? found : [];
 }
 
-/** These Studio ids with each StashDB one's ThePornDB twins: its list shows the Scenes kept from them too. */
+/** These Studio ids with each one's twins on the other sources, kept under StashDB's id (JAVStash's under ThePornDB's too): its list shows their Scenes too. */
 export async function studioTwins(kv: Pick<KvService, "get">, ids: string[]): Promise<string[]> {
   const out = new Set(ids);
-  for (const id of ids) if (sourceOfId(id) === "stashdb") for (const twin of await studioTwinsOf(kv, id).catch(() => [])) out.add(twin);
+  for (const id of ids) if (sourceOfId(id) !== "javstash") for (const twin of await studioTwinsOf(kv, id).catch(() => [])) out.add(twin);
   return [...out];
 }
 
-/** Every ThePornDB Studio noted as a StashDB one's twin. */
+/** Every Studio noted as another's twin. */
 export async function allStudioTwins(kv: Pick<KvService, "get" | "list">): Promise<string[]> {
   const out: string[] = [];
   for (const key of await kv.list(STUDIO_TWINS_PREFIX)) for (const twins of Object.values(await twinsKept.read(kv, key))) if (Array.isArray(twins)) out.push(...twins);

@@ -21,6 +21,7 @@ import { blobRef, blobReply, cachedImage, IMAGE_TIMEOUT_MS, LIBRARY_KEY, notNow,
 import { isLocalSceneId, isSceneId, isStashDbId } from "../catalogue/scene-id.ts";
 import { localPictureReply } from "../local/picture-reply.ts";
 import { coverReply, pictureBy } from "../javstash/covers.ts";
+import { portraitReply } from "../javstash/people-pictures.ts";
 import { artReply } from "./stash-scene.ts";
 
 export { IMAGE_TIMEOUT_MS, LIBRARY_KEY } from "./images.ts";
@@ -174,8 +175,10 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
     return logo(host, queryValue(request.query, "i"));
   }
 
-  // Performer portraits and Studio logos: the image id alone says what to fetch.
+  // Performer portraits and Studio logos: the image id alone says what to fetch, StashDB's (`i`) or JAVStash's (`c`).
   if (/^\/(performer|studio)\/[^/]+\/image$/.test(path) && (method === "GET" || method === "HEAD")) {
+    const picture = queryValue(request.query, "c")?.toLowerCase();
+    if (picture !== undefined) return isStashDbId(picture) ? portraitReply(host, picture, queryValue(request.query, "own") !== undefined, pictureBy(headerOf(request.headers, "x-ether-deadline"))) : notFound("image");
     return image(host, queryValue(request.query, "i"));
   }
 

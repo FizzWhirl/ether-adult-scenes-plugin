@@ -8,7 +8,7 @@ import { describe, it } from "node:test";
 import { stashdbFor } from "../src/stashdb/key.ts";
 import type { HostFetchManyResult, HostFetchRequest, HostFetchResponse, HttpService } from "../src/host.ts";
 import { askTogether, batchesOf, batchingFetch, fetchAll, originOf } from "../src/http-many.ts";
-import { findPerformers, findStudios } from "../src/stash/directory.ts";
+import { findPerformers, findStudios, stashDbLists } from "../src/stash/directory.ts";
 import { stashDbSizes, stats } from "../src/stash/stats.ts";
 import { nameLookup } from "../src/stash/known-names.ts";
 import type { StashDB } from "../src/stashdb/client.ts";
@@ -186,7 +186,7 @@ describe("StashDB reads made together", () => {
     assert.equal(ids.length, 12);
     const filter = { page: 1, per_page: 25 };
     const many = await hostWith(true);
-    const a = await findPerformers(many.host, many.db, filter, { filter_favorites: true }, await mineOf(many.host, { starred: ids }));
+    const a = await findPerformers(many.host, stashDbLists(many.db), filter, { filter_favorites: true }, await mineOf(many.host, { starred: ids }));
     assert.deepEqual(many.calls, ["fetchMany×12"], "Ether 0.3.18: one");
     assert.equal(a.performers.length, 12);
   });
@@ -208,7 +208,7 @@ describe("StashDB reads made together", () => {
   it("reads starred Studios together too, with the same rows", async () => {
     const ids = (await fake.studios({ page: 1, per_page: 100, sort: "NAME", direction: "ASC" })).studios.map((s) => s.id).slice(0, 4);
     const many = await hostWith(true);
-    const a = await findStudios(many.host, many.db, { page: 1, per_page: 25 }, { favorite: true }, await mineOf(many.host, { starred: ids }));
+    const a = await findStudios(many.host, stashDbLists(many.db), { page: 1, per_page: 25 }, { favorite: true }, await mineOf(many.host, { starred: ids }));
     assert.deepEqual(many.calls, [`fetchMany×${ids.length}`]);
   });
 });

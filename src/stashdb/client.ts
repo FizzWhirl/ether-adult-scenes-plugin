@@ -165,9 +165,22 @@ export interface StashPerformer {
   career_end_year?: number | null;
   tattoos: { location: string; description: string | null }[] | null;
   piercings: { location: string; description: string | null }[] | null;
-  /** `width` is -1 for an SVG. */
-  images: { url: string; width: number }[];
+  images: Image[];
+  picture?: string;
   scene_count: number;
+}
+
+/** A picture of a stash-box's. `width` is -1 for an SVG. */
+interface Image {
+  url: string;
+  width: number;
+}
+/** A Studio's logos, each with the id and name of whose they are. `picture`, here and of a Performer: the id of the one to show, of JAVStash's alone, which has no address to give (`javstash/kept-lists.ts`). */
+export interface StudioRef {
+  id: string;
+  name: string;
+  images: Image[];
+  picture?: string;
 }
 
 /** A Studio as the Stash adapter shows one. */
@@ -180,12 +193,13 @@ export interface StashStudio {
   /** Its other names. Absent in recorded fixtures. */
   aliases?: string[];
   urls: { url: string }[];
-  images: { url: string; width: number }[];
-  parent: { id: string; name: string; images: { url: string; width: number }[] } | null;
+  images: Image[];
+  picture?: string;
+  parent: StudioRef | null;
   /** How many Performers StashDB credits to it. */
   performers: { count: number };
   /** Only when asked for one Studio. */
-  sub_studios?: { studios: { id: string; name: string; images: { url: string; width: number }[] }[] };
+  sub_studios?: { studios: StudioRef[] };
 }
 
 export interface StashTag {

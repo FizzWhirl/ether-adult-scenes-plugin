@@ -2382,4 +2382,29 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **For #309:** every answer comes through `clientFor` and `withJavStashIds` (`javstash/key.ts`), over `createStashDB`. Pages are counted by the source's own count, so a Scene marked and kept in its page is safe.
   Scenes are written by `apply` (`job.ts`) and `write-scenes.ts`. What lists sources by name there needs `"javstash"`.
 - **Left:** the Packs of JAVStash's Favourites are not looked for, the sync's Scenes have no `sisters`, and there is no list of Performers, Studios or Tags with JAVStash alone.
+- **Lists of Performers, Studios and Tags** with JAVStash alone: #324.
 - KV: `javstash/state`, `javstash/import-asked`, `javstash/sync-asked`, `javstash/upcoming`, `javstash/history/*`. `javstash/index/state` lost its changes. No kind item field or manifest permission added.
+
+## #324 JAVStash's Performers, Studios and Tags in the apps (2026-12-28)
+
+- **What and why, and what each list asks:** the spec, "Performers, Studios and Tags".
+- **`ListsOf`** (`stash/directory.ts`): the lists StashDB's client answered are of either stash-box now, `stashDbLists(db)` or `javStashLists(db)`. `listsFrom(host)` (`catalogue/source-asked.ts`)
+  says whose an install shows: StashDB's, else ThePornDB's, else JAVStash's.
+- **`withKeptLists`** is round `javStashOf`'s client: whatever asks JAVStash for a list or one of them for an app is kept, and has the ids of its pictures alone (`picture`).
+- **Pictures** (`javstash/people-pictures.ts`): `portraitLink` makes a row's link, `portraitReply` answers it, `fetchPortraits` asks for several. `fetchPictures` (`javstash/covers.ts`) is under them and the covers.
+  `MOST_FOR_A_LIST` (`minute.ts`) leaves room for a page's own (`onOwnPage`).
+- **With a rejected key, or the card off,** `javStashLists(host, null)` answers from what Ether holds (`stash/held-lists.ts`). `listsFrom` goes by the saved key alone, as for the other two.
+- **For #326:** `javStashRows(host, site, kind, ids)` reads rows by id, a hundred a request, with their pictures; `pairPerformers`, `sameStudios` and `sameTags` (`javstash/performer-pairs.ts`) tell who is one;
+  `findPerformer`, `findStudio` and `findTag` (`stash/directory.ts`) make one's page.
+- **`withJavStash`** (`stash/javstash-extras.ts`) puts JAVStash's own rows after another source's list.
+- **`performersNamed`** (`javstash/named-performers.ts`) finds JAVStash's Performers by a Latin name through the index's words, as `queryPerformers` reads no alias. The fakes read none either.
+- **For #305:** so `javStashSource.performersNamed` knows a Performer by the Japanese name alone, not by the Latin one a file has.
+- **Seen on the way, not changed:** by stash-box's schema StashDB's `queryPerformers(names:)` reads no alias too, and the Performers screen's alias filter (`directory-criteria.ts`) counts on it.
+- **Pairings:** `performer-pair-store.ts` holds JAVStash's too, by a hub id: StashDB's Performer, or ThePornDB's while StashDB is not known to have them. `performerTwins` gives all the ids.
+  `scene-orders.ts` makes an order for JAVStash's lists. It is made on an install where Ether holds no Scene yet too.
+- **`noteNames`** keeps JAVStash's Tag names by id, for a Tag's page while JAVStash cannot be asked.
+- **For #306:** a name goes to an app by `toStashPerformer`, `toStashStudio` and `toStashTag`. **For #304:** nothing here reads which Scene of a title is listed; the numbers are the index's.
+- **On Scenes** (`stash/scene-portraits.ts`): `portraitsOnPage` for a Scene's page, `withKeptPortraits` for the cards of a list.
+- **Not covered:** a Performer is paired only once a search by name has listed both, so a StashDB Favourite nobody searched for has no JAVStash history. A browse without a search beside
+  another source, and Kodi there, do not show JAVStash's own.
+- KV: `javstash/lists/<hex>`, `javstash/pictures-lacking`, `javstash/portraits/<hex>`, `javstash/sizes`, `stash/names/tag/<hex>`; `images/<hex>` names their copies too; the pair and Studio twin keys hold `javs-` ids. No kind item field or manifest permission added.
