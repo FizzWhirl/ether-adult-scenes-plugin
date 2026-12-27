@@ -299,6 +299,8 @@ VR Scene is one with a VR Tag, such as Virtual Reality or 180°. Rules apply as 
 - **A Play in DeoVR is not in Watch history,** and no resume point is kept.
 - **"Set DeoVR's address in Ether"** as the only list means that Ether cannot tell its own address, as can happen
   in Docker. Put its home address under **Published addresses** on the same page.
+- **If it does not work,** open the plugin's [Diagnostics](upkeep.md#diagnostics) page: once a VR player has reached the plugin, it lists
+  what was asked for and what was answered. No **VR players** section there means that no request came through.
 
 ## Searching
 

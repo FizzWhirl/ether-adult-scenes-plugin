@@ -2112,3 +2112,13 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **Found on the way:** Ether serves no file of a plugin whose setup wizard has a required step left (404 `item_not_found`), though its Scenes are listed; and keeps "nothing to play" for a minute.
 - **In tests only:** the giving up at 18 s, the limit, blank pictures, a changed Projection.
 - No kind item field or permission added.
+## #261 What a VR player asked for, on Diagnostics (2026-12-27)
+
+- **`noteAsked`** (`src/vr/asked.ts`), called once by `vrRoute` for each request; the page's part is `src/status/vr-player.ts`, first on the page and only when there are rows. `askedFor` in `vr/routes.ts` reads a path
+  once for both: a new address under `/deovr` goes there.
+- **Storage:** `vr/asked/<instance>`, a key an instance, written without reading, at a row's 1st, 4th, 16th request and so on, or after a while. A new instance that finds four other keys takes their rows over and deletes them.
+  The page reads those keys and adds them up; it reads nothing more before there are any.
+- **Numbers are "at least":** what an instance has not written yet is written with its next request, and lost if it ends first. In a test, 400 Scenes over four instances cost 20 writes at most.
+- **Seen on the throwaway Ether** of `compat/vr-ether.ts` (now a check there): the rows of the whole run, and the press given up after 5 s named as such.
+- **Left:** rows older than a week are no longer shown, and are deleted with the next request of a VR player, not before.
+- No kind item field or permission added; eight strings in the manifest.
