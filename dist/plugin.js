@@ -19852,7 +19852,7 @@
     const ours = STASHDB_PAGE.exec(text3)?.[1]?.toLowerCase();
     if (ours !== void 0) return isStashDbId(ours) ? { ids: [ours], stashdb: { id: ours } } : { ids: [] };
     const [, list, page] = THEPORNDB_PAGE.exec(text3) ?? [];
-    if (page !== void 0) return { ids: isStashDbId(page) ? [thePornDbId(page)] : [], theporndb: { id: page.toLowerCase(), list: list.toLowerCase() } };
+    if (page !== void 0) return { ids: isStashDbId(page) ? [thePornDbId(page.toLowerCase())] : [], theporndb: { id: page.toLowerCase(), list: list.toLowerCase() } };
     const id = text3.toLowerCase();
     if (HASH.test(id)) return { ids: [], stashdb: { hash: id }, theporndb: { hash: id } };
     if (!isSceneId(id)) return null;
@@ -36078,6 +36078,7 @@ ${phrase}`);
   init_chooser();
   init_routes();
   var CLAIM_WAIT_MS = 5e3;
+  var LONGEST_CALL_WAIT_MS = 5 * 6e4;
   async function queuePresses(host, rn, background, tasks) {
     for (const task of tasks) {
       const at = await readPress(host, task.id);
@@ -36131,7 +36132,7 @@ ${phrase}`);
       const other = rn.queue.find((x) => x.id !== task.id);
       return other ? nameIn(tasks, other.id) : void 0;
     };
-    const waitMs = Math.max(0, (q.notBefore ?? now) - now);
+    const waitMs = Math.min(LONGEST_CALL_WAIT_MS, Math.max(0, (q.notBefore ?? now) - now));
     if (waitMs > 0) {
       await holdClaim(host, rn, now + waitMs);
       return { done: false, progress: progressLine(task.name, "waiting", nextName()), continueInMs: waitMs, continuation: run };
@@ -36166,7 +36167,7 @@ ${phrase}`);
     if (rn.queue.length === 0) await queuePresses(host, rn, background, tasks);
     const next2 = rn.queue[0];
     if (!next2) return endRun(host, rn, run.last ?? line);
-    const continueInMs = next2.id === task.id ? Math.max(0, (next2.notBefore ?? later) - later) : 0;
+    const continueInMs = next2.id === task.id ? Math.min(LONGEST_CALL_WAIT_MS, Math.max(0, (next2.notBefore ?? later) - later)) : 0;
     await holdClaim(host, rn, later + continueInMs);
     return { done: false, progress: progressLine(task.name, step2.progress, next2.id === task.id ? nextName() : nameIn(tasks, next2.id)), continueInMs, continuation: run };
   }

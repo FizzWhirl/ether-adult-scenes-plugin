@@ -2056,6 +2056,7 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **`retryAfterMs`** (`retry-after.ts`): 3 s to an hour. ThePornDB's goes into its cooldown, which every instance reads. StashDB's is kept by each instance (`stashdbFor`): another
   asks once and learns it. The sync waits as long before it tries again.
 - **`instanceMemory` is one for a job's host and a Viewer's** (`sameInstance`): `asJobHost` had a memory of its own each call.
+- **Run now waits in calls of 5 minutes at most** (`LONGEST_CALL_WAIT_MS`, `work/run-now.ts`): Ether fails a job that asks for a longer one, which a `Retry-After`, or ThePornDB's longer cooldowns, made it do.
 - **Left:** a Local Scene is not found by its file's hash; a link to a Studio or Performer is read as words.
 - No kind item field added; one manifest field (`adult`), no permission.
 ## #252 Vela finds Scenes that Ether does not hold (2026-12-27)
