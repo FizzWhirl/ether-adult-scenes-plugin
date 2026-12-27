@@ -60,6 +60,8 @@ interface PageAsked {
   heard?: (q: string, meant: Understood | null) => void;
   /** Newest first, a Group's own order aside. */
   newest?: boolean;
+  /** The first page alone, no other to be asked for (`firstPage`). */
+  alone?: true;
 }
 
 interface SceneFinder {
@@ -141,14 +143,14 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
   };
 
   return {
-    async find(filter, asked, { words, heard, newest }) {
+    async find(filter, asked, { words, heard, newest, alone }) {
       const pasted = pastedIn(filter.q ?? "");
       if (pasted) return findPasted(pasted, filter, asked);
       const within = await inGroups(asked);
       if (!within) return NOTHING;
       const { criteria, listed, unlisted } = within;
       const { understand } = viewer;
-      const found = await indexedPage({
+      const found = await (alone ? firstPage : indexedPage)({
         host,
         viewer: viewer.id ?? null,
         filter,

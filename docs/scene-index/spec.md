@@ -266,9 +266,26 @@ migration: only this unreleased feature line wrote those settings (`CONTRIBUTING
 As built (#244): Status says how far each source's part is once a key is saved, and that a walk waits when its key is removed or its card
 is off. With StashDB's days to import at 0, Start importing says that none of its newest Scenes are imported into Ether.
 
+### Vela
+
+Ether's own app shows the Scenes Ether holds, and asks the plugin for more in two places (#252, `src/vela/`). It was out of scope until then.
+
+- **A search** (`browse.liveSearch`): the words are read as a Stash app's, a pasted link too, but StashDB has 1.5 s to say what new
+  ones name, and no model is asked. The newest 40 Scenes of the index that What to import lists are answered, those not held fetched by id: one
+  request to each source, and none beside the index while a walk goes on. Ether answers a Viewer at once with what it
+  holds, and Vela asks again for some 4 s. Ether adds what came, by its own order (titles that fit first), and by the Viewer's Rules.
+- **A Studio's or Performer's page** (`browse.expand`): the newest 200 of theirs, 20 first, then 100 a request. Ether waits 1.8 s for the first
+  page, asks again after 24 hours at the soonest, and after an error 15 minutes. Not for Tags: a page of one would bring 200 Scenes of
+  no one's choice. A Studio's page has the Scenes that name it, not its sub-studios'.
+- **They are kept as any Scene looked up,** so the Rolling window removes them, whether Ether pinned them or not: `pinned` keeps an item
+  from the end of a walk of Ether's own, which a kind that is pushed has none of, and not from `kinds.delete`.
+- **With no source answering** what is held is the answer, and nothing held an error (502), as Ether keeps an answer ten minutes and an error two.
+- **With no source asked** (no key, or its card off) both answer nothing.
+
 ## Out of scope
 
-"More like this"; filtering every Performer by looks; a shared ready-made index; JAVStash; showing index Scenes in Vela.
+"More like this"; filtering every Performer by looks; a shared ready-made index; JAVStash; Vela's Library tab, filters and Tags over
+Scenes Ether does not hold (Ether browses only what it holds).
 
 ## Measured (2026-12-26)
 

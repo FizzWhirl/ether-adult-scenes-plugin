@@ -2058,3 +2058,15 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **`instanceMemory` is one for a job's host and a Viewer's** (`sameInstance`): `asJobHost` had a memory of its own each call.
 - **Left:** a Local Scene is not found by its file's hash; a link to a Studio or Performer is read as words.
 - No kind item field added; one manifest field (`adult`), no permission.
+## #252 Vela finds Scenes that Ether does not hold (2026-12-27)
+
+- **`src/vela/`:** `liveSearch` (`/ether/v1/kinds/scene/search`), `expandFacet` (`…/expand`) and `readingWithoutViewer`, the host whose `kinds.browse` reads by id
+  from `kinds.items`, as neither call names a Viewer. `browse.liveSearch` and `browse.expand` in the manifest; Ether indexes nothing again for them.
+- **The search is `sceneFinder`'s** with `PageAsked.alone` (`firstPage`, #251), so that it cannot read differently from a Stash app's.
+- **Facets:** `studio` and `performers`. Vela's Performers tab goes by `featured`, but opens a person by id, and Ether looks that up in each `people` facet named: with `featured` too it would ask twice.
+- **Seen on a throwaway Ether** (v0.4.2-beta.10, SQLite, port 32754, 5,000 made-up Scenes, each round of requests taking 0.5 s; its folder is `~/.ether-test/scene-vela`):
+  a search answered in 5 to 30 ms with what was held, and with the rest after 1 to 3 s, 4 s on a new instance; a Performer's page came with 20 more in 1.2 s, a Studio's had 200 in 8 s; a Rule on a
+  Studio hid what its search and page brought; the Rolling window's pass took the pinned ones. A star set in Vela did not keep its Scene, as the guide says.
+- **In tests only:** ThePornDB's Scenes, a source that is down.
+- **Left:** what a Viewer's Rules hide is fetched and stored all the same, as Ether does not say who asks; a page opened again does not count as looked up while nothing is brought.
+- No kind item field or permission added; two manifest fields.

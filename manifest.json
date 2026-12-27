@@ -528,7 +528,15 @@
             "searchFields": [
               "tags",
               "studio"
-            ]
+            ],
+            "liveSearch": true,
+            "expand": {
+              "facets": [
+                "studio",
+                "performers"
+              ],
+              "ttlHours": 24
+            }
           },
           "sync": {
             "mode": "push",

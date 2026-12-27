@@ -57,6 +57,8 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
 - **JAV titles and movies** from ThePornDB, each with its own switch, off as installed.
 - **Vela, Ether's own app,** can show and play the Scenes. It stays off until you turn it on: see
   [Watching in Vela](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#watching-in-vela).
+- **Vela finds Scenes Ether does not hold:** a search brings the newest it finds, and a Studio's or Performer's page fills with
+  their newest Scenes when you open it.
 - **Paste a Scene's link** from StashDB or ThePornDB into the search, or its id, or a file's OSHASH or PHASH, and you
   get that one Scene, whether Ether holds it or not.
 - **A search read as Tags** goes on with the Scenes that have the words as typed, once the Tags' own run out.
