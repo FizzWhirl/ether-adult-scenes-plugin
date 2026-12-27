@@ -23571,14 +23571,14 @@ Answer with the JSON object only.` }
       ...viewer.shortPages ? { shortPages: true } : {}
     };
     return {
-      async find(filter, asked2, { words: words6, heard, newest }) {
+      async find(filter, asked2, { words: words6, heard, newest, alone }) {
         const pasted = pastedIn(filter.q ?? "");
         if (pasted) return findPasted(pasted, filter, asked2);
         const within = await inGroups2(asked2);
         if (!within) return NOTHING;
         const { criteria, listed: listed2, unlisted } = within;
         const { understand: understand2 } = viewer;
-        const found2 = await indexedPage({
+        const found2 = await (alone ? firstPage : indexedPage)({
           host,
           viewer: viewer.id ?? null,
           filter,
@@ -34732,6 +34732,84 @@ ${phrase}`);
     return { status: 404, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ detail: `no route for ${method} ${path}` }) };
   }
 
+  // src/vela/expand.ts
+  init_index_held();
+  init_scene_index();
+  init_by_id();
+  init_rows_listed();
+
+  // src/vela/held.ts
+  init_held_item();
+  init_instance_memory();
+  async function heldItems(host, ids) {
+    const out = [];
+    for (const id of ids) {
+      const item = await heldSceneItem(host, id);
+      if (item) out.push(item);
+    }
+    return out;
+  }
+  function readingWithoutViewer(host) {
+    const kinds = Object.assign(Object.create(host.kinds), {
+      browse: async (_kind, { facets }) => ({ items: await heldItems(host, facets?.stashId ?? []) })
+    });
+    sameInstance(kinds, host.kinds);
+    const view = Object.create(host);
+    Object.defineProperty(view, "kinds", { value: kinds });
+    return view;
+  }
+
+  // src/vela/live-search.ts
+  init_source_asked();
+  init_answer_time();
+  init_list_places();
+  init_name_reader();
+  init_scene_finder();
+  init_search_words();
+  var MOST_SCENES3 = 40;
+  var READ_MS = 1500;
+  var ANSWER_MS = 4500;
+  var anySourceAsked = async (host) => await sourceAsked(host, "stashdb") || sourceAsked(host, "theporndb");
+  async function liveSearch(host, asked2, now = Date.now()) {
+    const q = typeof asked2.query === "string" ? asked2.query.trim() : "";
+    if (q === "" || !await anySourceAsked(host)) return json(200, { items: [] });
+    const reads = readingWithoutViewer(host);
+    const { reader, words: words6 } = readingOf(boundedBy(reads, now + READ_MS), q, void 0, true);
+    const finder = sceneFinder(reads, { names: async () => [], understand: searchReader(reads, void 0, reader), answerBy: now + ANSWER_MS });
+    try {
+      const size = Math.min(Number(asked2.limit) || MOST_SCENES3, MOST_SCENES3);
+      const { items } = await finder.find({ q, per_page: size, sort: "date", direction: "DESC" }, {}, { words: words6, alone: true });
+      return json(200, { items });
+    } catch (caught) {
+      if (caught instanceof PageNotFoundYet) return pluginError(502, "not_answered", "The Catalogue sources did not answer in time");
+      throw caught;
+    }
+  }
+
+  // src/vela/expand.ts
+  var FACETS = ["studio", "performers"];
+  var MOST_SCENES4 = 200;
+  var FIRST2 = 20;
+  var NEXT = 100;
+  var FETCH_MS2 = 8e3;
+  async function expandFacet(host, asked2, now = Date.now()) {
+    const { facet, value } = asked2;
+    if (typeof facet !== "string" || !FACETS.includes(facet) || typeof value !== "string" || !value || !await anySourceAsked(host)) return json(200, { items: [] });
+    const from = Number(asked2.cursor) || 0;
+    const view = await sceneIndex(host).at();
+    const rows2 = askOfRows(await rowsAsked(host, view, async () => []));
+    const { ids } = await view.page({ query: { facets: { [facet]: [value] }, sort: "released:desc" }, ...rows2, offset: from, limit: MOST_SCENES4 - from });
+    const held2 = await markedHeld(host, ids);
+    const wanted3 = ids.filter((id) => !held2.has(id)).slice(0, from === 0 ? FIRST2 : NEXT);
+    if (wanted3.length === 0) return json(200, { items: [] });
+    const fetched = await fetchById(host, wanted3, now + FETCH_MS2);
+    if (fetched.size === 0) return pluginError(502, "not_answered", "The Catalogue sources did not answer in time");
+    await keepFetched2(host, [...fetched.values()].filter((s) => s !== null), now);
+    const items = await heldItems(host, wanted3.filter((id) => fetched.get(id)));
+    const gone = ids.indexOf(wanted3.at(-1)) + 1;
+    return json(200, { items, ...gone < ids.length ? { cursor: String(from + gone) } : {} });
+  }
+
   // src/plugin.ts
   init_learned();
 
@@ -36174,6 +36252,8 @@ ${phrase}`);
       if (answer4?.sources?.length && !isPictureSourceId(request.source)) await kodiHanded(host(), request.item?.id);
       return json(200, answer4);
     }
+    if (path === `/ether/v1/kinds/${KIND_KEY}/search` && method === "POST") return liveSearch(host(), bodyOf(body));
+    if (path === `/ether/v1/kinds/${KIND_KEY}/expand` && method === "POST") return expandFacet(host(), bodyOf(body));
     if (path === LOCAL_LIBRARY_PAGE) return json(200, await localLibraryPage(host(), query));
     if (path === `/ether/action/${LOCAL_SCAN_ACTION}` && method === "POST") return acted(host(), path, (h) => scanNowAction(h));
     if (path === `/ether/action/${LOCAL_EDIT_CLOSE_ACTION}` && method === "POST") return acted(host(), path, (h) => localEditCloseAction(h));

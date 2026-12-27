@@ -237,15 +237,28 @@ on its Home. Then, in Ether:
 3. Turn on **Vela**, and turn off any app you do not want the Scenes in.
 
 You get **Recommended**, **Library**, **Studios**, **Performers** and **Tags**. Search finds a title, Studio,
-Performer or Tag. You can filter by Studio, Performer, Tag, year, Scene type, looks, Ages in the Scene,
+Performer or Tag, also in Scenes Ether does not hold yet (see below). You can filter by Studio, Performer, Tag, year, Scene type, looks, Ages in the Scene,
 Available and your own files. Rules apply as they do in StashFlow. A Scene's page names its Studio, and
 whether it is a JAV title or a movie, in Vela 0.3.0 and later.
 
+**Scenes Ether does not hold yet** come in two ways, from the plugin's index of StashDB and ThePornDB:
+
+- **A search** brings the newest 40 Scenes it finds. The words are read as in StashFlow, so a Performer and a year work,
+  and so does [a pasted link or id](#searching). What Ether holds shows at once, and the rest within a few
+  seconds. If a slow source brings them later, search again.
+- **A Studio's or Performer's page** fills with their newest 200 Scenes when you open it, the first 20 at once. Ether looks
+  for more once a day at most. The **Studios** and **Performers** tabs list only those with a Scene in Ether, so search for any other first.
+
+They keep to What to import, and [leave again](#untouched-scenes-leave) as others do. Nothing is brought while no
+source has a key, or while a source's card is off.
+
 What StashFlow does and Vela does not:
 
-- **Vela shows only the Scenes Ether holds:** the newest days, and what StashFlow or Kodi has shown. Find a Scene in
-  StashFlow, and Vela has it too.
-- **It has no Groups, saved filters or O-count,** and does not read a search as StashFlow's is read.
+- **The Library tab, filters and Tags show only the Scenes Ether holds:** the newest days, and what a search, a page or
+  another app has brought.
+- **A search in Vela goes by the index alone.** Until it has filled, and for creators' own Scenes on ThePornDB, StashFlow finds
+  more. Vela also puts the results in its own order, by title.
+- **It has no Groups, saved filters or O-count.**
 - **A star, rating or playlist made only in Vela does not keep a Scene.** One from before the days to import can
   leave, and lose them. A Scene you play is kept. See [Untouched Scenes leave](#untouched-scenes-leave).
 
@@ -528,9 +541,9 @@ Changing these shows in lists at once. What that does to the Scenes Ether holds 
 ## Untouched Scenes leave
 
 Ether holds a Scene from before the days to import only while someone wants it. Once a day, the plugin removes those that
-nobody touched, and that nobody looked up or opened for the days in **Keep untouched Scenes for (days)**. A Scene a
+nobody touched, and that nobody looked up or opened, in Vela too, for the days in **Keep untouched Scenes for (days)**. A Scene a
 new Release brought is counted from that day. An imported recent Scene is counted from its date. A removed Scene is still
-in StashFlow's and Kodi's lists, and comes back when one shows it.
+in StashFlow's and Kodi's lists, and comes back when one shows it, or a search in Vela finds it.
 
 **These always stay:**
 

@@ -23,6 +23,8 @@ import { editorOptions } from "./local/pickers.ts";
 import { indexerOptions, SKIP_INDEXERS_SETTING } from "./playback/indexers.ts";
 import { prepare, PREPARE_JOB, resolve, type ResolveRequest } from "./playback/resolve.ts";
 import { stashRoute } from "./stash/routes.ts";
+import { expandFacet } from "./vela/expand.ts";
+import { liveSearch } from "./vela/live-search.ts";
 import { CLEAR_WORDS_ACTION, clearWordsAction } from "./words/learned.ts";
 import { STATUS_PAGE, statusPage, SYNC_ACTION } from "./status/page.ts";
 import { COUNT_ACTION, countAction, DIAGNOSTICS_PAGE, diagnosticsPage } from "./status/diagnostics.ts";
@@ -179,6 +181,9 @@ async function route(
     if ((answer as { sources?: unknown[] } | null)?.sources?.length && !isPictureSourceId(request.source)) await kodiHanded(host(), request.item?.id);
     return json(200, answer);
   }
+  // Ether's own apps (Vela): more Scenes for a search, and for a Studio's or Performer's page (`src/vela/`).
+  if (path === `/ether/v1/kinds/${KIND_KEY}/search` && method === "POST") return liveSearch(host(), bodyOf(body));
+  if (path === `/ether/v1/kinds/${KIND_KEY}/expand` && method === "POST") return expandFacet(host(), bodyOf(body));
   // The Local library page, and its Scan now: Run now for the folder scan (`local/scan-now.ts`).
   if (path === LOCAL_LIBRARY_PAGE) return json(200, await localLibraryPage(host(), query));
   if (path === `/ether/action/${LOCAL_SCAN_ACTION}` && method === "POST") return acted(host(), path, (h) => scanNowAction(h));

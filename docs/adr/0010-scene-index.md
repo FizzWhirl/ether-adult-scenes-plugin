@@ -47,7 +47,7 @@ from Ether.
 ## Consequences
 
 - StashDB's Scope is not a choice any more: every Scene of it can be found. The days to import still
-  decide what Ether holds ahead of any Viewer, which is all Ether's own apps (Vela) can show, with what lists have shown since.
+  decide what Ether holds ahead of any Viewer, which is all Ether's own apps (Vela) can show, with what lists have shown since. (Since #252 a search in Vela, and a Studio's or Performer's page there, bring more from the index.)
 - There is no other way to answer a list. Until a walk is finished (StashDB's a few hours, ThePornDB's four days) a list
   has what is held and what was walked, its count grows, and the source is asked beside it for a search, or a Studio's,
   Performer's or Tag's page. Keeping the old lists for those hours would have kept all their code.
