@@ -440,7 +440,7 @@ Nothing in the plugin can ask otherwise, so the work itself was cut.
 
   | | Before | Now |
   |---|---|---|
-  | Another seed, once a page was fetched ahead | 4.3 to 9.2 s | 1.0 s |
+  | Another seed, once a page was fetched ahead | 4.3 to 9.2 s | 1.0 s three times, 2.4 s once |
   | The same seed again | 4.3 to 9.2 s, other Scenes | 0.6 to 1.0 s, the same Scenes |
   | A first page whose 40 Scenes are all fetched | 4.3 to 9.2 s | 4.2 to 10.4 s |
 
