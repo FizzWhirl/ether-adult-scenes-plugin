@@ -17,7 +17,7 @@
 import { fnvBucket } from "../fnv.ts";
 import type { KvService } from "../host.ts";
 import type { StashScene } from "../stashdb/client.ts";
-import { localSceneId } from "../catalogue/scene-id.ts";
+import { isLocalSceneId, localSceneId } from "../catalogue/scene-id.ts";
 import { keysToRead } from "../storage.ts";
 import type { Fingerprints } from "./fingerprint.ts";
 
@@ -281,13 +281,27 @@ export class LocalFileStore {
   }
 
   /** Which of these Scenes have a Local file, reading each Scene-index key once, and each key of the files found there. */
-  scenesWithFiles(sceneIds: string[]): Promise<Set<string>> {
+  async scenesWithFiles(sceneIds: string[]): Promise<Set<string>> {
+    return new Set((await this.forScenes(sceneIds)).keys());
+  }
+
+  /** The Local files of those of these Scenes that have any, read as `scenesWithFiles` reads them. */
+  forScenes(sceneIds: string[]): Promise<Map<string, LocalFileRecord[]>> {
     return this.indexed(SCENES, sceneIds, sceneOfRecord);
   }
 
+  /** The Local Scenes and their files' paths, from the index alone, as `scenesInLibrary` reads it. */
+  async pathsOfLocalScenes(): Promise<Map<string, string[]>> {
+    const out = new Map<string, string[]>();
+    for (const key of (await this.kv.list(SCENES)) ?? []) {
+      for (const [id, files] of Object.entries(parse<SceneBucket>(await this.kv.get(key)))) if (isLocalSceneId(id)) out.set(id, files.map(([, path]) => path));
+    }
+    return out;
+  }
+
   /** Which of these Scenes have a Missing file: kept in the library through the wait. */
-  scenesWithMissing(sceneIds: string[]): Promise<Set<string>> {
-    return this.indexed(MISSING_SCENES, sceneIds, sceneMissing);
+  async scenesWithMissing(sceneIds: string[]): Promise<Set<string>> {
+    return new Set((await this.indexed(MISSING_SCENES, sceneIds, sceneMissing)).keys());
   }
 
   /**
@@ -309,20 +323,20 @@ export class LocalFileStore {
     return false;
   }
 
-  /** Of these Scenes, those the index names a file for whose record bears it out (`put`). */
-  private async indexed(index: string, sceneIds: string[], of: (r: LocalFileRecord) => string | undefined): Promise<Set<string>> {
+  /** Of these Scenes, those the index names a file for whose record bears it out (`put`), with those files. */
+  private async indexed(index: string, sceneIds: string[], of: (r: LocalFileRecord) => string | undefined): Promise<Map<string, LocalFileRecord[]>> {
     const byBucket = new Map<string, string[]>();
     for (const id of sceneIds) {
       const key = sceneBucket(index, id);
       byBucket.set(key, [...(byBucket.get(key) ?? []), id]);
     }
-    const out = new Set<string>();
+    const out = new Map<string, LocalFileRecord[]>();
     const files = new Map<string, FileBucket>();
-    const isOf = async (sceneId: string, [root, path]: [string, string]): Promise<boolean> => {
+    const recordOf = async (sceneId: string, [root, path]: [string, string]): Promise<LocalFileRecord[]> => {
       const key = fileBucket(root, path);
       if (!files.has(key)) files.set(key, parse<FileBucket>(await this.kv.get(key)));
       const record = files.get(key)![fileKey(root, path)];
-      return record !== undefined && of(record) === sceneId;
+      return record !== undefined && of(record) === sceneId ? [record] : [];
     };
     for (const key of await keysToRead(this.kv, index, [...byBucket.keys()])) {
       const ids = byBucket.get(key)!;
@@ -330,7 +344,11 @@ export class LocalFileStore {
       // Most Scenes have no Local file: a key that names none of them is not parsed.
       if (!raw || !ids.some((id) => raw.includes(`"${id}":`))) continue;
       const bucket = parse<SceneBucket>(raw);
-      for (const id of ids) for (const file of bucket[id] ?? []) if (!out.has(id) && (await isOf(id, file))) out.add(id);
+      for (const id of new Set(ids)) {
+        const own: LocalFileRecord[] = [];
+        for (const file of bucket[id] ?? []) own.push(...(await recordOf(id, file)));
+        if (own.length > 0) out.set(id, own);
+      }
     }
     return out;
   }

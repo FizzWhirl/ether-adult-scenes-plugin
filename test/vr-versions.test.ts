@@ -6,6 +6,7 @@ import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
 import type { KindItemInput } from "../src/host.ts";
+import { withLocalFile } from "../src/local/file-marks.ts";
 import { LocalFileStore, type LocalFileRecord } from "../src/local/store.ts";
 import { sourceIdOf } from "../src/playback/choice.ts";
 import { releaseFacts, versionName } from "../src/playback/pc-order.ts";
@@ -34,7 +35,8 @@ const notHeld = (title: string): Candidate => release(title, { cached: false });
 
 async function ether(releases: Candidate[], { tags = ["Virtual Reality"], local = [] as LocalFileRecord[] } = {}) {
   const host = new MemoryHost();
-  const item: KindItemInput = sceneToItem({ ...FakeStashDB.scene(1, T0), id: ID, title: "Lake", tags: tags.map((name) => ({ id: name, name })) } as unknown as StashScene, true);
+  const scene = sceneToItem({ ...FakeStashDB.scene(1, T0), id: ID, title: "Lake", tags: tags.map((name) => ({ id: name, name })) } as unknown as StashScene, true);
+  const item: KindItemInput = local.length > 0 ? withLocalFile(scene) : scene;
   (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: etherBrowse([item]).browse };
   host.origin = HOME;
   host.mount = "/deovr";

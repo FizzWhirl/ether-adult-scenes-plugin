@@ -20,6 +20,7 @@ import { linksFor, madeToPublicIp } from "./address.ts";
 import { noteAsked, type AskedRow } from "./asked.ts";
 import { deovrLibrary, deovrNotice, deovrScene } from "./deovr.ts";
 import { vrLists } from "./lists.ts";
+import { withMarked } from "./marked.ts";
 import { findVrScene, vrScene, vrTiles } from "./scene.ts";
 
 interface VrRequest {
@@ -31,6 +32,8 @@ interface VrRequest {
 
 /** The library is on its way by then, for a player that gives up on it; how long DeoVR waits is not known. */
 const LIBRARY_MS = 4_000;
+/** Of that, for the Scenes' titles. */
+const TITLES_MS = 1_000;
 const NO_ADDRESS = "Set DeoVR's address in Ether";
 const NOTHING_READY = "No VR Scene is ready to play yet";
 
@@ -85,7 +88,7 @@ async function answer(host: Host, { method, headers }: VrRequest, { what, sceneI
   if (!item) return notFound("scene");
   if (what === "picture") return isLocalSceneId(id) ? localPictureReply(host, id) : notFound("picture");
   const links = await linksFor(host, headers, id);
-  return links ? json(200, deovrScene(await vrScene(host, item, links, isAway(originHeader(headers))))) : text(503, NO_ADDRESS);
+  return links ? json(200, deovrScene(await vrScene(host, item, links, { away: isAway(originHeader(headers)) }))) : text(503, NO_ADDRESS);
 }
 
 /** The bytes asked for, as Ether relays them (`outboundHeaders`, plugins/frontendadapter/headers.go). */
@@ -97,10 +100,13 @@ function rangeOf(headers: VrRequest["headers"]): string | null {
 /** The library, or one empty list whose name says why there is none: DeoVR shows no other words. */
 async function library(host: Host, headers: VrRequest["headers"]) {
   try {
-    const lists = await vrLists(host, viewerOf(headers), Date.now() + LIBRARY_MS);
+    const until = Date.now() + LIBRARY_MS;
+    const lists = await withMarked(host, await vrLists(host, viewerOf(headers), until - TITLES_MS));
     if (lists.length === 0) return deovrNotice(NOTHING_READY);
     const links = await linksFor(host, headers, lists[0]!.scenes[0]!.id);
-    return links ? deovrLibrary(lists.map(({ name, scenes }) => ({ name, scenes: vrTiles(scenes, links) }))) : deovrNotice(NO_ADDRESS);
+    if (!links) return deovrNotice(NO_ADDRESS);
+    const tiles = await vrTiles(host, lists.flatMap(({ scenes }) => scenes), links, { away: isAway(originHeader(headers)), until });
+    return deovrLibrary(lists.map(({ name, scenes }) => ({ name, scenes: scenes.flatMap(({ id }) => tiles.get(id) ?? []) })));
   } catch (caught) {
     return deovrNotice(viewerWords(host, "VR library", caught));
   }

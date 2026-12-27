@@ -3,6 +3,7 @@
 // this one (docs/research/vr-players.md).
 
 import { fnv1a } from "../fnv.ts";
+import type { Projection } from "./projection.ts";
 import type { VrScene, VrTile } from "./scene.ts";
 
 /** Said to every player, as nobody signs in. */
@@ -25,16 +26,19 @@ export const deovrScene = (s: VrScene) => ({
   id: numberOf(s.id),
   title: s.title,
   videoLength: s.seconds,
-  // No Projection is claimed: DeoVR then keeps its own button for it.
-  is3d: false,
-  screenType: "",
-  stereoMode: "",
+  ...projectionFields(s.projection),
   skipIntro: 0,
   thumbnailUrl: s.picture,
   // Shown as the cursor is on the Scene's tile. The library's short form has no field for it: DeoVR asks for each Scene shown.
   ...(s.trailer ? { videoPreview: s.trailer } : {}),
   encodings: startEitherWay(s.versions).map((v) => ({ name: v.name, videoSources: [{ resolution: v.height, url: v.link }] })),
 });
+
+/** Unknown is sent as StashVR sends it: DeoVR then keeps its own button for the Projection, which it hides when it is told one. */
+const projectionFields = (p: Projection | null) =>
+  p === null
+    ? { is3d: false, screenType: "", stereoMode: "" }
+    : { is3d: p.layout !== "mono", screenType: "lens" in p ? p.lens.toLowerCase() : p.angle === 180 ? "dome" : "sphere", stereoMode: p.layout === "mono" ? "off" : p.layout.toLowerCase() };
 
 /** The first version first and again last: which of several DeoVR starts with is not known, and either way it is the one Play would open. */
 const startEitherWay = <T>(versions: T[]): T[] => (versions.length > 1 ? [...versions, versions[0]!] : versions);

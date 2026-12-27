@@ -61,7 +61,7 @@ one Viewer the Owner picks, and has it off until then. DeoVR looks for exactly `
 
 ### The lists (`src/vr/lists.ts`)
 
-VR Scenes only (`isVrScene`; and a Local Scene whose file's name has a player's mark), in this order, an empty one left out:
+VR Scenes only (`isVrScene`; and, as built in #258, in Ready to play alone, a Local Scene whose file's name has a player's mark: `vr/marked.ts`), in this order, an empty one left out:
 Ready to play (Available, or with a Local file); Continue watching; Recent; Your Favourites; Trending; Top rated by you; Not watched yet; Random, new each day;
 each of the Viewer's saved filters, narrowed to VR Scenes; the ten Studios with most VR Scenes.
 
@@ -116,6 +116,11 @@ Names and numbers in, `screenType` and `stereoMode` out; nothing stored. The nam
 - **DeoVR keeps the Projection a title was first opened with,** and later answers do not change it. As any but the common one is in the title,
   a corrected answer is a new title. Nothing has to be remembered for that.
 - **Versions that differ in Projection:** all is left empty, as DeoVR takes one for the Scene. XBVR came to the same.
+  As built (#258): a version that says nothing counts as 180° side by side. Beside such a one it changes nothing; beside any other, all is left empty.
+- **As built (#258):** a file's own name is read first, then its Release's. `FISHEYE` without its number is a mark in capitals only, as it may be a word of a title. The marks that make a Local Scene a VR Scene
+  are a lens, an angle with a layout, and `VR180` or `VR360`; a bare `180` is none. The marks in titles are `[MKX200]` and the other lenses, `[360 TB]`, `[360 SBS]`, `[360 mono]`, `[180 TB]` and `[180 mono]`.
+- **As built (#258), the library's titles** need the stored Releases of every Scene listed. With every storage key full that took 2.5 s for 500 Scenes, so it ends when the library's 4 s do; a Scene
+  not reached by then has its bare title there, and its marks when it is opened.
 
 ### Which Release on a PC (`playback/pc-order.ts`, `playback/vr-play.ts`)
 
