@@ -248,6 +248,15 @@ function recordIn(raw: string, id: string): KeptRecord | null {
   return null;
 }
 
+/** A search that found nothing is not made again this soon. */
+export const NOTHING_FOUND_TTL_MS = 60 * 60 * 1000;
+/**
+ * For how long from `now` a Play is told that nothing was found (ms), not searched for: 0 or less when it is searched for. Only a search
+ * says so (`searchedAt`), and one that reached no indexer does not.
+ */
+export const nothingFoundFor = (record: SceneReleases, now: number): number =>
+  record.releases.length === 0 && record.checkedAt > 0 && record.searchedAt !== undefined && !record.failed ? record.searchedAt + NOTHING_FOUND_TTL_MS - now : 0;
+
 /** A record's Releases less those put aside at `now`. */
 export function notPutAside(record: SceneReleases, now: number): Candidate[] {
   const aside = (record.putAside ?? PutAside.none).at(now);

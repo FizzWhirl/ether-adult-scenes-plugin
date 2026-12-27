@@ -98,6 +98,9 @@ remembers that for a minute (`ResolutionNegativeCacheTTL`), so a press in that m
 
 **The title says what the player cannot show:** `<title> (not Available yet)`; `(nothing found)` for an hour after a search that found
 nothing; else the Projection when it is not 180° side by side, such as `[360 TB]` or `[MKX200]`.
+As built (#260): a Scene that is not Available says so even where a Release not checked yet is stored for it, and a press then mostly plays at once. Seen on a test Ether with a slow stand-in for the indexers: a search of 14 s was waited
+for and played; one of 24 s was answered 503 after 18 s and went on, and a press 9 s or 75 s after that played in 10 ms with no other search; one whose player left after 3 s went on just so. A press while the search still goes on can be answered
+503 at once, without the 18 s; one after nothing was found is 409. After a search that found something the title had lost its mark.
 
 ### Projection (`src/vr/projection.ts`)
 

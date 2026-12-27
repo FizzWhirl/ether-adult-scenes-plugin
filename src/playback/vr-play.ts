@@ -15,7 +15,8 @@
 // Release is noted whole: the prepare job's last answer may leave out the one it handed over first.
 //
 // **A file that did not open.** Ether asks for `vr` again within its 15 minutes only when the file it was given failed to open.
-// Then the next is handed over, and that one is noted.
+// Then the next is handed over, and that one is noted. An Ether restarted in those minutes has forgotten its answer and asks too,
+// so a Play begun again just after gets the next file as well; one that goes on names its file, and keeps it.
 
 import type { Host } from "../host.ts";
 import { readJSON } from "../storage.ts";
