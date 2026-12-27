@@ -49,6 +49,7 @@
         "cdn.theporndb.net",
         "thumb.theporndb.net",
         "theporndb.net",
+        "javstash.org",
         "tpb-adult-addon.click",
         "ptube.ers.pw",
         "asa.00696900.xyz"
@@ -56,6 +57,7 @@
       "secrets": [
         "stashdbApiKey",
         "theporndbApiKey",
+        "javstashApiKey",
         "vrPassword"
       ],
       "sources": "search+check",
@@ -614,6 +616,19 @@
             "theporndbApiKey"
           ],
           "testRoute": "/ether/v1/setup/theporndb"
+        },
+        {
+          "key": "javstash",
+          "role": "catalog",
+          "label": "JAVStash",
+          "description": "Japanese titles, with their Performers and makers, from javstash.org.",
+          "mediaKinds": [
+            "scene"
+          ],
+          "requiredFields": [
+            "javstashApiKey"
+          ],
+          "testRoute": "/ether/v1/setup/javstash"
         }
       ],
       "setup": {
@@ -626,11 +641,13 @@
             "body": "Connect one or both. StashDB is invite-only: [its guide](https://guidelines.stashdb.org/docs/faq_getting-started/stashdb/accessing-stashdb/) shows where to get an invite key and your API key. ThePornDB's token comes with a free [theporndb.net](https://theporndb.net) account.",
             "fields": [
               "stashdbApiKey",
-              "theporndbApiKey"
+              "theporndbApiKey",
+              "javstashApiKey"
             ],
             "fieldHelp": {
               "stashdbApiKey": "From your StashDB account page, not the invite key you joined with.",
-              "theporndbApiKey": "From the API page of your ThePornDB account."
+              "theporndbApiKey": "From the API page of your ThePornDB account.",
+              "javstashApiKey": "From your JAVStash account page. Its invite codes are on its Discord."
             },
             "test": "/ether/v1/setup/catalogue",
             "testLabel": "Check the keys",

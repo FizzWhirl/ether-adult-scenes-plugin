@@ -1,0 +1,155 @@
+// JAVStash's client (`src/javstash/client.ts`) keeps JAVStash's rules for applications itself, as
+// breaking one loses the Owner's access (docs/javstash/spec.md, "JAVStash's rules"). Asserted: what JAVStash is sent, and when.
+
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { describe, it } from "node:test";
+
+import type { HostFetchRequest, HostFetchResponse } from "../src/host.ts";
+import { createJavStash, JAVSTASH_GAP_MS, JAVSTASH_URL, OWNER_AHEAD_MS } from "../src/javstash/client.ts";
+import { JAVSTASH_KEY_SECRET, JAVSTASH_TEST_ROUTE } from "../src/javstash/key.ts";
+import { PLUGIN_VERSION } from "../src/plugin-id.ts";
+import { handle } from "../src/plugin.ts";
+import { SETUP_SOURCE_TEST } from "../src/status/guided-setup.ts";
+import { StashDBError } from "../src/stashdb/client.ts";
+import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
+
+const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
+const USER = "someone";
+
+/** JAVStash as far as these tests ask it, and an install's storage, on one clock. */
+function world() {
+  const clock = { t: Date.UTC(2026, 11, 28, 10) };
+  const kv = new MemoryHost().kv;
+  const sent: { at: number; agent: string; query: string }[] = [];
+  const answers: Partial<HostFetchResponse>[] = [];
+  const site = { user: USER };
+  const fetch = async (r: HostFetchRequest): Promise<HostFetchResponse> => {
+    assert.equal(r.url, JAVSTASH_URL);
+    sent.push({ at: clock.t, agent: r.headers?.["User-Agent"] ?? "", query: (JSON.parse(String(r.body)) as { query: string }).query });
+    const data = { version: { version: "v0.10.3" }, me: { name: site.user, roles: ["READ"] }, queryScenes: { count: 0, scenes: [] } };
+    return { status: 200, headers: {}, body: JSON.stringify({ data }), ...answers.shift() };
+  };
+  const instance = (apiKey = "key", aheadMs?: number) => createJavStash({ fetch, kv, apiKey, now: () => clock.t, ...(aheadMs === undefined ? {} : { aheadMs }) });
+  return { clock, kv, sent, answers, site, instance };
+}
+
+async function refusal(call: Promise<unknown>): Promise<StashDBError | null> {
+  try {
+    await call;
+    return null;
+  } catch (caught) {
+    if (caught instanceof StashDBError) return caught;
+    throw caught;
+  }
+}
+
+describe("a request to JAVStash", () => {
+  it("names the plugin, its version and the key's user, who is asked for once", async () => {
+    const { clock, sent, instance } = world();
+    // Asking who it is takes the first turn; what was wanted takes the next.
+    assert.equal((await refusal(instance().scenesByUpdated(1, 25)))?.failure, "paced");
+    clock.t += JAVSTASH_GAP_MS;
+    await instance().scenesByUpdated(1, 25);
+    clock.t += JAVSTASH_GAP_MS;
+    await instance().scenesByUpdated(2, 25);
+    assert.deepEqual(sent.map((s) => s.agent), [`ether-adult-scenes/${PLUGIN_VERSION}`, ...Array(2).fill(`ether-adult-scenes/${PLUGIN_VERSION} (user: ${USER})`)]);
+    assert.deepEqual(sent.map((s) => /\bme\b/.test(s.query)), [true, false, false]);
+  });
+
+  it("with another key names that key's user, never the last one's", async () => {
+    const { clock, sent, site, instance } = world();
+    await instance().check();
+    clock.t += JAVSTASH_GAP_MS;
+    site.user = "山田 (2)";
+    await instance("another").check();
+    clock.t += JAVSTASH_GAP_MS;
+    await instance("another").scenesByUpdated(1, 25);
+    assert.doesNotMatch(sent[1]!.agent, /user/);
+    assert.equal(sent[2]!.agent, `ether-adult-scenes/${PLUGIN_VERSION} (user: ${encodeURIComponent("山田")} (2))`);
+  });
+
+  it("goes at most once each 1.2 s from the whole pool, and says how long to wait", async () => {
+    const { clock, sent, instance } = world();
+    await instance().check();
+    for (let i = 0; i < 600; i++) {
+      clock.t += 100;
+      const refused = await refusal(instance().scenesByUpdated(1, 25));
+      if (refused) assert.ok(refused.failure === "paced" && refused.retryInMs > 0 && refused.retryInMs <= JAVSTASH_GAP_MS, refused.message);
+    }
+    assert.equal(sent.length, 51, "a minute's 50, and the first");
+  });
+
+  it("stays under 60 a minute while an Owner's requests go ahead", async () => {
+    const { clock, sent, instance } = world();
+    await instance().check();
+    for (let i = 0; i < 1_200; i++) {
+      clock.t += 100;
+      await refusal(instance("key", i % 7 === 0 ? OWNER_AHEAD_MS : 0).scenesByUpdated(1, 25));
+    }
+    for (const { at } of sent) assert.ok(sent.filter((s) => s.at >= at && s.at < at + 60_000).length <= 60);
+  });
+
+  it("is not sent for a query that uses its search", async () => {
+    const { clock, sent, instance } = world();
+    await instance().check();
+    clock.t += JAVSTASH_GAP_MS;
+    for (const barred of [() => instance().searchScenes("a word", 5), () => instance().searchedScenes!("a word", 1, 5), () => instance().performersByName!(["A Name"])]) {
+      assert.match((await refusal(barred()))?.message ?? "", /allows applications no search/);
+    }
+    assert.equal(sent.length, 1);
+  });
+
+  it("rests the whole pool as long as JAVStash says", async () => {
+    const { clock, sent, answers, instance } = world();
+    await instance().check();
+    clock.t += JAVSTASH_GAP_MS;
+    answers.push({ status: 429, headers: { "Retry-After": "120" } });
+    const refused = await refusal(instance().scenesByUpdated(1, 25));
+    assert.deepEqual([refused?.failure, refused?.retryInMs, refused?.message], ["unreachable", 120_000, "JAVStash refused too many requests; waiting before asking again"]);
+    clock.t += 119_000;
+    assert.equal((await refusal(instance("key", OWNER_AHEAD_MS).scenesByUpdated(1, 25)))?.retryInMs, 1_000);
+    assert.equal(sent.length, 2);
+    clock.t += 1_000;
+    await instance().scenesByUpdated(1, 25);
+  });
+});
+
+describe("the JAVStash key", () => {
+  const install = (status: number, key: string | null = "key") => {
+    const h = new MemoryHost();
+    if (key) h.secrets.set(JAVSTASH_KEY_SECRET, key);
+    h.secrets.set("stashdbApiKey", "key");
+    (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false }) };
+    const answer = { data: { version: { version: "v0.10.3" }, me: { name: USER, roles: ["READ"] } } };
+    (h as unknown as { http: unknown }).http = httpOf((r: HostFetchRequest) => ({ status: r.url === JAVSTASH_URL ? status : 200, headers: {}, body: JSON.stringify(answer) }));
+    return h;
+  };
+  const post = async (h: MemoryHost, path: string) => (await handle({ method: "POST", path }, h)).body as unknown as { ok: boolean; message?: string; detail?: string; fields?: Record<string, string> };
+
+  it("is on a card of its own, tested at a setup route, sent to javstash.org alone", () => {
+    const card = manifest.ether.contributes.integrations.find((i: { key: string }) => i.key === "javstash");
+    assert.deepEqual([card.requiredFields, card.testRoute], [[JAVSTASH_KEY_SECRET], JAVSTASH_TEST_ROUTE]);
+    assert.ok(manifest.ether.permissions.secrets.includes(JAVSTASH_KEY_SECRET));
+    assert.ok(manifest.ether.permissions.network.includes("javstash.org"));
+  });
+
+  it("is said to be accepted, rejected or not checked", async () => {
+    assert.deepEqual(await post(install(200), JAVSTASH_TEST_ROUTE), { ok: true, message: "JAVStash accepted the key." });
+    assert.deepEqual(await post(install(401), JAVSTASH_TEST_ROUTE), { ok: false, message: "JAVStash rejected the API key; check it on JAVStash's card on Ether's Integrations page." });
+    assert.deepEqual(await post(install(502), JAVSTASH_TEST_ROUTE), { ok: false, message: "JAVStash did not answer, so its key was not checked. Try again in a few minutes." });
+    // The site's own guard refusing the request is not the key being wrong.
+    assert.match((await post(install(403), JAVSTASH_TEST_ROUTE)).message!, /its key was not checked/);
+    assert.deepEqual(await post(install(200, null), JAVSTASH_TEST_ROUTE), { ok: false, message: "No JAVStash API key is saved." });
+  });
+
+  it("is checked with the others in set-up and by Test, which name it", async () => {
+    const good = await post(install(200), SETUP_SOURCE_TEST);
+    assert.deepEqual(good, { ok: true, detail: "StashDB accepted the key. JAVStash accepted the key. Continue to the next step." });
+    const bad = await post(install(401), SETUP_SOURCE_TEST);
+    assert.deepEqual([bad.ok, bad.fields], [false, { javstashApiKey: "JAVStash rejected this key." }]);
+    assert.match((await post(install(401), "/ether/test")).message!, /JAVStash rejected the API key/);
+  });
+});
+
+it("the version the plugin names itself by is the manifest's", () => assert.equal(PLUGIN_VERSION, manifest.version));

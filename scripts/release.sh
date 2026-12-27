@@ -106,15 +106,16 @@ if [ $start = commit ]; then
   if [ $dry = 1 ]; then
     echo "  scripts/branch-worktree.sh $B"
     echo "  node scripts/release-edit.ts apply $V $today    # manifest.json: $current -> $V; CHANGELOG.md: ## [$V] - $today"
-    echo "  git add manifest.json CHANGELOG.md && git commit -m \"Release $V\"    # the pre-commit hook runs npm run check"
+    echo "  npm run build && git add manifest.json CHANGELOG.md src/plugin-id.ts dist/plugin.js && git commit -m \"Release $V\"    # the pre-commit hook runs npm run check"
   else
     WT=$(scripts/branch-worktree.sh "$B")
     (
       cd "$WT"
       node scripts/release-edit.ts apply "$V" "$today"
-      git add manifest.json CHANGELOG.md
+      npm run --silent build
+      git add manifest.json CHANGELOG.md src/plugin-id.ts dist/plugin.js
       git commit --quiet -m "Release $V"
-    ) || die "the release commit failed in $WT: fix it there and commit (git add manifest.json CHANGELOG.md; git commit -m \"Release $V\"), then run this again"
+    ) || die "the release commit failed in $WT: fix it there and commit (git add manifest.json CHANGELOG.md src/plugin-id.ts dist/plugin.js; git commit -m \"Release $V\"), then run this again"
   fi
   start=land
 fi

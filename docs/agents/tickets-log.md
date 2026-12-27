@@ -2253,3 +2253,12 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **The link goes to StashDB's own guide, and no key is copied:** StashDB replaces them. It is in set-up's first step, the README and the user guide.
 - **A field's help is plain text in Ether** (`SchemaForm.tsx`, v0.4.2), so the key's help in Settings names the site without a link.
 - No kind item field, manifest permission or KV key added.
+
+## #299 JAVStash can be connected, and is asked by its own rules (2026-12-28)
+
+- **`src/pace.ts`** is ThePornDB's pace made general (`paceClient`, `untilNextTurn`, a `PaceOf` a site); ThePornDB's client keeps its keys and behaviour.
+- **`src/javstash/client.ts`** is `createStashDB` over a `fetch` that keeps JAVStash's rules: username in `User-Agent` (asked once, kept with a mark of the key), a turn each 1.2 s, no search of JAVStash's own.
+  `createStashDB` takes a `name` for its messages; `StashDBFailure` has `paced`, with `retryInMs`.
+- **`PLUGIN_VERSION`** (`plugin-id.ts`) is `manifest.json`'s; a release writes both and builds the bundle.
+- **Not yet:** its key alone passes no step, imports nothing, and is not in the Status page's checklist or Needs attention (#303).
+- Manifest: network `javstash.org`, secret `javstashApiKey`, integration `javstash`. KV: `javstash/pace`, `javstash/pace-refused`, `javstash/viewer-wait`, `javstash/user`. No kind item field.

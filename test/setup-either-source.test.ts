@@ -115,11 +115,11 @@ describe("1. Connect a Catalogue source", () => {
     assert.deepEqual(answer.fields, { stashdbApiKey: "StashDB rejected this key." });
   }));
 
-  it("the wizard's step collects both keys, stays the one required step, and keeps its key", () => {
+  it("the wizard's step collects each source's key, stays the one required step, and keeps its key", () => {
     // Ether stores a step's result by its key: renamed, every install's passed step would be pending again.
     assert.equal(sourceStep.key, "stashdb");
     assert.equal(sourceStep.title, "Connect a Catalogue source");
-    assert.deepEqual(sourceStep.fields, ["stashdbApiKey", "theporndbApiKey"]);
+    assert.deepEqual(sourceStep.fields, ["stashdbApiKey", "theporndbApiKey", "javstashApiKey"]);
     assert.equal(sourceStep.required, true);
     // StashDB's own page: it replaces its invite keys, so none is copied here (#295).
     assert.ok(sourceStep.body.includes("StashDB is invite-only: [its guide](https://guidelines.stashdb.org/docs/faq_getting-started/stashdb/accessing-stashdb/)"));

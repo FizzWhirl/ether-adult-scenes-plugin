@@ -3,7 +3,7 @@
 // disagree. Either the one problem and its fix, or the next set-up step, or "Working" with the
 // number of Scenes Available and the last sync.
 //
-// Unlike a page, Test has time for the network, so it makes four live checks first:
+// Unlike a page, Test has time for the network, so it makes five live checks first:
 //
 // - **The keys.** StashDB is asked, and its answer is recorded for step 1 (`noteKeyAnswer`); so is
 //   ThePornDB's, when a token is saved. No key for either source, a rejected one (named) or no
@@ -13,6 +13,7 @@
 //   unknown name leaves nothing out.
 // - **The ThePornDB token**, when one is saved: accepted or not is said either way, and a token
 //   ThePornDB rejects or could not check fails Test. Nothing is said when only its pace is taken.
+// - **The JAVStash key**, when one is saved: as the ThePornDB token.
 // - **The Hint providers** that are on. One that is down is counted in a few words and does not
 //   fail Test: Play and the jobs carry on without it.
 //
@@ -38,6 +39,7 @@ import { availableAndSynced, importingNow } from "./page.ts";
 import { heldInEther, readHeldCounts } from "../catalogue/held-counts.ts";
 import { indexersListed, noteFinished, noteKeyAnswer, nothingYet, readSetup, setupProgress, setupVerdict, sourceConnected } from "./setup.ts";
 import { readThePornDBSync, thePornDBSyncFailure } from "../theporndb/sync.ts";
+import { checkJavStashKey } from "../javstash/key.ts";
 import { thePornDBTestNote } from "../theporndb/key.ts";
 import { windowProgress } from "../theporndb/widening.ts";
 import { newScenesStopped, stashDbStopped } from "./stopped-sync.ts";
@@ -97,6 +99,7 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
   }
   // ThePornDB's token is asked before the record is read: its answer is noted there (`thePornDBFor`).
   const tpdb = await thePornDBTestNote(host);
+  const javstash = await checkJavStashKey(host);
 
   const [state, record, usage, scan, counts, work, thePornDBSync, thePornDBFailure, stashDbOn] = await Promise.all([
     key || tpdb ? readState(host) : null,
@@ -143,6 +146,10 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
   if (tpdbNote) {
     parts.push(tpdbNote.text);
     ok &&= tpdbNote.ok;
+  }
+  if (javstash) {
+    parts.push(javstash.text);
+    ok &&= javstash.answer === "accepted";
   }
   return { ok, message: parts.join(" ") };
 }

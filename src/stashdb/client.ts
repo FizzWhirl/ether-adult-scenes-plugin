@@ -294,7 +294,8 @@ export interface RowScene extends Pick<StashScene, "id" | "title" | "code" | "re
 export type RowPerformer = Pick<StashPerformerRef, "id" | "name" | "gender" | "birth_date" | "ethnicity" | "country" | "hair_color" | "eye_color" | "breast_type" | "career_start_year">;
 
 /** Why a call failed, in the terms the owner page and Test button report. */
-type StashDBFailure = "key_rejected" | "unreachable" | "bad_response" | "too_large";
+/** `paced`: its turn has not come (JAVStash alone, `javstash/client.ts`); `retryInMs` says when it does. */
+type StashDBFailure = "key_rejected" | "unreachable" | "bad_response" | "too_large" | "paced";
 
 export class StashDBError extends Error {
   readonly failure: StashDBFailure;
@@ -451,7 +452,9 @@ function filterInput(filter: SceneFilter | undefined): Record<string, unknown> {
 interface StashDBOptions {
   fetch: HttpService["fetch"];
   apiKey: string;
+  /** Another stash-box than StashDB: its address, and its name for messages. */
   url?: string;
+  name?: string;
   /** Nothing is sent before `until`, which a refusal's `Retry-After` sets: shared by an instance's clients (`stashdbFor`). */
   pause?: { until: number };
 }
@@ -460,8 +463,8 @@ interface StashDBOptions {
 export const SCENES_ON_A_DATE = 25;
 
 export interface StashDB {
-  /** The Test button: does the key work, and with which roles. */
-  check(): Promise<{ version: string; roles: string[] }>;
+  /** The Test button: does the key work, whose is it, and with which roles. */
+  check(): Promise<{ version: string; roles: string[]; name?: string }>;
   /**
    * One page of non-deleted Scenes, most recently updated first, optionally only one Tag's,
    * Performer's or Studio's. Pages start at 1. StashDB may return fewer than `perPage` without
@@ -639,6 +642,7 @@ const FIND_BY_KIND = { performer: "findPerformer", studio: "findStudio", tag: "f
 
 export function createStashDB(options: StashDBOptions): StashDB {
   const url = options.url ?? STASHDB_URL;
+  const name = options.name ?? "StashDB";
 
   /** `findStudio(name:)` / `findTag(name:)` for each name, by aliases in one request: n0: findTag(name: $n0) { … } … */
   async function named<T>(find: "findStudio" | "findTag", fields: string, names: string[]): Promise<(T | null)[]> {
@@ -654,7 +658,7 @@ export function createStashDB(options: StashDBOptions): StashDB {
 
   async function call<T>(query: string, variables: Record<string, unknown>, timeoutMs?: number): Promise<T> {
     const toWait = pause.until - Date.now();
-    if (toWait > 0) throw new StashDBError("unreachable", "StashDB refused too many requests; waiting as long as it said", 429, toWait);
+    if (toWait > 0) throw new StashDBError("unreachable", `${name} refused too many requests; waiting as long as it said`, 429, toWait);
     let response;
     try {
       response = await options.fetch({
@@ -665,36 +669,38 @@ export function createStashDB(options: StashDBOptions): StashDB {
         ...(timeoutMs ? { timeoutMs } : {}),
       });
     } catch (caught) {
+      // Refused before it was sent, or a rest begun (`javstash/client.ts`).
+      if (caught instanceof StashDBError) throw caught;
       const message = caught instanceof Error ? caught.message : String(caught);
       // Ether refuses a body over 10 MiB: "plugins: response larger than 10485760 bytes".
       if (/response larger than/i.test(message)) {
-        throw new StashDBError("too_large", `StashDB page too large for Ether: ${message}`);
+        throw new StashDBError("too_large", `${name} page too large for Ether: ${message}`);
       }
-      throw new StashDBError("unreachable", `StashDB unreachable: ${message}`, undefined, 0, isTimeout(caught));
+      throw new StashDBError("unreachable", `${name} unreachable: ${message}`, undefined, 0, isTimeout(caught));
     }
     const { status } = response;
     if (status === 401 || status === 403) {
-      throw new StashDBError("key_rejected", "StashDB rejected the API key", status);
+      throw new StashDBError("key_rejected", `${name} rejected the API key`, status);
     }
     if (status === 429 || status >= 500) {
       const saysMs = status === 429 || status === 503 ? retryAfterMs(response.headers, Date.now()) : null;
       if (saysMs !== null) pause.until = Date.now() + saysMs;
-      throw new StashDBError("unreachable", `StashDB answered HTTP ${status}`, status, saysMs ?? 0);
+      throw new StashDBError("unreachable", `${name} answered HTTP ${status}`, status, saysMs ?? 0);
     }
     let parsed: { data?: T | null; errors?: { message?: string }[] };
     try {
       parsed = JSON.parse(response.body);
     } catch {
-      throw new StashDBError("bad_response", `StashDB answered HTTP ${status} with a body that is not JSON`, status);
+      throw new StashDBError("bad_response", `${name} answered HTTP ${status} with a body that is not JSON`, status);
     }
     const errors = parsed.errors ?? [];
     if (errors.length > 0) {
       const message = errors.map((e) => e.message ?? "unknown error").join("; ");
       const failure = /not authori[sz]ed|unauthori[sz]ed/i.test(message) ? "key_rejected" : "bad_response";
-      throw new StashDBError(failure, `StashDB: ${message}`, status);
+      throw new StashDBError(failure, `${name}: ${message}`, status);
     }
     if (status !== 200 || parsed.data == null) {
-      throw new StashDBError("bad_response", `StashDB answered HTTP ${status} without data`, status);
+      throw new StashDBError("bad_response", `${name} answered HTTP ${status} without data`, status);
     }
     return parsed.data;
   }
@@ -747,9 +753,9 @@ export function createStashDB(options: StashDBOptions): StashDB {
 
   return {
     async check() {
-      const data = await call<{ version: { version: string }; me: { roles: string[] } | null }>(ME, {});
-      if (!data.me) throw new StashDBError("key_rejected", "StashDB did not recognise the API key");
-      return { version: data.version.version, roles: data.me.roles };
+      const data = await call<{ version: { version: string }; me: { name: string; roles: string[] } | null }>(ME, {});
+      if (!data.me) throw new StashDBError("key_rejected", `${name} did not recognise the API key`);
+      return { version: data.version.version, roles: data.me.roles, name: data.me.name };
     },
     async scenesByUpdated(page, perPage, filter) {
       const data = await call<{ queryScenes: ScenePage }>(QUERY_SCENES, {
