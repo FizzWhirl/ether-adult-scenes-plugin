@@ -35,7 +35,7 @@ A few words used throughout:
   - **With both,** StashDB is the record, and ThePornDB adds only the Scenes StashDB lacks.
 - **Sources in Ether:** an indexer that covers adult releases, and a debrid service or a Usenet provider.
   Without them you can browse Scenes, but only your own files play.
-- **An app:** StashFlow, Kodi with its Stash add-on, or Vela.
+- **An app:** StashFlow, Kodi with its Stash add-on, or Vela. For VR Scenes, DeoVR Classic or HereSphere.
 - **Disk space:** up to 1 GB for the plugin's [Scene index](#the-scene-index), and some 30 MB in Ether's
   database for each 1,000 Scenes Ether holds. The last 30 days are a few thousand. SQLite or PostgreSQL will do.
 - **A language model in Ether** (optional; **Integrations › Language model**). It works out misspelt search
@@ -127,9 +127,16 @@ address, not `localhost`, or a phone cannot reach it. The token works at any of 
 
 **Vela** needs neither Stash nor a sign-in here: see [Watching in Vela](#watching-in-vela).
 
-The step finishes when StashFlow or Kodi first connects, or when a Scene plays in Vela.
+The step finishes when StashFlow or Kodi first connects. With only Vela or a VR player, press **Skip for now**.
 
-### 7. Play a Scene
+### 7. Connect a VR player (optional)
+
+Only for VR Scenes in **DeoVR Classic** or **HereSphere**. Press **Turn Adult VR on** in the step, switch it on, pick a Viewer
+under **Browse as**, and save. Then follow [Watching in a VR player](#watching-in-a-vr-player) on the PC or headset.
+
+Without a name and password, anyone on your home network can list and play these Scenes. You can set both here, or later.
+
+### 8. Play a Scene
 
 Open a Scene in your app and press **Play**. The first play of a Scene can take a little longer, while a good
 Release is found. In Vela, the step finishes once you pause the Scene or it ends.
@@ -283,7 +290,7 @@ installed. **It has not been tried with the real apps yet,** only with a stand-i
 [A name and password](#a-name-and-password) close that. To limit what is shown, make a Viewer for the headset and give it [Rules](#rules). If Ether can be reached from outside your home, read
 [Who can reach it](#who-can-reach-it) first.
 
-1. In Ether, open **Apps**, then **VR players**, and switch it on.
+1. In Ether, open **Apps**, then **Adult VR for DeoVR and HereSphere**, and switch it on. Set-up has a step for this too.
 2. Under **Browse as**, pick the Viewer, and save. The page also says to sign in with a viewer account: pass over that.
 3. On the PC or headset, install **DeoVR Classic**, from Steam for a PC. DeoVR's new app has no library of this kind.
 4. In DeoVR, open its browser and type Ether's home address, such as `http://192.168.1.20:32720`. Make sure that it starts with
@@ -377,7 +384,7 @@ name. Ether offers to trust a proxy it has seen under **Apps**, **Overview**, **
 **Then check it.** On a phone with Wi-Fi and any VPN off, open your public address with `/deovr` after it. It must say *unauthorized*, ask for a name and
 password, or not open at all. If you see text that starts with `{"authorized"`, it is open to the internet. With `"1"` after it, anyone can list and play these Scenes; with
 `"0"`, only the [name and password](#a-name-and-password) keep them out. Either way,
-switch VR players off in Apps until the path is closed, or your router no longer forwards Ether's port.
+switch Adult VR off in Apps until the path is closed, or your router no longer forwards Ether's port.
 
 ## Searching
 
@@ -719,7 +726,7 @@ How to open them is under [The plugin's pages](#the-plugins-pages).
 
 ### Status
 
-Until set-up is finished, it leads with a checklist of six steps (Add your own files is not one). Then it shows:
+Until set-up is finished, it leads with a checklist of six steps (the optional Add your own files and Connect a VR player are not in it). Then it shows:
 
 - **One line,** such as "Working: 4,321 of 12,345 Scenes Available, synced 12 minutes ago."
 - **Needs attention,** only when something needs you, with a link to where you put it right.

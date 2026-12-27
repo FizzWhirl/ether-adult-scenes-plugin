@@ -1434,10 +1434,10 @@
     } catch {
     }
   }
-  async function kodiAsked(host, id) {
+  async function playAsked(host, id) {
     await untilPlayed(host, (record) => record.kodiScene !== id ? { ...record, kodiScene: id } : null);
   }
-  async function kodiHanded(host, id, now = Date.now()) {
+  async function playHanded(host, id, now = Date.now()) {
     await untilPlayed(host, (record) => id !== void 0 && record.kodiScene === id ? withFinished({ ...record, scenePlayed: now }, now) : null);
   }
   async function untilPlayed(host, to) {
@@ -1527,7 +1527,7 @@
         "stashflow",
         "Connect an app",
         record[APP_SERVED] !== void 0,
-        "Turn Stash on in Ether's Apps, create a sign-in in Connect apps, and add it in StashFlow or Kodi. For Vela, turn it on in the Scenes library's Show in apps."
+        "Turn Stash on in Ether's Apps, create a sign-in in Connect apps, and add it in StashFlow or Kodi. For Vela, use the Scenes library's Show in apps. For a VR player, turn Adult VR on in Apps."
       ),
       step3(6, "play", "Play a Scene", record.scenePlayed !== void 0, "Open a Scene in your app and press Play. In Vela, this is done once you pause it or it ends.")
     ];
@@ -35216,7 +35216,7 @@ ${phrase}`);
           const item = await findScene(host, id) ?? (await holdAgain(host, id, options.answerBy, options.stashdb) ? await findScene(host, id) : null);
           if (!item) return { data: { findScene: null } };
           await noteLookedUp(host, [item.id]);
-          if (options.kodi) await kodiAsked(host, item.id);
+          if (options.kodi) await playAsked(host, item.id);
           const states7 = state ? await state.scenes([item.id]) : /* @__PURE__ */ new Map();
           const local2 = await localFileSources(host, item.id);
           if (local2.length > 0) await askForReleases(host, item);
@@ -35701,6 +35701,7 @@ ${phrase}`);
   init_away();
   init_vr_play();
   init_viewer_state();
+  init_setup();
   init_merged();
 
   // src/vr/address.ts
@@ -36064,6 +36065,7 @@ ${phrase}`);
     if (!["GET", "HEAD", "POST"].includes(method)) return text2(405, "Method not allowed");
     if (what === "library") {
       const shown = await library(host, headers, lock);
+      await noteSetup(host, APP_SERVED);
       const scenes3 = shown.scenes.reduce((sum, { list }) => sum + list.length, 0);
       say(scenes3 > 0 ? `${count(shown.scenes.length, "list")} with ${count(scenes3, "Scene")}` : `empty: ${shown.scenes[0]?.name}`);
       return json(200, shown);
@@ -36074,6 +36076,7 @@ ${phrase}`);
     if (what === "file") {
       const item2 = await openedScene(host, viewerOf(headers), id);
       if (!item2) return notFound("scene");
+      if (method === "GET") await playAsked(host, id);
       const source = version ?? await vrSource(host, id, headerOf(headers, "range"));
       return playReply(host, id, { origin: originHeader(headers), source, lookUp: async () => item2 });
     }
@@ -37414,7 +37417,7 @@ ${phrase}`);
   }
   async function connectedTest(host) {
     const record = await readSetup(host.kv);
-    return record[APP_SERVED] !== void 0 ? { ok: true, detail: "An app has connected." } : { ok: false, detail: "Waiting for StashFlow, Kodi or Vela. In StashFlow, add a server with the sign-in's Server address and Access token (Bearer Token). If the sign-in says app unavailable, Stash is still off in Apps. In Vela, play a Scene." };
+    return record[APP_SERVED] !== void 0 ? { ok: true, detail: "An app has connected." } : { ok: false, detail: "Waiting for StashFlow, Kodi, Vela or a VR player. In StashFlow, add a server with the sign-in's Server address and Access token (Bearer Token). If the sign-in says app unavailable, Stash is still off in Apps. In Vela, play a Scene." };
   }
   async function playTest(host) {
     const record = await readSetup(host.kv);
@@ -37621,7 +37624,7 @@ ${phrase}`);
     if (path === `/ether/v1/kinds/${KIND_KEY}/resolve` && method === "POST") {
       const request = bodyOf(body);
       const answer5 = await resolve(host(), request);
-      if (answer5?.sources?.length && !isPictureSourceId(request.source)) await kodiHanded(host(), request.item?.id);
+      if (answer5?.sources?.length && !isPictureSourceId(request.source)) await playHanded(host(), request.item?.id);
       return json(200, answer5);
     }
     if (path === `/ether/v1/kinds/${KIND_KEY}/search` && method === "POST") return liveSearch(host(), bodyOf(body));

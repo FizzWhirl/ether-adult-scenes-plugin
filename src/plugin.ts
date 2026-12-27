@@ -38,7 +38,7 @@ import { startImportTest, playTest, START_IMPORT_ACTION, START_IMPORT_TEST, SETU
 import { foldersChangedEvent } from "./local/roots.ts";
 import { plainCaught, viewerWords } from "./plain-failure.ts";
 import { isPictureSourceId } from "./local/pictures.ts";
-import { kodiHanded } from "./status/setup.ts";
+import { playHanded } from "./status/setup.ts";
 import { playEventsDelivered } from "./rolling-window/ether-touches.ts";
 import { noteNamesLeftOut } from "./rolling-window/removal.ts";
 import { LOCAL_SCAN_ACTION } from "./local/scan.ts";
@@ -189,8 +189,8 @@ async function route(
   if (path === `/ether/v1/kinds/${KIND_KEY}/resolve` && method === "POST") {
     const request = bodyOf(body) as ResolveRequest;
     const answer = await resolve(host(), request);
-    // Handed sources for the Scene Kodi asked to play: its Play, which it never reports (`status/setup.ts`).
-    if ((answer as { sources?: unknown[] } | null)?.sources?.length && !isPictureSourceId(request.source)) await kodiHanded(host(), request.item?.id);
+    // Handed sources for the Scene Kodi or a VR player asked to play: its Play, which neither reports (`status/setup.ts`).
+    if ((answer as { sources?: unknown[] } | null)?.sources?.length && !isPictureSourceId(request.source)) await playHanded(host(), request.item?.id);
     return json(200, answer);
   }
   // Ether's own apps (Vela): more Scenes for a search, and for a Studio's or Performer's page (`src/vela/`).

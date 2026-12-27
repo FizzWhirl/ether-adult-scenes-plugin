@@ -1,6 +1,6 @@
 // Ether's setup wizard (Plugin setup, Ether v0.4, ether#1358): the steps the manifest declares in
 // `contributes.setup.steps`, and the routes they call. The wizard walks the same six steps as the
-// Status page's checklist (`setup.ts`), plus the optional folder grant, and reads the same record.
+// Status page's checklist (`setup.ts`), plus the optional folder grant and VR player, and reads the same record.
 // Two pass sooner than the checklist calls them done, because the wizard is open only while the
 // Owner works through it: the import once it is running (the checklist waits for it to finish), and
 // sources once Ether lists an indexer (the checklist waits for one to answer a search).
@@ -12,8 +12,9 @@
 // | start | **Start importing** (`START_IMPORT_ACTION`), then checks every 4 s | the import is running or done; ThePornDB alone: the button was pressed, or a new Scene kept |
 // | sources | a link to Ether's Sources, then checks every 4 s | Ether lists an enabled indexer |
 // | folders | Ether's folder picker; optional | the Owner continues |
-// | stashflow | a link to Ether's Apps, where the Owner turns the adapter on, and an app sign-in for a Viewer; then checks every 4 s | an app's request (StashFlow or Kodi) was served |
-// | play | checks every 4 s | a Viewer's app reported a play |
+// | stashflow | a link to Ether's Apps, where the Owner turns the adapter on, and an app sign-in for a Viewer; then checks every 4 s | an app's request (StashFlow, Kodi or a VR player) was served |
+// | vr | a link to Ether's Apps, how to reach the library, and the optional name and password; optional | the Owner continues |
+// | play | checks every 4 s | a Scene has played, as the checklist has it |
 //
 // A test has 20 s and answers `{ok, detail}` (`TestSetupStep`, `internal/plugins/setup.go`); a step
 // that `waitFor`s is checked every 4 s while the drawer is open, so each test reads two small
@@ -200,8 +201,9 @@ async function debridOn(host: Host): Promise<boolean> {
 }
 
 /**
- * The connect step passes once StashFlow or Kodi has reached the plugin, or a Scene has played in
- * Vela. The first is also the only proof the Stash app is on in Ether's Apps: Ether starts a plugin's adapter turned off and
+ * The connect step passes once StashFlow, Kodi or a VR player has reached the plugin, or a Scene has played in
+ * Vela. Ether checks it only once a Stash sign-in is made in the step (`SetupWizard.tsx`, v0.4.2), so an Owner with Vela or a
+ * VR player alone skips it. StashFlow's or Kodi's request is also the only proof the Stash app is on in Ether's Apps: Ether starts a plugin's adapter turned off and
  * tells the plugin nothing of the switch, and while it is off the step's sign-in fails with "app
  * unavailable" (ether#1358, reported there on v0.4.0).
  */
@@ -209,7 +211,7 @@ export async function connectedTest(host: Host): Promise<SetupReply> {
   const record = await readSetup(host.kv);
   return record[APP_SERVED] !== undefined
     ? { ok: true, detail: "An app has connected." }
-    : { ok: false, detail: "Waiting for StashFlow, Kodi or Vela. In StashFlow, add a server with the sign-in's Server address and Access token (Bearer Token). If the sign-in says app unavailable, Stash is still off in Apps. In Vela, play a Scene." };
+    : { ok: false, detail: "Waiting for StashFlow, Kodi, Vela or a VR player. In StashFlow, add a server with the sign-in's Server address and Access token (Bearer Token). If the sign-in says app unavailable, Stash is still off in Apps. In Vela, play a Scene." };
 }
 
 /** The last step passes once a Scene has played. */

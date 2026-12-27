@@ -12,7 +12,7 @@ Stash, and worked for the Owner; it cannot sit on this plugin, as it asks for Sc
 
 ## What a Viewer and an Owner get
 
-1. With VR players switched on in Ether's Apps and a Viewer picked, DeoVR Classic on a PC in the home shows the VR Scenes as lists
+1. With Adult VR switched on in Ether's Apps and a Viewer picked, DeoVR Classic on a PC in the home shows the VR Scenes as lists
    after `http://<Ether's address>:<port>` is typed once. Until then `/deovr` answers nobody.
 2. The library answers within 5 s (the 95th percentile, live's kind of Mac), with at most 250 Scenes in at most 25 lists.
 3. A Scene that is Available plays from one press, and can be sought through hours later. Its address never goes stale; with a name and password set, not for a day.
@@ -32,9 +32,10 @@ Stash, and worked for the Owner; it cannot sit on this plugin, as it asks for Sc
 
 ### The address (`src/vr/routes.ts`, `address.ts`; DeoVR's own shapes alone in `deovr.ts`)
 
-A second frontend adapter: key `vr`, called **VR players** in Apps, path `/deovr`, `auth: "none_lan"`. Ether answers it only from the home network, as the
+A second frontend adapter: key `vr`, called **Adult VR for DeoVR and HereSphere** in Apps, path `/deovr`, `auth: "none_lan"`. Ether answers it only from the home network, as the
 one Viewer the Owner picks, and has it off until then. DeoVR looks for exactly `/deovr`, so no other path would do; HereSphere reads the same at
-that path. As built (#262): what a person sees names VR players, not DeoVR alone, as the Owner asked.
+that path. As built (#262): what a person sees names VR players, not DeoVR alone, as the Owner asked. As built (#291): the name in
+Apps says that it is for adult Scenes, and for which players, as Ether shows nothing else of an entry there (v0.4.2).
 
 | Request | Answer |
 |---|---|
@@ -277,7 +278,9 @@ Three more came up in reading: whether DeoVR posts its sign-in as the two server
 
 ## Settings, set-up, Status
 
-No setting of the plugin's but the name and password ("The lock"). Ether's Apps has the switch and the Viewer; its card also says to sign in with a viewer account, which is wrong here and Ether's own text. The setup wizard does not mention it. The user guide has a page's worth:
+No setting of the plugin's but the name and password ("The lock"). Ether's Apps has the switch and the Viewer; its card also says to sign in with a viewer account, which is wrong here and Ether's own text. The setup wizard has an optional step for it (#291):
+the way to the switch, what to type, and the name and password. A library a player is let in to does the step Connect an app, and a file
+it asks for does Play a Scene once Ether is handed sources for it, as for Kodi. The user guide has a page's worth:
 switching it on, who can reach it, what to type, Microsoft's HEVC extension with "Direct Show" off for 8K, and the titles' marks.
 
 ## Out of scope

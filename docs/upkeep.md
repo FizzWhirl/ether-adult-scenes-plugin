@@ -397,7 +397,7 @@ the last removal pass, and says when that was. Scenes Available is counted as ea
   - "Handed to Ether" is no proof that a file played, as Ether sends it after that.
   - **A request that ended early** can only be guessed, as Ether does not say when a player hangs up: the same file was asked
     for again within 18 seconds, the longest Ether may take to answer.
-  - **No such section** after a try with a player means that Ether let no request through: VR players are off or have no
+  - **No such section** after a try with a player means that Ether let no request through: Adult VR is off or has no
     Viewer in Ether's Apps, the player is not on the home network, or it was given another address.
 - **Catalogue:** each source's last sync error in full, and how far StashDB is synced. **ThePornDB and StashDB failures** names what either always fails on. Until that is
   settled, Scenes with that title or day are not Merged, for 30 days at most. **ThePornDB changes passed over** says when

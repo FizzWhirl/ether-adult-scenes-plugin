@@ -2238,3 +2238,12 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **Status** says "within the hour", of the index and of the sync (`lastError.waitsLonger`), while StashDB asks for more than 15 minutes (`Retry-After`, an hour at most).
 - **The import step's time, measured** on a new install with both keys: 6 of ThePornDB's 30 days in 6.5 hours, beside both walks.
 - No kind item field, manifest permission or KV key added.
+
+## #291 VR players in set-up, and a name in Apps that says what they are (2026-12-27)
+
+- **Ether draws only an adapter's `label` on its Apps page** (`ConnectionHub.tsx`, `frontend_adapter.go`, v0.4.2): `clients` is read nowhere. So the label names the subject and both players,
+  without "Classic": Ether refuses a label with more than two words in three capitalised (`LintCopy`).
+- **Set-up's step `vr`** is optional and has no test: it links to the entry in Apps, and takes the name and password.
+- **A VR player counts for the last two steps**, as Kodi does: a library it was let in to is an app connected, a file it asks for with `GET` is a Play once Ether is handed sources for it.
+  The wizard itself checks Connect an app only after a Stash sign-in is made, so an Owner without a Stash app skips it; the checklist needs no skip.
+- No kind item field, manifest permission or KV key added.
