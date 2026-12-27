@@ -91,7 +91,7 @@ _Avoid_: format, screen type, stereo mode (but for a player's own fields)
 
 **VR player**:
 An app that plays VR Scenes in a headset and asks this plugin for a library in a form of its own, such as DeoVR or HereSphere.
-It is not a Stash app. "VR players" is also what the one switch for them in Ether's Apps is called.
+It is not a Stash app. The one switch for them in Ether's Apps is called "Adult VR for DeoVR and HereSphere".
 _Avoid_: headset (that is the device), VR client, DeoVR (for any but that player)
 
 **Guessed**:

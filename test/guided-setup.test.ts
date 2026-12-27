@@ -40,16 +40,16 @@ const withRecord = (record: Record<string, unknown>, options: ConstructorParamet
 };
 
 describe("the steps the manifest declares", () => {
-  it("walks the checklist's six steps in order, with the folder grant before StashFlow", () => {
+  it("walks the checklist's six steps in order, with the folder grant before StashFlow and VR players after it", () => {
     assert.deepEqual(
       steps.map((s) => s.key),
-      ["stashdb", "import", "start", "sources", "folders", "stashflow", "play"],
+      ["stashdb", "import", "start", "sources", "folders", "stashflow", "vr", "play"],
     );
   });
 
   it("requires only the key: Ether hides the library until a required step passes or is skipped", () => {
     assert.deepEqual(steps.filter((s) => s.required && !s.optional).map((s) => s.key), ["stashdb"]);
-    assert.deepEqual(steps.filter((s) => s.optional).map((s) => s.key), ["import", "folders"]);
+    assert.deepEqual(steps.filter((s) => s.optional).map((s) => s.key), ["import", "folders", "vr"]);
   });
 
   it("collects only settings the schema has, and the StashDB, ThePornDB and What to import tabs entire, in order", () => {
@@ -92,6 +92,16 @@ describe("the steps the manifest declares", () => {
       for (const help of Object.values(s.fieldHelp ?? {})) assert.ok(help.length <= 120, s.key);
       if (s.waitFor || s.link) assert.ok(s.test, `${s.key}: a waiting or linked step needs a test`);
     }
+  });
+
+  it("sends the Owner to VR players' own entry in Apps, whose name says what it shows and in which players (#291)", () => {
+    const { key, label } = manifest.ether.contributes.frontendAdapters.find((a: { auth: string }) => a.auth === "none_lan");
+    for (const word of ["Adult", "DeoVR", "HereSphere"]) assert.ok(label.includes(word), word);
+    // Ether refuses the package over a label that breaks its copy rules, as "Adult VR (DeoVR Classic, HereSphere)" did.
+    for (const a of manifest.ether.contributes.frontendAdapters) assert.equal(lintCopy(a.label, 40), "", a.label);
+    const vr = steps.find((s) => s.key === "vr")!;
+    assert.ok(vr.body.includes(`(/ether/apps/plugin:${manifest.id}:${key})`), vr.body);
+    assert.deepEqual(vr.fields, (schema.groups as Array<{ id: string; fields: Array<{ key: string }> }>).find((g) => g.id === "vr")!.fields.map((f) => f.key));
   });
 
   // Issue #95: Ether v0.4.1-beta.2 shows these above the steps and after the last one, under

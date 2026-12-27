@@ -17,8 +17,8 @@
 // | 2 Choose what to import | the import has started; ThePornDB alone: Start importing is pressed, or a new Scene or a Studio imported | the button, the catalogue job; `wantHistory` |
 // | 3 Import the newest Scenes | an import has finished; ThePornDB alone: the Recent days kept their first, or a Studio imported | the catalogue job; the window's walk, `wantHistory` |
 // | 4 Set up sources in Ether | Ether lists an enabled indexer; where it did not answer, a search once had an answer from one (a search that had none is noted too) | asked while the step is open (`indexersListed`), as the wizard asks; every `indexer_search` |
-// | 5 Connect an app | an app's request was served, or a Scene played in Vela | the Stash adapter's GraphQL route; Ether's watch events |
-// | 6 Play a Scene | StashFlow reported a play; Ether reported one in its own apps, Vela's; or Ether was handed what Kodi asked to play | the play and activity mutations; Ether's watch events (`rolling-window/ether-touches.ts`); `kodiAsked`, then `kodiHanded` from `resolve` |
+// | 5 Connect an app | an app's request was served, or a Scene played in Vela | the Stash adapter's GraphQL route; the VR players' library (`vr/routes.ts`); Ether's watch events |
+// | 6 Play a Scene | StashFlow reported a play; Ether reported one in its own apps, Vela's; or Ether was handed what Kodi or a VR player asked to play | the play and activity mutations; Ether's watch events (`rolling-window/ether-touches.ts`); `playAsked`, then `playHanded` from `resolve` |
 //
 // Each is written once and never cleared, except the keys', each following the last answer its
 // source gave.
@@ -47,7 +47,7 @@ import { kvRecords } from "../kv-records.ts";
 export const SETUP_KEY = "setup/progress";
 
 /**
- * The event of any app (StashFlow, Kodi or another Stash client) first served. Stored records name
+ * The event of any app (StashFlow, Kodi or another Stash client, or a VR player) first served. Stored records name
  * it `stashflowServed`, from when StashFlow was the only app, and keep that name.
  */
 export const APP_SERVED = "stashflowServed";
@@ -77,7 +77,7 @@ export interface SetupRecord {
   /** `APP_SERVED`: any app, StashFlow or not. */
   stashflowServed?: number;
   scenePlayed?: number;
-  /** The Scene Kodi last asked to play, until a Play is recorded (`kodiAsked`). */
+  /** The Scene Kodi or a VR player last asked to play, until a Play is recorded (`playAsked`). */
   kodiScene?: string;
   /** When all six steps were first done together. */
   finished?: number;
@@ -151,14 +151,15 @@ export async function noteSetup(host: Host, event: SetupEvent, now = Date.now())
  * Kodi's add-on reports no play, and plays a link of Ether's own, which the plugin never sees
  * opened. It asks for a single Scene only to play it (`play()`, plugin.video.stash `plugin.py`; its
  * other use lists a Scene's markers, of which there are none here), and Ether then asks `resolve` for
- * that Scene's sources: the two together are its Play. The first half: the Scene it asked for.
+ * that Scene's sources: the two together are its Play. A VR player reports none either, and what it asks
+ * for is the file itself (`vr/routes.ts`). The first half: the Scene asked for.
  */
-export async function kodiAsked(host: Host, id: string): Promise<void> {
+export async function playAsked(host: Host, id: string): Promise<void> {
   await untilPlayed(host, (record) => (record.kodiScene !== id ? { ...record, kodiScene: id } : null));
 }
 
 /** The second half: Ether was handed sources for this Scene. */
-export async function kodiHanded(host: Host, id: string | undefined, now = Date.now()): Promise<void> {
+export async function playHanded(host: Host, id: string | undefined, now = Date.now()): Promise<void> {
   await untilPlayed(host, (record) => (id !== undefined && record.kodiScene === id ? withFinished({ ...record, scenePlayed: now }, now) : null));
 }
 
@@ -352,7 +353,7 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
       "stashflow",
       "Connect an app",
       record[APP_SERVED] !== undefined,
-      "Turn Stash on in Ether's Apps, create a sign-in in Connect apps, and add it in StashFlow or Kodi. For Vela, turn it on in the Scenes library's Show in apps.",
+      "Turn Stash on in Ether's Apps, create a sign-in in Connect apps, and add it in StashFlow or Kodi. For Vela, use the Scenes library's Show in apps. For a VR player, turn Adult VR on in Apps.",
     ),
     step(6, "play", "Play a Scene", record.scenePlayed !== undefined, "Open a Scene in your app and press Play. In Vela, this is done once you pause it or it ends."),
   ];

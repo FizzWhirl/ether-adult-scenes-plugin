@@ -207,6 +207,29 @@ describe("VR players with a name and password set", () => {
   });
 });
 
+describe("set-up's last two steps with a VR player (#291)", () => {
+  const step = async (host: MemoryHost, name: "connected" | "play") => ((await handle({ method: "POST", path: `/ether/v1/setup/${name}`, body: "{}" }, host)).body as { ok?: boolean }).ok;
+
+  it("are done by the library it is let in to, and by a file once Ether is handed sources for it", async () => {
+    const { host } = await ether();
+    await ask(host);
+    assert.equal(await step(host, "connected"), false, "asked to sign in, not let in");
+    const { files } = await links(host);
+    assert.equal(await step(host, "connected"), true);
+    await ask(host, files[0], { method: "HEAD" });
+    assert.equal(await step(host, "play"), false, "a look at the file is not a Play");
+    /** Whether Ether, asking for the Scene's sources, is handed any. */
+    const handed = async () => {
+      const item = { id: uuid(1), level: "scene", title: "Vale House 1", fields: { stashId: uuid(1), duration: 1800 } };
+      return !!((await handle({ method: "POST", path: "/ether/v1/kinds/scene/resolve", body: { item } }, host)).body as { sources?: unknown[] }).sources?.length;
+    };
+    assert.equal(await isFile(host, files[0]!), true);
+    assert.equal(await step(host, "play"), false, "asked for, and nothing handed over yet");
+    assert.equal(await handed(), true);
+    assert.equal(await step(host, "play"), true);
+  });
+});
+
 describe("guessing the password of VR players", () => {
   const guess = (host: MemoryHost, n: number) => signedIn(host, undefined, form(NAME, `guess ${n}`));
 

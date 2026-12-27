@@ -129,7 +129,7 @@ describe("the steps' words", () => {
   it("name every app, and tell nobody to skip the Play", async () => {
     assert.match(body("stashflow"), /StashFlow: add it as a server\. Kodi: \[see guide\]\([^)]*#connecting-kodi\)\. Vela/);
     assert.doesNotMatch(body("play"), /StashFlow|skip/);
-    assert.match((await post(await install(), "/ether/v1/setup/connected", {})).detail, /StashFlow, Kodi or Vela/);
+    assert.match((await post(await install(), "/ether/v1/setup/connected", {})).detail, /StashFlow, Kodi, Vela or a VR player/);
   });
 
   it("stay within the 200 characters a set-up text may have", () => {

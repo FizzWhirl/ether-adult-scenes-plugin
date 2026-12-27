@@ -15,7 +15,7 @@
 
 import type { NameKind } from "../catalogue/kind.ts";
 import { viewerWords } from "../plain-failure.ts";
-import { kodiAsked, noteSetup } from "../status/setup.ts";
+import { playAsked, noteSetup } from "../status/setup.ts";
 import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import { isLocalSceneId, isSceneId, isSourceId, sourceOfId, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
@@ -553,7 +553,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         // Opened: its lookup record restarts its Rolling window (`rolling-window/seen.ts`).
         await noteLookedUp(host, [item.id]);
         // Kodi asks for one Scene only to play it, and reports no play (`status/setup.ts`).
-        if (options.kodi) await kodiAsked(host, item.id);
+        if (options.kodi) await playAsked(host, item.id);
         const states = state ? await state.scenes([item.id]) : new Map();
         // The Scene's Local files, best first; the Viewer's remembered version plays as Direct
         // (`versions.ts`). Opening a Scene with a Local file has its Releases searched in the

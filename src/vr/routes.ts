@@ -17,6 +17,7 @@ import { playReply } from "../playback/play-reply.ts";
 import { isVersionId, vrSource } from "../playback/vr-play.ts";
 import type { Item } from "../stash/scene-browse.ts";
 import { viewerOf } from "../stash/viewer-state.ts";
+import { APP_SERVED, noteSetup, playAsked } from "../status/setup.ts";
 import { redirected } from "../theporndb/merged.ts";
 import { linksFor, madeToPublicIp } from "./address.ts";
 import { noteAsked, type AskedRow } from "./asked.ts";
@@ -91,6 +92,8 @@ async function answer(host: Host, request: VrRequest, { what, sceneId, version }
   if (!["GET", "HEAD", "POST"].includes(method)) return text(405, "Method not allowed");
   if (what === "library") {
     const shown = await library(host, headers, lock);
+    // Set-up step 5: a VR player reached this plugin and was let in.
+    await noteSetup(host, APP_SERVED);
     const scenes = shown.scenes.reduce((sum, { list }) => sum + list.length, 0);
     say(scenes > 0 ? `${count(shown.scenes.length, "list")} with ${count(scenes, "Scene")}` : `empty: ${shown.scenes[0]?.name}`);
     return json(200, shown);
@@ -102,6 +105,8 @@ async function answer(host: Host, request: VrRequest, { what, sceneId, version }
   if (what === "file") {
     const item = await openedScene(host, viewerOf(headers), id);
     if (!item) return notFound("scene");
+    // Set-up step 6, as for Kodi: the Play counts once Ether is handed sources for it. Free once one did.
+    if (method === "GET") await playAsked(host, id);
     const source = version ?? (await vrSource(host, id, headerOf(headers, "range")));
     // Ether answers a POST for the file 405 itself (`writeHostMedia`, plugins/frontendadapter/hostmedia.go, v0.4.2-beta.10).
     return playReply(host, id, { origin: originHeader(headers), source, lookUp: async () => item });
