@@ -2247,3 +2247,9 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **A VR player counts for the last two steps**, as Kodi does: a library it was let in to is an app connected, a file it asks for with `GET` is a Play once Ether is handed sources for it.
   The wizard itself checks Connect an app only after a Stash sign-in is made, so an Owner without a Stash app skips it; the checklist needs no skip.
 - No kind item field, manifest permission or KV key added.
+
+## #295 Where a StashDB invite key is found (2026-12-28)
+
+- **The link goes to StashDB's own guide, and no key is copied:** StashDB replaces them. It is in set-up's first step, the README and the user guide.
+- **A field's help is plain text in Ether** (`SchemaForm.tsx`, v0.4.2), so the key's help in Settings names the site without a link.
+- No kind item field, manifest permission or KV key added.

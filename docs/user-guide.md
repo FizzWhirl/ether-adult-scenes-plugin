@@ -30,7 +30,8 @@ A few words used throughout:
 
 - **Ether v0.4.2 or later.** Ether refuses the plugin on an older version.
 - **A Catalogue source:** a StashDB API key, a ThePornDB API token, or both.
-  - **StashDB** is invite-only. The READ role is enough.
+  - **StashDB** is invite-only. [Its guide](https://guidelines.stashdb.org/docs/faq_getting-started/stashdb/accessing-stashdb/) shows where to get an
+    invite key, how to join, and where your API key is. The READ role is enough.
   - **ThePornDB** is open to anyone with a free account.
   - **With both,** StashDB is the record, and ThePornDB adds only the Scenes StashDB lacks.
 - **Sources in Ether:** an indexer that covers adult releases, and a debrid service or a Usenet provider.
@@ -75,6 +76,8 @@ press **Open** beside it. Each step is saved as you go, and you can open the ste
 
 Paste your StashDB **API key** (from your StashDB account page), your ThePornDB **API token** (from the API
 page of your ThePornDB account), or both. Press **Check the keys**. The step says what each source answered.
+No StashDB account yet? [StashDB's guide](https://guidelines.stashdb.org/docs/faq_getting-started/stashdb/accessing-stashdb/) shows
+where to get an invite key. The invite key only makes the account: the plugin needs the API key you get after.
 
 This step is required: Ether hides the plugin's Scenes until it is done. You can change either key later on
 its card on Ether's **Integrations** page. Once a key is saved, the [Scene index](#the-scene-index) begins to fill.

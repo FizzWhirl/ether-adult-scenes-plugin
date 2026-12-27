@@ -623,13 +623,13 @@
           {
             "key": "stashdb",
             "title": "Connect a Catalogue source",
-            "body": "Connect one or both. StashDB is invite-only: its key is on your [stashdb.org](https://stashdb.org) account page. ThePornDB's token comes with a free [theporndb.net](https://theporndb.net) account.",
+            "body": "Connect one or both. StashDB is invite-only: [its guide](https://guidelines.stashdb.org/docs/faq_getting-started/stashdb/accessing-stashdb/) shows where to get an invite key and your API key. ThePornDB's token comes with a free [theporndb.net](https://theporndb.net) account.",
             "fields": [
               "stashdbApiKey",
               "theporndbApiKey"
             ],
             "fieldHelp": {
-              "stashdbApiKey": "From your StashDB account page. Leave it empty without an invite.",
+              "stashdbApiKey": "From your StashDB account page, not the invite key you joined with.",
               "theporndbApiKey": "From the API page of your ThePornDB account."
             },
             "test": "/ether/v1/setup/catalogue",
