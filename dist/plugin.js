@@ -749,7 +749,7 @@
       async scenesById(ids) {
         const list = ids.slice(0, SCENES_BY_ID);
         if (list.length === 0) return [];
-        const q = `query ScenesById(${list.map((_, i) => `$i${i}: ID!`).join(", ")}) { ${list.map((_, i) => `s${i}: findScene(id: $i${i}) { ...FoundScene }`).join(" ")} } fragment FoundScene on Scene { ${SCENE_FIELDS} }`;
+        const q = `query ScenesById(${list.map((_, i) => `$i${i}: ID!`).join(", ")}) { ${list.map((_, i) => `s${i}: findScene(id: $i${i}) { ...FoundScene }`).join(" ")} } fragment FoundScene on Scene { ${SCENE_FIELDS} studio { images { url width } } }`;
         const data = await call2(q, Object.fromEntries(list.map((id, i) => [`i${i}`, id])));
         return withSisters(list.map((_, i) => data[`s${i}`] ?? null));
       },
@@ -4410,7 +4410,8 @@
 
   // src/index/shuffle.ts
   function mixed(half, seed, round) {
-    let h = Math.imul(half + 2654435769 + round, 2246822507) ^ seed;
+    let h = Math.imul(half + 2654435769 * (round + 1), 2246822507) ^ seed;
+    h = Math.imul(h ^ h >>> 16, 2246822507);
     h = Math.imul(h ^ h >>> 13, 3266489909);
     return (h ^ h >>> 16) >>> 0;
   }
@@ -23090,10 +23091,169 @@ Answer with the JSON object only.` }
     }
   });
 
+  // src/stash/directory-rows.ts
+  function rasterImage(images2) {
+    return stashImageId(images2?.find((i) => i.width !== -1)?.url);
+  }
+  async function chooseLogos(host, studios) {
+    const linked2 = /* @__PURE__ */ new Set();
+    let fresh2 = 0;
+    for (const s of studios) {
+      const svg = svgOnly(s);
+      if (!svg || linked2.has(svg)) continue;
+      const state = await logoState(host, svg);
+      if (state === "ready" || state === "unknown" && fresh2++ < NEW_LOGOS_PER_ANSWER) linked2.add(svg);
+    }
+    return (s) => linked2.has(svgOnly(s) ?? "");
+  }
+  function measurements(p) {
+    const bust = p.band_size || p.cup_size ? `${p.band_size ?? ""}${p.cup_size ?? ""}` : "";
+    const parts = [bust, p.waist_size ?? "", p.hip_size ?? ""].map(String);
+    return parts.some((x) => x !== "") ? parts.join("-") : null;
+  }
+  function studiosText(studios) {
+    if (!studios || studios.length === 0) return null;
+    const list = [...studios].sort((a, b) => b.scene_count - a.scene_count || a.studio.name.localeCompare(b.studio.name));
+    return `Studios: ${list.map((s) => `${s.studio.name} (${s.scene_count})`).join(", ")}`;
+  }
+  function toStashPerformer(p, sceneCount2, favorite = false, rating = null) {
+    return {
+      __typename: "Performer",
+      id: p.id,
+      name: p.name,
+      // StashDB's own times: Stash has these as `Time!`, and StashFlow fails on a null one.
+      created_at: p.created ?? p.updated ?? null,
+      updated_at: p.updated ?? p.created ?? null,
+      disambiguation: p.disambiguation,
+      alias_list: p.aliases,
+      gender: p.gender,
+      birthdate: p.birth_date,
+      death_date: p.death_date,
+      country: p.country,
+      ethnicity: words4(p.ethnicity),
+      eye_color: words4(p.eye_color),
+      hair_color: words4(p.hair_color),
+      height_cm: p.height,
+      weight: null,
+      measurements: measurements(p),
+      fake_tits: p.breast_type ? BREASTS[p.breast_type] ?? null : null,
+      penis_length: null,
+      circumcised: null,
+      // Stash keeps a date here; StashDB knows only the year.
+      career_start: p.career_start_year ? String(p.career_start_year) : null,
+      career_end: p.career_end_year ? String(p.career_end_year) : null,
+      tattoos: mods(p.tattoos),
+      piercings: mods(p.piercings),
+      // StashDB has no biography; a Performer's page shows the Studios they worked for here.
+      details: studiosText(p.studios),
+      url: p.urls[0]?.url ?? null,
+      urls: p.urls.map((u) => u.url),
+      image_path: imageLink("performer", p.id, rasterImage(p.images)),
+      favorite,
+      rating100: rating,
+      tags: [],
+      scene_count: sceneCount2,
+      image_count: 0,
+      gallery_count: 0,
+      group_count: 0
+    };
+  }
+  function studioImage(s, logos) {
+    const raster = rasterImage(s.images);
+    if (raster) return imageLink("studio", s.id, raster);
+    const svg = svgOnly(s);
+    return svg && logos(s) ? logoLink(s.id, svg) : null;
+  }
+  async function studioLogos(host, db, ids, now = Date.now()) {
+    const out = /* @__PURE__ */ new Map();
+    const sceneLogos = sceneLogosOf(host);
+    const ask2 = [...new Set(ids)].filter((id) => {
+      const kept8 = sceneLogos.get(id);
+      if (kept8 && now - kept8.at < SCENE_LOGO_TTL_MS) {
+        out.set(id, kept8.path);
+        return false;
+      }
+      return true;
+    });
+    if (ask2.length === 0) return out;
+    const read6 = await db.studioImages(ask2).catch(() => ask2.map(() => void 0));
+    for (const [id, path] of await noteStudioLogos(host, new Map(ask2.map((id2, i) => [id2, read6[i]])), now)) out.set(id, path);
+    return out;
+  }
+  async function noteStudioLogos(host, studios, now = Date.now()) {
+    const sceneLogos = sceneLogosOf(host);
+    const logos = await chooseLogos(host, [...studios.values()].filter((s) => !!s)).catch(() => (() => false));
+    const out = /* @__PURE__ */ new Map();
+    for (const [id, s] of studios) if (s !== void 0) out.set(id, s ? studioImage(s, logos) : null);
+    if (sceneLogos.size > 5e3) sceneLogos.clear();
+    for (const [id, path] of out) sceneLogos.set(id, { at: now, path });
+    return out;
+  }
+  function toStashStudio(s, sceneCount2, favorite = false, rating = null, logos = () => true) {
+    return {
+      ...studioRef2(s, logos),
+      created_at: s.created ?? s.updated ?? null,
+      updated_at: s.updated ?? s.created ?? null,
+      details: null,
+      url: s.urls[0]?.url ?? null,
+      urls: s.urls.map((u) => u.url),
+      aliases: s.aliases ?? [],
+      favorite,
+      rating100: rating,
+      scene_count: sceneCount2,
+      performer_count: s.performers.count,
+      image_count: 0,
+      gallery_count: 0,
+      parent_studio: s.parent ? studioRef2(s.parent, logos) : null,
+      child_studios: (s.sub_studios?.studios ?? []).map((c) => studioRef2(c, logos))
+    };
+  }
+  function toStashTag(t, sceneCount2, favorite = false) {
+    return {
+      __typename: "Tag",
+      id: t.id,
+      name: t.name,
+      aliases: t.aliases ?? [],
+      description: t.description,
+      created_at: t.created ?? t.updated ?? null,
+      updated_at: t.updated ?? t.created ?? null,
+      image_path: null,
+      favorite,
+      scene_count: sceneCount2,
+      performer_count: 0,
+      image_count: 0,
+      gallery_count: 0
+    };
+  }
+  var svgOnly, NEW_LOGOS_PER_ANSWER, withRelatives, words4, BREASTS, mods, sceneLogosOf, SCENE_LOGO_TTL_MS, studioRef2;
+  var init_directory_rows = __esm({
+    "src/stash/directory-rows.ts"() {
+      "use strict";
+      init_item();
+      init_images();
+      init_stash_scene();
+      init_instance_memory();
+      svgOnly = (s) => rasterImage(s.images) ? void 0 : stashImageId(s.images?.find((i) => i.width === -1)?.url);
+      NEW_LOGOS_PER_ANSWER = 6;
+      withRelatives = (list) => list.flatMap((s) => [s, ...s.parent ? [s.parent] : [], ...s.sub_studios?.studios ?? []]);
+      words4 = (v) => v ? v.charAt(0) + v.slice(1).toLowerCase().replace(/_/g, " ") : null;
+      BREASTS = { NATURAL: "Natural", FAKE: "Augmented" };
+      mods = (list) => list && list.length > 0 ? list.map((m) => m.description ? `${m.location}: ${m.description}` : m.location).join("; ") : null;
+      sceneLogosOf = instanceMemory(() => /* @__PURE__ */ new Map());
+      SCENE_LOGO_TTL_MS = 24 * 60 * 60 * 1e3;
+      studioRef2 = (s, logos) => ({
+        __typename: "Studio",
+        id: s.id,
+        name: s.name,
+        image_path: studioImage(s, logos)
+      });
+    }
+  });
+
   // src/stash/title-search.ts
   function isTitleOf(q, title) {
-    const qw = words4(q);
-    const tw = words4(title);
+    const qw = words5(q);
+    const tw = words5(title);
     if (qw.length < TITLE_WORDS || tw.length === 0) return false;
     for (let i = 0; i + qw.length <= tw.length; i++) if (qw.every((w, k) => tw[i + k] === w)) return true;
     let at = 0;
@@ -23110,20 +23270,21 @@ Answer with the JSON object only.` }
     if (all.some((w) => isQuietWord(fold(w)))) return true;
     return leftText && !notTitle;
   }
-  var TITLE_WORDS, MAX_TITLE_FIRST, words4;
+  var TITLE_WORDS, MAX_TITLE_FIRST, words5;
   var init_title_search = __esm({
     "src/stash/title-search.ts"() {
       "use strict";
       init_understand();
       TITLE_WORDS = 3;
       MAX_TITLE_FIRST = 25;
-      words4 = (s) => fold(s).split(" ").filter(Boolean);
+      words5 = (s) => fold(s).split(" ").filter(Boolean);
     }
   });
 
   // src/stash/index-list.ts
-  function listSeed(sort, page, now = Date.now()) {
-    if (!sort || !/^random(_\d+)?$/.test(sort)) return null;
+  function listSeed(filter, page, now = Date.now()) {
+    const sort = randomSort(filter);
+    if (!sort) return null;
     const m = /^random_(\d+)$/.exec(sort);
     if (m) return Number(m[1]) % 2 ** 32;
     return page.page === 1 && page.perPage === 1 ? Math.floor(Math.random() * 2 ** 32) : Math.floor(now / 36e5);
@@ -23131,19 +23292,24 @@ Answer with the JSON object only.` }
   function countWhileAdding(count3, shown, found2, page, size) {
     return shown === 0 || shown < size ? count3 : Math.max(count3, found2, (page - 1) * size + shown + 1);
   }
-  async function indexedPage(list) {
-    const { host, filter } = list;
+  async function indexedPage(asked2) {
+    const { host, filter } = asked2;
     const { page, perPage: size } = pageAsked(filter, MAX_PER_PAGE);
-    const key = keyOf6(list);
-    const opening = page === 1 ? openingKey(list) : key;
-    const scrolls = size === 1 && page === 1 ? [] : await scrollsOf(host, opening);
-    const begun3 = page === 1 ? scrolls.find((s) => s.last === 0 && s.part) : scrolls.find((s) => s.last >= page - 1) ?? scrolls[0];
+    const key = keyOf6(asked2);
+    const sort = randomSort(filter);
+    const scrolls = size === 1 && page === 1 ? [] : await scrollsOf(host, key);
+    const own = scrolls.filter((s) => s.sort === sort);
+    const begun3 = page === 1 ? scrolls.find((s) => s.last === 0 && s.part) : own.find((s) => s.last >= page - 1) ?? own[0];
+    const opens = page === 1 && !begun3 && sort !== void 0 && size > ANY_SCENE;
+    const same3 = opens ? own.find((s) => Date.now() - (s.opened?.at ?? -Infinity) < SAME_PAGE_MS)?.opened : void 0;
+    const first = opens ? [.../* @__PURE__ */ new Set([...same3?.ids ?? [], ...scrolls[0]?.ahead ?? []])] : [];
+    const list = { ...asked2, first };
     const view = await sceneIndex(host).at(begun3?.mark);
     const goesOn = begun3?.mark === view.mark ? begun3 : void 0;
     const reading = readingOf2(list, view);
     const question = goesOn ?? await questionOf(list, reading, size);
     const beside2 = size > 1 ? await besideIndex(host, filter, list.criteria) : null;
-    const scroll = { mark: view.mark, ...bare(question), last: begun3?.last ?? page, shifts: begun3?.shifts ?? [], owed: begun3?.owed ?? [], expects: begun3?.expects, ...beside2 || begun3?.grows ? { grows: true } : {}, run: begun3?.run };
+    const scroll = { mark: view.mark, ...bare(question), last: begun3?.last ?? page, shifts: begun3?.shifts ?? [], owed: begun3?.owed ?? [], expects: begun3?.expects, ...beside2 || begun3?.grows ? { grows: true } : {}, run: begun3?.run, sort, opened: begun3?.opened };
     const start = Math.max(0, (page - 1) * size + (scroll.shifts.filter(([from]) => from <= page).at(-1)?.[1] ?? 0));
     const place = { page, size, start, owed: page > scroll.last ? scroll.owed : [], run: scroll.run ?? { hidden: 0 } };
     const part = goesOn?.last === page - 1 ? goesOn.part : void 0;
@@ -23156,30 +23322,32 @@ Answer with the JSON object only.` }
     const expects = live4 ? live4.more && (live4.more.found ?? 0) : scroll.expects;
     const passedOver = end - start - items.length;
     await noteShown(host, [cut.reading, ...live4 ? [live4.reading] : []], passedOver > 0 || start > (page - 1) * size ? items : []);
-    const ahead = async (from, need) => {
-      const sparse = Math.max(1, (end - start) / Math.max(1, items.length));
-      const hides = end - (page - 1) * size > items.length;
-      await fetchAhead(host, key, await (live4 ?? cut).reading.ids(shown, from, Math.max(need, Math.min(MOST_AHEAD, Math.ceil(need * sparse)))), { hides });
-    };
+    const after = (need) => (live4 ?? cut).reading.ids(shown, end, Math.max(need, Math.min(MOST_AHEAD, Math.ceil(need * (end - start) / Math.max(1, items.length)))));
+    const leave = (ids) => fetchAhead(host, key, ids, { hides: end - (page - 1) * size > items.length });
     const { stopped: stopped2, resume } = live4 ?? cut;
     if (unfinished && size > 1 && !list.shortPages && (page > 1 || items.length === 0 || stopped2 && size > ANY_SCENE)) {
       const further = resume.end > (part?.end ?? start) || resume.shown.length > (part?.shown.length ?? 0) || resume.owed.length < (part?.owed ?? place.owed).length;
-      if (further && page > (begun3?.last ?? 0)) await keepScroll(host, opening, { ...scroll, ...bare(shown), mark, last: page - 1, expects, part: resume }, begun3);
-      if (stopped2 && !shown.heldRest) await ahead(end, size - items.length);
+      if (further && page > (begun3?.last ?? 0)) await keepScroll(host, key, { ...scroll, ...bare(shown), mark, last: page - 1, expects, part: resume }, begun3);
+      if (stopped2 && !shown.heldRest) await leave(await after(size - items.length));
       throw new PageNotFoundYet();
     }
     if (live4?.stalled && begun3 && page > begun3.last && (begun3.stalls ?? 0) < MOST_STALLS) {
       await keepScroll(host, key, { ...begun3, stalls: (begun3.stalls ?? 0) + 1 }, begun3);
       throw new PageNotFoundYet();
     }
-    if (page === 1 || !begun3 || page > begun3.last) {
+    const isRandom = shown.parts.some((p) => !("ids" in p) && p.random !== void 0);
+    const [part1] = shown.parts;
+    const isGiven = first.length > 0 && isRandom && part1 !== void 0 && "ids" in part1 && end <= part1.ids.length;
+    const goesOnAhead = items.length === size && !shown.heldRest && (page > 1 || passedOver >= size || isGiven);
+    const ahead = goesOnAhead ? await after(size) : [];
+    if (!begun3 || page > begun3.last) {
       const shift = end - page * size;
       const shifts = scroll.shifts.filter(([from]) => from <= page);
       if (shift !== (shifts.at(-1)?.[1] ?? 0)) shifts.push([page + 1, shift]);
-      if (size > 1) await keepScroll(host, key, { ...scroll, ...bare(shown), mark, last: page, shifts, owed, expects, run }, opening === key ? begun3 : void 0);
-      if (opening !== key && begun3) await Promise.resolve(host.kv.delete(opening)).catch(() => void 0);
+      const ofRandom = !isRandom ? {} : { ahead, ...page === 1 ? { opened: { at: same3?.at ?? Date.now(), ids: items.map((i) => i.id) } } : {} };
+      if (size > 1) await keepScroll(host, key, { ...scroll, ...bare(shown), mark, last: page, shifts, owed, expects, run, ...ofRandom }, begun3);
     }
-    if (items.length === size && !shown.heldRest && (page > 1 || passedOver >= size)) await ahead(end, size);
+    await leave(ahead);
     const { count: count3, answeredBy } = shown;
     return { count: expects === void 0 ? count3 : countWhileAdding(count3, items.length, expects, page, size), items, answeredBy };
   }
@@ -23262,9 +23430,11 @@ Answer with the JSON object only.` }
   async function mayWaitForFirst(list, { question, mark }) {
     const { host } = list;
     const key = keyOf6(list);
-    if ((await scrollsOf(host, key)).length > 0) return false;
-    await keepScroll(host, key, { mark, ...bare(question), last: 0, shifts: [], owed: [] });
-    return (await scrollsOf(host, key)).length > 0;
+    const sort = randomSort(list.filter);
+    const isKept = async () => (await scrollsOf(host, key)).some((s) => s.sort === sort);
+    if (await isKept()) return false;
+    await keepScroll(host, key, { mark, ...bare(question), last: 0, shifts: [], owed: [], sort });
+    return isKept();
   }
   async function withoutShown(reading, question, shown, size) {
     const into = await mergedInto(reading.list.host.kv, shown).catch(() => /* @__PURE__ */ new Map());
@@ -23279,8 +23449,9 @@ Answer with the JSON object only.` }
   async function keepScroll(host, key, scroll, before) {
     try {
       const scrolls = await scrollsOf(host, key);
-      const at = before ? scrolls.findIndex((s) => s.mark === before.mark && s.last === before.last) : -1;
-      const next2 = at < 0 ? [scroll, ...scrolls].slice(0, MOST_SCROLLS) : scrolls.map((s, i) => i === at ? scroll : s);
+      const at = before ? scrolls.findIndex((s) => s.mark === before.mark && s.last === before.last && s.sort === before.sort) : -1;
+      const others = scrolls.map(({ ahead: _ahead, ...s }) => s);
+      const next2 = at < 0 ? [scroll, ...others].slice(0, scroll.sort ? MOST_SEEDS : MOST_SCROLLS) : scrolls.map((s, i) => i === at ? scroll : s);
       await host.kv.put(key, JSON.stringify(next2));
       if (at >= 0) return;
       const lists = await readJSON(host.kv, LISTS, (v) => typeof v === "object" && !Array.isArray(v)).catch(() => null) ?? {};
@@ -23294,14 +23465,24 @@ Answer with the JSON object only.` }
     } catch {
     }
   }
-  async function questionOf(list, reading, size, { titled = true, heldAlone = false } = {}) {
+  async function questionOf(list, reading, size, how = {}) {
+    const question = await plannedBy(list, reading, size, how);
+    const { first = [] } = list;
+    const [part] = question.parts;
+    if (first.length === 0 || !part || "ids" in part || part.random === void 0) return question;
+    const { parts: _parts, ...rows2 } = question;
+    const { ids } = await reading.view.page({ query: bothOf(part.query, { facets: { stashId: first } }), ...askOfRows({ ...rows2, any: part.any }), offset: 0, limit: first.length });
+    const listed2 = new Set(ids);
+    return withoutShown(reading, question, first.filter((id) => listed2.has(id)), size);
+  }
+  async function plannedBy(list, reading, size, { titled = true, heldAlone = false }) {
     const plan = await list.plan(reading.view, list.filter);
     const { host, filter } = list;
     const asks = await rowsAsked(host, reading.view, list.touched, list.stashdb ? ["stashdb"] : []);
     const listed2 = heldAlone ? { ...asks, heldOnly: ["stashdb", "theporndb"] } : asks;
     const rowsOfAll = askOfRows(listed2);
     const { any, ...whose } = listed2;
-    const seed = listSeed(filter.sort, pageAsked(filter, MAX_PER_PAGE));
+    const seed = listSeed(filter, pageAsked(filter, MAX_PER_PAGE));
     const asked2 = (query, rows2 = any) => reading.part(query, rows2, whose, size, seed ?? void 0);
     const question = (parts, answeredBy, asTyped2 = false) => ({ parts, ...whose, ...asTyped2 ? { asTyped: asTyped2 } : {}, answeredBy, count: countOf2(parts) });
     const inOrder2 = async ({ query, order: order2 = [], rest, empty: empty2 }, by) => {
@@ -23354,7 +23535,7 @@ Answer with the JSON object only.` }
     const local2 = await hasLocalScenes(host).catch(() => false) ? await best(bothOf(query, { facets: { [LOCAL_SCENE_FIELD]: ["yes"] } }), MAX_TITLE_FIRST) : [];
     return [.../* @__PURE__ */ new Set([...titled, ...local2])].slice(0, MAX_TITLE_FIRST);
   }
-  var MAX_PER_PAGE, PREFIX3, ORDERED, LISTS, MOST_LISTS, SWEEP_MS2, swept, MOST_SCROLLS, REST_MS, LOOK_ON, MOST_SHOWN, MOST_STALLS, MOST_AT_ONCE, ANY_SCENE, MOST_HIDDEN, FEW_HIDDEN, NARROW, NARROW_MS, MOST_AHEAD, TITLES_READ, countOf2, isNewestFirst, noteShown, narrowViewers, isNarrow, readingOf2, bare, keyOf6, openingKey, scrollsOf, Reading;
+  var MAX_PER_PAGE, PREFIX3, ORDERED, LISTS, MOST_LISTS, SWEEP_MS2, swept, MOST_SCROLLS, MOST_SEEDS, SAME_PAGE_MS, REST_MS, LOOK_ON, MOST_SHOWN, MOST_STALLS, MOST_AT_ONCE, ANY_SCENE, MOST_HIDDEN, FEW_HIDDEN, NARROW, NARROW_MS, MOST_AHEAD, TITLES_READ, countOf2, isNewestFirst, noteShown, narrowViewers, isNarrow, readingOf2, bare, randomSort, keyOf6, scrollsOf, Reading;
   var init_index_list = __esm({
     "src/stash/index-list.ts"() {
       "use strict";
@@ -23374,6 +23555,7 @@ Answer with the JSON object only.` }
       init_seen();
       init_merged();
       init_name_reader();
+      init_directory_rows();
       init_groups();
       init_list_places();
       init_query_both();
@@ -23384,12 +23566,14 @@ Answer with the JSON object only.` }
       init_title_search();
       MAX_PER_PAGE = 1e3;
       PREFIX3 = "stash/index-list/";
-      ORDERED = 1;
+      ORDERED = 2;
       LISTS = "stash/index-lists";
       MOST_LISTS = 64;
       SWEEP_MS2 = 36e5;
       swept = instanceMemory(() => ({ at: 0 }));
       MOST_SCROLLS = 2;
+      MOST_SEEDS = 8;
+      SAME_PAGE_MS = 36e5;
       REST_MS = 1500;
       LOOK_ON = 1e3;
       MOST_SHOWN = 5e3;
@@ -23409,11 +23593,12 @@ Answer with the JSON object only.` }
       isNarrow = async (host, viewer) => Date.now() - ((await narrowViewers(host))[viewer ?? ""] ?? -Infinity) < NARROW_MS;
       readingOf2 = (list, view) => new Reading(list, view, (list.answerBy ?? viewerAnswerBy(void 0, Date.now())) - REST_MS);
       bare = ({ parts, listed: listed2, count: count3, answeredBy, heldOnly, asTyped, heldRest: heldRest2 }) => ({ parts, listed: listed2, count: count3, answeredBy, heldOnly, ...asTyped ? { asTyped } : {}, ...heldRest2 ? { heldRest: heldRest2 } : {} });
+      randomSort = ({ sort }) => sort && /^random(_\d+)?$/.test(sort) ? sort : void 0;
       keyOf6 = ({ viewer, filter, criteria }) => {
         const { page: _page, ...unpaged } = filter;
-        return `${PREFIX3}${sha256Hex(JSON.stringify([ORDERED, viewer, unpaged, criteria])).slice(0, 32)}`;
+        const asked2 = randomSort(filter) ? { ...unpaged, sort: "random" } : unpaged;
+        return `${PREFIX3}${sha256Hex(JSON.stringify([ORDERED, viewer, asked2, criteria])).slice(0, 32)}`;
       };
-      openingKey = (list) => /^random_\d+$/.test(list.filter.sort ?? "") ? keyOf6({ ...list, filter: { ...list.filter, sort: "random" } }) : keyOf6(list);
       scrollsOf = async (host, key) => await readJSON(host.kv, key, (v) => Array.isArray(v)).catch(() => null) ?? [];
       Reading = class {
         constructor(list, view, until2) {
@@ -23499,6 +23684,7 @@ Answer with the JSON object only.` }
             if (scene) this.fetched.set(id, scene);
             else this.passed.add(id);
           }
+          await noteStudioLogos(this.list.host, new Map([...got.values()].flatMap((s) => s?.studio?.images ? [[s.studio.id, { id: s.studio.id, images: s.studio.images }]] : [])));
           const out = this.answered.size > 0 ? asked2 : wanted3;
           const answering = new Set([...got.keys()].map(sourceOfId));
           for (const id of out) {
@@ -32796,160 +32982,8 @@ ${phrase}`);
     return (row2) => tests.every((t) => t(row2));
   }
 
-  // src/stash/directory-rows.ts
-  init_item();
-  init_images();
-  init_stash_scene();
-  init_instance_memory();
-  function rasterImage(images2) {
-    return stashImageId(images2?.find((i) => i.width !== -1)?.url);
-  }
-  var svgOnly = (s) => rasterImage(s.images) ? void 0 : stashImageId(s.images?.find((i) => i.width === -1)?.url);
-  var NEW_LOGOS_PER_ANSWER = 6;
-  async function chooseLogos(host, studios) {
-    const linked2 = /* @__PURE__ */ new Set();
-    let fresh2 = 0;
-    for (const s of studios) {
-      const svg = svgOnly(s);
-      if (!svg || linked2.has(svg)) continue;
-      const state = await logoState(host, svg);
-      if (state === "ready" || state === "unknown" && fresh2++ < NEW_LOGOS_PER_ANSWER) linked2.add(svg);
-    }
-    return (s) => linked2.has(svgOnly(s) ?? "");
-  }
-  var withRelatives = (list) => list.flatMap((s) => [s, ...s.parent ? [s.parent] : [], ...s.sub_studios?.studios ?? []]);
-  var words5 = (v) => v ? v.charAt(0) + v.slice(1).toLowerCase().replace(/_/g, " ") : null;
-  var BREASTS = { NATURAL: "Natural", FAKE: "Augmented" };
-  function measurements(p) {
-    const bust = p.band_size || p.cup_size ? `${p.band_size ?? ""}${p.cup_size ?? ""}` : "";
-    const parts = [bust, p.waist_size ?? "", p.hip_size ?? ""].map(String);
-    return parts.some((x) => x !== "") ? parts.join("-") : null;
-  }
-  var mods = (list) => list && list.length > 0 ? list.map((m) => m.description ? `${m.location}: ${m.description}` : m.location).join("; ") : null;
-  function studiosText(studios) {
-    if (!studios || studios.length === 0) return null;
-    const list = [...studios].sort((a, b) => b.scene_count - a.scene_count || a.studio.name.localeCompare(b.studio.name));
-    return `Studios: ${list.map((s) => `${s.studio.name} (${s.scene_count})`).join(", ")}`;
-  }
-  function toStashPerformer(p, sceneCount2, favorite = false, rating = null) {
-    return {
-      __typename: "Performer",
-      id: p.id,
-      name: p.name,
-      // StashDB's own times: Stash has these as `Time!`, and StashFlow fails on a null one.
-      created_at: p.created ?? p.updated ?? null,
-      updated_at: p.updated ?? p.created ?? null,
-      disambiguation: p.disambiguation,
-      alias_list: p.aliases,
-      gender: p.gender,
-      birthdate: p.birth_date,
-      death_date: p.death_date,
-      country: p.country,
-      ethnicity: words5(p.ethnicity),
-      eye_color: words5(p.eye_color),
-      hair_color: words5(p.hair_color),
-      height_cm: p.height,
-      weight: null,
-      measurements: measurements(p),
-      fake_tits: p.breast_type ? BREASTS[p.breast_type] ?? null : null,
-      penis_length: null,
-      circumcised: null,
-      // Stash keeps a date here; StashDB knows only the year.
-      career_start: p.career_start_year ? String(p.career_start_year) : null,
-      career_end: p.career_end_year ? String(p.career_end_year) : null,
-      tattoos: mods(p.tattoos),
-      piercings: mods(p.piercings),
-      // StashDB has no biography; a Performer's page shows the Studios they worked for here.
-      details: studiosText(p.studios),
-      url: p.urls[0]?.url ?? null,
-      urls: p.urls.map((u) => u.url),
-      image_path: imageLink("performer", p.id, rasterImage(p.images)),
-      favorite,
-      rating100: rating,
-      tags: [],
-      scene_count: sceneCount2,
-      image_count: 0,
-      gallery_count: 0,
-      group_count: 0
-    };
-  }
-  function studioImage(s, logos) {
-    const raster = rasterImage(s.images);
-    if (raster) return imageLink("studio", s.id, raster);
-    const svg = svgOnly(s);
-    return svg && logos(s) ? logoLink(s.id, svg) : null;
-  }
-  var sceneLogosOf = instanceMemory(() => /* @__PURE__ */ new Map());
-  var SCENE_LOGO_TTL_MS = 24 * 60 * 60 * 1e3;
-  async function studioLogos(host, db, ids, now = Date.now()) {
-    const out = /* @__PURE__ */ new Map();
-    const sceneLogos = sceneLogosOf(host);
-    const ask2 = [...new Set(ids)].filter((id) => {
-      const kept8 = sceneLogos.get(id);
-      if (kept8 && now - kept8.at < SCENE_LOGO_TTL_MS) {
-        out.set(id, kept8.path);
-        return false;
-      }
-      return true;
-    });
-    if (ask2.length === 0) return out;
-    const read6 = await db.studioImages(ask2).catch(() => ask2.map(() => void 0));
-    const studios = read6.filter((s) => !!s);
-    const logos = await chooseLogos(host, studios).catch(() => (() => false));
-    ask2.forEach((id, i) => {
-      const s = read6[i];
-      if (s === void 0) return;
-      const path = s ? studioImage(s, logos) : null;
-      sceneLogos.set(id, { at: now, path });
-      out.set(id, path);
-    });
-    if (sceneLogos.size > 5e3) sceneLogos.clear();
-    return out;
-  }
-  var studioRef2 = (s, logos) => ({
-    __typename: "Studio",
-    id: s.id,
-    name: s.name,
-    image_path: studioImage(s, logos)
-  });
-  function toStashStudio(s, sceneCount2, favorite = false, rating = null, logos = () => true) {
-    return {
-      ...studioRef2(s, logos),
-      created_at: s.created ?? s.updated ?? null,
-      updated_at: s.updated ?? s.created ?? null,
-      details: null,
-      url: s.urls[0]?.url ?? null,
-      urls: s.urls.map((u) => u.url),
-      aliases: s.aliases ?? [],
-      favorite,
-      rating100: rating,
-      scene_count: sceneCount2,
-      performer_count: s.performers.count,
-      image_count: 0,
-      gallery_count: 0,
-      parent_studio: s.parent ? studioRef2(s.parent, logos) : null,
-      child_studios: (s.sub_studios?.studios ?? []).map((c) => studioRef2(c, logos))
-    };
-  }
-  function toStashTag(t, sceneCount2, favorite = false) {
-    return {
-      __typename: "Tag",
-      id: t.id,
-      name: t.name,
-      aliases: t.aliases ?? [],
-      description: t.description,
-      created_at: t.created ?? t.updated ?? null,
-      updated_at: t.updated ?? t.created ?? null,
-      image_path: null,
-      favorite,
-      scene_count: sceneCount2,
-      performer_count: 0,
-      image_count: 0,
-      gallery_count: 0
-    };
-  }
-
   // src/stash/directory.ts
+  init_directory_rows();
   function countTests(criteria) {
     const test = (key, label) => {
       const c = criteria[key];
@@ -33490,6 +33524,7 @@ ${phrase}`);
   }
 
   // src/stash/graphql.ts
+  init_directory_rows();
   init_name_reader();
   init_known_names();
   init_tag_ids();

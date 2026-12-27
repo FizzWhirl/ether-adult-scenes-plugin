@@ -145,16 +145,18 @@ export async function studioLogos(host: Host, db: StashDB, ids: string[], now = 
   if (ask.length === 0) return out;
   // One small request for all of them.
   const read: (StudioImages | null | undefined)[] = await db.studioImages(ask).catch(() => ask.map(() => undefined));
-  const studios = read.filter((s): s is StudioImages => !!s);
-  const logos = await chooseLogos(host, studios).catch(() => (() => false) as LogoChoice);
-  ask.forEach((id, i) => {
-    const s = read[i];
-    if (s === undefined) return;
-    const path = s ? studioImage(s, logos) : null;
-    sceneLogos.set(id, { at: now, path });
-    out.set(id, path);
-  });
+  for (const [id, path] of await noteStudioLogos(host, new Map(ask.map((id, i) => [id, read[i]])), now)) out.set(id, path);
+  return out;
+}
+
+/** Remembers the logos of these Studios by their images, as StashDB just gave them (null: it has no such Studio; undefined: not read), and answers them. */
+export async function noteStudioLogos(host: Host, studios: ReadonlyMap<string, StudioImages | null | undefined>, now = Date.now()): Promise<Map<string, string | null>> {
+  const sceneLogos = sceneLogosOf(host);
+  const logos = await chooseLogos(host, [...studios.values()].filter((s) => !!s)).catch(() => (() => false) as LogoChoice);
+  const out = new Map<string, string | null>();
+  for (const [id, s] of studios) if (s !== undefined) out.set(id, s ? studioImage(s, logos) : null);
   if (sceneLogos.size > 5000) sceneLogos.clear();
+  for (const [id, path] of out) sceneLogos.set(id, { at: now, path });
   return out;
 }
 
