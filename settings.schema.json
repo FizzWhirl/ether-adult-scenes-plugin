@@ -150,6 +150,18 @@
           }
         },
         {
+          "key": "javstashNames",
+          "kind": "select",
+          "label": "JAVStash's names",
+          "description": "How JAVStash's Performers are named; a search finds either name, and titles and Tags stay in Japanese.",
+          "options": [
+            { "value": "latin", "label": "In Latin letters where there are any" },
+            { "value": "javstash", "label": "As JAVStash has them" }
+          ],
+          "default": "latin",
+          "visibleWhen": { "key": "javstashApiKey", "equals": true }
+        },
+        {
           "key": "javstashStartImport",
           "kind": "readonly",
           "label": "JAVStash's import",

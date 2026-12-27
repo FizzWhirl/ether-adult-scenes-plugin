@@ -83,6 +83,7 @@ const ADDED_SINCE_V1: Record<string, Record<string, unknown>> = {
   javstashNotConnected: { kind: "readonly", default: "No API key" },
   javstashApiKey: { kind: "secret" },
   javstashRecentDays: { kind: "number", default: 30, min: 0, max: 365 },
+  javstashNames: { kind: "select", default: "latin", options: ["latin", "javstash"] },
   javstashStartImport: { kind: "readonly", default: "Started in setup" },
   stashdbNotConnected: { kind: "readonly", default: "No API key" },
   stashdbStartImport: { kind: "readonly", default: "Started in setup" },

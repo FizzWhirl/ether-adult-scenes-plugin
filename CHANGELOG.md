@@ -41,6 +41,8 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
 - **JAVStash's Performers, Studios and Tags** can be listed, sorted, filtered, opened and starred when JAVStash's is the only key. Search for one in
   Japanese or Latin letters. Beside StashDB or ThePornDB, a search by name lists JAVStash's own after theirs, and a person surely in both once.
   Their pictures come through the plugin, which fetches each when you first look at it.
+- **JAVStash's names** is a setting: its Performers show in Latin letters where JAVStash has a name in them, as installed, or as JAVStash
+  has them. A search finds either.
 - **JAVStash's trending titles** are in the Trending Group, the built-in saved filter and a search for `trending`. With a StashDB key
   too, they take turns with StashDB's Scenes, and the Group is called Trending.
 - **Popular on ThePornDB:** the Scenes of the last weeks that most people have a file of, counted 8 days after each came out. With ThePornDB

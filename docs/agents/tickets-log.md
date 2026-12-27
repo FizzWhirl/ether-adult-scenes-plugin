@@ -2408,3 +2408,16 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **Not covered:** a Performer is paired only once a search by name has listed both, so a StashDB Favourite nobody searched for has no JAVStash history. A browse without a search beside
   another source, and Kodi there, do not show JAVStash's own.
 - KV: `javstash/lists/<hex>`, `javstash/pictures-lacking`, `javstash/portraits/<hex>`, `javstash/sizes`, `stash/names/tag/<hex>`; `images/<hex>` names their copies too; the pair and Studio twin keys hold `javs-` ids. No kind item field or manifest permission added.
+
+## #306 JAVStash's names in Latin letters or as JAVStash has them (2026-12-28)
+
+- **What and why, the rule and how it does:** the spec, "Names".
+- **`javstash/names.ts`** is where a name is chosen. `shownNames(person, await namesShown(host))` gives any Performer's name and other names: for **#326**, whose table can keep JAVStash's name and aliases
+  and choose as a row is shown, or sort by what it gives. `latinIn` tells the Latin name alone, `nameShown` picks of the two, `otherNames` lists the rest.
+- **A row of a list** keeps `name` as JAVStash's; `shownAs` is what `toStashPerformer` shows and `sortRows` sorts by. `withKeptLists` puts both on, `latin` as an answer is kept and `shownAs` after.
+- **Never compare a name in an item's `performers` or `featured` with one of the index or of hints** without `ownNamed(item)` first: the item has the name shown.
+- **The names kept** (`known-names.ts`) are JAVStash's; `keptLatin` has the other, known once `keptNames` or `nameLookup` named the Performer.
+- **A held Scene without a row in the index** is put there with the names its hints have, so it is found by the Latin one too.
+- **The name filter** of the Performers list, with JAVStash alone, finds Latin names as a search does.
+- **`performerNames`** (`matching/facts.ts`) has a JAVStash Performer's Latin name of one word, which it left out: the one change of what Matches.
+- No kind item field or manifest permission added. Hints: `stash.performers[].latin`, no higher `ITEM_SHAPE`, as nothing with JAVStash is released. A Local Scene's details have it too. KV: `javstash/names`.

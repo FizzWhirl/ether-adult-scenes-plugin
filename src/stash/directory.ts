@@ -34,7 +34,7 @@ import { randomBatch, randomSeed } from "./random-order.ts";
 import { sortInWords } from "./sort-words.ts";
 import { letGoOfOldNames } from "./tag-ids.ts";
 import { thePornDBFound, thePornDBPerformerExtras } from "./theporndb-directory.ts";
-import { heldJavStash, heldPage, NAMED, performerOf, studioOf, tagOf } from "./held-lists.ts";
+import { heldJavStash, heldPage, NAMED, performerKept, studioOf, tagOf } from "./held-lists.ts";
 import type { IndexCounts } from "./index-counts.ts";
 import { keptOrder, type SceneOrder } from "./kept-order.ts";
 import { sceneOrder } from "./scene-orders.ts";
@@ -524,7 +524,9 @@ async function rows<T extends SortableRow>(
   }
   if (lists.source === "javstash" && kind === "performer" && !own) {
     const asked = directoryQuery(kind, filter, criteria, lists.name);
-    const ids = typeof asked.names === "string" ? await performersNamed(host, lists.db, mine.indexed, asked.names) : null;
+    // The name filter's words too, which JAVStash would look for in the Japanese name alone: `localMatch` then goes by both.
+    const words = asked.names ?? asked.name;
+    const ids = typeof words === "string" ? await performersNamed(host, lists.db, mine.indexed, words) : null;
     if (ids) {
       // Few enough to read them all: sorted and filtered here, as a Viewer's own are. In another order than those, by their Scenes.
       const { names: _, ...others } = { ...directoryCriteria(kind, criteria), ...fixed };
@@ -572,7 +574,7 @@ async function rows<T extends SortableRow>(
 const LOCAL_SORTS = new Set(["name", "created_at", "updated_at", "scenes_count", "rating", "rating100", "birthdate", "death_date", "career_start"]);
 
 /** A Performer, Studio or Tag row, with the values `sortRows` reads where it has them. */
-type SortableRow = { id: string; name: string; aliases?: string[]; created?: string; updated?: string; birth_date?: string | null; death_date?: string | null; career_start_year?: number | null };
+type SortableRow = { id: string; name: string; shownAs?: string; aliases?: string[]; created?: string; updated?: string; birth_date?: string | null; death_date?: string | null; career_start_year?: number | null };
 
 /**
  * Rows in the asked sort (`LOCAL_SORTS`): a Viewer's own rows, or StashDB's for a sort it lacks.
@@ -585,7 +587,7 @@ async function sortRows<T extends SortableRow>(host: Host, whose: StashBoxName, 
   const scenes = key === "scenes_count" ? (await numbersToPick(host, whose, kind, mine.indexed)(list)).n : [];
   const valueOf = (r: T, i: number): string | number | null => {
     switch (key) {
-      case "name": return r.name;
+      case "name": return r.shownAs ?? r.name;
       case "created_at": return r.created ?? null;
       case "updated_at": return r.updated ?? null;
       case "scenes_count": return scenes[i] ?? null;
@@ -597,7 +599,7 @@ async function sortRows<T extends SortableRow>(host: Host, whose: StashBoxName, 
       default: return null;
     }
   };
-  const byName = (a: T, b: T) => a.name.localeCompare(b.name, "en", { sensitivity: "base" });
+  const byName = (a: T, b: T) => (a.shownAs ?? a.name).localeCompare(b.shownAs ?? b.name, "en", { sensitivity: "base" });
   return list
     .map((r, i) => [r, valueOf(r, i)] as const)
     .sort(([a, x], [b, y]) => {
@@ -767,7 +769,7 @@ interface RowOf {
 function ownRows<K extends NameKind>(host: Host, { source: whose, db }: ListsOf, kind: K): OwnRead<RowOf[K]> {
   const byName = async (id: string) => {
     const name = (await (sourceOfId(id) === "theporndb" ? thePornDBNames : keptNames)(host, kind, [id])).get(id);
-    return name ? (NAMED[kind](id, name) as RowOf[K]) : null;
+    return name ? ((kind === "performer" ? await performerKept(host, id, name) : NAMED[kind](id, name)) as RowOf[K]) : null;
   };
   return async (ids) => {
     const theirs = ids.filter((id) => sourceOfId(id) === "javstash");
@@ -818,7 +820,7 @@ export async function findTag(host: Host, db: StashDB, id: string, mine: Mine) {
 }
 
 const ROW_OF_NAME = {
-  performer: async (id: string, name: string, mine: Mine) => toStashPerformer(performerOf(id, name), await sceneCount(mine.indexed, "performer", { id, name }), mine.starred.includes(id), mine.ratings?.[id] ?? null),
+  performer: async (id: string, name: string, mine: Mine, host: Host) => toStashPerformer(await performerKept(host, id, name), await sceneCount(mine.indexed, "performer", { id, name }), mine.starred.includes(id), mine.ratings?.[id] ?? null),
   studio: async (id: string, name: string, mine: Mine) => toStashStudio(studioOf(id, name), await sceneCount(mine.indexed, "studio", { id, name }), mine.starred.includes(id), mine.ratings?.[id] ?? null),
   tag: async (id: string, name: string, mine: Mine) => toStashTag(tagOf(id, name), await sceneCount(mine.indexed, "tag", { id, name }), mine.starred.includes(id)),
 };
@@ -826,7 +828,7 @@ const ROW_OF_NAME = {
 /** One of StashDB's or JAVStash's while its source cannot be asked: by its kept name, over the Scenes there are; null when none is kept. */
 export async function keptRow<K extends NameKind>(host: Host, kind: K, id: string, mine: Mine): Promise<Awaited<ReturnType<(typeof ROW_OF_NAME)[K]>> | null> {
   const name = (await keptNames(host, kind, [id])).get(id);
-  return name ? ((await ROW_OF_NAME[kind](id, name, mine)) as Awaited<ReturnType<(typeof ROW_OF_NAME)[K]>>) : null;
+  return name ? ((await ROW_OF_NAME[kind](id, name, mine, host)) as Awaited<ReturnType<(typeof ROW_OF_NAME)[K]>>) : null;
 }
 
 /**

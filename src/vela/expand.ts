@@ -9,7 +9,10 @@
 import { markedHeld } from "../catalogue/index-held.ts";
 import type { Host } from "../host.ts";
 import { json, pluginError, type Response } from "../http.ts";
-import { sceneIndex } from "../index/scene-index.ts";
+import { HELD_ONLY } from "../index/marks.ts";
+import { type IndexView, sceneIndex } from "../index/scene-index.ts";
+import { ALSO_NAMED } from "../index/terms.ts";
+import type { Person } from "../javstash/names.ts";
 import { fetchById, keepFetched } from "../lookups/by-id.ts";
 import { askOfRows, rowsAsked } from "../stash/rows-listed.ts";
 import { heldItems } from "./held.ts";
@@ -26,6 +29,17 @@ const NEXT = 100;
 /** What the sources have to answer a page. */
 const FETCH_MS = 8_000;
 
+/** Held Scenes looked through for whose name it is. */
+const MOST_READ = 40;
+
+/** JAVStash's Performers of this name, which Ether has from its items: their Latin one mostly, which the index has among a Scene's words, but not whose it is. */
+async function javStashNamed(host: Host, view: IndexView, name: string): Promise<string[]> {
+  const { ids } = await view.page({ query: { facets: HELD_ONLY, anyOf: [[{ field: ALSO_NAMED, values: [name] }]] }, sources: { javstash: [] }, everyRow: true, offset: 0, limit: MOST_READ });
+  const found = new Set<string>();
+  for (const item of await heldItems(host, ids)) for (const p of (item.hints as { stash?: { performers?: Person[] } } | undefined)?.stash?.performers ?? []) if (p.latin === name) found.add(p.id);
+  return [...found];
+}
+
 export async function expandFacet(host: Host, asked: Record<string, unknown>, now = Date.now()): Promise<Response> {
   const { facet, value } = asked;
   if (typeof facet !== "string" || !FACETS.includes(facet) || typeof value !== "string" || !value || !(await anySourceAsked(host))) return json(200, { items: [] });
@@ -33,7 +47,9 @@ export async function expandFacet(host: Host, asked: Record<string, unknown>, no
   const view = await sceneIndex(host).at();
   // No Viewer is named, so none is asked what they touched.
   const rows = askOfRows(await rowsAsked(host, view, async () => []));
-  const { ids } = await view.page({ query: { facets: { [facet]: [value] }, sort: "released:desc" }, ...rows, offset: from, limit: MOST_SCENES - from });
+  const theirs = facet === "performers" ? await javStashNamed(host, view, value) : [];
+  const named = theirs.length > 0 ? { anyOf: [[{ field: facet, values: [value] }, { field: "performerIds", values: theirs }]] } : { facets: { [facet]: [value] } };
+  const { ids } = await view.page({ query: { ...named, sort: "released:desc" }, ...rows, offset: from, limit: MOST_SCENES - from });
   const held = await markedHeld(host, ids);
   const wanted = ids.filter((id) => !held.has(id)).slice(0, from === 0 ? FIRST : NEXT);
   if (wanted.length === 0) return json(200, { items: [] });

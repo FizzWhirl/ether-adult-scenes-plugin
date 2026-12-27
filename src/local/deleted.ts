@@ -34,6 +34,7 @@ import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { sceneToItem, SCENE_LEVEL } from "../catalogue/item.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { inGroups } from "../http-many.ts";
+import { latinIn } from "../javstash/names.ts";
 import { SCENES_BY_ID, type StashDB, type StashScene } from "../stashdb/client.ts";
 import { LocalSceneDetailsStore, type Guess, type LocalSceneDetails } from "./details.ts";
 import { addPendingMerge } from "./fold-merges.ts";
@@ -49,7 +50,7 @@ export function detailsOf(scene: StashScene): LocalSceneDetails {
   if (date) (out.date = date), guessed.push("date");
   if (scene.details?.trim()) (out.details = scene.details.trim()), guessed.push("details");
   if (scene.studio) (out.studio = { id: scene.studio.id, name: scene.studio.name }), guessed.push("studio");
-  out.performers = scene.performers.map((p) => ({ id: p.performer.id, name: p.performer.name }));
+  out.performers = scene.performers.map((p) => ({ id: p.performer.id, name: p.performer.name, ...latinIn(p.performer) }));
   if (out.performers.length > 0) guessed.push("performers");
   if (scene.tags.length > 0) (out.tags = scene.tags.map((t) => ({ id: t.id, name: t.name }))), guessed.push("tags");
   return out;

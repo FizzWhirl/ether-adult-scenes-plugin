@@ -1,0 +1,237 @@
+// The setting "JAVStash's names" (docs/javstash/spec.md, "Names"): which alias is a Performer's name in Latin letters, that every place names
+// them alike in either setting, that nothing but the name goes by it, and what a change of it writes. JAVStash's fake fails the test when a rule of JAVStash's is broken.
+
+import assert from "node:assert/strict";
+import { describe, it, mock } from "node:test";
+
+import { KIND } from "../src/catalogue/kind.ts";
+import { upsertScenes } from "../src/catalogue/scene-writes.ts";
+import type { KindItemInput } from "../src/host.ts";
+import { restartInstanceForTest } from "../src/instance-memory.ts";
+import { latinNameOf } from "../src/javstash/latin-name.ts";
+import { namesTask } from "../src/javstash/names-task.ts";
+import { shownNames } from "../src/javstash/names.ts";
+import { asJobHost } from "../src/job-host.ts";
+import { localSceneItem } from "../src/local/scenes.ts";
+import type { LocalFileRecord } from "../src/local/store.ts";
+import { sceneFacts } from "../src/matching/facts.ts";
+import { factsFromItem } from "../src/playback/search.ts";
+import { handle } from "../src/plugin.ts";
+import { credit, ids, javs, type JavStashInstall, javStashInstall, list, T0, theirs } from "../src/testing/javstash-install.ts";
+import { stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
+
+describe("which alias is a Performer's name in Latin letters", () => {
+  const cases: [what: string, name: string, aliases: string[], latin: string | null][] = [
+    ["the only one", "青海 灯", ["Tomori Aomi", "あおみ"], "Tomori Aomi"],
+    ["the one that reads as the kana, not a former name", "森野ひかり", ["Anna Kido", "Hikari Morino", "Kido Anna", "Morino Hikari", "木戸あんな"], "Hikari Morino"],
+    ["the given name first, as the kana at the end are one", "川瀬すず", ["Kawase Suzu", "Suzu Kawase"], "Suzu Kawase"],
+    ["the surname last, as the kana at the start are one", "みなと 蒼", ["Minato Aoi", "Aoi Minato"], "Aoi Minato"],
+    ["the plainer of two spellings", "高瀬ゆうり", ["Yuuri Takase", "Yuri Takase", "Yuhri Takase"], "Yuri Takase"],
+    ["one sound written otherwise", "リラ", ["Someone", "Lila"], "Lila"],
+    ["one word for a name of one", "しずく", ["Shizuku Kano", "Shizuku", "Kano Shizuku"], "Shizuku"],
+    ["a small letter in the kana", "ジェシカ・ポート", ["Porto Rey", "Jessica Port", "Jessica Pōto"], "Jessica Pōto"],
+    ["a sound Japanese has no letter for", "ステファニー", ["Che Port", "Stefani", "Sutefani"], "Sutefani"],
+    ["a name, not a handle", "鈴原 澪", ["mio_s", "mio.suzuhara", "Mio Suzuhara"], "Mio Suzuhara"],
+    ["a handle where there is no other", "鈴原 澪", ["mio_s"], "mio_s"],
+    ["the name most aliases are spellings of, of one all in kanji", "鈴原澪", ["Rena Oda", "Mio Suzuhara", "Suzuhara Mio", "Miho Suzuhara"], "Mio Suzuhara"],
+    ["none, of a name in Latin letters", "MIO", ["ミオ", "Mio Suzuhara"], null],
+    ["none, where all are Japanese", "鈴原澪", ["すずはらみお", ""], null],
+    ["one, of a name partly in Latin letters", "MIO 鈴原", ["Mio Suzuhara"], "Mio Suzuhara"],
+  ];
+  for (const [what, name, aliases, latin] of cases)
+    it(what, () => {
+      assert.equal(latinNameOf(name, aliases), latin);
+      assert.equal(latinNameOf(name, [...aliases].reverse()), latin, "in whatever order JAVStash lists them");
+    });
+
+  it("leaves JAVStash's own among the others, and another source's Performer as they are", () => {
+    const hikari = { id: javs(1), name: "森野ひかり", aliases: ["Hikari Morino", "Hikaru"] };
+    assert.deepEqual(shownNames(hikari, "latin"), { name: "Hikari Morino", aliases: ["森野ひかり", "Hikaru"] });
+    assert.deepEqual(shownNames(hikari, "javstash"), { name: "森野ひかり", aliases: ["Hikari Morino", "Hikaru"] });
+    const theirs = { id: javs(1).slice(5), name: "森野ひかり", aliases: ["Hikari Morino"] };
+    assert.deepEqual(shownNames(theirs, "latin"), { name: "森野ひかり", aliases: ["Hikari Morino"] });
+  });
+});
+
+const hikari = credit(1, "森野ひかり", { aliases: ["Anna Kido", "Hikari Morino", "Morino Hikari", "木戸あんな"] });
+const mio = credit(2, "澪", { aliases: ["Mio"] });
+const nobody = credit(3, "名無し");
+const LATIN = { names: ["Hikari Morino", "Mio", "名無し"], hikari: "Hikari Morino" };
+const JAPANESE = { names: ["森野ひかり", "澪", "名無し"], hikari: "森野ひかり" };
+
+/** Three held titles, a day old at least, and one from before the days to import that only the index has. */
+async function install(settings: Record<string, unknown> = {}) {
+  const w = javStashInstall([theirs(1, { performers: [hikari, mio, nobody] }), theirs(2, { performers: [mio] }), theirs(3, { performers: [nobody] }), theirs(400, { performers: [hikari] })], { settings: { javstashRecentDays: 30, ...settings } });
+  await w.post("/ether/action/start-import");
+  await w.runNow();
+  await w.work();
+  assert.equal(w.held().length, 3);
+  mock.timers.setTime(Date.now() + 2 * 60_000);
+  return w;
+}
+interface Person {
+  id: string;
+  name: string;
+  alias_list?: string[];
+}
+const performers = async (w: JavStashInstall, filter: object = {}, criteria: object = {}) =>
+  ((await stashGraphQL(w, "FindPerformers", "query FindPerformers($filter: FindFilterType, $performer_filter: PerformerFilterType) { findPerformers(filter: $filter, performer_filter: $performer_filter) { count performers { id name alias_list } } }", { filter: { page: 1, per_page: 25, ...filter }, performer_filter: criteria }, "7")).findPerformers as { performers: Person[] }).performers;
+const performer = async (w: JavStashInstall, n: number) => (await stashGraphQL(w, "FindPerformer", "query FindPerformer($id: ID!) { findPerformer(id: $id) { id name alias_list } }", { id: javs(n) }, "7")).findPerformer as Person;
+const onScene = async (w: JavStashInstall, n: number) => ((await stashGraphQL(w, "FindScene", "query FindScene($id: ID!) { findScene(id: $id) { id performers { id name } } }", { id: javs(n) }, "7")).findScene as { performers: Person[] }).performers.map((p) => p.name);
+const onCards = async (w: JavStashInstall) => {
+  const { scenes } = (await stashGraphQL(w, "FindScenes", "query FindScenes($filter: FindFilterType) { findScenes(filter: $filter) { count scenes { id performers { id name } } } }", { filter: { page: 1, per_page: 40, sort: "date", direction: "DESC" } }, "7")).findScenes as { scenes: { id: string; performers: Person[] }[] };
+  return scenes.find((s) => s.id === javs(1))!.performers.map((p) => p.name);
+};
+/** The names Ether has for its own pages, Vela and Rules. */
+const inEther = (w: JavStashInstall, id = javs(1)) => {
+  const { performers, featured } = w.item(id)!.fields as Record<"performers" | "featured", { name: string }[]>;
+  assert.deepEqual(featured, performers);
+  return performers.map((p) => p.name);
+};
+const star = (w: JavStashInstall, n: number) =>
+  stashGraphQL(w, "UpdatePerformerFavorite", "mutation UpdatePerformerFavorite($id: ID!, $favorite: Boolean!) { performerUpdate(input: { id: $id, favorite: $favorite }) { id favorite } }", { id: javs(n), favorite: true }, "7");
+
+describe("JAVStash's names", () => {
+  it("are one everywhere, in Latin letters as installed, and as JAVStash has them once the Owner chooses so", withClock(T0, async () => {
+    const w = await install();
+    await star(w, 1);
+    const everywhere = async (are: typeof LATIN) => {
+      assert.deepEqual((await performers(w)).map((p) => p.name).sort(), [...are.names].sort(), "the list");
+      assert.equal((await performer(w, 1)).name, are.hikari, "their page");
+      assert.deepEqual(await onScene(w, 1), are.names, "a Scene's page");
+      assert.deepEqual(await onCards(w), are.names, "a list of Scenes");
+      assert.deepEqual((await performers(w, {}, { filter_favorites: true })).map((p) => p.name), [are.hikari], "Favourites");
+    };
+    await everywhere(LATIN);
+    assert.deepEqual(inEther(w), LATIN.names);
+    assert.deepEqual((await performer(w, 1)).alias_list, ["森野ひかり", "Anna Kido", "Morino Hikari", "木戸あんな"]);
+
+    w.settings.javstashNames = "javstash";
+    await everywhere(JAPANESE);
+    assert.deepEqual((await performer(w, 1)).alias_list, ["Anna Kido", "Hikari Morino", "Morino Hikari", "木戸あんな"]);
+    assert.deepEqual(inEther(w), LATIN.names, "Ether's own pages follow in Background work");
+    await w.work();
+    assert.deepEqual(inEther(w), JAPANESE.names);
+    delete w.settings.javstashNames;
+    await everywhere(LATIN);
+    await w.work();
+    assert.deepEqual(inEther(w), LATIN.names);
+  }));
+
+  it("change nothing that is found, filtered, counted or paired, and either name finds a Performer and their Scenes", withClock(T0, async () => {
+    const w = await install();
+    for (const n of [1, 2, 3]) await star(w, n);
+    const found = async () => {
+      const out: unknown[] = [];
+      for (const q of ["Hikari Morino", "森野ひかり", "Mio", "澪"]) {
+        out.push((await performers(w, { q })).map((p) => p.id), ids(await list(w, { q })));
+        out.push((await performers(w, {}, { filter_favorites: true, name: { value: q, modifier: "INCLUDES" } })).map((p) => p.id));
+      }
+      for (const name of ["Hikari", "Mio"]) out.push((await performers(w, {}, { name: { value: name, modifier: "INCLUDES" } })).map((p) => p.id));
+      out.push(ids(await list(w, {}, { performers: { value: [javs(1)], modifier: "INCLUDES" } })));
+      return out;
+    };
+    const before = await found();
+    assert.deepEqual(before.slice(0, 5), [[javs(1)], [javs(1), javs(400)], [javs(1)], [javs(1)], [javs(1), javs(400)]]);
+    assert.deepEqual([before[6], before[7], before[9], before[10]], [[javs(2)], [javs(1), javs(2)], [javs(2)], [javs(1), javs(2)]]);
+    assert.deepEqual(before.slice(12), [[javs(1)], [javs(2)], [javs(1), javs(400)]]);
+    w.settings.javstashNames = "javstash";
+    assert.deepEqual(await found(), before, "at once");
+    await w.work();
+    restartInstanceForTest(w.h);
+    mock.timers.setTime(Date.now() + 20 * 60_000);
+    assert.deepEqual(await found(), before, "with the items rewritten");
+  }));
+
+  it("are sorted as they show", withClock(T0, async () => {
+    const w = await install();
+    for (const n of [1, 2, 3]) await star(w, n);
+    const sorted = async () => (await performers(w, { sort: "name", direction: "ASC" }, { filter_favorites: true })).map((p) => p.name);
+    assert.deepEqual(await sorted(), ["Hikari Morino", "Mio", "名無し"]);
+    w.settings.javstashNames = "javstash";
+    assert.deepEqual(await sorted(), ["名無し", "森野ひかり", "澪"].sort((a, b) => a.localeCompare(b, "en")));
+  }));
+
+  it("are Matched by either in either setting, one of one word too", withClock(T0, async () => {
+    const w = await install();
+    const facts = factsFromItem(w.item(javs(1))!);
+    for (const name of ["森野ひかり", "Hikari Morino", "澪", "Mio"]) assert.ok(facts.performers.includes(name), name);
+    assert.deepEqual(facts.performers, sceneFacts(theirsAs(javs(1), [hikari, mio, nobody])).performers);
+    w.settings.javstashNames = "javstash";
+    await w.work();
+    assert.deepEqual(factsFromItem(w.item(javs(1))!), facts);
+  }));
+
+  it("stay those chosen while JAVStash rejects the key, when a Latin name finds a Performer too", withClock(T0, async () => {
+    const w = await install();
+    w.instead.answer = () => ({ status: 401, headers: {}, body: "Unauthorized" });
+    restartInstanceForTest(w.h);
+    mock.timers.setTime(Date.now() + 20 * 60_000);
+    await performers(w).catch(() => undefined);
+    for (const are of [LATIN, JAPANESE]) {
+      w.settings.javstashNames = are === LATIN ? "latin" : "javstash";
+      assert.deepEqual((await performers(w)).map((p) => p.name).sort(), [...are.names].sort());
+      assert.equal((await performer(w, 1)).name, are.hikari);
+      for (const q of ["Hikari Morino", "森野ひかり"]) assert.deepEqual((await performers(w, { q })).map((p) => p.name), [are.hikari]);
+    }
+  }));
+
+  it("open a Performer's page in Vela by the name Ether has, with all their Scenes", withClock(T0, async () => {
+    const w = await install();
+    const opened = async (value: string) => {
+      const reply = await handle({ method: "POST", path: "/ether/v1/kinds/scene/expand", headers: {}, body: JSON.stringify({ facet: "performers", value }) }, asJobHost(w.h));
+      return (reply.body as unknown as { items: KindItemInput[] }).items;
+    };
+    const [older, ...others] = await opened("Hikari Morino");
+    assert.deepEqual([older!.id, others.length], [javs(400), 0]);
+    assert.deepEqual((older!.fields!.performers as { name: string }[]).map((p) => p.name), ["Hikari Morino"], "named as in Ether");
+  }));
+});
+
+/** The Scene as the client answers it, with the plugin's ids. */
+const theirsAs = (id: string, people: (typeof hikari)[]) => ({ ...theirs(1), id, performers: people.map((p) => ({ ...p, performer: { ...p.performer, id: `javs-${p.performer.id}` } })) });
+
+describe("a change of JAVStash's names", () => {
+  it("writes the Scenes whose names change and no other, asks JAVStash nothing, and is over when it is done", withClock(T0, async () => {
+    const w = await install();
+    assert.equal(await namesTask.wanted(w.h, Date.now()), null, "nothing to do as installed");
+    w.settings.javstashNames = "javstash";
+    assert.notEqual(await namesTask.wanted(w.h, Date.now()), null);
+    const asked = w.site.asked.length;
+    const written: string[] = [];
+    const upsert = w.h.kinds.upsert.bind(w.h.kinds);
+    w.h.kinds.upsert = async (kind, items) => (written.push(...items.map((i) => i.id)), upsert(kind, items));
+    const step = await namesTask.step(w.h, Date.now(), undefined);
+    assert.deepEqual([step.done, step.progress, written.sort()], [true, "Named the Performers of 2 Scenes as you chose.", [javs(1), javs(2)]]);
+    assert.equal(w.site.asked.length, asked);
+    assert.equal(await namesTask.wanted(w.h, Date.now()), null);
+  }));
+
+  it("goes through them a hundred at a time, and starts again when the Owner chooses otherwise meanwhile", withClock(T0, async () => {
+    const w = javStashInstall([]);
+    const { sceneToItem } = await import("../src/catalogue/item.ts");
+    await upsertScenes(w.h, Array.from({ length: 250 }, (_, i) => sceneToItem({ ...theirsAs(javs(i + 1), [mio]), title: `Pier ${i}` })));
+    const named = (name: string) => w.h.storedItems(KIND).filter((i) => (i.fields!.performers as { name: string }[])[0]!.name === name).length;
+    const step = () => namesTask.step(w.h, Date.now(), undefined);
+    w.settings.javstashNames = "javstash";
+    assert.deepEqual([(await step()).done, named("澪")], [false, 100]);
+    w.settings.javstashNames = "latin";
+    assert.notEqual(await namesTask.wanted(w.h, Date.now()), null, "a hundred have the other names");
+    assert.deepEqual([(await step()).done, named("Mio")], [false, 250]);
+    while (!(await step()).done);
+    assert.equal(await namesTask.wanted(w.h, Date.now()), null);
+    w.settings.javstashNames = "javstash";
+    assert.deepEqual([(await step()).done, (await step()).done, (await step()).done, named("澪")], [false, false, true, 250]);
+  }));
+
+  it("names a Local Scene's Performers too, and keeps two of one Latin name apart", withClock(T0, async () => {
+    const w = await install();
+    const id = `local-${"a".repeat(32)}`;
+    const people = [{ id: javs(1), name: "澪", latin: "Mio" }, { id: javs(2), name: "美緒", latin: "Mio" }];
+    await upsertScenes(w.h, [localSceneItem({ sceneId: id, path: "/v/a.mp4", seenAt: T0 } as unknown as LocalFileRecord, { title: "A", performers: people, guessed: [] })]);
+    assert.deepEqual(inEther(w, id), ["Mio"]);
+    w.settings.javstashNames = "javstash";
+    await w.work();
+    assert.deepEqual(inEther(w, id), ["澪", "美緒"]);
+  }));
+});

@@ -24,6 +24,7 @@ import { LOCAL_CONFIRM_LOSS_ACTION, LOCAL_MISSING_DAYS, LOCAL_REMOVE_MISSING_ACT
 import { filesWaiting, LOCAL_SCAN_ACTION, nextScanAt, RELOOK_DAYS, type ScanCounts, scanRunning, type ScanState, scanStateForPage, warningText } from "./scan.ts";
 import { knownLocalRoots, picksChanged } from "./roots.ts";
 import { GUESS_LABEL, LocalSceneDetailsStore, type LocalSceneDetails } from "./details.ts";
+import { nameShown, namesShown } from "../javstash/names.ts";
 import { editingScene, editorValues, LOCAL_CONFIRM_ACTION, LOCAL_EDIT_ACTION, LOCAL_EDIT_CLOSE_ACTION, LOCAL_EDIT_PICK_ACTION } from "./edit.ts";
 import { LOCAL_FILE_ACTION, readIgnored } from "./ignored.ts";
 import { LocalFileStore, type LocalFileRecord } from "./store.ts";
@@ -433,7 +434,9 @@ async function sceneRows(host: Host, query: Record<string, string | string[]>): 
     new LocalSceneDetailsStore(host.kv).all().catch(() => [] as [string, LocalSceneDetails][]),
     new LocalFileStore(host.kv).scenesInLibrary().catch(() => new Set<string>()),
   ]);
-  const live = new Map(all.filter(([id]) => inLibrary.has(id)));
+  const by = await namesShown(host);
+  // Read for what they show alone: an edit posts ids.
+  const live = new Map(all.filter(([id]) => inLibrary.has(id)).map(([id, d]) => [id, { ...d, performers: d.performers.map((p) => ({ id: p.id, name: nameShown(p, by) })) }]));
   const rows = [...live].map(([id, d]) => sceneRow(id, d));
   rows.sort((a, b) => Number(b.guessed !== "") - Number(a.guessed !== "") || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
   const page = pageOf(query, SCENES_PAGE_PARAM, rows.length);

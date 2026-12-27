@@ -172,8 +172,8 @@ rows themselves, with its own sorts and filters, by `queryPerformers`, `queryStu
 - **Their pictures** are the third kind below ("Pictures").
 - **While JAVStash is asked nothing** (it rejected the key, or its card is off), and from the answer on that tells of the rejection, the lists with JAVStash alone are of the Scenes Ether holds
   (`stash/held-lists.ts`): the index says who is in them and how often, and the names are those kept. Performers are then in order of their Scenes whatever the sort, found by the name JAVStash lists
-  and not a Latin one, and a filter by what only JAVStash knows finds none. The Owner is told of the key where they are told of any (above); no list says it.
-- **The names pass one place** on their way to an app (`directory-rows.ts`), where the choice of Latin or Japanese names (#306) can be made.
+  or the Latin one, and no other alias, and a filter by what only JAVStash knows finds none. The Owner is told of the key where they are told of any (above); no list says it.
+- **By which name a Performer shows** is told below ("Names").
 
 What it asks JAVStash, by the tests with its fake, for lists of 25 rows a page:
 
@@ -278,8 +278,24 @@ As built (#304): the index settles it from its own rows as they are put, taken a
 
 ### Names
 
-A setting, **JAVStash's names**: Latin letters where there are any (as installed), or as JAVStash has them. Both are kept for searching.
-It changes Performers (96% of appearances have a Latin form). Titles and Tags are Japanese either way: JAVStash has no others.
+A setting, **JAVStash's names**: Latin letters where there are any (as installed), or as JAVStash has them. A search finds either.
+It changes Performers (96% of appearances have a Latin form). Titles and Tags are Japanese either way: JAVStash has no others. As built (#306):
+
+- **Everything inside goes by JAVStash's own name,** whatever the setting: the Scene index, Matching, pairing, filters, counts and the names kept. The choice is
+  made as a name goes out (`src/javstash/names.ts`): to an app as its answer is made, so a change shows at once; to Ether as an item is written (`upsertScenes`), as
+  its own pages, Vela and Rules read the item and ask the plugin nothing. An item's hints have both names, and what reads its people takes JAVStash's (`ownNamed`).
+- **Which alias is the Latin name** (`latin-name.ts`): JAVStash does not say, and lists former names and other spellings beside it. It goes by how names are built, in this order: the alias that
+  reads as the kana in the name; not one that reads as another Japanese alias; written as a name and no handle; of as many words as the name has; the name most aliases are spellings of; the
+  given name first, by where the kana stand, or the shorter word of a name all in kanji; the shorter spelling. It is always one of the aliases, never made up.
+- **How it does:** JAVStash's own aliases were counted, not kept, so it was tried on the 58 Japanese Performers of StashDB's recorded answers, each turned round: the Japanese name given, StashDB's own among
+  the Latin aliases, up to some 30 of them. It took StashDB's for 48. Of the other 10, one is the name turned round, three are another spelling or form, one is no name at all, and five are a former or other name
+  of the same person: of a name all in kanji, or where two names share the given name in kana. The rule was made with these at hand, so others may do less well. With a single Latin alias there is nothing to choose.
+- **Matching tries both names,** a Latin one of a single word too.
+- **A change is written into Ether's items** by a task of Background work of its own (`names-task.ts`): JAVStash's Scenes and Local Scenes, a hundred a step, those alone whose names change. JAVStash is asked
+  nothing, and the index is not walked again. A month of titles, some 4,500, is 45 steps: 2 to 3 minutes at the 30 ms an item Ether took of others, not measured with these.
+- **Sorted by name,** a Viewer's Favourites and a search go by what shows. The whole list with JAVStash alone is in JAVStash's own order, by the Japanese name.
+- **A Performer's page in Vela** is asked for by the name in Ether's items. The index finds held Scenes with it, whose hints say whose it is (`vela/expand.ts`).
+- **What keeps JAVStash's own name:** the Performers of a compilation past the 100 or so there is room for in an item's hints, in Ether's pages. A Performer paired with StashDB's shows there under StashDB's name.
 
 ### Studio
 

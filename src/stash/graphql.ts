@@ -65,6 +65,7 @@ import { isLocalSourceId, localFileSources } from "../local/sources.ts";
 import { chosenVersion } from "./versions.ts";
 import { defaultRelease } from "../playback/resolve.ts";
 import { birthDates } from "./births.ts";
+import { namesShown } from "../javstash/names.ts";
 import { notePortraits } from "../javstash/people-pictures.ts";
 import { portraitsOnPage, withKeptPortraits } from "./scene-portraits.ts";
 import { favouriteHistoryChanged } from "../theporndb/favourites.ts";
@@ -582,8 +583,9 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
           if (after && !inline.nothingToAsk) await recordMiss(host, after.q, after.left, found.count);
         }
         const { items, count } = found;
+        const names = await namesShown(host);
         const states = state ? await state.scenes(items.map((i) => i.id)) : new Map();
-        const scenes = await filledIn(boundedBy(host, Math.min(Date.now() + DETAILS_MS, options.answerBy ?? Infinity)), options.stashdb, items.map((i) => toStashScene(i, states.get(i.id), undefined, options.kodi)));
+        const scenes = await filledIn(boundedBy(host, Math.min(Date.now() + DETAILS_MS, options.answerBy ?? Infinity)), options.stashdb, items.map((i) => toStashScene(i, states.get(i.id), undefined, options.kodi, names)));
         return { data: { findScenes: { __typename: "FindScenesResultType", count, scenes: options.kodi ? scenes : await withKeptPortraits(host, scenes) } } };
       }
       case "FindScene": {
@@ -609,7 +611,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         // A Local file plays first, unless the Viewer chose a Release: then its probed details show.
         const localFirst = chosen && !isLocalSourceId(chosen) ? undefined : (local.find((l) => l.id === chosen) ?? local[0]);
         const first = options.kodi || localFirst ? null : await defaultRelease(host, item.id, options.away === true);
-        const shown = toStashScene(item, states.get(item.id), ticket, options.kodi);
+        const shown = toStashScene(item, states.get(item.id), ticket, options.kodi, await namesShown(host));
         const scene = (await filledIn(host, options.stashdb, [localFirst ? withLocalFileDetails(shown, localFirst) : withReleaseFile(shown, first)]))[0]!;
         // Birth dates, so StashFlow shows each Performer's age on the Scene's date (`births.ts`).
         const db = await stashdbOf(host, options.stashdb).catch(() => null);

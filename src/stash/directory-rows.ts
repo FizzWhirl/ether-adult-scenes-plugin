@@ -2,6 +2,7 @@
 
 import { stashImageId } from "../catalogue/item.ts";
 import type { Host } from "../host.ts";
+import { otherNames } from "../javstash/names.ts";
 import type { StashDB, StashPerformer, StashStudio, StashTag, StudioRef } from "../stashdb/client.ts";
 import { logoState } from "./images.ts";
 import { imageLink, logoLink, portraitLink } from "./stash-scene.ts";
@@ -71,12 +72,12 @@ export function toStashPerformer(p: StashPerformer, sceneCount: number, favorite
   return {
     __typename: "Performer",
     id: p.id,
-    name: p.name,
+    name: p.shownAs ?? p.name,
     // StashDB's own times: Stash has these as `Time!`, and StashFlow fails on a null one.
     created_at: p.created ?? p.updated ?? null,
     updated_at: p.updated ?? p.created ?? null,
     disambiguation: p.disambiguation,
-    alias_list: p.aliases,
+    alias_list: otherNames(p, p.shownAs ?? p.name),
     gender: p.gender,
     birthdate: p.birth_date,
     death_date: p.death_date,

@@ -13,6 +13,7 @@ import { KIND, type NameKind } from "../catalogue/kind.ts";
 import { isJavStashId, isStashDbId, javStashUuidOf, sourceOfId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
+import { latinIn, type Person } from "../javstash/names.ts";
 import { withKeptLists } from "../javstash/kept-lists.ts";
 import { javStashNow } from "../javstash/key.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
@@ -28,13 +29,27 @@ import { thePornDBNames } from "../theporndb/names.ts";
 
 const MAX_NAMES = 20_000;
 
-/** Names by `<kind>:<id>`. */
+/** Names by `<kind>:<id>`, their source's own whatever name is shown (`javstash/names.ts`). */
 const namesOf = instanceMemory(() => new Map<string, string>());
+/** By id, the Latin names of JAVStash's Performers. */
+const latinOf = instanceMemory(() => new Map<string, string>());
 
-function remember(host: Host, kind: NameKind, id: string, name: string): void {
-  const names = namesOf(host);
+function put(names: Map<string, string>, key: string, name: string): void {
   if (names.size >= MAX_NAMES) names.delete(names.keys().next().value!);
-  names.set(`${kind}:${id}`, name);
+  names.set(key, name);
+}
+
+const remember = (host: Host, kind: NameKind, id: string, name: string): void => put(namesOf(host), `${kind}:${id}`, name);
+
+function rememberPerformer(host: Host, p: Person): void {
+  remember(host, "performer", p.id, p.name);
+  if (p.latin) put(latinOf(host), p.id, p.latin);
+}
+
+/** A Performer's Latin name (`Person`), as far as it is known since `keptNames` or `nameLookup` named them. */
+export function keptLatin(host: Host, id: string): Pick<Person, "latin"> {
+  const latin = latinOf(host).get(id);
+  return latin ? { latin } : {};
 }
 
 /** Whether the id is of a source whose names are kept here: a stash-box's (ThePornDB's are in `theporndb/names.ts`). */
@@ -48,13 +63,18 @@ const storeKey = (kind: "studio" | "tag", id: string) => storePrefix(kind) + (is
 const storedOf = instanceMemory(() => new Map<string, string>());
 
 /** Remembers the names of these rows of StashDB's and JAVStash's, and stores those with no other place to be read from. Never throws: they come again with their next Scene. */
-export async function noteNames(host: Host, kind: NameKind, rows: Iterable<{ id: string; name: string }>): Promise<void> {
+export async function noteNames(host: Host, kind: NameKind, rows: Iterable<Person & { aliases?: string[] | null }>): Promise<void> {
   const stored = storedOf(host);
   const given = new Map<string, Record<string, string>>();
-  for (const { id, name } of rows) {
+  for (const row of rows) {
+    const { id, name } = row;
     if (!keptHere(id)) continue;
+    if (kind === "performer") {
+      rememberPerformer(host, { ...latinIn(row), ...row });
+      continue;
+    }
     remember(host, kind, id, name);
-    if (kind === "performer" || (kind === "tag" && !isJavStashId(id)) || stored.get(id) === name) continue;
+    if ((kind === "tag" && !isJavStashId(id)) || stored.get(id) === name) continue;
     const key = storeKey(kind, id);
     given.set(key, { ...given.get(key), [id]: name });
   }
@@ -73,7 +93,7 @@ export async function noteNames(host: Host, kind: NameKind, rows: Iterable<{ id:
 export async function noteNamesOf(host: Host, scenes: StashScene[], now: number): Promise<void> {
   const tags = new Map<string, string>();
   for (const s of scenes) {
-    for (const { performer } of s.performers) remember(host, "performer", performer.id, performer.name);
+    for (const { performer } of s.performers) rememberPerformer(host, { id: performer.id, name: performer.name, ...latinIn(performer) });
     for (const t of s.tags) tags.set(t.name, t.id);
   }
   await noteNames(host, "studio", scenes.flatMap(({ studio }) => (studio ? [studio, ...(studio.parent ? [studio.parent] : [])] : [])));
@@ -89,7 +109,7 @@ export async function keptNames(host: Host, kind: NameKind, ids: string[]): Prom
   if (unknown.length > 1) {
     const credited = await creditedWith(host, unknown.slice(0, MOST_SCENES)).catch(() => []);
     const wanted = new Set(unknown);
-    for (const p of credited) if (wanted.has(p.id)) remember(host, "performer", p.id, p.name);
+    for (const p of credited) if (wanted.has(p.id)) rememberPerformer(host, p);
   }
   for (const id of ids) {
     if (!keptHere(id)) continue;
@@ -104,15 +124,17 @@ export async function keptNames(host: Host, kind: NameKind, ids: string[]): Prom
 async function storedName(host: Host, kind: NameKind, id: string): Promise<string | undefined> {
   if (kind === "studio" || (kind === "tag" && isJavStashId(id))) return (await storedNames.read(host.kv, storeKey(kind, id)))[id];
   if (kind === "tag") return tagNameOf(host, id);
-  return (await creditedWith(host, [id], 1)).find((p) => p.id === id)?.name;
+  const found = (await creditedWith(host, [id], 1)).find((p) => p.id === id);
+  if (found) rememberPerformer(host, found);
+  return found?.name;
 }
 
 /** The most Scenes read for names at once. */
 const MOST_SCENES = 100;
 /** The Performers of held Scenes with any of these. A job may not browse, and finds none: it asks StashDB. */
-async function creditedWith(host: Host, ids: string[], limit = MOST_SCENES): Promise<{ id: string; name: string }[]> {
+async function creditedWith(host: Host, ids: string[], limit = MOST_SCENES): Promise<Person[]> {
   const held = await host.kinds?.browse?.(KIND, { facets: { performerIds: ids }, limit, total: "none" });
-  return (held?.items ?? []).flatMap(({ hints }) => (hints as { stash?: { performers?: { id: string; name: string }[] } } | undefined)?.stash?.performers ?? []);
+  return (held?.items ?? []).flatMap(({ hints }) => (hints as { stash?: { performers?: Person[] } } | undefined)?.stash?.performers ?? []);
 }
 
 /** JAVStash's ids of the Studios or Tags whose names are stored, by name. */
@@ -163,6 +185,10 @@ export function nameLookup(host: Host, given?: StashDB): NameLookup {
     const javs = ids.filter((id) => !names.has(`${kind}:${id}`) && sourceOfId(id) === "javstash");
     const site = javs.length > 0 ? await javStashOf(host).catch(() => null) : null;
     for (const id of site ? javs : []) {
+      // Read whole: their Latin name is an alias.
+      const performer = kind === "performer" ? await site!.performer(id).catch(() => null) : null;
+      if (performer) rememberPerformer(host, { id, name: performer.name, ...latinIn(performer) });
+      if (kind === "performer") continue;
       const [name] = await site!.names(kind, [id]).catch(() => []);
       if (name) remember(host, kind, id, name);
     }

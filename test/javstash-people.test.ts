@@ -158,7 +158,7 @@ describe("JAVStash's Performers, Studios and Tags with JAVStash alone", () => {
     const w = await ready([
       ...Array.from({ length: 90 }, (_, i) => theirs(i + 1, { performers: [sora] })), ...Array.from({ length: 50 }, (_, i) => theirs(i + 101, { performers: [sota] })),
       theirs(201, { performers: together }), theirs(202, { performers: [credit(5, "森", { aliases: ["Mori"] })], title: "Minato Sora" }),
-    ]);
+    ], { settings: { javstashNames: "javstash" } });
     const facts = w.db.details.performer!;
     w.db.details.performer = (p) => ({ ...facts(p), birth_date: p.name === "蒼" ? "1990-01-01" : "1999-01-01" });
     const own = await w.db.performers({ page: 1, per_page: 25, sort: "NAME", direction: "ASC", names: "Minato" });
@@ -372,15 +372,15 @@ describe("the pictures of JAVStash's Performers and Studios", () => {
     const images: Record<string, object[]> = { 人物3: [], 人物4: [{ url: "https://example.com/images/a.jpg", width: 300 }], 人物5: [{ url: `https://javstash.org/images/${uuid(1)}`, width: -1 }] };
     w.db.details.performer = (p) => ({ ...facts(p), ...(images[p.name] ? { images: images[p.name] as StashPerformer["images"] } : {}) });
     const without = async () => (await page(w, "Performers", { sort: "name" })).rows.filter((r) => r.image_path === null).map((r) => r.name).sort();
-    assert.deepEqual(await without(), ["人物3", "人物4", "人物5"]);
+    assert.deepEqual(await without(), ["Person 3", "Person 4", "Person 5"]);
     w.site.picture = () => ({ status: 404, bodyBase64: "" });
     const link = (await open(w, "Performer", PERSON(7)))!.image_path!;
     assert.equal((await look(w, link)).status, 404);
-    assert.deepEqual(await without(), ["人物3", "人物4", "人物5", "人物7"]);
+    assert.deepEqual(await without(), ["Person 3", "Person 4", "Person 5", "Person 7"]);
     assert.equal((await open(w, "Performer", PERSON(7)))!.image_path, null);
     w.site.picture = () => ({});
     mock.timers.setTime(Date.now() + 7 * DAY);
-    assert.deepEqual(await without(), ["人物3", "人物4", "人物5"]);
+    assert.deepEqual(await without(), ["Person 3", "Person 4", "Person 5"]);
   }));
 
   it("that do not come are an error no app keeps, after which nobody waits for a minute", withClock(T0, async () => {

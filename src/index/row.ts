@@ -7,6 +7,7 @@
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { AGE_FIELDS, ageAt, itemTitle, Looks, plainFields, releasedAt, rowWithoutControls, sceneDate, sceneDuration } from "../catalogue/item.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
+import { ownNamed, type Person } from "../javstash/names.ts";
 import type { RowScene } from "../stashdb/client.ts";
 import type { SceneToIndex } from "./scene-index.ts";
 
@@ -80,20 +81,22 @@ const NOT_OWN: ReadonlySet<string> = new Set([...LOOKS, DEBUTS]);
 const withoutLooks = (fields: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(fields).filter(([key]) => !NOT_OWN.has(key)));
 
 const codeIn = (code: unknown): Pick<IndexRow, "code"> => (typeof code === "string" && code !== "" ? { code } : {});
-function alsoOf(id: string, code: unknown, performers: RowScene["performers"] = []): Pick<IndexRow, "also"> {
-  if (sourceOfId(id) !== "javstash") return {};
-  const also = [...(typeof code === "string" ? [code] : []), ...performers.flatMap(({ performer }) => performer.aliases ?? [])];
+function alsoOf(code: unknown, otherNames: string[]): Pick<IndexRow, "also"> {
+  const also = [...(typeof code === "string" ? [code] : []), ...otherNames];
   return also.length > 0 ? { also } : {};
 }
 
 export function rowOf(given: SceneToIndex): IndexRow {
   if ("level" in given) {
-    const fields = given.fields ?? {};
+    const fields = ownNamed(given).fields ?? {};
+    const hints = given.hints as { code?: unknown; performerNames?: string[]; stash?: { performers?: Person[] } } | undefined;
+    const latin = (hints?.stash?.performers ?? []).flatMap((p) => p.latin ?? []);
     return {
       id: given.id,
       title: given.title,
-      ...alsoOf(given.id, (given.hints as { code?: unknown } | undefined)?.code),
-      ...codeIn((given.hints as { code?: unknown } | undefined)?.code),
+      // A Local Scene has the Latin names alone, of JAVStash's Performers it credits.
+      ...(sourceOfId(given.id) === "javstash" ? alsoOf(hints?.code, [...new Set([...(hints?.performerNames ?? []), ...latin])]) : alsoOf(null, latin)),
+      ...codeIn(hints?.code),
       released: given.released ?? 0,
       year: given.year ?? 0,
       added: seconds(given.etag),
@@ -126,7 +129,7 @@ export function rowOf(given: SceneToIndex): IndexRow {
   return {
     id: scene.id,
     title: itemTitle(scene),
-    ...alsoOf(scene.id, scene.code, scene.performers),
+    ...(sourceOfId(scene.id) === "javstash" ? alsoOf(scene.code, scene.performers.flatMap(({ performer }) => performer.aliases ?? [])) : {}),
     ...codeIn(scene.code),
     released: released ?? 0,
     year: released === undefined ? 0 : new Date(released * 1000).getUTCFullYear(),

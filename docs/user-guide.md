@@ -643,6 +643,13 @@ More days mean more waiting: a day is 80 to 150 requests, 3 seconds apart, and o
 | Setting | As installed | What it does |
 |---|---|---|
 | **JAVStash's days to import** | 30 | The newest days, up to 365. 0 imports none: lists still show every title. |
+| **JAVStash's names** | In Latin letters where there are any | How JAVStash's Performers are named, in every app and on Ether's own pages. **As JAVStash has them**: mostly in Japanese. |
+
+**JAVStash's names:** a search finds a Performer by either name, and their page lists the other names. Titles and Tags stay in Japanese, as JAVStash has no
+others. JAVStash does not say which of a Performer's Latin names is the present one: the plugin goes by how the Japanese name
+reads, so one who has worked under several names may show under a former one. After a change your apps show the new names at once;
+Vela and Ether's own pages follow within minutes of the next Background work, which starts within 15. A Rule you wrote with a
+JAVStash Performer's name goes by the name shown, so write it again after a change.
 
 Its titles are listed once the [Scene index](#the-scene-index) has read them. A label is shown as the Studio, with its maker as the parent.
 

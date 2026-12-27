@@ -31,6 +31,7 @@ import type { NameKind } from "../catalogue/kind.ts";
 import { n } from "../numbers.ts";
 import type { Host } from "../host.ts";
 import { isSourceId } from "../catalogue/scene-id.ts";
+import { keptLatin } from "../stash/known-names.ts";
 import type { Named } from "./auto-fill.ts";
 import { LocalSceneDetailsStore } from "./details.ts";
 import { editLocalScene, looksLikeId, type LocalSceneEdit } from "./edit.ts";
@@ -82,7 +83,7 @@ const LABEL = { performer: "Performer", studio: "Studio", tag: "Tag" } as const;
  * an id has its name for one in StashFlow (`stash/tag-ids.ts`): one of the Scene's own (`stored`) is
  * kept as it is.
  */
-async function named(names: CatalogueNames, kind: keyof typeof LABEL, ids: unknown, stored: Named[] = []): Promise<{ ok: true; value: Named[] } | { ok: false; reason: string }> {
+async function named(host: Host, names: CatalogueNames, kind: keyof typeof LABEL, ids: unknown, stored: Named[] = []): Promise<{ ok: true; value: Named[] } | { ok: false; reason: string }> {
   const list = Array.isArray(ids) ? ids.map(String) : ids === undefined || ids === null ? [] : [String(ids)];
   const out: Named[] = [];
   for (const id of list) {
@@ -93,7 +94,7 @@ async function named(names: CatalogueNames, kind: keyof typeof LABEL, ids: unkno
     }
     const [name] = looksLikeId(id) ? await names(kind, [id]) : [];
     if (!name) return { ok: false, reason: `No ${LABEL[kind]} in the Catalogue has the id ${id}.` };
-    out.push({ id, name });
+    out.push({ id, name, ...(kind === "performer" ? keptLatin(host, id) : {}) });
   }
   return { ok: true, value: out };
 }
@@ -116,14 +117,14 @@ export async function localSceneUpdate(host: Host, sceneId: string, input: Recor
   if (details) edit.details = details;
   if (textOf(input.date)) edit.date = textOf(input.date);
   if (textOf(input.studio_id)) {
-    const r = await named(names, "studio", [textOf(input.studio_id)]);
+    const r = await named(host, names, "studio", [textOf(input.studio_id)]);
     if (!r.ok) return { ok: false, reason: `Nothing was saved. ${r.reason}`, code: "NOT_FOUND" };
     edit.studio = r.value[0]!;
   }
   for (const [key, kind] of [["performer_ids", "performer"], ["tag_ids", "tag"]] as const) {
     if (!given(key)) continue;
     const stored = kind === "tag" ? (await new LocalSceneDetailsStore(host.kv).get(sceneId))?.tags : undefined;
-    const r = await named(names, kind, input[key], stored);
+    const r = await named(host, names, kind, input[key], stored);
     if (!r.ok) return { ok: false, reason: `Nothing was saved. ${r.reason}`, code: "NOT_FOUND" };
     if (kind === "performer") edit.performers = r.value;
     else edit.tags = r.value;
