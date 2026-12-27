@@ -448,7 +448,7 @@ async function chooseStep(host: Host, token: string, days: string[], choose: Cho
       const directory = siteDirectory(host);
       const scenes: StashScene[] = [];
       for (const s of got.found) scenes.push(sceneFromGraph(s, (s.studio && (await directory(s.studio)))?.above ?? null));
-      await indexDropped(host, got.gone.map(thePornDbId));
+      await indexDropped(host, "theporndb", got.gone.map(thePornDbId));
       // Their rows as they are now, or one whose date changed would be chosen again and again.
       await indexThePornDBScenes(host, scenes, now);
       await keepChanged(host, scenes, now);

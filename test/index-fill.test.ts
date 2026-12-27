@@ -345,7 +345,7 @@ describe("the Scenes held in Ether, in the Scene index", () => {
     await t.h.kinds!.upsert(KIND, [local(), movie]);
     await t.fill();
     assert.deepEqual((await t.list()).sort(), [localId, movie.id]);
-    assert.deepEqual(await t.rows(), { stashdb: 0, theporndb: 0, held: 2 });
+    assert.deepEqual(await t.rows(), { stashdb: 0, theporndb: 0, held: 2, javstash: 0 });
     assert.equal(await stashDbToAsk(t.h), false, "with no StashDB to walk");
   });
 
@@ -355,7 +355,7 @@ describe("the Scenes held in Ether, in the Scene index", () => {
     await upsertScenes(t.h, [local()]);
     await writeScene(t.h, ofThePornDB(1), { filters });
     await keepStashDbScenes(t.h, [scene(2)], filters, T0);
-    assert.deepEqual(await t.rows(), { stashdb: 1, theporndb: 0, held: 2 });
+    assert.deepEqual(await t.rows(), { stashdb: 1, theporndb: 0, held: 2, javstash: 0 });
     await deleteScenes(t.h, [localId, ofThePornDB(1).id, uuid(2)]);
     assert.deepEqual(await t.list(), [uuid(2)]);
   });

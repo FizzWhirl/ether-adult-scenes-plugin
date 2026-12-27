@@ -183,7 +183,7 @@ describe("the Status page's Background work", () => {
     await runJob(w);
     at(T0 + 10 * MIN);
     const p = await statusOf(w);
-    const runnable = TASKS.filter((t) => !t.sources?.includes("theporndb"));
+    const runnable = TASKS.filter((t) => (t.sources ?? []).every((s) => s === "stashdb"));
     assert.deepEqual(p.data.work.map((r) => r.key), runnable.map((t) => t.id));
     assert.deepEqual(p.data.work.map((r) => r.label), runnable.map((t) => t.name));
     assert.equal(workRow(p, "recheck")!.value, "Last run 10 minutes ago");

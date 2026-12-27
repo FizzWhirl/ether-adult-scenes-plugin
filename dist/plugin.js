@@ -614,6 +614,7 @@
       return asked2;
     };
     async function withSisters(scenes3) {
+      if (options.withoutSisters) return scenes3;
       for (const scene of scenes3) {
         const studio = scene?.studio;
         if (!studio?.parent || !namedAfterParent(studio)) continue;
@@ -646,7 +647,8 @@
         return data.queryScenes;
       },
       async rowsByDate(page, perPage) {
-        const { queryScenes: got } = await call2(QUERY_ROWS, { input: { page, per_page: perPage, sort: "DATE", direction: "DESC" } });
+        const { queryScenes: got } = await call2(queryRows(options.rowsInFull), { input: { page, per_page: perPage, sort: "DATE", direction: "DESC" } });
+        if (options.rowsInFull) return got;
         const noLength = got.scenes.filter((s) => !s.duration);
         for (let i = 0; i < noLength.length; i += LENGTHS_AT_ONCE) {
           const own = noLength.slice(i, i + LENGTHS_AT_ONCE);
@@ -703,8 +705,8 @@
         const seen = /* @__PURE__ */ new Set();
         return [data.n, ...vars.map((_, k) => data[`u${k}`])].flatMap((d) => d?.studios ?? []).filter((s) => !seen.has(s.id) && seen.add(s.id));
       },
-      async studiosLike(wanted3) {
-        const asked2 = wanted3.map(({ name: name2, url: url2 }, i) => {
+      async studiosLike(wanted4) {
+        const asked2 = wanted4.map(({ name: name2, url: url2 }, i) => {
           const words6 = studioNamePattern(name2);
           const apart = studioNamePattern(name2, true);
           const squashed = words6?.replace(/%/g, "") ?? "";
@@ -713,7 +715,7 @@
           if (apart && apart.replace(/%/g, "").length >= LETTERS_APART_FROM && apart !== words6) asks.push([`c${i}`, "name", apart]);
           return { asks, urls: [.../* @__PURE__ */ new Set([...studioUrls(url2), .../^[a-z0-9]{5,}$/.test(squashed) ? siteUrls(squashed) : []])] };
         });
-        const found2 = wanted3.map(() => /* @__PURE__ */ new Map());
+        const found2 = wanted4.map(() => /* @__PURE__ */ new Map());
         const take2 = (i, keys, data2) => {
           for (const s of keys.flatMap((k) => data2[k]?.studios ?? [])) if (!found2[i].has(s.id)) found2[i].set(s.id, s);
         };
@@ -721,13 +723,13 @@
         const declared = (names4) => names4.map((k) => `$${k}: String!`).join(", ");
         const all = asked2.flatMap((a) => a.asks);
         const urls = asked2.flatMap((a, i) => a.urls.map((u, k) => [`u${i}_${k}`, u]));
-        if (all.length + urls.length === 0) return wanted3.map(() => []);
+        if (all.length + urls.length === 0) return wanted4.map(() => []);
         const byUrl = asked2.map((a, i) => byUrlFields(`u${i}_`, a.urls.map((_, k) => `$u${i}_${k}`))).join("");
         const data = await call2(`query StudiosLike(${declared([...all.map(([k]) => k), ...urls.map(([k]) => k)])}) {${named5(all, 1)}${byUrl} }`, Object.fromEntries([...all.map(([k, , v]) => [k, v]), ...urls]));
         asked2.forEach((a, i) => take2(i, [...a.asks.map(([k]) => k), ...a.urls.map((_, k) => `u${i}_${k}`)], data));
         let more = asked2.map((a) => a.asks.filter(([k]) => (data[k]?.count ?? 0) > LIKE_STUDIOS));
         for (let page = 2; page <= LIKE_PAGES; page++) {
-          more = more.map((asks, i) => wanted3[i].fits && ![...found2[i].values()].some(wanted3[i].fits) ? asks : []);
+          more = more.map((asks, i) => wanted4[i].fits && ![...found2[i].values()].some(wanted4[i].fits) ? asks : []);
           const open = more.flat();
           if (open.length === 0) break;
           const next2 = await call2(`query StudiosLike(${declared(open.map(([k]) => k))}) {${named5(open, page)} }`, Object.fromEntries(open.map(([k, , v]) => [k, v])));
@@ -862,7 +864,7 @@
       }
     };
   }
-  var STASHDB_URL, namedAfterParent, StashDBError, SCENE_HEAD, SCENE_REST, SCENE_FIELDS, FINGERPRINT_SCENE_FIELDS, FINGERPRINT_FILES_PER_CALL, FINGERPRINT_SCENES, QUERY_SCENES, QUERY_ROWS, LENGTHS_AT_ONCE, DAY_SCENES, SEARCH_SCENES, SEARCHED_SCENES, SCENES_BY_ID, FIND_SCENE, QUERY_EDITS, PERFORMER_FIELDS, STUDIO_FIELDS, WORD_STUDIO_FIELDS, NAMED_PERFORMER_FIELDS, NAMED_PERFORMERS, PERFORMERS_BY_ID, TAG_FIELDS, ME, EDIT_FILTERS, SCENES_ON_A_DATE, PHRASE_PERFORMERS, PHRASE_STUDIOS, oneWord, siteUrls, byUrlFields, LIKE_STUDIOS, LIKE_PAGES, LETTERS_APART_FROM, FIND_BY_KIND;
+  var STASHDB_URL, namedAfterParent, StashDBError, SCENE_HEAD, SCENE_REST, SCENE_FIELDS, FINGERPRINT_SCENE_FIELDS, FINGERPRINT_FILES_PER_CALL, FINGERPRINT_SCENES, QUERY_SCENES, queryRows, LENGTHS_AT_ONCE, DAY_SCENES, SEARCH_SCENES, SEARCHED_SCENES, SCENES_BY_ID, FIND_SCENE, QUERY_EDITS, PERFORMER_FIELDS, STUDIO_FIELDS, WORD_STUDIO_FIELDS, NAMED_PERFORMER_FIELDS, NAMED_PERFORMERS, PERFORMERS_BY_ID, TAG_FIELDS, ME, EDIT_FILTERS, SCENES_ON_A_DATE, PHRASE_PERFORMERS, PHRASE_STUDIOS, oneWord, siteUrls, byUrlFields, LIKE_STUDIOS, LIKE_PAGES, LETTERS_APART_FROM, FIND_BY_KIND;
   var init_client = __esm({
     "src/stashdb/client.ts"() {
       "use strict";
@@ -901,10 +903,10 @@
       QUERY_SCENES = `query QueryScenes($input: SceneQueryInput!) {
   queryScenes(input: $input) { count scenes { ${SCENE_FIELDS} } }
 }`;
-      QUERY_ROWS = `query QueryRows($input: SceneQueryInput!) {
-  queryScenes(input: $input) { count scenes { id title code release_date production_date duration created
+      queryRows = (inFull = false) => `query QueryRows($input: SceneQueryInput!) {
+  queryScenes(input: $input) { count scenes { id title code release_date production_date duration created${inFull ? " fingerprints { duration submissions reports }" : ""}
     studio { name parent { name } }
-    performers { performer { id name gender birth_date ethnicity country hair_color eye_color breast_type career_start_year } }
+    performers { performer { id name gender birth_date ethnicity country hair_color eye_color breast_type career_start_year${inFull ? " aliases" : ""} } }
     tags { name } } }
 }`;
       LENGTHS_AT_ONCE = 300;
@@ -2677,12 +2679,18 @@
     for (const key of LOOKS) if (fields[key] !== void 0) values[key] = names2(fields[key]);
     return { values, debut: fields[DEBUTS] === "yes" };
   }
+  function alsoOf(id, code, performers = []) {
+    if (sourceOfId(id) !== "javstash") return {};
+    const also = [...typeof code === "string" ? [code] : [], ...performers.flatMap(({ performer }) => performer.aliases ?? [])];
+    return also.length > 0 ? { also } : {};
+  }
   function rowOf(given2) {
     if ("level" in given2) {
       const fields2 = given2.fields ?? {};
       return {
         id: given2.id,
         title: given2.title,
+        ...alsoOf(given2.id, given2.hints?.code),
         released: given2.released ?? 0,
         year: given2.year ?? 0,
         added: seconds(given2.etag),
@@ -2716,6 +2724,7 @@
     return {
       id: scene.id,
       title: itemTitle(scene),
+      ...alsoOf(scene.id, scene.code, scene.performers),
       released: released ?? 0,
       year: released === void 0 ? 0 : new Date(released * 1e3).getUTCFullYear(),
       added: seconds(scene.created),
@@ -2743,6 +2752,7 @@
     "src/index/row.ts"() {
       "use strict";
       init_item();
+      init_scene_id();
       NO_GENDER = "NONE";
       AS_ITS_ITEM = "ITEM";
       LISTED_FIELDS = ["studio", "network", "tags", "performerIds"];
@@ -3410,7 +3420,7 @@
       });
       blobsOf = instanceMemory(() => /* @__PURE__ */ new Map());
       groupKey = (id) => `images/${id.slice(0, 2)}`;
-      blobRef = (put2) => typeof put2 === "string" ? put2 : put2?.blob ?? put2?.ref;
+      blobRef = (put3) => typeof put3 === "string" ? put3 : put3?.blob ?? put3?.ref;
       LOGO_WIDTH = 640;
       logoEntry = (svgId) => `svg${SVG_CLEANER_VERSION}:${svgId}`;
       REFUSED = `refused:svg-clean-${SVG_CLEANER_VERSION}`;
@@ -4134,7 +4144,7 @@
     const high = (a ^ a >>> 13) >>> 0;
     return (start[2] + (high >>> start[3])) * HIGH + ((b ^ b >>> 16) >>> 11);
   }
-  var HIGH, begun, LISTED_SPAN, DATES, NUMBERS, TEXTS, PEOPLE2, OTHER, LOOK_GENDERS, genderKept, BY_GENDER, saysByGender, forGender, personKept, anyOf, OWN_STASH_ID_NOT, TWIN, TWIN_HELD, termsOf, HELD_TERM, PLAYABLE_TERMS;
+  var HIGH, begun, LISTED_SPAN, DATES, NUMBERS, TEXTS, ALSO_NAMED, PEOPLE2, OTHER, LOOK_GENDERS, genderKept, BY_GENDER, saysByGender, forGender, personKept, anyOf, OWN_STASH_ID_NOT, TWIN, TWIN_HELD, termsOf, HELD_TERM, PLAYABLE_TERMS;
   var init_terms = __esm({
     "src/index/terms.ts"() {
       "use strict";
@@ -4172,6 +4182,7 @@
         "sceneType",
         BORN_AFTER
       ]);
+      ALSO_NAMED = "alsoNamed";
       PEOPLE2 = /* @__PURE__ */ new Set(["performers", "featured"]);
       OTHER = "OTHER";
       LOOK_GENDERS = [...Object.keys(GENDERS), NO_GENDER, OTHER, AS_ITS_ITEM];
@@ -4237,6 +4248,7 @@
         return [...genders.map((g) => term(forGender("featured", g), name)), ...field === "performers" ? [term("performers", name)] : []];
       });
     }
+    if (field === ALSO_NAMED) return values.map((v) => ({ is: "alsoNamed", words: soughtWords(v).map(({ word }) => ({ word, starts: false })) }));
     if (field === "stashId") return [{ is: "ids", ids: values }];
     if (field === DEBUTS) {
       const debuts = shownGenders(listed2).map((g) => termOf(forGender(DEBUTS, g), "yes"));
@@ -4296,6 +4308,8 @@
         return part.undated;
       case "year":
         return part.range("year", atom.lo, atom.hi);
+      case "alsoNamed":
+        return state.entries[i].source === "javstash" && atom.words.length > 0 ? among(atom.words.map((w) => state.word(i, w).anywhere), [], n2) : NONE;
       case "words":
         return among(atom.words.map((w) => state.word(i, w).anywhere), [], n2);
       case "ids": {
@@ -4396,13 +4410,13 @@
     const base2 = LISTED_FIELDS.indexOf(field) * LISTED_SPAN;
     const shares = Math.max(LEAST_SHARES, Math.ceil(state.size / SHARE_ROWS));
     const [values, counts] = [[], []];
-    const wanted3 = matches2.parts.flatMap(({ rows: rows2, count: count3 }, i) => count3 === 0 ? [] : [{ part: state.parts[i], rows: rows2 === ALL ? null : tallyOf(rows2, count3, state.parts[i].n) }]);
+    const wanted4 = matches2.parts.flatMap(({ rows: rows2, count: count3 }, i) => count3 === 0 ? [] : [{ part: state.parts[i], rows: rows2 === ALL ? null : tallyOf(rows2, count3, state.parts[i].n) }]);
     const named4 = [...state.parts].sort((a, b) => b.n - a.n);
     let share = from;
     for (; share < shares && (share === from || Date.now() < until2); share++) {
       const [lo, hi] = [base2 + Math.floor(share * LISTED_SPAN / shares), base2 + Math.floor((share + 1) * LISTED_SPAN / shares)];
       const found2 = /* @__PURE__ */ new Map();
-      for (const { part, rows: rows2 } of wanted3) part.terms.countWithin(lo, hi, rows2, found2);
+      for (const { part, rows: rows2 } of wanted4) part.terms.countWithin(lo, hi, rows2, found2);
       for (const part of named4) {
         if (found2.size === 0) break;
         const { terms, names: names4 } = part.names(field, lo, hi);
@@ -4909,6 +4923,64 @@
     }
   });
 
+  // src/index/cut-words.ts
+  function indexedWords(given2) {
+    if (!TO_CUT.test(given2)) return wordsIn(given2);
+    const text4 = folded(given2);
+    const words6 = /* @__PURE__ */ new Set();
+    for (const word of wordsOf(text4)) {
+      if (!UNSPACED.test(word)) words6.add(word);
+      else for (const piece of word.match(PIECES)) {
+        if (!UNSPACED.test(piece)) words6.add(piece);
+        else {
+          const run = lettersOf(piece);
+          const last = run.length - 1;
+          for (let i = 0; i < last; i++) words6.add(run[i] + run[i + 1]);
+          words6.add(run[last]);
+        }
+      }
+    }
+    if (text4.includes(" ")) for (const [, before, after] of text4.matchAll(ACROSS)) words6.add(before + after);
+    return [...words6];
+  }
+  function countWords(words6) {
+    let count3 = 0;
+    for (const word of words6) if (word.charCodeAt(0) < 12293 || [...word].length !== 2 || !UNSPACED.test(word)) count3++;
+    return count3;
+  }
+  function piecesOf({ word, starts }) {
+    if (!TO_CUT.test(word)) return null;
+    const pieces = wordsOf(folded(word)).flatMap((w) => w.match(PIECES));
+    return pieces.flatMap((piece, i) => {
+      if (!UNSPACED.test(piece)) return [{ word: piece, starts: starts && i === pieces.length - 1 && piece.length >= 3 }];
+      const run = [...piece];
+      if (run.length === 1) return [{ word: piece, starts: true }];
+      const pairs = run.length - 1;
+      const step3 = Math.max(1, (pairs - 1) / (MOST_PAIRS - 1));
+      return Array.from({ length: Math.min(pairs, MOST_PAIRS) }, (_, k) => Math.round(k * step3)).map((at) => ({ word: run[at] + run[at + 1], starts: false }));
+    });
+  }
+  function codeOf({ word, starts }) {
+    const [, letters2, number] = /^([a-z0-9]*[a-z])(\d{2,})$/.exec(word) ?? [];
+    return letters2 && number ? [{ word: letters2, starts: false }, { word: number, starts: starts && number.length >= 3 }] : null;
+  }
+  var LETTER, UNSPACED, TO_CUT, PIECES, ACROSS, MOST_PAIRS, folded, wordsOf, lettersOf;
+  var init_cut_words = __esm({
+    "src/index/cut-words.ts"() {
+      "use strict";
+      init_browse_match();
+      LETTER = "\\u3005-\\u3007\\u3041-\\u3096\\u309d-\\u309f\\u30a1-\\u30fa\\u30fc-\\u30ff\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff\\u{20000}-\\u{323af}";
+      UNSPACED = new RegExp(`[${LETTER}]`, "u");
+      TO_CUT = new RegExp(`[${LETTER}\\uff01-\\uff9f]`, "u");
+      PIECES = new RegExp(`[${LETTER}]+|[^${LETTER}]+`, "gu");
+      ACROSS = new RegExp(`([${LETTER}]) +(?=([${LETTER}]))`, "gu");
+      MOST_PAIRS = 12;
+      folded = (text4) => text4.normalize("NFKC").toLowerCase().normalize("NFD").replace(/\p{Mn}+/gu, "");
+      wordsOf = (text4) => text4.split(/[^\p{L}\p{Nd}]+/u).filter(Boolean);
+      lettersOf = (run) => /[\ud800-\udfff]/.test(run) ? [...run] : run;
+    }
+  });
+
   // src/index/ids.ts
   function shapeOf(id) {
     if (id.startsWith("local-")) return LOCAL2.test(id.slice(6)) ? 1 : ODD;
@@ -5043,13 +5115,18 @@
       const rest = key.replace(/^\S+\s/, "").trim();
       if (rest !== "") key = unled(rest) || rest;
     }
-    return padded(plain2 ? key.trim() : folded(key.replace(/\p{Cf}/gu, "").trim().toLowerCase()));
+    return padded(plain2 ? key.trim() : folded2(key.replace(/\p{Cf}/gu, "").trim().toLowerCase()));
   }
-  function folded(s) {
+  function folded2(s) {
     let out = "";
     let latin = false;
     for (const ch of s) {
       if (latin && /\p{M}/u.test(ch)) continue;
+      if (ch >= "\u3000" && ch < "\uA000") {
+        latin = false;
+        out += ch;
+        continue;
+      }
       const fold2 = FOLDS[ch];
       latin = fold2 !== void 0 || /\p{Script=Latin}/u.test(ch);
       out += fold2 ?? (latin ? ch.normalize("NFD").replace(/\p{M}/gu, "") : ch);
@@ -5112,10 +5189,10 @@
     }
     return [a, b];
   }
-  function twinKeys({ id, title, released, fields }, folded3 = plain) {
-    const [name, studio] = [title === UNTITLED_SCENE ? "" : plain(title), folded3(withoutWebEnding(String(fields.studio ?? "")))];
+  function twinKeys({ id, title, released, fields }, folded4 = plain) {
+    const [name, studio] = [title === UNTITLED_SCENE ? "" : plain(title), folded4(withoutWebEnding(String(fields.studio ?? "")))];
     if (released === 0 || name === "" || studio === "" || ["local", "javstash"].includes(sourceOfId(id))) return [];
-    const performers = (fields.performers ?? []).map((p) => folded3(typeof p === "string" ? p : p.name)).filter((p) => p !== "");
+    const performers = (fields.performers ?? []).map((p) => folded4(typeof p === "string" ? p : p.name)).filter((p) => p !== "");
     if (performers.length === 0) return [];
     const scene = hashed(`${Math.floor(released / 86400)}|${name}|${studio}|`);
     return [...new Set(performers)].map((p) => hexOf(hashed(p, scene)));
@@ -5143,7 +5220,7 @@
       "use strict";
       init_instance_memory();
       init_fold_name();
-      init_browse_match();
+      init_cut_words();
       init_row();
       init_terms();
       isListed = (field) => LISTED_FIELDS.includes(field);
@@ -5161,9 +5238,9 @@
           this.anys = /* @__PURE__ */ new Map();
           /** `plain`, of such a name. */
           this.plain = (name) => {
-            let folded3 = this.folded.get(name);
-            if (folded3 === void 0) this.folded.set(name, folded3 = plain(name));
-            return folded3;
+            let folded4 = this.folded.get(name);
+            if (folded4 === void 0) this.folded.set(name, folded4 = plain(name));
+            return folded4;
           };
         }
         of(field, value) {
@@ -5192,7 +5269,7 @@
         /** The words of a Tag's, Studio's or Performer's name. */
         wordsOf(name) {
           let words6 = this.words.get(name);
-          if (!words6) this.words.set(name, words6 = wordsIn(name));
+          if (!words6) this.words.set(name, words6 = indexedWords(name));
           return words6;
         }
         values(field) {
@@ -5245,7 +5322,7 @@
       if (given3 === AS_ITS_ITEM && fields.performers) known3.into(terms, "performers", fields.performers, true);
     }
     if (row2.saysDebuts) terms.add(known3.any(DEBUTS));
-    const inTitle = wordsIn(row2.title);
+    const inTitle = indexedWords(row2.title);
     const had = new Set(inTitle);
     const tags = listOf(fields.tags);
     for (let i = 0; i < tags.length; i++) {
@@ -5253,13 +5330,18 @@
       for (let w = 0; w < words6.length; w++) had.add(words6[w]);
     }
     const elsewhere = [];
-    for (const name of [...listOf(fields.studio), ...listOf(fields.performers)]) for (const w of known3.wordsOf(name)) if (!had.has(w) && !elsewhere.includes(w)) elsewhere.push(w);
+    const add5 = (words6) => {
+      for (const w of words6) if (!had.has(w) && !elsewhere.includes(w)) elsewhere.push(w);
+    };
+    for (const name of [...listOf(fields.studio), ...listOf(fields.performers)]) add5(known3.wordsOf(name));
+    const count3 = countWords(had) + countWords(elsewhere);
+    for (const name of row2.also ?? []) add5(known3.wordsOf(name));
     const own = [...terms];
     return {
       id: row2.id,
       released: row2.released,
       title: sortTitle(row2.title),
-      words: { inTitle, elsewhere, count: had.size + elsewhere.length },
+      words: { inTitle, elsewhere, count: count3 },
       terms: own,
       marks: markTerms(fields, known3),
       numbers: numbers2,
@@ -5270,6 +5352,7 @@
   }
   function signOf(row2, terms, numbers2) {
     let sign = termOf("title", row2.title) | 0;
+    if (row2.also) sign = sign + termOf("also", [...row2.also].sort().join("\n")) | 0;
     for (let i = 0; i < terms.length; i++) {
       const t = terms[i];
       const low = t | 0;
@@ -5403,7 +5486,7 @@
   var init_part_build = __esm({
     "src/index/part-build.ts"() {
       "use strict";
-      init_browse_match();
+      init_cut_words();
       init_ids();
       init_in_order();
       init_marks();
@@ -5442,7 +5525,7 @@
   });
 
   // src/index/letters.ts
-  function lettersOf(text4, from) {
+  function lettersOf2(text4, from) {
     const { length } = text4;
     let count3 = 0;
     let c = text4.charCodeAt(from);
@@ -5479,18 +5562,18 @@
     while (!from.done) out.push(from.read());
     return out;
   }
-  var PIECES, FIRST_PIECE, PLAIN2, SAYS, STARTING, Bytes, letters, Texts;
+  var PIECES2, FIRST_PIECE, PLAIN2, SAYS, STARTING, Bytes, letters, Texts;
   var init_letters = __esm({
     "src/index/letters.ts"() {
       "use strict";
       init_bytes();
       init_bytes2();
-      PIECES = " a| and| b| c| d| f| g| h| in | l| m|ver| o| p| r| s| t| the| w|a |ab|ac|al|an|and |ar|as|at|be|bi|bl|ch|all|ck|co|d |de|di|e |ea|ed|ee|el|en|er|es|et|you|fo|fu|g |ge|gh|her |ho|ers|ent|ic|ie|il|in|ing|ing |ion|ir|is|ist|it|ith |jo|k |ke|ki|l |la|le|li|ll|lo|m |ma|me|my |n |na|ne|ng|o |oc|of|om|on|oo|or|ot|ou|r |ra|re|er |ri|ro|ed |s |sa|se|sh|ss|st|ay|t |ta|te|th|the |ti|to|ts|uc|un|ur|us|ut|ve|out|with|y ".split("|");
+      PIECES2 = " a| and| b| c| d| f| g| h| in | l| m|ver| o| p| r| s| t| the| w|a |ab|ac|al|an|and |ar|as|at|be|bi|bl|ch|all|ck|co|d |de|di|e |ea|ed|ee|el|en|er|es|et|you|fo|fu|g |ge|gh|her |ho|ers|ent|ic|ie|il|in|ing|ing |ion|ir|is|ist|it|ith |jo|k |ke|ki|l |la|le|li|ll|lo|m |ma|me|my |n |na|ne|ng|o |oc|of|om|on|oo|or|ot|ou|r |ra|re|er |ri|ro|ed |s |sa|se|sh|ss|st|ay|t |ta|te|th|the |ti|to|ts|uc|un|ur|us|ut|ve|out|with|y ".split("|");
       FIRST_PIECE = 128;
       PLAIN2 = 255;
-      SAYS = Array.from({ length: PLAIN2 }, (_, i) => i < FIRST_PIECE ? String.fromCharCode(i) : PIECES[i - FIRST_PIECE] ?? "");
+      SAYS = Array.from({ length: PLAIN2 }, (_, i) => i < FIRST_PIECE ? String.fromCharCode(i) : PIECES2[i - FIRST_PIECE] ?? "");
       STARTING = new Array(128 * 128);
-      PIECES.map((p, i) => [p, FIRST_PIECE + i]).sort((a, b) => b[0].length - a[0].length).forEach((p) => {
+      PIECES2.map((p, i) => [p, FIRST_PIECE + i]).sort((a, b) => b[0].length - a[0].length).forEach((p) => {
         const start = p[0].charCodeAt(0) * 128 + p[0].charCodeAt(1);
         STARTING[start] = [...STARTING[start] ?? [], p];
       });
@@ -5526,7 +5609,7 @@
           while (same3 < most && text4.charCodeAt(same3) === before.charCodeAt(same3)) same3++;
           if (same3 > 0 && (text4.charCodeAt(same3 - 1) & 64512) === 55296) same3--;
           this.number(same3);
-          const own = lettersOf(text4, same3);
+          const own = lettersOf2(text4, same3);
           this.number(own.length);
           this.add(own);
         }
@@ -5732,14 +5815,14 @@
           const asked2 = terms.filter((t) => !this.looked.has(t));
           if (asked2.length < 2 || count3 === 0) return;
           const firsts = this.firsts();
-          const wanted3 = [...new Set(asked2)].sort((a, b) => a - b).map((term) => ({ term, step: Math.max(0, lowerBound(firsts, Math.floor(term / HIGH) + 1) - 1) }));
-          for (let i = 0; i < wanted3.length; ) {
+          const wanted4 = [...new Set(asked2)].sort((a, b) => a - b).map((term) => ({ term, step: Math.max(0, lowerBound(firsts, Math.floor(term / HIGH) + 1) - 1) }));
+          for (let i = 0; i < wanted4.length; ) {
             let to = i + 1;
-            while (to < wanted3.length && (wanted3[to].step - wanted3[to - 1].step) * TERM_STEP * TERM_WORDS * 4 <= NEAR) to++;
-            const from = wanted3[i].step * TERM_STEP;
-            const recs = this.part.ints(list + from * TERM_WORDS * 4, (Math.min(count3, (wanted3[to - 1].step + 1) * TERM_STEP) - from) * TERM_WORDS);
+            while (to < wanted4.length && (wanted4[to].step - wanted4[to - 1].step) * TERM_STEP * TERM_WORDS * 4 <= NEAR) to++;
+            const from = wanted4[i].step * TERM_STEP;
+            const recs = this.part.ints(list + from * TERM_WORDS * 4, (Math.min(count3, (wanted4[to - 1].step + 1) * TERM_STEP) - from) * TERM_WORDS);
             for (; i < to; i++) {
-              const { term, step: step3 } = wanted3[i];
+              const { term, step: step3 } = wanted4[i];
               if (firsts[step3] !== Math.floor(term / HIGH)) this.looked.set(term, foundIn(recs, term, step3 * TERM_STEP - from, Math.min(recs.length / TERM_WORDS, (step3 + 1) * TERM_STEP - from)));
             }
           }
@@ -6389,7 +6472,7 @@
         names: namesOf2(named4),
         titleAt: (at) => titles[at],
         nextTerm: termsOf2(inputs, maps, rows2),
-        nextWord: wordsOf(inputs, maps, rows2, new Gathered(n2))
+        nextWord: wordsOf2(inputs, maps, rows2, new Gathered(n2))
       }
     };
   }
@@ -6515,7 +6598,7 @@
       return null;
     };
   }
-  function wordsOf(inputs, maps, inTitle, elsewhere) {
+  function wordsOf2(inputs, maps, inTitle, elsewhere) {
     let readers;
     return () => {
       readers ??= inputs.map(({ part }, i) => new WordReader(part, maps[i]));
@@ -6662,12 +6745,12 @@
     if (have) have.push(tag);
     else words6.set(word, [tag]);
   }
-  var TagWords, wordsOf2, tagWords;
+  var TagWords, wordsOf3, tagWords;
   var init_tag_words = __esm({
     "src/index/tag-words.ts"() {
       "use strict";
       init_instance_memory();
-      init_browse_match();
+      init_cut_words();
       TagWords = class {
         constructor() {
           this.tags = /* @__PURE__ */ new Map();
@@ -6681,7 +6764,7 @@
             if (this.tags.has(term)) return;
             this.byWord = null;
             if (/^[ -~]*$/.test(name)) return void this.tags.set(term, { term, text: name.toLowerCase() });
-            const words6 = searchedWords({ title: name });
+            const words6 = indexedWords(name);
             this.tags.set(term, { term, text: words6.join(" "), words: words6 });
           });
         }
@@ -6696,19 +6779,19 @@
         found({ word, starts }) {
           const out = /* @__PURE__ */ new Map();
           for (const tag of this.tags.values()) if (tag.text.includes(word)) {
-            for (const w of wordsOf2(tag)) if (w === word || starts && w.startsWith(word)) put(out, w, tag.term);
+            for (const w of wordsOf3(tag)) if (w === word || starts && w.startsWith(word)) put(out, w, tag.term);
           }
           return [...out];
         }
         table() {
           if (!this.byWord) {
             this.byWord = /* @__PURE__ */ new Map();
-            for (const tag of this.tags.values()) for (const w of wordsOf2(tag)) put(this.byWord, w, tag.term);
+            for (const tag of this.tags.values()) for (const w of wordsOf3(tag)) put(this.byWord, w, tag.term);
           }
           return this.byWord;
         }
       };
-      wordsOf2 = (tag) => tag.words ??= searchedWords({ title: tag.text });
+      wordsOf3 = (tag) => tag.words ??= indexedWords(tag.text);
       tagWords = instanceMemory(() => new TagWords());
     }
   });
@@ -6740,6 +6823,7 @@
       init_part();
       init_rows();
       init_tag_words();
+      init_cut_words();
       init_terms();
       partsRead = instanceMemory(() => /* @__PURE__ */ new Map());
       goneRead = instanceMemory(() => /* @__PURE__ */ new Map());
@@ -6904,15 +6988,29 @@
           const key = `${this.entries[i].head[0]}/${sought.starts ? "starts" : "word"}/${sought.word}`;
           const known3 = [memory.get(`${key}/title`), memory.get(key)];
           if (known3[0] && known3[1]) return { inTitle: known3[0].rows, anywhere: known3[1].rows };
+          const own = (rows2) => ({ rows: rows2 !== ALL && rows2.byteLength < rows2.buffer.byteLength ? rows2.slice() : rows2, count: 0 });
+          const answer5 = this.asPieces(i, sought, this.wordAsItIs(i, sought));
+          memory.set(`${key}/title`, own(answer5.inTitle));
+          memory.set(key, own(answer5.anywhere));
+          return answer5;
+        }
+        /** With the rows that have it cut into the words the index keeps of it (`cut-words.ts`). */
+        asPieces(i, sought, whole3) {
+          const { n: n2 } = this.parts[i];
+          const pieces = piecesOf(sought) ?? (this.entries[i].source === "javstash" ? codeOf(sought) : null);
+          if (!pieces || pieces.length === 0) return whole3;
+          const each = pieces.map((piece) => this.wordAsItIs(i, piece));
+          const all = (of) => union([whole3[of], both(each.map((rows2) => rows2[of]), [], n2).rows], n2);
+          return { inTitle: all("inTitle"), anywhere: all("anywhere") };
+        }
+        wordAsItIs(i, sought) {
+          const part = this.parts[i];
           const { inTitle, elsewhere, full: full2 } = part.word(sought.word, sought.starts);
           const asked2 = `${sought.starts}/${sought.word}`;
           let found2 = this.found.get(asked2);
           if (!found2) this.found.set(asked2, found2 = this.tags().found(sought));
           const tags = found2.flatMap(([word, terms]) => full2.has(word) ? [] : terms);
           const anywhere = union([inTitle, elsewhere, ...tags.length > 0 ? part.terms.rowsOf(tags).values() : []], part.n);
-          const own = (rows2) => ({ rows: rows2 !== ALL && rows2.byteLength < rows2.buffer.byteLength ? rows2.slice() : rows2, count: 0 });
-          memory.set(`${key}/title`, own(inTitle));
-          memory.set(key, own(anywhere));
           return { inTitle, anywhere };
         }
         /** The rows of a part with a term, later marks taken in; those gone are still among them. `own`: what the part itself says, when it is read already. */
@@ -7330,7 +7428,7 @@
   }
   async function writeRows(file, c) {
     const { n: n2 } = c;
-    const put2 = putter(file);
+    const put3 = putter(file);
     const released = await writeColumn(file, c.released);
     let dated = n2;
     while (dated > 0 && c.released[dated - 1] === 0) dated--;
@@ -7348,18 +7446,18 @@
       zones,
       shapes: await writeColumn(file, c.shapes),
       odd: [...c.odd].filter(([r]) => c.shapes[r] === ODD),
-      high: await put2(high),
-      low: await put2(c.low),
-      byId: await put2(c.byId),
+      high: await put3(high),
+      low: await put3(c.low),
+      byId: await put3(c.byId),
       released,
       dated,
-      signs: await put2(c.signs),
+      signs: await put3(c.signs),
       words: await writeNumber(file, "words", Float64Array.from(c.words), c.byId) ?? { count: 0, column: [0, 0, 0, 0, 1], byRow: true, order: 0, steps: { at: [], every: true } },
       marks: await writeColumn(file, c.marks),
       markSets: c.markSets,
       numbers: {},
       follows: [],
-      titles: { order: await put2(c.byTitle), place: 0, keys: 0, starts: 0, numbers: 0, blocks: 0 },
+      titles: { order: await put3(c.byTitle), place: 0, keys: 0, starts: 0, numbers: 0, blocks: 0 },
       terms: { count: 0, list: 0, steps: 0, rows: 0 },
       vocabulary: { blocks: 0, firsts: 0, firstsSize: 0, starts: 0, data: 0 },
       twins: { stashdb: { count: 0, hashes: 0, rows: 0 }, theporndb: { count: 0, hashes: 0, rows: 0 } },
@@ -7373,19 +7471,19 @@
       changedSets: []
     };
     await writeNumbers(file, c, head);
-    await writeTitles(c, head, put2);
-    await writeTerms(file, c, head, put2);
-    await writeTwins(c, head, put2);
-    await writeNames(c, head, put2);
+    await writeTitles(c, head, put3);
+    await writeTerms(file, c, head, put3);
+    await writeTwins(c, head, put3);
+    await writeNames(c, head, put3);
     return head;
   }
-  async function writeTwins(c, head, put2) {
+  async function writeTwins(c, head, put3) {
     for (const side of TWIN_SIDES) {
       const { hashes, rows: rows2 } = c.twins[side];
-      head.twins[side] = { count: rows2.length, hashes: await put2(hashes), rows: await put2(rows2) };
+      head.twins[side] = { count: rows2.length, hashes: await put3(hashes), rows: await put3(rows2) };
     }
   }
-  async function writeNames(c, head, put2) {
+  async function writeNames(c, head, put3) {
     for (const [field, { terms, names: names4 }] of c.names) {
       if (names4.length === 0) continue;
       const data = new Bytes();
@@ -7398,7 +7496,7 @@
         else data.add(jsonBytes(own));
       }
       starts.push(data.size);
-      head.names[field] = { count: names4.length, terms: await put2(terms), starts: await put2(Uint32Array.from(starts)), data: await put2(data.data.subarray(0, data.size)), ids };
+      head.names[field] = { count: names4.length, terms: await put3(terms), starts: await put3(Uint32Array.from(starts)), data: await put3(data.data.subarray(0, data.size)), ids };
     }
   }
   function idBytes(id) {
@@ -7424,7 +7522,7 @@
       if (at) head.numbers[field] = at;
     }
   }
-  async function writeTitles(c, head, put2) {
+  async function writeTitles(c, head, put3) {
     const place = new Uint16Array(c.n);
     const starts = [];
     const numbers2 = [];
@@ -7442,9 +7540,9 @@
       before = key;
     }
     starts.push(keys.size);
-    head.titles = { order: head.titles.order, place: await put2(place), keys: await put2(keys.data.subarray(0, keys.size)), starts: await put2(Uint32Array.from(starts)), numbers: await put2(Float64Array.from(numbers2)), blocks: numbers2.length };
+    head.titles = { order: head.titles.order, place: await put3(place), keys: await put3(keys.data.subarray(0, keys.size)), starts: await put3(Uint32Array.from(starts)), numbers: await put3(Float64Array.from(numbers2)), blocks: numbers2.length };
   }
-  async function writeTerms(file, c, head, put2) {
+  async function writeTerms(file, c, head, put3) {
     const { n: n2 } = c;
     const rowsAt = await file.align();
     const lists = new RowLists(file, n2);
@@ -7527,9 +7625,9 @@
     }
     starts.push(data.size, lists.at);
     await lists.flush();
-    head.terms = { count: count3, rows: rowsAt, list: await put2(list.subarray(0, count3 * TERM_WORDS)), steps: await put2(Uint32Array.from(steps2)) };
+    head.terms = { count: count3, rows: rowsAt, list: await put3(list.subarray(0, count3 * TERM_WORDS)), steps: await put3(Uint32Array.from(steps2)) };
     const text4 = utf8Encode(firsts.join("\n"));
-    head.vocabulary = { blocks: firsts.length, firsts: await put2(text4), firstsSize: text4.length, starts: await put2(Uint32Array.from(starts)), data: await put2(data.data.subarray(0, data.size)) };
+    head.vocabulary = { blocks: firsts.length, firsts: await put3(text4), firstsSize: text4.length, starts: await put3(Uint32Array.from(starts)), data: await put3(data.data.subarray(0, data.size)) };
   }
   function withTagged(c) {
     const tagged = c.tags && c.n >= FEW_ROWS ? c.tags.ofMany(FEW_TAGS) : [];
@@ -7558,7 +7656,7 @@
     }
     return [...rows2].sort((a, b) => a[0] - b[0]).map(([term, list]) => ({ term, rows: Uint16Array.from(list) }));
   }
-  async function writeChanges(changes, head, put2) {
+  async function writeChanges(changes, head, put3) {
     const gone = [...changes.gone].filter(([, rows2]) => rows2.length > 0);
     if (gone.length > 0) {
       head.gone = gone.map(([part, rows2]) => [part, rows2.length]);
@@ -7568,7 +7666,7 @@
         all.set(rows2, at);
         at += rows2.length;
       }
-      head.goneRows = await put2(all);
+      head.goneRows = await put3(all);
     }
     const marked2 = [...changes.marked].filter(([, rows2]) => rows2.length > 0);
     if (marked2.length > 0) {
@@ -7584,9 +7682,9 @@
         return sets.get(key);
       });
       head.marked = marked2.map(([part, rows2]) => [part, rows2.length]);
-      head.markedRows = await put2(Uint16Array.from(all, (m) => m.row));
-      head.markedAt = await put2(Uint32Array.from(all, (m) => m.at));
-      head.markedSet = await put2(Uint16Array.from(set));
+      head.markedRows = await put3(Uint16Array.from(all, (m) => m.row));
+      head.markedAt = await put3(Uint32Array.from(all, (m) => m.at));
+      head.markedSet = await put3(Uint16Array.from(set));
     }
   }
   var RowLists, LENGTH_STEP, FEW_TAGS, TAG_TERMS, FEW_NUMBERS, FEW_ROWS, UNASKED, same, putter, SHORT, SHORT_IN_TURN;
@@ -7724,7 +7822,7 @@
       status: () => sound(host, Date.now() + READER_WAITS_MS, async () => {
         const state = await now();
         const { list, begun: begun3 } = await readList(host);
-        const rows2 = { stashdb: 0, theporndb: 0, held: 0 };
+        const rows2 = { stashdb: 0, theporndb: 0, held: 0, javstash: 0 };
         state.entries.forEach((e, i) => rows2[e.source] += e.n - state.goneCount(i));
         return { rows: rows2, bytes: [...list.parts, ...list.left].reduce((n2, p) => n2 + p.bytes, 0), begun: begun3 };
       }),
@@ -8100,7 +8198,7 @@
       init_row();
       init_durable_index();
       init_part_list();
-      INDEX_SOURCES = ["stashdb", "theporndb", "held"];
+      INDEX_SOURCES = ["stashdb", "theporndb", "held", "javstash"];
       MARK_KEPT_MS = 30 * 6e4;
       sceneIndex = (host, until2) => durableIndex(host, until2);
     }
@@ -8133,7 +8231,7 @@
     }
     if (db.studioScenesOn) source.studioScenesOn = (days) => db.studioScenesOn(days);
     if (db.studiosByWord) source.studiosByWord = (text4) => db.studiosByWord(text4);
-    if (db.studiosLike) source.studiosLike = (wanted3) => db.studiosLike(wanted3);
+    if (db.studiosLike) source.studiosLike = (wanted4) => db.studiosLike(wanted4);
     if (db.performersByName) source.performersByName = (names4) => db.performersByName(names4);
     if (db.performersById) source.performersById = (ids) => db.performersById(ids.filter(owns2));
     if (db.studioScenesNear) {
@@ -9300,11 +9398,11 @@
   }
   function titleMatches(scene, release) {
     const performerWords = new Set(scene.performers.flatMap(words));
-    const wanted3 = words(scene.title).filter((w) => w.length > 3 && !performerWords.has(w));
-    if (wanted3.length === 0) return false;
+    const wanted4 = words(scene.title).filter((w) => w.length > 3 && !performerWords.has(w));
+    if (wanted4.length === 0) return false;
     const present2 = new Set(words(release));
-    const found2 = wanted3.filter((w) => present2.has(w)).length;
-    return found2 / wanted3.length >= 0.6;
+    const found2 = wanted4.filter((w) => present2.has(w)).length;
+    return found2 / wanted4.length >= 0.6;
   }
   function trustedCode(code) {
     if (!code) return null;
@@ -9351,9 +9449,9 @@
   function numbersAgree(scene, release) {
     const sceneWord = /\b(?:scene|sc)[ ._#-]*\d/i;
     const title = sceneWord.test(release) ? scene.title : scene.title.replace(/\b(?:scene|sc)[ ._#-]*\d{1,2}\b/gi, " ");
-    const wanted3 = numbersIn(title);
+    const wanted4 = numbersIn(title);
     const present2 = numbersIn(release);
-    return wanted3.length === 0 || present2.length === 0 || wanted3.every((n2) => present2.includes(n2));
+    return wanted4.length === 0 || present2.length === 0 || wanted4.every((n2) => present2.includes(n2));
   }
   function tellingTitleWords(scene) {
     const performer = new Set(scene.performers.flatMap(words));
@@ -9362,11 +9460,11 @@
     );
   }
   function titleStrongly(scene, release) {
-    const wanted3 = tellingTitleWords(scene);
-    if (wanted3.length < 2) return false;
+    const wanted4 = tellingTitleWords(scene);
+    if (wanted4.length < 2) return false;
     const present2 = new Set(words(beforeTechTail(release)));
-    const found2 = wanted3.filter((w) => present2.has(w)).length;
-    return found2 >= 2 && found2 / wanted3.length >= 0.75 && numbersAgree(scene, release);
+    const found2 = wanted4.filter((w) => present2.has(w)).length;
+    return found2 >= 2 && found2 / wanted4.length >= 0.75 && numbersAgree(scene, release);
   }
   function undatedTitleMatches(scene, release) {
     const text4 = beforeTechTail(release);
@@ -9396,10 +9494,10 @@
   }
   function titleShare(scene, release, besides2) {
     const performer = new Set(scene.performers.flatMap(words));
-    const wanted3 = [...new Set(words(scene.title))].filter((w) => w.length >= 3 && !/^\d+$/.test(w) && !performer.has(w) && !TAG_WORDS.has(w) && !besides2?.has(w));
-    if (wanted3.length === 0) return null;
+    const wanted4 = [...new Set(words(scene.title))].filter((w) => w.length >= 3 && !/^\d+$/.test(w) && !performer.has(w) && !TAG_WORDS.has(w) && !besides2?.has(w));
+    if (wanted4.length === 0) return null;
     const present2 = new Set(words(beforeTechTail(release)));
-    return wanted3.filter((w) => present2.has(w)).length / wanted3.length;
+    return wanted4.filter((w) => present2.has(w)).length / wanted4.length;
   }
   function wordsBesideTitle(scene, release) {
     const title = new Set(words(scene.title));
@@ -10034,7 +10132,7 @@
          * Scenes with a Performer of any of these genders, as StashDB spells them: `performer_genders[<ThePornDB's word>]=1`, a
          * word it does not know a 422, and of two the Scenes with either (measured 2026-12-26). Nothing when one has no word measured: its Scenes would be left out.
          */
-        genders: (wanted3) => wanted3.every((g) => GENDER_ASKED[g]) ? Object.fromEntries(wanted3.map((g) => [`performer_genders[${GENDER_ASKED[g]}]`, 1])) : {},
+        genders: (wanted4) => wanted4.every((g) => GENDER_ASKED[g]) ? Object.fromEntries(wanted4.map((g) => [`performer_genders[${GENDER_ASKED[g]}]`, 1])) : {},
         /** Released on or before a day (`<=`), or before it (`<`): a walk past the 10,000-result cap. */
         releasedUpTo: (date, operation) => ({ date, date_operation: operation })
       };
@@ -10769,13 +10867,13 @@
     return [...new Set(words2(text4))].filter((w) => w.length >= 3 && !/^\d/.test(w) && !GENERIC.has(w) && !performer.has(w));
   }
   function titleFound(facts, name) {
-    const wanted3 = tellingWords(facts, facts.title);
+    const wanted4 = tellingWords(facts, facts.title);
     const present2 = new Set(words2(name));
-    return { found: wanted3.filter((w) => present2.has(w)).length, wanted: wanted3.length };
+    return { found: wanted4.filter((w) => present2.has(w)).length, wanted: wanted4.length };
   }
   function titleStrong(facts, path, agree = numbersAgree2(facts, path)) {
-    const { found: found2, wanted: wanted3 } = titleFound(facts, path);
-    if (found2 > 0 && found2 + Math.min(agree, 1) >= 2 && found2 / wanted3 >= 0.6) return true;
+    const { found: found2, wanted: wanted4 } = titleFound(facts, path);
+    if (found2 > 0 && found2 + Math.min(agree, 1) >= 2 && found2 / wanted4 >= 0.6) return true;
     const performer = new Set(facts.performers.flatMap(words2));
     const own = words2(facts.title).filter((w) => !performer.has(w));
     return own.length >= 4 && squash3(path).includes(own.join(""));
@@ -10913,8 +11011,8 @@
     const studio = studioMatches(facts, path);
     if (squashedNameMatches(facts, path)) return (exact3 ? 8 : 0) + 4 + (studio ? 2 : 0) + agree;
     const strong = titleStrong(facts, path, agree);
-    const { found: found2, wanted: wanted3 } = titleFound(facts, path);
-    const title = strong || found2 > 0 && found2 / wanted3 >= 0.6 || titleMatches(facts, path);
+    const { found: found2, wanted: wanted4 } = titleFound(facts, path);
+    const title = strong || found2 > 0 && found2 / wanted4 >= 0.6 || titleMatches(facts, path);
     const score = (exact3 ? 8 : 0) + (strong ? 4 : title ? 2 : 0) + (studio ? 2 : 0) + agree;
     if (exact3) return studio || title ? score : null;
     const gap = dayGap(facts, path);
@@ -11921,16 +12019,16 @@
         async save(key, text4) {
           const cache = this.host.cache;
           if (!cache) return null;
-          const put2 = async () => blobRef(await cache.put("", "pack.json", { body: text4 }, { durable: true })) ?? null;
+          const put3 = async () => blobRef(await cache.put("", "pack.json", { body: text4 }, { durable: true })) ?? null;
           try {
             await this.makeRoom(key, text4.length, false);
-            return await put2();
+            return await put3();
           } catch (caught) {
             if (!isQuotaError(caught)) return null;
           }
           try {
             await this.makeRoom(key, text4.length, true);
-            return await put2();
+            return await put3();
           } catch {
             return null;
           }
@@ -12295,15 +12393,16 @@
     const merged3 = written2.filter(isMerged);
     if (merged3.length > 0) await index.remove(merged3.map((i) => i.id));
     const items = written2.filter((i) => !isMerged(i));
-    const [walks3, held2] = [[], []];
+    const [walks3, held2] = [{ stashdb: [], javstash: [] }, []];
     const itemOnly = items.filter((i) => !from.has(i.id) && sourceOfId(i.id) !== "local");
     const known3 = itemOnly.length > 0 ? await (await index.at()).known(itemOnly.map((i) => i.id)) : /* @__PURE__ */ new Map();
     for (const item of items) {
       const scene = from.get(item.id);
-      if (scene) (sourceOfId(item.id) === "stashdb" ? walks3 : held2).push({ scene, fields: marksOf(item) });
+      const source = sourceOfId(item.id);
+      if (scene) (source === "stashdb" || source === "javstash" ? walks3[source] : held2).push({ scene, fields: marksOf(item) });
       else if (!known3.has(item.id)) held2.push({ ...item, fields: { ...item.fields, ...HELD } });
     }
-    if (walks3.length > 0) await index.put("stashdb", walks3);
+    for (const source of ["stashdb", "javstash"]) if (walks3[source].length > 0) await index.put(source, walks3[source]);
     if (held2.length > 0) await index.put("held", held2);
     if (known3.size > 0) await index.mark(new Map(itemOnly.filter((i) => known3.has(i.id)).map((i) => [i.id, marksOf(i)])));
   }
@@ -12321,9 +12420,9 @@
     const held2 = await markedHeld(host, ids);
     await index.put(source, scenes3.map((scene) => ({ scene, fields: marksFrom({ held: held2.has(scene.id), available: available.has(scene.id), localFile: local2.has(scene.id) }) })), mark);
   }
-  async function indexDropped(host, ids) {
+  async function indexDropped(host, source, ids) {
     const index = sceneIndex(host);
-    const walks3 = [...await (await index.at()).known(ids)].filter(([, { source }]) => source === "theporndb").map(([id]) => id);
+    const walks3 = [...await (await index.at()).known(ids)].filter(([, had]) => had.source === source).map(([id]) => id);
     if (walks3.length === 0) return;
     const held2 = (await Promise.all(walks3.map((id) => heldSceneItem(host, id)))).filter((item) => item !== null);
     await index.remove(walks3);
@@ -12416,7 +12515,7 @@
   });
 
   // src/javstash/client.ts
-  function createJavStash({ fetch, kv, apiKey, aheadMs = 0, now = Date.now }) {
+  function createJavStash({ fetch, kv, apiKey, aheadMs = 0, rowsAlone, now = Date.now }) {
     const pace = paceClient(PACE2, { kv, now });
     const keyMark = fnv1a(apiKey).toString(36);
     let user = null;
@@ -12449,6 +12548,8 @@
     }
     const db = createStashDB({
       ...asked2,
+      rowsInFull: true,
+      ...rowsAlone ? { withoutSisters: true } : {},
       fetch: async (request) => {
         await knownUser();
         if (user === null) await check();
@@ -12457,7 +12558,7 @@
     });
     return { ...db, check };
   }
-  var JAVSTASH_URL, JAVSTASH_GAP_MS, OWNER_AHEAD_MS, JAVSTASH_PACE_KEY, JAVSTASH_USER_KEY, PACE2, BARRED, userAgent;
+  var JAVSTASH_URL, JAVSTASH_GAP_MS, OWNER_AHEAD_MS, JAVSTASH_PACE_KEY, JAVSTASH_USER_KEY, PACE2, BARRED, userAgent, untilJavStashTurn;
   var init_client3 = __esm({
     "src/javstash/client.ts"() {
       "use strict";
@@ -12482,6 +12583,7 @@
       };
       BARRED = /\bsearch(?:Scene|Performer)s?\b/;
       userAgent = (user) => `ether-adult-scenes/${PLUGIN_VERSION}${user === null ? "" : ` (user: ${user.replace(/[^\x20-\x7e]+/g, encodeURIComponent)})`}`;
+      untilJavStashTurn = (kv) => untilNextTurn(PACE2, kv);
     }
   });
 
@@ -12541,7 +12643,7 @@
     const checked = await checkJavStashKey(host);
     return checked ? { ok: checked.answer === "accepted", message: checked.text } : { ok: false, message: "No JAVStash API key is saved." };
   }
-  var JAVSTASH_KEY_SECRET, JAVSTASH_INTEGRATION_KEY, JAVSTASH_TEST_ROUTE, readJavStashKey, javStashFor;
+  var JAVSTASH_KEY_SECRET, JAVSTASH_INTEGRATION_KEY, JAVSTASH_TEST_ROUTE, readJavStashKey, javStashFor, javStashForRows;
   var init_key3 = __esm({
     "src/javstash/key.ts"() {
       "use strict";
@@ -12557,17 +12659,58 @@
       JAVSTASH_TEST_ROUTE = `/ether/v1/setup/${JAVSTASH_INTEGRATION_KEY}`;
       readJavStashKey = (host) => readSecret(host, JAVSTASH_KEY_SECRET);
       javStashFor = (host, apiKey, aheadMs) => withJavStashIds(createJavStash({ fetch: (request) => host.http.fetch(request), kv: host.kv, apiKey, ...aheadMs === void 0 ? {} : { aheadMs } }));
+      javStashForRows = (host, apiKey) => withJavStashIds(createJavStash({ fetch: (request) => host.http.fetch(request), kv: host.kv, apiKey, rowsAlone: true }));
+    }
+  });
+
+  // src/javstash/index-state.ts
+  async function readJavStashIndex(host) {
+    const [begun3, state] = [await sceneIndex(host).begun(), await indexes.read(host.kv, JAVSTASH_INDEX_KEY)];
+    return ofFilling2(begun3)(state);
+  }
+  async function changeJavStashIndex(host, to) {
+    const now = ofFilling2(await sceneIndex(host).begun());
+    await indexes.change(host.kv, JAVSTASH_INDEX_KEY, (state) => to(now(state)));
+  }
+  async function javStashWalked(host) {
+    return (await readJavStashIndex(host).catch(() => null))?.caughtUp === true;
+  }
+  async function javStashIndexProgress(host, saved, waits2) {
+    if (!saved) return null;
+    const { walk: walk2, caughtUp, waits: stoodStill } = await readJavStashIndex(host);
+    const why = waits2 ?? stoodStill?.why;
+    const stands2 = waits2 !== null || stoodStill?.wrong === true;
+    const says = why === void 0 ? "" : `. ${why}`;
+    if (!walk2) return { text: why === void 0 ? "JAVStash: starts soon" : `JAVStash: not started${says}`, stands: stands2, grows: why === void 0 };
+    const all = walk2.total ?? walk2.walked;
+    if (walk2.cursor === null) return { text: `All ${n(all)} JAVStash Scenes${caughtUp ? "" : ", but for what changed meanwhile"}${waits2 === null ? says : ""}`, stands: waits2 === null && stands2, grows: false };
+    const left = Math.max(0, all - walk2.walked);
+    const text4 = walk2.total === null ? "JAVStash: 0 Scenes so far" : `JAVStash: ${n(walk2.walked)} of ${n(all)} Scenes, ${n(left)} to go`;
+    return { text: `${text4}${says}`, stands: stands2, grows: why === void 0 };
+  }
+  var JAVSTASH_INDEX_KEY, PAGE_SIZE, nothing, indexes, ofFilling2;
+  var init_index_state = __esm({
+    "src/javstash/index-state.ts"() {
+      "use strict";
+      init_scene_index();
+      init_kv_records();
+      init_numbers();
+      JAVSTASH_INDEX_KEY = "javstash/index/state";
+      PAGE_SIZE = 500;
+      nothing = () => ({ v: 1, saved: 0 });
+      indexes = kvRecords((v) => v.v === 1, nothing);
+      ofFilling2 = (begun3) => (state) => (state.begun ?? "") === begun3 ? state : { ...nothing(), begun: begun3 };
     }
   });
 
   // src/theporndb/index-state.ts
   async function changeThePornDBIndex(host, to) {
-    const now = ofFilling2(await sceneIndex(host).begun());
+    const now = ofFilling3(await sceneIndex(host).begun());
     await thePornDBIndexes.change(host.kv, THEPORNDB_INDEX_KEY, (state) => to(now(state)));
   }
   async function readThePornDBIndex(host) {
     const [begun3, state] = [await sceneIndex(host).begun(), await thePornDBIndexes.read(host.kv, THEPORNDB_INDEX_KEY)];
-    return ofFilling2(begun3)(state);
+    return ofFilling3(begun3)(state);
   }
   async function thePornDBWalked(host) {
     return (await readThePornDBIndex(host).catch(() => null))?.walked === true;
@@ -12597,8 +12740,8 @@
     const catching = state.studios || state.rounds ? `, catching up on what it missed${time}` : "";
     return { text: `All ${scenes3} studio Scenes of ThePornDB${catching}${waits2}`, stands: stands2, grows: false };
   }
-  var THEPORNDB_INDEX_KEY, thePornDBIndexes, ofFilling2, begin2, directoryRead, hasEvery;
-  var init_index_state = __esm({
+  var THEPORNDB_INDEX_KEY, thePornDBIndexes, ofFilling3, begin2, directoryRead, hasEvery;
+  var init_index_state2 = __esm({
     "src/theporndb/index-state.ts"() {
       "use strict";
       init_scene_index();
@@ -12607,7 +12750,7 @@
       init_client2();
       THEPORNDB_INDEX_KEY = "theporndb/index/state";
       thePornDBIndexes = kvRecords((v) => v.v === 1, () => ({ v: 1, read: 0, platforms: {} }));
-      ofFilling2 = (begun3) => (state) => (state.begun ?? "") === begun3 ? state : { v: 1, read: 0, platforms: {}, begun: begun3 };
+      ofFilling3 = (begun3) => (state) => (state.begun ?? "") === begun3 ? state : { v: 1, read: 0, platforms: {}, begun: begun3 };
       begin2 = (host, now) => changeThePornDBIndex(host, (state) => state.changedFrom === void 0 ? { ...state, changedFrom: now } : state);
       directoryRead = ({ walked, rounds }) => walked === true || rounds !== void 0;
       hasEvery = ({ walked, studios, rounds, owed }) => walked === true && !studios && !rounds && owed === void 0;
@@ -12624,14 +12767,15 @@
   var init_source_asked = __esm({
     "src/catalogue/source-asked.ts"() {
       "use strict";
+      init_index_state();
       init_key3();
       init_key();
-      init_index_state();
+      init_index_state2();
       init_key2();
       init_index_filling();
       init_integration();
       sourceAsked = async (host, source) => await keyWhileAsked(host, source) !== null;
-      indexHasAllOf = async (host, source) => source === "stashdb" ? (await readIndexFilling(host)).stashdb?.caughtUp === true : source === "theporndb" && thePornDBWalked(host);
+      indexHasAllOf = async (host, source) => source === "stashdb" ? (await readIndexFilling(host)).stashdb?.caughtUp === true : (source === "theporndb" ? thePornDBWalked : javStashWalked)(host);
       stashDbToAsk = async (host) => !await indexHasAllOf(host, "stashdb") && await sourceAsked(host, "stashdb");
     }
   });
@@ -14016,7 +14160,7 @@
       init_client2();
       init_fold_name();
       init_index_sites();
-      init_index_state();
+      init_index_state2();
       init_left_out();
       STUDIOS_PREFIX = "theporndb/index/studios/";
       ABOVE_KEY = "theporndb/index/above";
@@ -14131,11 +14275,11 @@
     const key = await readApiKey(host);
     if (!key) return null;
     const list = await stashDbTagList(host, stashdbFor(host, key), now);
-    const wanted3 = id.toLowerCase();
+    const wanted4 = id.toLowerCase();
     let name = null;
     const plains = [];
     for (const [plainName, [tagId, tagName]] of list) {
-      if (tagId.toLowerCase() !== wanted3) continue;
+      if (tagId.toLowerCase() !== wanted4) continue;
       name = tagName;
       plains.push(plainName);
     }
@@ -14215,25 +14359,25 @@
     const asked2 = scenes3.filter((s) => !s.deleted && !local2.has(s.id) && fits(s));
     const stashdb = options.partly ? await stashDbHolds(host, asked2, nowMs, beside2, { partly: true }) : await holdsUnlessFailing(host, asked2, nowMs, beside2);
     const { unchecked } = stashdb;
-    const wanted3 = scenes3.filter((s) => !s.deleted && (local2.has(s.id) || fits(s) && !stashdb.scenes.has(s.id) && !unchecked.has(s.id)));
+    const wanted4 = scenes3.filter((s) => !s.deleted && (local2.has(s.id) || fits(s) && !stashdb.scenes.has(s.id) && !unchecked.has(s.id)));
     const held2 = new Map([...stashdb.matches].filter(([, found2]) => found2.length === 1).map(([id, found2]) => [id, found2[0]]));
     await noteTrailers(host.kv, asked2.flatMap((s) => {
       const twin = s.trailer ? strictTwin(s, stashdb.matches.get(s.id)) : null;
       return twin ? [{ id: twin.id, trailer: s.trailer }] : [];
     }));
-    const performers = beside2 && wanted3.length + held2.size > 0 ? await stashDbPerformersOf(host, beside2, [...wanted3, ...asked2.filter((s) => held2.has(s.id))], held2, nowMs) : { twins: /* @__PURE__ */ new Map(), unasked: /* @__PURE__ */ new Set() };
-    const unpaired = new Set(wanted3.filter((s) => s.performers.some(({ performer }) => performers.unasked.has(performer.id))).map((s) => s.id));
+    const performers = beside2 && wanted4.length + held2.size > 0 ? await stashDbPerformersOf(host, beside2, [...wanted4, ...asked2.filter((s) => held2.has(s.id))], held2, nowMs) : { twins: /* @__PURE__ */ new Map(), unasked: /* @__PURE__ */ new Set() };
+    const unpaired = new Set(wanted4.filter((s) => s.performers.some(({ performer }) => performers.unasked.has(performer.id))).map((s) => s.id));
     const failure = stashdb.failure ?? performers.failure;
     const inPlace = options.inPlace && held2.size > 0 ? await keepStashDbInPlace(host, [...held2.values()], filters, nowMs) : [];
-    if (wanted3.length === 0) return { written: [], leftOut: given2.length, inPlace, creatorSites, unchecked, unpaired, failure };
-    const named4 = wanted3.map((each) => withStashDbPerformers(each, performers.twins));
+    if (wanted4.length === 0) return { written: [], leftOut: given2.length, inPlace, creatorSites, unchecked, unpaired, failure };
+    const named4 = wanted4.map((each) => withStashDbPerformers(each, performers.twins));
     const items = new Map((await writeScenes(host, named4, { filters, local: local2 })).map((item) => [item.id, item]));
     if (options.newScenes) {
       const isNew = (s) => nowMs - Date.parse(s.created) <= NEW_SCENE_WITHIN_MS;
       await queueForPrewarm(host.kv, named4.filter((s) => items.has(s.id)).map((scene) => ({ scene, item: items.get(scene.id), isNew: isNew(scene) })), ahead ? PREWARM_PER_SYNC : 0, nowMs);
     }
-    if (items.size > 0) await noteThePornDBHeld(host, wanted3.filter((s) => items.has(s.id)));
-    return { written: [...items.values()], leftOut: given2.length - wanted3.length, inPlace, creatorSites, unchecked, unpaired, failure };
+    if (items.size > 0) await noteThePornDBHeld(host, wanted4.filter((s) => items.has(s.id)));
+    return { written: [...items.values()], leftOut: given2.length - wanted4.length, inPlace, creatorSites, unchecked, unpaired, failure };
   }
   async function keepStashDbInPlace(host, twins2, filters, nowMs) {
     const unique3 = [...new Map(twins2.map((t) => [t.id, t])).values()];
@@ -14272,7 +14416,7 @@
       init_merged();
       init_names();
       init_performer_pairs();
-      init_index_state();
+      init_index_state2();
       init_index_studios();
       init_single_creator();
       init_tags();
@@ -15035,7 +15179,7 @@
     const setAside = new Set(all.filter((r) => r.state === "set-aside").map(fileKey2));
     const byScene = /* @__PURE__ */ new Map();
     for (const r of all) if (r.state === "unmatched" && r.sceneId) byScene.set(r.sceneId, [...byScene.get(r.sceneId) ?? [], r]);
-    const wanted3 = new Set([...byScene.values()].map((files2) => fileKey2(bestFirst2(files2)[0])));
+    const wanted4 = new Set([...byScene.values()].map((files2) => fileKey2(bestFirst2(files2)[0])));
     const buckets2 = /* @__PURE__ */ new Map();
     const bucket = async (key) => {
       if (!buckets2.has(key)) buckets2.set(key, parse2(await host.kv.get(key)));
@@ -15044,7 +15188,7 @@
     const remember2 = async (file, entry) => {
       const key = bucketOf5(file);
       const b = await bucket(key);
-      for (const k of Object.keys(b)) if (!wanted3.has(k)) delete b[k];
+      for (const k of Object.keys(b)) if (!wanted4.has(k)) delete b[k];
       b[fileKey2(file)] = entry;
       await host.kv.put(key, JSON.stringify(b));
     };
@@ -16616,8 +16760,8 @@
   }
   function isProposedFor(scene, { date, names: names4 }) {
     if (scene.release_date !== date) return false;
-    const wanted3 = new Set(names4.map(personKept));
-    return scene.performers.some(({ performer }) => wanted3.has(personKept(performer.name)));
+    const wanted4 = new Set(names4.map(personKept));
+    return scene.performers.some(({ performer }) => wanted4.has(personKept(performer.name)));
   }
   function sceneName(title, now, maxAgeDays = MAX_AGE_DAYS) {
     const m = /^([A-Za-z][A-Za-z0-9]*)[ ._-]+(\d{2})[ ._-](\d{2})[ ._-](\d{2})[ ._-]+(.+)$/.exec(title.trim());
@@ -16940,8 +17084,8 @@
       tokens3.push(unit);
       i = unit.to;
     }
-    const nothing = { whose: [], unbound: phrases, taken, genderWords: [], negated: /* @__PURE__ */ new Set(), beside: [] };
-    if (!tokens3.some((t) => t.kind === "genders")) return nothing;
+    const nothing2 = { whose: [], unbound: phrases, taken, genderWords: [], negated: /* @__PURE__ */ new Set(), beside: [] };
+    if (!tokens3.some((t) => t.kind === "genders")) return nothing2;
     tokens3.sort((a, b) => a.from - b.from);
     const pairs = [];
     for (let at = 0; at < tokens3.length; ) {
@@ -17058,7 +17202,7 @@
     }
     return [...out].map(([key, text4]) => ({ key, text: text4 }));
   }
-  function wordsOf3(q) {
+  function wordsOf4(q) {
     return q.split(/\s+/).filter((raw) => raw !== "").map((raw) => ({ raw: raw.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "") || raw, key: fold(raw), typed: raw }));
   }
   function exact(list, key, aliases) {
@@ -17069,7 +17213,7 @@
   }
   async function understand(q, lookup, has, options = {}) {
     const learned = options.learned;
-    const typed = wordsOf3(q);
+    const typed = wordsOf4(q);
     if (typed.length === 0) return null;
     const beside2 = agesOf(typed, /* @__PURE__ */ new Set(), options.genderAges ?? true);
     const without4 = (taken) => typed.flatMap((w, at) => taken.has(at) ? [] : [{ ...w, at }]);
@@ -17244,7 +17388,7 @@
     return out;
   }
   function leftoverWords(q, meant) {
-    const words6 = meant ? wordsOf3(meant.text) : wordsOf3(q).filter((w) => !isQuiet(w) && !isModifier(w));
+    const words6 = meant ? wordsOf4(meant.text) : wordsOf4(q).filter((w) => !isQuiet(w) && !isModifier(w));
     return [...new Set(words6.map((w) => w.key).filter((k) => k !== "" && !isQuiet({ raw: k, key: k })))];
   }
   function keep2(cache, max, key, value, now) {
@@ -17469,18 +17613,18 @@
       ]);
       LOOK_WORDS = (() => {
         const out = {};
-        const put2 = (field, value, ...words6) => words6.forEach((w) => out[w] = { field, value });
-        put2("hair", "Red", "redhead", "redheads", "ginger", "gingers", "redhaired");
-        put2("hair", "Blonde", "blonde", "blondes", "blond", "blonds");
-        put2("hair", "Brunette", "brunette", "brunettes");
-        put2("hair", "Auburn", "auburn");
-        put2("ethnicity", "Asian", "asian", "asians");
-        put2("ethnicity", "Black", "ebony", "ebonies");
-        put2("ethnicity", "Latin", "latina", "latinas", "latin", "latino", "latinos");
-        put2("ethnicity", "Indian", "indian", "indians");
-        put2("ethnicity", "Middle eastern", "arab", "arabs", "arabic");
-        put2("ethnicity", "Mixed", "mixedrace", "biracial");
-        put2("debuts", "yes", "debut", "debuts", "newcomer", "newcomers");
+        const put3 = (field, value, ...words6) => words6.forEach((w) => out[w] = { field, value });
+        put3("hair", "Red", "redhead", "redheads", "ginger", "gingers", "redhaired");
+        put3("hair", "Blonde", "blonde", "blondes", "blond", "blonds");
+        put3("hair", "Brunette", "brunette", "brunettes");
+        put3("hair", "Auburn", "auburn");
+        put3("ethnicity", "Asian", "asian", "asians");
+        put3("ethnicity", "Black", "ebony", "ebonies");
+        put3("ethnicity", "Latin", "latina", "latinas", "latin", "latino", "latinos");
+        put3("ethnicity", "Indian", "indian", "indians");
+        put3("ethnicity", "Middle eastern", "arab", "arabs", "arabic");
+        put3("ethnicity", "Mixed", "mixedrace", "biracial");
+        put3("debuts", "yes", "debut", "debuts", "newcomer", "newcomers");
         const nations = [
           ["Japan", "japanese"],
           ["Czechia", "czech"],
@@ -17509,7 +17653,7 @@
           ["Sweden", "swedish"],
           ["Argentina", "argentinian"]
         ];
-        for (const [country, ...words6] of nations) put2("country", country, ...words6);
+        for (const [country, ...words6] of nations) put3("country", country, ...words6);
         return out;
       })();
       YOUNGEST = 18;
@@ -17524,13 +17668,13 @@
       AT_MOST = /* @__PURE__ */ new Set(["max", "maximum"]);
       GENDER_WORDS = (() => {
         const out = {};
-        const put2 = (gender, ...words6) => words6.forEach((w) => out[w] = gender);
-        put2("FEMALE", "woman", "women", "girl", "girls", "female", "females", "lady", "ladies");
-        put2("MALE", "man", "men", "guy", "guys", "male", "males");
-        put2("TRANSGENDER_FEMALE", "trans woman", "trans women", "transwoman", "transwomen", "trans-woman", "trans-women");
-        put2("TRANSGENDER_MALE", "trans man", "trans men", "transman", "transmen", "trans-man", "trans-men");
-        put2("INTERSEX", "intersex");
-        put2("NON_BINARY", "non-binary", "nonbinary", "non binary");
+        const put3 = (gender, ...words6) => words6.forEach((w) => out[w] = gender);
+        put3("FEMALE", "woman", "women", "girl", "girls", "female", "females", "lady", "ladies");
+        put3("MALE", "man", "men", "guy", "guys", "male", "males");
+        put3("TRANSGENDER_FEMALE", "trans woman", "trans women", "transwoman", "transwomen", "trans-woman", "trans-women");
+        put3("TRANSGENDER_MALE", "trans man", "trans men", "transman", "transmen", "trans-man", "trans-men");
+        put3("INTERSEX", "intersex");
+        put3("NON_BINARY", "non-binary", "nonbinary", "non binary");
         return out;
       })();
       PAIR_FIRSTS = new Set(Object.keys(GENDER_WORDS).filter((w) => w.includes(" ")).map((w) => w.split(" ")[0]));
@@ -17921,6 +18065,15 @@
     }
   });
 
+  // src/catalogue/source.ts
+  var CATALOGUE_SOURCES;
+  var init_source4 = __esm({
+    "src/catalogue/source.ts"() {
+      "use strict";
+      CATALOGUE_SOURCES = ["stashdb", "theporndb", "javstash"];
+    }
+  });
+
   // src/index/what-to-import.ts
   function whatToImport(f) {
     const query = {};
@@ -17992,7 +18145,7 @@
   async function rowsAsked(host, view, touched, given2 = []) {
     const filters = await filtersForViewer(host);
     const heldOnly = [];
-    for (const source of ["stashdb", "theporndb"]) if (!given2.includes(source) && !await sourceAsked(host, source).catch(() => true)) heldOnly.push(source);
+    for (const source of CATALOGUE_SOURCES) if (!given2.includes(source) && !await sourceAsked(host, source).catch(() => true)) heldOnly.push(source);
     return { any: await rowsListed(host, view, filters, touched), heldOnly, listed: filters.list };
   }
   async function rowsListed(host, view, filters, touched) {
@@ -18018,6 +18171,7 @@
       init_filters();
       init_item();
       init_settings();
+      init_source4();
       init_source_asked();
       init_upcoming();
       init_scene_index();
@@ -18437,7 +18591,9 @@
         const any = { ...facets };
         const groups = {};
         const text4 = [meant.text];
-        add(all, "performers", meant.performers);
+        const moreAcross = [];
+        if (ctx.alsoNamed) moreAcross.push(...meant.performers.map((name) => [{ field: "performers", values: [name] }, { field: ALSO_NAMED, values: [name] }]));
+        else add(all, "performers", meant.performers);
         const names4 = meant.tags.length > 0 && ctx.tagNames ? await ctx.tagNames().catch(() => []) : [];
         const families = meant.tags.map((t) => [.../* @__PURE__ */ new Set([...names4.length > 0 ? tagFamilyIn(t, names4) : [t], ...meant.tagAlso?.[t] ?? []])]);
         add(all, "tags", families.filter((f) => f.length === 1).map((f) => f[0]));
@@ -18446,7 +18602,6 @@
         if (wide.length > 0) groups.tags = wide;
         const byField2 = /* @__PURE__ */ new Map();
         for (const s of meant.studios) byField2.set(s.field, [...byField2.get(s.field) ?? [], s.name]);
-        const moreAcross = [];
         for (const [field, names5] of byField2) {
           if (field === "network") moreAcross.push([{ field: "network", values: names5 }, { field: "studio", values: names5 }]);
           else if (names5.length > 1 && !any[field]) any[field] = names5;
@@ -18484,11 +18639,11 @@
     const plain2 = await finishPlan(filter, words6, asTyped, personal, personalLabels, trending, once2);
     return { ...plan, plain: plain2, typed: asTyped.typed, leftText, notTitle, typedToo };
   }
-  async function finishPlan(filter, words6, gathered, personal, personalLabels, trending, readHistory) {
-    const facets = { ...gathered.facets };
-    const excludeFacets = { ...gathered.excludeFacets };
-    let empty2 = gathered.empty;
-    const q = [gathered.typed, ...words6].filter(Boolean).join(" ");
+  async function finishPlan(filter, words6, gathered2, personal, personalLabels, trending, readHistory) {
+    const facets = { ...gathered2.facets };
+    const excludeFacets = { ...gathered2.excludeFacets };
+    let empty2 = gathered2.empty;
+    const q = [gathered2.typed, ...words6].filter(Boolean).join(" ");
     const ascending = filter.sort === "group_scene_number" ? filter.direction === "DESC" : filter.direction === "ASC" || filter.sort === "title" && filter.direction !== "DESC";
     const personalSort = PERSONAL_SORTS[filter.sort ?? ""];
     const query = { sort: personalSort ? "released:desc" : sortOf(filter.sort, ascending ? "asc" : "desc"), ...q ? { query: q } : {} };
@@ -18528,13 +18683,13 @@
       facets.stashId = order2;
     }
     if (Object.keys(facets).length > 0) query.facets = facets;
-    if (Object.keys(gathered.allFacets).length > 0) query.allFacets = gathered.allFacets;
+    if (Object.keys(gathered2.allFacets).length > 0) query.allFacets = gathered2.allFacets;
     if (Object.keys(excludeFacets).length > 0) query.excludeFacets = excludeFacets;
-    if (gathered.anyGroups) query.anyGroups = gathered.anyGroups;
-    if (gathered.across.length > 0) query.anyOf = gathered.across;
-    if (gathered.ages.length > 0) query.ages = gathered.ages;
-    if (Object.keys(gathered.blank).length > 0) query.empty = gathered.blank;
-    if (gathered.notWords.length > 0) query.excludeQuery = gathered.notWords.join(" ");
+    if (gathered2.anyGroups) query.anyGroups = gathered2.anyGroups;
+    if (gathered2.across.length > 0) query.anyOf = gathered2.across;
+    if (gathered2.ages.length > 0) query.ages = gathered2.ages;
+    if (Object.keys(gathered2.blank).length > 0) query.empty = gathered2.blank;
+    if (gathered2.notWords.length > 0) query.excludeQuery = gathered2.notWords.join(" ");
     if (!restWithout) return { query, empty: empty2, ...order2 ? { order: order2 } : {} };
     const { stashId: _ids, ...others } = facets;
     const { facets: _facets, ...rest } = query;
@@ -18554,6 +18709,7 @@
       init_criteria();
       init_field_sort();
       init_tag_ids();
+      init_terms();
       init_understand();
       init_scenes();
       init_client();
@@ -18721,11 +18877,11 @@
   }
   async function makeOrder(host, { key, mark, kept: kept9 }, runs2, now = Date.now(), usedAt2 = now) {
     const { chunks: chunks2, head } = written(runs2);
-    const put2 = async (text4) => blobRef(await host.cache?.put(LIBRARY_KEY, "scene-order.json", { body: text4 })) ?? Promise.reject(new Error("Ether kept no blob"));
+    const put3 = async (text4) => blobRef(await host.cache?.put(LIBRARY_KEY, "scene-order.json", { body: text4 })) ?? Promise.reject(new Error("Ether kept no blob"));
     const blobs = [];
     try {
-      for (let i = 0; i < chunks2.length; i += CHUNKS_A_BLOB) blobs.push(await put2(chunks2.slice(i, i + CHUNKS_A_BLOB).join("")));
-      await keep3(host, keyOf4(key), { head: await put2(JSON.stringify(head)), rows: blobs, at: now, used: usedAt2, mark, ...kept9 ? { kept: kept9 } : {} });
+      for (let i = 0; i < chunks2.length; i += CHUNKS_A_BLOB) blobs.push(await put3(chunks2.slice(i, i + CHUNKS_A_BLOB).join("")));
+      await keep3(host, keyOf4(key), { head: await put3(JSON.stringify(head)), rows: blobs, at: now, used: usedAt2, mark, ...kept9 ? { kept: kept9 } : {} });
     } catch {
     }
     return orderOf(`${now}`, head, async (from, to) => chunks2.slice(from, to));
@@ -19783,7 +19939,7 @@
     return keys.map((id) => names4.get(id) ?? id);
   }
   async function isWalking(host) {
-    for (const source of ["stashdb", "theporndb"]) if (!await indexHasAllOf(host, source) && await sourceAsked(host, source)) return true;
+    for (const source of CATALOGUE_SOURCES) if (!await indexHasAllOf(host, source) && await sourceAsked(host, source)) return true;
     return false;
   }
   function isDue({ all, mine }, { mark, size, walking }, now) {
@@ -19866,6 +20022,7 @@
       "use strict";
       init_scene_id();
       init_index_filling();
+      init_source4();
       init_source_asked();
       init_scene_index();
       init_fold_name();
@@ -19891,7 +20048,7 @@
       VALUES_A_BLOB = 2e4;
       NEXT_KEY = "stash/scene-orders-next";
       STASHDB = ["stashdb"];
-      OTHERS2 = ["theporndb", "held"];
+      OTHERS2 = ["theporndb", "held", "javstash"];
       isWhose = (kind, thePornDB) => (value) => {
         if (kind !== "performer") return "own";
         if (thePornDB) return isThePornDbId(value) ? "own" : null;
@@ -22759,7 +22916,7 @@ Answer with the JSON object only.` }
     if (kodi) return sourceOfId(item.id) !== "javstash" && /^https:\/\//i.test(poster2) ? poster2 : null;
     return `${MOUNT}/scene/${encodeURIComponent(item.id)}/screenshot?v=${cardStamp(poster2)}`;
   }
-  function codeOf(item) {
+  function codeOf2(item) {
     const code = item.hints?.code;
     return typeof code === "string" && code.trim() !== "" ? code.trim() : null;
   }
@@ -22800,7 +22957,7 @@ Answer with the JSON object only.` }
       __typename: "Scene",
       id,
       title: item.title,
-      code: codeOf(item),
+      code: codeOf2(item),
       details: item.summary ?? null,
       director: h.director,
       date: isoDate(item.released),
@@ -23320,7 +23477,7 @@ Answer with the JSON object only.` }
       const read7 = (text4, ask4) => understand(text4, ask4, async () => true, learned && learned.size > 0 ? { learned } : {});
       await read7(typed, lookup);
       if (unread2) return null;
-      const words6 = wordsOf3(typed);
+      const words6 = wordsOf4(typed);
       const named4 = /* @__PURE__ */ new Map();
       const tags = words6.map(() => []);
       for (let from = 0; from < words6.length; from++) {
@@ -23481,14 +23638,14 @@ Answer with the JSON object only.` }
     const written2 = [];
     let done = 0;
     const through = (upTo) => found2.whole ? frontierOn(scenes3, /* @__PURE__ */ new Set([...settled, ...todo.slice(0, upTo).map((s) => s.id)])).through : NO_DAY_YET;
-    const wanted3 = async (again) => {
+    const wanted4 = async (again) => {
       if (!lacks) return !viewers2 ? Infinity : !again && viewers2.need > 0 ? viewers2.need : viewers2.short(written2.length).catch(() => Infinity);
       let more = 0;
       while (done + more < todo.length && await lacks(through(done + more), again && more === 0) > more) more++;
       return more;
     };
     let failure;
-    let most = await wanted3(false);
+    let most = await wanted4(false);
     for (let asked2 = 0; done < todo.length && most > 0 && (done === 0 || inTime() >= LEAST_WRITTEN); ) {
       asked2 = Math.min(Math.max(most, 2 * asked2, LEAST_WRITTEN), Math.max(inTime(), LEAST_WRITTEN));
       const part = todo.slice(done, done + asked2);
@@ -23501,7 +23658,7 @@ Answer with the JSON object only.` }
       await noteNamesOf(host, got, now);
       written2.push(...await keep5(got));
       done += part.length;
-      if (done < todo.length) most = await wanted3(true);
+      if (done < todo.length) most = await wanted4(true);
     }
     if (failure && done === 0) throw failure;
     const kept9 = { count: found2.scenes.length, scenes: scenes3.length, written: written2, shown: written2, ...failure ? { failure } : {} };
@@ -23542,7 +23699,7 @@ Answer with the JSON object only.` }
         if (record.ask.kind === "search") {
           const search2 = { key: head.key, term: record.ask.term, within: record.ask.within, askedAt: record.askedAt };
           const keeping = { host, db, keep: (scenes3) => keepLookedUp(host, scenes3, filters, now), inTime: () => Infinity, now };
-          const got2 = await searchPage(keeping, search2, wordsOf4(host, record.ask.term, db), fetched + 1, new Set(settledOf(record, fetched + 1).settled));
+          const got2 = await searchPage(keeping, search2, wordsOf5(host, record.ask.term, db), fetched + 1, new Set(settledOf(record, fetched + 1).settled));
           const latest = await changeAsk(host, head.key, record, (r) => {
             const out = withPage(stashDbLookups, r, fetched + 1, got2);
             return (out.fetched ?? 0) >= pagesWanted2(out) ? { ...out, doneAt: now } : out;
@@ -23555,8 +23712,8 @@ Answer with the JSON object only.` }
         Object.assign(record, { fetched: fetched + 1, covered: (record.covered ?? 0) + kept9.length, kept: (record.kept ?? 0) + kept9.filter((id) => !before.includes(id)).length, total: got.count, ...frontierOn(got.scenes) });
         delete record.underWay;
       } catch (caught) {
-        const put2 = putOff2(record, caught);
-        if (put2) return put2;
+        const put3 = putOff2(record, caught);
+        if (put3) return put3;
         Object.assign(record, { failed: caught.message.slice(0, 200) });
         host.log?.(`stashdb-lookups: Fetching ${askNamed(record.ask)} from StashDB failed: ${record.failed}`);
       }
@@ -23569,7 +23726,7 @@ Answer with the JSON object only.` }
     if (!await lookingUp(host)) return null;
     return (await openAsks(host, stashDbLookups, now)).length > 0 ? FIRST : null;
   }
-  var STASHDB_LOOKUP_PAGE, BACKGROUND_PAGES2, LEAST_WRITTEN, UNREACHABLE_RETRY_MS, lookingUp, NO_DAY_YET, wordsOf4, stashDbLookups, stashDbLookupTask;
+  var STASHDB_LOOKUP_PAGE, BACKGROUND_PAGES2, LEAST_WRITTEN, UNREACHABLE_RETRY_MS, lookingUp, NO_DAY_YET, wordsOf5, stashDbLookups, stashDbLookupTask;
   var init_lookups2 = __esm({
     "src/stashdb/lookups.ts"() {
       "use strict";
@@ -23594,7 +23751,7 @@ Answer with the JSON object only.` }
       UNREACHABLE_RETRY_MS = 5 * 6e4;
       lookingUp = async (host) => await stashDbToAsk(host) ? readApiKey(host) : null;
       NO_DAY_YET = "9999-12-31";
-      wordsOf4 = (host, term, db) => readingOf(host, term, db, true).words;
+      wordsOf5 = (host, term, db) => readingOf(host, term, db, true).words;
       stashDbLookups = {
         source: "stashdb",
         perPage: STASHDB_LOOKUP_PAGE,
@@ -23617,7 +23774,7 @@ Answer with the JSON object only.` }
               const inTime = () => Math.floor((answerBy - Date.now()) / WRITE_MS);
               if (ask3.kind === "search") {
                 const search2 = { key: askKey, term: ask3.term, within: ask3.within, askedAt };
-                return { page: (page, settled, viewers2, lacks) => searchPage({ host, db, keep: keep5, inTime, now }, search2, words6 ?? wordsOf4(host, ask3.term, db), page, settled, viewers2, lacks), finish: async () => void 0 };
+                return { page: (page, settled, viewers2, lacks) => searchPage({ host, db, keep: keep5, inTime, now }, search2, words6 ?? wordsOf5(host, ask3.term, db), page, settled, viewers2, lacks), finish: async () => void 0 };
               }
               return {
                 async page(page, settled = /* @__PURE__ */ new Set(), viewers2) {
@@ -24111,7 +24268,7 @@ Answer with the JSON object only.` }
     const plan = await list.plan(reading.view, list.filter);
     const { host, filter } = list;
     const asks = rows2 ?? await rowsAsked(host, reading.view, list.touched, list.stashdb ? ["stashdb"] : []);
-    const listed2 = heldAlone ? { ...asks, heldOnly: ["stashdb", "theporndb"] } : asks;
+    const listed2 = heldAlone ? { ...asks, heldOnly: [...CATALOGUE_SOURCES] } : asks;
     const rowsOfAll = askOfRows(listed2);
     const { any, ...whose } = listed2;
     const seed = listSeed(filter, pageAsked(filter, MAX_PER_PAGE));
@@ -24174,6 +24331,7 @@ Answer with the JSON object only.` }
       init_held_item();
       init_index_held();
       init_scene_id();
+      init_source4();
       init_http_many();
       init_scene_index();
       init_instance_memory();
@@ -24298,8 +24456,8 @@ Answer with the JSON object only.` }
           const askable2 = this.awake(missing);
           if (askable2.length === 0) return;
           for (const id of await heldSceneIds(host, [...await markedHeld(host, askable2)])) this.passed.add(id);
-          const wanted3 = askable2.filter((id) => !this.passed.has(id));
-          for (const some of inGroups(wanted3, MOST_AT_ONCE)) await this.fetch(this.awake(some));
+          const wanted4 = askable2.filter((id) => !this.passed.has(id));
+          for (const some of inGroups(wanted4, MOST_AT_ONCE)) await this.fetch(this.awake(some));
         }
         /** Those of these whose source is still asked; the others are not answered. */
         awake(ids) {
@@ -24307,9 +24465,9 @@ Answer with the JSON object only.` }
           return ids.filter((id) => !this.unanswered.has(id));
         }
         /** Asks their sources for these, sent side by side. */
-        async fetch(wanted3) {
+        async fetch(wanted4) {
           const room = Math.max(0, Math.floor((this.until - Date.now() - 1e3) / WRITE_MS) - this.fetched.size);
-          const asked2 = wanted3.slice(0, room);
+          const asked2 = wanted4.slice(0, room);
           const got = asked2.length > 0 ? await fetchById(this.list.host, asked2, this.until - (this.fetched.size + asked2.length) * WRITE_MS, this.list.stashdb) : /* @__PURE__ */ new Map();
           for (const [id, scene] of got) {
             this.answered.add(id);
@@ -24317,12 +24475,12 @@ Answer with the JSON object only.` }
             else this.passed.add(id);
           }
           await noteStudioLogos(this.list.host, new Map([...got.values()].flatMap((s) => s?.studio?.images ? [[s.studio.id, { id: s.studio.id, images: s.studio.images }]] : [])));
-          const out = this.answered.size > 0 ? asked2 : wanted3;
+          const out = this.answered.size > 0 ? asked2 : wanted4;
           const answering = new Set([...got.keys()].map(sourceOfId));
           for (const id of out) {
             if (got.has(id)) continue;
             this.unanswered.add(id);
-            if (asked2.length < wanted3.length || !answering.has(sourceOfId(id))) this.silent.add(sourceOfId(id));
+            if (asked2.length < wanted4.length || !answering.has(sourceOfId(id))) this.silent.add(sourceOfId(id));
           }
         }
         /** Keeps those of these Scenes that were fetched, and reads them back as the Viewer. */
@@ -24416,6 +24574,7 @@ Answer with the JSON object only.` }
       ...viewer.history ? { history: viewer.history } : {},
       trending: async () => (await readTrending(host.kv)).ids,
       tagNames: () => namesListed(host, "tag"),
+      alsoNamed: await sourceAsked(host, "javstash").catch(() => false),
       featured: featuredGenders({ featured: known3.featured ?? await listedForViewer(host) }),
       isNetwork: async (name) => (await (await index()).page({ query: { facets: { network: [name] } }, offset: 0, limit: 1 })).count > 0,
       ...extra
@@ -24524,6 +24683,7 @@ Answer with the JSON object only.` }
       "use strict";
       init_scene_context();
       init_filters();
+      init_source_asked();
       init_trending();
       init_scene_index();
       init_pasted();
@@ -24749,6 +24909,7 @@ Answer with the JSON object only.` }
   // src/stashdb/sync.ts
   init_client();
   init_source();
+  var EDIT_STREAMS = ["scene-destroys", "performer-merges", "tag-merges", "studio-merges", "performer-renames", "tag-renames", "studio-renames"];
   var OVERLAP_MS = 10 * 60 * 1e3;
   var FULL_PAGE_SIZE = 1500;
   var INCREMENTAL_PAGE_SIZE = 500;
@@ -24840,7 +25001,7 @@ Answer with the JSON object only.` }
     const { scenes: scenes3, count: count3 } = await db.rowsByDate(page, cursor.pageSize);
     return { changes: scenes3, stamps: scenes3.map(() => null), total: count3 };
   });
-  async function pageStep(cursor, floor, nothing, fetch) {
+  async function pageStep(cursor, floor, nothing2, fetch) {
     const page = Math.floor(cursor.offset / cursor.pageSize) + 1;
     const { fullSize, ...at } = cursor;
     const asked2 = Date.now();
@@ -24850,7 +25011,7 @@ Answer with the JSON object only.` }
     } catch (caught) {
       if (caught instanceof StashDBError && (caught.failure === "too_large" || caught.late) && cursor.pageSize > MIN_PAGE_SIZE) {
         const smaller = { ...at, pageSize: Math.max(MIN_PAGE_SIZE, Math.ceil(cursor.pageSize / 2)) };
-        const step3 = { changes: nothing(), newest: cursor.newest, total: null };
+        const step3 = { changes: nothing2(), newest: cursor.newest, total: null };
         return caught.late ? { ...step3, next: { ...smaller, fullSize: fullSize ?? cursor.pageSize }, late: true } : { ...step3, next: smaller };
       }
       throw caught;
@@ -25212,8 +25373,8 @@ Answer with the JSON object only.` }
   async function favouriteWalksDue(host) {
     const { want, stop } = await favouriteWalks(host);
     if (stop.length > 0) return true;
-    const wanted3 = new Set([...await walksWantedFor(host, "studio", FAVOURITE), ...await walksWantedFor(host, "performer", FAVOURITE)].map((w) => `${w.kind}/${w.id.toLowerCase()}`));
-    return want.some((w) => !wanted3.has(`${w.kind}/${w.id}`));
+    const wanted4 = new Set([...await walksWantedFor(host, "studio", FAVOURITE), ...await walksWantedFor(host, "performer", FAVOURITE)].map((w) => `${w.kind}/${w.id.toLowerCase()}`));
+    return want.some((w) => !wanted4.has(`${w.kind}/${w.id}`));
   }
   async function upkeepFavouriteWalks(host, now = Date.now()) {
     const { want } = await favouriteWalks(host);
@@ -25271,6 +25432,46 @@ Answer with the JSON object only.` }
 
   // src/catalogue/index-task.ts
   init_index_writes();
+
+  // src/catalogue/index-walk.ts
+  var TAIL = 5;
+  function overlapping(cursor) {
+    if (cursor.offset === 0) return cursor;
+    const size = cursor.pageSize;
+    const least = Math.max(1, Math.ceil(size / 20));
+    let best = { pageSize: size, past: 0 };
+    for (let pageSize = size; pageSize > size * 0.8; pageSize--) {
+      const over = cursor.offset % pageSize;
+      if (over >= least && pageSize - over > best.past) best = { pageSize, past: pageSize - over };
+    }
+    return { ...cursor, pageSize: best.pageSize };
+  }
+  var fromTheTop = (size) => ({ ...startWalk("scenes", null), ...size, byDate: true });
+  var walkFrom = (now, pageSize) => ({ since: new Date(now).toISOString(), cursor: fromTheTop({ pageSize }), tail: [], walked: 0, total: null });
+  async function nextPage(db, walk2) {
+    const cursor = walk2.cursor;
+    const asked2 = overlapping(cursor);
+    const step3 = await rowsStep(db, asked2);
+    const scenes3 = step3.changes;
+    const { fullSize, ...at } = cursor;
+    const changed2 = step3.next !== null && step3.next.pageSize !== asked2.pageSize ? step3.next : null;
+    const full2 = changed2 && changed2.fullSize === void 0 ? void 0 : fullSize ?? (changed2 ? cursor.pageSize : void 0);
+    const size = { pageSize: changed2?.pageSize ?? cursor.pageSize, ...full2 !== void 0 ? { fullSize: full2 } : {} };
+    if (step3.total === null) return { walk: { ...walk2, cursor: { ...at, ...size } }, scenes: [], ...step3.late ? { late: true } : {} };
+    if (walk2.tail.length > 0 && !walk2.again && !scenes3.some((s) => walk2.tail.includes(s.id))) return { walk: { ...walk2, cursor: fromTheTop(size), tail: [], walked: 0, again: true }, scenes: [], moved: true };
+    return {
+      walk: {
+        ...walk2,
+        cursor: step3.next && { ...at, offset: step3.next.offset, ...size },
+        tail: scenes3.slice(-TAIL).map((s) => s.id),
+        walked: step3.next ? step3.next.offset : step3.total,
+        total: step3.total
+      },
+      scenes: scenes3
+    };
+  }
+
+  // src/catalogue/index-task.ts
   init_item();
   init_kind();
   init_scene_writes();
@@ -25278,7 +25479,6 @@ Answer with the JSON object only.` }
   var MISSED_A_STEP = 100;
   var REQUEST_GAP_MS2 = 1e3;
   var UPKEEP_EVERY_MS = 60 * 6e4;
-  var TAIL = 5;
   var change2 = (host, of, to) => changeIndexFilling(host, (state) => state.begun === of.begun ? to(state) : null);
   var hadRows = ({ upkept, stashdb }) => (upkept?.rows ?? 0) > 0 || (stashdb?.walked ?? 0) > 0;
   var upkeepDue = async (host, state, now) => now - (state.upkept?.at ?? 0) >= UPKEEP_EVERY_MS && (hadRows(state) || (state.upkept ? await changedSince(host, state.upkept.at) : await everWritten(host)));
@@ -25299,48 +25499,14 @@ Answer with the JSON object only.` }
     await change2(host, of, (state) => ({ ...state, held: page.nextCursor && last !== void 0 ? { after: last } : "in" }));
     return { done: false, progress: "Putting the Catalogue's Scenes in the Scene index", continueInMs: 0 };
   }
-  function overlapping(cursor) {
-    if (cursor.offset === 0) return cursor;
-    const size = cursor.pageSize;
-    const least = Math.max(1, Math.ceil(size / 20));
-    let best = { pageSize: size, over: Infinity };
-    for (let pageSize = size; pageSize > size * 0.8; pageSize--) {
-      const over = cursor.offset % pageSize;
-      if (over >= least && over < best.over) best = { pageSize, over };
-    }
-    return { ...cursor, pageSize: best.pageSize };
-  }
-  var fromTheTop = (size = { pageSize: ROWS_PAGE_SIZE }) => ({ ...startWalk("scenes", null), ...size, byDate: true });
   async function walkPage(host, db, of, walk2) {
-    const cursor = walk2.cursor;
-    const save = (next3) => change2(host, of, ({ waits: _, ...state }) => ({ ...state, stashdb: next3 }));
-    const asked2 = overlapping(cursor);
-    const step3 = await rowsStep(db, asked2);
-    if (!step3.late) await noteKeyAnswer(host, true);
-    const scenes3 = step3.changes;
-    const { fullSize, ...at } = cursor;
-    const changed2 = step3.next !== null && step3.next.pageSize !== asked2.pageSize ? step3.next : null;
-    const full2 = changed2 && changed2.fullSize === void 0 ? void 0 : fullSize ?? (changed2 ? cursor.pageSize : void 0);
-    const size = { pageSize: changed2?.pageSize ?? cursor.pageSize, ...full2 !== void 0 ? { fullSize: full2 } : {} };
-    if (step3.total === null) {
-      await save({ ...walk2, cursor: { ...at, ...size } });
-      return { done: false, progress: walkLine(walk2), continueInMs: REQUEST_GAP_MS2 };
-    }
-    if (walk2.tail.length > 0 && !walk2.again && !scenes3.some((s) => walk2.tail.includes(s.id))) {
-      await save({ ...walk2, cursor: fromTheTop(size), tail: [], walked: 0, again: true });
-      return { done: false, progress: "StashDB's Scenes moved while the walk stood still: walking them again", continueInMs: REQUEST_GAP_MS2 };
-    }
-    await indexStashDbScenes(host, scenes3);
-    const next2 = {
-      ...walk2,
-      cursor: step3.next && { ...at, offset: step3.next.offset, ...size },
-      tail: scenes3.slice(-TAIL).map((s) => s.id),
-      walked: step3.next ? step3.next.offset : step3.total,
-      total: step3.total
-    };
-    await save(next2);
+    const { walk: next2, scenes: scenes3, moved: moved2, late } = await nextPage(db, walk2);
+    if (!late) await noteKeyAnswer(host, true);
+    if (scenes3.length > 0) await indexStashDbScenes(host, scenes3);
+    await change2(host, of, ({ waits: _, ...state }) => ({ ...state, stashdb: next2 }));
+    if (moved2) return { done: false, progress: "StashDB's Scenes moved while the walk stood still: walking them again", continueInMs: REQUEST_GAP_MS2 };
     if (next2.cursor) return { done: false, progress: walkLine(next2), continueInMs: REQUEST_GAP_MS2 };
-    return { done: true, progress: `Read all ${n(step3.total)} StashDB Scenes into the Scene index; the next sync brings in what changed meanwhile.` };
+    return { done: true, progress: `Read all ${n(next2.total ?? next2.walked)} StashDB Scenes into the Scene index; the next sync brings in what changed meanwhile.` };
   }
   var walkLine = ({ walked, total }) => `Reading StashDB into the Scene index: ${n(walked)}${total === null ? "" : ` of ${n(total)}`} Scenes`;
   async function stand(host, of, waits2) {
@@ -25372,7 +25538,7 @@ Answer with the JSON object only.` }
       return { done: true, progress: `StashDB's walk stands still: ${NO_ROOM}.` };
     }
     const db = options.stashdb ?? stashdbFor(host, await readApiKey(host));
-    const walk2 = state.stashdb ?? { since: new Date(now).toISOString(), cursor: fromTheTop(), tail: [], walked: 0, total: null };
+    const walk2 = state.stashdb ?? walkFrom(now, ROWS_PAGE_SIZE);
     try {
       return await walkPage(host, db, state, walk2);
     } catch (caught) {
@@ -25575,9 +25741,9 @@ Answer with the JSON object only.` }
     const kept9 = /* @__PURE__ */ new Set();
     if (ids.length === 0) return kept9;
     const store = new LocalFileStore(host.kv);
-    const wanted3 = new Set(ids);
+    const wanted4 = new Set(ids);
     const bySceneId = /* @__PURE__ */ new Map();
-    for (const r of await store.all()) if (r.sceneId && wanted3.has(r.sceneId)) bySceneId.set(r.sceneId, [...bySceneId.get(r.sceneId) ?? [], r]);
+    for (const r of await store.all()) if (r.sceneId && wanted4.has(r.sceneId)) bySceneId.set(r.sceneId, [...bySceneId.get(r.sceneId) ?? [], r]);
     if (bySceneId.size === 0) return kept9;
     const scenes3 = /* @__PURE__ */ new Map();
     for (const [id, own] of bySceneId) if (own.some((r) => r.state !== "ignored" && r.state !== "set-aside")) scenes3.set(id, await catalogueSources({ stashdb: db }).scene(id));
@@ -25685,15 +25851,6 @@ Answer with the JSON object only.` }
     return size;
   }
   var MAX_RETRIES = 5;
-  var EDIT_STREAMS = [
-    "scene-destroys",
-    "performer-merges",
-    "tag-merges",
-    "studio-merges",
-    "performer-renames",
-    "tag-renames",
-    "studio-renames"
-  ];
   async function writeState(host, state) {
     await putMakingRoom(host.kv, STATE_KEY, JSON.stringify(state));
   }
@@ -25738,11 +25895,11 @@ Answer with the JSON object only.` }
     if (!asked2 || state.fullFinished === void 0) return asked2;
     return days > 0 && ((state.itemShape ?? 1) < ITEM_SHAPE || (state.filterKey ?? "") !== filterKey(filters) || days > (state.days ?? 0));
   }
-  function newRun2(state, now, wanted3, indexSince) {
-    const full2 = readsTheDays(state, wanted3);
+  function newRun2(state, now, wanted4, indexSince) {
+    const full2 = readsTheDays(state, wanted4);
     const kind = full2 && state.fullFinished === void 0 ? "import" : "sync";
     const forIndex = !full2 && indexSince !== null;
-    const scenes3 = wanted3.days === 0 && !forIndex ? [] : [{ walk: "scenes" }];
+    const scenes3 = wanted4.days === 0 && !forIndex ? [] : [{ walk: "scenes" }];
     return {
       kind,
       ...full2 && kind === "sync" ? { full: full2 } : {},
@@ -25754,18 +25911,18 @@ Answer with the JSON object only.` }
       sceneTotal: null,
       counts: { upserted: 0, deleted: 0, performerMoves: 0, refetches: 0 },
       retries: 0,
-      writtenWith: filterKey(wanted3.filters),
-      days: wanted3.days,
+      writtenWith: filterKey(wanted4.filters),
+      days: wanted4.days,
       shape: ITEM_SHAPE
     };
   }
   var isFullRun = (run) => run.kind === "import" || run.full === true;
-  function beginsAgain(state, run, wanted3) {
-    if (run.writtenWith !== filterKey(wanted3.filters)) {
+  function beginsAgain(state, run, wanted4) {
+    if (run.writtenWith !== filterKey(wanted4.filters)) {
       if (state.fullFinished !== void 0) state.filterKey = CHANGED;
       return true;
     }
-    return isFullRun(run) && (run.shape < ITEM_SHAPE || run.days < wanted3.days);
+    return isFullRun(run) && (run.shape < ITEM_SHAPE || run.days < wanted4.days);
   }
   var CHANGED = "changed";
   function cursorFor(task, run, state, nowMs) {
@@ -25909,13 +26066,13 @@ Answer with the JSON object only.` }
       const what = trending > 0 ? `Fetched StashDB's ${n(trending)} trending Scenes` : "StashDB's trending Scenes could not be fetched; trying again within the hour";
       return { progress: what, continueInMs: REQUEST_GAP_MS3 };
     }
-    const wanted3 = await readWanted(host, state);
+    const wanted4 = await readWanted(host, state);
     const showUpcoming = await readShowUpcoming(host);
     const ahead = await preparesAhead(host);
-    if (state.run && beginsAgain(state, state.run, wanted3)) state.run = null;
+    if (state.run && beginsAgain(state, state.run, wanted4)) state.run = null;
     if (!state.run) await publishStatus(host, "loading", state.lastFinished);
-    const run = state.run ??= newRun2(state, now(), wanted3, await indexFollowedFrom(host));
-    run.days = Math.min(run.days, wanted3.days);
+    const run = state.run ??= newRun2(state, now(), wanted4, await indexFollowedFrom(host));
+    run.days = Math.min(run.days, wanted4.days);
     if (isFullRun(run)) await noteSetup(host, "importStarted");
     const head = run.tasks[0];
     if (!head) return finishAndSave(host, state, run, now());
@@ -25961,7 +26118,7 @@ Answer with the JSON object only.` }
     try {
       if (step3.changes.deletes.length > 0) await indexDeleted(host, step3.changes.deletes);
       await indexStashDbScenes(host, step3.changes.upserts);
-      applied = await apply({ host, run, changes: step3.changes, wanted: wanted3, db, nowMs: Date.parse(now()), upcoming: { showAll: showUpcoming, releaseDue: isSceneWalk } });
+      applied = await apply({ host, run, changes: step3.changes, wanted: wanted4, db, nowMs: Date.parse(now()), upcoming: { showAll: showUpcoming, releaseDue: isSceneWalk } });
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : String(caught);
       const timedOut = isTimeout(caught);
@@ -25989,7 +26146,7 @@ Answer with the JSON object only.` }
         return scene ? [{ scene, item, isNew: scene.created > since }] : [];
       });
       const { savedFilterCheck: savedFilterCheck2 } = await Promise.resolve().then(() => (init_prewarm_filters(), prewarm_filters_exports));
-      const savedFilters = savedFilterCheck2(host, db, { featured: wanted3.filters.list });
+      const savedFilters = savedFilterCheck2(host, db, { featured: wanted4.filters.list });
       const queued = await queueForPrewarm(host.kv, scenes3, ahead ? PREWARM_PER_SYNC - (run.counts.queued ?? 0) : 0, Date.parse(now()), savedFilters);
       if (queued > 0) run.counts.queued = (run.counts.queued ?? 0) + queued;
     }
@@ -26046,6 +26203,135 @@ Answer with the JSON object only.` }
 
   // src/work/tasks.ts
   init_fetch_ahead();
+
+  // src/javstash/index-task.ts
+  init_index_writes();
+  init_source_asked();
+  init_ether_error();
+  init_instance_memory();
+  init_numbers();
+  init_client();
+  init_chooser();
+  init_task();
+  init_client3();
+  init_index_state();
+  init_key3();
+  var SCENES_A_PUT = 2200;
+  var CHANGES_PAGE_SIZE = 100;
+  var CHANGES_EVERY_MS = 60 * 6e4;
+  var LEAST_A_PAGE = 100;
+  var gathered = instanceMemory(() => ({}));
+  var markOf = ({ begun: begun3 = "", saved }) => `${begun3}/${saved}`;
+  var asksJavStash = async (host) => host.kinds !== void 0 && await sourceAsked(host, "javstash");
+  var isWalked = ({ walk: walk2 }) => walk2?.cursor === null;
+  var changesDue = ({ walk: walk2, caughtUp, asked: asked2, changes }, now) => changes !== void 0 || !caughtUp || asked2 === true || now - isoMs(walk2.since) >= CHANGES_EVERY_MS;
+  var stand2 = (host, why, wrong) => changeJavStashIndex(host, (state) => state.waits?.why === why ? null : { ...state, waits: { why, wrong } });
+  var standForRoom = (host) => stand2(host, `${NO_ROOM}: the oldest are left out`, false);
+  async function wanted(host, now) {
+    if (!await asksJavStash(host)) return null;
+    const state = await readJavStashIndex(host);
+    if (isWalked(state)) return !changesDue(state, now) ? null : state.changes?.streams.length === 0 ? QUEUE : FIRST;
+    if (await hasRoom(host)) return QUEUE;
+    await standForRoom(host);
+    return null;
+  }
+  async function goOn(host, stored3, now) {
+    const after = markOf(stored3);
+    const memory = gathered(host);
+    if (memory.now?.after === after) return memory.now;
+    const atOnce = stored3.atOnce ?? SCENES_A_PUT;
+    await changeJavStashIndex(host, (state) => markOf(state) === after ? { ...state, gathering: true, atOnce: state.gathering ? Math.max(LEAST_A_PAGE, Math.floor(atOnce / 2)) : atOnce } : null);
+    return memory.now = { after, state: { ...stored3, walk: stored3.walk ?? walkFrom(now, PAGE_SIZE) }, read: 0, scenes: /* @__PURE__ */ new Map(), gone: /* @__PURE__ */ new Set() };
+  }
+  async function put2(host, { after, state, scenes: scenes3, gone }, full2) {
+    await indexWalked(host, "javstash", [...scenes3.values()]);
+    await indexDropped(host, "javstash", [...gone]);
+    const { walk: walk2, changes, caughtUp } = state;
+    await changeJavStashIndex(host, (had) => {
+      if (markOf(had) !== after) return null;
+      const { gathering: _, waits: _waits, atOnce = SCENES_A_PUT, asked: asked2, ...rest } = had;
+      return { ...rest, walk: walk2, changes, caughtUp, saved: had.saved + 1, atOnce: full2 ? Math.min(SCENES_A_PUT, atOnce * 2) : atOnce, ...asked2 && changes ? { asked: asked2 } : {} };
+    });
+    delete gathered(host).now;
+  }
+  async function walkPage2(db, into) {
+    const { walk: walk2, scenes: scenes3 } = await nextPage(db, into.state.walk);
+    for (const scene of scenes3) into.scenes.set(scene.id, scene);
+    into.read += Math.max(LEAST_A_PAGE, scenes3.length);
+    into.state = { ...into.state, walk: walk2 };
+  }
+  async function changesPage(db, into, now) {
+    const walk2 = into.state.walk;
+    const run = into.state.changes ?? { startedAt: new Date(now).toISOString(), streams: ["scenes", ...EDIT_STREAMS], refetch: [] };
+    const [stream, ...streams] = run.streams;
+    const [filter, ...later] = run.refetch;
+    const { changes, next: next2 } = await walkStep(db, run.cursor ?? (stream ? startWalk(stream, walk2.since, CHANGES_PAGE_SIZE) : startRefetch(filter, PAGE_SIZE)));
+    for (const scene of changes.upserts) into.scenes.set(scene.id, scene);
+    into.read += Math.max(LEAST_A_PAGE, changes.upserts.length);
+    for (const id of changes.deletes) {
+      into.scenes.delete(id);
+      into.gone.add(id);
+    }
+    const refetch = stream ? batchRefetches([...run.refetch, ...changes.refetch]) : next2 ? run.refetch : later;
+    const left = { startedAt: run.startedAt, streams: stream && !next2 ? streams : run.streams, refetch, ...next2 ? { cursor: next2 } : {} };
+    const { changes: _, ...state } = into.state;
+    into.state = left.streams.length > 0 || left.refetch.length > 0 ? { ...state, changes: left } : { ...state, walk: { ...walk2, since: run.startedAt }, caughtUp: true };
+  }
+  var walkLine2 = ({ walk: walk2 }) => `Reading JAVStash into the Scene index: ${n(walk2.walked)}${walk2.total === null ? "" : ` of ${n(walk2.total)}`} Scenes`;
+  async function indexStep2(host, now) {
+    const key = host.kinds === void 0 ? null : await keyWhileAsked(host, "javstash");
+    if (key === null) return { done: true, progress: "JAVStash is not asked for Scenes." };
+    const stored3 = await readJavStashIndex(host);
+    const changes = isWalked(stored3);
+    if (changes && !changesDue(stored3, now)) return { done: true, progress: "JAVStash's Scenes in the Scene index are up to date." };
+    if (gathered(host).now?.after !== markOf(stored3)) {
+      const kept9 = await houseStep(host, async (rows2) => {
+        if (rows2.javstash > 0 || (stored3.walk?.walked ?? 0) === 0) return null;
+        await changeJavStashIndex(host, ({ begun: begun3, saved }) => ({ v: 1, saved: saved + 1, ...begun3 ? { begun: begun3 } : {} }));
+        return "reading JAVStash again";
+      });
+      if (kept9) return kept9;
+      if (!changes && !await hasRoom(host)) {
+        await standForRoom(host);
+        return { done: true, progress: `JAVStash's walk stands still: ${NO_ROOM}.` };
+      }
+    }
+    const into = await goOn(host, stored3, now);
+    const doing = changes ? "Bringing JAVStash's changes into the Scene index" : "Reading JAVStash into the Scene index";
+    try {
+      const db = javStashForRows(host, key);
+      await (changes ? changesPage(db, into, now) : walkPage2(db, into));
+    } catch (caught) {
+      if (!(caught instanceof StashDBError)) throw caught;
+      const step3 = javStashRefused(caught, doing);
+      if (caught.failure !== "paced") await stand2(host, caught.failure === "key_rejected" ? "JAVStash rejected the API key" : caught.status === 429 ? "JAVStash asked for a wait; it is asked again after" : "JAVStash did not answer; it is asked again later", true);
+      return step3 ?? { done: true, failed: true, progress: `${doing} stopped, and carries on from here: ${reasonOf(caught)}` };
+    }
+    const over = changes ? !into.state.changes : isWalked(into.state);
+    const full2 = into.read >= ((await readJavStashIndex(host)).atOnce ?? SCENES_A_PUT);
+    if (over || full2) await put2(host, into, full2);
+    else if (stored3.waits) await changeJavStashIndex(host, ({ waits: _, ...state }) => state);
+    if (over && changes) return { done: true, progress: "JAVStash's changes are in the Scene index." };
+    return { done: false, progress: over ? `Read all ${n(into.state.walk.walked)} JAVStash Scenes into the Scene index; what changed meanwhile comes next` : changes ? doing : walkLine2(into.state), continueInMs: await untilJavStashTurn(host.kv) };
+  }
+  var javStashIndexTask = {
+    id: "javstash-index",
+    name: "Scene index: JAVStash",
+    does: "Reads JAVStash's Scenes for lists and searches, and each hour's changes",
+    periodMs: CHANGES_EVERY_MS,
+    sources: ["javstash"],
+    wanted,
+    nextDueAt: async (host) => {
+      const { walk: walk2 } = await readJavStashIndex(host);
+      return walk2?.cursor === null ? isoMs(walk2.since) + CHANGES_EVERY_MS : null;
+    },
+    step: (host, now) => indexStep2(host, now).catch(stopped("Reading JAVStash into the Scene index")),
+    runNow: async (host, now) => {
+      if (!await asksJavStash(host)) return false;
+      await changeJavStashIndex(host, (state) => isWalked(state) ? { ...state, asked: true } : null);
+      return await wanted(host, now) !== null;
+    }
+  };
 
   // src/local/work-task.ts
   init_chooser();
@@ -26610,15 +26896,15 @@ Answer with the JSON object only.` }
   async function noteFold(kv, fold2) {
     await foldsKept.change(kv, FOLDS_KEY, (list) => ({ count: list.count + 1, folds: [fold2, ...list.folds].slice(0, FOLDS_KEPT) })).catch(() => void 0);
   }
-  function mergeWatched(kept9, folded3) {
-    const sum = (k) => (kept9[k] ?? 0) + (folded3[k] ?? 0);
-    const later = (folded3.playedAt ?? 0) > (kept9.playedAt ?? 0) ? folded3 : kept9;
+  function mergeWatched(kept9, folded4) {
+    const sum = (k) => (kept9[k] ?? 0) + (folded4[k] ?? 0);
+    const later = (folded4.playedAt ?? 0) > (kept9.playedAt ?? 0) ? folded4 : kept9;
     const out = { ...kept9, plays: sum("plays"), o: sum("o"), duration: sum("duration") };
     if (later.playedAt !== void 0) out.playedAt = later.playedAt;
     if (later.resume !== void 0) out.resume = later.resume;
-    else if (later === folded3) delete out.resume;
-    if (kept9.rating === void 0 && folded3.rating !== void 0) out.rating = folded3.rating;
-    const oAt = Math.max(kept9.oAt ?? 0, folded3.oAt ?? 0);
+    else if (later === folded4) delete out.resume;
+    if (kept9.rating === void 0 && folded4.rating !== void 0) out.rating = folded4.rating;
+    const oAt = Math.max(kept9.oAt ?? 0, folded4.oAt ?? 0);
     if (oAt > 0) out.oAt = oAt;
     return out;
   }
@@ -26652,12 +26938,12 @@ Answer with the JSON object only.` }
       }
     }
     const state = new ViewerState(kv, viewer);
-    const folded3 = withEther((await state.all())[m.from] ?? {}, shared.get(m.from));
+    const folded4 = withEther((await state.all())[m.from] ?? {}, shared.get(m.from));
     let rated = false;
     const next2 = await state.update(m.to, (w) => {
       const kept9 = withEther(w, shared.get(m.to));
       rated = kept9.rating !== void 0;
-      return mergeWatched(kept9, folded3);
+      return mergeWatched(kept9, folded4);
     });
     await state.update(m.from, () => ({}));
     if (ether && !rated && next2.rating !== void 0) await ether.rate(m.to, next2.rating / 10).catch(() => void 0);
@@ -26698,7 +26984,7 @@ Answer with the JSON object only.` }
     }
     await dropPendingMerges(host.kv, old);
   }
-  function folded2(r, localId, to) {
+  function folded3(r, localId, to) {
     if (r.sceneId !== localId) return r;
     const next2 = { ...r, sceneId: to.id, matched: matchedScene(to) };
     delete next2.partOf;
@@ -26717,8 +27003,8 @@ Answer with the JSON object only.` }
     const details = await detailsStore.get(localId);
     const title = details?.title ?? (own[0] ? titleOf(own[0].path) : localId);
     for (const r of own) {
-      const next2 = folded2(r, localId, scene);
-      if (r.pairedWith) next2.pairedWith = folded2(r.pairedWith, localId, scene);
+      const next2 = folded3(r, localId, scene);
+      if (r.pairedWith) next2.pairedWith = folded3(r.pairedWith, localId, scene);
       await store.put(next2);
     }
     const first = own.find((r) => localSceneIdOf(r) === localId) ?? own[0];
@@ -26890,7 +27176,7 @@ Answer with the JSON object only.` }
   var MAX_WORDS2 = 12;
   var MAX_RUN2 = 4;
   var JOINERS = /* @__PURE__ */ new Set(["and", "with", "feat", "ft", "featuring", "vs", "x", "the", "a", "an", "of", "in", "on", "by"]);
-  function wordsOf5(text4) {
+  function wordsOf6(text4) {
     const out = [];
     for (const w of text4.split(/[\s._,&+()[\]-]+/)) {
       if (!w) continue;
@@ -26949,15 +27235,15 @@ Answer with the JSON object only.` }
     const date = dateIn(name);
     if (date) {
       dates.push(date.date);
-      parts.push({ words: wordsOf5(name.slice(0, date.start)), want: { studio: true, performer: true }, whole: false });
-      parts.push({ words: wordsOf5(name.slice(date.end)), want: { studio: false, performer: true }, whole: false, afterDate: true });
-    } else parts.push({ words: wordsOf5(name), want: { studio: true, performer: true }, whole: false });
+      parts.push({ words: wordsOf6(name.slice(0, date.start)), want: { studio: true, performer: true }, whole: false });
+      parts.push({ words: wordsOf6(name.slice(date.end)), want: { studio: false, performer: true }, whole: false, afterDate: true });
+    } else parts.push({ words: wordsOf6(name), want: { studio: true, performer: true }, whole: false });
     const folders = path.split("/").filter((p) => p !== "").slice(0, -1).reverse();
     for (const folder of folders) {
       const d = dateIn(folder);
       if (d) dates.push(d.date);
       const rest = d ? `${folder.slice(0, d.start)} ${folder.slice(d.end)}` : folder;
-      parts.push({ words: wordsOf5(rest), want: { studio: true, performer: true }, whole: true });
+      parts.push({ words: wordsOf6(rest), want: { studio: true, performer: true }, whole: true });
     }
     return { parts, dates };
   }
@@ -29888,8 +30174,8 @@ Answer with the JSON object only.` }
   async function upkeepDue2(host) {
     const favourites = await allFavourites(host.kv);
     const walks3 = await allWalks(host);
-    const wanted3 = new Set(walks3.filter((w) => w.walk.for.includes(FAVOURITE2)).map((w) => `${w.walk.of.kind}/${w.walk.of.id}`));
-    for (const kind of ["studio", "performer"]) for (const id of favourites[kind]) if (isStashDbId(id) && !wanted3.has(`${kind}/${id.toLowerCase()}`)) return true;
+    const wanted4 = new Set(walks3.filter((w) => w.walk.for.includes(FAVOURITE2)).map((w) => `${w.walk.of.kind}/${w.walk.of.id}`));
+    for (const kind of ["studio", "performer"]) for (const id of favourites[kind]) if (isStashDbId(id) && !wanted4.has(`${kind}/${id.toLowerCase()}`)) return true;
     return walks3.some((w) => w.walk.for.includes(FAVOURITE2) && !favouredIn(favourites[w.walk.of.kind], w.walk.of.id));
   }
   async function stashDbHistoryWalks(host) {
@@ -30349,7 +30635,7 @@ Answer with the JSON object only.` }
   }
 
   // src/theporndb/widening.ts
-  init_index_state();
+  init_index_state2();
   init_index_studios();
 
   // src/theporndb/index-walk.ts
@@ -30681,10 +30967,10 @@ Answer with the JSON object only.` }
     const upTo = choose.upTo ?? isoDay(now);
     const [single, ...singles] = choose.alone ?? [];
     const ids = single !== void 0 ? [single] : await chosenNext(host, { ...choose, from, upTo });
-    const goOn = (next3) => windowKept.change(host.kv, WINDOW_KEY, (had) => JSON.stringify(had.choose) === JSON.stringify(choose) ? { ...had, choose: next3 } : null);
+    const goOn2 = (next3) => windowKept.change(host.kv, WINDOW_KEY, (had) => JSON.stringify(had.choose) === JSON.stringify(choose) ? { ...had, choose: next3 } : null);
     const doing = "Importing ThePornDB's Scenes of the days to import from the Scene index";
     if (ids.length === 0) {
-      await goOn(void 0);
+      await goOn2(void 0);
       return { done: false, progress: `${doing}: every one is imported.`, continueInMs: 0 };
     }
     let next2;
@@ -30699,7 +30985,7 @@ Answer with the JSON object only.` }
         const directory = siteDirectory(host);
         const scenes3 = [];
         for (const s of got.found) scenes3.push(sceneFromGraph(s, (s.studio && await directory(s.studio))?.above ?? null));
-        await indexDropped(host, got.gone.map(thePornDbId));
+        await indexDropped(host, "theporndb", got.gone.map(thePornDbId));
         await indexThePornDBScenes(host, scenes3, now);
         await keepChanged(host, scenes3, now);
         const later = scenes3.map((s) => s.release_date ?? "").filter((d) => single === void 0 && d >= from && d <= upTo).sort()[0] ?? upTo;
@@ -30711,7 +30997,7 @@ Answer with the JSON object only.` }
       if (later) return later;
       throw caught;
     }
-    await goOn(next2);
+    await goOn2(next2);
     return { done: false, progress: `${doing}: back to ${next2.upTo ?? upTo}.`, continueInMs: await untilNextTurn2(host.kv) };
   }
   function afterPage(had, state, days, { day, first, widening, next: at, kept: kept9, lists }, onward, now) {
@@ -31614,7 +31900,7 @@ Answer with the JSON object only.` }
     await resetPass(host);
     await host.kv.delete(KEY_GONE_KEY);
   }
-  async function wanted(host, now) {
+  async function wanted2(host, now) {
     await afreshIfKeyCameBack(host);
     const due = expiryAt(await readLog(host.kv));
     if (due !== null && due <= now) return UPKEEP;
@@ -31634,7 +31920,7 @@ Answer with the JSON object only.` }
     does: "Finds the ThePornDB Scenes StashDB holds too, and shows each once",
     sources: ["stashdb", "theporndb"],
     periodMs: DAY_MS9,
-    wanted,
+    wanted: wanted2,
     nextDueAt: async (host) => {
       const pass = await readPass(host);
       const times = [expiryAt(await readLog(host.kv)), pass?.done && await bothKeysHolding(host) ? (pass.checkedAt ?? 0) + DAY_MS9 : null].filter((t) => t !== null);
@@ -31646,7 +31932,7 @@ Answer with the JSON object only.` }
         await resetPass(host);
         await savePass(host, { ...startedPass(now), asksAgain: true });
       }
-      return await wanted(host, now) !== null;
+      return await wanted2(host, now) !== null;
     }
   };
 
@@ -31681,13 +31967,13 @@ Answer with the JSON object only.` }
 
   // src/theporndb/index-changes.ts
   init_client2();
-  init_index_state();
+  init_index_state2();
   init_index_studios();
   init_left_out();
   init_scenes_by_id();
   init_single_creator();
   var DAY_MS10 = 864e5;
-  var CHANGES_EVERY_MS = 60 * 6e4;
+  var CHANGES_EVERY_MS2 = 60 * 6e4;
   var OVERLAP_MS2 = 10 * 6e4;
   var FURTHEST_MS = 13 * DAY_MS10;
   var RELEASED_BEFORE_MS = 14 * DAY_MS10;
@@ -31707,14 +31993,14 @@ Answer with the JSON object only.` }
       const scene = sceneFromGraph(s, site.above);
       (site.creators || namedAfterItsPerformer(scene) ? creators : studios).push(scene);
     }
-    await indexDropped(host, [...gone.map(thePornDbId), ...creators.map((s) => s.id)]);
+    await indexDropped(host, "theporndb", [...gone.map(thePornDbId), ...creators.map((s) => s.id)]);
     await indexThePornDBScenes(host, studios, now);
     await keepChanged(host, [...studios, ...creators], now);
     return unknown;
   }
-  var changesDue = (state, now) => (
+  var changesDue2 = (state, now) => (
     // Not before the sites are known: every creator's changed Scene would be let in.
-    state.changedFrom !== void 0 && directoryRead(state) && (state.changes !== void 0 || state.asked === true || now - state.changedFrom >= CHANGES_EVERY_MS)
+    state.changedFrom !== void 0 && directoryRead(state) && (state.changes !== void 0 || state.asked === true || now - state.changedFrom >= CHANGES_EVERY_MS2)
   );
   function begun2(state, now) {
     const since = state.changedFrom - OVERLAP_MS2;
@@ -31794,24 +32080,24 @@ Answer with the JSON object only.` }
   }
 
   // src/theporndb/index-task.ts
-  init_index_state();
+  init_index_state2();
   init_index_studios();
   init_key2();
   init_refusals();
   var WALK_WAITS_MS = 3e4;
   var atRounds = ({ rounds, studios }) => rounds !== void 0 && !studios;
-  var stand2 = (host, why, wrong) => changeThePornDBIndex(host, (state) => ({ ...state, waits: { why, wrong } }));
-  var standForRoom = (host) => stand2(host, `${NO_ROOM}: the oldest are left out`, false);
+  var stand3 = (host, why, wrong) => changeThePornDBIndex(host, (state) => ({ ...state, waits: { why, wrong } }));
+  var standForRoom2 = (host) => stand3(host, `${NO_ROOM}: the oldest are left out`, false);
   var asksThePornDB = async (host) => host.kinds !== void 0 && await sourceAsked(host, "theporndb");
-  async function wanted2(host, now) {
+  async function wanted3(host, now) {
     if (!await asksThePornDB(host)) return null;
     const state = await readThePornDBIndex(host);
-    if (changesDue(state, now)) return FIRST;
+    if (changesDue2(state, now)) return FIRST;
     if (hasEvery(state)) return null;
     if (atRounds(state)) {
       if (await stashDbWalking(host)) return null;
       if (!await hasRoom(host)) {
-        if (!state.waits) await standForRoom(host);
+        if (!state.waits) await standForRoom2(host);
         return null;
       }
     }
@@ -31835,11 +32121,11 @@ Answer with the JSON object only.` }
     });
     if (kept9) return kept9;
     let state = await readThePornDBIndex(host);
-    const changes = changesDue(state, now);
+    const changes = changesDue2(state, now);
     if (!changes) {
       if (hasEvery(state) || atRounds(state) && await stashDbWalking(host)) return { done: true, progress: "ThePornDB's Scenes in the Scene index are up to date." };
       if (atRounds(state) && !await hasRoom(host)) {
-        await standForRoom(host);
+        await standForRoom2(host);
         return { done: true, progress: `ThePornDB's walk stands still: ${NO_ROOM}.` };
       }
       state = await underWay(host, state, now);
@@ -31861,32 +32147,32 @@ Answer with the JSON object only.` }
       const step3 = refused(caught, doing);
       if (step3 && !step3.done) return waitsItsTurn(step3);
       if (!step3 && !(caught instanceof ThePornDBError)) throw caught;
-      await stand2(host, thePornDBKeyRejected(caught) ? "ThePornDB rejected the API token" : step3 ? "StashDB did not say how it names its Tags" : "ThePornDB did not answer; it is asked again every 15 minutes", true);
+      await stand3(host, thePornDBKeyRejected(caught) ? "ThePornDB rejected the API token" : step3 ? "StashDB did not say how it names its Tags" : "ThePornDB did not answer; it is asked again every 15 minutes", true);
       return step3 ?? { done: true, failed: true, progress: `${doing} stopped, and carries on from here: ${reasonOf(caught)}` };
     } finally {
       if (changes) await endTurn(host, "changes");
     }
   }
-  function lastInLine({ refused: put2, ...step3 }) {
-    return put2 ? { ...step3, continueInMs: Math.max(WALK_WAITS_MS, step3.continueInMs ?? 0) } : step3;
+  function lastInLine({ refused: put3, ...step3 }) {
+    return put3 ? { ...step3, continueInMs: Math.max(WALK_WAITS_MS, step3.continueInMs ?? 0) } : step3;
   }
   var thePornDBIndexTask = {
     id: "theporndb-index",
     name: "Scene index: ThePornDB",
     does: "Reads ThePornDB's studio Scenes for lists and searches, and each hour's changes",
-    periodMs: CHANGES_EVERY_MS,
+    periodMs: CHANGES_EVERY_MS2,
     sources: ["theporndb"],
-    wanted: wanted2,
+    wanted: wanted3,
     nextDueAt: async (host) => {
       const { changedFrom } = await readThePornDBIndex(host);
-      return changedFrom === void 0 ? null : changedFrom + CHANGES_EVERY_MS;
+      return changedFrom === void 0 ? null : changedFrom + CHANGES_EVERY_MS2;
     },
     step: (host, now) => thePornDBIndexStep(host, now).catch(stopped("Reading ThePornDB into the Scene index")),
     runNow: async (host, now) => {
       if (!await asksThePornDB(host)) return false;
       const state = await readThePornDBIndex(host);
       if (state.changedFrom !== void 0) await changeThePornDBIndex(host, (had) => ({ ...had, asked: true }));
-      return await wanted2(host, now) !== null;
+      return await wanted3(host, now) !== null;
     }
   };
 
@@ -31982,7 +32268,7 @@ Answer with the JSON object only.` }
     if (lists.length > 0) await walkDaysAgain(host, lists);
     return { ...run, passedOver: true };
   }
-  async function changesPage(host, tpdb, run, stream, now) {
+  async function changesPage2(host, tpdb, run, stream, now) {
     const from = run.since?.from ?? run.from;
     let got;
     try {
@@ -32070,7 +32356,7 @@ Answer with the JSON object only.` }
       return { ...run, pending: rest, ...name && name !== known3 ? { renamed: { id, page: 1 } } : {} };
     }
     if (run.more && run.stream !== "wanted" && run.stream !== "pairs") {
-      return changesPage(host, tpdb, run, run.stream, now);
+      return changesPage2(host, tpdb, run, run.stream, now);
     }
     if (run.stream === "pairs") {
       const stashdb = await stashDbBeside(host);
@@ -32135,8 +32421,8 @@ Answer with the JSON object only.` }
     if (all.length === 0) return null;
     const at = run.wantedAfter === void 0 ? 0 : all.findIndex((w) => wantedKey(w) > run.wantedAfter);
     const from = at === -1 ? 0 : at;
-    const wanted3 = [...all.slice(from), ...all.slice(0, from)].slice(0, WANTED_READS);
-    return { ...run, stream: "wanted", more: false, pending: [], wanted: wanted3 };
+    const wanted4 = [...all.slice(from), ...all.slice(0, from)].slice(0, WANTED_READS);
+    return { ...run, stream: "wanted", more: false, pending: [], wanted: wanted4 };
   }
   async function thePornDBSyncStep(host, now) {
     if (!await takeTurn(host, "sync", now)) return { done: false, progress: "Syncing ThePornDB: waiting for ThePornDB Scenes into StashDB.", continueInMs: TURN_WAIT_MS2 };
@@ -32268,6 +32554,7 @@ Answer with the JSON object only.` }
   init_vr();
   init_scene_index();
   init_scene_id();
+  init_source4();
   init_known_names();
   init_name_reader();
   init_query_both();
@@ -32310,7 +32597,7 @@ Answer with the JSON object only.` }
     const state = viewer ? new ViewerState(host.kv, viewer, etherStateOf(host)) : null;
     const history = await state?.history() ?? {};
     const asked2 = await vrRows(host, view, marked2, async () => Object.keys(history));
-    const rowsHeld = { ...asked2, heldOnly: ["stashdb", "theporndb"] };
+    const rowsHeld = { ...asked2, heldOnly: [...CATALOGUE_SOURCES] };
     const rows2 = held2 ? rowsHeld : asked2;
     const favourites = await state?.favourites() ?? { performer: [], studio: [], tag: [] };
     const newest = (query) => (offset, limit) => view.page({ query: { ...query, sort: NEWEST }, ...askOfRows(rows2), offset, limit });
@@ -32717,7 +33004,7 @@ ${phrase}`);
   };
 
   // src/work/tasks.ts
-  var TASKS = [catalogueTask, sceneIndexTask, thePornDBIndexTask, thePornDBSyncTask, thePornDBMergeTask, thePornDBTask, stashDbLookupTask, fetchAheadTask, sceneOrdersTask, vrListsTask, feedTask, recheckTask, localScanTask, preparedAheadTask, packFavouritesTask, thePornDBWideningTask, thePornDBHistoryTask, stashDbHistoryTask, removalTask, wordsTask, lateScenesTask];
+  var TASKS = [catalogueTask, sceneIndexTask, thePornDBIndexTask, javStashIndexTask, thePornDBSyncTask, thePornDBMergeTask, thePornDBTask, stashDbLookupTask, fetchAheadTask, sceneOrdersTask, vrListsTask, feedTask, recheckTask, localScanTask, preparedAheadTask, packFavouritesTask, thePornDBWideningTask, thePornDBHistoryTask, stashDbHistoryTask, removalTask, wordsTask, lateScenesTask];
 
   // src/work/job.ts
   init_routes();
@@ -32970,8 +33257,8 @@ ${phrase}`);
       const never = rec.underWay ? "First run not finished yet" : "Not run yet";
       const last = rec.lastRanAt === void 0 ? never : `Last run ${relative(rec.lastRanAt, now)}`;
       const since = wantedSince(rec);
-      const wanted3 = since === void 0 ? "" : `; waiting ${span(now - since)}`;
-      return { ...row(t.id, t.name, `${last}${wanted3}`, late.has(t.id) ? "warning" : "default"), does: t.does };
+      const wanted4 = since === void 0 ? "" : `; waiting ${span(now - since)}`;
+      return { ...row(t.id, t.name, `${last}${wanted4}`, late.has(t.id) ? "warning" : "default"), does: t.does };
     });
   }
   var taskUnderWay = async (host, id) => (await readWorkFacts(host)).tasks[id]?.underWay === true;
@@ -34479,10 +34766,10 @@ ${phrase}`);
   var photosOf = instanceMemory(() => /* @__PURE__ */ new Map());
   async function withPerformerPhotos(host, connect, scenes3, now = Date.now()) {
     const photos = photosOf(host);
-    const wanted3 = new Set(scenes3.filter((s) => isLocalSceneId(s.id)).flatMap((s) => s.performers.filter((p) => !p.image_path && sourceOfId(p.id) === "stashdb").map((p) => p.id)));
-    if (wanted3.size === 0) return scenes3;
+    const wanted4 = new Set(scenes3.filter((s) => isLocalSceneId(s.id)).flatMap((s) => s.performers.filter((p) => !p.image_path && sourceOfId(p.id) === "stashdb").map((p) => p.id)));
+    if (wanted4.size === 0) return scenes3;
     const fresh2 = (id) => (photos.get(id)?.until ?? 0) > now;
-    const ask3 = [...wanted3].filter((id) => !fresh2(id)).slice(0, MAX_REQUESTS * PERFORMERS_BY_ID);
+    const ask3 = [...wanted4].filter((id) => !fresh2(id)).slice(0, MAX_REQUESTS * PERFORMERS_BY_ID);
     if (ask3.length > 0) {
       if (photos.size > 5e3) photos.clear();
       const db = await connect().catch(() => null);
@@ -34496,7 +34783,7 @@ ${phrase}`);
         }
       }));
     }
-    const linkOf2 = (id) => wanted3.has(id) ? photos.get(id)?.link ?? null : null;
+    const linkOf2 = (id) => wanted4.has(id) ? photos.get(id)?.link ?? null : null;
     return scenes3.map((s) => isLocalSceneId(s.id) ? { ...s, performers: s.performers.map((p) => p.image_path ? p : { ...p, image_path: linkOf2(p.id) }) } : s);
   }
 
@@ -35863,13 +36150,13 @@ ${phrase}`);
     const rows2 = askOfRows(await rowsAsked(host, view, async () => []));
     const { ids } = await view.page({ query: { facets: { [facet]: [value] }, sort: "released:desc" }, ...rows2, offset: from, limit: MOST_SCENES4 - from });
     const held2 = await markedHeld(host, ids);
-    const wanted3 = ids.filter((id) => !held2.has(id)).slice(0, from === 0 ? FIRST2 : NEXT);
-    if (wanted3.length === 0) return json(200, { items: [] });
-    const fetched = await fetchById(host, wanted3, now + FETCH_MS3);
+    const wanted4 = ids.filter((id) => !held2.has(id)).slice(0, from === 0 ? FIRST2 : NEXT);
+    if (wanted4.length === 0) return json(200, { items: [] });
+    const fetched = await fetchById(host, wanted4, now + FETCH_MS3);
     if (fetched.size === 0) return pluginError(502, "not_answered", "The Catalogue sources did not answer in time");
     await keepFetched2(host, [...fetched.values()].filter((s) => s !== null), now);
-    const items = await heldItems(host, wanted3.filter((id) => fetched.get(id)));
-    const gone = ids.indexOf(wanted3.at(-1)) + 1;
+    const items = await heldItems(host, wanted4.filter((id) => fetched.get(id)));
+    const gone = ids.indexOf(wanted4.at(-1)) + 1;
     return json(200, { items, ...gone < ids.length ? { cursor: String(from + gone) } : {} });
   }
 
@@ -36195,10 +36482,10 @@ ${phrase}`);
   // src/vr/projection.ts
   init_vr_marks();
   var USUAL = { angle: 180, layout: "SBS" };
-  var isAbout = (shape, wanted3) => Math.abs(shape / wanted3 - 1) <= 0.05;
+  var isAbout = (shape, wanted4) => Math.abs(shape / wanted4 - 1) <= 0.05;
   function projectionOf({ names: names4, width, height }, noGuess) {
     const shape = width && height ? width / height : void 0;
-    const is = (wanted3) => shape !== void 0 && isAbout(shape, wanted3);
+    const is = (wanted4) => shape !== void 0 && isAbout(shape, wanted4);
     const lens = names4.map(lensIn).find((l) => l !== void 0);
     if (lens) return { lens, layout: lens === "RF52" ? "cuv" : "SBS" };
     const angle = names4.map(angleIn).find((a) => a !== void 0);
@@ -36219,9 +36506,9 @@ ${phrase}`);
     const known3 = versions.filter((p) => p !== "unusual");
     if (known3.length < versions.length) return null;
     const [first, ...others] = known3.some((p) => p !== null && isUsual(p)) ? known3.map((p) => p ?? USUAL) : known3;
-    return first && others.every((p) => p !== null && markOf(p) === markOf(first)) ? first : null;
+    return first && others.every((p) => p !== null && markOf2(p) === markOf2(first)) ? first : null;
   }
-  function markOf(p) {
+  function markOf2(p) {
     if ("lens" in p) return p.lens;
     return isUsual(p) ? "" : `${p.angle} ${p.layout}`;
   }
@@ -36252,9 +36539,9 @@ ${phrase}`);
   }
   function markFor(item, { nothingFound }, projection) {
     if (item.fields?.availability !== "yes") return nothingFound ? " (nothing found)" : " (not Available yet)";
-    const mark = projection ? markOf(projection) : "";
+    const mark = projection ? markOf2(projection) : "";
     const said = projectionOf({ names: [item.title] }, true);
-    return mark && !(said && said !== "unusual" && markOf(said) === mark) ? ` [${mark}]` : "";
+    return mark && !(said && said !== "unusual" && markOf2(said) === mark) ? ` [${mark}]` : "";
   }
   function vrTile(item, mark, links) {
     const title = item.title.trim();
@@ -36419,6 +36706,8 @@ ${phrase}`);
   init_key();
   init_numbers();
   init_integration();
+  init_index_state();
+  init_key3();
   init_prewarm_queue();
   init_storage();
 
@@ -36543,7 +36832,7 @@ ${phrase}`);
 
   // src/status/page.ts
   init_client2();
-  init_index_state();
+  init_index_state2();
   init_key2();
   var STATUS_PAGE = "/ether/view/status";
   var SYNC_ACTION = "catalogue";
@@ -36598,7 +36887,7 @@ ${phrase}`);
       ]
     };
   }
-  function syncRows(state, keySaved, on, wanted3, unasked, now, { named: named4, keys }) {
+  function syncRows(state, keySaved, on, wanted4, unasked, now, { named: named4, keys }) {
     const finished = whenIso(state.lastFinished, now);
     const last = row("last", named4 ? "Last StashDB sync" : "Last sync", finished ?? (state.scenesSince ? "Unknown" : "The first has not finished"), finished ? "default" : "muted");
     const finishedAt2 = state.lastFinished ? Date.parse(state.lastFinished) : NaN;
@@ -36608,7 +36897,7 @@ ${phrase}`);
     else if (refused4) next2 = "Waits for an API key StashDB accepts";
     else if (!on) next2 = `Off: StashDB is turned off on ${KEY_PLACE}`;
     else if (unasked) next2 = "Waits for Start importing";
-    else if (wanted3 || Number.isFinite(finishedAt2) && finishedAt2 + SYNC_DUE_MS <= now) next2 = "Due now; it syncs every hour";
+    else if (wanted4 || Number.isFinite(finishedAt2) && finishedAt2 + SYNC_DUE_MS <= now) next2 = "Due now; it syncs every hour";
     else if (Number.isFinite(finishedAt2)) next2 = `Due ${when(finishedAt2 + SYNC_DUE_MS, now)}; it syncs every hour`;
     else next2 = "Within the hour; it syncs every hour";
     if (state.run !== null && keySaved && !refused4 && on) next2 += `. The run in progress continues first${state.run.cursor?.fullSize !== void 0 ? `. ${SLOW}` : ""}`;
@@ -36628,11 +36917,12 @@ ${phrase}`);
     return { available, share: early ? null : share, synced: Number.isFinite(finishedAt2) ? relative(finishedAt2, now) : null };
   }
   async function indexLine(host, record) {
-    const [stashdb, thePornDB] = await Promise.all([
+    const [stashdb, thePornDB, javStash] = await Promise.all([
       Promise.all([isSaved(readApiKey(host)), stashdbOn(host)]).then(([saved, on]) => indexProgress(host, saved, on)),
-      Promise.all([isSaved(readThePornDBKey(host)), thePornDBOn(host)]).then(([saved, on]) => thePornDBProgress(host, saved, on, record))
+      Promise.all([isSaved(readThePornDBKey(host)), thePornDBOn(host)]).then(([saved, on]) => thePornDBProgress(host, saved, on, record)),
+      Promise.all([isSaved(readJavStashKey(host)), javStashOn(host)]).then(([saved, on]) => javStashIndexProgress(host, saved, waitsForOwner(saved, on, { source: "JAVStash", key: "JAVStash API key", place: JAVSTASH_KEY_PLACE })))
     ]);
-    const parts = [stashdb, thePornDB].filter((p) => p !== null);
+    const parts = [stashdb, thePornDB, javStash].filter((p) => p !== null);
     return parts.length === 0 ? null : { text: `${parts.map((p) => p.text).join(". ")}${parts.some((p) => p.grows) ? ". Lists and their counts grow as it fills" : ""}`, stands: parts.some((p) => p.stands) };
   }
   async function thePornDBProgress(host, saved, on, record) {

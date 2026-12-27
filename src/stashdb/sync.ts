@@ -63,6 +63,8 @@ import { StashDBError, type EditStream, type RowScene, type SceneFilter, type Sc
 import { stashdbSource } from "./source.ts";
 
 export type Stream = "scenes" | EditStream;
+/** The edits a sync reads after the changed Scenes, in this order. */
+export const EDIT_STREAMS: readonly EditStream[] = ["scene-destroys", "performer-merges", "tag-merges", "studio-merges", "performer-renames", "tag-renames", "studio-renames"];
 
 /** Margin for clock skew and for rows committed out of timestamp order. */
 export const OVERLAP_MS = 10 * 60 * 1000;

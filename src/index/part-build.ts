@@ -1,7 +1,7 @@
 // Scenes as a new part of the Scene index: each as its terms, numbers and words (`Draft`), then all
 // of them in the part's order.
 
-import { wordsIn } from "../browse/browse-match.ts";
+import { countWords, indexedWords } from "./cut-words.ts";
 import { digitsOf, idKey, ODD, shapeOf, type Shape } from "./ids.ts";
 import { sortedBy, sortedById } from "./in-order.ts";
 import type { PartContent, TwinRows, TwinSide } from "./part-format.ts";
@@ -70,8 +70,8 @@ export function draftOf(given: SceneToIndex, known = new PutValues()): Draft {
     if (given === AS_ITS_ITEM && fields.performers) known.into(terms, "performers", fields.performers, true);
   }
   if (row.saysDebuts) terms.add(known.any(DEBUTS));
-  // The words of `searchedWords`, name by name.
-  const inTitle = wordsIn(row.title);
+  // The words of `searchedWords`, name by name, as the index keeps them.
+  const inTitle = indexedWords(row.title);
   const had = new Set(inTitle);
   const tags = listOf(fields.tags);
   for (let i = 0; i < tags.length; i++) {
@@ -80,18 +80,25 @@ export function draftOf(given: SceneToIndex, known = new PutValues()): Draft {
   }
   // A word of a Tag is had from the Tag (`tag-words.ts`).
   const elsewhere: string[] = [];
-  for (const name of [...listOf(fields.studio), ...listOf(fields.performers)]) for (const w of known.wordsOf(name)) if (!had.has(w) && !elsewhere.includes(w)) elsewhere.push(w);
+  const add = (words: string[]) => {
+    for (const w of words) if (!had.has(w) && !elsewhere.includes(w)) elsewhere.push(w);
+  };
+  for (const name of [...listOf(fields.studio), ...listOf(fields.performers)]) add(known.wordsOf(name));
+  const count = countWords(had) + countWords(elsewhere);
+  // Not counted: such a Scene would stand after those of the other sources.
+  for (const name of row.also ?? []) add(known.wordsOf(name));
   const own = [...terms];
   return {
-    id: row.id, released: row.released, title: sortTitle(row.title), words: { inTitle, elsewhere, count: had.size + elsewhere.length }, terms: own, marks: markTerms(fields, known),
+    id: row.id, released: row.released, title: sortTitle(row.title), words: { inTitle, elsewhere, count }, terms: own, marks: markTerms(fields, known),
     numbers, twins: twinKeys(row, known.plain).map((key) => twinKeyOf(key, row.released)), names: known.names, sign: signOf(row, own, numbers),
   };
 }
 const listOf = (value: unknown): string[] => (value === undefined || value === null ? [] : Array.isArray(value) ? (value.every((v) => typeof v === "string") ? value : value.map(valueText)) : [valueText(value)]);
 
 /** The order its terms and numbers come in does not count. */
-function signOf(row: Pick<IndexRow, "title" | "released">, terms: Term[], numbers: Draft["numbers"]): number {
+function signOf(row: Pick<IndexRow, "title" | "released" | "also">, terms: Term[], numbers: Draft["numbers"]): number {
   let sign = termOf("title", row.title) | 0;
+  if (row.also) sign = (sign + termOf("also", [...row.also].sort().join("\n"))) | 0;
   // A term as its upper 32 bits and its lower 32, which share some.
   for (let i = 0; i < terms.length; i++) {
     const t = terms[i]!;

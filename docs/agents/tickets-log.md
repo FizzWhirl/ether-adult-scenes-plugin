@@ -2280,3 +2280,17 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **For #305:** a Release's code may be in a shop's spelling (`sone00718`), and a site's ending is part of a code (`-10mu`).
 - **Pictures** are on JAVStash's own host: #310, before any build with #301 meets a key.
 - The measuring job is not kept.
+
+## #302 JAVStash's Scenes are in the Scene index (2026-12-28)
+
+- **`catalogue/index-walk.ts`** is a stash-box's walk a page at a time (`walkFrom`, `nextPage`), used by StashDB's task and JAVStash's (`javstash/index-task.ts`, `index-state.ts`). `overlapping` now takes the
+  page size that brings most new Scenes, so StashDB's walk asks a little less too.
+- **Pages are gathered** in an instance's memory (`SCENES_A_PUT`) and put together with the state. The state's `gathering` and `atOnce` are for instances that change places.
+- **What changed** is `UPDATED_AT`, then `EDIT_STREAMS` (now in `stashdb/sync.ts`), then `batchRefetches`: `changesPage` has every changed Scene whole, which is where #303 can write those Ether holds.
+  Not done there: `performerMerges`, and items held in Ether, which stay as they were written.
+- **`CATALOGUE_SOURCES`** is the list to go through where two sources were named. `indexWalked` and `indexDropped` take the source. `indexHasAllOf("javstash")` is true once the walk and its changes are in.
+- **`javStashForRows`** is a client whose every call is one request (no `sisters`); its rows have the fingerprints and aliases (`rowsInFull`). #303's import needs `javStashFor`.
+- **`index/cut-words.ts`** cuts Japanese into pairs, for any source. A run an earlier build kept whole is found by its beginning (`test/fixtures/scene-index-whole-runs-2026-12-28.json`, written by the build before).
+- **`IndexRow.also`**: a JAVStash row's code and aliases, words only. **`ALSO_NAMED`** is asked in a query, no field: a search that names a Performer lists the JAVStash Scenes with that name among theirs (`SceneContext.alsoNamed`). #304 and #306 can replace it by a pairing.
+- **Once after the update** the orders of Studios, Performers and Tags are made again, as what they are kept by names a third source.
+- KV: `javstash/index/state`. No kind item field or manifest permission added.

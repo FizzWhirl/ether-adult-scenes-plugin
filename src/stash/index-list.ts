@@ -37,6 +37,7 @@
 import { heldSceneIds } from "../catalogue/held-item.ts";
 import { markedHeld } from "../catalogue/index-held.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
+import { CATALOGUE_SOURCES } from "../catalogue/source.ts";
 import type { Host, KindBrowseQuery } from "../host.ts";
 import { inGroups } from "../http-many.ts";
 import { sceneIndex, type IndexView } from "../index/scene-index.ts";
@@ -707,7 +708,7 @@ async function plannedBy(list: IndexedList, reading: Reading, size: number, { ti
   const plan = await list.plan(reading.view, list.filter);
   const { host, filter } = list;
   const asks = rows ?? await rowsAsked(host, reading.view, list.touched, list.stashdb ? ["stashdb"] : []);
-  const listed: RowsAsked = heldAlone ? { ...asks, heldOnly: ["stashdb", "theporndb"] } : asks;
+  const listed: RowsAsked = heldAlone ? { ...asks, heldOnly: [...CATALOGUE_SOURCES] } : asks;
   const rowsOfAll = askOfRows(listed);
   const { any, ...whose } = listed;
   const seed = listSeed(filter, pageAsked(filter, MAX_PER_PAGE));

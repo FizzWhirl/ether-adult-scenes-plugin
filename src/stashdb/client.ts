@@ -291,7 +291,10 @@ export interface RowScene extends Pick<StashScene, "id" | "title" | "code" | "re
   performers: { performer: RowPerformer }[];
   tags: { name: string }[];
 }
-export type RowPerformer = Pick<StashPerformerRef, "id" | "name" | "gender" | "birth_date" | "ethnicity" | "country" | "hair_color" | "eye_color" | "breast_type" | "career_start_year">;
+export type RowPerformer = Pick<StashPerformerRef, "id" | "name" | "gender" | "birth_date" | "ethnicity" | "country" | "hair_color" | "eye_color" | "breast_type" | "career_start_year"> & {
+  /** Asked with the rows of JAVStash alone (`queryRows`). */
+  aliases?: string[];
+};
 
 /** Why a call failed, in the terms the owner page and Test button report. */
 /** `paced`: its turn has not come (JAVStash alone, `javstash/client.ts`); `retryInMs` says when it does. */
@@ -345,11 +348,11 @@ const FINGERPRINT_SCENES = `query FingerprintScenes($fingerprints: [[Fingerprint
 const QUERY_SCENES = `query QueryScenes($input: SceneQueryInput!) {
   queryScenes(input: $input) { count scenes { ${SCENE_FIELDS} } }
 }`;
-/** `RowScene`, a fifth of a whole Scene; the fingerprints, more than all the rest of it, only of those without a length (`rowsByDate`). */
-const QUERY_ROWS = `query QueryRows($input: SceneQueryInput!) {
-  queryScenes(input: $input) { count scenes { id title code release_date production_date duration created
+/** `RowScene`, a fifth of a whole Scene; the fingerprints, more than all the rest of it, only of those without a length (`rowsByDate`), unless `inFull` asks them of all, and the Performers' aliases. */
+const queryRows = (inFull = false) => `query QueryRows($input: SceneQueryInput!) {
+  queryScenes(input: $input) { count scenes { id title code release_date production_date duration created${inFull ? " fingerprints { duration submissions reports }" : ""}
     studio { name parent { name } }
-    performers { performer { id name gender birth_date ethnicity country hair_color eye_color breast_type career_start_year } }
+    performers { performer { id name gender birth_date ethnicity country hair_color eye_color breast_type career_start_year${inFull ? " aliases" : ""} } }
     tags { name } } }
 }`;
 /** Scenes one request asks the fingerprints of: 269 took StashDB 0.7 s (2026-12-27). */
@@ -457,6 +460,10 @@ interface StashDBOptions {
   name?: string;
   /** Nothing is sent before `until`, which a refusal's `Retry-After` sets: shared by an instance's clients (`stashdbFor`). */
   pause?: { until: number };
+  /** A page of rows has the fingerprints of all its Scenes, for a stash-box that counts requests, and the Performers' aliases (`javstash/client.ts`). */
+  rowsInFull?: true;
+  /** Whole Scenes without their `sisters` (`withSisters`), which may take requests of their own: for who only makes rows of them. */
+  withoutSisters?: true;
 }
 
 /** Scenes asked of StashDB for one date and its Performers (`scenesOn`), at most: a performer rarely has more in a day. */
@@ -737,6 +744,7 @@ export function createStashDB(options: StashDBOptions): StashDB {
    * than them.
    */
   async function withSisters<S extends StashScene | null>(scenes: S[]): Promise<S[]> {
+    if (options.withoutSisters) return scenes;
     for (const scene of scenes) {
       const studio = scene?.studio;
       if (!studio?.parent || !namedAfterParent(studio)) continue;
@@ -772,7 +780,8 @@ export function createStashDB(options: StashDBOptions): StashDB {
       return data.queryScenes;
     },
     async rowsByDate(page, perPage) {
-      const { queryScenes: got } = await call<{ queryScenes: { count: number; scenes: RowScene[] } }>(QUERY_ROWS, { input: { page, per_page: perPage, sort: "DATE", direction: "DESC" } });
+      const { queryScenes: got } = await call<{ queryScenes: { count: number; scenes: RowScene[] } }>(queryRows(options.rowsInFull), { input: { page, per_page: perPage, sort: "DATE", direction: "DESC" } });
+      if (options.rowsInFull) return got;
       const noLength = got.scenes.filter((s) => !s.duration);
       for (let i = 0; i < noLength.length; i += LENGTHS_AT_ONCE) {
         const own = noLength.slice(i, i + LENGTHS_AT_ONCE);

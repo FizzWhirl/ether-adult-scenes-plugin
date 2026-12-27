@@ -61,6 +61,27 @@ Recent days, the hourly sync, Favourites' whole histories and Scenes looked up a
 stash-box they ask. The index's walk is StashDB's, at JAVStash's pace. New Scenes are not in JAVStash's edit stream: they and changed
 ones are read by `UPDATED_AT`, and the edit stream says only what was deleted or merged.
 
+### In the Scene index (`src/javstash/index-task.ts`)
+
+As built (#302): the walk is StashDB's (`catalogue/index-walk.ts` has what both share), as a task of Background work of its own.
+
+- **A page is 500 Scenes,** and one that is late or too large is asked for in halves, down to 100. Each begins a little before the end of the one before, so all
+  402,203 take some 900 requests. At one each 1.2 s or as long as JAVStash takes, that is 20 to 30 minutes, and what putting them in the index takes besides:
+  3,000 made-up Scenes with Japanese titles took 4.3 s in Ether's engine where Latin ones took 1.6 s, so perhaps 40 s for each 1,000 on the slow cores of a busy
+  Mac (StashDB's real ones: 15 s). Not measured on an Ether.
+- **Five pages are gathered in memory for one put,** so that a Scene is written to disk twice, as StashDB's is. A restart, or another instance taking the
+  next step, reads again only what came since the last put; an instance that finds a gathering begun by another gathers half as much.
+- **Each hour, after the walk:** the Scenes last updated since the run before, new ones among them; then the edits, for what was deleted, Merged or renamed; then
+  the Scenes of what was Merged or renamed, read again.
+- **A row has what StashDB's has,** each Performer's birth date and so the ages among it, and two things to be found by: the product code, whole or
+  without its hyphen (`sone718`), and the Performers' aliases, which is where their Latin names are. A search for a Performer StashDB knows
+  also lists the JAVStash Scenes with that name among them. A Performer's own page does not: whose it is, is for the pairing to say.
+- **Japanese has no spaces,** so a run of its letters is kept as each two that stand together, and any part of a title, name or Tag is found (`index/cut-words.ts`).
+  That goes by the letters and not by the source. A title that has all the pairs apart is found too.
+- **Its size,** of made-up Scenes with titles of 48 Japanese letters (Node on a Mac): 427 B a Scene, 19 of them the aliases and 100 the pairs, or some 170 MB
+  in all. The same with Latin titles is 159 B. Real titles share more of their pairs, so they should take less.
+- **With StashDB's 200 MB and ThePornDB's 530 MB** that is more than the index may use of Ether's quota as installed (768 MiB, 805 MB). Each walk stops there and Status says so.
+
 ### One title, once (`index/twins.ts`)
 
 Two rows are the same title when both are JAV, their product codes are equal and their dates are not more than two months apart

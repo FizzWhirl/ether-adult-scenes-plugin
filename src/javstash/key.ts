@@ -28,6 +28,8 @@ export const readJavStashKey = (host: Host): Promise<string | null> => readSecre
 /** A client with the saved key and the plugin's ids, paced with the rest of the pool through the install's storage. `aheadMs`: `OWNER_AHEAD_MS` for someone waiting on it. */
 export const javStashFor = (host: Host, apiKey: string, aheadMs?: number): StashDB =>
   withJavStashIds(createJavStash({ fetch: (request) => host.http.fetch(request), kv: host.kv, apiKey, ...(aheadMs === undefined ? {} : { aheadMs }) }));
+/** The same for the Scene index's task, a request a call. */
+export const javStashForRows = (host: Host, apiKey: string): StashDB => withJavStashIds(createJavStash({ fetch: (request) => host.http.fetch(request), kv: host.kv, apiKey, rowsAlone: true }));
 
 /** JAVStash asked whether it accepts the saved key, in a sentence; null when none is saved. */
 export async function checkJavStashKey(host: Host): Promise<{ answer: "accepted" | "rejected" | "not checked"; text: string } | null> {

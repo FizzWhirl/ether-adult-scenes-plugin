@@ -1,4 +1,4 @@
-// The Scene index: what every Scene list is filtered, searched and sorted by, for all of StashDB,
+// The Scene index: what every Scene list is filtered, searched and sorted by, for all of StashDB and JAVStash,
 // ThePornDB's studio Scenes walked so far, and everything held (ADR-0010, docs/scene-index/spec.md).
 //
 // This is the whole interface. `sceneIndex(host)` gives the index:
@@ -10,8 +10,9 @@
 //     `known` what it holds of some ids.
 //
 // **It answers a query as Ether's browse does** (`testing/ether-browse.ts` is the reference), but for
-// three things: a text search takes the sort it is asked (Ether ignores it; with no sort it is best
-// first, as Ether's); `added` is when the Scene's source recorded it, as most are never in Ether; and a
+// five things: a text search takes the sort it is asked (Ether ignores it; with no sort it is best
+// first, as Ether's); it finds any part of a run of Japanese letters (`cut-words.ts`), and a JAVStash Scene by its
+// code and its Performers' aliases (`IndexRow.also`); `added` is when the Scene's source recorded it, as most are never in Ether; and a
 // ThePornDB Scene surely the same as a StashDB one it holds is neither listed nor counted (`twins.ts`).
 // `known` and `status` still have it. One of the two just put may show until upkeep has folded both in.
 
@@ -26,8 +27,9 @@ import { durableIndex } from "./durable-index.ts";
  * title, a movie, a creator site's Scene looked up). An id has one row, and once a walk's it stays
  * that walk's: whoever writes or deletes a held Scene says "held" and need not know of the walks.
  */
-export type IndexSource = "stashdb" | "theporndb" | "held";
-export const INDEX_SOURCES: readonly IndexSource[] = ["stashdb", "theporndb", "held"];
+export type IndexSource = "stashdb" | "theporndb" | "held" | "javstash";
+/** Stored by their place here (`part-list.ts`): a new one goes last. */
+export const INDEX_SOURCES: readonly IndexSource[] = ["stashdb", "theporndb", "held", "javstash"];
 
 /**
  * A Scene to index: as its source gives it; or, when all there is of it is its item (a Local

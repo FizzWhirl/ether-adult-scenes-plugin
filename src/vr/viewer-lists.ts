@@ -9,6 +9,7 @@ import { markedScenes, VR_TAGS } from "../catalogue/vr.ts";
 import type { BrowseFacetAlt, Host, KindBrowseQuery } from "../host.ts";
 import { sceneIndex, type IndexView } from "../index/scene-index.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
+import { CATALOGUE_SOURCES } from "../catalogue/source.ts";
 import { keptNames, nameLookup, noteStudioNames } from "../stash/known-names.ts";
 import { nameReader, searchReader } from "../stash/name-reader.ts";
 import { bothOf } from "../stash/query-both.ts";
@@ -81,7 +82,7 @@ export async function listsOf(host: Host, viewer: string | null, { held, marked 
   const state = viewer ? new ViewerState(host.kv, viewer, etherStateOf(host)) : null;
   const history: Record<string, Watched> = (await state?.history()) ?? {};
   const asked = await vrRows(host, view, marked, async () => Object.keys(history));
-  const rowsHeld: RowsAsked = { ...asked, heldOnly: ["stashdb", "theporndb"] };
+  const rowsHeld: RowsAsked = { ...asked, heldOnly: [...CATALOGUE_SOURCES] };
   const rows = held ? rowsHeld : asked;
   const favourites = (await state?.favourites()) ?? { performer: [], studio: [], tag: [] };
 

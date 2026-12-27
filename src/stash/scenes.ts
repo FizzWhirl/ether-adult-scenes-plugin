@@ -13,6 +13,7 @@ import { asksNothing, dateRanges, idsOf, isSet, passes, rangesOf, UnsupportedFil
 import { fieldSortName } from "./field-sort.ts";
 import { isTagName } from "./tag-ids.ts";
 import type { Watched, WatchedNumber } from "./viewer-state.ts";
+import { ALSO_NAMED } from "../index/terms.ts";
 import { tagFamilyIn, yearRange, type Understood } from "./understand.ts";
 import { LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD } from "../local/scenes.ts";
 import { STASHDB_URL } from "../stashdb/client.ts";
@@ -83,6 +84,8 @@ export interface SceneContext {
   history?: () => Promise<Record<string, Watched>>;
   /** Reads the search text for names (`understand.ts`); absent, it is searched as typed (Kodi). */
   understand?: (q: string) => Promise<Understood | null>;
+  /** Whether a Performer the search names may be another source's, with that name an alias there (`ALSO_NAMED`). */
+  alsoNamed?: boolean;
   /** StashDB's trending Scene ids, most trending first (`catalogue/trending.ts`); empty when none is kept. */
   trending?: () => Promise<string[]>;
   /** The Scene index's Tag names (`sceneOrder`), for a searched Tag's similar ones (`tagFamily`). */
@@ -655,7 +658,9 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
       const any = { ...facets };
       const groups: Record<string, string[][]> = {};
       const text = [meant.text];
-      add(all, "performers", meant.performers);
+      const moreAcross: BrowseFacetAlt[][] = [];
+      if (ctx.alsoNamed) moreAcross.push(...meant.performers.map((name) => [{ field: "performers", values: [name] }, { field: ALSO_NAMED, values: [name] }]));
+      else add(all, "performers", meant.performers);
       // Each Tag searched means it or any Tag named after it ("lesbo": Lesbian, Lesbian Action, …;
       // 2026-11-24). A Tag with no such Tags must be on the Scene, as named. Of the rest, one
       // family is the any-of list for `tags` and the others Ether's any-of groups (ether#767).
@@ -669,7 +674,6 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
       if (wide.length > 0) groups.tags = wide;
       const byField = new Map<string, string[]>();
       for (const s of meant.studios) byField.set(s.field, [...(byField.get(s.field) ?? []), s.name]);
-      const moreAcross: BrowseFacetAlt[][] = [];
       for (const [field, names] of byField) {
         // A network means its sub-studios' Scenes (`network`) and its own (`studio`): any of both
         // fields (ether#807). Two named mean either.

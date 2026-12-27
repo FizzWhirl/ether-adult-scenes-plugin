@@ -11,11 +11,7 @@
 // 4. **Upkeep** (`SceneIndex.upkeep`): before each page of the walk, once an hour after, and as
 //    soon as Viewers' requests have left many small parts (`SceneIndex.crowded`), which do none of it themselves.
 //
-// **No page is missed as the list moves under the walk.** StashDB pages by offset. A Scene added or dated
-// anew moves the others down: some are read twice. One deleted, or dated older, moves them up, and the
-// next page would begin past a Scene never read. So each page begins a little before the end of the
-// one before (`overlapping`; StashDB takes a page number, so by its size) and must hold one of that
-// page's last Scenes; one that does not, after a long pause, begins the walk again, once.
+// The walk's pages, and how none is missed as StashDB's list moves under them, are `index-walk.ts`'s.
 //
 // **It stops at its share of the plugin's durable storage:** what Ether's quota leaves after `KEPT_FOR_OTHERS`.
 // The Scenes past it are then found by a lookup (`stashdb/lookups.ts`), until there is room.
@@ -27,7 +23,7 @@ import { n } from "../numbers.ts";
 import { noteKeyAnswer } from "../status/setup.ts";
 import { StashDBError, type StashDB } from "../stashdb/client.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
-import { ROWS_PAGE_SIZE, rowsStep, startWalk, type WalkCursor } from "../stashdb/sync.ts";
+import { ROWS_PAGE_SIZE } from "../stashdb/sync.ts";
 import { QUEUE, UPKEEP, type Level } from "../work/chooser.ts";
 import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task.ts";
 import { changeIndexFilling, readIndexFilling, type IndexFilling, type StashDbWalk } from "./index-filling.ts";
@@ -35,6 +31,7 @@ import { noteHeldCounts } from "./count-held.ts";
 import { markedHeld } from "./index-held.ts";
 import { hasRoom, houseStep, NO_ROOM, stashDbWalkLeft } from "./index-keeping.ts";
 import { anyMissed, indexHeld, indexStashDbScenes, takeMissed } from "./index-writes.ts";
+import { nextPage, walkFrom } from "./index-walk.ts";
 import { SCENE_LEVEL } from "./item.ts";
 import { KIND } from "./kind.ts";
 import { changedSince, everWritten } from "./scene-writes.ts";
@@ -46,8 +43,6 @@ const MISSED_A_STEP = 100;
 /** Pause between StashDB requests, as the sync's. */
 const REQUEST_GAP_MS = 1_000;
 const UPKEEP_EVERY_MS = 60 * 60_000;
-/** A page's last Scenes, one of which the next must hold: more than one, as one may be deleted meanwhile. */
-const TAIL = 5;
 
 /** Changes how far the filling a step is of has come: nothing, once the index has begun again since the step read `of`. */
 const change = (host: Host, of: IndexFilling, to: (state: IndexFilling) => IndexFilling) => changeIndexFilling(host, (state) => (state.begun === of.begun ? to(state) : null));
@@ -79,53 +74,15 @@ async function heldStep(host: Host, of: IndexFilling, after: string): Promise<Ta
   return { done: false, progress: "Putting the Catalogue's Scenes in the Scene index", continueInMs: 0 };
 }
 
-/** The same place, by a page size that begins a little before it: a twentieth of a page or more, and as little more as a size near the asked one gives. */
-function overlapping(cursor: WalkCursor): WalkCursor {
-  if (cursor.offset === 0) return cursor;
-  const size = cursor.pageSize;
-  const least = Math.max(1, Math.ceil(size / 20));
-  let best = { pageSize: size, over: Infinity };
-  for (let pageSize = size; pageSize > size * 0.8; pageSize--) {
-    const over = cursor.offset % pageSize;
-    if (over >= least && over < best.over) best = { pageSize, over };
-  }
-  return { ...cursor, pageSize: best.pageSize };
-}
-
-const fromTheTop = (size: Pick<WalkCursor, "pageSize" | "fullSize"> = { pageSize: ROWS_PAGE_SIZE }): WalkCursor => ({ ...startWalk("scenes", null), ...size, byDate: true });
-
 /** One page of StashDB's walk. */
 async function walkPage(host: Host, db: StashDB, of: IndexFilling, walk: StashDbWalk): Promise<TaskStep> {
-  const cursor = walk.cursor!;
-  const save = (next: StashDbWalk) => change(host, of, ({ waits: _, ...state }) => ({ ...state, stashdb: next }));
-  const asked = overlapping(cursor);
-  const step = await rowsStep(db, asked);
-  if (!step.late) await noteKeyAnswer(host, true);
-  const scenes = step.changes;
-  // The size to ask for is the walk's own, unless this page changed it (`pageStep`).
-  const { fullSize, ...at } = cursor;
-  const changed = step.next !== null && step.next.pageSize !== asked.pageSize ? step.next : null;
-  const full = changed && changed.fullSize === undefined ? undefined : (fullSize ?? (changed ? cursor.pageSize : undefined));
-  const size = { pageSize: changed?.pageSize ?? cursor.pageSize, ...(full !== undefined ? { fullSize: full } : {}) };
-  if (step.total === null) {
-    await save({ ...walk, cursor: { ...at, ...size } });
-    return { done: false, progress: walkLine(walk), continueInMs: REQUEST_GAP_MS };
-  }
-  if (walk.tail.length > 0 && !walk.again && !scenes.some((s) => walk.tail.includes(s.id))) {
-    await save({ ...walk, cursor: fromTheTop(size), tail: [], walked: 0, again: true });
-    return { done: false, progress: "StashDB's Scenes moved while the walk stood still: walking them again", continueInMs: REQUEST_GAP_MS };
-  }
-  await indexStashDbScenes(host, scenes);
-  const next: StashDbWalk = {
-    ...walk,
-    cursor: step.next && { ...at, offset: step.next.offset, ...size },
-    tail: scenes.slice(-TAIL).map((s) => s.id),
-    walked: step.next ? step.next.offset : step.total,
-    total: step.total,
-  };
-  await save(next);
+  const { walk: next, scenes, moved, late } = await nextPage(db, walk);
+  if (!late) await noteKeyAnswer(host, true);
+  if (scenes.length > 0) await indexStashDbScenes(host, scenes);
+  await change(host, of, ({ waits: _, ...state }) => ({ ...state, stashdb: next }));
+  if (moved) return { done: false, progress: "StashDB's Scenes moved while the walk stood still: walking them again", continueInMs: REQUEST_GAP_MS };
   if (next.cursor) return { done: false, progress: walkLine(next), continueInMs: REQUEST_GAP_MS };
-  return { done: true, progress: `Read all ${n(step.total)} StashDB Scenes into the Scene index; the next sync brings in what changed meanwhile.` };
+  return { done: true, progress: `Read all ${n(next.total ?? next.walked)} StashDB Scenes into the Scene index; the next sync brings in what changed meanwhile.` };
 }
 
 const walkLine = ({ walked, total }: StashDbWalk) => `Reading StashDB into the Scene index: ${n(walked)}${total === null ? "" : ` of ${n(total)}`} Scenes`;
@@ -162,7 +119,7 @@ export async function indexStep(host: Host, now: number, options: { stashdb?: St
   }
   const db = options.stashdb ?? stashdbFor(host, (await readApiKey(host))!);
   // The sync brings in what changed from here on once the last page is in.
-  const walk = state.stashdb ?? { since: new Date(now).toISOString(), cursor: fromTheTop(), tail: [], walked: 0, total: null };
+  const walk = state.stashdb ?? walkFrom(now, ROWS_PAGE_SIZE);
   try {
     return await walkPage(host, db, state, walk);
   } catch (caught) {

@@ -89,7 +89,7 @@ export class FakeStashDB implements StashDB {
     this.afterPage?.(page);
     return { count: all.length, scenes };
   }
-  /** What a row is made of and nothing else, as the plugin's own request asks it (`QUERY_ROWS`). */
+  /** What a row is made of and nothing else, as the plugin's own request asks it (`queryRows`). */
   async rowsByDate(page: number, perPage: number) {
     const { count, scenes } = await this.scenesByDate(page, perPage);
     return { count, scenes: scenes.map(rowOfScene) };
@@ -472,8 +472,7 @@ export function fakeWith(n: number): FakeStashDB {
  * console's editor makes: `queryPerformers`, `queryStudios`, `queryTags`, `findStudio` /
  * `findTag` by name, and `findPerformer`, `findStudio`, `findTag` and `findScene` by id; Scenes by
  * fingerprints; the name
- * lookups (`names`, `scenesOn`); and the walks of every Scene or of days
- * (no edits).
+ * lookups (`names`, `scenesOn`); the walks of every Scene, of days, or of an edit's Scenes; and the edits.
  */
 export function stashdbFetch(db: FakeStashDB): HttpService["fetch"] {
   return async (request: HostFetchRequest): Promise<HostFetchResponse> => {
@@ -528,8 +527,10 @@ export function stashdbFetch(db: FakeStashDB): HttpService["fetch"] {
       data = Object.fromEntries(Object.entries(variables).map(([k, input]) => [k, { scenes: db.studiosDay(input.date.value, input.studios.value, input.page, input.per_page) }]));
     } else if (query.startsWith("query QueryRows(")) {
       const got = await db.rowsByDate(variables.input.page, variables.input.per_page);
-      // The fingerprints are asked by themselves.
-      data = { queryScenes: { ...got, scenes: got.scenes.map(({ fingerprints: _, ...s }) => s) } };
+      // StashDB's are asked by themselves; JAVStash's with the rows, of every Scene, and its Performers' aliases.
+      const inFull = /fingerprints/.test(query) && /aliases/.test(query);
+      const whole = new Map(inFull ? db.scenes.map((s) => [s.id, s]) : []);
+      data = { queryScenes: { ...got, scenes: got.scenes.map(({ fingerprints: _, ...s }) => (inFull ? { ...s, fingerprints: whole.get(s.id)?.fingerprints ?? [], performers: s.performers.map(({ performer }, i) => ({ performer: { ...performer, aliases: whole.get(s.id)?.performers[i]?.performer.aliases ?? [] } })) } : s)) } };
     } else if (query.startsWith("query RowLengths(")) {
       // s0: findScene(id: $i0) …, one id each.
       data = Object.fromEntries(await Promise.all(Object.entries(variables).map(async ([k, id]) => [`s${k.slice(1)}`, { fingerprints: (await db.scene(String(id)))?.fingerprints ?? [] }])));
@@ -568,14 +569,21 @@ export function stashdbFetch(db: FakeStashDB): HttpService["fetch"] {
     else if (query.includes("queryScenes") && variables.input?.sort === "DATE" && !variables.input.performers && !variables.input.parentStudio && !variables.input.tags && !variables.input.studios) {
       // The walk of every Scene, or of days, newest released first.
       data = { queryScenes: await db.scenesByDate(variables.input.page, variables.input.per_page, variables.input.date && { from: variables.input.date.value }) };
-    } else if (query.includes("queryScenes") && variables.input?.sort === "UPDATED_AT" && !variables.input.performers && !variables.input.tags && !variables.input.parentStudio && !variables.input.studios && !variables.input.date) {
-      // The walk of every Scene, or of those changed.
-      data = { queryScenes: await db.scenesByUpdated(variables.input.page, variables.input.per_page) };
+    } else if (query.includes("queryScenes") && variables.input?.sort === "UPDATED_AT" && !variables.input.studios && !variables.input.date) {
+      // The walk of every Scene, of those changed, or of a Studio's, some Performers' or Tags' after an edit of them.
+      const { parentStudio, performers, tags } = variables.input;
+      const by = performers ? ("performers" as const) : ("tags" as const);
+      const filter: SceneFilter | undefined = parentStudio ? { by: "parentStudio", id: String(parentStudio) } : performers || tags ? { by, ids: variables.input[by].value as string[] } : undefined;
+      data = { queryScenes: await db.scenesByUpdated(variables.input.page, variables.input.per_page, filter) };
     } else if (query.includes("queryScenes") && variables.input?.sort === "CREATED_AT" && (variables.input.parentStudio || variables.input.performers)) {
       // A Studio's (its child Studios' too) or Performers' Scenes, oldest created first.
       const filter = variables.input.parentStudio ? { by: "parentStudio" as const, id: String(variables.input.parentStudio) } : { by: "performers" as const, ids: variables.input.performers.value as string[] };
       data = { queryScenes: await db.scenesByCreated(variables.input.page, variables.input.per_page, filter) };
-    } else if (query.includes("queryEdits")) data = { queryEdits: { count: 0, edits: [] } };
+    } else if (query.includes("queryEdits")) {
+      const { target_type: target, operation, page, per_page: perPage } = variables.input;
+      const stream = `${String(target).toLowerCase()}-${{ DESTROY: "destroys", MERGE: "merges", MODIFY: "renames" }[operation as "MERGE"]}` as EditStream;
+      data = { queryEdits: await db.edits(stream, page, perPage) };
+    }
     else if (query.includes("queryPerformers")) data = { queryPerformers: await db.performers(variables.input) };
     else if (query.includes("queryStudios")) data = { queryStudios: await db.studios(variables.input) };
     else if (query.includes("queryTags")) data = { queryTags: await db.tags(variables.input) };

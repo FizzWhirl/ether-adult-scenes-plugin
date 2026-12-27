@@ -13,8 +13,8 @@
 //
 // **A ThePornDB Scene Merged into StashDB's** leaves the index, whoever had put it there.
 //
-// **Whose row.** A Scene written from StashDB's answer is the walk's, wherever the walk is: all of
-// StashDB is indexed, so its row outlives its item. Anything else is "held", and leaves with its item
+// **Whose row.** A Scene written from StashDB's or JAVStash's answer is its walk's, wherever that walk is: all of
+// either is indexed, so its row outlives its item. Anything else is "held", and leaves with its item
 // unless a walk holds it.
 //
 // **The index failing never fails a write to Ether:** the ids are noted, and the index's task puts them
@@ -33,6 +33,7 @@ import { heldSceneItem } from "./held-item.ts";
 import { markedHeld } from "./index-held.ts";
 import { mended, missedIn, misses, noteMissed } from "./index-filling.ts";
 import { sourceOfId } from "./scene-id.ts";
+import type { CatalogueSourceName } from "./source.ts";
 
 /** What a request waits at most for others to finish changing the index. */
 const REQUEST_WAITS_MS = 2_000;
@@ -57,15 +58,16 @@ async function putWritten(index: SceneIndex, written: KindItemInput[], from: Rea
   const merged = written.filter(isMerged);
   if (merged.length > 0) await index.remove(merged.map((i) => i.id));
   const items = written.filter((i) => !isMerged(i));
-  const [walks, held]: [SceneToIndex[], SceneToIndex[]] = [[], []];
+  const [walks, held]: [Record<"stashdb" | "javstash", SceneToIndex[]>, SceneToIndex[]] = [{ stashdb: [], javstash: [] }, []];
   const itemOnly = items.filter((i) => !from.has(i.id) && sourceOfId(i.id) !== "local");
   const known = itemOnly.length > 0 ? await (await index.at()).known(itemOnly.map((i) => i.id)) : new Map<string, unknown>();
   for (const item of items) {
     const scene = from.get(item.id);
-    if (scene) (sourceOfId(item.id) === "stashdb" ? walks : held).push({ scene, fields: marksOf(item) });
+    const source = sourceOfId(item.id);
+    if (scene) (source === "stashdb" || source === "javstash" ? walks[source] : held).push({ scene, fields: marksOf(item) });
     else if (!known.has(item.id)) held.push({ ...item, fields: { ...item.fields, ...HELD } });
   }
-  if (walks.length > 0) await index.put("stashdb", walks);
+  for (const source of ["stashdb", "javstash"] as const) if (walks[source].length > 0) await index.put(source, walks[source]);
   if (held.length > 0) await index.put("held", held);
   if (known.size > 0) await index.mark(new Map(itemOnly.filter((i) => known.has(i.id)).map((i) => [i.id, marksOf(i)])));
 }
@@ -83,7 +85,7 @@ export const indexWritten = (host: Host, items: KindItemInput[], from: ReadonlyM
 export const indexRemoved = (host: Host, ids: string[]): Promise<void> => orNote(host, ids, (index) => takeOut(index, ids));
 
 /** A source's Scenes as it gives them now, held or not, as its walk's. Throws when the index is not changed: the caller reads its page again. */
-export async function indexWalked(host: Host, source: "stashdb" | "theporndb", scenes: RowScene[]): Promise<void> {
+export async function indexWalked(host: Host, source: CatalogueSourceName, scenes: RowScene[]): Promise<void> {
   if (scenes.length === 0) return;
   const ids = scenes.map((s) => s.id);
   const index = sceneIndex(host);
@@ -99,10 +101,10 @@ export const indexStashDbScenes = (host: Host, scenes: RowScene[]): Promise<void
 /** StashDB deleted these Scenes: out of the index, held or not. Throws when the index is not changed. */
 export const indexDeleted = (host: Host, ids: string[]): Promise<void> => sceneIndex(host).remove(ids);
 
-/** Scenes ThePornDB's walk had and no longer has: out of the index, but for one held in Ether, which stays as such. Throws when the index is not changed. */
-export async function indexDropped(host: Host, ids: string[]): Promise<void> {
+/** Scenes a source's walk had and the source no longer has: out of the index, but for one held in Ether, which stays as such. Throws when the index is not changed. */
+export async function indexDropped(host: Host, source: "theporndb" | "javstash", ids: string[]): Promise<void> {
   const index = sceneIndex(host);
-  const walks = [...(await (await index.at()).known(ids))].filter(([, { source }]) => source === "theporndb").map(([id]) => id);
+  const walks = [...(await (await index.at()).known(ids))].filter(([, had]) => had.source === source).map(([id]) => id);
   if (walks.length === 0) return;
   const held = (await Promise.all(walks.map((id) => heldSceneItem(host, id)))).filter((item) => item !== null);
   await index.remove(walks);

@@ -67,7 +67,7 @@ async function bringIn(host: Host, { found, gone }: ScenesById, now: number): Pr
     const scene = sceneFromGraph(s, site.above);
     (site.creators || namedAfterItsPerformer(scene) ? creators : studios).push(scene);
   }
-  await indexDropped(host, [...gone.map(thePornDbId), ...creators.map((s) => s.id)]);
+  await indexDropped(host, "theporndb", [...gone.map(thePornDbId), ...creators.map((s) => s.id)]);
   await indexThePornDBScenes(host, studios, now);
   await keepChanged(host, [...studios, ...creators], now);
   return unknown;

@@ -31,6 +31,12 @@ function folded(s: string): string {
   let latin = false;
   for (const ch of s) {
     if (latin && /\p{M}/u.test(ch)) continue;
+    // Japanese and Chinese, a whole title of them: no need to ask what each letter is.
+    if (ch >= "\u3000" && ch < "\ua000") {
+      latin = false;
+      out += ch;
+      continue;
+    }
     const fold = FOLDS[ch];
     latin = fold !== undefined || /\p{Script=Latin}/u.test(ch);
     out += fold ?? (latin ? ch.normalize("NFD").replace(/\p{M}/gu, "") : ch);

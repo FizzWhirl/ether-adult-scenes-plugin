@@ -232,7 +232,7 @@ describe("ThePornDB's walk into the Scene index", () => {
     assert.equal((await w.rows()).held, 1);
     await w.h.kv.put(`theporndb/merge/into/${scenes[1]!.id.slice(0, 2)}`, JSON.stringify({ [idOf(scenes[1]!)]: "a-stashdb-id" }));
     await w.run();
-    assert.deepEqual(await w.rows(), { stashdb: 0, theporndb: 2, held: 0 });
+    assert.deepEqual(await w.rows(), { stashdb: 0, theporndb: 2, held: 0, javstash: 0 });
     assert.deepEqual([...(await markedHeld(w.h, ids(scenes)))], [held.id], "still known as held");
   }));
 
@@ -391,11 +391,11 @@ describe("ThePornDB's changes in the Scene index", () => {
     const held = sceneFromThePornDB(scene);
     await upsertScenes(w.h, [sceneToItem(held, true)], new Map([[held.id, held]]));
     await w.run();
-    assert.deepEqual(await w.rows(), { stashdb: 0, theporndb: 1, held: 0 });
+    assert.deepEqual(await w.rows(), { stashdb: 0, theporndb: 1, held: 0, javstash: 0 });
     w.later(DAY);
     edited(scene, { site: pages[0]! });
     await w.run();
-    assert.deepEqual(await w.rows(), { stashdb: 0, theporndb: 0, held: 1 });
+    assert.deepEqual(await w.rows(), { stashdb: 0, theporndb: 0, held: 1, javstash: 0 });
   }));
 
   it("asks again for fewer Scenes when a request fails, and the next day for one that fails alone", withClock(T0, async () => {

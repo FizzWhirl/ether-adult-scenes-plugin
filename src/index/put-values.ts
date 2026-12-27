@@ -4,7 +4,7 @@
 import type { Host } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { plain } from "../matching/fold-name.ts";
-import { wordsIn } from "../browse/browse-match.ts";
+import { indexedWords } from "./cut-words.ts";
 import { LISTED_FIELDS, type ListedField } from "./row.ts";
 import { personKept, termOf, type Term } from "./terms.ts";
 
@@ -50,7 +50,7 @@ export class PutValues {
   /** The words of a Tag's, Studio's or Performer's name. */
   wordsOf(name: string): string[] {
     let words = this.words.get(name);
-    if (!words) this.words.set(name, (words = wordsIn(name)));
+    if (!words) this.words.set(name, (words = indexedWords(name)));
     return words;
   }
   /** `plain`, of such a name. */

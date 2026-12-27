@@ -1,4 +1,4 @@
-// What the two tasks that fill the Scene index share (`index-task.ts`, `theporndb/index-task.ts`): its share
+// What the tasks that fill the Scene index share (`index-task.ts`, `theporndb/index-task.ts`, `javstash/index-task.ts`): its share
 // of the plugin's durable storage, the step of housekeeping each begins with, and whose walk goes first.
 
 import type { Host } from "../host.ts";

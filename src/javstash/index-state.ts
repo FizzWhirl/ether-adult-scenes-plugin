@@ -1,0 +1,83 @@
+// How far JAVStash's part of the Scene index is (docs/javstash/spec.md, "In the Scene index"): its walk, and since when
+// its changes are in. Apart from the task that fills it (`index-task.ts`), so a list can ask whether the walk
+// has finished without the task's imports.
+
+import type { IndexProgress } from "../catalogue/index-filling.ts";
+import type { BoxWalk } from "../catalogue/index-walk.ts";
+import type { Host } from "../host.ts";
+import { sceneIndex } from "../index/scene-index.ts";
+import { kvRecords } from "../kv-records.ts";
+import { n } from "../numbers.ts";
+import type { SceneFilter } from "../stashdb/client.ts";
+import type { Stream, WalkCursor } from "../stashdb/sync.ts";
+
+const JAVSTASH_INDEX_KEY = "javstash/index/state";
+/** Scenes a page of the walk: JAVStash gives up to 1,000 at once, and took about 1 s for 100 with their names (2026-12-28). One that is late or too large is asked for in halves (`stashdb/sync.ts`). */
+export const PAGE_SIZE = 500;
+
+/** What JAVStash changed since the walk, or the run before, being read. */
+export interface ChangesRun {
+  /** The next run reads from here on (ISO). */
+  startedAt: string;
+  /** The streams left, the first of them being read. */
+  streams: Stream[];
+  /** Then the Scenes of what was Merged or renamed, the first set being read. */
+  refetch: SceneFilter[];
+  /** Where in the one being read; absent: at its beginning. */
+  cursor?: WalkCursor;
+}
+
+export interface JavStashIndex {
+  v: 1;
+  /** Absent: not begun. Its `since` moves on with each run of the changes. */
+  walk?: BoxWalk;
+  /** What changed while the walk ran is in: nothing is missed from here on. */
+  caughtUp?: true;
+  changes?: ChangesRun;
+  /** Raised with each put: the pages an instance has in memory follow the state of that number (`index-task.ts`). */
+  saved: number;
+  /** An instance is gathering pages from here on. */
+  gathering?: true;
+  /** How many Scenes it gathers for a put; absent: `SCENES_A_PUT`. */
+  atOnce?: number;
+  /** The Owner pressed Run now: the changes are due. */
+  asked?: true;
+  /** Why it stands still, as the Status page says it, and whether something is wrong; absent while it goes on. */
+  waits?: { why: string; wrong: boolean };
+  /** The filling of the index this is of (`IndexStatus.begun`); absent: the first. */
+  begun?: string;
+}
+
+const nothing = (): JavStashIndex => ({ v: 1, saved: 0 });
+const indexes = kvRecords<JavStashIndex>((v) => v.v === 1, nothing);
+/** Of an index that began again since (`SceneIndex.begun`), as one nothing was read into. */
+const ofFilling = (begun: string) => (state: JavStashIndex): JavStashIndex => ((state.begun ?? "") === begun ? state : { ...nothing(), begun });
+export async function readJavStashIndex(host: Host): Promise<JavStashIndex> {
+  const [begun, state] = [await sceneIndex(host).begun(), await indexes.read(host.kv, JAVSTASH_INDEX_KEY)];
+  return ofFilling(begun)(state);
+}
+/** `to` answers null to leave it as it is. */
+export async function changeJavStashIndex(host: Host, to: (state: JavStashIndex) => JavStashIndex | null): Promise<void> {
+  const now = ofFilling(await sceneIndex(host).begun());
+  await indexes.change(host.kv, JAVSTASH_INDEX_KEY, (state) => to(now(state)));
+}
+
+/** Whether the Scene index has every Scene of JAVStash. Once so it stays so, through an outage or a key removed. False when storage fails. */
+export async function javStashWalked(host: Host): Promise<boolean> {
+  return (await readJavStashIndex(host).catch(() => null))?.caughtUp === true;
+}
+
+/** How far JAVStash's part is, for the Status page; `waits`: for the Owner (`waitsForOwner`). Null without a key, with nothing read for it: the page keeps to few reads. */
+export async function javStashIndexProgress(host: Host, saved: boolean, waits: string | null): Promise<IndexProgress | null> {
+  if (!saved) return null;
+  const { walk, caughtUp, waits: stoodStill } = await readJavStashIndex(host);
+  const why = waits ?? stoodStill?.why;
+  const stands = waits !== null || stoodStill?.wrong === true;
+  const says = why === undefined ? "" : `. ${why}`;
+  if (!walk) return { text: why === undefined ? "JAVStash: starts soon" : `JAVStash: not started${says}`, stands, grows: why === undefined };
+  const all = walk.total ?? walk.walked;
+  if (walk.cursor === null) return { text: `All ${n(all)} JAVStash Scenes${caughtUp ? "" : ", but for what changed meanwhile"}${waits === null ? says : ""}`, stands: waits === null && stands, grows: false };
+  const left = Math.max(0, all - walk.walked);
+  const text = walk.total === null ? "JAVStash: 0 Scenes so far" : `JAVStash: ${n(walk.walked)} of ${n(all)} Scenes, ${n(left)} to go`;
+  return { text: `${text}${says}`, stands, grows: why === undefined };
+}

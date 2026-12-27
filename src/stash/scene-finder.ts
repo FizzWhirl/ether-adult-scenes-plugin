@@ -7,6 +7,7 @@
 
 import { twinContext } from "./scene-context.ts";
 import { listedForViewer } from "../catalogue/filters.ts";
+import { sourceAsked } from "../catalogue/source-asked.ts";
 import { readTrending } from "../catalogue/trending.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { sceneIndex, type IndexView } from "../index/scene-index.ts";
@@ -93,6 +94,7 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
     ...(viewer.history ? { history: viewer.history } : {}),
     trending: async () => (await readTrending(host.kv)).ids,
     tagNames: () => namesListed(host, "tag"),
+    alsoNamed: await sourceAsked(host, "javstash").catch(() => false),
     featured: featuredGenders({ featured: known.featured ?? (await listedForViewer(host)) }),
     isNetwork: async (name: string) => (await (await index()).page({ query: { facets: { network: [name] } }, offset: 0, limit: 1 })).count > 0,
     ...extra,
