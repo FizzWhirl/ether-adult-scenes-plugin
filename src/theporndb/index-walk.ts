@@ -28,6 +28,7 @@ import type { Rounds, ThePornDBIndex } from "./index-state.ts";
 import { forgetPages, noteCreatorsOwn, sortStudios, type Walked } from "./index-studios.ts";
 import { besides, leaveOutPage } from "./left-out.ts";
 import { mergedInto } from "./merged.ts";
+import { noteMinors } from "./minors.ts";
 import { withKnownPairs } from "./performer-pairs.ts";
 import { namedAfterItsPerformer, oneCreatorIn } from "./single-creator.ts";
 import { sceneFromThePornDB, TPDB_QUERY } from "./source.ts";
@@ -178,6 +179,7 @@ export async function pageAgain(host: Host, tpdb: ThePornDB, again: { list: stri
 /** Puts these ThePornDB Scenes in the index but those left out; how many it put. */
 export async function indexThePornDBScenes(host: Host, scenes: StashScene[], now: number): Promise<number> {
   const studios = scenes.filter((s) => !s.sceneType && !namedAfterItsPerformer(s));
+  await noteMinors(host, studios);
   const merged = await mergedInto(host.kv, studios.map((s) => s.id));
   const tagged = await withStashDbTags(host, studios, now);
   const kept = tagged.filter((s) => !merged.has(s.id.toLowerCase()));

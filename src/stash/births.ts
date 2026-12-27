@@ -12,7 +12,13 @@
 //   (`getNow`: a Viewer is waiting), names each Performer with their birthday
 //   (`birthDateOf`). A Performer paired with StashDB's is named on the Scene by StashDB's id, so
 //   StashDB's birth date is theirs. A Local Scene's Performers have none.
+//
+// These are newer than the Scene's row, and ThePornDB's record has the site's own birthdays, which a Scene that came by GraphQL was
+// kept without. One they show to have a Performer under 18 in it (`catalogue/adults-only.ts`) is `"left out"`: not shown, and ThePornDB's
+// out of Ether at once. StashDB's goes as the sync comes to the birth date's edit.
 
+import { leftOutByAge } from "../catalogue/adults-only.ts";
+import { leaveByAge } from "../catalogue/leave-by-age.ts";
 import { sourceOfId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
@@ -30,9 +36,9 @@ const knownOf = instanceMemory(() => new Map<string, { at: number; birth: string
 
 /**
  * Each id's birth date (`YYYY`, `YYYY-MM` or `YYYY-MM-DD`), or null when unknown: StashDB's ids
- * asked of `db` (none without it), ThePornDB's read from the ThePornDB Scene `sceneId`'s record.
+ * asked of `db` (none without it), ThePornDB's read from the record of the Scene, which is `date`'s.
  */
-export async function birthDates(host: Host, db: StashDB | null, sceneId: string, ids: string[], now = Date.now()): Promise<Map<string, string | null>> {
+export async function birthDates(host: Host, db: StashDB | null, { id: sceneId, date }: { id: string; date: string | null }, ids: string[], now = Date.now()): Promise<Map<string, string | null> | "left out"> {
   const known = knownOf(host);
   const out = new Map<string, string | null>();
   const ask: string[] = [];
@@ -51,6 +57,10 @@ export async function birthDates(host: Host, db: StashDB | null, sceneId: string
   fromStashDb.forEach((id, i) => answers[i] !== undefined && remember(id, answers[i]?.birth_date ?? null));
   if (ask.some((id) => sourceOfId(id) === "theporndb") && sourceOfId(sceneId) === "theporndb") {
     const scene = await thePornDBSceneNow(host, sceneId);
+    if (scene && leftOutByAge(scene)) {
+      await leaveByAge(host, [scene]).catch(() => undefined);
+      return "left out";
+    }
     // One that came by GraphQL has no trailer: this answer has it, so it is kept (`theporndb/trailers.ts`).
     if (scene?.trailer) await noteTrailers(host.kv, [{ id: sceneId, trailer: scene.trailer }]);
     for (const { performer } of scene?.performers ?? []) {
@@ -58,7 +68,8 @@ export async function birthDates(host: Host, db: StashDB | null, sceneId: string
     }
   }
   if (known.size > 5000) known.clear();
-  return out;
+  const performers = [...out.values()].map((birth_date) => ({ performer: { birth_date } }));
+  return leftOutByAge({ release_date: date, production_date: null, performers }) ? "left out" : out;
 }
 
 /** ThePornDB's record of a kept Scene, asked at once; null without a token, or when it fails. */

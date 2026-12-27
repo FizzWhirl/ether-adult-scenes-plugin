@@ -170,8 +170,13 @@ describe("the Scene index's parts", () => {
     const now = new Map<string, { scene: StashScene; marks: Record<string, unknown>; source: IndexSource }>();
     const marksNow = () => ({ ...someMarks(c), ...(c.odds(0.5) ? { held: "yes" } : {}) });
     const stash = Array.from({ length: 60 }, () => ({ ...make(), title: c.one(["Red Door", "Night"]), release_date: c.one(["2020-01-01", "2020-01-02"]) }));
+    /** As a source gives it that has a birth date the other lacks, or that makes one of them a child: a Scene left out by the one is out by the other. */
+    const born = (s: StashScene): StashScene => {
+      const birth_date = c.one([null, "1990-01-01", "2010-01-01"]);
+      return { ...s, performers: s.performers.map((p) => ({ ...p, performer: { ...p.performer, birth_date } })) };
+    };
     for (let round = 0; round < 60; round++) {
-      const batch = c.some(stash, 5).map((s) => (c.odds(0.5) ? s : { ...s, id: `tpdb-${s.id.replace(/^tpdb-/, "")}` }));
+      const batch = c.some(stash, 5).map((s) => born(c.odds(0.5) ? s : { ...s, id: `tpdb-${s.id.replace(/^tpdb-/, "")}` }));
       const [marks, source] = [c.odds(0.3) ? marksNow() : {}, c.one<IndexSource>(["stashdb", "theporndb", "held"])];
       await index.put(source, batch.map((scene) => ({ scene, fields: marks })));
       for (const scene of batch) now.set(scene.id, { scene, marks, source: source === "held" ? (now.get(scene.id)?.source ?? source) : source }); // a held Scene written again stays the walk's

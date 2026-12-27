@@ -55,6 +55,8 @@ export interface ChangesRun {
   size: number;
   /** Sites the directory has not, to ask for before the Scenes that name them (UUIDs). */
   sites: string[];
+  /** Scenes whose Performers' birthdays REST may have and GraphQL has not: asked of it one by one before they go in (UUIDs). */
+  births?: string[];
   /** Those ThePornDB had an error for among others: asked for one by one at the run's end. */
   failed: string[];
   /** The number of a site just learnt that is under nobody: whether it is a single creator's own is asked next. */

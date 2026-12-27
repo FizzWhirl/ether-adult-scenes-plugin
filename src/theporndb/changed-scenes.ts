@@ -11,7 +11,7 @@ import { markedHeld } from "../catalogue/index-held.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { stashDbKeyRemoved } from "./key-removed.ts";
-import { keepThePornDBScenes } from "./keep.ts";
+import { keepThePornDBScenes, readCreatorSites } from "./keep.ts";
 import { noteStrictTwins } from "./merge.ts";
 import { noteOutdated } from "./outdated.ts";
 import { trailerOfItem } from "./trailers.ts";
@@ -26,13 +26,27 @@ function withWhatGraphLacks(given: StashScene, item: KindItemInput): StashScene 
   return { ...scene, images: [...scene.images, { url: had.url, width: had.width, height: had.height }] };
 }
 
-/** Keeps those of these Scenes that are held, or are of the days to import. Throws when StashDB cannot say which it holds. */
-export async function keepChanged(host: Host, scenes: StashScene[], now: number): Promise<void> {
-  const held: StashScene[] = [];
+/** Those of these Scenes that `keepChanged` would write: the index's word for whether one is held, and those of the days to import. */
+async function concerning(host: Host, scenes: StashScene[], now: number): Promise<{ marked: Set<string>; fresh: StashScene[] }> {
   const marked = await markedHeld(host, scenes.map((s) => s.id));
+  const days = (await stashDbKeyRemoved(host)) ? null : await daysToImport(host, now);
+  return { marked, fresh: days ? scenes.filter((s) => !marked.has(s.id) && s.release_date !== null && s.release_date >= days.from && s.release_date <= days.upTo) : [] };
+}
+
+/** Those of these creators' Scenes, which the index has none of, that are held or would be written. */
+export async function creatorsWritten(host: Host, scenes: StashScene[], now: number): Promise<Set<string>> {
+  if (scenes.length === 0) return new Set();
+  const { marked, fresh } = await concerning(host, scenes, now);
+  return new Set([...marked, ...((await readCreatorSites(host)) === "on" ? fresh.map((s) => s.id) : [])]);
+}
+
+/** Keeps those of these Scenes that are held, or are of the days to import. `whole`: they are REST's, and lack nothing. Throws when StashDB cannot say which it holds. */
+export async function keepChanged(host: Host, scenes: StashScene[], now: number, { whole = false } = {}): Promise<void> {
+  const held: StashScene[] = [];
+  const { marked, fresh } = await concerning(host, scenes, now);
   for (const s of scenes) {
     const item = marked.has(s.id) ? await heldSceneItem(host, s.id) : null;
-    if (item) held.push(withWhatGraphLacks(s, item));
+    if (item) held.push(whole ? s : withWhatGraphLacks(s, item));
   }
   if (held.length > 0) {
     const again = await noteStrictTwins(host, held, now);
@@ -40,8 +54,6 @@ export async function keepChanged(host: Host, scenes: StashScene[], now: number)
     // Left out (StashDB holds it, say): its item stays as it was.
     await noteOutdated(host, again, kept.written);
   }
-  const days = (await stashDbKeyRemoved(host)) ? null : await daysToImport(host, now);
-  const fresh = days ? scenes.filter((s) => !marked.has(s.id) && s.release_date !== null && s.release_date >= days.from && s.release_date <= days.upTo) : [];
   if (fresh.length === 0) return;
   const { written } = await keepThePornDBScenes(host, fresh, now, { newScenes: true, recentDaysWalk: true });
   await noteOutdated(host, [], written);

@@ -97,8 +97,17 @@ export interface IndexView {
   known(ids: string[]): Promise<Map<string, KnownScene>>;
   /** The StashDB Scene that each of these of ThePornDB's surely is (`twins.ts`), by ThePornDB's id: one not in the index, or with no such Scene or several, is absent. */
   stashDbTwins(ids: string[]): Promise<Map<string, string>>;
-  /** Those of these ids the plugin leaves out for a Performer's age (`catalogue/adults-only.ts`), as the rows say: in no list, search or count. A ThePornDB Scene whose StashDB twin is one is one too. */
-  leftOutByAge(ids: string[]): Promise<Map<string, { held: boolean }>>;
+  /** Those of these ids the plugin leaves out for a Performer's age (`catalogue/adults-only.ts`), as the rows say: in no list, search or count. */
+  leftOutByAge(ids: string[]): Promise<Map<string, LeftOutRow>>;
+}
+
+export interface LeftOutRow {
+  /** Whether Ether holds it. */
+  held: boolean;
+  /** Its own row says it. */
+  own: boolean;
+  /** The row of the same Scene on the other source does (`twins.ts`). */
+  twin: boolean;
 }
 
 export interface IndexStatus {

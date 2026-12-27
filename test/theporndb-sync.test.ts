@@ -126,7 +126,7 @@ describe("ThePornDB's sync", () => {
 
     assert.deepEqual(w.kept().map((i) => i.title), ["Behind The Booty (Director's Cut)"], "the held Scene is current; the other is not kept");
     assert.deepEqual(await titles(w, { q: "Director's Cut" }), ["Behind The Booty (Director's Cut)"]);
-    assert.deepEqual(sceneGets(w), [], "in one request, with the others changed");
+    assert.deepEqual(sceneGets(w), [`/scenes/${tpdbUuid(2)}`], "in one request, with the others changed; by itself only one not read before, with a Performer who has no birth date");
     assert.ok(w.tpdb.received.some((r) => new URL(r.url).pathname === "/changes/scenes"), "read through /changes");
 
     const row = await thePornDBRow(w);

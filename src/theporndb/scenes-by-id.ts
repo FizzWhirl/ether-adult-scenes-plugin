@@ -9,7 +9,11 @@
 // - of its addresses REST has the last;
 // - its picture is REST's `background` whole, whose large one is a file beside it;
 // - it does not give the site's own picture, REST's `image`: a new item from here has no `backdrop`, and a held one keeps what it has (`changed-scenes.ts`);
-// - it has no trailer, treated as that picture is.
+// - it has no trailer, treated as that picture is;
+// - of a Performer it gives the shared record alone. The birthday the site itself has of them, which counts for a Scene with a
+//   Performer under 18 where the shared record has none (`source.ts`, ADR-0013), only REST gives. So GraphQL alone settles that
+//   for a Scene only when each of its Performers has a birth date (`leavesAgeOpen`): what it leaves open is asked of REST where a
+//   Scene is new or changed (`index-changes.ts`), and elsewhere stays as REST had it (`scenesFromGraph`).
 //
 // **It gives JAV titles and movies by id too, and nothing that says which it is** (measured 2026-12-27), so one kept from here would
 // pass for a Scene, whatever the Owner's switches say. It is asked for the ids of `/changes/scenes`, which has neither, and of the Scene
@@ -17,7 +21,10 @@
 
 import { marked } from "../catalogue/adults-only.ts";
 import { thePornDbId } from "../catalogue/scene-id.ts";
+import type { Host } from "../host.ts";
+import { sceneIndex } from "../index/scene-index.ts";
 import type { StashScene } from "../stashdb/client.ts";
+import { siteDirectory } from "./index-studios.ts";
 import { ThePornDBError, type ThePornDB, type Waiting } from "./client.ts";
 import { performerIdentity } from "./source.ts";
 
@@ -57,6 +64,7 @@ const largeOf = (url: string): string => url.replace(/\/background\/([^/]+)\.[^.
 /** A time as REST writes it. */
 const timeOf = (time: string | null | undefined): string => time?.replace(/(?:\.\d+)?(?:Z|\+00:00)$/, ".000000Z") ?? "";
 
+/** A Scene of GraphQL's; `above`: what its Studio is under. */
 export function sceneFromGraph(s: GraphScene, above: { id: string; name: string } | null): StashScene {
   const url = s.urls?.at(-1)?.url;
   const image = s.images?.[0]?.url;
@@ -93,6 +101,20 @@ export function sceneFromGraph(s: GraphScene, above: { id: string; name: string 
     tags: (s.tags ?? []).map((t) => ({ id: thePornDbId(t.id), name: t.name })),
     images: http(image) ? [{ url: largeOf(image), width: 1280, height: 720 }] : [],
   });
+}
+
+/** Whether REST may still say of this Scene of GraphQL's that a Performer in it was under 18: one of them has no birth date in it. */
+export const leavesAgeOpen = (scene: StashScene): boolean => !scene.underAge && !!scene.release_date && scene.performers.some(({ performer }) => !performer.birth_date);
+
+/** These Scenes as the plugin takes them: with what their Studios are under, and left out for a Performer's age where the index has that from REST. */
+export async function scenesFromGraph(host: Host, found: GraphScene[]): Promise<StashScene[]> {
+  const directory = siteDirectory(host);
+  const scenes: StashScene[] = [];
+  for (const s of found) scenes.push(sceneFromGraph(s, (s.studio && (await directory(s.studio)))?.above ?? null));
+  const open = scenes.filter(leavesAgeOpen).map((s) => s.id);
+  if (open.length === 0) return scenes;
+  const said = await (await sceneIndex(host).at()).leftOutByAge(open);
+  return scenes.map((s) => (said.get(s.id)?.own ? marked({ ...s, underAge: true }) : s));
 }
 
 export interface ScenesById {

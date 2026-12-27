@@ -1,35 +1,39 @@
 // A Scene with a Performer recorded as under 18 on its date is left out of the plugin, always,
 // whatever its Catalogue source, and no setting changes it (ADR-0013).
 //
-// - **`leftOutByAge` is the rule**: any Performer of any gender, or none, whose Age in the Scene is
-//   under `MIN_AGE`, a recorded age of 0 and a birth after the Scene included. A wrong date leaves a
-//   Scene out rather than in. No birth date or no Scene date is no age, and leaves nothing out; where
-//   only a year or a month is known, only a Performer certainly under 18 does (`ageAt`).
+// - **`leftOutByAge` is the rule**: any Performer of any gender, or none, who may have been under
+//   `MIN_AGE` by the dates known, a recorded age of 0 and a birth after the Scene included. In doubt a
+//   Scene is out: a birth date's missing month or day is taken as its last, a Scene's as its first, and of a
+//   release and a production date the earlier counts. No birth date or no Scene date is no age, and leaves
+//   nothing out. The ages shown, sorted and filtered by are `ageAt`'s, which can be one more.
 // - **What a Catalogue source answers is marked** (`marked`: StashDB's client, ThePornDB's
-//   `sceneFromThePornDB` and `sceneFromGraph`), as deleted, so whatever passes over a deleted Scene
+//   `sceneFromThePornDB` and `scenesFromGraph`), as deleted, so whatever passes over a deleted Scene
 //   passes over it, while the page it came on keeps its length and the walks theirs.
 // - **What writes an item refuses one** (`write-scenes.ts`, `job.ts`), marked or not.
 // - **Its row stays in the Scene index**, in no list, search or count (`IndexState.unlisted`): it keeps
-//   the same Scene on ThePornDB, perhaps without the birth date, out as its twin (`index/twins.ts`).
+//   the same Scene on the other source, perhaps without the birth date, out as its twin (`index/twins.ts`).
 // - **An item written before the rule** is refused by what it says itself (`itemLeftOutByAge`) and what
 //   the index says of it (`IndexView.leftOutByAge`), and removed (`rolling-window/removal.ts`).
 
 import type { KindItemInput } from "../host.ts";
 import type { RowScene, StashScene } from "../stashdb/client.ts";
-import { AGE_FIELDS, ageAt, MIN_AGE, sceneDate } from "./item.ts";
+import { AGE_FIELDS, MIN_AGE, youngestAt } from "./item.ts";
 
-type Judged = Pick<RowScene, "release_date" | "production_date" | "underAge"> & { performers: { performer: { birth_date?: string | null } }[] };
+type Judged<P> = Pick<RowScene, "release_date" | "production_date" | "underAge"> & { performers: { performer: P }[] };
+type Born = { birth_date?: string | null };
 
-/** Whether the plugin leaves this Scene out: a Performer in it is recorded as under 18 on its date. */
-export function leftOutByAge(scene: Judged): boolean {
-  if (scene.underAge) return true;
-  const date = sceneDate(scene);
-  if (!date) return false;
-  return scene.performers.some(({ performer: { birth_date: birth } }) => {
-    const age = birth ? ageAt(birth, date) : null;
-    return age !== null && age < MIN_AGE;
+/** The Performers of a Scene who may have been under 18 on its date, by their own birth dates. */
+export function minorsIn<P extends Born>(scene: Judged<P>): P[] {
+  const dates = [scene.release_date, scene.production_date].flatMap((d) => d || []);
+  return scene.performers.flatMap(({ performer }) => {
+    const birth = performer.birth_date;
+    const under = birth && dates.some((date) => (youngestAt(birth, date) ?? MIN_AGE) < MIN_AGE);
+    return under ? [performer] : [];
   });
 }
+
+/** Whether the plugin leaves this Scene out: a Performer in it is recorded as under 18 on its date. */
+export const leftOutByAge = (scene: Judged<Born>): boolean => scene.underAge === true || minorsIn(scene).length > 0;
 
 /** The Scene as it is, or marked as one left out. */
 export const marked = (scene: StashScene): StashScene => (leftOutByAge(scene) ? { ...scene, deleted: true, underAge: true } : scene);

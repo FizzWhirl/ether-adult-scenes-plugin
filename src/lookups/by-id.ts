@@ -12,8 +12,10 @@
 // (`theporndb/merge.ts`). So a page costs no check of each Scene with StashDB, as a lookup's does.
 
 import { readFilters } from "../catalogue/filters.ts";
+import { goneAtSource, leftOutByAge } from "../catalogue/adults-only.ts";
 import { heldSceneIds } from "../catalogue/held-item.ts";
 import { maybeStored } from "../catalogue/index-held.ts";
+import { leaveByAge } from "../catalogue/leave-by-age.ts";
 import { sourceOfId, thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import { keyWhileAsked } from "../catalogue/source-asked.ts";
 import { writeScenes } from "../catalogue/write-scenes.ts";
@@ -23,21 +25,31 @@ import { askTogether, inGroups, takingAlong } from "../http-many.ts";
 import { noteLookedUp } from "../rolling-window/seen.ts";
 import { SCENES_BY_ID, type StashDB, type StashScene } from "../stashdb/client.ts";
 import { stashdbFor } from "../stashdb/key.ts";
-import { siteDirectory } from "../theporndb/index-studios.ts";
 import { withKnownPairs } from "../theporndb/performer-pairs.ts";
 import { noteThePornDBHeld } from "../theporndb/keep.ts";
 import { thePornDBFor } from "../theporndb/key.ts";
 import { mergedInto } from "../theporndb/merged.ts";
 import { viewerThePornDB } from "../theporndb/on-demand.ts";
-import { GRAPH_SCENES, graphScenes, sceneFromGraph } from "../theporndb/scenes-by-id.ts";
+import { GRAPH_SCENES, graphScenes, scenesFromGraph } from "../theporndb/scenes-by-id.ts";
 import { withKnownStashDbTags } from "../theporndb/tags.ts";
 import { boundedBy, KEEP_MS, viewerAnswerBy, withHttp } from "./answer-time.ts";
 
 type ById = Map<string, StashScene | null>;
 const none = (ids: string[]): ById => new Map(ids.map((id) => [id, null]));
 
-/** The Scenes of these ids as their source gives them now, null for one it no longer has, or whose source is asked nothing now (`sourceAsked`); an id it did not answer by `until` is absent. Never throws. */
+/**
+ * The Scenes of these ids as their source gives them now, null for one it no longer has, or whose source is asked nothing now (`sourceAsked`),
+ * or that is left out for a Performer's age by what it gives now, which the index did not know; an id it did not answer by `until` is absent. Never throws.
+ */
 export async function fetchById(host: Host, ids: string[], until: number, given?: StashDB): Promise<ById> {
+  const found = await askedById(host, ids, until, given);
+  const barred = [...found.values()].filter((s) => s !== null && leftOutByAge(s)) as StashScene[];
+  await leaveByAge(host, barred).catch(() => undefined);
+  for (const { id } of barred) found.set(id, null);
+  return found;
+}
+
+async function askedById(host: Host, ids: string[], until: number, given?: StashDB): Promise<ById> {
   const [ours, theirs] = [ids.filter((id) => sourceOfId(id) === "stashdb"), ids.filter((id) => sourceOfId(id) === "theporndb")];
   if (theirs.length === 0) return fromStashDB(host, ours, until, given);
   if (ours.length === 0) return fromThePornDB(host, theirs, until);
@@ -60,7 +72,7 @@ async function fromStashDB(host: Host, asked: string[], until: number, given?: S
     await askTogether(
       inGroups(asked, SCENES_BY_ID),
       (group) => db.scenesById!(group),
-      (group, scenes) => group.forEach((id, i) => out.set(id, scenes[i] && !scenes[i]!.deleted ? scenes[i]! : null)),
+      (group, scenes) => group.forEach((id, i) => out.set(id, scenes[i] && !goneAtSource(scenes[i]!) ? scenes[i]! : null)),
     );
   } catch {
     // Its key cannot be read now: as if it did not answer.
@@ -74,12 +86,9 @@ async function fromThePornDB(host: Host, asked: string[], until: number): Promis
     const key = await keyWhileAsked(host, "theporndb");
     if (!key) return none(asked);
     const tpdb = viewerThePornDB(thePornDBFor(host, key), until);
-    const directory = siteDirectory(host);
     for (const group of inGroups(asked, GRAPH_SCENES)) {
       const { found, gone, failed } = await graphScenes(tpdb, group.map(thePornDBUuidOf));
-      for (const s of found) {
-        out.set(thePornDbId(s.id), sceneFromGraph(s, (s.studio && (await directory(s.studio)))?.above ?? null));
-      }
+      for (const scene of await scenesFromGraph(host, found)) out.set(scene.id, scene);
       // One it alone fails on is passed over as well: it may fail every time.
       for (const uuid of [...gone, ...failed]) out.set(thePornDbId(uuid), null);
     }
@@ -100,7 +109,10 @@ export async function keepFetched(host: Host, scenes: StashScene[], now: number,
   // One Merged since the list was cut is never written again.
   const merged = given.length > 0 ? await mergedInto(host.kv, given.map((s) => s.id)) : new Map<string, string>();
   const theirs = given.filter((s) => !merged.has(s.id.toLowerCase()));
-  const written = await writeScenes(host, [...ours, ...(await withKnownPairs(host, await withKnownStashDbTags(host, theirs)))], {
+  const paired = await withKnownPairs(host, await withKnownStashDbTags(host, theirs));
+  // A pairing made since a row was put may have the birth date the row lacks.
+  await leaveByAge(host, paired);
+  const written = await writeScenes(host, [...ours, ...paired], {
     filters: await readFilters(host),
     stored: await maybeStored(host, scenes.map((s) => s.id)),
   });

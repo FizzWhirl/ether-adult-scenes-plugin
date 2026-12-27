@@ -15,6 +15,7 @@ import { sceneIndex } from "../src/index/scene-index.ts";
 import { localLibraryPage } from "../src/local/page.ts";
 import { localScanStep } from "../src/local/scan.ts";
 import { prepare } from "../src/playback/prepare.ts";
+import { fetchById } from "../src/lookups/by-id.ts";
 import { resolve } from "../src/playback/resolve.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { API_KEY_SECRET, stashdbFor } from "../src/stashdb/key.ts";
@@ -26,7 +27,10 @@ import { listedInEveryOrder } from "../src/testing/scene-library.ts";
 import { runBackgroundWork, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 import { thePornDBIndexFilled } from "../src/testing/work.ts";
 import type { TpdbPerformer, TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
-import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
+import { indexThePornDBScenes } from "../src/theporndb/index-walk.ts";
+import { THEPORNDB_KEY_SECRET, thePornDBFor } from "../src/theporndb/key.ts";
+import { writePair } from "../src/theporndb/performer-pair-store.ts";
+import { thePornDBSceneIn } from "../src/theporndb/source.ts";
 import { heldItems } from "../src/vela/held.ts";
 
 const T0 = Date.parse("2026-12-28T10:00:00Z");
@@ -90,6 +94,14 @@ async function install({ stashdb = [], theporndb = [], people = [], indexed = []
   return { h, db, tpdb, held: () => h.storedItems(KIND).map((i) => i.title).sort() };
 }
 type Install = Awaited<ReturnType<typeof install>>;
+/** ThePornDB's Scenes put in the index as its walk puts them. */
+async function walked({ h, tpdb }: Install): Promise<void> {
+  const client = thePornDBFor(h, FakeThePornDB.TOKEN);
+  for (const s of tpdb.scenes) {
+    mock.timers.setTime(Date.now() + 5_000);
+    await indexThePornDBScenes(h, [(await thePornDBSceneIn(client, "scenes", s.id))!], Date.now());
+  }
+}
 
 const SCENES = "query FindScenes($filter: FindFilterType, $scene_filter: SceneFilterType) { findScenes(filter: $filter, scene_filter: $scene_filter) { count scenes { id title } } }";
 /** The titles a list shows, which its count agrees with. */
@@ -116,8 +128,8 @@ describe("a Performer under 18 on the Scene's date", () => {
     ours(1, "Eighteen that day", [EIGHTEEN]),
     ours(2, "No birth date", [null]),
     ours(3, "No date", [SEVENTEEN], { release_date: null }),
-    ours(4, "Eighteen some day of the year", ["2008"]),
-    ours(5, "Year alone", ["2002-05-05"], { release_date: "2020" }),
+    ours(4, "Eighteen all that year", ["2001"], { release_date: "2020-01-02" }),
+    ours(5, "Eighteen before the Scene's year", ["2001-12-31"], { release_date: "2020" }),
     ours(6, "Nobody named", []),
   ];
   const barred = [
@@ -126,6 +138,13 @@ describe("a Performer under 18 on the Scene's date", () => {
     ours(13, "Seventeen, a man", [SEVENTEEN], {}, "MALE"),
     ours(14, "Seventeen, no gender", [SEVENTEEN], {}, null),
     ours(15, "Born that day", [DATE]),
+  ];
+  // Where only a year or a month is known, or two dates of the Scene are, whoever may have been under 18 was.
+  const inDoubt = [
+    ours(21, "Eighteen some day of the year", ["2002"], { release_date: "2020-01-02" }),
+    ours(22, "Eighteen some day of the month", ["2008-12"]),
+    ours(23, "Year alone", ["2002-05-05"], { release_date: "2020" }),
+    ours(24, "Seventeen as it was made", ["2008-12-15"], { production_date: "2026-12-10" }),
   ];
 
   it("is in no list, in any order, whoever the lists show and whatever else is asked", async () => {
@@ -138,7 +157,7 @@ describe("a Performer under 18 on the Scene's date", () => {
     const played = { play_count: { value: 0, modifier: "GREATER_THAN" } };
     await listedInEveryOrder({ list: [], scenes, want, history, filter: played });
     await listedInEveryOrder({ list: [], scenes, want: [allowed[0]!.title!], local: { matched: [allowed[0]!.title!, barred[0]!.title!] }, filter: { local_matched: true } });
-    await listedInEveryOrder({ list: [], scenes, want: ["Eighteen some day of the year", "Eighteen that day"], q: "Eighteen" });
+    await listedInEveryOrder({ list: [], scenes, want: allowed.map((s) => s.title!).filter((t) => t.startsWith("Eighteen")), q: "Eighteen" });
   });
 
   it("is in no list from rows StashDB's walk wrote before the rule, a birth after the Scene's date included", withClock(T0, async () => {
@@ -146,6 +165,17 @@ describe("a Performer under 18 on the Scene's date", () => {
     const w = await install({ stashdb: [...allowed, ...barred, after], indexed: [...allowed, ...barred, after] });
     assert.deepEqual(await listed(w), allowed.map((s) => s.title).sort());
     assert.deepEqual(w.held().filter((t) => !allowed.some((s) => s.title === t)), [], "and none was fetched");
+  }));
+
+  it("counts as under 18 wherever the dates known leave it open", withClock(T0, async () => {
+    const w = await install({ stashdb: [...allowed, ...inDoubt], indexed: [...allowed, ...inDoubt] });
+    const want = allowed.map((s) => s.title).sort();
+    assert.deepEqual(await listed(w), want);
+    for (const scene of inDoubt) {
+      assert.deepEqual(await listed(w, { q: scene.id }), [], scene.title!);
+      assert.equal(await opened(w, scene.id), null, scene.title!);
+    }
+    assert.deepEqual(w.held(), want);
   }));
 });
 
@@ -179,6 +209,15 @@ describe("what a source gives", () => {
     w.db.editsBy["performer-renames"].unshift(edited("e2", T0 + 3 * HOUR) as never);
     await sync(w, T0 + 4 * HOUR);
     assert.deepEqual(await listed(w), ["Harbour One"]);
+  }));
+
+  it("does not show one whose Performer's birth date StashDB has changed, before the sync comes to that", withClock(T0, async () => {
+    const w = await install({ stashdb: [good], held: [good] });
+    const asked = "query FindScene($id: ID) { findScene(id: $id) { id title performers { id birthdate } } }";
+    w.db.scenes = [born(good, SEVENTEEN, T0)];
+    (w.db.details as Record<string, unknown>).performer = () => ({ birth_date: SEVENTEEN });
+    assert.deepEqual(await listed(w), ["Harbour One"]);
+    assert.equal((await stashGraphQL(w, "FindScene", asked, { id: good.id })).findScene, null);
   }));
 
   it("reads on past it in the walk that fills the Scene index", withClock(T0, async () => {
@@ -250,6 +289,154 @@ describe("what a source gives", () => {
     mock.timers.setTime(Date.now() + 2 * HOUR);
     await runBackgroundWork(w);
     assert.deepEqual([w.held(), await listed(w)], [[], []]);
+  }));
+
+  it("takes ThePornDB's that only the index has out too, before anybody looks", withClock(T0, async () => {
+    const guest = person(1, "1990-01-01");
+    const w = await install({ theporndb: [theirs(21, "Pier One", guest, { date: "2026-10-01" })], people: [guest] });
+    // Another of theirs is kept, so that ThePornDB's changes of them are followed.
+    w.tpdb.scenes.push(theirs(22, "Pier Two", guest));
+    await walked(w);
+    await listed(w, { q: tpdbUuid(22) });
+    await runBackgroundWork(w);
+    guest.extras!.birthday = SEVENTEEN;
+    Object.assign(guest, { last_updated: new Date(Date.now() + HOUR).toISOString() });
+    mock.timers.setTime(Date.now() + 2 * HOUR);
+    await runBackgroundWork(w);
+    assert.deepEqual([w.held(), await listed(w)], [[], []]);
+  }));
+});
+
+describe("a birthday only the site itself has of its Performer", () => {
+  /** ThePornDB's shared record of them has none, and so GraphQL gives none. */
+  const bySite = (n: number, title: string, birthday: string | null, more: Partial<TpdbScene> = {}): TpdbScene => {
+    const scene = theirs(n, title, person(n, null), more);
+    (scene.performers[0] as { extra?: unknown }).extra = { gender: "Female", birthday };
+    return scene;
+  };
+  const changedAt = (at: number) => iso(at).replace(/\.\d{3}Z$/, ".000000Z");
+  /** Scenes asked of REST by themselves. */
+  const askedAlone = (w: Install) => w.tpdb.received.map((r) => new URL(r.url).pathname).filter((p) => /^\/scenes\/[0-9a-f-]{36}$/.test(p)).map((p) => p.slice(8));
+
+  it("leaves its Scene out still when ThePornDB lists that as changed", withClock(T0, async () => {
+    const scene = bySite(21, "Pier One", SEVENTEEN);
+    const w = await install({ theporndb: [scene, bySite(22, "Pier Two", null)] });
+    assert.deepEqual([await listed(w, { q: tpdbUuid(21) }), await listed(w, { q: tpdbUuid(22) })], [[], ["Pier Two"]]);
+    for (const s of w.tpdb.scenes) s.last_updated = changedAt(T0 + HOUR);
+    mock.timers.setTime(T0 + 2 * DAY);
+    await runBackgroundWork(w);
+    assert.deepEqual([await listed(w), w.held()], [["Pier Two"], ["Pier Two"]]);
+    assert.equal(await opened(w, tpdbId(21)), null);
+  }));
+
+  it("leaves out one that comes first among the changed Scenes, which is asked for by itself", withClock(T0, async () => {
+    const w = await install({ theporndb: [], people: [] });
+    w.h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
+    const at = { created: changedAt(T0 + HOUR), last_updated: changedAt(T0 + HOUR) };
+    w.tpdb.scenes = [bySite(21, "Pier One", SEVENTEEN, at), bySite(22, "Pier Two", null, at), theirs(23, "Pier Three", person(3, "1990-01-01"), at)];
+    mock.timers.setTime(T0 + 2 * DAY);
+    await runBackgroundWork(w);
+    assert.deepEqual(await listed(w), ["Pier Three", "Pier Two"]);
+    assert.deepEqual(askedAlone(w).sort(), [tpdbUuid(21), tpdbUuid(22)], "not the one whose Performer has a birth date");
+  }));
+
+  it("still leaves its Scene out when that is asked for by id", withClock(T0, async () => {
+    const w = await install({ theporndb: [bySite(21, "Pier One", SEVENTEEN)] });
+    await walked(w);
+    assert.equal((await fetchById(w.h, [tpdbId(21)], Date.now() + 5_000)).get(tpdbId(21)), null);
+  }));
+
+  it("takes a held one out as it is opened", withClock(T0, async () => {
+    const scene = bySite(21, "Pier One", null);
+    const w = await install({ theporndb: [scene] });
+    assert.deepEqual(await listed(w, { q: tpdbUuid(21) }), ["Pier One"]);
+    (scene.performers[0] as { extra: { birthday: string } }).extra.birthday = SEVENTEEN;
+    mock.timers.setTime(T0 + 2 * DAY);
+    const asked = "query FindScene($id: ID) { findScene(id: $id) { id title performers { id birthdate } } }";
+    assert.equal((await stashGraphQL(w, "FindScene", asked, { id: tpdbId(21) })).findScene, null);
+    assert.deepEqual([w.held(), await listed(w)], [[], []]);
+  }));
+});
+
+describe("a Scene both sources have", () => {
+  const on = { id: uuid(9002), name: "Pier Films", parent: null };
+  const guest = person(1, SEVENTEEN);
+  const copy = ours(2, "Pier Night", [null], { studio: on });
+  copy.performers[0]!.performer.name = guest.name;
+
+  it("is out from StashDB too when ThePornDB alone has the birth date, and so is its item", withClock(T0, async () => {
+    const w = await install({ stashdb: [copy], held: [copy], theporndb: [theirs(21, "Pier Night", guest)], people: [guest] });
+    w.db.details.studio = () => ({ urls: [{ url: "https://pierfilms.example/" }] });
+    assert.deepEqual(await listed(w), ["Pier Night"], "until ThePornDB's is read");
+    await walked(w);
+    assert.deepEqual(await listed(w), []);
+    assert.equal(await opened(w, copy.id), null);
+    const item = w.h.storedItems(KIND)[0]!;
+    assert.deepEqual(await resolve(w.h, { item }), { sources: [], reasons: ["The plugin does not have this Scene."] });
+    await runBackgroundWork(w);
+    assert.deepEqual([w.held(), await listed(w), await listed(w, { q: copy.id })], [[], [], []]);
+    assert.deepEqual(w.held(), [], "nor written again");
+  }));
+});
+
+describe("ThePornDB's Performers", () => {
+  const changedPerson = (who: TpdbPerformer, birthday: string) => {
+    who.extras!.birthday = birthday;
+    Object.assign(who, { last_updated: new Date(Date.now() + HOUR).toISOString() });
+    mock.timers.setTime(Date.now() + 2 * HOUR);
+  };
+  /** The pages of Performers' Scene lists asked for. */
+  const histories = (w: Install) => w.tpdb.received.filter((r) => new URL(r.url).searchParams.has("performer_id")).length;
+
+  it("have their Scenes back when a birthday is corrected to an adult one", withClock(T0, async () => {
+    const guest = person(1, SEVENTEEN);
+    const w = await install({ theporndb: [theirs(21, "Pier One", guest), theirs(22, "Pier Two", person(2, "1990-01-01"))], people: [guest] });
+    await walked(w);
+    assert.deepEqual(await listed(w), ["Pier Two"]);
+    await runBackgroundWork(w);
+    changedPerson(guest, "1990-01-01");
+    await runBackgroundWork(w);
+    assert.deepEqual(await listed(w), ["Pier One", "Pier Two"]);
+  }));
+
+  it("have them asked for once for a birthday, and not for another Performer's of the same name", withClock(T0, async () => {
+    const [guest, other] = [person(1, "1990-01-01"), person(2, "1970-01-01")];
+    other.name = guest.name;
+    const gone = theirs(23, "Pier Three", guest);
+    const w = await install({ theporndb: [theirs(21, "Pier One", guest), theirs(22, "Pier Two", other, { date: "2000-01-01" }), gone], people: [guest, other] });
+    await walked(w);
+    assert.deepEqual(await listed(w), ["Pier One", "Pier Three", "Pier Two"]);
+    await runBackgroundWork(w);
+    // ThePornDB has one of theirs no more, and has not said so yet.
+    w.tpdb.scenes = w.tpdb.scenes.filter((s) => s !== gone);
+    w.tpdb.received.length = 0;
+    // Under 18 in the other's Scene of 2000, and in none of their own.
+    changedPerson(guest, "1991-01-01");
+    await runBackgroundWork(w);
+    assert.equal(histories(w), 0);
+    changedPerson(guest, SEVENTEEN);
+    await runBackgroundWork(w);
+    assert.ok(histories(w) > 0);
+    assert.ok(!w.held().includes("Pier One"));
+    for (let i = 0; i < 3; i++) {
+      w.tpdb.received.length = 0;
+      changedPerson(guest, SEVENTEEN);
+      await runBackgroundWork(w);
+      assert.equal(histories(w), 0, "a change of theirs that is not to the birthday");
+    }
+  }));
+
+  it("found to be StashDB's, whose birth date shows it, have their Scenes hidden for good", withClock(T0, async () => {
+    const guest = person(1, null);
+    const w = await install({ theporndb: [theirs(21, "Pier One", guest)], people: [guest] });
+    await walked(w);
+    const theirsId = `tpdb-${guest.id}`;
+    await writePair(w.h.kv, theirsId, { id: uuid(7001), name: "Guest 1", gender: "FEMALE", birth_date: SEVENTEEN } as never, T0);
+    const ask = { filter: { page: 1, per_page: 40, sort: "title" }, scene_filter: {} };
+    assert.deepEqual(((await stashGraphQL(w, "FindScenes", SCENES, ask)).findScenes as { scenes: unknown[] }).scenes, [], "the look that finds it out");
+    w.tpdb.received.length = 0;
+    assert.deepEqual([await listed(w), w.held()], [[], []]);
+    assert.equal(w.tpdb.received.length, 0, "not asked for again at every look");
   }));
 });
 

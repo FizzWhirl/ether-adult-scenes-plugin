@@ -10,8 +10,11 @@
 // otherwise on the two sources is listed twice.
 //
 // **One Available or with a Local file is listed all the same:** it can be played, and the task that
-// Merges held Scenes into StashDB's settles it (`theporndb/merge.ts`). Not beside a StashDB Scene the
-// plugin leaves out for a Performer's age (`catalogue/adults-only.ts`), several of them or one: its row stays for this.
+// Merges held Scenes into StashDB's settles it (`theporndb/merge.ts`).
+//
+// **Beside a Scene the plugin leaves out for a Performer's age** (`catalogue/adults-only.ts`), whose row stays for this,
+// none of the other source is listed, StashDB's or ThePornDB's: one that shares a key with it is enough, held, Available or not.
+// Only what a row says itself counts for the other, never what it is left out for through a twin of its own.
 
 import { UNTITLED_SCENE } from "../catalogue/item.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";

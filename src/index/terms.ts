@@ -82,7 +82,7 @@ export const UNDER_AGE_TERMS: readonly Term[] = [
   termOf(UNDER_AGE, "yes"),
   ...[OTHER, AS_ITS_ITEM].flatMap((gender) => Array.from({ length: MIN_AGE }, (_, age) => termOf(forGender("ages", gender), String(age)))),
 ];
-/** A mark no item has: a ThePornDB row that is a StashDB row's twin, and not listed for it (`twins.ts`). */
+/** A mark no item has: a ThePornDB row that is a StashDB row's twin, and not listed for it (`twins.ts`); or, with `TWIN_HELD`, a row of either whose twin has a Performer under 18. */
 export const TWIN = termOf("twin", "yes");
 /** The same, of a StashDB row held in Ether. */
 export const TWIN_HELD = termOf("twin", "held");

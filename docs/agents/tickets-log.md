@@ -2257,15 +2257,20 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 ## #309 No Scene with a Performer under 18 (2026-12-28)
 
 - **One rule, `leftOutByAge`** (`catalogue/adults-only.ts`, ADR-0013). It is applied where the sources' clients answer (`marked`: such a Scene says it is deleted and stays in its page, so no walk's count of a page changes),
-  where Scenes are written (`write-scenes.ts`, `job.ts`, ThePornDB's `leaveByAge`), and in the index by every question (`IndexState.unlisted`).
-- **Rows stay, hidden:** a StashDB row with the birth date keeps its ThePornDB twin without one out of the lists, also one Available or with a Local file. `known` and `status` still have them;
-  `IndexView.leftOutByAge` says which they are. `markedHeld` and `maybeStored` ask it too, or a held one would not be found to be removed.
+  where Scenes are written (`write-scenes.ts`, `job.ts`, `leave-by-age.ts`), and in the index by every question (`IndexState.unlisted`).
+- **In doubt out:** the rule has an age of its own, `youngestAt` (a part of a birth date counts from its last day, of a Scene's from its first; release or production date, the earlier). `ageAt`, for the ages shown and filtered by, is as it was.
+- **Rows stay, hidden,** and hide the same Scene on the other source, both ways, Available or not (`settleTwins`; any shared key is enough, and only a row's own age counts). `known` and `status` still have them;
+  `IndexView.leftOutByAge` says which they are, and why (`own`, `twin`). `markedHeld` and `maybeStored` ask it too, or a held one would not be found to be removed.
 - **From before the rule:** a row has every gender's youngest age and a birth after the Scene. An item has the ages but not such a birth, so what is asked by id asks the row as well (`withoutLeftOut`). Where an item is all there is of a
   ThePornDB Scene (a JAV title or movie), it says nothing of a birth after it, nor of a Performer with no gender unless everyone is listed, until it is written again.
-- **A year or month alone:** `ageAt` took the first day of both dates; the Scene's is now the last, so an age in such a Scene can be one higher than before.
-- **Birth dates corrected:** StashDB's edits of a Performer's birth date refetch their Scenes. ThePornDB says only that a Performer changed: the held Scenes of theirs are asked for again when the index lists one they were under 18 in by
-  the birthday given now. One corrected the other way comes back once ThePornDB says the Scene itself changed.
+- **An index filled by a build before this** has only the ages worked out, so not a year or month alone, a production date, a site's own birthday or the other source's copy: it is filled again once (live's is, for #304 as well). No migration.
+- **ThePornDB's REST and GraphQL:** a site's own birthday of a Performer (`extra.birthday`) is in REST alone, and nothing in this repo shows that GraphQL offers it (ThePornDB was not asked). GraphQL's answer keeps the row's mark (`scenesFromGraph`), and a changed Scene
+  with an undated Performer is asked of REST by itself before it goes in, unless it is listed with the same day and undated Performers. By the figures of docs/scene-index/spec.md that is at most some 1,000 of the day's 28,800 requests; not measured.
+- **Found out late,** by a fresh answer or a pairing made after the walk: whoever fetches a listed Scene calls `leaveByAge`, which marks the row, so that it is not counted and asked for again at each look.
+- **Birth dates corrected:** StashDB's edits of a Performer's birth date refetch their Scenes. ThePornDB says only that a Performer changed: the Scenes of theirs are asked for again when the index lists one they were under 18 in by
+  the birthday given now (by id, theirs or the paired StashDB one), or when it is another than Scenes were left out by (`theporndb/minors.ts`), once a birthday. A JAV title or movie has no row, so it comes back only when it is looked up or walked again.
 - **Matching** still weighs such a Scene, so that a file or Release that is surely its own is not given to another (`goneAtSource`).
 - **Measured** on a generated index: the first question of an instance takes 1 to 3 ms more at a million rows (9 to 12 ms), about 1 ms at 300,000; later ones take what they did.
-- New row field `underAge`, "yes" only when a source's answer says more than the ages kept (a ThePornDB entry's own birthday). `rolling-window/state` has `adultsOnly` once a pass has removed what was held.
-- No kind item field, manifest permission or KV key added.
+- **The Local library** asks both ways too (`isSceneLeftOut`): no part, fold or Local Scene is made of such a Scene's file (`test/local-adults-only.test.ts`, each claim step).
+- New row field `underAge`, "yes" on every row the rule leaves out by its own answer. New KV family `theporndb/minors/<hex>`: whom ThePornDB Scenes are left out for, and by which birthday. The changes' run (`theporndb/index`) has `births`, the Scenes still to ask of REST. `rolling-window/state` has `adultsOnly` once a pass has removed what was held.
+- No kind item field or manifest permission added.

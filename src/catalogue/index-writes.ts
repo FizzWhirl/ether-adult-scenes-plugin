@@ -83,10 +83,9 @@ export const indexWritten = (host: Host, items: KindItemInput[], from: ReadonlyM
 export const indexRemoved = (host: Host, ids: string[]): Promise<void> => orNote(host, ids, (index) => takeOut(index, ids));
 
 /** A source's Scenes as it gives them now, held or not, as its walk's. Throws when the index is not changed: the caller reads its page again. */
-export async function indexWalked(host: Host, source: "stashdb" | "theporndb", scenes: RowScene[]): Promise<void> {
+export async function indexWalked(host: Host, source: "stashdb" | "theporndb", scenes: RowScene[], index: SceneIndex = sceneIndex(host)): Promise<void> {
   if (scenes.length === 0) return;
   const ids = scenes.map((s) => s.id);
-  const index = sceneIndex(host);
   // From here to the put is most of a minute for a page of the walk: a Scene played or held meanwhile has newer marks in its row.
   const { mark } = await index.at();
   const local = await new LocalFileStore(host.kv).scenesWithFiles(ids);
@@ -95,6 +94,21 @@ export async function indexWalked(host: Host, source: "stashdb" | "theporndb", s
   await index.put(source, scenes.map((scene) => ({ scene, fields: marksFrom({ held: held.has(scene.id), available: available.has(scene.id), localFile: local.has(scene.id) }) })), mark);
 }
 export const indexStashDbScenes = (host: Host, scenes: RowScene[]): Promise<void> => indexWalked(host, "stashdb", scenes);
+
+/**
+ * These Scenes are left out for a Performer's age (`leave-by-age.ts`): the row of each one the index has says so from now on.
+ * Background work throws when the index is not changed; while somebody waits it is noted, and the next look at the Scene does it.
+ */
+export async function indexLeftOut(host: Host, scenes: StashScene[]): Promise<void> {
+  const ids = scenes.map((s) => s.id);
+  const say = async (index: SceneIndex) => {
+    const view = await index.at();
+    const [known, said] = [await view.known(ids), await view.leftOutByAge(ids)];
+    const listed = scenes.filter((s) => known.has(s.id) && !said.get(s.id)?.own);
+    for (const source of ["stashdb", "theporndb"] as const) await indexWalked(host, source, listed.filter((s) => sourceOfId(s.id) === source), index);
+  };
+  await (isBackgroundWork(host) ? say(sceneIndex(host)) : orNote(host, ids, say));
+}
 
 /** StashDB deleted these Scenes: out of the index, held or not. Throws when the index is not changed. */
 export const indexDeleted = (host: Host, ids: string[]): Promise<void> => sceneIndex(host).remove(ids);

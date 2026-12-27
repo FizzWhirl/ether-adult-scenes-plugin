@@ -96,6 +96,24 @@ describe("JAV titles and movies from ThePornDB", () => {
     assert.deepEqual([typeOf("Chemistry Class"), typeOf(javTitle.title), typeOf(movie.title)], [undefined, "JAV", "Movie"]);
   }));
 
+  it("keeps none with a Performer under 18 on its date, searched for, of a Favourite or of the days to import (ADR-0013)", withClock(T0, async () => {
+    const guest = (n: number, birthday: string) => ({ ...hana, id: tpdbUuid(n, 2), _id: n, name: `Guest ${n}`, extras: { gender: "Female", birthday } });
+    const [grown, under] = [guest(30, "1990-01-01"), guest(31, "2010-01-01")];
+    const by = (who: typeof grown, scene: TpdbScene): TpdbScene => ({ ...scene, performers: [{ ...scene.performers[0]!, name: who.name, parent: who }] });
+    const w = install({ jav: true, movies: true, theporndbRecentDays: 5 });
+    w.tpdb.scenes = [];
+    w.tpdb.jav = [by(grown, entry(31, "JAV", "HARB-101: Harbour Lights", kmp, "2026-12-16", "harb-101")), by(under, entry(32, "JAV", "HARB-102: Harbour Morning", kmp, "2026-12-16", "harb-102"))];
+    w.tpdb.movies = [by(grown, entry(33, "Movie", "Harbour Stories", bellesa, "2026-12-15", "3193361")), by(under, entry(34, "Movie", "Harbour Evenings", bellesa, "2026-12-15", "3193362"))];
+    w.tpdb.performers = [grown, under];
+    const want = ["HARB-101: Harbour Lights", "Harbour Stories"];
+    assert.deepEqual((await findScenes(w, { q: "Harbour" })).scenes.map((s) => s.title).sort(), want);
+    for (const q of ["HARB-102", tpdbUuid(32), tpdbUuid(34)]) assert.deepEqual((await findScenes(w, { q })).scenes, [], q);
+    for (const on of [kmp, bellesa]) await favourite(w, `tpdb-${on.uuid}`);
+    await runBackgroundWork(w);
+    assert.deepEqual(keptTitles(w), want);
+    assert.deepEqual((await findScenes(w, {})).scenes.map((s) => s.title).sort(), want);
+  }));
+
   it("keeps no JAV title or movie while off, even one ThePornDB answers among its Scenes", withClock(T0, async () => {
     const w = install();
     w.tpdb.scenes.push(javTitle, movie);

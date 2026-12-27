@@ -254,8 +254,8 @@ describe("what a page costs, as Ether runs its calls one after another", () => {
     const { "kv.get": reads = 0, "kv.put": writes = 0, ...rest } = calls;
     // The delete ends the Scene index's turn to say which Scenes are held now.
     assert.deepEqual(rest, { "kinds.browse": 2, "http.fetch": 1, "kinds.upsert": 1, "kv.delete": 1 });
-    // Twelve of the reads are the index's: its list of parts as it stands, and whose turn it is to change it.
-    assert.ok(reads <= 28 && writes <= 5, `${reads} reads and ${writes} writes of the plugin's storage`);
+    // Thirteen of the reads are the index's: its list of parts as it stands, and whose turn it is to change it.
+    assert.ok(reads <= 29 && writes <= 5, `${reads} reads and ${writes} writes of the plugin's storage`);
   }));
 
   it("does not show in what is kept: a Scene Available or with a Local file though not held is written so", withClock(T0, async () => {
