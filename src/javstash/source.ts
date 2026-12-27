@@ -6,7 +6,7 @@
 // a JAVStash id without it would be read as StashDB's.
 //
 // **JAVStash allows applications no search of its own** (`client.ts`), so what StashDB's adapter answers by one is
-// answered otherwise or not at all: a Performer's name by `queryPerformers(names:)`, a search's words by nothing.
+// answered otherwise or not at all: a Performer's name, but no alias, by `queryPerformers(names:)`, a search's words by nothing.
 
 import { isJavStashId, isStashDbId, javStashId, javStashUuidOf } from "../catalogue/scene-id.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
@@ -34,7 +34,7 @@ function goingOut(value: unknown): unknown {
 export const withJavStashIds = (db: StashDB): StashDB =>
   Object.fromEntries(Object.entries(db).map(([name, ask]: [string, (...asked: unknown[]) => Promise<unknown>]) => [name, async (...asked: unknown[]) => comingIn(await ask(...asked.map(goingOut)))])) as unknown as StashDB;
 
-/** Performers read for one name: `names` finds those whose name or alias holds it, by name. */
+/** Performers read for one name: `names` finds those whose name or disambiguation holds it, and reads no alias. */
 const NAMED_PERFORMERS = 25;
 
 /** `db`: the client with the plugin's ids (`withJavStashIds`). */
@@ -46,7 +46,7 @@ export function javStashSource(db: StashDB): CatalogueSource {
     async performersNamed(name) {
       const key = name.toLowerCase();
       const { performers } = await db.performers({ names: name, page: 1, per_page: NAMED_PERFORMERS, sort: "NAME", direction: "ASC" });
-      return performers.filter((p) => [p.name, ...p.aliases].some((n) => n.toLowerCase() === key)).map((p) => p.id);
+      return performers.filter((p) => p.name.toLowerCase() === key).map((p) => p.id);
     },
     search: async () => [],
   };

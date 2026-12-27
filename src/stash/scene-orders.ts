@@ -3,10 +3,10 @@
 // are in the spec, "Counts"), and read a page at a time by StashFlow's lists (`directory.ts`,
 // `theporndb-directory.ts`). A Viewer's request never makes one.
 //
-// - **Which rows:** with a StashDB key StashDB's, by what it is asked for them by (a Studio's or Tag's
-//   name, a Performer's id): those a listed Scene of StashDB's has. With ThePornDB alone its own, by id;
+// - **Which rows:** those of the source whose lists answer (`listsFrom`). StashDB's and JAVStash's by what they are asked
+//   for them by (a Studio's or Tag's name, a Performer's id): those a listed Scene of that source has. ThePornDB's by id;
 //   a Studio or Tag whose id nothing here gave has its name in place of it. One with no Scene listed is left out.
-// - **Its number** is what its page lists (`index-counts.ts`): a ThePornDB twin's Scenes and an old
+// - **Its number** is what its page lists (`index-counts.ts`): a twin's Scenes and an old
 //   name's are added to it, a Scene that has both twice.
 // - **No Viewer's own:** a Scene listed only because one Viewer touched it moves nothing here. The number a
 //   row shows is that Viewer's, asked as the page is.
@@ -24,8 +24,9 @@ import type { NameKind } from "../catalogue/kind.ts";
 import { isThePornDbId, sourceOfId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import { readIndexFilling } from "../catalogue/index-filling.ts";
-import { CATALOGUE_SOURCES } from "../catalogue/source.ts";
-import { indexHasAllOf, sourceAsked } from "../catalogue/source-asked.ts";
+import { everWritten } from "../catalogue/scene-writes.ts";
+import { CATALOGUE_SOURCES, type CatalogueSourceName } from "../catalogue/source.ts";
+import { indexHasAllOf, listsFrom, sourceAsked } from "../catalogue/source-asked.ts";
 import { sceneIndex, type IndexSource, type ListedField } from "../index/scene-index.ts";
 import { plain, withoutWebEnding } from "../matching/fold-name.ts";
 import { blobText } from "../ascii-json.ts";
@@ -38,8 +39,8 @@ import { stopped, wantedAs, type Task, type TaskStep } from "../work/task.ts";
 import { blobRef, LIBRARY_KEY } from "./images.ts";
 import { indexCounts, type IndexCounts } from "./index-counts.ts";
 import { IN_USE_MS, makeOrder, ordersOf, runsOf, standingOrder, type KeptUp, type Numbered, type Runs, type SceneOrder } from "./kept-order.ts";
+import { keptNames } from "./known-names.ts";
 import { renamedTags } from "./tag-ids.ts";
-import { thePornDBAnswersDirectory } from "./theporndb-directory.ts";
 
 const KINDS: readonly NameKind[] = ["studio", "tag", "performer"];
 const WORDS: Record<NameKind, string> = { studio: "Studios", tag: "Tags", performer: "Performers" };
@@ -73,20 +74,21 @@ interface Making {
   shares: [pass: number, ref: string][];
 }
 
-const STASHDB: IndexSource[] = ["stashdb"];
-const OTHERS: IndexSource[] = ["theporndb", "held", "javstash"];
+const ALL: IndexSource[] = ["stashdb", "theporndb", "held", "javstash"];
 
-/** With a StashDB key, a name is StashDB's when its own Scenes have it, so those are gone through apart; an id says so itself. */
-function passesOf(kind: NameKind, thePornDB: boolean): Pass[] {
-  if (kind === "performer") return [{ field: "performerIds", sources: [...STASHDB, ...OTHERS] }];
+/** A name is StashDB's or JAVStash's when their own Scenes have it, so those are gone through apart; an id says so itself. */
+function passesOf(kind: NameKind, whose: CatalogueSourceName): Pass[] {
+  if (kind === "performer") return [{ field: "performerIds", sources: ALL }];
   const fields: ListedField[] = kind === "studio" ? ["studio", "network"] : ["tags"];
-  return fields.flatMap((field) => (thePornDB ? [{ field, sources: [...STASHDB, ...OTHERS] }] : [{ field, sources: STASHDB }, { field, sources: OTHERS }]));
+  return fields.flatMap((field) => (whose === "theporndb" ? [{ field, sources: ALL }] : [{ field, sources: [whose] }, { field, sources: ALL.filter((s) => s !== whose) }]));
 }
+/** Whether a pass is of the Scenes of the source whose rows they are. */
+const isOwn = ({ sources }: Pass, whose: CatalogueSourceName): boolean => sources.length === 1 && sources[0] === whose;
 
 type Run = [n: number, keys: string[]];
 /**
- * Some values by their number of Scenes, so that the last step has few loops over them. `others`: Performers' ids that are not
- * StashDB's, which count for the StashDB Performer they are paired with.
+ * Some values by their number of Scenes, so that the last step has few loops over them. `others`: the ids of another source's
+ * Performers, which count for the Performer they are paired with.
  */
 interface Share {
   own: Run[];
@@ -94,19 +96,19 @@ interface Share {
 }
 
 /** Whose a value is: a row of the order, another's (`Share.others`), or nobody's. */
-const isWhose = (kind: NameKind, thePornDB: boolean) => (value: string): keyof Share | null => {
-  if (kind !== "performer") return "own";
-  if (thePornDB) return isThePornDbId(value) ? "own" : null;
-  return sourceOfId(value) === "stashdb" ? "own" : "others";
+const isWhose = (kind: NameKind, whose: CatalogueSourceName) => (value: string): keyof Share | null => {
+  if (kind !== "performer" || sourceOfId(value) === whose) return "own";
+  // Nobody is paired with a Performer of JAVStash's: theirs are paired with the others'.
+  return whose === "javstash" ? null : "others";
 };
 
 /** The values of a step, by number, in blobs of Ether's cache; null when it keeps none. */
-async function kept(host: Host, whose: ReturnType<typeof isWhose>, { values, counts }: { values: string[]; counts: number[] }): Promise<string[] | null> {
+async function kept(host: Host, whoseIs: ReturnType<typeof isWhose>, { values, counts }: { values: string[]; counts: number[] }): Promise<string[] | null> {
   const refs: string[] = [];
   for (let from = 0; from < values.length; from += VALUES_A_BLOB) {
     const by = { own: new Map<number, string[]>(), others: new Map<number, string[]>() };
     for (let i = from; i < Math.min(values.length, from + VALUES_A_BLOB); i++) {
-      const to = whose(values[i]!);
+      const to = whoseIs(values[i]!);
       if (to) add(by[to], counts[i]!, values[i]!);
     }
     const share: Share = { own: [...by.own], others: [...by.others] };
@@ -127,7 +129,8 @@ async function otherNames(host: Host, kind: "studio" | "tag", names: ReadonlySet
   if (kind === "tag") return renamedTags(host);
   // A twin has the Studio's name but for case and punctuation, or a web ending (`studio-pairs.ts`). One with an
   // alias of it cannot be told here: its Scenes are in the number shown, not in the order.
-  const twins = [...(await thePornDBNames(host, "studio", await allStudioTwins(host.kv))).values()];
+  const ids = await allStudioTwins(host.kv);
+  const twins = [...(await thePornDBNames(host, "studio", ids.filter(isThePornDbId))).values(), ...(await keptNames(host, "studio", ids)).values()];
   if (twins.length === 0) return new Map();
   const spelled = new Map<string, string>();
   for (const name of names) {
@@ -142,8 +145,8 @@ async function otherNames(host: Host, kind: "studio" | "tag", names: ReadonlySet
 }
 
 /** The Performers of an order from its shares, those of one number as they come: an id says nothing to order by. No Scene names one by two of their ids: its source names each once. */
-async function performersOf(host: Host, thePornDB: boolean, shares: (() => Promise<Share>)[]): Promise<Runs> {
-  const twins = thePornDB ? new Map<string, string>() : await allPerformerTwins(host.kv);
+async function performersOf(host: Host, whose: CatalogueSourceName, shares: (() => Promise<Share>)[]): Promise<Runs> {
+  const twins = new Map([...(await allPerformerTwins(host.kv))].filter(([, id]) => sourceOfId(id) === whose));
   const paired = new Map([...twins.values()].map((id) => [id, 0]));
   const runs = new Map<number, string[][]>();
   for (const read of shares) {
@@ -163,26 +166,26 @@ async function performersOf(host: Host, thePornDB: boolean, shares: (() => Promi
 }
 
 /** The Studios or Tags of an order from its shares, read one after another. */
-async function namedOf(host: Host, kind: "studio" | "tag", thePornDB: boolean, shares: (() => Promise<Share>)[], isStashDb: (share: number) => boolean): Promise<Numbered[]> {
+async function namedOf(host: Host, kind: "studio" | "tag", whose: CatalogueSourceName, shares: (() => Promise<Share>)[], isTheirs: (share: number) => boolean): Promise<Numbered[]> {
   const numbers = new Map<string, number>();
-  const stashDbs = new Set<string>();
+  const theirs = new Set<string>();
   for (const [at, read] of shares.entries()) {
     for (const [n, names] of (await read()).own) {
       for (const name of names) {
         numbers.set(name, (numbers.get(name) ?? 0) + n);
-        if (isStashDb(at)) stashDbs.add(name);
+        if (isTheirs(at)) theirs.add(name);
       }
     }
   }
-  if (thePornDB) {
+  if (whose === "theporndb") {
     const ids = new Map([...(await allThePornDBNames(host, kind))].map(([id, name]) => [name, id]));
     return [...numbers].map(([name, n]) => ({ key: ids.get(name) ?? name, name, n }));
   }
   const out = new Map<string, number>();
-  const others = await otherNames(host, kind, stashDbs);
+  const others = whose === "stashdb" ? await otherNames(host, kind, theirs) : new Map<string, string>();
   for (const [written, n] of numbers) {
     const name = others.get(written) ?? written;
-    if (stashDbs.has(written) || stashDbs.has(name)) out.set(name, (out.get(name) ?? 0) + n);
+    if (theirs.has(written) || theirs.has(name)) out.set(name, (out.get(name) ?? 0) + n);
   }
   return [...out].map(([key, n]) => ({ key, name: key, n }));
 }
@@ -191,16 +194,18 @@ async function namedOf(host: Host, kind: "studio" | "tag", thePornDB: boolean, s
  * What an order is of, the key of the one as things are now, and what is asked of every Scene for it. The key is without the day from
  * which on Scenes are not listed yet (`rowsAsked`), or each would be another question.
  */
-const keysOf = (kind: NameKind, thePornDB: boolean, { ask }: IndexCounts) => {
-  const of = `${kind}:${thePornDB ? "theporndb" : "stashdb"}`;
+const keysOf = (kind: NameKind, whose: CatalogueSourceName, { ask }: IndexCounts) => {
+  const of = `${kind}:${whose}`;
   return { of, key: JSON.stringify([of, ask], (name, value: unknown) => (name === "released" ? "later" : value)), asked: JSON.stringify([of, ask]) };
 };
+/** The source whose rows are put in order: StashDB while none can be asked. */
+const ordersFrom = async (host: Host): Promise<CatalogueSourceName> => (await listsFrom(host)) ?? "stashdb";
 /** The counts as they are for no Viewer in particular. */
 const forAll = (host: Host) => indexCounts(host, async () => []);
 
 /** Every row of a kind in order of its Scenes, for a page of a list (`first`: its first). Null until Background work has made one. */
-export async function sceneOrder(host: Host, kind: NameKind, thePornDB: boolean, first: boolean): Promise<SceneOrder | null> {
-  const { of, key } = keysOf(kind, thePornDB, await forAll(host));
+export async function sceneOrder(host: Host, kind: NameKind, whose: CatalogueSourceName, first: boolean): Promise<SceneOrder | null> {
+  const { of, key } = keysOf(kind, whose, await forAll(host));
   return standingOrder(host, of, key, { first });
 }
 
@@ -209,18 +214,18 @@ export async function sceneOrder(host: Host, kind: NameKind, thePornDB: boolean,
  * reading a search, so up to a week old: a name that came since is looked up on its source as any the index lacks.
  */
 export async function namesListed(host: Host, kind: "studio" | "tag"): Promise<string[]> {
-  const thePornDB = await thePornDBAnswersDirectory(host);
-  const { of, key } = keysOf(kind, thePornDB, await forAll(host));
+  const whose = await ordersFrom(host);
+  const { of, key } = keysOf(kind, whose, await forAll(host));
   const numbers = await (await standingOrder(host, of, key, { names: true }))?.numbers();
   const keys = [...(numbers?.keys() ?? [])];
-  if (!thePornDB) return keys;
+  if (whose !== "theporndb") return keys;
   const names = await allThePornDBNames(host, kind);
   return keys.map((id) => names.get(id) ?? id);
 }
 
 interface Todo {
   kind: NameKind;
-  thePornDB: boolean;
+  whose: CatalogueSourceName;
   key: string;
   asked: string;
   counts: IndexCounts;
@@ -250,20 +255,20 @@ function isDue({ all, mine }: Awaited<ReturnType<typeof ordersOf>>, { mark, size
 
 /** The first kind whose order is to be made. */
 async function next(host: Host, now: number): Promise<Todo | null> {
-  // Without what is held it would be made again at once.
-  if ((await readIndexFilling(host)).held !== "in") return null;
+  // Without what is held it would be made again at once; where no Scene was ever written, nothing is.
+  if ((await readIndexFilling(host)).held !== "in" && (await everWritten(host))) return null;
   const counts = await forAll(host);
-  const thePornDB = await thePornDBAnswersDirectory(host);
+  const whose = await ordersFrom(host);
   const { mark, size } = counts.view;
   const walking = await isWalking(host);
   for (const kind of KINDS) {
-    const { of, key, asked } = keysOf(kind, thePornDB, counts);
+    const { of, key, asked } = keysOf(kind, whose, counts);
     const orders = await ordersOf(host, of, key);
     // Of nothing it would be an empty list; without one, the list is in its source's own order.
     if (!isDue(orders, { mark, size, walking }, now) || (await counts.view.page({ ...counts.ask, offset: 0, limit: 0 })).count === 0) continue;
     const most = (times: (number | undefined)[]) => Math.max(0, ...times.map((at) => at ?? 0));
     const named = most(orders.all.map((o) => o.kept?.named));
-    return { kind, thePornDB, key, asked, counts, usedAt: most(orders.all.map((o) => o.used)), kept: { of, size, ...(walking ? { walking } : {}), ...(named ? { named } : {}) } };
+    return { kind, whose, key, asked, counts, usedAt: most(orders.all.map((o) => o.used)), kept: { of, size, ...(walking ? { walking } : {}), ...(named ? { named } : {}) } };
   }
   return null;
 }
@@ -285,9 +290,9 @@ async function step(host: Host, now: number): Promise<TaskStep> {
     await forget(host, await readMaking(host));
     return { done: true, progress: "The orders by number of Scenes are current." };
   }
-  const { kind, thePornDB, key, asked } = todo;
+  const { kind, whose, key, asked } = todo;
   const { ask } = todo.counts;
-  const passes = passesOf(kind, thePornDB);
+  const passes = passesOf(kind, whose);
   const begun = await readMaking(host);
   // Of the state it was begun on; one asked otherwise since, or whose state is no longer kept, begins again.
   let view = begun?.asked === asked ? await sceneIndex(host).at(begun.mark) : null;
@@ -301,7 +306,7 @@ async function step(host: Host, now: number): Promise<TaskStep> {
     do {
       const { field, sources } = passes[making.pass]!;
       const { next: from, ...found } = await view!.values(field, { ...ask, sources: Object.fromEntries(sources.map((s) => [s, ask.sources?.[s] ?? []])) }, making.from, until);
-      const refs = await kept(host, isWhose(kind, thePornDB), found);
+      const refs = await kept(host, isWhose(kind, whose), found);
       if (!refs) return notKept(kind);
       const { from: _, ...rest } = making;
       making = { ...rest, ...(from === null ? { pass: making.pass + 1 } : { from }), shares: [...making.shares, ...refs.map((ref): Making["shares"][number] => [making.pass, ref])] };
@@ -311,7 +316,7 @@ async function step(host: Host, now: number): Promise<TaskStep> {
   }
   const shares = making.shares.map(([, ref]) => async () => JSON.parse(blobText(await host.cache!.open(ref))) as Share);
   try {
-    const runs = kind === "performer" ? await performersOf(host, thePornDB, shares) : runsOf(await namedOf(host, kind, thePornDB, shares, (at) => passes[making.shares[at]![0]]!.sources === STASHDB));
+    const runs = kind === "performer" ? await performersOf(host, whose, shares) : runsOf(await namedOf(host, kind, whose, shares, (at) => isOwn(passes[making.shares[at]![0]]!, whose)));
     await makeOrder(host, { key, mark: making.mark, kept: making.kept }, runs, now, todo.usedAt);
   } finally {
     // A share Ether's cache lost fails it: begun again at the next run.

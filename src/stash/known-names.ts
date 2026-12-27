@@ -2,9 +2,9 @@
 // source is down or its key is gone too: remembered per instance as its answers name them, and after a restart (`keptNames`)
 //
 // - a **Performer's** from a Scene Ether holds;
-// - a **Tag's** from the ids kept by name (`tag-ids.ts`);
-// - a **Studio's** from a store of its own (`stash/names/studio/<hex>`): no Scene, held or indexed, can be asked for
-//   by a Studio's id.
+// - a **Tag's** from the ids kept by name (`tag-ids.ts`), which are StashDB's;
+// - a **Studio's**, and a Tag's of JAVStash, from a store of its own (`stash/names/<studio or tag>/<hex>`): no Scene, held or
+//   indexed, can be asked for by its id.
 //
 // They change by a StashDB rename, whose Scenes the sync reads again and notes here (`noteNamesOf`). A name not kept is asked of
 // its source (`nameLookup`).
@@ -13,6 +13,7 @@ import { KIND, type NameKind } from "../catalogue/kind.ts";
 import { isJavStashId, isStashDbId, javStashUuidOf, sourceOfId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
+import { withKeptLists } from "../javstash/kept-lists.ts";
 import { javStashNow } from "../javstash/key.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
 import { boundedBy, viewerAnswerBy } from "../lookups/answer-time.ts";
@@ -30,7 +31,7 @@ const MAX_NAMES = 20_000;
 /** Names by `<kind>:<id>`. */
 const namesOf = instanceMemory(() => new Map<string, string>());
 
-export function remember(host: Host, kind: NameKind, id: string, name: string): void {
+function remember(host: Host, kind: NameKind, id: string, name: string): void {
   const names = namesOf(host);
   if (names.size >= MAX_NAMES) names.delete(names.keys().next().value!);
   names.set(`${kind}:${id}`, name);
@@ -39,26 +40,28 @@ export function remember(host: Host, kind: NameKind, id: string, name: string): 
 /** Whether the id is of a source whose names are kept here: a stash-box's (ThePornDB's are in `theporndb/names.ts`). */
 const keptHere = (id: string) => sourceOfId(id) === "stashdb" || sourceOfId(id) === "javstash";
 
-/** The Studio names by id, 16 keys by the first digit of the id at its source. */
-const STUDIO_NAMES = "stash/names/studio/";
-const studioNames = kvRecords<Record<string, string>>(isKeyed, () => ({}));
-const studioKey = (id: string) => STUDIO_NAMES + (isJavStashId(id) ? javStashUuidOf(id) : id)[0]!.toLowerCase();
-/** The Studio names this instance knows to be stored. */
+/** The names by id, 16 keys a kind by the first digit of the id at its source. */
+const storedNames = kvRecords<Record<string, string>>(isKeyed, () => ({}));
+const storePrefix = (kind: "studio" | "tag") => `stash/names/${kind}/`;
+const storeKey = (kind: "studio" | "tag", id: string) => storePrefix(kind) + (isJavStashId(id) ? javStashUuidOf(id) : id)[0]!.toLowerCase();
+/** The names this instance knows to be stored. */
 const storedOf = instanceMemory(() => new Map<string, string>());
 
-/** Keeps the names of these Studios. Never throws: they come again with their next Scene. */
-export async function noteStudioNames(host: Host, studios: Iterable<{ id: string; name: string }>): Promise<void> {
+/** Remembers the names of these rows of StashDB's and JAVStash's, and stores those with no other place to be read from. Never throws: they come again with their next Scene. */
+export async function noteNames(host: Host, kind: NameKind, rows: Iterable<{ id: string; name: string }>): Promise<void> {
   const stored = storedOf(host);
   const given = new Map<string, Record<string, string>>();
-  for (const { id, name } of studios) {
+  for (const { id, name } of rows) {
     if (!keptHere(id)) continue;
-    remember(host, "studio", id, name);
-    if (stored.get(id) !== name) given.set(studioKey(id), { ...given.get(studioKey(id)), [id]: name });
+    remember(host, kind, id, name);
+    if (kind === "performer" || (kind === "tag" && !isJavStashId(id)) || stored.get(id) === name) continue;
+    const key = storeKey(kind, id);
+    given.set(key, { ...given.get(key), [id]: name });
   }
   for (const [key, names] of given) {
     const some = Object.entries(names);
     try {
-      await studioNames.change(host.kv, key, (had) => (some.every(([id, name]) => had[id] === name) ? null : { ...had, ...names }));
+      await storedNames.change(host.kv, key, (had) => (some.every(([id, name]) => had[id] === name) ? null : { ...had, ...names }));
       for (const [id, name] of some) stored.set(id, name);
     } catch {
       // Storage full or busy.
@@ -73,14 +76,21 @@ export async function noteNamesOf(host: Host, scenes: StashScene[], now: number)
     for (const { performer } of s.performers) remember(host, "performer", performer.id, performer.name);
     for (const t of s.tags) tags.set(t.name, t.id);
   }
-  await noteStudioNames(host, scenes.flatMap(({ studio }) => (studio ? [studio, ...(studio.parent ? [studio.parent] : [])] : [])));
-  for (const [name, id] of tags) remember(host, "tag", id, name);
+  await noteNames(host, "studio", scenes.flatMap(({ studio }) => (studio ? [studio, ...(studio.parent ? [studio.parent] : [])] : [])));
+  await noteNames(host, "tag", [...tags].map(([name, id]) => ({ id, name })));
   await noteTagIds(host, tags, now);
 }
 
 /** The names of these ids of StashDB's or JAVStash's that ask neither; one unknown is left out. Never throws. */
 export async function keptNames(host: Host, kind: NameKind, ids: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
+  const unknown = kind === "performer" ? ids.filter((id) => keptHere(id) && !namesOf(host).has(`performer:${id}`)) : [];
+  // Most of a page of them are in as many Scenes; the rest are read one by one below.
+  if (unknown.length > 1) {
+    const credited = await creditedWith(host, unknown.slice(0, MOST_SCENES)).catch(() => []);
+    const wanted = new Set(unknown);
+    for (const p of credited) if (wanted.has(p.id)) remember(host, "performer", p.id, p.name);
+  }
   for (const id of ids) {
     if (!keptHere(id)) continue;
     const name = namesOf(host).get(`${kind}:${id}`) ?? (await storedName(host, kind, id).catch(() => undefined));
@@ -92,25 +102,29 @@ export async function keptNames(host: Host, kind: NameKind, ids: string[]): Prom
 }
 
 async function storedName(host: Host, kind: NameKind, id: string): Promise<string | undefined> {
-  if (kind === "studio") return (await studioNames.read(host.kv, studioKey(id)))[id];
+  if (kind === "studio" || (kind === "tag" && isJavStashId(id))) return (await storedNames.read(host.kv, storeKey(kind, id)))[id];
   if (kind === "tag") return tagNameOf(host, id);
-  // A job may not browse: it asks StashDB.
-  const held = await host.kinds?.browse?.(KIND, { facets: { performerIds: [id] }, limit: 1, total: "none" });
-  const { stash } = (held?.items[0]?.hints ?? {}) as { stash?: { performers?: { id: string; name: string }[] } };
-  return stash?.performers?.find((p) => p.id === id)?.name;
+  return (await creditedWith(host, [id], 1)).find((p) => p.id === id)?.name;
 }
 
-/**
- * No StashDB key is saved to list from: words an app may show. `beside`: the source whose key is, ThePornDB's beside StashDB's
- * Scenes whose key was removed, or JAVStash's alone, which has no such list the plugin may ask for.
- */
+/** The most Scenes read for names at once. */
+const MOST_SCENES = 100;
+/** The Performers of held Scenes with any of these. A job may not browse, and finds none: it asks StashDB. */
+async function creditedWith(host: Host, ids: string[], limit = MOST_SCENES): Promise<{ id: string; name: string }[]> {
+  const held = await host.kinds?.browse?.(KIND, { facets: { performerIds: ids }, limit, total: "none" });
+  return (held?.items ?? []).flatMap(({ hints }) => (hints as { stash?: { performers?: { id: string; name: string }[] } } | undefined)?.stash?.performers ?? []);
+}
+
+/** JAVStash's ids of the Studios or Tags whose names are stored, by name. */
+export async function javStashIdsNamed(host: Host, kind: "studio" | "tag"): Promise<Map<string, string>> {
+  const all = await Promise.all([..."0123456789abcdef"].map((digit) => storedNames.read(host.kv, storePrefix(kind) + digit)));
+  return new Map(all.flatMap((names) => Object.entries(names)).flatMap(([id, name]) => (isJavStashId(id) ? [[name, id] as const] : [])));
+}
+
+/** No Catalogue source can be asked for a list: words an app may show. `thePornDB`: its token is saved, beside StashDB's Scenes whose key was removed. */
 export class NoCatalogueSource extends Error {
-  constructor(beside: "theporndb" | "javstash" | null) {
-    super(
-      beside === "javstash"
-        ? "Performers, Studios and Tags are listed only from StashDB and ThePornDB, and this server has a key of neither. JAVStash's Scenes still browse and play."
-        : `Performers, Studios and Tags cannot be listed: this server has no StashDB key${beside ? " any more" : " and no ThePornDB token"}. Ask the person who runs it to add ${beside ? "it again" : "one"}.`,
-    );
+  constructor(thePornDB: boolean) {
+    super(`Performers, Studios and Tags cannot be listed: this server has no StashDB key${thePornDB ? " any more" : " and no ThePornDB token"}. Ask the person who runs it to add ${thePornDB ? "it again" : "one"}.`);
     this.name = "NoCatalogueSource";
   }
 }
@@ -119,14 +133,14 @@ export class NoCatalogueSource extends Error {
 export async function stashdbOf(host: Host, given?: StashDB): Promise<StashDB> {
   if (given) return given;
   const key = await readApiKey(host);
-  if (!key) throw new NoCatalogueSource((await readThePornDBKey(host)) !== null ? "theporndb" : (await keyWhileAsked(host, "javstash")) !== null ? "javstash" : null);
+  if (!key) throw new NoCatalogueSource((await readThePornDBKey(host)) !== null);
   return stashdbFor(host, key);
 }
 
-/** The JAVStash to read for someone waiting, ending by `until`; null without a key, or while its card is off. */
+/** The JAVStash to read for someone waiting, ending by `until`, what it lists kept a while (`kept-lists.ts`); null without a key, or while its card is off. */
 export async function javStashOf(host: Host, until = viewerAnswerBy(undefined, Date.now())): Promise<StashDB | null> {
   const key = await keyWhileAsked(host, "javstash");
-  return key ? javStashNow(boundedBy(host, until), key) : null;
+  return key ? withKeptLists(host, javStashNow(boundedBy(host, until), key)) : null;
 }
 
 /** Names by id, from what is kept (`keptNames`), else their source in one request. An id of no source (a bare name) is left out. */

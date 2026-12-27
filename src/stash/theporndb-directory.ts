@@ -49,9 +49,9 @@ import { isThePornDbId, thePornDbId, thePornDBUuidOf } from "../catalogue/scene-
 import type { Host } from "../host.ts";
 import { HELD_ONLY } from "../index/marks.ts";
 import { personName } from "../matching/fold-name.ts";
-import { isSaved } from "../secret.ts";
 import type { StashScene } from "../stashdb/client.ts";
-import { readApiKey } from "../stashdb/key.ts";
+import { listsFrom } from "../catalogue/source-asked.ts";
+import type { OtherRow } from "../javstash/performer-pairs.ts";
 import type { ThePornDB, TpdbSite } from "../theporndb/client.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
 import { allThePornDBNames, rememberNames, rememberThePornDBNames, rememberThePornDBTagId, thePornDBNames } from "../theporndb/names.ts";
@@ -94,9 +94,7 @@ const LAST_TPDB_PAGE = 400;
 const MOST_TPDB_PAGES = 20;
 
 /** Whether ThePornDB answers the directory: a token saved and no StashDB key (both keys: StashDB's). Not while either cannot be read. */
-export async function thePornDBAnswersDirectory(host: Host): Promise<boolean> {
-  return !(await isSaved(readApiKey(host))) && (await readThePornDBKey(host).catch(() => null)) !== null;
-}
+const thePornDBAnswersDirectory = async (host: Host): Promise<boolean> => (await listsFrom(host)) === "theporndb";
 
 // ---------------------------------------------------------------------------------------------
 // Rows as kept: what a row shows, nothing else
@@ -566,7 +564,7 @@ const SEARCHED_ORDER_MS = 10 * 60_000;
 async function scenesPage(host: Host, kind: NameKind, ask: Live, filter: FindFilter, words: string, indexed: IndexCounts, test: ((scenes: number) => boolean) | undefined, shown: string[] = [], seed?: number): Promise<{ count: number; rows: Row[] } | null> {
   const lists = test ?? (() => true);
   const { page, perPage } = pageOf(filter);
-  const all = await sceneOrder(host, kind, true, page === 1);
+  const all = await sceneOrder(host, kind, "theporndb", page === 1);
   if (!all) return null;
   const q = words.toLowerCase();
   const found = async () => {
@@ -679,8 +677,8 @@ export async function thePornDBStudios(host: Host, filter: FindFilter, criteria:
   return { __typename: "FindStudiosResultType", count, studios: (rows as StudioRow[]).map((s) => toStudio(s, starred, scenes.get(s.id))) };
 }
 
-/** A name search eligible for ThePornDB extras alongside StashDB: non-empty words, no StashDB-only criteria, no random sort. */
-function performerExtraWords(filter: FindFilter, criteria: Record<string, unknown>): string | null {
+/** The words of a name search that another source's rows are added to: non-empty words, no criterion only the list's own source can check, no random sort. */
+export function extraWords(filter: FindFilter, criteria: Record<string, unknown>): string | null {
   if ((filter.sort ?? "").startsWith("random")) return null;
   let words = filter.q?.trim() ?? "";
   for (const [key, raw] of Object.entries(criteria)) {
@@ -697,7 +695,8 @@ function performerExtraWords(filter: FindFilter, criteria: Record<string, unknow
   return words || null;
 }
 
-function genderAllowed(criteria: Record<string, unknown>, shown: string[]): (p: PerformerRow) => boolean {
+/** Whether a list with these criteria shows a Performer of the gender; one of no known gender is shown but where a gender is asked for. */
+export function genderAllowed(criteria: Record<string, unknown>, shown: string[]): (p: { gender: string | null }) => boolean {
   const g = criteria.gender as { value?: unknown; value_list?: unknown[]; modifier?: string } | undefined;
   if (!isSet(g)) return (p) => shown.length === 0 || !p.gender || shown.includes(p.gender);
   const m = g?.modifier ?? "EQUALS";
@@ -761,7 +760,7 @@ interface PerformerExtrasQuery {
  * deadline; never throws.
  */
 export async function thePornDBPerformerExtras(host: Host, q: PerformerExtrasQuery): Promise<{ extraCount: number; extras: ReturnType<typeof toPerformer>[] }> {
-  const words = performerExtraWords(q.filter, q.criteria);
+  const words = extraWords(q.filter, q.criteria);
   if (!words) return { extraCount: 0, extras: [] };
   const { page, perPage } = pageOf(q.filter);
   const from = (page - 1) * perPage;
@@ -784,6 +783,25 @@ export async function thePornDBPerformerExtras(host: Host, q: PerformerExtrasQue
   const { count: extraCount, list: extras } = await rowsFrom(host, list, source, extraOffset, stashRemaining);
   const scenes = await scenesOf("performer", extras, q.indexed);
   return { extraCount, extras: extras.map((r) => toPerformer(r, q.starred, scenes.get(r.id))) };
+}
+
+/**
+ * The first of ThePornDB's rows for a search, as far as they tell who each is (`javstash/performer-pairs.ts`), a Performer paired
+ * with StashDB's under that id. Its page was just read for the list, so this asks nothing more. None when they cannot be had now.
+ */
+export async function thePornDBFound(host: Host, kind: NameKind, words: string, answerBy?: number): Promise<OtherRow[]> {
+  const page = await live(host, answerBy).ask(LIST_PATH[kind], { q: words, page: 1, per_page: TPDB_PAGE }, pageShape(kind));
+  const rows: OtherRow[] = [];
+  for (const row of page?.rows ?? []) {
+    const { id, name } = row;
+    if (kind === "tag") rows.push({ id, name });
+    if (kind === "studio") rows.push({ id, name, urls: (row as StudioRow).url ? [{ url: (row as StudioRow).url! }] : [] });
+    if (kind !== "performer") continue;
+    const p = row as PerformerRow;
+    const twin = p.stashdbId ?? (await stashDbPerformerOf(host.kv, id).catch(() => null));
+    rows.push({ id: twin ?? id, name, aliases: p.aliases, birth_date: p.birthdate, disambiguation: p.disambiguation, gender: p.gender });
+  }
+  return rows;
 }
 
 /** Stash's Performer sorts ThePornDB has, as its `orderBy`: ascending, then descending. */

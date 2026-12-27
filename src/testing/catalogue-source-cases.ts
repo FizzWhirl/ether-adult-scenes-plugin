@@ -50,7 +50,7 @@ interface SourceUnderTest {
   foreignId: string;
   /** Ids the source's fake was asked about by id, to show the foreign one never was. */
   askedById(): string[];
-  /** It has no search to ask: one finds nothing. */
+  /** It has no search to ask: one finds nothing, and nor does a Performer's alias. */
   noSearch?: true;
 }
 
@@ -70,8 +70,9 @@ export function catalogueSourceCases(name: string, setup: (world: WorldScene[]) 
 
     it("gives a day's Scenes with any of these Performers, and the Performers a name or alias means", async () => {
       const t = setup(SOURCE_WORLD);
-      const ids = await t.source.performersNamed("jessica");
-      assert.deepEqual(ids, [t.id(mia.id)], "by an alias, any case");
+      const ids = await t.source.performersNamed("mia malkova");
+      assert.deepEqual(ids, [t.id(mia.id)], "by the name, any case");
+      assert.deepEqual(await t.source.performersNamed("jessica"), t.noSearch ? [] : ids, "by an alias, which only a search reads");
       assert.deepEqual(await t.source.performersNamed("Mia"), [], "a part of a name is not the name");
       assert.ok(t.source.scenesOn, "this source asks by date and Performer");
       const day = await t.source.scenesOn!("2025-09-20", ids, 25);

@@ -10,6 +10,7 @@ import type { HostFetchRequest } from "../src/host.ts";
 import { sceneIndex } from "../src/index/scene-index.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
+import { upsertScenes } from "../src/catalogue/scene-writes.ts";
 import { ORDERS_KEY } from "../src/stash/kept-order.ts";
 import { namesListed, NEXT_KEY, sceneOrdersTask } from "../src/stash/scene-orders.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
@@ -161,6 +162,7 @@ describe("a Scene count from the Scene index", () => {
   it("counts what the index has while its walks go on", withClock(T0, async () => {
     const w = await install(times(3, () => ({ studio: studioOf(1), performers: [person(1)] })), { filled: false });
     assert.deepEqual(await numbers(w, "studio"), { "Studio 001": 3 });
+    await upsertScenes(w.h, [sceneToItem(scene(), false, { keep: [], drop: [], list: [] })]);
     assert.equal(await sceneOrdersTask.wanted(w.h, T0), null, "no order is made before what is held is in");
     assert.equal(await w.h.kv.get(ORDERS_KEY), null);
   }));

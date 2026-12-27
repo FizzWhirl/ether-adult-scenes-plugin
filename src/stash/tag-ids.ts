@@ -11,6 +11,7 @@
 // - **ThePornDB's** (`tpdb-`), for a name StashDB lacks, from the names kept Scenes gave them
 //   (`theporndb/names.ts`). Without a StashDB key every Tag is ThePornDB's, one the map has too:
 //   StashDB's page of it could not open, and the Tags tab lists ThePornDB's.
+// - **JAVStash's** (`javs-`) for a name neither has, asked of it by name when its page is opened or it is starred.
 // - **None known:** a Tag's id is its name (`isTagName`). It is never sent to a source as an id. The
 //   Tag's page and its star ask the sources by that name (`tagNamed`), its Scene list filters by it
 //   (`nameFacet`, `scenes.ts`), and one no source has shows its held Scenes alone (`heldTag`).
@@ -172,11 +173,14 @@ export const isTagName = (id: string): boolean => id !== "" && !isSourceId(id);
 /** What a bare Tag name is: a source's Tag, or none, with why it cannot be starred when each source saved was asked. */
 type NamedTag = { id: string } | { id: null; why: string | null };
 
+/** A source's Tag of this name, by id: null, it has none; undefined, it did not answer in time. */
+type AskTag = (name: string) => Promise<string | null | undefined>;
+
 /**
  * The Tag a Viewer means by its bare name: StashDB's, else ThePornDB's, by the names kept Scenes
- * gave it, else asked of ThePornDB by name (`askThePornDB`: null, it has none; undefined, it did not answer in time).
+ * gave it, else asked of ThePornDB by name (`askThePornDB`), else JAVStash's (`askJavStash`; null while its key is not asked by).
  */
-export async function tagNamed(host: Host, db: StashDB | null, name: string, askThePornDB: (name: string) => Promise<string | null | undefined>, now = Date.now()): Promise<NamedTag> {
+export async function tagNamed(host: Host, db: StashDB | null, name: string, askThePornDB: AskTag, askJavStash: AskTag | null, now = Date.now()): Promise<NamedTag> {
   const stashDb = db ? await askStashDb(host, db, [name], now) : null;
   const known = stashDb?.ids.get(name);
   if (known) return { id: known };
@@ -187,8 +191,11 @@ export async function tagNamed(host: Host, db: StashDB | null, name: string, ask
   const asked = (await readThePornDBKey(host)) !== null;
   const found = asked ? await askThePornDB(name) : null;
   if (found) return { id: found };
-  if (found === undefined) return { id: null, why: null };
-  const lacked = db && asked ? "neither StashDB nor ThePornDB has a Tag" : `${db ? "StashDB" : asked ? "ThePornDB" : "the Catalogue source"} has no Tag`;
+  const theirs = askJavStash ? await askJavStash(name) : null;
+  if (theirs) return { id: theirs };
+  if (found === undefined || theirs === undefined) return { id: null, why: null };
+  const all = [...(db ? ["StashDB"] : []), ...(asked ? ["ThePornDB"] : []), ...(askJavStash ? ["JAVStash"] : [])];
+  const lacked = all.length > 2 ? "no Catalogue source has a Tag" : all.length === 2 ? `neither ${all.join(" nor ")} has a Tag` : `${all[0] ?? "the Catalogue source"} has no Tag`;
   return { id: null, why: `This Tag cannot be starred: ${lacked} of this name.` };
 }
 

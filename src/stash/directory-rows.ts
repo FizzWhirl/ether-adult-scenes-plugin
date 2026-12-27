@@ -2,9 +2,9 @@
 
 import { stashImageId } from "../catalogue/item.ts";
 import type { Host } from "../host.ts";
-import type { StashDB, StashPerformer, StashStudio, StashTag } from "../stashdb/client.ts";
+import type { StashDB, StashPerformer, StashStudio, StashTag, StudioRef } from "../stashdb/client.ts";
 import { logoState } from "./images.ts";
-import { imageLink, logoLink } from "./stash-scene.ts";
+import { imageLink, logoLink, portraitLink } from "./stash-scene.ts";
 import { instanceMemory } from "../instance-memory.ts";
 
 /** The first image Flutter can draw: StashDB marks SVGs (most Studio logos) with width -1. */
@@ -12,7 +12,7 @@ function rasterImage(images: { url: string; width: number }[] | undefined): stri
   return stashImageId(images?.find((i) => i.width !== -1)?.url);
 }
 
-type StudioImages = { id: string; images: { url: string; width: number }[] };
+type StudioImages = Omit<StudioRef, "name">;
 
 /** A Studio's SVG logo id, when StashDB has no raster image for it. */
 const svgOnly = (s: StudioImages) => (rasterImage(s.images) ? undefined : stashImageId(s.images?.find((i) => i.width === -1)?.url));
@@ -99,7 +99,7 @@ export function toStashPerformer(p: StashPerformer, sceneCount: number, favorite
     details: studiosText(p.studios),
     url: p.urls[0]?.url ?? null,
     urls: p.urls.map((u) => u.url),
-    image_path: imageLink("performer", p.id, rasterImage(p.images)),
+    image_path: p.picture ? portraitLink("performer", p.id, p.picture) : imageLink("performer", p.id, rasterImage(p.images)),
     favorite,
     rating100: rating,
     tags: [],
@@ -111,10 +111,11 @@ export function toStashPerformer(p: StashPerformer, sceneCount: number, favorite
 }
 
 /**
- * A Studio's logo: its first raster image, straight from StashDB; else, when `logos` chooses it,
+ * A Studio's logo: the plugin's copy of JAVStash's; its first raster image, straight from StashDB; else, when `logos` chooses it,
  * its SVG converted to PNG by Ether (`logoLink`); else none.
  */
 function studioImage(s: StudioImages, logos: LogoChoice): string | null {
+  if (s.picture) return portraitLink("studio", s.id, s.picture);
   const raster = rasterImage(s.images);
   if (raster) return imageLink("studio", s.id, raster);
   const svg = svgOnly(s);

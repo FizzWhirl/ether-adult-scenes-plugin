@@ -105,13 +105,6 @@ describe("JAVStash alone, from set-up", () => {
     assert.doesNotMatch(message, /StashDB(?!.*JAVStash)|ThePornDB/);
   }));
 
-  it("tells an app plainly that it has no list of Performers", withClock(T0, async () => {
-    const w = await imported(months());
-    const { body } = await handle({ method: "POST", path: `${ADAPTER_PREFIX}/graphql`, headers: { "X-Ether-Viewer": "7" }, body: { operationName: "FindPerformers", query: "query FindPerformers { x }", variables: { filter: { page: 1, per_page: 25 } } } }, w.h);
-    const reply = (typeof body === "string" ? JSON.parse(body) : body) as { errors: { message: string }[] };
-    assert.equal(reply.errors[0]!.message, "Performers, Studios and Tags are listed only from StashDB and ThePornDB, and this server has a key of neither. JAVStash's Scenes still browse and play.");
-  }));
-
   it("imports none with its days at 0, and says so, but keeps the lists in step", withClock(T0, async () => {
     const w = javStashInstall(many(60));
     const { detail } = await w.post(START);

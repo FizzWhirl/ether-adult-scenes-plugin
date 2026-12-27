@@ -21,7 +21,7 @@ import { retryAfterMs } from "../retry-after.ts";
 import { createStashDB, StashDBError, type StashDB } from "../stashdb/client.ts";
 import { readJSON } from "../storage.ts";
 import { base64Decode } from "../sources/bytes.ts";
-import { countRequest, MOST_A_MINUTE, MOST_IN_BACKGROUND } from "./minute.ts";
+import { countRequest, MOST_A_MINUTE, MOST_FOR_A_LIST, MOST_IN_BACKGROUND } from "./minute.ts";
 import { isLeftAlone, keyMark, noteAccepted, noteRejected } from "./rejected-key.ts";
 
 export const JAVSTASH_URL = "https://javstash.org/graphql";
@@ -101,8 +101,8 @@ function pictureIn({ status, bodyBase64 }: HostFetchResponse): Picture | null {
 type PictureAnswer = Picture | null | StashDBError;
 
 export interface JavStash extends StashDB {
-  /** Its pictures of these ids, asked for together, each with its own answer: one may be refused, or be late, alone. */
-  pictures(ids: string[]): Promise<PictureAnswer[]>;
+  /** Its pictures of these ids, asked for together, each with its own answer: one may be refused, or be late, alone. `forList`: they leave room in the minute (`MOST_FOR_A_LIST`). */
+  pictures(ids: string[], forList?: boolean): Promise<PictureAnswer[]>;
 }
 
 const asRefusal = (caught: unknown): StashDBError => {
@@ -119,10 +119,10 @@ export function createJavStash({ http, kv, apiKey, waitedOn, rowsAlone, waits, k
   let hadTurn = false;
 
   /** Lets one request go, or throws how long until it may. */
-  async function letGo(picture?: string): Promise<void> {
+  async function letGo(picture?: string, most = waitedOn ? MOST_A_MINUTE : MOST_IN_BACKGROUND): Promise<void> {
     await (waitedOn ? pace.awake() : pace.takeTurn(0, waits && hadTurn ? now() + TURN_WAITS_MS : undefined));
     hadTurn = true;
-    await countRequest(kv, now(), waitedOn ? MOST_A_MINUTE : MOST_IN_BACKGROUND, picture);
+    await countRequest(kv, now(), most, picture);
   }
   const named = (request: HostFetchRequest): HostFetchRequest => ({ ...request, headers: { ...request.headers, "User-Agent": userAgent(user) } });
   async function heard(response: HostFetchResponse): Promise<HostFetchResponse> {
@@ -179,7 +179,7 @@ export function createJavStash({ http, kv, apiKey, waitedOn, rowsAlone, waits, k
     await ready();
     return send(request);
   }
-  async function pictures(ids: string[]): Promise<PictureAnswer[]> {
+  async function pictures(ids: string[], forList = false): Promise<PictureAnswer[]> {
     const answers = new Map<string, PictureAnswer>();
     const going: string[] = [];
     try {
@@ -190,7 +190,7 @@ export function createJavStash({ http, kv, apiKey, waitedOn, rowsAlone, waits, k
     }
     for (const id of ids) {
       try {
-        await letGo(id);
+        await letGo(id, forList ? MOST_FOR_A_LIST : undefined);
         going.push(id);
       } catch (caught) {
         answers.set(id, asRefusal(caught));

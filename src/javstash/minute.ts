@@ -15,6 +15,8 @@ const PREFIX = "javstash/sent/";
 const MINUTE_MS = 65_000;
 /** The most in it, of JAVStash's 60. */
 export const MOST_A_MINUTE = 54;
+/** Pictures of a list of Performers or Studios are asked for up to this many: the rest is for the page one of them is opened on. */
+export const MOST_FOR_A_LIST = 45;
 /** Background work sends none past half of those: the rest is for who looks. */
 export const MOST_IN_BACKGROUND = MOST_A_MINUTE / 2;
 const LOOKS = 10;
