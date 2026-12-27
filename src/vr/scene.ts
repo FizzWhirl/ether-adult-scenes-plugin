@@ -5,7 +5,7 @@ import { isLocalSceneId, isSceneId } from "../catalogue/scene-id.ts";
 import { VR_TAGS } from "../catalogue/vr.ts";
 import type { Host } from "../host.ts";
 import { versionName } from "../playback/pc-order.ts";
-import { type VrFile, vrFilesOf } from "../playback/vr-files.ts";
+import { type VrFile, type VrStored, vrStoredOf } from "../playback/vr-files.ts";
 import { findScene, type Item } from "../stash/scene-browse.ts";
 import { imageLink } from "../stash/stash-scene.ts";
 import { trailersOf } from "../theporndb/trailers.ts";
@@ -58,11 +58,11 @@ interface Asked {
 
 /** Scenes as a list has them, by id. One that cannot be written is left out, as a player that cannot read one shows none. */
 export async function vrTiles(host: Host, items: Item[], links: VrLinks, asked: Asked): Promise<Map<string, VrTile>> {
-  const files = await vrFilesOf(host, items, asked);
+  const stored = await vrStoredOf(host, items, asked);
   const out = new Map<string, VrTile>();
   for (const item of items) {
     try {
-      out.set(item.id, vrTile(item, versionsOf(item, files), links));
+      out.set(item.id, vrTile(item, stored.get(item.id), links));
     } catch {
       // Left out.
     }
@@ -70,27 +70,36 @@ export async function vrTiles(host: Host, items: Item[], links: VrLinks, asked: 
   return out;
 }
 
-const versionsOf = (item: Item, files: Map<string, VrFile[]>) => (files.get(item.id) ?? []).slice(0, MOST_VERSIONS);
+const versionsOf = (stored: VrStored | undefined): VrFile[] => stored?.files.slice(0, MOST_VERSIONS) ?? [];
 
-function projectionFor(item: Item, versions: VrFile[]): Projection | null {
+function projectionFor(item: Item, stored: VrStored | undefined): Projection | null {
   const tags = Array.isArray(item.fields?.tags) ? item.fields.tags.filter((t) => VR_TAGS.has(t)) : [];
-  return oneProjection(versions.map(({ facts }) => projectionOf(facts, noGuessOf(tags))));
+  return oneProjection(versionsOf(stored).map(({ facts }) => projectionOf(facts, noGuessOf(tags))));
 }
 
-function vrTile(item: Item, versions: VrFile[], links: VrLinks): VrTile {
+/**
+ * What a player cannot show otherwise, after the title: that a press has first to search, or finds nothing, else the Projection when
+ * it is not the usual one. DeoVR is reported to keep the Projection a title was first opened with, so a title that changes when a
+ * file is found, or its Projection put right, starts anew.
+ */
+function markFor(item: Item, stored: VrStored | undefined): string {
+  if (item.fields?.availability !== "yes") return stored?.nothingFound ? " (nothing found)" : " (not Available yet)";
+  const projection = projectionFor(item, stored);
+  const mark = projection ? markOf(projection) : "";
+  return mark && ` [${mark}]`;
+}
+
+function vrTile(item: Item, stored: VrStored | undefined, links: VrLinks): VrTile {
   const title = item.title.trim();
   if (title === "") throw new Error(`Scene ${item.id} has no title`);
-  // DeoVR is reported to keep the Projection a title was first opened with: with any but the usual one in the title, a corrected one has a new title.
-  const projection = projectionFor(item, versions);
-  const mark = projection ? markOf(projection) : "";
   const duration = Number(item.fields?.duration ?? 0);
-  return { id: item.id, title: mark ? `${title} [${mark}]` : title, seconds: duration > 0 ? Math.round(duration) : 0, picture: pictureOf(item, links), link: links.scene(item.id) };
+  return { id: item.id, title: title + markFor(item, stored), seconds: duration > 0 ? Math.round(duration) : 0, picture: pictureOf(item, links), link: links.scene(item.id) };
 }
 
 export async function vrScene(host: Host, item: Item, links: VrLinks, asked: Asked): Promise<VrScene> {
-  const files = versionsOf(item, await vrFilesOf(host, [item], asked));
+  const stored = (await vrStoredOf(host, [item], asked)).get(item.id);
   const names = new Map<string, number>();
-  const versions = files.map(({ id, facts }, i): VrVersion => {
+  const versions = versionsOf(stored).map(({ id, facts }, i): VrVersion => {
     const said = versionName(facts) || "Play";
     const alike = (names.get(said) ?? 0) + 1;
     names.set(said, alike);
@@ -98,7 +107,7 @@ export async function vrScene(host: Host, item: Item, links: VrLinks, asked: Ask
   });
   const trailer = (await trailersOf(host.kv, [item])).get(item.id) ?? null;
   const [first = { name: "Play", height: 0, link: links.play(item.id) }, ...others] = versions;
-  return { ...vrTile(item, files, links), trailer, projection: projectionFor(item, files), versions: [first, ...others] };
+  return { ...vrTile(item, stored, links), trailer, projection: projectionFor(item, stored), versions: [first, ...others] };
 }
 
 /** Its source's own https address, as DeoVR shows none over http; of ThePornDB's a JPEG or PNG first, as no player says it shows WebP. */

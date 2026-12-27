@@ -10,7 +10,7 @@ import { sourceIdOf } from "./choice.ts";
 import { type FileFacts, localFacts, pcFirst, releaseFacts } from "./pc-order.ts";
 import { handTier, inTiers } from "./readiness.ts";
 import type { Candidate } from "./search.ts";
-import { notPutAside, ReleaseStore, type SceneReleases } from "./store.ts";
+import { nothingFoundFor, notPutAside, ReleaseStore, type SceneReleases } from "./store.ts";
 import { type VrPlay, vrPlays } from "./vr-play.ts";
 
 /** A Release or a Local file. */
@@ -42,21 +42,29 @@ export function fileToStart(play: VrPlay | undefined, files: VrFile[], record: S
 
 export const waitsForAService = (file: VrFile): boolean => file.release !== undefined && handTier(file.release) === 3;
 
+/** What is stored of a Scene, for a VR player. */
+export interface VrStored {
+  /** First the one its Play opens. */
+  files: VrFile[];
+  /** A press would be told that nothing was found, without a search. */
+  nothingFound: boolean;
+}
+
 /**
- * The files of each Scene, first the one its Play opens. `away`: the player asked from away from home. What is not read by `until` is left out:
+ * What is stored of each Scene. `away`: the player asked from away from home. What is not read by `until` is left out:
  * with every storage key full, 500 Scenes' records take some 2.5 s (a test Ether, 2026-12-27).
  */
-export async function vrFilesOf(host: Host, items: KindItemInput[], { away, until = Infinity, now = Date.now() }: { away: boolean; until?: number; now?: number }): Promise<Map<string, VrFile[]>> {
+export async function vrStoredOf(host: Host, items: KindItemInput[], { away, until = Infinity, now = Date.now() }: { away: boolean; until?: number; now?: number }): Promise<Map<string, VrStored>> {
   const plays = await vrPlays(host, now);
   const cap = away ? await ownerAwayCap(host) : 0;
   const locals = await new LocalFileStore(host.kv).forScenes(items.filter((i) => i.fields?.[LOCAL_FILE_FIELD] === "yes").map(({ id }) => id));
   const records = await new ReleaseStore(host).getMany(items.map(({ id }) => id), until);
-  const out = new Map<string, VrFile[]>();
+  const out = new Map<string, VrStored>();
   for (const { id } of items) {
     const record = records.get(id);
     const files = vrOrder(sourcesOfFiles(locals.get(id) ?? []), record, now, cap);
     const first = fileToStart(plays[id], files, record, now);
-    out.set(id, first ? [first, ...files.filter((f) => f.id !== first.id)] : files);
+    out.set(id, { files: first ? [first, ...files.filter((f) => f.id !== first.id)] : files, nothingFound: files.length === 0 && !!record && nothingFoundFor(record, now) > 0 });
   }
   return out;
 }

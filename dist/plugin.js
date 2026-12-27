@@ -11941,7 +11941,7 @@
     set("hintReleases", s.hintReleases ?? (s.hintsRanked ? void 0 : latest?.hintReleases));
     return record;
   }
-  var MAX_HINT_NAMES, bucketOf2, isRef, stateOfRef, usenetStateOf, shortable, ReleaseStore;
+  var MAX_HINT_NAMES, bucketOf2, isRef, stateOfRef, usenetStateOf, shortable, NOTHING_FOUND_TTL_MS, nothingFoundFor, ReleaseStore;
   var init_store2 = __esm({
     "src/playback/store.ts"() {
       "use strict";
@@ -11961,6 +11961,8 @@
         ...ref.u !== void 0 ? { usenetMissedAt: ref.u } : {}
       });
       shortable = (key) => key.startsWith("h:") || key.startsWith("t:") || key.startsWith("n#");
+      NOTHING_FOUND_TTL_MS = 60 * 60 * 1e3;
+      nothingFoundFor = (record, now) => record.releases.length === 0 && record.checkedAt > 0 && record.searchedAt !== void 0 && !record.failed ? record.searchedAt + NOTHING_FOUND_TTL_MS - now : 0;
       ReleaseStore = class {
         constructor(host) {
           /** Packs read for this store's records, by `keptKey`. */
@@ -22134,7 +22136,7 @@ Answer with the JSON object only.` }
     const file = play && !(play.release && record?.putAside?.has(play.release, now)) ? fileOfPlay(play, files2) : void 0;
     return file && waitsForAService(file) ? void 0 : file;
   }
-  async function vrFilesOf(host, items, { away, until: until2 = Infinity, now = Date.now() }) {
+  async function vrStoredOf(host, items, { away, until: until2 = Infinity, now = Date.now() }) {
     const plays = await vrPlays(host, now);
     const cap = away ? await ownerAwayCap(host) : 0;
     const locals = await new LocalFileStore(host.kv).forScenes(items.filter((i) => i.fields?.[LOCAL_FILE_FIELD] === "yes").map(({ id }) => id));
@@ -22144,7 +22146,7 @@ Answer with the JSON object only.` }
       const record = records.get(id);
       const files2 = vrOrder(sourcesOfFiles(locals.get(id) ?? []), record, now, cap);
       const first = fileToStart(plays[id], files2, record, now);
-      out.set(id, first ? [first, ...files2.filter((f) => f.id !== first.id)] : files2);
+      out.set(id, { files: first ? [first, ...files2.filter((f) => f.id !== first.id)] : files2, nothingFound: files2.length === 0 && !!record && nothingFoundFor(record, now) > 0 });
     }
     return out;
   }
@@ -22347,8 +22349,7 @@ Answer with the JSON object only.` }
     const hinted = await fromHint(host, item, record, now, whole3);
     if (hinted) return hinted;
     if (record && record.checkedAt > 0 && record.searchedAt !== void 0) {
-      const ttl = record.failed ? SEARCH_FAILED_TTL_MS : NOTHING_FOUND_TTL_MS;
-      const left = record.searchedAt + ttl - now;
+      const left = record.failed ? record.searchedAt + SEARCH_FAILED_TTL_MS - now : nothingFoundFor(record, now);
       if (left > 0) {
         const again = `Try again in ${span(Math.ceil(left / 6e4) * 6e4)}.`;
         return { sources: [], reasons: [record.failed ? `The indexers could not be searched. ${again}` : `Nothing to play for this Scene yet: no matching Release that plays was found. ${again}`] };
@@ -22431,7 +22432,7 @@ Answer with the JSON object only.` }
     const cap = await awayCap(host, item.id, now).catch(() => 0);
     return { sources: capFirst(releases, cap).map((c) => toSource(c, sceneSeconds(item))) };
   }
-  var PREPARE_JOB, RESOLUTION_MEMORY_MS, REVISIT_CHECK_MS, NOTHING_FOUND_TTL_MS, SEARCH_FAILED_TTL_MS, HINT_RECHECK_MS, CHOSEN_FAILED, CHOSEN_GONE, LOCAL_FILE_MISSING, PICTURE_MISSING, NZB_MIRROR, putAsideWhenFailed, newlyFailed, lengthTolerance, sourcesOf;
+  var PREPARE_JOB, RESOLUTION_MEMORY_MS, REVISIT_CHECK_MS, SEARCH_FAILED_TTL_MS, HINT_RECHECK_MS, CHOSEN_FAILED, CHOSEN_GONE, LOCAL_FILE_MISSING, PICTURE_MISSING, NZB_MIRROR, putAsideWhenFailed, newlyFailed, lengthTolerance, sourcesOf;
   var init_resolve = __esm({
     "src/playback/resolve.ts"() {
       "use strict";
@@ -22454,10 +22455,10 @@ Answer with the JSON object only.` }
       init_pictures();
       init_numbers();
       init_prepare();
+      init_store2();
       PREPARE_JOB = "/ether/job/prepare";
       RESOLUTION_MEMORY_MS = 15 * 60 * 1e3;
       REVISIT_CHECK_MS = 24 * 60 * 60 * 1e3;
-      NOTHING_FOUND_TTL_MS = 60 * 60 * 1e3;
       SEARCH_FAILED_TTL_MS = 2 * 60 * 1e3;
       HINT_RECHECK_MS = 60 * 60 * 1e3;
       CHOSEN_FAILED = "The chosen release failed to play. Choose another, or Direct.";
@@ -35459,33 +35460,37 @@ ${phrase}`);
     return item && await isVrSceneOrMarked(host, item) ? item : null;
   }
   async function vrTiles(host, items, links, asked2) {
-    const files2 = await vrFilesOf(host, items, asked2);
+    const stored3 = await vrStoredOf(host, items, asked2);
     const out = /* @__PURE__ */ new Map();
     for (const item of items) {
       try {
-        out.set(item.id, vrTile(item, versionsOf(item, files2), links));
+        out.set(item.id, vrTile(item, stored3.get(item.id), links));
       } catch {
       }
     }
     return out;
   }
-  var versionsOf = (item, files2) => (files2.get(item.id) ?? []).slice(0, MOST_VERSIONS);
-  function projectionFor(item, versions) {
+  var versionsOf = (stored3) => stored3?.files.slice(0, MOST_VERSIONS) ?? [];
+  function projectionFor(item, stored3) {
     const tags = Array.isArray(item.fields?.tags) ? item.fields.tags.filter((t) => VR_TAGS.has(t)) : [];
-    return oneProjection(versions.map(({ facts }) => projectionOf(facts, noGuessOf(tags))));
+    return oneProjection(versionsOf(stored3).map(({ facts }) => projectionOf(facts, noGuessOf(tags))));
   }
-  function vrTile(item, versions, links) {
+  function markFor(item, stored3) {
+    if (item.fields?.availability !== "yes") return stored3?.nothingFound ? " (nothing found)" : " (not Available yet)";
+    const projection = projectionFor(item, stored3);
+    const mark = projection ? markOf(projection) : "";
+    return mark && ` [${mark}]`;
+  }
+  function vrTile(item, stored3, links) {
     const title = item.title.trim();
     if (title === "") throw new Error(`Scene ${item.id} has no title`);
-    const projection = projectionFor(item, versions);
-    const mark = projection ? markOf(projection) : "";
     const duration = Number(item.fields?.duration ?? 0);
-    return { id: item.id, title: mark ? `${title} [${mark}]` : title, seconds: duration > 0 ? Math.round(duration) : 0, picture: pictureOf(item, links), link: links.scene(item.id) };
+    return { id: item.id, title: title + markFor(item, stored3), seconds: duration > 0 ? Math.round(duration) : 0, picture: pictureOf(item, links), link: links.scene(item.id) };
   }
   async function vrScene(host, item, links, asked2) {
-    const files2 = versionsOf(item, await vrFilesOf(host, [item], asked2));
+    const stored3 = (await vrStoredOf(host, [item], asked2)).get(item.id);
     const names4 = /* @__PURE__ */ new Map();
-    const versions = files2.map(({ id, facts }, i) => {
+    const versions = versionsOf(stored3).map(({ id, facts }, i) => {
       const said = versionName(facts) || "Play";
       const alike2 = (names4.get(said) ?? 0) + 1;
       names4.set(said, alike2);
@@ -35493,7 +35498,7 @@ ${phrase}`);
     });
     const trailer = (await trailersOf(host.kv, [item])).get(item.id) ?? null;
     const [first = { name: "Play", height: 0, link: links.play(item.id) }, ...others] = versions;
-    return { ...vrTile(item, files2, links), trailer, projection: projectionFor(item, files2), versions: [first, ...others] };
+    return { ...vrTile(item, stored3, links), trailer, projection: projectionFor(item, stored3), versions: [first, ...others] };
   }
   function pictureOf(item, links) {
     if (isLocalSceneId(item.id)) return links.picture(item.id);

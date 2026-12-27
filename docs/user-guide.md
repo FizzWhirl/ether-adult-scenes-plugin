@@ -295,7 +295,10 @@ Rules apply as they do in StashFlow.
 
 - **A Scene's files are in DeoVR's quality menu,** five at most, such as `MP4 HEVC 3840p 9.1 GB`. The first is one your PC most likely plays: MP4 comes before MKV,
   and AV1 last. If the picture is black or stutters, pick another.
-- **If a Scene does not start, press it again.** The next file is tried.
+- **(not Available yet)** after a title means that nothing is ready for it. Press it, and the plugin searches as it does for a Play in StashFlow.
+  If DeoVR shows an error, the search is still going on: press it again after half a minute or so.
+- **(nothing found)** means that a search in the last hour found nothing that plays. Pressing it does not search again until that hour is over.
+- **If any other Scene does not start, press it again.** The next file is tried.
 - **How the picture is wrapped round you (its Projection)** is told to DeoVR when the file's name or shape says it. Most are 180° side by side. Any other
   is in the title: `[360 TB]` is 360° with one eye's picture on top of the other's, `SBS` side by side, `mono` one picture for both eyes, and
   `[MKX200]` or `[FISHEYE190]` the lens it was filmed with.

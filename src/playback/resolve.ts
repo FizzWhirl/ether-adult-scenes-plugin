@@ -60,20 +60,19 @@ import { isVrSceneOrMarked } from "../vr/marked.ts";
 import { fileOfPlay, fileToStart, type VrFile, vrOrder, waitsForAService } from "./vr-files.ts";
 import { didNotOpen, fileOfRest, isVrSource, noteVrPlay, stillPlaying, vrPlayOf } from "./vr-play.ts";
 import { sha256Hex } from "./sha256.ts";
-import { notPutAside, ReleaseStore, type SceneReleases } from "./store.ts";
+import { nothingFoundFor, notPutAside, ReleaseStore, type SceneReleases } from "./store.ts";
 import { localFileSources } from "../local/sources.ts";
 import { isPictureSourceId, localPicture } from "../local/pictures.ts";
 import { span } from "../numbers.ts";
 
 export { prepare } from "./prepare.ts";
+export { NOTHING_FOUND_TTL_MS } from "./store.ts";
 
 export const PREPARE_JOB = "/ether/job/prepare";
 /** Ether's longest memory of a working source (`ResolutionCacheMaxTTL`). */
 export const RESOLUTION_MEMORY_MS = 15 * 60 * 1000;
 /** After this long without being asked about, a Scene's torrents are checked against the debrid cache again before a Play. */
 export const REVISIT_CHECK_MS = 24 * 60 * 60 * 1000;
-/** After a search finds nothing, answer "no source" without searching again for this long. */
-export const NOTHING_FOUND_TTL_MS = 60 * 60 * 1000;
 /** After a search fails (indexers down), wait this long before trying again. */
 export const SEARCH_FAILED_TTL_MS = 2 * 60 * 1000;
 /** After the Hint provider had nothing usable for a Scene, ask it again after this long. */
@@ -415,8 +414,7 @@ async function lookFor(host: Host, item: KindItemInput, record: SceneReleases | 
   // Only a search says nothing was found (`searchedAt`): not the feed's Release or a saved result
   // (`SearchState.savedOnly`) that a check has since put aside.
   if (record && record.checkedAt > 0 && record.searchedAt !== undefined) {
-    const ttl = record.failed ? SEARCH_FAILED_TTL_MS : NOTHING_FOUND_TTL_MS;
-    const left = record.searchedAt + ttl - now;
+    const left = record.failed ? record.searchedAt + SEARCH_FAILED_TTL_MS - now : nothingFoundFor(record, now);
     if (left > 0) {
       // Rounded up: a Play at the time it names is searched for.
       const again = `Try again in ${span(Math.ceil(left / 60_000) * 60_000)}.`;

@@ -2129,7 +2129,7 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **Seams:** `pc-order.ts` says what is known of a file (`FileFacts`, from its name and probe) and puts what a PC decodes first; `vr-play.ts` has the source names and the note (`vr/plays`, one key);
   `vrFiles` and `forVrPlayer` in `resolve.ts` choose. `revisited`, `searchAfresh` and `lookFor` were parts of `answer` and are shared now.
 - **Decided:** a VR Scene whose width is not known is taken to be twice as wide as high, for "H.264 wider than 4,096"; a type nobody states is no MP4; a torrent nobody holds is not held on to for the next press.
-- **Left:** the fall-back comes with the next request, not within the first.
+- **Left:** the fall-back comes with the next request, not within the first. A Play begun again within 15 minutes of its first press, with Ether restarted in between, gets the next file though the first was good (seen on a test Ether).
 - No kind item field or manifest permission added.
 ## #258 VR Scenes open with the right Projection (2026-12-27)
 
@@ -2139,4 +2139,12 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **Decided:** a version that says nothing counts as the usual one, since DeoVR hides its Projection button once it is told one.
 - **Seen on a test Ether:** `Boat_360_TB.mp4` without a Tag, listed and opened as `[360 TB]`, `sphere`, `tb`. Not seen in the player itself.
 - **Left:** a marked Local Scene is in no other list than Ready to play.
+- No kind item field or manifest permission added.
+## #260 What DeoVR's titles say of a Scene with nothing to play yet (2026-12-27)
+
+- **Seams:** `markFor` (`vr/scene.ts`) writes all that stands after a title; `vrStoredOf` (`playback/vr-files.ts`) says with a Scene's files whether nothing was found lately, by `nothingFoundFor` (`playback/store.ts`), which `resolve` goes by too.
+- **Nothing new for the press itself:** a `media` reply waits, goes on and is asked again as Ether has it (`upstream/contract.md`).
+- **Seen on a test Ether** (SQLite, port 32756, `~/.ether-test/scene-vr-257`; a stand-in with slow searches and files of this Mac in place of a debrid service's): the 18 s, the 503, the second press without a second search, a press given up. For #257: a VR player's
+  MP4 beside another app's MKV of one Scene, one `ETag` for both names of a file, and the next file at the second press when the first would not open.
+- **A test Ether answers 404 for every file until the set-up step StashDB is done or skipped** (`vr.py skip stashdb`).
 - No kind item field or manifest permission added.
