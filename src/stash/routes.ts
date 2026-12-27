@@ -9,7 +9,6 @@ import { notFound, type Response } from "../http.ts";
 import { answer, type GraphQLOptions, type GraphQLRequest } from "./graphql.ts";
 import { viewerAnswerBy } from "../lookups/answer-time.ts";
 import { findScene } from "./scene-browse.ts";
-import { PLUGIN_ID } from "../plugin-id.ts";
 import { viewerOf } from "./viewer-state.ts";
 import { headerOf } from "../request-headers.ts";
 import { sweepEtherState } from "../rolling-window/ether-touches.ts";
@@ -19,8 +18,9 @@ import { chosenVersion, rememberVersion, sourceOfLink } from "./versions.ts";
 import { BROWSE_PROBE_PATH, browseProbe } from "../status/browse-probe.ts";
 import { APP_SERVED, noteSetup } from "../status/setup.ts";
 import { blobRef, blobReply, cachedImage, IMAGE_TIMEOUT_MS, LIBRARY_KEY, rememberImage, svgLogo } from "./images.ts";
-import { isLocalSceneId, isSceneId, isStashDbId, sourceOfId } from "../catalogue/scene-id.ts";
+import { isLocalSceneId, isSceneId, isStashDbId } from "../catalogue/scene-id.ts";
 import { localPictureReply } from "../local/picture-reply.ts";
+import { artReply } from "./stash-scene.ts";
 
 export { IMAGE_TIMEOUT_MS, LIBRARY_KEY } from "./images.ts";
 
@@ -137,14 +137,11 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
   if (scene && (method === "GET" || method === "HEAD")) {
     // A Merged ThePornDB Scene's id plays and pictures its StashDB twin (`theporndb/merge.ts`).
     const id = await redirected(host.kv, decodeURIComponent(scene[1]!));
-    // A StashDB Scene or a Local Scene (`scene-id.ts`).
     if (!isSceneId(id)) return notFound("scene");
     if (scene[2] === "screenshot") {
       // Not an opening: every card of a list asks for its picture (`rolling-window/seen.ts`).
       if (isLocalSceneId(id)) return localPictureReply(host, id);
-      // A ThePornDB Scene's poster, which Ether fetches from the kept item's art (`artLink`).
-      if (sourceOfId(id) === "theporndb") return { status: 200, body: "", art: { itemRef: `pk:${PLUGIN_ID}:scene:${id}`, role: "poster" } };
-      return image(host, queryValue(request.query, "i"));
+      return artReply(id) ?? image(host, queryValue(request.query, "i"));
     }
     // `stream.m3u8?resolution=<token>` is one Release chosen in StashFlow's menu (plan §5.5): its
     // ticket names that Release's source (`r-<token>`, ether#661), which Ether passes to the

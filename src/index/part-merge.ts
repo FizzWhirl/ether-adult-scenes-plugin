@@ -2,7 +2,7 @@
 // out, and marks changed since are put in. Lists of rows are copied through, a window at a time, so
 // memory holds the columns and titles of one part's rows and no more.
 
-import { ODD, SPAN } from "./ids.ts";
+import { ODD, SPAN, ZONES } from "./ids.ts";
 import { dateOrder, MarkSets, renumbered, twinRows } from "./part-build.ts";
 import { lowerBound, sortedById } from "./in-order.ts";
 import { BITMAP, COUNT_BITS, EVERY, LONG, TERM_WORDS, type RowChanges, type MarkedRow, type PartContent, type TermRows, type TwinRows, type TwinSide, type WordRows } from "./part-format.ts";
@@ -142,7 +142,7 @@ export function mergedContent(source: IndexSource, inputs: MergeInput[], named: 
   }
   const odd = new Map([...oldOdd].map(([old, id]) => [place[old]!, id] as const));
   const shapes = new Uint8Array(n);
-  for (let r = 0; r < n; r++) shapes[r] = Math.floor(keys[r]! / SPAN);
+  for (let r = 0; r < n; r++) shapes[r] = ZONES[Math.floor(keys[r]! / SPAN)]!;
   for (const r of odd.keys()) shapes[r] = ODD;
 
   const low = new Uint32Array(n * 3);

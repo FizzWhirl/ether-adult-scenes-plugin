@@ -65,7 +65,7 @@ export interface WorkRow extends Row {
  * install lists no ThePornDB task, and a task that ran keeps its last run on the page. So is one a
  * saved source's own sync does the work of (`Task.unlessSaved`).
  */
-export function workRows(s: WorkState, now: number, saved: Record<CatalogueSourceName, boolean>, tasks: readonly Task[] = TASKS): WorkRow[] {
+export function workRows(s: WorkState, now: number, saved: Partial<Record<CatalogueSourceName, boolean>>, tasks: readonly Task[] = TASKS): WorkRow[] {
   const late = new Set(overdueTasks(s, now, tasks).map((o) => o.id));
   const listed = tasks.filter((t) => s.tasks[t.id]?.lastRanAt !== undefined || ((t.sources ?? []).every((source) => saved[source]) && !(t.unlessSaved && saved[t.unlessSaved])));
   return listed.map((t) => {

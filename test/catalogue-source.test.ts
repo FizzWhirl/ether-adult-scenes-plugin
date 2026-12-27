@@ -1,13 +1,16 @@
 // The Catalogue source interface's cases (`src/testing/catalogue-source-cases.ts`), run against
-// each adapter: StashDB's over the StashDB fake, ThePornDB's over the ThePornDB fake.
+// each adapter: StashDB's over the StashDB fake, ThePornDB's over the ThePornDB fake, JAVStash's over its own.
 
 import assert from "node:assert/strict";
 import { it } from "node:test";
 
-import { THEPORNDB_PREFIX, thePornDbId } from "../src/catalogue/scene-id.ts";
+import { javStashId, THEPORNDB_PREFIX, thePornDbId } from "../src/catalogue/scene-id.ts";
+import { createJavStash, JAVSTASH_GAP_MS } from "../src/javstash/client.ts";
+import { javStashSource, withJavStashIds } from "../src/javstash/source.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { stashdbSource } from "../src/stashdb/source.ts";
 import { catalogueSourceCases, WORLD_T0, type WorldScene } from "../src/testing/catalogue-source-cases.ts";
+import { FakeJavStash } from "../src/testing/fake-javstash.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { FakeThePornDB, tpdbScene } from "../src/testing/fake-theporndb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
@@ -75,6 +78,29 @@ catalogueSourceCases("ThePornDB", (world) => {
   const tpdb = createThePornDB({ fetch: (r) => fake.fetch(r), kv: host.kv, apiKey: FakeThePornDB.TOKEN, now: () => (clock.t += REQUEST_GAP_MS) });
   const askedById = () => fake.received.flatMap((r) => /\/scenes\/([^/?]+)$/.exec(new URL(r.url).pathname)?.[1] ?? []).map((id) => thePornDbId(id));
   return { source: thePornDBSource(tpdb, memoryIds()), id: (w) => thePornDbId(w), foreignId: world[0]!.id, askedById };
+});
+
+// JAVStash's adapter over its client, as an install has it: ids bare on the wire, `javs-` in the plugin.
+catalogueSourceCases("JAVStash", (world) => {
+  const fake = new FakeJavStash(world.map(stashdbScene));
+  const clock = { t: WORLD_T0 };
+  const db = withJavStashIds(createJavStash({ fetch: fake.fetch, kv: new MemoryHost().kv, apiKey: FakeJavStash.KEY, now: () => (clock.t += JAVSTASH_GAP_MS) }));
+  const askedById = () => fake.asked.flatMap(({ query, variables }) => (/findScene\(/.test(query) ? [javStashId(String(variables.id))] : []));
+  return { source: javStashSource(db), id: (w) => javStashId(w), foreignId: world[0]!.id, askedById, noSearch: true };
+});
+
+it("gives every id of a JAVStash record its prefix, and asks for none of its searches", async () => {
+  const [studio, parent, performer, merged, tag] = [1, 2, 3, 4, 5].map((n) => `7a000000-0000-4000-8000-00000000000${n}`) as [string, string, string, string, string];
+  const own = "7a000000-0000-4000-8000-0000000000ff";
+  const fake = new FakeJavStash([{
+    ...FakeStashDB.scene(1, WORLD_T0), id: own, studio: { id: studio, name: "A Label", parent: { id: parent, name: "A Maker" } },
+    performers: [{ as: null, performer: { id: performer, merged_into_id: merged, name: "A Name", disambiguation: null, gender: "FEMALE" } }], tags: [{ id: tag, name: "A Tag" }],
+  } as unknown as StashScene]);
+  const clock = { t: WORLD_T0 };
+  const source = javStashSource(withJavStashIds(createJavStash({ fetch: fake.fetch, kv: new MemoryHost().kv, apiKey: FakeJavStash.KEY, now: () => (clock.t += JAVSTASH_GAP_MS) })));
+  const scene = (await source.scene(javStashId(own)))!;
+  assert.deepEqual([scene.id, scene.studio!.id, scene.studio!.parent!.id, scene.performers[0]!.performer.id, scene.performers[0]!.performer.merged_into_id, scene.tags[0]!.id], [own, studio, parent, performer, merged, tag].map((id) => `javs-${id}`));
+  assert.equal(source.performersByName, undefined, "StashDB's is a search");
 });
 
 it("asks ThePornDB for a gender only by a word it is known to take, and for none when one of those wanted has none", () => {

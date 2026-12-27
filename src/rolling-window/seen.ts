@@ -50,7 +50,7 @@ const newestOf = (seen: Seen): Seen => Object.fromEntries(Object.entries(seen).s
 export async function noteLookedUp(host: Pick<Host, "kv" | "settings">, ids: string[], now = Date.now()): Promise<void> {
   const day = dayOf(now);
   const byKey = new Map<string, string[]>();
-  const noted = [...new Set(ids)].filter((id) => sourceOfId(id) === "theporndb" || sourceOfId(id) === "stashdb");
+  const noted = [...new Set(ids)].filter((id) => ["stashdb", "theporndb", "javstash"].includes(sourceOfId(id)));
   const into = (key: string, some: string[]) => byKey.set(key, [...(byKey.get(key) ?? []), ...some]);
   if (noted.length <= FEW) for (const id of noted) into(seenKey(id), [id]);
   else for (let i = 0; i < noted.length; i += A_PAGE) into(PAGES + fnvBucket(noted[i]!.toLowerCase()), noted.slice(i, i + A_PAGE));

@@ -2,6 +2,7 @@
 // deleted once no page can ask for it, and a Scene both sources have is settled whatever the order.
 
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 
 import { base64Of } from "../src/index/bytes.ts";
@@ -226,5 +227,39 @@ describe("the Scene index's parts", () => {
     for (const { key, type } of fields) assert.equal(typeOf(key), ["int", "date", "people"].includes(type) ? type : "text", key);
     const known = new Set(fields.map((f) => f.key));
     for (const key of [...NUMBERS, ...TEXTS, ...PEOPLE]) assert.ok(known.has(key) || own.has(key), key);
+  });
+
+  it("reads one the release before JAVStash wrote, and takes JAVStash's Scenes among its own", async () => {
+    const old = JSON.parse(await readFile(new URL("./fixtures/scene-index-2026-12-28.json", import.meta.url), "utf8")) as { kv: Record<string, string>; blobs: string[]; newestFirst: string[] };
+    const host = new MemoryHost();
+    for (const [key, value] of Object.entries(old.kv)) await host.kv.put(key, value);
+    for (const bodyBase64 of old.blobs) await host.cache.put("", "part", { bodyBase64 }, { durable: true });
+    const index = sceneIndex(host);
+    const had = old.newestFirst;
+    assert.deepEqual(await listed(index), had);
+    const named = async (ids: string[]) => (await (await index.at()).page({ ...EVERY, query: { ...EVERY.query, facets: { stashId: ids } } })).ids;
+    for (const id of had) assert.deepEqual(await named([id]), [id]);
+
+    // Two of its Scenes are of the newest day: more on that day, of each source.
+    const make = sceneMaker(3);
+    const made = ["javs-ffffffff-1111-4000-8000-000000000001", "tpdb-ffffffff-1111-4000-8000-000000000001", "00000000-1111-4000-8000-000000000001", "javs-00000000-1111-4000-8000-000000000001", `local-${"f".repeat(32)}`];
+    for (const id of made) await index.put("held", [{ ...make(id), release_date: "2020-01-05" }]);
+    for (const tidy of [false, true]) {
+      if (tidy) await tidied(index);
+      assert.deepEqual(await listed(index), [...[...had.slice(0, 2), ...made].sort(), ...had.slice(2)]);
+      for (const id of [...had, ...made]) assert.deepEqual(await named([id]), [id]);
+    }
+  });
+
+  it("keeps a JAVStash Scene's id in as little room as a ThePornDB one's", async () => {
+    const bytes = async (prefix: string) => {
+      const [index, c] = [sceneIndex(new MemoryHost()), chance(12)];
+      const hex = (n: number) => Array.from({ length: n }, () => c.under(16).toString(16)).join("");
+      const make = sceneMaker(13);
+      await index.put("held", Array.from({ length: 2_000 }, () => make(`${prefix}${hex(8)}-${hex(4)}-4${hex(3)}-8${hex(3)}-${hex(12)}`)));
+      return (await index.status()).bytes;
+    };
+    const [javstash, theporndb] = [await bytes("javs-"), await bytes("tpdb-")];
+    assert.ok(javstash <= theporndb, `${javstash} beside ${theporndb}`);
   });
 });

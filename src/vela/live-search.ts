@@ -29,7 +29,7 @@ const READ_MS = 1_500;
 const ANSWER_MS = 4_500;
 
 /** Whether any source is asked: with none, only what Ether holds can be shown, which it finds itself. */
-export const anySourceAsked = async (host: Host): Promise<boolean> => (await sourceAsked(host, "stashdb")) || sourceAsked(host, "theporndb");
+export const anySourceAsked = async (host: Host): Promise<boolean> => (await sourceAsked(host, "stashdb")) || (await sourceAsked(host, "theporndb")) || sourceAsked(host, "javstash");
 
 export async function liveSearch(host: Host, asked: Record<string, unknown>, now = Date.now()): Promise<Response> {
   const q = typeof asked.query === "string" ? asked.query.trim() : "";

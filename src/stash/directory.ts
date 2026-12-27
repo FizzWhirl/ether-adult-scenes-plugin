@@ -85,8 +85,8 @@ function numbersToPick(host: Host, kind: NameKind, indexed: IndexCounts, many = 
   return async (list: Counted[]): Promise<{ n: number[]; exact: boolean }> => {
     const numbers = many || list.length > MOST_COUNTED ? await (kept ??= sceneOrder(host, kind, false, false).then((order) => order?.numbers() ?? null)) : null;
     if (!numbers) return { n: await indexed.of(kind, list), exact: true };
-    // An order of StashDB's rows has none of ThePornDB's, which a Viewer's own may be.
-    const theirs = list.filter((x) => sourceOfId(x.id) === "theporndb").slice(0, MOST_COUNTED);
+    // An order of StashDB's rows has none of another source's, which a Viewer's own may be.
+    const theirs = list.filter((x) => sourceOfId(x.id) !== "stashdb").slice(0, MOST_COUNTED);
     const asked = new Map((theirs.length > 0 ? await indexed.of(kind, theirs) : []).map((n, i) => [theirs[i]!.id, n]));
     return { n: list.map((x) => asked.get(x.id) ?? numbers.get(kind === "performer" ? x.id : x.name) ?? 0), exact: false };
   };
@@ -678,12 +678,16 @@ export async function findTags(host: Host, db: StashDB, filter: FindFilter, crit
   return { __typename: "FindTagsResultType", count, tags: page.map(([t, n]) => toStashTag(t, n, mine.starred.includes(t.id))) };
 }
 
-/** One of the Viewer's own rows: read from StashDB, or ThePornDB's by the name kept for it (`make`). */
+/** One of the Viewer's own rows: read from StashDB, or another source's by the name kept for it (`make`). */
 async function ownRow<T>(host: Host, kind: NameKind, id: string, read: (id: string) => Promise<T | null>, make: (id: string, name: string) => T): Promise<T | null> {
-  if (sourceOfId(id) !== "theporndb") return read(id);
-  const name = (await thePornDBNames(host, kind, [id])).get(id);
+  const source = sourceOfId(id);
+  if (source !== "theporndb" && source !== "javstash") return read(id);
+  const name = (await (source === "theporndb" ? thePornDBNames : keptNames)(host, kind, [id])).get(id);
   return name ? make(id, name) : null;
 }
+
+/** Whether a stash-box's page of the id can be read: StashDB's or JAVStash's, each from its own `db`. */
+const ofStashBox = (id: string) => sourceOfId(id) === "stashdb" || sourceOfId(id) === "javstash";
 
 /** A Performer, Studio or Tag of which only the id and name are known. */
 const performerOf = (id: string, name: string): StashPerformer => ({
@@ -695,29 +699,29 @@ const studioOf = (id: string, name: string): StashStudio => ({ id, name, created
 const tagOf = (id: string, name: string, description: string | null = null): StashTag => ({ id, name, description, created: KEPT_AT, updated: KEPT_AT, aliases: [] });
 
 export async function findPerformer(host: Host, db: StashDB, id: string, mine: Mine) {
-  if (sourceOfId(id) !== "stashdb") return null;
+  if (!ofStashBox(id)) return null;
   const p = await db.performer(id);
   if (!p) return null;
-  await askStashDb(host, { kind: "performer", id });
+  if (sourceOfId(id) === "stashdb") await askStashDb(host, { kind: "performer", id });
   remember(host, "performer", p.id, p.name);
   return toStashPerformer(p, await sceneCount(mine.indexed, "performer", p), mine.starred.includes(p.id), mine.ratings?.[p.id] ?? null);
 }
 
 export async function findStudio(host: Host, db: StashDB, id: string, mine: Mine) {
-  if (sourceOfId(id) !== "stashdb") return null;
+  if (!ofStashBox(id)) return null;
   const s = await db.studio(id);
   if (!s) return null;
-  await askStashDb(host, { kind: "studio", id });
+  if (sourceOfId(id) === "stashdb") await askStashDb(host, { kind: "studio", id });
   await noteStudioNames(host, [s]);
   const logos = await chooseLogos(host, withRelatives([s]));
   return toStashStudio(s, await sceneCount(mine.indexed, "studio", s), mine.starred.includes(s.id), mine.ratings?.[s.id] ?? null, logos);
 }
 
 export async function findTag(host: Host, db: StashDB, id: string, mine: Mine) {
-  if (sourceOfId(id) !== "stashdb") return null;
+  if (!ofStashBox(id)) return null;
   const t = await db.tag(id);
   if (!t) return null;
-  await letGoOfOldNames(host, t.id, t.name);
+  if (sourceOfId(id) === "stashdb") await letGoOfOldNames(host, t.id, t.name);
   remember(host, "tag", t.id, t.name);
   return toStashTag(t, await sceneCount(mine.indexed, "tag", t), mine.starred.includes(t.id));
 }
@@ -728,7 +732,7 @@ const ROW_OF_NAME = {
   tag: async (id: string, name: string, mine: Mine) => toStashTag(tagOf(id, name), await sceneCount(mine.indexed, "tag", { id, name }), mine.starred.includes(id)),
 };
 
-/** One of StashDB's while StashDB cannot be asked: by its kept name, over the Scenes there are; null when none is kept. */
+/** One of StashDB's or JAVStash's while its source cannot be asked: by its kept name, over the Scenes there are; null when none is kept. */
 export async function keptRow<K extends NameKind>(host: Host, kind: K, id: string, mine: Mine): Promise<Awaited<ReturnType<(typeof ROW_OF_NAME)[K]>> | null> {
   const name = (await keptNames(host, kind, [id])).get(id);
   return name ? ((await ROW_OF_NAME[kind](id, name, mine)) as Awaited<ReturnType<(typeof ROW_OF_NAME)[K]>>) : null;

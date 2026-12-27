@@ -1,12 +1,13 @@
 // An Ether item in Stash v0.32.1's Scene shape (#167): the Scene StashFlow shows, its pictures,
 // files, streams and Direct tickets. The filter that finds Scenes is `scenes.ts`.
 //
-// **Ids are StashDB's UUIDs** for Scenes, Studios, Performers and Tags, except a Local Scene's
-// (`local-<md5>`, `catalogue/scene-id.ts`), which has no `stash_ids`. Stash's GraphQL `ID` is a
+// **Ids are StashDB's UUIDs** for Scenes, Studios, Performers and Tags, or another source's with its prefix
+// (`catalogue/scene-id.ts`), except a Local Scene's (`local-<md5>`), which has no `stash_ids`. Stash's GraphQL `ID` is a
 // string; whether StashFlow ever needs it to be numeric is checked against the app itself.
 
 import type { StashHints } from "../catalogue/item.ts";
 import type { Host, KindItemInput } from "../host.ts";
+import type { Response } from "../http.ts";
 import { releaseLabel, releaseToken, resolutionOf } from "../playback/choice.ts";
 import { containerOf, localMenuLabel, type LocalSource } from "../local/sources.ts";
 import { readJSON } from "../storage.ts";
@@ -74,16 +75,25 @@ export function localPictureOf(link: string): string | undefined {
   return id && isLocalSceneId(decodeURIComponent(id)) ? decodeURIComponent(id) : undefined;
 }
 
+/** Sources whose pictures an app has from Ether: StashDB's it loads itself (`imageLink`). */
+const PICTURED_BY_ETHER: ReadonlySet<ReturnType<typeof sourceOfId>> = new Set(["theporndb", "javstash"]);
+
+/** The answer to an app that asks for such a Scene's picture: Ether serves the kept item's poster. Null for another Scene. */
+export const artReply = (id: string): Response | null => (PICTURED_BY_ETHER.has(sourceOfId(id)) ? { status: 200, body: "", art: { itemRef: `pk:${PLUGIN_ID}:scene:${id}`, role: "poster" } } : null);
+
 /**
- * A ThePornDB Scene's picture: the adapter's screenshot route, which Ether answers with the kept
- * item's poster art through its image proxy (`routes.ts`), so the app never reaches ThePornDB's
+ * A ThePornDB or JAVStash Scene's picture: the adapter's screenshot route, which Ether answers with the kept
+ * item's poster art through its image proxy (`routes.ts`), so the app never reaches its source's
  * or a site's image host itself. The stamp follows the picture's address, so a changed picture
- * loads afresh. Null when ThePornDB has no picture of it.
+ * loads afresh. Null when its source has no picture of it.
+ *
+ * Kodi sends no token, so it is given ThePornDB's own address, and no picture of a JAVStash Scene: JAVStash
+ * is asked by nobody but the plugin and Ether.
  */
 export function artLink(item: Pick<Item, "id" | "art">, kodi = false): string | null {
   const poster = item.art?.find((a) => a.role === "poster")?.url;
   if (!poster) return null;
-  if (kodi) return /^https:\/\//i.test(poster) ? poster : null;
+  if (kodi) return sourceOfId(item.id) !== "javstash" && /^https:\/\//i.test(poster) ? poster : null;
   return `${MOUNT}/scene/${encodeURIComponent(item.id)}/screenshot?v=${cardStamp(poster)}`;
 }
 
@@ -196,8 +206,8 @@ export function toStashScene(item: Item, state: SceneState = NO_STATE, stream?: 
       {
         __typename: "VideoFile",
         id,
-        // The source the Scene is from, never StashDB for a ThePornDB Scene (`scene-id.ts`).
-        path: `${sourceOfId(id) === "theporndb" ? "theporndb" : "stashdb"}:${id}`,
+        // The source the Scene is from, never StashDB for another's (`scene-id.ts`).
+        path: `${isLocalSceneId(id) ? "stashdb" : sourceOfId(id)}:${id}`,
         basename: item.title,
         size: 0,
         duration,
@@ -212,7 +222,7 @@ export function toStashScene(item: Item, state: SceneState = NO_STATE, stream?: 
     ],
     paths: {
       __typename: "ScenePathsType",
-      screenshot: isLocalSceneId(id) ? localPictureLink(id, item.title, (item.hints as { picture?: string } | undefined)?.picture) : sourceOfId(id) === "theporndb" ? artLink(item, kodi) : imageLink("scene", id, h.image),
+      screenshot: isLocalSceneId(id) ? localPictureLink(id, item.title, (item.hints as { picture?: string } | undefined)?.picture) : PICTURED_BY_ETHER.has(sourceOfId(id)) ? artLink(item, kodi) : imageLink("scene", id, h.image),
       // Not the trailer, though one may be known (`theporndb/trailers.ts`): StashFlow 1.48.0's Scene info page opens this address
       // with the Viewer's Ether token among its headers, whatever server it names (`preparePlaybackRequestProvider`,
       // `media_headers_provider.dart`; only a sign-in by password goes by the server). An address here that led to the Studio's

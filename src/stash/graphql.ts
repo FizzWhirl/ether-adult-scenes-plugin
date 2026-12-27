@@ -29,7 +29,7 @@ import { findPerformer, findPerformers, findStudio, findStudios, findTag, findTa
 import { keptSizes, stashDbSizes, stats } from "./stats.ts";
 import { studioLogos } from "./directory-rows.ts";
 import { searchReader } from "./name-reader.ts";
-import { NoCatalogueSource, nameLookup, stashdbOf } from "./known-names.ts";
+import { javStashOf, NoCatalogueSource, nameLookup, stashdbOf } from "./known-names.ts";
 import { isTagName, readTagIds, tagNamed, withTagIds } from "./tag-ids.ts";
 import { stashIdOf } from "./stash-ids.ts";
 import { etherStateOf, PresetRefused, ViewerState, type Favourites, type Preset } from "./viewer-state.ts";
@@ -333,7 +333,7 @@ const FROM_SOURCE = new Set(["Scene", "Performer", "Studio", "Tag"]);
 
 /**
  * Real values for fields a reply lacks, where the adapter knows them without asking anything:
- * a Scene's, Performer's, Studio's or Tag's id at its source (StashDB's or ThePornDB's), and an O-count of
+ * a Scene's, Performer's, Studio's or Tag's id at its source, and an O-count of
  * 0 where none is kept. Everything else missing gets its type's empty value (`selection.ts`).
  */
 const derived: Derive = (type, field, object) => {
@@ -438,7 +438,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         if (tag.id === null) return error(tag.why ?? "This Tag was not starred: its Catalogue source did not answer. Try again shortly.", "NOT_FOUND");
         id = tag.id;
       }
-      // A Scene's id may be a Local or ThePornDB Scene's; a Performer's, Studio's or Tag's StashDB's or ThePornDB's.
+      // A Scene's id may be a Local or ThePornDB Scene's; a Performer's, Studio's or Tag's is a Catalogue source's.
       if (!(SCENE_PERSONAL.has(op) ? isSceneId(id) : isSourceId(id))) return error(`No such item: ${id}`, "NOT_FOUND");
       const now = options.now?.() ?? Date.now();
       const run = personal(vars, now);
@@ -466,11 +466,13 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
     let counts: Promise<IndexCounts> | undefined;
     const counted = () => (counts ??= indexCounts(host, names, async () => Object.keys((await state?.history()) ?? {})));
     const mine = async <K extends NameKind>(kind: K) => ({ starred: favourites[kind], ...(kind === "tag" ? {} : { ratings: ratings[kind as "performer" | "studio"] }), indexed: await counted() });
-    /** One of StashDB's by its id: as StashDB has it, or by its kept name while StashDB is down or has no key. */
+    /** One of StashDB's or JAVStash's by its id: as its source has it, or by its kept name while the source is down or has no key. */
     const orKept = async <K extends NameKind, T>(kind: K, id: string, find: (host: Host, db: StashDB, id: string, own: Awaited<ReturnType<typeof mine<K>>>) => Promise<T>) => {
       const own = await mine(kind);
       try {
-        return await find(host, await stashdbOf(boundedBy(host, (options.answerBy ?? viewerAnswerBy(undefined, Date.now())) - KEPT_ROW_MS), options.stashdb), id, own);
+        const until = (options.answerBy ?? viewerAnswerBy(undefined, Date.now())) - KEPT_ROW_MS;
+        const db = sourceOfId(id) === "javstash" ? await javStashOf(host, until) : await stashdbOf(boundedBy(host, until), options.stashdb);
+        return db ? await find(host, db, id, own) : await keptRow(host, kind, id, own);
       } catch (caught) {
         const kept = await keptRow(host, kind, id, own);
         if (kept) return kept;

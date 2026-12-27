@@ -1,5 +1,6 @@
 // StashDB as a Catalogue source (`catalogue/source.ts`): the client's Scene queries under the
-// interface's names. A ThePornDB or Local Scene id is never sent to StashDB.
+// interface's names. Another source's id or a Local Scene's is never sent to StashDB. JAVStash is a
+// stash-box too, and its adapter this one but for JAVStash's own search (`javstash/source.ts`).
 //
 // Each call reads the client's method when made, not when the adapter is built, so a test that
 // swaps a method on its fake after handing it over is still heard.
@@ -11,15 +12,16 @@ import type { StashDB } from "./client.ts";
 /** Performers asked of StashDB for one name: the exact one is near the top of a name search. */
 const NAMED_PERFORMERS = 10;
 
-const owns = (id: string) => sourceOfId(id) === "stashdb";
+export const stashdbSource = (db: StashDB): CatalogueSource => stashBoxSource("stashdb", db);
 
-export function stashdbSource(db: StashDB): CatalogueSource {
+export function stashBoxSource(name: "stashdb" | "javstash", db: StashDB): CatalogueSource {
+  const owns = (id: string) => sourceOfId(id) === name;
   const source: CatalogueSource = {
-    name: "stashdb",
+    name,
     owns,
-    async performersNamed(name) {
-      const key = name.toLowerCase();
-      const { performers } = await db.performers({ name, page: 1, per_page: NAMED_PERFORMERS, sort: "NAME", direction: "ASC" });
+    async performersNamed(who) {
+      const key = who.toLowerCase();
+      const { performers } = await db.performers({ name: who, page: 1, per_page: NAMED_PERFORMERS, sort: "NAME", direction: "ASC" });
       return performers.filter((p) => [p.name, ...(p.aliases ?? [])].some((n) => n.toLowerCase() === key)).map((p) => p.id);
     },
     studioScenes: (id, page, perPage) => (owns(id) ? db.scenesByCreated(page, perPage, { by: "parentStudio", id }) : Promise.resolve({ count: 0, scenes: [] })),
@@ -27,7 +29,7 @@ export function stashdbSource(db: StashDB): CatalogueSource {
     scene: (id) => (owns(id) ? db.scene(id) : Promise.resolve(null)),
     search: (term, perPage) => db.searchScenes(term, perPage),
     scenesByHashes: (files) => db.scenesByFingerprints(files),
-    // StashDB cannot ask by time: newest updated first, and the caller stops at `since`.
+    // A stash-box cannot ask by time: newest updated first, and the caller stops at `since`.
     changesSince: (_since, page, perPage) => db.scenesByUpdated(page, perPage),
   };
   // The client's optional queries stay optional: a caller that finds one missing skips its step.

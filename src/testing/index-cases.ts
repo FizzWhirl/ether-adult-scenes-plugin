@@ -58,6 +58,7 @@ const people = (c: Chance): Person[] =>
 /** An id as a source, a file or a test spells it. */
 function sceneIdFrom(c: Chance): string {
   if (c.odds(0.3)) return `tpdb-${uuid(c)}`;
+  if (c.odds(0.1)) return `javs-${uuid(c)}`;
   if (c.odds(0.08)) return `local-${hex(c, 32)}`;
   // Time-ordered ids share their beginning; a test's own are not UUIDs.
   if (c.odds(0.3)) return `0193${hex(c, 4)}-${hex(c, 4)}-7${hex(c, 3)}-8${hex(c, 3)}-${hex(c, 12)}`;

@@ -5,7 +5,7 @@
 import { PartTerms } from "./part-terms.ts";
 import type { Host } from "../host.ts";
 import { FileReader, readColumn, textOf, type Column, type ColumnAt, NEAR } from "./bytes.ts";
-import { idKey, idOfBytes, ODD, SPAN, type Shape } from "./ids.ts";
+import { idKey, idOfBytes, ODD, SPAN, ZONES, type Shape } from "./ids.ts";
 import { keptColumns, type Kept } from "./kept.ts";
 import { textsOf } from "./letters.ts";
 import { dayBits } from "./part-build.ts";
@@ -24,6 +24,8 @@ const yearStart = (y: number): number => Date.UTC(y, 0, 1) / 1000;
 export class Part {
   readonly head: PartHead;
   readonly n: number;
+  /** Where each zone of ids starts, all of them (`PartHead.zones`). */
+  private readonly zones: number[];
   private readonly file: FileReader;
   /** The head's blob, up to the head. */
   private readonly beside: FileReader;
@@ -39,6 +41,8 @@ export class Part {
     this.beside = new FileReader(host, { blobs: [blob], size: offset + length });
     this.head = JSON.parse(textOf(this.beside.read(offset, length))) as PartHead;
     this.n = this.head.n;
+    const { zones } = this.head;
+    this.zones = zones.length > ZONES.length ? zones : [zones[0]!, zones[1]!, ...zones.slice(1)];
     const blobs = this.head.blobs.length > 0 ? this.head.blobs : [blob];
     this.file = new FileReader(host, { blobs, size: this.head.size });
     this.markTerms = new Set(this.head.markSets.flat());
@@ -245,15 +249,17 @@ export class Part {
   private high(): Uint32Array {
     return this.whole("high", () => this.ints(this.head.high, this.n));
   }
-  /** The first eight digits and the start of each row's id, as `idKey` has them. */
+  /** The first eight digits and the zone of each row's id, as `idKey` has them. */
   idKeys(): NumberOf {
     const high = this.high();
-    const [, uuids, locals] = this.head.zones;
-    if (uuids === this.n) return (r) => high[r]!;
-    if (uuids === 0 && locals === 0) return (r) => high[r]! + 2 * SPAN;
+    const { zones } = this;
+    // Most parts are of one source.
+    const only = zones.findIndex((from, z) => from === 0 && zones[z + 1] === this.n);
+    if (only === 0) return (r) => high[r]!;
+    if (only > 0) return (r) => high[r]! + only * SPAN;
     const start = new Uint8Array(this.n);
     const byId = this.rowsById();
-    for (let i = uuids!; i < this.n; i++) start[byId[i]!] = i < locals! ? 1 : 2;
+    for (let z = 1; z < ZONES.length; z++) for (let i = zones[z]!; i < zones[z + 1]!; i++) start[byId[i]!] = z;
     return (r) => high[r]! + start[r]! * SPAN;
   }
   private readonly texts = new Map<number, string>();
@@ -278,7 +284,7 @@ export class Part {
       const start = Math.floor(keys[i]! / SPAN);
       if (start !== zone) {
         zone = start;
-        [lo, hi, last] = [this.head.zones[start]!, this.head.zones[start + 1]!, 0];
+        [lo, hi, last] = [this.zones[start]!, this.zones[start + 1]!, 0];
         reached = lo;
         dense = (hi - lo) / SPAN;
         wide = 2 + Math.floor(Math.sqrt((hi - lo) / ids.length));

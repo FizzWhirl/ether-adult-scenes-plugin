@@ -2,7 +2,7 @@
 
 import type { Host } from "../host.ts";
 import { FileWriter, jsonBytes, writeColumn, type BlobRef, type ColumnAt } from "./bytes.ts";
-import { digitsOf, ODD, shapeOf, SPAN } from "./ids.ts";
+import { digitsOf, ODD, shapeOf, SPAN, ZONES } from "./ids.ts";
 import { Bytes } from "./letters.ts";
 import { isDense, listed, NONE, union, countRows, wordsFor } from "./rows.ts";
 import { titleNumber } from "./sort-title.ts";
@@ -230,13 +230,9 @@ async function writeRows(file: FileWriter, c: PartContent): Promise<PartHead> {
   while (dated > 0 && c.released[dated - 1] === 0) dated--;
   const high = new Uint32Array(n);
   for (let r = 0; r < n; r++) high[r] = c.keys[r]! % SPAN;
-  const zones = [0, 0, 0, n];
-  for (let i = 0; i < n; i++) {
-    const r = c.byId[i]!;
-    const zone = Math.floor(c.keys[r]! / SPAN);
-    if (zone === 0) zones[1] = i + 1;
-    if (zone <= 1) zones[2] = i + 1;
-  }
+  const zones = [0, 0, 0, 0, n];
+  for (let i = 0; i < n; i++) for (let z = Math.floor(c.keys[c.byId[i]!]! / SPAN) + 1; z < ZONES.length; z++) zones[z] = i + 1;
+  if (zones[1] === zones[2]) zones.splice(1, 1);
   const head: PartHead = {
     v: 1, source: c.source, n, blobs: [], size: 0,
     zones, shapes: await writeColumn(file, c.shapes), odd: [...c.odd].filter(([r]) => c.shapes[r] === ODD),
