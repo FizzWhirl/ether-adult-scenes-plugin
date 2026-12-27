@@ -8,8 +8,9 @@
 // 1. reads that page once, keeping only releases not seen before (`seen`, at most `MAX_SEEN` keys);
 // 2. keeps those named the way scene releases are (`Studio YY MM DD Performer Name Title …`) with a
 //    date in the last `MAX_AGE_DAYS` (`sceneName`);
-//    A release named by a JAV title's product code (`SAVR-242 …`) is kept too while the Owner keeps
-//    ThePornDB's JAV titles, and found by that code (`javTitleOfRelease`);
+//    A release named by a JAV title's product code (`SAVR-242 …`) is kept too with a JAVStash key, or while the
+//    Owner keeps ThePornDB's JAV titles, and found by that code: on JAVStash first (`javTitleNamed`; the index, then
+//    JAVStash itself, paced as ThePornDB is), then on ThePornDB (`javTitleOfRelease`);
 // 3. finds the Scene it Matches (`feed-scenes.ts`): in the Scene index once that has all of StashDB, and on the
 //    Catalogue source where the index cannot tell: StashDB with its key, then ThePornDB with its token, for a
 //    release StashDB has no Scene for (StashDB is the record; a release it was asked about is not asked again,
@@ -17,7 +18,7 @@
 //    only when no StashDB Scene Matches it), that Scene alone: a Studio's whole history comes only from a
 //    Favourite (the Owner's decision, 2026-12-19). ThePornDB is paced (`theporndb/client.ts`): a release whose
 //    request has to wait goes back to the head of the queue, and the step comes back then; one it answers badly
-//    for is put back for a later retry (`putBack`). A StashDB Scene not held is held once its Release is stored.
+//    for is put back for a later retry (`putBack`). A StashDB or JAVStash Scene not held is held once its Release is stored.
 //    The index hears of StashDB's changes by the hourly sync, so a release nothing Matches is looked for in it
 //    once more, `LATER_MS` on;
 // 4. stores the release for that Scene when it has nothing that plays now, so a Play needs no
@@ -57,7 +58,7 @@ import { MAX_PACK_FILES_TRIED, applyVerdict } from "./verdict.ts";
 import { withSkipped } from "./indexers.ts";
 import { heldSceneItem } from "../catalogue/held-item.ts";
 import { writeReleases } from "./availability.ts";
-import { type QueuedRelease, sceneName, askIndex, type InIndex, progressOf, sceneOfQueued, forgetFound } from "./feed-scenes.ts";
+import { type QueuedRelease, sceneName, askIndex, javTitleNamed, namedByCode, type InIndex, progressOf, sceneOfQueued, forgetFound } from "./feed-scenes.ts";
 import { notePrepared } from "./prepared.ts";
 import { PutAside } from "./put-aside.ts";
 import { candidatesOf, checkDescriptors, noIndexerAnswered, NO_INDEXER_ANSWERED, debridTorrent, factsFromItem, markCached, MAX_RELEASES, rank, releaseKey, sameFile, sceneSeconds, type Candidate } from "./search.ts";
@@ -66,6 +67,9 @@ import { ReleaseStore } from "./store.ts";
 import { checkForScene } from "./usenet.ts";
 import { noteIndexerAnswer } from "../status/setup.ts";
 import type { ThePornDB } from "../theporndb/client.ts";
+import { javStashRest, type JavStashRest } from "../javstash/at-rest.ts";
+import { javStashFor, readJavStashKey } from "../javstash/key.ts";
+import { isRejected } from "../javstash/rejected-key.ts";
 import { thePornDBKeyRejected, thePornDBWaiting } from "../theporndb/refusals.ts";
 import type { TaskStep } from "../work/task.ts";
 import { noteLookedUp } from "../rolling-window/seen.ts";
@@ -90,6 +94,8 @@ const MAX_HINT_SEEN = 6000;
 const MAX_STASH_IDS = 500;
 const MAX_QUEUE = 300;
 const MAX_PER_CALL = 8;
+/** Releases that waited for JAVStash taken at once, once it answers: two of its requests. */
+const TAKEN_AT_ONCE = 40;
 /** A job call stops starting new lookups after this long. */
 const CALL_BUDGET_MS = 4000;
 
@@ -132,6 +138,11 @@ export interface FeedState {
   tpbSkip?: number;
   /** Releases waiting for their `retryAt`, apart from the queue so that neither it nor the run waits for them. */
   putBack?: QueuedRelease[];
+  /**
+   * Releases named by a product code, waiting for JAVStash to answer again (`takeWaiting`): the newest `MAX_QUEUE`, which hold up no read of
+   * the indexers. `until`: when it is next asked (ms).
+   */
+  forJavStash?: { releases: QueuedRelease[]; until: number };
   /** Releases nothing Matched, to be looked for once more (`LATER_MS`): the newest `MAX_QUEUE`, which hold up no read of the indexers. */
   later?: QueuedRelease[];
   /**
@@ -166,7 +177,7 @@ export const readFeedState = (host: Host): Promise<FeedState> => states.read(hos
 const writeState = (host: Host, s: FeedState) => host.kv.put(FEED_STATE_KEY, JSON.stringify(s));
 
 /** Whether the feed can be read here: Ether's indexers, the kinds and a Catalogue source's key. */
-const feedReadable = async (host: Host) => !!host.sources && !!host.kinds && ((await readApiKey(host)) !== null || (await readThePornDBKey(host)) !== null);
+const feedReadable = async (host: Host) => !!host.sources && !!host.kinds && ((await readApiKey(host)) !== null || (await readThePornDBKey(host)) !== null || (await readJavStashKey(host)) !== null);
 
 /** Wanted when the feed is due, or releases wait to be Matched or for a retry that is due. */
 export async function feedWanted(host: Host, now = Date.now()): Promise<boolean> {
@@ -185,10 +196,10 @@ const full = (s: FeedState) => s.queue.length + (s.putBack?.length ?? 0) >= MAX_
  */
 const readDueAt = (s: FeedState): number | null => (full(s) ? Infinity : s.polledAt === undefined ? null : s.polledAt + FEED_EVERY_MS - 60_000);
 
-/** When the feed next has work with an empty queue: its next read or its next retry, whichever is first. */
+/** When the feed next has work with an empty queue: its next read, its next retry or JAVStash's next turn, whichever is first. */
 function dueAt(s: FeedState): number | null {
   const read = readDueAt(s);
-  return read === null ? null : Math.min(read, ...(s.putBack ?? []).map(retryAt));
+  return read === null ? null : Math.min(read, s.forJavStash?.until ?? Infinity, ...(s.putBack ?? []).map(retryAt));
 }
 
 /** When the feed next falls due; null when it cannot be read here or has never been read (due now). */
@@ -219,11 +230,16 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   const tpdbKey = await readThePornDBKey(host);
   // StashDB's key removed from a both-keys install: ThePornDB adds only what Viewers look up (`key-removed.ts`).
   const tpdb = tpdbKey && !(await stashDbKeyRemoved(host)) ? notingAnswers(thePornDBFor(host, tpdbKey), s) : null;
-  // StashDB with its key first, the record; then ThePornDB with its token.
-  const sources = catalogueSources({ stashdb: db, theporndb: tpdb, ids: kvIds(host.kv) });
+  const javsKey = await readJavStashKey(host);
+  // What came of asking JAVStash last, while that was a failure (`javstash/at-rest.ts`).
+  let javsRest = javsKey ? await javStashRest(host) : null;
+  /** Not asked, as without a key: none is saved, or it was rejected. */
+  let noJavStash = javsKey === null || (await isRejected(host.kv, javsKey, now));
+  // StashDB with its key first, the record; then JAVStash with its key, and ThePornDB with its token.
+  const sources = catalogueSources({ stashdb: db, theporndb: tpdb, javstash: javsKey ? javStashFor(host, javsKey) : null, ids: kvIds(host.kv) });
   // Where a release named by a product code is looked up, while the Owner keeps JAV titles: ThePornDB's JAV list.
   const javList = tpdb && (await listsKept(host)).includes("jav") ? thePornDBSourceFor(host, tpdb, { list: "jav" }) : null;
-  const named = (title: string, maxAgeDays?: number) => !!sceneName(title, now, maxAgeDays) || (javList !== null && releaseProductCodes(title).length > 0);
+  const named = (title: string, maxAgeDays?: number) => !!sceneName(title, now, maxAgeDays) || (javList !== null && releaseProductCodes(title).length > 0) || (!noJavStash && namedByCode(title, now));
   const run = (s.run ??= emptyRun());
   takeRetriesDue(s, now);
   if (s.queue.length === 0 && (s.stashIds?.length ?? 0) === 0 && now >= (readDueAt(s) ?? now)) {
@@ -266,6 +282,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
     // TPB's StashDB ids are asked about only with a StashDB key.
     if (sources.stashdb) s.stashIds = [...(s.stashIds ?? []), ...hints.stashIds].slice(0, MAX_STASH_IDS);
   }
+  takeWaiting(s, javsRest, noJavStash, now);
   const store = new ReleaseStore(host);
   const ids = new Map(Object.entries(s.performerIds ?? {}));
   let looked = 0;
@@ -288,7 +305,12 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
     const { tpdbNumber: _number, progress: _progress, ...c } = queued;
     const progress = progressOf(queued);
     const inIndex = found.get(queued);
-    const toAsk = inIndex ? [inIndex.source] : sources.list.filter((source) => !(source.name === "stashdb" ? progress.notOnStashDB : progress.again));
+    const toAsk = inIndex ? [inIndex.source] : sources.list.filter((source) => !(source.name === "stashdb" ? progress.notOnStashDB : progress.again || (source.name === "javstash" && (noJavStash || progress.notOnJavStash || !namedByCode(c.title ?? "", now)))));
+    // Before any other source: StashDB has nothing for a name with no date, and ThePornDB's JAV list comes after JAVStash.
+    if (javsRest && javsRest.until > now && toAsk.some((source) => source.name === "javstash")) {
+      waitForJavStash(s, queued, javsRest.until, now);
+      continue;
+    }
     // StashDB was not asked itself, and a sync may yet bring its Scene.
     const lookLater = () => {
       if (indexed && progress.notOnStashDB && !progress.again && !toAsk.some((source) => source.name === "stashdb") && sceneName(c.title ?? "", now, Infinity)) (s.later ??= []).push({ ...c, progress: { again: true, retryAt: now + LATER_MS } });
@@ -301,6 +323,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
     let byReleaseOnly = false;
     // Whether ThePornDB is being asked for this release's Scene: what fails then is its answer.
     let askingThePornDB = false;
+    let askingJavStash = false;
     let waits = false;
     try {
       for (const source of toAsk) {
@@ -311,10 +334,12 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
           break;
         }
         askingThePornDB = !inIndex && source.name === "theporndb";
-        scene = inIndex?.scene ?? (await sceneOfQueued(source, queued, now, ids, javList));
+        askingJavStash = source.name === "javstash";
+        scene = inIndex?.scene ?? (askingJavStash ? await javTitleNamed(host, source, c.title!, s.queue, now) : await sceneOfQueued(source, queued, now, ids, javList));
         askingThePornDB = false;
+        askingJavStash = false;
         if (scene) {
-          if (source.name === "stashdb") byReleaseOnly = !(await heldSceneItem(host, scene.id));
+          if (source.name !== "theporndb") byReleaseOnly = !(await heldSceneItem(host, scene.id));
           // A ThePornDB Scene is in the Catalogue only once kept; one left out (What to import, a
           // creator site, a Scene StashDB holds) stores nothing.
           if (source.name === "theporndb") {
@@ -329,8 +354,23 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
           break;
         }
         if (source.name === "stashdb") progress.notOnStashDB = true;
+        if (source.name === "javstash") progress.notOnJavStash = true;
       }
     } catch (caught) {
+      if (askingJavStash) {
+        if (caught instanceof StashDBError && caught.failure === "paced") {
+          s.queue.unshift(queued);
+          wait = { continueInMs: caught.retryInMs };
+          break;
+        }
+        // A rejected key is said on the Status page.
+        host.log?.(`feed: JAVStash did not answer about a release: ${errorMessage(caught)}`);
+        if (caught instanceof StashDBError && caught.failure === "key_rejected") noJavStash = true;
+        else javsRest = (await javStashRest(host)) ?? { v: 1, until: now + FEED_RETRY_MS, failures: 1 };
+        // With its key rejected, the other sources are asked at once; else it waits (above).
+        s.queue.unshift({ ...queued, progress });
+        continue;
+      }
       const paced = thePornDBWaiting(caught);
       if (!paced && askingThePornDB && !thePornDBKeyRejected(caught)) {
         if (!putBack(s, queued, now)) host.log?.(`feed: gave up a release ThePornDB answered badly for a day: ${errorMessage(caught)}`);
@@ -424,6 +464,29 @@ function notingAnswers(tpdb: ThePornDB, s: FeedState): ThePornDB {
       return answer;
     },
   };
+}
+
+/** Puts a release aside until JAVStash is asked again: behind the others, so that none is asked about each time. */
+function waitForJavStash(s: FeedState, queued: QueuedRelease, until: number, now: number): void {
+  const release = { ...queued, progress: { ...queued.progress, waitsSince: queued.progress?.waitsSince ?? now } };
+  s.forJavStash = { releases: [...(s.forJavStash?.releases ?? []), release].slice(-MAX_QUEUE), until };
+}
+
+/**
+ * Once nothing else waits: some of the releases waiting for JAVStash. One, to see whether it answers, after a failure; those that have waited a
+ * day, and all once JAVStash counts as none, go on to the other sources without it.
+ */
+function takeWaiting(s: FeedState, rest: JavStashRest | null, noJavStash: boolean, now: number): void {
+  if (!s.forJavStash || s.queue.length > 0) return;
+  const old = (q: QueuedRelease) => noJavStash || now - (q.progress?.waitsSince ?? 0) >= GIVE_UP_AFTER_MS;
+  const releases = s.forJavStash.releases;
+  const given = releases.filter(old).slice(0, TAKEN_AT_ONCE);
+  const asked = releases.filter((q) => !old(q)).slice(0, rest === null ? TAKEN_AT_ONCE : rest.until > now ? 0 : 1);
+  s.queue.push(...asked, ...given.map((q): QueuedRelease => ({ ...q, progress: { ...q.progress, notOnJavStash: true } })));
+  const left = releases.filter((q) => !given.includes(q) && !asked.includes(q));
+  // Another step takes the next ones, once these are done.
+  if (left.length === 0) delete s.forJavStash;
+  else s.forJavStash = { releases: left, until: rest !== null && rest.until > now && !left.some(old) ? rest.until : now };
 }
 
 /** Releases put back whose retry is due join the queue, those with the fewest bad answers first, after those to be looked for once more. */

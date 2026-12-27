@@ -23,6 +23,7 @@
 
 import type { Host, ReleaseFile } from "../host.ts";
 import { fetchAll, type Fetched } from "../http-many.ts";
+import { hasJavCode } from "../matching/jav-name.ts";
 import { performerMatches, releaseMatchesScene, studioMatches, type SceneFacts } from "../matching/rule-f.ts";
 import { isQuotaError } from "../storage.ts";
 import { packSearch } from "./pack-search-cache.ts";
@@ -95,6 +96,8 @@ const TPB_CATALOGUE_KEY = "packs/tpb-catalogue";
  */
 export function packQueries(facts: SceneFacts): string[] {
   if (facts.movie) return []; // Packs are named after Performers and Studios for their Scenes, not films.
+  // Nor for a JAV title's Studio, a maker of thousands, or by a name in Japanese letters.
+  if (hasJavCode(facts)) return leadPerformers(facts).filter((name) => /[A-Za-z]/.test(name)).flatMap((name) => [`${name} megapack`, `${name} pack`]).slice(0, MAX_PACK_SEARCHES);
   const [main, ...restLead] = leadPerformers(facts);
   const out: string[] = [];
   const packsOf = (name: string) => out.push(`${name} megapack`, `${name} pack`);

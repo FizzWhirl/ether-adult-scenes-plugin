@@ -19,8 +19,8 @@
 // digit inside the label (`J99P-138`, as the shop's `h113sl-014`), digits before a label whose
 // number is padded to five (`15ald-00730`), a label of one letter.
 //
-// `pairingCode`, at the end, is another reading, of a Catalogue source's code and for one use: whether two sources' records are
-// one title. No release name is read by it, so it reads a shop's spelling too.
+// `pairingCode`, at the end, is another reading, which takes a shop's spelling too: for whether two sources' records are one title, and
+// for JAV titles' names, once `jav-name.ts` has found where in a name the code stands.
 //
 // The same code is written with more or fewer leading zeros (`SAVR-242`, `SAVR-0242`, `SAVR-00242`
 // a catalogue pads to five digits), so two codes are compared as `writtenCode` writes them.

@@ -42,7 +42,7 @@ import { n } from "../numbers.ts";
 import { catalogueTask } from "../catalogue/work-task.ts";
 import { JAVSTASH_KEY_PLACE, KEY_PLACE, stashdbOn } from "../catalogue/integration.ts";
 import { javStashIndexProgress } from "../javstash/index-state.ts";
-import { javStashOn, readJavStashKey } from "../javstash/key.ts";
+import { javStashKeyRejected, javStashOn, readJavStashKey } from "../javstash/key.ts";
 import { PREWARM_PER_DAY, preparesAhead, readPrewarmState, readQueue, utcDay, waiting } from "../playback/prewarm-queue.ts";
 import { scanStateForPage } from "../local/scan.ts";
 import { kvUsage, readJSON } from "../storage.ts";
@@ -215,12 +215,12 @@ export function availableAndSynced(state: CatalogueState | null, counts: HeldCou
   return { available, share: early ? null : share, synced: Number.isFinite(finishedAt) ? relative(finishedAt, now) : null };
 }
 
-/** How far each source's part of the Scene index is, in one line; null while none has a key or was walked. */
-async function indexLine(host: Host, record: Promise<SetupRecord>): Promise<{ text: string; stands: boolean } | null> {
+/** How far each source's part of the Scene index is, in one line (`rejected`: JAVStash's key); null while none has a key or was walked. */
+async function indexLine(host: Host, record: Promise<SetupRecord>, rejected: Promise<boolean>): Promise<{ text: string; stands: boolean } | null> {
   const [stashdb, thePornDB, javStash] = await Promise.all([
     Promise.all([isSaved(readApiKey(host)), stashdbOn(host)]).then(([saved, on]) => indexProgress(host, saved, on)),
     Promise.all([isSaved(readThePornDBKey(host)), thePornDBOn(host)]).then(([saved, on]) => thePornDBProgress(host, saved, on, record)),
-    Promise.all([isSaved(readJavStashKey(host)), javStashOn(host)]).then(([saved, on]) => javStashIndexProgress(host, saved, waitsForOwner(saved, on, { source: "JAVStash", key: "JAVStash API key", place: JAVSTASH_KEY_PLACE }))),
+    Promise.all([isSaved(readJavStashKey(host)), javStashOn(host), rejected]).then(([saved, on, no]) => javStashIndexProgress(host, saved, waitsForOwner(saved, on, { source: "JAVStash", key: "JAVStash API key", place: JAVSTASH_KEY_PLACE }), no)),
   ]);
   const parts = [stashdb, thePornDB, javStash].filter((p) => p !== null);
   return parts.length === 0 ? null : { text: `${parts.map((p) => p.text).join(". ")}${parts.some((p) => p.grows) ? ". Lists and their counts grow as it fills" : ""}`, stands: parts.some((p) => p.stands) };
@@ -242,7 +242,8 @@ async function thePornDBProgress(host: Host, saved: boolean, on: boolean, record
 export async function statusPage(host: Host, now = Date.now()): Promise<StatusPage> {
   const kv = host.kv;
   const recorded = readSetup(kv);
-  const [state, keySaved, thePornDBKeySaved, thePornDBSync, thePornDBFailure, on, queue, prewarm, aheadOn, usage, scan, counts, record, work, thePornDB, index] = await Promise.all([
+  const javStashRejects = javStashKeyRejected(host).catch(() => false);
+  const [state, keySaved, thePornDBKeySaved, thePornDBSync, thePornDBFailure, on, queue, prewarm, aheadOn, usage, scan, counts, record, work, thePornDB, index, javStashRejected] = await Promise.all([
     readState(host).catch(() => null),
     isSaved(readApiKey(host)),
     isSaved(readThePornDBKey(host)),
@@ -258,7 +259,8 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     recorded,
     readWorkFacts(host),
     thePornDBSyncRow(host, now).catch(() => null),
-    indexLine(host, recorded).catch(() => null),
+    indexLine(host, recorded, javStashRejects).catch(() => null),
+    javStashRejects,
   ]);
   // ThePornDB's figures, only while its token is saved: two reads (`held-counts.ts`).
   const [ofThePornDB, thePornDBImport] = thePornDBKeySaved
@@ -274,7 +276,7 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     row(s.key, `${s.number}. ${s.title}`, s.done ? "Done" : s === progress.next ? s.instruction : s.waiting, s.done ? "positive" : s === progress.next ? "default" : "muted"),
   );
 
-  const facts = attentionFacts({ unread: await readUnread(host), keySaved, thePornDBKeySaved, record, state: catalogueState, thePornDBFailure, usage, scan, work, now, stashDbOn: on });
+  const facts = attentionFacts({ unread: await readUnread(host), keySaved, thePornDBKeySaved, record, state: catalogueState, thePornDBFailure, usage, scan, work, now, stashDbOn: on, javStashKeyRejected: javStashRejected });
   const attention = besideChecklist(attentionReasons(facts), progress.finished).map((r) => linked(row(r.key, r.label, r.text, r.tone), r.place));
 
   const catalogue = [

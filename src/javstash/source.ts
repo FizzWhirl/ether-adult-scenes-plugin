@@ -42,6 +42,7 @@ export function javStashSource(db: StashDB): CatalogueSource {
   const { performersByName: _bySearch, ...source } = stashBoxSource("javstash", db);
   return {
     ...source,
+    ...(db.scenesByCode ? { scenesByCode: (codes: string[], ids: string[]) => db.scenesByCode!(codes, ids.filter(source.owns)) } : {}),
     async performersNamed(name) {
       const key = name.toLowerCase();
       const { performers } = await db.performers({ names: name, page: 1, per_page: NAMED_PERFORMERS, sort: "NAME", direction: "ASC" });

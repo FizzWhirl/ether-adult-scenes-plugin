@@ -1,5 +1,6 @@
 // What rule (f) knows about a StashDB Scene.
 
+import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import type { SceneFacts } from "./rule-f.ts";
 
@@ -64,6 +65,9 @@ export function creditedAs(scene: StashScene): [string, string][] {
   return out;
 }
 
+/** Whether a Scene is a JAV title: JAVStash has no others, and ThePornDB says which are. StashDB's Tag does not say enough: Studios who number Scenes their own way have it too. */
+export const isJav = (id: string, sceneType: unknown): boolean => sourceOfId(id) === "javstash" || sceneType === "JAV";
+
 export function sceneFacts(scene: StashScene): SceneFacts {
   return {
     title: scene.title ?? "",
@@ -74,6 +78,7 @@ export function sceneFacts(scene: StashScene): SceneFacts {
     studioAliases: studioAliases(scene),
     code: scene.code,
     creditedAs: creditedAs(scene),
+    ...(isJav(scene.id, scene.sceneType) ? { jav: true as const } : {}),
     ...(scene.sceneType === "Movie" ? { movie: { timed: !!scene.duration } } : {}),
   };
 }

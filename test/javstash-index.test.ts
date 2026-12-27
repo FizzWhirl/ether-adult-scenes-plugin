@@ -212,7 +212,7 @@ describe("JAVStash's walk into the Scene index", () => {
   it("stops while JAVStash rejects the key, and goes on with one it takes", withClock(T0, async () => {
     const w = install(many(300));
     w.instead.answer = () => ({ status: 401, headers: {}, body: "" });
-    await w.workUntil(async () => (await w.statusSays()) === "JAVStash: not started. JAVStash rejected the API key");
+    await w.workUntil(async () => (await w.statusSays()) === "JAVStash: not started. JAVStash rejected the API key; correct it on JAVStash's card on Ether's Integrations page, or press Test connection there to ask again");
     delete w.instead.answer;
     await w.workUntil(async () => (await w.statusSays()) === "All 300 JAVStash Scenes");
   }));

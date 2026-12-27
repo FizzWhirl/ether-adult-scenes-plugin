@@ -24,8 +24,8 @@ import type { CatalogueSource } from "./source.ts";
 
 export interface CatalogueSources {
   /**
-   * StashDB, then ThePornDB, as handed in: the sources asked whose Scene a file or a Release is. JAVStash is not
-   * one until a product code is what it is asked by (#305); till then a file no other source knows is not said to be Unmatched for it.
+   * StashDB, JAVStash, then ThePornDB, as handed in: the sources asked whose Scene a file or a Release is, in that order. JAVStash is asked by
+   * product code alone (`javstash/by-code.ts`), and before ThePornDB's JAV list, which is asked by it too.
    */
   readonly list: CatalogueSource[];
   readonly stashdb: CatalogueSource | null;
@@ -44,7 +44,7 @@ export function catalogueSources(parts: { stashdb?: StashDB | null; theporndb?: 
   const own = { stashdb, theporndb, javstash, local: null };
   const forId = (id: string) => own[sourceOfId(id)];
   return {
-    list: [stashdb, theporndb].filter((s): s is CatalogueSource => s !== null),
+    list: [stashdb, javstash, theporndb].filter((s): s is CatalogueSource => s !== null),
     stashdb,
     theporndb,
     javstash,

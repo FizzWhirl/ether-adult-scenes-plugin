@@ -635,6 +635,8 @@ watched, half-watched and rated Scenes still have it, and "Not watched yet" leav
 If What to import leaves out JAVStash's Scene of a title, or it is still to come, you see StashDB's or ThePornDB's instead. A Tag or
 Studio you leave out leaves out the title, whichever source gives it.
 
+A title's Releases are found [by its product code](upkeep.md#jav-titles), and so are new Releases and your own files named by one.
+
 A title's cover comes from the shop that sells it (DMM), so Ether contacts that shop's picture server, and so do Kodi and
 VR players. Where the plugin knows no shop's picture, it fetches JAVStash's own and keeps it in Ether.
 
@@ -809,7 +811,7 @@ fix.
 | Play says the indexers could not be searched | Each failed, or Ether paused it. Check them in Ether's **Sources**. A Play two minutes later searches again. |
 | StashDB's newest Scenes are not imported | Press **Start importing** in **Plugin setup**. |
 | Lists lack older Scenes | The Scene index is still filling. **Status** says how far it is. |
-| A key was rejected | Correct it on Ether's **Integrations** page. |
+| A key was rejected | Correct it on Ether's **Integrations** page. JAVStash is asked nothing for a day after that: press **Test connection** on its card if the same key works again. |
 | "StashDB's key was removed" | Save it again. Until then ThePornDB adds [very little](upkeep.md#when-stashdbs-key-is-removed). |
 | A sync failed | Nothing: it is tried again within the hour. The whole error is on **Diagnostics**. |
 | "StashDB's answers arrive slowly" | Nothing: the import goes on, a smaller page at a time, and asks for more again once the connection is quicker. |

@@ -219,7 +219,7 @@ const write = (host: Host, s: PackFavouritesState) => host.kv.put(STATE_KEY, JSO
 /**
  * Every Viewer's favourites of StashDB and ThePornDB, Studios first, as `kind:id` keys (a
  * ThePornDB Performer paired with StashDB's is StashDB's, `allFavourites`). A Local id has no Packs, and
- * JAVStash's have none looked for: their files are named by product code, which Pack Matching does not read.
+ * JAVStash's have none looked for: no Pack is named by a Studio or Performer in Japanese letters.
  */
 async function favouriteKeys(host: Host): Promise<string[]> {
   const f = await allFavourites(host.kv);
@@ -384,7 +384,7 @@ export async function packFavouritesStep(host: Host, now = Date.now(), stashdb?:
   const db = stashdb ?? (apiKey ? stashdbFor(job, apiKey) : null);
   const sources = await installSources(job, { stashdb: db });
   const keys = await favouriteKeys(job);
-  const call: Call = { job, s, keys, sources, stashdb: db, readable: sources.list.length > 0, limits, run, now, again, end };
+  const call: Call = { job, s, keys, sources, stashdb: db, readable: (sources.stashdb ?? sources.theporndb) !== null, limits, run, now, again, end };
 
   // A Favourite no Viewer has any more keeps what is done and gets no new work (ticket 06): its
   // checks waiting are dropped, and its pass keeps only what its Matching decided, to write it.

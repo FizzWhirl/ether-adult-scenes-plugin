@@ -19,8 +19,14 @@
 // That read must name exactly one Scene, and the file's length must agree with the Scene's within
 // about 5%, so a trailer, a preview or a misnamed file never lands on a Scene. Two Scenes named
 // are never settled by length either: the file is left for a Local Scene.
+//
+// One StashDB does not know, named by a product code (`SONE-718.mp4`), is looked up on JAVStash by that code
+// (`identifyByCode`, #305), under the same rules of one Scene and of length.
 
 import { sceneDuration } from "../catalogue/item.ts";
+import type { Host } from "../host.ts";
+import { maybeCoded, titlesCoded } from "../javstash/by-code.ts";
+import { codesNamed } from "../matching/jav-name.ts";
 import { sceneFacts } from "../matching/facts.ts";
 import { dateNear, isImageSet, releaseMatchesScene, scenesItNames } from "../matching/rule-f.ts";
 import { isTagWord, leadNames, performersNamed } from "../playback/feed-scenes.ts";
@@ -202,4 +208,28 @@ export async function identifyByName(source: CatalogueSource, path: string, dura
     return durationAgrees(durationSec, sceneDuration(scene)) ? scene : null;
   }
   return null;
+}
+
+/** What a file's product code is read from: its name, else its folder's and its name (`SONE-718/video.mp4`). As they are: `_` and `-` tell sites apart (`021415_01`). */
+function codedName(path: string): string | null {
+  const name = nameOf(path);
+  const folder = path.split("/").at(-2);
+  return [name, ...(folder ? [`${folder} ${name}`] : [])].find((text) => codesNamed(text).length > 0) ?? null;
+}
+
+/** Whether a file that JAVStash cannot be asked about now is worth waiting with (`maybeCoded`). */
+export async function maybeCodedFile(host: Host, path: string): Promise<boolean> {
+  const name = codedName(path);
+  return name !== null && (await maybeCoded(host, name));
+}
+
+/**
+ * The one JAVStash title whose product code the file's name has and whose length agrees, or null. `ahead`: the files that come next, looked up
+ * with it (`by-code.ts`). Throws as JAVStash's client does.
+ */
+export async function identifyByCode(host: Host, javstash: CatalogueSource, path: string, durationSec: number, ahead: string[]): Promise<StashScene | null> {
+  const name = codedName(path);
+  if (!name) return null;
+  const named = (await titlesCoded(host, javstash, name, ahead.flatMap((next) => codedName(next) ?? []))).filter((s) => releaseMatchesScene(sceneFacts(s), name));
+  return named.length === 1 && durationAgrees(durationSec, sceneDuration(named[0]!)) ? named[0]! : null;
 }

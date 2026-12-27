@@ -18,6 +18,7 @@
 // (docs/research/release-matching.md: `matchesRefined` 2026-11-21, here `refinedVerdict`; how a Studio's name is read,
 // and compilations, 2026-11-28): measure a change on those fixtures before keeping it.
 
+import { hasJavCode, javSays } from "./jav-name.ts";
 import { movieVerdict } from "./movie.ts";
 import { nameCarriesCode, productCode, titleCode } from "./product-code.ts";
 
@@ -59,6 +60,8 @@ export interface SceneFacts {
    * `movie.ts`, not rule (f). `timed`: its running time is known, so Play tells another film by it.
    */
   movie?: { timed: boolean };
+  /** A JAV title, as its source says (`isJav`, `facts.ts`): its code is read, searched and Matched by `jav-name.ts`. */
+  jav?: true;
 }
 
 /** Lowercase, letters and digits only: `Nubiles.net` → `nubilesnet`. */
@@ -319,6 +322,7 @@ function trustedCode(code: string | null | undefined): string[] | null {
  * don't carry them, and a bare number is not an identity.
  */
 export function codeMatches(scene: SceneFacts, release: string, file = false): boolean {
+  if (hasJavCode(scene)) return javSays(scene, release, file) === "its code";
   const present = words(release);
   // StashDB's code, and a code-shaped start of the title (`MIDE-709: …`, `product-code.ts`).
   // ThePornDB's title says its code again, its number maybe split (`productCode`): the code is enough.
@@ -340,7 +344,7 @@ export function codeMatches(scene: SceneFacts, release: string, file = false): b
  * Why the Match rule refused a Release: the first step that refused it. Short words, for the
  * Scene's miss note and the Play's log line.
  */
-export type Why = "pack" | "extra" | "image set" | "no performer" | "date off" | "no studio or title" | "title" | "part of a movie";
+export type Why = "pack" | "extra" | "image set" | "no performer" | "date off" | "no studio or title" | "title" | "part of a movie" | "another code";
 
 /** Results the Match rule refused, counted by `Why` (a Scene's miss note, a search's state). */
 export type WhyCounts = Partial<Record<Why, number>>;
@@ -352,13 +356,18 @@ const MATCH: Verdict = { match: true };
 const refused = (why: Why): Verdict => ({ match: false, why });
 
 /**
- * The Match rule with its reason: never an image set; a movie by its own rule (`movie.ts`); else the scene-code shortcut, then rule (f)
+ * The Match rule with its reason: never an image set; a movie by its own rule (`movie.ts`); a JAV title by its code (`jav-name.ts`); else the scene-code shortcut, then rule (f)
  * as refined on 2026-11-21 (`refinedVerdict`; docs/research/release-matching.md, "Many more names").
  */
 export function releaseVerdict(scene: SceneFacts, release: string): Verdict {
   if (isImageSet(release)) return refused("image set");
   if (scene.movie) return movieVerdict(scene, release);
-  if (codeMatches(scene, release)) return MATCH;
+  const jav = javSays(scene, release);
+  if (jav === "another") return refused("another code");
+  if (jav === "no code") return refused("title");
+  // A code beside the word is a set's: `in-pack.ts` finds the title in it.
+  if (jav === "its code" && PACK_WORD.test(release)) return refused("pack");
+  if (jav === "its code" || codeMatches(scene, release)) return MATCH;
   return refinedVerdict(scene, release);
 }
 

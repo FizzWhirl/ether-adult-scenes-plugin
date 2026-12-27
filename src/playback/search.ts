@@ -9,7 +9,9 @@ import { NOTHING_ASIDE, type Aside } from "./put-aside.ts";
 import { startsAtOnce } from "./readiness.ts";
 import { noteIndexerAnswer } from "../status/setup.ts";
 import { SCENE_TYPE_FIELD } from "../catalogue/item.ts";
+import { isJav } from "../matching/facts.ts";
 import { withoutWebEnding } from "../matching/fold-name.ts";
+import { hasJavCode, javSearches } from "../matching/jav-name.ts";
 import { movieTitle } from "../matching/movie.ts";
 import { titleCode } from "../matching/product-code.ts";
 
@@ -165,9 +167,19 @@ function movieQueries(facts: SceneFacts): string[] {
  * (docs/research/release-matching.md, "Search ideas from the naming study").
  *
  * At most `MAX_SEARCHES`, made `SEARCH_WAVE` at a time.
+ *
+ * A JAV title is searched by its product code alone (`jav-name.ts`), where that is read: its Releases carry the code, and the other
+ * searches would be in Japanese, or for its Studio in Latin letters that no Release has (`S1No1Style 12 07 19`).
  */
 export function searchQueries(facts: SceneFacts): string[] {
   if (facts.movie) return movieQueries(facts);
+  const byCode = javSearches(facts);
+  // Never more searches than any other Scene of the same facts takes.
+  if (byCode.length > 0) return byCode.slice(0, Math.max(1, sceneQueries(facts).length));
+  return sceneQueries(facts);
+}
+
+function sceneQueries(facts: SceneFacts): string[] {
   const out: string[] = [];
   // A code StashDB keeps as the title instead (`MIDA-139`, `MIDE-709: …`), as rule (f) reads it.
   const code = facts.code?.trim() || titleCode(facts.title);
@@ -401,10 +413,10 @@ export const searchDone = (state: SearchState) => state.queries.length === 0 || 
  */
 export const FIRST_RESULTS = { firstResults: true, settleMs: 1000, timeoutMs: 3000 } as const;
 /**
- * A movie's searches are one wave (`movieQueries`): no later wave finds what a slower indexer
+ * A movie's searches are one wave (`movieQueries`), and a JAV title's (`javSearches`): no later wave finds what a slower indexer
  * brought after it, so this one waits for them (the slowest took about 7 s, 2026-11-26).
  */
-const MOVIE_RESULTS = { timeoutMs: 8000 } as const;
+const ONE_WAVE_RESULTS = { timeoutMs: 8000 } as const;
 
 /**
  * Make the next wave of searches (`SEARCH_WAVE` at once), keep what Matches the Scene by rule (f),
@@ -424,7 +436,7 @@ export async function searchWave(host: Host, facts: SceneFacts, state: SearchSta
   const skip = await skippedIndexers(host);
   const replies = await Promise.all(
     asked.map((query, i) =>
-      i >= wave.length ? packSearch(host, query, Date.now(), { savedOnly: state.savedOnly }) : sources.resolve({ kind: "indexer_search", query, category: "adult", ...(facts.movie ? MOVIE_RESULTS : FIRST_RESULTS), ...(skip.length > 0 ? { skipIndexers: skip } : {}) }),
+      i >= wave.length ? packSearch(host, query, Date.now(), { savedOnly: state.savedOnly }) : sources.resolve({ kind: "indexer_search", query, category: "adult", ...(facts.movie || hasJavCode(facts) ? ONE_WAVE_RESULTS : FIRST_RESULTS), ...(skip.length > 0 ? { skipIndexers: skip } : {}) }),
     ),
   );
   const searched = Date.now();
@@ -607,6 +619,7 @@ export function factsFromItem(item: KindItemInput): SceneFacts {
     code: typeof hints.code === "string" ? hints.code : null,
     featured: peopleNames(fields.featured),
     ...(credited.length > 0 ? { credited } : {}),
+    ...(isJav(item.id, fields[SCENE_TYPE_FIELD]) ? { jav: true as const } : {}),
     ...(fields[SCENE_TYPE_FIELD] === "Movie" ? { movie: { timed: sceneSeconds(item) !== undefined } } : {}),
     ...(Array.isArray(hints.creditedAs) ? { creditedAs: hints.creditedAs.filter((p): p is [string, string] => Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "string") } : {}),
   };

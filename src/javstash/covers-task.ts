@@ -97,8 +97,8 @@ async function step(host: Host, now: number, carried: Tally | undefined): Promis
     if (!refused) throw answer;
     if (answer.failure === "paced") tally.page?.ids.unshift(next.id);
     else {
-      // One picture that fails each time does not hold up the others, nor rest the site again and again.
-      state.passedOver[next.id] = Date.now() + (answer.status === 403 ? REFUSED_MS : NOT_ARRIVED_MS);
+      // One picture that fails each time does not hold up the others, nor rest the site again and again. A rejected key is no fault of the picture's.
+      if (answer.failure !== "key_rejected") state.passedOver[next.id] = Date.now() + (answer.status === 403 ? REFUSED_MS : NOT_ARRIVED_MS);
       await keep(host, state, tally);
     }
     return { ...refused, carry: tally };

@@ -374,6 +374,9 @@ const SEARCH_SCENES = `query SearchScenes($term: String!, $perPage: Int!) {
 const SEARCHED_SCENES = `query SearchedScenes($term: String!, $page: Int!, $perPage: Int!) {
   searchScenes(term: $term, page: $page, per_page: $perPage) { count scenes { id title code release_date duration deleted studio { id name parent { id name } } performers { as performer { id name aliases } } tags { id name } } }
 }`;
+/** Scenes `scenesByCode` reads of one code: JAVStash's codes are one title's each (2,000 of 2,000, 2026-12-28). */
+const CODE_SCENES = 5;
+
 /** Scenes one `scenesById` request reads: a Viewer's page. */
 export const SCENES_BY_ID = 40;
 
@@ -464,6 +467,8 @@ interface StashDBOptions {
   rowsInFull?: true;
   /** Whole Scenes without their `sisters` (`withSisters`), which may take requests of their own: for who only makes rows of them. */
   withoutSisters?: true;
+  /** Told of each answer that rejects the key, before it is thrown. */
+  keyRejected?: () => Promise<void>;
 }
 
 /** Scenes asked of StashDB for one date and its Performers (`scenesOn`), at most: a performer rarely has more in a day. */
@@ -544,6 +549,8 @@ export interface StashDB {
   searchScenes(term: string, perPage: number): Promise<StashScene[]>;
   /** The same search's page `page` (from 1), with StashDB's count of the Scenes it finds, each with its names and date alone. May include deleted Scenes. */
   searchedScenes?(term: string, page: number, perPage: number): Promise<{ count: number; scenes: SearchedScene[] }>;
+  /** The Scenes whose code is exactly one of these, and those of these ids, in one request; none deleted. For few of either: each is a query of its own to the stash-box. */
+  scenesByCode?(codes: string[], ids: string[]): Promise<StashScene[]>;
   /** Scenes by id, in one request (at most `SCENES_BY_ID`), in order; an unknown id is null. May include deleted Scenes. */
   scenesById?(ids: string[]): Promise<(StashScene | null)[]>;
   /**
@@ -663,6 +670,11 @@ export function createStashDB(options: StashDBOptions): StashDB {
 
   const pause = options.pause ?? { until: 0 };
 
+  async function rejected(message: string, status?: number): Promise<StashDBError> {
+    await options.keyRejected?.();
+    return new StashDBError("key_rejected", message, status);
+  }
+
   async function call<T>(query: string, variables: Record<string, unknown>, timeoutMs?: number): Promise<T> {
     const toWait = pause.until - Date.now();
     if (toWait > 0) throw new StashDBError("unreachable", `${name} refused too many requests; waiting as long as it said`, 429, toWait);
@@ -687,7 +699,7 @@ export function createStashDB(options: StashDBOptions): StashDB {
     }
     const { status } = response;
     if (status === 401 || status === 403) {
-      throw new StashDBError("key_rejected", `${name} rejected the API key`, status);
+      throw await rejected(`${name} rejected the API key`, status);
     }
     if (status === 429 || status >= 500) {
       const saysMs = status === 429 || status === 503 ? retryAfterMs(response.headers, Date.now()) : null;
@@ -703,8 +715,8 @@ export function createStashDB(options: StashDBOptions): StashDB {
     const errors = parsed.errors ?? [];
     if (errors.length > 0) {
       const message = errors.map((e) => e.message ?? "unknown error").join("; ");
-      const failure = /not authori[sz]ed|unauthori[sz]ed/i.test(message) ? "key_rejected" : "bad_response";
-      throw new StashDBError(failure, `${name}: ${message}`, status);
+      if (/not authori[sz]ed|unauthori[sz]ed/i.test(message)) throw await rejected(`${name}: ${message}`, status);
+      throw new StashDBError("bad_response", `${name}: ${message}`, status);
     }
     if (status !== 200 || parsed.data == null) {
       throw new StashDBError("bad_response", `${name} answered HTTP ${status} without data`, status);
@@ -762,7 +774,7 @@ export function createStashDB(options: StashDBOptions): StashDB {
   return {
     async check() {
       const data = await call<{ version: { version: string }; me: { name: string; roles: string[] } | null }>(ME, {});
-      if (!data.me) throw new StashDBError("key_rejected", `${name} did not recognise the API key`);
+      if (!data.me) throw await rejected(`${name} did not recognise the API key`);
       return { version: data.version.version, roles: data.me.roles, name: data.me.name };
     },
     async scenesByUpdated(page, perPage, filter) {
@@ -900,6 +912,19 @@ export function createStashDB(options: StashDBOptions): StashDB {
     },
     async searchedScenes(term, page, perPage) {
       return (await call<{ searchScenes: { count: number; scenes: SearchedScene[] } }>(SEARCHED_SCENES, { term, page, perPage })).searchScenes;
+    },
+    async scenesByCode(codes, ids) {
+      if (codes.length + ids.length === 0) return [];
+      // c0: queryScenes(input: $c0) …, one code each; s0: findScene(id: $i0) …, one id each.
+      const vars = [...codes.map((_, k) => `$c${k}: SceneQueryInput!`), ...ids.map((_, k) => `$i${k}: ID!`)];
+      const fields = [...codes.map((_, k) => `c${k}: queryScenes(input: $c${k}) { scenes { ...CodedScene } }`), ...ids.map((_, k) => `s${k}: findScene(id: $i${k}) { ...CodedScene }`)];
+      const input = (code: string) => ({ code: { value: code, modifier: "EQUALS" }, page: 1, per_page: CODE_SCENES, sort: "DATE", direction: "DESC" });
+      const data = await call<Record<string, StashScene | { scenes: StashScene[] } | null>>(
+        `query ScenesByCode(${vars.join(", ")}) { ${fields.join(" ")} } fragment CodedScene on Scene { ${SCENE_FIELDS} }`,
+        Object.fromEntries([...codes.map((code, k) => [`c${k}`, input(code)]), ...ids.map((id, k) => [`i${k}`, id])]),
+      );
+      const found = [...codes.flatMap((_, k) => (data[`c${k}`] as { scenes: StashScene[] } | null)?.scenes ?? []), ...ids.flatMap((_, k) => (data[`s${k}`] as StashScene | null) ?? [])];
+      return found.filter((s, i) => !s.deleted && found.findIndex((o) => o.id === s.id) === i);
     },
     async scenesById(ids) {
       const list = ids.slice(0, SCENES_BY_ID);

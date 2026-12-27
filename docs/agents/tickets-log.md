@@ -2350,3 +2350,19 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **Orders of Studios, Performers and Tags** count a value that both rows of a title have twice (`values`); the numbers shown do not.
 - **`scene-index-together.test.ts` fails for other seeds than its own,** before this change too: its writers' turns go by timing.
 - No kind item field, manifest permission or KV key added.
+
+## #305 JAV titles searched and Matched by product code (2026-12-28)
+
+- **What it does and its limits:** the spec, "By product code".
+- **`matching/jav-name.ts`** is all of a JAV title's own reading: `javSearches` (a Play's searches), `javSays` (whose name it is, asked by `codeMatches` and `releaseVerdict`) and `codesNamed` (the codes a name
+  may carry, read loosely, as the rule decides afterwards). It takes codes apart by #304's `pairingCode`. Nothing in it is asked of a Scene without `SceneFacts.jav`, so western Scenes go the way they went.
+- **`titlesCoded`** (`javstash/by-code.ts`) is the lookup by code for Background work: hand it the names that come next, and they share the request. It throws `paced`.
+- **`scenesByCode`** on the stash-box client and on JAVStash's source: codes and ids in one request.
+- **JAVStash is in `CatalogueSources.list`,** between StashDB and ThePornDB. Packs for Favourites still go by StashDB and ThePornDB alone.
+- **`Queued.codeLeft`** (the scan) keeps a file that waits for JAVStash's turn from being looked up by fingerprint again.
+- **Proof on the recorded harvests** (640 Scenes, 9,034 names): the same 9,641 searches and the same verdict for every name, 1,078 Matched, before and after.
+- **Left for later:** what is held through a new Release goes through `writeScenes`, so #309's rule there covers it.
+- **`javstash/at-rest.ts`** is what a lookup by code goes by after a failure: `javStashRest` before asking. `titlesCoded` notes how each request went, but a rejected key. In the feed `takeWaiting` lets those that waited go on, in the scan `byCode` decides who waits.
+- **`javstash/rejected-key.ts`** is the one record of a rejected key. The client writes it (`StashDBOptions.keyRejected`) and refuses by it before anything is sent; `keyWhileAsked` answers null by it, so the index's
+  task, the covers and the lists stand as with the card off. A new caller of JAVStash needs nothing of its own. The first list that finds the key rejected still answers "not found yet"; the app's next try is answered.
+- KV: `javstash/codes-unknown`, `javstash/by-code-rest`, `javstash/key-rejected`. No kind item field or manifest permission added.

@@ -1,6 +1,6 @@
 // What needs the Owner: the one list behind the Status page's Needs attention panel and the health
 // route (`/ether/health`), so the two cannot disagree. It holds only what the Owner can fix: no
-// key for either Catalogue source, a key its source rejected (named), StashDB's key
+// key for either Catalogue source, a key its source rejected (named; JAVStash's too), StashDB's key
 // saved beside a ThePornDB token and its import not asked for, StashDB's key removed from an
 // install whose Catalogue holds StashDB's Scenes while ThePornDB's token stays, a StashDB or
 // ThePornDB sync that failed (with its key saved and not rejected, ThePornDB's card on), storage nearly full, a scan of their
@@ -17,7 +17,7 @@
 // turn it into the facts here (`attentionFacts`), so a new fact is added in one place.
 //
 // Ether calls health often with a 5 s limit (`kit/check.go`), and gives a view 2 s, so the facts
-// are small reads and no network: two secrets, the set-up record, the catalogue job's state,
+// are small reads and no network: the secrets, whether JAVStash rejected its key, the set-up record, the catalogue job's state,
 // ThePornDB's sync state and its card's switch (with its token saved), the scan's state, Background
 // work's state and `kv.usage()`. A sync's trouble comes from its last error, which its next
 // finished run clears; ThePornDB's only while its sync would run (`thePornDBSyncFailure`).
@@ -29,6 +29,8 @@ import { reasonOf } from "../ether-error.ts";
 import { isSaved } from "../secret.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { readSettings, SETUP_PLACE } from "../catalogue/settings.ts";
+import { javStashKeyRejected } from "../javstash/key.ts";
+import { JAVSTASH_KEY_REJECTED } from "../javstash/rejected-key.ts";
 import { n } from "../numbers.ts";
 import { plainFailure } from "../plain-failure.ts";
 import type { Host, KvUsage } from "../host.ts";
@@ -71,6 +73,8 @@ interface AttentionFacts {
   held: HeldLoss | undefined;
   /** The time a page is drawn, for how long ago; absent for health, whose reason Ether stores again whenever it changes. */
   now?: number;
+  /** JAVStash rejected the saved key within the last day, and is asked nothing (`javstash/rejected-key.ts`). */
+  javStashKeyRejected: boolean;
   /** Background work's tasks wanted more than twice their period without a step. */
   overdue: Overdue[];
   /** StashDB's key removed while the Catalogue holds StashDB's Scenes and a ThePornDB token is saved (`key-removed.ts`). */
@@ -97,6 +101,7 @@ interface AttentionRead {
   unread: Unread;
   /** Whether StashDB's card is on (`stashdbOn`). */
   stashDbOn: boolean;
+  javStashKeyRejected: boolean;
 }
 
 /** The facts in what was read. */
@@ -107,6 +112,7 @@ export const attentionFacts = (read: AttentionRead): AttentionFacts => ({
   thePornDBLastError: read.thePornDBFailure ? { message: read.thePornDBFailure.lastError, at: read.thePornDBFailure.failedAt } : null,
   usage: read.usage,
   held: read.scan.held,
+  javStashKeyRejected: read.javStashKeyRejected,
   overdue: overdueTasks(read.work, read.now),
   now: read.now,
   stashDbKeyRemoved: !read.keySaved && read.thePornDBKeySaved && !!read.state && importedStashDbScenes(read.state),
@@ -114,7 +120,7 @@ export const attentionFacts = (read: AttentionRead): AttentionFacts => ({
 });
 
 interface AttentionReason {
-  key: "key-unread" | "theporndb-key-unread" | "settings-unread" | "key-missing" | "key-rejected" | "theporndb-key-rejected" | "stashdb-key-removed" | "stashdb-not-imported" | "sync-failed" | "theporndb-sync-failed" | "storage-full" | "scan-held" | `work-overdue-${string}`;
+  key: "key-unread" | "theporndb-key-unread" | "settings-unread" | "key-missing" | "key-rejected" | "theporndb-key-rejected" | "javstash-key-rejected" | "stashdb-key-removed" | "stashdb-not-imported" | "sync-failed" | "theporndb-sync-failed" | "storage-full" | "scan-held" | `work-overdue-${string}`;
   /** What it is about, in a few words. */
   label: string;
   /** What is wrong and what to do, as sentences. */
@@ -147,6 +153,7 @@ export function attentionReasons(facts: AttentionFacts): AttentionReason[] {
   }
   if (keys.stashdb === "rejected") reasons.push({ key: "key-rejected", label: "StashDB API key", text: `StashDB rejected the API key; check it on ${KEY_PLACE}.`, tone: "negative", place: "integrations" });
   if (keys.thePornDB === "rejected") reasons.push({ key: "theporndb-key-rejected", label: "ThePornDB API token", text: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.`, tone: "negative", place: "integrations" });
+  if (facts.javStashKeyRejected) reasons.push({ key: "javstash-key-rejected", label: "JAVStash API key", text: `${JAVSTASH_KEY_REJECTED}.`, tone: "negative", place: "integrations" });
   if (facts.stashDbKeyRemoved) reasons.push({ key: "stashdb-key-removed", label: "StashDB API key", text: `${KEY_REMOVED_TEXT}. Add it again on ${KEY_PLACE}.`, tone: "warning", place: "integrations" });
   if (facts.stashDbNotImported) reasons.push({ key: "stashdb-not-imported", label: "StashDB", text: `StashDB's newest Scenes are not imported yet. Press Start importing ${SETUP_PLACE}.`, tone: "warning", place: "setup" });
   // A refused key accepted since, by Test or in set-up, is put right, though the sync has not run again.
@@ -181,7 +188,7 @@ export const besideChecklist = (reasons: AttentionReason[], finished: boolean) =
 /** The facts, read for the health route. The catalogue job's state is not read without either key. */
 export async function readAttentionFacts(host: Host, now = Date.now()): Promise<AttentionFacts> {
   const [keySaved, thePornDBKeySaved] = await Promise.all([isSaved(readApiKey(host)), isSaved(readThePornDBKey(host))]);
-  const [state, thePornDBFailure, usage, scan, record, work, stashDbOn, unread] = await Promise.all([
+  const [state, thePornDBFailure, usage, scan, record, work, stashDbOn, unread, javStashRejected] = await Promise.all([
     keySaved || thePornDBKeySaved ? readState(host) : null,
     thePornDBKeySaved ? thePornDBSyncFailure(host).catch(() => null) : null,
     kvUsage(host.kv),
@@ -190,6 +197,7 @@ export async function readAttentionFacts(host: Host, now = Date.now()): Promise<
     readWorkFacts(host),
     stashdbOn(host).catch(() => true),
     readUnread(host),
+    javStashKeyRejected(host).catch(() => false),
   ]);
-  return attentionFacts({ unread, keySaved, thePornDBKeySaved, record, state, thePornDBFailure, usage, scan, work, now, stashDbOn });
+  return attentionFacts({ unread, keySaved, thePornDBKeySaved, record, state, thePornDBFailure, usage, scan, work, now, stashDbOn, javStashKeyRejected: javStashRejected });
 }

@@ -82,7 +82,7 @@ import { noteIgnored } from "./ignored.ts";
 import { expireFolds, foldLocalScene } from "./fold.ts";
 import { clearParked, FRONT, park, takeParked, type Parked } from "./parked.ts";
 import { ByContent, movedRecord, pairMoves, probeForMoves, type MoveCandidate } from "./moves.ts";
-import { claimFile, type ClaimContext } from "./claim.ts";
+import { claimFile, CODES_WAIT_MS, type ClaimContext } from "./claim.ts";
 import { LocalFileStore, sceneOfRecord, type LocalFileRecord } from "./store.ts";
 import { hasVideoName } from "./sources.ts";
 import type { TaskStep } from "../work/task.ts";
@@ -118,6 +118,8 @@ export type Queued = MoveCandidate & {
   checked?: true;
   /** Identified as no StashDB Scene: a Local Scene, waiting for the MD5 its id is made of. */
   local?: true;
+  /** Its fingerprints named no Scene, nor its name one of StashDB's: its product code is left, while JAVStash's pace makes it wait. */
+  codeLeft?: true;
   /** Its oshash was looked up on StashDB, and named no Scene. */
   oshashLookedUp?: true;
   /** A Local Scene's file, unchanged, queued by the slow relook for the phash Ether could not give before. */
@@ -246,6 +248,10 @@ export interface ScanRun {
   warning?: ScanWarning;
   /** The listings were judged: healthy, and the unlisted files made Missing. */
   settled?: true;
+  /** JAVStash failed a lookup by product code in this run, and is asked no more in it. */
+  javStashFailed?: true;
+  /** A file waits for JAVStash, for the next scan. */
+  codeWaited?: true;
   /** The slow relook under way: Local Scenes still to look up again by their stored fingerprints. */
   relook?: string[];
   /** The slow relook's Local Scenes StashDB had nothing for, still to look up on ThePornDB by pHash (#13). */
@@ -275,6 +281,8 @@ export interface ScanState {
   unreadable?: UnreadableSummary;
   /** When every Local Scene was last looked up again by its fingerprints (ms; ticket 16). */
   relookedAt?: number;
+  /** Since when files wait for JAVStash to answer about their product codes, scan after scan (ms). */
+  codesWaitSince?: number;
   /** A scan asked for (Scan now, a button that rescans): wanted until a run starts. */
   asked?: true;
   /** Files were still being written when the last scan ended: the next scan is due then (ms; issue #81). */
@@ -586,7 +594,7 @@ export async function localScanStep(host: Host, options: { stashdb?: StashDB; no
 
   const key = options.stashdb ? null : await readApiKey(host);
   const db = options.stashdb ?? (key ? stashdbFor(host, key) : null);
-  // StashDB's and ThePornDB's, by the saved keys: a file's Scene is fetched from its own (#13).
+  // Every one whose key is saved: a file's Scene is fetched from its own (#13).
   const sources = await installSources(host, { stashdb: db });
   const source = sources.stashdb;
 
@@ -620,7 +628,13 @@ export async function localScanStep(host: Host, options: { stashdb?: StashDB; no
     run.counts.folded = (run.counts.folded ?? 0) + 1;
   };
 
-  const ctx: ClaimContext = { host, run, healthyMs: s.healthyMs ?? 0, store, db, sources, source, filters, performers, detailsStore, clock, record, fold, contents };
+  const codeWaits = () => {
+    s.codesWaitSince ??= clock();
+    if (clock() - s.codesWaitSince >= CODES_WAIT_MS) return false;
+    return (run.codeWaited = true);
+  };
+
+  const ctx: ClaimContext = { host, run, healthyMs: s.healthyMs ?? 0, store, db, sources, source, filters, performers, detailsStore, clock, record, fold, contents, codeWaits };
   // The listings are judged: only the next files stay in the state (also a run an earlier version began, and the relook's).
   if (run.queue.length > FRONT) {
     const { front, parked } = await park(host.kv, "files", run.queue);
@@ -795,6 +809,7 @@ export async function localScanStep(host: Host, options: { stashdb?: StashDB; no
   const last = { ...run.counts, startedAt: run.startedAt, at: clock() };
   const next: ScanState = { ...s, last, missing, unreadable: noteUnreadable(after), ...(run.counts.writing ? { settleAt: clock() + SETTLE_RESCAN_MS } : {}) };
   delete next.run;
+  if (!run.codeWaited) delete next.codesWaitSince;
   await writeState(host, next);
   return endJobRun(host, "Local scan", sentenceOf(last), progressOf(last, false));
 }

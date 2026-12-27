@@ -61,6 +61,8 @@ export interface CatalogueSource {
   performersByName?(names: string[]): Promise<NamedPerformer[][]>;
   /** Performers by id, in order, saying whether deleted or merged (null: unknown): whom a ThePornDB Performer's StashDB link names, and a pairing's upkeep. */
   performersById?(ids: string[]): Promise<(NamedPerformer | null)[]>;
+  /** The Scenes whose product code is exactly one of these, and those of these ids, in one request; none deleted. Absent where names are not looked up by code (`javstash/by-code.ts`). */
+  scenesByCode?(codes: string[], ids: string[]): Promise<StashScene[]>;
   /** These Studios' Scenes dated from two days before `date` on, oldest first, at most `perPage`. */
   studioScenesNear?(date: string, studioIds: string[], perPage: number): Promise<StashScene[]>;
   /** Every Scene each of these Studios released on that day, a list for each in order. */
