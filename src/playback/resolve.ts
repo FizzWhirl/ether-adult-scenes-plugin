@@ -43,7 +43,7 @@
 // all, the prepare job runs as without a choice.
 //
 // A Play from a VR player arrives with a `source` of its own too (`vr-play.ts`) and is handed one file, the first of
-// those a PC can decode (`pc-order.ts`): `forVrPlayer`. No other Play sees that order.
+// those a PC can decode (`vr-files.ts`): `forVrPlayer`. No other Play sees that order.
 
 import { onSceneItIsNow } from "./now-of.ts";
 import { awayCap, capFirst, ownerAwayCap } from "./away.ts";
@@ -56,11 +56,11 @@ import { writeReleases } from "./availability.ts";
 import { PutAside } from "./put-aside.ts";
 import { factsFromItem, markCached, rank, refreshCached, releaseKey, sceneSeconds, type Candidate } from "./search.ts";
 import { handTier, inTiers, type Tiered, withoutState } from "./readiness.ts";
-import { isVrScene } from "../catalogue/vr.ts";
-import { type FileFacts, localFacts, pcFirst, releaseFacts } from "./pc-order.ts";
-import { didNotOpen, fileOfRest, isVrSource, noteVrPlay, stillPlaying, VR_PLAY, type VrPlay, vrPlayOf } from "./vr-play.ts";
+import { isVrSceneOrMarked } from "../vr/marked.ts";
+import { fileOfPlay, fileToStart, type VrFile, vrOrder, waitsForAService } from "./vr-files.ts";
+import { didNotOpen, fileOfRest, isVrSource, noteVrPlay, stillPlaying, vrPlayOf } from "./vr-play.ts";
 import { sha256Hex } from "./sha256.ts";
-import { ReleaseStore, type SceneReleases } from "./store.ts";
+import { notPutAside, ReleaseStore, type SceneReleases } from "./store.ts";
 import { localFileSources } from "../local/sources.ts";
 import { isPictureSourceId, localPicture } from "../local/pictures.ts";
 import { span } from "../numbers.ts";
@@ -248,12 +248,7 @@ const sourcesOf = (order: Tiered<Candidate>[], sceneSec?: number) => order.map((
  * tries first.
  */
 export function handOrder(record: SceneReleases, now: number, cap = 0): Tiered<Candidate>[] {
-  return inTiers(notAside(record, now), cap);
-}
-
-function notAside(record: SceneReleases, now: number): Candidate[] {
-  const aside = (record.putAside ?? PutAside.none).at(now);
-  return record.releases.filter((c) => !aside.has(c));
+  return inTiers(notPutAside(record, now), cap);
 }
 
 /**
@@ -277,7 +272,7 @@ export async function resolve(host: Host, given: ResolveRequest, now = Date.now(
   const request = isPictureSourceId(given.source) ? given : await onSceneItIsNow(host, given);
   const item = request.item!;
   const reply = isVrSource(request.source) ? await forVrPlayer(host, request.source, item, now) : await answer(host, request, item, now);
-  return isVrScene(item) ? { ...reply, allowStereo: true } : reply;
+  return (await isVrSceneOrMarked(host, item)) ? { ...reply, allowStereo: true } : reply;
 }
 
 async function answer(host: Host, request: ResolveRequest, item: KindItemInput & { unavailable?: unknown }, now: number): Promise<object> {
@@ -431,46 +426,6 @@ async function lookFor(host: Host, item: KindItemInput, record: SceneReleases | 
   return { pending: true, retryInMs: 1000, job: PREPARE_JOB };
 }
 
-/** One of a Scene's files as a VR player is offered it. */
-interface VrFile {
-  /** Its source id: `r-<token>` or `l-<digits>`. */
-  id: string;
-  facts: FileFacts;
-  source: object;
-  /** The Release it is; absent for a Local file. */
-  release?: Candidate;
-}
-
-const vrFileOf = (release: Candidate, sceneSec?: number): VrFile => ({ id: sourceIdOf(release), facts: releaseFacts(release), source: toSource(release, sceneSec), release });
-
-/** A Scene's files in the order a VR player's Play tries them: Local files, then Play's tiers, and in each what a PC decodes first. */
-async function vrOrder(host: Host, id: string, record: SceneReleases | null, now: number, cap: number, sceneSec?: number): Promise<VrFile[]> {
-  const local = pcFirst(await localFileSources(host, id), localFacts).map((l) => ({ id: l.id, facts: localFacts(l), source: l }));
-  // The tiers and the cap keep the order they are given in.
-  const releases = record ? inTiers(pcFirst(notAside(record, now), releaseFacts), cap) : [];
-  return [...local, ...releases.map(({ release }) => vrFileOf(release, sceneSec))];
-}
-
-/** The file its Play has, among those stored or as it was noted; undefined when that is a Local file no longer there. */
-const playing = (play: VrPlay, files: VrFile[], sceneSec?: number): VrFile | undefined =>
-  files.find((f) => f.id === play.file) ?? (play.release ? vrFileOf(play.release, sceneSec) : undefined);
-
-/** `playing` for a Play that starts again: not a Release put aside since, nor a torrent nobody holds, which gives way to whatever was found since. */
-function toStart(play: VrPlay | undefined, files: VrFile[], record: SceneReleases | null, now: number, sceneSec?: number): VrFile | undefined {
-  const file = play && !(play.release && record?.putAside?.has(play.release, now)) ? playing(play, files, sceneSec) : undefined;
-  return file && waitsForAService(file) ? undefined : file;
-}
-
-const waitsForAService = (file: VrFile): boolean => file.release !== undefined && handTier(file.release) === 3;
-
-/** A Scene's versions for a VR player's menu, first the one its Play opens (`forVrPlayer`). `away`: the player asked from away from home. */
-export async function vrFiles(host: Host, id: string, away: boolean, now = Date.now()): Promise<VrFile[]> {
-  const record = await new ReleaseStore(host).get(id).catch(() => null);
-  const files = await vrOrder(host, id, record, now, away ? await ownerAwayCap(host) : 0);
-  const first = toStart(await vrPlayOf(host, id, now), files, record, now);
-  return first ? [first, ...files.filter((f) => f.id !== first.id)] : files;
-}
-
 /**
  * A VR player's Play (`vr-play.ts`): one file, under the name Ether asked for. From the start, the file its Play has, else the
  * first a PC decodes, else (that one did not open) the next. For the rest of a file, that file whatever is stored now.
@@ -480,23 +435,24 @@ async function forVrPlayer(host: Host, source: string, item: KindItemInput, now:
   const play = await vrPlayOf(host, item.id, now);
   const seconds = sceneSeconds(item);
   const cap = await awayCap(host, item.id, now).catch(() => 0);
-  const handed = (file: VrFile) => ({ sources: [{ ...file.source, id: source }] });
+  const orderOf = async (of: SceneReleases | null) => vrOrder(await localFileSources(host, item.id), of, now, cap);
+  const handed = ({ local, release }: VrFile) => ({ sources: [{ ...(local ?? toSource(release!, seconds)), id: source }] });
 
   const rest = fileOfRest(source);
   if (rest !== null) {
-    const files = await vrOrder(host, item.id, record, now, cap, seconds);
-    const file = play?.file === rest ? playing(play, files, seconds) : files.find((f) => f.id === rest);
+    const files = await orderOf(record);
+    const file = play?.file === rest ? fileOfPlay(play, files) : files.find((f) => f.id === rest);
     if (play?.file === rest) await stillPlaying(host, item.id, play, now);
     return file ? handed(file) : { sources: [], reasons: [CHOSEN_GONE] };
   }
 
   const failed = play && didNotOpen(play, now, RESOLUTION_MEMORY_MS) ? [...(play.failed ?? []), play.file] : (play?.failed ?? []);
-  let files = await vrOrder(host, item.id, record, now, cap, seconds);
-  const kept = play && failed.includes(play.file) ? undefined : toStart(play, files, record, now, seconds);
-  if (!kept && record) files = await vrOrder(host, item.id, await revisited(host, item, record, now), now, cap, seconds);
+  let files = await orderOf(record);
+  const kept = play && failed.includes(play.file) ? undefined : fileToStart(play, files, record, now);
+  if (!kept && record) files = await orderOf(await revisited(host, item, record, now));
   const next = kept ?? files.find((f) => !failed.includes(f.id));
   // Every one failed: a Local file is tried again; Releases are searched for afresh, as after any Play.
-  const file = next ?? files.find((f) => !f.release);
+  const file = next ?? files.find((f) => f.local);
   if (file) {
     // A torrent nobody holds comes last, so there is nothing better: as in any Play, the search is beside it (#853), and
     // Ether asks again each second until that ends. It is noted the first time.

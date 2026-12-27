@@ -231,6 +231,29 @@ function countIn(raw: string): { scenes: number; available: number } {
   return { scenes, available: scenes - empty };
 }
 
+/** One Scene's record out of a bucket's text: a full bucket takes 12 ms to parse whole, and a library asks for one or two of each. */
+function recordIn(raw: string, id: string): KeptRecord | null {
+  const key = `"${id}":`;
+  const start = raw.indexOf(key);
+  if (start < 0) return null;
+  // It ends before a `},"`, or with the bucket. Only its real end makes what comes before it whole, so the first that parses is it.
+  for (let end = start; end >= 0; ) {
+    end = raw.indexOf('},"', end + 1);
+    try {
+      return JSON.parse(raw.slice(start + key.length, end < 0 ? -1 : end + 1)) as KeptRecord;
+    } catch {
+      // The end of something inside the record.
+    }
+  }
+  return null;
+}
+
+/** A record's Releases less those put aside at `now`. */
+export function notPutAside(record: SceneReleases, now: number): Candidate[] {
+  const aside = (record.putAside ?? PutAside.none).at(now);
+  return record.releases.filter((c) => !aside.has(c));
+}
+
 /** A record as kept, with its Releases as kept (`ReleaseStore.kept`): the lists bounded, empty lists left out. */
 function stored(record: SceneReleases, releases: Kept[]): KeptRecord {
   const excluded = record.putAside?.stored();
@@ -323,8 +346,8 @@ export class ReleaseStore {
     return this.packs.get(key)!;
   }
 
-  /** A record whole: its put-aside list read (`PutAside.of`), short Pack Releases read from their Packs' blobs, each Pack marked used. */
-  private async whole(kept: KeptRecord): Promise<SceneReleases> {
+  /** A record whole: its put-aside list read (`PutAside.of`), short Pack Releases read from their Packs' blobs, each Pack marked used unless `used` is false. */
+  private async whole(kept: KeptRecord, used = true): Promise<SceneReleases> {
     const { excluded, ...rest } = kept;
     const record = { ...rest, ...(excluded?.length ? { putAside: PutAside.of(excluded) } : {}) } as Omit<SceneReleases, "releases"> & { releases: Kept[] };
     if (!record.releases.some(isRef)) return record as SceneReleases;
@@ -337,7 +360,7 @@ export class ReleaseStore {
       const c = opened(kept, await this.pack(kept.p));
       if (!c) continue;
       releases.push(c);
-      await this.packStore.touch(kept.p, Date.now()).catch(() => undefined);
+      if (used) await this.packStore.touch(kept.p, Date.now()).catch(() => undefined);
     }
     // A Scene whose only Releases were in Packs no longer kept is searched again when next played.
     return releases.length === 0 ? { ...record, releases, checkedAt: 0, searchedAt: undefined } : { ...record, releases };
@@ -353,6 +376,26 @@ export class ReleaseStore {
   async get(sceneId: string): Promise<SceneReleases | null> {
     const record = (await this.bucket(bucketOf(sceneId)))[sceneId];
     return record ? this.whole(record) : null;
+  }
+
+  /** `get` of many, each bucket read once and nothing written, in the order given until `until`; null for a Scene with no record. */
+  async getMany(sceneIds: string[], until: number): Promise<Map<string, SceneReleases | null>> {
+    const byBucket = new Map<string, string[]>();
+    for (const id of new Set(sceneIds)) byBucket.set(bucketOf(id), [...(byBucket.get(bucketOf(id)) ?? []), id]);
+    const out = new Map<string, SceneReleases | null>(sceneIds.map((id) => [id, null]));
+    const there = new Set(await keysToRead(this.kv, RELEASES, [...byBucket.keys()]));
+    for (const [key, ids] of byBucket) {
+      if (Date.now() >= until) {
+        for (const id of ids) out.delete(id);
+        continue;
+      }
+      const raw = there.has(key) ? await this.kv.get(key) : null;
+      for (const id of raw ? ids : []) {
+        const record = recordIn(raw!, id);
+        if (record) out.set(id, await this.whole(record, false));
+      }
+    }
+    return out;
   }
 
   /**

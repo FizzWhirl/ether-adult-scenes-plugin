@@ -229,6 +229,18 @@ describe("the plugin in the stand-in for DeoVR", () => {
     assert.deepEqual(p.report(), []);
   });
 
+  it("knows every Projection it is told", async () => {
+    const names = ["VR180_LR", "VR180_TB", "360_SBS", "360_TB", "360_MONO", "FISHEYE190_LR", "MKX200", "MKX220", "RF52", "VRCA220", ""];
+    const { host } = await ether(names.map((_, i) => held(i + 1)));
+    for (const [i, name] of names.entries()) {
+      await new ReleaseStore(host).update(uuid(i + 1), () => ({ releases: [{ ...RELEASE, title: `Vale_House_${i + 1}_${name}.mp4`, cached: true, resolution: 2880 }], checkedAt: now(), searchedAt: now() }));
+    }
+    const p = player(deovrDoor(host, { now, pass }));
+    await p.askForEach(await p.open());
+    assert.deepEqual(p.report(), []);
+    assert.match(p.story.at(-1)!, /11 of 11/);
+  });
+
   it("searches at a press, and plays at the next one what was found after the player gave up", async () => {
     for (const [searchMs, giveUpMs, first] of [[12_000, 10_000, "given up after 10 s"], [25_000, 30_000, '"Error playing video file", 503']] as const) {
       const { host, calls, search } = await ether([held(1, false)], [RELEASE]);

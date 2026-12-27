@@ -1,0 +1,62 @@
+// A Scene's files as a VR player is offered them, and which of them its Play opens (`vr-play.ts`): for the resolver and for what the
+// player shows beforehand, so that the two agree.
+
+import type { Host, KindItemInput } from "../host.ts";
+import { LOCAL_FILE_FIELD } from "../local/file-marks.ts";
+import { type LocalSource, sourcesOfFiles } from "../local/sources.ts";
+import { LocalFileStore } from "../local/store.ts";
+import { ownerAwayCap } from "./away.ts";
+import { sourceIdOf } from "./choice.ts";
+import { type FileFacts, localFacts, pcFirst, releaseFacts } from "./pc-order.ts";
+import { handTier, inTiers } from "./readiness.ts";
+import type { Candidate } from "./search.ts";
+import { notPutAside, ReleaseStore, type SceneReleases } from "./store.ts";
+import { type VrPlay, vrPlays } from "./vr-play.ts";
+
+/** A Release or a Local file. */
+export interface VrFile {
+  /** Its source id: `r-<token>` or `l-<digits>`. */
+  id: string;
+  facts: FileFacts;
+  release?: Candidate;
+  local?: LocalSource;
+}
+
+const ofRelease = (release: Candidate): VrFile => ({ id: sourceIdOf(release), facts: releaseFacts(release), release });
+
+/** A Scene's files in the order a VR player's Play tries them: Local files, then Play's tiers, and in each what a PC decodes first. */
+export function vrOrder(local: LocalSource[], record: SceneReleases | null | undefined, now: number, cap: number): VrFile[] {
+  // The tiers and the cap keep the order they are given in.
+  const releases = record ? inTiers(pcFirst(notPutAside(record, now), releaseFacts), cap) : [];
+  return [...pcFirst(local, localFacts).map((l) => ({ id: l.id, facts: localFacts(l), local: l })), ...releases.map(({ release }) => ofRelease(release))];
+}
+
+/** The file its Play has, among those stored or as it was noted; undefined when that is a Local file no longer there. */
+export const fileOfPlay = (play: VrPlay, files: VrFile[]): VrFile | undefined => files.find((f) => f.id === play.file) ?? (play.release ? ofRelease(play.release) : undefined);
+
+/** `fileOfPlay` for a Play that starts again: not a Release put aside since, nor a torrent nobody holds, which gives way to whatever was found since. */
+export function fileToStart(play: VrPlay | undefined, files: VrFile[], record: SceneReleases | null | undefined, now: number): VrFile | undefined {
+  const file = play && !(play.release && record?.putAside?.has(play.release, now)) ? fileOfPlay(play, files) : undefined;
+  return file && waitsForAService(file) ? undefined : file;
+}
+
+export const waitsForAService = (file: VrFile): boolean => file.release !== undefined && handTier(file.release) === 3;
+
+/**
+ * The files of each Scene, first the one its Play opens. `away`: the player asked from away from home. What is not read by `until` is left out:
+ * with every storage key full, 500 Scenes' records take some 2.5 s (a test Ether, 2026-12-27).
+ */
+export async function vrFilesOf(host: Host, items: KindItemInput[], { away, until = Infinity, now = Date.now() }: { away: boolean; until?: number; now?: number }): Promise<Map<string, VrFile[]>> {
+  const plays = await vrPlays(host, now);
+  const cap = away ? await ownerAwayCap(host) : 0;
+  const locals = await new LocalFileStore(host.kv).forScenes(items.filter((i) => i.fields?.[LOCAL_FILE_FIELD] === "yes").map(({ id }) => id));
+  const records = await new ReleaseStore(host).getMany(items.map(({ id }) => id), until);
+  const out = new Map<string, VrFile[]>();
+  for (const { id } of items) {
+    const record = records.get(id);
+    const files = vrOrder(sourcesOfFiles(locals.get(id) ?? []), record, now, cap);
+    const first = fileToStart(plays[id], files, record, now);
+    out.set(id, first ? [first, ...files.filter((f) => f.id !== first.id)] : files);
+  }
+  return out;
+}

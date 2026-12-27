@@ -23,7 +23,7 @@ import { handTier } from "./readiness.ts";
 import type { Candidate } from "./search.ts";
 
 /** The source of a Play from its start. */
-export const VR_PLAY = "vr";
+const VR_PLAY = "vr";
 /** The source of the rest of a file, by the file's own source id. */
 const restOf = (file: string) => `${VR_PLAY}-${file}`;
 /** The file whose rest a source names; null for a Play from its start. */
@@ -56,15 +56,15 @@ const MOST = 50;
 /** Two requests of one press can both reach `resolve`: this soon, no open has failed and been tried again. */
 const ONE_PRESS_MS = 1000;
 
-const plays = async (host: Host, now: number): Promise<Record<string, VrPlay>> =>
+/** The Play each Scene has had from a VR player in the last 6 hours. */
+export const vrPlays = async (host: Host, now: number): Promise<Record<string, VrPlay>> =>
   Object.fromEntries(Object.entries((await readJSON<Record<string, VrPlay>>(host.kv, KEY, (v) => typeof v === "object" && !Array.isArray(v))) ?? {}).filter(([, p]) => now - p.at < KEPT_MS));
 
-/** The file the Scene's Play has, if a VR player played it in the last 6 hours. */
-export const vrPlayOf = async (host: Host, sceneId: string, now: number): Promise<VrPlay | undefined> => (await plays(host, now))[sceneId];
+export const vrPlayOf = async (host: Host, sceneId: string, now: number): Promise<VrPlay | undefined> => (await vrPlays(host, now))[sceneId];
 
 /** Note the Play's file; null forgets it. Two noted in the same moment can lose one: that Play's file is then chosen again when Ether next asks. */
 export async function noteVrPlay(host: Host, sceneId: string, play: VrPlay | null, now: number): Promise<void> {
-  const { [sceneId]: _was, ...others } = await plays(host, now);
+  const { [sceneId]: _was, ...others } = await vrPlays(host, now);
   const all = Object.entries({ ...others, ...(play ? { [sceneId]: play } : {}) }).sort(([, a], [, b]) => b.at - a.at);
   await Promise.resolve(host.kv.put(KEY, JSON.stringify(Object.fromEntries(all.slice(0, MOST))))).catch(() => undefined);
 }

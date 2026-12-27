@@ -7,8 +7,8 @@ import type { Candidate } from "./search.ts";
 
 /** What a file's name and probe say of it. What neither says is left out. */
 export interface FileFacts {
-  /** Its own name; a whole Release's where its files are not known. */
-  name: string;
+  /** Its own name first, then its Release's. */
+  names: string[];
   /** `MP4`, `MKV`, `WMV`… */
   type?: string;
   codec?: "HEVC" | "H.264" | "AV1" | "VP9";
@@ -49,12 +49,13 @@ const known = (facts: { [K in keyof FileFacts]: FileFacts[K] | undefined }): Fil
 export function releaseFacts(c: Candidate): FileFacts {
   const file = c.file?.split(/[\\/]/).pop();
   const name = file ?? c.title ?? "";
-  const said = named(file ? [file, c.title ?? ""] : [name]);
+  const names = [file, c.title].filter((n) => n !== undefined);
+  const said = named(names);
   const probe = c.probe ?? {};
   const container = /matroska|mkv/i.test(probe.container ?? "") ? "mkv" : /mp4/i.test(probe.container ?? "") ? "mp4" : undefined;
   return known({
     ...said,
-    name,
+    names,
     type: typeName(container ?? ENDING.exec(name)?.[1] ?? TYPE_WORD.exec(name)?.[1]),
     width: probe.width ?? said.width,
     height: probe.height ?? said.height ?? (c.resolution || undefined),
@@ -67,7 +68,7 @@ export function localFacts(l: LocalSource): FileFacts {
   const said = named([name]);
   // A type nobody knows is played as MP4 (`mimeOf`), so an MP4 is one its name says is.
   const type = typeName(ENDING.exec(name)?.[1]) ?? (l.mime === "video/mp4" ? undefined : containerOf(l.mime).toUpperCase());
-  return known({ ...said, name, type: l.mime === "video/x-matroska" ? "MKV" : type, width: l.width ?? said.width, height: l.height ?? said.height, size: l.size });
+  return known({ ...said, names: [name], type: l.mime === "video/x-matroska" ? "MKV" : type, width: l.width ?? said.width, height: l.height ?? said.height, size: l.size });
 }
 
 /** A version's name in a player's menu, such as `MP4 HEVC 3840p 9.1 GB`: what is known and nothing else, so it may be "". */

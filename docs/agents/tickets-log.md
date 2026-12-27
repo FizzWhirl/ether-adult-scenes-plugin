@@ -2131,3 +2131,12 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **Decided:** a VR Scene whose width is not known is taken to be twice as wide as high, for "H.264 wider than 4,096"; a type nobody states is no MP4; a torrent nobody holds is not held on to for the next press.
 - **Left:** the fall-back comes with the next request, not within the first.
 - No kind item field or manifest permission added.
+## #258 VR Scenes open with the right Projection (2026-12-27)
+
+- **Seams:** `vr/projection.ts` is pure: `projectionOf(facts, noGuess)`, `oneProjection(versions)`, `markOf` for the title, `hasPlayersMark` for a file's name. DeoVR's own words for them are in `deovr.ts`.
+- **`playback/vr-files.ts`** (`vrFilesOf`) reads the files of many Scenes at once, for the library, one Scene and `resolve` alike, on `ReleaseStore.getMany` (cuts a record out of its bucket's text) and `LocalFileStore.forScenes`.
+- **`vr/marked.ts`:** `isVrSceneOrMarked` in place of `isVrScene` where one Scene is asked about; `withMarked` puts the marked Local Scenes in Ready to play after `vrLists`, so `lists.ts` knows nothing of names.
+- **Decided:** a version that says nothing counts as the usual one, since DeoVR hides its Projection button once it is told one.
+- **Seen on a test Ether:** `Boat_360_TB.mp4` without a Tag, listed and opened as `[360 TB]`, `sphere`, `tb`. Not seen in the player itself.
+- **Left:** a marked Local Scene is in no other list than Ready to play.
+- No kind item field or manifest permission added.
