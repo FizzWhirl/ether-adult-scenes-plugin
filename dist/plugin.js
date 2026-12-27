@@ -19996,6 +19996,27 @@
     }
   });
 
+  // src/stash/saved-form.ts
+  function asAsked(key, criterion) {
+    if (!isObject(criterion)) return criterion;
+    const { value, modifier } = criterion;
+    if (SWITCHES.has(key)) return value === "true" ? true : value === "false" ? false : value;
+    if (key === "is_missing") return value;
+    if (!isObject(value)) return criterion;
+    if ("items" in value || "excluded" in value) return { modifier, value: value.items ?? [], excludes: value.excluded ?? [], depth: value.depth };
+    if ("stashID" in value) return { modifier, endpoint: value.endpoint, stash_id: value.stashID };
+    return { ...value, modifier };
+  }
+  var SWITCHES, isObject, savedCriteria;
+  var init_saved_form = __esm({
+    "src/stash/saved-form.ts"() {
+      "use strict";
+      SWITCHES = /* @__PURE__ */ new Set(["organized", "interactive", "has_markers", "performer_favorite"]);
+      isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+      savedCriteria = (saved) => Object.fromEntries(Object.entries(isObject(saved) ? saved : {}).map(([key, criterion]) => [key, asAsked(key, criterion)]));
+    }
+  });
+
   // src/lookups/pasted.ts
   function pastedIn(q) {
     const text4 = q.trim();
@@ -24086,8 +24107,8 @@ Answer with the JSON object only.` }
       if (!Array.isArray(list)) continue;
       for (const p of list) {
         if (!p || p.mode !== "SCENES") continue;
-        const { organized: _o, ...criteria } = p.object_filter && typeof p.object_filter === "object" ? p.object_filter : {};
-        if (isTrue(criteria.performer_favorite)) continue;
+        const { organized: _o, ...criteria } = savedCriteria(p.object_filter);
+        if (criteria.performer_favorite === true) continue;
         const f = p.find_filter ?? {};
         const find = { ...f.q ? { q: f.q } : {}, ...f.sort ? { sort: f.sort } : {}, ...f.direction ? { direction: f.direction } : {} };
         if (!find.q?.trim() && find.sort !== "trending" && !Object.values(criteria).some(isSet)) continue;
@@ -24131,18 +24152,18 @@ Answer with the JSON object only.` }
       return null;
     }
   }
-  var PREWARM_FILTERS_PER_PAGE, PREWARM_FILTERS_BUDGET_MS, FILTERS_NEXT_KEY, isTrue;
+  var PREWARM_FILTERS_PER_PAGE, PREWARM_FILTERS_BUDGET_MS, FILTERS_NEXT_KEY;
   var init_prewarm_filters = __esm({
     "src/playback/prewarm-filters.ts"() {
       "use strict";
       init_name_reader();
       init_known_names();
+      init_saved_form();
       init_scene_finder();
       init_criteria();
       PREWARM_FILTERS_PER_PAGE = 10;
       PREWARM_FILTERS_BUDGET_MS = 5e3;
       FILTERS_NEXT_KEY = "prewarm/filters-next";
-      isTrue = (c) => c === true || c === "true" || typeof c === "object" && c !== null && isTrue(c.value);
     }
   });
 
@@ -31750,23 +31771,7 @@ Answer with the JSON object only.` }
   init_name_reader();
   init_query_both();
   init_rows_listed();
-
-  // src/stash/saved-form.ts
-  var SWITCHES = /* @__PURE__ */ new Set(["organized", "interactive", "has_markers", "performer_favorite"]);
-  var isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-  var savedCriteria = (saved) => Object.fromEntries(Object.entries(isObject(saved) ? saved : {}).map(([key, criterion]) => [key, asAsked(key, criterion)]));
-  function asAsked(key, criterion) {
-    if (!isObject(criterion)) return criterion;
-    const { value, modifier } = criterion;
-    if (SWITCHES.has(key)) return value === "true" ? true : value === "false" ? false : value;
-    if (key === "is_missing") return value;
-    if (!isObject(value)) return criterion;
-    if ("items" in value || "excluded" in value) return { modifier, value: value.items ?? [], excludes: value.excluded ?? [], depth: value.depth };
-    if ("stashID" in value) return { modifier, endpoint: value.endpoint, stash_id: value.stashID };
-    return { ...value, modifier };
-  }
-
-  // src/vr/viewer-lists.ts
+  init_saved_form();
   init_scene_finder();
   init_tag_ids();
   init_viewer_state();

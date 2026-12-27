@@ -97,6 +97,7 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
   Healthy.
 - **Play searches your indexers** for a Scene that was Prepared ahead with nothing found. It used to say no
   Release was found for up to an hour.
+- **Scenes Prepared ahead for your saved filters** are those the filter lists. What it leaves out was prepared too, and nothing was for a range such as 20 to 30 minutes.
 - **Lists by your own history are whole.** Filters and sorts by plays, rating, O-count or resume stopped at
   about 250 Scenes, and the Favourite Performers filter at 256 Favourites.
 - **A parent Studio's page in StashFlow** lists its sub-studios' Scenes too, not only its own.
