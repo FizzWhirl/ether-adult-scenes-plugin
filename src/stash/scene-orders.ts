@@ -13,7 +13,9 @@
 // - **When** (`isDue`): the number on a row is counted as it is shown, so only its place can be out of date. Soon after an
 //   install; again when the index has grown by half, and when a source's walk ends, or most rows would be missing; when What to
 //   import changes, and once a day while the index changes, if somebody used it in the last week; once a week for the
-//   names alone (`namesListed`). Never while somebody scrolls it. Until then the order before it stands.
+//   names alone (`namesListed`). The order before it stands
+//   until then. An order somebody scrolls is not made again, and one made because What to import changed leaves their scroll on the
+//   one before (`standingOrder`).
 // - **How:** a step goes through what values it has time for, and keeps them as blobs (`NEXT_KEY` says how far it
 //   is); the last puts them together. All of one order is of one state of the index. In the job it is a long queue
 //   (`work/chooser.ts`): behind the sync and what a Viewer waits for, taking turns with a walk for the minute it needs.

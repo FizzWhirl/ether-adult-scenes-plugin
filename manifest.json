@@ -667,7 +667,7 @@
           {
             "key": "start",
             "title": "Import the newest Scenes",
-            "body": "It takes minutes for StashDB's days and hours for ThePornDB's, newest Scenes first, and carries on when you close this.",
+            "body": "StashDB's Scenes take a few minutes; ThePornDB's can take a day or more. You can close this while they import.",
             "action": "/ether/action/start-import",
             "actionLabel": "Start importing",
             "test": "/ether/v1/setup/start",

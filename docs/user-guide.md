@@ -93,8 +93,8 @@ is explained under [Settings](#settings). You can change them later.
 Press **Start importing**.
 
 - **From StashDB,** the first Scenes show within a minute, and 30 days take some minutes.
-- **From ThePornDB,** 30 days take 2 to 4 hours, because ThePornDB is asked only once every 3 seconds. They start with
-  the token, before you press.
+- **From ThePornDB,** 30 days take 2 to 4 hours, because ThePornDB is asked only once every 3 seconds. On a new install with
+  StashDB's key too they take a day or more, as the [Scene index](#the-scene-index) fills beside them. They start with the token, before you press.
 
 It carries on when you close the drawer, so go on with the next steps. After the import, the plugin syncs
 every hour.

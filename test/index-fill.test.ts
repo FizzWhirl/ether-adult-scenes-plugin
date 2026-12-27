@@ -133,6 +133,17 @@ describe("StashDB's walk into the Scene index", () => {
     });
   }
 
+  it("says on Status when the sync goes on after StashDB asks for a longer wait", async () => {
+    const t = install(many(5));
+    const says = async () => (await statusPage(t.h, t.now())).data.attention.find((r) => r.key === "sync-failed")?.value;
+    for (const [retryInMs, when] of [[HOUR, "within the hour"], [60_000, "within 15 minutes"]] as const) {
+      t.db.scenesByDate = async () => { throw new StashDBError("unreachable", "StashDB answered HTTP 429", 429, retryInMs); };
+      const { continueInMs } = await catalogueStep(t.h, { stashdb: t.db, now: () => iso(t.now()) });
+      assert.ok(continueInMs! >= retryInMs);
+      assert.match((await says())!, new RegExp(`tried again ${when}`));
+    }
+  });
+
   it("makes of what it asks the row the whole Scene gives, so neither writes the other's again", async () => {
     const { scenes } = JSON.parse(await readFile(new URL("./fixtures/catalogue-items/stashdb-scenes-2026-11-21.json", import.meta.url), "utf8")) as { scenes: StashScene[] };
     const lengths = [{ duration: 1500, submissions: 3, reports: 0 }] as unknown as StashScene["fingerprints"];
@@ -228,7 +239,10 @@ describe("StashDB's walk into the Scene index", () => {
     restartInstanceForTest(t.h);
     t.db.scenesByDate = async () => { throw new StashDBError("unreachable", "no answer"); };
     assert.equal((await t.fill()).failed, true);
-    assert.match((await t.statusSays())!, /to go\. StashDB did not answer/);
+    assert.match((await t.statusSays())!, /to go\. StashDB did not answer; it is asked again every 15 minutes$/);
+    t.db.scenesByDate = async () => { throw new StashDBError("unreachable", "StashDB answered HTTP 429", 429, HOUR); };
+    await t.fill();
+    assert.match((await t.statusSays())!, /to go\. StashDB asked for a longer wait; it is asked again within the hour$/);
     delete (t.db as { scenesByDate?: unknown }).scenesByDate;
     t.h.secrets.delete(API_KEY_SECRET);
     await t.fill();

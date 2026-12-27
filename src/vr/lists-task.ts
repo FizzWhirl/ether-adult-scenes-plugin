@@ -30,6 +30,9 @@ const PREPARED = 5;
 
 /** How far a run is. */
 interface Run {
+  /** Whom it is for, as it was begun: one who asks meanwhile is the next run's. */
+  of: string[];
+  /** Those still to go through. */
   viewers: string[];
   /** The next list of the first of them. */
   list: number;
@@ -49,7 +52,7 @@ async function isDue(host: Host, now: number): Promise<boolean> {
 async function step(host: Host, now: number, carried: Run | undefined): Promise<TaskStep> {
   const viewers = await viewersLately(host, now);
   if (viewers.length === 0) return { done: true, progress: "No VR player asked for its lists lately." };
-  const run = carried ?? { viewers, list: 0, ids: [], first: [], fetched: 0 };
+  const run = carried ?? { of: viewers, viewers, list: 0, ids: [], first: [], fetched: 0 };
   const made = await readLists(host);
   const day = Math.floor(now / DAY);
   const goesOn = (progress: string, carry: Run): TaskStep => ({ done: false, progress, carry, continueInMs: 0 });
@@ -74,7 +77,7 @@ async function step(host: Host, now: number, carried: Run | undefined): Promise<
   }
   const [viewer, ...others] = run.viewers;
   if (viewer === undefined) {
-    await keepLists(host, { ...made, at: now, viewers });
+    await keepLists(host, { ...made, at: now, viewers: run.of });
     return { done: true, progress: run.fetched > 0 ? `Fetched ${count(run.fetched, "Scene")} for the VR lists.` : "The VR lists have all their Scenes." };
   }
   const until = Date.now() + STEP_MS;

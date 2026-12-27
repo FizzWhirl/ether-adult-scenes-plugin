@@ -65,6 +65,7 @@ import { asJobHost } from "../job-host.ts";
 import { STATE_KEY } from "./state-key.ts";
 import { IMPORT_ASKED_KEY, importAsked, readState, type CatalogueState, type Run, type RunTask } from "./state.ts";
 import { readSettings, recentDaysIn, recentFrom } from "./settings.ts";
+import { QUEUE_PERIOD_MS } from "../work/task.ts";
 
 export { STATE_KEY };
 
@@ -486,7 +487,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
     step = await walkStep(db, cursor);
   } catch (caught) {
     if (!(caught instanceof StashDBError)) throw caught;
-    state.lastError = { failure: caught.failure, message: caught.message, at: now(), since: failingSince };
+    state.lastError = { failure: caught.failure, message: caught.message, at: now(), since: failingSince, ...(caught.retryInMs > QUEUE_PERIOD_MS ? { waitsLonger: true as const } : {}) };
     if (caught.failure === "key_rejected") await noteKeyAnswer(host, false);
     run.cursor = cursor;
     if ((caught.failure === "unreachable" || caught.failure === "bad_response") && run.retries < MAX_RETRIES) {

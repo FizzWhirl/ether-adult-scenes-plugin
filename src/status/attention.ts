@@ -125,11 +125,11 @@ interface AttentionReason {
 }
 
 /** A failed sync in plain words, with how long ago when `now` is given, and what happens next. */
-function syncFailed(source: "StashDB" | "ThePornDB", error: { message: string; failure?: string }, at: number, now: number | undefined): string {
+function syncFailed(source: "StashDB" | "ThePornDB", error: { message: string; failure?: string; waitsLonger?: true }, at: number, now: number | undefined): string {
   const { words, noAnswer } = plainFailure(error);
   const ago = now !== undefined && Number.isFinite(at) ? relative(at, now) : null;
   // A failed task's pause (`FAILED_PAUSE_MS`, `work/job.ts`); ThePornDB's sync may wait for its hour.
-  const again = source === "StashDB" ? "within 15 minutes" : "within the hour";
+  const again = source === "StashDB" && !error.waitsLonger ? "within 15 minutes" : "within the hour";
   if (noAnswer) return `${words} ${ago ?? "at its last sync"}. Nothing to do: the sync is tried again ${again}, and your Scenes still browse and play.`;
   return `The last ${source} sync failed${ago ? ` ${ago}` : ""}: ${words}. It is tried again ${again}; Diagnostics has the whole error.`;
 }

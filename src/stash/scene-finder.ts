@@ -68,7 +68,7 @@ interface PageAsked {
 interface SceneFinder {
   /** A page as FindScenes answers it, within the Group its criteria name (an unknown Group has no Scenes); a Scene pasted in the search alone, held or not. */
   find(filter: FindFilter, criteria: Record<string, unknown>, asked: PageAsked): Promise<IndexedPage>;
-  /** A stretch of the list's ids, of these rows alone, and its count (`listedIds`): nothing is fetched. Throws as `lists` does. */
+  /** A stretch of the list's ids, of these rows alone, and its count (`listedIds`): nothing is fetched, so a Scene pasted is one the index knows by id. Throws as `lists` does. */
   ids(filter: FindFilter, criteria: Record<string, unknown>, rows: RowsAsked, offset: number, limit: number): Promise<{ ids: string[]; count: number }>;
   /** The ids of these Scenes the filter lists. Throws when the filter cannot be answered (`UnsupportedFilter`). */
   lists(filter: FindFilter, criteria: Record<string, unknown>, items: KindItemInput[]): Promise<string[]>;
@@ -82,6 +82,8 @@ interface WithinGroups {
   listed?: string[];
   unlisted?: string[];
 }
+
+const amongListed = ({ listed }: WithinGroups, ids: string[]): string[] => (listed ? ids.filter((id) => listed.includes(id)) : ids);
 
 export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown = {}): SceneFinder {
   const contextOf = async (extra: Pick<SceneContext, "listed" | "unlisted" | "understand">, index: () => Promise<IndexView>): Promise<SceneContext> => ({
@@ -116,7 +118,7 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
     const within = await inGroups(asked);
     if (!within) return NOTHING;
     const show = async (ids: string[]): Promise<IndexedPage> => {
-      const only = within.listed ? ids.filter((id) => within.listed!.includes(id)) : ids;
+      const only = amongListed(within, ids);
       if (only.length === 0) return NOTHING;
       const { items } = await firstPage({
         host,
@@ -183,12 +185,14 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
     },
 
     async ids(filter, asked, rows, offset, limit) {
-      const within = await inGroups(asked);
-      if (!within) return { ids: [], count: 0 };
+      const pasted = pastedIn(filter.q ?? "");
+      let within = await inGroups(asked);
+      if (within && pasted) within = { ...within, listed: amongListed(within, await knownIds(host, pasted)) };
+      if (!within || within.listed?.length === 0) return { ids: [], count: 0 };
       const { criteria, ...named } = within;
       const { understand } = viewer;
       const plan = async (index: IndexView, filter: FindFilter) => sceneQuery(filter, criteria, await contextOf({ ...(understand ? { understand } : {}), ...named }, async () => index));
-      return listedIds({ host, viewer: viewer.id ?? null, filter, criteria: asked, plan, ...ofViewer }, rows, offset, limit);
+      return listedIds({ host, viewer: viewer.id ?? null, filter: pasted ? { ...filter, q: "" } : filter, criteria: asked, plan, ...ofViewer }, rows, offset, limit);
     },
 
     async lists(filter, criteria, items) {
