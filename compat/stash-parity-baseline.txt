@@ -6,7 +6,6 @@
 FindGalleries findGalleries.galleries[]: missing
 FindImages findImages.images[]: missing
 FindSceneMarkers findSceneMarkers.scene_markers[]: missing
-FindScenes findScenes.scenes[].scene_markers[]: missing
 FindScenes findScenes.scenes[].captions[]: missing
 FindScene findScene.files[].fingerprints[]: missing
 FindScenes findScenes.scenes[].files[].fingerprints[]: missing
