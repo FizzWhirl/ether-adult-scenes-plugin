@@ -15,9 +15,12 @@
 //   any change to one brings it in.
 // - **Left out:** what a single creator puts out (`namedAfterItsPerformer`, `oneCreatorIn`), whatever "Creator sites" says,
 //   JAV titles and movies, and a Scene Merged into StashDB's.
+// - **The trailers of VR Scenes** are kept from the same answers (`noteVrTrailers`), as the index has none.
 
 import { indexWalked } from "../catalogue/index-writes.ts";
+import { isVrScene } from "../catalogue/vr.ts";
 import type { Host, KvService } from "../host.ts";
+import { sceneIndex } from "../index/scene-index.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { LAST_PAGE, PER_PAGE, RESULT_CAP, ThePornDBError, type ThePornDB, type TpdbScene } from "./client.ts";
 import { readList, writeList, type SceneList } from "./index-sites.ts";
@@ -29,6 +32,7 @@ import { withKnownPairs } from "./performer-pairs.ts";
 import { namedAfterItsPerformer, oneCreatorIn } from "./single-creator.ts";
 import { sceneFromThePornDB, TPDB_QUERY } from "./source.ts";
 import { withStashDbTags } from "./tags.ts";
+import { noteTrailers } from "./trailers.ts";
 
 const LISTS_PREFIX = "theporndb/index/lists/";
 /** Lists kept in one key. */
@@ -175,7 +179,21 @@ export async function pageAgain(host: Host, tpdb: ThePornDB, again: { list: stri
 export async function indexThePornDBScenes(host: Host, scenes: StashScene[], now: number): Promise<number> {
   const studios = scenes.filter((s) => !s.sceneType && !namedAfterItsPerformer(s));
   const merged = await mergedInto(host.kv, studios.map((s) => s.id));
-  const kept = studios.filter((s) => !merged.has(s.id.toLowerCase()));
-  if (kept.length > 0) await indexWalked(host, "theporndb", await withKnownPairs(host, await withStashDbTags(host, kept, now)));
+  const tagged = await withStashDbTags(host, studios, now);
+  const kept = tagged.filter((s) => !merged.has(s.id.toLowerCase()));
+  if (kept.length > 0) await indexWalked(host, "theporndb", await withKnownPairs(host, kept));
+  await noteVrTrailers(host, tagged, merged);
   return kept.length;
+}
+
+/**
+ * Keeps the trailers of the VR Scenes among these, for a VR player: a row holds none, and what a page later shows comes by GraphQL,
+ * which gives none. One that is surely StashDB's, or `merged` into it, is kept as that Scene's. Of VR Scenes alone, some 13,000: those
+ * of all 2.7M Scenes would take more than the plugin's storage has.
+ */
+async function noteVrTrailers(host: Host, scenes: StashScene[], merged: Map<string, string>): Promise<void> {
+  const vr = scenes.filter((s) => s.trailer && isVrScene({ fields: { tags: s.tags.map((t) => t.name) } }));
+  if (vr.length === 0) return;
+  const twins = await (await sceneIndex(host).at()).stashDbTwins(vr.map((s) => s.id));
+  await noteTrailers(host.kv, vr.map((s) => ({ id: merged.get(s.id.toLowerCase()) ?? twins.get(s.id) ?? s.id, trailer: s.trailer! })));
 }

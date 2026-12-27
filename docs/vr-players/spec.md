@@ -49,7 +49,7 @@ one Viewer the Owner picks, and has it off until then. DeoVR looks for exactly `
 - **Only documented fields are sent, each with a value of its kind**, never `null`: a field DeoVR did not expect once broke Play for
   XBVR, a bad date crashed it, and one bad picture address emptied the whole library. So no dates, Tags or Performers.
   The library has `authorized` and `scenes`, its lists; a list has `name` and `list`; its Scenes `title`, `videoLength`, `thumbnailUrl`, `video_url`. A Scene has `authorized`, `fullAccess`, `id`,
-  `title`, `videoLength`, `is3d`, `screenType`, `stereoMode`, `skipIntro`, `thumbnailUrl`, `encodings`.
+  `title`, `videoLength`, `is3d`, `screenType`, `stereoMode`, `skipIntro`, `thumbnailUrl`, `encodings`, and `videoPreview` when it has one ("Previews").
 - **`id` is a whole number** made from the Scene's id, under 2^31. Both servers known to work send digits; a UUID was never tried.
 - **One Scene that cannot be written is left out**, not the library. A library that cannot be made is one empty list whose name says why.
   As built (#255): so is one with nothing to show, "No VR Scene is ready to play yet".
@@ -134,6 +134,24 @@ The source's own https address: DeoVR shows no picture over http from another ma
 StashDB gives a JPEG, or WebP for what was uploaded as PNG, and does not say which. A Local Scene that is no Catalogue Scene has a frame or card
 only through Ether, so on a plain http address its picture is left empty and its title stands alone; it is sent when DeoVR reached Ether by https or `localhost`.
 
+### Previews
+
+As built (#267): `videoPreview` is the Scene's trailer, an https address of a video file on its Studio's own server, which ThePornDB's REST API gives for about
+three Scenes in ten (`theporndb/trailers.ts`). A Scene without one has no such field.
+
+- **In the Scene alone, not in the library.** DeoVR documents it for a Scene written out in full; the library's short form, which is ours, has its four fields and
+  `video_url`. StashVR and XBVR send it there too. DeoVR shows it as the cursor is on the Scene in the list, so it has to have asked for the Scene by then, as it was seen to.
+- **DeoVR loads it from the Studio's server,** which so sees the Viewer's address. It has no token of the Viewer's to send on (ADR-0011). The plugin neither
+  fetches the clip nor tries it, and the library and a Scene ask nobody for one.
+- **Kept from ThePornDB's walk** for VR Scenes alone (`isVrScene`), beside the items, as most of those came by GraphQL, which has no trailers, or are StashDB's. One is
+  kept as the StashDB Scene's where the ThePornDB one was Merged into it or the index has one that is surely the same (`IndexView.stashDbTwins`). A twin StashDB adds only after the
+  walk read the page has none until the two are Merged.
+- **What it takes:** no key more; 2.0 MB for 13,400 trailers, a third of 40,000 VR Scenes, 3 MB at most, of the 50 MB Ether gives. A page of
+  25 VR Scenes with nine trailers has nine more reads and nine more writes of storage, beside some 80 reads: 2 ms more on 2 to 4 (Node on a Mac, storage in memory; not timed in Ether's engine). Of the
+  walk's 108,000 pages (2.7M Scenes) some 1,600 are of VR Scenes, and the walk asks for one each 3 s.
+- **StashFlow is given none** (`paths.preview` stays `null`) until it stops sending its Ether token to other servers: 1.48.0 opens that address with it, whichever server it is on
+  (`docs/scene-index/spec.md`, "A Scene's trailer").
+
 ### Who can reach it
 
 `none_lan` goes by the address a request comes from (`LocalClientNet`, Ether v0.4.2-beta.10). What an Owner must be told:
@@ -186,7 +204,7 @@ switching it on, who can reach it, what to type, Microsoft's HEVC extension with
 - **PLAY'A:** a later ticket. It can sign each person in with the Ether we have.
 - **A sign-in for each person** in DeoVR or HereSphere: needs a change in Ether.
 - **Resume, plays and ratings from DeoVR:** it reports nothing, so a Play there is not in Watch history.
-- Hover previews and seek pictures (no source for a Scene not played), passthrough, funscripts, subtitles, transcoding, DLNA and WebDAV.
+- Seek pictures (no source for a Scene not played), previews of our own making for a Scene without a trailer, passthrough, funscripts, subtitles, transcoding, DLNA and WebDAV.
 - DeoVR's new app: its staff say it has no library of this kind. If Classic ends, HereSphere is the way on; the lists, Projection and Release order are kept apart from DeoVR's shapes for that.
 
 ## Tests

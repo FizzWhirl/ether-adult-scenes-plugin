@@ -7,6 +7,7 @@ import type { Host } from "../host.ts";
 import { localFileSources } from "../local/sources.ts";
 import { findScene, type Item } from "../stash/scene-browse.ts";
 import { imageLink, storedReleases } from "../stash/stash-scene.ts";
+import { trailersOf } from "../theporndb/trailers.ts";
 import type { VrLinks } from "./address.ts";
 
 /** A Scene in a list. */
@@ -29,6 +30,8 @@ interface VrVersion {
 }
 
 export interface VrScene extends VrTile {
+  /** The address of its trailer, on its Studio's own server; null for none. */
+  trailer: string | null;
   versions: VrVersion[];
 }
 
@@ -56,7 +59,8 @@ function vrTile(item: Item, links: VrLinks): VrTile {
 }
 
 export async function vrScene(host: Host, item: Item, links: VrLinks): Promise<VrScene> {
-  return { ...vrTile(item, links), versions: [{ name: "Play", height: await heightOf(host, item.id), link: links.play(item.id) }] };
+  const trailer = (await trailersOf(host.kv, [item])).get(item.id) ?? null;
+  return { ...vrTile(item, links), trailer, versions: [{ name: "Play", height: await heightOf(host, item.id), link: links.play(item.id) }] };
 }
 
 /** The height of the file Play would try first, as far as is stored. */

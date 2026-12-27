@@ -187,8 +187,8 @@ As built (#230, both sources):
     recent-release feed. Kept again from GraphQL, the Scene keeps it.
   - Beside the items, for a StashDB Scene whose ThePornDB twin a REST answer held or was Merged into it, and for a Scene opened in a Stash app when that asks ThePornDB for
     its Performers' birthdays anyway.
-  - A Scene that comes by GraphQL alone (what a page shows, what the hourly changes bring) and is never opened so has none. The walk reads every trailer in
-    passing and drops it: a row holds nothing a Scene is shown with.
+  - A Scene that comes by GraphQL alone (what a page shows, what the hourly changes bring) and is never opened so has none, but a VR Scene (#267). The walk reads every trailer in
+    passing and drops all but the VR Scenes', which it keeps beside the items for the VR players: a row holds nothing a Scene is shown with.
   - **StashFlow is not given it,** which the ticket asked for: 1.48.0's Scene info page opens `paths.preview` with the Viewer's Ether token, on
     whatever server it is. No address of ours gets round that. Ether drops an adapter's redirect to another server, and ffmpeg sends the
     headers on through a redirect and to a playlist's files (tried with 8.1); Ether reads a source's address only on the hosts the manifest names, so it cannot

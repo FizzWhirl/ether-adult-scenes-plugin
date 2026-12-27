@@ -95,6 +95,8 @@ export interface IndexView {
   values(field: ListedField, ask: IndexAsk, from?: number, until?: number): Promise<{ values: string[]; counts: number[]; next: number | null }>;
   /** The Scenes of these ids it holds, by id. */
   known(ids: string[]): Promise<Map<string, KnownScene>>;
+  /** The StashDB Scene that each of these of ThePornDB's surely is (`twins.ts`), by ThePornDB's id: one not in the index, or with no such Scene or several, is absent. */
+  stashDbTwins(ids: string[]): Promise<Map<string, string>>;
 }
 
 export interface IndexStatus {

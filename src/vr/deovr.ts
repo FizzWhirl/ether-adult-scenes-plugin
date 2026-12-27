@@ -31,6 +31,8 @@ export const deovrScene = (s: VrScene) => ({
   stereoMode: "",
   skipIntro: 0,
   thumbnailUrl: s.picture,
+  // Shown as the cursor is on the Scene's tile. The library's short form has no field for it: DeoVR asks for each Scene shown.
+  ...(s.trailer ? { videoPreview: s.trailer } : {}),
   encodings: s.versions.map((v) => ({ name: v.name, videoSources: [{ resolution: v.height, url: v.link }] })),
 });
 

@@ -61,7 +61,7 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
   their newest Scenes when you open it.
 - **Paste a Scene's link** from StashDB or ThePornDB into the search, or its id, or a file's OSHASH or PHASH, and you
   get that one Scene, whether Ether holds it or not.
-- **DeoVR Classic on a PC** can show and play VR Scenes on your home network. It is off until you turn it on and pick a Viewer: see
+- **DeoVR Classic on a PC** can show and play VR Scenes, some with a preview, on your home network. It is off until you turn it on and pick a Viewer: see
   [Watching in DeoVR](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#watching-in-deovr).
 - **A search read as Tags** goes on with the Scenes that have the words as typed, once the Tags' own run out.
 - **Local files are looked up on ThePornDB** too, when StashDB does not know them.
