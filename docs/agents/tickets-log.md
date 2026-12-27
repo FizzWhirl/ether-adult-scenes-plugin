@@ -1868,3 +1868,11 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - The test world `leftOutSearchWorld` leaves its Scenes out by an empty main profile now. Test: `test/theporndb-own-entry.test.ts`.
 - **Seven days of releases (2026-12-19 to 25), both rules on the same 22,038 Scenes**, a woman required, oldest age 39, creator sites "Only when looked up": 1,150 kept, not 1,124, so about 4 more a day; StashDB holds one of the 26 already. Before StashDB's own are taken out. On creator sites 10,352, not 6,376: about 570 more a day, kept only with creator sites "Everywhere", or as someone looks them up. So the searches' 25% to 41% are nearly all creator sites'.
 - No kind item field or manifest permission added.
+
+## #129 Ether v0.4.2 (2026-12-27)
+
+- **Pinned stable v0.4.2** in both pins and `minEther`; beta.10 is out of `ether-release.sha256`. Every row of `upstream/contract.md` was read at the tag. Ether's change since beta.10 touches ours in four places: idle instances closed or replaced, one fetch slot an origin kept from jobs, an indexer refused by host and port, and a saved source checked against a sharper copy after its 15 minutes.
+- **An instance goes after 10 quiet minutes,** so what it holds in memory is read again more often. Its replacement gets a `/ether/configure` nobody saved: `noteScopeBeforeSave` and `noteWidenedBeforeSave` compare with the stored settings first, so they write nothing.
+- **In Vela, from the guide's limits:** a part-watched Scene is on the library page (ether#1922, seen on a throwaway), a playlist's card leaves out hidden Scenes (ether#1924) and filters follow a Viewer's limits, with counts that are a least number above 5,000 Scenes (ether#1926); the last two read in the source, not run.
+- **Not in v0.4.2:** `keepTouched` on `kinds.delete` (ether#1921, next beta), `kinds.replace` (1923), a Play's reason (1925), faster writes of new items (2032), set-up links to other sites (2034).
+- **PostgreSQL, a copy of a live database** (17,971 Scenes; restored from a dump: 6.7 GB of what was 37 GB with swollen indexes), the build before the rename kept: 2 s without an answer, its background steps done within 10 s, no plugin item table rewritten. PostgreSQL gets no snapshot before an update, so a dump is the way back. SQLite with 5,296 Scenes: 1.9 s, then 84 s of steps behind working lists.
