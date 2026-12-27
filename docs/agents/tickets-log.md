@@ -2174,3 +2174,10 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **`listsOf` keeps its `held`:** which Scenes, whose names and which reading of words go together, and two functions would share all the rest.
 - **Left:** a Viewer's history, Favourites or saved filters that storage cannot read cost the library, which then says so: without them it would list what is not so.
 - No kind item field or manifest permission added.
+## #129 Ether v0.4.2 (2026-12-27)
+
+- **Pinned stable v0.4.2** in both pins and `minEther`; beta.10 is out of `ether-release.sha256`. Every row of `upstream/contract.md` was read at the tag. Ether's change since beta.10 touches ours in four places: idle instances closed or replaced, one fetch slot an origin kept from jobs, an indexer refused by host and port, and a saved source checked against a sharper copy after its 15 minutes.
+- **An instance goes after 10 quiet minutes,** so what it holds in memory is read again more often. Its replacement gets a `/ether/configure` nobody saved: `noteNamesLeftOut` compares with the stored settings first, so it writes nothing.
+- **In Vela, from the guide's limits:** a part-watched Scene is on the library page (ether#1922, seen on a throwaway), a playlist's card leaves out hidden Scenes (ether#1924) and filters follow a Viewer's limits, with counts that are a least number above 5,000 Scenes (ether#1926); the last two read in the source, not run.
+- **Not in v0.4.2:** `keepTouched` on `kinds.delete` (ether#1921, next beta), `kinds.replace` (1923), a Play's reason (1925), faster writes of new items (2032), set-up links to other sites (2034).
+- **PostgreSQL, a copy of a live database** (17,971 Scenes; restored from a dump: 6.7 GB of what was 37 GB with swollen indexes), the build before the rename kept: 2 s without an answer, its background steps done within 10 s, no plugin item table rewritten. PostgreSQL gets no snapshot before an update, so a dump is the way back. SQLite with 5,296 Scenes: 1.9 s, then 84 s of steps behind working lists.
