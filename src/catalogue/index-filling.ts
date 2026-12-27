@@ -128,7 +128,9 @@ export async function indexProgress(host: Host, saved: boolean, on: boolean): Pr
   const { held, stashdb, waits: stoodStill } = await readIndexFilling(host);
   if (!stashdb && !saved) return null;
   const waits = waitsForOwner(saved, on, { source: "StashDB", key: "StashDB API key", place: KEY_PLACE }) ?? stoodStill;
-  if (!stashdb) return { text: waits ? `StashDB: not started. ${waits}` : held === "in" ? "StashDB: starts soon" : "Taking in the Scenes in Ether first", stands: waits !== undefined, grows: waits === undefined };
+  // Background work begins it at its next call, whether or not Start importing was pressed.
+  const takesIn = held !== "in" && held.after !== "";
+  if (!stashdb) return { text: waits ? `StashDB: not started. ${waits}` : !takesIn ? "StashDB: starts soon" : "Taking in the Scenes in Ether first", stands: waits !== undefined, grows: waits === undefined };
   const { cursor, walked, total, caughtUp } = stashdb;
   if (cursor === null) return { text: caughtUp ? `All ${n(total ?? walked)} StashDB Scenes` : `All ${n(total ?? walked)} StashDB Scenes, but for changes the next sync brings in`, stands: false, grows: false };
   const left = total === null ? " Scenes so far" : ` of ${n(total)} Scenes, ${n(Math.max(0, total - walked))} to go`;
