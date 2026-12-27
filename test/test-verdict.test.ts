@@ -155,7 +155,7 @@ describe("the Test button", () => {
     put(h, "catalogue/state", { version: 1, scenesSince: null, editsSince: null, run: null, lastFinished: null, lastError: { failure: "unreachable", message: "StashDB: timeout", at: "2026-11-20T10:00:00Z" } });
     const answer = await test(h);
     assert.equal(answer.ok, false);
-    assert.match(answer.message, /^StashDB did not answer \d+ days ago\. Nothing to do: the sync is tried again within the hour, and your Scenes still browse and play\.$/);
+    assert.match(answer.message, /^StashDB did not answer \d+ days ago\. Nothing to do: the sync is tried again within 15 minutes, and your Scenes still browse and play\.$/);
     const status = await page(h);
     assert.equal(answer.message, status.data.attention[0]!.value);
     // The page's one line gives the same facts without a verdict, so the two never give two answers.

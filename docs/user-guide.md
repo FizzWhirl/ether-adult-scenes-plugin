@@ -661,6 +661,7 @@ fix.
 | A key was rejected | Correct it on Ether's **Integrations** page. |
 | "StashDB's key was removed" | Save it again. Until then ThePornDB adds [very little](upkeep.md#when-stashdbs-key-is-removed). |
 | A sync failed | Nothing: it is tried again within the hour. The whole error is on **Diagnostics**. |
+| "StashDB's answers arrive slowly" | Nothing: the import goes on, a smaller page at a time, and asks for more again once the connection is quicker. |
 | A folder scan is held back | If a disk is not connected, connect it. If you removed the files, press **Mark these files Missing** on the **Local library** page. |
 | Background work "has been due for 2 hours" | Press its **Run now** on the **Status** page. |
 | Storage is nearly full | Nothing: the oldest Releases are dropped, and are found again when played. |

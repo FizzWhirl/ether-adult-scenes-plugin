@@ -62,7 +62,7 @@ const reason = async (h: MemoryHost, key: string) => (await status(h)).data.atte
 describe("a sync that failed", () => {
   it("says on Status that StashDB did not answer, how long ago, and that nothing is to be done", async () => {
     const { h } = install({ stashdb: GO_ERROR });
-    assert.equal(await reason(h, "sync-failed"), "StashDB did not answer 12 minutes ago. Nothing to do: the sync is tried again within the hour, and your Scenes still browse and play.");
+    assert.equal(await reason(h, "sync-failed"), "StashDB did not answer 12 minutes ago. Nothing to do: the sync is tried again within 15 minutes, and your Scenes still browse and play.");
   });
 
   it("says what failed when it was not the network", async () => {
@@ -77,7 +77,7 @@ describe("a sync that failed", () => {
       ["TypeError: cannot read property 'x' of undefined", "ether", "Something went wrong in the plugin"],
     ] as const) {
       const { h } = install({ stashdb: message, failure });
-      assert.equal(await reason(h, "sync-failed"), `The last StashDB sync failed 12 minutes ago: ${words}. It is tried again within the hour; Diagnostics has the whole error.`);
+      assert.equal(await reason(h, "sync-failed"), `The last StashDB sync failed 12 minutes ago: ${words}. It is tried again within 15 minutes; Diagnostics has the whole error.`);
     }
   });
 

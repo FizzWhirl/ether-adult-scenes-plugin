@@ -18,6 +18,7 @@ import {
 } from "../src/stashdb/client.ts";
 import { API_KEY_SECRET, stashdbFor } from "../src/stashdb/key.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
+import { withClock } from "../src/testing/theporndb-install.ts";
 import {
   FULL_PAGE_SIZE,
   INCREMENTAL_PAGE_SIZE,
@@ -182,7 +183,9 @@ describe("StashDB client", () => {
     ["no key (200, not authorized)", ok('{"errors":[{"message":"not authorized","path":["queryScenes"]}],"data":null}'), "key_rejected"],
     ["a rate limit", { status: 429, body: "" }, "unreachable"],
     ["a server error", { status: 502, body: "<html>" }, "unreachable"],
-    ["a network failure", new Error("dial tcp: timeout"), "unreachable"],
+    ["a network failure", new Error("plugins: fetch failed: stashdb.org: network error"), "unreachable"],
+    // Ether v0.4.2-beta.10 (`mapHostError`, `internal/plugins/hosted.go`).
+    ["a page Ether gave up waiting for", new Error('__ETHER_FAULT__{"code":"timeout","message":"host call timed out"}'), "unreachable"],
     // Ether v0.3.15's own refusal of a body over 10 MiB (`internal/plugins/host.go`).
     ["Ether refusing a page over 10 MiB", new Error("plugins: response larger than 10485760 bytes"), "too_large"],
     ["a body that is not JSON", ok("<html>"), "bad_response"],
@@ -194,6 +197,8 @@ describe("StashDB client", () => {
       await assert.rejects(createStashDB({ fetch, apiKey: "k" }).scenesByUpdated(1, 100), (e: unknown) => {
         assert.ok(e instanceof StashDBError);
         assert.equal(e.failure, failure);
+        // Only a page Ether gave up waiting for is asked again smaller.
+        assert.equal(e.late, answer instanceof Error && /time/.test(answer.message));
         assert.ok(!e.message.includes("k\""), "the key is never in a message");
         return true;
       });
@@ -371,6 +376,35 @@ describe("page-size check", () => {
     await assert.rejects(walk(live, "scenes", null), (e: unknown) => e instanceof StashDBError && e.failure === "too_large");
     assert.equal(live.asked.at(-1)![1], MIN_PAGE_SIZE);
   });
+
+  it("halves a page that does not arrive in time, and grows back once pages come quickly", withClock(T0, async () => {
+    const live = fakeWith(6000);
+    live.msAScene = 100;
+    live.afterPage = () => { if (live.asked.length === 6) live.msAScene = 1; };
+    const r = await walk(live, "scenes", null);
+    assert.equal(r.ids.size, 6000, "every Scene");
+    assert.deepEqual(live.asked.slice(0, 5), [[1, 1500], [1, 750], [1, 375], [1, 188], [2, 188]]);
+    assert.equal(r.pageSize, FULL_PAGE_SIZE);
+    assert.ok(r.upserts.length < 6000 + FULL_PAGE_SIZE, `${r.upserts.length} read`);
+  }));
+
+  it("does not grow past what Ether takes", withClock(T0, async () => {
+    const live = fakeWith(6000);
+    live.msAScene = 50;
+    live.tooLargeOver = 500;
+    live.afterPage = () => (live.msAScene = 1);
+    const r = await walk(live, "scenes", null, 1000);
+    assert.equal(r.ids.size, 6000);
+    assert.equal(r.pageSize, 500);
+    assert.equal(live.asked.filter(([, size]) => size > 500).length, 1);
+  }));
+
+  it("says StashDB did not answer once the least page is late", withClock(T0, async () => {
+    const live = fakeWith(3000);
+    live.msAScene = 1000;
+    await assert.rejects(walk(live, "scenes", null), (e: unknown) => e instanceof StashDBError && e.failure === "unreachable" && e.late);
+    assert.deepEqual(live.asked.map(([, size]) => size), [1500, 750, 375, 188, 100]);
+  }));
 
   it("still finishes when new Scenes arrive mid-walk and the count grows", async () => {
     const live = fakeWith(450);

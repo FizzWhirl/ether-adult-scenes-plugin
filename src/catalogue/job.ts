@@ -35,6 +35,7 @@ import {
   batchRefetches,
   isoMs,
   startRefetch,
+  startSlow,
   startWalk,
   walkStep,
   type Changes,
@@ -477,7 +478,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
   if (isFullRun(run)) await noteSetup(host, "importStarted");
   const head = run.tasks[0];
   if (!head) return finishAndSave(host, state, run, now());
-  const cursor = run.cursor ?? cursorFor(head, run, state, Date.parse(now()));
+  const cursor = run.cursor ?? startSlow(cursorFor(head, run, state, Date.parse(now())), run.slowPage ?? Infinity);
 
   let step;
   const t0 = Date.now();
@@ -500,6 +501,11 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
     await publishStatus(host, "error", state.lastFinished);
     const why = caught.failure === "key_rejected" ? `StashDB rejected the API key; check it on ${KEY_PLACE}.` : `Stopped: ${caught.message}. The next scheduled sync carries on from here.`;
     return { progress: why, done: true };
+  }
+  if (step.late && step.next) {
+    run.cursor = step.next;
+    await writeState(host, state);
+    return { progress: `StashDB's answer did not arrive in time; asking for ${n(step.next.pageSize)} at a time`, continueInMs: REQUEST_GAP_MS };
   }
   run.retries = 0;
   // StashDB answered: health stops reporting the last failure (`health` in plugin.ts).
@@ -571,6 +577,8 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
   } else {
     run.tasks = run.tasks.slice(1);
     run.cursor = null;
+    if (cursor.fullSize === undefined) delete run.slowPage;
+    else run.slowPage = cursor.pageSize;
   }
 
   // The kept list is stored last, just before the run moves past this page: a step stopped
