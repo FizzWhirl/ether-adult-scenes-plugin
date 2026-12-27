@@ -3,8 +3,8 @@
 // Release store is; Favourites' Packs: Packs kept, their blob space, Scenes Available from Packs,
 // and the Usenet checks waiting, read live, with a pointer to Ether's daily budget), Scenes
 // Prepared ahead, the language model and the words search learned (with "Clear learned words"),
-// the local scan's counts (`localScanCountRows`, which the Local library page does not show), and
-// storage by key prefix. What an Owner acts on is the Status page (`page.ts`). A ViewSpec
+// the local scan's counts (`localScanCountRows`, which the Local library page does not show),
+// storage by key prefix, and first of all, once there are any, the requests of VR players (`vr-player.ts`). What an Owner acts on is the Status page (`page.ts`). A ViewSpec
 // document: labels are `$t:` keys, everything that changes is data.
 //
 // **Cheap, as Status is.** Ether gives a view 2 s (`DeadlineFor`), so rendering makes no network
@@ -38,6 +38,7 @@ import { FEED_STATE_KEY, type FeedState } from "../playback/feed.ts";
 import { DAILY_BUDGET_HINT, packChecksOutlook, type PackChecksOutlook } from "../playback/pack-checks.ts";
 import { startsNow } from "../playback/store.ts";
 import { localScanCountRows } from "../local/page.ts";
+import { vrPlayerRows, VR_PANEL, type VrAskedRow } from "./vr-player.ts";
 import { button, kib, mib, otherPages, PAGES_PANEL, pct, row, table, when, whenIso, type PageRow, type Row } from "./view.ts";
 
 export const DIAGNOSTICS_PAGE = "/ether/view/diagnostics";
@@ -259,7 +260,7 @@ function wordsLine(learned: number, waiting: number, last: LastRun | undefined, 
 // ---- The page -----------------------------------------------------------------------------------
 
 export interface DiagnosticsPage {
-  spec: typeof DIAGNOSTICS_SPEC;
+  spec: Omit<typeof DIAGNOSTICS_SPEC, "body"> & { body: readonly unknown[] };
   data: {
     catalogue: Row[];
     playback: Row[];
@@ -268,6 +269,9 @@ export interface DiagnosticsPage {
     scan: Row[];
     storage: Row[];
     prefixes: { key: string; label: string; keys: string; size: string }[];
+    /** What a VR player asked for, both empty until one has. */
+    vrLook: Row[];
+    vrAsked: VrAskedRow[];
     /** The plugin's other pages. */
     pages: PageRow[];
   };
@@ -292,6 +296,7 @@ const PREFIXES: Record<string, string> = {
   "usenet/": "Usenet checks",
   "status/": "The Status and Diagnostics pages",
   "ether/": "Ether upgrade notes",
+  "vr/": "What VR players asked for",
 };
 
 /** Design budgets for the capped caches (`storage.ts`). */
@@ -401,9 +406,12 @@ export async function diagnosticsPage(host: Host, now = Date.now()): Promise<Dia
   const counted = await localScanCountRows(host).catch(() => []);
   const scan = counted.length > 0 ? counted : [row("none", "Local scan", "No scan has run yet", "muted")];
 
+  // Nothing is read for it until a VR player has asked for something.
+  const vr = await vrPlayerRows(host, keys, now).catch(() => ({ look: [], asked: [] }));
+
   return {
-    spec: DIAGNOSTICS_SPEC,
-    data: { catalogue, playback: playbackTable, prepared, model: modelTable, scan, storage: storage.rows, prefixes: storage.prefixes, pages: otherPages("diagnostics") },
+    spec: vr.asked.length > 0 ? { ...DIAGNOSTICS_SPEC, body: [VR_PANEL, ...DIAGNOSTICS_SPEC.body] } : DIAGNOSTICS_SPEC,
+    data: { vrLook: vr.look, vrAsked: vr.asked, catalogue, playback: playbackTable, prepared, model: modelTable, scan, storage: storage.rows, prefixes: storage.prefixes, pages: otherPages("diagnostics") },
   };
 }
 

@@ -254,6 +254,14 @@ async function run(): Promise<void> {
   console.log(`\n${[...deovr.story].map((s) => `  ${s}`).join("\n")}\n`);
   for (const trouble of [...deovr.report(), ...impatient.report()]) check(trouble, false);
 
+  // What an Owner sees of all that, on Diagnostics.
+  const page = await api<{ data?: { vrLook?: { label: string; value: string }[]; vrAsked?: Record<"asked" | "method" | "range" | "answer" | "took", string>[] } }>("POST", `plugins/${PLUGIN}/views/diagnostics`, {});
+  const { vrLook = [], vrAsked = [] } = page.data ?? {};
+  const seen = (start: string) => vrAsked.some((r) => r.asked.startsWith(start));
+  check("Diagnostics has the library, the Scenes and the files asked for", seen("Library") && seen(tiles.length > 1 ? "At least" : "A Scene") && seen("File"), `${vrAsked.length} rows`);
+  for (const { label, value } of vrLook) console.log(`  ${label}: ${value}`);
+  for (const r of vrAsked) console.log(`  ${[r.asked, r.method, r.range, r.answer, r.took].join(" | ")}`);
+
   await fromAnotherAddress();
 }
 

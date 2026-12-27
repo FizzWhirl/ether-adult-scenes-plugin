@@ -15,6 +15,7 @@ import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, T0 } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 import { indexItems } from "../src/testing/work.ts";
+import { ASKED_PREFIX } from "../src/vr/asked.ts";
 
 const HOME = "http://192.168.1.20:32720";
 const REF = (id: string) => `pk:community.fizzwhirl.adult-scenes:scene:${id}`;
@@ -153,15 +154,16 @@ describe("DeoVR's library", () => {
     assert.deepEqual(await titles(host), ["Scene 1"]);
   });
 
-  it("starts no search, asks no source and writes nothing, for the library or a Scene", async () => {
+  it("starts no search, asks no source and writes nothing but the request itself, for the library or a Scene", async () => {
     const host = await ether([held(1), held(2)]);
     const asked: unknown[] = [];
     (host as unknown as Record<string, unknown>).sources = { resolve: (q: unknown) => (asked.push(q), { candidates: [] }) };
-    const before = await host.kv.usage();
+    const keys = async () => (await host.kv.list("")).filter((k) => !k.startsWith(ASKED_PREFIX));
+    const before = await keys();
     const puts = watchPuts(host);
     for (const { list } of (await library(host)).scenes) for (const s of list) assert.equal((await ask(host, pathOf(s.video_url))).status, 200);
     assert.deepEqual([asked, host.requests, puts], [[], [], []]);
-    assert.deepEqual(await host.kv.usage(), before);
+    assert.deepEqual(await keys(), before);
   });
 });
 
@@ -170,7 +172,8 @@ function watchPuts(host: MemoryHost): string[] {
   const puts: string[] = [];
   const put = host.kv.put.bind(host.kv);
   (host.kv as { put: typeof put }).put = (key, value) => {
-    puts.push(key);
+    // What a VR player asked for is noted for Diagnostics (test/vr-asked.test.ts).
+    if (!key.startsWith(ASKED_PREFIX)) puts.push(key);
     return put(key, value);
   };
   return puts;

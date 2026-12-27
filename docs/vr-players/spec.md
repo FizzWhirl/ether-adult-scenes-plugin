@@ -177,6 +177,10 @@ open `<public address>/deovr` on a phone with Wi-Fi off, which must be refused. 
 The last 50 requests of a VR player: when, what (library, Scene, file), method, player's name (`User-Agent`), the range asked for, the answer and
 how long it took. No titles, no addresses of people. Kept for a week.
 
+As built (#261, `vr/asked.ts`): requests alike are one row, with a number that is the least there were, as several instances of the plugin answer and each writes seldom. What Ether refuses before the plugin
+(off, no Viewer, not at home, its limit) is not there. **A player that hangs up on a file is not seen either:** the plugin's answer hands the file to Ether at once, and Ether does not say what came of it. So "a request that ended early" is read off
+the same file asked for again sooner than the 18 s Ether may take, with nothing read of it in between.
+
 ## The ten unknowns
 
 Each is to be read off Diagnostics and the picture on the first evening in the real player.
@@ -186,7 +190,7 @@ Each is to be read off Diagnostics and the picture on the first evening in the r
 | 1 | Whether a bare http address with a port opens the library | The guide gives the bare address, then the same with `/deovr`; both answer | The page shows text or Ether's console, and Diagnostics has no request for the library |
 | 2 | Which pictures show | https from the source, JPEG or PNG before WebP; none over http | Blank tiles: all (the address), or some (WebP) |
 | 3 | Whether redirects are followed | None is sent | Cannot be wrong |
-| 4 | How long DeoVR waits for a file or a library | A library in 5 s, where XBVR's users lived with 7 to 14; a file as soon as Ether has it, 18 s at most; the search outlives the request | Requests for a file that end early, before the answer |
+| 4 | How long DeoVR waits for a file or a library | A library in 5 s, where XBVR's users lived with 7 to 14; a file as soon as Ether has it, 18 s at most; the search outlives the request | The same file asked for again within 18 s; the end of a request itself is not seen ("Diagnostics") |
 | 5 | What a 503 shows, and whether pressing again asks again | The search is kept, so a second press plays at once; the title says the Scene was not Available | No second request in Diagnostics after a second press: then the clip |
 | 6 | What a PC decodes (MKV, 10-bit, AV1) | MP4 with HEVC or H.264 first; others last and named | A black picture on the first version and not on another |
 | 7 | The best resolution for the PC | No ceiling: Play's tiers as they are, every height in the menu | Dropped frames at 6K or 8K: then a setting, as for away from home |

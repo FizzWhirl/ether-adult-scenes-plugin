@@ -68,6 +68,7 @@
 // | `catalogue/trending` | StashDB's 500 trending Scene ids, fetched daily (`catalogue/trending.ts`) | ~20 KB, skipped if storage is full |
 // | `words/misses`, `words/learned` | Searches waiting to be learned from, and learned words (`words/learned.ts`) | ~15 KB and ~30 KB, capped |
 // | `damaged/<key>` | What a record's key held when it was no JSON or not of the record's shape, kept as the record is changed or dropped; a task's position keeps none (`kv-records.ts`) | none on a sound install; one a damaged key, the size of its value |
+// | `vr/asked/<instance>` | The last requests of VR players that an instance answered, for Diagnostics (`vr/asked.ts`) | at most 50 rows (~20 KB) a key; 5 keys or so |
 // | `prewarm/filters-next` | Where the next sync page starts checking Viewers' saved filters (`playback/prewarm-filters.ts`) | a few bytes |
 //
 // With a ThePornDB token, ThePornDB's fixed keys are 2,630 (`names` 785, `n` 256, `trailers` 64, the four

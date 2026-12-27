@@ -5,6 +5,7 @@
 
 import type { Host } from "../host.ts";
 import { json, notFound, text, type Response } from "../http.ts";
+import { count } from "../numbers.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { localPictureReply } from "../local/picture-reply.ts";
 import { isLocalSceneId } from "../catalogue/scene-id.ts";
@@ -15,6 +16,7 @@ import type { Item } from "../stash/scene-browse.ts";
 import { viewerOf } from "../stash/viewer-state.ts";
 import { redirected } from "../theporndb/merged.ts";
 import { linksFor, madeToPublicIp } from "./address.ts";
+import { noteAsked, type AskedRow } from "./asked.ts";
 import { deovrLibrary, deovrNotice, deovrScene } from "./deovr.ts";
 import { vrLists } from "./lists.ts";
 import { findVrScene, vrScene, vrTiles } from "./scene.ts";
@@ -31,23 +33,52 @@ const LIBRARY_MS = 4_000;
 const NO_ADDRESS = "Set DeoVR's address in Ether";
 const NOTHING_READY = "No VR Scene is ready to play yet";
 
-export async function vrRoute(host: Host, { method, path, headers }: VrRequest): Promise<Response> {
+/** What a path asks for, and the Scene it names. */
+function askedFor(path: string): { what: AskedRow["what"]; sceneId?: string } {
+  if (path === "/") return { what: "library" };
+  const [, sceneId, part] = /^\/scene\/([^/]+)(?:\/(play|picture))?$/.exec(path) ?? [];
+  if (sceneId === undefined) return { what: "other" };
+  return { what: part === "play" ? "file" : part === "picture" ? "picture" : "scene", sceneId };
+}
+
+/** Each request is answered, and noted for Diagnostics with its answer in words. */
+export async function vrRoute(host: Host, request: VrRequest): Promise<Response> {
+  const at = Date.now();
+  const asked = askedFor(request.path);
+  let said = "";
+  const note = (answer: string) => noteAsked(host, { ...asked, method: request.method, headers: request.headers, answer, at });
+  try {
+    const reply = await answer(host, request, asked, (words) => void (said = words));
+    // Ether serves the file after this answer, and may still refuse it: nothing here can say that it played.
+    if (reply.media) await note("Handed to Ether, which sends the file or refuses it");
+    else await note([reply.status, reply.status < 400 ? said : reply.body].filter(Boolean).join(", "));
+    return reply;
+  } catch (caught) {
+    await note("500, the plugin failed: its log says why");
+    throw caught;
+  }
+}
+
+async function answer(host: Host, { method, headers }: VrRequest, { what, sceneId }: ReturnType<typeof askedFor>, say: (words: string) => void): Promise<Response> {
   if (madeToPublicIp(headers)) return text(403, "Only for the home network: use this server's address there");
   if (!["GET", "HEAD", "POST"].includes(method)) return text(405, "Method not allowed");
-  if (path === "/") return json(200, await library(host, headers));
-
-  const asked = /^\/scene\/([^/]+)(?:\/(play|picture))?$/.exec(path);
-  if (!asked) return notFound("page");
+  if (what === "library") {
+    const shown = await library(host, headers);
+    const scenes = shown.scenes.reduce((sum, { list }) => sum + list.length, 0);
+    say(scenes > 0 ? `${count(shown.scenes.length, "list")} with ${count(scenes, "Scene")}` : `empty: ${shown.scenes[0]?.name}`);
+    return json(200, shown);
+  }
+  if (sceneId === undefined) return notFound("page");
   // A Merged ThePornDB Scene's id is its StashDB twin's (`theporndb/merge.ts`).
-  const id = await redirected(host.kv, asked[1]!);
-  if (asked[2] === "play") {
+  const id = await redirected(host.kv, sceneId);
+  if (what === "file") {
     const item = await openedScene(host, viewerOf(headers), id);
     // Ether answers a POST for the file 405 itself (`writeHostMedia`, plugins/frontendadapter/hostmedia.go, v0.4.2-beta.10).
     return item ? playReply(host, id, { origin: originHeader(headers), lookUp: async () => item }) : notFound("scene");
   }
   const item = await findVrScene(host, id);
   if (!item) return notFound("scene");
-  if (asked[2] === "picture") return isLocalSceneId(id) ? localPictureReply(host, id) : notFound("picture");
+  if (what === "picture") return isLocalSceneId(id) ? localPictureReply(host, id) : notFound("picture");
   const links = await linksFor(host, headers, id);
   return links ? json(200, deovrScene(await vrScene(host, item, links))) : text(503, NO_ADDRESS);
 }

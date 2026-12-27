@@ -388,6 +388,10 @@ the last removal pass, and says when that was. Scenes Available is counted as ea
 
 ## Diagnostics
 
+- **VR players:** the last 50 requests of a player such as DeoVR, for a week: when, what for, by which method, the range of the file, the plugin's answer, how long it took, and the player's
+  name for itself. Three lines above them say whether the library was asked for, whether a second press was, and whether a player seems to have given up on a file. No title, address or password is kept. Requests alike are one row,
+  whose number is the least there were. "Handed to Ether" is no proof that a file played: Ether sends it after that. **No such section** after a try with a player means that Ether let no
+  request through: DeoVR is off or has no Viewer in Ether's Apps, the player is not on the home network, or it was given another address.
 - **Catalogue:** each source's last sync error in full, and how far StashDB is synced. **ThePornDB and StashDB failures** names what either always fails on. Until that is
   settled, Scenes with that title or day are not Merged, for 30 days at most. **ThePornDB changes passed over** says when
   there were more changes than ThePornDB lists.
