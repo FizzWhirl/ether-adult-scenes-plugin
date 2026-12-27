@@ -13,7 +13,7 @@
 // three things: a text search takes the sort it is asked (Ether ignores it; with no sort it is best
 // first, as Ether's); `added` is when the Scene's source recorded it, as most are never in Ether; and a
 // ThePornDB Scene surely the same as a StashDB one it holds is neither listed nor counted (`twins.ts`).
-// `known` and `status` still have it. One of the two just put may show until upkeep has folded both in.
+// `known` and `status` still have it, as they have a Scene with a Performer under 18, which no list or count has either (`leftOutByAge`). One of the two just put may show until upkeep has folded both in.
 
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import type { BrowseFacetAlt, Host, KindBrowseQuery, KindItemInput } from "../host.ts";
@@ -97,6 +97,8 @@ export interface IndexView {
   known(ids: string[]): Promise<Map<string, KnownScene>>;
   /** The StashDB Scene that each of these of ThePornDB's surely is (`twins.ts`), by ThePornDB's id: one not in the index, or with no such Scene or several, is absent. */
   stashDbTwins(ids: string[]): Promise<Map<string, string>>;
+  /** Those of these ids the plugin leaves out for a Performer's age (`catalogue/adults-only.ts`), as the rows say: in no list, search or count. A ThePornDB Scene whose StashDB twin is one is one too. */
+  leftOutByAge(ids: string[]): Promise<Map<string, { held: boolean }>>;
 }
 
 export interface IndexStatus {

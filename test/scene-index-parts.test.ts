@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 
+import { leftOutByAge } from "../src/catalogue/adults-only.ts";
 import { base64Of } from "../src/index/bytes.ts";
 import { rowOf } from "../src/index/row.ts";
 import { MARK_KEPT_MS, sceneIndex, type IndexSource, type SceneIndex } from "../src/index/scene-index.ts";
@@ -182,10 +183,10 @@ describe("the Scene index's parts", () => {
       await index.mark(new Map(marked.map((id) => [id, fields])));
       for (const id of marked) if (now.has(id)) now.set(id, { ...now.get(id)!, marks: fields });
       if (round % 3 === 0) await index.upkeep();
-      const rows = [...now.values()].map(({ scene, marks: m }) => rowOf({ scene, fields: m }));
-      const not = twinsNotListed(rows);
+      const rows = [...now.values()].map(({ scene, marks: m }) => ({ ...rowOf({ scene, fields: m }), underAge: leftOutByAge(scene) }));
+      const not = new Set([...twinsNotListed(rows), ...rows.filter((r) => r.underAge).map((r) => r.id)]);
       assert.deepEqual((await listed(index)).sort(), rows.map((r) => r.id).filter((id) => !not.has(id)).sort());
-      const [notNow, unheld] = [twinsNotListed(rows, true), new Set(rows.filter((r) => now.get(r.id)!.source === "stashdb" && r.fields.held !== "yes").map((r) => r.id))];
+      const [notNow, unheld] = [twinsNotListed(rows, true), new Set(rows.filter((r) => r.underAge || (now.get(r.id)!.source === "stashdb" && r.fields.held !== "yes")).map((r) => r.id))];
       assert.deepEqual((await listed(index, ["stashdb"])).sort(), rows.map((r) => r.id).filter((id) => !notNow.has(id) && !unheld.has(id)).sort(), "StashDB asked nothing");
       assert.equal(Object.values((await index.status()).rows).reduce((a, b) => a + b), rows.length);
     }
@@ -220,7 +221,7 @@ describe("the Scene index's parts", () => {
   });
 
   it("knows each of the kind's fields for what it is", () => {
-    const own = new Set(["sceneType", "unknownAgeGenders", "bornAfter", "youngestNoGender", "oldestNoGender", "held"]);
+    const own = new Set(["sceneType", "unknownAgeGenders", "bornAfter", "youngestNoGender", "oldestNoGender", "held", "underAge"]);
     const fields = MANIFEST.ether.contributes.mediaKinds.find((k) => k.key === "scene")!.fields as { key: string; type: string }[];
     const typeOf = (key: string) => (DATES.has(key) ? "date" : NUMBERS.has(key) ? "int" : PEOPLE.has(key) ? "people" : TEXTS.has(key) ? "text" : "none");
     for (const { key, type } of fields) assert.equal(typeOf(key), ["int", "date", "people"].includes(type) ? type : "text", key);

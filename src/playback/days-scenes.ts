@@ -8,6 +8,7 @@
 // each release that another of the day's Scenes names by title is left out (`namesAnother`).
 // StashDB not set up or not answering leaves the releases as they were.
 
+import { goneAtSource } from "../catalogue/adults-only.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { sceneFacts } from "../matching/facts.ts";
@@ -27,7 +28,7 @@ export async function withoutTheDaysOtherScenes<T extends { title?: string }>(ho
     const db = stashdb ?? (apiKey ? stashdbFor(host, apiKey) : null);
     const source = catalogueSources({ stashdb: db }).stashdb;
     if (!source?.scenesOn) return found;
-    const others = (await source.scenesOn(facts.date, performerIds, SCENES_ON_A_DATE)).filter((s) => !s.deleted && s.id !== item.id).map(sceneFacts);
+    const others = (await source.scenesOn(facts.date, performerIds, SCENES_ON_A_DATE)).filter((s) => !goneAtSource(s) && s.id !== item.id).map(sceneFacts);
     if (others.length === 0) return found;
     return found.filter((c) => c.title === undefined || !namesAnother(facts, others, c.title));
   } catch {

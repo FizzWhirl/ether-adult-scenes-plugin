@@ -15,6 +15,7 @@
 //   v0.3.15), and a Scene is ~2.2–2.6 KB, so a page tops out near 4,000 Scenes.
 // - There is no `findScenes(ids)` on v0.10.3, only `findScene(id)`.
 
+import { marked } from "../catalogue/adults-only.ts";
 import type { NameKind } from "../catalogue/kind.ts";
 import { isStashDbId } from "../catalogue/scene-id.ts";
 import { isTimeout } from "../ether-error.ts";
@@ -79,7 +80,7 @@ export interface StashStudioRef {
   /**
    * `sisters`: the parent Studio's other Studios, asked for only when this Studio is named after
    * its parent (`Vixen Media Group - Intimates`): such a Studio's Scenes are released under its
-   * sister Studios' names (`Vixen.21.02.18.Freya.Mayer.Intimates.Series`, `withSisters`).
+   * sister Studios' names (`Vixen.21.02.18.Freya.Mayer.Intimates.Series`, `asAnswered`).
    */
   parent: { id: string; name: string; aliases?: string[]; sisters?: string[] } | null;
   /**
@@ -114,6 +115,8 @@ export interface StashScene {
   code: string | null;
   director: string | null;
   deleted: boolean;
+  /** The plugin leaves the Scene out for a Performer's age (`catalogue/adults-only.ts`): `deleted` is set with it. Of no source's answer. */
+  underAge?: true;
   created: string;
   updated: string;
   urls: { url: string; site: { name: string } }[];
@@ -246,7 +249,9 @@ export interface StashEdit {
    * What a MODIFY changed, for the fields a Scene shows. Each is null when unchanged
    * (`TagEdit`, `StudioEdit`, `PerformerEdit`); absent for Scene edits.
    */
-  details?: { name?: string | null; disambiguation?: string | null; parent?: { id: string } | null } | null;
+  details?: { name?: string | null; disambiguation?: string | null; birthdate?: string | null; parent?: { id: string } | null } | null;
+  /** What the changed fields were before: a birth date taken away is null in `details`, as one not changed is. */
+  old_details?: { birthdate?: string | null } | null;
 }
 
 export interface EditPage {
@@ -286,7 +291,7 @@ export interface SceneDays {
  * What a Scene's row in the Scene index is made of (`index/row.ts`), and all StashDB's walk into it asks for
  * (`rowsByDate`): a row made from this is the one its whole Scene gives, as no more than this is read of either.
  */
-export interface RowScene extends Pick<StashScene, "id" | "title" | "code" | "release_date" | "production_date" | "duration" | "fingerprints" | "created" | "sceneType"> {
+export interface RowScene extends Pick<StashScene, "id" | "title" | "code" | "release_date" | "production_date" | "duration" | "fingerprints" | "created" | "sceneType" | "underAge"> {
   studio: { name: string; parent: { name: string } | null } | null;
   performers: { performer: RowPerformer }[];
   tags: { name: string }[];
@@ -380,7 +385,8 @@ const QUERY_EDITS = `query QueryEdits($input: EditQueryInput!) {
     id operation closed
     target { ... on Scene { id } ... on Performer { id } ... on Tag { id } ... on Studio { id } }
     merge_sources { ... on Scene { id } ... on Performer { id } ... on Tag { id } ... on Studio { id } }
-    details { ... on PerformerEdit { name disambiguation } ... on TagEdit { name } ... on StudioEdit { name parent { id } } }
+    details { ... on PerformerEdit { name disambiguation birthdate } ... on TagEdit { name } ... on StudioEdit { name parent { id } } }
+    old_details { ... on PerformerEdit { birthdate } }
   } }
 }`;
 
@@ -725,13 +731,15 @@ export function createStashDB(options: StashDBOptions): StashDB {
     return asked;
   };
   /**
-   * Fill `studio.parent.sisters` on the Scenes whose Studio is named after its parent. Every
-   * method that answers whole Scenes passes them through here. A failed ask leaves the Scene as
+   * Mark the Scenes the plugin leaves out for a Performer's age (`marked`), and fill
+   * `studio.parent.sisters` on those whose Studio is named after its parent. Every method that
+   * answers whole Scenes passes them through here. A failed ask leaves the Scene as
    * StashDB gave it: the names only widen what Matches, and the Scenes themselves are worth more
    * than them.
    */
-  async function withSisters<S extends StashScene | null>(scenes: S[]): Promise<S[]> {
+  async function asAnswered<S extends StashScene | null>(scenes: S[]): Promise<S[]> {
     for (const scene of scenes) {
+      if (scene) Object.assign(scene, marked(scene));
       const studio = scene?.studio;
       if (!studio?.parent || !namedAfterParent(studio)) continue;
       const parent = studio.parent;
@@ -755,14 +763,14 @@ export function createStashDB(options: StashDBOptions): StashDB {
       const data = await call<{ queryScenes: ScenePage }>(QUERY_SCENES, {
         input: { ...filterInput(filter), page, per_page: perPage, sort: "UPDATED_AT", direction: "DESC" },
       });
-      await withSisters(data.queryScenes.scenes);
+      await asAnswered(data.queryScenes.scenes);
       return data.queryScenes;
     },
     async scenesByDate(page, perPage, days, filter) {
       const data = await call<{ queryScenes: ScenePage }>(QUERY_SCENES, {
         input: { ...(days ? { date: { value: days.from, modifier: "GREATER_THAN" } } : {}), ...filterInput(filter), page, per_page: perPage, sort: "DATE", direction: "DESC" },
       });
-      await withSisters(data.queryScenes.scenes);
+      await asAnswered(data.queryScenes.scenes);
       return data.queryScenes;
     },
     async rowsByDate(page, perPage) {
@@ -781,27 +789,27 @@ export function createStashDB(options: StashDBOptions): StashDB {
       const data = await call<{ queryScenes: ScenePage }>(QUERY_SCENES, {
         input: { ...filterInput(filter), page, per_page: perPage, sort: "CREATED_AT", direction: "ASC" },
       });
-      await withSisters(data.queryScenes.scenes);
+      await asAnswered(data.queryScenes.scenes);
       return data.queryScenes;
     },
     async trending(limit) {
       const data = await call<{ queryScenes: ScenePage }>(QUERY_SCENES, {
         input: { page: 1, per_page: limit, sort: "TRENDING", direction: "DESC" },
       });
-      return withSisters(data.queryScenes.scenes);
+      return asAnswered(data.queryScenes.scenes);
     },
     async scenesOn(date, performerIds, perPage) {
       const data = await call<{ queryScenes: ScenePage }>(QUERY_SCENES, {
         input: { date: { value: date, modifier: "EQUALS" }, performers: { value: performerIds, modifier: "INCLUDES" }, page: 1, per_page: perPage, sort: "DATE", direction: "DESC" },
       });
-      return withSisters(data.queryScenes.scenes);
+      return asAnswered(data.queryScenes.scenes);
     },
     async studioScenesNear(date, studioIds, perPage) {
       const from = new Date(Date.parse(`${date}T00:00:00Z`) - 3 * 86_400_000).toISOString().slice(0, 10);
       const data = await call<{ queryScenes: ScenePage }>(QUERY_SCENES, {
         input: { date: { value: from, modifier: "GREATER_THAN" }, studios: { value: studioIds, modifier: "INCLUDES" }, page: 1, per_page: perPage, sort: "DATE", direction: "ASC" },
       });
-      return withSisters(data.queryScenes.scenes);
+      return asAnswered(data.queryScenes.scenes);
     },
     async studioScenesOn(days) {
       const out: StashScene[][] = days.map(() => []);
@@ -814,7 +822,7 @@ export function createStashDB(options: StashDBOptions): StashDB {
         for (const i of open) out[i]!.push(...data[`s${i}`]!.scenes);
         open = open.filter((i) => data[`s${i}`]!.scenes.length === DAY_SCENES);
       }
-      await withSisters(out.flat());
+      await asAnswered(out.flat());
       return out;
     },
     async studiosByWord(text) {
@@ -881,7 +889,7 @@ export function createStashDB(options: StashDBOptions): StashDB {
     },
     async searchScenes(term, perPage) {
       const data = await call<{ searchScenes: { scenes: StashScene[] } }>(SEARCH_SCENES, { term, perPage });
-      return withSisters(data.searchScenes.scenes);
+      return asAnswered(data.searchScenes.scenes);
     },
     async searchedScenes(term, page, perPage) {
       return (await call<{ searchScenes: { count: number; scenes: SearchedScene[] } }>(SEARCHED_SCENES, { term, page, perPage })).searchScenes;
@@ -892,14 +900,14 @@ export function createStashDB(options: StashDBOptions): StashDB {
       // s0: findScene(id: $i0) { … } …, one id each.
       const q = `query ScenesById(${list.map((_, i) => `$i${i}: ID!`).join(", ")}) { ${list.map((_, i) => `s${i}: findScene(id: $i${i}) { ...FoundScene }`).join(" ")} } fragment FoundScene on Scene { ${SCENE_FIELDS} studio { images { url width } } }`;
       const data = await call<Record<string, StashScene | null>>(q, Object.fromEntries(list.map((id, i) => [`i${i}`, id])));
-      return withSisters(list.map((_, i) => data[`s${i}`] ?? null));
+      return asAnswered(list.map((_, i) => data[`s${i}`] ?? null));
     },
     async scenesByFingerprints(files) {
       const out: StashScene[][] = [];
       for (let i = 0; i < files.length; i += FINGERPRINT_FILES_PER_CALL) {
         const chunk = files.slice(i, i + FINGERPRINT_FILES_PER_CALL);
         const data = await call<{ findScenesBySceneFingerprints: (StashScene | null)[][] }>(FINGERPRINT_SCENES, { fingerprints: chunk });
-        for (let k = 0; k < chunk.length; k++) out.push(await withSisters((data.findScenesBySceneFingerprints[k] ?? []).filter((s): s is StashScene => !!s)));
+        for (let k = 0; k < chunk.length; k++) out.push(await asAnswered((data.findScenesBySceneFingerprints[k] ?? []).filter((s): s is StashScene => !!s)));
       }
       return out;
     },
@@ -911,7 +919,7 @@ export function createStashDB(options: StashDBOptions): StashDB {
     },
     async scene(id) {
       const data = await call<{ findScene: StashScene | null }>(FIND_SCENE, { id });
-      return (await withSisters([data.findScene]))[0] ?? null;
+      return (await asAnswered([data.findScene]))[0] ?? null;
     },
     async studioImages(ids) {
       if (ids.length === 0) return [];

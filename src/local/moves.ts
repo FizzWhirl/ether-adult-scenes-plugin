@@ -16,6 +16,7 @@
 // - **A copy**, a file with another present Local file's contents, is a second Local file of the
 //   same Scene, never a new Scene nor another Match by its name.
 
+import { goneAtSource } from "../catalogue/adults-only.ts";
 import type { readFilters } from "../catalogue/filters.ts";
 import { isLocalSceneId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
@@ -140,7 +141,7 @@ export async function movedRecord(
     } catch {
       return null;
     }
-    if (!scene || scene.deleted) return null;
+    if (!scene || goneAtSource(scene)) return null;
     await writeSceneWithFile(host, scene, filters);
   }
   return moved;

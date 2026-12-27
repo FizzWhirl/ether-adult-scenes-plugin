@@ -22,9 +22,9 @@ import { MemoryHost } from "../src/testing/memory-host.ts";
 const uuid = (i: number) => `${((i * 2654435761) >>> 0).toString(16).padStart(8, "0")}-0000-4000-8000-${String(i).padStart(12, "0")}`;
 const DAY = 86_400_000;
 
-/** 4,000 Scenes, one every other day back from 2026, a third of them "Third", every one "Every". */
+/** 4,000 Scenes, one every other day back from 2026 (their Performers past 18 in the oldest of them), a third of them "Third", every one "Every". */
 const scenes: StashScene[] = Array.from({ length: 4000 }, (_, i) => {
-  const s = tagged(castScene(`Scene ${i}`, ["FEMALE", 20 + (i % 30)]), "Every", ...(i % 3 === 0 ? ["Third"] : []));
+  const s = tagged(castScene(`Scene ${i}`, ["FEMALE", 45 + (i % 30)]), "Every", ...(i % 3 === 0 ? ["Third"] : []));
   const date = new Date(Date.UTC(2026, 10, 20) - i * 2 * DAY).toISOString().slice(0, 10);
   return { ...s, id: uuid(i), release_date: date, duration: i % 7 === 0 ? null : 600 + ((i * 37) % 900) } as StashScene;
 });

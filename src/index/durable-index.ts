@@ -110,6 +110,18 @@ function viewOf(host: Host, first: IndexState): IndexView {
       }
       return out;
     }),
+    leftOutByAge: (ids) => ask(() => {
+      const asked = [...new Set(ids)];
+      const out = new Map<string, { held: boolean }>();
+      const byKey = new Map<number, [id: string, own: { held: boolean }][]>();
+      state.find(asked, (at, i, row) => {
+        const [id, own] = [asked[at]!, { held: state.marksOf(i, row).includes(HELD_TERM) }];
+        if (state.isUnderAge(i, row)) out.set(id, own);
+        else if (twinSide(id) === "theporndb") for (const key of state.parts[i]!.twinKeysOf("theporndb", [row]).get(row) ?? []) byKey.set(key, [...(byKey.get(key) ?? []), [id, own]]);
+      });
+      state.findTwins("stashdb", byKey.keys(), (key, i, row) => state.isUnderAge(i, row) && byKey.get(key)!.forEach(([id, own]) => out.set(id, own)));
+      return out;
+    }),
     stashDbTwins: (ids) => ask(() => {
       const theirs: { id: string; keys: number[] }[] = [];
       const asked = [...new Set(ids)];
@@ -199,19 +211,21 @@ const marking = (marks: Map<string, Record<string, unknown>>): Planner => ({ sta
 };
 
 /**
- * Settle which ThePornDB rows are not listed for a StashDB twin (`twins.ts`), and whether that one is held: of the rows
+ * Settle which ThePornDB rows are not listed for a StashDB twin (`twins.ts`), and whether that one is held; beside one with a
+ * Performer under 18 (`catalogue/adults-only.ts`) none is, whatever it has or StashDB's key does: of the rows
  * a change brings, takes or marks, and of those that share a key with them.
  */
 function settleTwins(state: IndexState, plan: Plan): void {
   const leaving = new Map([...plan.gone].map(([i, rows]) => [i, new Set(rows)]));
   const isGone = (i: number, row: number) => state.isGone(i, row) || (leaving.get(i)?.has(row) ?? false);
   const marksOf = (i: number, row: number) => plan.marks.get(i)?.get(row) ?? state.marksOf(i, row);
-  /** By key, StashDB's rows that have it: a name for each, and whether it is held. */
-  const stash = new Map<number, Map<string, boolean>>();
-  const addStash = (key: number, name: string, held: boolean) => {
+  /** By key, StashDB's rows that have it: a name for each, whether it is held, and whether it is left out by age. */
+  const stash = new Map<number, Map<string, { held: boolean; underAge: boolean }>>();
+  const addStash = (key: number, name: string, marks: Term[], underAge: boolean) => {
+    const own = { held: marks.includes(HELD_TERM), underAge };
     const have = stash.get(key);
-    if (have) have.set(name, held);
-    else stash.set(key, new Map([[name, held]]));
+    if (have) have.set(name, own);
+    else stash.set(key, new Map([[name, own]]));
   };
   const theirs: { keys: number[]; draft?: Draft; at?: [i: number, row: number] }[] = [];
   const touched = new Set<number>();
@@ -220,7 +234,7 @@ function settleTwins(state: IndexState, plan: Plan): void {
     else {
       for (const key of draft.twins) {
         touched.add(key);
-        addStash(key, draft.id, draft.marks.includes(HELD_TERM));
+        addStash(key, draft.id, draft.marks, draft.underAge);
       }
     }
   }
@@ -238,11 +252,12 @@ function settleTwins(state: IndexState, plan: Plan): void {
     else again.set(i, new Set([row]));
   });
   for (const [i, rows] of again) for (const [row, keys] of state.parts[i]!.twinKeysOf("theporndb", [...rows])) theirs.push({ keys, at: [i, row] });
-  state.findTwins("stashdb", theirs.flatMap((t) => t.keys), (key, i, row) => isGone(i, row) || addStash(key, `${i}/${row}`, marksOf(i, row).includes(HELD_TERM)));
+  state.findTwins("stashdb", theirs.flatMap((t) => t.keys), (key, i, row) => isGone(i, row) || addStash(key, `${i}/${row}`, marksOf(i, row), state.isUnderAge(i, row)));
   for (const { keys, draft, at } of theirs) {
     const twins = new Map(keys.flatMap((k) => [...(stash.get(k) ?? [])]));
-    const twin = twins.size !== 1 ? [] : [...twins.values()][0] ? [TWIN, TWIN_HELD] : [TWIN];
-    const settled = (marks: Term[]) => (twin.length > 0 && !marks.some((t) => PLAYABLE_TERMS.includes(t)) ? [...given(marks), ...twin].sort((a, b) => a - b) : given(marks));
+    const barred = [...twins.values()].some((t) => t.underAge);
+    const twin = barred ? [TWIN, TWIN_HELD] : twins.size !== 1 ? [] : [...twins.values()][0]!.held ? [TWIN, TWIN_HELD] : [TWIN];
+    const settled = (marks: Term[]) => (barred || (twin.length > 0 && !marks.some((t) => PLAYABLE_TERMS.includes(t))) ? [...given(marks), ...twin].sort((a, b) => a - b) : given(marks));
     if (draft) draft.marks = settled(draft.marks);
     else {
       const [i, row] = at!;

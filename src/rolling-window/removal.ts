@@ -14,6 +14,8 @@
 //   one opened there. Ether's own apps show the Scenes only when the Owner publishes the library to
 //   them (the manifest declares it adapter-only); the removal runs whether or not they did, and the
 //   setting's help says so. Plays there are seen, by Ether's watch events.
+// - **Never kept:** a Scene the plugin leaves out for a Performer's age (`catalogue/adults-only.ts`), whatever
+//   Touched it: the pass removes it as it reads it, no list first. Its row stays in the index, out of every list.
 // - **The pass:** once a UTC day, level 3, the plugin's items walked by id (`kinds.items`, a page of
 //   1,000 a step). Untouched Scenes whose last day kept is tomorrow or earlier are written to the
 //   pass's due list as it walks (`due.ts`: pages of 500, at most 50,000 Scenes), published at its
@@ -34,6 +36,7 @@
 // - **`rolling-window/state`**: the pass under way (its cursor, tally, due list being written and the names left out
 //   as it started), those the last pass started with, and the last pass's figures, for the Status page.
 
+import { withoutLeftOut } from "../catalogue/index-held.ts";
 import { deleteScenes } from "../catalogue/scene-writes.ts";
 import type { Host, KindItemInput, KvService } from "../host.ts";
 import { KIND } from "../catalogue/kind.ts";
@@ -94,6 +97,8 @@ interface Pass extends Omit<PassFigures, "due" | "listed" | "next"> {
   startedAt: number;
   /** The Tags and Studios left out at its start. */
   leftOut?: NamesLeftOut;
+  /** It removes from its first page on the Scenes left out for a Performer's age. */
+  adultsOnly?: true;
 }
 
 interface RemovalState {
@@ -103,6 +108,8 @@ interface RemovalState {
   last?: PassFigures & { day: number; endedAt: number };
   /** The Tags and Studios left out as the last pass started. */
   leftOut?: NamesLeftOut;
+  /** The last pass was such a one (`Pass.adultsOnly`): until one was, a pass is wanted at once. */
+  adultsOnly?: true;
 }
 
 type NamesLeftOut = Pick<CatalogueFilters, "noTags" | "noStudios">;
@@ -111,7 +118,7 @@ const namesLeftOut = async (host: Host): Promise<NamesLeftOut> => {
   return { noTags, noStudios };
 };
 
-const freshPass = (now: number, leftOut: NamesLeftOut): Pass => ({ cursor: "", read: 0, removed: 0, due: newDraft(now), duePage: 0, startedAt: now, leftOut });
+const freshPass = (now: number, leftOut: NamesLeftOut): Pass => ({ cursor: "", read: 0, removed: 0, due: newDraft(now), duePage: 0, startedAt: now, leftOut, adultsOnly: true });
 
 /** Whether a Tag or Studio was left out since the last pass started. */
 const moreLeftOutSince = async (host: Host, state: RemovalState) =>
@@ -206,11 +213,16 @@ async function judge(host: Host, items: KindItemInput[], settings: Record<string
   const merged = await mergedInto(host.kv, scenes.filter((i) => sourceOfId(i.id) === "theporndb").map((i) => i.id));
   const seenOn = lookupRecords(host.kv);
   const mergedFrom = mergedIntoScene(host.kv);
+  const allowed = new Set((await withoutLeftOut(host, scenes)).map((i) => i.id));
   const touched = await touchedCheck(host, mergedFrom);
   const names = await namesLeftOut(host);
   const leftOutAt = Number((await host.kv.get(LEFT_OUT_AT_KEY)) ?? 0);
   const out: Verdicts = { remove: [], due: [], dueNext: new Set(), leftOut: {}, lookedUp: 0 };
   for (const item of scenes) {
+    if (!allowed.has(item.id)) {
+      out.remove.push(item.id);
+      continue;
+    }
     // A Merged ThePornDB Scene, by its redirect or, that lost to a damaged key, by its hidden item,
     // which only a Merge hides. A StashDB Scene is hidden only while its history moves (`local/deleted.ts`).
     if (merged.has(item.id.toLowerCase()) || (sourceOfId(item.id) === "theporndb" && isHiddenFromLists(item))) continue;
@@ -314,12 +326,12 @@ async function passStep(host: Host, now: number): Promise<TaskStep> {
   await publishDue(host.kv, next.due, dayOf(now), now);
   const { pass: _done, ...rest } = state;
   const last = { day: dayOf(now), endedAt: now, read: next.read, removed: next.removed, lookedUp: next.lookedUp ?? 0, due: next.dueCount ?? 0, listed: dueListed(next.due), next: next.nextCount ?? 0 };
-  await saveRemovalState(host, { ...rest, ...(next.leftOut ? { leftOut: next.leftOut } : {}), last });
+  await saveRemovalState(host, { ...rest, ...(next.leftOut ? { leftOut: next.leftOut } : {}), ...(next.adultsOnly ? { adultsOnly: true } : {}), last });
   return { done: true, progress: next.removed > 0 ? `Removed ${count(next.removed, "Scene")} left untouched past the Rolling window, of ${n(next.read)} read.` : `No untouched Scenes to remove (${n(next.read)} checked).` };
 }
 
 /**
- * Wanted while a pass is under way, once a UTC day, and at once when more names were left out since
+ * Wanted while a pass is under way, once a UTC day, at once until one has removed what a Performer's age leaves out, and at once when more names were left out since
  * the last pass started (the configure route starts no job, so the next schedule reads it).
  */
 async function removalWanted(host: Host, now: number): Promise<boolean> {
@@ -327,7 +339,7 @@ async function removalWanted(host: Host, now: number): Promise<boolean> {
   if (state.pass) return true;
   // An install that holds nothing yet has nothing to begin with.
   if (!state.last) return ((await heldInEther(host)) ?? 0) > 0;
-  return state.last.day < dayOf(now) || moreLeftOutSince(host, state);
+  return state.last.day < dayOf(now) || !state.adultsOnly || moreLeftOutSince(host, state);
 }
 
 /** The pass as a task of Background work: a long queue (level 3), once a day. */

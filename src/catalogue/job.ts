@@ -24,6 +24,7 @@
 // so; an unreachable StashDB retries with growing pauses, then stops and leaves the run for the
 // task's next try (`work-task.ts`: `FAILED_PAUSE_MS` on, `work/job.ts`).
 
+import { leftOutByAge } from "./adults-only.ts";
 import { deleteScenes, upsertScenes } from "./scene-writes.ts";
 import { KEY_PLACE, OFF_TEXT, publishStatus, settleWhileOff, stashdbOn } from "./integration.ts";
 import { isTimeout } from "../ether-error.ts";
@@ -297,9 +298,13 @@ interface Applied {
   storeKept: () => Promise<string[]>;
 }
 
-async function apply({ host, run, changes, wanted: { filters, days }, db, nowMs, upcoming }: ApplyContext): Promise<Applied> {
+async function apply({ host, run, changes: given, wanted: { filters, days }, db, nowMs, upcoming }: ApplyContext): Promise<Applied> {
   const spent: Omit<Applied, "storeKept"> = { availabilityMs: 0, buildMs: 0, writeMs: 0, writes: 0, written: [], upserts: [] };
   let at = Date.now();
+  // One left out by age leaves Ether as it comes, whatever holds it there; its Local files stay its own (`adults-only.ts`).
+  const barred = given.upserts.filter(leftOutByAge).map((s) => s.id);
+  const changes = { ...given, upserts: given.upserts.filter((s) => !leftOutByAge(s)) };
+  if (barred.length > 0) await deleteAll(host, await maybeStored(host, barred));
   // A renamed Studio's or Tag's Scenes come here again: its page then lists by the name they have now.
   await noteNamesOf(host, changes.upserts, nowMs).catch(() => undefined);
   // A Scene with a Local file is in the library whatever the owner's filters (it leaves when its
@@ -314,7 +319,7 @@ async function apply({ host, run, changes, wanted: { filters, days }, db, nowMs,
   // Scenes dated after today wait for their date; those whose date has come join this write
   // (`upcoming.ts`). One kept back is removed in case an earlier write listed it. The kept list
   // itself is stored when the step is done (`storeKept`).
-  const split = await splitUpcoming(host.kv, changes.upserts, changes.deletes, held, { today: isoDay(nowMs), leftKept: run.leftKept ?? [], ...upcoming });
+  const split = await splitUpcoming(host.kv, changes.upserts, [...changes.deletes, ...barred], held, { today: isoDay(nowMs), leftKept: run.leftKept ?? [], ...upcoming });
   const mayHave = new Set(stored);
   const remove = async (gone: string[]) => deleteAll(host, gone.filter((id) => mayHave.has(id)));
   await remove(split.keptBack);
@@ -324,7 +329,7 @@ async function apply({ host, run, changes, wanted: { filters, days }, db, nowMs,
   const inDate = (s: StashScene) => days > 0 && (s.release_date ?? s.production_date ?? "") > from;
   const outsideIds = split.write.filter((s) => !held.has(s.id) && mayHave.has(s.id) && !inDate(s)).map((s) => s.id);
   const inEther = outsideIds.length > 0 ? await heldSceneIds(host, outsideIds) : new Set<string>();
-  const upserts = split.write.filter((s) => held.has(s.id) || inEther.has(s.id) || inDate(s));
+  const upserts = split.write.filter((s) => !leftOutByAge(s) && (held.has(s.id) || inEther.has(s.id) || inDate(s)));
   spent.upserts = upserts;
   // The Owner's filters: a Scene that fails is not written, and is removed if it was before.
   const scenes = upserts.filter((s) => held.has(s.id) || keepScene(s, filters));

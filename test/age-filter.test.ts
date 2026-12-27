@@ -42,6 +42,7 @@ const SCENES = [
   scene("Woman unknown", ["FEMALE"]),
   scene("Man 45", ["MALE", "1979-01-01"]),
   scene("Woman 30, woman unknown", ["FEMALE", "1994-01-01"], ["FEMALE"]),
+  // In no list, whatever is asked (`test/adults-only.test.ts`).
   scene("Women 17 and 22", ["FEMALE", "2007-01-01"], ["FEMALE", "2002-01-01"]),
 ];
 
@@ -99,7 +100,7 @@ describe("StashFlow's Performer age filter, one listed gender", () => {
   it("answers is empty (no listed Performer of known age) and is set", async () => {
     const { listed } = await library(["FEMALE"]);
     assert.deepEqual(await listed(age("IS_NULL")), ["Man 45", "Woman unknown"]);
-    assert.deepEqual(await listed(age("NOT_NULL")), ["Woman 18", "Woman 30, woman unknown", "Woman 44, man 20", "Women 17 and 22", "Women 24 and 25", "Women 24 and 44"]);
+    assert.deepEqual(await listed(age("NOT_NULL")), ["Woman 18", "Woman 30, woman unknown", "Woman 44, man 20", "Women 24 and 25", "Women 24 and 44"]);
   });
 
   it("leaves out a Scene with a woman of unknown age, and a Performer filter's age does not", async () => {
@@ -329,7 +330,7 @@ describe("the age filter's is empty and is set, and the age sort, from the ages 
   it("lists the Scenes with and without a known age, the unknown last in the sort", async () => {
     const { listed, find } = await library(["FEMALE"]);
     assert.deepEqual(await listed(age("IS_NULL")), ["Man 45", "Woman unknown"]);
-    assert.deepEqual(await listed(age("NOT_NULL")), ["Woman 18", "Woman 30, woman unknown", "Woman 44, man 20", "Women 17 and 22", "Women 24 and 25", "Women 24 and 44"]);
+    assert.deepEqual(await listed(age("NOT_NULL")), ["Woman 18", "Woman 30, woman unknown", "Woman 44, man 20", "Women 24 and 25", "Women 24 and 44"]);
     const sorted = (await find({}, { sort: "performer_age", direction: "ASC" })).titles;
     assert.deepEqual(sorted.slice(-2).sort(), ["Man 45", "Woman unknown"], "no known age last");
   });
@@ -339,13 +340,13 @@ describe("the age filter's is empty and is set, and the age sort, from the ages 
     const { find } = await library([], [...SCENES, wrong]);
     const sorted = (await find({}, { sort: "performer_age", direction: "DESC" })).titles;
     assert.equal(sorted.filter((t) => t === "Woman 170").length, 1);
-    assert.equal(sorted.length, SCENES.length + 1);
+    assert.equal(sorted.length, SCENES.length);
   });
 
   it("sorts by age in buckets when every gender is listed, the Scenes of no known age last", async () => {
     const { find } = await library([]);
     const sorted = (await find({}, { sort: "performer_age", direction: "ASC" })).titles;
-    assert.equal(sorted.length, SCENES.length);
+    assert.equal(sorted.length, SCENES.length - 1);
     assert.equal(sorted.at(-1), "Woman unknown");
   });
 });
