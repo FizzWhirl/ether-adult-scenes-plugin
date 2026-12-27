@@ -1,7 +1,8 @@
 // The requests of a VR player (docs/vr-players/spec.md). Ether lets one in only from the home network, as the Viewer the Owner
 // picked (`auth: "none_lan"`, ADR-0011).
 //
-// A player posts a name and password where it was given them. What it posts is not taken here, so nothing can read or log it.
+// The Owner's name and password for them, when set, are asked for in one place (`lock.ts`), before anything is looked up: a request is refused
+// unless it is let in there. What a player posts goes no further than that.
 
 import type { Host } from "../host.ts";
 import { json, notFound, text, type Response } from "../http.ts";
@@ -19,15 +20,18 @@ import { viewerOf } from "../stash/viewer-state.ts";
 import { redirected } from "../theporndb/merged.ts";
 import { linksFor, madeToPublicIp } from "./address.ts";
 import { noteAsked, type AskedRow } from "./asked.ts";
-import { deovrLibrary, deovrNotice, deovrScene } from "./deovr.ts";
+import { deovrLibrary, deovrNotice, deovrRefused, deovrScene, deovrSignIn } from "./deovr.ts";
 import { vrLists } from "./lists.ts";
 import { listsFilled } from "./lists-record.ts";
+import { type Lock, vrLock } from "./lock.ts";
 import { findVrScene, vrScene, vrTiles } from "./scene.ts";
 
 interface VrRequest {
   method: string;
   /** Under the adapter's mount: `/` for `/deovr` with and without a last slash. */
   path: string;
+  query: Record<string, string | string[]>;
+  bodyBase64?: string | undefined;
   headers?: Record<string, string | string[]>;
 }
 
@@ -67,11 +71,26 @@ export async function vrRoute(host: Host, request: VrRequest): Promise<Response>
   }
 }
 
-async function answer(host: Host, { method, headers }: VrRequest, { what, sceneId, version }: ReturnType<typeof askedFor>, say: (words: string) => void): Promise<Response> {
+async function answer(host: Host, request: VrRequest, { what, sceneId, version }: ReturnType<typeof askedFor>, say: (words: string) => void): Promise<Response> {
+  const { method, headers } = request;
   if (madeToPublicIp(headers)) return text(403, "Only for the home network: use this server's address there");
+  const refused = (shown: ReturnType<typeof deovrNotice>, status: number) => {
+    const words = shown.scenes[0]!.name;
+    if (what !== "library" && what !== "scene") return text(status, words);
+    say(words);
+    return json(200, shown);
+  };
+  let lock: Lock;
+  try {
+    const code = request.query.code;
+    lock = await vrLock(host, { path: request.path, code: Array.isArray(code) ? code[0] : code, signIn: () => deovrSignIn(request.bodyBase64) }, Date.now());
+  } catch (caught) {
+    return refused(deovrNotice(viewerWords(host, "VR players' sign-in", caught)), 500);
+  }
+  if (lock.refusal) return refused(deovrRefused(lock.refusal), 401);
   if (!["GET", "HEAD", "POST"].includes(method)) return text(405, "Method not allowed");
   if (what === "library") {
-    const shown = await library(host, headers);
+    const shown = await library(host, headers, lock);
     const scenes = shown.scenes.reduce((sum, { list }) => sum + list.length, 0);
     say(scenes > 0 ? `${count(shown.scenes.length, "list")} with ${count(scenes, "Scene")}` : `empty: ${shown.scenes[0]?.name}`);
     return json(200, shown);
@@ -90,17 +109,17 @@ async function answer(host: Host, { method, headers }: VrRequest, { what, sceneI
   const item = await findVrScene(host, id);
   if (!item) return notFound("scene");
   if (what === "picture") return isLocalSceneId(id) ? localPictureReply(host, id) : notFound("picture");
-  const links = await linksFor(host, headers, id);
+  const links = await linksFor(host, headers, id, lock.coded);
   return links ? json(200, deovrScene(await vrScene(host, item, links, { away: isAway(originHeader(headers)) }))) : text(503, NO_ADDRESS);
 }
 
 /** The library, or one empty list whose name says why there is none: a player shows no other words. */
-async function library(host: Host, headers: VrRequest["headers"]) {
+async function library(host: Host, headers: VrRequest["headers"], { coded }: Lock) {
   try {
     const until = Date.now() + LIBRARY_MS;
     const lists = await vrLists(host, viewerOf(headers), until - TITLES_MS);
     if (lists.length === 0) return deovrNotice((await listsFilled(host, viewerOf(headers))) ? NONE : FETCHING);
-    const links = await linksFor(host, headers, lists[0]!.scenes[0]!.id);
+    const links = await linksFor(host, headers, lists[0]!.scenes[0]!.id, coded);
     if (!links) return deovrNotice(NO_ADDRESS);
     const tiles = await vrTiles(host, [...new Set(lists.flatMap(({ scenes }) => scenes))], links, { away: isAway(originHeader(headers)), until });
     return deovrLibrary(lists.map(({ name, scenes }) => ({ name, scenes: scenes.flatMap(({ id }) => tiles.get(id) ?? []) })));

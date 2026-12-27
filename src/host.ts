@@ -733,6 +733,11 @@ export interface Host {
   folders?: FoldersService;
   settings?: { get(): Record<string, unknown> | Promise<Record<string, unknown>> };
   /**
+   * `random(length)`, `hmac256(key, data)`, `verifyHmac256(key, data, mac)` and others, bytes in standard base64 both ways; answered at once, as every call
+   * of the guest is (`callCrypto`, internal/plugins/host_crypto.go, v0.4.2-beta.10). An HMAC's key is 16 to 128 bytes.
+   */
+  crypto?: { run(operation: string, ...args: unknown[]): unknown };
+  /**
    * The owner's configured language model (#669; Ether v0.3.18, `permissions.ai: "complete"` or
    * `"complete+search"`); absent when the owner has not lent one. Refused on viewer and frontend-adapter paths
    * (`forbidden`), except a declared search route under `"complete+search"` with a `searchQuery`

@@ -279,8 +279,8 @@ your network. The point above about stars, ratings and playlists applies there t
 DeoVR Classic and HereSphere can show and play your VR Scenes, on a PC or a headset at home. This is new, and off as
 installed. **It has not been tried with the real apps yet,** only with a stand-in that behaves as DeoVR is known to.
 
-**There is no sign-in.** Anyone on your home network can list and play what the Viewer you pick may see. To limit that, make
-a Viewer for the headset and give it [Rules](#rules). If Ether can be reached from outside your home, read
+**There is no sign-in unless you set one.** Without it, anyone on your home network can list and play what the Viewer you pick may see.
+[A name and password](#a-name-and-password) close that. To limit what is shown, make a Viewer for the headset and give it [Rules](#rules). If Ether can be reached from outside your home, read
 [Who can reach it](#who-can-reach-it) first.
 
 1. In Ether, open **Apps**, then **VR players**, and switch it on.
@@ -341,6 +341,21 @@ What StashFlow does and a VR player does not:
 - **No ratings or Favourites,** but those you give in StashFlow make the lists.
 - **No search** other than saved filters, and no more than the 250 Scenes listed.
 
+### A name and password
+
+In the plugin's settings, under **VR players**, set a **Name** and a **Password**. DeoVR then shows its own sign-in form: type them there. Use letters
+and digits that are easy to type in a headset, and a password you use nowhere else.
+
+- **It is one sign-in for everyone.** All who have it see what the one Viewer sees.
+- **It needs both.** Ether does not save one without the other, and says which is missing. Clear both for no sign-in.
+- **A film goes on without it:** paused at night, it still plays the next day. After two days at most, open the Scene again.
+- **To shut everyone out, change the password.** Every player must sign in again, and a film being watched stops at its next request, at the latest when it ends.
+- **After ten wrong passwords** the plugin takes one more each five seconds or so, from anyone. If the player says "Too many wrong passwords", wait a minute and
+  try again. What is playing goes on.
+- **It does not make it safe to open to the internet.** Over a plain `http` address, someone on your network with the right tools can read the password on
+  its way. VR players still work at home only, and [Who can reach it](#who-can-reach-it) still matters.
+- **HereSphere:** whether it can sign in at this address is not known. If it cannot, it shows only "Sign in to see VR Scenes".
+
 ### Who can reach it
 
 Ether lets in whoever it takes to be at home, by the address a request comes from. Where something in between hides that
@@ -360,7 +375,8 @@ address, it can take the whole internet for home:
 name. Ether offers to trust a proxy it has seen under **Apps**, **Overview**, **Away from home**.
 
 **Then check it.** On a phone with Wi-Fi and any VPN off, open your public address with `/deovr` after it. It must say *unauthorized*, ask for a name and
-password, or not open at all. If you see text that starts with `{"authorized":"1"`, anyone can list and play these Scenes:
+password, or not open at all. If you see text that starts with `{"authorized"`, it is open to the internet. With `"1"` after it, anyone can list and play these Scenes; with
+`"0"`, only the [name and password](#a-name-and-password) keep them out. Either way,
 switch VR players off in Apps until the path is closed, or your router no longer forwards Ether's port.
 
 ## Searching
@@ -557,7 +573,7 @@ other, and is in the **Unmatched** Group. How a file is matched is under
 
 ## Settings
 
-Open the plugin on Ether's **Plugins** page, then its **Settings** tab. It has five parts. A setting shows
+Open the plugin on Ether's **Plugins** page, then its **Settings** tab. It has six parts. A setting shows
 only when it applies, and a source's settings show once its key is saved.
 
 The keys themselves are on each source's card on Ether's **Integrations** page. Turn a card off to stop that
@@ -625,6 +641,12 @@ Changing these shows in lists at once. What that does to the Scenes Ether holds 
 | **Keep Missing files (days)** | 7 | Days of healthy scans before a Missing file is removed. |
 | **Edit a Local Scene in StashFlow** | Off | Lets one Viewer change a Local Scene's details in StashFlow. |
 | **Viewer who may edit** | None | That Viewer, usually yourself. |
+
+### VR players
+
+| Setting | As installed | What it does |
+|---|---|---|
+| **Name**, **Password** | Empty: no sign-in | What a VR player asks for before it shows anything. See [A name and password](#a-name-and-password). |
 
 ## Untouched Scenes leave
 

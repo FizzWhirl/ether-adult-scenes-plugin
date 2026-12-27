@@ -5,6 +5,7 @@
 //
 // - The first `--videos` Scenes each have a video in a folder of the plugin's, every other one two; the rest are not Available. One video more is
 //   nobody's: a Local Scene, which its name alone says is a VR Scene.
+// - At the end the Owner sets a name and password for VR players, changes and clears them.
 // - The Viewer has watched a bit of one Scene and saved `--filters` filters, as StashFlow does it.
 // - StashDB and the indexers are made up inside the plugin (vr-entry.ts): no request leaves this machine.
 // - The Ether is $ETHER_BIN, else ~/.ether-test/bin/ether, else `ether` on the PATH, on a free port and in a new folder. It is a child of this
@@ -13,7 +14,7 @@
 
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir, networkInterfaces, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -314,7 +315,66 @@ async function run(): Promise<void> {
   for (const { label, value } of vrLook) console.log(`  ${label}: ${value}`);
   for (const r of vrAsked) console.log(`  ${[r.asked, r.method, r.range, r.answer, r.took].join(" | ")}`);
 
+  await behindTheLock(kinds);
   await fromAnotherAddress();
+}
+
+/** The Owner's name and password for VR players: set, changed and cleared in the settings, with the player signing in as DeoVR does. `kinds` play without them. */
+async function behindTheLock(kinds: Tile[]): Promise<void> {
+  const at = `plugins/${PLUGIN}/settings`;
+  const save = async (vrName: string, vrPassword: string) => {
+    const { settings } = await api<{ settings: Record<string, unknown> }>("GET", at);
+    const reply = await fetch(`${HERE}/ether/api/${at}`, { method: "PUT", headers: { "X-Ether-Request": "1", Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ settings: { ...settings, vrName, vrPassword } }) });
+    return { ok: reply.ok, text: await reply.text() };
+  };
+  const [login, password, other] = [`headset-${secret()}`, secret(), secret()];
+  const alone = await save(login, "");
+  check("a name alone is not saved, and the settings say what is missing", !alone.ok && alone.text.includes("Set a password too"), alone.ok ? alone.text : "");
+  check("and nothing is locked by it", (await new VrPlayer(overHttp(), HERE).open()).length > 0);
+  const both = await save(login, password);
+  if (!both.ok) throw new Error(`the name and password were not saved: ${both.text.slice(0, 300)}`);
+
+  const links: string[] = [];
+  const noting = overHttp();
+  const reach: typeof noting = (request) => {
+    links.push(request.url);
+    return noting(request);
+  };
+  const said = async (signIn: { login: string; password: string } | null) => {
+    const p = new VrPlayer(reach, HERE, { signIn });
+    return `${(await p.open()).length} tiles; ${p.report().join("; ")}`;
+  };
+  check("with both set, a player that has no sign-in is asked for one", (await said(null)) === "0 tiles; The library: it asks for a name and password");
+  check("a wrong password is said to be wrong", (await said({ login, password: other })) === '0 tiles; The library: "Invalid login or password!"');
+  const bare = await noting({ method: "GET", url: `${kinds[0]!.link}/play`, headers: {}, giveUpMs: 30_000 });
+  check("a file is refused without a code", bare?.status === 401, bare?.status);
+
+  // Ether's 600 requests for a Viewer are used up by now; it gives 10 back a second.
+  await sleep(60_000);
+  const p = new VrPlayer(reach, HERE, { signIn: { login, password } });
+  const from = Date.now();
+  const tiles = await p.open();
+  check(`signed in, it has its ${tiles.length} tiles, in three requests of 5 s at most`, tiles.length > 0 && Date.now() - from < 15_000, `${Date.now() - from} ms`);
+  await p.askForEach(tiles);
+  const [tile, second] = tiles.filter((t) => t.list === kinds[0]!.list);
+  for (const [t, start, pauseMs] of [[tile!, "first", Number(told.pause) * 1000], [second!, "last", 0]] as const) check(`"${t.title}" plays from its ${start} version`, await p.press(t, { start, pauseMs }));
+  check("with nothing wrong", p.report().length === 0, p.report().join("; "));
+  const file = links.filter((l) => l.includes("/play")).at(-1)!;
+  const opens = async () => (await noting({ method: "GET", url: file, headers: { Range: "bytes=0-99" }, giveUpMs: 30_000 }))?.status;
+  check("its file opens by its address alone", (await opens()) === 206);
+  if (!(await save(login, other)).ok) throw new Error("the other password was not saved");
+  check("and no more once the password is changed", (await opens()) === 401);
+
+  // What Ether has written down of all that: its own log, the plugin's, the calls to it, and every file it keeps.
+  await sleep(5_000);
+  const written = JSON.stringify([await api("GET", `plugins/${PLUGIN}/logs`), await api("GET", `plugins/${PLUGIN}/calls`)]) + readFileSync(join(DIR, "ether.log"), "utf8");
+  const codes = [...new Set(links.flatMap((l) => new URL(l).searchParams.get("code") ?? []))];
+  const files = readdirSync(DATA, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => readFileSync(join(f.parentPath, f.name)));
+  check("neither name, password nor code is in a log", ![login, password, other, ...codes].some((s) => written.includes(s)));
+  check(`neither password nor any of ${codes.length} codes is in a file of Ether's`, codes.length > 0 && ![password, other, ...codes.map((c) => c.split(".")[1]!)].some((s) => files.some((bytes) => bytes.includes(s))));
+
+  if (!(await save("", "")).ok) throw new Error("the name and password were not cleared");
+  check("with both cleared, it opens as before", (await said(null)).startsWith(`${tiles.length} tiles; `));
 }
 
 /**

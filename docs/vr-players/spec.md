@@ -1,7 +1,7 @@
 # VR players: DeoVR first
 
 What it stands on: `docs/research/vr-players.md`. Decision on who is watching: `docs/adr/0011-vr-player-without-sign-in.md`.
-The Owner decided on 2026-12-27: DeoVR from Steam on a PC first; no sign-in on the home network is fine; no trial in the
+The Owner decided on 2026-12-27: DeoVR from Steam on a PC first; no sign-in on the home network is fine, and later the same day a name and password for who wants one (#278); no trial in the
 player is possible for now, so what is not known about it is designed round ("The ten unknowns").
 
 ## Problem
@@ -15,7 +15,7 @@ Stash, and worked for the Owner; it cannot sit on this plugin, as it asks for Sc
 1. With VR players switched on in Ether's Apps and a Viewer picked, DeoVR Classic on a PC in the home shows the VR Scenes as lists
    after `http://<Ether's address>:<port>` is typed once. Until then `/deovr` answers nobody.
 2. The library answers within 5 s (the 95th percentile, live's kind of Mac), with at most 250 Scenes in at most 25 lists.
-3. A Scene that is Available plays from one press, and can be sought through hours later. Its address never goes stale.
+3. A Scene that is Available plays from one press, and can be sought through hours later. Its address never goes stale; with a name and password set, not for a day.
 4. A Scene that is not Available yet says so after its title. Pressing it searches, as a Play in StashFlow does. If it does
    not start, pressing it again within minutes plays what was found, without a second search.
 5. Showing the library or a Scene's tile searches nothing and starts no Play, however many tiles DeoVR asks about.
@@ -44,9 +44,8 @@ that path. As built (#262): what a person sees names VR players, not DeoVR alone
 | `GET /deovr/scene/<id>/picture` | as built (#255): a Local Scene's picture, where it is sent at all ("Pictures") |
 | `GET /deovr/scene/<id>/play/<version>` | that version (`playback/choice.ts`) |
 
-- **`HEAD` and `POST` are answered as `GET`.** DeoVR posts a name and password when it has them; they are not read.
-  As built (#255): Ether itself answers a `POST` for a file 405, as it sends a file to `GET` and `HEAD` alone. The posted body does not reach the
-  VR code. Ether's own call log keeps a body posted as JSON, the password blanked and the name not; of a form, which is what DeoVR sends, it keeps nothing.
+- **`HEAD` and `POST` are answered as `GET`.** DeoVR posts a name and password when it has them; they are read only with "The lock" on.
+  As built (#255): Ether itself answers a `POST` for a file 405, as it sends a file to `GET` and `HEAD` alone. Ether's own call log keeps a body posted as JSON, the password blanked and the name not; of a form, which is what DeoVR sends, it keeps nothing.
 - **Only documented fields are sent, each with a value of its kind**, never `null`: a field DeoVR did not expect once broke Play for
   XBVR, a bad date crashed it, and one bad picture address emptied the whole library. So no dates, Tags or Performers.
   The library has `authorized` and `scenes`, its lists; a list has `name` and `list`; its Scenes `title`, `videoLength`, `thumbnailUrl`, `video_url`. A Scene has `authorized`, `fullAccess`, `id`,
@@ -60,6 +59,40 @@ that path. As built (#262): what a person sees names VR players, not DeoVR alone
   As built (#262): Ether's console has no field for it where an adapter has no sign-in (seen on its page; `canPublishAddresses`, `Apps.tsx`), so the list says what does help: the server's name, which Ether passes on.
 - **A second lock:** a request whose own address is a public IP is refused. It stops scanners where Ether takes everyone for
   someone at home (below). It is no wall: a caller can write what they like there. Tailscale's addresses are not public ones; a name is never refused.
+
+### The lock (`src/vr/lock.ts`, #278)
+
+One name and password for all VR players, in the plugin's settings; with neither set, all is as above. One place in `vr/routes.ts`, before anything is looked up, refuses
+every request it does not let in, by whatever method and for whatever path. A request is let in by either of two:
+
+- **The name and password it posts.** DeoVR's documentation: when `authorized` is `"0"` or `"-1"` it shows its form, then posts `login` and `password` with each
+  request for a list or a Scene. It does not say as which kind of form, so both are read, and JSON with `login` or, HereSphere's own way, `username`.
+- **A code in its address,** `?code=…`: files, versions and pictures are asked for bare. A Scene's address has one too, should a player ask for it by `GET`. The library's never has.
+
+What is answered to one not let in, the library and a Scene alike with a 200, as XBVR does, since a 401 is a page error in DeoVR:
+
+| | `authorized` | The one list's name |
+|---|---|---|
+| Nothing posted, or half | `"0"` | Sign in to see VR Scenes |
+| Wrong | `"-1"` | Wrong name or password |
+| Too many wrong ones | `"-1"` | Too many wrong passwords: try again in a minute |
+| Only a name or only a password in the settings | `"1"`, as no sign-in is right | Closed: the plugin's settings lack a name or a password for VR players |
+
+A file, a picture and any other path are a 401 in plain text.
+
+- **The code** is an HMAC over the path and a last day, 24 to 48 hours on, by a key made of a random one the plugin keeps (`vr/lock-key`), the name and the password. So it opens
+  that path alone, a film paused for hours goes on, and a changed name or password ends every code at once; what Ether is already sending on an open connection goes on to its end. It is the same all day, as DeoVR may know a Scene by its address.
+- **What Ether shares has no code in it.** Its answer for a Scene is kept 15 minutes for every caller, under the Scene and the source's name; the code is checked before that, on each range.
+- **What Ether writes down has none either:** its call log keeps the start of the answers sent, blanks what follows `code=`, and keeps nothing of a posted form. A name in a JSON body's
+  `login` would be kept; no player is known to send that.
+- **Wrong passwords:** each instance of the plugin (four at most) looks at ten, then one each 5 s. The same wrong one again is not counted, as a player with an old one posts it with every Scene. Ether does not say where a request
+  comes from, so all share that. **While someone goes on guessing, the right one is told to wait too:** let through, it would tell the guesser. It works again within seconds of the last guess, and
+  codes work all the while. Without this Ether's own limit lets some 10 guesses a second through, and keeps the Owner out just so.
+- **A name or password alone** is refused as it is saved, at its field in the settings. Ether takes it unasked while the plugin is off; then nothing opens, and other settings can still be saved.
+- **What is posted is unsigned,** so it is read once through, without a pattern that backtracks, and JSON that no sign-in would look like is not read.
+- **Settings Ether cannot read** shut it, but an instance goes by what it read last.
+- **HereSphere by `/deovr`:** nothing found says how it signs in there. Its own API posts `username` and `password` as JSON to its own address; XBVR asks it for them
+  only there. An XBVR user's report names both players' "login prompt" (#1933), not at which address.
 
 ### The lists (`src/vr/lists.ts`)
 
@@ -237,21 +270,21 @@ Each is to be read off Diagnostics and the picture on the first evening in the r
 | 6 | What a PC decodes (MKV, 10-bit, AV1) | MP4 with HEVC or H.264 first; others last and named | A black picture on the first version and not on another |
 | 7 | The best resolution for the PC | No ceiling: Play's tiers as they are, every height in the menu | Dropped frames at 6K or 8K: then a setting, as for away from home |
 | 8 | Whether a Projection is still remembered by title | A title carries any but the common one | Only a guess withdrawn to "not known" stays; the marks could go if it is not |
-| 9 | Seeking after a long pause; whether the address is kept | An address that holds for good, with nothing in it that lapses | A seek after an hour that fails |
+| 9 | Seeking after a long pause; whether the address is kept | An address that holds for good, with nothing in it that lapses; with the lock, for a day at least | A seek after an hour that fails |
 | 10 | HereSphere's own API without Ether passing its version header | Only `/deovr` for now | HereSphere shows no library there |
 
-Two more came up in reading: whether DeoVR asks about **every** tile or those in sight (250 in all fits both), and **which version it starts** (first and last are the same).
+Three more came up in reading: whether DeoVR posts its sign-in as the two servers read it, and keeps it for the next evening ("The lock"; Diagnostics has a `POST` for the library, and its answer); whether DeoVR asks about **every** tile or those in sight (250 in all fits both), and **which version it starts** (first and last are the same).
 
 ## Settings, set-up, Status
 
-No setting of the plugin's. Ether's Apps has the switch and the Viewer; its card also says to sign in with a viewer account, which is wrong here and Ether's own text. The setup wizard does not mention it. The user guide has a page's worth:
+No setting of the plugin's but the name and password ("The lock"). Ether's Apps has the switch and the Viewer; its card also says to sign in with a viewer account, which is wrong here and Ether's own text. The setup wizard does not mention it. The user guide has a page's worth:
 switching it on, who can reach it, what to type, Microsoft's HEVC extension with "Direct Show" off for 8K, and the titles' marks.
 
 ## Out of scope
 
 - **HereSphere's own API** (ratings, Favourites, resume, search): a later ticket. The API asks for a reply header Ether drops. No request to Ether is filed yet.
 - **PLAY'A:** a later ticket. It can sign each person in with the Ether we have.
-- **A sign-in for each person** in DeoVR or HereSphere: needs a change in Ether.
+- **A sign-in for each person** in DeoVR or HereSphere: needs a change in Ether. The lock is one for all.
 - **Resume, plays and ratings from DeoVR:** it reports nothing, so a Play there is not in Watch history.
 - Seek pictures (no source for a Scene not played), previews of our own making for a Scene without a trailer, passthrough, funscripts, subtitles, transcoding, DLNA and WebDAV.
 - DeoVR's new app: its staff say it has no library of this kind. If Classic ends, HereSphere is the way on; the lists, Projection and Release order are kept apart from DeoVR's shapes for that.
@@ -266,6 +299,8 @@ in `npm test` and against a throwaway Ether with a stand-in for StashDB and made
 to what is written here, not that DeoVR does.
 As built (#256): `node compat/vr-ether.ts` is the run against a throwaway Ether, and `node compat/vr-player.ts <address>` asks a running one. In `npm test` Ether is stood in for by
 `src/testing/deovr-door.ts`: its limit, the headers it passes on, its 18 s and its ranges.
+
+As built (#278): it signs in as DeoVR is documented to, and `compat/vr-ether.ts` ends with the lock set, changed and cleared in the settings, then looks for the name, the password and the codes in what Ether wrote down.
 
 ## Measured
 

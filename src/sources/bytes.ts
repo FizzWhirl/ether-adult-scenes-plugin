@@ -119,3 +119,13 @@ export function base64Decode(text: string): Uint8Array {
   }
   return out.subarray(0, outIndex);
 }
+
+/** Bytes to base64, padded. */
+export function base64Encode(bytes: Uint8Array): string {
+  let out = "";
+  for (let at = 0; at < bytes.length; at += 3) {
+    const three = (bytes[at]! << 16) | ((bytes[at + 1] ?? 0) << 8) | (bytes[at + 2] ?? 0);
+    for (let i = 0; i < 4; i++) out += at + i > bytes.length ? "=" : B64_ALPHABET[(three >> (18 - 6 * i)) & 63];
+  }
+  return out;
+}

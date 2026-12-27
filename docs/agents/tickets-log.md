@@ -2181,3 +2181,12 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **In Vela, from the guide's limits:** a part-watched Scene is on the library page (ether#1922, seen on a throwaway), a playlist's card leaves out hidden Scenes (ether#1924) and filters follow a Viewer's limits, with counts that are a least number above 5,000 Scenes (ether#1926); the last two read in the source, not run.
 - **Not in v0.4.2:** `keepTouched` on `kinds.delete` (ether#1921, next beta), `kinds.replace` (1923), a Play's reason (1925), faster writes of new items (2032), set-up links to other sites (2034).
 - **PostgreSQL, a copy of a live database** (17,971 Scenes; restored from a dump: 6.7 GB of what was 37 GB with swollen indexes), the build before the rename kept: 2 s without an answer, its background steps done within 10 s, no plugin item table rewritten. PostgreSQL gets no snapshot before an update, so a dump is the way back. SQLite with 5,296 Scenes: 1.9 s, then 84 s of steps behind working lists.
+## #278 VR players: an optional name and password (2026-12-27)
+
+- **Seams:** `vrLock` (`vr/lock.ts`) says why a request is not let in, or null, and gives `coded(path)`, which every link is made with (`linksFor`). Its one place is `answer` in `vr/routes.ts`: a new route
+  there is locked without more. DeoVR's words and fields for it are in `vr/deovr.ts` (`deovrRefused`, `deovrSignIn`). `lockSettingsErrors` answers Ether's `/ether/configure`: the first setting the plugin refuses.
+- **`host.crypto`** (Ether's `ether.crypto.run`) is new to the plugin: random bytes and HMACs in constant time, which the guest has no other way to.
+- **The code is in the query as `code`:** Ether's logs blank that name, and its adapter takes `token`, `password` and their like out of the query.
+- **Decided:** while guesses go on, the right password waits too; what is open plays on. A guard for each caller needs its address, which Ether does not give.
+- **Seen on a test Ether** (`compat/vr-ether.ts`): the stand-in asked to sign in, refused, let in, playing on after a pause, shut out by a changed password; neither password nor code in Ether's log, call log or data folder.
+- No kind item field added. A manifest permission: the secret `vrPassword`.
