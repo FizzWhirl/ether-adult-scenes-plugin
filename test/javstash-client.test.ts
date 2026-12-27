@@ -131,7 +131,7 @@ describe("the JAVStash key", () => {
     const card = manifest.ether.contributes.integrations.find((i: { key: string }) => i.key === "javstash");
     assert.deepEqual([card.requiredFields, card.testRoute], [[JAVSTASH_KEY_SECRET], JAVSTASH_TEST_ROUTE]);
     assert.ok(manifest.ether.permissions.secrets.includes(JAVSTASH_KEY_SECRET));
-    assert.ok(manifest.ether.permissions.network.includes("javstash.org"));
+    assert.ok(manifest.ether.permissions.network.some((host: string) => host === "javstash.org"));
   });
 
   it("is said to be accepted, rejected or not checked", async () => {
