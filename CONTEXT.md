@@ -14,10 +14,9 @@ _Avoid_: library, database, index
 
 **Catalogue source**:
 StashDB, ThePornDB or JAVStash, each used when the Owner has given its key. With the first two, StashDB is the
-record and ThePornDB adds only Scenes StashDB does not hold. Both are in the Scene index. JAVStash's Scenes are so far
-only Looked up, by link or id. Ether holds of
+record and ThePornDB adds only Scenes StashDB does not hold. All three are in the Scene index. Ether holds of
 each its Recent days, the whole history of each Favourite Studio or Performer (a Favourite is how a
-Studio is always imported), the Scenes the recent-release feed Matches, and those Looked up. No Studio is
+Studio is always imported), the Scenes the recent-release feed Matches, and those Looked up; of JAVStash so far the last alone. No Studio is
 imported from its Releases alone (the Owner's decision, 2026-12-19).
 _Avoid_: provider, backend, metadata source
 
@@ -28,7 +27,7 @@ _Avoid_: stored, cached, imported (as a state)
 
 **Scene index**:
 The plugin's own compact record of every Scene a list can show: what a list is filtered, searched and sorted
-by, and nothing a Scene is shown with. It has all of StashDB, ThePornDB's studio Scenes, each as far as its Walk
+by, and nothing a Scene is shown with. It has all of StashDB and JAVStash, and ThePornDB's studio Scenes, each as far as its Walk
 has come, and every Scene held. A Scene in it alone is fetched when a page first shows it or a
 new Release Matches it (ADR-0010).
 _Avoid_: cache, database, local copy, Catalogue (everything known to exist)

@@ -28,8 +28,9 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
 
 - **ThePornDB as a Catalogue source,** alone or beside StashDB. It needs only a free account. With both,
   StashDB is the record and ThePornDB adds only the Scenes StashDB lacks. A new Scene comes within about an hour.
-- **JAVStash can be connected:** its key is saved and tested on its own card. Paste a title's JAVStash link or id into the
-  search to open and play it. Its other titles are not listed yet.
+- **JAVStash can be connected:** its key is saved and tested on its own card. Lists, searches, filters and sorts then cover
+  all its titles, some 400,000, once the Scene index has read them. Search by any part of a Japanese title, by product code, or by a Performer's
+  Japanese or Latin name. None is imported ahead yet, and one that StashDB or ThePornDB also has is listed twice.
 - **A Scene index:** the plugin keeps a small record of every Scene of StashDB, and of ThePornDB's studio Scenes, and
   answers lists, searches, filters, sorts and counts from it. Any page of any list, in any order, has its Scenes, each
   once, and a count that stays the same as you scroll. It fills by itself once a key is saved, newest Scenes first: a

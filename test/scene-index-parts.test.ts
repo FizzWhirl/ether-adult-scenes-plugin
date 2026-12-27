@@ -30,6 +30,14 @@ afterEach(() => {
 
 const EVERY = { query: { sort: "released:desc" }, offset: 0, limit: 10_000 };
 const listed = async (index: SceneIndex, heldOnly: IndexSource[] = []) => (await (await index.at()).page({ ...EVERY, heldOnly })).ids;
+/** An index an earlier build wrote (`test/fixtures`), in a host's storage. */
+const writtenBefore = async <More>(fixture: string) => {
+  const old = JSON.parse(await readFile(new URL(`./fixtures/${fixture}`, import.meta.url), "utf8")) as { kv: Record<string, string>; blobs: string[] } & More;
+  const host = new MemoryHost();
+  for (const [key, value] of Object.entries(old.kv)) await host.kv.put(key, value);
+  for (const bodyBase64 of old.blobs) await host.cache.put("", "part", { bodyBase64 }, { durable: true });
+  return { host, old };
+};
 const tidied = async (index: SceneIndex) => {
   for (let steps = 0; await index.upkeep(); steps++) assert.ok(steps < 200, "upkeep comes to an end");
 };
@@ -230,10 +238,7 @@ describe("the Scene index's parts", () => {
   });
 
   it("reads one the release before JAVStash wrote, and takes JAVStash's Scenes among its own", async () => {
-    const old = JSON.parse(await readFile(new URL("./fixtures/scene-index-2026-12-28.json", import.meta.url), "utf8")) as { kv: Record<string, string>; blobs: string[]; newestFirst: string[] };
-    const host = new MemoryHost();
-    for (const [key, value] of Object.entries(old.kv)) await host.kv.put(key, value);
-    for (const bodyBase64 of old.blobs) await host.cache.put("", "part", { bodyBase64 }, { durable: true });
+    const { host, old } = await writtenBefore<{ newestFirst: string[] }>("scene-index-2026-12-28.json");
     const index = sceneIndex(host);
     const had = old.newestFirst;
     assert.deepEqual(await listed(index), had);
@@ -243,11 +248,26 @@ describe("the Scene index's parts", () => {
     // Two of its Scenes are of the newest day: more on that day, of each source.
     const make = sceneMaker(3);
     const made = ["javs-ffffffff-1111-4000-8000-000000000001", "tpdb-ffffffff-1111-4000-8000-000000000001", "00000000-1111-4000-8000-000000000001", "javs-00000000-1111-4000-8000-000000000001", `local-${"f".repeat(32)}`];
-    for (const id of made) await index.put("held", [{ ...make(id), release_date: "2020-01-05" }]);
+    for (const id of made) await index.put(id.startsWith("javs-") ? "javstash" : "held", [{ ...make(id), release_date: "2020-01-05" }]);
+    assert.deepEqual((await index.status()).rows, { stashdb: 0, theporndb: 0, held: had.length + 3, javstash: 2 });
     for (const tidy of [false, true]) {
       if (tidy) await tidied(index);
       assert.deepEqual(await listed(index), [...[...had.slice(0, 2), ...made].sort(), ...had.slice(2)]);
       for (const id of [...had, ...made]) assert.deepEqual(await named([id]), [id]);
+    }
+  });
+
+  it("finds a Scene by the beginning of a run of Japanese, as the release before JAVStash wrote it, beside those put since", async () => {
+    const { host } = await writtenBefore("scene-index-whole-runs-2026-12-28.json");
+    const index = sceneIndex(host);
+    const old = (n: number) => `2a2a0000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    const since = "javs-2a2a0000-0000-4000-8000-000000000009";
+    const found = async (query: string) => (await (await index.at()).page({ query: { query, sort: "released:asc" }, offset: 0, limit: 50 })).ids;
+    for (const [q, ids] of [["静かな", [1, 2]], ["静かな海辺の", [1]], ["港の夜", [2]], ["屋外撮影", [3]], ["波止場", [4]], ["Scene", [3, 4, 5]]] as [string, number[]][]) assert.deepEqual(await found(q), ids.map(old), q);
+    await index.put("javstash", [{ ...sceneMaker(4)(since), title: "とても静かな海辺の夜", tags: [{ name: "屋外撮影" }], release_date: "2020-01-09" }]);
+    for (const tidy of [false, true]) {
+      if (tidy) await tidied(index);
+      for (const [q, ids] of [["静かな", [1, 2]], ["静かな海辺の", [1]], ["屋外撮影", [3]], ["夜", []]] as [string, number[]][]) assert.deepEqual(await found(q), [...ids.map(old), since], q);
     }
   });
 

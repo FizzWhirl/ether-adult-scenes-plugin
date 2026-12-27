@@ -48,14 +48,15 @@ export interface EtherBrowse {
   rule?: (item: KindItemInput) => boolean;
 }
 
-export function etherBrowse(items: KindItemInput[]): EtherBrowse {
+/** `finds`: another text search than Ether's, in its place. */
+export function etherBrowse(items: KindItemInput[], finds: typeof textMatches = textMatches): EtherBrowse {
   const out: EtherBrowse = {
     browse: (kind, q) => {
       let list = items.filter((i) => !out.rule || out.rule(i)).filter(facetFilter(q, fieldValues));
       // The items the same text search finds, unless it has no word (`appendBrowseExcludeQuery`, `pluginitems/browse_filters.go`, v0.4.2-beta.10).
-      if (searchTokens(q.excludeQuery ?? "").length > 0) list = list.filter((i) => !textMatches(q.excludeQuery!, i));
-      if (q.query) list = list.filter((i) => textMatches(q.query!, i));
-      const found = [...list].sort(q.query ? bestFirst(q.query) : orderOf(kind, q));
+      if (searchTokens(q.excludeQuery ?? "").length > 0) list = list.filter((i) => !finds(q.excludeQuery!, i));
+      if (q.query) list = list.filter((i) => finds(q.query!, i));
+      const found = [...list].sort(q.query ? bestFirst(q.query, finds) : orderOf(kind, q));
       // Ether gives each item with the title it sorts by (`core.KindItem.SortTitle`, scanned in
       // `pluginitems/store.go`, v0.4.2-beta.10).
       const page = found.slice(0, q.limit ?? 200).map((i) => ({ ...i, sortTitle: titleSortKey(i.title) }));
@@ -102,7 +103,7 @@ function orderOf(kind: string, q: KindBrowseQuery | EtherBrowseQuery): Order {
  * (`adapterKindBrowse`, `internal/app/frontend_adapter.go`, v0.4.1 to v0.4.2-beta.10). Those with every word in the title come first,
  * then the shorter text, by title among equals (`searchSQLite`, `pluginitems/search_sqlite.go`).
  */
-function bestFirst(query: string): Order {
-  const rank = (i: KindItemInput) => [textMatches(query, { title: i.title }) ? 0 : 1, searchedWords(i).length] as const;
+function bestFirst(query: string, finds: typeof textMatches): Order {
+  const rank = (i: KindItemInput) => [finds(query, { title: i.title }) ? 0 : 1, searchedWords(i).length] as const;
   return (a, b) => rank(a)[0] - rank(b)[0] || rank(a)[1] - rank(b)[1] || byTitle(a, b);
 }

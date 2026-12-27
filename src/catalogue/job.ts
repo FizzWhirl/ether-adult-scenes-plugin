@@ -33,6 +33,7 @@ import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { StashDBError, type SceneFilter, type StashDB, type StashScene } from "../stashdb/client.ts";
 import {
   batchRefetches,
+  EDIT_STREAMS,
   isoMs,
   startRefetch,
   startSlow,
@@ -110,16 +111,6 @@ export function nextBatch(size: number, ms: number): number {
  * once in 273,000 Scenes on 2026-11-21), within one job, before leaving it to the schedule.
  */
 export const MAX_RETRIES = 5;
-
-const EDIT_STREAMS: Stream[] = [
-  "scene-destroys",
-  "performer-merges",
-  "tag-merges",
-  "studio-merges",
-  "performer-renames",
-  "tag-renames",
-  "studio-renames",
-];
 
 /** What one call answers Ether with (`runActionJob`). */
 export interface JobStep {

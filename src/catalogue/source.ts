@@ -13,6 +13,7 @@
 import type { FingerprintQuery, NamedPerformer, ScenePage, StashScene, StudioDay, StudioLike, WordStudio } from "../stashdb/client.ts";
 
 export type CatalogueSourceName = "stashdb" | "theporndb" | "javstash";
+export const CATALOGUE_SOURCES: readonly CatalogueSourceName[] = ["stashdb", "theporndb", "javstash"];
 
 export interface CatalogueSource {
   readonly name: CatalogueSourceName;

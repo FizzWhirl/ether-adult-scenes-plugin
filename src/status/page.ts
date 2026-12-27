@@ -40,7 +40,9 @@ import { isSaved } from "../secret.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { n } from "../numbers.ts";
 import { catalogueTask } from "../catalogue/work-task.ts";
-import { KEY_PLACE, stashdbOn } from "../catalogue/integration.ts";
+import { JAVSTASH_KEY_PLACE, KEY_PLACE, stashdbOn } from "../catalogue/integration.ts";
+import { javStashIndexProgress } from "../javstash/index-state.ts";
+import { javStashOn, readJavStashKey } from "../javstash/key.ts";
 import { PREWARM_PER_DAY, preparesAhead, readPrewarmState, readQueue, utcDay, waiting } from "../playback/prewarm-queue.ts";
 import { scanStateForPage } from "../local/scan.ts";
 import { kvUsage, readJSON } from "../storage.ts";
@@ -213,13 +215,14 @@ export function availableAndSynced(state: CatalogueState | null, counts: HeldCou
   return { available, share: early ? null : share, synced: Number.isFinite(finishedAt) ? relative(finishedAt, now) : null };
 }
 
-/** How far each source's part of the Scene index is, in one line; null while neither has a key or was walked. */
+/** How far each source's part of the Scene index is, in one line; null while none has a key or was walked. */
 async function indexLine(host: Host, record: Promise<SetupRecord>): Promise<{ text: string; stands: boolean } | null> {
-  const [stashdb, thePornDB] = await Promise.all([
+  const [stashdb, thePornDB, javStash] = await Promise.all([
     Promise.all([isSaved(readApiKey(host)), stashdbOn(host)]).then(([saved, on]) => indexProgress(host, saved, on)),
     Promise.all([isSaved(readThePornDBKey(host)), thePornDBOn(host)]).then(([saved, on]) => thePornDBProgress(host, saved, on, record)),
+    Promise.all([isSaved(readJavStashKey(host)), javStashOn(host)]).then(([saved, on]) => javStashIndexProgress(host, saved, waitsForOwner(saved, on, { source: "JAVStash", key: "JAVStash API key", place: JAVSTASH_KEY_PLACE }))),
   ]);
-  const parts = [stashdb, thePornDB].filter((p) => p !== null);
+  const parts = [stashdb, thePornDB, javStash].filter((p) => p !== null);
   return parts.length === 0 ? null : { text: `${parts.map((p) => p.text).join(". ")}${parts.some((p) => p.grows) ? ". Lists and their counts grow as it fills" : ""}`, stands: parts.some((p) => p.stands) };
 }
 

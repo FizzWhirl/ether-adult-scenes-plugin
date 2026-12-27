@@ -11,6 +11,7 @@ import { inKeyOrder, Part } from "./part.ts";
 import { ALL, both, countBits, isList, NONE, setBits, union, wordsFor, type Counted, type Rows } from "./rows.ts";
 import { tagWords, type TagWords } from "./tag-words.ts";
 import type { SoughtWord } from "../browse/browse-match.ts";
+import { codeOf, piecesOf } from "./cut-words.ts";
 import type { IndexSource } from "./scene-index.ts";
 import { TWIN, TWIN_HELD, type Term } from "./terms.ts";
 
@@ -265,15 +266,29 @@ export class IndexState {
     const known = [memory.get(`${key}/title`), memory.get(key)];
     // Tags that came since have no row in this part.
     if (known[0] && known[1]) return { inTitle: known[0].rows, anywhere: known[1].rows };
+    const own = (rows: Rows): Counted => ({ rows: rows !== ALL && rows.byteLength < rows.buffer.byteLength ? rows.slice() : rows, count: 0 });
+    const answer = this.asPieces(i, sought, this.wordAsItIs(i, sought));
+    memory.set(`${key}/title`, own(answer.inTitle));
+    memory.set(key, own(answer.anywhere));
+    return answer;
+  }
+  /** With the rows that have it cut into the words the index keeps of it (`cut-words.ts`). */
+  private asPieces(i: number, sought: SoughtWord, whole: { inTitle: Rows; anywhere: Rows }): { inTitle: Rows; anywhere: Rows } {
+    const { n } = this.parts[i]!;
+    const pieces = piecesOf(sought) ?? (this.entries[i]!.source === "javstash" ? codeOf(sought) : null);
+    if (!pieces || pieces.length === 0) return whole;
+    const each = pieces.map((piece) => this.wordAsItIs(i, piece));
+    const all = (of: "inTitle" | "anywhere"): Rows => union([whole[of], both(each.map((rows) => rows[of]), [], n).rows], n);
+    return { inTitle: all("inTitle"), anywhere: all("anywhere") };
+  }
+  private wordAsItIs(i: number, sought: SoughtWord): { inTitle: Rows; anywhere: Rows } {
+    const part = this.parts[i]!;
     const { inTitle, elsewhere, full } = part.word(sought.word, sought.starts);
     const asked = `${sought.starts}/${sought.word}`;
     let found = this.found.get(asked);
     if (!found) this.found.set(asked, (found = this.tags().found(sought)));
     const tags = found.flatMap(([word, terms]) => (full.has(word) ? [] : terms));
     const anywhere = union([inTitle, elsewhere, ...(tags.length > 0 ? part.terms.rowsOf(tags).values() : [])], part.n);
-    const own = (rows: Rows): Counted => ({ rows: rows !== ALL && rows.byteLength < rows.buffer.byteLength ? rows.slice() : rows, count: 0 });
-    memory.set(`${key}/title`, own(inTitle));
-    memory.set(key, own(anywhere));
     return { inTitle, anywhere };
   }
 

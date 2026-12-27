@@ -57,6 +57,11 @@ export const TEXTS: ReadonlySet<string> = new Set([
   "studio", "tags", ...MARKS, "genders", "network", "stashId", "ages", "hair", "eyes", "ethnicity", "country", "breasts", DEBUTS,
   "performerIds", "unknownAgeGenders", "sceneType", BORN_AFTER,
 ]);
+/**
+ * Asked in a list's query alone, no field of a row: the JAVStash Scenes with every word of a name among what a search finds them by
+ * (`IndexRow.also`). JAVStash names a Performer in Japanese, with the name the other sources have an alias.
+ */
+export const ALSO_NAMED = "alsoNamed";
 export const PEOPLE: ReadonlySet<string> = new Set(["performers", "featured"]);
 
 /** A Performer's gender StashDB does not name: shown only when every Performer is. */

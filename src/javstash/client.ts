@@ -12,7 +12,7 @@
 
 import { fnv1a } from "../fnv.ts";
 import type { HostFetchRequest, HostFetchResponse, HttpService, KvService } from "../host.ts";
-import { paceClient, type PaceOf } from "../pace.ts";
+import { paceClient, untilNextTurn, type PaceOf } from "../pace.ts";
 import { PLUGIN_VERSION } from "../plugin-id.ts";
 import { retryAfterMs } from "../retry-after.ts";
 import { createStashDB, StashDBError, type StashDB } from "../stashdb/client.ts";
@@ -55,10 +55,15 @@ interface JavStashOptions {
   apiKey: string;
   /** How far ahead of the pool's turns its requests may go, for someone waiting on them. */
   aheadMs?: number;
+  /** For who makes rows of the Scenes and nothing else (`StashDBOptions.withoutSisters`): each call is one request. */
+  rowsAlone?: true;
   now?: () => number;
 }
 
-export function createJavStash({ fetch, kv, apiKey, aheadMs = 0, now = Date.now }: JavStashOptions): StashDB {
+/** How long a task that asked JAVStash something waits before its next request (`pace.ts`). */
+export const untilJavStashTurn = (kv: KvService): Promise<number> => untilNextTurn(PACE, kv);
+
+export function createJavStash({ fetch, kv, apiKey, aheadMs = 0, rowsAlone, now = Date.now }: JavStashOptions): StashDB {
   const pace = paceClient(PACE, { kv, now });
   const keyMark = fnv1a(apiKey).toString(36);
   let user: string | null = null;
@@ -96,6 +101,8 @@ export function createJavStash({ fetch, kv, apiKey, aheadMs = 0, now = Date.now 
   }
   const db = createStashDB({
     ...asked,
+    rowsInFull: true,
+    ...(rowsAlone ? { withoutSisters: true as const } : {}),
     fetch: async (request) => {
       await knownUser();
       if (user === null) await check();

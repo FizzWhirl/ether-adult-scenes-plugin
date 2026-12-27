@@ -24,6 +24,7 @@ import type { NameKind } from "../catalogue/kind.ts";
 import { isThePornDbId, sourceOfId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import { readIndexFilling } from "../catalogue/index-filling.ts";
+import { CATALOGUE_SOURCES } from "../catalogue/source.ts";
 import { indexHasAllOf, sourceAsked } from "../catalogue/source-asked.ts";
 import { sceneIndex, type IndexSource, type ListedField } from "../index/scene-index.ts";
 import { plain, withoutWebEnding } from "../matching/fold-name.ts";
@@ -73,7 +74,7 @@ interface Making {
 }
 
 const STASHDB: IndexSource[] = ["stashdb"];
-const OTHERS: IndexSource[] = ["theporndb", "held"];
+const OTHERS: IndexSource[] = ["theporndb", "held", "javstash"];
 
 /** With a StashDB key, a name is StashDB's when its own Scenes have it, so those are gone through apart; an id says so itself. */
 function passesOf(kind: NameKind, thePornDB: boolean): Pass[] {
@@ -230,7 +231,7 @@ interface Todo {
 
 /** Whether a source's Scenes are still being brought in. */
 async function isWalking(host: Host): Promise<boolean> {
-  for (const source of ["stashdb", "theporndb"] as const) if (!(await indexHasAllOf(host, source)) && (await sourceAsked(host, source))) return true;
+  for (const source of CATALOGUE_SOURCES) if (!(await indexHasAllOf(host, source)) && (await sourceAsked(host, source))) return true;
   return false;
 }
 

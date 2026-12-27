@@ -32,6 +32,7 @@ export class FakeJavStash {
     const { query, variables } = JSON.parse(String(request.body)) as { query: string; variables: Record<string, unknown> };
     assert.doesNotMatch(query, /search(Scene|Performer)/, "JAVStash's own search");
     assert.doesNotMatch(JSON.stringify(variables), /javs-|tpdb-|local-/, "an id of the plugin's own spelling");
+    assert.ok(Number((variables.input as { per_page?: number } | undefined)?.per_page ?? 0) <= 1000, "the most it gives at once");
     if (this.down) throw new Error("connection refused");
     if (/\bme\b/.test(query)) return { status: 200, headers: {}, body: JSON.stringify({ data: { version: { version: "v0.10.3" }, me: { name: FakeJavStash.USER, roles: ["READ"] } } }) };
     assert.match(request.headers?.["User-Agent"] ?? "", new RegExp(`\\(user: ${FakeJavStash.USER}\\)$`));

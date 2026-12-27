@@ -34,8 +34,8 @@ A few words used throughout:
     invite key, how to join, and where your API key is. The READ role is enough.
   - **ThePornDB** is open to anyone with a free account.
   - **With both,** StashDB is the record, and ThePornDB adds only the Scenes StashDB lacks.
-  - **JAVStash** can be connected beside them, and its key tested. For now a title of its is found only by its
-    [link or id](#searching). It is invite-only: the invite codes are on its Discord.
+  - **JAVStash** can be connected beside them, for some 400,000 JAV titles. It is invite-only: the invite codes are on
+    its Discord. For now a title that StashDB or ThePornDB also has is listed twice.
 - **Sources in Ether:** an indexer that covers adult releases, and a debrid service or a Usenet provider.
   Without them you can browse Scenes, but only your own files play.
 - **An app:** StashFlow, Kodi with its Stash add-on, or Vela. For VR Scenes, DeoVR Classic or HereSphere.
@@ -161,14 +161,17 @@ fills by itself in the background once a key is saved, the newest Scenes first:
 | Source | What it holds | How long it takes |
 |---|---|---|
 | **StashDB** | Every Scene | A few hours |
+| **JAVStash** | Every title | One to a few hours |
 | **ThePornDB** | Every studio's Scenes, but not [creator sites'](upkeep.md#creator-sites), JAV titles or movies | About four days, once StashDB's is done |
 
 **While it fills, everything works.** Lists show the Scenes Ether has and those read so far, so they and their counts
 grow. A search, or a Studio's, Performer's or Tag's page, also asks the source for what is missing, which can take a few
 seconds, and what it finds stays.
 
-The **Status** page says how far each source is from the moment its key is saved, and when one waits for its key or its card. After that, the hourly sync keeps StashDB's part up to date, and
-ThePornDB's changes are read once a day.
+The **Status** page says how far each source is from the moment its key is saved, and when one waits for its key or its card. After that, the hourly sync keeps StashDB's part up to date.
+JAVStash's changes are read each hour, and ThePornDB's once a day.
+
+**With all three sources** the index can reach its share of the plugin's storage in Ether. The oldest Scenes are then left out, and **Status** says so.
 
 ## The plugin's pages
 
@@ -408,7 +411,9 @@ Scenes tagged Outdoor.
 | `trending` | StashDB's trending Scenes, most trending first. |
 | A full title | That Scene first. |
 | A Scene's link on StashDB, ThePornDB or JAVStash, its id, or a file's OSHASH or PHASH | That one Scene, whether Ether holds it or not. |
-| Anything else | A text search of titles, and of Studio, Performer and Tag names. |
+| A product code, with or without its hyphen | The JAVStash title with that code. |
+| Any part of a Japanese title or name | The Scenes that have it. |
+| Anything else | A text search of titles, and of Studio, Performer and Tag names. JAVStash's Performers are found by their other names too. |
 
 You can mix them. `recent`, `new` and `latest` mean the normal newest-first order. Once a name is recognised,
 words such as `and`, `with` and `scenes` are ignored.
@@ -457,7 +462,7 @@ yet.
 
 - **The count is of the whole list,** and stays the same while you scroll. What arrives meanwhile shows when you
   open the list again. A Rule can hide Scenes that are still counted.
-- **A page fetches the Scenes it shows** from StashDB and ThePornDB, so it is slower the first time. While you scroll,
+- **A page fetches the Scenes it shows** from their source, so it is slower the first time. While you scroll,
   Background work fetches the next page ahead.
 - **A source is also asked for what the index lacks:** any Scene while it fills, and ThePornDB's creator sites' Scenes
   after that. A full page does not wait for it: what it finds shows when you open the list again. A page that is not
@@ -615,7 +620,7 @@ More days mean more waiting: a day is 80 to 150 requests, 3 seconds apart, and o
 ### JAVStash
 
 Its API key is on its card on Ether's **Integrations** page. There is nothing to set yet.
-Its other titles are not listed yet: [paste a link or id](#searching) to open one. Kodi shows its titles without pictures.
+Its titles are listed once the [Scene index](#the-scene-index) has read them, and Ether holds those you look up. Kodi shows them without pictures.
 
 JAVStash asks that every request says who it is from, so the plugin sends it your JAVStash username, and asks it
 at most 50 times a minute.

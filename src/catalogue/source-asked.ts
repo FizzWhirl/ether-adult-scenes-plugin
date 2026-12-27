@@ -7,10 +7,11 @@
 // Neither says the other: a source that is not asked may still have Scenes the index lacks. What looks for the
 // Scene of a file or a Release asks a source whose card is off all the same (`integration.ts`).
 //
-// Both throw when Ether's storage or settings cannot tell (of ThePornDB's part of the index: not all of it); each
+// Both throw when Ether's storage or settings cannot tell (of ThePornDB's and JAVStash's part of the index: not all of it); each
 // caller says what it goes by then.
 
 import type { Host } from "../host.ts";
+import { javStashWalked } from "../javstash/index-state.ts";
 import { javStashOn, readJavStashKey } from "../javstash/key.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { thePornDBWalked } from "../theporndb/index-state.ts";
@@ -28,9 +29,9 @@ export async function keyWhileAsked(host: Host, source: CatalogueSourceName): Pr
 
 export const sourceAsked = async (host: Host, source: CatalogueSourceName): Promise<boolean> => (await keyWhileAsked(host, source)) !== null;
 
-/** Whether the Scene index has every Scene of the source: of ThePornDB, every studio Scene (`index-walk.ts`). StashDB's walk is over once a sync has brought in what changed meanwhile (`StashDbWalk.caughtUp`). Of JAVStash, whose Scenes it does not walk yet, never. */
+/** Whether the Scene index has every Scene of the source: of ThePornDB, every studio Scene (`index-walk.ts`). StashDB's and JAVStash's walks are over once what changed meanwhile is brought in (`caughtUp`). */
 export const indexHasAllOf = async (host: Host, source: CatalogueSourceName): Promise<boolean> =>
-  source === "stashdb" ? (await readIndexFilling(host)).stashdb?.caughtUp === true : source === "theporndb" && thePornDBWalked(host);
+  source === "stashdb" ? (await readIndexFilling(host)).stashdb?.caughtUp === true : (source === "theporndb" ? thePornDBWalked : javStashWalked)(host);
 
 /** StashDB may have Scenes the index lacks, and can be asked for them. */
 export const stashDbToAsk = async (host: Host): Promise<boolean> => !(await indexHasAllOf(host, "stashdb")) && (await sourceAsked(host, "stashdb"));

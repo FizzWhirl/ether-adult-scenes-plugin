@@ -6,27 +6,13 @@ import type { Host } from "../host.ts";
 import { sceneIndex } from "../index/scene-index.ts";
 import { kvRecords } from "../kv-records.ts";
 import { n } from "../numbers.ts";
-import type { WalkCursor } from "../stashdb/sync.ts";
+import type { BoxWalk } from "./index-walk.ts";
 import { KEY_PLACE } from "./integration.ts";
 
 export const INDEX_FILLING_KEY = "scene-index/filled";
 
 /** StashDB's walk. Not begun: no such record. */
-export interface StashDbWalk {
-  /**
-   * Everything StashDB changed before this (ISO) is in the index once the walk's pages are: the
-   * walk's start, then the start of each sync that read StashDB's changes from then on (`job.ts`).
-   */
-  since: string;
-  /** The next page; null once every page is in. */
-  cursor: WalkCursor | null;
-  /** The last ids of the page before, looked for in the next (`index-task.ts`). */
-  tail: string[];
-  /** Scenes read so far, and StashDB's count of them. */
-  walked: number;
-  total: number | null;
-  /** It began again once, as the page after a pause did not follow the one before (`index-task.ts`): not again. */
-  again?: true;
+export interface StashDbWalk extends BoxWalk {
   /** A sync has brought in what changed while the walk ran: nothing is missed from here on. */
   caughtUp?: true;
 }

@@ -12,7 +12,7 @@
 import { filtersForViewer, type CatalogueFilters } from "../catalogue/filters.ts";
 import { releasedAt, SCENE_TYPE_FIELD } from "../catalogue/item.ts";
 import { settingsForViewer } from "../catalogue/settings.ts";
-import type { CatalogueSourceName } from "../catalogue/source.ts";
+import { CATALOGUE_SOURCES, type CatalogueSourceName } from "../catalogue/source.ts";
 import { sourceAsked } from "../catalogue/source-asked.ts";
 import { SHOW_UPCOMING_SETTING, isoDay } from "../catalogue/upcoming.ts";
 import type { Host, KindBrowseQuery } from "../host.ts";
@@ -40,7 +40,7 @@ export async function rowsAsked(host: Host, view: IndexView, touched: () => Prom
   const filters = await filtersForViewer(host);
   const heldOnly: IndexSource[] = [];
   // One that cannot be told is asked.
-  for (const source of ["stashdb", "theporndb"] as const) if (!given.includes(source) && !(await sourceAsked(host, source).catch(() => true))) heldOnly.push(source);
+  for (const source of CATALOGUE_SOURCES) if (!given.includes(source) && !(await sourceAsked(host, source).catch(() => true))) heldOnly.push(source);
   return { any: await rowsListed(host, view, filters, touched), heldOnly, listed: filters.list };
 }
 

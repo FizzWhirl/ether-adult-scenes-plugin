@@ -4,7 +4,8 @@
 
 import type { Host } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
-import { searchedWords, type SoughtWord } from "../browse/browse-match.ts";
+import type { SoughtWord } from "../browse/browse-match.ts";
+import { indexedWords } from "./cut-words.ts";
 import type { Names } from "./part-format.ts";
 import type { Term } from "./terms.ts";
 
@@ -27,7 +28,7 @@ export class TagWords {
       if (this.tags.has(term)) return;
       this.byWord = null;
       if (/^[ -~]*$/.test(name)) return void this.tags.set(term, { term, text: name.toLowerCase() });
-      const words = searchedWords({ title: name });
+      const words = indexedWords(name);
       this.tags.set(term, { term, text: words.join(" "), words });
     });
   }
@@ -52,7 +53,7 @@ export class TagWords {
     return this.byWord;
   }
 }
-const wordsOf = (tag: Tag): string[] => (tag.words ??= searchedWords({ title: tag.text }));
+const wordsOf = (tag: Tag): string[] => (tag.words ??= indexedWords(tag.text));
 function put(words: Map<string, Term[]>, word: string, tag: Term): void {
   const have = words.get(word);
   if (have) have.push(tag);

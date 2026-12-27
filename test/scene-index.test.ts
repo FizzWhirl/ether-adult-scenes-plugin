@@ -16,7 +16,7 @@ import { twinKeys } from "../src/index/twins.ts";
 import { whatToImport } from "../src/index/what-to-import.ts";
 import { localSceneItem } from "../src/local/scenes.ts";
 import type { LocalFileRecord } from "../src/local/store.ts";
-import { etherShape, textMatches } from "../src/browse/browse-match.ts";
+import { etherShape, searchedWords, soughtWords } from "../src/browse/browse-match.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { chance, importFrom, someMarks, queryFrom, sceneMaker, type Chance } from "../src/testing/index-cases.ts";
@@ -49,15 +49,20 @@ const localScene = (n: number): Kept => {
   return { source: "held", given: item, item: () => addedAt(item, 1_600_000_000) };
 };
 
+/** Ether's text search, but for Japanese, which the index finds anywhere in a run of its letters. */
+const finds: NonNullable<Parameters<typeof etherBrowse>[1]> = (text, item) => {
+  const has = searchedWords(item);
+  return soughtWords(text).every(({ word, starts }) => has.some((w) => w === word || (starts && w.startsWith(word)) || (/\p{Script=Han}/u.test(word) && w.includes(word))));
+};
 /** Ether's answer over these items: its text search takes no sort, so with one asked the matches are browsed without the text. */
 function etherAnswers(items: KindItemInput[], asked: KindBrowseQuery): { ids: string[]; count: number } {
   let q = asked;
   if (q.query && q.sort) {
     const { query, ...rest } = q;
-    items = items.filter((i) => textMatches(query, i));
+    items = items.filter((i) => finds(query, i));
     q = rest;
   }
-  const ids = etherBrowse(items).browse("scene", { ...etherShape(q), limit: items.length }).items.map((i) => i.id);
+  const ids = etherBrowse(items, finds).browse("scene", { ...etherShape(q), limit: items.length }).items.map((i) => i.id);
   return { ids, count: ids.length };
 }
 
@@ -298,7 +303,7 @@ describe("the Scene index as it changes", () => {
       await sameAsEther(index, [...now.values()], c, 12);
       const { rows: counted } = await index.status();
       const of = (s: IndexSource) => [...now.values()].filter((r) => r.source === s).length;
-      assert.deepEqual(counted, { stashdb: of("stashdb"), theporndb: of("theporndb"), held: of("held") });
+      assert.deepEqual(counted, { stashdb: of("stashdb"), theporndb: of("theporndb"), held: of("held"), javstash: 0 });
     }
   });
 
@@ -360,7 +365,7 @@ describe("the Scene index as it changes", () => {
     await index.put("stashdb", [both]);
     await index.put("held", [walked]);
     await index.remove([walked.id, looked.id, both.id], "held");
-    assert.deepEqual((await index.status()).rows, { stashdb: 2, theporndb: 0, held: 0 });
+    assert.deepEqual((await index.status()).rows, { stashdb: 2, theporndb: 0, held: 0, javstash: 0 });
     await index.remove([walked.id]);
     assert.deepEqual((await (await index.at()).page(all({}))).ids, [both.id]);
   });
@@ -377,7 +382,7 @@ describe("the Scene index as it changes", () => {
   it("is empty before anything is put", async () => {
     const { index } = await filled([]);
     assert.deepEqual(await (await index.at()).page(all({ query: { sort: "released:desc" } })), { ids: [], count: 0 });
-    assert.deepEqual((await index.status()).rows, { stashdb: 0, theporndb: 0, held: 0 });
+    assert.deepEqual((await index.status()).rows, { stashdb: 0, theporndb: 0, held: 0, javstash: 0 });
     assert.equal(await index.upkeep(), false);
   });
 });

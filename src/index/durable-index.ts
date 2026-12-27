@@ -55,7 +55,7 @@ export function durableIndex(host: Host, until = Infinity): SceneIndex {
     status: () => sound(host, Date.now() + READER_WAITS_MS, async () => {
       const state = await now();
       const { list, begun } = await readList(host);
-      const rows: IndexStatus["rows"] = { stashdb: 0, theporndb: 0, held: 0 };
+      const rows: IndexStatus["rows"] = { stashdb: 0, theporndb: 0, held: 0, javstash: 0 };
       state.entries.forEach((e, i) => (rows[e.source] += e.n - state.goneCount(i)));
       return { rows, bytes: [...list.parts, ...list.left].reduce((n, p) => n + p.bytes, 0), begun };
     }),

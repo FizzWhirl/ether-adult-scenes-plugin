@@ -6,6 +6,7 @@
 
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { AGE_FIELDS, ageAt, itemTitle, Looks, plainFields, releasedAt, rowWithoutControls, sceneDate, sceneDuration } from "../catalogue/item.ts";
+import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { RowScene } from "../stashdb/client.ts";
 import type { SceneToIndex } from "./scene-index.ts";
 
@@ -39,6 +40,11 @@ interface GenderLooks {
 export interface IndexRow {
   id: string;
   title: string;
+  /**
+   * What a search finds a JAVStash Scene by besides its names: its product code, which its title leaves out, and its Performers' aliases,
+   * as nearly all are named in Japanese there with their Latin name an alias. The other sources' rows have Ether's words alone.
+   */
+  also?: string[];
   /** Unix seconds; 0 with no date, as Ether stores it. */
   released: number;
   /** 0 with no date. A Scene of 1970-01-01 has this year and a `released` of 0. */
@@ -71,12 +77,19 @@ function looksIn(fields: Record<string, unknown>): GenderLooks {
 const NOT_OWN: ReadonlySet<string> = new Set([...LOOKS, DEBUTS]);
 const withoutLooks = (fields: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(fields).filter(([key]) => !NOT_OWN.has(key)));
 
+function alsoOf(id: string, code: unknown, performers: RowScene["performers"] = []): Pick<IndexRow, "also"> {
+  if (sourceOfId(id) !== "javstash") return {};
+  const also = [...(typeof code === "string" ? [code] : []), ...performers.flatMap(({ performer }) => performer.aliases ?? [])];
+  return also.length > 0 ? { also } : {};
+}
+
 export function rowOf(given: SceneToIndex): IndexRow {
   if ("level" in given) {
     const fields = given.fields ?? {};
     return {
       id: given.id,
       title: given.title,
+      ...alsoOf(given.id, (given.hints as { code?: unknown } | undefined)?.code),
       released: given.released ?? 0,
       year: given.year ?? 0,
       added: seconds(given.etag),
@@ -109,6 +122,7 @@ export function rowOf(given: SceneToIndex): IndexRow {
   return {
     id: scene.id,
     title: itemTitle(scene),
+    ...alsoOf(scene.id, scene.code, scene.performers),
     released: released ?? 0,
     year: released === undefined ? 0 : new Date(released * 1000).getUTCFullYear(),
     added: seconds(scene.created),

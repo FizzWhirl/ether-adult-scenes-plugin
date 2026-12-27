@@ -37,7 +37,8 @@ field's values, and one step of its own upkeep.
 - **The same answers as Ether.** For any query both can answer, the index and `kinds.browse` give the same
   Scenes in the same order. `src/testing/ether-browse.ts` is the reference; a test compares them on random queries.
   As built, but for: a text search takes the sort it is asked, and finds every match where Ether's stops at its best
-  1,000; `added` is when the source recorded the Scene; and `field:youngest` and `field:oldest` sort by the genders listed.
+  1,000; any part of a run of Japanese or Chinese letters is found, where Ether finds its beginning (`index/cut-words.ts`); a JAVStash Scene is found by its code and
+  its Performers' aliases too; `added` is when the source recorded the Scene; and `field:youngest` and `field:oldest` sort by the genders listed.
 - **Stored** in durable blobs. As built, a part has up to 65,536 rows of one source, newest first, and parts
   overlap in date (this said each a range of dates): a list is asked of every part and put together, so a Scene is
   put without rewriting what lies around its date. What is put is a small part of its own, which also says which rows
@@ -49,7 +50,7 @@ field's values, and one step of its own upkeep.
 - **A crash at any point** leaves the last whole state. It can leave files that nothing names: the rows of one change, about 0.6 MB for a
   page of the walk. A change that fails without a crash deletes its own (#243).
 - **Its size** stays under what Ether's quota (`cache.usage({durable: true})`, which the Owner may change)
-  leaves after 256 MiB for Packs and the rest. Past it ThePornDB's oldest are left out, and Status says so.
+  leaves after 256 MiB for Packs and the rest. Past it the oldest of ThePornDB's and JAVStash's are left out, and Status says so.
 - **Memory:** no step or request holds the whole index; an instance stays under the manifest's 256 MiB.
 
 ### Filling it

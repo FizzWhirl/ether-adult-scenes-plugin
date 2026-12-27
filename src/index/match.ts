@@ -8,7 +8,7 @@ import { AS_ITS_ITEM, DEBUTS, LISTED_FIELDS, showsLooks, type ListedField } from
 import { ALL, among, both, NONE, overlap, tallyOf, union, type Counted, type Rows } from "./rows.ts";
 import type { IndexAsk } from "./scene-index.ts";
 import type { IndexState } from "./state.ts";
-import { anyOf, DATES, forGender, LISTED_SPAN, LOOK_GENDERS, NUMBERS, OWN_STASH_ID_NOT, PEOPLE, HELD_TERM, personKept, saysByGender, termOf, TEXTS, type Term } from "./terms.ts";
+import { ALSO_NAMED, anyOf, DATES, forGender, LISTED_SPAN, LOOK_GENDERS, NUMBERS, OWN_STASH_ID_NOT, PEOPLE, HELD_TERM, personKept, saysByGender, termOf, TEXTS, type Term } from "./terms.ts";
 
 /** Rows of a part that one value asks for. */
 type Atom =
@@ -21,6 +21,8 @@ type Atom =
   | { is: "year"; lo: number; hi: number }
   | { is: "ids"; ids: string[] }
   | { is: "words"; words: SoughtWord[] }
+  /** The rows of JAVStash with all of them (`ALSO_NAMED`). */
+  | { is: "alsoNamed"; words: SoughtWord[] }
   | { is: "not"; any: Atom[] };
 
 /** Rows that have one of each of `all`, and none of `none`. */
@@ -91,6 +93,7 @@ function atomsOf(field: string, values: string[], listed: string[]): Atom[] | nu
       return [...genders.map((g) => term(forGender("featured", g), name)), ...(field === "performers" ? [term("performers", name)] : [])];
     });
   }
+  if (field === ALSO_NAMED) return values.map((v) => ({ is: "alsoNamed", words: soughtWords(v).map(({ word }) => ({ word, starts: false })) }));
   if (field === "stashId") return [{ is: "ids", ids: values }];
   if (field === DEBUTS) {
     const debuts = shownGenders(listed).map((g) => termOf(forGender(DEBUTS, g), "yes"));
@@ -165,6 +168,8 @@ function rowsOf(asked: Asked, atom: Atom): Rows {
       return part.undated;
     case "year":
       return part.range("year", atom.lo, atom.hi);
+    case "alsoNamed":
+      return state.entries[i]!.source === "javstash" && atom.words.length > 0 ? among(atom.words.map((w) => state.word(i, w).anywhere), [], n) : NONE;
     case "words":
       return among(atom.words.map((w) => state.word(i, w).anywhere), [], n);
     case "ids": {
