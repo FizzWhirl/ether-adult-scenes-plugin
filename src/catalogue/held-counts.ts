@@ -17,6 +17,8 @@ export interface HeldCounts {
   available: number;
   /** ThePornDB's of them. */
   thePornDB: number;
+  /** JAVStash's of them; absent when counted before it had any. */
+  javStash?: number;
   /** ThePornDB Studios whose whole history a Favourite brings in. */
   thePornDBStudios: number;
 }

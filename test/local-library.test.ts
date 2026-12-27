@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
-import { catalogueStep } from "../src/catalogue/job.ts";
+import { catalogueStep } from "../src/testing/catalogue-step.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { Candidate } from "../src/playback/search.ts";
 import { ReleaseStore } from "../src/playback/store.ts";

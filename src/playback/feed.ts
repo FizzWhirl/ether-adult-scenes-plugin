@@ -69,7 +69,7 @@ import { noteIndexerAnswer } from "../status/setup.ts";
 import type { ThePornDB } from "../theporndb/client.ts";
 import { javStashRest, type JavStashRest } from "../javstash/at-rest.ts";
 import { javStashFor, readJavStashKey } from "../javstash/key.ts";
-import { isRejected } from "../javstash/rejected-key.ts";
+import { isLeftAlone } from "../javstash/rejected-key.ts";
 import { thePornDBKeyRejected, thePornDBWaiting } from "../theporndb/refusals.ts";
 import type { TaskStep } from "../work/task.ts";
 import { noteLookedUp } from "../rolling-window/seen.ts";
@@ -233,8 +233,8 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   const javsKey = await readJavStashKey(host);
   // What came of asking JAVStash last, while that was a failure (`javstash/at-rest.ts`).
   let javsRest = javsKey ? await javStashRest(host) : null;
-  /** Not asked, as without a key: none is saved, or it was rejected. */
-  let noJavStash = javsKey === null || (await isRejected(host.kv, javsKey, now));
+  /** Not asked, as without a key: none is saved, or it was rejected within the last day. */
+  let noJavStash = javsKey === null || (await isLeftAlone(host.kv, javsKey, now));
   // StashDB with its key first, the record; then JAVStash with its key, and ThePornDB with its token.
   const sources = catalogueSources({ stashdb: db, theporndb: tpdb, javstash: javsKey ? javStashFor(host, javsKey) : null, ids: kvIds(host.kv) });
   // Where a release named by a product code is looked up, while the Owner keeps JAV titles: ThePornDB's JAV list.

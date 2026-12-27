@@ -21,7 +21,7 @@ short version. How the plugin works underneath is in [Upkeep](upkeep.md).
 A few words used throughout:
 
 - The **Catalogue** is every Scene the plugin knows, whether or not a file of it has been found.
-- Its **Catalogue sources** are StashDB and ThePornDB.
+- Its **Catalogue sources** are StashDB, ThePornDB and JAVStash.
 - A **Release** is a torrent or Usenet post that may be a Scene. A **Pack** is a Release holding many Scenes.
 - A Scene is **Available** once something ready to play has been found for it.
 - The **Owner** runs Ether and installs the plugin. A **Viewer** is each person who watches.
@@ -29,12 +29,12 @@ A few words used throughout:
 ## What you need
 
 - **Ether v0.4.2 or later.** Ether refuses the plugin on an older version.
-- **A Catalogue source:** a StashDB API key, a ThePornDB API token, or both.
+- **A Catalogue source:** a StashDB API key, a ThePornDB API token, a JAVStash API key, or more than one.
   - **StashDB** is invite-only. [Its guide](https://guidelines.stashdb.org/docs/faq_getting-started/stashdb/accessing-stashdb/) shows where to get an
     invite key, how to join, and where your API key is. The READ role is enough.
   - **ThePornDB** is open to anyone with a free account.
-  - **With both,** StashDB is the record, and ThePornDB adds only the Scenes StashDB lacks.
-  - **JAVStash** can be connected beside them, for some 400,000 JAV titles. It is invite-only: the invite codes are on
+  - **With StashDB and ThePornDB,** StashDB is the record, and ThePornDB adds only the Scenes StashDB lacks.
+  - **JAVStash** has some 400,000 JAV titles, and works alone or beside them. It is invite-only: the invite codes are on
     its Discord. A title that StashDB or ThePornDB also has is listed once, as JAVStash has it,
     when both give it the same product code and their dates are at most two months apart. You find it by either's names. The other's
     Scene is listed too while it is Available or you have a file of it.
@@ -79,11 +79,11 @@ press **Open** beside it. Each step is saved as you go, and you can open the ste
 ### 1. Connect a Catalogue source
 
 Paste your StashDB **API key** (from your StashDB account page), your ThePornDB **API token** (from the API
-page of your ThePornDB account), or both. Press **Check the keys**. The step says what each source answered.
+page of your ThePornDB account), your JAVStash **API key** (from your JAVStash account page), or more than one. Press **Check the keys**. The step says what each source answered.
 No StashDB account yet? [StashDB's guide](https://guidelines.stashdb.org/docs/faq_getting-started/stashdb/accessing-stashdb/) shows
 where to get an invite key. The invite key only makes the account: the plugin needs the API key you get after.
 
-This step is required: Ether hides the plugin's Scenes until it is done. You can change either key later on
+This step is required: Ether hides the plugin's Scenes until it is done. You can change a key later on
 its card on Ether's **Integrations** page. Once a key is saved, the [Scene index](#the-scene-index) begins to fill.
 
 ### 2. Choose what to import
@@ -92,7 +92,7 @@ Lists and searches find every Scene, whatever you choose for the days here. The 
 into Ether ahead: the newest 30 days of each source, unless you change it. Those show at once, are
 [Prepared ahead](upkeep.md#prepared-ahead), and can show [in Vela](#watching-in-vela).
 
-The other choices narrow both sources, in lists too: genders, ages, Tags and Studios to leave out, and length. Each
+The other choices narrow every source, in lists too: genders, ages, Tags and Studios to leave out, and length. Each
 is explained under [Settings](#settings). You can change them later.
 
 ### 3. Import the newest Scenes
@@ -100,6 +100,7 @@ is explained under [Settings](#settings). You can change them later.
 Press **Start importing**.
 
 - **From StashDB,** the first Scenes show within a minute, and 30 days take some minutes.
+- **From JAVStash,** 30 days take some minutes too.
 - **From ThePornDB,** 30 days take 2 to 4 hours, because ThePornDB is asked only once every 3 seconds. On a new install with
   StashDB's key too they take a day or more, as the [Scene index](#the-scene-index) fills beside them. They start with the token, before you press.
 
@@ -148,12 +149,14 @@ Without a name and password, anyone on your home network can list and play these
 Open a Scene in your app and press **Play**. The first play of a Scene can take a little longer, while a good
 Release is found. In Vela, the step finishes once you pause the Scene or it ends.
 
-### Adding the second source later
+### Adding another source later
 
 - **StashDB, added to ThePornDB:** save the key. Lists fill with its Scenes by themselves. To import its newest days
   too, open **Plugin setup** and press **Start importing**. ThePornDB Scenes that are surely StashDB's too are then
   [Merged](upkeep.md#merging-a-scene-both-sources-hold).
-- **ThePornDB, added to StashDB:** save the token. Its Scenes come in by themselves.
+- **JAVStash, added to either:** save the key. Lists fill with its titles by themselves. To import its newest days too, press **Start importing** in
+  **Plugin setup**.
+- **ThePornDB, added to StashDB or JAVStash:** save the token. Its Scenes come in by themselves.
 
 ## The Scene index
 
@@ -170,8 +173,7 @@ fills by itself in the background once a key is saved, the newest Scenes first:
 grow. A search, or a Studio's, Performer's or Tag's page, also asks the source for what is missing, which can take a few
 seconds, and what it finds stays.
 
-The **Status** page says how far each source is from the moment its key is saved, and when one waits for its key or its card. After that, the hourly sync keeps StashDB's part up to date.
-JAVStash's changes are read each hour, and ThePornDB's once a day.
+The **Status** page says how far each source is from the moment its key is saved, and when one waits for its key or its card. After that, what changed on each source is read every hour.
 
 **With all three sources** the index is about 900 MB, nearly all the plugin may store as Ether is installed (1 GiB). If it is ever full,
 the oldest Scenes are left out and **Status** says so. To make room, open the plugin in Ether, and raise **Saved data** under **Limits**.
@@ -626,8 +628,11 @@ More days mean more waiting: a day is 80 to 150 requests, 3 seconds apart, and o
 
 ### JAVStash
 
-Its API key is on its card on Ether's **Integrations** page. There is nothing to set yet.
-Its titles are listed once the [Scene index](#the-scene-index) has read them, and Ether holds those you look up.
+| Setting | As installed | What it does |
+|---|---|---|
+| **JAVStash's days to import** | 30 | The newest days, up to 365. 0 imports none: lists still show every title. |
+
+Its titles are listed once the [Scene index](#the-scene-index) has read them. A label is shown as the Studio, with its maker as the parent.
 
 What you watched or rated as StashDB's Scene of a title that JAVStash's is now listed for stays with StashDB's: your lists of
 watched, half-watched and rated Scenes still have it, and "Not watched yet" leaves the title out.
@@ -645,7 +650,7 @@ at most 54 times a minute, pictures included.
 
 ### What to import
 
-These apply to both sources, in lists and in what is imported.
+These apply to every source, in lists and in what is imported.
 
 | Setting | As installed | What it does |
 |---|---|---|
@@ -809,7 +814,7 @@ fix.
 | Every request fails, or the reply is "invalid" | Check that the Stash URL ends in `/stash`, and that the authentication is **Bearer Token**. |
 | Scenes browse but nothing plays | Ether needs a working indexer, and a debrid service or Usenet provider. |
 | Play says the indexers could not be searched | Each failed, or Ether paused it. Check them in Ether's **Sources**. A Play two minutes later searches again. |
-| StashDB's newest Scenes are not imported | Press **Start importing** in **Plugin setup**. |
+| StashDB's or JAVStash's newest Scenes are not imported | Press **Start importing** in **Plugin setup**. |
 | Lists lack older Scenes | The Scene index is still filling. **Status** says how far it is. |
 | A key was rejected | Correct it on Ether's **Integrations** page. JAVStash is asked nothing for a day after that: press **Test connection** on its card if the same key works again. |
 | "StashDB's key was removed" | Save it again. Until then ThePornDB adds [very little](upkeep.md#when-stashdbs-key-is-removed). |
@@ -826,6 +831,7 @@ from **Diagnostics**. Please leave out titles and names.
 
 - **When StashDB is down,** Scenes still browse and play, and imports wait. Performer, Studio and Tag lists
   need it.
+- **With JAVStash alone,** Performer, Studio and Tag lists are not there: JAVStash does not let an app ask for them. Scenes still list and play.
 - **Pictures** of StashDB's Scenes load straight from stashdb.org, so the device must reach it. A ThePornDB
   Scene's picture comes through Ether, except in Kodi, and so does a JAVStash title's.
 - **Some Studio logos stay blank.** Ether converts StashDB's SVG logos a few at a time, and cannot convert

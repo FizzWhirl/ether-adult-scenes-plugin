@@ -3,8 +3,9 @@
 // sync is pressed as Run now presses it; until it has moved, the set-up step and the Status page say
 // that it is about to start, not that it is importing.
 
+import { STASH_BOXES } from "../catalogue/stash-box.ts";
 import { readState, type CatalogueState } from "../catalogue/state.ts";
-import { catalogueTask } from "../catalogue/work-task.ts";
+import { SYNC_TASKS } from "../catalogue/work-task.ts";
 import type { Host } from "../host.ts";
 import { THEPORNDB_KEY_REJECTED } from "../theporndb/refusals.ts";
 import { readThePornDBSync, thePornDBSyncTask } from "../theporndb/sync.ts";
@@ -12,10 +13,10 @@ import { thePornDBWideningTask } from "../theporndb/widening.ts";
 import { FAILED_PAUSE_MS, readWorkFacts, type WorkState } from "../work/job.ts";
 import { pressRunNow } from "../work/routes.ts";
 import type { Task } from "../work/task.ts";
-import { readSetup, type SetupRecord } from "./setup.ts";
+import { ANSWERS, readSetup, type SetupRecord } from "./setup.ts";
 
-/** StashDB refused the key in the run under way, which has not moved since: its next answer clears the error. */
-export const stashDbStopped = (state: Pick<CatalogueState, "run" | "lastError"> | null): boolean => !!state?.run && state.lastError?.failure === "key_rejected";
+/** The stash-box refused the key in the run under way, which has not moved since: its next answer clears the error. */
+export const importStopped = (state: Pick<CatalogueState, "run" | "lastError"> | null): boolean => !!state?.run && state.lastError?.failure === "key_rejected";
 
 /** The import of ThePornDB's days ended on a failure, and has not been stepped since. It keeps no error of its own. */
 function newScenesFailed(work: WorkState): boolean {
@@ -35,10 +36,13 @@ async function pressWanted(host: Host, task: Task, now: number): Promise<void> {
 export async function carryOnOnceAccepted<T>(host: Host, ask: () => Promise<T>, now = Date.now()): Promise<T> {
   const before = await readSetup(host.kv);
   const answer = await ask();
-  if (before.key !== "rejected" && before.thePornDB !== "rejected") return answer;
+  if (!Object.values(ANSWERS).some((source) => before[source] === "rejected")) return answer;
   try {
     const after = await readSetup(host.kv);
-    if (before.key === "rejected" && after.key === "accepted" && stashDbStopped(await readState(host))) await pressWanted(host, catalogueTask, now);
+    for (const { source } of STASH_BOXES) {
+      const answered = ANSWERS[source];
+      if (before[answered] === "rejected" && after[answered] === "accepted" && importStopped(await readState(host, source))) await pressWanted(host, SYNC_TASKS[source], now);
+    }
     if (before.thePornDB === "rejected" && after.thePornDB === "accepted") {
       const [sync, work] = await Promise.all([readThePornDBSync(host), readWorkFacts(host)]);
       if (sync.lastError === THEPORNDB_KEY_REJECTED) await pressWanted(host, thePornDBSyncTask, now);

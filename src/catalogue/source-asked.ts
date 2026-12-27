@@ -13,7 +13,7 @@
 import type { Host } from "../host.ts";
 import { javStashWalked } from "../javstash/index-state.ts";
 import { javStashOn, readJavStashKey } from "../javstash/key.ts";
-import { isRejected } from "../javstash/rejected-key.ts";
+import { isLeftAlone } from "../javstash/rejected-key.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { thePornDBWalked } from "../theporndb/index-state.ts";
 import { readThePornDBKey, thePornDBOn } from "../theporndb/key.ts";
@@ -25,7 +25,7 @@ import type { CatalogueSourceName } from "./source.ts";
 export async function keyWhileAsked(host: Host, source: CatalogueSourceName): Promise<string | null> {
   const [read, on] = { stashdb: [readApiKey, stashdbOn] as const, theporndb: [readThePornDBKey, thePornDBOn] as const, javstash: [readJavStashKey, javStashOn] as const }[source];
   const key = await read(host);
-  if (key === null || !(await on(host)) || (source === "javstash" && (await isRejected(host.kv, key)))) return null;
+  if (key === null || !(await on(host)) || (source === "javstash" && (await isLeftAlone(host.kv, key, Date.now())))) return null;
   return key;
 }
 

@@ -63,7 +63,7 @@ import { chosenVersion } from "./versions.ts";
 import { defaultRelease } from "../playback/resolve.ts";
 import { birthDates } from "./births.ts";
 import { favouriteHistoryChanged } from "../theporndb/favourites.ts";
-import { stashDbFavouriteChanged } from "../stashdb/history.ts";
+import { boxFavouriteChanged } from "../stashdb/history.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { stashDbPerformerOf } from "../theporndb/performer-pair-store.ts";
 
@@ -448,12 +448,12 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       if (typeof run === "string") return error(run, "READ_ONLY");
       const data = await run(state, id);
       // A Favourite's whole history is walked while any Viewer favours it: ThePornDB's
-      // (`theporndb/favourites.ts`), and StashDB's (`stashdb/history.ts`).
+      // (`theporndb/favourites.ts`), and StashDB's or JAVStash's (`stashdb/history.ts`).
       const starred = FAVOURITE_KIND[op];
       if (starred) {
         // The star is saved either way: a history not noted now is wanted by the walks' daily upkeep.
         await favouriteHistoryChanged(host, starred, id, now).catch(() => undefined);
-        await stashDbFavouriteChanged(host, starred, id, now).catch(() => undefined);
+        await boxFavouriteChanged(host, starred, id, now).catch(() => undefined);
       }
       if (reportsPlay(op, vars)) await noteSetup(host, "scenePlayed");
       return { data };

@@ -6,8 +6,9 @@ import { describe, it, mock } from "node:test";
 
 import { listedForViewer, readFilters } from "../src/catalogue/filters.ts";
 import { KIND } from "../src/catalogue/kind.ts";
-import { catalogueStep, syncWanted } from "../src/catalogue/job.ts";
-import { splitUpcoming, UPCOMING_KEY } from "../src/catalogue/upcoming.ts";
+import { syncWanted } from "../src/catalogue/job.ts";
+import { catalogueStep } from "../src/testing/catalogue-step.ts";
+import { splitUpcoming, UPCOMING_KEYS } from "../src/catalogue/upcoming.ts";
 import type { Host, KvService } from "../src/host.ts";
 import { providerOn } from "../src/hints/providers.ts";
 import { addPendingMerge } from "../src/local/fold-merges.ts";
@@ -25,7 +26,7 @@ import { toMergedTwins } from "../src/stash/graphql.ts";
 import { ViewerState } from "../src/stash/viewer-state.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { API_KEY_SECRET, readApiKey } from "../src/stashdb/key.ts";
-import { wantStashDbHistory } from "../src/stashdb/history.ts";
+import { wantBoxHistory } from "../src/stashdb/history.ts";
 import { statusPage } from "../src/status/page.ts";
 import { FakeStashDB, iso } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
@@ -71,7 +72,7 @@ describe("a change after a failed read writes nothing, whatever the record", () 
     ["a StashDB Studio's twin", "theporndb/pair/stashdb-studio/", (h, n) => noteStudioTwin(h.kv, STASH(1), TPDB(n))],
     ["a ThePornDB name", "theporndb/names/", (h, n) => rememberThePornDBNames(h, [["studio", TPDB(n), `Studio ${n}`]])],
     ["a ThePornDB history wanted", "theporndb/history/", (h, n) => wantHistory(h, { kind: "studio", id: TPDB(1) }, `reason ${n}`, n)],
-    ["a StashDB history wanted", "stashdb/history/", (h, n) => wantStashDbHistory(h, { kind: "studio", id: STASH(1) }, `reason ${n}`, n)],
+    ["a StashDB history wanted", "stashdb/history/", (h, n) => wantBoxHistory(h, { kind: "studio", id: STASH(1) }, `reason ${n}`, n)],
     ["a fold still to merge", "local/", (h, n) => addPendingMerge(h.kv, { from: `local-${n}`, to: STASH(n), at: n })],
     ["a Viewer's Watch history", "watch/", (h, n) => new ViewerState(h.kv, "12").update(STASH(1), (w) => ({ ...w, plays: (w.plays ?? 0) + n }))],
   ];
@@ -95,13 +96,13 @@ describe("a change after a failed read writes nothing, whatever the record", () 
   it("a kept-back Scene: the write step stops", async () => {
     const { kv } = new MemoryHost();
     const kept = { ...FakeStashDB.scene(1, T0), id: STASH(1), release_date: "2027-03-01" };
-    const rule = { today: "2026-12-19", showAll: false, releaseDue: false, leftKept: [] };
+    const rule = { source: "stashdb" as const, today: "2026-12-19", showAll: false, releaseDue: false, leftKept: [] };
     await (await splitUpcoming(kv, [kept], [], new Set(), rule)).store([]);
-    const before = await kv.get(UPCOMING_KEY);
-    const mend = failing(kv, (k) => k === UPCOMING_KEY);
+    const before = await kv.get(UPCOMING_KEYS.stashdb);
+    const mend = failing(kv, (k) => k === UPCOMING_KEYS.stashdb);
     await assert.rejects(splitUpcoming(kv, [{ ...kept, id: STASH(2) }], [], new Set(), rule), /busy/);
     mend();
-    assert.equal(await kv.get(UPCOMING_KEY), before);
+    assert.equal(await kv.get(UPCOMING_KEYS.stashdb), before);
   });
 
   it("a Studio's pairing: used for this keep, and the key's others stay", async () => {

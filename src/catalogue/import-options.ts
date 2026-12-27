@@ -1,13 +1,13 @@
 // Choices for "Leave out scenes with these Tags" and "Leave out scenes from these Studios"
 // (2026-11-25). Ether draws a plugin's `multiSelect` with `search: true` as chips and asks
 // `/ether/options/{key}?q=…` as the owner types (ether#771); this answers from each Catalogue
-// source the install has a key for, 20 at a time: StashDB by name and alias, ThePornDB by name.
-// A chip's value is the name, as the filters and Test's check read it, so one name both sources
+// source the install has a key for, 20 at a time: StashDB and JAVStash by name and alias, ThePornDB by name.
+// A chip's value is the name, as the filters and Test's check read it, so one name several sources
 // hold is one choice, and each choice's hint names the sources it comes from (#14).
 //
 // ThePornDB is paced (one request every 3 s, `theporndb/client.ts`) and the Owner types faster:
 // while it says wait, or cannot be reached, the ThePornDB names kept so far are offered instead
-// (`keptThePornDBNamesHolding`). Without a key, or while a source is unreachable, it offers
+// (`keptThePornDBNamesHolding`). JAVStash is asked once a time, not for the exact name too: its minute has room for few. Without a key, or while a source is unreachable, it offers
 // nothing (names already chosen stay as chips).
 
 import type { Host } from "../host.ts";
@@ -16,6 +16,7 @@ import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import type { ThePornDB, TpdbSite, TpdbTag } from "../theporndb/client.ts";
 import { keptThePornDBNamesHolding } from "../theporndb/names.ts";
+import { javStashNow, readJavStashKey } from "../javstash/key.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
 
 export const OPTIONS_PATH = "/ether/options/";
@@ -28,10 +29,12 @@ export interface Option {
   hint?: string;
 }
 
+type SourceName = "StashDB" | "ThePornDB" | "JAVStash";
+
 /** A choice before its hint is written: the sources that hold the name, and what StashDB says of it. */
 interface Found {
   name: string;
-  sources: Set<"StashDB" | "ThePornDB">;
+  sources: Set<SourceName>;
   detail?: string;
 }
 
@@ -45,16 +48,18 @@ export async function importOptions(host: Host, key: string, q: string, stashdb?
   const db = stashdb ?? (apiKey ? stashdbFor(host, apiKey) : null);
   const tpdbKey = theporndb !== undefined ? null : await readThePornDBKey(host).catch(() => null);
   const tpdb = theporndb !== undefined ? theporndb : tpdbKey ? thePornDBFor(host, tpdbKey) : null;
+  const javKey = await readJavStashKey(host).catch(() => null);
   const found = new Map<string, Found>();
-  const add = (name: string, source: "StashDB" | "ThePornDB", detail?: string) => {
+  const add = (name: string, source: SourceName, detail?: string) => {
     const known = found.get(name.toLowerCase());
     if (known) known.sources.add(source);
     else found.set(name.toLowerCase(), { name, sources: new Set([source]), ...(detail ? { detail } : {}) });
   };
   if (db) for (const o of await fromStashDB(db, kind, text)) add(o.name, "StashDB", o.detail);
   if (tpdb) for (const o of await fromThePornDB(host, tpdb, kind, text)) add(o.name, "ThePornDB", o.detail);
+  if (javKey) for (const o of await fromJavStash(javStashNow(host, javKey), kind, text)) add(o.name, "JAVStash", o.detail);
   const options = [...found.values()].map((f) => {
-    const sources = [...f.sources].sort().join(" and ");
+    const sources = [...f.sources].sort().join(" and ").replace(" and ", f.sources.size > 2 ? ", " : " and ");
     return { value: f.name, label: f.name, hint: f.detail ? `${sources} · ${f.detail}` : sources };
   });
   return ranked(text, options).slice(0, MAX_OPTIONS);
@@ -73,6 +78,17 @@ async function fromStashDB(db: StashDB, kind: "tag" | "studio", text: string): P
     const [{ studios }, [exact]] = await Promise.all([db.studios(input), db.studiosNamed([text]).catch(() => [null])]);
     const all = exact && !studios.some((s) => s.id === exact.id) ? [exact, ...studios] : studios;
     return all.map((s) => ({ name: s.name, detail: s.parent ? `Part of ${s.parent.name}` : "Its sub-studios are left out too" }));
+  } catch {
+    return [];
+  }
+}
+
+/** JAVStash's Tags or Studios by name and alias, one request. Nothing when it cannot be asked now. */
+async function fromJavStash(db: StashDB, kind: "tag" | "studio", text: string): Promise<{ name: string; detail?: string }[]> {
+  const input = { page: 1, per_page: MAX_OPTIONS, sort: "NAME", direction: "ASC" as const, names: text };
+  try {
+    if (kind === "tag") return (await db.tags(input)).tags.map(({ name }) => ({ name }));
+    return (await db.studios(input)).studios.map(({ name, parent }) => ({ name, ...(parent ? { detail: `Part of ${parent.name}` } : {}) }));
   } catch {
     return [];
   }

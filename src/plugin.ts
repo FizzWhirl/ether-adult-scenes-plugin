@@ -152,7 +152,7 @@ async function route(
   // ThePornDB's card on the same page (`theporndb/key.ts`).
   if (path === THEPORNDB_TEST_ROUTE && method === "POST") return json(200, await carryOnOnceAccepted(host(), () => thePornDBCardTest(host())).catch(testFailed(host())));
   // JAVStash's (`javstash/key.ts`).
-  if (path === JAVSTASH_TEST_ROUTE && method === "POST") return json(200, await javStashCardTest(host()).catch(testFailed(host())));
+  if (path === JAVSTASH_TEST_ROUTE && method === "POST") return json(200, await carryOnOnceAccepted(host(), () => javStashCardTest(host())).catch(testFailed(host())));
   // Ether's setup wizard (`status/guided-setup.ts`).
   if (path === SETUP_SOURCE_TEST && method === "POST") return json(200, await carryOnOnceAccepted(host(), () => sourceTest(host())).catch(testFailed(host())));
   if (path === START_IMPORT_TEST && method === "POST") return json(200, await startImportTest(host()).catch(testFailed(host())));

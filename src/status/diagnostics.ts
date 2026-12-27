@@ -21,12 +21,14 @@
 import { readThePornDBSync, thePornDBSyncFailure } from "../theporndb/sync.ts";
 import { everythingLeftOut, type LeftOut } from "../theporndb/left-out.ts";
 import type { Host, KvUsage } from "../host.ts";
-import type { CatalogueSourceName } from "../catalogue/source.ts";
+import type { CatalogueSourceName, StashBoxName } from "../catalogue/source.ts";
 import { isSaved } from "../secret.ts";
+import { STASH_BOXES } from "../catalogue/stash-box.ts";
+import { readJavStashKey } from "../javstash/key.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { readThePornDBKey } from "../theporndb/key.ts";
 import { lastCallTiming } from "../catalogue/job.ts";
-import { readState, type CatalogueState } from "../catalogue/state.ts";
+import { emptyState, readState, type CatalogueState } from "../catalogue/state.ts";
 import { n } from "../numbers.ts";
 import { dueRetries, readPrewarmState } from "../playback/prewarm-queue.ts";
 import { ModelLedger, SEARCH_CALLER, WORDS_CALLER } from "../model-ledger.ts";
@@ -180,22 +182,27 @@ function leftOutLine(all: LeftOut[]): string {
 
 type ThePornDBError = NonNullable<Awaited<ReturnType<typeof thePornDBSyncFailure>>>;
 
-/** Each connected source's last sync error in full and how far StashDB has synced. */
-function catalogueRows(state: CatalogueState, thePornDB: ThePornDBError | null, connected: Partial<Record<CatalogueSourceName, boolean>>, thePornDBSynced: boolean, now: number): Row[] {
+/** Each connected source's last sync error in full and how far each stash-box has synced. */
+function catalogueRows(states: Record<StashBoxName, CatalogueState>, thePornDB: ThePornDBError | null, connected: Partial<Record<CatalogueSourceName, boolean>>, thePornDBSynced: boolean, now: number): Row[] {
   const rows: Row[] = [];
   const errorRow = (key: string, label: string, error: string | null, synced: boolean) => {
     if (error !== null) rows.push(row(key, label, error, "negative"));
     else rows.push(synced ? row(key, label, "None since the last finished sync", "positive") : row(key, label, "None, and no sync has finished yet", "muted"));
   };
-  if (connected.stashdb) {
+  const boxes = STASH_BOXES.map(({ source, name }) => ({ source, name, state: states[source], key: (of: string) => (source === "stashdb" ? of : `${source}-${of}`) }));
+  for (const { source, name, state, key } of boxes) {
+    if (!connected[source]) continue;
     const at = whenIso(state.lastError?.at ?? null, now);
-    errorRow("error", "Last StashDB sync error", state.lastError && `${at ? `${at}: ` : ""}${state.lastError.message}`, state.lastFinished !== null);
+    errorRow(key("error"), `Last ${name} sync error`, state.lastError && `${at ? `${at}: ` : ""}${state.lastError.message}`, state.lastFinished !== null);
   }
   if (connected.theporndb) errorRow("theporndb-error", "Last ThePornDB sync error", thePornDB && `${when(thePornDB.failedAt, now)}: ${thePornDB.lastError}`, thePornDBSynced);
-  const since = whenIso(state.scenesSince, now);
-  if (since) rows.push(row("since", "Synced up to", since));
-  const call = lastCallTiming(state);
-  if (call) rows.push(row("call", "Last call of the run under way", call));
+  for (const { source, name, state, key } of boxes) {
+    const named = source === "stashdb" ? "" : ` with ${name}`;
+    const since = whenIso(state.scenesSince, now);
+    if (since) rows.push(row(key("since"), `Synced${named} up to`, since));
+    const call = lastCallTiming(state, name);
+    if (call) rows.push(row(key("call"), `Last call of the run under way${named}`, call));
+  }
   return rows;
 }
 
@@ -292,6 +299,7 @@ const PREFIXES: Record<string, string> = {
   "stash/": "Adapter caches",
   "words/": "Search words",
   "catalogue/": "Catalogue job",
+  "javstash/": "JAVStash's sync and index",
   "ai/": "Model call count",
   "usenet/": "Usenet checks",
   "status/": "The Status and Diagnostics pages",
@@ -336,7 +344,7 @@ function storageRows(usage: KvUsage | null, keys: string[], playback: PlaybackSu
 /** The page: about a dozen small reads, no network. */
 export async function diagnosticsPage(host: Host, now = Date.now()): Promise<DiagnosticsPage> {
   const kv = host.kv;
-  const [state, prewarm, minute, tried, playback, usage, keys, feed, learned, misses, packChecks, thePornDBFailure, stashdb, theporndb] = await Promise.all([
+  const [state, prewarm, minute, tried, playback, usage, keys, feed, learned, misses, packChecks, thePornDBFailure, stashdb, theporndb, javstash] = await Promise.all([
     readState(host).catch(() => null),
     readPrewarmState(kv),
     new ModelLedger(kv).minute(now).catch(() => ({ byCaller: {} as Record<string, number> }) as Awaited<ReturnType<ModelLedger["minute"]>>),
@@ -351,10 +359,11 @@ export async function diagnosticsPage(host: Host, now = Date.now()): Promise<Dia
     thePornDBSyncFailure(host).catch(() => null),
     isSaved(readApiKey(host)),
     isSaved(readThePornDBKey(host)),
+    isSaved(readJavStashKey(host)),
   ]);
 
   const thePornDBSync = await readThePornDBSync(host).catch(() => null);
-  const catalogue = catalogueRows(state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null }, thePornDBFailure, { stashdb, theporndb }, thePornDBSync?.lastFinished !== undefined, now);
+  const catalogue = catalogueRows({ stashdb: state ?? emptyState(), javstash: (javstash ? await readState(host, "javstash").catch(() => null) : null) ?? emptyState() }, thePornDBFailure, { stashdb, theporndb, javstash }, thePornDBSync?.lastFinished !== undefined, now);
 
   const without = await everythingLeftOut(kv, keys).catch(() => []);
   if (without.length > 0) catalogue.push(row("left-out", "ThePornDB and StashDB failures", leftOutLine(without), "warning"));

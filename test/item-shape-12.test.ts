@@ -7,7 +7,8 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { ITEM_SHAPE, sceneToItem } from "../src/catalogue/item.ts";
-import { askForImport, catalogueStep, STATE_KEY } from "../src/catalogue/job.ts";
+import { askForImport, STATE_KEY } from "../src/catalogue/job.ts";
+import { catalogueStep } from "../src/testing/catalogue-step.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import type { CatalogueFilters } from "../src/catalogue/filters.ts";

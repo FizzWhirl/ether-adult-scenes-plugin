@@ -1,4 +1,4 @@
-// A Scene StashDB deletes is not kept for its Local file (spec: "Catalogue import (extended)";
+// A Scene its Catalogue source deletes, StashDB or JAVStash, is not kept for its Local file (spec: "Catalogue import (extended)";
 // grilling decision 23; ticket 25). The catalogue sync (`catalogue/job.ts` `apply`) hands over each
 // deleted Scene. One that still has a Local file or a Missing one leaves the library and its files
 // become Local Scenes, the reverse of a fold (`fold.ts`):
@@ -33,15 +33,15 @@ import { upsertScenes } from "../catalogue/scene-writes.ts";
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { sceneToItem, SCENE_LEVEL } from "../catalogue/item.ts";
 import type { Host, KindItemInput } from "../host.ts";
-import type { StashDB, StashScene } from "../stashdb/client.ts";
-import { catalogueSources } from "../catalogue/sources.ts";
+import { inGroups } from "../http-many.ts";
+import { SCENES_BY_ID, type StashDB, type StashScene } from "../stashdb/client.ts";
 import { LocalSceneDetailsStore, type Guess, type LocalSceneDetails } from "./details.ts";
 import { addPendingMerge } from "./fold-merges.ts";
 import { bestFirst } from "./pictures.ts";
 import { guessedDetails, hiddenFromLists, writeLocalScene } from "./scenes.ts";
 import { localSceneIdOf, LocalFileStore, type LocalFileRecord } from "./store.ts";
 
-/** A deleted StashDB Scene's details, as a Local Scene's, every one filled marked Guessed. */
+/** A deleted Scene's details, as a Local Scene's, every one filled marked Guessed. */
 export function detailsOf(scene: StashScene): LocalSceneDetails {
   const guessed: Guess[] = ["title"];
   const out: LocalSceneDetails = { title: scene.title?.trim() || "Untitled scene", performers: [], guessed };
@@ -79,9 +79,9 @@ const presentThenMissing = (files: LocalFileRecord[]): LocalFileRecord[] => [
 ];
 
 /**
- * The StashDB Scenes `ids`, deleted by StashDB: each one's files become Local Scenes (above), and
+ * The Scenes `ids`, deleted by the source they are of, whose client is handed in: each one's files become Local Scenes (above), and
  * one that had a Local file or a Missing one is kept hidden while its Viewers' history moves. Returns
- * those kept; the caller deletes the rest as any deleted Scene. StashDB failing throws before any change.
+ * those kept; the caller deletes the rest as any deleted Scene. The source failing throws before any change.
  */
 export async function deletedScenesLeave(host: Host, db: StashDB, ids: string[], filters: CatalogueFilters, now: number): Promise<Set<string>> {
   const kept = new Set<string>();
@@ -93,7 +93,11 @@ export async function deletedScenesLeave(host: Host, db: StashDB, ids: string[],
   if (bySceneId.size === 0) return kept;
   // Details are fetched only for a Scene whose files make a Local Scene: Ignored files alone make none.
   const scenes = new Map<string, StashScene | null>();
-  for (const [id, own] of bySceneId) if (own.some((r) => r.state !== "ignored" && r.state !== "set-aside")) scenes.set(id, await catalogueSources({ stashdb: db }).scene(id));
+  const withFiles = [...bySceneId].filter(([, own]) => own.some((r) => r.state !== "ignored" && r.state !== "set-aside")).map(([id]) => id);
+  for (const group of inGroups(withFiles, db.scenesById ? SCENES_BY_ID : 1)) {
+    const found = db.scenesById ? await db.scenesById(group) : [await db.scene(group[0]!)];
+    group.forEach((id, i) => scenes.set(id, found[i] ?? null));
+  }
   const detailsStore = new LocalSceneDetailsStore(host.kv);
   for (const [id, own] of bySceneId) {
     const scene = scenes.get(id) ?? null;

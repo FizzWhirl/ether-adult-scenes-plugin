@@ -1,4 +1,4 @@
-// StashDB Scenes written outside the catalogue's walk, as the walk writes them (`job.ts`, `apply`):
+// A stash-box's Scenes, StashDB's or JAVStash's, written outside the catalogue's walk, as the walk writes them (`job.ts`, `apply`):
 // a Viewer's lookup (`stashdb/lookups.ts`), a Favourite's history (`stashdb/history.ts`), and
 // StashDB's Scene shown in a ThePornDB result's place (`theporndb/keep.ts`, `keepStashDbInPlace`).
 //
@@ -15,7 +15,7 @@ import { maybeStored } from "./index-held.ts";
 import { isUpcoming, readShowUpcoming, isoDay } from "./upcoming.ts";
 import { writeScenes } from "./write-scenes.ts";
 
-/** Writes those of these StashDB Scenes the Catalogue keeps; answers the ids written. */
+/** Writes those of these Scenes the Catalogue keeps; answers the ids written. */
 export async function keepStashDbScenes(host: Host, given: StashScene[], filters: CatalogueFilters, nowMs: number): Promise<string[]> {
   const scenes = [...new Map(given.filter((s) => !s.deleted).map((s) => [s.id, s])).values()];
   if (scenes.length === 0) return [];

@@ -100,10 +100,17 @@ async function storedName(host: Host, kind: NameKind, id: string): Promise<strin
   return stash?.performers?.find((p) => p.id === id)?.name;
 }
 
-/** No StashDB key is saved to list from: words an app may show. `thePornDB`: its token is, beside StashDB's Scenes whose key was removed. */
+/**
+ * No StashDB key is saved to list from: words an app may show. `beside`: the source whose key is, ThePornDB's beside StashDB's
+ * Scenes whose key was removed, or JAVStash's alone, which has no such list the plugin may ask for.
+ */
 export class NoCatalogueSource extends Error {
-  constructor(thePornDB: boolean) {
-    super(`Performers, Studios and Tags cannot be listed: this server has no StashDB key${thePornDB ? " any more" : " and no ThePornDB token"}. Ask the person who runs it to add ${thePornDB ? "it again" : "one"}.`);
+  constructor(beside: "theporndb" | "javstash" | null) {
+    super(
+      beside === "javstash"
+        ? "Performers, Studios and Tags are listed only from StashDB and ThePornDB, and this server has a key of neither. JAVStash's Scenes still browse and play."
+        : `Performers, Studios and Tags cannot be listed: this server has no StashDB key${beside ? " any more" : " and no ThePornDB token"}. Ask the person who runs it to add ${beside ? "it again" : "one"}.`,
+    );
     this.name = "NoCatalogueSource";
   }
 }
@@ -112,7 +119,7 @@ export class NoCatalogueSource extends Error {
 export async function stashdbOf(host: Host, given?: StashDB): Promise<StashDB> {
   if (given) return given;
   const key = await readApiKey(host);
-  if (!key) throw new NoCatalogueSource((await readThePornDBKey(host)) !== null);
+  if (!key) throw new NoCatalogueSource((await readThePornDBKey(host)) !== null ? "theporndb" : (await keyWhileAsked(host, "javstash")) !== null ? "javstash" : null);
   return stashdbFor(host, key);
 }
 

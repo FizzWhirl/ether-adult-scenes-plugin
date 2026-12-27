@@ -7,7 +7,8 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
-import { askForImport, catalogueStep } from "../src/catalogue/job.ts";
+import { askForImport } from "../src/catalogue/job.ts";
+import { catalogueStep } from "../src/testing/catalogue-step.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import type { HostFetchRequest } from "../src/host.ts";
 import type { StashScene } from "../src/stashdb/client.ts";

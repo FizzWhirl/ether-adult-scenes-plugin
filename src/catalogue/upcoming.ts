@@ -1,14 +1,14 @@
-// Scenes StashDB dates after today, kept back until their release date (2026-12-11, as Ether keeps
+// Scenes StashDB or JAVStash dates after today, kept back until their release date (2026-12-11, as Ether keeps
 // an unreleased film out of its own lists until its date passes). StashDB lists a few Scenes ahead
 // of release (4 of 997,425 on 2026-12-10, a JAV release a week out the first in a newest-first
 // list), and none can play yet.
 //
-// - A Scene dated after today (UTC) is not written: the latest StashDB copy of it is kept here
-//   (`catalogue/upcoming`, a few KiB each), and it is removed from Ether in case an earlier write
+// - A Scene dated after today (UTC) is not written: the latest copy of it is kept here
+//   (`UPCOMING_KEYS`, a list for each source, a few KiB a Scene), and it is removed from Ether in case an earlier write
 //   listed it. Its Viewers have no history of it, as nothing could play it.
 // - Each write step of the Catalogue job's Scene walk hands over the kept Scenes whose date has
-//   come, with the page's own Scenes, so they arrive within the hour of their date; a later StashDB copy (the
-//   Scene edited meanwhile) replaces the kept one, and a Scene StashDB deletes leaves the list.
+//   come, with the page's own Scenes, so they arrive within the hour of their date; a later copy (the
+//   Scene edited meanwhile) replaces the kept one, and a Scene its source deletes leaves the list.
 // - The kept list is stored when the step is done, after Ether has taken its Scenes (`store`): a
 //   step Ether refuses or one stopped partway is done again from its page, and finds the due Scenes
 //   still kept. One Ether did not take (refused as an item, or too slow to write even
@@ -23,11 +23,12 @@ import type { Host, KvService } from "../host.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
 import { readSettings } from "./settings.ts";
+import type { StashBoxName } from "./source.ts";
 
-export const UPCOMING_KEY = "catalogue/upcoming";
+export const UPCOMING_KEYS: Readonly<Record<StashBoxName, string>> = { stashdb: "catalogue/upcoming", javstash: "javstash/upcoming" };
 export const SHOW_UPCOMING_SETTING = "showUpcoming";
 
-/** The kept Scenes by id, each StashDB's latest copy. */
+/** The kept Scenes by id, each its source's latest copy. */
 type Kept = Record<string, StashScene>;
 /** Nothing else brings a kept Scene back on its day, so a list that cannot be read stops the write step. */
 const keptScenes = kvRecords<Kept>(isKeyed, () => ({}), { dropEmpty: true });
@@ -50,6 +51,8 @@ export async function readShowUpcoming(host: Host): Promise<boolean> {
 
 /** How a write step treats Scenes dated after today. */
 export interface UpcomingRule {
+  /** Whose Scenes they are. */
+  source: StashBoxName;
   /** Today in UTC (`isoDay`). */
   today: string;
   /** The Owner lists Scenes before their release date: none is kept back. */
@@ -81,8 +84,8 @@ interface UpcomingSplit {
  * step of the Scene walk (`releaseDue`), and Scenes StashDB deleted leave the kept list. Stores
  * nothing itself: the caller does, after its write (`store`).
  */
-export async function splitUpcoming(kv: KvService, upserts: StashScene[], deletes: string[], local: Set<string>, { today, showAll, releaseDue, leftKept }: UpcomingRule): Promise<UpcomingSplit> {
-  const before = await keptScenes.read(kv, UPCOMING_KEY);
+export async function splitUpcoming(kv: KvService, upserts: StashScene[], deletes: string[], local: Set<string>, { source, today, showAll, releaseDue, leftKept }: UpcomingRule): Promise<UpcomingSplit> {
+  const before = await keptScenes.read(kv, UPCOMING_KEYS[source]);
   const kept: Kept = { ...before };
   let changed = false;
   const write: StashScene[] = [];
@@ -124,7 +127,7 @@ export async function splitUpcoming(kv: KvService, upserts: StashScene[], delete
       changed = true;
     }
     if (!changed) return staying;
-    await keptScenes.change(kv, UPCOMING_KEY, () => kept);
+    await keptScenes.change(kv, UPCOMING_KEYS[source], () => kept);
     return staying;
   };
   return { write, keptBack, store };

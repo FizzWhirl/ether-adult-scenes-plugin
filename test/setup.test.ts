@@ -86,14 +86,14 @@ describe("the set-up checklist", () => {
       "5. Connect an app",
       "6. Play a Scene",
     ]);
-    assert.equal(step(body, 1).value, "Save a StashDB API key, a ThePornDB API token, or both, on their cards on Ether's Integrations page. StashDB is invite-only; ThePornDB's token comes with a free account.");
+    assert.equal(step(body, 1).value, "Save the key of StashDB, ThePornDB or JAVStash on its card on Ether's Integrations page. StashDB and JAVStash are invite-only; ThePornDB's token comes with a free account.");
     // Only the first step not done shows its instruction.
     assert.deepEqual(body.data.setup.slice(1).map((r) => r.value), ["Not done yet", "Not done yet", "Not checked yet", "Not done yet", "Not done yet"]);
     assert.deepEqual(body.data.setup.slice(1).map((r) => r.tone), ["muted", "muted", "muted", "muted", "muted"]);
     assert.deepEqual(buttons(body), [], "nothing to import before a key is saved");
     // The checklist says a key is needed; Needs attention does not say it again, and health still does.
     assert.deepEqual(body.data.attention, []);
-    assert.deepEqual(await health(h), { status: "attention", reason: "Add a StashDB API key on StashDB's card on Ether's Integrations page, or a ThePornDB API token on ThePornDB's card on Ether's Integrations page." });
+    assert.deepEqual(await health(h), { status: "attention", reason: "Add the API key of StashDB, ThePornDB or JAVStash on its card on Ether's Integrations page." });
   });
 
   describe("1. Connect a Catalogue source, with a StashDB key", () => {
@@ -368,7 +368,7 @@ describe("the set-up checklist", () => {
       h.secrets.delete("stashdbApiKey");
       const body = await page(h);
       assert.deepEqual(panelTitles(body.spec), AFTER);
-      assert.deepEqual(body.data.attention.map((r) => [r.key, r.value]), [["key-missing", "Add a StashDB API key on StashDB's card on Ether's Integrations page, or a ThePornDB API token on ThePornDB's card on Ether's Integrations page."]]);
+      assert.deepEqual(body.data.attention.map((r) => [r.key, r.value]), [["key-missing", "Add the API key of StashDB, ThePornDB or JAVStash on its card on Ether's Integrations page."]]);
     });
 
     it("is finished whichever step came last, the key's included", async () => {

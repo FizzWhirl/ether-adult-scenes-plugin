@@ -172,7 +172,7 @@ describe("the JAVStash key", () => {
 
   it("is said to be accepted, rejected or not checked", async () => {
     assert.deepEqual(await post(install(200), JAVSTASH_TEST_ROUTE), { ok: true, message: "JAVStash accepted the key." });
-    assert.deepEqual(await post(install(401), JAVSTASH_TEST_ROUTE), { ok: false, message: "JAVStash rejected the API key; check it on JAVStash's card on Ether's Integrations page." });
+    assert.deepEqual(await post(install(401), JAVSTASH_TEST_ROUTE), { ok: false, message: "JAVStash rejected the API key; correct it on JAVStash's card on Ether's Integrations page, or press Test connection there to ask again." });
     assert.deepEqual(await post(install(502), JAVSTASH_TEST_ROUTE), { ok: false, message: "JAVStash did not answer, so its key was not checked. Try again in a few minutes." });
     // The site's own guard refusing the request is not the key being wrong.
     assert.match((await post(install(403), JAVSTASH_TEST_ROUTE)).message!, /its key was not checked/);

@@ -38,7 +38,7 @@ It hosts and ships no content.
 | | |
 |---|---|
 | Ether | **v0.4.2** or later. |
-| A Catalogue source | A [StashDB](https://stashdb.org) API key (StashDB is invite-only: [where to get an invite key](https://guidelines.stashdb.org/docs/faq_getting-started/stashdb/accessing-stashdb/)), a [ThePornDB](https://theporndb.net) API token (a free account), or both. |
+| A Catalogue source | A [StashDB](https://stashdb.org) API key (StashDB is invite-only: [where to get an invite key](https://guidelines.stashdb.org/docs/faq_getting-started/stashdb/accessing-stashdb/)), a [ThePornDB](https://theporndb.net) API token (a free account), a [JAVStash](https://javstash.org) API key (invite-only), or more than one. |
 | Sources in Ether | An indexer that covers adult releases, and a debrid service or a Usenet provider. Without them Scenes browse but only your own files play. |
 | An app | [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) for Android, iOS or desktop (tested with 1.48.0), [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash) (tested with 0.0.10 in Kodi 21), or Vela (tested with 0.2.25). For VR Scenes, DeoVR Classic or HereSphere: new, and not tried with the real apps yet. |
 | Disk space | About 1 GB for the index of both sources, and some 30 MB for each 1,000 Scenes Ether holds. |

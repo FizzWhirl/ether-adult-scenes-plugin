@@ -89,14 +89,14 @@ describe("with neither key", () => {
     assert.deepEqual({ ...(stats as object) }, { ...(stats as object), scene_count: 0, performer_count: 0, studio_count: 0, tag_count: 0 });
   });
 
-  it("what is missing names both sources, in an app and on the plugin's pages", async () => {
+  it("what is missing names every source, in an app and on the plugin's pages", async () => {
     const h = new MemoryHost();
     const reply = (await handle({ method: "POST", path: `${ADAPTER_PREFIX}/graphql`, headers: { "X-Ether-Viewer": "7" }, body: { operationName: "FindTags", query: "query FindTags { x }", variables: {} } }, h)).body;
     const said = (typeof reply === "string" ? JSON.parse(reply) : reply) as { errors: { message: string }[] };
     assert.equal(said.errors[0]!.message, "Performers, Studios and Tags cannot be listed: this server has no StashDB key and no ThePornDB token. Ask the person who runs it to add one.");
-    assert.match((await post(h, "/ether/action/catalogue")).toast!.text, /StashDB API key .* or a ThePornDB API token/);
+    assert.match((await post(h, "/ether/action/catalogue")).toast!.text, /API key of StashDB, ThePornDB or JAVStash/);
     put(h, "setup/progress", FINISHED);
-    assert.equal(value((await status(h)).catalogue, "next"), "Waits for a StashDB API key or a ThePornDB API token");
+    assert.equal(value((await status(h)).catalogue, "next"), "Waits for a Catalogue source's key");
   });
 });
 

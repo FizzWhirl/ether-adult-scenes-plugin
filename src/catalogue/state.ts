@@ -1,11 +1,12 @@
-// The catalogue's stored state (`STATE_KEY`): the run under way, and what the last one finished with.
+// A stash-box's sync as it is stored (`STATE_KEYS`): the run under way, and what the last one finished with.
 // Apart from the job that steps it (`job.ts`), so StashFlow's lists, the Status page and
 // Diagnostics read it without the import's own imports.
 
 import type { Host } from "../host.ts";
 import type { SceneFilter } from "../stashdb/client.ts";
 import type { Stream, WalkCursor } from "../stashdb/sync.ts";
-import { STATE_KEY } from "./state-key.ts";
+import type { StashBoxName } from "./source.ts";
+import { STATE_KEYS } from "./state-key.ts";
 
 export type RunTask = { walk: Stream } | { refetch: SceneFilter };
 
@@ -20,7 +21,7 @@ export interface Run {
   slowPage?: number;
   /** From the Scene walk, the next run's `scenesSince`. */
   newestScene: string | null;
-  /** StashDB's Scene count, from the Scene walk. */
+  /** The source's Scene count, from the Scene walk. */
   sceneTotal: number | null;
   counts: {
     upserted: number;
@@ -68,7 +69,7 @@ export interface CatalogueState {
   /** Walk edits closed since this: the time the last finished run started. */
   editsSince: string | null;
   run: Run | null;
-  /** `since`: the first of the failures with no success between. `waitsLonger`: StashDB asked for more than the 15 minutes a failed sync waits. */
+  /** `since`: the first of the failures with no success between. `waitsLonger`: the source asked for more than the 15 minutes a failed sync waits. */
   lastError: { failure: string; message: string; at: string; since?: string; waitsLonger?: true } | null;
   lastFinished: string | null;
 }
@@ -78,19 +79,19 @@ export function emptyState(): CatalogueState {
 }
 
 /**
- * The import waits for the Owner's word (2026-11-24): saving StashDB's key (needed to try it with Test, and for
+ * The import waits for the Owner's word (2026-11-24): saving a stash-box's key (needed to try it with Test, and for
  * the Scene index's walk, which writes nothing to Ether) must not start one before What to import is
  * chosen. Set-up's "Start importing" asks for it (`askForImport`, `job.ts`).
  */
-export const IMPORT_ASKED_KEY = "catalogue/import-asked";
+export const IMPORT_ASKED_KEYS: Readonly<Record<StashBoxName, string>> = { stashdb: "catalogue/import-asked", javstash: "javstash/import-asked" };
 
-/** Whether the Owner started StashDB's import: until then none of its Scenes are brought into Ether unasked. */
-export async function importAsked(host: Host, state?: Pick<CatalogueState, "fullFinished">): Promise<boolean> {
-  return (state ?? (await readState(host))).fullFinished !== undefined || (await host.kv.get(IMPORT_ASKED_KEY)) === "yes";
+/** Whether the Owner started this source's import: until then none of its Scenes are brought into Ether unasked. */
+export async function importAsked(host: Host, source: StashBoxName = "stashdb", state?: Pick<CatalogueState, "fullFinished">): Promise<boolean> {
+  return (state ?? (await readState(host, source))).fullFinished !== undefined || (await host.kv.get(IMPORT_ASKED_KEYS[source])) === "yes";
 }
 
-export async function readState(host: Host): Promise<CatalogueState> {
-  const raw = await host.kv.get(STATE_KEY);
+export async function readState(host: Host, source: StashBoxName = "stashdb"): Promise<CatalogueState> {
+  const raw = await host.kv.get(STATE_KEYS[source]);
   if (!raw) return emptyState();
   try {
     const parsed = JSON.parse(raw) as CatalogueState;

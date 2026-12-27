@@ -1,22 +1,23 @@
 // The Catalogue button on the Status page (Start importing, then Sync now): it asks for the
-// import, and is then Run now for StashDB's sync (background-work spec, "Run now"): it answers
-// the Run now job, which Ether starts, or hands back when it runs. On a ThePornDB-only
+// import from each stash-box connected, StashDB and JAVStash, and is then Run now for their syncs (background-work spec,
+// "Run now"): it answers the Run now job, which Ether starts, or hands back when it runs. On a ThePornDB-only
 // install it is Run now on ThePornDB's days to import (`theporndb/widening.ts`): Run now's job walks
 // them at once (level 1 until they are walked), the newest first, so the first Scenes are kept within a minute.
 
 import type { Host } from "../host.ts";
-import { noteSetup } from "../status/setup.ts";
+import { IMPORT_EVENTS, noteSetup } from "../status/setup.ts";
 import { runTaskAnswer, type RunNowAnswer } from "../work/status.ts";
-import { KEY_PLACE, OFF_TEXT, stashdbOn } from "./integration.ts";
+import { ADD_A_KEY, KEY_PLACE } from "./integration.ts";
 import { askForImport } from "./job.ts";
-import { readApiKey } from "../stashdb/key.ts";
-import { catalogueTask } from "./work-task.ts";
+import { SYNC_TASKS } from "./work-task.ts";
+import { readJavStashKey } from "../javstash/key.ts";
 import { thePornDBAlone, thePornDBWideningTask } from "../theporndb/widening.ts";
-import { readThePornDBKey, THEPORNDB_KEY_PLACE } from "../theporndb/key.ts";
+import { readThePornDBKey } from "../theporndb/key.ts";
 import { NO_THEPORNDB_DAYS, readThePornDBRecentDays } from "./settings.ts";
+import { offText, STASH_BOXES, type StashBox } from "./stash-box.ts";
 
-/** A ThePornDB token saved, and ThePornDB the install's one source (`thePornDBAlone`). */
-export const thePornDBOnlyInstall = async (host: Host): Promise<boolean> => (await readThePornDBKey(host)) !== null && (await thePornDBAlone(host));
+/** A ThePornDB token saved, and ThePornDB the install's one source (`thePornDBAlone`, and no JAVStash key). */
+export const thePornDBOnlyInstall = async (host: Host): Promise<boolean> => (await readThePornDBKey(host)) !== null && (await readJavStashKey(host)) === null && (await thePornDBAlone(host));
 
 /** Start importing on a ThePornDB-only install: Run now on ThePornDB's days to import. */
 async function newScenesAction(host: Host, now = Date.now()): Promise<RunNowAnswer> {
@@ -27,13 +28,19 @@ async function newScenesAction(host: Host, now = Date.now()): Promise<RunNowAnsw
 
 export async function syncNowAction(host: Host, now = Date.now()): Promise<RunNowAnswer> {
   if (await thePornDBOnlyInstall(host)) return newScenesAction(host, now);
-  if ((await readApiKey(host)) === null) {
-    const needs = (await readThePornDBKey(host)) !== null ? `your StashDB API key on ${KEY_PLACE}` : `a StashDB API key on ${KEY_PLACE}, or a ThePornDB API token on ${THEPORNDB_KEY_PLACE},`;
-    return { toast: { text: `Add ${needs} first.`, kind: "error" } };
+  const saved: StashBox[] = [];
+  for (const box of STASH_BOXES) if ((await box.readKey(host)) !== null) saved.push(box);
+  if (saved.length === 0) {
+    return { toast: { text: `${(await readThePornDBKey(host)) !== null ? `Add your StashDB API key on ${KEY_PLACE}` : ADD_A_KEY} first.`, kind: "error" } };
   }
-  if (!(await stashdbOn(host))) return { toast: { text: OFF_TEXT, kind: "info" } };
-  await askForImport(host);
-  // Set-up step 2 is done once the import is asked for (`status/setup.ts`).
-  await noteSetup(host, "importStarted");
-  return runTaskAnswer(host, catalogueTask, now);
+  const answers: RunNowAnswer[] = [];
+  for (const box of saved) {
+    if (!(await box.isOn(host))) continue;
+    await askForImport(host, box);
+    // Set-up step 2 is done once the import is asked for (`status/setup.ts`).
+    await noteSetup(host, IMPORT_EVENTS[box.source].started);
+    answers.push(await runTaskAnswer(host, SYNC_TASKS[box.source], now));
+  }
+  // One job runs them all: the first that has work answers for it.
+  return answers.find((a) => "job" in a && a.job) ?? answers[0] ?? { toast: { text: offText(saved[0]!), kind: "info" } };
 }

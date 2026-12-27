@@ -24,13 +24,15 @@
 // | `prewarm/queue`, `prewarm/state`, `prewarm/items/<scene id>` | New Scenes from favourites and saved filters (and Groups') waiting to be prepared, or to be tried again (`playback/prewarm-queue.ts`) | at most 200 queued + 200 retrying items (~2–4 KB each), ~10 KB, skipped if storage is full |
 // | `ai/calls` | Model calls in the last minute, shared by every caller (`model-ledger.ts`) | under 1 KB |
 // | `watch/<viewer>/<hex>` (16 per Viewer), `favourites/<viewer>`, `presets/<viewer>` | Each Viewer's own | the rest, never dropped |
-// | `catalogue/state` | The catalogue job | under 2 KB |
+// | `catalogue/state`, `javstash/state` | StashDB's sync, and JAVStash's (`catalogue/job.ts`) | under 2 KB each |
+// | `catalogue/import-asked`, `catalogue/sync-asked`, `javstash/import-asked`, `javstash/sync-asked` | Start importing pressed, for good, and a sync asked for (`catalogue/state.ts`, `job.ts`) | under 30 bytes each |
+// | `catalogue/upcoming`, `javstash/upcoming` | The Scenes held back until their release day (`catalogue/upcoming.ts`) | ~50 bytes a Scene |
 // | `theporndb/sync`, `theporndb/held` | ThePornDB's sync and its run's held ids; whether the Catalogue holds ThePornDB Scenes (`theporndb/sync.ts`, `keep.ts`) | under 8 KB |
 // | `theporndb/pace`, `theporndb/pace-refused`, `theporndb/viewer-wait`, `theporndb/window` | ThePornDB's pace and cooldown, when it last refused a request, and the one Viewer's request waiting on it (`client.ts`); the days to import (`widening.ts`) | under 50 KB in all |
 // | `javstash/pace`, `javstash/pace-refused`, `javstash/viewer-wait`, `javstash/user` | The pace of Background work's requests to JAVStash, as ThePornDB's, its rests, and the username its requests carry (`javstash/client.ts`) | under 1 KB |
-// | `javstash/index/state` | How far JAVStash's part of the Scene index is, and the Merges and renames whose Scenes are to be read again (`javstash/index-state.ts`) | under 20 KB |
+// | `javstash/index/state` | How far JAVStash's part of the Scene index is (`javstash/index-state.ts`) | under 1 KB |
 // | `javstash/covers/state`, `javstash/covers/new`, `javstash/covers/rests` | How far Background work is in fetching covers ahead, and those it passes over (`javstash/covers-task.ts`); when a Scene was last written without one (`javstash/cover.ts`); until when no app's request asks for one (`javstash/covers.ts`) | under 30 KB; 13 bytes; 13 bytes. A copy itself is in Ether's cache, and only its Scene's item says where |
-// | `javstash/key-rejected` | That JAVStash rejected the key, and until when nothing is asked with it (`javstash/rejected-key.ts`) | under 1 KB; until it accepts one that is tested |
+// | `javstash/key-rejected` | That JAVStash rejected the key, and until when nothing is asked with it (`javstash/rejected-key.ts`) | under 1 KB; until it accepts one |
 // | `javstash/by-code-rest` | That JAVStash did not answer a lookup by product code, and when it is asked again (`javstash/at-rest.ts`) | under 1 KB; until it answers |
 // | `javstash/codes-unknown` | The product codes in new Releases' and files' names that JAVStash has no title of, and when each was asked for (`javstash/by-code.ts`) | at most 2,000, a day each: under 70 KB |
 // | `javstash/sent/<time>_<token>[_<picture>]` | Each request JAVStash was sent in the last minute (`javstash/minute.ts`) | at most some 60 keys (~20 KB); cleared by the requests after them |
@@ -71,7 +73,7 @@
 // | `theporndb/merge/twins/<n>` (64), `theporndb/merge/into/<2 hex>` (256) | Twins proposed for Merging, by StashDB Scene; each Merged ThePornDB Scene's StashDB twin, never dropped (`merge.ts`, `merged.ts`) | ~80 bytes a Scene |
 // | `theporndb/pair/performer/<2 hex>` (256), `theporndb/pair/stashdb-performer/<2 hex>` (256) | Each ThePornDB Performer's pairing with a StashDB Performer (or none, asked again in a week); each StashDB Performer's paired ThePornDB ids and the StashDB merges followed (`theporndb/performer-pair-store.ts`) | ~100 bytes a Performer |
 // | `theporndb/pair/stashdb-studio/<2 hex>` (256), `theporndb/more/<2 hex>` (64) | Each StashDB Studio's ThePornDB twins (name and address agree); whether ThePornDB clearly has more Scenes of a twin than StashDB, kept 30 days and dropped after (`theporndb/stashdb-lists.ts`) | ~80 bytes a Studio; ~80 bytes a twin opened within the month |
-// | `stashdb/history/<studio or performer>/<uuid>` | A Favourite StashDB Studio's or Performer's whole StashDB history wanted, and how far its walk is (`stashdb/history.ts`) | ~150 bytes each; one per Favourite |
+// | `stashdb/history/<studio or performer>/<uuid>`, `javstash/history/<studio or performer>/<javs- id>` | A Favourite Studio's or Performer's whole history on StashDB, or on JAVStash, wanted, and how far its walk is (`stashdb/history.ts`) | ~150 bytes each; one per Favourite |
 // | `catalogue/held-counts` | The Scenes held in Ether, and those Available, counted as a sync ends (`catalogue/held-counts.ts`) | under 200 bytes |
 // | `catalogue/trending`, `javstash/trending` | StashDB's 500 trending Scene ids, and JAVStash's, each fetched daily (`catalogue/trending.ts`) | ~20 KB each, skipped if storage is full |
 // | `theporndb/popular`, `theporndb/popular/days` | ThePornDB's popular Scenes as that list has them, at most 500 ids; the days counted for it, two weeks of them (`theporndb/popular.ts`) | ~25 KB; ~2 KB a day as measured, at most 150 Scenes a day (~100 KB in all) |
@@ -90,7 +92,7 @@
 // `rolling-window/` keys, written on any install, are 530 fixed (`seen` 512, `played` 16, `state`, `due`), one
 // a Viewer (`ether`) and at most 100 due pages (200 while a pass writes the next list). The per-item
 // keys of both sources: one an ask (`lookups/ask`, every source's together, for at most a week, 1,000
-// at most), one a search StashDB answered within a day (`lookups/found`), one a wanted history (`theporndb/history`, `stashdb/history`: a Favourite),
+// at most), one a search StashDB answered within a day (`lookups/found`), one a wanted history (`theporndb/history`, `stashdb/history`, `javstash/history`: a Favourite),
 // ThePornDB's `merge/candidate` until the task takes it and `merge/log/<n>`
 // one a 200 Merges for 30 days. With the rest of the plugin's (about 3,000 fixed), the fixed keys
 // and the due pages come to about 6,570 (2,651 + 530 + 3,000 + 200, and the walk's 200), which leaves some 3,400 of the

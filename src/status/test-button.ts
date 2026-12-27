@@ -6,19 +6,19 @@
 // Unlike a page, Test has time for the network, so it makes five live checks first:
 //
 // - **The keys.** StashDB is asked, and its answer is recorded for step 1 (`noteKeyAnswer`); so is
-//   ThePornDB's, when a token is saved. No key for either source, a rejected one (named) or no
+//   ThePornDB's, when a token is saved. No key for any source, a rejected one (named) or no
 //   answer from StashDB is the whole message: nothing else can be checked.
-// - **Left-out Tag and Studio names** the install's sources do not know (StashDB's, ThePornDB's,
-//   or with both keys those neither knows; `leftOutNamesNote`) are named and fail Test, since an
+// - **Left-out Tag and Studio names** the install's sources do not know (those
+//   no source with a key knows; `leftOutNamesNote`) are named and fail Test, since an
 //   unknown name leaves nothing out.
 // - **The ThePornDB token**, when one is saved: accepted or not is said either way, and a token
 //   ThePornDB rejects or could not check fails Test. Nothing is said when only its pace is taken.
-// - **The JAVStash key**, when one is saved: as the ThePornDB token.
+// - **The JAVStash key**, when one is saved: as the ThePornDB token, its pace apart.
 // - **The Hint providers** that are on. One that is down is counted in a few words and does not
 //   fail Test: Play and the jobs carry on without it.
 //
 // Test is not ok when the key does not work, a left-out name is unknown, or the problem is one
-// the Status page shows as an error (StashDB's or ThePornDB's last sync failed). A warning there (storage nearly full,
+// the Status page shows as an error (a source's last sync failed). A warning there (storage nearly full,
 // a scan held back) is said and leaves Test ok; storage nearly full is added to any other verdict
 // too. All being well, storage, waiting Scenes, retries and learned words are not mentioned: they
 // are rows on the Status and Diagnostics pages.
@@ -33,16 +33,15 @@ import { fetchAll } from "../http-many.ts";
 import { scanStateForPage } from "../local/scan.ts";
 import { StashDBError } from "../stashdb/client.ts";
 import { kvUsage } from "../storage.ts";
-import { attentionFacts, attentionReasons, besideChecklist, readUnread } from "./attention.ts";
+import { attentionFacts, attentionReasons, besideChecklist, readJavStash, readUnread } from "./attention.ts";
 import { readWorkFacts } from "../work/job.ts";
-import { availableAndSynced, importingNow } from "./page.ts";
+import { availableAndSynced, setupFactsOf } from "./page.ts";
 import { heldInEther, readHeldCounts } from "../catalogue/held-counts.ts";
 import { indexersListed, noteFinished, noteKeyAnswer, nothingYet, readSetup, setupProgress, setupVerdict, sourceConnected } from "./setup.ts";
 import { readThePornDBSync, thePornDBSyncFailure } from "../theporndb/sync.ts";
 import { checkJavStashKey } from "../javstash/key.ts";
 import { thePornDBTestNote } from "../theporndb/key.ts";
 import { windowProgress } from "../theporndb/widening.ts";
-import { newScenesStopped, stashDbStopped } from "./stopped-sync.ts";
 import { stashdbOn } from "../catalogue/integration.ts";
 import { plainCaught } from "../plain-failure.ts";
 
@@ -97,11 +96,11 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
       await noteKeyAnswer(host, false);
     }
   }
-  // ThePornDB's token is asked before the record is read: its answer is noted there (`thePornDBFor`).
+  // ThePornDB's token and JAVStash's key are asked before the record is read: its answer is noted there (`thePornDBFor`, `javStashNow`).
   const tpdb = await thePornDBTestNote(host);
-  const javstash = await checkJavStashKey(host);
+  const javChecked = await checkJavStashKey(host);
 
-  const [state, record, usage, scan, counts, work, thePornDBSync, thePornDBFailure, stashDbOn] = await Promise.all([
+  const [state, record, usage, scan, counts, work, thePornDBSync, thePornDBFailure, stashDbOn, javStash] = await Promise.all([
     key || tpdb ? readState(host) : null,
     readSetup(host.kv),
     kvUsage(host.kv),
@@ -111,27 +110,30 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
     readThePornDBSync(host).catch(() => null),
     thePornDBSyncFailure(host).catch(() => null),
     stashdbOn(host).catch(() => true),
+    readJavStash(host),
   ]);
   const saved = { keySaved: key !== null, thePornDBKeySaved: tpdb !== null };
   // Only with ThePornDB alone does a step or the verdict go by its days.
-  const thePornDBImport = !key && tpdb ? await windowProgress(host, now).catch(() => ({})) : {};
-  const setupFacts = { ...saved, record, importing: state ? importingNow(state) : null, ...thePornDBImport, stopped: key ? stashDbStopped(state) : newScenesStopped(work, record), ...(await indexersListed(host, record)) };
+  const thePornDBImport = !key && !javStash.saved && tpdb ? await windowProgress(host, now).catch(() => ({})) : {};
+  const setupFacts = { ...setupFactsOf({ ...saved, stashDbOn, state, javStash, thePornDBImport, record, work }), ...(await indexersListed(host, record)) };
   const progress = setupProgress(setupFacts);
   await noteFinished(host, record, progress, now);
-  // What JAVStash says of its key now is a sentence of its own, below.
-  const facts = attentionFacts({ unread: await readUnread(host), ...saved, record, state, thePornDBFailure, usage, scan, work, now, stashDbOn, javStashKeyRejected: false });
+  const facts = attentionFacts({ unread: await readUnread(host), ...saved, record, state, javStash, thePornDBFailure, usage, scan, work, now, stashDbOn });
   const reasons = besideChecklist(attentionReasons(facts), progress.finished);
   const problem = reasons[0];
   // ThePornDB's sentence, unless step 1 or a reason says its rejection already.
   const tpdbNote = tpdb?.text && facts.keys.thePornDB !== "rejected" ? { ok: tpdb.ok, text: tpdb.text } : null;
+  // JAVStash's likewise.
+  const javNote = javChecked && facts.keys.javstash !== "rejected" ? { ok: javChecked.answer === "accepted", text: javChecked.text } : null;
+  const notes = [tpdbNote, javNote].filter((note) => note !== null);
   // No key, or a rejected one, is the whole message, since nothing else can be checked: step 1's
   // instruction while the checklist is drawn, the key's reason once set-up is finished.
   if (!sourceConnected(facts.keys)) {
     const message = setupVerdict(progress, { problem: problem?.text, available: null, synced: null });
-    return { ok: false, message: tpdbNote ? `${message} ${tpdbNote.text}` : message };
+    return { ok: false, message: [message, ...notes.map((note) => note.text)].join(" ") };
   }
 
-  const { share, synced } = availableAndSynced(state, counts, await heldInEther(host).catch(() => undefined), now, thePornDBSync?.lastFinished);
+  const { share, synced } = availableAndSynced({ stashdb: state, javstash: javStash.state }, counts, await heldInEther(host).catch(() => undefined), now, thePornDBSync?.lastFinished);
   const parts = [setupVerdict(progress, { problem: problem?.text, available: share, synced, empty: nothingYet(setupFacts) })];
   let ok = problem?.tone !== "negative";
   // Storage nearly full is said whatever else is: it explains Releases going missing.
@@ -144,13 +146,9 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
   }
   const hints = await hintProvidersNote(host).catch(() => null);
   if (hints) parts.push(hints);
-  if (tpdbNote) {
-    parts.push(tpdbNote.text);
-    ok &&= tpdbNote.ok;
-  }
-  if (javstash) {
-    parts.push(javstash.text);
-    ok &&= javstash.answer === "accepted";
+  for (const note of notes) {
+    parts.push(note.text);
+    ok &&= note.ok;
   }
   return { ok, message: parts.join(" ") };
 }

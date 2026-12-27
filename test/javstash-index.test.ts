@@ -7,94 +7,24 @@ import { describe, it, mock } from "node:test";
 
 import { KEPT_FOR_OTHERS } from "../src/catalogue/index-keeping.ts";
 import { indexStep } from "../src/catalogue/index-task.ts";
-import { KIND } from "../src/catalogue/kind.ts";
-import type { Host, HostFetchRequest } from "../src/host.ts";
+import type { Host } from "../src/host.ts";
 import { sceneIndex } from "../src/index/scene-index.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 import { JAVSTASH_GAP_MS } from "../src/javstash/client.ts";
 import { javStashIndexTask } from "../src/javstash/index-task.ts";
 import { JAVSTASH_KEY_SECRET } from "../src/javstash/key.ts";
-import { handle } from "../src/plugin.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { statusPage } from "../src/status/page.ts";
-import type { EditStream, StashScene } from "../src/stashdb/client.ts";
+import type { StashScene } from "../src/stashdb/client.ts";
 import { FakeJavStash } from "../src/testing/fake-javstash.ts";
-import { FakeStashDB, iso, stashdbFetch } from "../src/testing/fake-stashdb.ts";
-import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
-import { runBackgroundWork, STASH_GRAPHQL, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
-import { WORK_JOB } from "../src/work/job.ts";
-
-const T0 = Date.parse("2026-12-28T10:00:00Z");
-const DAY = 86_400_000;
-const HOUR = 3_600_000;
-const uuid = (n: number) => `7a7a0000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const javs = (n: number) => `javs-${uuid(n)}`;
-
-type Credit = StashScene["performers"][number];
-const maker = (n: number, name: string) => ({ id: uuid(n), name, aliases: [], parent: null }) as unknown as StashScene["studio"];
-const credit = (n: number, name: string, over: object = {}) => ({ as: null, performer: { id: uuid(n), name, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [], birth_date: "1996-02-03", ...over } }) as unknown as Credit;
-const tag = (n: number, name: string) => ({ id: uuid(n), name });
-
-/** Scene `n` as JAVStash has it, released `n` days before T0. */
-const theirs = (n: number, over: Partial<StashScene> = {}): StashScene => ({
-  ...FakeStashDB.scene(n, T0 - 4000 * DAY - n * 60_000), id: uuid(n), code: `PIER-${String(n).padStart(3, "0")}`, release_date: new Date(T0 - n * DAY).toISOString().slice(0, 10), duration: 7200, ...over,
-});
-const many = (n: number, from = 1) => Array.from({ length: n }, (_, i) => theirs(from + i));
-
-/** An install with a JAVStash key, and StashDB's with `stashdb` its Scenes. */
-function install(scenes: StashScene[], stashdb?: FakeStashDB) {
-  const site = new FakeJavStash(scenes);
-  const h = new MemoryHost({ sources: {} });
-  h.secrets.set(JAVSTASH_KEY_SECRET, FakeJavStash.KEY);
-  if (stashdb) h.secrets.set(API_KEY_SECRET, "key");
-  const settings: Record<string, unknown> = { hintProviders: false, recentDays: 0, theporndbRecentDays: 0 };
-  (h as unknown as { settings: unknown }).settings = { get: () => settings };
-  /** When each request reached JAVStash. */
-  const at: number[] = [];
-  /** What JAVStash answers in place of itself, while set; nothing: as itself. */
-  const instead: { answer?: (request: HostFetchRequest) => void | { status: number; headers: Record<string, string>; body: string } } = {};
-  (h as unknown as { http: unknown }).http = httpOf(async (request: HostFetchRequest) => {
-    if (stashdb && !site.owns(request)) return stashdbFetch(stashdb)(request);
-    assert.ok(site.owns(request), request.url);
-    at.push(Date.now());
-    return instead.answer?.(request) ?? site.fetch(request);
-  });
-  const w = {
-    h, site, at, settings, instead,
-    db: site.db,
-    work: (calls?: number) => runBackgroundWork(w, calls),
-    /** Background work until `until`, the clock moving as it asks. */
-    async workUntil(until: () => boolean | Promise<boolean>) {
-      let continuation: unknown;
-      for (let i = 0; i < 3_000; i++) {
-        if (await until()) return;
-        const reply = (await handle({ method: "POST", path: WORK_JOB, body: continuation === undefined ? {} : { continuation } }, h)).body as unknown as Record<string, unknown>;
-        continuation = reply.done === true ? undefined : reply.continuation;
-        mock.timers.setTime(Date.now() + Math.max(100, Number(reply.continueInMs ?? 60_000)));
-      }
-      throw new Error("it never came to that");
-    },
-    rows: async () => (await sceneIndex(h).status()).rows,
-    statusSays: async () => (await statusPage(h, Date.now())).data.catalogue.find((r) => r.key === "index")?.value,
-    held: () => h.storedItems(KIND).map((i) => i.id),
-  };
-  return w;
-}
-type Install = ReturnType<typeof install>;
-
-const FOUND = "query FindScenes($filter: FindFilterType, $scene_filter: SceneFilterType) { findScenes(filter: $filter, scene_filter: $scene_filter) { count scenes { id title code } } }";
-interface List {
-  count: number;
-  scenes: { id: string; title: string; code: string }[];
-}
-const list = async (w: Install, filter: Record<string, unknown> = {}, scene_filter: Record<string, unknown> = {}) =>
-  (await stashGraphQL(w, "FindScenes", FOUND, { filter: { page: 1, per_page: 40, sort: "date", direction: "DESC", ...filter }, scene_filter })).findScenes as List;
-const ids = ({ scenes }: List) => scenes.map((s) => s.id);
-const upTo = (n: number, from = 1) => Array.from({ length: n }, (_, i) => javs(from + i));
+import { FakeStashDB, iso } from "../src/testing/fake-stashdb.ts";
+import { credit, DAY, HOUR, ids, javs, javStashInstall, list, maker, many, T0, tag, theirs, upTo, uuid } from "../src/testing/javstash-install.ts";
+import { MemoryHost } from "../src/testing/memory-host.ts";
+import { stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 
 describe("JAVStash's walk into the Scene index", () => {
   it("reads every Scene, a few hundred at a time and none faster than JAVStash allows, and writes none to Ether", withClock(T0, async () => {
-    const w = install(many(1_420));
+    const w = javStashInstall(many(1_420));
     await w.work();
     assert.equal((await w.rows()).javstash, 1_420);
     assert.deepEqual(w.held(), []);
@@ -107,7 +37,7 @@ describe("JAVStash's walk into the Scene index", () => {
   }));
 
   it("asks for smaller pages while one does not come in time or is too large, and leaves no Scene out", withClock(T0, async () => {
-    const w = install(many(1_420));
+    const w = javStashInstall(many(1_420));
     const most = { late: 200, large: 450 };
     w.instead.answer = ({ body }) => {
       const size = (JSON.parse(String(body)) as { variables?: { input?: { per_page?: number } } }).variables?.input?.per_page ?? 0;
@@ -132,7 +62,7 @@ describe("JAVStash's walk into the Scene index", () => {
       return bytes;
     };
     const scenes = many(9_000).map((s, i) => ({ ...s, title: `Title ${i} of many`, studio: maker(900 + (i % 40), `Maker ${i % 40}`), performers: [credit(700 + (i % 300), `Person ${i % 300}`)], tags: [tag(800 + (i % 50), `Tag ${i % 50}`)] }));
-    const w = install(scenes);
+    const w = javStashInstall(scenes);
     const javstash = await written(async () => (await w.work(), w), w.h);
     const h = new MemoryHost({ sources: {} });
     h.secrets.set(API_KEY_SECRET, "key");
@@ -148,7 +78,7 @@ describe("JAVStash's walk into the Scene index", () => {
   }));
 
   it("goes on after a restart from what it put last, and says on Status how far it is", withClock(T0, async () => {
-    const w = install(many(7_000));
+    const w = javStashInstall(many(7_000));
     assert.equal(await w.statusSays(), "JAVStash: starts soon. Lists and their counts grow as it fills");
     await w.workUntil(async () => (await w.rows()).javstash > 0);
     const { javstash } = await w.rows();
@@ -167,7 +97,7 @@ describe("JAVStash's walk into the Scene index", () => {
   }));
 
   it("goes on when each step lands on another of the plugin's instances", withClock(T0, async () => {
-    const w = install(many(9_000));
+    const w = javStashInstall(many(9_000));
     const kinds = Array.from({ length: 3 }, () => Object.create(w.h.kinds!) as object);
     let turn = 0;
     const step = () => {
@@ -181,7 +111,7 @@ describe("JAVStash's walk into the Scene index", () => {
   }));
 
   it("leaves the next turn to a Viewer", withClock(T0, async () => {
-    const w = install(many(30_000));
+    const w = javStashInstall(many(30_000));
     await w.workUntil(() => w.db.askedByDate.length > 5);
     const { length } = w.at;
     const found = await list(w, { q: javs(1_500) });
@@ -193,7 +123,7 @@ describe("JAVStash's walk into the Scene index", () => {
   }));
 
   it("rests as long as JAVStash says, and waits when it does not answer", withClock(T0, async () => {
-    const w = install(many(300));
+    const w = javStashInstall(many(1_420));
     await w.workUntil(() => w.db.askedByDate.length > 0);
     w.instead.answer = () => ({ status: 429, headers: { "Retry-After": "600" }, body: "" });
     const { length } = w.at;
@@ -206,19 +136,19 @@ describe("JAVStash's walk into the Scene index", () => {
     w.site.down = true;
     await w.workUntil(async () => /JAVStash did not answer/.test((await w.statusSays())!));
     w.site.down = false;
-    await w.workUntil(async () => (await w.statusSays()) === "All 300 JAVStash Scenes");
+    await w.workUntil(async () => (await w.statusSays()) === "All 1,420 JAVStash Scenes");
   }));
 
   it("stops while JAVStash rejects the key, and goes on with one it takes", withClock(T0, async () => {
-    const w = install(many(300));
+    const w = javStashInstall(many(300));
     w.instead.answer = () => ({ status: 401, headers: {}, body: "" });
-    await w.workUntil(async () => (await w.statusSays()) === "JAVStash: not started. JAVStash rejected the API key; correct it on JAVStash's card on Ether's Integrations page, or press Test connection there to ask again");
+    await w.workUntil(async () => (await w.statusSays()) === "JAVStash: not started. JAVStash rejected the API key");
     delete w.instead.answer;
     await w.workUntil(async () => (await w.statusSays()) === "All 300 JAVStash Scenes");
   }));
 
   it("stops at the index's share of storage, and goes on when there is room", withClock(T0, async () => {
-    const w = install(many(300));
+    const w = javStashInstall(many(300));
     const quota = w.h.durableQuotaBytes;
     w.h.durableQuotaBytes = KEPT_FOR_OTHERS;
     await w.work();
@@ -229,7 +159,7 @@ describe("JAVStash's walk into the Scene index", () => {
   }));
 
   it("lists only what Ether holds while the key is gone, and all of it once it is back, without another walk", withClock(T0, async () => {
-    const w = install(many(300));
+    const w = javStashInstall(many(300));
     await w.work();
     await list(w, { q: javs(7) });
     assert.deepEqual(w.held(), [javs(7)]);
@@ -248,7 +178,7 @@ describe("JAVStash's walk into the Scene index", () => {
   }));
 
   it("asks and says nothing without a key", withClock(T0, async () => {
-    const w = install(many(300));
+    const w = javStashInstall(many(300));
     w.h.secrets.delete(JAVSTASH_KEY_SECRET);
     await w.work();
     assert.deepEqual([w.at.length, await w.statusSays()], [0, undefined]);
@@ -257,17 +187,13 @@ describe("JAVStash's walk into the Scene index", () => {
 });
 
 describe("JAVStash's changes, after the walk", () => {
-  /** JAVStash closes this edit now. */
-  const edit = (w: Install, stream: EditStream, id: string, details: unknown = null, from: string[] = []) =>
-    void w.db.editsBy[stream].unshift({ id: `e${Date.now()}`, closed: iso(Date.now()), target: { id }, merge_sources: from.map((source) => ({ id: source })), details } as never);
-
   it("brings in each hour what is new or changed, which no edit says, and what is deleted", withClock(T0, async () => {
-    const w = install(many(300));
+    const w = javStashInstall(many(300));
     await w.work();
     mock.timers.setTime(Date.now() + 1000);
     const now = { created: iso(Date.now()), updated: iso(Date.now()) };
     w.db.scenes = [theirs(301, { release_date: "2026-12-28", ...now }), ...w.db.scenes.filter((s) => s.id !== uuid(5)).map((s) => (s.id === uuid(2) ? { ...s, title: "Another name", updated: iso(Date.now()) } : s))];
-    edit(w, "scene-destroys", uuid(5));
+    w.edit("scene-destroys", uuid(5));
     const { length } = w.at;
     await w.work();
     assert.equal(w.at.length, length, "not before the hour is over");
@@ -280,30 +206,27 @@ describe("JAVStash's changes, after the walk", () => {
     assert.ok(w.db.askedByDate.length < 8, "and does not walk again");
   }));
 
-  it("keeps in the lists one deleted there that Ether holds", withClock(T0, async () => {
-    const w = install(many(20));
+  it("takes one deleted there out of the lists and Ether, held or not", withClock(T0, async () => {
+    const w = javStashInstall(many(20));
     await w.work();
     await list(w, { q: javs(5) });
-    w.db.scenes = w.db.scenes.filter((s) => s.id !== uuid(5));
-    edit(w, "scene-destroys", uuid(5));
-    edit(w, "scene-destroys", uuid(6));
-    w.db.scenes = w.db.scenes.filter((s) => s.id !== uuid(6));
+    assert.deepEqual(w.held(), [javs(5)]);
+    for (const n of [5, 6]) w.edit("scene-destroys", uuid(n));
+    w.db.scenes = w.db.scenes.filter((s) => ![5, 6].map(uuid).includes(s.id));
     mock.timers.setTime(Date.now() + HOUR);
     await w.work();
-    const { count, scenes } = await list(w);
-    assert.equal(count, 19);
-    assert.ok(scenes.some((s) => s.id === javs(5)));
-    assert.equal((await w.rows()).held, 1);
+    assert.equal((await list(w)).count, 18);
+    assert.ok(!w.held().some((id) => [5, 6].map(javs).includes(id)));
   }));
 
   it("reads again the Scenes of a maker, Performer or Tag renamed or Merged", withClock(T0, async () => {
     const [old, merged] = [credit(700, "Wren Alder"), credit(701, "Ivy Marsh")];
-    const w = install(many(250).map((s) => ({ ...s, studio: maker(900, "Pier Pictures"), performers: [old], tags: [tag(800, "Outdoors")] })));
+    const w = javStashInstall(many(250).map((s) => ({ ...s, studio: maker(900, "Pier Pictures"), performers: [old], tags: [tag(800, "Outdoors")] })));
     await w.work();
     w.db.scenes = w.db.scenes.map((s) => ({ ...s, studio: maker(900, "Quay Films"), performers: [merged], tags: [tag(800, "By the sea")] }));
-    edit(w, "studio-renames", uuid(900), { name: "Quay Films" });
-    edit(w, "performer-merges", uuid(701), null, [uuid(700)]);
-    edit(w, "tag-renames", uuid(800), { name: "By the sea" });
+    w.edit("studio-renames", uuid(900), { name: "Quay Films" });
+    w.edit("performer-merges", uuid(701), null, [uuid(700)]);
+    w.edit("tag-renames", uuid(800), { name: "By the sea" });
     mock.timers.setTime(Date.now() + HOUR);
     await w.work();
     for (const [q, count] of [["Quay", 250], ["Pier Pictures", 0], ["Ivy Marsh", 250], ["Wren", 0], ["By the sea", 250], ["Outdoors", 0]] as const) assert.equal((await list(w, { q, sort: "title" })).count, count, q);
@@ -320,7 +243,7 @@ describe("JAVStash's Scenes in lists and searches", () => {
     theirs(4, { title: null, code: "QUAY-0044", studio: maker(900, "波止場映像"), duration: 1800 }),
   ];
   const walked = async () => {
-    const w = install(scenes);
+    const w = javStashInstall(scenes);
     await w.work();
     mock.timers.setTime(Date.now() + 60_000);
     return w;
@@ -346,7 +269,7 @@ describe("JAVStash's Scenes in lists and searches", () => {
     const stashdb = new FakeStashDB();
     const named = { ...credit(50, "Sakura Aoki").performer, id: "p-sakura" };
     stashdb.scenes = [{ ...FakeStashDB.scene(1, T0 - DAY), title: "Quiet Evening", release_date: "2026-12-01", performers: [{ as: null, performer: named }] } as StashScene, { ...FakeStashDB.scene(2, T0 - DAY), title: "Aoki and Sakura, the trees", release_date: "2026-11-01" }];
-    const w = install(scenes, stashdb);
+    const w = javStashInstall(scenes, { stashdb });
     await w.work();
     mock.timers.setTime(Date.now() + 60_000);
     const { count, scenes: shown } = await list(w, { q: "Sakura Aoki" });
@@ -362,7 +285,7 @@ describe("JAVStash's Scenes in lists and searches", () => {
       of(1, { title: "Quiet Evening", code: "1pier00001", release_date: "2026-12-07" }),
       of(2, { title: "Loud Evening", code: "PIER-901", release_date: "2026-12-01", performers: [{ as: null, performer: other }] }),
     ];
-    const w = install(scenes, stashdb);
+    const w = javStashInstall(scenes, { stashdb });
     await w.work();
     mock.timers.setTime(Date.now() + 60_000);
     const [title, theirsAlone] = stashdb.scenes.map((s) => s.id) as [string, string];
@@ -405,7 +328,7 @@ describe("JAVStash's Scenes in lists and searches", () => {
       const performers = [credit(50, "Sakura Aoki")];
       const base = { release_date: "2026-12-07", duration: 7200, tags: [], performers };
       stashdb.scenes = [{ ...FakeStashDB.scene(1, T0 - DAY), id: uuid(501), title: "Quiet Evening", code: "PIER-001", ...base, ...ofOurs } as StashScene];
-      const w = install([theirs(1, { title: "桟橋", ...base, ...ofTheirs })], stashdb);
+      const w = javStashInstall([theirs(1, { title: "桟橋", ...base, ...ofTheirs })], { stashdb });
       await w.work();
       mock.timers.setTime(Date.now() + 60_000);
       Object.assign(w.settings, asked);
@@ -422,7 +345,7 @@ describe("JAVStash's Scenes in lists and searches", () => {
 
   it("knows how old each Performer was, by the Scene's date", withClock(T0, async () => {
     const elder = credit(702, "汐見 楓", { birth_date: "1980-01-01" });
-    const w = install([...scenes, theirs(5, { performers: [elder] })]);
+    const w = javStashInstall([...scenes, theirs(5, { performers: [elder] })]);
     await w.work();
     const aged = (value: number, value2: number) => list(w, {}, { performer_age: { value, value2, modifier: "BETWEEN" } });
     assert.deepEqual(ids(await aged(40, 50)), [javs(5)]);

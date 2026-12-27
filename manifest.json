@@ -632,13 +632,13 @@
         }
       ],
       "setup": {
-        "intro": "Connect StashDB or ThePornDB, choose what to import, then connect StashFlow, Kodi, Vela or a VR player. Have your StashDB API key or ThePornDB API token ready.",
+        "intro": "Connect StashDB, ThePornDB or JAVStash, choose what to import, then connect StashFlow, Kodi, Vela or a VR player. Have your StashDB API key, or another source's, ready.",
         "closing": "That's everything. Lists fill in the background, newest Scenes first. The [Status page](/ether/p/community.fizzwhirl.adult-scenes/status) shows its progress and what needs attention.",
         "steps": [
           {
             "key": "stashdb",
             "title": "Connect a Catalogue source",
-            "body": "Connect one or both. StashDB is invite-only: [its guide](https://guidelines.stashdb.org/docs/faq_getting-started/stashdb/accessing-stashdb/) shows where to get an invite key and your API key. ThePornDB's token comes with a free [theporndb.net](https://theporndb.net) account.",
+            "body": "Connect one or more. StashDB is invite-only: [its guide](https://guidelines.stashdb.org/docs/faq_getting-started/stashdb/accessing-stashdb/) shows where to get an invite key and your API key. ThePornDB's token comes with a free [theporndb.net](https://theporndb.net) account.",
             "fields": [
               "stashdbApiKey",
               "theporndbApiKey",
@@ -663,6 +663,7 @@
               "creatorSites",
               "jav",
               "movies",
+              "javstashRecentDays",
               "genderFemale",
               "genderMale",
               "genderTransFemale",
@@ -684,7 +685,7 @@
           {
             "key": "start",
             "title": "Import the newest Scenes",
-            "body": "StashDB's Scenes take a few minutes; ThePornDB's can take a day or more. You can close this while they import.",
+            "body": "StashDB's and JAVStash's Scenes take a few minutes; ThePornDB's can take a day or more. You can close this while they import.",
             "action": "/ether/action/start-import",
             "actionLabel": "Start importing",
             "test": "/ether/v1/setup/start",

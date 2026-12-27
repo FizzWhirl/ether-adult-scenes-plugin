@@ -5,7 +5,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { askForImport, catalogueStep } from "../src/catalogue/job.ts";
+import { askForImport } from "../src/catalogue/job.ts";
+import { catalogueStep } from "../src/testing/catalogue-step.ts";
 import { keepStashDbScenes } from "../src/catalogue/keep-stashdb.ts";
 import { readFilters } from "../src/catalogue/filters.ts";
 import { KIND } from "../src/catalogue/kind.ts";

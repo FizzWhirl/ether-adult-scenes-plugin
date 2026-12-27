@@ -132,7 +132,7 @@ describe("the Status page", () => {
     const d = (await page(h)).data;
     assert.equal(value(d.catalogue, "scenes"), "None yet");
     assert.equal(value(d.catalogue, "last"), "The first has not finished");
-    assert.equal(value(d.catalogue, "next"), "Waits for a StashDB API key or a ThePornDB API token");
+    assert.equal(value(d.catalogue, "next"), "Waits for a Catalogue source's key");
     assert.equal(value(d.playing, "available"), "None yet");
     assert.equal(value(d.playing, "limit"), "40 a day");
   });
@@ -168,7 +168,7 @@ describe("the Status page", () => {
       const h = well();
       h.secrets.delete("stashdbApiKey");
       const { row } = await oneReason(h);
-      assert.deepEqual(row, { key: "key-missing", label: "Catalogue source", value: "Add a StashDB API key on StashDB's card on Ether's Integrations page, or a ThePornDB API token on ThePornDB's card on Ether's Integrations page.", tone: "warning", link: "Integrations", href: "/ether/services" });
+      assert.deepEqual(row, { key: "key-missing", label: "Catalogue source", value: "Add the API key of StashDB, ThePornDB or JAVStash on its card on Ether's Integrations page.", tone: "warning", link: "Integrations", href: "/ether/services" });
     });
 
     it("leaves a rejected key to the checklist's first step until set-up is finished, which health says too", async () => {

@@ -23,7 +23,7 @@
 //   ones not held yet through the same keep (filters, gap-fill), writing none it holds again; it
 //   is level 3, after every day of the window, newest first. The re-walk at
 //   30 days runs only while an untouched Scene that old is still kept by its date (the Rolling window
-//   or the Recent days longer than 30 days, `thePornDBKeptByDateDays`), else the Rolling window's pass would
+//   or the Recent days longer than 30 days, `keptByDateDays`), else the Rolling window's pass would
 //   remove what it brought as it came (#67). A day first
 //   walked at 30 days old or more (the days raised) has no re-walk; one more than `LATE_DAYS` late
 //   is dropped.

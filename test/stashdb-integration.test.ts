@@ -7,9 +7,11 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
-import { ENABLED_SETTING, OFF_TEXT, STATUS_KEY, TEST_ROUTE } from "../src/catalogue/integration.ts";
-import { STATE_KEY, askForImport, catalogueStep, syncWanted, type JobStep } from "../src/catalogue/job.ts";
-import { IMPORT_ASKED_KEY } from "../src/catalogue/state.ts";
+import { ENABLED_SETTING, statusKeyOf, TEST_ROUTE } from "../src/catalogue/integration.ts";
+import { STATE_KEY, askForImport, syncWanted, type JobStep } from "../src/catalogue/job.ts";
+import { catalogueStep } from "../src/testing/catalogue-step.ts";
+import { offText, STASHDB } from "../src/catalogue/stash-box.ts";
+import { IMPORT_ASKED_KEYS } from "../src/catalogue/state.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { syncNowAction } from "../src/catalogue/sync-now.ts";
 import { catalogueTask } from "../src/catalogue/work-task.ts";
@@ -56,7 +58,7 @@ async function runJob(host: Host, db: StashDB, clock = { t: T0 }): Promise<JobSt
   throw new Error("job did not finish");
 }
 
-const status = async (host: MemoryHost) => JSON.parse((await host.kv.get(STATUS_KEY)) ?? "null") as { count?: number; lastSync?: string; health: string } | null;
+const status = async (host: MemoryHost) => JSON.parse((await host.kv.get(statusKeyOf("stashdb"))) ?? "null") as { count?: number; lastSync?: string; health: string } | null;
 
 describe("StashDB's card, as declared", () => {
   const card = manifest.ether.contributes.integrations?.find((i: { key: string }) => i.key === "stashdb");
@@ -167,7 +169,7 @@ describe("the card's status when a run ends early", () => {
 
   it("is error when a step throws", async () => {
     const host = hostWith();
-    await host.kv.put(IMPORT_ASKED_KEY, "yes");
+    await host.kv.put(IMPORT_ASKED_KEYS.stashdb, "yes");
     stashdbAnswering(host, true);
     // Ether refuses to keep the run's state: the step throws, past the job's own failure paths.
     const put = host.kv.put.bind(host.kv);
@@ -189,9 +191,9 @@ describe("the card turned off", () => {
     assert.equal(await syncWanted(host, T0), false);
     assert.equal(await catalogueTask.runNow(host, T0), false);
     const step = await catalogueStep(host, { stashdb: new FakeStashDB(), now: () => iso(T0) });
-    assert.deepEqual(step, { progress: OFF_TEXT, done: true });
+    assert.deepEqual(step, { progress: offText(STASHDB), done: true });
     const answer = await syncNowAction(host, T0);
-    assert.equal(answer.toast?.text, OFF_TEXT);
+    assert.equal(answer.toast?.text, offText(STASHDB));
     const page = await statusPage(host, T0);
     const next = page.data.catalogue.find((r) => r.key === "next");
     assert.match(next?.value ?? "", /turned off on StashDB's card/);
@@ -199,7 +201,7 @@ describe("the card turned off", () => {
 
   it("syncs again once it is on", async () => {
     const host = hostWith({ [ENABLED_SETTING]: true });
-    await host.kv.put(IMPORT_ASKED_KEY, "yes");
+    await host.kv.put(IMPORT_ASKED_KEYS.stashdb, "yes");
     assert.equal(await syncWanted(host, T0), true);
   });
 });

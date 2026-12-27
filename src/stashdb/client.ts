@@ -467,8 +467,8 @@ interface StashDBOptions {
   rowsInFull?: true;
   /** Whole Scenes without their `sisters` (`withSisters`), which may take requests of their own: for who only makes rows of them. */
   withoutSisters?: true;
-  /** Told of each answer that rejects the key, before it is thrown. */
-  keyRejected?: () => Promise<void>;
+  /** Told what each answer says of the key, before the caller is: accepted, or rejected. One that says nothing of it, and a request refused before it was sent, are not told. */
+  keyHeard?: (accepted: boolean) => Promise<void>;
 }
 
 /** Scenes asked of StashDB for one date and its Performers (`scenesOn`), at most: a performer rarely has more in a day. */
@@ -671,11 +671,17 @@ export function createStashDB(options: StashDBOptions): StashDB {
   const pause = options.pause ?? { until: 0 };
 
   async function rejected(message: string, status?: number): Promise<StashDBError> {
-    await options.keyRejected?.();
+    await options.keyHeard?.(false);
     return new StashDBError("key_rejected", message, status);
   }
 
   async function call<T>(query: string, variables: Record<string, unknown>, timeoutMs?: number): Promise<T> {
+    const data = await ask<T>(query, variables, timeoutMs);
+    await options.keyHeard?.(true);
+    return data;
+  }
+
+  async function ask<T>(query: string, variables: Record<string, unknown>, timeoutMs?: number): Promise<T> {
     const toWait = pause.until - Date.now();
     if (toWait > 0) throw new StashDBError("unreachable", `${name} refused too many requests; waiting as long as it said`, 429, toWait);
     let response;
@@ -773,8 +779,10 @@ export function createStashDB(options: StashDBOptions): StashDB {
 
   return {
     async check() {
-      const data = await call<{ version: { version: string }; me: { name: string; roles: string[] } | null }>(ME, {});
+      // Whether the key is accepted is for `me` to say, not that an answer came.
+      const data = await ask<{ version: { version: string }; me: { name: string; roles: string[] } | null }>(ME, {});
       if (!data.me) throw await rejected(`${name} did not recognise the API key`);
+      await options.keyHeard?.(true);
       return { version: data.version.version, roles: data.me.roles, name: data.me.name };
     },
     async scenesByUpdated(page, perPage, filter) {
