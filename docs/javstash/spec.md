@@ -30,7 +30,9 @@ From JAVStash's Discord, 2026-12-28. Breaking one loses access at once, so the c
 | No `searchPerformers`, no `searchScenes` | A request whose query names either, or the older `searchPerformer` and `searchScene`, is refused before it is sent. Words are answered by the Scene index, a code by `queryScenes(code:)`, a name by `queryPerformers(names:)` |
 | At most 60 requests a minute | One pace for the whole pool: a request each 1.2 s, 50 a minute, a Viewer's ahead of Background work (`src/pace.ts`, ThePornDB's pace made general) |
 
-Filling the index takes about 4,000 requests of 100 Scenes, some 80 minutes, once an install; then only what changed.
+Filling the index takes about 800 requests of 500 Scenes, some 20 minutes, once an install; then only what changed.
+
+Its pictures are on its own host, so they keep the same rules: they are fetched by the plugin, named and paced, and kept (ticket #310).
 
 ## How it works
 
@@ -42,7 +44,7 @@ turn of the pace and names the plugin. A 429 or `Retry-After` rests every instan
 ### Ids and the source (`src/javstash/source.ts`, `catalogue/`)
 
 `javs-` before every Scene, Studio, Performer and Tag id coming in, taken off going out. `CatalogueSourceName`,
-`sourceOfId`, `catalogueSources` and `index/ids.ts` learn the third. Pictures come through Ether's `art` reply, as ThePornDB's do.
+`sourceOfId`, `catalogueSources` and `index/ids.ts` learn the third.
 
 As built (#301):
 
@@ -55,30 +57,33 @@ As built (#301):
 
 ### Bringing Scenes in
 
-Recent days, the hourly sync from the edit stream, Favourites' whole histories and Scenes looked up are StashDB's tasks, told which
-stash-box they ask. The index's walk is StashDB's, at JAVStash's pace.
+Recent days, the hourly sync, Favourites' whole histories and Scenes looked up are StashDB's tasks, told which
+stash-box they ask. The index's walk is StashDB's, at JAVStash's pace. New Scenes are not in JAVStash's edit stream: they and changed
+ones are read by `UPDATED_AT`, and the edit stream says only what was deleted or merged.
 
 ### One title, once (`index/twins.ts`)
 
-Two rows are the same title when their product codes are equal (letters, then number, leading zeros aside) and both are JAV. What else must
-agree, and what a shared code does, is settled by the measurement below. JAVStash's row is listed, else StashDB's, else ThePornDB's.
-One Available or with a Local file is listed all the same.
+Two rows are the same title when both are JAV, their product codes are equal and their dates are not more than two months apart
+(228 of 229 measured). A code is compared whole, leading zeros and a shop's spelling aside (`sone00718` is `SONE-718`), and a
+site's ending stays in it (`021415_01-10mu`). A code two rows of one source share pairs nothing. JAVStash's row is listed, else StashDB's,
+else ThePornDB's. One Available or with a Local file is listed all the same.
 
 ### Names
 
 A setting, **JAVStash's names**: Latin letters where there are any (as installed), or as JAVStash has them. Both are kept for searching.
+It changes Performers (96% of appearances have a Latin form). Titles and Tags are Japanese either way: JAVStash has no others.
 
-## To be measured with a key, on a throwaway Ether
+### Studio
 
-Each settles a choice above; about 200 requests, within the rules.
+The label is the Studio and its maker the parent, as JAVStash has them. **For the Owner to confirm.**
 
-1. Does a Scene name its label as well as its maker, and how? (Studio: maker or label. The Owner wants to see it first.)
-2. How many titles share a code; how many have none; which code shapes there are.
-3. How compilations and VR are marked.
-4. How many titles and Performers have a name in Latin letters, and where.
-5. How many of StashDB's JAV titles, by code, JAVStash holds, and whether their lengths and dates agree.
-6. The largest page it answers, how long a page takes, and whether deleted Scenes are in lists.
-7. Whether fingerprints are answered with everything else.
+### Compilations and VR
+
+Both are Tags, so What to import's Tags leave them out. JAVStash's are its own: `ベスト・総集編`, `女優ベスト・総集編`, `※ Compilation`; `VR専用`.
+
+## Measured with a key
+
+119 requests on 2026-12-28: `docs/research/javstash.md`, section 8.
 
 ## Not in this feature
 

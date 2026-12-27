@@ -2272,3 +2272,11 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **Harmless until later:** not in `CatalogueSources.list` nor asked for hashes, Packs or twins; no days to import; no Favourite's history; `held` rows in the index.
 - **For the index's walk:** `INDEX_SOURCES` is stored by position, so `javstash` goes last.
 - KV: Studio names of JAVStash's join `stash/names/studio/<hex>`. No kind item field, manifest permission or key added.
+
+## #300 JAVStash measured with a key (2026-12-28)
+
+- **Results:** `docs/research/javstash.md`, section 8; the spec's index walk, sync, pairing, names, Studio, compilations and VR are written from them.
+- **For #302:** new Scenes are not in the edit stream, so the sync reads `UPDATED_AT`; a page may be 1,000 Scenes.
+- **For #305:** a Release's code may be in a shop's spelling (`sone00718`), and a site's ending is part of a code (`-10mu`).
+- **Pictures** are on JAVStash's own host: #310, before any build with #301 meets a key.
+- The measuring job is not kept.

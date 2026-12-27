@@ -243,3 +243,50 @@ until (b) shows JAV is watched. It needs an ADR, since ADR-0008 fixes two source
 [cove]: https://github.com/yourcove/cove/issues/1227
 [linker]: https://github.com/k6cc/stash-jav-tools/blob/main/JavStashLinker/README.md
 [javnames]: https://github.com/stashapp/StashDB-Docs/blob/main/docs/performers/edit/performer-name/jav-names.md
+
+## 8. Measured with a key (2026-12-28)
+
+119 requests from a throwaway Ether, at most 50 a minute, every one answered. "Sample" is 5,000 Scenes: 50 pages of
+100, spread over the whole list by when each was added, so neighbours are often one Studio's. Nothing was refused.
+
+**Size.** 402,203 Scenes, 26,222 Performers, 2,656 Studios, 2,913 Tags.
+
+**A page.** Up to 1,000 Scenes: 1.1 s for 1,000 of id, title, code, date and Studio (153 kB). 100 with Studio, parent,
+Performers with aliases and Tags took 1.1 s (0.8 to 1.5) however deep in the list. No deleted Scene in the sample.
+
+**What a Scene has.**
+
+| | In the sample |
+|---|---|
+| Code, date, Studio, a Tag | Every one; some dates are ahead, to 2027-02 |
+| Length | 89% |
+| A Performer | 93% |
+| Studio with a parent | 64%: the label is the Studio, its maker the parent (`Hunter`, of `HHH Group`) |
+| Title in Japanese | 98.6%; no second title in Latin letters |
+| Details, one cover | All 300 read whole; a file hash on 193 of them, a director on 134 |
+
+**Names.** Of 3,307 Performers in the sample, 2,990 have a Japanese name and an alias in Latin letters, 31 a Latin name, 286
+neither. By appearance 96% have a Latin form. Tags hardly ever do: 61 of 500 have a Latin name, 4 more a Latin alias.
+
+**Codes.** `ABC-123` on 96% of the sample. The rest: `021415_01-10mu`, `010213_798-mura` (a date and number, then the
+site), `n0995`, digits before the letters. A code was never shared: 2,000 Scenes read in order of code had 2,000 codes.
+
+**Compilations and VR.** Tags say both: `ベスト・総集編`, `女優ベスト・総集編` or `※ Compilation` on 248 of the sample, `VR専用` on 245
+(2 more by Studio or code alone). JAVStash's own `hidevr` and `hidecomp` leave them out.
+
+**Beside StashDB.** Of 273 JAV codes from StashDB, JAVStash has 229 written the same. At least 14 of the 44 others are the same
+code in a shop's spelling (`sone00718`, `1nhdtc209`) or without its dash; some are not JAV.
+Of the 229:
+
+- Dates: 207 the same day, 223 within a week, 228 within two months.
+- Length: nine in ten within 11 s.
+- A Performer in common by name or alias: 224 of the 228 with Performers on both sides.
+- Studio by the same name: 63. The others are spelled otherwise (`S1`, `S1 No.1 Style`) or are the label for the maker.
+
+**Keeping in step.** The edit stream does not name new Scenes: none of the 100 newest was in the last 100 edits, which
+went back 3.5 days. They are in `queryScenes` by `UPDATED_AT`; about 100 were added in 16 hours.
+
+**Pictures** are on `javstash.org/images`, JAVStash's own host, so fetching one is a request to JAVStash.
+
+**Not measured:** how often `updated` moves when a Scene is edited, and birth dates on a Scene's Performers (24 of 100 Performers from
+the middle of its list have one).
