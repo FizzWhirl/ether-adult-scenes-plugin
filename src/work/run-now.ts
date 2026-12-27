@@ -26,6 +26,8 @@ import { TASKS } from "./tasks.ts";
 
 /** How long the job waits for Background work's step on its task to end before it looks again. */
 const CLAIM_WAIT_MS = 5_000;
+/** The longest a call may ask to wait: Ether fails a job that asks for more. A longer pause (a source's `Retry-After`) is several. */
+const LONGEST_CALL_WAIT_MS = 5 * 60_000;
 
 /** The presses not yet taken by either job, joined to the queue in press order. */
 async function queuePresses(host: Host, rn: RunNowState, background: WorkState, tasks: readonly Task[]): Promise<void> {
@@ -96,7 +98,7 @@ export async function runNowStep(host: Host, body: unknown, clock: () => number 
     const other = rn.queue.find((x) => x.id !== task.id);
     return other ? nameIn(tasks, other.id) : undefined;
   };
-  const waitMs = Math.max(0, (q.notBefore ?? now) - now);
+  const waitMs = Math.min(LONGEST_CALL_WAIT_MS, Math.max(0, (q.notBefore ?? now) - now));
   if (waitMs > 0) {
     await holdClaim(host, rn, now + waitMs);
     return { done: false, progress: progressLine(task.name, "waiting", nextName()), continueInMs: waitMs, continuation: run };
@@ -135,7 +137,7 @@ export async function runNowStep(host: Host, body: unknown, clock: () => number 
   if (rn.queue.length === 0) await queuePresses(host, rn, background, tasks);
   const next = rn.queue[0];
   if (!next) return endRun(host, rn, run.last ?? line);
-  const continueInMs = next.id === task.id ? Math.max(0, (next.notBefore ?? later) - later) : 0;
+  const continueInMs = next.id === task.id ? Math.min(LONGEST_CALL_WAIT_MS, Math.max(0, (next.notBefore ?? later) - later)) : 0;
   await holdClaim(host, rn, later + continueInMs);
   return { done: false, progress: progressLine(task.name, step.progress, next.id === task.id ? nextName() : nameIn(tasks, next.id)), continueInMs, continuation: run };
 }

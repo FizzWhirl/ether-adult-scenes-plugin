@@ -42,7 +42,7 @@ export function pastedIn(q: string): Pasted | null {
   const ours = STASHDB_PAGE.exec(text)?.[1]?.toLowerCase();
   if (ours !== undefined) return isStashDbId(ours) ? { ids: [ours], stashdb: { id: ours } } : { ids: [] };
   const [, list, page] = THEPORNDB_PAGE.exec(text) ?? [];
-  if (page !== undefined) return { ids: isStashDbId(page) ? [thePornDbId(page)] : [], theporndb: { id: page.toLowerCase(), list: list!.toLowerCase() as ThePornDBList } };
+  if (page !== undefined) return { ids: isStashDbId(page) ? [thePornDbId(page.toLowerCase())] : [], theporndb: { id: page.toLowerCase(), list: list!.toLowerCase() as ThePornDBList } };
   const id = text.toLowerCase();
   if (HASH.test(id)) return { ids: [], stashdb: { hash: id }, theporndb: { hash: id } };
   if (!isSceneId(id)) return null;

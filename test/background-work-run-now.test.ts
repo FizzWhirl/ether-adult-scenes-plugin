@@ -124,6 +124,21 @@ describe("Run now's own job", () => {
 });
 
 describe("one claim between the two jobs", () => {
+  it("waits out a long pause in calls of five minutes at most, as Ether fails a job that asks for more", withClock(async () => {
+    const h = new MemoryHost({ sources: {} });
+    const stepped: string[] = [];
+    const a = counted("a", UPKEEP, 2, stepped, 20 * MIN);
+    await runTaskNow(h, "a", T0, [a]);
+    const waits: number[] = [];
+    await run(async (body) => {
+      const r = await runNowStep(h, body, Date.now, [a]);
+      waits.push(r.continueInMs ?? 0);
+      return r;
+    });
+    assert.ok(Math.max(...waits) <= 5 * MIN, `${waits}`);
+    assert.deepEqual([stepped.length, Date.now() - T0 >= 20 * MIN], [2, true]);
+  }));
+
   it("Background work skips a task the Run now job holds", withClock(async () => {
     const h = new MemoryHost();
     const stepped: string[] = [];
