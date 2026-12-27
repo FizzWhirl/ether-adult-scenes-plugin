@@ -2080,3 +2080,12 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **Not built: a request for a trailer alone.** The one `births.ts` makes already tells it.
 - **ThePornDB's GraphQL gives JAV titles and movies by id,** without saying so. Nothing asks it for one: the comment in `scenes-by-id.ts` says why, `trailers.test.ts` holds it.
 - `hints.trailer` is new; it is no declared field, so `ITEM_SHAPE` stays. No kind item field or manifest permission added.
+## #272 Random order opens from Scenes fetched already (2026-12-27)
+
+- **`IndexedList.first`** (`stash/index-list.ts`) is what a random list begins with: page 1 as the seed showed it within the hour (`Scroll.opened`), then what was fetched ahead for the
+  list before (`Scroll.ahead`). `questionOf` puts those still listed first and the shuffle without them after. `keyOf` is one key for every seed, so `openingKey` is gone; `Scroll.sort` tells seeds apart.
+- **`ORDERED` is 2,** also for the shuffle: `mixed` (`index/shuffle.ts`) mixed too little, and the first place of a list came up far too often.
+- **`scenesById` asks for the Studios' images,** and `noteStudioLogos` (`stash/directory-rows.ts`) remembers them, so a page asks for logos only of Studios whose Scenes it did not fetch.
+- **Left:** a random list refreshed again and again without a scroll to its second page still waits for StashDB each time, as fetching ahead of page 1 would be a request more than before. If the Scenes
+  fetched ahead have left Ether by the time they are shown (weeks), they are fetched again and another page ahead of them: one request more, once.
+- No kind item field or manifest permission added.

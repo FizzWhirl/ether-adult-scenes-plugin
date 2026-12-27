@@ -164,11 +164,13 @@ describe("a long list by a Viewer's history", () => {
     assert.deepEqual([only.titles, [...only.counts]], [numbers.map(title), [PLAYED]]);
   });
 
-  it("shuffles them all, each once, the same for the same seed", async () => {
+  it("shuffles them all, each once, the first page the same for the same seed", async () => {
     const one = await w.all({ sort: "random_3" }, played, 250);
     assert.deepEqual([...one.titles].sort(), numbers.map(title).sort());
     assert.notDeepEqual(one.titles, numbers.map(title));
-    assert.deepEqual((await w.all({ sort: "random_3" }, played, 250)).titles, one.titles);
+    const again = await w.all({ sort: "random_3" }, played, 250);
+    assert.deepEqual(again.titles.slice(0, 250), one.titles.slice(0, 250));
+    assert.deepEqual([...again.titles].sort(), [...one.titles].sort());
   });
 
   it("is another Viewer's to themselves", async () => {
