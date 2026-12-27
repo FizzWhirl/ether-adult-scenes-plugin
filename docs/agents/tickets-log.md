@@ -2198,4 +2198,6 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **`scenesById` asks for the Studios' images,** and `noteStudioLogos` (`stash/directory-rows.ts`) remembers them, so a page asks for logos only of Studios whose Scenes it did not fetch.
 - **Left:** a random list refreshed again and again without a scroll to its second page still waits for StashDB each time, as fetching ahead of page 1 would be a request more than before. If the Scenes
   fetched ahead have left Ether by the time they are shown (weeks), they are fetched again and another page ahead of them: one request more, once.
+- **Status, in its own commit:** before anything ran, the Scene index line said it was taking in Ether's Scenes; it says "StashDB: starts soon" until the first of them are taken in. It does not say that
+  it waits for Start importing, as it does not: the index fills once a key is saved, at the schedule's first call, up to 15 minutes after the plugin loads (`workSchedule`, `test/index-fill.test.ts`).
 - No kind item field or manifest permission added.
