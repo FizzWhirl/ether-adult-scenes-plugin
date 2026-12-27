@@ -41,6 +41,9 @@
 // sources this resolver returns (`r-<token>`, Ether v0.3.17, #661; `choice.ts`): the answer is that
 // Release alone. A choice no longer stored is "no source" with a reason; with nothing stored at
 // all, the prepare job runs as without a choice.
+//
+// A Play from a VR player arrives with a `source` of its own too (`vr-play.ts`) and is handed one file, the first of
+// those a PC can decode (`pc-order.ts`): `forVrPlayer`. No other Play sees that order.
 
 import { onSceneItIsNow } from "./now-of.ts";
 import { awayCap, capFirst, ownerAwayCap } from "./away.ts";
@@ -54,6 +57,8 @@ import { PutAside } from "./put-aside.ts";
 import { factsFromItem, markCached, rank, refreshCached, releaseKey, sceneSeconds, type Candidate } from "./search.ts";
 import { handTier, inTiers, type Tiered, withoutState } from "./readiness.ts";
 import { isVrScene } from "../catalogue/vr.ts";
+import { type FileFacts, localFacts, pcFirst, releaseFacts } from "./pc-order.ts";
+import { didNotOpen, fileOfRest, isVrSource, noteVrPlay, stillPlaying, VR_PLAY, type VrPlay, vrPlayOf } from "./vr-play.ts";
 import { sha256Hex } from "./sha256.ts";
 import { ReleaseStore, type SceneReleases } from "./store.ts";
 import { localFileSources } from "../local/sources.ts";
@@ -243,8 +248,12 @@ const sourcesOf = (order: Tiered<Candidate>[], sceneSec?: number) => order.map((
  * tries first.
  */
 export function handOrder(record: SceneReleases, now: number, cap = 0): Tiered<Candidate>[] {
+  return inTiers(notAside(record, now), cap);
+}
+
+function notAside(record: SceneReleases, now: number): Candidate[] {
   const aside = (record.putAside ?? PutAside.none).at(now);
-  return inTiers(record.releases.filter((c) => !aside.has(c)), cap);
+  return record.releases.filter((c) => !aside.has(c));
 }
 
 /**
@@ -267,7 +276,7 @@ export async function resolve(host: Host, given: ResolveRequest, now = Date.now(
   // A picture is the item's own, even once its Scene became another.
   const request = isPictureSourceId(given.source) ? given : await onSceneItIsNow(host, given);
   const item = request.item!;
-  const reply = await answer(host, request, item, now);
+  const reply = isVrSource(request.source) ? await forVrPlayer(host, request.source, item, now) : await answer(host, request, item, now);
   return isVrScene(item) ? { ...reply, allowStereo: true } : reply;
 }
 
@@ -350,30 +359,9 @@ async function answer(host: Host, request: ResolveRequest, item: KindItemInput &
   } else if (record && record.releases.length > 0) {
     if (record.servedAt !== undefined && now - record.servedAt < RESOLUTION_MEMORY_MS) {
       // Ether is asking again within its memory window: the Releases it was given failed.
-      // Remember them (`newlyFailed`), so the fresh search does not hand them back; the
-      // Hint provider's torrents nobody holds wait for it to rank them. Ether named none, so a
-      // Pack's NZB file is put aside for its 30 minutes only (`mayHaveFailed`).
-      const before = (record.putAside ?? PutAside.none).current(now);
-      const putAside = record.releases.filter(newlyFailed(before, now)).reduce((aside, c) => aside.add(c, "mayHaveFailed", now), before);
-      await writeReleases(host, item.id, { cause: "play", scene: { item } }, () => store.searched(item.id, { releases: [], checkedAt: 0, putAside, hintedAt: now }));
-      return { pending: true, retryInMs: 1000, job: PREPARE_JOB };
+      return searchAfresh(host, item, record, now);
     }
-    // A revisit (last asked about more than a day ago): ask the debrid service which torrents it
-    // still holds, one quick call, so one it has dropped goes to the last tier and a cached one
-    // leads. Usenet verdicts are trusted.
-    const lastAsked = Math.max(record.cacheCheckedAt ?? 0, record.servedAt ?? 0, record.checkedAt);
-    if (now - lastAsked >= REVISIT_CHECK_MS && record.releases.some((c) => c.infoHash)) {
-      const asked = record.releases.map((c) => ({ ...c }));
-      if (await refreshCached(host, asked)) {
-        // The debrid service's answer, laid on the latest record's torrents by `releaseKey`.
-        const answer = new Map(asked.map((c) => [releaseKey(c), c]));
-        // A torrent dropped may have been all that started at once (play-tiers decision 30).
-        const revisited = await writeReleases(host, item.id, { cause: "play", scene: { item } }, () =>
-          store.update(item.id, (latest) => ({ ...latest, releases: rank(latest.releases.map((c) => withDebridAnswer(c, answer.get(releaseKey(c))))), cacheCheckedAt: now })),
-        );
-        record = revisited.record ?? record;
-      }
-    }
+    record = await revisited(host, item, record, now);
     // Everything not put aside, at once: Ether moves down the list itself. A check before Play only
     // made the Viewer wait (it cost a Play 10 s live on 2026-11-22, and StashFlow's player gave up).
     const order = handOrder(record, now, cap);
@@ -389,6 +377,42 @@ async function answer(host: Host, request: ResolveRequest, item: KindItemInput &
     // Nothing stored can be handed over (all of it put aside): search again.
     return { pending: true, retryInMs: 1000, job: PREPARE_JOB };
   }
+  return lookFor(host, item, record, now, whole);
+}
+
+/**
+ * Every Release handed over failed to play. They are remembered (`newlyFailed`), so the fresh search does not hand them
+ * back; the Hint provider's torrents nobody holds wait for it to rank them. Ether named none, so a
+ * Pack's NZB file is put aside for its 30 minutes only (`mayHaveFailed`).
+ */
+async function searchAfresh(host: Host, item: KindItemInput, record: SceneReleases, now: number): Promise<object> {
+  const before = (record.putAside ?? PutAside.none).current(now);
+  const putAside = record.releases.filter(newlyFailed(before, now)).reduce((aside, c) => aside.add(c, "mayHaveFailed", now), before);
+  await writeReleases(host, item.id, { cause: "play", scene: { item } }, () => new ReleaseStore(host).searched(item.id, { releases: [], checkedAt: 0, putAside, hintedAt: now }));
+  return { pending: true, retryInMs: 1000, job: PREPARE_JOB };
+}
+
+/**
+ * The record on a revisit (last asked about more than a day ago), else as it is: ask the debrid service which torrents it
+ * still holds, one quick call, so one it has dropped goes to the last tier and a cached one
+ * leads. Usenet verdicts are trusted.
+ */
+async function revisited(host: Host, item: KindItemInput, record: SceneReleases, now: number): Promise<SceneReleases> {
+  const lastAsked = Math.max(record.cacheCheckedAt ?? 0, record.servedAt ?? 0, record.checkedAt);
+  if (now - lastAsked < REVISIT_CHECK_MS || !record.releases.some((c) => c.infoHash)) return record;
+  const asked = record.releases.map((c) => ({ ...c }));
+  if (!(await refreshCached(host, asked))) return record;
+  // The debrid service's answer, laid on the latest record's torrents by `releaseKey`.
+  const answer = new Map(asked.map((c) => [releaseKey(c), c]));
+  // A torrent dropped may have been all that started at once (play-tiers decision 30).
+  const { record: written } = await writeReleases(host, item.id, { cause: "play", scene: { item } }, () =>
+    new ReleaseStore(host).update(item.id, (latest) => ({ ...latest, releases: rank(latest.releases.map((c) => withDebridAnswer(c, answer.get(releaseKey(c))))), cacheCheckedAt: now })),
+  );
+  return written ?? record;
+}
+
+/** Nothing is stored that can be handed over: what the Hint provider has, that a search found nothing lately, or the prepare job. */
+async function lookFor(host: Host, item: KindItemInput, record: SceneReleases | null, now: number, whole: boolean): Promise<object> {
   // The prepare job is still going (searching, looking inside packs, checking): it answers when it ends.
   if (await new PackRunStore(host).active(item.id, now)) return { pending: true, retryInMs: 1000, job: PREPARE_JOB };
   const hinted = await fromHint(host, item, record, now, whole);
@@ -407,6 +431,90 @@ async function answer(host: Host, request: ResolveRequest, item: KindItemInput &
   return { pending: true, retryInMs: 1000, job: PREPARE_JOB };
 }
 
+/** One of a Scene's files as a VR player is offered it. */
+interface VrFile {
+  /** Its source id: `r-<token>` or `l-<digits>`. */
+  id: string;
+  facts: FileFacts;
+  source: object;
+  /** The Release it is; absent for a Local file. */
+  release?: Candidate;
+}
+
+const vrFileOf = (release: Candidate, sceneSec?: number): VrFile => ({ id: sourceIdOf(release), facts: releaseFacts(release), source: toSource(release, sceneSec), release });
+
+/** A Scene's files in the order a VR player's Play tries them: Local files, then Play's tiers, and in each what a PC decodes first. */
+async function vrOrder(host: Host, id: string, record: SceneReleases | null, now: number, cap: number, sceneSec?: number): Promise<VrFile[]> {
+  const local = pcFirst(await localFileSources(host, id), localFacts).map((l) => ({ id: l.id, facts: localFacts(l), source: l }));
+  // The tiers and the cap keep the order they are given in.
+  const releases = record ? inTiers(pcFirst(notAside(record, now), releaseFacts), cap) : [];
+  return [...local, ...releases.map(({ release }) => vrFileOf(release, sceneSec))];
+}
+
+/** The file its Play has, among those stored or as it was noted; undefined when that is a Local file no longer there. */
+const playing = (play: VrPlay, files: VrFile[], sceneSec?: number): VrFile | undefined =>
+  files.find((f) => f.id === play.file) ?? (play.release ? vrFileOf(play.release, sceneSec) : undefined);
+
+/** `playing` for a Play that starts again: not a Release put aside since, nor a torrent nobody holds, which gives way to whatever was found since. */
+function toStart(play: VrPlay | undefined, files: VrFile[], record: SceneReleases | null, now: number, sceneSec?: number): VrFile | undefined {
+  const file = play && !(play.release && record?.putAside?.has(play.release, now)) ? playing(play, files, sceneSec) : undefined;
+  return file && waitsForAService(file) ? undefined : file;
+}
+
+const waitsForAService = (file: VrFile): boolean => file.release !== undefined && handTier(file.release) === 3;
+
+/** A Scene's versions for a VR player's menu, first the one its Play opens (`forVrPlayer`). `away`: the player asked from away from home. */
+export async function vrFiles(host: Host, id: string, away: boolean, now = Date.now()): Promise<VrFile[]> {
+  const record = await new ReleaseStore(host).get(id).catch(() => null);
+  const files = await vrOrder(host, id, record, now, away ? await ownerAwayCap(host) : 0);
+  const first = toStart(await vrPlayOf(host, id, now), files, record, now);
+  return first ? [first, ...files.filter((f) => f.id !== first.id)] : files;
+}
+
+/**
+ * A VR player's Play (`vr-play.ts`): one file, under the name Ether asked for. From the start, the file its Play has, else the
+ * first a PC decodes, else (that one did not open) the next. For the rest of a file, that file whatever is stored now.
+ */
+async function forVrPlayer(host: Host, source: string, item: KindItemInput, now: number): Promise<object> {
+  const record = await new ReleaseStore(host).get(item.id);
+  const play = await vrPlayOf(host, item.id, now);
+  const seconds = sceneSeconds(item);
+  const cap = await awayCap(host, item.id, now).catch(() => 0);
+  const handed = (file: VrFile) => ({ sources: [{ ...file.source, id: source }] });
+
+  const rest = fileOfRest(source);
+  if (rest !== null) {
+    const files = await vrOrder(host, item.id, record, now, cap, seconds);
+    const file = play?.file === rest ? playing(play, files, seconds) : files.find((f) => f.id === rest);
+    if (play?.file === rest) await stillPlaying(host, item.id, play, now);
+    return file ? handed(file) : { sources: [], reasons: [CHOSEN_GONE] };
+  }
+
+  const failed = play && didNotOpen(play, now, RESOLUTION_MEMORY_MS) ? [...(play.failed ?? []), play.file] : (play?.failed ?? []);
+  let files = await vrOrder(host, item.id, record, now, cap, seconds);
+  const kept = play && failed.includes(play.file) ? undefined : toStart(play, files, record, now, seconds);
+  if (!kept && record) files = await vrOrder(host, item.id, await revisited(host, item, record, now), now, cap, seconds);
+  const next = kept ?? files.find((f) => !failed.includes(f.id));
+  // Every one failed: a Local file is tried again; Releases are searched for afresh, as after any Play.
+  const file = next ?? files.find((f) => !f.release);
+  if (file) {
+    // A torrent nobody holds comes last, so there is nothing better: as in any Play, the search is beside it (#853), and
+    // Ether asks again each second until that ends. It is noted the first time.
+    const waits = waitsForAService(file);
+    if (!(waits && play?.file === file.id)) {
+      await noteVrPlay(host, item.id, { file: file.id, ...(file.release ? { release: file.release } : {}), startedAt: now, at: now, ...(next && failed.length > 0 ? { failed } : {}) }, now);
+    }
+    return { ...handed(file), ...(waits ? { pending: true, retryInMs: 1000, job: PREPARE_JOB } : {}) };
+  }
+  if (play) await noteVrPlay(host, item.id, null, now);
+  if (isLocalSceneId(item.id)) return { sources: [], reasons: [LOCAL_FILE_MISSING] };
+  if (record && files.length > 0) return searchAfresh(host, item, record, now);
+  if (record && record.releases.length > 0) return { pending: true, retryInMs: 1000, job: PREPARE_JOB };
+  const looked = await lookFor(host, item, record, now, false);
+  // The Hint provider's torrent, stored just now.
+  return "sources" in looked && (looked.sources as unknown[]).length > 0 ? forVrPlayer(host, source, item, now) : looked;
+}
+
 /**
  * Ask the Hint provider, when the owner has set one up and it was not asked lately. Answers
  * Ether's sources when a hinted torrent Matches the Scene and a debrid service holds it; null
@@ -414,7 +522,7 @@ async function answer(host: Host, request: ResolveRequest, item: KindItemInput &
  * job (`prewarm.ts`) hands nothing over and passes false. The addon knows StashDB ids only, so a
  * ThePornDB or Local Scene's id is never sent to it.
  */
-export async function fromHint(host: Host, item: KindItemInput, record: SceneReleases | null, now: number, whole: boolean): Promise<unknown | null> {
+export async function fromHint(host: Host, item: KindItemInput, record: SceneReleases | null, now: number, whole: boolean): Promise<object | null> {
   if (sourceOfId(item.id) !== "stashdb") return null;
   const base = await tpbAddonBase(host);
   if (!base) return null;

@@ -10,8 +10,9 @@ import { instanceMemory } from "../instance-memory.ts";
 import { localPictureReply } from "../local/picture-reply.ts";
 import { isLocalSceneId } from "../catalogue/scene-id.ts";
 import { viewerWords } from "../plain-failure.ts";
-import { originHeader } from "../playback/away.ts";
+import { isAway, originHeader } from "../playback/away.ts";
 import { playReply } from "../playback/play-reply.ts";
+import { isVersionId, vrSource } from "../playback/vr-play.ts";
 import type { Item } from "../stash/scene-browse.ts";
 import { viewerOf } from "../stash/viewer-state.ts";
 import { redirected } from "../theporndb/merged.ts";
@@ -33,11 +34,12 @@ const LIBRARY_MS = 4_000;
 const NO_ADDRESS = "Set DeoVR's address in Ether";
 const NOTHING_READY = "No VR Scene is ready to play yet";
 
-/** What a path asks for, and the Scene it names. */
-function askedFor(path: string): { what: AskedRow["what"]; sceneId?: string } {
+/** What a path asks for, with the Scene and the version it names. */
+function askedFor(path: string): { what: AskedRow["what"]; sceneId?: string; version?: string } {
   if (path === "/") return { what: "library" };
-  const [, sceneId, part] = /^\/scene\/([^/]+)(?:\/(play|picture))?$/.exec(path) ?? [];
+  const [, sceneId, part, version] = /^\/scene\/([^/]+)(?:\/(play|picture)|\/play\/([^/]+))?$/.exec(path) ?? [];
   if (sceneId === undefined) return { what: "other" };
+  if (version !== undefined) return { what: "file", sceneId, version };
   return { what: part === "play" ? "file" : part === "picture" ? "picture" : "scene", sceneId };
 }
 
@@ -59,7 +61,7 @@ export async function vrRoute(host: Host, request: VrRequest): Promise<Response>
   }
 }
 
-async function answer(host: Host, { method, headers }: VrRequest, { what, sceneId }: ReturnType<typeof askedFor>, say: (words: string) => void): Promise<Response> {
+async function answer(host: Host, { method, headers }: VrRequest, { what, sceneId, version }: ReturnType<typeof askedFor>, say: (words: string) => void): Promise<Response> {
   if (madeToPublicIp(headers)) return text(403, "Only for the home network: use this server's address there");
   if (!["GET", "HEAD", "POST"].includes(method)) return text(405, "Method not allowed");
   if (what === "library") {
@@ -69,18 +71,27 @@ async function answer(host: Host, { method, headers }: VrRequest, { what, sceneI
     return json(200, shown);
   }
   if (sceneId === undefined) return notFound("page");
+  if (version !== undefined && !isVersionId(version)) return notFound("version");
   // A Merged ThePornDB Scene's id is its StashDB twin's (`theporndb/merge.ts`).
   const id = await redirected(host.kv, sceneId);
   if (what === "file") {
     const item = await openedScene(host, viewerOf(headers), id);
+    if (!item) return notFound("scene");
+    const source = version ?? (await vrSource(host, id, rangeOf(headers)));
     // Ether answers a POST for the file 405 itself (`writeHostMedia`, plugins/frontendadapter/hostmedia.go, v0.4.2-beta.10).
-    return item ? playReply(host, id, { origin: originHeader(headers), lookUp: async () => item }) : notFound("scene");
+    return playReply(host, id, { origin: originHeader(headers), source, lookUp: async () => item });
   }
   const item = await findVrScene(host, id);
   if (!item) return notFound("scene");
   if (what === "picture") return isLocalSceneId(id) ? localPictureReply(host, id) : notFound("picture");
   const links = await linksFor(host, headers, id);
-  return links ? json(200, deovrScene(await vrScene(host, item, links))) : text(503, NO_ADDRESS);
+  return links ? json(200, deovrScene(await vrScene(host, item, links, isAway(originHeader(headers))))) : text(503, NO_ADDRESS);
+}
+
+/** The bytes asked for, as Ether relays them (`outboundHeaders`, plugins/frontendadapter/headers.go). */
+function rangeOf(headers: VrRequest["headers"]): string | null {
+  const range = Object.entries(headers ?? {}).find(([name]) => name.toLowerCase() === "range")?.[1];
+  return (Array.isArray(range) ? range[0] : range)?.trim() ?? null;
 }
 
 /** The library, or one empty list whose name says why there is none: DeoVR shows no other words. */

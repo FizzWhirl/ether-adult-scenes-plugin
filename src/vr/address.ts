@@ -24,8 +24,8 @@ export function madeToPublicIp(headers: Record<string, string | string[]> | unde
 /** The links a player is given for a Scene. */
 export interface VrLinks {
   scene(id: string): string;
-  /** Its file. It holds for good: nothing in it lapses. */
-  play(id: string): string;
+  /** Its file, or one version of it by its source id. It holds for good: nothing in it lapses. */
+  play(id: string, version?: string): string;
   /** Its picture through Ether; "" where a player would not show it: DeoVR shows none over http from another machine. */
   picture(id: string): string;
 }
@@ -45,5 +45,5 @@ export async function linksFor(host: Host, headers: Record<string, string | stri
 function linksFrom(base: string): VrLinks {
   const of = (id: string) => `${base}/scene/${encodeURIComponent(id)}`;
   const shown = base.startsWith("https://") || ["localhost", "127.0.0.1", "::1"].includes(hostOf(base) ?? "");
-  return { scene: of, play: (id) => `${of(id)}/play`, picture: (id) => (shown ? `${of(id)}/picture` : "") };
+  return { scene: of, play: (id, version) => `${of(id)}/play${version ? `/${version}` : ""}`, picture: (id) => (shown ? `${of(id)}/picture` : "") };
 }

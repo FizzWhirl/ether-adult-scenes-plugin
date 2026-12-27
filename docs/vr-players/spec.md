@@ -117,7 +117,7 @@ Names and numbers in, `screenType` and `stereoMode` out; nothing stored. The nam
   a corrected answer is a new title. Nothing has to be remembered for that.
 - **Versions that differ in Projection:** all is left empty, as DeoVR takes one for the Scene. XBVR came to the same.
 
-### Which Release on a PC (`playback/resolve.ts`)
+### Which Release on a PC (`playback/pc-order.ts`, `playback/vr-play.ts`)
 
 The `play` route notes the Scene as asked for by a VR player, as `playback/away.ts` does for a Play from away, and `handOrder`
 then sorts inside each tier (ADR-0007), so that what can start at once still comes first: MP4 before other or unknown types before MKV; HEVC before H.264 wider than 4,096; AV1 and 10-bit H.264 last. Only a name can say
@@ -126,8 +126,17 @@ the codec, as Ether's probe does not. A Local file still comes first.
 **One file for the whole Play.** Ether resolves again for a range asked for more than 15 minutes later, and a better Release found meanwhile would
 answer with the bytes of another file. So the note keeps the Release put first, and it stays first until 6 hours after the last range, or until it is put aside.
 
+**As built (#257): the player's Play has a source name of its own, and `handOrder` is not touched.** Ether keeps one answer for a Scene for 15 minutes and gives it to every
+app, and is not told who asks: an order made for a VR player would have been StashFlow's too, and a VR player would have been given the MKV StashFlow had just opened. First in the order
+was not enough for one file either: Ether may open a higher picture that was found since, or a later Release while the first is slow. So `play` names the source `vr`, which Ether keeps apart from
+the Scene's own answer, and `resolve` answers that name with one file and notes it: once for a Play, and again each hour it goes on. A range further in names the file itself
+(`vr-r-…`), so that it is that file or nothing, also when the Scene's list has lost it. Put aside, a Release is not started again, but a Play of it is not cut off.
+
+**What it costs: the next Release is tried at the next request.** Ether opens a named source alone, and has no way to ask for a fall-back in an adapter's reply. A press on a file that does not open
+gets the next one if Ether asks again in that press, else at the next press; when none opens, the Scene is searched for afresh, as after any Play.
+
 **The versions** are the stored Releases and Local files, five at most, each an encoding of its own with one source and a name such as
-`MP4 HEVC 3840p 9.1 GB`. The first of them is what `play` tries, with Ether's fall-back to the next; a picked one is opened alone.
+`MP4 HEVC 3840p 9.1 GB`. The first of them is what `play` tries, and falls back from as above; a picked one is opened alone.
 **That first one is sent first and again last:** XBVR and StashVR do not show which of several DeoVR starts with, and StashVR's author, who
 moved the original to where the player starts, put it last for DeoVR and first for HereSphere. With one version there is one encoding.
 

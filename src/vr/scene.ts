@@ -4,9 +4,10 @@
 import { isLocalSceneId, isSceneId } from "../catalogue/scene-id.ts";
 import { isVrScene } from "../catalogue/vr.ts";
 import type { Host } from "../host.ts";
-import { localFileSources } from "../local/sources.ts";
+import { versionName } from "../playback/pc-order.ts";
+import { vrFiles } from "../playback/resolve.ts";
 import { findScene, type Item } from "../stash/scene-browse.ts";
-import { imageLink, storedReleases } from "../stash/stash-scene.ts";
+import { imageLink } from "../stash/stash-scene.ts";
 import { trailersOf } from "../theporndb/trailers.ts";
 import type { VrLinks } from "./address.ts";
 
@@ -32,8 +33,12 @@ interface VrVersion {
 export interface VrScene extends VrTile {
   /** The address of its trailer, on its Studio's own server; null for none. */
   trailer: string | null;
+  /** At least one. The first falls back on others; each other is opened alone. */
   versions: VrVersion[];
 }
+
+/** More than a player's menu is read for, and as many as a search keeps. */
+const MOST_VERSIONS = 5;
 
 /** The VR Scene of this id, if the Viewer may see it. */
 export async function findVrScene(host: Host, id: string): Promise<Item | null> {
@@ -58,15 +63,19 @@ function vrTile(item: Item, links: VrLinks): VrTile {
   return { id: item.id, title, seconds: duration > 0 ? Math.round(duration) : 0, picture: pictureOf(item, links), link: links.scene(item.id) };
 }
 
-export async function vrScene(host: Host, item: Item, links: VrLinks): Promise<VrScene> {
+/** `away`: the player asked from away from home. */
+export async function vrScene(host: Host, item: Item, links: VrLinks, away: boolean): Promise<VrScene> {
+  const files = (await vrFiles(host, item.id, away)).slice(0, MOST_VERSIONS);
+  const names = new Map<string, number>();
+  const versions = files.map(({ id, facts }, i): VrVersion => {
+    const said = versionName(facts) || "Play";
+    const alike = (names.get(said) ?? 0) + 1;
+    names.set(said, alike);
+    return { name: alike > 1 ? `${said} (${alike})` : said, height: facts.height ?? 0, link: links.play(item.id, i === 0 ? undefined : id) };
+  });
   const trailer = (await trailersOf(host.kv, [item])).get(item.id) ?? null;
-  return { ...vrTile(item, links), trailer, versions: [{ name: "Play", height: await heightOf(host, item.id), link: links.play(item.id) }] };
-}
-
-/** The height of the file Play would try first, as far as is stored. */
-async function heightOf(host: Host, id: string): Promise<number> {
-  const [local] = await localFileSources(host, id);
-  return (local ? local.height : (await storedReleases(host, id))[0]?.resolution) ?? 0;
+  const [first = { name: "Play", height: 0, link: links.play(item.id) }, ...others] = versions;
+  return { ...vrTile(item, links), trailer, versions: [first, ...others] };
 }
 
 /** Its source's own https address, as DeoVR shows none over http; of ThePornDB's a JPEG or PNG first, as no player says it shows WebP. */

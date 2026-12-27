@@ -6,7 +6,8 @@
 // - Of the player's headers the few on its list, and a range when it is one well-formed piece (`headers.go`).
 // - A `media` reply is a file it serves itself, to GET and HEAD alone (`hostmedia.go`). It asks `resolve` for the sources, holds the request
 //   18 s at most while the plugin searches, then answers 503; the search goes on, whether or not the player is still there.
-//   A source that opened is kept for 15 minutes (`ResolutionCacheMaxTTL`): a range after that has `resolve` asked anew.
+//   A source that opened is kept for 15 minutes (`ResolutionCacheMaxTTL`): a range after that has `resolve` asked anew. One that the reply
+//   named is kept under that name, apart from the Scene's (`openExactPartSource`, adapters/kindresolver.go).
 //
 // The file is made up, the same bytes for the same source. Time is the test's: `now`, and `pass`, which lets some go by.
 
@@ -70,12 +71,13 @@ export function deovrDoor(host: MemoryHost, { now, pass, search, searchMs = 0 }:
   const say = (status: number, body: string | Uint8Array = "", headers: Record<string, string> = {}): Answered => ({ status, headers, body: typeof body === "string" ? new TextEncoder().encode(body) : body });
 
   /** The bytes of the first source `resolve` names; a status when there is none; null when the player hung up first. */
-  async function opened(itemRef: string, giveUpMs: number): Promise<Uint8Array | number | null> {
+  async function opened(itemRef: string, source: string | undefined, giveUpMs: number): Promise<Uint8Array | number | null> {
     const id = itemRef.split(":").at(-1)!;
-    const known = kept.get(id);
+    const key = `${id} ${source ?? ""}`;
+    const known = kept.get(key);
     if (known && known.until > now()) return known.bytes;
     const item = host.storedItems("scene").find((i) => i.id === id);
-    const request = { item } as ResolveRequest;
+    const request = { item, ...(source ? { source } : {}) } as ResolveRequest;
     const sources = async () => (await handle({ method: "POST", path: "/ether/v1/kinds/scene/resolve", body: request }, host)).body as unknown as { sources?: { release?: unknown }[]; pending?: boolean };
     let answer = await sources();
     if (!answer.sources?.length && answer.pending && search) {
@@ -92,7 +94,7 @@ export function deovrDoor(host: MemoryHost, { now, pass, search, searchMs = 0 }:
     const [first] = answer.sources ?? [];
     if (!first) return 503;
     const bytes = madeUpVideo(JSON.stringify(first.release ?? first));
-    kept.set(id, { until: now() + KEPT_MS, bytes });
+    kept.set(key, { until: now() + KEPT_MS, bytes });
     return bytes;
   }
 
@@ -113,7 +115,7 @@ export function deovrDoor(host: MemoryHost, { now, pass, search, searchMs = 0 }:
     if (!reply.media) return say(reply.status, method === "HEAD" ? "" : typeof reply.body === "string" ? reply.body : JSON.stringify(reply.body), sent);
     if (method !== "GET" && method !== "HEAD") return say(405, "method not allowed");
     if (reply.media.source?.startsWith("p-")) return say(200, "", { "content-type": "image/jpeg" });
-    const file = await opened(reply.media.itemRef, giveUpMs);
+    const file = await opened(reply.media.itemRef, reply.media.source, giveUpMs);
     if (file === null) return null;
     if (typeof file === "number") return say(file, "", { "retry-after": "5" });
     const type = { "content-type": "video/mp4", "accept-ranges": "bytes" };
