@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { describe, it } from "node:test";
+import { describe, it, mock } from "node:test";
 
 import { filterKey, filtersOfKey, keepScene, keepsAllOf, NO_FILTERS, type CatalogueFilters } from "../src/catalogue/filters.ts";
 import { fitSummary, ITEM_SHAPE, MAX_HINT_BYTES, MAX_SUMMARY_CHARS, utf8Length, performerPeople, releasedAt, sceneToItem } from "../src/catalogue/item.ts";
@@ -23,6 +23,10 @@ import { StashDBError, type StashDB, type StashScene } from "../src/stashdb/clie
 import { FakeStashDB, fakeWith, iso, MIN, T0 } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost, httpOf } from "../src/testing/memory-host.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
+import { statusPage } from "../src/status/page.ts";
+import { withClock } from "../src/testing/theporndb-install.ts";
+
+const HOUR = 3_600_000;
 
 const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
 const realScenes = JSON.parse(
@@ -601,6 +605,37 @@ describe("StashDB trouble", () => {
     assert.ok(state.run, "the run is kept for the schedule");
     assert.equal(state.lastError!.failure, "unreachable");
   });
+
+  it("asks for smaller pages when they arrive too late, soon, and says so on Status", withClock(T0, async () => {
+    const host = hostWith();
+    const db = newScenes(400);
+    db.msAScene = 100;
+    // 400 of its 1,500 there are: late at 750 too, and at 375.
+    for (const size of [750, 375, 188]) {
+      assert.deepEqual(await catalogueStep(host, { stashdb: db }), { progress: `StashDB's answer did not arrive in time; asking for ${size} at a time`, continueInMs: REQUEST_GAP_MS });
+    }
+    const state = await readState(host);
+    assert.equal(state.lastError, null, "no failure: it goes on");
+    const { data } = await statusPage(host, Date.now());
+    assert.match(data.catalogue.find((r) => r.key === "next")!.value, /The run in progress continues first\. StashDB's answers arrive slowly, so it is asked for fewer Scenes at a time$/);
+    const steps = await runJob(host, db);
+    assert.match(steps.at(-1)!.progress, /^Imported 400 Scenes/);
+    assert.deepEqual(db.askedByDate, [[1, 1500], [1, 750], [1, 375], [1, 188], [2, 188], [3, 188]]);
+    assert.equal(host.storedItems(KIND).length, 400);
+  }));
+
+  it("begins each walk of a sync at the size the one before came to", withClock(T0, async () => {
+    const host = hostWith();
+    const db = newScenes(400);
+    await runJob(host, db);
+    db.scenes.forEach((s, i) => (s.updated = iso(T0 + HOUR + i)));
+    db.msAScene = 100;
+    db.asked.length = 0;
+    mock.timers.setTime(T0 + 2 * HOUR);
+    await runJob(host, db, { t: T0 + 2 * HOUR });
+    const sizes = db.asked.map(([, size]) => size);
+    assert.deepEqual(sizes, [500, ...Array(9).fill(250)], "two pages of Scenes, then the seven kinds of edit");
+  }));
 
   it("keeps every job answer within Ether's 1,024-byte progress limit, however long StashDB's error", async () => {
     // Seen 2026-11-22: Ether ended the full rewrite at 943,635 Scenes with "job progress exceeds 1024 bytes".

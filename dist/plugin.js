@@ -553,7 +553,7 @@
         if (/response larger than/i.test(message)) {
           throw new StashDBError("too_large", `StashDB page too large for Ether: ${message}`);
         }
-        throw new StashDBError("unreachable", `StashDB unreachable: ${message}`);
+        throw new StashDBError("unreachable", `StashDB unreachable: ${message}`, void 0, 0, isTimeout(caught));
       }
       const { status } = response;
       if (status === 401 || status === 403) {
@@ -857,16 +857,18 @@
     "src/stashdb/client.ts"() {
       "use strict";
       init_scene_id();
+      init_ether_error();
       init_retry_after();
       STASHDB_URL = "https://stashdb.org/graphql";
       namedAfterParent = (studio) => !!studio?.parent && studio.name.toLowerCase().startsWith(`${studio.parent.name.toLowerCase()} - `);
       StashDBError = class extends Error {
-        constructor(failure, message, status, retryInMs = 0) {
+        constructor(failure, message, status, retryInMs = 0, late = false) {
           super(message);
           this.name = "StashDBError";
           this.failure = failure;
           this.status = status;
           this.retryInMs = retryInMs;
+          this.late = late;
         }
       };
       SCENE_HEAD = `id title details release_date production_date duration code director deleted created updated`;
@@ -8169,9 +8171,9 @@
     const { cursor, walked, total, caughtUp } = stashdb;
     if (cursor === null) return { text: caughtUp ? `All ${n(total ?? walked)} StashDB Scenes` : `All ${n(total ?? walked)} StashDB Scenes, but for changes the next sync brings in`, stands: false, grows: false };
     const left = total === null ? " Scenes so far" : ` of ${n(total)} Scenes, ${n(Math.max(0, total - walked))} to go`;
-    return { text: `StashDB: ${n(walked)}${left}${waits2 ? `. ${waits2}` : ""}`, stands: waits2 !== void 0, grows: waits2 === void 0 };
+    return { text: `StashDB: ${n(walked)}${left}${waits2 ? `. ${waits2}` : cursor.fullSize !== void 0 ? `. ${SLOW}` : ""}`, stands: waits2 !== void 0, grows: waits2 === void 0 };
   }
-  var INDEX_FILLING_KEY, indexStates, ofFilling, MISSED, ANY_MISSED, missedKept, MOST_MISSES, misses, missedIn, waitsForOwner;
+  var INDEX_FILLING_KEY, indexStates, ofFilling, MISSED, ANY_MISSED, missedKept, MOST_MISSES, misses, missedIn, waitsForOwner, SLOW;
   var init_index_filling = __esm({
     "src/catalogue/index-filling.ts"() {
       "use strict";
@@ -8189,6 +8191,7 @@
       misses = async (host) => await host.kv.get(ANY_MISSED) ? (await host.kv.list(MISSED)).sort() : [];
       missedIn = (host, miss) => missedKept.read(host.kv, miss);
       waitsForOwner = (saved, on, { source, key, place }) => !saved ? `Waits for a ${key} on ${place}` : !on ? `Waits: ${source} is turned off on ${place}` : null;
+      SLOW = "StashDB's answers arrive slowly, so it is asked for fewer Scenes at a time";
     }
   });
 
@@ -24491,10 +24494,12 @@ Answer with the JSON object only.` }
   var INCREMENTAL_PAGE_SIZE = 500;
   var ROWS_PAGE_SIZE = 3e3;
   var MIN_PAGE_SIZE = 100;
+  var QUICK_MS = 12e3;
   function startWalk(stream, since, pageSize) {
     const size = pageSize ?? (since === null ? FULL_PAGE_SIZE : INCREMENTAL_PAGE_SIZE);
     return { stream, offset: 0, pageSize: size, since, newest: null };
   }
+  var startSlow = (cursor, pageSize) => pageSize < cursor.pageSize ? { ...cursor, pageSize, fullSize: cursor.pageSize } : cursor;
   function startRefetch(filter, pageSize = FULL_PAGE_SIZE) {
     return { stream: "scenes", offset: 0, pageSize, since: null, newest: null, filter };
   }
@@ -24577,27 +24582,37 @@ Answer with the JSON object only.` }
   });
   async function pageStep(cursor, floor, nothing, fetch) {
     const page = Math.floor(cursor.offset / cursor.pageSize) + 1;
+    const { fullSize, ...at } = cursor;
+    const asked2 = Date.now();
     let got;
     try {
       got = await fetch(page);
     } catch (caught) {
-      if (caught instanceof StashDBError && caught.failure === "too_large" && cursor.pageSize > MIN_PAGE_SIZE) {
-        const smaller = Math.max(MIN_PAGE_SIZE, Math.floor(cursor.pageSize / 2));
-        return { changes: nothing(), next: { ...cursor, pageSize: smaller }, newest: cursor.newest, total: null };
+      if (caught instanceof StashDBError && (caught.failure === "too_large" || caught.late) && cursor.pageSize > MIN_PAGE_SIZE) {
+        const smaller = { ...at, pageSize: Math.max(MIN_PAGE_SIZE, Math.ceil(cursor.pageSize / 2)) };
+        const step3 = { changes: nothing(), newest: cursor.newest, total: null };
+        return caught.late ? { ...step3, next: { ...smaller, fullSize: fullSize ?? cursor.pageSize }, late: true } : { ...step3, next: smaller };
       }
       throw caught;
     }
     const fetched = got.stamps.length;
     let size = cursor.pageSize;
     let start = (page - 1) * size;
+    let full2 = fullSize;
     if (fetched > 0 && fetched < size && start + fetched < got.total) {
       size = fetched;
       start = (page - 1) * size;
+      full2 = void 0;
     }
     const newest = cursor.byDate ? null : cursor.newest ?? (start === 0 ? got.stamps.find((s) => s !== null) ?? null : null);
     const reachedSince = floor !== null && got.stamps.some((s) => s !== null && isoMs(s) < floor);
     const reachedEnd = fetched === 0 || start + fetched >= got.total;
-    const next2 = reachedSince || reachedEnd ? null : { ...cursor, offset: Math.max(cursor.offset, start + fetched), pageSize: size, newest };
+    const offset = Math.max(cursor.offset, start + fetched);
+    if (full2 !== void 0 && Date.now() - asked2 < QUICK_MS) {
+      const larger = size * 2 < full2 * 0.9 ? size * 2 : full2;
+      if (offset % larger < larger / 4) size = larger;
+    }
+    const next2 = reachedSince || reachedEnd ? null : { ...at, offset, pageSize: size, ...full2 !== void 0 && size < full2 ? { fullSize: full2 } : {}, newest };
     return { changes: got.changes, next: next2, newest, total: got.total };
   }
 
@@ -25035,25 +25050,30 @@ Answer with the JSON object only.` }
     }
     return { ...cursor, pageSize: best.pageSize };
   }
-  var fromTheTop = (pageSize = ROWS_PAGE_SIZE) => ({ ...startWalk("scenes", null, pageSize), byDate: true });
+  var fromTheTop = (size = { pageSize: ROWS_PAGE_SIZE }) => ({ ...startWalk("scenes", null), ...size, byDate: true });
   async function walkPage(host, db, of, walk2) {
     const cursor = walk2.cursor;
     const save = (next3) => change2(host, of, ({ waits: _, ...state }) => ({ ...state, stashdb: next3 }));
-    const step3 = await rowsStep(db, overlapping(cursor));
+    const asked2 = overlapping(cursor);
+    const step3 = await rowsStep(db, asked2);
+    if (!step3.late) await noteKeyAnswer(host, true);
     const scenes3 = step3.changes;
-    const pageSize = step3.next && step3.next.pageSize < overlapping(cursor).pageSize ? step3.next.pageSize : cursor.pageSize;
+    const { fullSize, ...at } = cursor;
+    const changed2 = step3.next !== null && step3.next.pageSize !== asked2.pageSize ? step3.next : null;
+    const full2 = changed2 && changed2.fullSize === void 0 ? void 0 : fullSize ?? (changed2 ? cursor.pageSize : void 0);
+    const size = { pageSize: changed2?.pageSize ?? cursor.pageSize, ...full2 !== void 0 ? { fullSize: full2 } : {} };
     if (step3.total === null) {
-      await save({ ...walk2, cursor: { ...cursor, pageSize } });
+      await save({ ...walk2, cursor: { ...at, ...size } });
       return { done: false, progress: walkLine(walk2), continueInMs: REQUEST_GAP_MS2 };
     }
     if (walk2.tail.length > 0 && !walk2.again && !scenes3.some((s) => walk2.tail.includes(s.id))) {
-      await save({ ...walk2, cursor: fromTheTop(pageSize), tail: [], walked: 0, again: true });
+      await save({ ...walk2, cursor: fromTheTop(size), tail: [], walked: 0, again: true });
       return { done: false, progress: "StashDB's Scenes moved while the walk stood still: walking them again", continueInMs: REQUEST_GAP_MS2 };
     }
     await indexStashDbScenes(host, scenes3);
     const next2 = {
       ...walk2,
-      cursor: step3.next && { ...step3.next, pageSize },
+      cursor: step3.next && { ...at, offset: step3.next.offset, ...size },
       tail: scenes3.slice(-TAIL).map((s) => s.id),
       walked: step3.next ? step3.next.offset : step3.total,
       total: step3.total
@@ -25094,9 +25114,7 @@ Answer with the JSON object only.` }
     const db = options.stashdb ?? stashdbFor(host, await readApiKey(host));
     const walk2 = state.stashdb ?? { since: new Date(now).toISOString(), cursor: fromTheTop(), tail: [], walked: 0, total: null };
     try {
-      const step3 = await walkPage(host, db, state, walk2);
-      await noteKeyAnswer(host, true);
-      return step3;
+      return await walkPage(host, db, state, walk2);
     } catch (caught) {
       if (!(caught instanceof StashDBError)) throw caught;
       const refused4 = caught.failure === "key_rejected";
@@ -25628,7 +25646,7 @@ Answer with the JSON object only.` }
     if (isFullRun(run)) await noteSetup(host, "importStarted");
     const head = run.tasks[0];
     if (!head) return finishAndSave(host, state, run, now());
-    const cursor = run.cursor ?? cursorFor(head, run, state, Date.parse(now()));
+    const cursor = run.cursor ?? startSlow(cursorFor(head, run, state, Date.parse(now())), run.slowPage ?? Infinity);
     let step3;
     const t0 = Date.now();
     try {
@@ -25650,6 +25668,11 @@ Answer with the JSON object only.` }
       await publishStatus(host, "error", state.lastFinished);
       const why = caught.failure === "key_rejected" ? `StashDB rejected the API key; check it on ${KEY_PLACE}.` : `Stopped: ${caught.message}. The next scheduled sync carries on from here.`;
       return { progress: why, done: true };
+    }
+    if (step3.late && step3.next) {
+      run.cursor = step3.next;
+      await writeState(host, state);
+      return { progress: `StashDB's answer did not arrive in time; asking for ${n(step3.next.pageSize)} at a time`, continueInMs: REQUEST_GAP_MS3 };
     }
     run.retries = 0;
     state.lastError = null;
@@ -25703,6 +25726,8 @@ Answer with the JSON object only.` }
     } else {
       run.tasks = run.tasks.slice(1);
       run.cursor = null;
+      if (cursor.fullSize === void 0) delete run.slowPage;
+      else run.slowPage = cursor.pageSize;
     }
     const leftKept = await storeKept();
     if (leftKept.length > 0) run.leftKept = [.../* @__PURE__ */ new Set([...run.leftKept ?? [], ...leftKept])];
@@ -36139,8 +36164,9 @@ ${phrase}`);
   function syncFailed(source, error2, at, now) {
     const { words: words6, noAnswer } = plainFailure(error2);
     const ago = now !== void 0 && Number.isFinite(at) ? relative(at, now) : null;
-    if (noAnswer) return `${words6} ${ago ?? "at its last sync"}. Nothing to do: the sync is tried again within the hour, and your Scenes still browse and play.`;
-    return `The last ${source} sync failed${ago ? ` ${ago}` : ""}: ${words6}. It is tried again within the hour; Diagnostics has the whole error.`;
+    const again = source === "StashDB" ? "within 15 minutes" : "within the hour";
+    if (noAnswer) return `${words6} ${ago ?? "at its last sync"}. Nothing to do: the sync is tried again ${again}, and your Scenes still browse and play.`;
+    return `The last ${source} sync failed${ago ? ` ${ago}` : ""}: ${words6}. It is tried again ${again}; Diagnostics has the whole error.`;
   }
   function attentionReasons(facts) {
     const reasons = [];
@@ -36293,7 +36319,7 @@ ${phrase}`);
     else if (wanted3 || Number.isFinite(finishedAt2) && finishedAt2 + SYNC_DUE_MS <= now) next2 = "Due now; it syncs every hour";
     else if (Number.isFinite(finishedAt2)) next2 = `Due ${when(finishedAt2 + SYNC_DUE_MS, now)}; it syncs every hour`;
     else next2 = "Within the hour; it syncs every hour";
-    if (state.run !== null && keySaved && !refused4 && on) next2 += ". The run in progress continues first";
+    if (state.run !== null && keySaved && !refused4 && on) next2 += `. The run in progress continues first${state.run.cursor?.fullSize !== void 0 ? `. ${SLOW}` : ""}`;
     return [last, row("next", named4 ? "Next StashDB sync" : "Next sync", next2, keySaved && !refused4 && on && !unasked ? "default" : "warning")];
   }
   function importingNow(state) {

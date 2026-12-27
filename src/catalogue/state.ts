@@ -16,6 +16,8 @@ export interface Run {
   /** In order; the head is in progress. */
   tasks: RunTask[];
   cursor: WalkCursor | null;
+  /** Pages came late in the walk before (`WalkCursor.fullSize`): the size the next begins with. */
+  slowPage?: number;
   /** From the Scene walk, the next run's `scenesSince`. */
   newestScene: string | null;
   /** StashDB's Scene count, from the Scene walk. */

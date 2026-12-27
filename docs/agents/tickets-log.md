@@ -2200,4 +2200,12 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
   fetched ahead have left Ether by the time they are shown (weeks), they are fetched again and another page ahead of them: one request more, once.
 - **Status, in its own commit:** before anything ran, the Scene index line said it was taking in Ether's Scenes; it says "StashDB: starts soon" until the first of them are taken in. It does not say that
   it waits for Start importing, as it does not: the index fills once a key is saved, at the schedule's first call, up to 15 minutes after the plugin loads (`workSchedule`, `test/index-fill.test.ts`).
+## #274 A StashDB page that arrives too late is asked again smaller (2026-12-27)
+
+- **`StashDBError.late`** (`stashdb/client.ts`): Ether gave up waiting. `failure` stays `unreachable`, so whoever does not walk treats it as before.
+- **`pageStep`** (`stashdb/sync.ts`) halves a late page as it does one too large, and notes the size to grow back to (`WalkCursor.fullSize`); a page within `QUICK_MS` doubles the next, where little
+  is then read again. One too large, or StashDB's own smaller pages, forget that size: they stay small. `Run.slowPage` hands the size on to the run's next walk.
+- **Status** says that the answers arrive slowly while `fullSize` is there. A failed StashDB sync is tried again within 15 minutes (`FAILED_PAUSE_MS`), as it always was; Status said the hour.
+- **Not told apart:** a connection that hangs until Ether gives up looks like a late page, so the page is halved four or five times, some two and a half minutes, before the waits begin.
+- **Not changed:** a Favourite's history (`stashdb/history.ts`) asks for 100 at a time already, and again after 5 minutes.
 - No kind item field or manifest permission added.

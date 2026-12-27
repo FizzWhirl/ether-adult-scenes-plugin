@@ -123,6 +123,9 @@ export interface IndexProgress {
 export const waitsForOwner = (saved: boolean, on: boolean, { source, key, place }: { source: string; key: string; place: string }): string | null =>
   !saved ? `Waits for a ${key} on ${place}` : !on ? `Waits: ${source} is turned off on ${place}` : null;
 
+/** Pages came late, so the walk asks for smaller ones (`WalkCursor.fullSize`), as the Status page says it. */
+export const SLOW = "StashDB's answers arrive slowly, so it is asked for fewer Scenes at a time";
+
 /** How far StashDB's is; null while it was never walked and has no key (`saved`; `on`: its card). */
 export async function indexProgress(host: Host, saved: boolean, on: boolean): Promise<IndexProgress | null> {
   const { held, stashdb, waits: stoodStill } = await readIndexFilling(host);
@@ -134,5 +137,5 @@ export async function indexProgress(host: Host, saved: boolean, on: boolean): Pr
   const { cursor, walked, total, caughtUp } = stashdb;
   if (cursor === null) return { text: caughtUp ? `All ${n(total ?? walked)} StashDB Scenes` : `All ${n(total ?? walked)} StashDB Scenes, but for changes the next sync brings in`, stands: false, grows: false };
   const left = total === null ? " Scenes so far" : ` of ${n(total)} Scenes, ${n(Math.max(0, total - walked))} to go`;
-  return { text: `StashDB: ${n(walked)}${left}${waits ? `. ${waits}` : ""}`, stands: waits !== undefined, grows: waits === undefined };
+  return { text: `StashDB: ${n(walked)}${left}${waits ? `. ${waits}` : cursor.fullSize !== undefined ? `. ${SLOW}` : ""}`, stands: waits !== undefined, grows: waits === undefined };
 }
