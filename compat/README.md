@@ -55,3 +55,28 @@ The parity baseline lists the known differences, one per line, exactly as `parit
 (`--update` rewrites it). A line it reports as gone comes out of the baseline; a new one is either
 fixed in the adapter or, when the plugin has nothing behind the field (Images, galleries, files on
 disk), added with the reason in the commit.
+
+## A stand-in for DeoVR
+
+DeoVR shows no error of its own and cannot be scripted, so `vr-player.ts` does what the player is known to do: it asks for a library with DeoVR's `User-Agent`, by HEAD, GET and a posted
+name and password; reads it as strictly as DeoVR; asks for every Scene at once, twice, 16 s apart; and starts a version, jumps about in it, gives up and presses again. It then says what went
+wrong as a player would show it. Each behaviour names in the code the fact it copies, or says that it is a guess.
+
+**It proves that the plugin keeps to `docs/vr-players/spec.md`, not that DeoVR behaves so.** Only the player itself shows that.
+
+- `npm test` runs it against the plugin's request handler (`test/vr-player.test.ts`).
+- Against a real Ether, a throwaway one with made-up Scenes and videos (needs ffmpeg and zip; about two minutes):
+
+```bash
+node compat/vr-ether.ts --scenes 40 --videos 6
+```
+
+  The Ether is `$ETHER_BIN`, else `~/.ether-test/bin/ether`, else `ether` on the PATH. It gets a free port and a new folder; the script stops that one process at the end and deletes the folder
+  (`--keep` leaves it, to look into). No request leaves the machine: StashDB and the indexers are made up in the bundle it installs (`vr-entry.ts`), which is never the released one.
+  It also shows who is refused: everyone while the adapter is off or has no Viewer, and a request sent on by a proxy Ether was not told of. That last one needs an address that is not `127.0.0.1`:
+  macOS has one nobody else can reach, and elsewhere `--home-address` names one of the machine's own.
+- Against an Ether that runs already, as a headset at home would ask it. A press there is a Play, and may start a search:
+
+```bash
+node compat/vr-player.ts http://192.168.1.20:32400 --start last
+```

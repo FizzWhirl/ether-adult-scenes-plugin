@@ -68,6 +68,8 @@ each of the Viewer's saved filters, narrowed to VR Scenes; the ten Studios with 
 - **At most 25 lists**, the Studios making room for saved filters first, and as many Scenes in each as makes 500 in all, 50 at
   most. 500 is two reads of Ether (`heldScenes`), and under the 600 requests a minute Ether allows a Viewer, in case DeoVR
   asks about every Scene at once.
+  As built (#256): **500 is too many.** Ether allows 600 requests at once and then 10 a second (`limits.go`, v0.4.2-beta.10), and DeoVR was seen asking for every
+  Scene twice, 16 s apart: of 500 Scenes the second round has 242 refused with a 429, of 375 none. So no more than 350 in all, which leaves room for the library itself and a Play.
 - **Background work chooses the ids** from the Scene index, fetches the Scenes Ether does not hold, and keeps the ids for each
   Viewer an adapter request has come from in the last 30 days: each hour, and soon after a Play. A request reads the ids
   and then the Scenes as the Viewer, so Rules are Ether's own.
@@ -85,7 +87,8 @@ are versions the one encoding is named "Play". A version the Viewer picked in St
 at this point could be 500 searches. The search starts when the file is asked for, the only sure sign of a press.
 
 **On demand.** `play` answers `media` with the Scene alone, as the Stash stream route does: Ether resolves it, holds the request up to 18 s while the
-search and checks go on, then sends the file at that address, each range let in anew. Past 18 s it answers 503, and the search goes on for the next press. Weighed against:
+search and checks go on, then sends the file at that address, each range let in anew. Past 18 s it answers 503, and the search goes on for the next press. As built (#256): where a search ends with nothing, Ether answers 409 and
+remembers that for a minute (`ResolutionNegativeCacheTTL`), so a press in that minute is a 409 too, even when a file has come meanwhile. Weighed against:
 
 - *Searching while the Scene is asked for,* so its Projection is known: see above.
 - *A short clip saying "press again":* it needs a video in the plugin and a reply that is one file now and another later at an address the player
@@ -215,3 +218,5 @@ once, takes a value of the wrong kind or a picture not on https as DeoVR does, s
 ranges, gives up after a time it is told, presses again, and seeks after a pause. It runs against the same `MemoryHost`
 in `npm test` and against a throwaway Ether with a stand-in for StashDB and made-up videos. It knows no more than we do: it proves the plugin keeps
 to what is written here, not that DeoVR does.
+As built (#256): `node compat/vr-ether.ts` is the run against a throwaway Ether, and `node compat/vr-player.ts <address>` asks a running one. In `npm test` Ether is stood in for by
+`src/testing/deovr-door.ts`: its limit, the headers it passes on, its 18 s and its ranges.

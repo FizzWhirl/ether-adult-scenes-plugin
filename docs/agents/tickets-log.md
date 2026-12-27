@@ -2102,3 +2102,13 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
   It drops no Release for a trailer any more when storage is full (`takesNoRoom`).
 - **Left:** an install whose walk is over has the trailers of what it reads from then on only; the walk reads its lists again after a gap. A VR Scene ThePornDB adds later has none unless REST brings it.
 - No kind item field or manifest permission added.
+## #256 A stand-in for DeoVR (2026-12-27)
+
+- **`compat/vr-player.ts`** is the player: `VrPlayer(reach, address, …)`, with `open`, `askForEach`, `showPictures`, `press` and `report()`, what a person would see go wrong. `reach` sends one request:
+  `overHttp` to a real Ether, `deovrDoor` (`src/testing/deovr-door.ts`) in tests, which stands for Ether before the adapter. Its shapes are strict: a field the spec does not name fails the library or the Scene,
+  so a field added to `vr/deovr.ts` goes into its `LIBRARY` or `SCENE` too.
+- **`compat/vr-ether.ts`** runs it on a throwaway Ether of its own, with `compat/vr-entry.ts` as the plugin: `--scenes`, `--videos`, `--pause`, `--home-address`, `--keep`. All held on v0.4.2-beta.10, SQLite, macOS.
+- **500 Scenes are too many** for Ether's limit when each is asked for twice (the spec, "The lists"): 350 for #259.
+- **Found on the way:** Ether serves no file of a plugin whose setup wizard has a required step left (404 `item_not_found`), though its Scenes are listed; and keeps "nothing to play" for a minute.
+- **In tests only:** the giving up at 18 s, the limit, blank pictures, a changed Projection.
+- No kind item field or permission added.
