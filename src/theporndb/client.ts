@@ -84,6 +84,8 @@ export interface TpdbScene {
   poster: string | null;
   /** ThePornDB's landscape picture of it, at its sizes (`full`, `large`, …). */
   background?: { full?: string | null; large?: string | null; medium?: string | null; small?: string | null } | null;
+  /** The address of a short video on its Studio's server, or null; its GraphQL has none (2026-12-27). */
+  trailer?: string | null;
   created: string;
   last_updated: string;
   external_id: string | null;
