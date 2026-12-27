@@ -71,6 +71,8 @@ export interface StashPerformerRef {
 export interface StashStudioRef {
   id: string;
   name: string;
+  /** Asked for by `scenesById` alone: a page shows its Scenes' Studios' logos. */
+  images?: { url: string; width: number }[];
   /** Absent in responses recorded before 2026-11-20, which did not ask for it. */
   aliases?: string[];
   /**
@@ -884,7 +886,7 @@ export function createStashDB(options: StashDBOptions): StashDB {
       const list = ids.slice(0, SCENES_BY_ID);
       if (list.length === 0) return [];
       // s0: findScene(id: $i0) { … } …, one id each.
-      const q = `query ScenesById(${list.map((_, i) => `$i${i}: ID!`).join(", ")}) { ${list.map((_, i) => `s${i}: findScene(id: $i${i}) { ...FoundScene }`).join(" ")} } fragment FoundScene on Scene { ${SCENE_FIELDS} }`;
+      const q = `query ScenesById(${list.map((_, i) => `$i${i}: ID!`).join(", ")}) { ${list.map((_, i) => `s${i}: findScene(id: $i${i}) { ...FoundScene }`).join(" ")} } fragment FoundScene on Scene { ${SCENE_FIELDS} studio { images { url width } } }`;
       const data = await call<Record<string, StashScene | null>>(q, Object.fromEntries(list.map((id, i) => [`i${i}`, id])));
       return withSisters(list.map((_, i) => data[`s${i}`] ?? null));
     },

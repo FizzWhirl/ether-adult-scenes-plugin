@@ -2190,3 +2190,12 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **Decided:** while guesses go on, the right password waits too; what is open plays on. A guard for each caller needs its address, which Ether does not give.
 - **Seen on a test Ether** (`compat/vr-ether.ts`): the stand-in asked to sign in, refused, let in, playing on after a pause, shut out by a changed password; neither password nor code in Ether's log, call log or data folder.
 - No kind item field added. A manifest permission: the secret `vrPassword`.
+## #272 Random order opens from Scenes fetched already (2026-12-27)
+
+- **`IndexedList.first`** (`stash/index-list.ts`) is what a random list begins with: page 1 as the seed showed it within the hour (`Scroll.opened`), then what was fetched ahead for the
+  list before (`Scroll.ahead`). `questionOf` puts those still listed first and the shuffle without them after. `keyOf` is one key for every seed, so `openingKey` is gone; `Scroll.sort` tells seeds apart.
+- **`ORDERED` is 2,** also for the shuffle: `mixed` (`index/shuffle.ts`) mixed too little, and the first place of a list came up far too often.
+- **`scenesById` asks for the Studios' images,** and `noteStudioLogos` (`stash/directory-rows.ts`) remembers them, so a page asks for logos only of Studios whose Scenes it did not fetch.
+- **Left:** a random list refreshed again and again without a scroll to its second page still waits for StashDB each time, as fetching ahead of page 1 would be a request more than before. If the Scenes
+  fetched ahead have left Ether by the time they are shown (weeks), they are fetched again and another page ahead of them: one request more, once.
+- No kind item field or manifest permission added.

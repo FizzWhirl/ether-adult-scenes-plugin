@@ -114,7 +114,8 @@ field's values, and one step of its own upkeep.
    filled from the next, so StashFlow gets a page short only at the list's end, or page 1 while a source is down.
 4. The pages of one scroll are cut from the same state of the index: what comes in meanwhile is shown the next
    time the list is opened. A Scene is never shown twice or passed over in a scroll.
-5. The next page's Scenes are fetched ahead by Background work, once a page past the first is asked.
+5. The next page's Scenes are fetched ahead by Background work, once a page past the first is asked, or a random list
+   opened from Scenes fetched ahead (#272).
 6. ThePornDB is asked live for a search or a page only while its walk is not finished, or when creator sites are kept
    "Only when looked up"; after the answer, by Background work, unless the index does not fill the page.
 7. Until StashDB's walk has finished, a list has what is held and what was walked, and StashDB is asked as ThePornDB is in 6 (this said:
@@ -164,6 +165,18 @@ As built (#244, a Viewer whose Rules hide most Scenes; `test/lists-with-rules.te
 
 - **Background work fetches ahead** as many Scenes as the next page is likely to need, 500 at most.
 - **A Scene opened by its id** that the index has and Ether does not hold is fetched (`holdAgain`).
+
+As built (#272, random order; `test/lists-from-index.test.ts`, "a random list asked again"):
+
+- **A random list asked again opens from Scenes fetched already:** under another seed, from those fetched ahead for the list before that nobody was
+  shown. They were drawn at random themselves, each is used once, and none was on a page before. Such a page 1 asks no source, and has the next page
+  fetched ahead in its place, so the list after it opens as fast and the requests are as many as before. A page 1 that was fetched itself leaves nothing ahead, as
+  before: the first list with a filter, and those after it until somebody scrolls to its second page, wait for the source.
+- **The same seed gives the same page 1 for an hour,** less what the list no longer has. The shuffle is over places in the index, and writing the Scenes
+  a page fetched moves them, so a scroll notes the page. The pages after may come in another order, each Scene once.
+- **The scrolls of a random list** are kept together whatever the seed, the last eight. StashFlow's Random Scene button notes none and uses none.
+- **The shuffle was not even:** the Scene at the first place of a list of 5,000 was on a first page six times as often as the others, twice in a list of 60. It is now.
+- **Studios' logos come with the Scenes** a page fetches, for any list; they were a request of their own after it.
 
 As built (#244, names; `test/names-held.test.ts`):
 
@@ -399,6 +412,42 @@ Nothing in the plugin can ask otherwise, so the work itself was cut.
   work beside it, 66 s at a request's priority).
 - **Memory** of the instance: 23 MB for a put of 1,419, 49 MB for a merge of 41,000 rows.
 - **Size:** the bytes written for that page are the same as before.
+
+**The whole real index** (2026-12-27; all 1,147,573 of StashDB's Scenes, 200 MB of blobs and 0.9 MB of KV; an Ether v0.4.2-beta.10 on the same Mac, at a load of
+8 to 10). The walk took 13 h on the Mac busy with other work, with an older build for its first two thirds. A page of 40, as the client sees it:
+
+| List | First | Again |
+|---|---|---|
+| Newest | 1.3 s | 1.1 s |
+| Its page 2; page 10 | 1.05 s; 0.71 s | 0.28 s; 0.24 s |
+| Oldest, its 40 Scenes all fetched | 6.2 s | 0.28 s |
+| Random, before #272 (now: below) | 7.5 s | 7.1 s |
+| Longest | 2.8 s | 0.39 s |
+| By title | 1.7 s | 0.84 s |
+| A Studio's; a Performer's | 0.84 s; 0.73 s | 0.34 s; 0.34 s |
+| A Tag's (376,276 Scenes); two Tags less one | 0.80 s; 0.73 s | 0.32 s; 0.25 s |
+| Searches: "yoga"; "massage" | 1.7 s; 1.8 s | 0.46 s; 0.47 s |
+| "blonde pool"; "step mom kitchen" | 3.5 s; 3.2 s | 0.59 s; 0.76 s |
+| The same two at a load of 5 to 6 | 2.7 s; 2.2 s | 0.55 s; 0.77 s |
+| Studios by Scenes; Tags by Scenes | 1.4 s; 1.8 s | |
+| Performers by Scenes, at a load of 5 to 6 | 2.0 s | 1.2 to 1.9 s |
+| The first list after Ether starts | 3.9 s | 0.3 to 1.1 s, the next lists |
+
+- **Performers by Scenes took 5.8 s once,** just after a new build was put on: its count, 121,574, is that of StashDB's own list, which stands in until
+  Background work has made the plugin's order (101,419 with a Scene listed).
+- **The first list after Ether starts** took 4.1 to 4.7 s at a load of 5 to 6 when asked within seconds, and 2.3 s when asked 45 s later.
+- **Random order** (#272; a load of 5 to 8):
+
+  | | Before | Now |
+  |---|---|---|
+  | Another seed, once a page was fetched ahead | 4.3 to 9.2 s | 1.0 s |
+  | The same seed again | 4.3 to 9.2 s, other Scenes | 0.6 to 1.0 s, the same Scenes |
+  | A first page whose 40 Scenes are all fetched | 4.3 to 9.2 s | 4.2 to 10.4 s |
+
+- **Where a page of 40 fetched goes** (35 pages; the median, and the range): StashDB's one request 2.9 s (1.3 to 7.3); Ether writing the 40 items 0.9 s
+  (0.8 to 1.0); the index's rows 0.4 s (0.3 to 0.6); the question to the index 0.3 s (0.2 to 1.1); the rest 0.3 s. The Studios' logos were 0.3 to 0.8 s more, once 2 s,
+  and are nothing now. So such a page is not within 3 s: StashDB alone takes that long for 40 Scenes from all over its years. Only marking the rows whose Scene had not changed saved
+  0.05 s and is not done.
 
 **Several instances at once** (#243):
 
