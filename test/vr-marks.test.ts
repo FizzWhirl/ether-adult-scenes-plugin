@@ -26,10 +26,10 @@ const usenet: Candidate = { title: "Lake.VR180.2880p.MP4", nzbRef: "https://nzb.
 const itemOf = (available: boolean): KindItemInput =>
   sceneToItem({ ...FakeStashDB.scene(1, T0), id: ID, title: "Lake", tags: [{ id: "vr", name: "Virtual Reality" }] } as unknown as StashScene, available);
 
-/** An Ether holding the VR Scene "Lake". The library lists what the index says is Available, so there the Scene is that from the start. */
+/** An Ether holding the VR Scene "Lake". */
 async function ether(available: boolean, record?: Parameters<ReleaseStore["searched"]>[1]) {
   const host = new MemoryHost();
-  await indexItems(host, [itemOf(true)]);
+  await indexItems(host, [itemOf(available)]);
   const held = [itemOf(available)];
   (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: etherBrowse(held).browse };
   host.origin = HOME;
@@ -38,11 +38,11 @@ async function ether(available: boolean, record?: Parameters<ReleaseStore["searc
   const get = async (path: string) => (await handle({ method: "GET", path: PREFIX + path, headers: { "X-Ether-Viewer": "7", "X-Ether-Origin": HOME } }, host)).body;
   return {
     host,
-    /** Its title, the same in the library and in the Scene. */
+    /** Its title, the same in every list and in the Scene. */
     title: async () => {
       const { title } = (await get(`/scene/${ID}`)) as unknown as { title: string };
       const { scenes } = (await get("/")) as unknown as { scenes: { list: { title: string }[] }[] };
-      assert.deepEqual(scenes.flatMap((l) => l.list.map((s) => s.title)), [title]);
+      assert.deepEqual([...new Set(scenes.flatMap((l) => l.list.map((s) => s.title)))], [title]);
       return title;
     },
     /** Ether wrote the Scene Available, as the end of a search has it do. */

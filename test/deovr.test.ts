@@ -77,7 +77,9 @@ const library = async (host: MemoryHost, how?: Parameters<typeof ask>[2]) => {
   assert.equal(reply.status, 200);
   return reply.body as Library;
 };
-const titles = async (host: MemoryHost) => (await library(host)).scenes.flatMap((l) => l.list.map((s) => s.title));
+/** The first list; the others are in `vr-lists.test.ts`. */
+const ready = async (host: MemoryHost) => (await library(host)).scenes[0]!;
+const titles = async (host: MemoryHost) => (await ready(host)).list.map((s) => s.title);
 
 /** What a player does with a link: the path under the adapter's mount. */
 const pathOf = (link: string) => {
@@ -87,21 +89,18 @@ const pathOf = (link: string) => {
 };
 
 describe("DeoVR's library", () => {
-  it("is one list of the VR Scenes that are ready to play, newest first", async () => {
+  it("begins with the VR Scenes that are ready to play, newest first", async () => {
     const host = await ether([
       held(1, { date: "2026-01-01" }),
       held(2, { date: "2026-02-01" }),
       held(3, { tags: ["Blonde"] }),
       held(4, { available: false }),
     ]);
-    assert.deepEqual(await library(host), {
-      authorized: "1",
-      scenes: [
-        {
-          name: "Ready to play",
-          list: [2, 1].map((n) => ({ title: `Scene ${n}`, videoLength: 1800, thumbnailUrl: `https://stashdb.org/images/${IMAGE}?size=600`, video_url: `${HOME}/deovr/scene/${uuid(n)}` })),
-        },
-      ],
+    const { scenes, ...rest } = await library(host);
+    assert.deepEqual(rest, { authorized: "1" });
+    assert.deepEqual(scenes[0], {
+      name: "Ready to play",
+      list: [2, 1].map((n) => ({ title: `Scene ${n}`, videoLength: 1800, thumbnailUrl: `https://stashdb.org/images/${IMAGE}?size=600`, video_url: `${HOME}/deovr/scene/${uuid(n)}` })),
     });
   });
 
@@ -137,7 +136,7 @@ describe("DeoVR's library", () => {
   });
 
   it("says that nothing is ready with one empty list", async () => {
-    const reply = await library(await ether([held(1, { available: false }), held(2, { tags: [] })]));
+    const reply = await library(await ether([held(2, { tags: [] })]));
     assert.deepEqual(reply, { authorized: "1", scenes: [{ name: "No VR Scene is ready to play yet", list: [] }] });
   });
 
@@ -154,8 +153,10 @@ describe("DeoVR's library", () => {
     assert.deepEqual(await titles(host), ["Scene 1"]);
   });
 
-  it("starts no search, asks no source and writes nothing but the request itself, for the library or a Scene", async () => {
+  it("starts no search, asks no source and writes nothing but the request itself and who asked, for the library or a Scene", async () => {
     const host = await ether([held(1), held(2)]);
+    // Noted once a day.
+    await library(host);
     const asked: unknown[] = [];
     (host as unknown as Record<string, unknown>).sources = { resolve: (q: unknown) => (asked.push(q), { candidates: [] }) };
     const keys = async () => (await host.kv.list("")).filter((k) => !k.startsWith(ASKED_PREFIX));
@@ -308,7 +309,7 @@ describe("a Local Scene in DeoVR", () => {
 
   it("is ready to play, with its file's height", async () => {
     const host = await withLocalScene(HOME);
-    assert.deepEqual((await library(host)).scenes, [{ name: "Ready to play", list: [{ title: "Lake", videoLength: 1260, thumbnailUrl: "", video_url: `${HOME}/deovr/scene/${LOCAL}` }] }]);
+    assert.deepEqual(await ready(host), { name: "Ready to play", list: [{ title: "Lake", videoLength: 1260, thumbnailUrl: "", video_url: `${HOME}/deovr/scene/${LOCAL}` }] });
     const scene = (await ask(host, `/scene/${LOCAL}`)).body as { encodings: unknown };
     assert.deepEqual(scene.encodings, [{ name: "MP4 2880p 668 MB", videoSources: [{ resolution: 2880, url: `${HOME}/deovr/scene/${LOCAL}/play` }] }]);
     assert.deepEqual((await ask(host, `/scene/${LOCAL}/play`)).media, { itemRef: REF(LOCAL), source: "vr" });

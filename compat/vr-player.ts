@@ -283,7 +283,7 @@ export class VrPlayer {
       } else if (new URL(t.picture).origin !== new URL(this.library).origin) count.elsewhere++;
       else {
         const reply = await this.ask(t.picture, "A picture", { headers: { "User-Agent": FOR_PICTURES } });
-        if (reply?.status === 200 && reply.headers["content-type"]?.startsWith("image/")) count.shown++;
+        if (reply?.status === 200 && (reply.headers["content-type"]?.startsWith("image/") || looksLikePicture(reply.body))) count.shown++;
         else {
           count.blank++;
           if (reply) this.trouble(`A tile is blank: its picture answered ${reply.status} ${reply.headers["content-type"] ?? ""}`.trim());
@@ -376,6 +376,9 @@ function looksLikeVideo(head: Uint8Array): boolean {
   const text = String.fromCharCode(...head.subarray(0, 12));
   return text.slice(4, 8) === "ftyp" || text.startsWith("\x1a\x45\xdf\xa3") || (text.startsWith("RIFF") && text.endsWith("AVI "));
 }
+
+/** JPEG and PNG. Ether sends what a plugin made itself as `application/octet-stream` (`internal/plugins/frontendadapter/blob.go`). Guess: that the player goes by the bytes. */
+const looksLikePicture = (body: Uint8Array): boolean => /^(?:\xff\xd8\xff|\x89PNG)/.test(String.fromCharCode(...body.subarray(0, 4)));
 
 // ---- By hand ------------------------------------------------------------------------------------
 

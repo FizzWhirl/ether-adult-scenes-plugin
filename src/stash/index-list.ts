@@ -273,6 +273,16 @@ export async function firstPage(list: IndexedList): Promise<IndexedPage> {
   return { count: shown.count, items, answeredBy: shown.answeredBy };
 }
 
+/**
+ * A stretch of the list's ids, of these `rows` alone, and how many it has in all: nothing is fetched, kept or noted, so the Scenes held are to be
+ * asked for in `rows`, or the others fetched after. A Scene whose title is typed is not put first, as that one may have to be fetched.
+ */
+export async function listedIds(list: IndexedList, rows: RowsAsked, offset: number, limit: number): Promise<{ ids: string[]; count: number }> {
+  const reading = readingOf(list, await sceneIndex(list.host).at());
+  const question = await questionOf(list, reading, limit, { titled: false, rows });
+  return { ids: await reading.ids(question, offset, limit), count: question.count };
+}
+
 /** The page's Scenes; past `MOST_HIDDEN` fetched in vain, those held alone from there on. */
 async function cutPage(list: IndexedList, from: Pick<Cut, "question" | "reading" | "mark">, place: Place, part?: Progress): Promise<Cut> {
   const { question, reading } = from;
@@ -640,11 +650,11 @@ class Reading {
   }
 }
 
-/** What a plan asks of the index. `titled`: the Scene whose title is typed is looked for, which may be fetched. `heldAlone`: of the Scenes Ether holds. */
-async function questionOf(list: IndexedList, reading: Reading, size: number, { titled = true, heldAlone = false } = {}): Promise<Question> {
+/** What a plan asks of the index. `titled`: the Scene whose title is typed is looked for, which may be fetched. `heldAlone`: of the Scenes Ether holds. `rows`: those asked, when the caller has them. */
+async function questionOf(list: IndexedList, reading: Reading, size: number, { titled = true, heldAlone = false, rows }: { titled?: boolean; heldAlone?: boolean; rows?: RowsAsked } = {}): Promise<Question> {
   const plan = await list.plan(reading.view, list.filter);
   const { host, filter } = list;
-  const asks = await rowsAsked(host, reading.view, list.touched, list.stashdb ? ["stashdb"] : []);
+  const asks = rows ?? await rowsAsked(host, reading.view, list.touched, list.stashdb ? ["stashdb"] : []);
   const listed: RowsAsked = heldAlone ? { ...asks, heldOnly: ["stashdb", "theporndb"] } : asks;
   const rowsOfAll = askOfRows(listed);
   const { any, ...whose } = listed;

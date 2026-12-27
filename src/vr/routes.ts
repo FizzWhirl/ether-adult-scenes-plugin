@@ -20,7 +20,6 @@ import { linksFor, madeToPublicIp } from "./address.ts";
 import { noteAsked, type AskedRow } from "./asked.ts";
 import { deovrLibrary, deovrNotice, deovrScene } from "./deovr.ts";
 import { vrLists } from "./lists.ts";
-import { withMarked } from "./marked.ts";
 import { findVrScene, vrScene, vrTiles } from "./scene.ts";
 
 interface VrRequest {
@@ -31,9 +30,9 @@ interface VrRequest {
 }
 
 /** The library is on its way by then, for a player that gives up on it; how long DeoVR waits is not known. */
-const LIBRARY_MS = 4_000;
-/** Of that, for the Scenes' titles. */
-const TITLES_MS = 1_000;
+const LIBRARY_MS = 4_500;
+/** Of that, kept back from the lists for the Scenes' titles, which take what the lists leave. */
+const TITLES_MS = 500;
 const NO_ADDRESS = "Set DeoVR's address in Ether";
 const NOTHING_READY = "No VR Scene is ready to play yet";
 
@@ -101,11 +100,11 @@ function rangeOf(headers: VrRequest["headers"]): string | null {
 async function library(host: Host, headers: VrRequest["headers"]) {
   try {
     const until = Date.now() + LIBRARY_MS;
-    const lists = await withMarked(host, await vrLists(host, viewerOf(headers), until - TITLES_MS));
+    const lists = await vrLists(host, viewerOf(headers), until - TITLES_MS);
     if (lists.length === 0) return deovrNotice(NOTHING_READY);
     const links = await linksFor(host, headers, lists[0]!.scenes[0]!.id);
     if (!links) return deovrNotice(NO_ADDRESS);
-    const tiles = await vrTiles(host, lists.flatMap(({ scenes }) => scenes), links, { away: isAway(originHeader(headers)), until });
+    const tiles = await vrTiles(host, [...new Set(lists.flatMap(({ scenes }) => scenes))], links, { away: isAway(originHeader(headers)), until });
     return deovrLibrary(lists.map(({ name, scenes }) => ({ name, scenes: scenes.flatMap(({ id }) => tiles.get(id) ?? []) })));
   } catch (caught) {
     return deovrNotice(viewerWords(host, "VR library", caught));
