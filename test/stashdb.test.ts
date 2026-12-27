@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
+import { catalogueStep } from "../src/catalogue/job.ts";
 import type { HostFetchRequest, HostFetchResponse } from "../src/host.ts";
 import {
   createStashDB,
@@ -15,6 +16,8 @@ import {
   type StashDB,
   type StashScene,
 } from "../src/stashdb/client.ts";
+import { API_KEY_SECRET, stashdbFor } from "../src/stashdb/key.ts";
+import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import {
   FULL_PAGE_SIZE,
   INCREMENTAL_PAGE_SIZE,
@@ -196,6 +199,40 @@ describe("StashDB client", () => {
       });
     });
   }
+});
+
+describe("a Retry-After from StashDB", () => {
+  it("is waited out by every client of the instance, an hour at most, and the sync comes back after it", async (t) => {
+    const T0 = Date.UTC(2026, 11, 26, 10);
+    t.mock.timers.enable({ apis: ["Date"], now: T0 });
+    let answer: Partial<HostFetchResponse> = { status: 429, headers: { "Retry-After": "600" }, body: "" };
+    const { fetch, sent } = fakeFetch(() => answer);
+    const host = new MemoryHost({ sources: {} });
+    host.secrets.set(API_KEY_SECRET, "key");
+    (host as unknown as { http: unknown }).http = httpOf(async (r) => fetch(r));
+    const refused = async () => {
+      try {
+        await stashdbFor(host, "key").check();
+        return null;
+      } catch (caught) {
+        return (caught as StashDBError).retryInMs;
+      }
+    };
+    await catalogueStep(host);
+    assert.equal(sent.length, 1);
+    t.mock.timers.setTime(T0 + 60_000);
+    assert.equal(await refused(), 540_000);
+    assert.equal((await catalogueStep(host)).continueInMs, 540_000);
+    assert.equal(sent.length, 1, "nothing more was sent");
+
+    t.mock.timers.setTime(T0 + 600_000);
+    answer = { status: 503, headers: { "retry-after": "999999" }, body: "" };
+    assert.equal(await refused(), 3_600_000);
+    t.mock.timers.setTime(T0 + 4_200_000);
+    answer = { status: 503, body: "" };
+    assert.equal(await refused(), 0, "one that says nothing is asked again when the caller likes");
+    assert.equal(sent.length, 3);
+  });
 });
 
 describe("isoMs", () => {

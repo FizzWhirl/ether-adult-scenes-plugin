@@ -69,6 +69,8 @@ export class FakeThePornDB {
   performers: TpdbPerformer[] = [];
   sites: TpdbSite[] = [];
   tags: TpdbTag[] = [];
+  /** Its web pages' names (`/scenes/<slug>`), each a Scene's, JAV title's or movie's UUID: they answer by id as the UUID does (its API's "slug, id or uuid"). */
+  slugs = new Map<string, string>();
   /** Every request answered or refused, in order, and when (the fake's clock). */
   readonly received: HostFetchRequest[] = [];
   readonly receivedAt: number[] = [];
@@ -76,6 +78,8 @@ export class FakeThePornDB {
   tooMany = 0;
   /** Refuse every request with a 429, as Cloudflare does for a while after a burst. */
   refuseAll = false;
+  /** The `Retry-After` a 429 says; Cloudflare's says none. */
+  retryAfter: string | null = null;
   /** Throw this, as Ether's `fetch` does when ThePornDB does not answer. */
   down: string | null = null;
   /** The status a request is refused with (a 500 for one search, say); null answers it as usual. */
@@ -105,7 +109,7 @@ export class FakeThePornDB {
     const recent = this.receivedAt.filter((t) => t > at - BURST_WINDOW_MS).length;
     if (this.refuseAll || recent > BURST) {
       this.tooMany++;
-      return { status: 429, headers: { "Content-Type": "text/html" }, body: "<html>Too Many Requests</html>" };
+      return { status: 429, headers: { "Content-Type": "text/html", ...(this.retryAfter === null ? {} : { "Retry-After": this.retryAfter }) }, body: "<html>Too Many Requests</html>" };
     }
     if (request.headers?.Authorization !== `Bearer ${FakeThePornDB.TOKEN}`) return answer(401, { message: "Unauthenticated." });
 
@@ -135,7 +139,8 @@ export class FakeThePornDB {
 
     const one = /^\/(scenes|jav|movies|performers|sites|tags)\/([^/]+)$/.exec(path);
     if (one) {
-      const found = this.list(one[1]!).find((x) => String(x.id) === one[2] || ("uuid" in x && x.uuid === one[2]) || ("_id" in x && String(x._id) === one[2]));
+      const asked = this.slugs.get(one[2]!) ?? one[2];
+      const found = this.list(one[1]!).find((x) => String(x.id) === asked || ("uuid" in x && x.uuid === one[2]) || ("_id" in x && String(x._id) === one[2]));
       return found ? answer(200, { data: found }) : answer(404, { message: "Not found" });
     }
 

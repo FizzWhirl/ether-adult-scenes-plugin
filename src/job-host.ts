@@ -1,6 +1,7 @@
 // The host as a job may use it, for every job that is handed a host able to do more.
 
 import type { Host, KindsService } from "./host.ts";
+import { sameInstance } from "./instance-memory.ts";
 
 /** Ether's answer to `kinds.browse` and `kinds.visible` outside a frontend adapter request. */
 const ADAPTER_ONLY = "requires an authenticated frontend adapter viewer";
@@ -18,6 +19,8 @@ export function asJobHost(host: Host): Host {
     throw new Error(`${what} ${ADAPTER_ONLY}`);
   };
   const job = Object.create(host) as Host;
-  Object.defineProperty(job, "kinds", { value: Object.assign(Object.create(kinds) as KindsService, { browse: refuse("kinds.browse"), visible: refuse("kinds.visible") }) });
+  const asJob = Object.assign(Object.create(kinds) as KindsService, { browse: refuse("kinds.browse"), visible: refuse("kinds.visible") });
+  sameInstance(asJob, kinds);
+  Object.defineProperty(job, "kinds", { value: asJob });
   return job;
 }

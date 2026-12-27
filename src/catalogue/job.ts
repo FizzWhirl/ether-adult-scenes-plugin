@@ -491,7 +491,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
     if ((caught.failure === "unreachable" || caught.failure === "bad_response") && run.retries < MAX_RETRIES) {
       run.retries += 1;
       await writeState(host, state);
-      const wait = Math.min(300_000, 15_000 * 2 ** (run.retries - 1));
+      const wait = Math.max(caught.retryInMs, Math.min(300_000, 15_000 * 2 ** (run.retries - 1)));
       const what = caught.failure === "unreachable" ? "StashDB unreachable" : "StashDB answered badly";
       return { progress: `${what}; trying again in ${Math.round(wait / 1000)} s (${caught.message})`, continueInMs: wait };
     }

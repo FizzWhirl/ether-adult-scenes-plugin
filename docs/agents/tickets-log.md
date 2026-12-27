@@ -2046,3 +2046,15 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **Not done:** counts kept by part (in the spec, why).
 - **To measure it:** the figures are of Ether's own engine with a host that answers KV and blobs from a copy of an index; a loop there costs some 30 times what it does in Node, so Node's times say little.
 - No kind item field or manifest permission added.
+## #251 A pasted link, id or hash; the adult mark; Retry-After (2026-12-27)
+
+- **`pastedIn` / `knownIds` / `lookUpPasted`** (`lookups/pasted.ts`), used by `sceneFinder.find` before any word is read. The Scene is shown by an ordinary list of its
+  id alone, so What to import, Rules, a Merge and a twin work as in any list. `firstPage` (`stash/index-list.ts`) is such a list's: no scroll noted, no source asked beside the index, nothing
+  fetched ahead. No source answering is `PageNotFoundYet`, as an empty page would be taken for the answer.
+- **ThePornDB by name:** its API takes "slug, id or uuid" (its OpenAPI file; not tried live). It answers an id only on the list it is on, so a bare id asks each list the Owner keeps.
+- **`"adult": true`** in the manifest: read in Ether's source, it changes the Marketplace's list alone (`upstream/contract.md`).
+- **`retryAfterMs`** (`retry-after.ts`): 3 s to an hour. ThePornDB's goes into its cooldown, which every instance reads. StashDB's is kept by each instance (`stashdbFor`): another
+  asks once and learns it. The sync waits as long before it tries again.
+- **`instanceMemory` is one for a job's host and a Viewer's** (`sameInstance`): `asJobHost` had a memory of its own each call.
+- **Left:** a Local Scene is not found by its file's hash; a link to a Studio or Performer is read as words.
+- No kind item field added; one manifest field (`adult`), no permission.
