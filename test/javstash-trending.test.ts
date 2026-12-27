@@ -161,6 +161,26 @@ describe("Trending, with either key or both", () => {
     assert.deepEqual(await vrList(w), MIXED);
   }));
 
+  it("has a title of both lists once, as JAVStash's, at the better of its places, and as StashDB's without JAVStash", withClock(T0, async () => {
+    /** StashDB's second is JAVStash's third, and its fourth one that is not trending on JAVStash. */
+    const paired = async () => {
+      const w = await install();
+      const again = (n: number, code: string) => ({ ...w.db.scenes.find((s) => s.id === uuid(n))!, code, release_date: "2026-09-10", duration: 7200 }) as StashScene;
+      await sceneIndex(w.h).put("stashdb", [again(2, "pier00103"), again(4, "PIER-0120")]);
+      return w;
+    };
+    const w = await paired();
+    const once = [1, 101, 103, 102, 3, 120];
+    assert.deepEqual([await inGroup(w), await byWord(w), (await group(w))!.scene_count], [once, once, 6]);
+    assert.deepEqual(await vrList(w), once);
+    // JAVStash's are an hour long: too short, so the two are there as StashDB's.
+    w.settings.minMinutes = 90;
+    assert.deepEqual(await inGroup(w), [2, 4]);
+    const without = await paired();
+    only(without, "stashdb");
+    assert.deepEqual([await inGroup(without), await byWord(without)], [[1, 2, 3, 4], [1, 2, 3, 4]]);
+  }));
+
   it("is not there with neither", withClock(T0, async () => {
     const w = await install();
     only(w, "none");

@@ -9,9 +9,9 @@
 import { isBackgroundWork } from "../call-kind.ts";
 import type { Host } from "../host.ts";
 import { BlobGone, Unnamed } from "./bytes.ts";
-import { countsOf, matchesOf, valuesOf } from "./match.ts";
+import { countsOf, listedFor, matchesOf, valuesOf } from "./match.ts";
 import { pageOf } from "./order.ts";
-import { contentOf, draftOf, markTerms, twinSide, type Draft } from "./part-build.ts";
+import { contentOf, draftOf, markTerms, type Draft } from "./part-build.ts";
 import { beginAgain, deleteBlobs, deleteOldLists, inTurn, MaybeSwitched, readList, stateAt, switchTo, whileUpkeep, type PartsChange, type Read, type Turn } from "./part-list.ts";
 import { changesOf, mergedContent, withoutKnown, type MergeInput } from "./part-merge.ts";
 import { writeBody, writePart, type PartBody } from "./part-write.ts";
@@ -19,7 +19,8 @@ import { countChanges, noChanges, PART_ROWS, type RowChanges, type MarkedRow } f
 import { INDEX_SOURCES, type IndexSource, type IndexStatus, type IndexView, type KnownScene, type SceneIndex } from "./scene-index.ts";
 import { putValues } from "./put-values.ts";
 import { readPart, type IndexState, type PartEntry } from "./state.ts";
-import { HELD_TERM, PLAYABLE_TERMS, TWIN, TWIN_HELD, type Term } from "./terms.ts";
+import { HELD_TERM, type Term } from "./terms.ts";
+import { given, sameMarks, settleTitles } from "./titles.ts";
 
 /** What a reader waits at most for the turn, to begin an index again that lost a blob. */
 const READER_WAITS_MS = 2_000;
@@ -96,8 +97,8 @@ function viewOf(host: Host, first: IndexState): IndexView {
       const matches = matchesOf(host, state, asked);
       return { ids: pageOf(state, matches, asked), count: matches.count };
     }),
-    counts: (groups, asked) => ask(() => countsOf(state, matchesOf(host, state, asked), groups, asked.listed)),
-    values: (field, asked, from = 0, until = Infinity) => ask(() => valuesOf(state, matchesOf(host, state, asked), field, from, until)),
+    counts: (groups, asked) => ask(() => countsOf(host, state, matchesOf(host, state, asked), groups, asked.listed)),
+    values: (field, asked, from = 0, until = Infinity) => ask(() => valuesOf(state, matchesOf(host, state, asked, true), field, from, until)),
     known: (ids) => ask(() => {
       const asked = [...new Set(ids)];
       const rows = new Map<number, [id: string, row: number][]>();
@@ -109,6 +110,19 @@ function viewOf(host: Host, first: IndexState): IndexView {
         for (const [id, row] of own) out.set(id, { source: state.entries[i]!.source, released: part.releasedAt(row), duration: length(row) });
       }
       return out;
+    }),
+    listedAs: (ids, asked = {}) => ask(() => {
+      const wanted = [...new Set(ids)];
+      const places = new Map<number, string>();
+      const rows: [i: number, row: number][] = [];
+      state.find(wanted, (at, i, row) => {
+        places.set(i * 65_536 + row, wanted[at]!);
+        rows.push([i, row]);
+      });
+      return new Map([...listedFor(host, state, rows, asked)].flatMap(([place, [i, row]]): [string, string][] => {
+        const id = places.get(place);
+        return id === undefined ? [] : [[id, state.parts[i]!.id(row)]];
+      }));
     }),
     stashDbTwins: (ids) => ask(() => {
       const theirs: { id: string; keys: number[] }[] = [];
@@ -144,9 +158,6 @@ function setMarks(plan: Plan, i: number, row: number, marks: Term[]): void {
   if (have) have.set(row, marks);
   else plan.marks.set(i, new Map([[row, marks]]));
 }
-/** A row's marks as it was given them. */
-const given = (marks: Term[]): Term[] => marks.filter((t) => t !== TWIN && t !== TWIN_HELD);
-const sameMarks = (a: Term[], b: Term[]): boolean => a.length === b.length && a.every((t, i) => t === b[i]);
 
 /**
  * What a change comes to in a state of the index. It is asked again, in the writer's turn, when another change came first;
@@ -198,61 +209,6 @@ const marking = (marks: Map<string, Record<string, unknown>>): Planner => ({ sta
   return plan;
 };
 
-/**
- * Settle which ThePornDB rows are not listed for a StashDB twin (`twins.ts`), and whether that one is held: of the rows
- * a change brings, takes or marks, and of those that share a key with them.
- */
-function settleTwins(state: IndexState, plan: Plan): void {
-  const leaving = new Map([...plan.gone].map(([i, rows]) => [i, new Set(rows)]));
-  const isGone = (i: number, row: number) => state.isGone(i, row) || (leaving.get(i)?.has(row) ?? false);
-  const marksOf = (i: number, row: number) => plan.marks.get(i)?.get(row) ?? state.marksOf(i, row);
-  /** By key, StashDB's rows that have it: a name for each, and whether it is held. */
-  const stash = new Map<number, Map<string, boolean>>();
-  const addStash = (key: number, name: string, held: boolean) => {
-    const have = stash.get(key);
-    if (have) have.set(name, held);
-    else stash.set(key, new Map([[name, held]]));
-  };
-  const theirs: { keys: number[]; draft?: Draft; at?: [i: number, row: number] }[] = [];
-  const touched = new Set<number>();
-  for (const { draft } of plan.fresh) {
-    if (twinSide(draft.id) === "theporndb") theirs.push({ keys: draft.twins, draft });
-    else {
-      for (const key of draft.twins) {
-        touched.add(key);
-        addStash(key, draft.id, draft.marks.includes(HELD_TERM));
-      }
-    }
-  }
-  for (const [i, rows] of plan.gone) for (const keys of state.parts[i]!.twinKeysOf("stashdb", rows).values()) keys.forEach((k) => touched.add(k));
-  for (const [i, rows] of plan.marks) {
-    const changed = [...rows].flatMap(([row, marks]) => (marks.includes(HELD_TERM) === state.marksOf(i, row).includes(HELD_TERM) ? [] : [row]));
-    if (changed.length > 0) for (const keys of state.parts[i]!.twinKeysOf("stashdb", changed).values()) keys.forEach((k) => touched.add(k));
-  }
-  // ThePornDB's rows to look at again: those marked, and those a StashDB row came or went beside.
-  const again = new Map([...plan.marks].map(([i, rows]) => [i, new Set(rows.keys())]));
-  state.findTwins("theporndb", touched, (_, i, row) => {
-    if (isGone(i, row)) return;
-    const rows = again.get(i);
-    if (rows) rows.add(row);
-    else again.set(i, new Set([row]));
-  });
-  for (const [i, rows] of again) for (const [row, keys] of state.parts[i]!.twinKeysOf("theporndb", [...rows])) theirs.push({ keys, at: [i, row] });
-  state.findTwins("stashdb", theirs.flatMap((t) => t.keys), (key, i, row) => isGone(i, row) || addStash(key, `${i}/${row}`, marksOf(i, row).includes(HELD_TERM)));
-  for (const { keys, draft, at } of theirs) {
-    const twins = new Map(keys.flatMap((k) => [...(stash.get(k) ?? [])]));
-    const twin = twins.size !== 1 ? [] : [...twins.values()][0] ? [TWIN, TWIN_HELD] : [TWIN];
-    const settled = (marks: Term[]) => (twin.length > 0 && !marks.some((t) => PLAYABLE_TERMS.includes(t)) ? [...given(marks), ...twin].sort((a, b) => a - b) : given(marks));
-    if (draft) draft.marks = settled(draft.marks);
-    else {
-      const [i, row] = at!;
-      const had = state.marksOf(i, row);
-      const marks = settled(marksOf(i, row));
-      if (!sameMarks(marks, had)) setMarks(plan, i, row, marks);
-    }
-  }
-}
-
 /** A part of a change, stored but for what it says of others. */
 interface ReadyPart {
   source: IndexSource;
@@ -286,7 +242,7 @@ async function readied(host: Host, read: Read, planner: Planner, stored: Unnamed
   const state = stateAt(host, read);
   const plan = planner({ state, read });
   if (isNothing(plan)) return null;
-  settleTwins(state, plan);
+  settleTitles(state, plan);
   return { read, plan, parts: await partsOf(host, plan.fresh, stored) };
 }
 
@@ -301,7 +257,7 @@ async function readiedAgain(host: Host, { parts }: Ready, read: Read, planner: P
     return readied(host, read, planner, stored);
   }
   if (isNothing(plan)) return null;
-  settleTwins(state, plan);
+  settleTitles(state, plan);
   return { read, plan, parts: [...parts, ...(await partsOf(host, plan.fresh.filter((f) => !sources.has(f.draft)), stored))] };
 }
 
@@ -462,7 +418,7 @@ async function merge(host: Host, until: number, turn: Turn): Promise<void> {
   const withRows = inputs.filter((e) => e.n > 0);
   const merged = withRows.map((e): MergeInput => {
     const i = built.entries.indexOf(e);
-    return { part: built.parts[i]!, gone: built.gone(i)?.bits ?? null, marked: built.marked(i)?.byRow ?? null };
+    return { part: built.parts[i]!, gone: built.gone(i)?.bits ?? null, marked: built.marked(i)?.byRow() ?? null };
   });
   const says = changesOf(inputs.filter((e) => e.says > 0).map((e) => readPart(host, e).changes), (p) => others.has(p));
   const source = withRows[0]?.source ?? "held";

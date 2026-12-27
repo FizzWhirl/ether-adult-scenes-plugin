@@ -1,20 +1,25 @@
-// A ThePornDB Scene that is surely a StashDB one is not listed beside it (docs/scene-index/spec.md,
-// "Filling it"). The index settles it from its own rows, whichever came first, and keeps no record of
-// it: worked out anew from the rows there are, so a StashDB Scene deleted later gives its twin back.
-// While StashDB's Scenes cannot be fetched (`IndexAsk.heldOnly`), one not held is not listed, so its twin is.
+// Which rows are one title, so that a list has it once (docs/scene-index/spec.md, "Filling it"; docs/javstash/spec.md, "One title,
+// once"). The index settles it from its own rows, whichever came first, and keeps no record of it: worked out anew from the
+// rows there are (`titles.ts`), so a Scene deleted later gives its twin back. Of a title's rows JAVStash's is listed, else StashDB's, else ThePornDB's.
+// While a source's Scenes cannot be fetched (`IndexAsk.heldOnly`), one not held is not listed, so its twin is.
 //
-// **Surely the same** is `strictTwin`'s rule (`theporndb/gap-fill.ts`), by what a row has: the same
+// **ThePornDB's and StashDB's, by what they say** (`twinKeys`): `strictTwin`'s rule (`theporndb/gap-fill.ts`), by what a row has: the same
 // day, title, Studio and a Performer in common, and exactly one StashDB Scene that is so. A key says all
-// four at once (`twinKeys`, one a Performer), so two rows are the same when they share one. Names are
+// four at once, one a Performer, so two rows are the same when they share one. Names are
 // folded as the pairing folds them, but with no alias of a Studio or Performer: a Scene credited
 // otherwise on the two sources is listed twice.
 //
-// **One Available or with a Local file is listed all the same:** it can be played, and the task that
-// Merges held Scenes into StashDB's settles it (`theporndb/merge.ts`).
+// **A JAV title's, by its product code** (`codeKey`): the codes read the same (`pairingCode`) and the dates are at most `DAYS_APART` apart. JAVStash's title is
+// in Japanese and its Studio and Performers are spelled its own way, so nothing else is asked. A code two rows of one source share within those dates pairs
+// nothing, nor does one of three rows of which two are further apart. JAVStash holds JAV alone, so a row that pairs with one is JAV; no list says which Studios are.
+//
+// **One Available or with a Local file is listed all the same:** it can be played. The task that
+// Merges held Scenes into StashDB's settles ThePornDB's (`theporndb/merge.ts`); nothing is Merged with JAVStash's (ADR-0012).
 
 import { UNTITLED_SCENE } from "../catalogue/item.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import { plain, withoutWebEnding } from "../matching/fold-name.ts";
+import { pairingCode } from "../matching/product-code.ts";
 import type { IndexRow } from "./row.ts";
 
 /** Two FNV-1a hashes of a text, 32 bits each, going on from those of the text before it. */
@@ -40,4 +45,17 @@ export function twinKeys({ id, title, released, fields }: Pick<IndexRow, "id" | 
   if (performers.length === 0) return [];
   const scene = hashed(`${Math.floor(released / 86_400)}|${name}|${studio}|`);
   return [...new Set(performers)].map((p) => hexOf(hashed(p, scene)));
+}
+
+/** Two months: of 229 titles StashDB and JAVStash both have, 228 are dated no further apart (docs/research/javstash.md, section 8). */
+export const DAYS_APART = 62;
+
+/** 32 bits of a row's product code; null for one with no code that can be read or no date, and for a Local Scene. Of 1,500,000 codes a few hundred pairs differ and have one key, and next to none of those are of two sources and near in date. */
+export function codeKey({ id, code, released }: Pick<IndexRow, "id" | "code" | "released">): number | null {
+  const read = released === 0 || sourceOfId(id) === "local" ? null : pairingCode(code);
+  if (read === null) return null;
+  // Codes differ in their last letters, which FNV alone leaves in the low bits: a part looks for a key by its high ones.
+  const [a, b] = hashed(read);
+  const mixed = Math.imul(a ^ (a >>> 16) ^ b, 0x85ebca6b);
+  return (mixed ^ (mixed >>> 13)) >>> 0;
 }

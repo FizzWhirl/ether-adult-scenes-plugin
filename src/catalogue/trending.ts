@@ -12,8 +12,8 @@
 // a built-in preset asks for it. A field would rewrite 500 items a day and leave stale ranks on
 // the ones that dropped out; a list costs nothing to replace.
 //
-// **A ThePornDB Scene that is surely StashDB's too** is listed as StashDB's while StashDB is asked: no list shows ThePornDB's then (`index/twins.ts`).
-// While it is not, StashDB's is shown if Ether holds it, else ThePornDB's: both are named, and the index lists the one.
+// **A title two sources have** is there once, as the Scene that lists have of it (`IndexView.listedAs`), at the best of its places. While the source of that one is
+// not asked, it is that Scene if Ether holds it, else the other's.
 //
 // The Scenes themselves go into the Scene index, so the list is whole before the source's walk has come to them.
 //
@@ -22,7 +22,9 @@
 import { reasonOf } from "../ether-error.ts";
 import type { Host, KvService } from "../host.ts";
 import { inTurn } from "../in-turn.ts";
+import { sceneIndex } from "../index/scene-index.ts";
 import { instanceMemory } from "../instance-memory.ts";
+import { askOfRows, rowsAsked } from "../stash/rows-listed.ts";
 import { StashDBError, type RowScene } from "../stashdb/client.ts";
 import { indexWalked } from "./index-writes.ts";
 import type { CatalogueSourceName } from "./source.ts";
@@ -52,15 +54,13 @@ interface Trending {
   tried: number;
   /** Scene ids, most trending first. */
   ids: string[];
-  /** Of ThePornDB's, by id: the StashDB Scene it surely is. */
-  twins?: Record<string, string>;
 }
 
 async function readTrending(kv: KvService, source: TrendingSource): Promise<Trending> {
   try {
     const raw = await kv.get(LISTS[source].key);
     const parsed = raw ? (JSON.parse(raw) as Partial<Trending>) : null;
-    if (parsed && Array.isArray(parsed.ids)) return { at: parsed.at ?? 0, tried: parsed.tried ?? 0, ids: parsed.ids.filter((id) => typeof id === "string"), ...(parsed.twins ? { twins: parsed.twins } : {}) };
+    if (parsed && Array.isArray(parsed.ids)) return { at: parsed.at ?? 0, tried: parsed.tried ?? 0, ids: parsed.ids.filter((id) => typeof id === "string") };
   } catch {
     // A list that cannot be read is fetched again.
   }
@@ -76,9 +76,16 @@ async function sourcesShown(host: Host, given: readonly CatalogueSourceName[]): 
 /** The trending Scenes' ids, most trending first, a source's in turn with the others'; empty when none is kept. */
 export async function trendingIds(host: Host, given: readonly CatalogueSourceName[] = []): Promise<string[]> {
   const shown = await sourcesShown(host, given);
-  const lists = await Promise.all(shown.map((source) => readTrending(host.kv, source)));
-  const beside = shown.includes("stashdb");
-  return inTurn(lists.map(({ ids, twins = {} }) => ids.flatMap((id) => (!twins[id] ? id : beside ? twins[id] : [id, twins[id]]))));
+  const ids = inTurn((await Promise.all(shown.map((source) => readTrending(host.kv, source)))).map((list) => list.ids));
+  if (ids.length === 0) return ids;
+  try {
+    const view = await sceneIndex(host).at();
+    const as = await view.listedAs(ids, askOfRows(await rowsAsked(host, view, async () => [], [...given])));
+    return [...new Set(ids.map((id) => as.get(id) ?? id))];
+  } catch {
+    // An index that cannot be read leaves them as their sources name them.
+    return ids;
+  }
 }
 
 /** What the list is called and says of itself, of the sources it has; null when no source with a list is asked. */
@@ -92,10 +99,9 @@ export async function trendingTexts(host: Host, given: readonly CatalogueSourceN
   return { name: names.length === 1 ? `Trending on ${names[0]}` : "Trending", synopsis: `${trending}, refreshed daily.` };
 }
 
-/** Keeps a list made of what is known already, `TRENDING_COUNT` of these at most; `twins`: the StashDB Scenes that some of them surely are. */
-export async function keepTrending(host: Host, source: "theporndb", ids: string[], twins: Record<string, string>, now: number): Promise<void> {
-  const kept = ids.slice(0, TRENDING_COUNT);
-  const next: Trending = { at: now, tried: now, ids: kept, twins: Object.fromEntries(kept.flatMap((id) => (twins[id] ? [[id, twins[id]]] : []))) };
+/** Keeps a list made of what is known already, `TRENDING_COUNT` of these at most. */
+export async function keepTrending(host: Host, source: "theporndb", ids: string[], now: number): Promise<void> {
+  const next: Trending = { at: now, tried: now, ids: ids.slice(0, TRENDING_COUNT) };
   await host.kv.put(LISTS[source].key, JSON.stringify(next));
 }
 

@@ -9,7 +9,7 @@ import { titleNumber } from "./sort-title.ts";
 import { HIGH, LISTED_SPAN, type Term } from "./terms.ts";
 import { LISTED_FIELDS } from "./row.ts";
 import { utf8Encode } from "../sources/bytes.ts";
-import { type NumberAt, type HeadRef, type RowChanges, type PartContent, type PartHead, TWIN_SIDES, NAME_BLOCK, ID_BYTES, yearOf, TITLE_BLOCK, TERM_WORDS, type TermRows, EVERY, BITMAP, LONG, TERM_STEP, COUNT_BITS, WORD_BLOCK, type WordRows, type Steps } from "./part-format.ts";
+import { type NumberAt, type HeadRef, type RowChanges, type PartContent, type PartHead, KEY_SIDES, NAME_BLOCK, ID_BYTES, yearOf, TITLE_BLOCK, TERM_WORDS, type TermRows, EVERY, BITMAP, LONG, TERM_STEP, COUNT_BITS, WORD_BLOCK, type WordRows, type Steps } from "./part-format.ts";
 import { sortedBy } from "./in-order.ts";
 
 /** The rows of terms and words, one after another. Places are counted in rows (two bytes). */
@@ -243,7 +243,7 @@ async function writeRows(file: FileWriter, c: PartContent): Promise<PartHead> {
     titles: { order: await put(c.byTitle), place: 0, keys: 0, starts: 0, numbers: 0, blocks: 0 },
     terms: { count: 0, list: 0, steps: 0, rows: 0 },
     vocabulary: { blocks: 0, firsts: 0, firstsSize: 0, starts: 0, data: 0 },
-    twins: { stashdb: { count: 0, hashes: 0, rows: 0 }, theporndb: { count: 0, hashes: 0, rows: 0 } }, names: {},
+    twins: {}, names: {},
     gone: [], goneRows: 0, marked: [], markedRows: 0, markedAt: 0, markedSet: 0, changedSets: [],
   };
   await writeNumbers(file, c, head);
@@ -255,8 +255,9 @@ async function writeRows(file: FileWriter, c: PartContent): Promise<PartHead> {
 }
 
 async function writeTwins(c: PartContent, head: PartHead, put: (data: ArrayBufferView) => Promise<number>): Promise<void> {
-  for (const side of TWIN_SIDES) {
+  for (const side of KEY_SIDES) {
     const { hashes, rows } = c.twins[side];
+    if (rows.length === 0) continue;
     head.twins[side] = { count: rows.length, hashes: await put(hashes), rows: await put(rows) };
   }
 }

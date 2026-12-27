@@ -9,7 +9,7 @@ import { idKey, idOfBytes, ODD, SPAN, ZONES, type Shape } from "./ids.ts";
 import { keptColumns, type Kept } from "./kept.ts";
 import { textsOf } from "./letters.ts";
 import { dayBits } from "./part-build.ts";
-import { ID_BYTES, NAME_BLOCK, TITLE_BLOCK, type RowChanges, type HeadRef, type MarkedRow, type Names, type NumberAt, type PartHead, type TwinRows, type TwinSide, yearOf } from "./part-format.ts";
+import { ID_BYTES, NAME_BLOCK, TITLE_BLOCK, type RowChanges, type HeadRef, type MarkedRow, type Names, type NumberAt, type PartHead, type TwinRows, type KeySide, yearOf } from "./part-format.ts";
 import { ALL, among, isDense, NONE, span, union, wordsFor, type Rows } from "./rows.ts";
 import type { ListedField } from "./scene-index.ts";
 import type { Term } from "./terms.ts";
@@ -20,6 +20,16 @@ import { WordBlock } from "./part-lists.ts";
 export type NumberOf = (row: number) => number;
 
 const yearStart = (y: number): number => Date.UTC(y, 0, 1) / 1000;
+
+/** Rows marked anew, in order: when, and with which of the head's `changedSets`. */
+interface MarksSaid {
+  rows: Uint16Array;
+  at: Uint32Array;
+  set: Uint16Array;
+}
+
+/** For more keys or rows than this a side is read whole, and gone through once: a search for one row is native, and as long as some 60 turns. */
+const FEW_ASKED = 64;
 
 export class Part {
   readonly head: PartHead;
@@ -375,36 +385,65 @@ export class Part {
 
   // ---- twins and names ----
 
-  twins(side: TwinSide): TwinRows {
-    const { count, hashes, rows } = this.head.twins[side];
+  private keysOf(side: KeySide): { count: number; hashes: number; rows: number } {
+    return this.head.twins[side] ?? { count: 0, hashes: 0, rows: 0 };
+  }
+  hasKeys(side: KeySide): boolean {
+    return this.keysOf(side).count > 0;
+  }
+  twins(side: KeySide): TwinRows {
+    const { count, hashes, rows } = this.keysOf(side);
     return { hashes: this.ints(hashes, count), rows: this.shorts(rows, count) };
   }
   /** The rows of one side that have some twin keys (`twinKeyOf`, in order), each with the key's place in `keys`. */
-  findTwins(side: TwinSide, keys: number[], found: (at: number, row: number) => void): void {
-    const { count, rows } = this.head.twins[side];
+  findTwins(side: KeySide, keys: number[], found: (at: number, row: number) => void): void {
+    const { count, rows } = this.keysOf(side);
     if (count === 0) return;
     const list = this.twinHashes(side);
+    // A read a key found is less than all of them only for a few.
+    const every = keys.length > FEW_ASKED ? this.twinRows(side) : null;
     for (let i = 0; i < keys.length; i++) {
       const want = Math.floor(keys[i]! / 65_536);
       for (let at = lowerBoundOfSpread(list, want); at < count && list[at] === want; at++) {
-        const row = this.shorts(rows + at * 2, 1)[0]!;
-        if (dayBits(this.releasedAt(row)) === keys[i]! % 65_536) found(i, row);
+        const row = every ? every[at]! : this.shorts(rows + at * 2, 1)[0]!;
+        if (this.dayIn(side, row) === keys[i]! % 65_536) found(i, row);
       }
     }
   }
-  private twinHashes(side: TwinSide): Uint32Array {
-    const { count, hashes } = this.head.twins[side];
+  /** What a row's key has beside its 32 bits: a twin key its day, a product code nothing. */
+  private dayIn(side: KeySide, row: number): number {
+    return side === "stashdb" || side === "theporndb" ? dayBits(this.releasedAt(row)) : 0;
+  }
+  private twinHashes(side: KeySide): Uint32Array {
+    const { count, hashes } = this.keysOf(side);
     return this.whole(side, () => this.ints(hashes, count));
   }
-  /** The twin keys of some rows, as `findTwins` takes them. */
-  twinKeysOf(side: TwinSide, asked: number[]): Map<number, number[]> {
+  private twinRows(side: KeySide): Uint16Array {
+    const { count, rows } = this.keysOf(side);
+    return this.whole(`${side}/rows`, () => this.shorts(rows, count));
+  }
+  /** The keys of some rows, as `findTwins` takes them. */
+  twinKeysOf(side: KeySide, asked: ArrayLike<number> & Iterable<number>): Map<number, number[]> {
     const out = new Map<number, number[]>();
-    const { count, rows } = this.head.twins[side];
+    const { count } = this.keysOf(side);
     if (count === 0 || asked.length === 0) return out;
-    const [list, all] = [this.twinHashes(side), this.shorts(rows, count)];
+    const [list, all] = [this.twinHashes(side), this.twinRows(side)];
+    if (asked.length > FEW_ASKED) {
+      const wanted = new Uint8Array(this.n);
+      for (const row of asked) wanted[row] = 1;
+      for (let at = 0; at < count; at++) {
+        const row = all[at]!;
+        if (wanted[row] === 0) continue;
+        const key = list[at]! * 65_536 + this.dayIn(side, row);
+        const own = out.get(row);
+        if (own) own.push(key);
+        else out.set(row, [key]);
+      }
+      return out;
+    }
     for (const row of asked) {
       const own: number[] = [];
-      for (let at = all.indexOf(row); at >= 0; at = all.indexOf(row, at + 1)) own.push(list[at]! * 65_536 + dayBits(this.releasedAt(row)));
+      for (let at = all.indexOf(row); at >= 0; at = all.indexOf(row, at + 1)) own.push(list[at]! * 65_536 + this.dayIn(side, row));
       if (own.length > 0) out.set(row, own);
     }
     return out;
@@ -441,20 +480,29 @@ export class Part {
     const all = shorts(head.goneRows, total(head.gone));
     let at = 0;
     for (const [part, count] of head.gone) gone.set(part, all.subarray(at, (at += count)));
-    const marked = new Map<number, MarkedRow[]>();
-    const count = total(head.marked);
-    if (count > 0) {
-      const rows = shorts(head.markedRows, count);
-      const when = new Uint32Array(file.read(head.markedAt, count * 4).buffer as ArrayBuffer);
-      const set = shorts(head.markedSet, count);
-      let i = 0;
-      for (const [part, many] of head.marked) {
-        const own: MarkedRow[] = [];
-        for (const end = i + many; i < end; i++) own.push({ row: rows[i]!, at: when[i]!, marks: head.changedSets[set[i]!]! });
-        marked.set(part, own);
-      }
-    }
+    const marked = new Map(head.marked.map(([part]): [number, MarkedRow[]] => {
+      const { rows, at, set } = this.marksSaid.get(part)!;
+      return [part, Array.from(rows, (row, i) => ({ row, at: at[i]!, marks: head.changedSets[set[i]!]! }))];
+    }));
     return (this.changed = { gone, marked });
+  }
+  private marksRead?: ReadonlyMap<number, MarksSaid>;
+  /** Its `changes.marked` as it is stored: a walk marks thousands of rows, each of which would be an object. */
+  get marksSaid(): ReadonlyMap<number, MarksSaid> {
+    if (this.marksRead) return this.marksRead;
+    const { head } = this;
+    const file = head.apart ? this.beside : this.file;
+    const count = head.marked.reduce((n, [, c]) => n + c, 0);
+    if (count === 0) return (this.marksRead = new Map());
+    const shorts = (offset: number) => new Uint16Array(file.read(offset, count * 2).buffer as ArrayBuffer);
+    const [rows, set] = [shorts(head.markedRows), shorts(head.markedSet)];
+    const at = new Uint32Array(file.read(head.markedAt, count * 4).buffer as ArrayBuffer);
+    let end = 0;
+    return (this.marksRead = new Map(head.marked.map(([part, many]) => {
+      const from = end;
+      end += many;
+      return [part, { rows: rows.subarray(from, end), at: at.subarray(from, end), set: set.subarray(from, end) }];
+    })));
   }
 }
 

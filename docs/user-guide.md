@@ -35,7 +35,9 @@ A few words used throughout:
   - **ThePornDB** is open to anyone with a free account.
   - **With both,** StashDB is the record, and ThePornDB adds only the Scenes StashDB lacks.
   - **JAVStash** can be connected beside them, for some 400,000 JAV titles. It is invite-only: the invite codes are on
-    its Discord. For now a title that StashDB or ThePornDB also has is listed twice.
+    its Discord. A title that StashDB or ThePornDB also has is listed once, as JAVStash has it,
+    when both give it the same product code and their dates are at most two months apart. You find it by either's names. The other's
+    Scene is listed too while it is Available or you have a file of it.
 - **Sources in Ether:** an indexer that covers adult releases, and a debrid service or a Usenet provider.
   Without them you can browse Scenes, but only your own files play.
 - **An app:** StashFlow, Kodi with its Stash add-on, or Vela. For VR Scenes, DeoVR Classic or HereSphere.
@@ -626,6 +628,12 @@ More days mean more waiting: a day is 80 to 150 requests, 3 seconds apart, and o
 
 Its API key is on its card on Ether's **Integrations** page. There is nothing to set yet.
 Its titles are listed once the [Scene index](#the-scene-index) has read them, and Ether holds those you look up.
+
+What you watched or rated as StashDB's Scene of a title that JAVStash's is now listed for stays with StashDB's: your lists of
+watched, half-watched and rated Scenes still have it, and "Not watched yet" leaves the title out.
+
+If What to import leaves out JAVStash's Scene of a title, or it is still to come, you see StashDB's or ThePornDB's instead. A Tag or
+Studio you leave out leaves out the title, whichever source gives it.
 
 A title's cover comes from the shop that sells it (DMM), so Ether contacts that shop's picture server, and so do Kodi and
 VR players. Where the plugin knows no shop's picture, it fetches JAVStash's own and keeps it in Ether.

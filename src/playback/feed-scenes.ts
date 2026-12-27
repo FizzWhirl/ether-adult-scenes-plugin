@@ -97,6 +97,8 @@ async function proposed(host: Host, source: CatalogueSourceName, releases: Named
     },
     // Not those only held: of ThePornDB's, a creator site's, which an answer by id does not say it is.
     sources: { [source]: [] },
+    // A StashDB one that lists show as JAVStash's is still the one a Release of its day and Performer is of.
+    ...(source === "stashdb" ? { everyRow: true } : {}),
     offset: 0,
     limit: MOST_SCENES,
   });

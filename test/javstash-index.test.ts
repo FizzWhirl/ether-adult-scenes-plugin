@@ -353,6 +353,73 @@ describe("JAVStash's Scenes in lists and searches", () => {
     assert.deepEqual([count, shown.map((s) => s.id)], [3, [javs(1), javs(2), stashdb.scenes[0]!.id]]);
   }));
 
+  it("lists a title StashDB has too once, as JAVStash's, found by what either says of it, and StashDB's again without the key", withClock(T0, async () => {
+    const stashdb = new FakeStashDB();
+    const [star, other] = [{ ...credit(50, "Sakura Aoki").performer, id: uuid(50) }, { ...credit(51, "Ivy Marsh").performer, id: uuid(51) }];
+    const of = (n: number, over: object) => ({ ...FakeStashDB.scene(n, T0 - DAY), id: uuid(500 + n), performers: [{ as: null, performer: star }], ...over }) as StashScene;
+    // One JAVStash has some days later, its code spelled as a shop does; and one with a code of its own.
+    stashdb.scenes = [
+      of(1, { title: "Quiet Evening", code: "1pier00001", release_date: "2026-12-07" }),
+      of(2, { title: "Loud Evening", code: "PIER-901", release_date: "2026-12-01", performers: [{ as: null, performer: other }] }),
+    ];
+    const w = install(scenes, stashdb);
+    await w.work();
+    mock.timers.setTime(Date.now() + 60_000);
+    const [title, theirsAlone] = stashdb.scenes.map((s) => s.id) as [string, string];
+    const every = [javs(1), javs(2), javs(3), javs(4), theirsAlone].sort();
+    const performer = { performers: { value: [uuid(50)], modifier: "INCLUDES" } };
+    w.h.secrets.delete(JAVSTASH_KEY_SECRET);
+    assert.deepEqual(ids(await list(w)).sort(), [title, theirsAlone].sort());
+    assert.deepEqual(ids(await list(w, {}, performer)), [title]);
+    w.h.secrets.set(JAVSTASH_KEY_SECRET, FakeJavStash.KEY);
+    for (const sort of ["date", "title", "duration", "created_at", "random_5"]) {
+      const { count, scenes: shown } = await list(w, { sort });
+      assert.deepEqual([shown.map((s) => s.id).sort(), count], [every, 5], sort);
+    }
+    const pages = await Promise.all([1, 2, 3].map((page) => list(w, { page, per_page: 2 })));
+    assert.deepEqual(pages.flatMap(ids).sort(), every);
+    assert.deepEqual(ids(await list(w, { q: "quiet evening" })), [javs(1)]);
+    assert.deepEqual(ids(await list(w, {}, performer)), [javs(1)]);
+    const counted = async () => ((await stashGraphQL(w, "FindPerformer", "query FindPerformer($id: ID!) { findPerformer(id: $id) { scene_count } }", { id: uuid(50) })).findPerformer as { scene_count: number }).scene_count;
+    assert.equal(await counted(), 1);
+    assert.deepEqual(ids(await list(w, { q: title })), [title], "a link to StashDB's opens StashDB's");
+  }));
+
+  it("lists a title as StashDB has it where What to import or a date to come leaves JAVStash's out, but not one with a Tag or Studio left out", withClock(T0, async () => {
+    const [boats, lamp] = [tag(850, "Boats"), maker(950, "Blue Lamp")];
+    // JAVStash's record beside StashDB's, what the Owner asks, and which of the two is listed: neither is null.
+    const cases: [string, Partial<StashScene>, Partial<StashScene>, Record<string, unknown>, "ours" | "theirs" | null][] = [
+      ["nothing asked", {}, {}, {}, "theirs"],
+      ["Female required, and JAVStash names no Performer", { performers: [] }, {}, { genderFemale: "required" }, "ours"],
+      ["Male left out, and JAVStash alone names one", { performers: [credit(60, "湊", { gender: "MALE" })] }, {}, { genderMale: "excluded" }, "ours"],
+      ["JAVStash's too short", { duration: 600 }, {}, { minMinutes: 60 }, "ours"],
+      ["both too short", { duration: 600 }, { duration: 660 }, { minMinutes: 60 }, null],
+      ["StashDB's too short", {}, { duration: 600 }, { minMinutes: 60 }, "theirs"],
+      ["JAVStash's still to come", { release_date: "2027-01-07" }, { release_date: "2026-12-20" }, {}, "ours"],
+      ["a Tag left out on JAVStash's", { tags: [boats] }, {}, { excludeTags: ["Boats"] }, null],
+      ["a Tag left out on StashDB's", {}, { tags: [boats] }, { excludeTags: ["Boats"] }, null],
+      ["a Studio left out on JAVStash's", { studio: lamp }, {}, { excludeStudios: ["Blue Lamp"] }, null],
+    ];
+    for (const [what, ofTheirs, ofOurs, asked, want] of cases) {
+      const stashdb = new FakeStashDB();
+      const performers = [credit(50, "Sakura Aoki")];
+      const base = { release_date: "2026-12-07", duration: 7200, tags: [], performers };
+      stashdb.scenes = [{ ...FakeStashDB.scene(1, T0 - DAY), id: uuid(501), title: "Quiet Evening", code: "PIER-001", ...base, ...ofOurs } as StashScene];
+      const w = install([theirs(1, { title: "桟橋", ...base, ...ofTheirs })], stashdb);
+      await w.work();
+      mock.timers.setTime(Date.now() + 60_000);
+      Object.assign(w.settings, asked);
+      const wanted = want === null ? [] : [want === "ours" ? uuid(501) : javs(1)];
+      const all = await list(w);
+      assert.deepEqual([ids(all), all.count], [wanted, wanted.length], what);
+      assert.deepEqual(ids(await list(w, { q: "quiet evening" })), wanted, what);
+      if (!ofTheirs.performers) assert.deepEqual(ids(await list(w, {}, { performers: { value: [uuid(50)], modifier: "INCLUDES" } })), wanted, what);
+      // Let in again, it is JAVStash's at once.
+      for (const key of Object.keys(asked)) delete w.settings[key];
+      if (want === null) assert.deepEqual(ids(await list(w)), [javs(1)], what);
+    }
+  }));
+
   it("knows how old each Performer was, by the Scene's date", withClock(T0, async () => {
     const elder = credit(702, "汐見 楓", { birth_date: "1980-01-01" });
     const w = install([...scenes, theirs(5, { performers: [elder] })]);

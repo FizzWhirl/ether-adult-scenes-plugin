@@ -5,11 +5,12 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 
+import type { KindBrowseQuery } from "../src/host.ts";
 import { base64Of } from "../src/index/bytes.ts";
 import { rowOf } from "../src/index/row.ts";
 import { MARK_KEPT_MS, sceneIndex, type IndexSource, type SceneIndex } from "../src/index/scene-index.ts";
 import { DATES, NUMBERS, PEOPLE, TEXTS } from "../src/index/terms.ts";
-import { twinsNotListed } from "../src/testing/twins.ts";
+import { listedOf, twinsNotListed } from "../src/testing/twins.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 import { pause } from "../src/lookups/wait.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
@@ -170,34 +171,68 @@ describe("the Scene index's parts", () => {
     assert.deepEqual(await listed(index), ids);
   });
 
-  it("lists a Scene both sources have as the rule says, whatever is put, marked, removed or merged", async () => {
+  it("lists a title several sources have as the rule says, whatever is put, marked, removed or merged", async () => {
     const host = new MemoryHost();
     const index = sceneIndex(host);
     const make = sceneMaker(91);
     const c = chance(92);
     const now = new Map<string, { scene: StashScene; marks: Record<string, unknown>; source: IndexSource }>();
     const marksNow = () => ({ ...someMarks(c), ...(c.odds(0.5) ? { held: "yes" } : {}) });
-    const stash = Array.from({ length: 60 }, () => ({ ...make(), title: c.one(["Red Door", "Night"]), release_date: c.one(["2020-01-01", "2020-01-02"]) }));
-    for (let round = 0; round < 60; round++) {
-      const batch = c.some(stash, 5).map((s) => (c.odds(0.5) ? s : { ...s, id: `tpdb-${s.id.replace(/^tpdb-/, "")}` }));
-      const [marks, source] = [c.odds(0.3) ? marksNow() : {}, c.one<IndexSource>(["stashdb", "theporndb", "held"])];
+    const code = () => (c.odds(0.4) ? null : `${c.one(["ABC", "abc", "XYZ"])}-${c.one(["", "00"])}${100 + c.under(9)}`);
+    const dates = ["2020-01-01", "2020-01-01", "2020-01-02", "2020-02-20", "2020-03-03", "2020-05-04", null];
+    const stash = Array.from({ length: 60 }, () => ({ ...make(), title: c.one(["Red Door", "Night"]), release_date: c.one(dates), code: code() }));
+    let [paired, turned] = [0, 0];
+    // What to import as the Owner may have it, asked of state after state: a Tag left out, a gender required, a shortest length and no Scene to come.
+    const wants: KindBrowseQuery[] = [
+      { excludeFacets: { tags: ["Massage"], localFile: ["no"], released: [`${Date.parse("2020-02-21") / 1000}..`] } },
+      { facets: { genders: ["Female"] }, empty: { genders: false }, excludeFacets: { duration: ["..1800"], studio: ["Blue Lamp"], tags: ["Outdoor"] } },
+    ];
+    for (let round = 0; round < 200; round++) {
+      const prefix = c.one(["", "", "tpdb-", "javs-"]);
+      // Now and then its source gives it another date or code.
+      const batch = c.some(stash, 5).map((s) => ({ ...s, id: `${prefix}${s.id.replace(/^(tpdb|javs)-/, "")}`, ...(c.odds(0.2) ? { release_date: c.one(dates) } : {}), ...(c.odds(0.2) ? { code: code() } : {}) }));
+      const source = c.odds(0.3) ? "held" as const : ({ "": "stashdb", "tpdb-": "theporndb", "javs-": "javstash" } as const)[prefix]!;
+      const marks = { ...(c.odds(0.3) ? marksNow() : {}), ...(source === "held" ? { held: "yes" } : {}) };
       await index.put(source, batch.map((scene) => ({ scene, fields: marks })));
       for (const scene of batch) now.set(scene.id, { scene, marks, source: source === "held" ? (now.get(scene.id)?.source ?? source) : source }); // a held Scene written again stays the walk's
       const ids = ["nobody", ...now.keys()];
       const [removed, marked] = [c.some(ids, 2), c.some(ids, 3)];
       await index.remove(removed);
       for (const id of removed) now.delete(id);
-      const fields = marksNow();
+      const fields = { ...marksNow(), ...(marked.some((id) => now.get(id)?.source === "held") ? { held: "yes" } : {}) };
       await index.mark(new Map(marked.map((id) => [id, fields])));
       for (const id of marked) if (now.has(id)) now.set(id, { ...now.get(id)!, marks: fields });
       if (round % 3 === 0) await index.upkeep();
       const rows = [...now.values()].map(({ scene, marks: m }) => rowOf({ scene, fields: m }));
       const not = twinsNotListed(rows);
       assert.deepEqual((await listed(index)).sort(), rows.map((r) => r.id).filter((id) => !not.has(id)).sort());
-      const [notNow, unheld] = [twinsNotListed(rows, true), new Set(rows.filter((r) => now.get(r.id)!.source === "stashdb" && r.fields.held !== "yes").map((r) => r.id))];
-      assert.deepEqual((await listed(index, ["stashdb"])).sort(), rows.map((r) => r.id).filter((id) => !notNow.has(id) && !unheld.has(id)).sort(), "StashDB asked nothing");
+      paired += not.size;
+      const view = await index.at();
+      const every = rows.map((r) => r.id);
+      assert.deepEqual((await view.page({ ...EVERY, everyRow: true })).ids.sort(), [...every].sort());
+      for (const heldOnly of [[], ["stashdb"], ["javstash"], ["stashdb", "javstash"]] as IndexSource[][]) {
+        const [notNow, unheld] = [twinsNotListed(rows, heldOnly), new Set(rows.filter((r) => heldOnly.includes(now.get(r.id)!.source) && r.fields.held !== "yes").map((r) => r.id))];
+        assert.deepEqual((await listed(index, heldOnly)).sort(), every.filter((id) => !notNow.has(id) && !unheld.has(id)).sort(), `${heldOnly} asked nothing`);
+        assert.deepEqual(new Map([...(await view.listedAs(["nobody", ...every], { heldOnly }))].sort()), new Map([...listedOf(rows, [{ passing: new Set(every), leftOut: new Set() }], heldOnly).as].sort()), `${heldOnly} asked nothing`);
+      }
+      const passing = async (query: KindBrowseQuery) => new Set((await view.page({ ...EVERY, query, everyRow: true })).ids);
+      const touched = every.filter((_, i) => i % 11 === round % 11);
+      for (const [at, want] of wants.entries()) {
+        const any: KindBrowseQuery[] = [want, { facets: { localFile: ["yes"] } }, ...(at === 1 ? [{ facets: { stashId: touched } }] : [])];
+        const { tags = [], studio = [] } = want.excludeFacets!;
+        const names = await passing({ anyOf: [[{ field: "tags", values: tags }, { field: "studio", values: studio }]] });
+        const each = await Promise.all(any.map(async (query, i) => ({ passing: await passing(query), leftOut: i === 0 ? names : new Set<string>() })));
+        const sources = Object.fromEntries(["stashdb", "theporndb", "javstash", "held"].map((s) => [s, any]));
+        for (const heldOnly of [[], ["javstash"]] as IndexSource[][]) {
+          const { listed: wanted, as } = listedOf(rows, each, heldOnly);
+          assert.deepEqual((await view.page({ ...EVERY, sources, heldOnly })).ids.sort(), [...wanted].sort(), `${at}, ${heldOnly} asked nothing`);
+          assert.deepEqual(new Map([...(await view.listedAs(every, { sources, heldOnly }))].sort()), new Map([...as].sort()), `${at}, ${heldOnly} asked nothing`);
+          turned += [...wanted].filter((id) => not.has(id)).length;
+        }
+      }
       assert.equal(Object.values((await index.status()).rows).reduce((a, b) => a + b), rows.length);
     }
+    assert.ok(paired > 500 && turned > 200, `${paired}, ${turned}`);
   });
 
   it("finds each of its ids and no other, however they lie among a part's", async () => {

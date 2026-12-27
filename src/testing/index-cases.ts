@@ -81,7 +81,8 @@ export function sceneMaker(seed: number): (id?: string) => StashScene {
       release_date: dateFrom(c),
       production_date: c.odds(0.9) ? null : dateFrom(c),
       duration: c.odds(0.1) ? null : c.odds(0.05) ? 60 * c.under(3000) : 60 * c.under(70) + c.under(3) * 20,
-      code: c.odds(0.9) ? null : "ABC-123",
+      // None that can be read: two Scenes of one code are one title (`index/twins.ts`), which Ether knows nothing of.
+      code: c.odds(0.9) ? null : "ABC-1",
       director: null,
       deleted: false,
       created: new Date(Date.UTC(2020, 0, 1 + c.under(40), c.under(2))).toISOString(),

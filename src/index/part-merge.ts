@@ -5,7 +5,7 @@
 import { ODD, SPAN, ZONES } from "./ids.ts";
 import { dateOrder, MarkSets, renumbered, twinRows } from "./part-build.ts";
 import { lowerBound, sortedById } from "./in-order.ts";
-import { BITMAP, COUNT_BITS, EVERY, LONG, TERM_WORDS, type RowChanges, type MarkedRow, type PartContent, type TermRows, type TwinRows, type TwinSide, type WordRows } from "./part-format.ts";
+import { BITMAP, bySide, COUNT_BITS, EVERY, LONG, TERM_WORDS, type RowChanges, type MarkedRow, type PartContent, type TermRows, type TwinRows, type KeySide, type WordRows } from "./part-format.ts";
 import { textsOf } from "./letters.ts";
 import type { Part } from "./part.ts";
 import { RowWindow, WordBlock } from "./part-lists.ts";
@@ -177,7 +177,7 @@ export function mergedContent(source: IndexSource, inputs: MergeInput[], named: 
     content: {
       source, n, keys, shapes, low: new Uint8Array(low.buffer), odd, byId, released, signs, words, marks, markSets: sets.sets, byTitle, tags,
       numbers: numbersOf(inputs, maps, n),
-      twins: { stashdb: twinsOf(inputs, maps, "stashdb"), theporndb: twinsOf(inputs, maps, "theporndb") },
+      twins: bySide((side) => twinsOf(inputs, maps, side)),
       names: namesOf(named),
       titleAt: (at) => titles[at]!,
       nextTerm: termsOf(inputs, maps, rows),
@@ -209,7 +209,7 @@ function numbersOf(inputs: MergeInput[], maps: RowMaps, n: number): Map<string, 
   return out;
 }
 
-function twinsOf(inputs: MergeInput[], maps: RowMaps, side: TwinSide): TwinRows {
+function twinsOf(inputs: MergeInput[], maps: RowMaps, side: KeySide): TwinRows {
   const lists = inputs.map(({ part }) => part.twins(side));
   const most = lists.reduce((n, l) => n + l.rows.length, 0);
   const [hashes, rows] = [new Uint32Array(most), new Uint16Array(most)];

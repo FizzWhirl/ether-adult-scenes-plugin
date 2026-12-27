@@ -19,6 +19,9 @@
 // digit inside the label (`J99P-138`, as the shop's `h113sl-014`), digits before a label whose
 // number is padded to five (`15ald-00730`), a label of one letter.
 //
+// `pairingCode`, at the end, is another reading, of a Catalogue source's code and for one use: whether two sources' records are
+// one title. No release name is read by it, so it reads a shop's spelling too.
+//
 // The same code is written with more or fewer leading zeros (`SAVR-242`, `SAVR-0242`, `SAVR-00242`
 // a catalogue pads to five digits), so two codes are compared as `writtenCode` writes them.
 
@@ -124,4 +127,39 @@ export function nameCarriesCode(code: string, release: string, file = false): bo
   if (part) after = `[-_. ]${part}(?![A-Za-z0-9]|[-_. ]\\d{2}(?!\\d))`;
   else if (/^ai$/i.test(letters)) after = `(?:${anyCase(letters)}(?![A-Za-z0-9])|${AI_APART})`;
   return new RegExp(`(?<![A-Za-z0-9])${anyCase(label).replace("-", "[^A-Za-z0-9]*")}[^A-Za-z0-9]*(?=\\d{3})0*${significant(number)}${after}`).test(release);
+}
+
+// ---- telling titles apart ----
+
+/** A date and a number, or two numbers: `021415_01-10mu`, `050225-001-carib`, `4017-238`. */
+const DATED = /^(\d{4,8})([-_])(\d{2,4})(?:-([a-z0-9]{2,12}))?$/;
+/** What may follow the number: letters, or a part. */
+const TAIL = "(?:[-_ ]?([a-z]{1,3})|-(\\d{1,2}))?$";
+/** A label with a part of its own number before the dash (`JKSR751-06`), which is no label ending in digits (`T28-628`). */
+const WITH_PART = /^(\d{0,3}[a-z]{2,8})(\d{3,6})-(\d{2})$/;
+/** `ABC-123`, `259LUXU-123`, `T28-628`, `MBR-BF999`, `FC2-PPV-123456`. */
+const DASHED = new RegExp(`^(\\d{0,4}[a-z]{1,10}|[a-z]{1,6}\\d{1,3})(?:[-_ ]([a-z]{2,6}))?[-_ ](\\d{2,8})${TAIL}`);
+const DASHED_LETTERS = new RegExp(`^(\\d{0,4}[a-z]{2,10})-([a-z]{1,4})(\\d{2,6})${TAIL}`);
+/** `SSIS306`, and a shop's `1nhdtc209`, `sone00718`, `h_1100hzgd00248`: the digits before the label are the shop's. */
+const JOINED = new RegExp(`^(?:[a-z]_)?\\d{0,4}([a-z]{2,10})(\\d{3,8})${TAIL}`);
+/** `n0995` */
+const ONE_LETTER = /^([a-z])(\d{3,5})$/;
+
+/**
+ * A code as two sources' records of one title have it alike, for telling titles apart (`index/twins.ts`): case, the dash, leading zeros and
+ * a shop's spelling aside, a site's ending and whatever else follows the number kept. Null for one of no such shape, a bare number
+ * among them. In doubt two codes read apart: `LUXU-123` is not `259LUXU-123`, nor `021415-01` the other site's `021415_01`.
+ */
+export function pairingCode(code: string | null | undefined): string | null {
+  const text = (code ?? "").trim().toLowerCase();
+  const written = (label: string, number: string, letters = "", part = ""): string => `${label}-${significant(number) || "0"}${letters}${part && `/${significant(part) || "0"}`}`;
+  if (DATED.test(text)) return text;
+  let m = WITH_PART.exec(text);
+  if (m) return written(m[1]!, m[2]!, "", m[3]);
+  m = DASHED.exec(text) ?? DASHED_LETTERS.exec(text);
+  if (m) return written(m[1]! + (m[2] ?? ""), m[3]!, m[4], m[5]);
+  m = JOINED.exec(text);
+  if (m) return written(m[1]!, m[2]!, m[3], m[4]);
+  m = ONE_LETTER.exec(text);
+  return m ? written(m[1]!, m[2]!) : null;
 }
