@@ -31,7 +31,8 @@ export interface VrLinks {
 }
 
 /**
- * Links from the address the player used, else from the one the Owner published in Apps; null when Ether knows neither.
+ * Links from the address the player used, else from the one the Owner published for the adapter, which Ether's console has no field for
+ * where there is no sign-in (`canPublishAddresses`, web/src/pages/apps/Apps.tsx, v0.4.2-beta.10); null when Ether knows neither.
  * The published one is told only by a ticket Ether makes for a Scene the Viewer may see (`streamURL`), so one is named.
  */
 export async function linksFor(host: Host, headers: Record<string, string | string[]> | undefined, listed: string): Promise<VrLinks | null> {

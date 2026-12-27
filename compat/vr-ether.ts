@@ -33,7 +33,7 @@ if (!(VIDEOS >= 3 && VIDEOS < 50 && SCENES > VIDEOS + 1)) throw new Error("--vid
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const PLUGIN = "community.fizzwhirl.adult-scenes";
-const ADAPTER = `plugin:${PLUGIN}:deovr`;
+const ADAPTER = `plugin:${PLUGIN}:vr`;
 const STASH = `plugin:${PLUGIN}:stash`;
 const DIR = mkdtempSync(join(tmpdir(), "vr-ether-"));
 const DATA = join(DIR, "data");

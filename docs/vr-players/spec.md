@@ -12,7 +12,7 @@ Stash, and worked for the Owner; it cannot sit on this plugin, as it asks for Sc
 
 ## What a Viewer and an Owner get
 
-1. With DeoVR switched on in Ether's Apps and a Viewer picked, DeoVR Classic on a PC in the home shows the VR Scenes as lists
+1. With VR players switched on in Ether's Apps and a Viewer picked, DeoVR Classic on a PC in the home shows the VR Scenes as lists
    after `http://<Ether's address>:<port>` is typed once. Until then `/deovr` answers nobody.
 2. The library answers within 5 s (the 95th percentile, live's kind of Mac), with at most 350 Scenes in at most 25 lists.
 3. A Scene that is Available plays from one press, and can be sought through hours later. Its address never goes stale.
@@ -32,8 +32,9 @@ Stash, and worked for the Owner; it cannot sit on this plugin, as it asks for Sc
 
 ### The address (`src/vr/routes.ts`, `address.ts`; DeoVR's own shapes alone in `deovr.ts`)
 
-A second frontend adapter: key `deovr`, path `/deovr`, `auth: "none_lan"`. Ether answers it only from the home network, as the
-one Viewer the Owner picks, and has it off until then. DeoVR looks for exactly `/deovr`, so no other path would do.
+A second frontend adapter: key `vr`, called **VR players** in Apps, path `/deovr`, `auth: "none_lan"`. Ether answers it only from the home network, as the
+one Viewer the Owner picks, and has it off until then. DeoVR looks for exactly `/deovr`, so no other path would do; HereSphere reads the same at
+that path. As built (#262): what a person sees names VR players, not DeoVR alone, as the Owner asked.
 
 | Request | Answer |
 |---|---|
@@ -54,8 +55,9 @@ one Viewer the Owner picks, and has it off until then. DeoVR looks for exactly `
 - **One Scene that cannot be written is left out**, not the library. A library that cannot be made is one empty list whose name says why.
   As built (#255): so is one with nothing to show, "No VR Scene is ready to play yet".
 - **Links** are absolute, from the address DeoVR used (`X-Ether-Origin`). Ether gives none for an address in 172.16.0.0/12; the
-  address published in Apps is used then, and without one the library is a list named "Set DeoVR's address in Ether".
+  address published for the adapter is used then, and without one the library is a list named "Type this server's name, not its 172 address".
   As built (#255): Ether tells the published address only as the start of a ticket's address, made for a Scene the Viewer may see, so it is asked with the first Scene listed.
+  As built (#262): Ether's console has no field for it where an adapter has no sign-in (seen on its page; `canPublishAddresses`, `Apps.tsx`), so the list says what does help: the server's name, which Ether passes on.
 - **A second lock:** a request whose own address is a public IP is refused. It stops scanners where Ether takes everyone for
   someone at home (below). It is no wall: a caller can write what they like there. Tailscale's addresses are not public ones; a name is never refused.
 

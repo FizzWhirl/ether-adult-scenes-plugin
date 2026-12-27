@@ -572,13 +572,14 @@
           "icon": "assets/stash.png"
         },
         {
-          "key": "deovr",
-          "label": "DeoVR",
+          "key": "vr",
+          "label": "VR players",
           "protocolHint": "custom",
           "pathPrefix": "/deovr",
           "auth": "none_lan",
           "clients": [
-            "DeoVR Classic (PC)"
+            "DeoVR Classic",
+            "HereSphere"
           ],
           "libraries": [
             "scene"

@@ -9,7 +9,7 @@ one: they put a name and password in a form or in JSON, or a token in a header o
 (`internal/plugins/frontendadapter/auth.go`, v0.4.2-beta.10). When a request has no sign-in, Ether answers 401 itself, which these
 players show as a broken page.
 
-**So the `deovr` adapter is declared `none_lan`:** Ether answers it only from the home network, as the Viewer the Owner picks
+**So the VR players' adapter, at `/deovr`, is declared `none_lan`:** Ether answers it only from the home network, as the Viewer the Owner picks
 in Apps, and not at all until they do. The Owner agreed on 2026-12-27.
 
 ## Considered options

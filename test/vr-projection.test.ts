@@ -13,7 +13,7 @@ import { LocalFileStore, type LocalFileRecord } from "../src/local/store.ts";
 import { resolve } from "../src/playback/resolve.ts";
 import type { Candidate } from "../src/playback/search.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
-import { DEOVR_ADAPTER_PREFIX as PREFIX, handle } from "../src/plugin.ts";
+import { VR_ADAPTER_PREFIX as PREFIX, handle } from "../src/plugin.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, T0 } from "../src/testing/fake-stashdb.ts";

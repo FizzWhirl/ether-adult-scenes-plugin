@@ -35781,7 +35781,7 @@ ${phrase}`);
   // src/vr/routes.ts
   var LIBRARY_MS = 4500;
   var TITLES_MS = 500;
-  var NO_ADDRESS = "Set DeoVR's address in Ether";
+  var NO_ADDRESS = "Type this server's name, not its 172 address";
   var NOTHING_READY = "No VR Scene is ready to play yet";
   function askedFor(path) {
     if (path === "/") return { what: "library" };
@@ -37303,14 +37303,14 @@ ${phrase}`);
   }
   var KIND_KEY = "scene";
   var ADAPTER_KEY = "stash";
-  var DEOVR_ADAPTER_KEY = "deovr";
+  var VR_ADAPTER_KEY = "vr";
   var ADAPTER_PREFIX = `/ether/v1/frontend/${ADAPTER_KEY}`;
-  var DEOVR_ADAPTER_PREFIX = `/ether/v1/frontend/${DEOVR_ADAPTER_KEY}`;
+  var VR_ADAPTER_PREFIX = `/ether/v1/frontend/${VR_ADAPTER_KEY}`;
   function routeOf(rawPath) {
     const at = rawPath.indexOf("?");
     let path = at >= 0 ? rawPath.slice(0, at) : rawPath;
     if (!path.startsWith("/")) path = `/${path}`;
-    for (const [prefix, adapter] of [[ADAPTER_PREFIX, ADAPTER_KEY], [DEOVR_ADAPTER_PREFIX, DEOVR_ADAPTER_KEY]]) {
+    for (const [prefix, adapter] of [[ADAPTER_PREFIX, ADAPTER_KEY], [VR_ADAPTER_PREFIX, VR_ADAPTER_KEY]]) {
       if (path === prefix || path.startsWith(`${prefix}/`)) return { path: path.slice(prefix.length) || "/", adapter };
     }
     return { path, adapter: false };
@@ -37328,7 +37328,7 @@ ${phrase}`);
     return body && typeof body === "object" ? body : {};
   }
   async function route(method, path, adapter, host, body = {}, query = {}, headers = {}) {
-    if (adapter === DEOVR_ADAPTER_KEY) return vrRoute(host(), { method, path, headers });
+    if (adapter === VR_ADAPTER_KEY) return vrRoute(host(), { method, path, headers });
     if (adapter) return stashRoute(host(), { method, path, query, headers, body });
     if (path === "/ether/health") return json(200, await health(host()));
     if (path === "/ether/configure" && (method === "POST" || method === "GET")) {

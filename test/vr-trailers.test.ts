@@ -7,7 +7,7 @@ import { describe, it, mock } from "node:test";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import type { KindItemInput } from "../src/host.ts";
 import { sceneIndex } from "../src/index/scene-index.ts";
-import { DEOVR_ADAPTER_PREFIX, handle } from "../src/plugin.ts";
+import { VR_ADAPTER_PREFIX, handle } from "../src/plugin.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
@@ -53,7 +53,7 @@ async function hold(h: MemoryHost, items: KindItemInput[]) {
   Object.assign(h, { origin: "http://192.168.1.20:32720", mount: "/deovr" });
 }
 const ask = async (h: MemoryHost, path: string) => {
-  const reply = await handle({ method: "GET", path: DEOVR_ADAPTER_PREFIX + path, headers: { "X-Ether-Viewer": "7", "X-Ether-Origin": "http://192.168.1.20:32720" } }, h);
+  const reply = await handle({ method: "GET", path: VR_ADAPTER_PREFIX + path, headers: { "X-Ether-Viewer": "7", "X-Ether-Origin": "http://192.168.1.20:32720" } }, h);
   assert.equal(reply.status, 200, path);
   return reply.body as Record<string, unknown>;
 };

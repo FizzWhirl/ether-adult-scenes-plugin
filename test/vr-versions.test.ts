@@ -14,7 +14,7 @@ import { PutAside } from "../src/playback/put-aside.ts";
 import { PREPARE_JOB, resolve } from "../src/playback/resolve.ts";
 import type { Candidate } from "../src/playback/search.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
-import { DEOVR_ADAPTER_PREFIX as PREFIX, handle } from "../src/plugin.ts";
+import { VR_ADAPTER_PREFIX as PREFIX, handle } from "../src/plugin.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { stashRoute } from "../src/stash/routes.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";

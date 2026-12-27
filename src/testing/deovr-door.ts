@@ -110,7 +110,7 @@ export function deovrDoor(host: MemoryHost, { now, pass, search, searchMs = 0 }:
     if (!/^172\.(?:1[6-9]|2\d|3[01])\./.test(hostname)) passedOn["X-Ether-Origin"] = origin;
     const posted = body === undefined ? {} : { bodyBase64: Buffer.from(body).toString("base64") };
     [host.origin, host.mount] = [passedOn["X-Ether-Origin"] ?? null, "/deovr"];
-    const reply = await handle({ method, path: `/ether/v1/frontend/deovr${pathname.slice("/deovr".length) || "/"}`, headers: passedOn, ...posted }, host);
+    const reply = await handle({ method, path: `/ether/v1/frontend/vr${pathname.slice("/deovr".length) || "/"}`, headers: passedOn, ...posted }, host);
     const sent = Object.fromEntries(Object.entries(reply.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
     if (!reply.media) return say(reply.status, method === "HEAD" ? "" : typeof reply.body === "string" ? reply.body : JSON.stringify(reply.body), sent);
     if (method !== "GET" && method !== "HEAD") return say(405, "method not allowed");
