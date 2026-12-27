@@ -34,6 +34,8 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
   cover comes from the shop that sells it, or from JAVStash through the plugin.
 - **JAVStash's trending titles** are in the Trending Group, the built-in saved filter and a search for `trending`. With a StashDB key
   too, they take turns with StashDB's Scenes, and the Group is called Trending.
+- **Popular on ThePornDB:** the Scenes of the last weeks that most people have a file of, counted 8 days after each came out. With ThePornDB
+  alone they are a Group, a built-in saved filter and a search for `trending`. With another source's key they take turns in Trending.
 - **A Scene index:** the plugin keeps a small record of every Scene of StashDB, and of ThePornDB's studio Scenes, and
   answers lists, searches, filters, sorts and counts from it. Any page of any list, in any order, has its Scenes, each
   once, and a count that stays the same as you scroll. It fills by itself once a key is saved, newest Scenes first: a

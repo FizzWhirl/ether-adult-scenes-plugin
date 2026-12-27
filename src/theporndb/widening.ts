@@ -71,6 +71,7 @@ import { readThePornDBKey, thePornDBFor } from "./key.ts";
 import { answersList, dueAgain as dueLeftOut, leaveOut, leaveOutPage, leftOut, noLongerLeftOut, resting, type LeftOut } from "./left-out.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
 import { noteOutdated } from "./outdated.ts";
+import { countPage } from "./popular.ts";
 import { sceneFromThePornDB } from "./source.ts";
 import { releasedAt } from "../catalogue/item.ts";
 import { HELD_ONLY } from "../index/marks.ts";
@@ -322,6 +323,10 @@ async function daysToWalk(host: Host, now: number): Promise<{ due: string[]; wid
 /** Whether a day of ThePornDB's days to import is not walked yet. */
 export const daysLeftToImport = async (host: Host, now: number): Promise<boolean> => (await daysToWalk(host, now)).due.length > 0;
 
+/** The days to import whose Scenes are still to be paged through; none while that waits. */
+export const daysLeftToPage = async (host: Host, now: number): Promise<Set<string>> =>
+  new Set((await readThePornDBKey(host)) && !(await stashDbKeyRemoved(host)) ? (await daysToWalk(host, now)).due : []);
+
 /** Where a day's walk is: the list under way (`/scenes`, then JAV titles and movies while kept) and its page. */
 interface DayPlace {
   list: ThePornDBList;
@@ -363,6 +368,7 @@ async function walkDayPage(host: Host, token: string, day: string, at: DayPlace,
     if (at.list === "scenes") {
       const theirs = await creatorSiteLeftOut(host, listed, { choice: "off" });
       await indexThePornDBScenes(host, listed.filter((s) => !theirs(s)), now);
+      if (!at.onward) await countPage(host, day, at.page, got, now);
     }
     kept = scenes.length === 0 ? { written: [] } : await keepThePornDBScenes(host, scenes, now, { newScenes: true, recentDaysWalk: true, creatorSites });
   } catch (caught) {

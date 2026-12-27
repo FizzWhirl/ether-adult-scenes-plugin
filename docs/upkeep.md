@@ -102,7 +102,7 @@ For the second kind:
 
 **StashDB's sync** applies its edits, Merges, renames and deletions to the index and to every Scene held, whatever its date,
 and adds new Scenes: to the index every one, to Ether those in the days to import. An edit to a Scene not held brings
-nothing into Ether. Once a day it also reads StashDB's 500 trending Scenes.
+nothing into Ether. Once a day it also reads StashDB's 500 trending Scenes, and JAVStash's are read as often.
 
 A Scene StashDB deletes leaves the Catalogue. If you have a file of it, the file becomes a Local Scene with the old
 details as Guessed, and everyone's plays and ratings move to it.
@@ -111,6 +111,10 @@ details as Guessed, and everyone's plays and ratings move to it.
 days to import. **ThePornDB's sync** renames Performers, keeps JAV titles and movies current, and brings in Favourites' new Scenes.
 It checks at most 40 Favourites an hour, in turn. ThePornDB lists 10,000 changes at most, and two weeks back. If there were more, the
 Scenes of the days to import are read again, and older changes are passed over.
+
+**ThePornDB's popular Scenes** are counted once a day, from the Scenes that came out 8 days before: some 145 requests, or 7 minutes. The first
+time, the two weeks before are counted too, an hour apart while the Scene index is still being filled. On a new install the import of
+the last 30 days reads those same Scenes, and they are counted from it.
 
 A Scene, page or search ThePornDB always fails on is left out and tried again later, so it holds up nothing else.
 Remove the token, or turn ThePornDB's card off, and the sync stops. Its Scenes stay and still play.
@@ -284,7 +288,7 @@ A Scene Prepared ahead has its Releases looked for before anyone presses Play. T
 
 - **New Scenes** of anyone's Favourite Performers and Studios, or that anyone's saved filter lists. New means released
   in the last 90 days. For ThePornDB, it means added there in the last two days.
-- **StashDB's top 10 trending Scenes,** once a day.
+- **The first 10 Scenes of the Trending Group,** once a day, whichever sources they are of.
 - **Up to 10 Scenes of a Group page** that StashFlow lists.
 - **The first five of a VR player's Recent, Your Favourites and Trending,** once an hour while
   [one](user-guide.md#watching-in-a-vr-player) is used.

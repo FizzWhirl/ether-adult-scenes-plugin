@@ -117,7 +117,7 @@ async function dropUnasked(host: Host, state: PrewarmState): Promise<void> {
   await host.kv.put(STATE_KEY, JSON.stringify(state));
 }
 
-/** The top of the trending list, of every source's together, queued for prewarming once a UTC day: the Trending Group's head. */
+/** The top of the trending list, of every source's together (ThePornDB's popular Scenes among them), queued for prewarming once a UTC day: the Trending Group's head. */
 export const TRENDING_PREWARM = 10;
 const TRENDING_DAY_KEY = "prewarm/trending-day";
 

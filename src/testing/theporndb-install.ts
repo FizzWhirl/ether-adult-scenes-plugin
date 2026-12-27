@@ -14,11 +14,11 @@ import { THEPORNDB_KEY_SECRET } from "../theporndb/key.ts";
 import { WORK_JOB } from "../work/job.ts";
 import { FakeThePornDB } from "./fake-theporndb.ts";
 import { httpOf, MemoryHost } from "./memory-host.ts";
-import { thePornDBIndexFilled, workIdle } from "./work.ts";
+import { popularCounted, thePornDBIndexFilled, workIdle } from "./work.ts";
 
 export const STASH_GRAPHQL = "/ether/v1/frontend/stash/graphql";
 
-/** A ThePornDB-only install over this fake, whose Scene index has nothing to ask of it (`thePornDBIndexFilled`); `newIndex`: not begun, as on a new install; `platforms`: the clip platforms known; `changedFrom`: what ThePornDB changes is followed from then on. */
+/** A ThePornDB-only install over this fake, whose Scene index has nothing to ask of it (`thePornDBIndexFilled`), nor its popular Scenes (`popularCounted`); `newIndex`: not begun, as on a new install; `platforms`: the clip platforms known; `changedFrom`: what ThePornDB changes is followed from then on. */
 export function thePornDBInstall(tpdb = new FakeThePornDB(() => Date.now()), { newIndex = false, platforms, changedFrom }: { newIndex?: boolean; platforms?: TpdbSite[]; changedFrom?: number } = {}) {
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
@@ -28,6 +28,7 @@ export function thePornDBInstall(tpdb = new FakeThePornDB(() => Date.now()), { n
     if (/^https:\/\/(?:api\.)?theporndb\.net\//.test(request.url)) return tpdb.fetch(request);
     return { status: 404, headers: {}, body: "" };
   });
+  void popularCounted(h);
   if (!newIndex) void thePornDBIndexFilled(h, { platforms, changedFrom });
   const kept = () => h.storedItems(KIND);
   return { h, tpdb, kept };

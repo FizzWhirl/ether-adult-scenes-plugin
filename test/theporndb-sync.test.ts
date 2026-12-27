@@ -14,7 +14,7 @@ import type { Candidate } from "../src/playback/search.ts";
 import { STATUS_PAGE, type StatusPage } from "../src/status/page.ts";
 import { FakeThePornDB, tpdbScene, tpdbUuid, isThePornDB } from "../src/testing/fake-theporndb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
-import { thePornDBIndexFilled, workIdle } from "../src/testing/work.ts";
+import { popularCounted, thePornDBIndexFilled, workIdle } from "../src/testing/work.ts";
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 import { wantHistory } from "../src/theporndb/history.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
@@ -293,6 +293,7 @@ describe("ThePornDB's sync", () => {
   it("asks ThePornDB nothing while the Catalogue holds none of its Scenes", withClock(async () => {
     const w = install();
     await thePornDBIndexFilled(w.h);
+    await popularCounted(w.h);
     mock.timers.setTime(Date.now() + 3 * HOUR);
     await backgroundWork(w);
     assert.equal(w.tpdb.received.length, 0);

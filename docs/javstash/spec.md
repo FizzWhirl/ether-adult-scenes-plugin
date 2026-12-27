@@ -133,7 +133,8 @@ As built (#314):
   is enough, and it runs without room for the walk too.
 - **A list for each source, put together as it is read:** one of each in turn, StashDB's first, of the sources whose key is saved and card on. The Group, the
   built-in saved filter, the word `trending`, the VR list and the ten Scenes a day Prepared ahead all read that one list.
-- **The Group and the filter** are "Trending on StashDB", "Trending on JAVStash", or "Trending" with both, always with the id `trending`. With neither key they are not there.
+- **The Group and the filter** are "Trending on StashDB", "Trending on JAVStash", or "Trending" with both, always with the id `trending`. With no key they are not there.
+- **ThePornDB's popular Scenes** are a third list, after JAVStash's in turn (#317; docs/theporndb-catalogue/spec.md, "Popular on ThePornDB").
 - **An error or an empty answer** leaves the last list, is tried again within the hour, and is said in the log alone. JAVStash has not been asked for this order yet (its schema has it).
 - **A title in both lists shows once when the pairing below is in,** and is then to stand at the better of its two places: until it is joined here, the row that is hidden just drops out.
 

@@ -265,11 +265,11 @@ describe("Vela fixes", () => {
     assert.equal(res.sources[0]!.durationToleranceSec, lengthTolerance(1800));
   });
 
-  it("hides Trending on StashDB in ThePornDB-only mode and keeps it with StashDB", withClock(T0, async () => {
+  it("names the Trending filter for ThePornDB in ThePornDB-only mode, and keeps it with StashDB", withClock(T0, async () => {
     const w = thePornDBInstall(new FakeThePornDB(() => Date.now()));
     const query = `query FindSavedFiltersByMode($mode: FilterMode) { findSavedFilters(mode: $mode) { id name } }`;
     const tpdbOnly = (await stashGraphQL(w, "FindSavedFiltersByMode", query, { mode: "SCENES" })).findSavedFilters as { id: string; name: string }[];
-    assert.equal(tpdbOnly.some((f) => f.id === "trending"), false);
+    assert.equal(tpdbOnly.find((f) => f.id === "trending")?.name, "Popular on ThePornDB");
 
     const stashHost = new MemoryHost();
     stashHost.secrets.set(API_KEY_SECRET, "stash-key");

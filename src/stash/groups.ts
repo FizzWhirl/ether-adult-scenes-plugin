@@ -9,7 +9,7 @@
 //
 // | Id | Group | Scenes, in this order |
 // |---|---|---|
-// | `trending` | Trending on StashDB, or JAVStash, or Trending with both | their trending lists (`catalogue/trending.ts`), a Scene of each in turn, most trending first; listed while either is asked |
+// | `trending` | Trending on StashDB, or JAVStash, or Popular on ThePornDB; Trending with more than one | their lists (`catalogue/trending.ts`), a Scene of each in turn, most trending first; listed while any is asked |
 // | `prepared` | Newly prepared | Scenes lately made Available (`playback/prepared.ts`, then the prewarm job's finished ids), newest first, Available only |
 // | `fav-newest` | Your favourites' newest | the newest Scenes with the Viewer's favourite Performers or Studios (a Studio alone, not its sub-studios), newest first; listed only to a Viewer with favourites |
 // | `unmatched` | Unmatched: every Local Scene (`local/scenes.ts`), newest first; listed once a folder is picked for the local library |
