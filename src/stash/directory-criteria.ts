@@ -208,7 +208,8 @@ export function localMatch(input: Record<string, unknown>): (row: StashPerformer
     const crit = c as { value?: unknown; modifier?: string; location?: string };
     switch (key) {
       case "name":
-        return (r) => lower(r.name).includes(lower(c));
+        // JAVStash's by both names, so that the setting of which is shown changes nothing.
+        return (r) => [r.name, r.latin ?? ""].some((name) => lower(name).includes(lower(c)));
       case "alias":
         return (r) => (r.aliases ?? []).some((a: string) => lower(a).includes(lower(c)));
       case "names":

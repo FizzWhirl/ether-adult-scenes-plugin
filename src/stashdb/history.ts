@@ -37,6 +37,7 @@ import { allFavourites } from "../stash/viewer-state.ts";
 import { performerTwins } from "../theporndb/performer-pair-store.ts";
 import { QUEUE } from "../work/chooser.ts";
 import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task.ts";
+import { type Names, namesShown, shownNames } from "../javstash/names.ts";
 import { StashDBError, type StashScene } from "./client.ts";
 import { stashBoxSource } from "./source.ts";
 
@@ -194,10 +195,11 @@ async function openWalks(host: Host, box: StashBox): Promise<{ key: string; walk
   return all.filter((w) => w.walk.doneAt === undefined).sort((a, b) => a.walk.since - b.walk.since);
 }
 
-/** What this page of theirs calls the Studio or Performer; null when no Scene of it names them. */
-function nameIn(scenes: StashScene[], { kind, id }: HistoryOf): string | null {
-  const named = scenes.flatMap((s): ({ id: string; name: string } | null | undefined)[] => (kind === "studio" ? [s.studio, s.studio?.parent] : s.performers.map((p) => p.performer)));
-  return named.find((x) => x?.id.toLowerCase() === id)?.name ?? null;
+/** What this page of theirs calls the Studio or Performer, as an app shows them; null when no Scene of it names them. */
+function nameIn(scenes: StashScene[], { kind, id }: HistoryOf, by: Names): string | null {
+  const named = scenes.flatMap((s): ({ id: string; name: string; aliases?: string[] } | null | undefined)[] => (kind === "studio" ? [s.studio, s.studio?.parent] : s.performers.map((p) => p.performer)));
+  const found = named.find((x) => x?.id.toLowerCase() === id);
+  return found ? (kind === "performer" ? shownNames(found, by).name : found.name) : null;
 }
 
 /** One step: the Favourites' upkeep, then the longest-wanted walk's next page, its Scenes kept. */
@@ -221,7 +223,7 @@ async function historyStep(host: Host, box: StashBox, now: number): Promise<Task
     const why = caught.failure === "paced" ? "waiting for its turn" : `${name} did not answer; trying again later`;
     return { done: false, progress: `Walking ${whose} history on ${name}: ${why}.`, continueInMs: caught.retryInMs || RETRY_MS };
   }
-  const named = nameIn(page.scenes, of);
+  const named = nameIn(page.scenes, of, await namesShown(host));
   if (named) whose = `${named}'s`;
   // Unwanted while the page was asked for: nothing written, so it stays forgotten.
   if (!(await readWalk(host, head.key))) return { done: walks.length <= 1, progress: `Stopped walking ${whose} history on ${name}.` };

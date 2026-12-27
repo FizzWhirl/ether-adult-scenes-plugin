@@ -53,6 +53,7 @@ const hidden = (stored: Record<string, unknown>, keys: string[]) => {
 const STASHDB = "stashdbApiKey";
 const THEPORNDB = "theporndbApiKey";
 const JAVSTASH = "javstashApiKey";
+const JAVSTASHS = ["javstashRecentDays", "javstashNames"];
 const THEPORNDBS = ["theporndbRecentDays", "creatorSites", "jav", "movies"];
 /** The Local editor's Viewer, while its switch is off. */
 const OFF_AS_INSTALLED = ["localEditViewer"];
@@ -60,11 +61,11 @@ const OFF_AS_INSTALLED = ["localEditViewer"];
 const ALWAYS = ["keepUntouchedDays", "genderFemale", "showUpcoming", "excludeTags", "excludeStudios", "minMinutes", "minAge", "maxAge", "hintProviders", "packFavourites"];
 
 const KEYS: [string, string[], string[]][] = [
-  ["no key", [], ["recentDays", ...THEPORNDBS, "javstashRecentDays"]],
-  ["StashDB alone", [STASHDB], [...THEPORNDBS, "javstashRecentDays"]],
-  ["ThePornDB alone", [THEPORNDB], ["recentDays", "javstashRecentDays"]],
+  ["no key", [], ["recentDays", ...THEPORNDBS, ...JAVSTASHS]],
+  ["StashDB alone", [STASHDB], [...THEPORNDBS, ...JAVSTASHS]],
+  ["ThePornDB alone", [THEPORNDB], ["recentDays", ...JAVSTASHS]],
   ["JAVStash alone", [JAVSTASH], ["recentDays", ...THEPORNDBS]],
-  ["StashDB and ThePornDB", [STASHDB, THEPORNDB], ["javstashRecentDays"]],
+  ["StashDB and ThePornDB", [STASHDB, THEPORNDB], JAVSTASHS],
   ["all three", [STASHDB, THEPORNDB, JAVSTASH], []],
 ];
 

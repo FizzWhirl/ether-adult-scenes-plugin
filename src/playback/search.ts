@@ -3,6 +3,7 @@
 
 import { skippedIndexers } from "./indexers.ts";
 import type { Host, KindItemInput } from "../host.ts";
+import { ownNamed } from "../javstash/names.ts";
 import { releaseVerdict, type SceneFacts, type WhyCounts } from "../matching/rule-f.ts";
 import { packSearch } from "./pack-search-cache.ts";
 import { NOTHING_ASIDE, type Aside } from "./put-aside.ts";
@@ -601,7 +602,8 @@ export function sceneSeconds(item: KindItemInput | undefined): number | undefine
 }
 
 /** Rule (f)'s input from the item Ether hands the resolver (`sceneToItem` wrote it). */
-export function factsFromItem(item: KindItemInput): SceneFacts {
+export function factsFromItem(given: KindItemInput): SceneFacts {
+  const item = ownNamed(given);
   const fields = (item.fields ?? {}) as { studio?: unknown; performers?: unknown; featured?: unknown; [SCENE_TYPE_FIELD]?: unknown };
   const hints = (item.hints ?? {}) as { date?: unknown; code?: unknown; studioAliases?: unknown; performerNames?: unknown; creditedAs?: unknown };
   // `performers` is a people field: names, or `{name, thumb}` objects.

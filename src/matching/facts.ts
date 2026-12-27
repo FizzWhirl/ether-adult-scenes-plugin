@@ -1,6 +1,7 @@
 // What rule (f) knows about a StashDB Scene.
 
 import { sourceOfId } from "../catalogue/scene-id.ts";
+import { latinIn } from "../javstash/names.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import type { SceneFacts } from "./rule-f.ts";
 
@@ -39,6 +40,9 @@ export function performerNames(scene: StashScene): string[] {
   const names: string[] = [];
   for (const { as, performer } of scene.performers) {
     names.push(performer.name);
+    // Of one word too, as another source's name for them would be: no Release has the Japanese one.
+    const { latin } = latinIn(performer);
+    if (latin) names.push(latin);
     if (as) names.push(as);
     // Two or more words: whitespace between two other characters (a test, not a split: cheaper in QuickJS).
     for (const alias of performer.aliases ?? []) if (TWO_WORDS.test(alias)) names.push(alias);

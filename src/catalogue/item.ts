@@ -15,6 +15,7 @@ import { listsPerformer, NO_FILTERS, type CatalogueFilters } from "./filters.ts"
 import type { KindItemInput } from "../host.ts";
 import { creditedAs, performerNames, studioAliases } from "../matching/facts.ts";
 import { coverIdOf, type SceneCover } from "../javstash/cover.ts";
+import { latinIn, type Person } from "../javstash/names.ts";
 import { shopPicture } from "../javstash/shop.ts";
 import { countryName } from "./countries.ts";
 import { sourceOfId } from "./scene-id.ts";
@@ -68,7 +69,7 @@ export function stashImageId(url: string | undefined): string | undefined {
 export interface StashHints {
   /** Its Studio, and the Studio's parent's id (StashDB's parent, ThePornDB's parent or network), which the removal task reads for a Favourite parent Studio (`rolling-window/touched.ts`). */
   studio: { id: string; name: string; parent?: string } | null;
-  performers: { id: string; name: string; image?: string }[];
+  performers: (Person & { image?: string })[];
   urls: string[];
   director: string | null;
   image?: string;
@@ -85,7 +86,7 @@ function stashHints(scene: StashScene): StashHints {
     if (seen.has(performer.id)) continue;
     seen.add(performer.id);
     const image = stashImageId(performer.images?.[0]?.url);
-    performers.push({ id: performer.id, name: performer.name, ...(image ? { image } : {}) });
+    performers.push({ id: performer.id, name: performer.name, ...latinIn(performer), ...(image ? { image } : {}) });
   }
   const best = poster(scene);
   const image = stashImageId(best?.url);

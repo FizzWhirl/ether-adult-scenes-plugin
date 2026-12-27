@@ -144,6 +144,9 @@ export interface StashPerformer {
   updated?: string;
   id: string;
   name: string;
+  /** Of JAVStash's alone, as a list has them for an app: their name in Latin letters, and the name to show when that is not `name` (`javstash/names.ts`). */
+  latin?: string;
+  shownAs?: string;
   disambiguation: string | null;
   aliases: string[];
   gender: string | null;

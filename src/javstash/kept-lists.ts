@@ -15,6 +15,7 @@ import { blobRef, LIBRARY_KEY } from "../stash/images.ts";
 import type { StashDB, StashPerformer, StashStudio } from "../stashdb/client.ts";
 import { readJSON } from "../storage.ts";
 import { coverIdOf } from "./cover.ts";
+import { latinIn, namesShown, rowNamedIn } from "./names.ts";
 import { picturesLacking } from "./people-pictures.ts";
 
 const LISTS_PREFIX = "javstash/lists/";
@@ -69,6 +70,8 @@ const named: Change = (row) => {
   return { ...row, images: [], ...(picture ? { picture } : {}) };
 };
 const ofPerformers = <R extends StashPerformer | null>(rows: R[], change: Change): R[] => rows.map((row) => row && change(row));
+/** Performers as they are kept: with their Latin name, which takes some work to tell. */
+const performersKept = <R extends StashPerformer | null>(rows: R[]): R[] => ofPerformers(rows, named).map((row) => row && { ...row, ...latinIn(row) });
 /** Of Studios, those above and below them too. */
 const ofStudios = <R extends StashStudio | null>(rows: R[], change: Change): R[] =>
   rows.map((s) => s && {
@@ -89,6 +92,11 @@ async function shown<R>(host: Host, rows: R[], each: Each<R>): Promise<R[]> {
     return rest as typeof row;
   });
 }
+/** By the names the Owner chose, which are not kept with an answer: a change of them shows at once. */
+async function shownPerformers<R extends StashPerformer | null>(host: Host, rows: R[]): Promise<R[]> {
+  const by = await namesShown(host);
+  return (await shown(host, rows, ofPerformers)).map((row) => row && rowNamedIn(row, by));
+}
 const pictured = async <R>(host: Host, question: unknown[], ask: () => Promise<R[]>, each: Each<R>): Promise<R[]> => shown(host, await kept(host, question, async () => each(await ask(), named)), each);
 
 /** JAVStash's client (`javStashNow`), its lists and single Performers, Studios and Tags kept. */
@@ -97,9 +105,9 @@ export const withKeptLists = (host: Host, db: StashDB): StashDB => ({
   performers: async (input, timeoutMs) => {
     const { count, rows } = await kept(host, ["performers", input], async () => {
       const { count, performers } = await db.performers(input, timeoutMs);
-      return { count, rows: ofPerformers(performers, named) };
+      return { count, rows: performersKept(performers) };
     });
-    return { count, performers: await shown(host, rows, ofPerformers) };
+    return { count, performers: await shownPerformers(host, rows) };
   },
   studios: async (input, timeoutMs) => {
     const { count, rows } = await kept(host, ["studios", input], async () => {
@@ -109,10 +117,10 @@ export const withKeptLists = (host: Host, db: StashDB): StashDB => ({
     return { count, studios: await shown(host, rows, ofStudios) };
   },
   tags: (input, timeoutMs) => kept(host, ["tags", input], () => db.tags(input, timeoutMs)),
-  performersListed: (ids) => pictured(host, ["performers of", ids], () => db.performersListed(ids), ofPerformers),
+  performersListed: (ids) => kept(host, ["performers of", ids], async () => performersKept(await db.performersListed(ids))).then((rows) => shownPerformers(host, rows)),
   studiosNamed: (names) => pictured(host, ["studios of", names], () => db.studiosNamed(names), ofStudios),
   tagsNamed: (names) => kept(host, ["tags of", names], () => db.tagsNamed(names)),
-  performer: async (id) => (await pictured(host, ["performer", id], async () => [await db.performer(id)], ofPerformers))[0]!,
+  performer: async (id) => (await shownPerformers(host, await kept(host, ["performer", id], async () => performersKept([await db.performer(id)]))))[0]!,
   studio: async (id) => (await pictured(host, ["studio", id], async () => [await db.studio(id)], ofStudios))[0]!,
   tag: (id) => kept(host, ["tag", id], () => db.tag(id)),
 });

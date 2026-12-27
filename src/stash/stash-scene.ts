@@ -14,6 +14,7 @@ import { readJSON } from "../storage.ts";
 import type { Candidate } from "../playback/search.ts";
 import { cardStamp } from "../local/pictures.ts";
 import { coverOf, keptCover } from "../javstash/cover.ts";
+import { nameShown, type Names } from "../javstash/names.ts";
 import { PLUGIN_ID } from "../plugin-id.ts";
 import { isLocalSceneId, sourceOfId } from "../catalogue/scene-id.ts";
 import { SVG_CLEANER_VERSION } from "./svg-clean.ts";
@@ -210,7 +211,8 @@ function sceneTime(item: Item): string | null {
   return date ? `${date}T00:00:00Z` : null;
 }
 
-export function toStashScene(item: Item, state: SceneState = NO_STATE, stream?: string, kodi = false) {
+/** `names`: by which of their names JAVStash's Performers are shown. */
+export function toStashScene(item: Item, state: SceneState = NO_STATE, stream?: string, kodi = false, names: Names = "latin") {
   const h = hintsOf(item);
   const fields = (item.fields ?? {}) as { duration?: number; availability?: string; tags?: unknown };
   const duration = typeof fields.duration === "number" ? fields.duration : 0;
@@ -280,7 +282,7 @@ export function toStashScene(item: Item, state: SceneState = NO_STATE, stream?: 
     performers: h.performers.map((p) => ({
       __typename: "Performer",
       id: p.id,
-      name: p.name,
+      name: nameShown(p, names),
       // Filled on a Scene's own page (`births.ts`); lists have no ages to show.
       birthdate: null as string | null,
       image_path: imageLink("performer", p.id, p.image),
