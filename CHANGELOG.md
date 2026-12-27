@@ -21,7 +21,7 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
   list of Ignored files; the Rules and app switches of the Scenes library; and the Catalogue, which
   fills again.
 - **You keep** your video files, and Ether's own sources, Viewers and other libraries.
-- **Ether v0.4.2-beta.10 or later is needed.** An older Ether refuses the install.
+- **Ether v0.4.2 or later is needed.** An older Ether refuses the install.
 - **Press Start importing in set-up.** StashDB's newest Scenes are not imported until you do.
 
 ### New

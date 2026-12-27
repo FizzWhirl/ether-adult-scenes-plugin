@@ -2,7 +2,7 @@
   "id": "community.fizzwhirl.adult-scenes",
   "name": "Adult Scenes",
   "version": "1.0.0",
-  "minEther": "0.4.2-beta.10",
+  "minEther": "0.4.2",
   "description": "A StashDB or ThePornDB Catalogue in Ether, for Stash apps (StashFlow, Kodi) and Vela. Plays Scenes through Ether's sources and from your own folders. Adults only (18+).",
   "adult": true,
   "ether": {

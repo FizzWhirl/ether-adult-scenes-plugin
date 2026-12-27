@@ -27,8 +27,7 @@ A few words used throughout:
 
 ## What you need
 
-- **Ether v0.4.2-beta.10 or later.** It is on Ether's beta channel: **Maintenance › Updates › Channel**.
-  Ether refuses the plugin on an older version.
+- **Ether v0.4.2 or later.** Ether refuses the plugin on an older version.
 - **A Catalogue source:** a StashDB API key, a ThePornDB API token, or both.
   - **StashDB** is invite-only. The READ role is enough.
   - **ThePornDB** is open to anyone with a free account.
@@ -264,10 +263,9 @@ What StashFlow does and Vela does not:
 
 Known limits in Ether's own code:
 
-- A Scene you are part-way through may be missing from Continue Watching, though its page resumes it.
 - A Scene that cannot play does not say why.
-- The numbers beside filters ignore a Viewer's Rules.
-- A Scene that has left the lists can still show its picture in a playlist.
+- For a Viewer with limits of their own in Ether, the numbers beside filters can be too low, and a rare one can
+  be missing.
 
 ### Other Ether apps
 

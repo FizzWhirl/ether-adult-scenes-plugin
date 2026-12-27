@@ -5,7 +5,7 @@
 [![ci](https://github.com/FizzWhirl/ether-adult-scenes-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/FizzWhirl/ether-adult-scenes-plugin/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/FizzWhirl/ether-adult-scenes-plugin?include_prereleases&sort=semver)](https://github.com/FizzWhirl/ether-adult-scenes-plugin/releases)
 [![licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
-[![Ether](https://img.shields.io/badge/Ether-v0.4.2--beta.10-6e40c9)](https://github.com/braedonsaunders/ether)
+[![Ether](https://img.shields.io/badge/Ether-v0.4.2-6e40c9)](https://github.com/braedonsaunders/ether)
 
 > **Adults only (18+, or the age of majority where you live).** This plugin catalogues adult content.
 
@@ -36,7 +36,7 @@ It hosts and ships no content.
 
 | | |
 |---|---|
-| Ether | **v0.4.2-beta.10** or later, from Ether's beta channel. |
+| Ether | **v0.4.2** or later. |
 | A Catalogue source | A [StashDB](https://stashdb.org) API key (StashDB is invite-only), a [ThePornDB](https://theporndb.net) API token (a free account), or both. |
 | Sources in Ether | An indexer that covers adult releases, and a debrid service or a Usenet provider. Without them Scenes browse but only your own files play. |
 | An app | [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) for Android, iOS or desktop (tested with 1.48.0), [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash) (tested with 0.0.10 in Kodi 21), or Vela (tested with 0.2.25). |
