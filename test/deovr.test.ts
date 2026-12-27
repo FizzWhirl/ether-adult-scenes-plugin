@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import type { KindItemInput } from "../src/host.ts";
 import { localScanStep } from "../src/local/scan.ts";
-import { DEOVR_ADAPTER_PREFIX as PREFIX, handle } from "../src/plugin.ts";
+import { VR_ADAPTER_PREFIX as PREFIX, handle } from "../src/plugin.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 import { AWAY_TTL_MS, awayCap } from "../src/playback/away.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
@@ -194,8 +194,8 @@ describe("the address in DeoVR's links", () => {
     assert.equal((await linkFrom(null, "https://published.example.com")).scenes[0]!.list[0]!.video_url, `https://published.example.com/deovr/scene/${uuid(1)}`);
   });
 
-  it("is asked of the Owner when neither is known", async () => {
-    assert.deepEqual(await linkFrom(null), { authorized: "1", scenes: [{ name: "Set DeoVR's address in Ether", list: [] }] });
+  it("asks for the server's name when neither is known", async () => {
+    assert.deepEqual(await linkFrom(null), { authorized: "1", scenes: [{ name: "Type this server's name, not its 172 address", list: [] }] });
     assert.equal((await ask(at(await ether([held(1)]), null), `/scene/${uuid(1)}`)).status, 503);
   });
 
@@ -335,7 +335,7 @@ describe("the adapters beside each other", () => {
     assert.equal((await stash(`/scene/${uuid(1)}`)).status, 404);
     assert.equal((await ask(host, `/scene/${uuid(1)}/stream`)).status, 404);
     assert.equal((await ask(host, "/graphql", { method: "POST", body: { query: "{ version { version } }" } })).status, 404);
-    assert.equal((await handle({ method: "GET", path: "/ether/v1/frontend/deovrx/", headers: { "X-Ether-Viewer": "7" } }, host)).status, 404);
+    assert.equal((await handle({ method: "GET", path: "/ether/v1/frontend/vrx/", headers: { "X-Ether-Viewer": "7" } }, host)).status, 404);
   });
 
   // Ether relays every path under the mount, `/deovr/ether/configure` too (test/plugin.test.ts has the Stash adapter's).

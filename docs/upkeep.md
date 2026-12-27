@@ -287,7 +287,7 @@ A Scene Prepared ahead has its Releases looked for before anyone presses Play. T
 - **StashDB's top 10 trending Scenes,** once a day.
 - **Up to 10 Scenes of a Group page** that StashFlow lists.
 - **The first five of a VR player's Recent, Your Favourites and Trending,** once an hour while
-  [DeoVR](user-guide.md#watching-in-deovr) is used.
+  [one](user-guide.md#watching-in-a-vr-player) is used.
 
 It reads only the results Ether already saved, and asks your indexers nothing. So many Scenes have nothing found this
 way. Pressing Play on one searches your indexers then.
@@ -366,7 +366,7 @@ Ether's **Background jobs** shows two jobs of the plugin. One is named after the
 | **ThePornDB Scenes into StashDB** | [Merging](#merging-a-scene-both-sources-hold). |
 | **Removing untouched Scenes** | [Which Scenes leave](#which-scenes-leave). |
 | **Order by Scenes** | Puts Studios, Performers and Tags in order of their number of Scenes, from the Scene index: when What to import changes, daily, and hourly while someone sorts by it. |
-| **VR lists** | The Scenes of the lists DeoVR shows, those Ether does not hold: hourly, for each Viewer DeoVR asked as in the last 30 days. |
+| **VR lists** | The Scenes of the lists a VR player shows, those Ether does not hold: hourly, for each Viewer one asked as in the last 30 days. |
 | **New releases**, **Recheck** | [Finding a Release](#finding-a-release). |
 | **Folder scan** | Your own files. |
 | **Prepared ahead**, **Favourites' Packs**, **Learned words** | As above. |
@@ -391,10 +391,10 @@ the last removal pass, and says when that was. Scenes Available is counted as ea
 
 ## Diagnostics
 
-- **VR players:** the last 50 requests of a player such as DeoVR, for a week: when, what for, by which method, the range of the file, the plugin's answer, how long it took, and the player's
+- **VR players:** the last 50 requests of one, such as DeoVR or HereSphere, for a week: when, what for, by which method, the range of the file, the plugin's answer, how long it took, and the player's
   name for itself. Three lines above them say whether the library was asked for, whether a second press was, and whether a player seems to have given up on a file. No title, address or password is kept. Requests alike are one row,
   whose number is the least there were. "Handed to Ether" is no proof that a file played: Ether sends it after that. **No such section** after a try with a player means that Ether let no
-  request through: DeoVR is off or has no Viewer in Ether's Apps, the player is not on the home network, or it was given another address.
+  request through: VR players are off or have no Viewer in Ether's Apps, the player is not on the home network, or it was given another address.
 - **Catalogue:** each source's last sync error in full, and how far StashDB is synced. **ThePornDB and StashDB failures** names what either always fails on. Until that is
   settled, Scenes with that title or day are not Merged, for 30 days at most. **ThePornDB changes passed over** says when
   there were more changes than ThePornDB lists.

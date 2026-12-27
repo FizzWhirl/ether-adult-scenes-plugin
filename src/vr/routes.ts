@@ -33,7 +33,8 @@ interface VrRequest {
 const LIBRARY_MS = 4_500;
 /** Of that, kept back from the lists for the Scenes' titles, which take what the lists leave. */
 const TITLES_MS = 500;
-const NO_ADDRESS = "Set DeoVR's address in Ether";
+/** Ether tells no address that begins as its containers' do (`containerHost`, plugins/frontendadapter/headers.go, v0.4.2-beta.10); a name it tells. */
+const NO_ADDRESS = "Type this server's name, not its 172 address";
 const NOTHING_READY = "No VR Scene is ready to play yet";
 
 /** What a path asks for, with the Scene and the version it names. */
@@ -96,7 +97,7 @@ function rangeOf(headers: VrRequest["headers"]): string | null {
   return (Array.isArray(range) ? range[0] : range)?.trim() ?? null;
 }
 
-/** The library, or one empty list whose name says why there is none: DeoVR shows no other words. */
+/** The library, or one empty list whose name says why there is none: a player shows no other words. */
 async function library(host: Host, headers: VrRequest["headers"]) {
   try {
     const until = Date.now() + LIBRARY_MS;

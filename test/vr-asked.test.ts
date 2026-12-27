@@ -7,7 +7,7 @@ import { beforeEach, describe, it, mock } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
-import { DEOVR_ADAPTER_PREFIX as PREFIX, handle } from "../src/plugin.ts";
+import { VR_ADAPTER_PREFIX as PREFIX, handle } from "../src/plugin.ts";
 import { DIAGNOSTICS_PAGE, type DiagnosticsPage } from "../src/status/diagnostics.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";

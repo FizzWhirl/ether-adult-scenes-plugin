@@ -16,7 +16,7 @@ import { localSceneItem } from "../src/local/scenes.ts";
 import { LocalFileStore, type LocalFileRecord } from "../src/local/store.ts";
 import { readQueue } from "../src/playback/prewarm-queue.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
-import { DEOVR_ADAPTER_PREFIX, handle } from "../src/plugin.ts";
+import { VR_ADAPTER_PREFIX, handle } from "../src/plugin.ts";
 import { noteNamesOf } from "../src/stash/known-names.ts";
 import { ViewerState } from "../src/stash/viewer-state.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
@@ -74,7 +74,7 @@ type Install = Awaited<ReturnType<typeof install>>;
 
 /** The library as DeoVR is given it. */
 async function tiles({ h }: Install, viewer = VIEWER): Promise<{ name: string; list: { title: string; video_url: string }[] }[]> {
-  const reply = await handle({ method: "GET", path: `${DEOVR_ADAPTER_PREFIX}/`, headers: { "X-Ether-Viewer": viewer, "X-Ether-Origin": h.origin! } }, h);
+  const reply = await handle({ method: "GET", path: `${VR_ADAPTER_PREFIX}/`, headers: { "X-Ether-Viewer": viewer, "X-Ether-Origin": h.origin! } }, h);
   assert.equal(reply.status, 200);
   return (reply.body as unknown as { scenes: Awaited<ReturnType<typeof tiles>> }).scenes;
 }

@@ -79,7 +79,7 @@ export interface RawRequest {
 /** The kind this plugin publishes, and the frontend adapters' keys: Stash apps' and VR players'. */
 export const KIND_KEY = "scene";
 export const ADAPTER_KEY = "stash";
-export const DEOVR_ADAPTER_KEY = "deovr";
+export const VR_ADAPTER_KEY = "vr";
 
 /**
  * The prefix Ether puts in front of every request to the Stash adapter
@@ -89,17 +89,17 @@ export const DEOVR_ADAPTER_KEY = "deovr";
  */
 export const ADAPTER_PREFIX = `/ether/v1/frontend/${ADAPTER_KEY}`;
 
-export const DEOVR_ADAPTER_PREFIX = `/ether/v1/frontend/${DEOVR_ADAPTER_KEY}`;
+export const VR_ADAPTER_PREFIX = `/ether/v1/frontend/${VR_ADAPTER_KEY}`;
 
 /** Which of the plugin's frontend adapters a request came through. */
-type AdapterKind = typeof ADAPTER_KEY | typeof DEOVR_ADAPTER_KEY | false;
+type AdapterKind = typeof ADAPTER_KEY | typeof VR_ADAPTER_KEY | false;
 
 /** The route a request names, without its query string or the adapter prefix. */
 export function routeOf(rawPath: string): { path: string; adapter: AdapterKind } {
   const at = rawPath.indexOf("?");
   let path = at >= 0 ? rawPath.slice(0, at) : rawPath;
   if (!path.startsWith("/")) path = `/${path}`;
-  for (const [prefix, adapter] of [[ADAPTER_PREFIX, ADAPTER_KEY], [DEOVR_ADAPTER_PREFIX, DEOVR_ADAPTER_KEY]] as const) {
+  for (const [prefix, adapter] of [[ADAPTER_PREFIX, ADAPTER_KEY], [VR_ADAPTER_PREFIX, VR_ADAPTER_KEY]] as const) {
     if (path === prefix || path.startsWith(`${prefix}/`)) return { path: path.slice(prefix.length) || "/", adapter };
   }
   return { path, adapter: false };
@@ -130,7 +130,7 @@ async function route(
   query: Record<string, string | string[]> = {},
   headers: Record<string, string | string[]> = {},
 ): Promise<Response> {
-  if (adapter === DEOVR_ADAPTER_KEY) return vrRoute(host(), { method, path, headers });
+  if (adapter === VR_ADAPTER_KEY) return vrRoute(host(), { method, path, headers });
   if (adapter) return stashRoute(host(), { method, path, query, headers, body });
 
   // Ether's own routes.

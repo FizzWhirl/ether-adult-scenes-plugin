@@ -9,7 +9,7 @@ short version. How the plugin works underneath is in [Upkeep](upkeep.md).
 [The Scene index](#the-scene-index) · [The plugin's pages](#the-plugins-pages)
 
 **Use:** [Connecting StashFlow](#connecting-stashflow) · [Connecting Kodi](#connecting-kodi) ·
-[Watching in Vela](#watching-in-vela) · [Watching in DeoVR](#watching-in-deovr) ·
+[Watching in Vela](#watching-in-vela) · [Watching in a VR player](#watching-in-a-vr-player) ·
 [Searching](#searching) · [Filters and sorts](#filters-and-sorts) ·
 [Favourites, saved filters and Groups](#favourites-saved-filters-and-groups) ·
 [Choosing a version](#choosing-a-version) · [Your own files](#your-own-files)
@@ -276,18 +276,18 @@ Jellyfin, Emby, Plex or DLNA can show the Scenes too, turned on in the same plac
 supported**. Check what each app lets in: one with no sign-in, such as DLNA, shows the Scenes to anyone on
 your network. The point above about stars, ratings and playlists applies there too.
 
-## Watching in DeoVR
+## Watching in a VR player
 
-DeoVR Classic, from Steam on a PC, can show and play your VR Scenes. This is new, and off as installed.
+DeoVR Classic, from Steam on a PC, and HereSphere can show and play your VR Scenes. This is new, and off as installed.
 
 **There is no sign-in.** Anyone on your home network can list and play what the Viewer you pick may see. To
 limit that, make a Viewer for the headset and give it [Rules](#rules). If Ether can be reached from outside your
 home, close the path `/deovr` in your proxy first.
 
-1. In Ether, open **Apps**, then **DeoVR**, and switch it on.
+1. In Ether, open **Apps**, then **VR players**, and switch it on.
 2. Under **Browse as**, pick the Viewer, and save.
-3. In DeoVR, type Ether's home address, such as `http://192.168.1.20:32720`. If that does not open the library,
-   type it with `/deovr` after it. Use the address, not a public name.
+3. In the player, type Ether's home address, such as `http://192.168.1.20:32720`. If that does not open the library,
+   type it with `/deovr` after it: both apps ask for that path. Use the address, not a public name.
 
 You get up to 25 lists of VR Scenes: those with a VR Tag, such as Virtual Reality or 180°, and Local Scenes whose file's name says so (below).
 A list with nothing in it is left out:
@@ -319,8 +319,8 @@ fetches more in the background, at once and then every hour, until 30 days after
 - **Some Scenes have a preview,** a short clip DeoVR can show in its list: the trailer ThePornDB names. DeoVR loads it from the
   Studio's own server, which so sees your address.
 - **A Play in DeoVR is not in Watch history,** and no resume point is kept.
-- **"Set DeoVR's address in Ether"** as the only list means that Ether cannot tell its own address, as can happen
-  in Docker. Put its home address under **Published addresses** on the same page.
+- **"Type this server's name, not its 172 address"** as the only list means just that: Ether does not pass on an address
+  from 172.16 to 172.31. Type the computer's name instead, such as `http://my-server:32720`.
 - **If it does not work,** open the plugin's [Diagnostics](upkeep.md#diagnostics) page: once a VR player has reached the plugin, it lists
   what was asked for and what was answered. No **VR players** section there means that no request came through.
 
