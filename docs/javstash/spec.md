@@ -29,18 +29,18 @@ From JAVStash's Discord, 2026-12-28. Breaking one loses access at once, so the c
 | Name yourself in `User-Agent`, as `myscript/0.6.7 (user: your_javstash_username)` | Every request carries the plugin's name and version and the Owner's username, read once with the key (`me { name }`) and kept |
 | No commercial use | The plugin is free |
 | No `searchPerformers`, no `searchScenes` | A request whose query names either, or the older `searchPerformer` and `searchScene`, is refused before it is sent. Words are answered by the Scene index, a code by `queryScenes(code:)`, a name by `queryPerformers(names:)` |
-| At most 60 requests a minute | One pace for the whole pool: a request each 1.2 s, 50 a minute, a Viewer's ahead of Background work (`src/pace.ts`, ThePornDB's pace made general) |
+| At most 60 requests a minute | Each request is counted before it goes, over the whole pool (`src/javstash/minute.ts`), and there are never more than 54 in any minute. What somebody waits on goes at once; Background work's go one each 2.4 s (`src/pace.ts`), and none while the minute has 27 |
 
-Filling the index takes about 800 requests of 500 Scenes, some 20 minutes, once an install; then only what changed.
+Filling the index takes about 900 requests of 500 Scenes, some 40 minutes, once an install; then only what changed.
 
-Its pictures are on its own host, so they keep the same rules: they are fetched by the plugin, named and paced, and kept (ticket #310).
+Its pictures are on its own host, so they keep the same rules: the few that are asked for are fetched by the plugin, named and counted, and kept ("Pictures", below).
 
 ## How it works
 
 ### Asking (`src/javstash/client.ts`)
 
-JAVStash runs stash-box, so `createStashDB` asks it, told its address and its name for messages, over a fetch that takes a
-turn of the pace and names the plugin. A 429 or `Retry-After` rests every instance, as ThePornDB's does.
+JAVStash runs stash-box, so `createStashDB` asks it, told its address and its name for messages, over a fetch that counts each
+request and names the plugin. A 429 or `Retry-After` rests every instance, as ThePornDB's does.
 
 ### Ids and the source (`src/javstash/source.ts`, `catalogue/`)
 
@@ -52,9 +52,50 @@ As built (#301):
 - **The prefix is put on and taken off around the whole client** (`withJavStashIds`), so `rowsByDate`, `edits` and every other method speak the plugin's ids.
 - **JAVStash answers for its ids** (`CatalogueSources.forId`), but is not in `CatalogueSources.list`, which the feed, the folder scan and Packs ask by name, until files are Matched by product code.
 - **A looked-up Scene is a `held` row of the Scene index** until the index walks JAVStash. The index's packed ids have a shape of their own for `javs-`, and an index written before is read as it is.
-- **Its Performers' and Studios' own pictures show nowhere,** and Kodi shows none of its Scenes': an app would load them from JAVStash itself.
+- **Its Performers' and Studios' own pictures show nowhere,** Ether's Performers tab included: they would be requests more, at the same pace.
 - **Its Scenes have no days to import yet:** an untouched one leaves by the Rolling window from when it was looked up.
 - **A file's hash is not asked of it.**
+
+### Pictures (`src/javstash/shop.ts`, `cover.ts`, `covers.ts`, `covers-task.ts`; #310)
+
+**A title's cover shows on the first look,** as StashDB's does (the Owner, 2026-12-28: nobody comes back to look again). There are two kinds.
+
+**1. The shop's own jacket picture.** Every title of 300 fetched has a page of the shop it is sold in among its `urls`; 200 have DMM's, whose picture is at a fixed place for each of its ids:
+
+| The page | The picture |
+|---|---|
+| `video.dmm.co.jp/av/content/?id=<id>`, `r18.dev/videos/vod/movies/detail/-/id=<id>/` | `pics.dmm.co.jp/digital/video/<id>/<id>pl.jpg`: there for 200 of 200, about 800 × 538 and 160 KB, 0.46 s |
+| `www.dmm.co.jp/mono/dvd/-/detail/=/cid=<id>/`, when there is none of those | `pics.dmm.co.jp/mono/movie/adult/<id>/<id>pl.jpg`: 40 of 40 |
+
+It goes into the item's `art` as an address, as StashDB's and ThePornDB's pictures do, with the size of JAVStash's own picture, which is of the same jacket. Ether fetches,
+caches and serves it, to its own pages, Vela and StashFlow; Kodi and VR players load it from the shop, as they do ThePornDB's. JAVStash is asked for nothing. It needs no network permission: Ether
+fetches an item's artwork from any public host (`ArtworkNetworkPolicy`, `plugins/host.go`, v0.4.2).
+
+- **MGS's picture** has the maker's folder in its address, which no field gives: never guessed. Its titles, and those of sites that sell their own (some 3% of titles by their codes), are the second kind.
+- **For a title without a picture yet** the shop redirects to one that says so (`now_printing.jpg`), and Ether keeps it under the title's address. It asks again
+  at the first look 30 days later (`urlCachePolicy`, `artwork/provider_cache.go`, v0.4.2); that look still shows the old one, the next the cover. StashFlow keeps what it was given for a week besides.
+
+**2. JAVStash's own picture,** where no shop's is known. Only the plugin asks for it, by its name, counted, with no key: only `https://javstash.org/images/<uuid>`, at a width of 600.
+The item holds no address of it, as Ether would fetch that itself, under its own name and uncounted. Its hints name the picture (its id and size), and its `art` is a `blobRef`, the plugin's copy in Ether's cache, once there is one.
+
+**The app's own request for the picture fetches it** (`coverReply`), keeps it and answers with it:
+
+- **It waits 8 seconds at most.** Ether answers apps on at most three instances and gives a request 30 s, the wait for one included. So a request that waited 15 s for its instance
+  asks nothing, and after a picture that did not come none is asked for during a minute.
+- **Several requests for one picture are one of JAVStash's:** the others wait for its copy.
+- **40 at once fit in a free minute.** While the index is being read some 27 do; Background work then stands back, and the other 13 fit within half a minute.
+- **One that cannot be had now is an error that says not to keep it** (504, `no-store`), and the app shows its own blank card. Not a plain picture: StashFlow keeps any picture it is given for a week by its address,
+  whatever the headers say, and asks again after an error when it next draws the card, 30 s later at the soonest. So the address never changes.
+- **Kodi asks the plugin for no picture,** so its list fetches those it lacks, six at once, within the 3 s it gives pictures: 18 when six take 0.9 s. The next list has the rest.
+- **An answer that is no JPEG, PNG, WebP or GIF, or is over 2 MB,** is noted on the item as none, and not asked for again for a week.
+- **A 403, a 429 or a `Retry-After`** rests every request to JAVStash.
+
+**Background work fetches them ahead** for the Scenes Ether holds (`picturesTask`), one a turn of its pace, so that they are seldom waited for, and so that Ether's own pages
+and Vela have them: those read only the item, and show the poster Ether draws until then. Never for the titles of the index. It goes through the items once after any was written without a copy. A later write of the Scene keeps its copy (`upsertScenes`).
+
+**What is kept has a limit.** Ether's cache gives a library 2 GiB, or less when the disk is small, and drops what was opened longest ago first; the covers of
+Scenes that left go that way. Fetching ahead stops at 512 MB of copies, and never fetches again what Ether has dropped, so it cannot go round in circles. A cover
+somebody looks at is always fetched.
 
 ### Bringing Scenes in
 
@@ -67,7 +108,7 @@ ones are read by `UPDATED_AT`, and the edit stream says only what was deleted or
 As built (#302): the walk is StashDB's (`catalogue/index-walk.ts` has what both share), as a task of Background work of its own.
 
 - **A page is 500 Scenes,** and one that is late or too large is asked for in halves, down to 100. Each begins a little before the end of the one before, so all
-  402,203 take some 900 requests. At one each 1.2 s or as long as JAVStash takes, that is 20 to 30 minutes, and what putting them in the index takes besides:
+  402,203 take some 900 requests. At one each 2.4 s, that is some 40 minutes, and what putting them in the index takes besides:
   3,000 made-up Scenes with Japanese titles took 4.3 s in Ether's engine where Latin ones took 1.6 s, so perhaps 40 s for each 1,000 on the slow cores of a busy
   Mac (StashDB's real ones: 15 s). Not measured on an Ether.
 - **Five pages are gathered in memory for one put,** so that a Scene is written to disk twice, as StashDB's is. A restart, or another instance taking the
@@ -110,7 +151,7 @@ It changes Performers (96% of appearances have a Latin form). Titles and Tags ar
 
 ### Studio
 
-The label is the Studio and its maker the parent, as JAVStash has them. **For the Owner to confirm.**
+The label is the Studio and its maker the parent, as JAVStash has them (the Owner, 2026-12-28).
 
 ### Compilations and VR
 

@@ -10,6 +10,8 @@ import { count } from "../numbers.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { localPictureReply } from "../local/picture-reply.ts";
 import { isLocalSceneId } from "../catalogue/scene-id.ts";
+import { coverOf } from "../javstash/cover.ts";
+import { coverReply, pictureBy } from "../javstash/covers.ts";
 import { artReply } from "../stash/stash-scene.ts";
 import { viewerWords } from "../plain-failure.ts";
 import { headerOf } from "../request-headers.ts";
@@ -114,7 +116,7 @@ async function answer(host: Host, request: VrRequest, { what, sceneId, version }
   }
   const item = await findVrScene(host, id);
   if (!item) return notFound("scene");
-  if (what === "picture") return isLocalSceneId(id) ? localPictureReply(host, id) : (artReply(id) ?? notFound("picture"));
+  if (what === "picture") return isLocalSceneId(id) ? localPictureReply(host, id) : coverOf(item) ? coverReply(host, item, pictureBy(headerOf(headers, "x-ether-deadline"))) : (artReply(id) ?? notFound("picture"));
   const links = await linksFor(host, headers, id, lock.coded);
   return links ? json(200, deovrScene(await vrScene(host, item, links, { away: isAway(originHeader(headers)) }))) : text(503, NO_ADDRESS);
 }
@@ -127,7 +129,8 @@ async function library(host: Host, headers: VrRequest["headers"], { coded }: Loc
     if (lists.length === 0) return deovrNotice((await listsFilled(host, viewerOf(headers))) ? NONE : FETCHING);
     const links = await linksFor(host, headers, lists[0]!.scenes[0]!.id, coded);
     if (!links) return deovrNotice(NO_ADDRESS);
-    const tiles = await vrTiles(host, [...new Set(lists.flatMap(({ scenes }) => scenes))], links, { away: isAway(originHeader(headers)), until });
+    const scenes = [...new Set(lists.flatMap((list) => list.scenes))];
+    const tiles = await vrTiles(host, scenes, links, { away: isAway(originHeader(headers)), until });
     return deovrLibrary(lists.map(({ name, scenes }) => ({ name, scenes: scenes.flatMap(({ id }) => tiles.get(id) ?? []) })));
   } catch (caught) {
     return deovrNotice(viewerWords(host, "VR library", caught));

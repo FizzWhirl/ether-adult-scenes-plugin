@@ -125,7 +125,7 @@ that moved, keeping what the oldest supported Ether needs.
 |---|---|---|
 | `hidden: true` on an upserted item leaves it out of Ether's own browse, search and shelves. `kinds.items`, the adapter's `kinds.browse` and direct reads still have it, so the adapter keeps its own filter. A write without it lists the item again (ether#1801). | `docs/plugin-kinds.md`; checked on a test Ether | `src/local/file-marks.ts` |
 | `allowStereo: true` on a resolve reply lets an automatic Play open its sources read as 3D (ether#1803) | `ResolveAllowStereo`, `plugins/adapters/kindresolver.go` | `resolve` in `src/playback/resolve.ts` |
-| `art[].blobRef` in place of `url`: a stored image as an item's artwork (ether#1802) | `CheckKindItem`, `plugins/host_kinds.go` | `src/local/scenes.ts` |
+| `art[].blobRef` in place of `url`: a stored image as an item's artwork (ether#1802) | `CheckKindItem`, `plugins/host_kinds.go` | `src/local/scenes.ts`, `withCover` in `src/javstash/cover.ts` |
 | `frontend.artURL({blobRef, absolute})`: a link to a stored image that needs no sign-in, for 20 minutes, minted only while answering an adapter request. Any query on it answers 404. | `adapterDirectoryArtwork`, `ServeAdapterArtwork`, `app/frontend_adapter_art.go` | `src/stash/kodi-pictures.ts` |
 | `visibleWhen` can name a field an integration card owns: `equals: true` while it is saved, in the Settings drawer and guided set-up (ether#1807). A field takes one condition. | `IntegrationSettingPresence`, `plugins/content_integrations.go`; checked on a test Ether | `settings.schema.json`; `test/settings-visible.test.ts` |
 

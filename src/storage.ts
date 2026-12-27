@@ -27,8 +27,10 @@
 // | `catalogue/state` | The catalogue job | under 2 KB |
 // | `theporndb/sync`, `theporndb/held` | ThePornDB's sync and its run's held ids; whether the Catalogue holds ThePornDB Scenes (`theporndb/sync.ts`, `keep.ts`) | under 8 KB |
 // | `theporndb/pace`, `theporndb/pace-refused`, `theporndb/viewer-wait`, `theporndb/window` | ThePornDB's pace and cooldown, when it last refused a request, and the one Viewer's request waiting on it (`client.ts`); the days to import (`widening.ts`) | under 50 KB in all |
-// | `javstash/pace`, `javstash/pace-refused`, `javstash/viewer-wait`, `javstash/user` | JAVStash's pace, as ThePornDB's, and the username its requests carry (`javstash/client.ts`) | under 1 KB |
+// | `javstash/pace`, `javstash/pace-refused`, `javstash/viewer-wait`, `javstash/user` | The pace of Background work's requests to JAVStash, as ThePornDB's, its rests, and the username its requests carry (`javstash/client.ts`) | under 1 KB |
 // | `javstash/index/state` | How far JAVStash's part of the Scene index is, and the Merges and renames whose Scenes are to be read again (`javstash/index-state.ts`) | under 20 KB |
+// | `javstash/covers/state`, `javstash/covers/new`, `javstash/covers/rests` | How far Background work is in fetching covers ahead, and those it passes over (`javstash/covers-task.ts`); when a Scene was last written without one (`javstash/cover.ts`); until when no app's request asks for one (`javstash/covers.ts`) | under 30 KB; 13 bytes; 13 bytes. A copy itself is in Ether's cache, and only its Scene's item says where |
+// | `javstash/sent/<time>_<token>[_<picture>]` | Each request JAVStash was sent in the last minute (`javstash/minute.ts`) | at most some 60 keys (~20 KB); cleared by the requests after them |
 // | `theporndb/names/<studio, performer or tag>/<2 hex>` (768), `theporndb/n/<2 hex>` (256) | The names of ThePornDB's Studios, Performers and Tags kept (`names.ts`); ThePornDB's numeric ids by uuid (`source.ts` `kvIds`: looked up, or stored by a Viewer's request; 200 a key at most, the oldest dropped) | ~60 bytes a name or id; the ids at most ~3 MB |
 // | `theporndb/trailers/<n>` (64) | The addresses of trailers that a Scene's item cannot have: a StashDB Scene's, from its ThePornDB twin, one learned as a Scene was opened, and the VR Scenes' of ThePornDB's walk (`theporndb/trailers.ts`) | ~150 bytes each: some 2 MB with a third of 40,000 VR Scenes; at most 48 KB a key (3 MB), the oldest dropped, skipped if storage is full |
 // | `theporndb/names/tag-ids`, `theporndb/names/tag-ids/<hex>` (16) | ThePornDB's Tag ids by name, for the Tags of a Scene (`names.ts`), and the mark that every kept Tag name is in them | ~70 bytes a Tag |
@@ -89,7 +91,7 @@
 // one a 200 Merges for 30 days. With the rest of the plugin's (about 3,000 fixed), the fixed keys
 // and the due pages come to about 6,570 (2,648 + 530 + 3,000 + 200, and the walk's 200), which leaves some 3,400 of the
 // 10,000 keys for the per-item ones (the asks up to 1,000 of them) and the Viewers' (about 20 each).
-// `test/storage-budget.test.ts` fails when a `theporndb/`, `lookups/`, `stashdb/`, `rolling-window/` or `scene-index/` key family is not listed.
+// `test/storage-budget.test.ts` fails when a `theporndb/`, `lookups/`, `stashdb/`, `javstash/`, `rolling-window/` or `scene-index/` key family is not listed.
 //
 // The Scene index is in durable blobs too, 2 MB each at most (`index/part-write.ts`): some 700 MB with
 // every StashDB Scene and ThePornDB's studio Scenes.
