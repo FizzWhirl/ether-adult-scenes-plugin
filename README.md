@@ -16,7 +16,8 @@ The plugin makes Ether answer as a [Stash](https://github.com/stashapp/stash) se
 [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) or
 [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash), and browse, search and filter
 as you would your own Stash library. Press Play, and the plugin finds a Release of that Scene through
-the sources you set up in Ether. Vela, Ether's own app, can show the Scenes too.
+the sources you set up in Ether. Vela, Ether's own app, can show the Scenes too, and so can two VR players,
+DeoVR Classic and HereSphere.
 
 It hosts and ships no content.
 
@@ -39,7 +40,7 @@ It hosts and ships no content.
 | Ether | **v0.4.2-beta.10** or later, from Ether's beta channel. |
 | A Catalogue source | A [StashDB](https://stashdb.org) API key (StashDB is invite-only), a [ThePornDB](https://theporndb.net) API token (a free account), or both. |
 | Sources in Ether | An indexer that covers adult releases, and a debrid service or a Usenet provider. Without them Scenes browse but only your own files play. |
-| An app | [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) for Android, iOS or desktop (tested with 1.48.0), [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash) (tested with 0.0.10 in Kodi 21), or Vela (tested with 0.2.25). |
+| An app | [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) for Android, iOS or desktop (tested with 1.48.0), [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash) (tested with 0.0.10 in Kodi 21), or Vela (tested with 0.2.25). For VR Scenes, DeoVR Classic or HereSphere: new, and not tried with the real apps yet. |
 | Disk space | About 1 GB for the index of both sources, and some 30 MB for each 1,000 Scenes Ether holds. |
 
 ## Install
@@ -66,7 +67,8 @@ To check a download, run `sha256sum -c adult-scenes-<version>.etherpkg.sha256`, 
 ## Privacy
 
 The plugin asks stashdb.org only when you save a StashDB key, and theporndb.net only when you save a
-ThePornDB token. Your app loads StashDB's pictures, and some of ThePornDB's, straight from those sites.
+ThePornDB token. Your app loads StashDB's pictures, and some of ThePornDB's, straight from those sites. A VR
+player also loads a Scene's trailer, where it has one, from the Studio's own server.
 
 It also asks three **Hint providers**, third-party Stremio addons that suggest torrents. They are on
 unless you turn them off, under **Playing Scenes** in the settings. One of them, TPB 4K Porn, is sent

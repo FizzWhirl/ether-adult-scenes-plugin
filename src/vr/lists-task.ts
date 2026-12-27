@@ -43,6 +43,8 @@ interface Run {
 }
 
 const readMade = (host: Host) => readChoice(host) as Promise<Made | null>;
+/** Whether a run has gone through this Viewer's lists: until then more may be on its way. */
+export const listsFilled = async (host: Host, viewer: string | null): Promise<boolean> => (await readMade(host))?.viewers.includes(viewer ?? "") === true;
 const keep = (host: Host, made: Made) => host.kv.put(CHOICE_KEY, JSON.stringify(made));
 
 async function isDue(host: Host, now: number): Promise<boolean> {

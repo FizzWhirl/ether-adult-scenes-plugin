@@ -92,7 +92,7 @@ describe("What a VR player asked for, on Diagnostics", () => {
     await ask(host, "/scenes/all-of-them/please");
     await ask(host, "/", { method: "DELETE" });
     const said = (await rows(host)).map((r) => `${r.asked}: ${r.answer}`);
-    assert.deepEqual(said.sort(), ["A Scene: 404, scene not found", "Library: 200, empty: No VR Scene is ready to play yet", "Library: 405, Method not allowed", "Something else: 404, page not found"]);
+    assert.deepEqual(said.sort(), ["A Scene: 404, scene not found", "Library: 200, empty: VR Scenes are being fetched: look again in a few minutes", "Library: 405, Method not allowed", "Something else: 404, page not found"]);
   });
 
   it("holds no title, address, Scene id, Viewer or anything a player posted", async () => {
@@ -243,7 +243,7 @@ describe("What to look for, above the rows", () => {
     await ask(host, file(1));
     pass(40_000);
     await ask(host, file(1));
-    assert.match(value(await look(host), "early"), /^No sign of one/);
+    assert.match(value(await look(host), "early"), /^None seen$/);
     pass(9_000);
     await ask(host, file(1));
     assert.match(value(await look(host), "early"), /^Perhaps: a file was asked for again after 9 s/);

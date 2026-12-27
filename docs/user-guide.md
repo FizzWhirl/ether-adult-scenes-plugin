@@ -278,16 +278,29 @@ your network. The point above about stars, ratings and playlists applies there t
 
 ## Watching in a VR player
 
-DeoVR Classic, from Steam on a PC, and HereSphere can show and play your VR Scenes. This is new, and off as installed.
+DeoVR Classic and HereSphere can show and play your VR Scenes, on a PC or a headset at home. This is new, and off as
+installed. **It has not been tried with the real apps yet,** only with a stand-in that behaves as DeoVR is known to.
 
-**There is no sign-in.** Anyone on your home network can list and play what the Viewer you pick may see. To
-limit that, make a Viewer for the headset and give it [Rules](#rules). If Ether can be reached from outside your
-home, close the path `/deovr` in your proxy first.
+**There is no sign-in.** Anyone on your home network can list and play what the Viewer you pick may see. To limit that, make
+a Viewer for the headset and give it [Rules](#rules). If Ether can be reached from outside your home, read
+[Who can reach it](#who-can-reach-it) first.
 
 1. In Ether, open **Apps**, then **VR players**, and switch it on.
-2. Under **Browse as**, pick the Viewer, and save.
-3. In the player, type Ether's home address, such as `http://192.168.1.20:32720`. If that does not open the library,
-   type it with `/deovr` after it: both apps ask for that path. Use the address, not a public name.
+2. Under **Browse as**, pick the Viewer, and save. The page also says to sign in with a viewer account: pass over that.
+3. On the PC or headset, install **DeoVR Classic**, from Steam for a PC. DeoVR's new app has no library of this kind.
+4. In DeoVR, open its browser and type Ether's home address, such as `http://192.168.1.20:32720`. Make sure that it starts with
+   `http`, as DeoVR puts `https` there. If no library opens, type it with `/deovr` after it.
+5. Pick a Scene.
+
+**In HereSphere,** type the same address with `/deovr` after it. The address says DeoVR for both, as that is the path both apps ask for.
+
+**On a PC,** install Microsoft's **HEVC Video Extensions**, as many VR Scenes need them. If 8K stutters, turn off **Direct Show** in
+DeoVR's settings. If the picture is black, pick another file from the quality menu.
+
+**Other players cannot use it.** SKYBOX, Moon, 4XVR, Pigasus and Whirligig have no library of this kind. PLAY'A has one of its
+own, which the plugin does not have.
+
+### What you see
 
 You get up to 25 lists of VR Scenes: those with a VR Tag, such as Virtual Reality or 180°, and Local Scenes whose file's name says so (below).
 A list with nothing in it is left out:
@@ -299,30 +312,58 @@ A list with nothing in it is left out:
 - **Each filter the Viewer saved in StashFlow,** under its name.
 - **The ten Studios** with most VR Scenes, as far as there is room.
 
-**To search in DeoVR, save a filter in StashFlow** as the same Viewer: it is a list the next time DeoVR opens the library. One
-that cannot be read is left out. Lists have the Scenes Ether holds, 350 in all at most. The first time, there may be few: the plugin
-fetches more in the background, at once and then every hour, until 30 days after DeoVR last asked. With
+**To search, save a filter in StashFlow** as the same Viewer: it is a list the next time the player opens the library. One
+that cannot be read is left out. Lists have the Scenes Ether holds, 350 in all at most. The first time, there may be few or none: the plugin
+fetches more in the background, so look again in a few minutes. It does so at once and then every hour, until 30 days after a VR player last asked. With
 **Prepare new Scenes ahead** on, it also prepares the first five of Recent, Your Favourites and Trending. Rules apply as they do in StashFlow.
 
-- **A Scene's files are in DeoVR's quality menu,** five at most, such as `MP4 HEVC 3840p 9.1 GB`. The first is one your PC most likely plays: MP4 comes before MKV,
+- **A Scene's files are in the quality menu,** five at most, such as `MP4 HEVC 3840p 9.1 GB`. The first is one your PC most likely plays: MP4 comes before MKV,
   and AV1 last. If the picture is black or stutters, pick another.
 - **(not Available yet)** after a title means that nothing is ready for it. Press it, and the plugin searches as it does for a Play in StashFlow.
-  If DeoVR shows an error, the search is still going on: press it again after half a minute or so.
+  If the player shows an error, the search is still going on: press it again after half a minute or so.
 - **(nothing found)** means that a search in the last hour found nothing that plays. Pressing it does not search again until that hour is over.
 - **If any other Scene does not start, press it again.** The next file is tried.
-- **How the picture is wrapped round you (its Projection)** is told to DeoVR when the file's name or shape says it. Most are 180° side by side. Any other
+- **How the picture is wrapped round you (its Projection)** is told to the player when the file's name or shape says it. Most are 180° side by side. Any other
   is in the title: `[360 TB]` is 360° with one eye's picture on top of the other's, `SBS` side by side, `mono` one picture for both eyes, and
   `[MKX200]` or `[FISHEYE190]` the lens it was filmed with.
-- **If the picture is doubled, bent or stretched,** pick the Projection in DeoVR's own menu. For a file of your own, put it in the file's name, as in
+- **If the picture is doubled, bent or stretched,** pick the Projection in the player's own menu. For a file of your own, put it in the file's name, as in
   `Lake_180_SBS.mp4`, `Lake_360_TB.mp4` or `Lake_MKX200.mp4`. That also makes a Local Scene a VR Scene without a VR Tag.
 - **A Local Scene shows its title without a picture,** as DeoVR shows no picture from a plain `http` address.
-- **Some Scenes have a preview,** a short clip DeoVR can show in its list: the trailer ThePornDB names. DeoVR loads it from the
+- **Some Scenes have a preview,** a short clip the player can show in its list: the trailer ThePornDB names. The player loads it from the
   Studio's own server, which so sees your address.
-- **A Play in DeoVR is not in Watch history,** and no resume point is kept.
 - **"Type this server's name, not its 172 address"** as the only list means just that: Ether does not pass on an address
-  from 172.16 to 172.31. Type the computer's name instead, such as `http://my-server:32720`.
+  from 172.16 to 172.31. Type the computer's name instead, such as `http://my-server:32720`. A proxy that does not pass on
+  the address you typed causes it too.
 - **If it does not work,** open the plugin's [Diagnostics](upkeep.md#diagnostics) page: once a VR player has reached the plugin, it lists
   what was asked for and what was answered. No **VR players** section there means that no request came through.
+
+What StashFlow does and a VR player does not:
+
+- **No resume, and no plays counted.** The player tells Ether nothing, so a Scene watched there is not in Watch history.
+- **No ratings or Favourites,** but those you give in StashFlow make the lists.
+- **No search** other than saved filters, and no more than the 350 Scenes listed.
+
+### Who can reach it
+
+Ether lets in whoever it takes to be at home, by the address a request comes from. Where something in between hides that
+address, it can take the whole internet for home:
+
+| Your Ether | Someone outside |
+|---|---|
+| On the computer itself, or in Docker on a Linux server | Refused; by IPv6, Docker may let them in |
+| In Docker Desktop (Mac or Windows) or rootless Docker, with its port forwarded in your router | **Let in** |
+| Behind a proxy Ether trusts | Refused |
+| Behind a proxy Ether does not trust | Refused, and so are you at home through that proxy |
+| Behind a proxy that does not name who asks, as nginx does not unless told to | **Let in** |
+| Behind a proxy Ether trusts, itself in Docker Desktop or rootless Docker | **Let in** |
+| Your own devices by Tailscale | Let in, as at home |
+
+**If Ether can be reached from outside, close the path `/deovr` in your proxy,** and at home type the home address, not the public
+name. Ether offers to trust a proxy it has seen under **Apps**, **Overview**, **Away from home**.
+
+**Then check it.** On a phone with Wi-Fi and any VPN off, open your public address with `/deovr` after it. It must say *unauthorized*, ask for a name and
+password, or not open at all. If you see text that starts with `{"authorized":"1"`, anyone can list and play these Scenes:
+switch VR players off in Apps until the path is closed, or your router no longer forwards Ether's port.
 
 ## Searching
 

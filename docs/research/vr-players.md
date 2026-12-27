@@ -97,7 +97,7 @@ SKYBOX, Moon, 4XVR, Pigasus and Whirligig have no library API: only DLNA, SMB or
 
 ### Who counts as home
 
-`LocalClientNet` (`internal/frontend/kit/clientnet/clientnet.go`), read, not tried:
+`LocalClientNet` (`internal/frontend/kit/clientnet/clientnet.go`); what was tried is in the spec, "Who can reach it":
 
 - **By the address the connection comes from:** loopback, private, link-local, 100.64.0.0/10 (Tailscale), or a subnet of Ether's own machine. In a container that includes the bridge's gateway, 172.x.
 - **Docker on Linux** keeps the caller's address in the usual set-up, so an outside request is refused. **Where Docker hides it** the connection comes from the gateway and counts as home:

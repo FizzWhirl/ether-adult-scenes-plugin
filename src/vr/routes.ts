@@ -20,6 +20,7 @@ import { linksFor, madeToPublicIp } from "./address.ts";
 import { noteAsked, type AskedRow } from "./asked.ts";
 import { deovrLibrary, deovrNotice, deovrScene } from "./deovr.ts";
 import { vrLists } from "./lists.ts";
+import { listsFilled } from "./lists-task.ts";
 import { findVrScene, vrScene, vrTiles } from "./scene.ts";
 
 interface VrRequest {
@@ -35,7 +36,8 @@ const LIBRARY_MS = 4_500;
 const TITLES_MS = 500;
 /** Ether tells no address that begins as its containers' do (`containerHost`, plugins/frontendadapter/headers.go, v0.4.2-beta.10); a name it tells. */
 const NO_ADDRESS = "Type this server's name, not its 172 address";
-const NOTHING_READY = "No VR Scene is ready to play yet";
+const FETCHING = "VR Scenes are being fetched: look again in a few minutes";
+const NONE = "No VR Scenes, or this Viewer's Rules hide them";
 
 /** What a path asks for, with the Scene and the version it names. */
 function askedFor(path: string): { what: AskedRow["what"]; sceneId?: string; version?: string } {
@@ -102,7 +104,7 @@ async function library(host: Host, headers: VrRequest["headers"]) {
   try {
     const until = Date.now() + LIBRARY_MS;
     const lists = await vrLists(host, viewerOf(headers), until - TITLES_MS);
-    if (lists.length === 0) return deovrNotice(NOTHING_READY);
+    if (lists.length === 0) return deovrNotice((await listsFilled(host, viewerOf(headers))) ? NONE : FETCHING);
     const links = await linksFor(host, headers, lists[0]!.scenes[0]!.id);
     if (!links) return deovrNotice(NO_ADDRESS);
     const tiles = await vrTiles(host, [...new Set(lists.flatMap(({ scenes }) => scenes))], links, { away: isAway(originHeader(headers)), until });
