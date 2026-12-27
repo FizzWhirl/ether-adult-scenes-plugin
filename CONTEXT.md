@@ -79,6 +79,21 @@ keeps Watch history like any other Scene, and is in the Unmatched Group until a 
 recognises its file. Its Studio, Performers and Tags, when set, come from the Catalogue.
 _Avoid_: unknown scene, orphan, custom scene
 
+**VR Scene**:
+A Scene made to be watched in a headset: one with any of the VR Tags StashDB uses, or a Local Scene whose file's name
+carries a player's mark for it. Most have a Projection other than flat.
+_Avoid_: 3D scene, immersive scene
+
+**Projection**:
+How a VR Scene's picture is wrapped round the Viewer and split between the eyes, such as 180° side by side or 360° top and
+bottom. It belongs to the file that plays, not to the Scene: two Releases of one Scene may differ.
+_Avoid_: format, screen type, stereo mode (but for a player's own fields)
+
+**VR player**:
+An app that plays VR Scenes in a headset and asks this plugin for a library in a form of its own, such as DeoVR or HereSphere.
+It is not a Stash app.
+_Avoid_: headset (that is the device), VR client
+
 **Guessed**:
 A detail of a Local Scene that the plugin filled in from the file's name, folder or length,
 and that the owner has not yet confirmed or changed.

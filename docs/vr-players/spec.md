@@ -1,0 +1,193 @@
+# VR players: DeoVR first
+
+What it stands on: `docs/research/vr-players.md`. Decision on who is watching: `docs/adr/0011-vr-player-without-sign-in.md`.
+The Owner decided on 2026-12-27: DeoVR from Steam on a PC first; no sign-in on the home network is fine; no trial in the
+player is possible for now, so what is not known about it is designed round ("The ten unknowns").
+
+## Problem
+
+About 39,500 of StashDB's Scenes are VR Scenes (counted 2026-12-06). Stash apps play them flat, and the players made for them
+(DeoVR, HereSphere) cannot use a Stash server: each asks for a library in a form of its own. StashVR does that for a real
+Stash, and worked for the Owner; it cannot sit on this plugin, as it asks for Scenes by whole numbers and with a key Ether refuses.
+
+## What a Viewer and an Owner get
+
+1. With DeoVR switched on in Ether's Apps and a Viewer picked, DeoVR Classic on a PC in the home shows the VR Scenes as lists
+   after `http://<Ether's address>:<port>` is typed once. Until then `/deovr` answers nobody.
+2. The library answers within 5 s (the 95th percentile, live's kind of Mac), with at most 500 Scenes in at most 25 lists.
+3. A Scene that is Available plays from one press, and can be sought through hours later. Its address never goes stale.
+4. A Scene that is not Available yet says so after its title. Pressing it searches, as a Play in StashFlow does. If it does
+   not start, pressing it again within minutes plays what was found, without a second search.
+5. Showing the library or a Scene's tile searches nothing and starts no Play, however many tiles DeoVR asks about.
+6. The picture is wrapped rightly when the file's name or shape says how. When neither does, nothing is claimed, and the
+   Viewer picks the Projection in DeoVR.
+7. Of what can start at once, MP4 is tried first and MKV and AV1 last, and each version is named by type, height and size in
+   DeoVR's menu, so a Viewer with a black picture can pick another.
+8. The picked Viewer's Rules, Favourites, ratings and saved filters decide what is listed. A hidden Scene is not found by its address either.
+9. HereSphere shows the same lists at the same address with `/deovr` after it.
+10. Diagnostics shows what a VR player last asked for and what it was answered, so the first evening in the real player settles the unknowns.
+11. Nothing changes for StashFlow, Kodi and Vela.
+
+## How it works
+
+### The address (`src/vr/deovr.ts`)
+
+A second frontend adapter: key `deovr`, path `/deovr`, `auth: "none_lan"`. Ether answers it only from the home network, as the
+one Viewer the Owner picks, and has it off until then. DeoVR looks for exactly `/deovr`, so no other path would do.
+
+| Request | Answer |
+|---|---|
+| `GET /deovr`, with or without a last `/` | the library |
+| `GET /deovr/scene/<id>` | one Scene |
+| `GET /deovr/scene/<id>/play` | its file, as Play would choose |
+| `GET /deovr/scene/<id>/play/<version>` | that version (`playback/choice.ts`) |
+
+- **`HEAD` and `POST` are answered as `GET`.** DeoVR posts a name and password when it has them; they are not read.
+- **Only documented fields are sent, each with a value of its kind**, never `null`: a field DeoVR did not expect once broke Play for
+  XBVR, a bad date crashed it, and one bad picture address emptied the whole library. So no dates, Tags or Performers.
+  A list has `name` and `list`; its Scenes `title`, `videoLength`, `thumbnailUrl`, `video_url`. A Scene has `authorized`, `fullAccess`, `id`,
+  `title`, `videoLength`, `is3d`, `screenType`, `stereoMode`, `skipIntro`, `thumbnailUrl`, `encodings`.
+- **`id` is a whole number** made from the Scene's id, under 2^31. Both servers known to work send digits; a UUID was never tried.
+- **One Scene that cannot be written is left out**, not the library. A library that cannot be made is one empty list whose name says why.
+- **Links** are absolute, from the address DeoVR used (`X-Ether-Origin`). Ether gives none for an address in 172.16.0.0/12; the
+  address published in Apps is used then, and without one the library is a list named "Set DeoVR's address in Ether".
+- **A second lock:** a request whose own address is a public IP is refused. It stops scanners where Ether takes everyone for
+  someone at home (below). It is no wall: a caller can write what they like there.
+
+### The lists (`src/vr/lists.ts`)
+
+VR Scenes only (`isVrScene`; and a Local Scene whose file's name has a player's mark), in this order, an empty one left out:
+Ready to play (Available, or with a Local file); Continue watching; Recent; Your Favourites; Trending; Top rated by you; Not watched yet; Random, new each day;
+each of the Viewer's saved filters, narrowed to VR Scenes; the ten Studios with most VR Scenes.
+
+- **At most 25 lists**, the Studios making room for saved filters first, and as many Scenes in each as makes 500 in all, 50 at
+  most. 500 is two reads of Ether (`heldScenes`), and under the 600 requests a minute Ether allows a Viewer, in case DeoVR
+  asks about every Scene at once.
+- **Background work chooses the ids** from the Scene index, fetches the Scenes Ether does not hold, and keeps the ids for each
+  Viewer an adapter request has come from in the last 30 days: each hour, and soon after a Play. A request reads the ids
+  and then the Scenes as the Viewer, so Rules are Ether's own.
+- **The very first request** has no ids yet: it lists what is held, within its 5 s, and wants the task.
+- **The first Scenes of Recent, Your Favourites and Trending are Prepared ahead,** five of each, when the Owner has Prepared ahead on and within its
+  daily limit, so that more of what is shown plays at one press.
+- **No settings.** Lists cannot be switched off or ordered until someone asks.
+
+### A Scene (`src/vr/scene.ts`)
+
+It is written from what is stored: no search, no request to a source, no write.
+
+**The tile is not a Play.** DeoVR was seen asking StashVR for all seven Scenes of a library in the second it opened, so a search
+at this point could be 500 searches. The search starts when the file is asked for, the only sure sign of a press.
+
+**On demand.** `play` answers `media` with the Scene alone, as the Stash stream route does: Ether resolves it, holds the request up to 18 s while the
+search and checks go on, then sends the file at that address, each range let in anew. Past 18 s it answers 503, and the search goes on for the next press. Weighed against:
+
+- *Searching while the Scene is asked for,* so its Projection is known: see above.
+- *A short clip saying "press again":* it needs a video in the plugin and a reply that is one file now and another later at an address the player
+  reads in pieces. If DeoVR turns out to hang on a 503 this is what to build.
+- *A redirect to a stream ticket:* HereSphere was seen not to follow a redirect, DeoVR is not documented to, and a ticket not
+  opened in 2 minutes is dead.
+
+**The title says what the player cannot show:** `<title> (not Available yet)`; `(nothing found)` for an hour after a search that found
+nothing; else the Projection when it is not 180° side by side, such as `[360 TB]` or `[MKX200]`.
+
+### Projection (`src/vr/projection.ts`)
+
+Names and numbers in, `screenType` and `stereoMode` out; nothing stored. The name is that of the file that would play; the shape is its measured width to height, when known. The first that fits:
+
+1. **A lens in the name:** `MKX200`, `MKX220`, `VRCA220`, `RF52` or `FISHEYE190`, `FISHEYE`. Side by side, but `RF52` with `cuv`, the documented pair.
+2. **An angle and a layout in the name:** `180`, `VR180` or `360`, with `SBS`, `LR`, `TB` or `MONO`.
+3. **An angle in the name, the layout by shape:** 180° at 2:1 is side by side, at 1:1 top and bottom; 360° at 1:1 is top and bottom, at 2:1 one eye, at 4:1 side by side.
+4. **180° in the name and no shape:** side by side, as nearly all are.
+5. **Nothing in the name, but a shape:** 2:1 is 180° side by side and 1:1 is 360° top and bottom, as XBVR reads them.
+6. **Else** all left empty and `is3d` false, as StashVR sends it: also `360` alone, and any other shape. DeoVR then keeps its own button for the
+   Projection, which it hides when it is told one.
+
+- **StashDB's Tags never state a Projection.** They describe a Scene, not the file; a fork of StashVR gave up going by such Tags. They only hold rule 5
+  back: on a Scene tagged `360°`, `Fisheye` or with a lens's angle, and on one that is a VR Scene by `3D Available` alone.
+- **DeoVR keeps the Projection a title was first opened with,** and later answers do not change it. As any but the common one is in the title,
+  a corrected answer is a new title. Nothing has to be remembered for that.
+- **Versions that differ in Projection:** all is left empty, as DeoVR takes one for the Scene. XBVR came to the same.
+
+### Which Release on a PC (`playback/resolve.ts`)
+
+The `play` route notes the Scene as asked for by a VR player, as `playback/away.ts` does for a Play from away, and `handOrder`
+then sorts inside each tier (ADR-0007), so that what can start at once still comes first: MP4 before other or unknown types before MKV; HEVC before H.264 wider than 4,096; AV1 and 10-bit H.264 last. Only a name can say
+the codec, as Ether's probe does not. A Local file still comes first.
+
+**One file for the whole Play.** Ether resolves again for a range asked for more than 15 minutes later, and a better Release found meanwhile would
+answer with the bytes of another file. So the note keeps the Release put first, and it stays first until 6 hours after the last range, or until it is put aside.
+
+**The versions** are the stored Releases and Local files, five at most, each an encoding of its own with one source and a name such as
+`MP4 HEVC 3840p 9.1 GB`. The first of them is what `play` tries, with Ether's fall-back to the next; a picked one is opened alone.
+**That first one is sent first and again last:** XBVR and StashVR do not show which of several DeoVR starts with, and StashVR's author, who
+moved the original to where the player starts, put it last for DeoVR and first for HereSphere. With one version there is one encoding.
+
+### Pictures
+
+The source's own https address: DeoVR shows no picture over http from another machine since 13.17. ThePornDB's JPEG or PNG is taken before its WebP.
+StashDB gives a JPEG, or WebP for what was uploaded as PNG, and does not say which. A Local Scene that is no Catalogue Scene has a frame or card
+only through Ether, so on a plain http address its picture is left empty and its title stands alone; it is sent when DeoVR reached Ether by https or `localhost`.
+
+### Who can reach it
+
+`none_lan` goes by the address a request comes from (`LocalClientNet`, Ether v0.4.2-beta.10). What an Owner must be told:
+
+| Ether | A request from outside |
+|---|---|
+| On the machine itself, or in Docker with host networking | refused |
+| In Docker behind a bridge that keeps the caller's address (usual on Linux) | refused |
+| In Docker where the bridge hides it: Docker Desktop, rootless, Docker's own proxy process | **taken for home**: every caller has the bridge's address, 172.x |
+| Behind a proxy Ether was told of, that names the caller | refused; at home let in |
+| Behind a proxy Ether was not told of, that names the caller | refused, **and so is everyone at home** through it |
+| Behind a proxy or tunnel that does not name the caller | **taken for home** |
+
+Tailscale's addresses count as home. So the guide says, beside the switch: type the home address into DeoVR, not the public name; if Ether is
+reachable from outside, close `/deovr` in the proxy, and do not forward Ether's port straight to a Docker that hides addresses; then
+open `<public address>/deovr` on a phone with Wi-Fi off, which must be refused. A Viewer made for the headset, with Rules, limits what is shown.
+
+### Diagnostics
+
+The last 50 requests of a VR player: when, what (library, Scene, file), method, player's name (`User-Agent`), the range asked for, the answer and
+how long it took. No titles, no addresses of people. Kept for a week.
+
+## The ten unknowns
+
+Each is to be read off Diagnostics and the picture on the first evening in the real player.
+
+| | Not known | Chosen, to work either way | What would show it wrong |
+|---|---|---|---|
+| 1 | Whether a bare http address with a port opens the library | The guide gives the bare address, then the same with `/deovr`; both answer | The page shows text or Ether's console, and Diagnostics has no request for the library |
+| 2 | Which pictures show | https from the source, JPEG or PNG before WebP; none over http | Blank tiles: all (the address), or some (WebP) |
+| 3 | Whether redirects are followed | None is sent | Cannot be wrong |
+| 4 | How long DeoVR waits for a file or a library | A library in 5 s, where XBVR's users lived with 7 to 14; a file as soon as Ether has it, 18 s at most; the search outlives the request | Requests for a file that end early, before the answer |
+| 5 | What a 503 shows, and whether pressing again asks again | The search is kept, so a second press plays at once; the title says the Scene was not Available | No second request in Diagnostics after a second press: then the clip |
+| 6 | What a PC decodes (MKV, 10-bit, AV1) | MP4 with HEVC or H.264 first; others last and named | A black picture on the first version and not on another |
+| 7 | The best resolution for the PC | No ceiling: Play's tiers as they are, every height in the menu | Dropped frames at 6K or 8K: then a setting, as for away from home |
+| 8 | Whether a Projection is still remembered by title | A title carries any but the common one | Cannot be wrong; the marks could go if it is not |
+| 9 | Seeking after a long pause; whether the address is kept | An address that holds for good, with nothing in it that lapses | A seek after an hour that fails |
+| 10 | HereSphere's own API without Ether passing its version header | Only `/deovr` for now | HereSphere shows no library there |
+
+Two more came up in reading: whether DeoVR asks about **every** tile or those in sight (500 in all fits both), and **which version it starts** (first and last are the same).
+
+## Settings, set-up, Status
+
+No setting of the plugin's. Ether's Apps has the switch and the Viewer. The setup wizard does not mention it. The user guide has a page's worth:
+switching it on, who can reach it, what to type, Microsoft's HEVC extension with "Direct Show" off for 8K, and the titles' marks.
+
+## Out of scope
+
+- **HereSphere's own API** (ratings, Favourites, resume, search): a later ticket. The API asks for a reply header Ether drops. No request to Ether is filed yet.
+- **PLAY'A:** a later ticket. It can sign each person in with the Ether we have.
+- **A sign-in for each person** in DeoVR or HereSphere: needs a change in Ether.
+- **Resume, plays and ratings from DeoVR:** it reports nothing, so a Play there is not in Watch history.
+- Hover previews and seek pictures (no source for a Scene not played), passthrough, funscripts, subtitles, transcoding, DLNA and WebDAV.
+- DeoVR's new app: its staff say it has no library of this kind. If Classic ends, HereSphere is the way on; the lists, Projection and Release order are kept apart from DeoVR's shapes for that.
+
+## Tests
+
+Through the plugin's own requests on `MemoryHost`, as elsewhere; Projection by a table of names and shapes, with the names that nearly fit.
+**A stand-in for DeoVR** (`compat/vr-player.ts`) does what the player is known to do: it asks for `/deovr` with DeoVR's `User-Agent`, asks for every Scene at
+once, takes a value of the wrong kind or a picture not on https as DeoVR does, starts the first or the last version, reads a file's head and then
+ranges, gives up after a time it is told, presses again, and seeks after a pause. It runs against the same `MemoryHost`
+in `npm test` and against a throwaway Ether with a stand-in for StashDB and made-up videos. It knows no more than we do: it proves the plugin keeps
+to what is written here, not that DeoVR does.
