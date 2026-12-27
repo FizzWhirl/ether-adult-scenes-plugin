@@ -48,23 +48,30 @@ async function recentNotes(host: Host, now: number): Promise<Map<string, number>
   return notes;
 }
 
-/** Whether an app's address is outside the home network. */
-export function isAway(origin: string | null | undefined): boolean {
-  if (!origin) return false;
+/** The host of an address as an app used it, an IPv6 one without its brackets; null when it is no address. */
+export function hostOf(origin: string): string | null {
   // The guest has no `URL` (`http-parts.ts`); an IPv6 host keeps its brackets and port there.
   const parts = httpParts(origin);
-  if (!parts) return false;
-  const host = parts.hostname.startsWith("[") ? parts.hostname.slice(1, parts.hostname.indexOf("]")) : parts.hostname;
-  if (host === "localhost" || host.endsWith(".local") || host === "::1") return false;
+  if (!parts) return null;
+  return parts.hostname.startsWith("[") ? parts.hostname.slice(1, parts.hostname.indexOf("]")) : parts.hostname;
+}
+
+/** Whether an IP address is this machine's own, link-local or private; null for a name. */
+export function isPrivateIp(host: string): boolean | null {
   // IPv6's link-local (fe80::/10) and private (fc00::/7) addresses, by their whole first group and
   // its colon: `fdroid.example.com` is a name.
-  if (/^(?:fe[89ab]|f[cd][0-9a-f])[0-9a-f]:/.test(host)) return false;
+  if (host.includes(":")) return host === "::1" || /^(?:fe[89ab]|f[cd][0-9a-f])[0-9a-f]:/.test(host);
   const v4 = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host);
-  if (v4) {
-    const [a, b] = [Number(v4[1]), Number(v4[2])];
-    return !(a === 10 || a === 127 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254));
-  }
-  return true;
+  if (!v4) return null;
+  const [a, b] = [Number(v4[1]), Number(v4[2])];
+  return a === 10 || a === 127 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254);
+}
+
+/** Whether an app's address is outside the home network. */
+export function isAway(origin: string | null | undefined): boolean {
+  const host = origin ? hostOf(origin) : null;
+  if (host === null || host === "localhost" || host.endsWith(".local")) return false;
+  return isPrivateIp(host) !== true;
 }
 
 /** `X-Ether-Origin` from an adapter request's headers. */

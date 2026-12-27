@@ -50,6 +50,11 @@ export function json(
   return { status, headers: { ...JSON_HEADERS, ...headers }, body: JSON.stringify(value) };
 }
 
+/** A plain text answer, for what an app asks outside GraphQL. */
+export const text = (status: number, body: string): Response => ({ status, headers: { "Content-Type": "text/plain" }, body });
+
+export const notFound = (what: string): Response => text(404, `${what} not found`);
+
 /**
  * Ether's plugin error shape: `{"error": {"code", "message"}}`.
  *

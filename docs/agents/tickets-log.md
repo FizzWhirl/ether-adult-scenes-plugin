@@ -2071,3 +2071,15 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **In tests only:** ThePornDB's Scenes, a source that is down.
 - **Left:** what a Viewer's Rules hide is fetched and stored all the same, as Ether does not say who asks; a page opened again does not count as looked up while nothing is brought.
 - No kind item field or permission added; two manifest fields.
+## #255 DeoVR's first list (2026-12-27)
+
+- **A second adapter,** `deovr` (`none_lan`), routed in `src/plugin.ts` to `vrRoute` (`src/vr/routes.ts`), which is not given the posted body. The Stash routes never see its requests, nor the other way round.
+- **Seams:** `vrLists(host, viewer, answerBy)` (`vr/lists.ts`) gives `{name, scenes}[]`, the Scenes as Ether's items: where a list is added. `vrTiles`, `vrScene`, `findVrScene` (`vr/scene.ts`) write a Scene
+  for any player, `versions` a list already. `linksFor` and `VrLinks` (`vr/address.ts`) are its addresses. `vr/deovr.ts` has DeoVR's shapes and nothing else.
+- **Shared with Stash apps now:** `playReply` (`playback/play-reply.ts`), the answer to a request for a Scene's file; `localPictureReply` (`local/picture-reply.ts`); `blobReply` (`stash/images.ts`);
+  `hostOf` and `isPrivateIp` (`playback/away.ts`).
+- **The file's route** looks the Scene up once in 5 minutes for a Viewer (`openedScene`), as each range comes there. Ether checks the Rules on every one: a Rule made while a Scene was open was a 404 on the next range, on a test Ether.
+- **`MemoryHost.mount` and `.published`:** the adapter a request came through, and its published address.
+- **On a test Ether** (SQLite, a made-up MP4, a stand-in for StashDB in the bundle) all of the way was tried with `curl`; a library of one Scene took 14 ms.
+- **Left:** a Local Scene is a VR Scene by its Tags alone until file names are read (#258).
+- No kind item field or manifest permission added.

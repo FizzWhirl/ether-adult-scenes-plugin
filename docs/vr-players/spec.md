@@ -30,7 +30,7 @@ Stash, and worked for the Owner; it cannot sit on this plugin, as it asks for Sc
 
 ## How it works
 
-### The address (`src/vr/deovr.ts`)
+### The address (`src/vr/routes.ts`, `address.ts`; DeoVR's own shapes alone in `deovr.ts`)
 
 A second frontend adapter: key `deovr`, path `/deovr`, `auth: "none_lan"`. Ether answers it only from the home network, as the
 one Viewer the Owner picks, and has it off until then. DeoVR looks for exactly `/deovr`, so no other path would do.
@@ -40,19 +40,24 @@ one Viewer the Owner picks, and has it off until then. DeoVR looks for exactly `
 | `GET /deovr`, with or without a last `/` | the library |
 | `GET /deovr/scene/<id>` | one Scene |
 | `GET /deovr/scene/<id>/play` | its file, as Play would choose |
+| `GET /deovr/scene/<id>/picture` | as built (#255): a Local Scene's picture, where it is sent at all ("Pictures") |
 | `GET /deovr/scene/<id>/play/<version>` | that version (`playback/choice.ts`) |
 
 - **`HEAD` and `POST` are answered as `GET`.** DeoVR posts a name and password when it has them; they are not read.
+  As built (#255): Ether itself answers a `POST` for a file 405, as it sends a file to `GET` and `HEAD` alone. The posted body does not reach the
+  VR code. Ether's own call log keeps a body posted as JSON, the password blanked and the name not; of a form, which is what DeoVR sends, it keeps nothing.
 - **Only documented fields are sent, each with a value of its kind**, never `null`: a field DeoVR did not expect once broke Play for
   XBVR, a bad date crashed it, and one bad picture address emptied the whole library. So no dates, Tags or Performers.
-  A list has `name` and `list`; its Scenes `title`, `videoLength`, `thumbnailUrl`, `video_url`. A Scene has `authorized`, `fullAccess`, `id`,
+  The library has `authorized` and `scenes`, its lists; a list has `name` and `list`; its Scenes `title`, `videoLength`, `thumbnailUrl`, `video_url`. A Scene has `authorized`, `fullAccess`, `id`,
   `title`, `videoLength`, `is3d`, `screenType`, `stereoMode`, `skipIntro`, `thumbnailUrl`, `encodings`.
 - **`id` is a whole number** made from the Scene's id, under 2^31. Both servers known to work send digits; a UUID was never tried.
 - **One Scene that cannot be written is left out**, not the library. A library that cannot be made is one empty list whose name says why.
+  As built (#255): so is one with nothing to show, "No VR Scene is ready to play yet".
 - **Links** are absolute, from the address DeoVR used (`X-Ether-Origin`). Ether gives none for an address in 172.16.0.0/12; the
   address published in Apps is used then, and without one the library is a list named "Set DeoVR's address in Ether".
+  As built (#255): Ether tells the published address only as the start of a ticket's address, made for a Scene the Viewer may see, so it is asked with the first Scene listed.
 - **A second lock:** a request whose own address is a public IP is refused. It stops scanners where Ether takes everyone for
-  someone at home (below). It is no wall: a caller can write what they like there.
+  someone at home (below). It is no wall: a caller can write what they like there. Tailscale's addresses are not public ones; a name is never refused.
 
 ### The lists (`src/vr/lists.ts`)
 
@@ -73,7 +78,8 @@ each of the Viewer's saved filters, narrowed to VR Scenes; the ten Studios with 
 
 ### A Scene (`src/vr/scene.ts`)
 
-It is written from what is stored: no search, no request to a source, no write.
+It is written from what is stored: no search, no request to a source, no write. As built (#255): a height not known is sent as 0, and until there
+are versions the one encoding is named "Play". A version the Viewer picked in StashFlow is not what `play` opens: a pick is opened alone, and may be the one a headset cannot show.
 
 **The tile is not a Play.** DeoVR was seen asking StashVR for all seven Scenes of a library in the second it opened, so a search
 at this point could be 500 searches. The search starts when the file is asked for, the only sure sign of a press.

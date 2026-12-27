@@ -25,6 +25,7 @@ import { prepare, PREPARE_JOB, resolve, type ResolveRequest } from "./playback/r
 import { stashRoute } from "./stash/routes.ts";
 import { expandFacet } from "./vela/expand.ts";
 import { liveSearch } from "./vela/live-search.ts";
+import { vrRoute } from "./vr/routes.ts";
 import { CLEAR_WORDS_ACTION, clearWordsAction } from "./words/learned.ts";
 import { STATUS_PAGE, statusPage, SYNC_ACTION } from "./status/page.ts";
 import { COUNT_ACTION, countAction, DIAGNOSTICS_PAGE, diagnosticsPage } from "./status/diagnostics.ts";
@@ -75,9 +76,10 @@ export interface RawRequest {
   body?: unknown;
 }
 
-/** The kind this plugin publishes, and the frontend adapter's key. */
+/** The kind this plugin publishes, and the frontend adapters' keys: Stash apps' and VR players'. */
 export const KIND_KEY = "scene";
 export const ADAPTER_KEY = "stash";
+export const DEOVR_ADAPTER_KEY = "deovr";
 
 /**
  * The prefix Ether puts in front of every request to the Stash adapter
@@ -87,15 +89,19 @@ export const ADAPTER_KEY = "stash";
  */
 export const ADAPTER_PREFIX = `/ether/v1/frontend/${ADAPTER_KEY}`;
 
-/** Whether a request came through the plugin's frontend adapter. */
-type AdapterKind = "stash" | false;
+export const DEOVR_ADAPTER_PREFIX = `/ether/v1/frontend/${DEOVR_ADAPTER_KEY}`;
+
+/** Which of the plugin's frontend adapters a request came through. */
+type AdapterKind = typeof ADAPTER_KEY | typeof DEOVR_ADAPTER_KEY | false;
 
 /** The route a request names, without its query string or the adapter prefix. */
 export function routeOf(rawPath: string): { path: string; adapter: AdapterKind } {
   const at = rawPath.indexOf("?");
   let path = at >= 0 ? rawPath.slice(0, at) : rawPath;
   if (!path.startsWith("/")) path = `/${path}`;
-  if (path === ADAPTER_PREFIX || path.startsWith(`${ADAPTER_PREFIX}/`)) return { path: path.slice(ADAPTER_PREFIX.length) || "/", adapter: "stash" };
+  for (const [prefix, adapter] of [[ADAPTER_PREFIX, ADAPTER_KEY], [DEOVR_ADAPTER_PREFIX, DEOVR_ADAPTER_KEY]] as const) {
+    if (path === prefix || path.startsWith(`${prefix}/`)) return { path: path.slice(prefix.length) || "/", adapter };
+  }
   return { path, adapter: false };
 }
 
@@ -124,6 +130,7 @@ async function route(
   query: Record<string, string | string[]> = {},
   headers: Record<string, string | string[]> = {},
 ): Promise<Response> {
+  if (adapter === DEOVR_ADAPTER_KEY) return vrRoute(host(), { method, path, headers });
   if (adapter) return stashRoute(host(), { method, path, query, headers, body });
 
   // Ether's own routes.

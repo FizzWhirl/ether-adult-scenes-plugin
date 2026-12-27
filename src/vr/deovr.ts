@@ -1,0 +1,38 @@
+// DeoVR's shapes and nothing else (https://deovr.com/app/doc). Only the fields it documents are sent, each with a value of its kind and
+// never null: a field it did not expect, a bad date and a bad picture address have each broken the whole library for the servers before
+// this one (docs/research/vr-players.md).
+
+import { fnv1a } from "../fnv.ts";
+import type { VrScene, VrTile } from "./scene.ts";
+
+/** Said to every player, as nobody signs in. */
+const AUTHORIZED = "1";
+
+export const deovrLibrary = (lists: { name: string; scenes: VrTile[] }[]) => ({
+  authorized: AUTHORIZED,
+  scenes: lists.map(({ name, scenes }) => ({
+    name,
+    list: scenes.map((s) => ({ title: s.title, videoLength: s.seconds, thumbnailUrl: s.picture, video_url: s.link })),
+  })),
+});
+
+/** A library that says one thing: DeoVR shows a list's name whether or not it has Scenes. */
+export const deovrNotice = (words: string) => deovrLibrary([{ name: words, scenes: [] }]);
+
+export const deovrScene = (s: VrScene) => ({
+  authorized: AUTHORIZED,
+  fullAccess: true,
+  id: numberOf(s.id),
+  title: s.title,
+  videoLength: s.seconds,
+  // No Projection is claimed: DeoVR then keeps its own button for it.
+  is3d: false,
+  screenType: "",
+  stereoMode: "",
+  skipIntro: 0,
+  thumbnailUrl: s.picture,
+  encodings: s.versions.map((v) => ({ name: v.name, videoSources: [{ resolution: v.height, url: v.link }] })),
+});
+
+/** A Scene's number, from 1 to 2^31 - 1 and always the same: the servers known to work send digits. */
+const numberOf = (id: string): number => fnv1a(id) >>> 1 || 1;
