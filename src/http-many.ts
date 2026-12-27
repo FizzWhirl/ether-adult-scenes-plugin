@@ -14,7 +14,7 @@ export type Fetched = { response: HostFetchResponse; error?: undefined } | { res
 const FETCH_MANY_MAX_REQUESTS = 64;
 const FETCH_MANY_CONCURRENCY = 8;
 /** Fetches Ether runs at once per origin, across the server (`DefaultMaxFetchPerHost`). */
-const FETCH_PER_ORIGIN = 6;
+export const FETCH_PER_ORIGIN = 6;
 /** `timeoutMs` as Ether clamps it per request: 30 s when unset, 60 s at most. */
 const DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_TIMEOUT_MS = 60_000;

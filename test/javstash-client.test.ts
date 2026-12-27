@@ -6,7 +6,7 @@ import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
 import type { HostFetchRequest, HostFetchResponse } from "../src/host.ts";
-import { createJavStash, JAVSTASH_GAP_MS, JAVSTASH_URL, OWNER_AHEAD_MS } from "../src/javstash/client.ts";
+import { createJavStash, JAVSTASH_GAP_MS, JAVSTASH_URL } from "../src/javstash/client.ts";
 import { JAVSTASH_KEY_SECRET, JAVSTASH_TEST_ROUTE } from "../src/javstash/key.ts";
 import { PLUGIN_VERSION } from "../src/plugin-id.ts";
 import { handle } from "../src/plugin.ts";
@@ -30,7 +30,7 @@ function world() {
     const data = { version: { version: "v0.10.3" }, me: { name: site.user, roles: ["READ"] }, queryScenes: { count: 0, scenes: [] } };
     return { status: 200, headers: {}, body: JSON.stringify({ data }), ...answers.shift() };
   };
-  const instance = (apiKey = "key", aheadMs?: number) => createJavStash({ fetch, kv, apiKey, now: () => clock.t, ...(aheadMs === undefined ? {} : { aheadMs }) });
+  const instance = (apiKey = "key", waitedOn = false) => createJavStash({ http: httpOf(fetch), kv, apiKey, now: () => clock.t, ...(waitedOn ? { waitedOn } : {}) });
   return { clock, kv, sent, answers, site, instance };
 }
 
@@ -69,7 +69,7 @@ describe("a request to JAVStash", () => {
     assert.equal(sent[2]!.agent, `ether-adult-scenes/${PLUGIN_VERSION} (user: ${encodeURIComponent("山田")} (2))`);
   });
 
-  it("goes at most once each 1.2 s from the whole pool, and says how long to wait", async () => {
+  it("of Background work goes at most once each 2.4 s from the whole pool, and says how long to wait", async () => {
     const { clock, sent, instance } = world();
     await instance().check();
     for (let i = 0; i < 600; i++) {
@@ -77,17 +77,53 @@ describe("a request to JAVStash", () => {
       const refused = await refusal(instance().scenesByUpdated(1, 25));
       if (refused) assert.ok(refused.failure === "paced" && refused.retryInMs > 0 && refused.retryInMs <= JAVSTASH_GAP_MS, refused.message);
     }
-    assert.equal(sent.length, 51, "a minute's 50, and the first");
+    assert.equal(sent.length, 26, "a minute's 25, and the first");
   });
 
-  it("stays under 60 a minute while an Owner's requests go ahead", async () => {
+  it("somebody waits on goes at once, until the minute has 54; then says when there is room", async () => {
+    const { clock, sent, instance } = world();
+    await instance("key", true).check();
+    clock.t += 1_000;
+    for (let i = 0; i < 53; i++) await instance("key", true).scenesByUpdated(1, 25);
+    assert.deepEqual([sent.length, clock.t - sent[0]!.at], [54, 1_000]);
+    const refused = await refusal(instance("key", true).scenesByUpdated(1, 25));
+    assert.deepEqual([refused?.failure, refused?.retryInMs], ["paced", 64_000]);
+    clock.t += refused!.retryInMs;
+    await instance("key", true).scenesByUpdated(1, 25);
+    assert.equal((await refusal(instance("key", true).scenesByUpdated(1, 25)))?.failure, "paced", "room for one");
+  });
+
+  it("is one of at most 60 in any minute, however many instances ask at the same moment while Background work goes on", async () => {
     const { clock, sent, instance } = world();
     await instance().check();
     for (let i = 0; i < 1_200; i++) {
-      clock.t += 100;
-      await refusal(instance("key", i % 7 === 0 ? OWNER_AHEAD_MS : 0).scenesByUpdated(1, 25));
+      clock.t += 250;
+      // Now and then a screen of pictures and a few lists at once, each on an instance of its own.
+      const looks = i % 90 === 0 ? 45 : i % 7 === 0 ? 3 : 0;
+      await Promise.all([refusal(instance().scenesByUpdated(1, 25)), ...Array.from({ length: looks }, () => refusal(instance("key", true).scenesByUpdated(1, 25)))]);
     }
-    for (const { at } of sent) assert.ok(sent.filter((s) => s.at >= at && s.at < at + 60_000).length <= 60);
+    const most = Math.max(...sent.map(({ at }) => sent.filter((s) => s.at >= at && s.at < at + 60_000).length));
+    assert.ok(most > 40 && most <= 54, `${most} in a minute`);
+  });
+
+  it("of Background work stands back while others used half the minute", async () => {
+    const { clock, sent, instance } = world();
+    await instance("key", true).check();
+    for (let i = 0; i < 30; i++) await instance("key", true).scenesByUpdated(1, 25);
+    clock.t += 30_000;
+    const refused = await refusal(instance().scenesByUpdated(1, 25));
+    assert.deepEqual([refused?.failure, refused?.retryInMs, sent.length], ["paced", 35_000, 31]);
+    await instance("key", true).scenesByUpdated(1, 25);
+  });
+
+  it("leaves nothing in storage for long", async () => {
+    const { clock, kv, instance } = world();
+    await instance("key", true).check();
+    for (let round = 0; round < 40; round++) {
+      for (let i = 0; i < 3; i++) await refusal(instance("key", true).scenesByUpdated(1, 25));
+      clock.t += 65_000;
+    }
+    assert.ok((await kv.list("javstash/sent/")).length <= 10);
   });
 
   it("is not sent for a query that uses its search", async () => {
@@ -108,7 +144,7 @@ describe("a request to JAVStash", () => {
     const refused = await refusal(instance().scenesByUpdated(1, 25));
     assert.deepEqual([refused?.failure, refused?.retryInMs, refused?.message], ["unreachable", 120_000, "JAVStash refused too many requests; waiting before asking again"]);
     clock.t += 119_000;
-    assert.equal((await refusal(instance("key", OWNER_AHEAD_MS).scenesByUpdated(1, 25)))?.retryInMs, 1_000);
+    assert.equal((await refusal(instance("key", true).scenesByUpdated(1, 25)))?.retryInMs, 1_000);
     assert.equal(sent.length, 2);
     clock.t += 1_000;
     await instance().scenesByUpdated(1, 25);

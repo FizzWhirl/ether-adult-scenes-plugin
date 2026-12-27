@@ -1,5 +1,6 @@
 // A pace for a site's requests, one for the whole pool: at most one each `gapMs`, and a rest when the site
-// says that it was asked too often. ThePornDB's client and JAVStash's each keep their site's limit by it.
+// says that it was asked too often. ThePornDB's client keeps its site's limit by it. JAVStash's paces Background work by it, and
+// counts each minute's requests besides (`javstash/minute.ts`).
 //
 // Both live in one KV value, since Ether runs up to four instances of the plugin over one storage and
 // a request lands on any of them. KV has no compare-and-set, so two instances reading the value at the same
@@ -81,6 +82,8 @@ export async function untilNextTurn(of: PaceOf, kv: KvService): Promise<number> 
 }
 
 interface PaceClient {
+  /** Throws while the site rests; takes no turn. */
+  awake(): Promise<void>;
   /**
    * Takes the pool's next turn, or throws how long until there is one. `borrow`: takes it now if
    * the turns are no further ahead than that; `deadline`: a later turn is taken and waited for, if
@@ -150,6 +153,10 @@ export function paceClient(of: PaceOf, { kv, now = Date.now, wait = (ms) => paus
   }
 
   return {
+    async awake() {
+      const { until } = await read();
+      if (until > now()) throw coolingDown(until - now());
+    },
     async takeTurn(borrow = 0, deadline) {
       try {
         await turn(borrow, deadline, false);

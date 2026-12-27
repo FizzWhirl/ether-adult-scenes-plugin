@@ -1,17 +1,22 @@
-// The adapter's own pictures as links Kodi can load: a Local Scene's frame or card, and a Studio
-// logo Ether converted from SVG. Kodi's artwork loader sends no token, so a route of the adapter
+// The adapter's own pictures as links Kodi can load: a Local Scene's frame or card, the plugin's copy of a JAVStash
+// cover (`javstash/covers.ts`), and a Studio logo Ether converted from SVG. Kodi's artwork loader sends no token, so a route of the adapter
 // answers it 401; Ether v0.4.2 mints a link to a stored image that needs none (`frontend.artURL`,
 // ether#1802).
 //
-// An image beside a video is a file, not a stored image, so its Local Scene shows the card. A
-// ThePornDB Scene's cover needs nothing here: Kodi loads it from its own address (`artLink`).
+// An image beside a video is a file, not a stored image, so its Local Scene shows the card. A cover
+// with an address of its own needs nothing here: Kodi loads it from there (`artLink`).
+//
+// Kodi asks the plugin for no picture, so the list itself fetches the covers that have no copy yet, several at once.
 
+import { heldSceneItem } from "../catalogue/held-item.ts";
 import type { Host } from "../host.ts";
+import { FETCH_PER_ORIGIN, inGroups } from "../http-many.ts";
+import { fetchCovers } from "../javstash/covers.ts";
 import { localFrame } from "../local/frames.ts";
 import { localResolution, placeholderPicture } from "../local/pictures.ts";
 import { IMAGE_TIMEOUT_MS, logoState, svgLogo, type Cached } from "./images.ts";
 import { isAdapterPicture } from "./kodi.ts";
-import { localPictureOf, logoOf } from "./stash-scene.ts";
+import { coverOfLink, localPictureOf, logoOf } from "./stash-scene.ts";
 
 /** How long an answer goes on starting pictures: Kodi asks for up to 1,000 Scenes at once. The rest come blank. */
 const KODI_PICTURES_MS = 3000;
@@ -33,15 +38,26 @@ function picturesIn(value: unknown, title = "", found = new Map<string, string>(
 /** Each of the answer's adapter pictures as a link Kodi can load; one that has none, or no time left, is not in it. */
 export async function kodiPictures(host: Host, data: unknown, answerBy = Infinity): Promise<Map<string, string>> {
   const links = new Map<string, string>();
+  const covers = new Map<string, string>();
   const until = Math.min(Date.now() + KODI_PICTURES_MS, answerBy);
+  const give = async (link: string, ref: string) => void links.set(link, (await host.frontend.artURL({ blobRef: ref, absolute: true })).url);
   for (const [link, title] of picturesIn(data)) {
     if (Date.now() >= until) break;
+    const cover = coverOfLink(link);
     try {
-      const stored = await storedPicture(host, link, title, answerBy);
-      if (stored) links.set(link, (await host.frontend.artURL({ blobRef: stored[0], absolute: true })).url);
+      const ref = cover ? cover.ref : (await storedPicture(host, link, title, answerBy))?.[0];
+      if (ref) await give(link, ref);
     } catch {
       // Gone from the cache, or not for this Viewer: no picture.
     }
+    if (cover && !links.has(link)) covers.set(cover.id, link);
+  }
+  for (const ids of inGroups([...covers.keys()], FETCH_PER_ORIGIN)) {
+    if (Date.now() >= until) break;
+    const items = (await Promise.all(ids.map((id) => heldSceneItem(host, id)))).filter((item) => item !== null);
+    const copies = await fetchCovers(host, items, until).catch(() => new Map<string, string>());
+    if (copies.size === 0) break;
+    for (const [id, ref] of copies) await give(covers.get(id)!, ref).catch(() => undefined);
   }
   return links;
 }

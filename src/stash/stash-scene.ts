@@ -13,6 +13,7 @@ import { containerOf, localMenuLabel, type LocalSource } from "../local/sources.
 import { readJSON } from "../storage.ts";
 import type { Candidate } from "../playback/search.ts";
 import { cardStamp } from "../local/pictures.ts";
+import { coverOf, keptCover } from "../javstash/cover.ts";
 import { PLUGIN_ID } from "../plugin-id.ts";
 import { isLocalSceneId, sourceOfId } from "../catalogue/scene-id.ts";
 import { SVG_CLEANER_VERSION } from "./svg-clean.ts";
@@ -75,26 +76,46 @@ export function localPictureOf(link: string): string | undefined {
   return id && isLocalSceneId(decodeURIComponent(id)) ? decodeURIComponent(id) : undefined;
 }
 
-/** Sources whose pictures an app has from Ether: StashDB's it loads itself (`imageLink`). */
-const PICTURED_BY_ETHER: ReadonlySet<ReturnType<typeof sourceOfId>> = new Set(["theporndb", "javstash"]);
-
-/** The answer to an app that asks for such a Scene's picture: Ether serves the kept item's poster. Null for another Scene. */
-export const artReply = (id: string): Response | null => (PICTURED_BY_ETHER.has(sourceOfId(id)) ? { status: 200, body: "", art: { itemRef: `pk:${PLUGIN_ID}:scene:${id}`, role: "poster" } } : null);
+/** The answer to an app that asks for the picture of a ThePornDB Scene, or of a JAVStash one by its shop's: Ether serves the kept item's poster. Null for StashDB's. */
+export const artReply = (id: string): Response | null => (["theporndb", "javstash"].includes(sourceOfId(id)) ? { status: 200, body: "", art: { itemRef: `pk:${PLUGIN_ID}:scene:${id}`, role: "poster" } } : null);
 
 /**
- * A ThePornDB or JAVStash Scene's picture: the adapter's screenshot route, which Ether answers with the kept
+ * The picture of a ThePornDB Scene, or of a JAVStash one by its shop's (`javstash/shop.ts`): the adapter's screenshot route, which Ether answers with the kept
  * item's poster art through its image proxy (`routes.ts`), so the app never reaches its source's
  * or a site's image host itself. The stamp follows the picture's address, so a changed picture
  * loads afresh. Null when its source has no picture of it.
  *
- * Kodi sends no token, so it is given ThePornDB's own address, and no picture of a JAVStash Scene: JAVStash
- * is asked by nobody but the plugin and Ether.
+ * Kodi sends no token, so it is given the picture's own address.
  */
 export function artLink(item: Pick<Item, "id" | "art">, kodi = false): string | null {
   const poster = item.art?.find((a) => a.role === "poster")?.url;
   if (!poster) return null;
-  if (kodi) return sourceOfId(item.id) !== "javstash" && /^https:\/\//i.test(poster) ? poster : null;
+  if (kodi) return /^https:\/\//i.test(poster) ? poster : null;
   return `${MOUNT}/scene/${encodeURIComponent(item.id)}/screenshot?v=${cardStamp(poster)}`;
+}
+
+/**
+ * The picture of a JAVStash Scene whose shop has none: the same route, whose `c` has the plugin answer with its own copy, fetched
+ * then when there is none yet (`javstash/covers.ts`). StashFlow keeps a picture for a week by its address, so that names the
+ * cover alone, and stays the same once there is a copy. Kodi's names the copy (`kodi-pictures.ts`).
+ */
+function coverLink(item: Pick<Item, "id" | "hints" | "art">, kodi: boolean): string {
+  const copy = kodi ? keptCover(item)?.replace(/^blob:/, "") : undefined;
+  return `${MOUNT}/scene/${encodeURIComponent(item.id)}/screenshot?c=${coverOf(item)!.id.slice(0, 8)}${copy ? `&kept=${copy}` : ""}`;
+}
+
+/** The Scene a `coverLink` is of, and where its copy is, if it has one. */
+export function coverOfLink(link: string): { id: string; ref: string | undefined } | undefined {
+  const [, id, hash] = /^\/stash\/scene\/(javs-[0-9a-f-]+)\/screenshot\?c=[0-9a-f]+(?:&kept=([0-9a-f]{64}))?$/.exec(link) ?? [];
+  return id ? { id, ref: hash && `blob:${hash}` } : undefined;
+}
+
+/** The link an app is given of a Scene's picture, by where it is from. */
+function pictureLink(item: Item, stashImage: string | undefined, kodi: boolean): string | null {
+  if (isLocalSceneId(item.id)) return localPictureLink(item.id, item.title, (item.hints as { picture?: string } | undefined)?.picture);
+  const source = sourceOfId(item.id);
+  if (source === "stashdb") return imageLink("scene", item.id, stashImage);
+  return coverOf(item) ? coverLink(item, kodi) : artLink(item, kodi);
 }
 
 /**
@@ -142,10 +163,10 @@ export function pictureShape(width: number | undefined, height: number | undefin
 /**
  * The card shape of a Scene with no known file: its cover's (the poster art's StashDB width and
  * height, #143), as a ratio at a height of 100, plainly not a resolution; 16 × 9 when the cover's
- * size is unknown. StashFlow's masonry grid sizes each card from the first file's width ÷ height.
+ * size is unknown. A JAVStash Scene's is known before its picture is kept, so a card keeps its shape. StashFlow's masonry grid sizes each card from the first file's width ÷ height.
  */
-function coverShape(item: Pick<Item, "art">): { width: number; height: number } {
-  const cover = item.art?.find((a) => a.role === "poster");
+function coverShape(item: Pick<Item, "art" | "hints">): { width: number; height: number } {
+  const cover = coverOf(item) ?? item.art?.find((a) => a.role === "poster");
   if (!cover?.width || !cover.height || cover.width <= 0 || cover.height <= 0) return pictureShape(undefined, undefined);
   return { width: Math.round((cover.width / cover.height) * 100), height: 100 };
 }
@@ -222,7 +243,7 @@ export function toStashScene(item: Item, state: SceneState = NO_STATE, stream?: 
     ],
     paths: {
       __typename: "ScenePathsType",
-      screenshot: isLocalSceneId(id) ? localPictureLink(id, item.title, (item.hints as { picture?: string } | undefined)?.picture) : PICTURED_BY_ETHER.has(sourceOfId(id)) ? artLink(item, kodi) : imageLink("scene", id, h.image),
+      screenshot: pictureLink(item, h.image, kodi),
       // Not the trailer, though one may be known (`theporndb/trailers.ts`): StashFlow 1.48.0's Scene info page opens this address
       // with the Viewer's Ether token among its headers, whatever server it names (`preparePlaybackRequestProvider`,
       // `media_headers_provider.dart`; only a sign-in by password goes by the server). An address here that led to the Studio's

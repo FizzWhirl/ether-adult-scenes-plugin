@@ -7,6 +7,7 @@ import { KEPT_FOR_OTHERS } from "../catalogue/index-keeping.ts";
 import { INDEX_FILLING_KEY, type IndexFilling } from "../catalogue/index-filling.ts";
 import { indexHeld } from "../catalogue/index-writes.ts";
 import type { Host, KindItemInput } from "../host.ts";
+import { changeJavStashIndex } from "../javstash/index-state.ts";
 import { THEPORNDB_INDEX_KEY, type ThePornDBIndex } from "../theporndb/index-state.ts";
 import type { TpdbSite } from "../theporndb/client.ts";
 import type { MemoryHost } from "./memory-host.ts";
@@ -45,6 +46,12 @@ export async function ordersMade(host: Host, now = Date.now()): Promise<void> {
 export async function thePornDBIndexFilled(host: Pick<Host, "kv">, { platforms = [], changedFrom = Date.now() + 10 * 365 * 86_400_000 }: { platforms?: TpdbSite[]; changedFrom?: number } = {}): Promise<void> {
   const state: ThePornDBIndex = { v: 1, walked: true, read: 0, platforms: Object.fromEntries(platforms.map((s) => [s.uuid, s.name])), changedFrom };
   await host.kv.put(THEPORNDB_INDEX_KEY, JSON.stringify(state));
+}
+
+/** JAVStash's part of the Scene index walked, and what changes there asked for in ten years, so JAVStash's other tasks have its turns to themselves. */
+export async function javStashIndexFilled(host: Host): Promise<void> {
+  const since = new Date(Date.now() + 10 * 365 * 86_400_000).toISOString();
+  await changeJavStashIndex(host, (state) => ({ ...state, walk: { since, cursor: null, tail: [], walked: 0, total: 0 }, caughtUp: true }));
 }
 
 /** The Scene index not walked yet, and no room for a walk to go on: lists ask the sources beside it, and Background work has the other tasks alone. */

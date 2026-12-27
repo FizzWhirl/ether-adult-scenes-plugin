@@ -67,7 +67,7 @@ To check a download, run `sha256sum -c adult-scenes-<version>.etherpkg.sha256`, 
 ## Privacy
 
 The plugin asks stashdb.org only when you save a StashDB key, theporndb.net only when you save a
-ThePornDB token, and javstash.org only when you save a JAVStash key, with your JAVStash username in each request. Your app loads StashDB's pictures, and some of ThePornDB's, straight from those sites. A VR
+ThePornDB token, and javstash.org only when you save a JAVStash key, with your JAVStash username in each request. A JAVStash title's cover is loaded from the shop that sells it (pics.dmm.co.jp). Your app loads StashDB's pictures, and some of ThePornDB's, straight from those sites. A VR
 player also loads a Scene's trailer, where it has one, from the Studio's own server.
 
 It also asks three **Hint providers**, third-party Stremio addons that suggest torrents. They are on

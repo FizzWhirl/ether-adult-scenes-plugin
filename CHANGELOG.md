@@ -30,7 +30,8 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
   StashDB is the record and ThePornDB adds only the Scenes StashDB lacks. A new Scene comes within about an hour.
 - **JAVStash can be connected:** its key is saved and tested on its own card. Lists, searches, filters and sorts then cover
   all its titles, some 400,000, once the Scene index has read them. Search by any part of a Japanese title, by product code, or by a Performer's
-  Japanese or Latin name. None is imported ahead yet, and one that StashDB or ThePornDB also has is listed twice.
+  Japanese or Latin name. None is imported ahead yet, and one that StashDB or ThePornDB also has is listed twice. A title's
+  cover comes from the shop that sells it, or from JAVStash through the plugin.
 - **JAVStash's trending titles** are in the Trending Group, the built-in saved filter and a search for `trending`. With a StashDB key
   too, they take turns with StashDB's Scenes, and the Group is called Trending.
 - **A Scene index:** the plugin keeps a small record of every Scene of StashDB, and of ThePornDB's studio Scenes, and

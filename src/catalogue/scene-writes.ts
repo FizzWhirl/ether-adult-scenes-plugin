@@ -4,6 +4,7 @@
 
 import type { Host, KindItemInput } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
+import { noteNewCovers, withKeptCovers } from "../javstash/cover.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { indexRemoved, indexWritten } from "./index-writes.ts";
 import { KIND, kindsOf } from "./kind.ts";
@@ -30,15 +31,17 @@ async function noteChange(host: Host): Promise<void> {
 /**
  * Writes these Scenes' items; `from`: the Scenes they were built from, by id, which the Scene index
  * takes rather than the item wherever there is one. Marked though Ether failed: one that ran out of
- * time may be written yet.
+ * time may be written yet. A JAVStash Scene's keeps the cover kept of it (`javstash/cover.ts`).
  */
 export async function upsertScenes(host: Host, items: KindItemInput[], from: ReadonlyMap<string, StashScene> = new Map()): Promise<void> {
+  const written = await withKeptCovers(host, items);
   try {
-    await kindsOf(host).upsert(KIND, items);
+    await kindsOf(host).upsert(KIND, written);
   } finally {
     await noteChange(host);
   }
-  await indexWritten(host, items, from);
+  await noteNewCovers(host, written);
+  await indexWritten(host, written, from);
 }
 
 /** Removes these Scenes from Ether. */

@@ -14,8 +14,7 @@ import { isJavStashId, isSceneId, isStashDbId, isThePornDbId, javStashId, thePor
 import { keyWhileAsked } from "../catalogue/source-asked.ts";
 import type { Host } from "../host.ts";
 import { sceneIndex } from "../index/scene-index.ts";
-import { OWNER_AHEAD_MS } from "../javstash/client.ts";
-import { javStashFor } from "../javstash/key.ts";
+import { javStashNow } from "../javstash/key.ts";
 import type { FingerprintQuery, StashDB, StashScene } from "../stashdb/client.ts";
 import { stashdbFor } from "../stashdb/key.ts";
 import type { ThePornDB, TpdbScene } from "../theporndb/client.ts";
@@ -96,7 +95,7 @@ async function fromStashDB(host: Host, { stashdb: asked }: Pasted, given?: Stash
 async function fromJavStash(host: Host, { javstash: asked }: Pasted): Promise<string[]> {
   const key = asked ? await keyWhileAsked(host, "javstash") : null;
   if (!asked || !key) return [];
-  const scene = await javStashFor(host, key, OWNER_AHEAD_MS).scene(asked.id);
+  const scene = await javStashNow(host, key).scene(asked.id);
   return scene ? keepStashDbScenes(host, [scene], await readFilters(host), Date.now()) : [];
 }
 

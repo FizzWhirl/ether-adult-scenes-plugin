@@ -2313,3 +2313,15 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **JAVStash's VR Tag `VR専用` is in `VR_TAGS`** (`catalogue/vr.ts`), for the VR lists and for a Play's 3D Releases.
 - **Not covered:** Scenes queued before a key was removed are still prepared.
 - KV: `javstash/trending`. No kind item field or manifest permission added.
+## #310 A JAVStash title's cover shows on the first look (2026-12-28)
+
+- **What and why:** the spec, "Pictures". A first build answered with a plain picture and left the cover to Background work; the Owner refused it, so nothing of it was landed.
+- **`shopPicture`** (`javstash/shop.ts`) reads the shop's id from a Scene's `urls`; `sceneToItem` puts the picture into `art`. Such an item has no `StashHints.cover`; one with a cover hint is JAVStash's own picture's.
+- **`countRequest`** (`javstash/minute.ts`) counts JAVStash's requests, a KV key each, put before the others are read: exact without a compare-and-set. `javStashNow` is the client for someone waiting, `javStashFor` Background work's.
+- **`fetchCovers`** (`javstash/covers.ts`) asks for several covers at once and keeps them; `coverReply` is an app's request, `kodiPictures` a list's. `picturesTask` only fetches ahead.
+- **`upsertScenes` keeps the copy:** an item built from JAVStash's answer knows of none, so it is put on there, for every writer, the sync to come too: one read of the item held for each such Scene written without artwork.
+- **A 403 rests the pace too,** for any request, and **`javStashRefused`** waits 5 minutes when JAVStash is out of reach (`retryInMs` is 0 then, not absent).
+- **`http.fetch`, not `fetchToCache`:** that one tells no headers, so a `Retry-After` would be lost.
+- **`FakeJavStash`** answers pictures and fails the test on a wrong address, a missing name or a key sent.
+- **Not confirmed, as nothing was asked of JAVStash:** that a picture needs no key, that it is resized, how long one takes, and that no redirect is made.
+- KV: `javstash/sent/*`, `javstash/covers/state`, `javstash/covers/new`, `javstash/covers/rests`. No kind item field or manifest permission added.

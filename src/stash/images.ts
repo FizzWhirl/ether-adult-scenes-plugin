@@ -34,6 +34,9 @@ export const blobReply = (cached: Cached, maxAge = 86400): Response => ({
   blob: { libraryKey: LIBRARY_KEY, ref: cached[0] },
 });
 
+/** A picture that cannot be had now: no app keeps it. */
+export const notNow = (): Response => ({ status: 504, headers: { "Content-Type": "text/plain", "Cache-Control": "no-store" }, body: "image not reachable just now" });
+
 const blobsOf = instanceMemory(() => new Map<string, Cached>());
 const groupKey = (id: string) => `images/${id.slice(0, 2)}`;
 

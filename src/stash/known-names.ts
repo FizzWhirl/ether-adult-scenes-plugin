@@ -13,8 +13,7 @@ import { KIND, type NameKind } from "../catalogue/kind.ts";
 import { isJavStashId, isStashDbId, javStashUuidOf, sourceOfId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
-import { OWNER_AHEAD_MS } from "../javstash/client.ts";
-import { javStashFor } from "../javstash/key.ts";
+import { javStashNow } from "../javstash/key.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
 import { boundedBy, viewerAnswerBy } from "../lookups/answer-time.ts";
 import type { StashScene, StashDB } from "../stashdb/client.ts";
@@ -120,7 +119,7 @@ export async function stashdbOf(host: Host, given?: StashDB): Promise<StashDB> {
 /** The JAVStash to read for someone waiting, ending by `until`; null without a key, or while its card is off. */
 export async function javStashOf(host: Host, until = viewerAnswerBy(undefined, Date.now())): Promise<StashDB | null> {
   const key = await keyWhileAsked(host, "javstash");
-  return key ? javStashFor(boundedBy(host, until), key, OWNER_AHEAD_MS) : null;
+  return key ? javStashNow(boundedBy(host, until), key) : null;
 }
 
 /** Names by id, from what is kept (`keptNames`), else their source in one request. An id of no source (a bare name) is left out. */

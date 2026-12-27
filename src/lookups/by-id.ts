@@ -6,7 +6,7 @@
 //   requests sent side by side.
 // - **ThePornDB** answers `GRAPH_SCENES` in one request (`theporndb/scenes-by-id.ts`), at a Viewer's place in its pace
 //   (`viewerThePornDB`), sent with StashDB's first in one round.
-// - **JAVStash** answers as StashDB does, a request after another: each takes a turn of its pace, ahead of what nobody waits for.
+// - **JAVStash** answers as StashDB does, a request after another: they go at once, ahead of what nobody waits for.
 //
 // A ThePornDB Scene the index lists is kept as it is: it asked StashDB nothing when it was indexed
 // either, and one that is surely StashDB's too is not listed (`index/twins.ts`) or is Merged later
@@ -21,8 +21,7 @@ import { writeScenes } from "../catalogue/write-scenes.ts";
 import type { Host } from "../host.ts";
 import { sceneIndex } from "../index/scene-index.ts";
 import { askTogether, inGroups, takingAlong } from "../http-many.ts";
-import { OWNER_AHEAD_MS } from "../javstash/client.ts";
-import { javStashFor } from "../javstash/key.ts";
+import { javStashNow } from "../javstash/key.ts";
 import { noteLookedUp } from "../rolling-window/seen.ts";
 import { SCENES_BY_ID, type StashDB, type StashScene } from "../stashdb/client.ts";
 import { stashdbFor } from "../stashdb/key.ts";
@@ -66,7 +65,7 @@ async function fromJavStash(host: Host, asked: string[], until: number): Promise
   try {
     const key = await keyWhileAsked(host, "javstash");
     if (!key) return none(asked);
-    const db = javStashFor(boundedBy(host, until), key, OWNER_AHEAD_MS);
+    const db = javStashNow(boundedBy(host, until), key);
     for (const group of inGroups(asked, SCENES_BY_ID)) answered(out, group, await db.scenesById!(group));
   } catch {
     // Paced, resting, slow or failing: the rest are not answered.

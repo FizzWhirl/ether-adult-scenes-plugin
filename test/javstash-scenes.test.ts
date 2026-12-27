@@ -113,7 +113,7 @@ describe("a JAVStash Scene looked up", () => {
     assert.deepEqual(w.site.asked, []);
   }));
 
-  it("shows its details, and its picture through Ether", withClock(T0, async () => {
+  it("shows its details, and its picture from the plugin", withClock(T0, async () => {
     const w = install();
     await find(w, { q: javs(1) });
     const shown = (await page(w, javs(1)))!;
@@ -124,9 +124,9 @@ describe("a JAVStash Scene looked up", () => {
     assert.deepEqual(shown.stash_ids.map(({ endpoint, stash_id }) => [endpoint, stash_id]), [["https://javstash.org/graphql", uuid(1)]]);
     assert.doesNotMatch(shown.files[0]!.path, /^(stashdb|theporndb):/);
     assert.match(shown.paths.screenshot!, new RegExp(`^/stash/scene/${javs(1)}/screenshot`));
-    const picture = await get(w, `/scene/${javs(1)}/screenshot`);
-    assert.deepEqual((picture as unknown as { art?: unknown }).art, { itemRef: `pk:community.fizzwhirl.adult-scenes:scene:${javs(1)}`, role: "poster" });
-    assert.equal(w.item().art?.[0]?.url, `https://javstash.org/images/${uuid(60)}`);
+    const picture = await get(w, shown.paths.screenshot!.slice("/stash".length));
+    assert.deepEqual([picture.status, "art" in picture, "blob" in picture], [200, false, true]);
+    assert.doesNotMatch(JSON.stringify(w.item()), /javstash\.org\/images/);
   }));
 
   it("gives no app a link to JAVStash's pictures: not Kodi, nor a VR player", withClock(T0, async () => {
@@ -142,7 +142,8 @@ describe("a JAVStash Scene looked up", () => {
     assert.equal(scene.status, 200);
     assert.match((scene.body as unknown as { thumbnailUrl: string }).thumbnailUrl, new RegExp(`^https://ether\\.example/deovr/scene/${javs(1)}/picture`));
     assert.doesNotMatch(JSON.stringify(scene.body), /javstash\.org/);
-    assert.equal(((await vr(`/scene/${javs(1)}/picture`)) as unknown as { art?: { role: string } }).art?.role, "poster");
+    const picture = await vr(`/scene/${javs(1)}/picture`);
+    assert.deepEqual([picture.status, "art" in picture, "blob" in picture], [200, false, true]);
   }));
 
   it("Plays a Release Matched to it", withClock(T0, async () => {

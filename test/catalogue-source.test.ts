@@ -13,7 +13,7 @@ import { catalogueSourceCases, WORLD_T0, type WorldScene } from "../src/testing/
 import { FakeJavStash } from "../src/testing/fake-javstash.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { FakeThePornDB, tpdbScene } from "../src/testing/fake-theporndb.ts";
-import { MemoryHost } from "../src/testing/memory-host.ts";
+import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { createThePornDB, REQUEST_GAP_MS, type TpdbPerformer, type TpdbSite } from "../src/theporndb/client.ts";
 import { memoryIds, thePornDBSource, TPDB_QUERY } from "../src/theporndb/source.ts";
 
@@ -84,7 +84,7 @@ catalogueSourceCases("ThePornDB", (world) => {
 catalogueSourceCases("JAVStash", (world) => {
   const fake = new FakeJavStash(world.map(stashdbScene));
   const clock = { t: WORLD_T0 };
-  const db = withJavStashIds(createJavStash({ fetch: fake.fetch, kv: new MemoryHost().kv, apiKey: FakeJavStash.KEY, now: () => (clock.t += JAVSTASH_GAP_MS) }));
+  const db = withJavStashIds(createJavStash({ http: httpOf(fake.fetch), kv: new MemoryHost().kv, apiKey: FakeJavStash.KEY, now: () => (clock.t += JAVSTASH_GAP_MS) }));
   const askedById = () => fake.asked.flatMap(({ query, variables }) => (/findScene\(/.test(query) ? [javStashId(String(variables.id))] : []));
   return { source: javStashSource(db), id: (w) => javStashId(w), foreignId: world[0]!.id, askedById, noSearch: true };
 });
@@ -97,7 +97,7 @@ it("gives every id of a JAVStash record its prefix, and asks for none of its sea
     performers: [{ as: null, performer: { id: performer, merged_into_id: merged, name: "A Name", disambiguation: null, gender: "FEMALE" } }], tags: [{ id: tag, name: "A Tag" }],
   } as unknown as StashScene]);
   const clock = { t: WORLD_T0 };
-  const source = javStashSource(withJavStashIds(createJavStash({ fetch: fake.fetch, kv: new MemoryHost().kv, apiKey: FakeJavStash.KEY, now: () => (clock.t += JAVSTASH_GAP_MS) })));
+  const source = javStashSource(withJavStashIds(createJavStash({ http: httpOf(fake.fetch), kv: new MemoryHost().kv, apiKey: FakeJavStash.KEY, now: () => (clock.t += JAVSTASH_GAP_MS) })));
   const scene = (await source.scene(javStashId(own)))!;
   assert.deepEqual([scene.id, scene.studio!.id, scene.studio!.parent!.id, scene.performers[0]!.performer.id, scene.performers[0]!.performer.merged_into_id, scene.tags[0]!.id], [own, studio, parent, performer, merged, tag].map((id) => `javs-${id}`));
   assert.equal(source.performersByName, undefined, "StashDB's is a search");

@@ -5,24 +5,28 @@
 // - **Every request names the plugin, its version and the Owner's JAVStash username** (`User-Agent`). The username
 //   is JAVStash's own answer to the key (`me`), asked once and kept; the request that asks it is the one that cannot carry it.
 // - **No `searchScenes` or `searchPerformers`,** nor the older `searchScene` and `searchPerformer`: refused before anything is sent.
-// - **At most 60 requests a minute:** one each `JAVSTASH_GAP_MS` from the whole pool (`pace.ts`), 50 a minute. A 429 or a
-//   `Retry-After` rests all of it.
+// - **At most 60 requests a minute:** each is counted, and one too many is refused (`minute.ts`). What somebody waits on goes at
+//   once; Background work's go one each `JAVSTASH_GAP_MS` (`pace.ts`). A 429, a 403 or a `Retry-After` rests the whole pool.
+// - **Its pictures are on the same host,** so one is a request as any other (`pictures`).
 //
 // A request whose turn has not come throws a `StashDBError` ("paced") saying how long to wait.
 
 import { fnv1a } from "../fnv.ts";
 import type { HostFetchRequest, HostFetchResponse, HttpService, KvService } from "../host.ts";
+import { fetchAll } from "../http-many.ts";
 import { paceClient, untilNextTurn, type PaceOf } from "../pace.ts";
 import { PLUGIN_VERSION } from "../plugin-id.ts";
 import { retryAfterMs } from "../retry-after.ts";
 import { createStashDB, StashDBError, type StashDB } from "../stashdb/client.ts";
 import { readJSON } from "../storage.ts";
+import { base64Decode } from "../sources/bytes.ts";
+import { countRequest, MOST_A_MINUTE, MOST_IN_BACKGROUND } from "./minute.ts";
 
 export const JAVSTASH_URL = "https://javstash.org/graphql";
-/** 50 requests a minute, of the 60 JAVStash allows. */
-export const JAVSTASH_GAP_MS = 1_200;
-/** How far ahead of the pool's turns the Owner's request may go (`aheadMs`): four gaps, so no minute holds more than 54. */
-export const OWNER_AHEAD_MS = 4 * JAVSTASH_GAP_MS;
+/** Where its pictures are, each by its id (`coverIdOf`, `cover.ts`). */
+const PICTURES_URL = "https://javstash.org/images/";
+/** Background work's requests: 25 a minute. */
+export const JAVSTASH_GAP_MS = 2_400;
 const JAVSTASH_PACE_KEY = "javstash/pace";
 /** Whose key it is, as JAVStash named them. */
 const JAVSTASH_USER_KEY = "javstash/user";
@@ -49,12 +53,12 @@ interface KeptUser {
 }
 
 interface JavStashOptions {
-  fetch: HttpService["fetch"];
+  http: HttpService;
   /** The install's storage, where the pool's pace and the username are kept. */
   kv: KvService;
   apiKey: string;
-  /** How far ahead of the pool's turns its requests may go, for someone waiting on them. */
-  aheadMs?: number;
+  /** Somebody waits on its requests: they go at once, while the minute has room. */
+  waitedOn?: true;
   /** For who makes rows of the Scenes and nothing else (`StashDBOptions.withoutSisters`): each call is one request. */
   rowsAlone?: true;
   now?: () => number;
@@ -63,22 +67,67 @@ interface JavStashOptions {
 /** How long a task that asked JAVStash something waits before its next request (`pace.ts`). */
 export const untilJavStashTurn = (kv: KvService): Promise<number> => untilNextTurn(PACE, kv);
 
-export function createJavStash({ fetch, kv, apiKey, aheadMs = 0, rowsAlone, now = Date.now }: JavStashOptions): StashDB {
+/** Ether's own limit is longer than a call of the plugin has. */
+const PICTURE_TIMEOUT_MS = 20_000;
+/** The largest picture kept: a cover's original is some 0.3 MB, and what the plugin hands Ether is bounded. */
+const MAX_PICTURE_BYTES = 2 * 1024 * 1024;
+/** The width asked for, as of StashDB's covers (`stash/stash-scene.ts`). A stash-box that does not resize gives the original. */
+const PICTURE_SIZE = 600;
+
+/** A picture as `cache.put` takes it. */
+interface Picture {
+  bodyBase64: string;
+  bytes: number;
+}
+
+/** The picture of an answer; null for what is no picture an app and Ether can both show, or too large a one. */
+function pictureIn({ status, bodyBase64 }: HostFetchResponse): Picture | null {
+  if (status !== 200 || !bodyBase64) return null;
+  const bytes = Math.floor((bodyBase64.replace(/=+$/, "").length * 3) / 4);
+  const head = String.fromCharCode(...base64Decode(bodyBase64.slice(0, 16)));
+  return bytes <= MAX_PICTURE_BYTES && /^(?:\xff\xd8\xff|\x89PNG\r\n\x1a\n|GIF8[79]a|RIFF[^]{4}WEBP)/.test(head) ? { bodyBase64, bytes } : null;
+}
+
+/** What came of asking for a picture: null when JAVStash has none that can be shown. */
+type PictureAnswer = Picture | null | StashDBError;
+
+export interface JavStash extends StashDB {
+  /** Its pictures of these ids, asked for together, each with its own answer: one may be refused, or be late, alone. */
+  pictures(ids: string[]): Promise<PictureAnswer[]>;
+}
+
+const asRefusal = (caught: unknown): StashDBError => {
+  if (caught instanceof StashDBError) return caught;
+  throw caught;
+};
+
+export function createJavStash({ http, kv, apiKey, waitedOn, rowsAlone, now = Date.now }: JavStashOptions): JavStash {
   const pace = paceClient(PACE, { kv, now });
   const keyMark = fnv1a(apiKey).toString(36);
   let user: string | null = null;
 
-  async function send(request: HostFetchRequest): Promise<HostFetchResponse> {
-    const { query } = JSON.parse(String(request.body)) as { query: string };
-    if (BARRED.test(query)) throw new StashDBError("bad_response", "JAVStash allows applications no search of its own; nothing was asked");
-    await pace.takeTurn(aheadMs);
-    const response = await fetch({ ...request, headers: { ...request.headers, "User-Agent": userAgent(user) } });
-    const saysMs = response.status === 429 || response.status === 503 ? retryAfterMs(response.headers, now()) : null;
-    if (response.status === 429 || saysMs !== null) return pace.rest(saysMs);
+  /** Lets one request go, or throws how long until it may. */
+  async function letGo(picture?: string): Promise<void> {
+    await (waitedOn ? pace.awake() : pace.takeTurn());
+    await countRequest(kv, now(), waitedOn ? MOST_A_MINUTE : MOST_IN_BACKGROUND, picture);
+  }
+  const named = (request: HostFetchRequest): HostFetchRequest => ({ ...request, headers: { ...request.headers, "User-Agent": userAgent(user) } });
+  async function heard(response: HostFetchResponse): Promise<HostFetchResponse> {
+    const saysMs = [403, 429, 503].includes(response.status) ? retryAfterMs(response.headers, now()) : null;
     // A wrong key is a 401 (stash-box): a 403 comes from what stands before the site, and says nothing of the key.
-    if (response.status === 403) throw new StashDBError("unreachable", "JAVStash answered HTTP 403", 403);
+    if (response.status === 403) {
+      return pace.rest(saysMs).catch((caught) => {
+        throw new StashDBError("unreachable", "JAVStash answered HTTP 403; waiting before asking again", 403, (caught as StashDBError).retryInMs);
+      });
+    }
+    if (response.status === 429 || saysMs !== null) return pace.rest(saysMs);
     if (response.status < 400) await pace.answered();
     return response;
+  }
+  async function send(request: HostFetchRequest): Promise<HostFetchResponse> {
+    if (request.method === "POST" && BARRED.test((JSON.parse(String(request.body)) as { query: string }).query)) throw new StashDBError("bad_response", "JAVStash allows applications no search of its own; nothing was asked");
+    await letGo();
+    return heard(await http.fetch(named(request)));
   }
 
   async function knownUser(): Promise<void> {
@@ -99,15 +148,44 @@ export function createJavStash({ fetch, kv, apiKey, aheadMs = 0, rowsAlone, now 
     }
     return answer;
   }
-  const db = createStashDB({
-    ...asked,
-    rowsInFull: true,
-    ...(rowsAlone ? { withoutSisters: true as const } : {}),
-    fetch: async (request) => {
-      await knownUser();
-      if (user === null) await check();
-      return send(request);
-    },
-  });
-  return { ...db, check };
+  async function canName(): Promise<void> {
+    await knownUser();
+    if (user === null) await check();
+  }
+  async function sendNamed(request: HostFetchRequest): Promise<HostFetchResponse> {
+    await canName();
+    return send(request);
+  }
+  async function pictures(ids: string[]): Promise<PictureAnswer[]> {
+    const answers = new Map<string, PictureAnswer>();
+    const going: string[] = [];
+    try {
+      await canName();
+    } catch (caught) {
+      const refusal = asRefusal(caught);
+      return ids.map(() => refusal);
+    }
+    for (const id of ids) {
+      try {
+        await letGo(id);
+        going.push(id);
+      } catch (caught) {
+        answers.set(id, asRefusal(caught));
+      }
+    }
+    const came = await fetchAll(http, going.map((id) => named({ method: "GET", url: `${PICTURES_URL}${id}?size=${PICTURE_SIZE}`, timeoutMs: PICTURE_TIMEOUT_MS })));
+    for (const [i, { response }] of came.entries()) {
+      let answer: PictureAnswer;
+      try {
+        if (!response) throw new StashDBError("unreachable", "JAVStash's picture did not arrive");
+        const { status } = await heard(response);
+        answer = status >= 500 ? new StashDBError("unreachable", `JAVStash answered HTTP ${status}`, status) : pictureIn(response);
+      } catch (caught) {
+        answer = asRefusal(caught);
+      }
+      answers.set(going[i]!, answer);
+    }
+    return ids.map((id) => answers.get(id)!);
+  }
+  return { ...createStashDB({ ...asked, rowsInFull: true, ...(rowsAlone ? { withoutSisters: true as const } : {}), fetch: sendNamed }), check, pictures };
 }

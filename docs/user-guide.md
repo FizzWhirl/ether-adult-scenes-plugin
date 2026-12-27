@@ -621,10 +621,13 @@ More days mean more waiting: a day is 80 to 150 requests, 3 seconds apart, and o
 ### JAVStash
 
 Its API key is on its card on Ether's **Integrations** page. There is nothing to set yet.
-Its titles are listed once the [Scene index](#the-scene-index) has read them, and Ether holds those you look up. Kodi shows them without pictures.
+Its titles are listed once the [Scene index](#the-scene-index) has read them, and Ether holds those you look up.
+
+A title's cover comes from the shop that sells it (DMM), so Ether contacts that shop's picture server, and so do Kodi and
+VR players. Where the plugin knows no shop's picture, it fetches JAVStash's own and keeps it in Ether.
 
 JAVStash asks that every request says who it is from, so the plugin sends it your JAVStash username, and asks it
-at most 50 times a minute.
+at most 54 times a minute, pictures included.
 
 ### What to import
 
@@ -810,7 +813,7 @@ from **Diagnostics**. Please leave out titles and names.
 - **When StashDB is down,** Scenes still browse and play, and imports wait. Performer, Studio and Tag lists
   need it.
 - **Pictures** of StashDB's Scenes load straight from stashdb.org, so the device must reach it. A ThePornDB
-  Scene's picture comes through Ether, except in Kodi.
+  Scene's picture comes through Ether, except in Kodi, and so does a JAVStash title's.
 - **Some Studio logos stay blank.** Ether converts StashDB's SVG logos a few at a time, and cannot convert
   about a quarter of them.
 - **The Catalogue is read-only.** Scans, scrapers, markers, images and galleries in StashFlow answer empty or

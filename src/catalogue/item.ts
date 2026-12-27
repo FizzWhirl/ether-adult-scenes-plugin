@@ -4,7 +4,9 @@
 //   (`^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$`, `internal/plugins/host_kinds.go`).
 // - **Artwork is a link, not a copy.** Ether stores the URL (`plugin_item_art`) and fetches the
 //   image through its own caching proxy when something shows it (`artwork/service/read.go`), so
-//   viewers never contact StashDB and only viewed images take cache space.
+//   viewers never contact StashDB and only viewed images take cache space. A JAVStash Scene's link is of the shop that
+//   sells it (`javstash/shop.ts`), never of JAVStash, which nobody but the plugin may ask: without one its
+//   artwork is the plugin's own copy, once kept (`javstash/cover.ts`).
 // - **Every write replaces the item's fields** (`DELETE FROM plugin_item_fields`,
 //   `internal/pluginitems/store.go`). What the plugin's own stores say (Available, a Local file) is given
 //   on every write, including re-fetches.
@@ -12,7 +14,10 @@
 import { listsPerformer, NO_FILTERS, type CatalogueFilters } from "./filters.ts";
 import type { KindItemInput } from "../host.ts";
 import { creditedAs, performerNames, studioAliases } from "../matching/facts.ts";
+import { coverIdOf, type SceneCover } from "../javstash/cover.ts";
+import { shopPicture } from "../javstash/shop.ts";
 import { countryName } from "./countries.ts";
+import { sourceOfId } from "./scene-id.ts";
 import type { RowPerformer, RowScene, StashScene } from "../stashdb/client.ts";
 
 export const SCENE_LEVEL = "scene";
@@ -33,16 +38,17 @@ function poster(scene: StashScene) {
   return best;
 }
 
-/** A `people` field value: each Performer once by name, with their portrait when StashDB has one. */
+/** A `people` field value: each Performer once by name, with their portrait when the source has one that Ether may fetch. */
 export function performerPeople(scene: StashScene, include: (gender: string | null) => boolean = () => true): { name: string; thumb?: string }[] {
   const byName = new Map<string, { name: string; thumb?: string }>();
+  const pictured = sourceOfId(scene.id) !== "javstash";
   for (const { performer } of scene.performers) {
     if (!include(performer.gender)) continue;
     const name = performer.name.trim();
     if (name === "") continue;
     const entry = byName.get(name) ?? { name };
     const thumb = performer.images?.[0]?.url;
-    if (!entry.thumb && thumb && /^https?:\/\//i.test(thumb)) entry.thumb = thumb;
+    if (pictured && !entry.thumb && thumb && /^https?:\/\//i.test(thumb)) entry.thumb = thumb;
     byName.set(name, entry);
   }
   return [...byName.values()];
@@ -66,6 +72,8 @@ export interface StashHints {
   urls: string[];
   director: string | null;
   image?: string;
+  /** The cover of a JAVStash Scene without a shop's picture; no app is given its address. */
+  cover?: SceneCover;
   /** A Local Scene's last edit (ISO), Stash's `updated_at`; StashDB Scenes use the etag. */
   updatedAt?: string;
 }
@@ -79,13 +87,16 @@ function stashHints(scene: StashScene): StashHints {
     const image = stashImageId(performer.images?.[0]?.url);
     performers.push({ id: performer.id, name: performer.name, ...(image ? { image } : {}) });
   }
-  const image = stashImageId(poster(scene)?.url);
+  const best = poster(scene);
+  const image = stashImageId(best?.url);
+  const cover = best && sourceOfId(scene.id) === "javstash" && !shopPicture(scene.urls.map((u) => u.url)) ? coverIdOf(best.url) : null;
   return {
     studio: scene.studio ? { id: scene.studio.id, name: scene.studio.name, ...(scene.studio.parent?.id ? { parent: scene.studio.parent.id } : {}) } : null,
     performers,
     urls: scene.urls.map((u) => u.url),
     director: scene.director,
     ...(image ? { image } : {}),
+    ...(best && cover ? { cover: { id: cover, width: best.width, height: best.height } } : {}),
   };
 }
 
@@ -510,12 +521,15 @@ export function sceneToItem(given: StashScene, available?: boolean, filters: Cat
     item.released = released;
     item.year = new Date(released * 1000).getUTCFullYear();
   }
-  if (image) {
-    const art = { url: image.url, width: image.width, height: image.height };
+  const ofJavStash = sourceOfId(scene.id) === "javstash";
+  // JAVStash's own picture is of the same jacket as the shop's, so its size is that one's too.
+  const url = ofJavStash ? shopPicture(scene.urls.map((u) => u.url)) : image?.url;
+  if (url) {
+    const art = { url, ...(image ? { width: image.width, height: image.height } : {}) };
     item.art = [{ role: "poster", ...art }, { role: "thumb", ...art }];
     // Another of the Scene's images as the backdrop, linked as the poster is (shape 5): never a
     // portrait, which Vela would cut to a strip across the page.
-    const other = scene.images.find((i) => i.url !== image.url && i.width >= i.height);
+    const other = ofJavStash ? undefined : scene.images.find((i) => i.url !== url && i.width >= i.height);
     if (other) item.art.push({ role: "backdrop", url: other.url, width: other.width, height: other.height });
   }
   return item;

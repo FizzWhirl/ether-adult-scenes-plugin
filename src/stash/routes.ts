@@ -17,9 +17,10 @@ import { preparesAhead, queueItemsForPrewarm } from "../playback/prewarm-queue.t
 import { chosenVersion, rememberVersion, sourceOfLink } from "./versions.ts";
 import { BROWSE_PROBE_PATH, browseProbe } from "../status/browse-probe.ts";
 import { APP_SERVED, noteSetup } from "../status/setup.ts";
-import { blobRef, blobReply, cachedImage, IMAGE_TIMEOUT_MS, LIBRARY_KEY, rememberImage, svgLogo } from "./images.ts";
+import { blobRef, blobReply, cachedImage, IMAGE_TIMEOUT_MS, LIBRARY_KEY, notNow, rememberImage, svgLogo } from "./images.ts";
 import { isLocalSceneId, isSceneId, isStashDbId } from "../catalogue/scene-id.ts";
 import { localPictureReply } from "../local/picture-reply.ts";
+import { coverReply, pictureBy } from "../javstash/covers.ts";
 import { artReply } from "./stash-scene.ts";
 
 export { IMAGE_TIMEOUT_MS, LIBRARY_KEY } from "./images.ts";
@@ -41,8 +42,6 @@ function parseBody(body: unknown): GraphQLRequest {
   }
   return (body && typeof body === "object" ? body : {}) as GraphQLRequest;
 }
-
-const notNow = (): Response => ({ status: 504, headers: { "Content-Type": "text/plain", "Cache-Control": "no-store" }, body: "image not reachable just now" });
 
 /**
  * A StashDB image, served through Ether rather than linked (decided 2026-11-20): the phone
@@ -141,6 +140,11 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
     if (scene[2] === "screenshot") {
       // Not an opening: every card of a list asks for its picture (`rolling-window/seen.ts`).
       if (isLocalSceneId(id)) return localPictureReply(host, id);
+      if (queryValue(request.query, "c") !== undefined) {
+        const until = pictureBy(headerOf(request.headers, "x-ether-deadline"));
+        const item = await findScene(host, id).catch(() => null);
+        return item ? coverReply(host, item, until) : notFound("scene");
+      }
       return artReply(id) ?? image(host, queryValue(request.query, "i"));
     }
     // `stream.m3u8?resolution=<token>` is one Release chosen in StashFlow's menu (plan §5.5): its
