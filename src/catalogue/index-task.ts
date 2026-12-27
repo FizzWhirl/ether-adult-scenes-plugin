@@ -169,7 +169,7 @@ export async function indexStep(host: Host, now: number, options: { stashdb?: St
     if (!(caught instanceof StashDBError)) throw caught;
     const refused = caught.failure === "key_rejected";
     if (refused) await noteKeyAnswer(host, false);
-    await stand(host, state, refused ? "StashDB rejected the API key" : "StashDB did not answer; it is asked again every 15 minutes");
+    await stand(host, state, refused ? "StashDB rejected the API key" : caught.retryInMs > QUEUE_PERIOD_MS ? "StashDB asked for a longer wait; it is asked again within the hour" : "StashDB did not answer; it is asked again every 15 minutes");
     return { done: true, failed: true, progress: `StashDB's walk stopped, and carries on from here: ${reasonOf(caught)}` };
   }
 }

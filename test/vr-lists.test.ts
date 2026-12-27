@@ -299,6 +299,10 @@ describe("a saved filter as a VR player's list", () => {
     ["what is missing", { is_missing: { value: "performers", modifier: "EQUALS" } }, {}, [1, 2, 3, 5, 6, 7]],
     ["a StashDB id", { stash_id_endpoint: { modifier: "EQUALS", value: { endpoint: "https://stashdb.org/graphql", stashID: uuid(5) } } }, {}, [5]],
     ["words", {}, { q: "Scene 7" }, [7]],
+    ["a Scene's link", {}, { q: `https://stashdb.org/scenes/${uuid(7)}` }, [7]],
+    ["a Scene's id", {}, { q: uuid(7) }, [7]],
+    ["a Scene's id its criteria leave out", { tags: ids([VR.id], [OUTSIDE.id]) }, { q: uuid(7) }, []],
+    ["the link of one that is no VR Scene", {}, { q: `https://stashdb.org/scenes/${uuid(9)}` }, []],
     ["another order", {}, { sort: "duration", direction: "DESC" }, upTo(8).reverse()],
   ];
   for (const [what, criteria, find, want] of cases)
@@ -306,7 +310,7 @@ describe("a saved filter as a VR player's list", () => {
       const t = await install([...all, scene(9, { tags: [OUTSIDE] })], { available: [3] });
       await state(t).update(uuid(6), () => ({ rating: 80 }));
       await save(t, "Mine", criteria, find);
-      assert.deepEqual(await list(t, "Mine"), want);
+      assert.deepEqual((await list(t, "Mine")) ?? [], want);
     }));
 
   it("lists the held VR Scenes alone in every order, by words too", withClock(T0, async () => {
@@ -383,6 +387,23 @@ describe("the VR lists' Background work", () => {
     later(2 * 60_000);
     await runBackgroundWork(t.w);
     assert.ok(heldNow(t).includes(30));
+  }));
+
+  it("takes a Viewer who asks while a run goes on right after it", withClock(T0, async () => {
+    const all = scenes(8);
+    const t = await install(all, { held: all.slice(0, 7) });
+    await save(t, "Theirs", {}, { q: "Scene 30" }, "3");
+    await library(t);
+    let run = await vrListsTask.step(t.h, Date.now(), undefined);
+    await library(t, "3");
+    const s = scene(30, { release_date: "2020-01-01" });
+    t.db.scenes.push(s);
+    for (let i = 0; i < 20 && !run.done; i++) run = await vrListsTask.step(t.h, Date.now(), run.carry);
+    assert.equal(run.done, true);
+    await sceneIndex(t.h).put("stashdb", [s]);
+    later(2 * 60_000);
+    await runBackgroundWork(t.w);
+    assert.deepEqual(await list(t, "Theirs", "3"), [30]);
   }));
 
   it("brings the Scenes of saved filters, and no more of one in random order once it is full", withClock(T0, async () => {

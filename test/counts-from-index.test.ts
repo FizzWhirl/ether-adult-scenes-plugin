@@ -255,6 +255,27 @@ describe("a list by number of Scenes", () => {
     assert.equal((await list(w, "tag", MOST)).rows[0]!.name, "Newcomer");
   }));
 
+  it("is one order through a scroll, though What to import changes meanwhile, and the new one through the next", withClock(T0, async () => {
+    const w = await install(crowd(100));
+    await makeOrders(w);
+    const before = await scroll(w, "tag", MOST);
+    mock.timers.setTime(Date.now() + 11 * 60_000);
+    const first = await list(w, "tag", MOST);
+    w.set.minMinutes = 1;
+    restartInstanceForTest(w.h);
+    // The rows in another order: the last Tag has the most Scenes now.
+    const more = times(300, () => ({ tags: [{ id: before.rows.at(-1)!.id, name: before.rows.at(-1)!.name }] }));
+    w.db.scenes.push(...more);
+    await sceneIndex(w.h).put("stashdb", more);
+    mock.timers.setTime(Date.now() + 20_000);
+    assert.ok((await makeOrders(w)) >= 1);
+    const rest = [await list(w, "tag", { ...MOST, page: 2 }), await list(w, "tag", { ...MOST, page: 3 })];
+    assert.deepEqual([first, ...rest].flatMap((p) => p.rows.map((r) => r.id)), before.rows.map((r) => r.id));
+    const next = await scroll(w, "tag", MOST);
+    assert.equal(next.rows[0]!.id, before.rows.at(-1)!.id);
+    assert.equal(new Set(next.rows.map((r) => r.id)).size, 100);
+  }));
+
   it("is made a share of the values at a time, all of one state of the index", withClock(T0, async () => {
     const w = await install(crowd(100));
     // Each look at the clock takes 0.4 s, so a call has time for a few shares only.

@@ -18457,7 +18457,7 @@
   }
   async function standingOrder(host, of, key, { first = false, names: names4 = false } = {}, now = Date.now()) {
     const all = Object.entries(await readOrders(host)).filter(([, o]) => o.kept?.of === of && o.head);
-    const scrolled = first ? void 0 : all.filter(([, o]) => now - o.used < IN_USE_MS).sort(([, a], [, b]) => b.used - a.used)[0];
+    const scrolled = first ? void 0 : all.filter(([, o]) => now - o.used < IN_USE_MS).sort(([, a], [, b]) => lastUsed2(a, b))[0];
     const found2 = scrolled ?? all.find(([k]) => k === keyOf4(key)) ?? all.sort(([, a], [, b]) => b.at - a.at)[0];
     return found2 ? used(host, found2[0], found2[1], now, names4) : null;
   }
@@ -18465,7 +18465,7 @@
     const order2 = await opened2(host, kept9).catch(() => null);
     const note = (o) => names4 && o.kept ? { ...o, kept: { ...o.kept, named: now } } : { ...o, used: now };
     if (!order2) await change3(host, ({ [key]: _, ...others }) => others);
-    else if (names4 ? now - (kept9.kept?.named ?? 0) > NAMED_NOTED_MS : now - kept9.used > 6e4) await change3(host, (all) => all[key] ? { ...all, [key]: note(all[key]) } : all);
+    else if (names4 ? now - (kept9.kept?.named ?? 0) > NAMED_NOTED_MS : now - kept9.used > 6e4 || kept9.used < kept9.at) await change3(host, (all) => all[key] ? { ...all, [key]: note(all[key]) } : all);
     return order2;
   }
   async function keptOrder(host, { key: name, mark, keepMs, first, make }, now = Date.now()) {
@@ -18577,18 +18577,17 @@
     const had = await readOrders(host);
     const { [key]: _, ...others } = had;
     const all = { [key]: order2, ...others };
-    const newest = (by, among2) => [...among2].sort((a, b) => b[by] - a[by]);
-    const stay = new Set(newest("used", Object.values(all).filter((o) => !o.kept)).slice(0, MOST_ASKED));
+    const stay = new Set(Object.values(all).filter((o) => !o.kept).sort(lastUsed2).slice(0, MOST_ASKED));
     for (const of of new Set(Object.values(all).flatMap((o) => o.kept?.of ?? []))) {
       const theirs = Object.values(all).filter((o) => o.kept?.of === of);
-      stay.add(newest("at", theirs)[0]).add(newest("used", theirs)[0]);
+      stay.add(theirs.sort((a, b) => b.at - a.at)[0]).add(theirs.sort(lastUsed2)[0]);
     }
     const kept9 = Object.fromEntries(Object.entries(all).filter(([, o]) => stay.has(o)));
     await change3(host, () => kept9);
     const inUse = new Set(Object.values(kept9).flatMap(blobsOf2));
     for (const ref of new Set(Object.values(had).flatMap(blobsOf2))) if (!inUse.has(ref)) await Promise.resolve(host.cache?.delete(ref)).catch(() => void 0);
   }
-  var ORDERS_KEY, MOST_ASKED, CHUNK2, CHUNKS_A_BLOB, IN_USE_MS, NAMED_NOTED_MS, readOrders, keyOf4, blobsOf2;
+  var ORDERS_KEY, MOST_ASKED, CHUNK2, CHUNKS_A_BLOB, IN_USE_MS, NAMED_NOTED_MS, lastUsed2, readOrders, keyOf4, blobsOf2;
   var init_kept_order = __esm({
     "src/stash/kept-order.ts"() {
       "use strict";
@@ -18602,6 +18601,7 @@
       CHUNKS_A_BLOB = 100;
       IN_USE_MS = 10 * 6e4;
       NAMED_NOTED_MS = 24 * 60 * 6e4;
+      lastUsed2 = (a, b) => b.used - a.used || a.at - b.at;
       readOrders = async (host) => await readJSON(host.kv, ORDERS_KEY, (v) => typeof v === "object" && !Array.isArray(v)).catch(() => null) ?? {};
       keyOf4 = (key) => sha256Hex(key).slice(0, 32);
       blobsOf2 = (o) => [...o.head ? [o.head] : [], ...o.rows ?? []];
@@ -24194,7 +24194,7 @@ Answer with the JSON object only.` }
       const within = await inGroups2(asked2);
       if (!within) return NOTHING;
       const show = async (ids2) => {
-        const only = within.listed ? ids2.filter((id) => within.listed.includes(id)) : ids2;
+        const only = amongListed(within, ids2);
         if (only.length === 0) return NOTHING;
         const { items } = await firstPage({
           host,
@@ -24256,12 +24256,14 @@ Answer with the JSON object only.` }
         return found2;
       },
       async ids(filter, asked2, rows2, offset, limit) {
-        const within = await inGroups2(asked2);
-        if (!within) return { ids: [], count: 0 };
+        const pasted = pastedIn(filter.q ?? "");
+        let within = await inGroups2(asked2);
+        if (within && pasted) within = { ...within, listed: amongListed(within, await knownIds(host, pasted)) };
+        if (!within || within.listed?.length === 0) return { ids: [], count: 0 };
         const { criteria, ...named4 } = within;
         const { understand: understand2 } = viewer;
         const plan = async (index, filter2) => sceneQuery(filter2, criteria, await contextOf({ ...understand2 ? { understand: understand2 } : {}, ...named4 }, async () => index));
-        return listedIds({ host, viewer: viewer.id ?? null, filter, criteria: asked2, plan, ...ofViewer }, rows2, offset, limit);
+        return listedIds({ host, viewer: viewer.id ?? null, filter: pasted ? { ...filter, q: "" } : filter, criteria: asked2, plan, ...ofViewer }, rows2, offset, limit);
       },
       async lists(filter, criteria, items) {
         const plan = await sceneQuery(filter, criteria, await contextOf({ ...viewer.understand ? { understand: viewer.understand } : {}, listed: items.map((i) => i.id) }, () => sceneIndex(host).at()));
@@ -24273,7 +24275,7 @@ Answer with the JSON object only.` }
     if (!plan.empty && queryMatches(plan.query, item)) return true;
     return Boolean(plan.plain && !plan.plain.empty && isTitleOf(plan.typed ?? "", item.title) && queryMatches(plan.plain.query, item));
   }
-  var NOTHING;
+  var NOTHING, amongListed;
   var init_scene_finder = __esm({
     "src/stash/scene-finder.ts"() {
       "use strict";
@@ -24293,6 +24295,7 @@ Answer with the JSON object only.` }
       init_scenes2();
       init_title_search();
       NOTHING = { count: 0, items: [], answeredBy: "read" };
+      amongListed = ({ listed: listed2 }, ids) => listed2 ? ids.filter((id) => listed2.includes(id)) : ids;
     }
   });
 
@@ -25133,7 +25136,7 @@ Answer with the JSON object only.` }
       if (!(caught instanceof StashDBError)) throw caught;
       const refused4 = caught.failure === "key_rejected";
       if (refused4) await noteKeyAnswer(host, false);
-      await stand(host, state, refused4 ? "StashDB rejected the API key" : "StashDB did not answer; it is asked again every 15 minutes");
+      await stand(host, state, refused4 ? "StashDB rejected the API key" : caught.retryInMs > QUEUE_PERIOD_MS ? "StashDB asked for a longer wait; it is asked again within the hour" : "StashDB did not answer; it is asked again every 15 minutes");
       return { done: true, failed: true, progress: `StashDB's walk stopped, and carries on from here: ${reasonOf(caught)}` };
     }
   }
@@ -25413,6 +25416,7 @@ Answer with the JSON object only.` }
 
   // src/catalogue/job.ts
   init_settings();
+  init_task();
   var REQUEST_GAP_MS3 = 1e3;
   var UPSERT_BATCH = 100;
   var DELETE_BATCH = 1e3;
@@ -25667,7 +25671,7 @@ Answer with the JSON object only.` }
       step3 = await walkStep(db, cursor);
     } catch (caught) {
       if (!(caught instanceof StashDBError)) throw caught;
-      state.lastError = { failure: caught.failure, message: caught.message, at: now(), since: failingSince };
+      state.lastError = { failure: caught.failure, message: caught.message, at: now(), since: failingSince, ...caught.retryInMs > QUEUE_PERIOD_MS ? { waitsLonger: true } : {} };
       if (caught.failure === "key_rejected") await noteKeyAnswer(host, false);
       run.cursor = cursor;
       if ((caught.failure === "unreachable" || caught.failure === "bad_response") && run.retries < MAX_RETRIES) {
@@ -32164,7 +32168,7 @@ Answer with the JSON object only.` }
   async function step2(host, now, carried) {
     const viewers2 = await viewersLately(host, now);
     if (viewers2.length === 0) return { done: true, progress: "No VR player asked for its lists lately." };
-    const run = carried ?? { viewers: viewers2, list: 0, ids: [], first: [], fetched: 0 };
+    const run = carried ?? { of: viewers2, viewers: viewers2, list: 0, ids: [], first: [], fetched: 0 };
     const made = await readLists(host);
     const day = Math.floor(now / DAY4);
     const goesOn2 = (progress, carry) => ({ done: false, progress, carry, continueInMs: 0 });
@@ -32186,7 +32190,7 @@ Answer with the JSON object only.` }
     }
     const [viewer, ...others] = run.viewers;
     if (viewer === void 0) {
-      await keepLists(host, { ...made, at: now, viewers: viewers2 });
+      await keepLists(host, { ...made, at: now, viewers: run.of });
       return { done: true, progress: run.fetched > 0 ? `Fetched ${count(run.fetched, "Scene")} for the VR lists.` : "The VR lists have all their Scenes." };
     }
     const until2 = Date.now() + STEP_MS3;
@@ -36181,7 +36185,7 @@ ${phrase}`);
   function syncFailed(source, error2, at, now) {
     const { words: words6, noAnswer } = plainFailure(error2);
     const ago = now !== void 0 && Number.isFinite(at) ? relative(at, now) : null;
-    const again = source === "StashDB" ? "within 15 minutes" : "within the hour";
+    const again = source === "StashDB" && !error2.waitsLonger ? "within 15 minutes" : "within the hour";
     if (noAnswer) return `${words6} ${ago ?? "at its last sync"}. Nothing to do: the sync is tried again ${again}, and your Scenes still browse and play.`;
     return `The last ${source} sync failed${ago ? ` ${ago}` : ""}: ${words6}. It is tried again ${again}; Diagnostics has the whole error.`;
   }

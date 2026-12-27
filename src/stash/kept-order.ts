@@ -38,6 +38,7 @@ interface Stored {
   head?: string;
   rows?: string[];
   at: number;
+  /** One Background work made has the time the one before it was last used, until its own first use. */
   used: number;
   /** The state of the index it was made of. */
   mark: string;
@@ -87,6 +88,8 @@ interface OrderAsk {
   make: () => Promise<Numbered[] | null>;
 }
 
+/** The last used first; of two used at one time the one made first, as the other only has its time (`Stored.used`). */
+const lastUsed = (a: Stored, b: Stored) => b.used - a.used || a.at - b.at;
 const readOrders = async (host: Host): Promise<Orders> => (await readJSON<Orders>(host.kv, ORDERS_KEY, (v) => typeof v === "object" && !Array.isArray(v)).catch(() => null)) ?? {};
 const keyOf = (key: string) => sha256Hex(key).slice(0, 32);
 
@@ -103,7 +106,7 @@ export async function ordersOf(host: Host, of: string, key: string): Promise<{ a
  */
 export async function standingOrder(host: Host, of: string, key: string, { first = false, names = false }: { first?: boolean; names?: boolean } = {}, now = Date.now()): Promise<SceneOrder | null> {
   const all = Object.entries(await readOrders(host)).filter(([, o]) => o.kept?.of === of && o.head);
-  const scrolled = first ? undefined : all.filter(([, o]) => now - o.used < IN_USE_MS).sort(([, a], [, b]) => b.used - a.used)[0];
+  const scrolled = first ? undefined : all.filter(([, o]) => now - o.used < IN_USE_MS).sort(([, a], [, b]) => lastUsed(a, b))[0];
   const found = scrolled ?? all.find(([k]) => k === keyOf(key)) ?? all.sort(([, a], [, b]) => b.at - a.at)[0];
   return found ? used(host, found[0], found[1], now, names) : null;
 }
@@ -113,7 +116,7 @@ async function used(host: Host, key: string, kept: Stored, now: number, names = 
   const order = await opened(host, kept).catch(() => null);
   const note = (o: Stored): Stored => (names && o.kept ? { ...o, kept: { ...o.kept, named: now } } : { ...o, used: now });
   if (!order) await change(host, ({ [key]: _, ...others }) => others);
-  else if (names ? now - (kept.kept?.named ?? 0) > NAMED_NOTED_MS : now - kept.used > 60_000) await change(host, (all) => (all[key] ? { ...all, [key]: note(all[key]) } : all));
+  else if (names ? now - (kept.kept?.named ?? 0) > NAMED_NOTED_MS : now - kept.used > 60_000 || kept.used < kept.at) await change(host, (all) => (all[key] ? { ...all, [key]: note(all[key]) } : all));
   return order;
 }
 
@@ -249,12 +252,11 @@ async function keep(host: Host, key: string, order: Stored): Promise<void> {
   const had = await readOrders(host);
   const { [key]: _, ...others } = had;
   const all: Orders = { [key]: order, ...others };
-  const newest = (by: "at" | "used", among: Stored[]) => [...among].sort((a, b) => b[by] - a[by]);
-  const stay = new Set(newest("used", Object.values(all).filter((o) => !o.kept)).slice(0, MOST_ASKED));
+  const stay = new Set(Object.values(all).filter((o) => !o.kept).sort(lastUsed).slice(0, MOST_ASKED));
   // The last one made of a thing always stays, or Background work would make it again and again.
   for (const of of new Set(Object.values(all).flatMap((o) => o.kept?.of ?? []))) {
     const theirs = Object.values(all).filter((o) => o.kept?.of === of);
-    stay.add(newest("at", theirs)[0]!).add(newest("used", theirs)[0]!);
+    stay.add(theirs.sort((a, b) => b.at - a.at)[0]!).add(theirs.sort(lastUsed)[0]!);
   }
   const kept = Object.fromEntries(Object.entries(all).filter(([, o]) => stay.has(o)));
   await change(host, () => kept);

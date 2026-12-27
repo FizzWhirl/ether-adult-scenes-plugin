@@ -2228,3 +2228,13 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
   refused at about 25.
 - **The simulation** of the real mix is in `test/theporndb-turns.test.ts` ("beside StashDB's walk"), through `workStep` and the real client.
 - No kind item field or manifest permission added.
+
+## #289 What the review before the install found (2026-12-27)
+
+- **An order made as What to import changes** has the time the one before it was last used, so the two tied and page 2 of a scroll came from the new one, whose making had also dropped the old one's blobs.
+  Of a tie the one made first is now the one in use (`lastUsed`, `stash/kept-order.ts`), and the new one's first use is noted at once. Left: orders are not kept for each Viewer, so another Viewer who opens the list meanwhile moves the scroll to the new one.
+- **A run of the VR lists** notes the Viewers it began with (`Run.of`), so one who asks meanwhile is due right after.
+- **A saved filter that is a Scene's link or id** is a VR list of that Scene, if the index knows it by id. One by a file's hash is not: only a source can say whose it is, and `ids` asks none.
+- **Status** says "within the hour", of the index and of the sync (`lastError.waitsLonger`), while StashDB asks for more than 15 minutes (`Retry-After`, an hour at most).
+- **The import step's time, measured** on a new install with both keys: 6 of ThePornDB's 30 days in 6.5 hours, beside both walks.
+- No kind item field, manifest permission or KV key added.

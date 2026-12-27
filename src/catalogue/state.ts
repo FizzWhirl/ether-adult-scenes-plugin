@@ -68,8 +68,8 @@ export interface CatalogueState {
   /** Walk edits closed since this: the time the last finished run started. */
   editsSince: string | null;
   run: Run | null;
-  /** `since`: the first of the failures with no success between. */
-  lastError: { failure: string; message: string; at: string; since?: string } | null;
+  /** `since`: the first of the failures with no success between. `waitsLonger`: StashDB asked for more than the 15 minutes a failed sync waits. */
+  lastError: { failure: string; message: string; at: string; since?: string; waitsLonger?: true } | null;
   lastFinished: string | null;
 }
 

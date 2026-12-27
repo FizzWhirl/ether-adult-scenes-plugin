@@ -43,7 +43,7 @@ What to import applies to all of it, except the index: that has every Scene, and
 **The pace.** ThePornDB is asked at most once every 3 seconds, by the whole plugin, and more slowly after it
 refuses. A Viewer's request goes ahead of Background work. A day takes a request for every 25 Scenes
 ThePornDB lists for it, creator sites' included: about 85 when it is new, and about 150 a month later, when some 3,900
-are listed. The Scene index is filled beside them, every other request, so 30 days take 4 to 8 hours. With ThePornDB alone they go ahead of
+are listed. The Scene index is filled beside them, every other request, so 30 days take 4 to 8 hours, and on a new install a day or more while StashDB's Scenes are read too. With ThePornDB alone they go ahead of
 most Background work. With both sources they take turns with it, after StashDB's days. Each day is read once.
 
 **JAV titles and movies** come a day at a time, once the day is over. ThePornDB fills a day in over weeks,
