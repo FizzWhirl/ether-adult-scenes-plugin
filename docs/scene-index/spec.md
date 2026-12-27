@@ -206,17 +206,23 @@ As built (#230, both sources):
 
 ### Counts
 
-As built (#225, `src/stash/index-counts.ts`, `scene-orders.ts`, `kept-order.ts`):
+As built (#225, #250, `src/stash/index-counts.ts`, `scene-orders.ts`, `kept-order.ts`):
 
 - **A number** asks the index what the row's page asks (`sceneQuery`), of the rows a list shows (`rowsAsked`): sub-studios,
   a ThePornDB twin's Scenes and a Tag's old names are in it. It is the asking Viewer's, exact as the page is read.
 - **A request counts about a page's worth** of rows in the index, 100 at most at once ("The index as built"). What is chosen or sorted
   among more takes its numbers from the order below, and only the rows shown are counted exactly.
-- **The order** of all Studios, Performers or Tags needs every value of a field (7 to 54 s), so only Background work makes it: a
-  share of the values a step (`IndexView.values`), all of one state of the index, then put together and kept as blobs in Ether's cache, read a page
-  at a time. It is made when What to import changes, when a day begins, and each hour while someone uses it, never in the middle of a
-  scroll. Until a new one is made the old one stands; before the first, the lists are in the source's own order.
-- **It is no Viewer's own,** and up to an hour behind: a Scene listed only because one Viewer touched it, one that came in since, and a twin whose
+- **The order** of all Studios, Performers or Tags needs every value of a field (9 to 28 s in a job on a Mac, "The index as built"), so only
+  Background work makes it: some shares of the values a step (`IndexView.values`), all of one state of the index, then put together and kept as
+  blobs in Ether's cache, read a page at a time. Until a new one is made the old one stands; before the first, the lists are in the source's own order.
+- **When it is made** (#250; `isDue`): the number on a row is counted as it is shown, so an old order only has a row out of its place. The first soon
+  after an install. Then once a day at most, if someone used it in the last week and the index changed; at the next look when What to import
+  changed and someone used it in the last week; when the index has half as many Scenes again, and once a walk ends, used or not, as most rows
+  would be missing. Nobody using it, it is left, and made again soon after its next use. Never in the middle of a scroll.
+  A search reads its names of Studios and Tags (`namesListed`), which is no use of the order: for them alone it is made once a week.
+- **In the job** it is one of the long queues (`QUEUE`): after the sync and what a Viewer waits for, and in turns with a source's walk. A walk of all of
+  StashDB has it made some twenty times, each half as large again as the one before: some two and a half minutes of steps in all, by reckoning.
+- **It is no Viewer's own,** and up to a day behind, or more if nobody uses it: a Scene listed only because one Viewer touched it, one that came in since, and a twin whose
   name is only an alias of the StashDB Studio's, are in the number and not in the order, so such a row can stand a little off.
 - **With a search or criteria,** up to 2,000 rows StashDB finds are read and put in order. For more, the order of all is
   gone through and each row checked here; a criterion only StashDB can check (a Performer's Studio) is refused past 2,000.
@@ -320,8 +326,21 @@ searches have them; the times are of a request as the client sees it. 89,000 mor
   would add then is noted, as when the turn is taken, and put in by the task once it runs; of such notes the newest 100 are kept. A list's time grows in
   step with their number (a part 2 µs in Node on a Mac, 2 to 3 ms in Ether's engine by the line above), so 1,000 add 2 to 3 s; not measured on an Ether.
 - **Of ids:** the 40 on a page in 0.2 s, 300 in 0.8 s, 1,000 in 2.2 s, right after marks changed.
-- **Counts** of 40 groups 0.45 s, of 300 2.2 s. **Every value** of `tags` with its count 30 s in 17 steps, `studio` (50,000) 16 s in 10,
-  `network` 7 s in 5, `performerIds` (365,000) 54 s in 32: for Background work. Their names take about 10 MB.
+- **Counts** of 40 groups 0.45 s, of 300 2.2 s. **Every value** of a field with its count is for Background work.
+- **The three orders** (#250, 2026-12-27; a real index of 943,000 of StashDB's Scenes in 48 parts, Ether's engine outside an Ether, on a Mac in use; what a
+  step takes on the slow cores a job runs on swings with what else runs there):
+
+  | | before, slow cores | now, slow cores | before, fast cores | now, fast cores |
+  |---|---|---|---|---|
+  | Studios (11,749) | 71 s, 21 steps | 9.1 s, 4 steps | 11.1 s | 2.3 s |
+  | Tags (2,910) | 69 s, 21 steps | 9.3 s, 4 steps | 12.9 s | 2.2 s |
+  | Performers (79,417) | 154 s, 34 steps | 28.5 s, 8 steps | 22.7 s | 6.0 s |
+  | All | 294 s | 47 s | 47 s | 10.5 s |
+
+  A step was up to 10.5 s and is up to 5.2 s; memory stays under 20 MB. The numbers are the same, row for row, under three settings of What to import.
+  Going through the values in 64 shares cost most: each read every part's names again, and lists shared by two terms one by one. There is now a share for
+  each 131,072 rows; a list is added up by a byte a row (`Tally`), or is its length when all of a part is listed; a dense one is what it has less those
+  not listed. **Counts are not kept by part:** the length of a list is that already, and a part of any size has rows replaced each day.
 
 **StashDB's real walk** (#238, 1,147,564 Scenes; the same Ether and Mac). It was five times slower than the made-up Scenes had been, and not for
 their content: a real Scene took a put 6 ms at a request's priority, as a made-up one had. Ether runs a job's steps at a lower priority, which on

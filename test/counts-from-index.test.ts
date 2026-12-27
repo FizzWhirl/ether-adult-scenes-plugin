@@ -11,8 +11,9 @@ import { sceneIndex } from "../src/index/scene-index.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { ORDERS_KEY } from "../src/stash/kept-order.ts";
-import { NEXT_KEY, sceneOrdersTask } from "../src/stash/scene-orders.ts";
+import { namesListed, NEXT_KEY, sceneOrdersTask } from "../src/stash/scene-orders.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
+import { QUEUE } from "../src/work/chooser.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
@@ -248,8 +249,8 @@ describe("a list by number of Scenes", () => {
     const second = await list(w, "tag", { ...MOST, page: 2 });
     const third = await list(w, "tag", { ...MOST, page: 3 });
     assert.equal(new Set([...first.rows, ...second.rows, ...third.rows].map((r) => r.id)).size, 100);
-    // Once nobody scrolls it, and an hour later, it is made again.
-    mock.timers.setTime(Date.now() + 2 * 3_600_000);
+    // A day after it was made the next one is.
+    mock.timers.setTime(T0 + DAY + 60_000);
     assert.equal(await makeOrders(w), 1, "the one used");
     assert.equal((await list(w, "tag", MOST)).rows[0]!.name, "Newcomer");
   }));
@@ -269,7 +270,7 @@ describe("a list by number of Scenes", () => {
     } finally {
       clock.mock.restore();
     }
-    assert.ok(steps > 20, `${steps} steps`);
+    assert.ok(steps > 12, `${steps} steps`);
     assert.equal(await w.h.kv.get(NEXT_KEY), null);
     const { rows, count } = await scroll(w, "studio", FEWEST);
     assert.deepEqual([count, new Set(rows.map((r) => r.id)).size], [100, 100]);
@@ -289,12 +290,73 @@ describe("a list by number of Scenes", () => {
     assert.equal(await w.h.kv.get(ORDERS_KEY), null, "and a request makes none");
   }));
 
-  it("is made once a day while nobody sorts by it", withClock(T0, async () => {
-    const w = await install(crowd(50));
-    for (let day = 0; day < 4; day++) {
-      assert.equal(await makeOrders(w), 3, `day ${day}`);
-      mock.timers.setTime(Date.now() + DAY);
+  /** A few Scenes more, as the sync brings them in. */
+  const oneMore = async (w: World) => sceneIndex(w.h).put("stashdb", times(1, () => ({ tags: [tagOf(1)] })));
+  /** The orders made each hour for so many days, some Scenes coming in each hour. */
+  const madeIn = async (w: World, days: number, each: (hour: number) => Promise<unknown> = async () => undefined) => {
+    let orders = 0;
+    for (let hour = 0; hour < days * 24; hour++) {
+      mock.timers.setTime(Date.now() + 3_600_000);
+      await each(hour);
+      if (hour % 6 === 0) await oneMore(w);
+      orders += await makeOrders(w);
     }
+    return orders;
+  };
+
+  it("is made soon after an install, and not again while nobody sorts by it", withClock(T0, async () => {
+    const w = await install(crowd(100));
+    assert.equal(await makeOrders(w), 3);
+    assert.equal(await madeIn(w, 10), 0);
+    // The one there was answers the first use, and is then made again; the other two are not.
+    assert.equal((await list(w, "tag", MOST)).rows.length, 40);
+    mock.timers.setTime(Date.now() + 3_600_000);
+    assert.equal(await makeOrders(w), 1);
+  }));
+
+  it("is made once a day while someone sorts by it, for a week after the last time", withClock(T0, async () => {
+    const w = await install(crowd(100));
+    await makeOrders(w);
+    assert.equal(await madeIn(w, 3, async (hour) => hour % 2 === 0 && list(w, "tag", MOST)), 3, "used all day");
+    assert.equal(await madeIn(w, 20), 6, "the days after");
+  }));
+
+  it("is not made again while the index stands still", withClock(T0, async () => {
+    const w = await install(crowd(100));
+    await makeOrders(w);
+    for (let day = 0; day < 5; day++) {
+      await list(w, "tag", MOST);
+      mock.timers.setTime(Date.now() + DAY);
+      assert.equal(await makeOrders(w), 0, `day ${day}`);
+    }
+  }));
+
+  it("is made again while a walk goes on when the index has grown by half, and once the walk ends", withClock(T0, async () => {
+    const w = await install(times(100, () => ({ tags: [tagOf(1)] })), { filled: false });
+    const walk = (over: object) => w.h.kv.put(INDEX_FILLING_KEY, JSON.stringify({ v: 1, held: "in", stashdb: { since: new Date(T0).toISOString(), cursor: "c", tail: [], walked: 1, total: 9, ...over } }));
+    await walk({});
+    assert.equal(await makeOrders(w), 3);
+    const made: number[] = [];
+    for (let at = 110; at <= 400; at += 10) {
+      await sceneIndex(w.h).put("stashdb", times(10, () => ({ tags: [tagOf(1)] })));
+      mock.timers.setTime(Date.now() + 20 * 60_000);
+      if ((await makeOrders(w)) > 0) made.push(at);
+    }
+    assert.deepEqual(made, [150, 230, 350]);
+    await walk({ cursor: null, caughtUp: true });
+    assert.equal(await makeOrders(w), 3, "what came since the last");
+    assert.equal(await makeOrders(w), 0);
+  }));
+
+  it("gives a search its names without being used by it, and is made once a week for them", withClock(T0, async () => {
+    const w = await install(crowd(100));
+    await makeOrders(w);
+    assert.equal(await madeIn(w, 21, () => namesListed(w.h, "tag")), 3);
+  }));
+
+  it("takes turns with a source's walk, after the sync and what a Viewer waits for", withClock(T0, async () => {
+    const w = await install(crowd(100));
+    assert.equal(await sceneOrdersTask.wanted(w.h, Date.now()), QUEUE);
   }));
 
   it("stops, and is still answered, when Ether keeps no blob", withClock(T0, async () => {
@@ -310,7 +372,7 @@ describe("a list by number of Scenes", () => {
   it("is made again when Ether's cache lost it", withClock(T0, async () => {
     const w = await install(crowd(100));
     await makeOrders(w);
-    const { head } = Object.values(JSON.parse((await w.h.kv.get(ORDERS_KEY))!) as Record<string, { head: string; of: string }>).find((o) => o.of === "tag:stashdb")!;
+    const { head } = Object.values(JSON.parse((await w.h.kv.get(ORDERS_KEY))!) as Record<string, { head: string; kept: { of: string } }>).find((o) => o.kept.of === "tag:stashdb")!;
     await w.h.cache!.delete(head);
     assert.equal((await list(w, "tag", MOST)).rows.length, 40, "answered meanwhile");
     assert.equal(await makeOrders(w), 1);

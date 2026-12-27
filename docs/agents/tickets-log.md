@@ -2034,3 +2034,15 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
   `index/part-format.ts`, `part-terms.ts` (`part.terms`), `part-lists.ts` and `in-order.ts`; `playback/feed-scenes.ts` (a new Release's Scene); `lookups/answer-time.ts`.
 - **Left whole:** the rest of `index/part.ts` (words, numbers, ids and titles share its columns), and the asks and the request that fills them in `lookups/lookups.ts` (two requests at once speak through an ask's record).
 - No kind item field or manifest permission added.
+## #250 What the orders by number of Scenes cost (2026-12-27)
+
+- **An order of all Studios, Tags or Performers** takes a sixth of the time it did (294 s to 47 s for the three on slow cores, 76 steps to 16; the table is in the spec, "The index as built").
+  `PartTerms.countWithin` adds to one map for all parts; `Tally` (`index/rows.ts`) is the rows counted against; `RowWindow.around` reads a shared list with what lies about it, for the count
+  only, as a merge would read far more. `IndexView.values` takes `until` and goes through as many shares as are begun before it. The count alone of a list is `page` with `limit: 0`: with 1 it is put in order too.
+- **What is kept between steps** is one or more blobs a step, by number of Scenes, so the last step puts whole runs together. `runsOf` sorts by name; Performers of one number are in no order.
+- **When one is made** is `isDue` in `scene-orders.ts`: a day, a week for the names a search reads, half as many Scenes again, a walk's end. The key of a kept order has no date in it, or each day would be another question.
+  `KeptUp` is what is kept of one for that.
+- **Departure:** an order nobody uses is made again all the same when the index has grown by half or a walk ends, as a list opened then would lack most of its rows.
+- **Not done:** counts kept by part (in the spec, why).
+- **To measure it:** the figures are of Ether's own engine with a host that answers KV and blobs from a copy of an index; a loop there costs some 30 times what it does in Node, so Node's times say little.
+- No kind item field or manifest permission added.

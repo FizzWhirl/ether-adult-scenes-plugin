@@ -1,5 +1,5 @@
 // A list of Studios, Performers or Tags in order of their number of Scenes, made whole once and read a
-// page at a time: all of them by the Scene index takes up to a minute, for Background work to spend.
+// page at a time: all of them by the Scene index are Background work's to make (`scene-orders.ts`).
 //
 // The rows are blobs in Ether's cache (`SceneOrder.slice` reads the part a page needs), and one KV key
 // says what orders there are. Lost, an order is made again. One in use is left as it is
@@ -9,9 +9,8 @@
 // number are in the same order either way. A test on the number leaves out whole runs, so a list's count is exact.
 
 import type { Host } from "../host.ts";
-import { asciiJson, asciiOf } from "../ascii-json.ts";
+import { asciiJson, blobText } from "../ascii-json.ts";
 import { sha256Hex } from "../playback/sha256.ts";
-import { toBytes } from "../sources/bytes.ts";
 import { readJSON } from "../storage.ts";
 import { blobRef, LIBRARY_KEY } from "./images.ts";
 
@@ -19,7 +18,7 @@ import { blobRef, LIBRARY_KEY } from "./images.ts";
 export interface Numbered {
   key: string;
   n: number;
-  /** What rows of one number are ordered by; without one they stay as given. */
+  /** What rows of one number are ordered by, in place of the key. */
   name?: string;
 }
 
@@ -31,6 +30,8 @@ const CHUNK = 200;
 const CHUNKS_A_BLOB = 100;
 /** An order used this lately stays: someone is scrolling it. */
 export const IN_USE_MS = 10 * 60_000;
+/** That its names were read is noted this seldom: every search reads them. */
+const NAMED_NOTED_MS = 24 * 60 * 60_000;
 
 interface Stored {
   /** The blob of its head, and those of its rows; absent when there were too many rows to sort (`make` said null). */
@@ -40,8 +41,19 @@ interface Stored {
   used: number;
   /** The state of the index it was made of. */
   mark: string;
-  /** What it is an order of, for whoever keeps it up to date. */
-  of?: string;
+  /** What Background work keeps an order of, and what it needs to know when to make it again. */
+  kept?: KeptUp;
+}
+/** Of an order Background work keeps. */
+export interface KeptUp {
+  /** What it is an order of. */
+  of: string;
+  /** About how many Scenes the index had (`IndexView.size`). */
+  size: number;
+  /** A source's walk went on: it lacks what the walk has brought in since. */
+  walking?: true;
+  /** When its names were last read for a search (`scene-orders.ts` `namesListed`), which is no use of the order. */
+  named?: number;
 }
 
 interface Head {
@@ -78,28 +90,30 @@ interface OrderAsk {
 const readOrders = async (host: Host): Promise<Orders> => (await readJSON<Orders>(host.kv, ORDERS_KEY, (v) => typeof v === "object" && !Array.isArray(v)).catch(() => null)) ?? {};
 const keyOf = (key: string) => sha256Hex(key).slice(0, 32);
 
-/** What is known of the orders of one thing kept, and of the one under this key: when each was made and last used. */
+/** What is known of the orders of one thing kept, the last made first, and which is under this key: when each was made and last used. */
 export async function ordersOf(host: Host, of: string, key: string): Promise<{ all: Stored[]; mine: Stored | undefined }> {
   const orders = await readOrders(host);
-  return { all: Object.values(orders).filter((o) => o.of === of), mine: orders[keyOf(key)] };
+  return { all: Object.values(orders).filter((o) => o.kept?.of === of).sort((a, b) => b.at - a.at), mine: orders[keyOf(key)] };
 }
 
 /**
  * The order of one thing that Background work keeps: the one a scroll is in the middle of, else the one
  * under this key, else the newest there is until that one is made. Null when none is kept.
+ * `names`: it is read for its names alone.
  */
-export async function standingOrder(host: Host, of: string, key: string, first: boolean, now = Date.now()): Promise<SceneOrder | null> {
-  const all = Object.entries(await readOrders(host)).filter(([, o]) => o.of === of && o.head);
+export async function standingOrder(host: Host, of: string, key: string, { first = false, names = false }: { first?: boolean; names?: boolean } = {}, now = Date.now()): Promise<SceneOrder | null> {
+  const all = Object.entries(await readOrders(host)).filter(([, o]) => o.kept?.of === of && o.head);
   const scrolled = first ? undefined : all.filter(([, o]) => now - o.used < IN_USE_MS).sort(([, a], [, b]) => b.used - a.used)[0];
   const found = scrolled ?? all.find(([k]) => k === keyOf(key)) ?? all.sort(([, a], [, b]) => b.at - a.at)[0];
-  return found ? used(host, found[0], found[1], now) : null;
+  return found ? used(host, found[0], found[1], now, names) : null;
 }
 
-/** An order read, noted as used; null when its blobs are gone, and then forgotten, so that it is made again. */
-async function used(host: Host, key: string, kept: Stored, now: number): Promise<SceneOrder | null> {
+/** An order read, noted as used, or its names as read; null when its blobs are gone, and then forgotten, so that it is made again. */
+async function used(host: Host, key: string, kept: Stored, now: number, names = false): Promise<SceneOrder | null> {
   const order = await opened(host, kept).catch(() => null);
+  const note = (o: Stored): Stored => (names && o.kept ? { ...o, kept: { ...o.kept, named: now } } : { ...o, used: now });
   if (!order) await change(host, ({ [key]: _, ...others }) => others);
-  else if (now - kept.used > 60_000) await change(host, (all) => (all[key] ? { ...all, [key]: { ...all[key], used: now } } : all));
+  else if (names ? now - (kept.kept?.named ?? 0) > NAMED_NOTED_MS : now - kept.used > 60_000) await change(host, (all) => (all[key] ? { ...all, [key]: note(all[key]) } : all));
   return order;
 }
 
@@ -113,19 +127,38 @@ export async function keptOrder(host: Host, { key: name, mark, keepMs, first, ma
     if (order) return order;
   }
   const rows = await make();
-  if (rows) return makeOrder(host, { key: name, mark }, rows, now);
+  if (rows) return makeOrder(host, { key: name, mark }, runsOf(rows), now);
   await keep(host, key, { at: now, used: now, mark });
   return null;
 }
 
-/** Keeps these rows, in any order, as the order under this key, in place of the one there was. */
-export async function makeOrder(host: Host, { key, mark, of }: { key: string; mark: string; of?: string }, rows: Numbered[], now = Date.now(), usedAt = now): Promise<SceneOrder> {
-  const { chunks, head } = written(rows);
+/** What the rows of an order are read by, by their number of Scenes, those of one number in their order. `ids`: each is an id, which is ASCII. */
+export interface Runs {
+  byNumber: Map<number, string[]>;
+  ids?: true;
+}
+/** Rows in any order as runs: those of one number by name, whatever its case, then by key. */
+export function runsOf(rows: Numbered[]): Runs {
+  const byNumber = new Map<number, string[]>();
+  for (const { key, n, name } of rows) {
+    const text = `${(name ?? key).toLowerCase()}\u0000${key}`;
+    const run = byNumber.get(n);
+    if (run) run.push(text);
+    else byNumber.set(n, [text]);
+  }
+  // Sorted as text, natively: a comparison written here takes half as long again in Ether's engine.
+  for (const [n, run] of byNumber) byNumber.set(n, run.sort().map((text) => text.slice(text.indexOf("\u0000") + 1)));
+  return { byNumber };
+}
+
+/** Keeps these rows as the order under this key, in place of the one there was. */
+export async function makeOrder(host: Host, { key, mark, kept }: { key: string; mark: string; kept?: KeptUp }, runs: Runs, now = Date.now(), usedAt = now): Promise<SceneOrder> {
+  const { chunks, head } = written(runs);
   const put = async (text: string): Promise<string> => blobRef(await host.cache?.put(LIBRARY_KEY, "scene-order.json", { body: text })) ?? Promise.reject(new Error("Ether kept no blob"));
   const blobs: string[] = [];
   try {
     for (let i = 0; i < chunks.length; i += CHUNKS_A_BLOB) blobs.push(await put(chunks.slice(i, i + CHUNKS_A_BLOB).join("")));
-    await keep(host, keyOf(key), { head: await put(JSON.stringify(head)), rows: blobs, at: now, used: usedAt, mark, ...(of ? { of } : {}) });
+    await keep(host, keyOf(key), { head: await put(JSON.stringify(head)), rows: blobs, at: now, used: usedAt, mark, ...(kept ? { kept } : {}) });
   } catch {
     // Ether's cache keeps nothing now: this page is answered all the same, and the next makes it again.
   }
@@ -133,38 +166,28 @@ export async function makeOrder(host: Host, { key, mark, of }: { key: string; ma
 }
 
 async function opened(host: Host, { head: ref, rows, at }: Stored): Promise<SceneOrder> {
-  const head = JSON.parse(asciiOf(toBytes(await host.cache!.open(ref!)))) as Head;
+  const head = JSON.parse(blobText(await host.cache!.open(ref!))) as Head;
   return orderOf(`${at}`, head, async (from, to) => {
     const blob = Math.floor(from / CHUNKS_A_BLOB);
     const sizes = head.sizes.slice(from, to);
     const offset = head.sizes.slice(blob * CHUNKS_A_BLOB, from).reduce((a, b) => a + b, 0);
-    const text = asciiOf(toBytes(await host.cache!.read(rows![blob]!, { offset, length: sizes.reduce((a, b) => a + b, 0) })));
+    const text = blobText(await host.cache!.read(rows![blob]!, { offset, length: sizes.reduce((a, b) => a + b, 0) }));
     let at = 0;
     return sizes.map((size) => text.slice(at, (at += size)));
   });
 }
 
-/** The rows sorted: their keys in chunks, as text of one byte a letter, and the head. */
-function written(rows: Numbered[]): { chunks: string[]; head: Head } {
-  // A run at a time, as a hundred thousand rows may be of one number, and sorting costs by the row.
-  const byNumber = new Map<number, Numbered[]>();
-  for (const r of rows) {
-    const run = byNumber.get(r.n);
-    if (run) run.push(r);
-    else byNumber.set(r.n, [r]);
+/** Their keys in chunks, most Scenes first, as text of one byte a letter, and the head. */
+function written({ byNumber, ids }: Runs): { chunks: string[]; head: Head } {
+  const numbers = [...byNumber.keys()].sort((a, b) => b - a);
+  const head: Head = { sizes: [], runs: [], count: 0 };
+  for (const n of numbers) {
+    head.runs.push([n, head.count]);
+    head.count += byNumber.get(n)!.length;
   }
-  const head: Head = { sizes: [], runs: [], count: rows.length };
-  const keys: string[] = [];
-  for (const n of [...byNumber.keys()].sort((a, b) => b - a)) {
-    head.runs.push([n, keys.length]);
-    const run = byNumber.get(n)!;
-    if (run[0]!.name !== undefined) {
-      const named = run.map((r) => [(r.name ?? r.key).toLowerCase(), r.key] as const);
-      for (const [, key] of named.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : 1))) keys.push(key);
-    } else for (const { key } of run) keys.push(key);
-  }
+  const keys = numbers.map((n) => byNumber.get(n)!).flat();
   const chunks: string[] = [];
-  for (let i = 0; i < keys.length; i += CHUNK) chunks.push(asciiJson(keys.slice(i, i + CHUNK)));
+  for (let i = 0; i < keys.length; i += CHUNK) chunks.push((ids ? JSON.stringify : asciiJson)(keys.slice(i, i + CHUNK)));
   head.sizes = chunks.map((c) => c.length);
   return { chunks, head };
 }
@@ -227,10 +250,10 @@ async function keep(host: Host, key: string, order: Stored): Promise<void> {
   const { [key]: _, ...others } = had;
   const all: Orders = { [key]: order, ...others };
   const newest = (by: "at" | "used", among: Stored[]) => [...among].sort((a, b) => b[by] - a[by]);
-  const stay = new Set(newest("used", Object.values(all).filter((o) => !o.of)).slice(0, MOST_ASKED));
+  const stay = new Set(newest("used", Object.values(all).filter((o) => !o.kept)).slice(0, MOST_ASKED));
   // The last one made of a thing always stays, or Background work would make it again and again.
-  for (const of of new Set(Object.values(all).flatMap((o) => o.of ?? []))) {
-    const theirs = Object.values(all).filter((o) => o.of === of);
+  for (const of of new Set(Object.values(all).flatMap((o) => o.kept?.of ?? []))) {
+    const theirs = Object.values(all).filter((o) => o.kept?.of === of);
     stay.add(newest("at", theirs)[0]!).add(newest("used", theirs)[0]!);
   }
   const kept = Object.fromEntries(Object.entries(all).filter(([, o]) => stay.has(o)));

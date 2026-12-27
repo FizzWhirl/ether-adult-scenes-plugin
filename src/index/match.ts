@@ -5,7 +5,7 @@ import type { BrowseFacetAlt, Host, KindBrowseQuery } from "../host.ts";
 import { etherShape, soughtWords, type SoughtWord } from "../browse/browse-match.ts";
 import { keptAnswers } from "./kept.ts";
 import { AS_ITS_ITEM, DEBUTS, LISTED_FIELDS, showsLooks, type ListedField } from "./row.ts";
-import { ALL, among, both, NONE, overlap, toBits, union, type Counted, type Rows } from "./rows.ts";
+import { ALL, among, both, NONE, overlap, tallyOf, union, type Counted, type Rows } from "./rows.ts";
 import type { IndexAsk } from "./scene-index.ts";
 import type { IndexState } from "./state.ts";
 import { anyOf, DATES, forGender, LISTED_SPAN, LOOK_GENDERS, NUMBERS, OWN_STASH_ID_NOT, PEOPLE, HELD_TERM, personKept, saysByGender, termOf, TEXTS, type Term } from "./terms.ts";
@@ -282,24 +282,26 @@ export function countsOf(state: IndexState, matches: Matches, groups: BrowseFace
   return counts;
 }
 
-/** The terms of a listed field are gone through in this many shares; a call takes as many as it has time for. */
-const SHARES = 64;
-const SHARE_MS = 1500;
+/** Rows of the index for each share its values are gone through in. A share is had from every part, so many small ones cost more than their rows. */
+const SHARE_ROWS = 131_072;
+/** So many at least: a small index is gone through in steps too, as a large one is. */
+const LEAST_SHARES = 4;
 
-/** The values of a listed field that a list's rows have, with how many: those of the shares from `from` on. */
-export function valuesOf(state: IndexState, matches: Matches, field: ListedField, from: number): { values: string[]; counts: number[]; next: number | null } {
+/** The values of a listed field that a list's rows have, with how many: those of the shares from `from` on, no other share begun past `until` (ms). */
+export function valuesOf(state: IndexState, matches: Matches, field: ListedField, from: number, until: number): { values: string[]; counts: number[]; next: number | null } {
   const base = LISTED_FIELDS.indexOf(field) * LISTED_SPAN;
-  const until = Date.now() + SHARE_MS;
+  const shares = Math.max(LEAST_SHARES, Math.ceil(state.size / SHARE_ROWS));
   const [values, counts]: [string[], number[]] = [[], []];
-  const wanted = matches.parts.flatMap(({ rows, count }, i) => (count === 0 ? [] : [{ part: state.parts[i]!, has: rows === ALL ? null : toBits(rows, state.parts[i]!.n), count }]));
+  const wanted = matches.parts.flatMap(({ rows, count }, i) => (count === 0 ? [] : [{ part: state.parts[i]!, rows: rows === ALL ? null : tallyOf(rows, count, state.parts[i]!.n) }]));
+  // A name is kept in one or a few of the parts: in one of the large.
+  const named = [...state.parts].sort((a, b) => b.n - a.n);
   let share = from;
-  for (; share < SHARES && (share === from || Date.now() < until); share++) {
-    const [lo, hi] = [base + (share * LISTED_SPAN) / SHARES, base + ((share + 1) * LISTED_SPAN) / SHARES];
+  for (; share < shares && (share === from || Date.now() < until); share++) {
+    const [lo, hi] = [base + Math.floor((share * LISTED_SPAN) / shares), base + Math.floor(((share + 1) * LISTED_SPAN) / shares)];
     const found = new Map<Term, number>();
-    for (const { part, has, count } of wanted) part.terms.countWithin(lo, hi, has, count, (term, n) => found.set(term, (found.get(term) ?? 0) + n));
-    if (found.size === 0) continue;
-    // A name is kept in one or a few of the parts.
-    for (const part of state.parts) {
+    for (const { part, rows } of wanted) part.terms.countWithin(lo, hi, rows, found);
+    for (const part of named) {
+      if (found.size === 0) break;
       const { terms, names } = part.names(field, lo, hi);
       for (let i = 0; i < names.length; i++) {
         const n = found.get(terms[i]!);
@@ -310,5 +312,5 @@ export function valuesOf(state: IndexState, matches: Matches, field: ListedField
       }
     }
   }
-  return { values, counts, next: share < SHARES ? share : null };
+  return { values, counts, next: share < shares ? share : null };
 }

@@ -82,15 +82,17 @@ export interface KnownScene {
 export interface IndexView {
   /** Names this state for `at`. It is kept for `MARK_KEPT_MS` after a newer one took its place. */
   readonly mark: string;
+  /** About how many Scenes it has: those not listed are among them, and those replaced until upkeep has tidied them. */
+  readonly size: number;
   page(ask: PageAsk): Promise<IndexPage>;
   /** For each group, how many of the list's Scenes have any of its values (one group is one entry of a query's `anyOf`). The query's sort is not read. Up to a few hundred groups in one call. */
   counts(groups: BrowseFacetAlt[][], ask: IndexAsk): Promise<number[]>;
   /**
    * Every value of one of these fields that the list's Scenes have, with how many have it; in no order.
-   * For Background work, as it goes through every value: in steps of a second or two, each with a share
-   * of the values, whole. Asked again with `next` until that is null, on the same state.
+   * For Background work, as it goes through every value: a share of them a time, each whole, and as many shares as
+   * are begun before `until` (ms), one at least. Asked again with `next` until that is null, on the same state.
    */
-  values(field: ListedField, ask: IndexAsk, from?: number): Promise<{ values: string[]; counts: number[]; next: number | null }>;
+  values(field: ListedField, ask: IndexAsk, from?: number, until?: number): Promise<{ values: string[]; counts: number[]; next: number | null }>;
   /** The Scenes of these ids it holds, by id. */
   known(ids: string[]): Promise<Map<string, KnownScene>>;
 }
