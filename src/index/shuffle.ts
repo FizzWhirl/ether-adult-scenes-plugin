@@ -1,8 +1,9 @@
 // A random order without holding the list: which place of `count` the seed puts at place `at`.
 
-/** One round's mixing of half a place with the seed. */
+/** One round's mixing of half a place with the seed: twice over, as with once the first place of a list of 5,000 came first six times as often as the others. */
 function mixed(half: number, seed: number, round: number): number {
-  let h = Math.imul(half + 0x9e3779b9 + round, 0x85ebca6b) ^ seed;
+  let h = Math.imul(half + 0x9e3779b9 * (round + 1), 0x85ebca6b) ^ seed;
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
   h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
   return (h ^ (h >>> 16)) >>> 0;
 }

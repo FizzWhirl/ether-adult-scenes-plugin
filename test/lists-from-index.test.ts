@@ -72,6 +72,8 @@ async function install(scenes: StashScene[], { settings = {}, held = [], walked 
     /** Requests for Scenes by id, and every other but a list's details. */
     byId: [] as string[][],
     others: [] as string[],
+    /** Requests for Studios' logos by themselves. */
+    logos: 0,
     /** StashDB fails, or takes this long to answer. */
     down: false,
     slowMs: 0,
@@ -86,6 +88,7 @@ async function install(scenes: StashScene[], { settings = {}, held = [], walked 
     const { query, variables } = JSON.parse(request.body ?? "{}") as { query: string; variables: Record<string, string> };
     if (query.startsWith("query ScenesById(")) world.byId.push(Object.values(variables));
     else if (/searchScenes|queryScenes/.test(query)) world.others.push(query);
+    else if (query.startsWith("query StudioImages(")) world.logos++;
     if (world.down) throw new Error("connection refused");
     if (world.slowMs > 0) {
       mock.timers.setTime(Date.now() + Math.min(world.slowMs, request.timeoutMs ?? Infinity));
@@ -153,6 +156,14 @@ describe("a page of the Scene index's Scenes", () => {
     assert.equal(t.byId.length, 1, "from what is held");
   }));
 
+  it("shows the logo of each Scene's Studio, which comes with the Scenes and is not asked for after", withClock(T0, async () => {
+    const images = [{ url: "https://stashdb.org/images/aaaaaaaa-0000-4000-8000-000000000001", width: 600 }];
+    const t = await install(harbour(50, () => ({ studio: { id: HARBOUR, name: "Harbour Pictures", parent: null, images } })));
+    const { scenes } = (await stashGraphQL(t.w, "FindScenes", "query FindScenes($filter: FindFilterType) { findScenes(filter: $filter) { scenes { id studio { image_path } } } }", { filter: { per_page: 40, ...NEWEST } })).findScenes as { scenes: { studio: { image_path: string | null } }[] };
+    assert.equal(scenes.filter((s) => s.studio.image_path?.includes("aaaaaaaa-0000-4000-8000-000000000001")).length, 40);
+    assert.equal(t.logos, 0);
+  }));
+
   it("is what was walked before StashDB's walk has finished, StashDB asked for the rest of a page that does not fill", withClock(T0, async () => {
     const scenes = harbour(150);
     const t = await install(scenes, { walked: 50 });
@@ -209,10 +220,10 @@ describe("what the plugin keeps of lists scrolled", () => {
     const kept = () => (t.w.h.kv.list("stash/index-list/") as string[]).length;
     for (let day = 0; day < 20; day++) {
       // A home screen's rows, each asked of an instance of its own.
-      await Promise.all([0, 1, 2, 3].map((k) => find({ ...t, w: { h: anotherInstance(t.w.h, () => new Promise((r) => setImmediate(r))) as MemoryHost } }, { sort: `random_${day * 4 + k}`, page: 1 })));
+      await Promise.all([0, 1, 2, 3].map((k) => find({ ...t, w: { h: anotherInstance(t.w.h, () => new Promise((r) => setImmediate(r))) as MemoryHost } }, { sort: "random_7", per_page: 5 + day * 4 + k, page: 1 })));
       mock.timers.setTime(Date.now() + DAY);
     }
-    await find(t, { sort: "random_99", page: 1 });
+    await find(t, { sort: "random_7", per_page: 99, page: 1 });
     assert.equal(kept(), 64);
   }));
 });
@@ -380,6 +391,105 @@ describe("the page after", () => {
     const before = t.byId.length;
     assert.deepEqual(numbers(await studio(t, 3)), upTo(120, 81));
     assert.equal(t.byId.length, before, "page 3 asks StashDB nothing");
+  }));
+});
+
+describe("a random list asked again", () => {
+  const random = (t: Install, seed: number, page = 1, filter: Record<string, unknown> = {}, sceneFilter: Record<string, unknown> = {}) => find(t, { page, sort: `random_${seed}`, direction: "DESC", ...filter }, sceneFilter);
+  /** Background work's turn, a minute on. */
+  const minute = async (t: Install) => {
+    mock.timers.setTime(Date.now() + 60_000);
+    await runBackgroundWork(t.w, 30);
+  };
+  const HARBOURS = { studios: { value: [HARBOUR], modifier: "INCLUDES", depth: 0 } };
+
+  for (const [name, filter, sceneFilter] of [["with no filter", {}, {}], ["with a search", { q: "Harbour" }, {}], ["with a filter", {}, HARBOURS]] as const) {
+    it(`opens under another seed from what was fetched ahead, ${name}, and asks StashDB for no more than before`, withClock(T0, async () => {
+      const t = await install(harbour(400));
+      let before = [...numbers(await random(t, 1, 1, filter, sceneFilter)), ...numbers(await random(t, 1, 2, filter, sceneFilter))];
+      await minute(t);
+      assert.equal(t.byId.length, 3, "both pages and the one after");
+      for (const [i, seed] of [2, 3, 4].entries()) {
+        const found = await random(t, seed, 1, filter, sceneFilter);
+        assert.equal(t.byId.length, 3 + i, "asks for nothing as it opens");
+        assert.equal(found.count, 400);
+        assert.equal(new Set([...before, ...numbers(found)]).size, before.length + 40, "no Scene of the list before");
+        before = numbers(found);
+        await minute(t);
+        assert.equal(t.byId.length, 4 + i, "one page fetched for the one shown");
+      }
+      const second = numbers(await random(t, 4, 2, filter, sceneFilter));
+      assert.equal(t.byId.length, 6, "its second page is the one fetched ahead");
+      assert.equal(new Set([...before, ...second]).size, 80);
+    }));
+  }
+
+  it("fetches nothing ahead of a first page that was fetched itself", withClock(T0, async () => {
+    const t = await install(harbour(400));
+    for (const seed of [1, 2, 3]) {
+      await random(t, seed);
+      await minute(t);
+      assert.equal(t.byId.length, seed);
+    }
+  }));
+
+  it("has the same first page under one seed for an hour, whatever was asked meanwhile, and each Scene once after it", withClock(T0, async () => {
+    const t = await install(harbour(130));
+    const first = numbers(await random(t, 1));
+    await random(t, 1, 2);
+    await random(t, 2);
+    await t.put(...upTo(520, 501).map((n) => scene(n)));
+    await minute(t);
+    mock.timers.setTime(Date.now() + 40 * 60_000);
+    const { shown } = await scroll(t, (page) => random(t, 1, page));
+    assert.deepEqual(shown.slice(0, 40), first);
+    assert.deepEqual([...shown].sort((a, b) => a - b), [...upTo(130), ...upTo(520, 501)]);
+    mock.timers.setTime(T0 + 61 * 60_000);
+    assert.notDeepEqual(numbers(await random(t, 1)), first);
+  }));
+
+  it("leaves out what the list no longer has", withClock(T0, async () => {
+    const t = await install(harbour(200));
+    const first = numbers(await random(t, 1));
+    await random(t, 1, 2);
+    await minute(t);
+    await sceneIndex(t.w.h).remove(first.slice(0, 5).map(uuid));
+    const again = numbers(await random(t, 1));
+    assert.deepEqual(again.slice(0, 35), first.slice(5));
+    assert.equal(again.length, 40);
+  }));
+
+  it("shows a Viewer whose Rule hides half of them a whole page of those fetched ahead", withClock(T0, async () => {
+    const t = await install(harbour(600, (n) => (n % 2 ? { title: "Hidden" } : {})));
+    t.rule = (i) => i.title !== "Hidden";
+    await random(t, 1);
+    await random(t, 1, 2);
+    await minute(t);
+    const asked = t.byId.length;
+    const shown = numbers(await random(t, 2));
+    assert.ok(t.byId.length <= asked + 1, "one request at most, should those not be enough");
+    assert.equal(new Set(shown).size, 40);
+    assert.ok(shown.every((n) => n % 2 === 0));
+  }));
+
+  it("shows every Scene of the list about as often, over many openings", withClock(T0, async () => {
+    const t = await install(harbour(60));
+    const times = new Map<number, number>();
+    for (let seed = 1; seed <= 300; seed++) {
+      for (const n of numbers(await random(t, seed * 7919, 1, { per_page: 10 }))) times.set(n, (times.get(n) ?? 0) + 1);
+      if (seed % 3 === 0) await random(t, seed * 7919, 2, { per_page: 10 });
+    }
+    // 50 times each on average, give or take 6.5.
+    assert.equal(times.size, 60);
+    assert.deepEqual([...times].filter(([, n]) => n < 25 || n > 75), []);
+  }));
+
+  it("is any Scene for StashFlow's Random Scene button, each time", withClock(T0, async () => {
+    const t = await install(harbour(400));
+    const got = new Set<number>();
+    for (let i = 0; i < 10; i++) got.add(numbers(await find(t, { page: 1, per_page: 1, sort: "random", direction: "DESC" }))[0]!);
+    assert.ok(got.size >= 8, `${got.size} of 10 differ`);
+    assert.deepEqual(t.w.h.kv.list("stash/index-list/"), [], "no list is noted for it");
   }));
 });
 

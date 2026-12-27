@@ -26,6 +26,13 @@
 //   shows no Scene twice, nor passes one over. One that belongs further up comes first on the next page.
 //
 // The Scenes of the page after are left for Background work to fetch ahead (`lookups/fetch-ahead.ts`).
+//
+// **A random list** keeps its scrolls under one key whatever its seed (`Scroll.sort`), as StashFlow asks with another each time it
+// is refreshed. Its page 1 begins with Scenes named beforehand (`IndexedList.first`), then goes on in the shuffle without them:
+// - under the seed of a list opened within the hour, that list's page 1, less what the list no longer has: the shuffle is over places in the
+//   index, and writing the Scenes fetched moves them. The pages after may come in another order;
+// - then the Scenes fetched ahead for the list before and not shown (`Scroll.ahead`). They are each used once, and were drawn at random themselves.
+//   Such a page 1 asks no source, and has the next page fetched ahead in its place, so the list after it opens as fast.
 
 import { heldSceneIds } from "../catalogue/held-item.ts";
 import { markedHeld } from "../catalogue/index-held.ts";
@@ -46,6 +53,7 @@ import { readJSON } from "../storage.ts";
 import { noteLookedUp } from "../rolling-window/seen.ts";
 import { mergedInto } from "../theporndb/merged.ts";
 import { forgetLacks } from "./name-reader.ts";
+import { noteStudioLogos } from "./directory-rows.ts";
 import { hasLocalScenes } from "./groups.ts";
 import { PageNotFoundYet } from "./list-places.ts";
 import { bothOf } from "./query-both.ts";
@@ -59,7 +67,7 @@ import { isTitleOf, mayBeTitle, MAX_TITLE_FIRST, type AnsweredBy } from "./title
 const MAX_PER_PAGE = 1000;
 const PREFIX = "stash/index-list/";
 /** Raise it with any change to how a list is ordered: a scroll begun before, whose places are of the order it had, is then not gone on with. */
-const ORDERED = 1;
+const ORDERED = 2;
 /** When each list was last begun: the longest ago go first. */
 const LISTS = "stash/index-lists";
 const MOST_LISTS = 64;
@@ -68,6 +76,10 @@ const SWEEP_MS = 3_600_000;
 const swept = instanceMemory(() => ({ at: 0 }));
 /** A list's scrolls kept: page 1 asked again while an app scrolls on begins another. */
 const MOST_SCROLLS = 2;
+/** The same of a random list, whose seeds share them. */
+const MOST_SEEDS = 8;
+/** How long a random list's page 1 is the same under one seed. */
+const SAME_PAGE_MS = 3_600_000;
 /** Kept back from the answer's end for the Scenes' details and the record. */
 const REST_MS = 1_500;
 /** Places a page looks on for Scenes held while a source does not answer. */
@@ -144,6 +156,12 @@ interface Scroll extends Question {
   run?: Run;
   /** The page after `last`, not found yet. */
   part?: Progress;
+  /** Of a random list: its sort as asked, seed and all. */
+  sort?: string;
+  /** Of a random list: page 1 as it was shown, and when it was first. */
+  opened?: { at: number; ids: string[] };
+  /** Of a random list: the Scenes after `last`, left to Background work to fetch ahead. */
+  ahead?: string[];
 }
 
 interface IndexedList {
@@ -160,6 +178,8 @@ interface IndexedList {
   stashdb?: StashDB;
   /** The app takes a page that is not full for what it is (Kodi). */
   shortPages?: boolean;
+  /** Scenes a random list begins with, those of them it lists. */
+  first?: string[];
 }
 
 /** A list an app scrolls through. */
@@ -184,8 +204,9 @@ const isNewestFirst = ({ q, sort, direction }: FindFilter, { groups, movies }: R
  * any Scene (StashFlow's Random Scene button, which asks up to three times for one that is not the
  * Scene open), so each such ask has a seed of its own.
  */
-function listSeed(sort: string | null | undefined, page: { page: number; perPage: number }, now = Date.now()): number | null {
-  if (!sort || !/^random(_\d+)?$/.test(sort)) return null;
+function listSeed(filter: FindFilter, page: { page: number; perPage: number }, now = Date.now()): number | null {
+  const sort = randomSort(filter);
+  if (!sort) return null;
   const m = /^random_(\d+)$/.exec(sort);
   if (m) return Number(m[1]) % 2 ** 32;
   return page.page === 1 && page.perPage === 1 ? Math.floor(Math.random() * 2 ** 32) : Math.floor(now / 3_600_000);
@@ -197,14 +218,19 @@ function countWhileAdding(count: number, shown: number, found: number, page: num
 }
 
 /** A page of the list from the Scene index. */
-export async function indexedPage(list: ScrolledList): Promise<IndexedPage> {
-  const { host, filter } = list;
+export async function indexedPage(asked: ScrolledList): Promise<IndexedPage> {
+  const { host, filter } = asked;
   const { page, perPage: size } = pageAsked(filter, MAX_PER_PAGE);
-  const key = keyOf(list);
-  const opening = page === 1 ? openingKey(list) : key;
-  const scrolls = size === 1 && page === 1 ? [] : await scrollsOf(host, opening);
-  // Page 1 begins a scroll, or goes on where it was not found yet.
-  const begun = page === 1 ? scrolls.find((s) => s.last === 0 && s.part) : (scrolls.find((s) => s.last >= page - 1) ?? scrolls[0]);
+  const key = keyOf(asked);
+  const sort = randomSort(filter);
+  const scrolls = size === 1 && page === 1 ? [] : await scrollsOf(host, key);
+  const own = scrolls.filter((s) => s.sort === sort);
+  // Page 1 begins a scroll, or goes on where it was not found yet, whatever the seed: StashFlow asks for a random list again under another.
+  const begun = page === 1 ? scrolls.find((s) => s.last === 0 && s.part) : (own.find((s) => s.last >= page - 1) ?? own[0]);
+  const opens = page === 1 && !begun && sort !== undefined && size > ANY_SCENE;
+  const same = opens ? own.find((s) => Date.now() - (s.opened?.at ?? -Infinity) < SAME_PAGE_MS)?.opened : undefined;
+  const first = opens ? [...new Set([...(same?.ids ?? []), ...(scrolls[0]?.ahead ?? [])])] : [];
+  const list: ScrolledList = { ...asked, first };
   const view = await sceneIndex(host).at(begun?.mark);
   const goesOn = begun?.mark === view.mark ? begun : undefined;
   const reading = readingOf(list, view);
@@ -212,7 +238,7 @@ export async function indexedPage(list: ScrolledList): Promise<IndexedPage> {
   const question = goesOn ?? (await questionOf(list, reading, size));
   // One Scene alone is an app asking for any, or for the count.
   const beside = size > 1 ? await besideIndex(host, filter, list.criteria) : null;
-  const scroll: Scroll = { mark: view.mark, ...bare(question), last: begun?.last ?? page, shifts: begun?.shifts ?? [], owed: begun?.owed ?? [], expects: begun?.expects, ...(beside || begun?.grows ? { grows: true as const } : {}), run: begun?.run };
+  const scroll: Scroll = { mark: view.mark, ...bare(question), last: begun?.last ?? page, shifts: begun?.shifts ?? [], owed: begun?.owed ?? [], expects: begun?.expects, ...(beside || begun?.grows ? { grows: true as const } : {}), run: begun?.run, sort, opened: begun?.opened };
   const start = Math.max(0, (page - 1) * size + (scroll.shifts.filter(([from]) => from <= page).at(-1)?.[1] ?? 0));
   const place: Place = { page, size, start, owed: page > scroll.last ? scroll.owed : [], run: scroll.run ?? { hidden: 0 } };
   const part = goesOn?.last === page - 1 ? goesOn.part : undefined;
@@ -227,33 +253,36 @@ export async function indexedPage(list: ScrolledList): Promise<IndexedPage> {
   const expects = live ? live.more && (live.more.found ?? 0) : scroll.expects;
   const passedOver = end - start - items.length;
   await noteShown(host, [cut.reading, ...(live ? [live.reading] : [])], passedOver > 0 || start > (page - 1) * size ? items : []);
-  /** Leaves the Scenes from a place on to Background work: a list that shows few of what it goes through needs as many more. */
-  const ahead = async (from: number, need: number) => {
-    const sparse = Math.max(1, (end - start) / Math.max(1, items.length));
-    // Then the page that shows them notes them (`noteShown`).
-    const hides = end - (page - 1) * size > items.length;
-    await fetchAhead(host, key, await (live ?? cut).reading.ids(shown, from, Math.max(need, Math.min(MOST_AHEAD, Math.ceil(need * sparse)))), { hides });
-  };
+  /** The Scenes after this page's: a list that shows few of what it goes through needs as many more. */
+  const after = (need: number) => (live ?? cut).reading.ids(shown, end, Math.max(need, Math.min(MOST_AHEAD, Math.ceil((need * (end - start)) / Math.max(1, items.length)))));
+  /** Leaves them to Background work. When some are hidden the page that shows them notes them (`noteShown`). */
+  const leave = (ids: string[]) => fetchAhead(host, key, ids, { hides: end - (page - 1) * size > items.length });
   const { stopped, resume } = live ?? cut;
   if (unfinished && size > 1 && !list.shortPages && (page > 1 || items.length === 0 || (stopped && size > ANY_SCENE))) {
     const further = resume.end > (part?.end ?? start) || resume.shown.length > (part?.shown.length ?? 0) || resume.owed.length < (part?.owed ?? place.owed).length;
-    if (further && page > (begun?.last ?? 0)) await keepScroll(host, opening, { ...scroll, ...bare(shown), mark, last: page - 1, expects, part: resume }, begun);
-    if (stopped && !shown.heldRest) await ahead(end, size - items.length);
+    if (further && page > (begun?.last ?? 0)) await keepScroll(host, key, { ...scroll, ...bare(shown), mark, last: page - 1, expects, part: resume }, begun);
+    if (stopped && !shown.heldRest) await leave(await after(size - items.length));
     throw new PageNotFoundYet();
   }
   if (live?.stalled && begun && page > begun.last && (begun.stalls ?? 0) < MOST_STALLS) {
     await keepScroll(host, key, { ...begun, stalls: (begun.stalls ?? 0) + 1 }, begun);
     throw new PageNotFoundYet();
   }
+  const isRandom = shown.parts.some((p) => !("ids" in p) && p.random !== undefined);
+  const [part1] = shown.parts;
+  // Not after page 1, which few go past: but for one shown from what was fetched ahead, which asked for nothing itself.
+  const isGiven = first.length > 0 && isRandom && part1 !== undefined && "ids" in part1 && end <= part1.ids.length;
+  const goesOnAhead = items.length === size && !shown.heldRest && (page > 1 || passedOver >= size || isGiven);
+  const ahead = goesOnAhead ? await after(size) : [];
   // A page asked again changes nothing for those after it.
-  if (page === 1 || !begun || page > begun.last) {
+  if (!begun || page > begun.last) {
     const shift = end - page * size;
     const shifts = scroll.shifts.filter(([from]) => from <= page);
     if (shift !== (shifts.at(-1)?.[1] ?? 0)) shifts.push([page + 1, shift]);
-    if (size > 1) await keepScroll(host, key, { ...scroll, ...bare(shown), mark, last: page, shifts, owed, expects, run }, opening === key ? begun : undefined);
-    if (opening !== key && begun) await Promise.resolve(host.kv.delete(opening)).catch(() => undefined);
+    const ofRandom = !isRandom ? {} : { ahead, ...(page === 1 ? { opened: { at: same?.at ?? Date.now(), ids: items.map((i) => i.id) } } : {}) };
+    if (size > 1) await keepScroll(host, key, { ...scroll, ...bare(shown), mark, last: page, shifts, owed, expects, run, ...ofRandom }, begun);
   }
-  if (items.length === size && !shown.heldRest && (page > 1 || passedOver >= size)) await ahead(end, size);
+  await leave(ahead);
   const { count, answeredBy } = shown;
   return { count: expects === undefined ? count : countWhileAdding(count, items.length, expects, page, size), items, answeredBy };
 }
@@ -402,10 +431,12 @@ async function filledLive(list: ScrolledList, beside: BesideIndex | null, cut: C
 async function mayWaitForFirst(list: IndexedList, { question, mark }: Cut): Promise<boolean> {
   const { host } = list;
   const key = keyOf(list);
-  if ((await scrollsOf(host, key)).length > 0) return false;
-  await keepScroll(host, key, { mark, ...bare(question), last: 0, shifts: [], owed: [] });
+  const sort = randomSort(list.filter);
+  const isKept = async () => (await scrollsOf(host, key)).some((s) => s.sort === sort);
+  if (await isKept()) return false;
+  await keepScroll(host, key, { mark, ...bare(question), last: 0, shifts: [], owed: [], sort });
   // Not kept, it would be said each time.
-  return (await scrollsOf(host, key)).length > 0;
+  return isKept();
 }
 
 /** A question after the Scenes the pages before showed, in their places, and further on without them or a StashDB Scene one was Merged into since. */
@@ -420,13 +451,15 @@ async function withoutShown(reading: Reading, question: Question, shown: string[
   return { ...question, parts, count: countOf(parts) };
 }
 
+/** Stash's random sort as asked (`random`, `random_123`); undefined for any other. */
+const randomSort = ({ sort }: FindFilter): string | undefined => (sort && /^random(_\d+)?$/.test(sort) ? sort : undefined);
+
+/** Where a list's scrolls are kept: a random one's together, whatever the seed. */
 const keyOf = ({ viewer, filter, criteria }: IndexedList): string => {
   const { page: _page, ...unpaged } = filter;
-  return `${PREFIX}${sha256Hex(JSON.stringify([ORDERED, viewer, unpaged, criteria])).slice(0, 32)}`;
+  const asked = randomSort(filter) ? { ...unpaged, sort: "random" } : unpaged;
+  return `${PREFIX}${sha256Hex(JSON.stringify([ORDERED, viewer, asked, criteria])).slice(0, 32)}`;
 };
-
-/** Where a first page not found yet is kept: StashFlow asks for a random list again under another seed. */
-const openingKey = (list: IndexedList): string => (/^random_\d+$/.test(list.filter.sort ?? "") ? keyOf({ ...list, filter: { ...list.filter, sort: "random" } }) : keyOf(list));
 
 const scrollsOf = async (host: Host, key: string): Promise<Scroll[]> => (await readJSON<Scroll[]>(host.kv, key, (v) => Array.isArray(v)).catch(() => null)) ?? [];
 
@@ -434,8 +467,10 @@ const scrollsOf = async (host: Host, key: string): Promise<Scroll[]> => (await r
 async function keepScroll(host: Host, key: string, scroll: Scroll, before?: Scroll): Promise<void> {
   try {
     const scrolls = await scrollsOf(host, key);
-    const at = before ? scrolls.findIndex((s) => s.mark === before.mark && s.last === before.last) : -1;
-    const next = at < 0 ? [scroll, ...scrolls].slice(0, MOST_SCROLLS) : scrolls.map((s, i) => (i === at ? scroll : s));
+    const at = before ? scrolls.findIndex((s) => s.mark === before.mark && s.last === before.last && s.sort === before.sort) : -1;
+    // What was fetched ahead for the list before is this one's now, or nobody's.
+    const others = scrolls.map(({ ahead: _ahead, ...s }) => s);
+    const next = at < 0 ? [scroll, ...others].slice(0, scroll.sort ? MOST_SEEDS : MOST_SCROLLS) : scrolls.map((s, i) => (i === at ? scroll : s));
     await host.kv.put(key, JSON.stringify(next));
     if (at >= 0) return;
     const lists = (await readJSON<Record<string, number>>(host.kv, LISTS, (v) => typeof v === "object" && !Array.isArray(v)).catch(() => null)) ?? {};
@@ -547,6 +582,8 @@ class Reading {
       if (scene) this.fetched.set(id, scene);
       else this.passed.add(id);
     }
+    // Their Studios' logos came with them: the answer need not ask for those by themselves.
+    await noteStudioLogos(this.list.host, new Map([...got.values()].flatMap((s) => (s?.studio?.images ? [[s.studio.id, { id: s.studio.id, images: s.studio.images }]] : []))));
     // Out of time after some were answered: the others are left for the next ask, which goes on there.
     const out = this.answered.size > 0 ? asked : wanted;
     const answering = new Set([...got.keys()].map(sourceOfId));
@@ -650,15 +687,30 @@ class Reading {
   }
 }
 
-/** What a plan asks of the index. `titled`: the Scene whose title is typed is looked for, which may be fetched. `heldAlone`: of the Scenes Ether holds. `rows`: those asked, when the caller has them. */
-async function questionOf(list: IndexedList, reading: Reading, size: number, { titled = true, heldAlone = false, rows }: { titled?: boolean; heldAlone?: boolean; rows?: RowsAsked } = {}): Promise<Question> {
+/** `titled`: the Scene whose title is typed is looked for, which may be fetched. `heldAlone`: of the Scenes Ether holds. `rows`: those asked, when the caller has them. */
+type PlanAsk = { titled?: boolean; heldAlone?: boolean; rows?: RowsAsked };
+
+/** What a list asks of the index: its plan's Scenes, a random one's beginning with `IndexedList.first`. */
+async function questionOf(list: IndexedList, reading: Reading, size: number, how: PlanAsk = {}): Promise<Question> {
+  const question = await plannedBy(list, reading, size, how);
+  const { first = [] } = list;
+  const [part] = question.parts;
+  if (first.length === 0 || !part || "ids" in part || part.random === undefined) return question;
+  const { parts: _parts, ...rows } = question;
+  const { ids } = await reading.view.page({ query: bothOf(part.query, { facets: { stashId: first } }), ...askOfRows({ ...rows, any: part.any }), offset: 0, limit: first.length });
+  const listed = new Set(ids);
+  return withoutShown(reading, question, first.filter((id) => listed.has(id)), size);
+}
+
+/** What a plan asks of the index. */
+async function plannedBy(list: IndexedList, reading: Reading, size: number, { titled = true, heldAlone = false, rows }: PlanAsk): Promise<Question> {
   const plan = await list.plan(reading.view, list.filter);
   const { host, filter } = list;
   const asks = rows ?? await rowsAsked(host, reading.view, list.touched, list.stashdb ? ["stashdb"] : []);
   const listed: RowsAsked = heldAlone ? { ...asks, heldOnly: ["stashdb", "theporndb"] } : asks;
   const rowsOfAll = askOfRows(listed);
   const { any, ...whose } = listed;
-  const seed = listSeed(filter.sort, pageAsked(filter, MAX_PER_PAGE));
+  const seed = listSeed(filter, pageAsked(filter, MAX_PER_PAGE));
   const asked = (query: KindBrowseQuery, rows = any) => reading.part(query, rows, whose, size, seed ?? undefined);
   const question = (parts: Part[], answeredBy: AnsweredBy, asTyped = false): Question => ({ parts, ...whose, ...(asTyped ? { asTyped } : {}), answeredBy, count: countOf(parts) });
 
