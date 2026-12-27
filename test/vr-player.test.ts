@@ -195,15 +195,19 @@ describe("the plugin in the stand-in for DeoVR", () => {
     assert.deepEqual(p.report(), []);
   });
 
-  it("answers for every Scene of a full library, asked at once and twice, refuses none and starts no search", async () => {
+  it("answers for every Scene of a full library, asked at once and twice, and again 40 s after it was opened, refuses none and starts no search", async () => {
     const { host, calls } = await ether(Array.from({ length: 60 }, (_, i) => held(i + 1)), [RELEASE]);
     // Saved filters enough for as many Scenes as a library has at most.
     for (let i = 1; i <= 11; i++) await new ViewerState(host.kv, "7").savePreset({ id: String(i), mode: "SCENES", name: `Filter ${i}`, find_filter: {}, object_filter: {}, ui_options: {} });
-    const p = player(deovrDoor(host, { now, pass }));
-    const tiles = await p.open();
-    assert.equal(tiles.length, 350);
-    await p.askForEach(tiles);
-    assert.deepEqual(p.report(), []);
+    const door = deovrDoor(host, { now, pass });
+    for (const opened of [NOW, NOW + 40_000]) {
+      pass(opened - now());
+      const p = player(door);
+      const tiles = await p.open();
+      assert.ok(tiles.length > 230 && tiles.length <= 250, `${tiles.length}`);
+      await p.askForEach(tiles);
+      assert.deepEqual(p.report(), []);
+    }
     assert.deepEqual([calls, host.requests], [[], []]);
   });
 

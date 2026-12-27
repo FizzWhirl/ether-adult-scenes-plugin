@@ -313,8 +313,8 @@ A list with nothing in it is left out:
 - **The ten Studios** with most VR Scenes, as far as there is room.
 
 **To search, save a filter in StashFlow** as the same Viewer: it is a list the next time the player opens the library. One
-that cannot be read is left out. Lists have the Scenes Ether holds, 350 in all at most. The first time, there may be few or none: the plugin
-fetches more in the background, so look again in a few minutes. It does so at once and then every hour, until 30 days after a VR player last asked. With
+that cannot be read is left out. Lists have the Scenes Ether holds, 250 in all at most. The first time, there may be few or none: the plugin
+fetches more in the background, so look again in a few minutes. It does so at once and then every hour, until 7 days after a VR player last asked. With
 **Prepare new Scenes ahead** on, it also prepares the first five of Recent, Your Favourites and Trending. Rules apply as they do in StashFlow.
 
 - **A Scene's files are in the quality menu,** five at most, such as `MP4 HEVC 3840p 9.1 GB`. The first is one your PC most likely plays: MP4 comes before MKV,
@@ -341,7 +341,7 @@ What StashFlow does and a VR player does not:
 
 - **No resume, and no plays counted.** The player tells Ether nothing, so a Scene watched there is not in Watch history.
 - **No ratings or Favourites,** but those you give in StashFlow make the lists.
-- **No search** other than saved filters, and no more than the 350 Scenes listed.
+- **No search** other than saved filters, and no more than the 250 Scenes listed.
 
 ### Who can reach it
 

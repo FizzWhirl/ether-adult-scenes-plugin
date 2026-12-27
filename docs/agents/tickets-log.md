@@ -2165,3 +2165,12 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **Seams:** `listsFilled` (`vr/lists-task.ts`) tells a library still being fetched from an empty one. `markFor` (`vr/scene.ts`) leaves the mark out where the title says it.
 - **Found:** Ether's console has no Published addresses for an adapter without sign-in, so a player that used a 172.16 to 172.31 address is told to use the server's name.
 - No kind item field or manifest permission added.
+## #276 What the review of VR players found (2026-12-27)
+
+- **Where things are now:** what a VR Scene is, in `catalogue/vr.ts` (`isVrScene` for one Scene, `hasVrTag` for its Tags alone, `markedScenes` for the lists) with the marks in `catalogue/vr-marks.ts`, so nothing in `playback/`
+  imports from `vr/`; the record `vr/lists` in `vr/lists-record.ts` (`readLists`, `keepLists`, `listsFilled`); a request's headers in `request-headers.ts` (`headerOf`, `isFromStart`).
+- **`local/marked-scenes`:** `LocalFileStore` keeps it in `put` and `remove`, once the task has made it (`recordMarked`). One not made yet is left so by them, as it would pass for whole.
+- **`projectionOf` answers "unusual"** where something is known that is not 180° side by side and no rule fits; null is "nothing known" alone.
+- **`listsOf` keeps its `held`:** which Scenes, whose names and which reading of words go together, and two functions would share all the rest.
+- **Left:** a Viewer's history, Favourites or saved filters that storage cannot read cost the library, which then says so: without them it would list what is not so.
+- No kind item field or manifest permission added.

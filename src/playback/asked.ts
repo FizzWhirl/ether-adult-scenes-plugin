@@ -13,10 +13,9 @@
 import type { Host, KindItemInput } from "../host.ts";
 import { isStashDbId } from "../catalogue/scene-id.ts";
 import { LocalFileStore } from "../local/store.ts";
-import { NOTHING_FOUND_TTL_MS } from "./resolve.ts";
 import { readPrewarmState } from "./prewarm-queue.ts";
 import { startsAtOnce } from "./readiness.ts";
-import { ReleaseStore } from "./store.ts";
+import { NOTHING_FOUND_TTL_MS, ReleaseStore } from "./store.ts";
 
 export const ASKED_PREFIX = "prewarm/asked/";
 

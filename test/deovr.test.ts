@@ -15,7 +15,7 @@ import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, T0 } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 import { indexItems } from "../src/testing/work.ts";
-import { ASKED_PREFIX } from "../src/vr/asked.ts";
+import { REQUESTS_PREFIX } from "../src/vr/asked.ts";
 
 const HOME = "http://192.168.1.20:32720";
 const REF = (id: string) => `pk:community.fizzwhirl.adult-scenes:scene:${id}`;
@@ -159,7 +159,7 @@ describe("DeoVR's library", () => {
     await library(host);
     const asked: unknown[] = [];
     (host as unknown as Record<string, unknown>).sources = { resolve: (q: unknown) => (asked.push(q), { candidates: [] }) };
-    const keys = async () => (await host.kv.list("")).filter((k) => !k.startsWith(ASKED_PREFIX));
+    const keys = async () => (await host.kv.list("")).filter((k) => !k.startsWith(REQUESTS_PREFIX));
     const before = await keys();
     const puts = watchPuts(host);
     for (const { list } of (await library(host)).scenes) for (const s of list) assert.equal((await ask(host, pathOf(s.video_url))).status, 200);
@@ -174,7 +174,7 @@ function watchPuts(host: MemoryHost): string[] {
   const put = host.kv.put.bind(host.kv);
   (host.kv as { put: typeof put }).put = (key, value) => {
     // What a VR player asked for is noted for Diagnostics (test/vr-asked.test.ts).
-    if (!key.startsWith(ASKED_PREFIX)) puts.push(key);
+    if (!key.startsWith(REQUESTS_PREFIX)) puts.push(key);
     return put(key, value);
   };
   return puts;

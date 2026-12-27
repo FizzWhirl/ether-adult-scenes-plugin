@@ -18,7 +18,7 @@
 // - **The trailers of VR Scenes** are kept from the same answers (`noteVrTrailers`), as the index has none.
 
 import { indexWalked } from "../catalogue/index-writes.ts";
-import { isVrScene } from "../catalogue/vr.ts";
+import { hasVrTag } from "../catalogue/vr.ts";
 import type { Host, KvService } from "../host.ts";
 import { sceneIndex } from "../index/scene-index.ts";
 import type { StashScene } from "../stashdb/client.ts";
@@ -192,7 +192,7 @@ export async function indexThePornDBScenes(host: Host, scenes: StashScene[], now
  * of all 2.7M Scenes would take more than the plugin's storage has.
  */
 async function noteVrTrailers(host: Host, scenes: StashScene[], merged: Map<string, string>): Promise<void> {
-  const vr = scenes.filter((s) => s.trailer && isVrScene({ fields: { tags: s.tags.map((t) => t.name) } }));
+  const vr = scenes.filter((s) => s.trailer && hasVrTag({ fields: { tags: s.tags.map((t) => t.name) } }));
   if (vr.length === 0) return;
   const twins = await (await sceneIndex(host).at()).stashDbTwins(vr.map((s) => s.id));
   await noteTrailers(host.kv, vr.map((s) => ({ id: merged.get(s.id.toLowerCase()) ?? twins.get(s.id) ?? s.id, trailer: s.trailer! })));

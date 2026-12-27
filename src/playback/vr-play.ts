@@ -19,6 +19,7 @@
 // so a Play begun again just after gets the next file as well; one that goes on names its file, and keeps it.
 
 import type { Host } from "../host.ts";
+import { isFromStart } from "../request-headers.ts";
 import { readJSON } from "../storage.ts";
 import { handTier } from "./readiness.ts";
 import type { Candidate } from "./search.ts";
@@ -80,8 +81,8 @@ export const didNotOpen = (play: VrPlay, now: number, etherKeepsMs: number): boo
   now - play.startedAt >= ONE_PRESS_MS && now - play.startedAt < etherKeepsMs && !(play.release && handTier(play.release) === 3);
 
 /** The source a VR player's request for a Scene's file names, by the `Range` it asks for. Reads one key and writes nothing. */
-export async function vrSource(host: Host, sceneId: string, range: string | null, now = Date.now()): Promise<string> {
-  if (range === null || /^bytes=0+-/.test(range)) return VR_PLAY;
+export async function vrSource(host: Host, sceneId: string, range: string | undefined, now = Date.now()): Promise<string> {
+  if (isFromStart(range)) return VR_PLAY;
   const play = await vrPlayOf(host, sceneId, now);
   return play ? restOf(play.file) : VR_PLAY;
 }

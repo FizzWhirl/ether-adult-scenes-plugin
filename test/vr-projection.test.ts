@@ -6,6 +6,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
+import { hasPlayersMark } from "../src/catalogue/vr-marks.ts";
 import type { KindItemInput } from "../src/host.ts";
 import { withLocalFile } from "../src/local/file-marks.ts";
 import { localSceneItem } from "../src/local/scenes.ts";
@@ -19,7 +20,7 @@ import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, T0 } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 import { indexItems } from "../src/testing/work.ts";
-import { hasPlayersMark, markOf, noGuessOf, projectionOf } from "../src/vr/projection.ts";
+import { markOf, noGuessOf, projectionOf } from "../src/vr/projection.ts";
 
 type Shape = [width: number, height: number] | undefined;
 const TWO: Shape = [5760, 2880];
@@ -28,7 +29,7 @@ const FOUR: Shape = [7680, 1920];
 const FLAT: Shape = [1920, 1080];
 const said = (name: string, shape: Shape, noGuess = false) => {
   const p = projectionOf({ names: [name], ...(shape ? { width: shape[0], height: shape[1] } : {}) }, noGuess);
-  return p === null ? "nothing" : markOf(p) || "180 SBS";
+  return p === null ? "nothing" : p === "unusual" ? "not the usual one" : markOf(p) || "180 SBS";
 };
 
 describe("the Projection of a file", () => {
@@ -57,11 +58,11 @@ describe("the Projection of a file", () => {
     ["5 a shape alone", "Lake", TWO, "180 SBS"],
     ["5", "Lake", ONE, "360 TB"],
     ["6 nothing", "Lake", undefined, "nothing"],
-    ["6", "Lake 360", undefined, "nothing"],
-    ["6", "Lake", FLAT, "nothing"],
-    ["6", "Lake", FOUR, "nothing"],
-    ["6", "Lake 360", FLAT, "nothing"],
-    ["6", "Lake.VR180", FLAT, "nothing"],
+    ["6 not the usual one", "Lake 360", undefined, "not the usual one"],
+    ["6", "Lake", FLAT, "not the usual one"],
+    ["6", "Lake", FOUR, "not the usual one"],
+    ["6", "Lake 360", FLAT, "not the usual one"],
+    ["6", "Lake.VR180", FLAT, "not the usual one"],
   ];
   for (const [rule, name, shape, says] of rows) it(`${rule}: ${name}${shape ? ` at ${shape.join("x")}` : ""} is ${says}`, () => assert.equal(said(name, shape), says));
 
@@ -88,7 +89,7 @@ describe("the Projection of a file", () => {
   it("is not stated by a Tag: some only hold back what the shape alone would say", () => {
     for (const tags of [["Virtual Reality", "360°"], ["Fisheye"], ["200°", "Virtual Reality"], ["3D Available"]]) {
       assert.equal(noGuessOf(tags), true, tags.join());
-      assert.deepEqual([said("Lake", TWO, true), said("Lake", ONE, true), said("Lake", undefined, true)], ["nothing", "nothing", "nothing"]);
+      assert.deepEqual([said("Lake", TWO, true), said("Lake", ONE, true), said("Lake", undefined, true)], ["nothing", "not the usual one", "nothing"]);
     }
     for (const tags of [["Virtual Reality"], ["Virtual Reality", "3D Available"], ["180°"], []]) assert.equal(noGuessOf(tags), false, tags.join());
     assert.equal(said("Lake_360_TB", TWO, true), "360 TB", "a name is not held back");
@@ -150,6 +151,16 @@ describe("a Scene's Projection in DeoVR", () => {
     assert.deepEqual(await told(), ["Lake", false, "", ""]);
   });
 
+  it("is no longer told when a guess is withdrawn, under the title it had", async () => {
+    const shape = { probe: { width: 5760, height: 2880 } };
+    const { host } = await ether([release("Lake 2880p", shape)]);
+    const guessed = await scene(host);
+    assert.deepEqual([guessed.title, guessed.screenType], ["Lake", "dome"]);
+    await new ReleaseStore(host).update(ID, (latest) => ({ ...latest!, releases: [release("Lake 2880p", shape), release("Lake_360_TB")] }));
+    const withdrawn = await scene(host);
+    assert.deepEqual([withdrawn.title, withdrawn.screenType], ["Lake", ""]);
+  });
+
   it("is of the file in a Pack or a torrent by its own name first, then by the Release's", async () => {
     assert.deepEqual(await told(release("Lakes VR180", { file: "in/Lake_360_TB.mp4", fileIndex: 1 })), ["Lake [360 TB]", true, "sphere", "tb"]);
     assert.deepEqual(await told(release("Lake_360_TB", { file: "Lake.mp4", fileIndex: 0 })), ["Lake [360 TB]", true, "sphere", "tb"]);
@@ -161,6 +172,9 @@ describe("a Scene's Projection in DeoVR", () => {
     assert.deepEqual(await told(release(other), release(silent)), ["Lake", false, "", ""], "one that says nothing is most likely the usual one");
     assert.deepEqual(await told(release(usual), release(silent)), ["Lake", true, "dome", "sbs"]);
     assert.deepEqual(await told(release(other), release(`${other} again`)), ["Lake [360 TB]", true, "sphere", "tb"]);
+    const flat = release("Lake.1080p.MP4", { probe: { width: 1920, height: 1080 } });
+    assert.deepEqual(await told(flat, release("Lake.VR180.2880p.MP4")), ["Lake", false, "", ""], "a flat one is not the usual one");
+    assert.deepEqual(await told(release("Lake 360"), release(usual)), ["Lake", false, "", ""], "nor is one of 360°, whatever its layout");
   });
 });
 
