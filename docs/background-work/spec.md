@@ -151,6 +151,12 @@ and the Status page shows no job's last run except the catalogue sync's.
   the task refused longest ago goes first; one that has waited over two minutes counts as level 1, so
   two level-1 tasks do not take every turn between them. So a level-1 task's requests alternate with those of a
   lower level: New releases and the sync run during a first import that takes hours.
+  *As built (#280):* rule 6: turns were given step by step, so a task of long steps had nearly all the time:
+  a page of StashDB's walk took 40 s and more, and ThePornDB was asked once or twice in between. After
+  a step of a task whose steps take 10 s or more (the middle one of its last three counts, so one slow answer does
+  not tell), half as long again belongs to the other tasks whose steps fit in it, whatever their level, and one
+  ready within 5 s, as at ThePornDB's pace, is waited for. With nothing short to step the long one goes on at once. It comes
+  once behind the others at its own level after that, not promoted, so two tasks of long steps alternate.
 - **Wants are read** on a run's first call and then at most once a minute, not on every call: some
   `…Schedule` bodies read several keys or queue work.
   *As built:* also when a task's step answers done, since what its want reads has just changed

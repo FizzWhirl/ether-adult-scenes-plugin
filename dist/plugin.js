@@ -2575,7 +2575,16 @@
     const level = t.level ?? Infinity;
     return level === QUEUE && waited(t, now) > PROMOTE_AFTER_PERIODS * t.periodMs ? UPKEEP : level;
   }
-  function chooseNext(tasks, inHand, now) {
+  function inRest(tasks, inHand, now, { task, until: until2 }) {
+    if (now >= until2 || tasks.some((t) => t.ownerRun && isReady(t, now))) return null;
+    const short = tasks.filter((t) => t.id !== task && t.level !== null && (t.tookMs ?? 0) <= until2 - now && (t.notBefore ?? now) <= Math.min(until2, now + TURN_WAIT_MS));
+    return short.length > 0 ? chooseNext(short, inHand, now) : null;
+  }
+  function chooseNext(tasks, inHand, now, rest) {
+    if (rest) {
+      const unpromoted = tasks.map((t) => t.id === rest.task ? { ...t, wantedSince: now } : t);
+      return inRest(tasks, inHand, now, rest) ?? chooseNext(unpromoted, inHand, now);
+    }
     const ready = ranked(tasks, now);
     const held2 = inHand ? ready.find((t) => t.id === inHand.task) : void 0;
     if (held2 && inHand && !ready[0]?.ownerRun) {
@@ -2595,7 +2604,7 @@
     const waiting2 = others.filter((t) => !isReady(t, now)).sort((a, b) => (a.notBefore ?? 0) - (b.notBefore ?? 0) || byTurn(now)(a, b));
     return [...ranked(others, now), ...waiting2].map((t) => t.id);
   }
-  var FIRST, UPKEEP, QUEUE, SLICE_MS, PROMOTE_AFTER_PERIODS, WAIT_LIMIT_MS, DUE_WAIT_MS, IDLE_CALL_MS, waited, overdue, byRefusal, isReady, byTurn, ranked;
+  var FIRST, UPKEEP, QUEUE, SLICE_MS, PROMOTE_AFTER_PERIODS, LONG_STEP_MS, TURN_WAIT_MS, WAIT_LIMIT_MS, DUE_WAIT_MS, IDLE_CALL_MS, STEPS_TOLD, usualMs, restAfter, waited, overdue, byRefusal, isReady, byTurn, ranked;
   var init_chooser = __esm({
     "src/work/chooser.ts"() {
       "use strict";
@@ -2604,9 +2613,14 @@
       QUEUE = 3;
       SLICE_MS = 2 * 6e4;
       PROMOTE_AFTER_PERIODS = 2;
+      LONG_STEP_MS = 1e4;
+      TURN_WAIT_MS = 5e3;
       WAIT_LIMIT_MS = 5 * 6e4;
       DUE_WAIT_MS = 15 * 6e4;
       IDLE_CALL_MS = 3e4;
+      STEPS_TOLD = 3;
+      usualMs = (took) => [...took].sort((a, b) => a - b)[Math.floor((took.length - 1) / 2)] ?? 0;
+      restAfter = (task, took, now) => usualMs(took) >= LONG_STEP_MS ? { task, until: now + Math.min(took[0] / 2, SLICE_MS) } : void 0;
       waited = (t, now) => Math.max(0, now - (t.wantedSince ?? now));
       overdue = (t, now) => waited(t, now) / t.periodMs;
       byRefusal = (a, b) => Number(b.refusedSince !== void 0) - Number(a.refusedSince !== void 0) || (a.refusedSince ?? 0) - (b.refusedSince ?? 0);
@@ -29148,7 +29162,7 @@ Answer with the JSON object only.` }
   // src/theporndb/turns.ts
   var BESIDE = { sync: ["merge"], changes: ["merge"], merge: ["sync", "changes", "removal"], removal: ["merge"] };
   var turnKey = (who) => `theporndb/turn/${who}`;
-  var TURN_WAIT_MS = 1e4;
+  var TURN_WAIT_MS2 = 1e4;
   async function takeTurn(host, who, now) {
     await host.kv.put(turnKey(who), String(now + STEP_STALE_MS));
     for (const other of BESIDE[who]) {
@@ -29511,7 +29525,7 @@ Answer with the JSON object only.` }
     await forgetLate(host.kv, ids);
   }
   async function removalStep(host, now) {
-    if (!await takeTurn(host, "removal", now)) return { done: false, progress: "Removing untouched Scenes: waiting for ThePornDB Scenes to be Merged into StashDB's.", continueInMs: TURN_WAIT_MS };
+    if (!await takeTurn(host, "removal", now)) return { done: false, progress: "Removing untouched Scenes: waiting for ThePornDB Scenes to be Merged into StashDB's.", continueInMs: TURN_WAIT_MS2 };
     try {
       return await passStep(host, now);
     } finally {
@@ -30911,7 +30925,7 @@ Answer with the JSON object only.` }
     return { done: true, progress: `Merged ${scenes(pass.merged)} into StashDB's.` };
   }
   async function thePornDBMergeStep(host, now) {
-    if (!await takeTurn(host, "merge", now)) return { done: false, progress: "Merging ThePornDB Scenes StashDB holds: waiting for ThePornDB's sync or the removal of untouched Scenes.", continueInMs: TURN_WAIT_MS };
+    if (!await takeTurn(host, "merge", now)) return { done: false, progress: "Merging ThePornDB Scenes StashDB holds: waiting for ThePornDB's sync or the removal of untouched Scenes.", continueInMs: TURN_WAIT_MS2 };
     try {
       return await mergeTaskStep(host, now);
     } finally {
@@ -31181,7 +31195,7 @@ Answer with the JSON object only.` }
       }
       state = await underWay(host, state, now);
     }
-    if (changes && !await takeTurn(host, "changes", now)) return { done: false, progress: "ThePornDB's changes wait for ThePornDB Scenes into StashDB.", continueInMs: TURN_WAIT_MS };
+    if (changes && !await takeTurn(host, "changes", now)) return { done: false, progress: "ThePornDB's changes wait for ThePornDB Scenes into StashDB.", continueInMs: TURN_WAIT_MS2 };
     const waitsItsTurn = async (step2) => changes || await importLevel(host, now) !== null ? step2 : lastInLine(step2);
     const doing = changes ? "Bringing ThePornDB's changes into the Scene index" : "Reading ThePornDB's studio Scenes into the Scene index";
     try {
@@ -31476,7 +31490,7 @@ Answer with the JSON object only.` }
     return { ...run, stream: "wanted", more: false, pending: [], wanted: wanted3 };
   }
   async function thePornDBSyncStep(host, now) {
-    if (!await takeTurn(host, "sync", now)) return { done: false, progress: "Syncing ThePornDB: waiting for ThePornDB Scenes into StashDB.", continueInMs: TURN_WAIT_MS };
+    if (!await takeTurn(host, "sync", now)) return { done: false, progress: "Syncing ThePornDB: waiting for ThePornDB Scenes into StashDB.", continueInMs: TURN_WAIT_MS2 };
     try {
       return await syncStep(host, now);
     } finally {
@@ -31868,7 +31882,8 @@ ${phrase}`);
       ...rec.notBefore !== void 0 ? { notBefore: rec.notBefore } : {},
       ...rec.refusedSince !== void 0 ? { refusedSince: rec.refusedSince } : {},
       ...rec.ownerRun ? { ownerRun: true } : {},
-      ...rec.dueAt !== void 0 ? { dueAt: rec.dueAt } : {}
+      ...rec.dueAt !== void 0 ? { dueAt: rec.dueAt } : {},
+      ...rec.took ? { tookMs: usualMs(rec.took) } : {}
     };
   });
   function fallsDueFirst(s) {
@@ -31902,9 +31917,8 @@ ${phrase}`);
     const held2 = claimedBy(rn, now);
     const views = () => viewsOf(s, tasks).map((v) => held2.has(v.id) ? { ...v, level: null } : v);
     const nameOf4 = (id) => tasks.find((t) => t.id === id)?.name ?? id;
-    const nextAfter = (id, at) => queueOrder(views(), at, id)[0];
     endOwnersSlice(s, now);
-    const choice = chooseNext(views(), s.inHand, now);
+    const choice = chooseNext(views(), s.inHand, now, s.rest);
     if ("step" in choice && choice.yielded) {
       s.tasks[choice.yielded].wantedSince = now;
       delete s.inHand;
@@ -31915,10 +31929,11 @@ ${phrase}`);
         return { done: true, progress: run.last ?? "Paused to start a fresh run." };
       }
       return answer2(choice, run, () => {
-        const next3 = nextAfter(void 0, now) ?? fallsDueFirst(s);
+        const next3 = queueOrder(views().filter((v) => (v.notBefore ?? now) > now), now)[0] ?? fallsDueFirst(s);
         return next3 ? `Waiting ${Math.ceil(("waitMs" in choice ? choice.waitMs : 0) / 1e3)} s \xB7 next: ${nameOf4(next3)}` : run.last ?? "Nothing to do now.";
       });
     }
+    if (s.rest && now >= s.rest.until) delete s.rest;
     const task = tasks.find((t) => t.id === choice.step);
     await markStepping(host, task.id, now);
     if (claimedBy(await readRunNowState(host), now).has(task.id)) {
@@ -31933,6 +31948,8 @@ ${phrase}`);
     const step2 = await task.step(host, now, run.tallies[task.id]).finally(() => clearStepping(host));
     const later = clock();
     rec.steppedAt = later;
+    rec.took = [later - now, ...(rec.took ?? []).slice(0, STEPS_TOLD - 1)];
+    s.rest = restAfter(task.id, rec.took, later) ?? s.rest;
     if (!step2.done && step2.refused) {
       if (step2.refused.hadTurn) rec.refusedSince = later;
       else rec.refusedSince ??= now;
@@ -31959,12 +31976,12 @@ ${phrase}`);
       else delete run.tallies[task.id];
     }
     endOwnersSlice(s, later);
-    const after = chooseNext(views(), s.inHand, later);
+    const after = chooseNext(views(), s.inHand, later, s.rest);
     await writeWorkState(host, s);
     if (!("end" in after) && later - startedAt >= WORK_MAX_RUN_MS) {
       return { done: true, progress: progressLine(task.name, step2.progress) };
     }
-    const next2 = nextAfter(task.id, later);
+    const next2 = "step" in after && after.step !== task.id ? after.step : queueOrder(views(), later, task.id)[0];
     return answer2(after, run, () => progressLine(task.name, step2.progress, next2 === void 0 ? void 0 : nameOf4(next2)));
   }
   function endOwnersSlice(s, now) {

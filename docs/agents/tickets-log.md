@@ -2106,3 +2106,15 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **In Vela, from the guide's limits:** a part-watched Scene is on the library page (ether#1922, seen on a throwaway), a playlist's card leaves out hidden Scenes (ether#1924) and filters follow a Viewer's limits, with counts that are a least number above 5,000 Scenes (ether#1926); the last two read in the source, not run.
 - **Not in v0.4.2:** `keepTouched` on `kinds.delete` (ether#1921, next beta), `kinds.replace` (1923), a Play's reason (1925), faster writes of new items (2032), set-up links to other sites (2034).
 - **PostgreSQL, a copy of a live database** (17,971 Scenes; restored from a dump: 6.7 GB of what was 37 GB with swollen indexes), the build before the rename kept: 2 s without an answer, its background steps done within 10 s, no plugin item table rewritten. PostgreSQL gets no snapshot before an update, so a dump is the way back. SQLite with 5,296 Scenes: 1.9 s, then 84 s of steps behind working lists.
+## #280 Both sites' work at a fair share of the time (2026-12-27)
+
+- **`Rest`** (`work/chooser.ts`, rule 6; `WorkState.rest`): after a step of a task whose steps take 10 s or more, half as long again belongs to the other tasks whose steps fit in it. `TaskRecord.took` holds
+  each task's last three step times; the middle one counts (`usualMs`). The job keeps the rest until the first choice after it, in which the long task comes behind the others at its own level.
+- **Why the job waits in a rest:** counting time spent and giving the turn to who had least does not help by itself. ThePornDB's tasks are nearly always waiting for their pace, some 2 s, when the turn is
+  given, so the walk got it, and a page cannot be interrupted.
+- **Not chosen: a ThePornDB request sent beside StashDB's page** (`takingAlong`). On a good connection the page arrives in 4 to 6 s and the other 40 s are the index's own work, so it would add one request a
+  page, and one task would have to send and keep another's.
+- **Left: turns of ThePornDB's pace not used during a page are lost.** Two saved up (`takeTurn`) would give a third more requests in the simulation, but up to 25 in a minute with a Viewer's two, where ThePornDB
+  refused at about 25.
+- **The simulation** of the real mix is in `test/theporndb-turns.test.ts` ("beside StashDB's walk"), through `workStep` and the real client.
+- No kind item field or manifest permission added.

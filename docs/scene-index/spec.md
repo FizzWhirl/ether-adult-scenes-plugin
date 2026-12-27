@@ -100,7 +100,8 @@ field's values, and one step of its own upkeep.
   Local file is listed all the same, as the Merge settles those.
 - **The pace** (one request each 3 s) is ThePornDB's as before: a Viewer first, then what keeps lists right, the walk last. As built (#242,
   `index-task.ts`): a Viewer; the hour's changes and the sync, by turns; the days to import and the walk, every other turn each while days are
-  left; the walk alone, when nothing else asks.
+  left; the walk alone, when nothing else asks. Beside StashDB's walk or sync (#280, `work/chooser.ts`, rule 6): after a page of theirs, when those take 10 s or more, half as long again is
+  for the short steps of others, ThePornDB's among them, so it is asked at its pace for a third of the time (below, "Measured").
 - **Everything held** goes in where it is written to Ether (`catalogue/write-scenes.ts`) and leaves where it is
   deleted, unless its source's walk holds it.
 
@@ -465,6 +466,19 @@ at a time, asked through Ether with 60 s to answer):
 - **StashDB was not slow:** the bytes came at about 14 KB/s, packed, from soon after the request to its end. Half a page takes half the time, so the Scenes a minute stay as
   they were: some 3,000 rows, or 400 whole Scenes.
 - **Two pages at once share that,** and make each other late. Background work asks for one at a time; only a Run now pressed meanwhile adds another.
+
+**Both sites' work at once** (#280; 2026-12-27; a new install with both keys on the same slow connection, from Ether's log of the job's calls):
+
+| | Turns by step, 28 min | After a long step, half as long for short ones, 13 min | The same but after any step of 10 s, 26 min |
+|---|---|---|---|
+| ThePornDB's steps answered a minute (20 is the pace) | 1.2 | 4.8 | 4.0 |
+| Pages of the list of Studios; of the days to import | 8; 23 | 26; 34 | 51; 54 |
+| The walk's share of the time | 84% | 58% | 47% |
+| Scenes the walk read, an hour | 54,200 | 58,300 | 49,900 |
+
+- **What the walk read an hour is not to be compared as it stands:** its pages had grown from about 1,000 Scenes to 1,700 as the connection got better. Its share of the time is: a third less.
+- **The last column** had an hour's sync, and eight answers of ThePornDB that took 19 to 121 s, each of which gave ThePornDB's other task a rest too. So only a task whose steps are usually long is followed by one.
+- **ThePornDB is not asked at its whole pace:** a page of 45 to 65 s cannot be interrupted, and turns not used meanwhile are not saved up. In a rest it is asked every 3 s.
 
 **Several instances at once** (#243):
 
