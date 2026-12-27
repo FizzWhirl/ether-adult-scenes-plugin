@@ -128,7 +128,7 @@ describe("VR players with a name and password set", () => {
 
   it("are not signed in by JSON with many brackets", async () => {
     const { host } = await ether();
-    const body = (deep: number) => JSON.stringify({ login: NAME, password: PASSWORD }).replace("{", `{"x":${"[".repeat(deep)}${"]".repeat(deep)},`);
+    const body = (deep: number) => `{"x":${"[".repeat(deep)}${"]".repeat(deep)},"login":${JSON.stringify(NAME)},"password":${JSON.stringify(PASSWORD)}}`;
     assert.equal(shown(await signedIn(host, undefined, body(3))).authorized, "1");
     assert.deepEqual(notice(await signedIn(host, undefined, body(1_000))), SIGN_IN);
   });
