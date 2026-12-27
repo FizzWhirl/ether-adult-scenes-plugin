@@ -10,6 +10,7 @@ import type { Host, KindItemInput } from "../host.ts";
 import { changeJavStashIndex } from "../javstash/index-state.ts";
 import { THEPORNDB_INDEX_KEY, type ThePornDBIndex } from "../theporndb/index-state.ts";
 import type { TpdbSite } from "../theporndb/client.ts";
+import { POPULAR_DAYS_KEY, type Popular } from "../theporndb/popular.ts";
 import type { MemoryHost } from "./memory-host.ts";
 import { WAIT_LIMIT_MS } from "../work/chooser.ts";
 import { readWorkState } from "../work/job.ts";
@@ -52,6 +53,13 @@ export async function thePornDBIndexFilled(host: Pick<Host, "kv">, { platforms =
 export async function javStashIndexFilled(host: Host): Promise<void> {
   const since = new Date(Date.now() + 10 * 365 * 86_400_000).toISOString();
   await changeJavStashIndex(host, (state) => ({ ...state, walk: { since, cursor: null, tail: [], walked: 0, total: 0 }, caughtUp: true }));
+}
+
+/** Every day counted already, a year about `now`, and nobody with a file of a Scene: a test's days are not asked for beside its other work (`theporndb/popular-task.ts`). */
+export async function popularCounted(host: Pick<Host, "kv">, now = Date.now()): Promise<void> {
+  const days = Object.fromEntries(Array.from({ length: 730 }, (_, i) => [new Date(now + (i - 365) * 86_400_000).toISOString().slice(0, 10), []]));
+  const state: Popular = { v: 1, days, reading: {}, changed: 0, listed: 0 };
+  await host.kv.put(POPULAR_DAYS_KEY, JSON.stringify(state));
 }
 
 /** The Scene index not walked yet, and no room for a walk to go on: lists ask the sources beside it, and Background work has the other tasks alone. */

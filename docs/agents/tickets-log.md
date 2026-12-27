@@ -2325,3 +2325,14 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **`FakeJavStash`** answers pictures and fails the test on a wrong address, a missing name or a key sent.
 - **Not confirmed, as nothing was asked of JAVStash:** that a picture needs no key, that it is resized, how long one takes, and that no redirect is made.
 - KV: `javstash/sent/*`, `javstash/covers/state`, `javstash/covers/new`, `javstash/covers/rests`. No kind item field or manifest permission added.
+
+## #317 ThePornDB's popular Scenes are in the Trending Group (2026-12-28)
+
+- **`theporndb/popular.ts`** counts the people who have a file of each Scene of a day, whoever asked for the page (`countPage`), and makes the list
+  (`listPopular`) for `keepTrending` in `catalogue/trending.ts`: a list made of ids there are, where `refreshTrending` asks a source for one.
+- **`theporndb/popular-task.ts`** is a task of its own, "Popular on ThePornDB": in the index's task it would have the walk's turns or none. It asks for the days
+  that the days to import do not page through (`daysLeftToPage`), one an hour while the walk is not over.
+- **`trendingIds` names StashDB's Scene** for a ThePornDB one surely the same, from `twins` kept with the list; both ids while StashDB is not asked, of which the index lists one.
+- **For #304:** the pairing by product code can fill `twins` in the same way; `keepTrending` takes them.
+- **The tests' installs** have every day counted already (`popularCounted`), so other tests count their own requests.
+- KV: `theporndb/popular`, `theporndb/popular/days`, `theporndb/left-out/popular`. No kind item field or manifest permission added.

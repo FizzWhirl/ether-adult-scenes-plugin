@@ -409,7 +409,7 @@ Scenes tagged Outdoor.
 | `debut` | Scenes from a Performer's first year. |
 | `under 30`, `over 40`, `25 to 30`, `25+`, `in her 20s` | Scenes by [age](#ages). |
 | `2019` | Scenes released that year. |
-| `trending` | What is trending on StashDB and JAVStash, most trending first. |
+| `trending` | What is trending on StashDB and JAVStash, and popular on ThePornDB, as the Group below has it. |
 | A full title | That Scene first. |
 | A Scene's link on StashDB, ThePornDB or JAVStash, its id, or a file's OSHASH or PHASH | That one Scene, whether Ether holds it or not. |
 | A product code, with or without its hyphen | The JAVStash title with that code. |
@@ -542,19 +542,23 @@ ahead. Their whole history is imported too, over the next minutes or hours. A st
 
 **Saved filters.** Use StashFlow's own **Save filter**. New Scenes that a saved filter would list are Prepared
 ahead. A Viewer keeps up to 200, each with a name of at most 100 characters and at most 8 KB in size, which is
-some two hundred picked names. Three are built in: **Available to play**, **Everything** and **Trending** (not with
-ThePornDB alone), named as the Group below is.
+some two hundred picked names. Three are built in: **Available to play**, **Everything** and **Trending**,
+named as the Group below is.
 
 **Groups.** StashFlow hides its Groups tab. Turn it on under **Settings › Interface › Customize Tabs**. The
 plugin makes the Groups, and they cannot be edited:
 
 | Group | What it holds |
 |---|---|
-| **Trending on StashDB**, **Trending on JAVStash**, or **Trending** with both | The trending Scenes of the sources you have a key for, refreshed daily: with both, one of each in turn. A source's leave with its key or its card. They show in Vela only when Ether holds them. |
+| **Trending on StashDB**, **Trending on JAVStash**, **Popular on ThePornDB**, or **Trending** with more than one | The trending Scenes of StashDB and JAVStash, and the popular ones of ThePornDB (below), of those you have a key for: with more than one, one of each in turn. A source's leave with its key or its card. They show in Vela only when Ether holds them. |
 | **Newly prepared** | Up to 200 Available Scenes made ready lately, by a Play or ahead of one. |
 | **Your favourites' newest** | The newest 200 Scenes of your Favourites, once you have one. |
 | **Unmatched** | Every Local Scene, once a folder is picked. |
 | **Matched files** | Every Scene from a Catalogue source that you have a file of, once a folder is picked. |
+
+**Popular on ThePornDB** is the Scenes that most people have a file of, as ThePornDB has no trending list. Each day's
+Scenes are counted once, when they are 8 days old, as newer ones have hardly any files yet. The list is of the last two weeks counted, so
+its Scenes came out one to three weeks ago. It begins with one day, some hours after a new install, and grows as the days before are counted.
 
 StashFlow's other filters narrow any Group. The first three keep their own order, except under a sort by your
 history. "Not in Matched files" is not offered.

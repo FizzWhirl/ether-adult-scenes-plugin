@@ -86,7 +86,8 @@ export interface TpdbScene {
   site: TpdbSite | null;
   performers: TpdbScenePerformer[];
   tags: TpdbTag[];
-  hashes: { hash: string; type: string; duration?: number | null }[];
+  /** Its files' fingerprints; `users`: the numbers of those who submitted one (measured 2026-12-28). */
+  hashes: { hash: string; type: string; duration?: number | null; users?: number[] }[];
   directors: { id: number; name: string }[];
 }
 

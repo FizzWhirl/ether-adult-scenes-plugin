@@ -723,6 +723,22 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   Recent days are walked again with their held Scenes kept again, and Diagnostics says so. A page
   ThePornDB fails on is read again by each run for a day, then passed over the same way. A list that
   fails from its first page keeps its position: nothing was read, and asking costs a request a run.
+- **Popular on ThePornDB** (as built, #317; `theporndb/popular.ts`, `theporndb/popular-task.ts`). ThePornDB has no trending order, and its
+  `rating` is 0 on every Scene; but each fingerprint of a Scene in `/scenes` names who submitted it (`hashes[].users`).
+  - **Tried 2026-12-28** (400 Scenes of four days): 1 and 3 days old, none has a file; 7 days old, 3 of 200, by 6, 3 and 1 people; 14 days old, 4 of 75.
+  - **A day is counted once, 8 days after it,** so that the days compare: the people who submitted any fingerprint of a Scene, then its files (the
+    most fingerprints of one type), then the newest day first. Kept: the Scenes of the last 14 days counted that somebody has a file of, at
+    most 150 a day, and of those the first 500 as the list. A day counted late (first use, Ether switched off) counts a little high until it leaves.
+  - **Its requests:** about 145 a day of the 28,800. Nothing else reads a day whole at that age once an install is some weeks old, as what is new comes by
+    id. On a new install the days to import page through them, and those pages are counted in passing, with no request more; a day still to
+    be paged through is left to them. The rest of the fourteen are asked for, the newest first: 2,030 requests with no days to import.
+  - **Its place** is a long queue's, after a Viewer's requests, the sync and the changes. The walk stands back while others ask, so a day takes some 7 minutes in one
+    go; while the walk is not over the next day is begun an hour after the last, and the list is there from the first day on.
+  - **What is listed** is what the Scene index holds as ThePornDB's when the list is made, after each day: no creator's Scene or clip, and one of a Studio
+    not yet told from a creator's comes with the next day's list. Those counted go into the index, so the walk need not have come to them. What to import is asked by the list shown, as for every list. One surely StashDB's, or
+    Merged into it, stands as StashDB's.
+  - **Where it shows:** the Trending Group and all that reads its list (docs/javstash/spec.md, "Trending"), after JAVStash's in turn. Alone it is "Popular on ThePornDB".
+  - **Not known:** whether ThePornDB's GraphQL says how often a fingerprint was submitted. If it does, the day's Scenes in the index could be counted by id, 100 a request.
 
 ## Testing Decisions
 
