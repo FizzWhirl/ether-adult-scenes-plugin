@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
+import { readState } from "../src/catalogue/state.ts";
 import { readFilters } from "../src/catalogue/filters.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import { writeScenes } from "../src/catalogue/write-scenes.ts";
@@ -13,6 +14,7 @@ import { JAVSTASH_KEY_SECRET, JAVSTASH_TEST_ROUTE, javStashFor, javStashNow, jav
 import type { Candidate } from "../src/playback/search.ts";
 import { handle } from "../src/plugin.ts";
 import { statusPage } from "../src/status/page.ts";
+import { readSetup, SETUP_KEY } from "../src/status/setup.ts";
 import { noteLookedUp } from "../src/rolling-window/seen.ts";
 import { type StashScene, StashDBError } from "../src/stashdb/client.ts";
 import type { FakeFile } from "../src/testing/fake-folders.ts";
@@ -21,6 +23,7 @@ import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { STASH_GRAPHQL, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 import { WORK_JOB } from "../src/work/job.ts";
+import { RUN_NOW_JOB } from "../src/work/routes.ts";
 
 const T0 = Date.parse("2026-12-28T10:00:00Z");
 const MINUTE = 60_000;
@@ -32,10 +35,14 @@ const javs = (n: number) => `javs-${uuid(n)}`;
 const OTHER_KEY = "another JAVStash key";
 const TITLES = 3_000;
 const COVERS = 40;
+/** The titles of the days to import, and those of a Favourite maker. */
+const RECENT = 2_001;
+const FAVOURITE = 1_901;
+const MAKER = uuid(900);
 
 /** Title `n`, whose picture only JAVStash has. */
 const title = (n: number): StashScene =>
-  ({ ...FakeStashDB.scene(n, T0 - n * DAY), id: uuid(n), title: `港の灯り その${n}`, code: `QXZV-${1_000 + n}`, duration: 7200, release_date: "2026-11-20", images: [{ url: `https://javstash.org/images/${uuid(10_000 + n)}`, width: 800, height: 538 }] }) as unknown as StashScene;
+  ({ ...FakeStashDB.scene(n, T0 - n * DAY), id: uuid(n), title: `港の灯り その${n}`, code: `QXZV-${1_000 + n}`, duration: 7200, release_date: n >= RECENT ? "2026-12-10" : "2026-11-20", studio: n >= FAVOURITE && n < RECENT ? { id: MAKER, name: "波止場映像", aliases: [], parent: null } : null, images: [{ url: `https://javstash.org/images/${uuid(10_000 + n)}`, width: 800, height: 538 }] }) as unknown as StashScene;
 
 function install() {
   const site = new FakeJavStash(Array.from({ length: TITLES }, (_, i) => title(i + 1)));
@@ -78,19 +85,19 @@ async function shows(w: Install, link: string): Promise<boolean> {
 }
 const video = (n: number): FakeFile => ({ size: 1_500_000_000 + n, mtime: T0 / 1000 - 86_400, video: { durationSec: 7200, width: 1920, height: 1080 } });
 
-/** Background work until `until`, a call at a time as Ether drives it. */
-function worker(w: Install): (until: () => boolean) => Promise<void> {
+/** Background work until `until`, a call at a time as Ether drives it; or the job a button answered. */
+function worker(w: Install, path = WORK_JOB): (until: () => boolean) => Promise<void> {
   let continuation: unknown;
   return async (until) => {
     while (!until()) {
-      const reply = (await handle({ method: "POST", path: WORK_JOB, body: continuation === undefined ? {} : { continuation } }, w.h)).body as unknown as Record<string, unknown>;
+      const reply = (await handle({ method: "POST", path, body: continuation === undefined ? {} : { continuation } }, w.h)).body as unknown as Record<string, unknown>;
       continuation = reply.done === true ? undefined : reply.continuation;
       mock.timers.setTime(Date.now() + Math.max(100, Number(reply.continueInMs ?? MINUTE)));
     }
   };
 }
 
-/** Everything that asks JAVStash, for `ms`: Background work, 40 covers a minute, and each half hour a new Release, a file, both named by a code, and a Scene looked up. Answers the first of each. */
+/** Everything that asks JAVStash, for `ms`: Background work (the sync, the histories, the walk), 40 covers a minute, and each half hour a new Release, a file, both named by a code, and a Scene looked up. Answers the first of each. */
 async function goOn(w: Install, ms: number, links: string[]) {
   const end = Date.now() + ms;
   const work = worker(w);
@@ -112,7 +119,7 @@ async function goOn(w: Install, ms: number, links: string[]) {
   return first!;
 }
 
-/** Ether holds 40 Scenes whose pictures are not fetched, the index's walk is under way, and then JAVStash takes the key no longer. */
+/** Ether holds 40 Scenes whose pictures are not fetched, the index's walk and the first import are under way, a maker was made a Favourite, and then JAVStash takes the key no longer. */
 async function rejectedMidway() {
   const w = install();
   const scenes = Array.from({ length: COVERS }, (_, i) => ({ ...title(i + 1), id: javs(i + 1) }));
@@ -123,17 +130,31 @@ async function rejectedMidway() {
   const links = shown.scenes.map((s) => s.paths.screenshot);
   assert.equal(links.length, COVERS);
   await worker(w)(() => w.site.db.askedByDate.length === 2);
+  assert.equal((await post(w, "/ether/action/start-import")).ok, true);
+  await stashGraphQL(w, "UpdateStudioFavorite", "mutation UpdateStudioFavorite($id: ID!, $favorite: Boolean!) { studioUpdate(input: { id: $id, favorite: $favorite }) { id } }", { id: `javs-${MAKER}`, favorite: true });
+  await worker(w, RUN_NOW_JOB)(() => heldFrom(w, RECENT, TITLES) > 0);
   assert.ok((await rows(w)) < TITLES, "the walk is under way");
+  assert.ok(heldFrom(w, RECENT, TITLES) <= TITLES - RECENT, "the import is");
+  assert.equal(heldFrom(w, FAVOURITE, RECENT - 1), 0, "and the history is to come");
   w.takes = null;
   w.asked.length = 0;
   return { w, links };
 }
 const rows = async (w: Install) => (await sceneIndex(w.h).status()).rows.javstash ?? 0;
+/** How many of titles `from` to `to` Ether holds. */
+function heldFrom(w: Install, from: number, to: number): number {
+  const held = new Set(w.h.storedItems(KIND).map((i) => i.id));
+  return Array.from({ length: to - from + 1 }, (_, i) => javs(from + i)).filter((id) => held.has(id)).length;
+}
+const importRun = async (w: Install) => (await readState(w.h, "javstash")).run;
 const failure = (caught: unknown) => (caught instanceof StashDBError ? caught.failure : assert.fail(String(caught)));
 
-/** All that asks JAVStash has gone on: the walk, the covers, New releases, the folder scan and what is looked up. */
+/** All that asks JAVStash has gone on: the import from the page it was at, the Favourite's history, the walk, the covers, New releases, the folder scan and what is looked up. */
 async function allGoesOn(w: Install, links: string[]): Promise<void> {
+  const days = w.site.db.daysAsked.length;
   const { released, file, lookedUp } = await goOn(w, 2 * 60 * MINUTE, links);
+  assert.deepEqual([heldFrom(w, RECENT, TITLES), heldFrom(w, FAVOURITE, RECENT - 1)], [TITLES - RECENT + 1, RECENT - FAVOURITE]);
+  assert.ok(!w.site.db.askedByDate.slice(days).some(([page], i) => page === 1 && w.site.db.daysAsked[days + i] !== undefined), "the days are not read from their first page again");
   assert.equal(await rows(w), TITLES);
   assert.deepEqual((await Promise.all(links.map((link) => shows(w, link)))).filter((shown) => !shown), []);
   const held = w.h.storedItems(KIND).map((i) => i.id);
@@ -143,7 +164,9 @@ async function allGoesOn(w: Install, links: string[]): Promise<void> {
 describe("a key JAVStash rejects", () => {
   it("costs a few requests in three days of all that asks, and all goes on once a test of it is accepted", withClock(T0, async () => {
     const { w, links } = await rejectedMidway();
+    const at = (await importRun(w))!;
     await goOn(w, 3 * DAY, links);
+    assert.deepEqual([(await importRun(w))?.startedAt, (await importRun(w))?.cursor], [at.startedAt, at.cursor], "the import stays where it was");
     assert.ok(w.asked.length <= 5, `${w.asked.length} requests`);
     assert.equal((await post(w, JAVSTASH_TEST_ROUTE)).ok, false);
     const [asked, pictures] = [w.asked.length, w.pictures];
@@ -158,23 +181,40 @@ describe("a key JAVStash rejects", () => {
     const { w, links } = await rejectedMidway();
     await goOn(w, 60 * MINUTE, links);
     w.takes = OTHER_KEY;
+    assert.match(await get(w, "/ether/health"), /JAVStash rejected/);
     w.h.secrets.set(JAVSTASH_KEY_SECRET, OTHER_KEY);
+    assert.doesNotMatch(await get(w, "/ether/health"), /JAVStash rejected/);
     await allGoesOn(w, links);
   }));
 
-  it("is said on the Status page and by health, with what to do, until it is accepted", withClock(T0, async () => {
-    const { w } = await rejectedMidway();
-    const says = /JAVStash rejected the API key; correct it on JAVStash's card on Ether's Integrations page, or press Test connection there to ask again/;
-    const status = async () => (await statusPage(w.h, Date.now())).data;
-    assert.doesNotMatch(await get(w, "/ether/health"), says);
-    assert.equal((await post(w, JAVSTASH_TEST_ROUTE)).ok, false);
-    assert.match(await get(w, "/ether/health"), says);
-    assert.match((await status()).attention.find((r) => r.key === "javstash-key-rejected")?.value ?? "", says);
-    assert.match((await status()).catalogue.find((r) => r.key === "index")?.value ?? "", says);
-    w.takes = FakeJavStash.KEY;
-    await post(w, JAVSTASH_TEST_ROUTE);
-    assert.doesNotMatch(JSON.stringify(await status()) + (await get(w, "/ether/health")), says);
-  }));
+  for (const finished of [false, true]) {
+    it(`is said in one sentence by Status, health, Test and set-up, until one is accepted, ${finished ? "once set-up is finished" : "during set-up"}`, withClock(T0, async () => {
+      const { w } = await rejectedMidway();
+      if (finished) await w.h.kv.put(SETUP_KEY, JSON.stringify({ ...(await readSetup(w.h.kv)), finished: T0 }));
+      const sentence = "JAVStash rejected the API key; correct it on JAVStash's card on Ether's Integrations page, or press Test connection there to ask again.";
+      const status = async () => (await statusPage(w.h, Date.now())).data;
+      const said = async () => {
+        const { setup, attention } = await status();
+        const [onStatus, times] = [(finished ? attention : setup)[0]?.value === sentence, JSON.stringify([finished ? [] : setup, attention]).split(sentence).length - 1];
+        return [onStatus, times, (await get(w, "/ether/health")).includes(sentence)];
+      };
+      assert.deepEqual(await said(), [false, 0, false]);
+      assert.equal(((await post(w, "/ether/v1/setup/catalogue")) as unknown as { detail: string }).detail, sentence);
+      assert.deepEqual(await said(), [true, 1, true]);
+      const test = await post(w, "/ether/test");
+      assert.deepEqual([test.ok, test.message], [false, sentence]);
+      const row = async (key: string) => (await status()).catalogue.find((r) => r.key === key)?.value ?? "";
+      assert.match(await row("index"), /\. JAVStash rejected the API key$/);
+      assert.match(await row("javstash-next"), /^Waits for an API key JAVStash accepts/);
+      // Nobody asks for two days: it is still rejected.
+      mock.timers.setTime(Date.now() + 2 * DAY);
+      assert.deepEqual(await said(), [true, 1, true]);
+      w.takes = FakeJavStash.KEY;
+      await post(w, JAVSTASH_TEST_ROUTE);
+      assert.deepEqual(await said(), [false, 0, false]);
+      assert.doesNotMatch(JSON.stringify(await status()), /JAVStash (rejected|accepts)/);
+    }));
+  }
 
   const forms: [string, HostFetchResponse][] = [
     ["a 401", { status: 401, headers: {}, body: "Unauthorized" }],

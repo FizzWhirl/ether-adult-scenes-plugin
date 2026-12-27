@@ -35,22 +35,23 @@ import type { Host } from "../host.ts";
 import { SYNC_DUE_MS } from "../catalogue/job.ts";
 import { indexProgress, SLOW, waitsForOwner, type IndexProgress } from "../catalogue/index-filling.ts";
 import { stashDbWalking } from "../catalogue/index-keeping.ts";
-import { readState, type CatalogueState } from "../catalogue/state.ts";
+import { emptyState, readState, type CatalogueState } from "../catalogue/state.ts";
 import { isSaved } from "../secret.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { n } from "../numbers.ts";
-import { catalogueTask } from "../catalogue/work-task.ts";
-import { JAVSTASH_KEY_PLACE, KEY_PLACE, stashdbOn } from "../catalogue/integration.ts";
+import { SYNC_TASKS } from "../catalogue/work-task.ts";
+import { JAVSTASH_KEY_PLACE, stashdbOn } from "../catalogue/integration.ts";
 import { javStashIndexProgress } from "../javstash/index-state.ts";
-import { javStashKeyRejected, javStashOn, readJavStashKey } from "../javstash/key.ts";
+import { javStashOn, readJavStashKey } from "../javstash/key.ts";
 import { PREWARM_PER_DAY, preparesAhead, readPrewarmState, readQueue, utcDay, waiting } from "../playback/prewarm-queue.ts";
 import { scanStateForPage } from "../local/scan.ts";
 import { kvUsage, readJSON } from "../storage.ts";
-import { attentionFacts, attentionReasons, besideChecklist, readUnread } from "./attention.ts";
-import { indexersListed, noteFinished, nothingYet, readSetup, setupProgress, workingLine, type SetupRecord, type SourceKeys } from "./setup.ts";
-import { newScenesStopped, stashDbStopped } from "./stopped-sync.ts";
+import { JAVSTASH, STASHDB, type StashBox } from "../catalogue/stash-box.ts";
+import { attentionFacts, attentionReasons, besideChecklist, readJavStash, readUnread, type JavStashRead } from "./attention.ts";
+import { indexersListed, noteFinished, nothingYet, readSetup, setupProgress, workingLine, type SetupFacts, type SetupRecord, type SourceKeys } from "./setup.ts";
+import { importStopped, newScenesStopped } from "./stopped-sync.ts";
 import { button, linked, linkedTable, otherPages, PAGES_PANEL, relative, row, table, when, whenIso, type LinkedRow, type PageRow, type Row } from "./view.ts";
-import { readWorkFacts } from "../work/job.ts";
+import { readWorkFacts, type WorkState } from "../work/job.ts";
 import { PACE_KEY } from "../theporndb/client.ts";
 import { readThePornDBSync, thePornDBSyncFailure, thePornDBSyncRow } from "../theporndb/sync.ts";
 import { readThePornDBIndex, thePornDBIndexProgress } from "../theporndb/index-state.ts";
@@ -107,7 +108,7 @@ interface StatusShape {
   canImport: boolean;
   /** The import has started: the Catalogue panel is drawn. */
   importStarted: boolean;
-  /** An import has finished: the Catalogue panel carries Sync now (else, once set-up is finished, Start importing while `canImport`). */
+  /** An import has finished and none is left to: the Catalogue panel carries Sync now (else, once set-up is finished, Start importing while `canImport`). */
   importFinished: boolean;
   /** ThePornDB's Recent days are on: the Catalogue panel shows how far they are. */
   newScenes?: boolean;
@@ -150,26 +151,36 @@ function statusSpec(show: StatusShape) {
 
 // ---- Sections -----------------------------------------------------------------------------------
 
+/** A stash-box's sync as its rows read it. `unasked`: its import waits for the Owner. */
+interface SyncRead {
+  state: CatalogueState;
+  saved: boolean;
+  on: boolean;
+  wanted: boolean;
+  unasked: boolean;
+}
+
 /**
- * When StashDB's last sync finished, and when the next is due: now while Background work has the
- * catalogue wanted (`work/state`), else `SYNC_DUE_MS` after the last finished. `named`: the rows say
- * StashDB, as ThePornDB's sync is on the panel too.
+ * When a stash-box's last sync finished, and when the next is due: now while Background work has it
+ * wanted (`work/state`), else `SYNC_DUE_MS` after the last finished. `named`: the rows say
+ * which source, as another's sync is on the panel too.
  */
-function syncRows(state: CatalogueState, keySaved: boolean, on: boolean, wanted: boolean, unasked: boolean, now: number, { named, keys }: { named: boolean; keys: SourceKeys }): Row[] {
+function syncRows({ source, name, keyPlace }: StashBox, { state, saved, on, wanted, unasked }: SyncRead, now: number, { named, keys }: { named: boolean; keys: SourceKeys }): Row[] {
+  const key = (of: string) => (source === "stashdb" ? of : `${source}-${of}`);
   const finished = whenIso(state.lastFinished, now);
-  const last = row("last", named ? "Last StashDB sync" : "Last sync", finished ?? (state.scenesSince ? "Unknown" : "The first has not finished"), finished ? "default" : "muted");
+  const last = row(key("last"), named ? `Last ${name} sync` : "Last sync", finished ?? (state.scenesSince ? "Unknown" : "The first has not finished"), finished ? "default" : "muted");
   const finishedAt = state.lastFinished ? Date.parse(state.lastFinished) : NaN;
   let next: string;
-  const refused = keys.stashdb === "rejected";
-  if (!keySaved) next = keys.thePornDB === "missing" ? "Waits for a StashDB API key or a ThePornDB API token" : "Waits for a StashDB API key";
-  else if (refused) next = "Waits for an API key StashDB accepts";
-  else if (!on) next = `Off: StashDB is turned off on ${KEY_PLACE}`;
+  const refused = keys[source] === "rejected";
+  if (!saved) next = Object.values(keys).every((k) => k === "missing") ? "Waits for a Catalogue source's key" : `Waits for a ${name} API key`;
+  else if (refused) next = `Waits for an API key ${name} accepts`;
+  else if (!on) next = `Off: ${name} is turned off on ${keyPlace}`;
   else if (unasked) next = "Waits for Start importing";
   else if (wanted || (Number.isFinite(finishedAt) && finishedAt + SYNC_DUE_MS <= now)) next = "Due now; it syncs every hour";
   else if (Number.isFinite(finishedAt)) next = `Due ${when(finishedAt + SYNC_DUE_MS, now)}; it syncs every hour`;
   else next = "Within the hour; it syncs every hour";
-  if (state.run !== null && keySaved && !refused && on) next += `. The run in progress continues first${state.run.cursor?.fullSize !== undefined ? `. ${SLOW}` : ""}`;
-  return [last, row("next", named ? "Next StashDB sync" : "Next sync", next, keySaved && !refused && on && !unasked ? "default" : "warning")];
+  if (state.run !== null && saved && !refused && on) next += `. The run in progress continues first${state.run.cursor?.fullSize !== undefined ? `. ${SLOW}` : ""}`;
+  return [last, row(key("next"), named ? `Next ${name} sync` : "Next sync", next, saved && !refused && on && !unasked ? "default" : "warning")];
 }
 
 // ---- The page -----------------------------------------------------------------------------------
@@ -192,35 +203,64 @@ export interface StatusPage {
   };
 }
 
-/** The first import's progress for step 3, as "1,234 of 6,000 Scenes"; null when none is running, or its key's refusal stopped it. */
-export function importingNow(state: CatalogueState): string | null {
+/** A first import's progress for step 3, as "1,234 of 6,000 Scenes"; null when none is running, or its key's refusal stopped it. */
+function importProgress(state: CatalogueState): string | null {
   const run = state.run;
-  if (run?.kind !== "import" || stashDbStopped(state)) return null;
+  if (run?.kind !== "import" || importStopped(state)) return null;
   return `${n(run.counts.upserted)}${run.sceneTotal !== null ? ` of ${n(run.sceneTotal)}` : ""} Scenes`;
+}
+
+/** The first imports' progress, each named while there are two: "StashDB: 1,234 of 6,000 Scenes, JAVStash: 500 of 2,000 Scenes". */
+export function importingNow(stashdb: CatalogueState | null, javstash: CatalogueState | null): string | null {
+  const running = [
+    { name: "StashDB", progress: stashdb && importProgress(stashdb) },
+    { name: "JAVStash", progress: javstash && importProgress(javstash) },
+  ].filter(({ progress }) => progress !== null);
+  if (running.length === 0) return null;
+  return running.map(({ name, progress }) => (running.length > 1 ? `${name}: ${progress}` : progress)).join(", ");
+}
+
+/** What set-up goes by, from what the page and Test have read. `thePornDBImport`: how far its days to import are (`windowProgress`). */
+export function setupFactsOf(read: { keySaved: boolean; stashDbOn: boolean; state: CatalogueState | null; javStash: JavStashRead; thePornDBKeySaved: boolean; thePornDBImport: Pick<SetupFacts, "newScenes" | "newScenesDone">; record: SetupRecord; work: WorkState }): SetupFacts {
+  const { keySaved, stashDbOn, javStash, thePornDBKeySaved, thePornDBImport, record, work } = read;
+  const state = keySaved ? read.state : null;
+  return {
+    keySaved,
+    thePornDBKeySaved,
+    javStashKeySaved: javStash.saved,
+    javStashKeyRejected: javStash.rejected,
+    off: [...(stashDbOn ? [] : (["stashdb"] as const)), ...(javStash.on ? [] : (["javstash"] as const))],
+    record,
+    importing: importingNow(read.state, javStash.state),
+    ...thePornDBImport,
+    stopped: keySaved || javStash.saved ? importStopped(state) || importStopped(javStash.state) : newScenesStopped(work, record),
+  };
 }
 
 /**
  * Scenes Available and the last sync as `workingLine` takes them, for the page's summary and
  * Test's verdict (`test-button.ts`): null while nothing is counted, and while no sync has finished.
  * `share` is the Scenes Available of the Scenes in Ether, "538 of 16,167", once Ether's own count is known (`inEther`).
- * The sync is StashDB's; with none (a ThePornDB-only install), ThePornDB's (`thePornDBSynced`).
+ * The sync is StashDB's; with none, JAVStash's; with neither (a ThePornDB-only install), ThePornDB's (`thePornDBSynced`).
  */
-export function availableAndSynced(state: CatalogueState | null, counts: HeldCounts | null, inEther: number | undefined, now: number, thePornDBSynced?: number): { available: string | null; share: string | null; synced: string | null } {
-  const finishedAt = state?.lastFinished ? Date.parse(state.lastFinished) : (thePornDBSynced ?? NaN);
+export function availableAndSynced(states: { stashdb: CatalogueState | null; javstash: CatalogueState | null }, counts: HeldCounts | null, inEther: number | undefined, now: number, thePornDBSynced?: number): { available: string | null; share: string | null; synced: string | null } {
+  const { stashdb, javstash } = states;
+  const last = stashdb?.lastFinished ?? javstash?.lastFinished;
+  const finishedAt = last ? Date.parse(last) : (thePornDBSynced ?? NaN);
   const available = counts ? n(counts.available) : null;
   const held = inEther ?? counts?.scenes;
   const share = counts && held !== undefined && held >= counts.available ? `${available} of ${n(held)}` : available;
   // Counted while the first Scenes still come in, with no sync finished: the summary says they do (`nothingYet`).
-  const early = !Number.isFinite(finishedAt) && !state?.run && !state?.lastError;
+  const early = !Number.isFinite(finishedAt) && [stashdb, javstash].every((state) => !state?.run && !state?.lastError);
   return { available, share: early ? null : share, synced: Number.isFinite(finishedAt) ? relative(finishedAt, now) : null };
 }
 
-/** How far each source's part of the Scene index is, in one line (`rejected`: JAVStash's key); null while none has a key or was walked. */
-async function indexLine(host: Host, record: Promise<SetupRecord>, rejected: Promise<boolean>): Promise<{ text: string; stands: boolean } | null> {
+/** How far each source's part of the Scene index is, in one line; null while none has a key or was walked. */
+async function indexLine(host: Host, record: Promise<SetupRecord>, readsJavStash: Promise<JavStashRead>): Promise<{ text: string; stands: boolean } | null> {
   const [stashdb, thePornDB, javStash] = await Promise.all([
     Promise.all([isSaved(readApiKey(host)), stashdbOn(host)]).then(([saved, on]) => indexProgress(host, saved, on)),
     Promise.all([isSaved(readThePornDBKey(host)), thePornDBOn(host)]).then(([saved, on]) => thePornDBProgress(host, saved, on, record)),
-    Promise.all([isSaved(readJavStashKey(host)), javStashOn(host), rejected]).then(([saved, on, no]) => javStashIndexProgress(host, saved, waitsForOwner(saved, on, { source: "JAVStash", key: "JAVStash API key", place: JAVSTASH_KEY_PLACE }), no)),
+    readsJavStash.then(({ saved, on, rejected }) => javStashIndexProgress(host, saved, waitsForOwner(saved, on, { source: "JAVStash", key: "JAVStash API key", place: JAVSTASH_KEY_PLACE }), rejected)),
   ]);
   const parts = [stashdb, thePornDB, javStash].filter((p) => p !== null);
   return parts.length === 0 ? null : { text: `${parts.map((p) => p.text).join(". ")}${parts.some((p) => p.grows) ? ". Lists and their counts grow as it fills" : ""}`, stands: parts.some((p) => p.stands) };
@@ -242,8 +282,8 @@ async function thePornDBProgress(host: Host, saved: boolean, on: boolean, record
 export async function statusPage(host: Host, now = Date.now()): Promise<StatusPage> {
   const kv = host.kv;
   const recorded = readSetup(kv);
-  const javStashRejects = javStashKeyRejected(host).catch(() => false);
-  const [state, keySaved, thePornDBKeySaved, thePornDBSync, thePornDBFailure, on, queue, prewarm, aheadOn, usage, scan, counts, record, work, thePornDB, index, javStashRejected] = await Promise.all([
+  const readsJavStash = readJavStash(host);
+  const [state, keySaved, thePornDBKeySaved, thePornDBSync, thePornDBFailure, on, queue, prewarm, aheadOn, usage, scan, counts, record, work, thePornDB, index, javStash] = await Promise.all([
     readState(host).catch(() => null),
     isSaved(readApiKey(host)),
     isSaved(readThePornDBKey(host)),
@@ -259,8 +299,8 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     recorded,
     readWorkFacts(host),
     thePornDBSyncRow(host, now).catch(() => null),
-    indexLine(host, recorded, javStashRejects).catch(() => null),
-    javStashRejects,
+    indexLine(host, recorded, readsJavStash).catch(() => null),
+    readsJavStash,
   ]);
   // ThePornDB's figures, only while its token is saved: two reads (`held-counts.ts`).
   const [ofThePornDB, thePornDBImport] = thePornDBKeySaved
@@ -268,23 +308,24 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     : [[], {}];
   const { newScenes } = thePornDBImport;
   const inEther = (await heldInEther(host).catch(() => undefined)) ?? counts?.scenes;
-  const catalogueState = state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null };
-  const setupFacts = { keySaved, thePornDBKeySaved, record, importing: importingNow(catalogueState), ...thePornDBImport, stopped: keySaved ? stashDbStopped(catalogueState) : newScenesStopped(work, record), ...(await indexersListed(host, record)) };
+  const catalogueState = state ?? emptyState();
+  const setupFacts = { ...setupFactsOf({ keySaved, stashDbOn: on, state: catalogueState, javStash, thePornDBKeySaved, thePornDBImport, record, work }), ...(await indexersListed(host, record)) };
   const progress = setupProgress(setupFacts);
   await noteFinished(host, record, progress, now);
   const setup = progress.steps.map((s) =>
     row(s.key, `${s.number}. ${s.title}`, s.done ? "Done" : s === progress.next ? s.instruction : s.waiting, s.done ? "positive" : s === progress.next ? "default" : "muted"),
   );
 
-  const facts = attentionFacts({ unread: await readUnread(host), keySaved, thePornDBKeySaved, record, state: catalogueState, thePornDBFailure, usage, scan, work, now, stashDbOn: on, javStashKeyRejected: javStashRejected });
+  const facts = attentionFacts({ unread: await readUnread(host), keySaved, thePornDBKeySaved, record, state: catalogueState, javStash, thePornDBFailure, usage, scan, work, now, stashDbOn: on });
   const attention = besideChecklist(attentionReasons(facts), progress.finished).map((r) => linked(row(r.key, r.label, r.text, r.tone), r.place));
 
+  // StashDB's sync, unless the install never had StashDB (no import, and another source's key: none to wait for); JAVStash's once it has its key.
+  const showsStashDb = keySaved || record.importStarted !== undefined || catalogueState.lastFinished !== null || !(thePornDBKeySaved || javStash.saved);
+  const named = { named: thePornDB !== null || (showsStashDb && javStash.saved), keys: facts.keys };
   const catalogue = [
     row("scenes", "Scenes in Ether", inEther ? n(inEther) : "None yet", inEther ? "default" : "muted"),
-    // StashDB's sync, unless the install never had StashDB (a ThePornDB-only one: no import, no key to wait for).
-    ...(keySaved || record.importStarted !== undefined || catalogueState.lastFinished !== null || !thePornDBKeySaved
-      ? syncRows(catalogueState, keySaved, on, isWanted(work.tasks[catalogueTask.id]), facts.stashDbNotImported, now, { named: thePornDB !== null, keys: facts.keys })
-      : []),
+    ...(showsStashDb ? syncRows(STASHDB, { state: catalogueState, saved: keySaved, on, wanted: isWanted(work.tasks[SYNC_TASKS.stashdb.id]), unasked: facts.stashDbNotImported }, now, named) : []),
+    ...(javStash.saved ? syncRows(JAVSTASH, { state: javStash.state ?? emptyState(), saved: true, on: javStash.on, wanted: isWanted(work.tasks[SYNC_TASKS.javstash.id]), unasked: facts.javStashNotImported }, now, named) : []),
     // How far the Scene index is, and what is left of it.
     ...(index ? [row("index", "Scene index", index.text, index.stands ? "warning" : "default")] : []),
     // ThePornDB's sync, once the Catalogue holds its Scenes: synced, or why not (`theporndb/sync.ts`).
@@ -297,7 +338,7 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
   // The Scene being prepared ahead now is on Ether's Background jobs card.
   const today = prewarm.today?.day === utcDay(now) ? prewarm.today.started : 0;
   const limit = !aheadOn ? "Preparing new Scenes ahead is switched off" : today >= PREWARM_PER_DAY ? `${n(PREWARM_PER_DAY)} a day, reached; the rest wait for tomorrow` : `${n(PREWARM_PER_DAY)} a day`;
-  const { available, share, synced } = availableAndSynced(catalogueState, counts, inEther, now, thePornDBSync?.lastFinished);
+  const { available, share, synced } = availableAndSynced({ stashdb: catalogueState, javstash: javStash.state }, counts, inEther, now, thePornDBSync?.lastFinished);
   const playing = [
     row("available", "Scenes Available", available ?? (inEther ? "Not counted yet" : "None yet"), available !== null ? "default" : "muted"),
     row("waiting", "Waiting to be prepared ahead", n(aheadOn ? waiting(queue, prewarm).length : 0)),
@@ -311,12 +352,13 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     finished: progress.finished,
     attention: attention.length > 0,
     canImport: progress.canImport,
-    importStarted: record.importStarted !== undefined,
-    importFinished: record.importFinished !== undefined,
+    importStarted: record.importStarted !== undefined || record.javStashImportStarted !== undefined,
+    // Start importing while a source's import is still to be asked for, or to finish.
+    importFinished: !progress.canImport && (record.importFinished !== undefined || record.javStashImportFinished !== undefined),
     workStarted: Object.keys(work.tasks).length > 0,
     thePornDB: thePornDB !== null,
     newScenes: typeof newScenes === "string",
     index: index !== null,
   });
-  return { spec, data: { setup, summary, attention, catalogue, playing, work: workRows(work, now, { stashdb: keySaved, theporndb: thePornDBKeySaved }), pages: otherPages("status") } };
+  return { spec, data: { setup, summary, attention, catalogue, playing, work: workRows(work, now, { stashdb: keySaved, theporndb: thePornDBKeySaved, javstash: javStash.saved }), pages: otherPages("status") } };
 }

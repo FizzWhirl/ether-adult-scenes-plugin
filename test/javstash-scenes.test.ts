@@ -264,7 +264,7 @@ describe("a JAVStash Scene kept", () => {
   }));
 
   it("stays for the Rolling window from when it was looked up, whatever its date, then leaves", withClock(T0, async () => {
-    const w = install({ settings: { recentDays: 30, theporndbRecentDays: 30, keepUntouchedDays: 3 } });
+    const w = install({ settings: { recentDays: 30, javstashRecentDays: 0, theporndbRecentDays: 30, keepUntouchedDays: 3 } });
     await find(w, { q: javs(1) });
     const pass = async () => {
       for (let i = 0; i < 40; i++) if ((await removalTask.step(w.h, Date.now(), undefined)).done) return;

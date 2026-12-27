@@ -1,35 +1,35 @@
-// StashDB's sync, stepped as a task of Background work: the first import of its days to import, then every hour
-// what changed.
+// A stash-box's sync, StashDB's or JAVStash's (`StashBox`), stepped as a task of Background work: the first import of its days
+// to import, then every hour what changed. Each has a run and a state of its own; nothing of one waits for the other.
 //
-// **One StashDB request per call.** The task is stepped again after `continueInMs` (`work-task.ts`,
+// **One request per call.** The task is stepped again after `continueInMs` (`work-task.ts`,
 // `work/job.ts`), so every call is short, progress moves, and other tasks step between pages. Once a day
-// one call fetches StashDB's trending list instead (`trending.ts`).
+// one call fetches StashDB's trending list instead (`trending.ts`; JAVStash's is its index task's).
 //
 // **State lives in plugin storage, not in the continuation token.** A job ends at the plugin's
 // deadline, on a restart or on cancel; the task's next step picks up the same run
-// from `catalogue/state`.
+// from its state (`STATE_KEYS`).
 //
 // **A run is a list of tasks.** The import is one: every Scene of the days to import. A sync reads the Scenes
 // changed since the last run, then each edit stream (`sync.ts`), and appends a re-fetch task for
 // whatever merges and renames named, batched.
 //
-// **Two readers of a sync.** The Scene index takes every changed Scene once StashDB's walk is finished
+// **Two readers of a sync.** The Scene index takes every changed Scene once the source's walk is finished
 // (`Run.indexSince`). Ether holds those within the days to import, and changes to the Scenes held already
 // (looked up, a Favourite's, or past the days): such a one is never removed for its date, which the removal
 // task judges (`rolling-window/removal.ts`). Until the Owner starts the import (`importAsked`) the days are 0: a
 // sync then keeps the index alone in step.
 //
-// **StashDB trouble never fails the job.** Ether disables a plugin after repeated failures,
+// **A source's trouble never fails the job.** Ether disables a plugin after repeated failures,
 // which would take the library down with it (plan §4.1). A rejected key stops the run and says
-// so; an unreachable StashDB retries with growing pauses, then stops and leaves the run for the
-// task's next try (`work-task.ts`: `FAILED_PAUSE_MS` on, `work/job.ts`).
+// so; an unreachable source retries with growing pauses, then stops and leaves the run for the
+// task's next try (`work-task.ts`: `FAILED_PAUSE_MS` on, `work/job.ts`). JAVStash's pace putting a request off is no trouble:
+// the step comes back at its turn.
 
 import { deleteScenes, upsertScenes } from "./scene-writes.ts";
-import { KEY_PLACE, OFF_TEXT, publishStatus, settleWhileOff, stashdbOn } from "./integration.ts";
+import { publishStatus, settleWhileOff } from "./integration.ts";
 import { isTimeout } from "../ether-error.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { noteNamesOf } from "../stash/known-names.ts";
-import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { StashDBError, type SceneFilter, type StashDB, type StashScene } from "../stashdb/client.ts";
 import {
   batchRefetches,
@@ -54,24 +54,23 @@ import { heldSceneIds } from "./held-item.ts";
 import { ITEM_SHAPE } from "./item.ts";
 import { isItemRejection, sceneItem, sceneMap } from "./write-scenes.ts";
 import { maybeStored } from "./index-held.ts";
-import { indexDeleted, indexStashDbScenes } from "./index-writes.ts";
-import { indexFollowedFrom, indexWaitsForSync, noteIndexFollowed } from "./index-filling.ts";
-import { sourceAsked } from "./source-asked.ts";
+import { indexDeleted, indexWalked } from "./index-writes.ts";
+import { offText, REQUEST_GAP_MS, STASHDB, type StashBox } from "./stash-box.ts";
 import { refreshTrending } from "./trending.ts";
-import { noteKeyAnswer, noteSetup } from "../status/setup.ts";
+import { IMPORT_EVENTS, noteKeyAnswer, noteSetup } from "../status/setup.ts";
 import { n } from "../numbers.ts";
 import { readShowUpcoming, splitUpcoming, isoDay, type UpcomingRule } from "./upcoming.ts";
 
 import { asJobHost } from "../job-host.ts";
-import { STATE_KEY } from "./state-key.ts";
-import { IMPORT_ASKED_KEY, importAsked, readState, type CatalogueState, type Run, type RunTask } from "./state.ts";
+import type { StashBoxName } from "./source.ts";
+import { sourceAsked } from "./source-asked.ts";
+import { STATE_KEY, STATE_KEYS } from "./state-key.ts";
+import { IMPORT_ASKED_KEYS, importAsked, readState, type CatalogueState, type Run, type RunTask } from "./state.ts";
 import { readSettings, recentDaysIn, recentFrom } from "./settings.ts";
 import { QUEUE_PERIOD_MS } from "../work/task.ts";
 
-export { STATE_KEY };
+export { REQUEST_GAP_MS, STATE_KEY };
 
-/** Pause between StashDB requests: one a second at most, to be a light client. */
-export const REQUEST_GAP_MS = 1000;
 /**
  * Items per `kinds.upsert`. Ether allows 1,000 (`MaxKindUpsertItems`), but each call holds
  * Ether's only write slot for its whole transaction, and on v0.3.16 any other write that waits
@@ -107,7 +106,7 @@ export function nextBatch(size: number, ms: number): number {
 }
 
 /**
- * Retries for an unreachable StashDB, or one that answered badly (a page that is not JSON, seen
+ * Retries for an unreachable source, or one that answered badly (a page that is not JSON, seen
  * once in 273,000 Scenes on 2026-11-21), within one job, before leaving it to the schedule.
  */
 export const MAX_RETRIES = 5;
@@ -119,13 +118,13 @@ export interface JobStep {
   continueInMs?: number;
 }
 
-async function writeState(host: Host, state: CatalogueState): Promise<void> {
+async function writeState(host: Host, { source }: StashBox, state: CatalogueState): Promise<void> {
   // Under 2 KB, but losing it would repeat the run: old Release records make room if needed.
-  await putMakingRoom(host.kv, STATE_KEY, JSON.stringify(state));
+  await putMakingRoom(host.kv, STATE_KEYS[source], JSON.stringify(state));
 }
 
 /** The Owner's "Start importing" (`importAsked`). */
-export const askForImport = async (host: Host): Promise<void> => host.kv.put(IMPORT_ASKED_KEY, "yes");
+export const askForImport = async (host: Host, { source }: StashBox = STASHDB): Promise<void> => host.kv.put(IMPORT_ASKED_KEYS[source], "yes");
 
 /** What a run writes by: the filters, and the days to import, none before the import is asked for. */
 interface Wanted {
@@ -134,9 +133,9 @@ interface Wanted {
   days: number;
 }
 
-async function readWanted(host: Host, state: CatalogueState): Promise<Wanted> {
-  const [filters, asked, settings] = [await readFilters(host), await importAsked(host, state), await readSettings(host)];
-  return { filters, asked, days: asked ? recentDaysIn(settings) : 0 };
+async function readWanted(host: Host, { source }: StashBox, state: CatalogueState): Promise<Wanted> {
+  const [filters, asked, settings] = [await readFilters(host), await importAsked(host, source, state), await readSettings(host)];
+  return { filters, asked, days: asked ? recentDaysIn(settings, source) : 0 };
 }
 
 /** A sync is started when the last finished this long ago (a little under the hour, so a want read just early still starts it). */
@@ -144,30 +143,30 @@ export const SYNC_DUE_MS = 55 * 60 * 1000;
 
 const finishedAt = (state: CatalogueState): number => (state.lastFinished === null ? NaN : Date.parse(state.lastFinished));
 
-/** When the next sync falls due; null while StashDB does not sync, or before the first finished. */
-export async function syncDueAt(host: Host): Promise<number | null> {
-  if (!(await stashDbSyncs(host))) return null;
-  const finished = finishedAt(await readState(host));
+/** When the source's next sync falls due; null while it does not sync, or before the first finished. */
+export async function syncDueAt(host: Host, box: StashBox = STASHDB): Promise<number | null> {
+  if (!(await boxSyncs(host, box))) return null;
+  const finished = finishedAt(await readState(host, box.source));
   return Number.isFinite(finished) ? finished + SYNC_DUE_MS : null;
 }
 
-/** StashDB syncs here: its key saved, its card on, and a sync has something to keep in step: what the import holds, or the Scene index once StashDB's walk is finished. */
-export async function stashDbSyncs(host: Host): Promise<boolean> {
-  if (!(await sourceAsked(host, "stashdb"))) return false;
-  return (await importAsked(host)) || (await indexFollowedFrom(host)) !== null;
+/** The source syncs here: its key saved, its card on, and a sync has something to keep in step: what the import holds, or the Scene index once the source's walk is finished. */
+export async function boxSyncs(host: Host, box: StashBox): Promise<boolean> {
+  if (!(await sourceAsked(host, box.source))) return false;
+  return (await importAsked(host, box.source)) || (await box.index.followedFrom(host)) !== null;
 }
 
 /** A sync the Owner asked for (Sync now, Run now), `{at}`; cleared when a run finishes. */
-const SYNC_ASKED_KEY = "catalogue/sync-asked";
+const SYNC_ASKED_KEYS: Readonly<Record<StashBoxName, string>> = { stashdb: "catalogue/sync-asked", javstash: "javstash/sync-asked" };
 
 /** The Owner asked for a sync: one is owed, due or not. */
-export async function askForSync(host: Host, now: number): Promise<void> {
-  await host.kv.put(SYNC_ASKED_KEY, JSON.stringify({ at: now }));
+export async function askForSync(host: Host, now: number, { source }: StashBox = STASHDB): Promise<void> {
+  await host.kv.put(SYNC_ASKED_KEYS[source], JSON.stringify({ at: now }));
 }
 
-async function forgetAskedSync(host: Host): Promise<void> {
+async function forgetAskedSync(host: Host, { source }: StashBox): Promise<void> {
   try {
-    await host.kv.delete(SYNC_ASKED_KEY);
+    await host.kv.delete(SYNC_ASKED_KEYS[source]);
   } catch {
     // Owed still: one more sync than asked for.
   }
@@ -175,20 +174,20 @@ async function forgetAskedSync(host: Host): Promise<void> {
 
 /**
  * Whether the sync has something to do now: a run to carry on, the first import, the days to import to read
- * again, the hour nearly up since the last sync, one the Owner asked for, or StashDB's walk into the Scene index
+ * again, the hour nearly up since the last sync, one the Owner asked for, or the source's walk into the Scene index
  * finished and wanting what changed meanwhile. While the card is off it also settles a status left
  * at "loading" (`settleWhileOff`): nothing else runs then to write it.
  */
-export async function syncWanted(host: Host, now: number): Promise<boolean> {
-  if ((await readApiKey(host)) === null) return false;
-  const state = await readState(host);
-  if (!(await stashdbOn(host))) {
-    await settleWhileOff(host, state.lastFinished);
+export async function syncWanted(host: Host, now: number, box: StashBox = STASHDB): Promise<boolean> {
+  if ((await box.readKey(host)) === null) return false;
+  const state = await readState(host, box.source);
+  if (!(await box.isOn(host))) {
+    await settleWhileOff(host, box.source, state.lastFinished);
     return false;
   }
-  if (!(await stashDbSyncs(host))) return false;
+  if (!(await boxSyncs(host, box))) return false;
   if (state.run !== null || !(now - finishedAt(state) < SYNC_DUE_MS)) return true;
-  return readsTheDays(state, await readWanted(host, state)) || (await host.kv.get(SYNC_ASKED_KEY)) !== null || (await indexWaitsForSync(host));
+  return readsTheDays(state, await readWanted(host, box, state)) || (await host.kv.get(SYNC_ASKED_KEYS[box.source])) !== null || (await box.index.waitsForSync(host));
 }
 
 /** Whether the run to begin reads every Scene of the days to import: never read yet, more days, another choice of what to import, or an older item shape. */
@@ -197,7 +196,7 @@ function readsTheDays(state: CatalogueState, { filters, asked, days }: Wanted): 
   return days > 0 && ((state.itemShape ?? 1) < ITEM_SHAPE || (state.filterKey ?? "") !== filterKey(filters) || days > (state.days ?? 0));
 }
 
-/** `indexSince`: from when the Scene index follows this sync (`index-filling.ts`); null while StashDB's walk is not finished. */
+/** `indexSince`: from when the Scene index follows this sync (`index-filling.ts`); null while the source's walk is not finished. */
 function newRun(state: CatalogueState, now: string, wanted: Wanted, indexSince: string | null): Run {
   const full = readsTheDays(state, wanted);
   const kind = full && state.fullFinished === undefined ? "import" : "sync";
@@ -239,13 +238,13 @@ function beginsAgain(state: CatalogueState, run: Run, wanted: Wanted): boolean {
 /** No `filterKey`: What to import changed while a run wrote by it. */
 const CHANGED = "changed";
 
-function cursorFor(task: RunTask, run: Run, state: CatalogueState, nowMs: number): WalkCursor {
-  if ("refetch" in task) return startRefetch(task.refetch);
-  if (task.walk !== "scenes") return startWalk(task.walk, earlier(state.editsSince ?? run.startedAt, run.indexSince));
+function cursorFor(task: RunTask, run: Run, state: CatalogueState, { full, changed }: StashBox["pages"], nowMs: number): WalkCursor {
+  if ("refetch" in task) return startRefetch(task.refetch, full);
+  if (task.walk !== "scenes") return startWalk(task.walk, earlier(state.editsSince ?? run.startedAt, run.indexSince), changed);
   // The days newest released first (`byDate`): the next run's `scenesSince` is then this
   // run's start (`finish`), as the walk reports no newest `updated`.
-  if (isFullRun(run)) return { ...startWalk("scenes", null), byDate: true, days: { from: recentFrom(run.days, nowMs) } };
-  return startWalk("scenes", earlier(state.scenesSince ?? run.startedAt, run.indexSince));
+  if (isFullRun(run)) return { ...startWalk("scenes", null, full), byDate: true, days: { from: recentFrom(run.days, nowMs) } };
+  return startWalk("scenes", earlier(state.scenesSince ?? run.startedAt, run.indexSince), changed);
 }
 
 /** The earlier of the time the Scenes held are synced to and the one the Scene index is, when the run is for both. */
@@ -264,13 +263,14 @@ function queueRefetches(run: Run, found: SceneFilter[]): void {
 /** What one step's changes are written with (`apply`). */
 interface ApplyContext {
   host: Host;
+  box: StashBox;
   run: Run;
   changes: Changes;
   wanted: Wanted;
   db: StashDB;
   nowMs: number;
   /** Scenes dated after today (`upcoming.ts`). */
-  upcoming: Omit<UpcomingRule, "today" | "leftKept">;
+  upcoming: Omit<UpcomingRule, "source" | "today" | "leftKept">;
 }
 
 /** What a step's write did: where its time went, what it wrote, and the kept list still to store. */
@@ -288,13 +288,13 @@ interface Applied {
   storeKept: () => Promise<string[]>;
 }
 
-async function apply({ host, run, changes, wanted: { filters, days }, db, nowMs, upcoming }: ApplyContext): Promise<Applied> {
+async function apply({ host, box, run, changes, wanted: { filters, days }, db, nowMs, upcoming }: ApplyContext): Promise<Applied> {
   const spent: Omit<Applied, "storeKept"> = { availabilityMs: 0, buildMs: 0, writeMs: 0, writes: 0, written: [], upserts: [] };
   let at = Date.now();
   // A renamed Studio's or Tag's Scenes come here again: its page then lists by the name they have now.
   await noteNamesOf(host, changes.upserts, nowMs).catch(() => undefined);
   // A Scene with a Local file is in the library whatever the owner's filters (it leaves when its
-  // last Local file goes, `local/leave.ts`, or when StashDB deletes it, `local/deleted.ts`), and is
+  // last Local file goes, `local/leave.ts`, or when its source deletes it, `local/deleted.ts`), and is
   // Available whatever its Releases (local library, tickets 03, 15 and 25). One whose file is Missing is kept so too until the
   // wait is over, though not Available through the file (spec story 62).
   const files = new LocalFileStore(host.kv);
@@ -305,7 +305,7 @@ async function apply({ host, run, changes, wanted: { filters, days }, db, nowMs,
   // Scenes dated after today wait for their date; those whose date has come join this write
   // (`upcoming.ts`). One kept back is removed in case an earlier write listed it. The kept list
   // itself is stored when the step is done (`storeKept`).
-  const split = await splitUpcoming(host.kv, changes.upserts, changes.deletes, held, { today: isoDay(nowMs), leftKept: run.leftKept ?? [], ...upcoming });
+  const split = await splitUpcoming(host.kv, changes.upserts, changes.deletes, held, { source: box.source, today: isoDay(nowMs), leftKept: run.leftKept ?? [], ...upcoming });
   const mayHave = new Set(stored);
   const remove = async (gone: string[]) => deleteAll(host, gone.filter((id) => mayHave.has(id)));
   await remove(split.keptBack);
@@ -370,7 +370,7 @@ async function apply({ host, run, changes, wanted: { filters, days }, db, nowMs,
   }
   run.counts.upserted += items.length;
   spent.written = items;
-  // A Scene StashDB destroys with a Local file (or a Missing one) is not kept for it: its files
+  // A Scene its source destroys with a Local file (or a Missing one) is not kept for it: its files
   // become Local Scenes with its details, and its Viewers' history moves to them (`local/deleted.ts`).
   // Ignored files of any deleted Scene point at Local Scenes of their own, for a restore.
   const leftHidden = await deletedScenesLeave(host, db, changes.deletes, filters, nowMs);
@@ -385,19 +385,22 @@ async function apply({ host, run, changes, wanted: { filters, days }, db, nowMs,
   return { ...spent, storeKept: () => split.store(notTaken) };
 }
 
-function describe(run: Run): string {
+function describe({ name }: StashBox, run: Run): string {
   const c = run.counts;
   const head = run.tasks[0];
   if (isFullRun(run) && head && "walk" in head && head.walk === "scenes") {
-    const verb = run.kind === "import" ? "Importing StashDB's newest Scenes" : "Reading StashDB's days to import again";
+    const verb = run.kind === "import" ? `Importing ${name}'s newest Scenes` : `Reading ${name}'s days to import again`;
     const slow = c.tooSlow ? ` (${n(c.tooSlow)} Ether could not write in time, kept as they were)` : "";
     return `${verb}: ${n(c.upserted)}${run.sceneTotal !== null ? ` of ${n(run.sceneTotal)}` : ""} Scenes${slow}`;
   }
   const doing = !head ? "finishing" : "refetch" in head ? "re-fetching merged and renamed" : head.walk === "scenes" ? "changed Scenes" : head.walk;
-  return `Syncing StashDB (${doing}): ${n(c.upserted)} Scenes updated, ${n(c.deleted)} removed`;
+  return `Syncing ${name} (${doing}): ${n(c.upserted)} Scenes updated, ${n(c.deleted)} removed`;
 }
 
-function finish(state: CatalogueState, run: Run, now: string): JobStep {
+/** The source is asked again when its pace gives a turn; the run is as it was. */
+const waitsForTurn = (box: StashBox, run: Run, { retryInMs }: StashDBError): JobStep => ({ progress: `${describe(box, run)}; waiting for its turn to ask ${box.name}`, continueInMs: Math.max(retryInMs, REQUEST_GAP_MS) });
+
+function finish({ name }: StashBox, state: CatalogueState, run: Run, now: string): JobStep {
   state.scenesSince = run.newestScene ?? state.scenesSince ?? run.startedAt;
   state.editsSince = run.startedAt;
   state.lastFinished = now;
@@ -407,21 +410,21 @@ function finish(state: CatalogueState, run: Run, now: string): JobStep {
   state.lastError = null;
   state.run = null;
   const c = run.counts;
-  const what = run.kind === "import" ? `Imported ${n(c.upserted)} Scenes from StashDB` : `Synced StashDB: ${n(c.upserted)} Scenes updated, ${n(c.deleted)} removed`;
+  const what = run.kind === "import" ? `Imported ${n(c.upserted)} Scenes from ${name}` : `Synced ${name}: ${n(c.upserted)} Scenes updated, ${n(c.deleted)} removed`;
   const queued = c.queued ? `; ${n(c.queued)} new from favourites and saved filters queued to prepare` : "";
   return { progress: what + queued, done: true };
 }
 
 /** The run is over: its state is saved, the Scenes held counted, and a finished import noted for set-up step 3 (`status/setup.ts`). */
-async function finishAndSave(host: Host, state: CatalogueState, run: Run, now: string): Promise<JobStep> {
-  const step = finish(state, run, now);
-  await writeState(host, state);
-  if (run.indexSince !== undefined) await noteIndexFollowed(host, run.indexSince, run.startedAt);
+async function finishAndSave(host: Host, box: StashBox, state: CatalogueState, run: Run, now: string): Promise<JobStep> {
+  const step = finish(box, state, run, now);
+  await writeState(host, box, state);
+  if (run.indexSince !== undefined) await box.index.noteFollowed(host, run.indexSince, run.startedAt);
   // A sync the Owner asked for is done, the run it found under way included.
-  await forgetAskedSync(host);
-  if (isFullRun(run)) await noteSetup(host, "importFinished");
+  await forgetAskedSync(host, box);
+  if (isFullRun(run)) await noteSetup(host, IMPORT_EVENTS[box.source].finished);
   await noteHeldCounts(host, Date.parse(now));
-  await publishStatus(host, "ok", now);
+  await publishStatus(host, box.source, "ok", now);
   return step;
 }
 
@@ -431,46 +434,49 @@ interface JobOptions {
   stashdb?: StashDB;
 }
 
-/** One call of the sync. Always answers; never throws for StashDB trouble. */
-export async function catalogueStep(given: Host, options: JobOptions = {}): Promise<JobStep> {
+/** One call of the source's sync. Always answers; never throws for the source's trouble. */
+export async function syncStep(box: StashBox, given: Host, options: JobOptions = {}): Promise<JobStep> {
+  const { source, name, keyPlace } = box;
+  // JAVStash's client notes each answer itself (`javstash/key.ts`).
+  const notesKey = source === "stashdb";
   const host = asJobHost(given);
   const now = options.now ?? (() => new Date().toISOString());
-  const state = await readState(host);
+  const state = await readState(host, source);
 
   const failingSince = state.lastError ? (state.lastError.since ?? state.lastError.at) : now();
 
   let db = options.stashdb;
   if (!db) {
-    const key = await readApiKey(host);
+    const key = await box.readKey(host);
     if (!key) {
-      return { progress: `Add your StashDB API key on ${KEY_PLACE} to import its Scenes.`, done: true };
+      return { progress: `Add your ${name} API key on ${keyPlace} to import its Scenes.`, done: true };
     }
-    db = stashdbFor(host, key);
+    db = box.client(host, key);
   }
-  if (!(await stashdbOn(host))) return { progress: OFF_TEXT, done: true };
+  if (!(await box.isOn(host))) return { progress: offText(box), done: true };
 
   // Once a day, one call fetches StashDB's trending list instead of a page (`trending.ts`).
-  const trending = db.trending ? await refreshTrending(host, "stashdb", (most) => db.trending!(most), Date.parse(now())) : null;
+  const trending = source === "stashdb" && db.trending ? await refreshTrending(host, "stashdb", (most) => db.trending!(most), Date.parse(now())) : null;
   if (trending !== null) {
     const what = trending > 0 ? `Fetched StashDB's ${n(trending)} trending Scenes` : "StashDB's trending Scenes could not be fetched; trying again within the hour";
     return { progress: what, continueInMs: REQUEST_GAP_MS };
   }
 
-  const wanted = await readWanted(host, state);
+  const wanted = await readWanted(host, box, state);
   const showUpcoming = await readShowUpcoming(host);
   // Read with the rest, before anything is written: a step that stops here has done nothing.
   const ahead = await preparesAhead(host);
   if (state.run && beginsAgain(state, state.run, wanted)) state.run = null;
-  if (!state.run) await publishStatus(host, "loading", state.lastFinished);
-  const run = (state.run ??= newRun(state, now(), wanted, await indexFollowedFrom(host)));
+  if (!state.run) await publishStatus(host, source, "loading", state.lastFinished);
+  const run = (state.run ??= newRun(state, now(), wanted, await box.index.followedFrom(host)));
   // Made fewer while it runs, its pages from here on are written by fewer: only so many were read whole.
   run.days = Math.min(run.days, wanted.days);
   // Set-up progress is noted as this job reaches it (`status/setup.ts`): an import under way here,
-  // StashDB's answer about the key below, a finished import in `finishAndSave`.
-  if (isFullRun(run)) await noteSetup(host, "importStarted");
+  // the source's answer about the key below, a finished import in `finishAndSave`.
+  if (isFullRun(run)) await noteSetup(host, IMPORT_EVENTS[source].started);
   const head = run.tasks[0];
-  if (!head) return finishAndSave(host, state, run, now());
-  const cursor = run.cursor ?? startSlow(cursorFor(head, run, state, Date.parse(now())), run.slowPage ?? Infinity);
+  if (!head) return finishAndSave(host, box, state, run, now());
+  const cursor = run.cursor ?? startSlow(cursorFor(head, run, state, box.pages, Date.parse(now())), run.slowPage ?? Infinity);
 
   let step;
   const t0 = Date.now();
@@ -478,31 +484,33 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
     step = await walkStep(db, cursor);
   } catch (caught) {
     if (!(caught instanceof StashDBError)) throw caught;
+    // Its turn has not come: nothing was asked, and the step finds the run as it is.
+    if (caught.failure === "paced") return waitsForTurn(box, run, caught);
     state.lastError = { failure: caught.failure, message: caught.message, at: now(), since: failingSince, ...(caught.retryInMs > QUEUE_PERIOD_MS ? { waitsLonger: true as const } : {}) };
-    if (caught.failure === "key_rejected") await noteKeyAnswer(host, false);
+    if (caught.failure === "key_rejected" && notesKey) await noteKeyAnswer(host, false);
     run.cursor = cursor;
     if ((caught.failure === "unreachable" || caught.failure === "bad_response") && run.retries < MAX_RETRIES) {
       run.retries += 1;
-      await writeState(host, state);
+      await writeState(host, box, state);
       const wait = Math.max(caught.retryInMs, Math.min(300_000, 15_000 * 2 ** (run.retries - 1)));
-      const what = caught.failure === "unreachable" ? "StashDB unreachable" : "StashDB answered badly";
+      const what = caught.failure === "unreachable" ? `${name} unreachable` : `${name} answered badly`;
       return { progress: `${what}; trying again in ${Math.round(wait / 1000)} s (${caught.message})`, continueInMs: wait };
     }
     run.retries = 0;
-    await writeState(host, state);
-    await publishStatus(host, "error", state.lastFinished);
-    const why = caught.failure === "key_rejected" ? `StashDB rejected the API key; check it on ${KEY_PLACE}.` : `Stopped: ${caught.message}. The next scheduled sync carries on from here.`;
+    await writeState(host, box, state);
+    await publishStatus(host, source, "error", state.lastFinished);
+    const why = caught.failure === "key_rejected" ? `${box.keyRejected}.` : `Stopped: ${caught.message}. The next scheduled sync carries on from here.`;
     return { progress: why, done: true };
   }
   if (step.late && step.next) {
     run.cursor = step.next;
-    await writeState(host, state);
-    return { progress: `StashDB's answer did not arrive in time; asking for ${n(step.next.pageSize)} at a time`, continueInMs: REQUEST_GAP_MS };
+    await writeState(host, box, state);
+    return { progress: `${name}'s answer did not arrive in time; asking for ${n(step.next.pageSize)} at a time`, continueInMs: await box.untilNext(host) };
   }
   run.retries = 0;
-  // StashDB answered: health stops reporting the last failure (`health` in plugin.ts).
+  // It answered: health stops reporting the last failure (`health` in plugin.ts).
   state.lastError = null;
-  await noteKeyAnswer(host, true);
+  if (notesKey) await noteKeyAnswer(host, true);
 
   const isSceneWalk = "walk" in head && head.walk === "scenes";
   if (isSceneWalk) {
@@ -516,12 +524,17 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
   const before = JSON.parse(JSON.stringify(run)) as Run;
   let applied;
   try {
-    // The Scene index has every Scene of StashDB, whatever Ether holds: what is read of
-    // them goes in, and out what StashDB deleted, before `apply` writes one of those hidden.
+    // The Scene index has every Scene of the source, whatever Ether holds: what is read of
+    // them goes in, and out what the source deleted, before `apply` writes one of those hidden.
     if (step.changes.deletes.length > 0) await indexDeleted(host, step.changes.deletes);
-    await indexStashDbScenes(host, step.changes.upserts);
-    applied = await apply({ host, run, changes: step.changes, wanted, db, nowMs: Date.parse(now()), upcoming: { showAll: showUpcoming, releaseDue: isSceneWalk } });
+    await indexWalked(host, source, step.changes.upserts);
+    applied = await apply({ host, box, run, changes: step.changes, wanted, db, nowMs: Date.parse(now()), upcoming: { showAll: showUpcoming, releaseDue: isSceneWalk } });
   } catch (caught) {
+    if (caught instanceof StashDBError && caught.failure === "paced") {
+      state.run = { ...before, cursor };
+      await writeState(host, box, state);
+      return waitsForTurn(box, before, caught);
+    }
     const message = caught instanceof Error ? caught.message : String(caught);
     // A write that ran out of Ether's 30 s for one host call is tried again smaller (a quarter,
     // down to one item): the same 100 items timed out 44 times in a row on PostgreSQL
@@ -531,14 +544,14 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
     const again: Run = { ...before, cursor, retries: before.retries + 1, ...(batch !== undefined ? { batch } : {}), ...(timedOut ? { batchCap: batch } : {}) };
     state.run = again;
     state.lastError = { failure: "ether", message, at: now(), since: failingSince };
-    await writeState(host, state);
+    await writeState(host, box, state);
     if (again.retries <= MAX_RETRIES) {
       const wait = Math.min(300_000, 15_000 * 2 ** (again.retries - 1));
       return { progress: `Ether refused a write; trying again in ${Math.round(wait / 1000)} s (${message})`, continueInMs: wait };
     }
     again.retries = 0;
-    await writeState(host, state);
-    await publishStatus(host, "error", state.lastFinished);
+    await writeState(host, box, state);
+    await publishStatus(host, source, "error", state.lastFinished);
     return { progress: `Stopped: Ether refused a write (${message}). The next scheduled sync carries on from here.`, done: true };
   }
   const { written, upserts, storeKept, ...spent } = applied;
@@ -558,7 +571,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
     // just written, which carry this build's shape. Imported here, not at the top: it reads Scene
     // queries (`stash/`), whose modules import this one.
     const { savedFilterCheck } = await import("../playback/prewarm-filters.ts");
-    const savedFilters = savedFilterCheck(host, db, { featured: wanted.filters.list });
+    const savedFilters = savedFilterCheck(host, source === "stashdb" ? db : undefined, { featured: wanted.filters.list });
     const queued = await queueForPrewarm(host.kv, scenes, ahead ? PREWARM_PER_SYNC - (run.counts.queued ?? 0) : 0, Date.parse(now()), savedFilters);
     if (queued > 0) run.counts.queued = (run.counts.queued ?? 0) + queued;
   }
@@ -579,16 +592,16 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
   const leftKept = await storeKept();
   if (leftKept.length > 0) run.leftKept = [...new Set([...(run.leftKept ?? []), ...leftKept])];
   if (run.tasks.length === 0) {
-    return finishAndSave(host, state, run, now());
+    return finishAndSave(host, box, state, run, now());
   }
-  await writeState(host, state);
-  return { progress: describe(run), continueInMs: REQUEST_GAP_MS };
+  await writeState(host, box, state);
+  return { progress: describe(box, run), continueInMs: await box.untilNext(host) };
 }
 
 /** "StashDB 8.1 s, availability 0.4 s, items 1.2 s, writes 17.3 s in 14": the phases of the run's last call, for Diagnostics; null before one. */
-export function lastCallTiming({ run }: Pick<CatalogueState, "run">): string | null {
+export function lastCallTiming({ run }: Pick<CatalogueState, "run">, name: string): string | null {
   const t = run?.timing;
   if (!t) return null;
   const s = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
-  return `StashDB ${s(t.fetchMs)}, availability ${s(t.availabilityMs)}, items ${s(t.buildMs)}, writes ${s(t.writeMs)} in ${t.writes}`;
+  return `${name} ${s(t.fetchMs)}, availability ${s(t.availabilityMs)}, items ${s(t.buildMs)}, writes ${s(t.writeMs)} in ${t.writes}`;
 }

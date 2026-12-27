@@ -82,6 +82,8 @@ const ADDED_SINCE_V1: Record<string, Record<string, unknown>> = {
   theporndbApiKey: { kind: "secret" },
   javstashNotConnected: { kind: "readonly", default: "No API key" },
   javstashApiKey: { kind: "secret" },
+  javstashRecentDays: { kind: "number", default: 30, min: 0, max: 365 },
+  javstashStartImport: { kind: "readonly", default: "Started in setup" },
   stashdbNotConnected: { kind: "readonly", default: "No API key" },
   stashdbStartImport: { kind: "readonly", default: "Started in setup" },
   theporndbNotConnected: { kind: "readonly", default: "No API token" },
@@ -209,8 +211,8 @@ describe("the settings an Owner sees", () => {
   });
 
   // It shows before the first import and after it alike.
-  it("say how StashDB's import starts in words true before it and after", () => {
-    assert.equal(field("stashdbStartImport").description, "It starts once you press Start importing in the plugin's setup, on its Overview tab.");
+  it("say how StashDB's and JAVStash's import starts in words true before it and after", () => {
+    for (const key of ["stashdbStartImport", "javstashStartImport"]) assert.equal(field(key).description, "It starts once you press Start importing in the plugin's setup, on its Overview tab.");
   });
 
   it("offer one Performers screens list, automatic when left empty, in place of six switches", () => {
@@ -240,11 +242,12 @@ describe("the settings an Owner sees", () => {
     assert.doesNotMatch(field("recentDays").description!, /ThePornDB/);
     assert.equal(field("theporndbRecentDays").description, "ThePornDB imports Scenes from that many recent days, then each new day. 0: none.");
     assert.match(field("theporndbRecentDays").description!, /ThePornDB/);
+    assert.equal(field("javstashRecentDays").description, "JAVStash imports Scenes from that many recent days, then each new day. 0: none.");
     assert.doesNotMatch(field("theporndbRecentDays").description!, /StashDB/);
   });
 
   it("say on each source's tab, while its key is not saved, where the key goes, and name no source on the settings both use", () => {
-    for (const key of ["stashdbNotConnected", "theporndbNotConnected"]) assert.match(field(key).description!, /on its card on Ether's Integrations page\. Its settings then show here\.$/, key);
+    for (const key of ["stashdbNotConnected", "theporndbNotConnected", "javstashNotConnected"]) assert.match(field(key).description!, /on its card on Ether's Integrations page\. Its settings then show here\.$/, key);
     for (const key of ["theporndbRecentDays", "creatorSites", "jav", "movies"]) assert.doesNotMatch(field(key).description!, /API token/, key);
     for (const key of ["showUpcoming", "excludeTags", "excludeStudios", "minMinutes"]) assert.doesNotMatch(field(key).description!, /StashDB/, key);
     for (const key of ["prepareAhead", "packFavourites", "tpbHints"]) assert.match(field(key).description!, /StashDB/, `${key} works on StashDB's Scenes or Favourites alone`);

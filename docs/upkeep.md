@@ -4,7 +4,7 @@ How the plugin imports, finds, checks and stores things, for an Owner who wants 
 does. You need none of this to use it: start with the [user guide](user-guide.md).
 
 **Importing:** [StashDB](#what-is-imported-from-stashdb) · [ThePornDB](#what-is-imported-from-theporndb) ·
-[Looking Scenes up](#looking-scenes-up) · [The hourly sync](#the-hourly-sync) ·
+[JAVStash](#what-is-imported-from-javstash) · [Looking Scenes up](#looking-scenes-up) · [The hourly sync](#the-hourly-sync) ·
 [Two sources together](#two-sources-together) · [Which Scenes leave](#which-scenes-leave) ·
 [Changing what to import](#changing-what-to-import)
 
@@ -74,6 +74,14 @@ With their switches on, they come in the same ways as Scenes do.
   with the Studio or the year, never by a Performer. If a volume's Release names neither, its running time decides.
   A Release cut into the movie's scenes is not taken, and Packs are not searched.
 
+## What is imported from JAVStash
+
+The same as from StashDB: every title into the Scene index once the key is saved, and the days in **JAVStash's days to import** into Ether
+once you press **Start importing**. A Favourite maker or Performer brings their whole JAVStash history.
+
+**The pace.** Background work asks JAVStash once every 2.4 seconds, and all of the plugin at most 54 times a minute, as JAVStash allows 60. Thirty days are
+about 10 requests, of 500 titles each, and some minutes for Ether to save them. After that a quiet hour is 8 requests, and a day about 200.
+
 ## Looking Scenes up
 
 Two kinds of Scene are fetched as a Viewer reaches them, and kept until they are [untouched for long](#which-scenes-leave):
@@ -102,9 +110,11 @@ For the second kind:
 
 **StashDB's sync** applies its edits, Merges, renames and deletions to the index and to every Scene held, whatever its date,
 and adds new Scenes: to the index every one, to Ether those in the days to import. An edit to a Scene not held brings
-nothing into Ether. Once a day it also reads StashDB's 500 trending Scenes, and JAVStash's are read as often.
+nothing into Ether. Once a day it also reads StashDB's 500 trending Scenes.
 
-A Scene StashDB deletes leaves the Catalogue. If you have a file of it, the file becomes a Local Scene with the old
+**JAVStash's sync** does the same with JAVStash, on its own: when one does not answer, the other goes on. Its 500 trending titles are read once a day too.
+
+A Scene StashDB or JAVStash deletes leaves the Catalogue. If you have a file of it, the file becomes a Local Scene with the old
 details as Guessed, and everyone's plays and ratings move to it.
 
 **ThePornDB's changes** are read each hour, as StashDB's are: into the index every studio Scene, to Ether those it holds and those of the
@@ -212,7 +222,7 @@ Lists leave out, or show again, what you changed at once. This is what follows f
 
 - The next sync reads the days to import again, and removes the Scenes now left out from Ether. One with a Local file stays.
   One that was played or rated goes too, but stays in that Viewer's StashFlow and Kodi lists, which fetch it again.
-- An older Scene held with a Tag or Studio you now leave out goes at least 24 hours after you save, unless somebody
+- An older StashDB or JAVStash Scene held with a Tag or Studio you now leave out goes at least 24 hours after you save, unless somebody
   touched it. Put the Tag or Studio back before then and it stays. A gender, age or length you leave out does not reach
   the older Scenes. They leave as they age.
 - ThePornDB Scenes are checked as they are kept or synced. One kept before the change stays until then.
@@ -331,9 +341,10 @@ asked for again after a day. A file that is a Local Scene already is not looked 
 **When JAVStash does not answer,** it is asked a few times an hour at most. New Releases with a code, and files named by one, wait
 for it for up to a day; nothing else does.
 
-**When JAVStash rejects your key,** it is asked nothing more with that key for a day: no titles, pictures or codes. Lists then
-have only the JAVStash titles that are in Ether. **Status** says so under **Needs attention**. Correct the key, or press **Test
-connection** on its card once it works again, and all goes on.
+**When JAVStash rejects your key,** it is asked nothing more with that key for a day: no titles, pictures or codes, and no
+import, sync or Favourite's history. Lists then have only the JAVStash titles that are in Ether. **Status** says so under **Needs
+attention** until JAVStash accepts a key. Correct the key, or press **Test connection** on its card once it works again: an import or sync
+goes on from where it stopped, without a restart.
 
 ## Matching your files
 
@@ -382,12 +393,13 @@ Ether's **Background jobs** shows two jobs of the plugin. One is named after the
 
 | Work | What it does |
 |---|---|
-| **StashDB sync**, **ThePornDB sync** | The hourly syncs. |
+| **StashDB sync**, **JAVStash sync**, **ThePornDB sync** | The hourly syncs. |
 | **Scene index** | Reads every StashDB Scene, newest first, into the plugin's own small record of Scenes, and takes in those Ether holds. All of StashDB takes a few hours. It adds nothing to Ether, gives way to other work, and carries on after a restart. |
 | **Scene index: ThePornDB** | Reads ThePornDB's studio Scenes into the same record, with a ThePornDB token: the newest of every Studio first, then the older ones, about four days in all at the pace ThePornDB allows. Creators' own pages on clip platforms are left out, as are JAV titles and movies. The Scenes come after StashDB's, and wait while most else asks ThePornDB. What changed on ThePornDB is read each hour, for the index and for Ether. When Ether's storage for the plugin has no room for more, the oldest stay out, and the Status page says so. |
+| **Scene index: JAVStash** | Reads every JAVStash title into the same record, newest first: about 900 requests, an hour or more. Its trending titles are read here too. |
 | **What Viewers look up on StashDB**, **… on ThePornDB** | The rest of what a search or page asked for. |
 | **The next page of lists** | The Scenes of the page after the one a Viewer scrolled to, those Ether does not hold. |
-| **Whole histories from StashDB**, **… from ThePornDB** | Every Scene of each Favourite. |
+| **Whole histories from StashDB**, **… from JAVStash**, **… from ThePornDB** | Every Scene of each Favourite. |
 | **New Scenes from ThePornDB** | ThePornDB's days to import, once each. |
 | **ThePornDB Scenes into StashDB** | [Merging](#merging-a-scene-both-sources-hold). |
 | **Removing untouched Scenes** | [Which Scenes leave](#which-scenes-leave). |
@@ -406,7 +418,7 @@ Ether checks the plugin often, and shows it as needing attention when:
 
 - no key is saved, a source rejected its key, or StashDB's key was removed from an install with both;
 - Ether cannot read a saved key or the settings;
-- a StashDB key was added later, and its newest Scenes were not imported yet;
+- a StashDB or JAVStash key was added later, and its newest Scenes were not imported yet;
 - a source's last sync failed;
 - the plugin's storage is 90% full;
 - a folder scan is held back;
@@ -425,7 +437,7 @@ the last removal pass, and says when that was. Scenes Available is counted as ea
     for again within 18 seconds, the longest Ether may take to answer.
   - **No such section** after a try with a player means that Ether let no request through: Adult VR is off or has no
     Viewer in Ether's Apps, the player is not on the home network, or it was given another address.
-- **Catalogue:** each source's last sync error in full, and how far StashDB is synced. **ThePornDB and StashDB failures** names what either always fails on. Until that is
+- **Catalogue:** each source's last sync error in full, and how far StashDB and JAVStash are synced. **ThePornDB and StashDB failures** names what either always fails on. Until that is
   settled, Scenes with that title or day are not Merged, for 30 days at most. **ThePornDB changes passed over** says when
   there were more changes than ThePornDB lists.
 - **Playback:** Scenes searched and Available, how full the store of Releases is, Packs listed, Favourites' Packs, and the

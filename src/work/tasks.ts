@@ -3,7 +3,7 @@
 
 import { sceneIndexTask } from "../catalogue/index-task.ts";
 import { lateScenesTask } from "../catalogue/late-task.ts";
-import { catalogueTask } from "../catalogue/work-task.ts";
+import { catalogueTask, javStashSyncTask } from "../catalogue/work-task.ts";
 import { picturesTask } from "../javstash/covers-task.ts";
 import { fetchAheadTask } from "../lookups/fetch-ahead.ts";
 import { javStashIndexTask } from "../javstash/index-task.ts";
@@ -11,7 +11,7 @@ import { localScanTask } from "../local/work-task.ts";
 import { packFavouritesTask, preparedAheadTask } from "../playback/queue-tasks.ts";
 import { feedTask, recheckTask } from "../playback/work-tasks.ts";
 import { removalTask } from "../rolling-window/removal.ts";
-import { stashDbHistoryTask } from "../stashdb/history.ts";
+import { javStashHistoryTask, stashDbHistoryTask } from "../stashdb/history.ts";
 import { sceneOrdersTask } from "../stash/scene-orders.ts";
 import { thePornDBHistoryTask } from "../theporndb/history.ts";
 import { thePornDBIndexTask } from "../theporndb/index-task.ts";
@@ -25,4 +25,4 @@ import { vrListsTask } from "../vr/lists-task.ts";
 import { wordsTask } from "../words/work-task.ts";
 import type { Task } from "./task.ts";
 
-export const TASKS: readonly Task[] = [catalogueTask, sceneIndexTask, thePornDBIndexTask, javStashIndexTask, thePornDBSyncTask, thePornDBMergeTask, thePornDBTask, stashDbLookupTask, fetchAheadTask, picturesTask, sceneOrdersTask, vrListsTask, feedTask, recheckTask, localScanTask, preparedAheadTask, packFavouritesTask, thePornDBWideningTask, thePornDBPopularTask, thePornDBHistoryTask, stashDbHistoryTask, removalTask, wordsTask, lateScenesTask];
+export const TASKS: readonly Task[] = [catalogueTask, javStashSyncTask, sceneIndexTask, thePornDBIndexTask, javStashIndexTask, thePornDBSyncTask, thePornDBMergeTask, thePornDBTask, stashDbLookupTask, fetchAheadTask, picturesTask, sceneOrdersTask, vrListsTask, feedTask, recheckTask, localScanTask, preparedAheadTask, packFavouritesTask, thePornDBWideningTask, thePornDBPopularTask, thePornDBHistoryTask, stashDbHistoryTask, javStashHistoryTask, removalTask, wordsTask, lateScenesTask];

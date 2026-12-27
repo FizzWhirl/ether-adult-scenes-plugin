@@ -2363,6 +2363,23 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **Proof on the recorded harvests** (640 Scenes, 9,034 names): the same 9,641 searches and the same verdict for every name, 1,078 Matched, before and after.
 - **Left for later:** what is held through a new Release goes through `writeScenes`, so #309's rule there covers it.
 - **`javstash/at-rest.ts`** is what a lookup by code goes by after a failure: `javStashRest` before asking. `titlesCoded` notes how each request went, but a rejected key. In the feed `takeWaiting` lets those that waited go on, in the scan `byCode` decides who waits.
-- **`javstash/rejected-key.ts`** is the one record of a rejected key. The client writes it (`StashDBOptions.keyRejected`) and refuses by it before anything is sent; `keyWhileAsked` answers null by it, so the index's
+- **`javstash/rejected-key.ts`** is the one record of a rejected key. The client writes it (`StashDBOptions.keyHeard`) and refuses by it before anything is sent; `keyWhileAsked` answers null by it, so the index's
   task, the covers and the lists stand as with the card off. A new caller of JAVStash needs nothing of its own. The first list that finds the key rejected still answers "not found yet"; the app's next try is answered.
 - KV: `javstash/codes-unknown`, `javstash/by-code-rest`, `javstash/key-rejected`. No kind item field or manifest permission added.
+
+## #303 JAVStash's recent days, sync and histories (2026-12-28)
+
+- **What and why:** the spec, "Kept in step".
+- **`StashBox`** (`catalogue/stash-box.ts`: `STASHDB`, `JAVSTASH`, `STASH_BOXES`) is what `syncStep` (`catalogue/job.ts`), the tasks (`work-task.ts`) and the histories (`stashdb/history.ts`)
+  are told. Where a source keeps something is a table by its name: `STATE_KEYS`, `UPCOMING_KEYS`, `IMPORT_ASKED_KEYS`. StashDB's keys and shapes are as they were.
+- **`daysToImportIn(settings, source)`** and **`keptByDateDays`** (`catalogue/settings.ts`) answer for every source.
+- **The hourly list by `UPDATED_AT` is the sync's alone.** The Scene index says from when it needs it (`javStashFollowedFrom`); `javStashIndexTask` walks and asks for the trending titles, no more.
+- **`javStashForSync`**: one request a call, and a step's second waits up to 20 s for its turn. `"paced"` is no failure: `waitsForTurn`.
+- **`keyHeard`** (`StashDBOptions`) tells what each answer says of the key. JAVStash's client writes `rejected-key.ts` by it, the one place that says how the key stands: `isLeftAlone` for what is sent (a day), `isRejected` for
+  what the Owner is told (until one is accepted). Whoever tells the Owner has it from `sourceKeys`, and the sentence is `JAVSTASH_KEY_REJECTED`. Set-up's record keeps the last answer too, for `finished` and `carryOnOnceAccepted` alone.
+- **`deletedScenesLeave`** asks for the Scenes by `scenesById`, a group a request.
+- **Tests:** `src/testing/javstash-install.ts` is an install with a JAVStash key, alone or beside the others.
+- **For #309:** every answer comes through `clientFor` and `withJavStashIds` (`javstash/key.ts`), over `createStashDB`. Pages are counted by the source's own count, so a Scene marked and kept in its page is safe.
+  Scenes are written by `apply` (`job.ts`) and `write-scenes.ts`. What lists sources by name there needs `"javstash"`.
+- **Left:** the Packs of JAVStash's Favourites are not looked for, the sync's Scenes have no `sisters`, and there is no list of Performers, Studios or Tags with JAVStash alone.
+- KV: `javstash/state`, `javstash/import-asked`, `javstash/sync-asked`, `javstash/upcoming`, `javstash/history/*`. `javstash/index/state` lost its changes. No kind item field or manifest permission added.

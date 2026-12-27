@@ -6,11 +6,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { askForImport, catalogueStep, type JobStep } from "../src/catalogue/job.ts";
+import { askForImport, type JobStep } from "../src/catalogue/job.ts";
+import { catalogueStep } from "../src/testing/catalogue-step.ts";
 import { readState } from "../src/catalogue/state.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { KIND } from "../src/catalogue/kind.ts";
-import { isUpcoming, SHOW_UPCOMING_SETTING, UPCOMING_KEY } from "../src/catalogue/upcoming.ts";
+import { isUpcoming, SHOW_UPCOMING_SETTING, UPCOMING_KEYS } from "../src/catalogue/upcoming.ts";
 import type { StashDB } from "../src/stashdb/client.ts";
 import { FULL_PAGE_SIZE } from "../src/stashdb/sync.ts";
 import { FakeStashDB, iso, MIN, T0 } from "../src/testing/fake-stashdb.ts";
@@ -46,7 +47,7 @@ function library(): FakeStashDB {
 }
 
 const ids = (host: MemoryHost) => new Set(host.storedItems(KIND).map((i) => i.id));
-const kept = (host: MemoryHost) => Object.keys(JSON.parse((host.kv.get(UPCOMING_KEY) as string | null) ?? "{}"));
+const kept = (host: MemoryHost) => Object.keys(JSON.parse((host.kv.get(UPCOMING_KEYS.stashdb) as string | null) ?? "{}"));
 
 describe("a Scene dated after today", () => {
   it("is after today by its date as written, a partial date included", () => {
@@ -76,7 +77,7 @@ describe("a Scene dated after today", () => {
     await runJob(host, db, clock);
     assert.equal(ids(host).has("s9"), true, "on its date");
     assert.deepEqual(kept(host), []);
-    assert.equal(host.kv.get(UPCOMING_KEY), null, "nothing kept: no key");
+    assert.equal(host.kv.get(UPCOMING_KEYS.stashdb), null, "nothing kept: no key");
   });
 
   it("is listed at once when the Owner lists Scenes before their release date", async () => {
@@ -168,7 +169,7 @@ describe("a kept Scene whose date has come", () => {
     const kv = host.kv as unknown as { delete: (key: string) => unknown };
     const del = kv.delete.bind(host.kv);
     kv.delete = (key) => {
-      if (key !== UPCOMING_KEY) return del(key);
+      if (key !== UPCOMING_KEYS.stashdb) return del(key);
       kv.delete = del;
       throw new Error("stopped here");
     };

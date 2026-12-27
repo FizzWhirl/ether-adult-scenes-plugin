@@ -9,7 +9,8 @@ import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
 import { noteHeldCounts } from "../src/catalogue/count-held.ts";
-import { askForImport, catalogueStep, type JobStep } from "../src/catalogue/job.ts";
+import { askForImport, type JobStep } from "../src/catalogue/job.ts";
+import { catalogueStep } from "../src/testing/catalogue-step.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { statusPage } from "../src/status/page.ts";
 import type { StashDB } from "../src/stashdb/client.ts";

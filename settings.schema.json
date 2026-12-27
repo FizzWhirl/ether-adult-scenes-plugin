@@ -126,15 +126,36 @@
     {
       "id": "javstash",
       "title": "JAVStash",
-      "description": "JAVStash holds Japanese titles, with their Performers and makers.",
+      "description": "Lists show all of JAVStash, which holds Japanese titles. The newest days' Scenes are also imported into Ether.",
       "fields": [
         {
           "key": "javstashNotConnected",
           "kind": "readonly",
           "label": "JAVStash is not connected",
-          "description": "To use it, save your API key on its card on Ether's Integrations page.",
+          "description": "To use it, save your API key on its card on Ether's Integrations page. Its settings then show here.",
           "default": "No API key",
           "visibleWhen": { "key": "javstashApiKey", "equals": false }
+        },
+        {
+          "key": "javstashRecentDays",
+          "kind": "number",
+          "label": "JAVStash's days to import",
+          "min": 0,
+          "max": 365,
+          "description": "JAVStash imports Scenes from that many recent days, then each new day. 0: none.",
+          "default": 30,
+          "visibleWhen": {
+            "key": "javstashApiKey",
+            "equals": true
+          }
+        },
+        {
+          "key": "javstashStartImport",
+          "kind": "readonly",
+          "label": "JAVStash's import",
+          "description": "It starts once you press Start importing in the plugin's setup, on its Overview tab.",
+          "default": "Started in setup",
+          "visibleWhen": { "key": "javstashApiKey", "equals": true }
         },
         {
           "key": "javstashApiKey",
@@ -147,7 +168,7 @@
     {
       "id": "import",
       "title": "What to import",
-      "description": "Which Scenes lists show and the plugin keeps, from either source. Required: at least one Performer of that gender. Left out: none of that gender.",
+      "description": "Which Scenes lists show and the plugin keeps, from every source. Required: at least one Performer of that gender. Left out: none of that gender.",
       "fields": [
         {
           "key": "genderFemale",
@@ -288,7 +309,7 @@
           "kind": "multiSelect",
           "label": "Leave out these Tags",
           "placeholder": "Search Tags",
-          "description": "Scenes with any of these Tags, from either source.",
+          "description": "Scenes with any of these Tags, from every source.",
           "default": [],
           "search": true
         },
@@ -438,7 +459,7 @@
           "key": "prepareAhead",
           "kind": "bool",
           "label": "Prepare new Scenes ahead",
-          "description": "New StashDB and ThePornDB Scenes from Favourites, saved filters and Groups are Prepared ahead, from results Ether already saved: up to 40 a day.",
+          "description": "New StashDB, ThePornDB and JAVStash Scenes from Favourites, saved filters and Groups are Prepared ahead, from results Ether already saved: up to 40 a day.",
           "default": true
         },
         {

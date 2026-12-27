@@ -22,6 +22,7 @@ export async function noteHeldCounts(host: Host, now: number): Promise<void> {
       available: await count({ query: { facets: { ...HELD_ONLY, availability: ["yes"] } } }),
       // One no walk lists is ThePornDB's too, unless it is a Local Scene.
       thePornDB: await count({ query: { facets: HELD_ONLY }, sources: { theporndb: [], held: [{ excludeFacets: { localScene: ["yes"] } }] } }),
+      javStash: await count({ query: { facets: HELD_ONLY }, sources: { javstash: [] } }),
       thePornDBStudios: (await walksWantedFor(host, "studio", FAVOURITE)).length,
     };
     await host.kv.put(HELD_COUNTS_KEY, JSON.stringify(counts));

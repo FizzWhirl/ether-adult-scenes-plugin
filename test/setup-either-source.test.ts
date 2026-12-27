@@ -57,9 +57,9 @@ describe("1. Connect a Catalogue source", () => {
     assert.equal(setup[0]!.label, "1. Connect a Catalogue source");
     assert.equal(
       setup[0]!.value,
-      "Save a StashDB API key, a ThePornDB API token, or both, on their cards on Ether's Integrations page. StashDB is invite-only; ThePornDB's token comes with a free account.",
+      "Save the key of StashDB, ThePornDB or JAVStash on its card on Ether's Integrations page. StashDB and JAVStash are invite-only; ThePornDB's token comes with a free account.",
     );
-    assert.deepEqual(await health(h), { status: "attention", reason: `Add a StashDB API key on ${STASHDB_PLACE}, or a ThePornDB API token on ${TPDB_PLACE}.` });
+    assert.deepEqual(await health(h), { status: "attention", reason: "Add the API key of StashDB, ThePornDB or JAVStash on its card on Ether's Integrations page." });
   });
 
   it("is done with a ThePornDB token alone", async () => {
@@ -127,7 +127,7 @@ describe("1. Connect a Catalogue source", () => {
 
   it("the wizard's step fails with no key saved, and says to save either", async () => {
     const answer = await wizard(new MemoryHost(), sourceStep.test);
-    assert.deepEqual(answer, { ok: false, detail: "Save a StashDB API key, a ThePornDB API token, or both, then press Check the keys." });
+    assert.deepEqual(answer, { ok: false, detail: "Save the API key of StashDB, ThePornDB or JAVStash, or of several, then press Check the keys." });
   });
 });
 

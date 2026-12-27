@@ -34,9 +34,11 @@ From JAVStash's Discord, 2026-12-28. Breaking one loses access at once, so the c
 Filling the index takes about 900 requests of 500 Scenes, some 40 minutes, once an install; then only what changed.
 
 **A key JAVStash rejected is not sent again for a day,** as asking on and on with one could cost the Owner their access (`src/javstash/rejected-key.ts`). The client itself
-refuses every request, pictures too, whoever asks and on whichever instance. Till then JAVStash counts as not asked, as with its card off: lists have the Scenes Ether holds. Only the Owner's test (the card's,
+refuses every request, pictures too, whoever asks and on whichever instance. Till then JAVStash counts as not asked, as with its card off: lists have the Scenes Ether holds, and the sync, the histories and the walk wait where they are. Only the Owner's test (the card's,
 set-up's, the plugin's) is sent all the same; one that is accepted ends it, and another key is asked with at once. What counts is a 401 to a query, "not authorized" in its answer, or no user of the key. A
-picture's 401 does not: it is asked for without the key. The Status page (its index line and Needs attention) and health say so. Three days with the walk under way, 40 covers looked at each minute, new Releases, files and
+picture's 401 does not: it is asked for without the key. That the key is rejected is said until JAVStash accepts one or another is saved, however long ago
+it was: one record (`isRejected`), read by `sourceKeys` (`status/setup.ts`) for set-up, Status, Test, health and Needs attention, in one sentence (`JAVSTASH_KEY_REJECTED`). An import the key stopped goes on once one is
+accepted, from the page it was at. Three days with the first import, a Favourite's history and the walk under way, 40 covers looked at each minute, new Releases, files and
 lookups: 3 requests, where each finding out for itself made 503.
 
 Its pictures are on its own host, so they keep the same rules: the few that are asked for are fetched by the plugin, named and counted, and kept ("Pictures", below).
@@ -59,7 +61,6 @@ As built (#301):
 - **JAVStash answers for its ids** (`CatalogueSources.forId`), and since #305 is in `CatalogueSources.list`, which the feed and the folder scan ask.
 - **A looked-up Scene is a `held` row of the Scene index** until the index walks JAVStash. The index's packed ids have a shape of their own for `javs-`, and an index written before is read as it is.
 - **Its Performers' and Studios' own pictures show nowhere,** Ether's Performers tab included: they would be requests more, at the same pace.
-- **Its Scenes have no days to import yet:** an untouched one leaves by the Rolling window from when it was looked up.
 - **A file's hash is not asked of it.**
 
 ### Pictures (`src/javstash/shop.ts`, `cover.ts`, `covers.ts`, `covers-task.ts`; #310)
@@ -103,11 +104,37 @@ and Vela have them: those read only the item, and show the poster Ether draws un
 Scenes that left go that way. Fetching ahead stops at 512 MB of copies, and never fetches again what Ether has dropped, so it cannot go round in circles. A cover
 somebody looks at is always fetched.
 
-### Bringing Scenes in
+### Kept in step (`catalogue/stash-box.ts`, `catalogue/job.ts`, `stashdb/history.ts`; #303)
 
 Recent days, the hourly sync, Favourites' whole histories and Scenes looked up are StashDB's tasks, told which
 stash-box they ask. The index's walk is StashDB's, at JAVStash's pace. New Scenes are not in JAVStash's edit stream: they and changed
-ones are read by `UPDATED_AT`, and the edit stream says only what was deleted or merged.
+ones are read by `UPDATED_AT`, and the edit stream says only what was deleted, Merged or renamed.
+
+As built:
+
+- **`StashBox` is what differs:** the key, the card, the client, the page sizes, the pace, and how the walk stands. The rest is one
+  implementation. Each source has a task, a run and a state of its own, so one that rests or refuses its key holds up nothing of the other.
+- **The first import waits for Start importing,** one button for StashDB and JAVStash. A JAVStash key added to an install that runs fills the index at once;
+  its days wait until the button is pressed again.
+- **What changed is read once,** by the sync, for the index and for Ether: into the index every Scene, into Ether those of the days to import and those held.
+  The index's task only walks, and asks for the trending titles. With 0 days to import, or before the button, the sync begins once the walk has finished.
+- **A Scene JAVStash deletes leaves Ether too.** One with a Local file becomes a Local Scene, as StashDB's do.
+- **A Favourite's history** is of a Studio, its makers' labels among it, or a Performer, by JAVStash's ids. The Packs of JAVStash's Favourites are not looked for.
+- **Removal** counts a Scene by JAVStash's days to import or the Rolling window, the longer. The Tags and Studios left out reach JAVStash's older Scenes as they do StashDB's.
+- **The sync asks no names of sister Studios** (`withoutSisters`): they would be requests more, for what only Matching by Studio reads.
+- **A request whose turn has not come is no failure:** the step comes back at its turn, and no retry is counted.
+- **Performers, Studios and Tags have no list with JAVStash alone:** it allows no search of them. An app is told so in a sentence; Scenes list and play.
+
+What it asks JAVStash, by the tests with its fake:
+
+| When | Requests |
+|---|---|
+| An hour in which little changed | 8: one page of changed Scenes, and one of each of 7 edit streams |
+| A day | 8 each hour, one for the trending titles, and one for those of them to be Prepared ahead: 194 |
+| The first import of 30 days, at 150 Scenes a day | 9 pages of 500, and once the username: 10, 2.4 s apart |
+| A Merge or rename there | One or more besides, to read again the Scenes it touched |
+
+The Scenes a Viewer looks up, covers and Favourites' histories come besides.
 
 ### In the Scene index (`src/javstash/index-task.ts`)
 
@@ -119,8 +146,7 @@ As built (#302): the walk is StashDB's (`catalogue/index-walk.ts` has what both 
   Mac (StashDB's real ones: 15 s). Not measured on an Ether.
 - **Five pages are gathered in memory for one put,** so that a Scene is written to disk twice, as StashDB's is. A restart, or another instance taking the
   next step, reads again only what came since the last put; an instance that finds a gathering begun by another gathers half as much.
-- **Each hour, after the walk:** the Scenes last updated since the run before, new ones among them; then the edits, for what was deleted, Merged or renamed; then
-  the Scenes of what was Merged or renamed, read again.
+- **After the walk** the hourly sync keeps it in step ("Kept in step", above).
 - **A row has what StashDB's has,** each Performer's birth date and so the ages among it, and two things to be found by: the product code, whole or
   without its hyphen (`sone718`), and the Performers' aliases, which is where their Latin names are. A search for a Performer StashDB knows
   also lists the JAVStash Scenes with that name among them. A Performer's own page lists those of them that StashDB has too, by its record of the title (below, "One title, once").

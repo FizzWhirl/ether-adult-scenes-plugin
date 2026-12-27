@@ -23,7 +23,7 @@
 //   (a first pass, a dropped Favourite, a Tag left out), is listed now and waits a day. No
 //   Catalogue source is asked.
 // - **A Tag or Studio left out** (#167): the sync checks the Scenes of the days to import again, so
-//   a held StashDB Scene outside them that has one is this pass's to remove. Neither its
+//   a held Scene of StashDB or JAVStash outside them that has one is this pass's to remove. Neither its
 //   date nor a lookup record keeps it; what Touched it does. It goes 24 hours after a published list
 //   first named it for that (`due.ts`), and after the last save that left a name out, however it was
 //   listed before and whatever the UTC day, so each Viewer's sweep, and an Owner who puts the name
@@ -42,7 +42,7 @@ import { heldInEther } from "../catalogue/held-counts.ts";
 import { SCENE_LEVEL } from "../catalogue/item.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import { hasNameLeftOut, NO_FILTERS, filtersIn, leavesOutNoMore, readFilters, type CatalogueFilters } from "../catalogue/filters.ts";
-import { readSettings, recentDaysIn, rollingWindowIn, stashDbKeptByDateDays, thePornDBKeptByDateDays, thePornDBRecentDaysIn } from "../catalogue/settings.ts";
+import { daysToImportIn, keptByDateDays, readSettings, rollingWindowIn } from "../catalogue/settings.ts";
 import { kvRecords } from "../kv-records.ts";
 import { isHiddenFromLists } from "../local/file-marks.ts";
 import { count, n } from "../numbers.ts";
@@ -198,11 +198,7 @@ type Listed = Pick<Awaited<ReturnType<typeof dueIdsUpTo>>, "ids" | "leftOut">;
 async function judge(host: Host, items: KindItemInput[], settings: Record<string, unknown>, listed: Listed, now: number): Promise<Verdicts> {
   const today = dayOf(now);
   const windowDays = rollingWindowIn(settings);
-  const stashRecentDays = recentDaysIn(settings);
-  const stashByDate = stashDbKeptByDateDays(settings);
-  const tpdbRecentDays = thePornDBRecentDaysIn(settings);
-  const tpdbByDate = thePornDBKeptByDateDays(settings);
-  const scenes = items.filter((i) => (i.level ?? SCENE_LEVEL) === SCENE_LEVEL && sourceOfId(i.id) !== "local");
+  const scenes = items.filter((i) => (i.level ?? SCENE_LEVEL) === SCENE_LEVEL);
   const merged = await mergedInto(host.kv, scenes.filter((i) => sourceOfId(i.id) === "theporndb").map((i) => i.id));
   const seenOn = lookupRecords(host.kv);
   const mergedFrom = mergedIntoScene(host.kv);
@@ -217,17 +213,16 @@ async function judge(host: Host, items: KindItemInput[], settings: Record<string
     const held = heldSceneOf(item);
     const dated = dateDayOf(item);
     const source = sourceOfId(item.id);
-    const ofStashDb = source === "stashdb";
-    // JAVStash has no days to import: its Scenes have the Rolling window alone.
-    const [recentDays, byDate] = ofStashDb ? [stashRecentDays, stashByDate] : source === "theporndb" ? [tpdbRecentDays, tpdbByDate] : [0, windowDays];
-    const byItsDate = dated !== null && dated >= today - recentDays;
-    const leftOut = ofStashDb && !byItsDate && hasNameLeftOut(item, names);
+    if (source === "local") continue;
+    const byDate = keptByDateDays(settings, source);
+    const byItsDate = dated !== null && dated >= today - daysToImportIn(settings, source);
+    const leftOut = source !== "theporndb" && !byItsDate && hasNameLeftOut(item, names);
     let seen = await seenOn(item.id);
     // The last day it is kept, by its date and by its lookup record.
     const lastDayKept = () => Math.max(dated === null ? -Infinity : dated + byDate, seen === null ? -Infinity : seen + windowDays);
     // The lookup records of the ThePornDB Scenes Merged into it are its own too, however it was
     // Merged: read here, no Merge made before the records were carried needs a repair.
-    if (ofStashDb && lastDayKept() <= today + 1) {
+    if (source === "stashdb" && lastDayKept() <= today + 1) {
       for (const from of await mergedFrom(item.id)) {
         const day = await seenOn(from);
         if (day !== null && (seen === null || day > seen)) seen = day;

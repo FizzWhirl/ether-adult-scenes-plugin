@@ -16,7 +16,7 @@ _Avoid_: library, database, index
 StashDB, ThePornDB or JAVStash, each used when the Owner has given its key. With the first two, StashDB is the
 record and ThePornDB adds only Scenes StashDB does not hold. All three are in the Scene index. Ether holds of
 each its Recent days, the whole history of each Favourite Studio or Performer (a Favourite is how a
-Studio is always imported), the Scenes the recent-release feed Matches, and those Looked up; of JAVStash so far the last alone. No Studio is
+Studio is always imported), the Scenes the recent-release feed Matches, and those Looked up. No Studio is
 imported from its Releases alone (the Owner's decision, 2026-12-19).
 _Avoid_: provider, backend, metadata source
 
@@ -38,7 +38,7 @@ _Avoid_: crawl, scrape, full sync
 
 **Recent days**:
 The last N days ("StashDB's days to import" for StashDB, "ThePornDB's days to import" for
-ThePornDB; each 30 as installed) whose Scenes are imported into Ether ahead of any Viewer asking.
+ThePornDB, "JAVStash's days to import" for JAVStash; each 30 as installed) whose Scenes are imported into Ether ahead of any Viewer asking.
 _Avoid_: new releases (a Release is a file), backfill, new days
 
 **Looked up**:

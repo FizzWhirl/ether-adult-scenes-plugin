@@ -7,8 +7,8 @@
 //
 // | Step | The wizard does | Passes when |
 // |---|---|---|
-// | stashdb | Connect a Catalogue source: StashDB's key and ThePornDB's token, then **Check the keys** (`SETUP_SOURCE_TEST`) | a key is saved and each saved one is accepted |
-// | import | the StashDB, ThePornDB and What to import tabs' fields; optional | the Owner continues |
+// | stashdb | Connect a Catalogue source: the key of StashDB, ThePornDB or JAVStash, then **Check the keys** (`SETUP_SOURCE_TEST`) | a key is saved and each saved one is accepted |
+// | import | the StashDB, ThePornDB, JAVStash and What to import tabs' fields; optional | the Owner continues |
 // | start | **Start importing** (`START_IMPORT_ACTION`), then checks every 4 s | the import is running or done; ThePornDB alone: the button was pressed, or a new Scene kept |
 // | sources | a link to Ether's Sources, then checks every 4 s | Ether lists an enabled indexer |
 // | folders | Ether's folder picker; optional | the Owner continues |
@@ -41,17 +41,18 @@ import { syncNowAction, thePornDBOnlyInstall } from "../catalogue/sync-now.ts";
 import { plainCaught } from "../plain-failure.ts";
 import { listedIndexers } from "../playback/indexers.ts";
 import { importingNow } from "./page.ts";
-import { APP_SERVED, noteKeyAnswer, noteSetup, readSetup } from "./setup.ts";
+import { readJavStash } from "./attention.ts";
+import { APP_SERVED, importsFrom, noteKeyAnswer, noteSetup, readSetup, sourceKeys, type SetupFacts, type SourceKeys } from "./setup.ts";
 import { carryOnOnceAccepted, newScenesStopped } from "./stopped-sync.ts";
 import { readWorkFacts } from "../work/job.ts";
-import { readState } from "../catalogue/state.ts";
+import { readState, type CatalogueState } from "../catalogue/state.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { StashDBError } from "../stashdb/client.ts";
-import { checkJavStashKey } from "../javstash/key.ts";
-import { checkThePornDBKey, readThePornDBKey, THEPORNDB_KEY_PLACE } from "../theporndb/key.ts";
-import { KEY_PLACE } from "../catalogue/integration.ts";
+import { checkJavStashKey, readJavStashKey } from "../javstash/key.ts";
+import { checkThePornDBKey, readThePornDBKey } from "../theporndb/key.ts";
+import { ADD_A_KEY, stashdbOn } from "../catalogue/integration.ts";
 import { windowProgress } from "../theporndb/widening.ts";
-import { IMPORT_STARTS, NEW_SCENES_START, NO_THEPORNDB_DAYS, NO_STASHDB_DAYS, readSettings, recentDaysIn } from "../catalogue/settings.ts";
+import { importStarts, NEW_SCENES_START, NO_THEPORNDB_DAYS, noDaysOf, readSettings, recentDaysIn } from "../catalogue/settings.ts";
 
 export const SETUP_SOURCE_TEST = "/ether/v1/setup/catalogue";
 export const START_IMPORT_ACTION = "start-import";
@@ -81,8 +82,8 @@ interface SetupActionReply extends SetupReply {
  * passing when at least one is saved and every saved one is accepted.
  */
 export async function sourceTest(host: Host): Promise<SetupReply> {
-  const [stashdbKey, thePornDBKey] = await Promise.all([readApiKey(host), readThePornDBKey(host)]);
-  if (!stashdbKey && !thePornDBKey) return { ok: false, detail: "Save a StashDB API key, a ThePornDB API token, or both, then press Check the keys." };
+  const [stashdbKey, thePornDBKey, javStashKey] = await Promise.all([readApiKey(host), readThePornDBKey(host), readJavStashKey(host)]);
+  if (!stashdbKey && !thePornDBKey && !javStashKey) return { ok: false, detail: "Save the API key of StashDB, ThePornDB or JAVStash, or of several, then press Check the keys." };
   const said: string[] = [];
   const fields: Record<string, string> = {};
   let ok = true;
@@ -125,16 +126,33 @@ export async function sourceTest(host: Host): Promise<SetupReply> {
 
 const FIRST_SCENES = "The first Scenes show within a minute, and new ones are added each hour. Carry on with the next steps.";
 
-/** StashDB's days to import is 0. Not told: as if it were not. */
-const importsNoDays = (host: Host): Promise<boolean> => readSettings(host).then((settings) => recentDaysIn(settings) === 0, () => false);
-
-/** Why the import stands still: its source's last answer refused the saved key; null when it did not. With both keys, ThePornDB's Scenes still come in. */
-async function importRefused(host: Host): Promise<string | null> {
-  const record = await readSetup(host.kv);
-  const alone = await thePornDBOnlyInstall(host);
-  if (alone ? record.thePornDB !== "rejected" : record.key !== "rejected" || (await readApiKey(host)) === null) return null;
-  return `${alone ? "ThePornDB rejected the API token" : "StashDB rejected the API key"}, so its Scenes are not being imported. Correct it in the first step, then press Start importing.`;
+/** The stash-boxes the import is from (`importsFrom`), as far as the record and the saved keys say. */
+async function importing(host: Host): Promise<{ record: SetupFacts["record"]; keys: SourceKeys; boxes: ReturnType<typeof importsFrom>; states: { stashdb: CatalogueState | null; javstash: CatalogueState | null } }> {
+  const [record, stashdbKey, on, state, javStash] = await Promise.all([readSetup(host.kv), readApiKey(host), stashdbOn(host).catch(() => true), readState(host).catch(() => null), readJavStash(host)]);
+  const off = [...(on ? [] : (["stashdb"] as const)), ...(javStash.on ? [] : (["javstash"] as const))];
+  const facts = { keySaved: stashdbKey !== null, javStashKeySaved: javStash.saved, javStashKeyRejected: javStash.rejected, off, record };
+  return { record, keys: sourceKeys(facts), boxes: importsFrom(facts), states: { stashdb: state, javstash: javStash.state } };
 }
+
+/** Every stash-box the import is from has its days to import at 0: what is said of it; null when one imports. Not told: as if it did. */
+async function noDays(host: Host, boxes: ReturnType<typeof importsFrom>): Promise<string | null> {
+  const settings = await readSettings(host).catch(() => null);
+  if (!settings || boxes.length === 0 || boxes.some(({ source }) => recentDaysIn(settings, source) > 0)) return null;
+  return `${boxes.map(({ name }) => noDaysOf(name)).join(". ")}.`;
+}
+
+/** Why the import stands still: the last answer of each source it is from refused the saved key; null when one's did not. With another source's key, its Scenes still come in. */
+async function importRefused(host: Host): Promise<string | null> {
+  if (await thePornDBOnlyInstall(host)) {
+    if ((await readSetup(host.kv)).thePornDB !== "rejected") return null;
+    return notImported("ThePornDB rejected the API token");
+  }
+  const { keys, boxes } = await importing(host);
+  if (boxes.length === 0 || boxes.some(({ source }) => keys[source] !== "rejected")) return null;
+  return notImported(boxes.map(({ name }) => `${name} rejected the API key`).join(" and "));
+}
+
+const notImported = (why: string): string => `${why}, so its Scenes are not being imported. Correct it in the first step, then press Start importing.`;
 
 /** **Start importing**, as the Status page's button, in the words the wizard shows. */
 export async function startImportAction(host: Host, now = Date.now()): Promise<SetupActionReply> {
@@ -144,12 +162,10 @@ export async function startImportAction(host: Host, now = Date.now()): Promise<S
     const refused = await importRefused(host);
     if (refused !== null) return { ok: false, detail: refused };
   }
-  const alone = await thePornDBOnlyInstall(host);
-  if (!alone && (await readApiKey(host)) === null) {
-    return { ok: false, detail: `Connect a Catalogue source first: a StashDB API key on ${KEY_PLACE}, or a ThePornDB API token on ${THEPORNDB_KEY_PLACE}.` };
-  }
+  const { boxes } = await importing(host);
+  if (boxes.length === 0 && !(await thePornDBOnlyInstall(host))) return { ok: false, detail: `${ADD_A_KEY} first.` };
   const answer = await syncNowAction(host, now);
-  if ("job" in answer && answer.job) return { ok: true, detail: !alone && (await importsNoDays(host)) ? `${NO_STASHDB_DAYS}.` : FIRST_SCENES, job: answer.job };
+  if ("job" in answer && answer.job) return { ok: true, detail: (await noDays(host, boxes)) ?? FIRST_SCENES, job: answer.job };
   return { ok: answer.toast.kind !== "error", detail: answer.toast.text.replace(/\.?$/, ".") };
 }
 
@@ -168,12 +184,15 @@ export async function startImportTest(host: Host): Promise<SetupReply> {
     if (record.newScenesAsked === undefined && !imported) return { ok: false, detail: "Press Start importing." };
     return { ok: true, detail: `New ThePornDB Scenes: ${newScenes}.` };
   }
-  const [record, state] = await Promise.all([readSetup(host.kv), readState(host).catch(() => null)]);
-  if (record.importStarted !== undefined && (await importsNoDays(host))) return { ok: true, detail: `${NO_STASHDB_DAYS}.` };
-  if (record.importFinished !== undefined) return { ok: true, detail: "The newest Scenes are imported. New ones are added every hour." };
-  if (record.importStarted === undefined) return { ok: false, detail: "Press Start importing." };
-  const importing = state ? importingNow(state) : null;
-  return importing ? { ok: true, detail: `Importing: ${importing} so far.` } : { ok: false, detail: `${IMPORT_STARTS}.` };
+  const { boxes: all, states, keys } = await importing(host);
+  // One whose key was refused stands still beside another: the first step says so.
+  const boxes = all.filter(({ source }) => keys[source] !== "rejected");
+  if (boxes.length === 0 || boxes.some((b) => !b.started)) return { ok: false, detail: "Press Start importing." };
+  const none = await noDays(host, boxes);
+  if (none !== null) return { ok: true, detail: none };
+  if (boxes.every((b) => b.finished)) return { ok: true, detail: "The newest Scenes are imported. New ones are added every hour." };
+  const progress = importingNow(states.stashdb, states.javstash);
+  return progress ? { ok: true, detail: `Importing: ${progress} so far.` } : { ok: false, detail: `${importStarts(boxes.filter((b) => !b.finished).map((b) => b.name))}.` };
 }
 
 /** The sources step passes once Ether lists an enabled indexer. */

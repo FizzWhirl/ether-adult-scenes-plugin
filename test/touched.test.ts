@@ -21,7 +21,7 @@ import { withLocalFile } from "../src/local/file-marks.ts";
 import { LocalFileStore } from "../src/local/store.ts";
 import { updatePackFileMatch } from "../src/playback/pack-match-record.ts";
 import { addDue, newDraft, publishDue } from "../src/rolling-window/due.ts";
-import { unwantStashDbHistory, wantStashDbHistory } from "../src/stashdb/history.ts";
+import { unwantBoxHistory, wantBoxHistory } from "../src/stashdb/history.ts";
 import { sceneFromThePornDB } from "../src/theporndb/source.ts";
 import { wantHistory } from "../src/theporndb/history.ts";
 
@@ -113,9 +113,9 @@ describe("Touched", () => {
       const studio = "6a1f0c52-0000-4000-8000-00000000aa01";
       const stashDbScene = { id: "0193a6c2-6a4f-7c11-9e0a-3b2c1d4e5f61", studio, parent: null, performers: [], localFile: false };
       assert.equal(await isTouched(w.h, stashDbScene), false);
-      await wantStashDbHistory(w.h, { kind: "studio", id: studio }, "favourite");
+      await wantBoxHistory(w.h, { kind: "studio", id: studio }, "favourite");
       assert.equal(await isTouched(w.h, stashDbScene), true);
-      await unwantStashDbHistory(w.h, { kind: "studio", id: studio }, "favourite");
+      await unwantBoxHistory(w.h, { kind: "studio", id: studio }, "favourite");
       assert.equal(await isTouched(w.h, stashDbScene), false);
     }),
   );

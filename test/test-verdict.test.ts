@@ -64,7 +64,7 @@ describe("the Test button", () => {
     const answer = await test(h);
     assert.deepEqual(answer, {
       ok: false,
-      message: "Save a StashDB API key, a ThePornDB API token, or both, on their cards on Ether's Integrations page. StashDB is invite-only; ThePornDB's token comes with a free account.",
+      message: "Save the key of StashDB, ThePornDB or JAVStash on its card on Ether's Integrations page. StashDB and JAVStash are invite-only; ThePornDB's token comes with a free account.",
     });
     assert.equal(answer.message, (await page(h)).data.setup[0]!.value, "as the Status page's first step says");
   });
@@ -85,7 +85,7 @@ describe("the Test button", () => {
     const removed = setUp();
     removed.secrets.delete("stashdbApiKey");
     const none = await test(removed);
-    assert.deepEqual(none, { ok: false, message: "Add a StashDB API key on StashDB's card on Ether's Integrations page, or a ThePornDB API token on ThePornDB's card on Ether's Integrations page." });
+    assert.deepEqual(none, { ok: false, message: "Add the API key of StashDB, ThePornDB or JAVStash on its card on Ether's Integrations page." });
     assert.equal(none.message, (await page(removed)).data.attention[0]!.value);
   });
 

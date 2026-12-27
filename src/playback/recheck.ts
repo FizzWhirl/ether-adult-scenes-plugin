@@ -45,6 +45,7 @@ import { plural } from "../actions.ts";
 import { countsSentence, endJobRun } from "../job-reply.ts";
 import { kvRecords } from "../kv-records.ts";
 import { readApiKey } from "../stashdb/key.ts";
+import { readJavStashKey } from "../javstash/key.ts";
 import { readThePornDBKey } from "../theporndb/key.ts";
 import { heldSceneItem } from "../catalogue/held-item.ts";
 import type { Host } from "../host.ts";
@@ -141,8 +142,8 @@ export async function readRecheck(host: Host, now = Date.now()): Promise<Recheck
   return s ? { ...s, since: s.since ?? now } : startState(now);
 }
 
-/** Whether either source's key is saved: with neither, Ether hides the plugin's Scenes, and there is nothing to recheck for. */
-const anyKey = async (host: Host): Promise<boolean> => (await readApiKey(host)) !== null || (await readThePornDBKey(host)) !== null;
+/** Whether any source's key is saved: with none, Ether hides the plugin's Scenes, and there is nothing to recheck for. */
+const anyKey = async (host: Host): Promise<boolean> => (await readApiKey(host)) !== null || (await readThePornDBKey(host)) !== null || (await readJavStashKey(host)) !== null;
 
 /** Wanted once the last call is `RECHECK_GAP_MS` old. */
 export async function recheckWanted(host: Host, now = Date.now()): Promise<boolean> {

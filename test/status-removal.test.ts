@@ -5,7 +5,8 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 import { KIND } from "../src/catalogue/kind.ts";
-import { askForImport, catalogueStep } from "../src/catalogue/job.ts";
+import { askForImport } from "../src/catalogue/job.ts";
+import { catalogueStep } from "../src/testing/catalogue-step.ts";
 import { handle } from "../src/plugin.ts";
 import { removalTask } from "../src/rolling-window/removal.ts";
 import { STATUS_PAGE, type StatusPage } from "../src/status/page.ts";

@@ -22,7 +22,7 @@ import { createStashDB, StashDBError, type StashDB } from "../stashdb/client.ts"
 import { readJSON } from "../storage.ts";
 import { base64Decode } from "../sources/bytes.ts";
 import { countRequest, MOST_A_MINUTE, MOST_IN_BACKGROUND } from "./minute.ts";
-import { isRejected, keyMark, noteAccepted, noteRejected } from "./rejected-key.ts";
+import { isLeftAlone, keyMark, noteAccepted, noteRejected } from "./rejected-key.ts";
 
 export const JAVSTASH_URL = "https://javstash.org/graphql";
 /** Where its pictures are, each by its id (`coverIdOf`, `cover.ts`). */
@@ -63,8 +63,15 @@ interface JavStashOptions {
   waitedOn?: true;
   /** For who makes rows of the Scenes and nothing else (`StashDBOptions.withoutSisters`): each call is one request. */
   rowsAlone?: true;
+  /** A step's later requests wait for their turn, a few seconds, where they would be refused: for the few that need a second. */
+  waits?: true;
+  /** `StashDBOptions.keyHeard`: told besides the record kept here (`rejected-key.ts`). */
+  keyHeard?: (accepted: boolean) => Promise<void>;
   now?: () => number;
 }
+
+/** The longest one such request waits. */
+const TURN_WAITS_MS = 20_000;
 
 /** How long a task that asked JAVStash something waits before its next request (`pace.ts`). */
 export const untilJavStashTurn = (kv: KvService): Promise<number> => untilNextTurn(PACE, kv);
@@ -103,14 +110,18 @@ const asRefusal = (caught: unknown): StashDBError => {
   throw caught;
 };
 
-export function createJavStash({ http, kv, apiKey, waitedOn, rowsAlone, now = Date.now }: JavStashOptions): JavStash {
+export function createJavStash({ http, kv, apiKey, waitedOn, rowsAlone, waits, keyHeard, now = Date.now }: JavStashOptions): JavStash {
   const pace = paceClient(PACE, { kv, now });
   const mark = keyMark(apiKey);
   let user: string | null = null;
+  /** A rejection may be on record, for the first answer that accepts the key to end. */
+  let mayStand = true;
+  let hadTurn = false;
 
   /** Lets one request go, or throws how long until it may. */
   async function letGo(picture?: string): Promise<void> {
-    await (waitedOn ? pace.awake() : pace.takeTurn());
+    await (waitedOn ? pace.awake() : pace.takeTurn(0, waits && hadTurn ? now() + TURN_WAITS_MS : undefined));
+    hadTurn = true;
     await countRequest(kv, now(), waitedOn ? MOST_A_MINUTE : MOST_IN_BACKGROUND, picture);
   }
   const named = (request: HostFetchRequest): HostFetchRequest => ({ ...request, headers: { ...request.headers, "User-Agent": userAgent(user) } });
@@ -138,14 +149,20 @@ export function createJavStash({ http, kv, apiKey, waitedOn, rowsAlone, now = Da
     if (kept?.key === mark) user = kept.name;
   }
 
-  // Storage that fails must not hide that the key is rejected.
-  const asked = { name: "JAVStash", url: JAVSTASH_URL, apiKey, keyRejected: () => noteRejected(kv, apiKey, now()).catch(() => undefined) };
+  /** What each answer says of the key, for every caller: here, for what is sent next, and to set-up. Storage that fails must not hide the answer. */
+  async function hears(accepted: boolean): Promise<void> {
+    if (!accepted) {
+      mayStand = true;
+      await noteRejected(kv, apiKey, now()).catch(() => undefined);
+    } else if (mayStand) mayStand = await noteAccepted(kv).then(() => false, () => true);
+    await keyHeard?.(accepted);
+  }
+  const asked = { name: "JAVStash", url: JAVSTASH_URL, apiKey, keyHeard: hears };
   /** Asks who the key's user is, which any other request has to say. */
   const first = createStashDB({ ...asked, fetch: send });
   async function check(): Promise<Awaited<ReturnType<StashDB["check"]>>> {
     await knownUser();
     const answer = await first.check();
-    await noteAccepted(kv);
     if (answer.name && answer.name !== user) {
       user = answer.name;
       await kv.put(JAVSTASH_USER_KEY, JSON.stringify({ v: 1, key: mark, name: user } satisfies KeptUser));
@@ -154,7 +171,7 @@ export function createJavStash({ http, kv, apiKey, waitedOn, rowsAlone, now = Da
   }
   /** Before anything but `check`: the key may be used, and whose it is is known. */
   async function ready(): Promise<void> {
-    if (await isRejected(kv, apiKey, now())) throw new StashDBError("key_rejected", "JAVStash rejected the API key", 401);
+    if (await isLeftAlone(kv, apiKey, now())) throw new StashDBError("key_rejected", "JAVStash rejected the API key", 401);
     await knownUser();
     if (user === null) await check();
   }

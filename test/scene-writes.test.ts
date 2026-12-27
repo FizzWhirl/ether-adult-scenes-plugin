@@ -30,7 +30,7 @@ import { RECHECK_EVERY_MS, RECHECK_KEY, recheckStep } from "../src/playback/rech
 import { keptKeyOf, releaseKey, type Candidate } from "../src/playback/search.ts";
 import { packFileId } from "../src/playback/pack-match-record.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
-import { stashDbHistoryStep } from "../src/stashdb/history.ts";
+import { stashDbHistoryTask } from "../src/stashdb/history.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { FakeFile } from "../src/testing/fake-folders.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
@@ -502,7 +502,7 @@ describe("a Scene Ether does not take", () => {
       failing(w, down ? "all" : [w.db.scenes[0]!.id], () => LATE);
       const threw = [];
       for (let i = 0; i < 5; i++) {
-        threw.push(await stashDbHistoryStep(w.h, Date.now()).then(() => false, () => true));
+        threw.push(await stashDbHistoryTask.step(w.h, Date.now(), undefined).then((step) => step.failed === true));
         mock.timers.setTime(Date.now() + 15 * 60_000);
       }
       assert.deepEqual(threw, Array(5).fill(down));

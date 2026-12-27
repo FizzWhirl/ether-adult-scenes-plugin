@@ -52,6 +52,7 @@ const hidden = (stored: Record<string, unknown>, keys: string[]) => {
 
 const STASHDB = "stashdbApiKey";
 const THEPORNDB = "theporndbApiKey";
+const JAVSTASH = "javstashApiKey";
 const THEPORNDBS = ["theporndbRecentDays", "creatorSites", "jav", "movies"];
 /** The Local editor's Viewer, while its switch is off. */
 const OFF_AS_INSTALLED = ["localEditViewer"];
@@ -59,10 +60,12 @@ const OFF_AS_INSTALLED = ["localEditViewer"];
 const ALWAYS = ["keepUntouchedDays", "genderFemale", "showUpcoming", "excludeTags", "excludeStudios", "minMinutes", "minAge", "maxAge", "hintProviders", "packFavourites"];
 
 const KEYS: [string, string[], string[]][] = [
-  ["no key", [], ["recentDays", ...THEPORNDBS]],
-  ["StashDB alone", [STASHDB], THEPORNDBS],
-  ["ThePornDB alone", [THEPORNDB], ["recentDays"]],
-  ["both", [STASHDB, THEPORNDB], []],
+  ["no key", [], ["recentDays", ...THEPORNDBS, "javstashRecentDays"]],
+  ["StashDB alone", [STASHDB], [...THEPORNDBS, "javstashRecentDays"]],
+  ["ThePornDB alone", [THEPORNDB], ["recentDays", "javstashRecentDays"]],
+  ["JAVStash alone", [JAVSTASH], ["recentDays", ...THEPORNDBS]],
+  ["StashDB and ThePornDB", [STASHDB, THEPORNDB], ["javstashRecentDays"]],
+  ["all three", [STASHDB, THEPORNDB, JAVSTASH], []],
 ];
 
 describe("settings shown only when they apply", () => {
@@ -75,15 +78,17 @@ describe("settings shown only when they apply", () => {
     assert.deepEqual(said([THEPORNDB]), ["stashdbNotConnected", "javstashNotConnected"]);
     assert.deepEqual(said([STASHDB]), ["theporndbNotConnected", "javstashNotConnected"]);
     assert.deepEqual(said([STASHDB, THEPORNDB]), ["javstashNotConnected"]);
-    assert.deepEqual(said([STASHDB, THEPORNDB, "javstashApiKey"]), []);
+    assert.deepEqual(said([STASHDB, THEPORNDB, JAVSTASH]), []);
   });
 
   // The import waits for the Owner's press, which no setting can be (#145).
-  it("says where StashDB's import is started once its key is saved", () => {
-    const start = fields.find((f) => f.key === "stashdbStartImport")!;
-    assert.equal(drawn(start, servedValues({}, [])), false);
-    assert.ok(drawn(start, servedValues({}, [STASHDB])));
-    assert.ok(start.description!.includes(SETUP_PLACE), "the place Test names");
+  it("says where StashDB's and JAVStash's import is started once its key is saved", () => {
+    for (const [field, key] of [["stashdbStartImport", STASHDB], ["javstashStartImport", JAVSTASH]] as const) {
+      const start = fields.find((f) => f.key === field)!;
+      assert.equal(drawn(start, servedValues({}, [])), false);
+      assert.ok(drawn(start, servedValues({}, [key])));
+      assert.ok(start.description!.includes(SETUP_PLACE), "the place Test names");
+    }
   });
 
   it("never hides what an install needs, for any keys", () => {

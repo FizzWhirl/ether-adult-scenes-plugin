@@ -79,8 +79,8 @@ async function viewersSceneFilters(kv: KvService): Promise<SceneFilter[]> {
   return out;
 }
 
-/** The check the catalogue job hands `queueForPrewarm`. */
-export function savedFilterCheck(host: Host, db: StashDB, options: { featured?: string[]; clock?: () => number }): SavedFilterCheck {
+/** The check a sync hands `queueForPrewarm`; `db`: StashDB's client, when it has one. */
+export function savedFilterCheck(host: Host, db: StashDB | undefined, options: { featured?: string[]; clock?: () => number }): SavedFilterCheck {
   const clock = options.clock ?? Date.now;
   return async (candidates) => {
     const found = new Set<string>();

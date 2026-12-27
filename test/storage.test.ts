@@ -157,7 +157,7 @@ describe("health", () => {
   it("asks for attention with no key", async () => {
     const h = await health(new MemoryHost());
     assert.equal(h.status, "attention");
-    assert.match(h.reason, /StashDB API key/);
+    assert.match(h.reason, /API key of StashDB, ThePornDB or JAVStash/);
   });
 
   it("asks for attention when StashDB rejected the key or failed", async () => {

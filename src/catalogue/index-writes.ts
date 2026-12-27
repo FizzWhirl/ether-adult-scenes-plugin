@@ -98,11 +98,11 @@ export async function indexWalked(host: Host, source: CatalogueSourceName, scene
 }
 export const indexStashDbScenes = (host: Host, scenes: RowScene[]): Promise<void> => indexWalked(host, "stashdb", scenes);
 
-/** StashDB deleted these Scenes: out of the index, held or not. Throws when the index is not changed. */
+/** A stash-box deleted these Scenes: out of the index, held or not. Throws when the index is not changed. */
 export const indexDeleted = (host: Host, ids: string[]): Promise<void> => sceneIndex(host).remove(ids);
 
 /** Scenes a source's walk had and the source no longer has: out of the index, but for one held in Ether, which stays as such. Throws when the index is not changed. */
-export async function indexDropped(host: Host, source: "theporndb" | "javstash", ids: string[]): Promise<void> {
+export async function indexDropped(host: Host, source: "theporndb", ids: string[]): Promise<void> {
   const index = sceneIndex(host);
   const walks = [...(await (await index.at()).known(ids))].filter(([, had]) => had.source === source).map(([id]) => id);
   if (walks.length === 0) return;
