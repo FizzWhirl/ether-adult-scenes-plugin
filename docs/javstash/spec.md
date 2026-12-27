@@ -117,7 +117,8 @@ As built:
 - **The first import waits for Start importing,** one button for StashDB and JAVStash. A JAVStash key added to an install that runs fills the index at once;
   its days wait until the button is pressed again.
 - **What changed is read once,** by the sync, for the index and for Ether: into the index every Scene, into Ether those of the days to import and those held.
-  The index's task only walks, and asks for the trending titles. With 0 days to import, or before the button, the sync begins once the walk has finished.
+  Each sync reads on from the start of the one before, a little earlier, and not from the newest Scene seen as StashDB's does: JAVStash adds many at once and
+  then none for hours, and those would be read and written again every hour. The index's task only walks, and asks for the trending titles. With 0 days to import, or before the button, the sync begins once the walk has finished.
 - **A Scene JAVStash deletes leaves Ether too.** One with a Local file becomes a Local Scene, as StashDB's do.
 - **A Favourite's history** is of a Studio, its makers' labels among it, or a Performer, by JAVStash's ids. The Packs of JAVStash's Favourites are not looked for.
 - **Removal** counts a Scene by JAVStash's days to import or the Rolling window, the longer. The Tags and Studios left out reach JAVStash's older Scenes as they do StashDB's.

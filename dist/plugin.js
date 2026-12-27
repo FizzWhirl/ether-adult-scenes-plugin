@@ -27150,6 +27150,7 @@ Answer with the JSON object only.` }
     isOn: stashdbOn,
     client: stashdbFor,
     pages: { full: FULL_PAGE_SIZE, changed: INCREMENTAL_PAGE_SIZE },
+    followsFrom: "newest",
     untilNext: async () => REQUEST_GAP_MS3,
     index: { followedFrom: indexFollowedFrom, waitsForSync: indexWaitsForSync, noteFollowed: noteIndexFollowed }
   };
@@ -27163,6 +27164,7 @@ Answer with the JSON object only.` }
     client: javStashForSync,
     // What changed in an hour is seldom a hundred Scenes.
     pages: { full: PAGE_SIZE, changed: 100 },
+    followsFrom: "start",
     untilNext: (host) => untilJavStashTurn(host.kv),
     index: { followedFrom: javStashFollowedFrom, waitsForSync: javStashWaitsForSync, noteFollowed: noteJavStashFollowed }
   };
@@ -27404,8 +27406,8 @@ Answer with the JSON object only.` }
     return `Syncing ${name} (${doing}): ${n(c.upserted)} Scenes updated, ${n(c.deleted)} removed`;
   }
   var waitsForTurn = (box, run, { retryInMs }) => ({ progress: `${describe(box, run)}; waiting for its turn to ask ${box.name}`, continueInMs: Math.max(retryInMs, REQUEST_GAP_MS3) });
-  function finish2({ name }, state, run, now) {
-    state.scenesSince = run.newestScene ?? state.scenesSince ?? run.startedAt;
+  function finish2({ name, followsFrom }, state, run, now) {
+    state.scenesSince = followsFrom === "start" ? run.startedAt : run.newestScene ?? state.scenesSince ?? run.startedAt;
     state.editsSince = run.startedAt;
     state.lastFinished = now;
     if (isFullRun(run)) Object.assign(state, { fullFinished: now, itemShape: run.shape, filterKey: run.writtenWith, days: run.days });
@@ -39879,9 +39881,9 @@ ${phrase}`);
     }
     const { keys, boxes } = await importing(host);
     if (boxes.length === 0 || boxes.some(({ source }) => keys[source] !== "rejected")) return null;
-    return notImported(boxes.map(({ name }) => `${name} rejected the API key`).join(" and "));
+    return notImported(boxes.map(({ name }) => `${name} rejected the API key`).join(" and "), boxes.length > 1 ? "their" : "its");
   }
-  var notImported = (why) => `${why}, so its Scenes are not being imported. Correct it in the first step, then press Start importing.`;
+  var notImported = (why, whose = "its") => `${why}, so ${whose} Scenes are not being imported. Correct it in the first step, then press Start importing.`;
   async function startImportAction(host, now = Date.now()) {
     if (await importRefused(host) !== null) {
       await carryOnOnceAccepted(host, () => sourceTest(host), now);

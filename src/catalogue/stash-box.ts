@@ -33,6 +33,11 @@ export interface StashBox {
   client(host: Host, apiKey: string): StashDB;
   /** Scenes a page of the days to import and of a re-fetch, and Scenes or edits a page of what changed. */
   pages: { full: number; changed: number };
+  /**
+   * From when the next sync reads the changed Scenes: the newest one this run saw, or the run's start. JAVStash adds many at once and then none for hours,
+   * all of which would be read and written again each hour until something newer changed.
+   */
+  followsFrom: "newest" | "start";
   /** How long a step that asked it something waits before the next. */
   untilNext(host: Host): Promise<number>;
   /** Its walk into the Scene index: from when a sync brings its changes in (null while it is not finished), whether it waits for one, and that one did. */
@@ -55,6 +60,7 @@ export const STASHDB: StashBox = {
   isOn: stashdbOn,
   client: stashdbFor,
   pages: { full: FULL_PAGE_SIZE, changed: INCREMENTAL_PAGE_SIZE },
+  followsFrom: "newest",
   untilNext: async () => REQUEST_GAP_MS,
   index: { followedFrom: indexFollowedFrom, waitsForSync: indexWaitsForSync, noteFollowed: noteIndexFollowed },
 };
@@ -69,6 +75,7 @@ export const JAVSTASH: StashBox = {
   client: javStashForSync,
   // What changed in an hour is seldom a hundred Scenes.
   pages: { full: PAGE_SIZE, changed: 100 },
+  followsFrom: "start",
   untilNext: (host) => untilJavStashTurn(host.kv),
   index: { followedFrom: javStashFollowedFrom, waitsForSync: javStashWaitsForSync, noteFollowed: noteJavStashFollowed },
 };
