@@ -1,7 +1,8 @@
 # What this add-on relies on from Ether
 
 **Read at Ether v0.4.1** (tag `v0.4.1`, commit `ddf83ae46`, 2026-12-15), the oldest supported
-(`.github/ether-release`, the manifest's `minEther`) and the newest checked (`.github/ether-latest`);
+(`.github/ether-release`, the manifest's `minEther`), and **checked at v0.4.2** (commit `651eb9587`,
+2026-12-27), the newest (`.github/ether-latest`): no row moved (`docs/ether-042/review.md`).
 `.github/ether-release.sha256` holds their builds.
 
 Each line names where the behaviour is in Ether's source (paths under `internal/` at that tag,
@@ -100,10 +101,11 @@ that moved, keeping what the oldest supported Ether needs.
 | `folders.hashStart`, `folders.hashPoll` | A file's `md5` or Stash-compatible `phash` as a job polled across calls | `FoldersHashStart`, `FoldersHashPoll`, `plugins/hash_jobs.go` | `src/local/claim.ts` |
 | `folders.frame` | A frame of a Local file as a PNG blob ref | `FoldersFrame`, `plugins/folder_video.go` | `src/local/frames.ts` |
 
-## Open upstream requests that change this contract
+## Upstream changes that would change this contract
 
-- ether#1446 (open): guided setup cannot pair a device inside a step, so the app step hands out a
-  sign-in to paste and links to Connect apps.
-- ether#1505 (closed 2026-12-15, after v0.4.1; in the v0.4.2 betas): adapter plays count as started,
-  and watched time, resume and completion need `frontend.streamURL(item, {deviceName})` and
-  `frontend.reportPlayback`. Adopting it adds a row under Host calls.
+- ether#1446 (in v0.4.2): guided setup pairs a device only for a frontend adapter with
+  `pairingPaths`. StashFlow signs in with a pasted key, so the app step still hands out a sign-in
+  and links to Connect apps.
+- ether#1505 (in v0.4.2): adapter plays count as started. Watched time, resume and completion
+  need `frontend.streamURL(item, {deviceName})` and `frontend.reportPlayback`. Adopting them adds
+  a row under Host calls and raises `minEther` to 0.4.2.
