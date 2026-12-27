@@ -316,7 +316,7 @@ own, which the plugin does not have.
 
 ### What you see
 
-You get up to 25 lists of VR Scenes: those with a VR Tag, such as Virtual Reality or 180°, and Local Scenes whose file's name says so (below).
+You get up to 25 lists of VR Scenes: those with a VR Tag, such as Virtual Reality, 180° or JAVStash's VR専用, and Local Scenes whose file's name says so (below).
 A list with nothing in it is left out:
 
 - **Ready to play:** Available, or you have a file of it.
@@ -409,7 +409,7 @@ Scenes tagged Outdoor.
 | `debut` | Scenes from a Performer's first year. |
 | `under 30`, `over 40`, `25 to 30`, `25+`, `in her 20s` | Scenes by [age](#ages). |
 | `2019` | Scenes released that year. |
-| `trending` | StashDB's trending Scenes, most trending first. |
+| `trending` | What is trending on StashDB and JAVStash, most trending first. |
 | A full title | That Scene first. |
 | A Scene's link on StashDB, ThePornDB or JAVStash, its id, or a file's OSHASH or PHASH | That one Scene, whether Ether holds it or not. |
 | A product code, with or without its hyphen | The JAVStash title with that code. |
@@ -542,15 +542,15 @@ ahead. Their whole history is imported too, over the next minutes or hours. A st
 
 **Saved filters.** Use StashFlow's own **Save filter**. New Scenes that a saved filter would list are Prepared
 ahead. A Viewer keeps up to 200, each with a name of at most 100 characters and at most 8 KB in size, which is
-some two hundred picked names. Three are built in: **Available to play**, **Everything** and **Trending on
-StashDB** (not with ThePornDB alone).
+some two hundred picked names. Three are built in: **Available to play**, **Everything** and **Trending** (not with
+ThePornDB alone), named as the Group below is.
 
 **Groups.** StashFlow hides its Groups tab. Turn it on under **Settings › Interface › Customize Tabs**. The
 plugin makes the Groups, and they cannot be edited:
 
 | Group | What it holds |
 |---|---|
-| **Trending on StashDB** | StashDB's trending Scenes, refreshed daily. It needs a StashDB key. They show in Vela only when Ether holds them. |
+| **Trending on StashDB**, **Trending on JAVStash**, or **Trending** with both | The trending Scenes of the sources you have a key for, refreshed daily: with both, one of each in turn. A source's leave with its key or its card. They show in Vela only when Ether holds them. |
 | **Newly prepared** | Up to 200 Available Scenes made ready lately, by a Play or ahead of one. |
 | **Your favourites' newest** | The newest 200 Scenes of your Favourites, once you have one. |
 | **Unmatched** | Every Local Scene, once a folder is picked. |

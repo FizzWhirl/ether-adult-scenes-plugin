@@ -68,7 +68,7 @@
 // | `theporndb/pair/stashdb-studio/<2 hex>` (256), `theporndb/more/<2 hex>` (64) | Each StashDB Studio's ThePornDB twins (name and address agree); whether ThePornDB clearly has more Scenes of a twin than StashDB, kept 30 days and dropped after (`theporndb/stashdb-lists.ts`) | ~80 bytes a Studio; ~80 bytes a twin opened within the month |
 // | `stashdb/history/<studio or performer>/<uuid>` | A Favourite StashDB Studio's or Performer's whole StashDB history wanted, and how far its walk is (`stashdb/history.ts`) | ~150 bytes each; one per Favourite |
 // | `catalogue/held-counts` | The Scenes held in Ether, and those Available, counted as a sync ends (`catalogue/held-counts.ts`) | under 200 bytes |
-// | `catalogue/trending` | StashDB's 500 trending Scene ids, fetched daily (`catalogue/trending.ts`) | ~20 KB, skipped if storage is full |
+// | `catalogue/trending`, `javstash/trending` | StashDB's 500 trending Scene ids, and JAVStash's, each fetched daily (`catalogue/trending.ts`) | ~20 KB each, skipped if storage is full |
 // | `words/misses`, `words/learned` | Searches waiting to be learned from, and learned words (`words/learned.ts`) | ~15 KB and ~30 KB, capped |
 // | `local/marked-scenes` | The Local Scenes that are VR Scenes by a file's name, once a VR player has asked (`local/store.ts`) | 40 bytes a Scene |
 // | `vr/viewers`, `vr/lists` | As which Viewers a VR player asked lately (`vr/viewers.ts`); the day's random VR Scenes and the Studios with most, and the last run for the lists (`vr/lists-record.ts`) | under 100 bytes a Viewer; ~3 KB |

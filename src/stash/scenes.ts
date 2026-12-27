@@ -86,7 +86,7 @@ export interface SceneContext {
   understand?: (q: string) => Promise<Understood | null>;
   /** Whether a Performer the search names may be another source's, with that name an alias there (`ALSO_NAMED`). */
   alsoNamed?: boolean;
-  /** StashDB's trending Scene ids, most trending first (`catalogue/trending.ts`); empty when none is kept. */
+  /** The trending Scenes' ids, most trending first (`catalogue/trending.ts`); empty when none is kept. */
   trending?: () => Promise<string[]>;
   /** The Scene index's Tag names (`sceneOrder`), for a searched Tag's similar ones (`tagFamily`). */
   tagNames?: () => Promise<string[]>;
@@ -355,7 +355,7 @@ function performerFacets(sub: Record<string, unknown>, facets: Record<string, st
   return empty;
 }
 
-/** Whether a search asks for StashDB's trending Scenes: the word "trending", taken out of it. */
+/** Whether a search asks for the trending Scenes: the word "trending", taken out of it. */
 export function trendingWord(q: string): { trending: boolean; rest: string } {
   const words = q.split(/\s+/).filter(Boolean);
   const rest = words.filter((w) => w.toLowerCase().replace(/[^a-z]/g, "") !== "trending");
@@ -630,7 +630,7 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
   // a Studio or network, years; the rest stays text. Kept as typed when nothing is recognised, when
   // or when the lookup fails.
   let typed = filter.q?.trim() ?? "";
-  // "trending" (or the sort): StashDB's trending Scenes, in their order (`catalogue/trending.ts`).
+  // "trending" (or the sort): the trending Scenes, in their order (`catalogue/trending.ts`).
   // A listed Group (`groups.ts`) is a list too: within it, "trending" keeps its trending Scenes.
   let trending: string[] | null = ctx.listed ? [...ctx.listed] : null;
   const asked = trendingWord(typed);

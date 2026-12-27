@@ -1,4 +1,4 @@
-// What a VR Scene is: one carrying any of StashDB's VR Tags, or a Local Scene whose file's name has a mark that players go by
+// What a VR Scene is: one carrying any of StashDB's VR Tags or JAVStash's, or a Local Scene whose file's name has a mark that players go by
 // (`vr-marks.ts`), as no Tag says so of a file that matched nothing. Ether leaves a Release it reads as 3D out of an automatic
 // Play unless the resolve reply allows it (`allowStereo`, `playback/resolve.ts`), and the VR lists have no other Scenes.
 //
@@ -8,13 +8,15 @@
 // 360° 81%, Fisheye 96%, 3D Available 90% (the rest mostly a Studio's 3D versions, which Ether
 // reads as 3D too), Augmented Reality 93%. Not VR: Reality Porn (0.1%), Virtual Sex (0.4%),
 // Virtual Date, Side-by-Side (a position), Spatial Audio (sound). No Studio or title words.
+//
+// JAVStash has one, VR専用 (VR only): on 245 of 5,000 titles sampled 2026-12-28, 243 of them with VR in the title too.
 
 import type { Host, KindItemInput } from "../host.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { isLocalSceneId } from "./scene-id.ts";
 import { hasPlayersMark } from "./vr-marks.ts";
 
-export const VR_TAGS: ReadonlySet<string> = new Set(["Virtual Reality", "180°", "190°", "200°", "220°", "360°", "Fisheye", "3D Available", "Augmented Reality"]);
+export const VR_TAGS: ReadonlySet<string> = new Set(["Virtual Reality", "180°", "190°", "200°", "220°", "360°", "Fisheye", "3D Available", "Augmented Reality", "VR専用"]);
 
 /** Whether a Scene item's Tags (its `tags` field, as the Catalogue stores them) alone make it a VR Scene. */
 export function hasVrTag(item: { fields?: Record<string, unknown> | null }): boolean {

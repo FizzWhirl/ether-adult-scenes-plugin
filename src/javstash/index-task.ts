@@ -14,19 +14,22 @@
 // - **Its turns:** the walk is a long queue, and a Viewer's request goes ahead of it (`pace.ts`). The changes are due each
 //   hour, a request for each stream; the Scenes of a Tag, Performer or Studio renamed, which may be many, are a long queue again.
 // - **It stops at the index's share of storage** (`hasRoom`), and goes on when there is room. The changes go on without.
+// - **Once a day a step asks for JAVStash's trending Scenes instead** (`catalogue/trending.ts`), before the walk's next page and
+//   without room for the walk too: they are few.
 // - **Off while JAVStash's card is off or its key gone:** what was read stays, and it goes on from there.
 
 import { NO_ROOM, hasRoom, houseStep } from "../catalogue/index-keeping.ts";
 import { indexDropped, indexWalked } from "../catalogue/index-writes.ts";
 import { nextPage, walkFrom } from "../catalogue/index-walk.ts";
 import { keyWhileAsked, sourceAsked } from "../catalogue/source-asked.ts";
+import { refreshTrending, trendingDue } from "../catalogue/trending.ts";
 import { reasonOf } from "../ether-error.ts";
 import type { Host } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { n } from "../numbers.ts";
 import { StashDBError, type RowScene, type StashDB } from "../stashdb/client.ts";
 import { batchRefetches, EDIT_STREAMS, isoMs, startRefetch, startWalk, walkStep } from "../stashdb/sync.ts";
-import { FIRST, QUEUE, type Level } from "../work/chooser.ts";
+import { FIRST, QUEUE, UPKEEP, type Level } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
 import { untilJavStashTurn } from "./client.ts";
 import { changeJavStashIndex, PAGE_SIZE, readJavStashIndex, type ChangesRun, type JavStashIndex } from "./index-state.ts";
@@ -64,6 +67,11 @@ const standForRoom = (host: Host): Promise<void> => stand(host, `${NO_ROOM}: the
 
 async function wanted(host: Host, now: number): Promise<Level | null> {
   if (!(await asksJavStash(host))) return null;
+  const level = await indexWanted(host, now);
+  return level !== FIRST && (await trendingDue(host, "javstash", now)) ? UPKEEP : level;
+}
+
+async function indexWanted(host: Host, now: number): Promise<Level | null> {
   const state = await readJavStashIndex(host);
   if (isWalked(state)) return !changesDue(state, now) ? null : state.changes?.streams.length === 0 ? QUEUE : FIRST;
   if (await hasRoom(host)) return QUEUE;
@@ -122,12 +130,25 @@ async function changesPage(db: StashDB, into: Gathered, now: number): Promise<vo
 
 const walkLine = ({ walk }: JavStashIndex): string => `Reading JAVStash into the Scene index: ${n(walk!.walked)}${walk!.total === null ? "" : ` of ${n(walk!.total)}`} Scenes`;
 
+async function trendingStep(host: Host, db: StashDB, now: number): Promise<TaskStep> {
+  const doing = "Asking JAVStash for its trending Scenes";
+  try {
+    await refreshTrending(host, "javstash", (most) => db.trending!(most), now);
+  } catch (caught) {
+    const step = javStashRefused(caught, doing);
+    if (step === null) throw caught;
+    return step;
+  }
+  return { done: false, progress: doing, continueInMs: await untilJavStashTurn(host.kv) };
+}
+
 async function indexStep(host: Host, now: number): Promise<TaskStep> {
   const key = host.kinds === undefined ? null : await keyWhileAsked(host, "javstash");
   if (key === null) return { done: true, progress: "JAVStash is not asked for Scenes." };
   const stored = await readJavStashIndex(host);
   const changes = isWalked(stored);
-  if (changes && !changesDue(stored, now)) return { done: true, progress: "JAVStash's Scenes in the Scene index are up to date." };
+  const trending = await trendingDue(host, "javstash", now);
+  if (changes && !trending && !changesDue(stored, now)) return { done: true, progress: "JAVStash's Scenes in the Scene index are up to date." };
   if (gathered(host).now?.after !== markOf(stored)) {
     const kept = await houseStep(host, async (rows) => {
       if (rows.javstash > 0 || (stored.walk?.walked ?? 0) === 0) return null;
@@ -135,11 +156,12 @@ async function indexStep(host: Host, now: number): Promise<TaskStep> {
       return "reading JAVStash again";
     });
     if (kept) return kept;
-    if (!changes && !(await hasRoom(host))) {
+    if (!changes && !trending && !(await hasRoom(host))) {
       await standForRoom(host);
       return { done: true, progress: `JAVStash's walk stands still: ${NO_ROOM}.` };
     }
   }
+  if (trending) return trendingStep(host, javStashForRows(host, key), now);
   const into = await goOn(host, stored, now);
   const doing = changes ? "Bringing JAVStash's changes into the Scene index" : "Reading JAVStash into the Scene index";
   try {

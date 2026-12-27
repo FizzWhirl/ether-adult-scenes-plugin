@@ -16,8 +16,9 @@ search. A Release or Local file named by a product code is often a title neither
 4. A title several sources hold is listed once, as JAVStash has it.
 5. The Owner chooses which names show: Latin letters where there are any, or as JAVStash has them. A search finds either.
 6. A Release or Local file named by a product code is Matched to JAVStash's title.
-7. Status says how far JAVStash's index and import are, and what to do when its key is refused.
-8. Nothing changes for an install without a JAVStash key.
+7. What is trending on JAVStash is in the Trending Group, beside StashDB's.
+8. Status says how far JAVStash's index and import are, and what to do when its key is refused.
+9. Nothing changes for an install without a JAVStash key.
 
 ## JAVStash's rules, and how each is kept
 
@@ -83,6 +84,18 @@ As built (#302): the walk is StashDB's (`catalogue/index-walk.ts` has what both 
 - **With StashDB's 200 MB and ThePornDB's 530 MB** that is about 900 MB of the 939 (896 MiB) the index may use of Ether's quota as installed (#313). Past it each walk stops, and Status says where the Owner
   raises the quota: a plugin cannot raise its own.
 
+### Trending (`catalogue/trending.ts`)
+
+As built (#314):
+
+- **One request a day** asks JAVStash for its 500 most trending titles, as StashDB is asked for its own. It is a step of the index's task, so JAVStash's key alone
+  is enough, and it runs without room for the walk too.
+- **A list for each source, put together as it is read:** one of each in turn, StashDB's first, of the sources whose key is saved and card on. The Group, the
+  built-in saved filter, the word `trending`, the VR list and the ten Scenes a day Prepared ahead all read that one list.
+- **The Group and the filter** are "Trending on StashDB", "Trending on JAVStash", or "Trending" with both, always with the id `trending`. With neither key they are not there.
+- **An error or an empty answer** leaves the last list, is tried again within the hour, and is said in the log alone. JAVStash has not been asked for this order yet (its schema has it).
+- **A title in both lists shows once when the pairing below is in,** and is then to stand at the better of its two places: until it is joined here, the row that is hidden just drops out.
+
 ### One title, once (`index/twins.ts`)
 
 Two rows are the same title when both are JAV, their product codes are equal and their dates are not more than two months apart
@@ -101,7 +114,7 @@ The label is the Studio and its maker the parent, as JAVStash has them. **For th
 
 ### Compilations and VR
 
-Both are Tags, so What to import's Tags leave them out. JAVStash's are its own: `ベスト・総集編`, `女優ベスト・総集編`, `※ Compilation`; `VR専用`.
+Both are Tags, so What to import's Tags leave them out. JAVStash's are its own: `ベスト・総集編`, `女優ベスト・総集編`, `※ Compilation`; `VR専用`. A title with `VR専用` is a VR Scene as one with StashDB's Virtual Reality is (`catalogue/vr.ts`): it is in the VR lists, and its 3D Releases play.
 
 ## Measured with a key
 

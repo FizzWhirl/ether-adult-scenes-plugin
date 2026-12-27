@@ -2300,3 +2300,16 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **`KEPT_FOR_OTHERS`** is 128 MiB: StashDB, ThePornDB and JAVStash are about 900 MB together, and the index may use 939.
 - **A plugin cannot raise its own durable quota** (Ether v0.4.2: 1 GiB, `RuntimeOverrides[id].DurableBytes`, the Owner's alone), so Status says where to.
 - No kind item field, manifest permission or KV key added.
+## #314 JAVStash's trending titles are in the Trending Group (2026-12-28)
+
+- **`catalogue/trending.ts`** keeps a list a source (`LISTS`: its name and key, in the order they take turns) and has the two readers all others use: `trendingIds`, the lists of the sources asked now
+  taken in turn, and `trendingTexts`, the Group's name and sentence. Another source's list is a line in `LISTS` and a `refreshTrending` in that source's Background work.
+- **`refreshTrending` takes what asks,** not a client. An empty answer counts as a failed one, for StashDB too. It throws only when the request's turn has not come.
+- **JAVStash's** is a step of `javStashIndexTask`, wanted as upkeep once a day, ahead of the walk's next page and without room for the walk.
+- **The Trending Group goes with StashDB's card too,** where only its key counted; the built-in filter is left out with no key at all.
+- **`queueTrending`** fetches its candidates by `fetchById`, so JAVStash's take one request for all, and a source that does not answer leaves the ten places to the other. `preparedAheadWanted` takes no StashDB client any more.
+- **`inTurn`** is in `src/in-turn.ts`, for Groups and this.
+- **For #304:** `trendingIds` is where a title's hidden row becomes the one shown, at the better place. Until then a hidden row drops out of the list and its count, and may be the one Prepared ahead.
+- **JAVStash's VR Tag `VR専用` is in `VR_TAGS`** (`catalogue/vr.ts`), for the VR lists and for a Play's 3D Releases.
+- **Not covered:** Scenes queued before a key was removed are still prepared.
+- KV: `javstash/trending`. No kind item field or manifest permission added.

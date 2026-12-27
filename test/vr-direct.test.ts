@@ -84,7 +84,7 @@ const play = async (tags: string[]) => {
 
 describe("Play of a VR Scene", () => {
   it("lets Ether open its 3D Releases unasked, for each of StashDB's VR Tags and no other", async () => {
-    for (const tag of ["Virtual Reality", "180°", "190°", "200°", "220°", "360°", "Fisheye", "3D Available", "Augmented Reality"]) assert.equal((await play(["Blowjob", tag])).allowStereo, true, tag);
+    for (const tag of ["Virtual Reality", "180°", "190°", "200°", "220°", "360°", "Fisheye", "3D Available", "Augmented Reality", "VR専用"]) assert.equal((await play(["Blowjob", tag])).allowStereo, true, tag);
     for (const tag of ["Blowjob", "Reality Porn", "Virtual Sex", "Virtual Date", "Side-by-Side", "Spatial Audio"]) assert.equal((await play([tag])).allowStereo, undefined, tag);
   });
 

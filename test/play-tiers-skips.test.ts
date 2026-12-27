@@ -17,8 +17,8 @@ import { readQueue } from "../src/playback/prewarm-queue.ts";
 import type { Candidate } from "../src/playback/search.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 import type { StashDB, StashScene } from "../src/stashdb/client.ts";
-import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
-import { MemoryHost } from "../src/testing/memory-host.ts";
+import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
+import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 
 const NOW = Date.parse("2026-11-24T12:00:00Z");
 const DAY = 86_400_000;
@@ -123,7 +123,8 @@ describe("a Scene holding only a never-checked NZB", () => {
     host.kinds!.upsert(KIND, db.scenes.map((s) => sceneToItem(s, false)));
     await host.kv.put("catalogue/trending", JSON.stringify({ at: NOW, tried: NOW, ids: [target.id] }));
     await storeNever(host, target.id);
-    assert.equal(await queueTrending(host, NOW, db as unknown as StashDB), 1, "queued: it has no tier-1 Release");
+    (host as unknown as { http: unknown }).http = httpOf(stashdbFetch(db));
+    assert.equal(await queueTrending(host, NOW), 1, "queued: it has no tier-1 Release");
     assert.deepEqual((await readQueue(host.kv)).ids, [target.id]);
     let now = NOW;
     for (let i = 0; i < 100; i++) {

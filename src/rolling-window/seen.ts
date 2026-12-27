@@ -2,7 +2,7 @@
 // last day looked up (kept by a lookup, `theporndb/on-demand.ts` `keepFetched`, `stashdb/lookups.ts`
 // `keepLookedUp`), opened
 // (FindScene, its stream or screenshot route, `stash/graphql.ts`, `stash/routes.ts`), or found by
-// StashDB's daily trending fetch (`catalogue/trending.ts`). Not Touched:
+// the daily trending fetches (`catalogue/trending.ts`). Not Touched:
 // a record only restarts the Rolling window, which the removal task reads.
 //
 // **Where:** `rolling-window/seen/<2 hex>`, 256 keys by an FNV-1a hash of the whole id, as the Release

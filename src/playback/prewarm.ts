@@ -31,14 +31,13 @@
 
 import { playsNow, startsAtOnce } from "./readiness.ts";
 import { asJobHost } from "../job-host.ts";
-import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { n } from "../numbers.ts";
 import { keepScene, readFilters } from "../catalogue/filters.ts";
 import { sceneToItem } from "../catalogue/item.ts";
-import { readTrending } from "../catalogue/trending.ts";
-import type { StashDB } from "../stashdb/client.ts";
-import { catalogueSources } from "../catalogue/sources.ts";
+import { trendingIds } from "../catalogue/trending.ts";
 import type { Host } from "../host.ts";
+import { viewerAnswerBy } from "../lookups/answer-time.ts";
+import { fetchById } from "../lookups/by-id.ts";
 import { PackRunStore, prepareCall } from "./prepare.ts";
 import { checkLength } from "./length-check.ts";
 import { clipBytes, endJobRun } from "../job-reply.ts";
@@ -90,9 +89,9 @@ export interface PrewarmStep {
  * the day's limit), "waiting" while a new Scene waits or a retry is due and today's limit leaves
  * room, else null. Queues the day's trending Scenes first.
  */
-export async function preparedAheadWanted(host: Host, now = Date.now(), stashdb?: StashDB): Promise<"opened" | "waiting" | null> {
+export async function preparedAheadWanted(host: Host, now = Date.now()): Promise<"opened" | "waiting" | null> {
   const on = await preparesAhead(host);
-  if (on) await queueTrending(host, now, stashdb).catch(() => 0);
+  if (on) await queueTrending(host, now).catch(() => 0);
   const state = await readPrewarmState(host.kv);
   if (!on) await dropUnasked(host, state);
   // A Viewer opened or played a Scene with a Local file (`asked.ts`).
@@ -118,42 +117,38 @@ async function dropUnasked(host: Host, state: PrewarmState): Promise<void> {
   await host.kv.put(STATE_KEY, JSON.stringify(state));
 }
 
-/** The top of StashDB's trending list queued for prewarming once a UTC day: the Trending Group's head. */
+/** The top of the trending list, of every source's together, queued for prewarming once a UTC day: the Trending Group's head. */
 export const TRENDING_PREWARM = 10;
 const TRENDING_DAY_KEY = "prewarm/trending-day";
 
 /**
  * Once a UTC day, queue the first `TRENDING_PREWARM` trending Scenes that are not ready yet
  * (2026-11-23). A job cannot list Groups (Ether refuses `kinds.browse` there), so their items come
- * from StashDB, as the catalogue writes them; the other Groups are queued as StashFlow lists them
+ * from their sources, as the catalogue writes them, in a request or two each; the other Groups are queued as StashFlow lists them
  * (`queueItemsForPrewarm`, `graphql.ts`). Answers how many were queued.
  */
-export async function queueTrending(host: Host, now: number, stashdb?: StashDB): Promise<number> {
+export async function queueTrending(host: Host, now: number): Promise<number> {
   const day = utcDay(now);
   if ((await host.kv.get(TRENDING_DAY_KEY)) === day) return 0;
-  const { ids } = await readTrending(host.kv);
+  const ids = await trendingIds(host);
   if (ids.length === 0) return 0;
-  const key = stashdb ? null : await readApiKey(host);
-  const db = stashdb ?? (key ? stashdbFor(host, key) : null);
-  if (!db) return 0;
   await host.kv.put(TRENDING_DAY_KEY, day);
   const store = new ReleaseStore(host);
   const locals = new LocalFileStore(host.kv);
   const filters = await readFilters(host);
   const [queue, state] = await Promise.all([readQueue(host.kv), readPrewarmState(host.kv)]);
   const known = new Set([...queue.ids, ...state.done, ...(state.retries ?? []).map((r) => r.id)]);
-  const items = [];
+  const wanted: string[] = [];
   for (const id of ids.filter((i) => !known.has(i)).slice(0, TRENDING_PREWARM * 2)) {
-    if (items.length >= TRENDING_PREWARM) break;
     // Only a Scene with a tier-1 Release is not prepared ahead (play-tiers decision 16).
     if ((await store.get(id))?.releases.some(startsAtOnce)) continue;
     // Its Local file plays; its Releases are searched when a Viewer opens it (`asked.ts`).
     if ((await locals.forScene(id).catch(() => [])).length > 0) continue;
-    const scene = await catalogueSources({ stashdb: db }).scene(id).catch(() => null);
-    if (!scene || scene.deleted || !keepScene(scene, filters)) continue;
-    items.push(sceneToItem(scene, false, filters));
+    wanted.push(id);
   }
-  return queueItemsForPrewarm(host.kv, items, now, TRENDING_PREWARM);
+  const found = await fetchById(host, wanted, viewerAnswerBy(undefined, Date.now()));
+  const scenes = wanted.flatMap((id) => found.get(id) ?? []).filter((scene) => keepScene(scene, filters));
+  return queueItemsForPrewarm(host.kv, scenes.map((scene) => sceneToItem(scene, false, filters)), now, TRENDING_PREWARM);
 }
 
 /** The host the prepare machinery gets: a job's (no browse) and without the language model. */
