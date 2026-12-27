@@ -4,7 +4,7 @@
 //    anything else (level 2: a list needs them, and it takes a step a thousand Scenes). One written
 //    meanwhile is in the index already, from its Scene, and is passed over; one a sync put there as StashDB's gets its item's marks.
 // 2. **StashDB's walk:** every Scene of StashDB, as much of it as its row is made of, newest released first, a page of about 3,000 a step (level 3, so
-//    anything due goes first, and a second between pages, which other tasks step in). Nothing of it is written
+//    anything due goes first; half as long as a page took is then for others' short steps, `work/chooser.ts`, rule 6). Nothing of it is written
 //    to Ether. It resumes from the page it was at, after a restart, an outage or a key removed for a while.
 // 3. **What changed on StashDB while it ran** is brought in by the sync, by its own streams from the walk's
 //    start on (`job.ts`, `Run.indexSince`), which then keeps the index in step.

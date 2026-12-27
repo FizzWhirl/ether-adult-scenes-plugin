@@ -29,7 +29,7 @@ import { utf8Length } from "../catalogue/item.ts";
 import type { Host } from "../host.ts";
 import { clipBytes, JOB_TEXT_MAX_BYTES } from "../job-reply.ts";
 import { readJSON } from "../storage.ts";
-import { chooseNext, QUEUE, queueOrder, SLICE_MS, type Choice, type InHand, type Level, type TaskView } from "./chooser.ts";
+import { chooseNext, QUEUE, queueOrder, restAfter, SLICE_MS, STEPS_TOLD, usualMs, type Choice, type InHand, type Level, type Rest, type TaskView } from "./chooser.ts";
 import type { Task } from "./task.ts";
 import { TASKS } from "./tasks.ts";
 import { claimedBy, clearStepping, markStepping, readRunNowState, RUN_NOW_GRACE_MS, runNowAlive, type RunNowState } from "./claim.ts";
@@ -59,6 +59,8 @@ export interface TaskRecord {
   lastRanAt?: number;
   /** When it was last stepped. */
   steppedAt?: number;
+  /** How long each of its last `STEPS_TOLD` steps took, the last first (ms). */
+  took?: number[];
   /** The last Run now press the job took (`runNowKey`). */
   pressedAt?: number;
   notBefore?: number;
@@ -76,6 +78,8 @@ export interface WorkState {
   v: 1;
   tasks: Record<string, TaskRecord>;
   inHand?: InHand;
+  /** The time a long step left to short ones (`chooser.ts`, rule 6). */
+  rest?: Rest;
   wantsReadAt?: number;
 }
 
@@ -147,6 +151,7 @@ const viewsOf = (s: WorkState, tasks: readonly Task[]): TaskView[] =>
       ...(rec.refusedSince !== undefined ? { refusedSince: rec.refusedSince } : {}),
       ...(rec.ownerRun ? { ownerRun: true } : {}),
       ...(rec.dueAt !== undefined ? { dueAt: rec.dueAt } : {}),
+      ...(rec.took ? { tookMs: usualMs(rec.took) } : {}),
     };
   });
 
@@ -190,10 +195,9 @@ export async function workStep(host: Host, body: unknown, clock: () => number = 
   const held = claimedBy(rn, now);
   const views = () => viewsOf(s, tasks).map((v) => (held.has(v.id) ? { ...v, level: null } : v));
   const nameOf = (id: string) => tasks.find((t) => t.id === id)?.name ?? id;
-  const nextAfter = (id: string | undefined, at: number) => queueOrder(views(), at, id)[0];
 
   endOwnersSlice(s, now);
-  const choice = chooseNext(views(), s.inHand, now);
+  const choice = chooseNext(views(), s.inHand, now, s.rest);
   // Rule 4: the task in hand passed over waits again from now.
   if ("step" in choice && choice.yielded) {
     s.tasks[choice.yielded]!.wantedSince = now;
@@ -205,11 +209,14 @@ export async function workStep(host: Host, body: unknown, clock: () => number = 
       return { done: true, progress: run.last ?? "Paused to start a fresh run." };
     }
     return answer(choice, run, () => {
-      const next = nextAfter(undefined, now) ?? fallsDueFirst(s);
+      // In a rest (rule 6) a task is ready, and another is waited for.
+      const next = queueOrder(views().filter((v) => (v.notBefore ?? now) > now), now)[0] ?? fallsDueFirst(s);
       return next ? `Waiting ${Math.ceil(("waitMs" in choice ? choice.waitMs : 0) / 1000)} s · next: ${nameOf(next)}` : (run.last ?? "Nothing to do now.");
     });
   }
 
+  // Rule 6: the choice after the rest was made.
+  if (s.rest && now >= s.rest.until) delete s.rest;
   const task = tasks.find((t) => t.id === choice.step)!;
   // The claim: the mark first, then the Run now job's queue again (`claim.ts`).
   await markStepping(host, task.id, now);
@@ -225,6 +232,8 @@ export async function workStep(host: Host, body: unknown, clock: () => number = 
   const step = await task.step(host, now, run.tallies[task.id]).finally(() => clearStepping(host));
   const later = clock();
   rec.steppedAt = later;
+  rec.took = [later - now, ...(rec.took ?? []).slice(0, STEPS_TOLD - 1)];
+  s.rest = restAfter(task.id, rec.took, later) ?? s.rest;
   if (!step.done && step.refused) {
     // Refused after an answer (a step of several requests): it had its turn, and waits afresh.
     if (step.refused.hadTurn) rec.refusedSince = later;
@@ -252,12 +261,12 @@ export async function workStep(host: Host, body: unknown, clock: () => number = 
     else delete run.tallies[task.id];
   }
   endOwnersSlice(s, later);
-  const after = chooseNext(views(), s.inHand, later);
+  const after = chooseNext(views(), s.inHand, later, s.rest);
   await writeWorkState(host, s);
   if (!("end" in after) && later - startedAt >= WORK_MAX_RUN_MS) {
     return { done: true, progress: progressLine(task.name, step.progress) };
   }
-  const next = nextAfter(task.id, later);
+  const next = "step" in after && after.step !== task.id ? after.step : queueOrder(views(), later, task.id)[0];
   return answer(after, run, () => progressLine(task.name, step.progress, next === undefined ? undefined : nameOf(next)));
 }
 
