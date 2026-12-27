@@ -132,7 +132,7 @@ Names and numbers in, `screenType` and `stereoMode` out; nothing stored. The nam
 - **Versions that differ in Projection:** all is left empty, as DeoVR takes one for the Scene. XBVR came to the same.
   As built (#258): a version that says nothing counts as 180° side by side. Beside such a one it changes nothing; beside any other, all is left empty.
 - **As built (#258):** a file's own name is read first, then its Release's. `FISHEYE` without its number is a mark in capitals only, as it may be a word of a title. The marks that make a Local Scene a VR Scene
-  are a lens, an angle with a layout, and `VR180` or `VR360`; a bare `180` is none. The marks in titles are `[MKX200]` and the other lenses, `[360 TB]`, `[360 SBS]`, `[360 mono]`, `[180 TB]` and `[180 mono]`.
+  are a lens, an angle with a layout, and `VR180` or `VR360`; a bare `180` is none. A title that says the same itself, as a Local Scene's made of its file's name does (`Harbour 360 TB`), gets no mark (#262). The marks in titles are `[MKX200]` and the other lenses, `[360 TB]`, `[360 SBS]`, `[360 mono]`, `[180 TB]` and `[180 mono]`.
 - **As built (#258), the library's titles** need the stored Releases of every Scene listed. With every storage key full that took 2.5 s for 500 Scenes, so it ends when the library's time does ("The lists"); a Scene
   not reached by then has its bare title there, and its marks when it is opened.
 

@@ -80,13 +80,14 @@ function projectionFor(item: Item, stored: VrStored | undefined): Projection | n
 /**
  * What a player cannot show otherwise, after the title: that a press has first to search, or finds nothing, else the Projection when
  * it is not the usual one. DeoVR is reported to keep the Projection a title was first opened with, so a title that changes when a
- * file is found, or its Projection put right, starts anew.
+ * file is found, or its Projection put right, starts anew. A title made of a file's name may have the mark already.
  */
 function markFor(item: Item, stored: VrStored | undefined): string {
   if (item.fields?.availability !== "yes") return stored?.nothingFound ? " (nothing found)" : " (not Available yet)";
   const projection = projectionFor(item, stored);
   const mark = projection ? markOf(projection) : "";
-  return mark && ` [${mark}]`;
+  const said = projectionOf({ names: [item.title] }, true);
+  return mark && !(said && markOf(said) === mark) ? ` [${mark}]` : "";
 }
 
 function vrTile(item: Item, stored: VrStored | undefined, links: VrLinks): VrTile {
