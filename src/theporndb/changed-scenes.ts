@@ -2,7 +2,7 @@
 // the answer that brings them into it (`index-changes.ts`), so no change is asked for twice, and those chosen from it (`widening.ts`):
 //
 // - **One held** is kept again (`keep.ts`, so the Owner's What to import still applies), with the pictures it
-//   has: GraphQL does not give the site's own (`scenes-by-id.ts`). One surely StashDB's is noted for the task to
+//   has and its trailer: GraphQL gives neither the site's own picture nor a trailer (`scenes-by-id.ts`). One surely StashDB's is noted for the task to
 //   Merge, one Merged is left as it is, and one ThePornDB no longer has stays.
 // - **One of the days to import** not held is kept as a new one is: added today, or late with a date days ago.
 
@@ -14,10 +14,13 @@ import { stashDbKeyRemoved } from "./key-removed.ts";
 import { keepThePornDBScenes } from "./keep.ts";
 import { noteStrictTwins } from "./merge.ts";
 import { noteOutdated } from "./outdated.ts";
+import { trailerOfItem } from "./trailers.ts";
 import { daysToImport, noteNewKept } from "./widening.ts";
 
-/** The Scene with the backdrop its item has, which GraphQL may not say. */
-function withBackdrop(scene: StashScene, item: KindItemInput): StashScene {
+/** The Scene with the backdrop and the trailer its item has, which GraphQL may not say. */
+function withWhatGraphLacks(given: StashScene, item: KindItemInput): StashScene {
+  const trailer = trailerOfItem(item);
+  const scene = trailer ? { ...given, trailer } : given;
   const had = item.art?.find((a) => a.role === "backdrop");
   if (!had?.url || !had.width || !had.height || scene.images.some((i) => i.url === had.url)) return scene;
   return { ...scene, images: [...scene.images, { url: had.url, width: had.width, height: had.height }] };
@@ -29,7 +32,7 @@ export async function keepChanged(host: Host, scenes: StashScene[], now: number)
   const marked = await markedHeld(host, scenes.map((s) => s.id));
   for (const s of scenes) {
     const item = marked.has(s.id) ? await heldSceneItem(host, s.id) : null;
-    if (item) held.push(withBackdrop(s, item));
+    if (item) held.push(withWhatGraphLacks(s, item));
   }
   if (held.length > 0) {
     const again = await noteStrictTwins(host, held, now);

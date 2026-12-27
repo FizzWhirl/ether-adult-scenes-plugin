@@ -181,6 +181,18 @@ As built (#230, both sources):
 - **ThePornDB's Scenes of a page** are one GraphQL request (100 at most), sent beside StashDB's. The item kept is the one REST
   gives, but for the site's own picture (`backdrop`), which GraphQL does not give: the daily sync adds it when the Scene
   changes. They are kept without asking StashDB about each, as a listed one was not found to be StashDB's.
+- **A Scene's trailer** (#266, `theporndb/trailers.ts`): the address of a video file on the Studio's own server, which ThePornDB's REST API gives for three
+  Scenes in ten and its GraphQL never does. It is kept, not asked for by itself:
+  - On the item (`hints.trailer`) of a Scene kept from REST: the days paged through on a new install, a Favourite's history, a search or pasted link, the
+    recent-release feed. Kept again from GraphQL, the Scene keeps it.
+  - Beside the items, for a StashDB Scene whose ThePornDB twin a REST answer held or was Merged into it, and for a Scene opened in a Stash app when that asks ThePornDB for
+    its Performers' birthdays anyway.
+  - A Scene that comes by GraphQL alone (what a page shows, what the hourly changes bring) and is never opened so has none. The walk reads every trailer in
+    passing and drops it: a row holds nothing a Scene is shown with.
+  - **StashFlow is not given it,** which the ticket asked for: 1.48.0's Scene info page opens `paths.preview` with the Viewer's Ether token, on
+    whatever server it is. No address of ours gets round that. Ether drops an adapter's redirect to another server, and ffmpeg sends the
+    headers on through a redirect and to a playlist's files (tried with 8.1); Ether reads a source's address only on the hosts the manifest names, so it cannot
+    pass the video through either. For the same reason no request is made as a Scene is opened: nobody would see what it brings.
 - **A source without a key,** or with its card off, has only its held Scenes listed. The others are back with the key.
 - **What ThePornDB is asked** (`thePornDBBesideIndex` in `lookups/found-scenes.ts`): anything while its walk is not finished; after it,
   a search, a Performer, a Tag or a creator's Studio while creator sites are kept at all ("On" too: the walk leaves them out whatever

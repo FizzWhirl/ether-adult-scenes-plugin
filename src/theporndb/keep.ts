@@ -40,7 +40,7 @@ import { preparesAhead, PREWARM_PER_SYNC, queueForPrewarm } from "../playback/pr
 import type { StashScene } from "../stashdb/client.ts";
 import { plain } from "../matching/fold-name.ts";
 import { keptKind, listOfItem, listsKept, type ThePornDBList } from "./jav-movies.ts";
-import { stashDbBeside, stashDbHolds } from "./gap-fill.ts";
+import { stashDbBeside, stashDbHolds, strictTwin } from "./gap-fill.ts";
 import { holdsUnlessFailing } from "./stashdb-failing.ts";
 import { mergedInto } from "./merged.ts";
 import { rememberNames } from "./names.ts";
@@ -49,6 +49,7 @@ import { directoryRead, readThePornDBIndex } from "./index-state.ts";
 import { siteDirectory } from "./index-studios.ts";
 import { namedAfterItsPerformer } from "./single-creator.ts";
 import { withStashDbTags } from "./tags.ts";
+import { noteTrailers } from "./trailers.ts";
 
 /** The ThePornDB tab's setting that decides where creator sites' Scenes are kept (`CreatorSites`). */
 export const CREATOR_SITES_SETTING = "creatorSites";
@@ -191,6 +192,11 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
   // Their Performers that are StashDB's too are written as StashDB's (`performer-pairs.ts`); a
   // Scene StashDB surely holds (one Match) pairs the Performers both name.
   const held = new Map([...stashdb.matches].filter(([, found]) => found.length === 1).map(([id, found]) => [id, found[0]!] as const));
+  // The trailer of one that is surely StashDB's is that Scene's (`trailers.ts`).
+  await noteTrailers(host.kv, asked.flatMap((s) => {
+    const twin = s.trailer ? strictTwin(s, stashdb.matches.get(s.id)) : null;
+    return twin ? [{ id: twin.id, trailer: s.trailer! }] : [];
+  }));
   const performers: Awaited<ReturnType<typeof stashDbPerformersOf>> = beside && wanted.length + held.size > 0 ? await stashDbPerformersOf(host, beside, [...wanted, ...asked.filter((s) => held.has(s.id))], held, nowMs) : { twins: new Map(), unasked: new Set() };
   const unpaired = new Set(wanted.filter((s) => s.performers.some(({ performer }) => performers.unasked.has(performer.id))).map((s) => s.id));
   const failure = stashdb.failure ?? performers.failure;

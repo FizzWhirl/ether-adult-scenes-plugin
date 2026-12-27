@@ -8,9 +8,12 @@
 // - an unknown length is 0, and a time ends in +00:00;
 // - of its addresses REST has the last;
 // - its picture is REST's `background` whole, whose large one is a file beside it;
-// - it does not give the site's own picture, REST's `image`: a new item from here has no `backdrop`, and a held one keeps what it has (`changed-scenes.ts`).
+// - it does not give the site's own picture, REST's `image`: a new item from here has no `backdrop`, and a held one keeps what it has (`changed-scenes.ts`);
+// - it has no trailer, treated as that picture is.
 //
-// Only `/scenes` is behind it: a JAV title or a movie is not found.
+// **It gives JAV titles and movies by id too, and nothing that says which it is** (measured 2026-12-27), so one kept from here would
+// pass for a Scene, whatever the Owner's switches say. It is asked for the ids of `/changes/scenes`, which has neither, and of the Scene
+// index's rows, whose walk leaves both out: one held has a row only while it is held (`IndexSource`), and is not asked for then.
 
 import { thePornDbId } from "../catalogue/scene-id.ts";
 import type { StashScene } from "../stashdb/client.ts";

@@ -125,7 +125,7 @@ function unique(values: string[]): string[] {
 /**
  * The shape of the items `sceneToItem` writes. Raise it whenever a field is added or changes
  * meaning: the next catalogue run then rewrites the Scenes of the days to import (`Run.full`), since a
- * sync only rewrites Scenes StashDB changed.
+ * sync only rewrites Scenes StashDB changed. Not raised for `hints.trailer`: a Scene written before has none until its source next gives it.
  *
  * What an item does not have, and why (docs/agents/tickets-log.md, "The item's shapes"):
  * - **No Tag aliases, sites or Tag categories.** Ether keeps a row per field value, indexes each twice and counts each
@@ -498,6 +498,8 @@ export function sceneToItem(given: StashScene, available?: boolean, filters: Cat
       performerNames: performerNames(scene),
       creditedAs: creditedAs(scene),
       stash: stashHints(scene),
+      // Read by `theporndb/trailers.ts` alone.
+      ...(scene.trailer ? { trailer: scene.trailer } : {}),
     }),
     etag: scene.updated,
   };
