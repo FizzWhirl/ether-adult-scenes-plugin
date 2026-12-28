@@ -450,7 +450,8 @@ the last removal pass, and says when that was. Scenes Available is counted as ea
     for again within 18 seconds, the longest Ether may take to answer.
   - **No such section** after a try with a player means that Ether let no request through: Adult VR is off or has no
     Viewer in Ether's Apps, the player is not on the home network, or it was given another address.
-- **Catalogue:** each source's last sync error in full, and how far StashDB and JAVStash are synced. **ThePornDB and StashDB failures** names what either always fails on. Until that is
+- **Catalogue:** each source's last sync error in full, and how far StashDB and JAVStash are synced. **Not answered for by StashDB**, or JAVStash, names a kind
+  of change, such as merged Tags, that it left unanswered at the last sync: it is asked for again each sync, and the rest comes in. **ThePornDB and StashDB failures** names what either always fails on. Until that is
   settled, Scenes with that title or day are not Merged, for 30 days at most. **ThePornDB changes passed over** says when
   there were more changes than ThePornDB lists.
 - **Playback:** Scenes searched and Available, how full the store of Releases is, Packs listed, Favourites' Packs, and the
