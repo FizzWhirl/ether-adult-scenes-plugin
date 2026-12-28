@@ -114,7 +114,7 @@ function packNoteOf(stats: PackStats, left: number, stopped = false): string {
   const unchecked = stats.unchecked ? `, ${stats.unchecked} torrent${stats.unchecked === 1 ? "" : "s"} debrid is asked about only when listed` : "";
   const putAside = stats.putAside ? `, ${stats.putAside} put aside for this Scene` : "";
   const beyond = stats.beyondLeads ? ` ${stats.beyondLeads} more beyond the first ${MAX_LEADS} not kept to list.` : "";
-  return ` Packs: ${stats.seen} found, ${stats.packs} could play now (${stats.uncached} not cached, ${stats.noLink} without a link${unchecked}${putAside})${known}, ${stats.listings} of at most ${MAX_PACK_LISTINGS} listed${listed}${unread}${rest}.${series}${beyond}${window}`;
+  return ` Packs: ${stats.seen} found, ${stats.packs} could play now (${stats.uncached} not known to be cached, ${stats.noLink} without a link${unchecked}${putAside})${known}, ${stats.listings} of at most ${MAX_PACK_LISTINGS} listed${listed}${unread}${rest}.${series}${beyond}${window}`;
 }
 
 const packFailed = (e: unknown) => ` Pack search failed: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200);
