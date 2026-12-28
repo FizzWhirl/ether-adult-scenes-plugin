@@ -67,12 +67,16 @@ As built (#301):
 
 **A title's cover shows on the first look,** as StashDB's does (the Owner, 2026-12-28: nobody comes back to look again). There are two kinds.
 
-**1. The shop's own jacket picture.** Every title of 300 fetched has a page of the shop it is sold in among its `urls`; 200 have DMM's, whose picture is at a fixed place for each of its ids:
+**1. The shop's own jacket picture.** Most titles have a page of DMM among their `urls`, 276 of 300 (2026-12-29). Its picture is at a fixed place for each of its ids; the first of these pages it has counts:
 
 | The page | The picture |
 |---|---|
-| `video.dmm.co.jp/av/content/?id=<id>`, `r18.dev/videos/vod/movies/detail/-/id=<id>/` | `pics.dmm.co.jp/digital/video/<id>/<id>pl.jpg`: there for 200 of 200, about 800 × 538 and 160 KB, 0.46 s |
-| `www.dmm.co.jp/mono/dvd/-/detail/=/cid=<id>/`, when there is none of those | `pics.dmm.co.jp/mono/movie/adult/<id>/<id>pl.jpg`: 40 of 40 |
+| `www.dmm.co.jp/mono/dvd/-/detail/=/cid=<id>/` | `pics.dmm.co.jp/mono/movie/adult/<id>/<id>pl.jpg`: there for 176 of 176, about 800 × 538 |
+| `video.dmm.co.jp/av/content/?id=<id>` | `pics.dmm.co.jp/digital/video/<id>/<id>pl.jpg`: 212 of 216, the same size |
+| `video.dmm.co.jp/amateur/content/?id=<id>` | `pics.dmm.co.jp/digital/amateur/<id>/<id>jp.jpg`: 54 of 54, 300 × 300 |
+| `r18.dev/videos/vod/movies/detail/-/id=<id>/` | as the second, a guess: its id may be of any of the three |
+
+The database's page counted first at the beginning, as the download's, and 64 of the 300 showed "Now printing": all 54 of the amateur ones, and those sold as a disc alone, whose id there is the disc's.
 
 It goes into the item's `art` as an address, as StashDB's and ThePornDB's pictures do, with the size of JAVStash's own picture, which is of the same jacket. Ether fetches,
 caches and serves it, to its own pages, Vela and StashFlow; Kodi and VR players load it from the shop, as they do ThePornDB's. JAVStash is asked for nothing. It needs no network permission: Ether
