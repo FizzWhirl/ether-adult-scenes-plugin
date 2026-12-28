@@ -122,8 +122,8 @@ export function pairs(kind: NameKind, table: Table, fresh: ReadonlySet<number>, 
     return [name, ...also].map(compared).filter(Boolean);
   };
   for (const [row, to] of linkedBefore(table, rows)) {
-    // Two of StashDB's are never one for a link another source has to both.
-    if (table.isUnnamed(row) || table.isUnnamed(to) || shown(row) === shown(to) || sourceOfId(table.idOf(shown(row))) === sourceOfId(table.idOf(to))) continue;
+    // Two of one source are never one for what another source links to, nor for who that one is shown as.
+    if (table.isUnnamed(row) || table.isUnnamed(to) || shown(row) === shown(to) || sourceOfId(table.idOf(shown(row))) === sourceOfId(table.idOf(shown(to)))) continue;
     // The table has the address as a number, which two may have: a name in common settles it, else its source is asked again, and tells the address itself.
     const names = new Set(namesOf(row));
     if (namesOf(to).some((name) => names.has(name))) join(row, to, true);

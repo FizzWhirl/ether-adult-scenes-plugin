@@ -214,6 +214,24 @@ describe("one that three sources have, whichever tells of it first", () => {
     }));
   }
 
+  it("are two where the sources' links do not agree on whom of one name another source has", withClock(T0, async () => {
+    const h = new MemoryHost({ sources: {} });
+    const theirs = idAt.theporndb(9);
+    const tell = async (...facts: Facts[]) => {
+      await keepNotes(h, "performer", facts);
+      mock.timers.setTime(Date.now() + 25 * HOUR);
+      await workAll(h);
+    };
+    await tell(
+      { id: id(1), name: "Ann Vale", born: "1990-01-01", links: [`https://theporndb.net/performers/${id(9)}`], is: theirs, asked: true, seen: true },
+      { id: id(2), name: "Ann Vale", born: "1985-05-05", seen: true },
+    );
+    await tell({ id: theirs, name: "Ann Vale", links: [`https://stashdb.org/performers/${id(2)}`], is: id(2), seen: true });
+    const { table } = await rowsFor(h, "performer");
+    const shownAs = (one: string) => table.idOf(table.shownFor(table.rowOf(one)));
+    assert.deepEqual([shownAs(id(1)), shownAs(id(2)), shownAs(theirs)], [id(1), id(2), id(2)]);
+  }));
+
   for (const together of [false, true]) {
     it(`counts the Scenes of all three, told of ${together ? "together" : "one after another"}`, withClock(T0, async () => {
       const others = many(90).map((scene, i) => ({ ...scene, studio: { id: id(700 + i), name: `Studio ${i}`, parent: null }, tags: [{ id: id(800 + i), name: `Label ${i}` }] }));
