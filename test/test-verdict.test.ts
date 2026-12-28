@@ -64,7 +64,7 @@ describe("the Test button", () => {
     const answer = await test(h);
     assert.deepEqual(answer, {
       ok: false,
-      message: "Save the key of StashDB, ThePornDB or JAVStash on its card on Ether's Integrations page. StashDB and JAVStash are invite-only; ThePornDB's token comes with a free account.",
+      message: "Save a Catalogue source's key on its card on Ether's Integrations page. An invite key can be found in StashDB's guide or on JAVStash's Discord; ThePornDB needs a free account.",
     });
     assert.equal(answer.message, (await page(h)).data.setup[0]!.value, "as the Status page's first step says");
   });

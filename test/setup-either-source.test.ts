@@ -57,7 +57,7 @@ describe("1. Connect a Catalogue source", () => {
     assert.equal(setup[0]!.label, "1. Connect a Catalogue source");
     assert.equal(
       setup[0]!.value,
-      "Save the key of StashDB, ThePornDB or JAVStash on its card on Ether's Integrations page. StashDB and JAVStash are invite-only; ThePornDB's token comes with a free account.",
+      "Save a Catalogue source's key on its card on Ether's Integrations page. An invite key can be found in StashDB's guide or on JAVStash's Discord; ThePornDB needs a free account.",
     );
     assert.deepEqual(await health(h), { status: "attention", reason: "Add the API key of StashDB, ThePornDB or JAVStash on its card on Ether's Integrations page." });
   });
@@ -122,7 +122,7 @@ describe("1. Connect a Catalogue source", () => {
     assert.deepEqual(sourceStep.fields, ["stashdbApiKey", "theporndbApiKey", "javstashApiKey"]);
     assert.equal(sourceStep.required, true);
     // Where an invite is got: StashDB's own page, as it replaces its keys (#295), and JAVStash's Discord, as Stash's list of stash-boxes links to it.
-    assert.ok(sourceStep.body.includes("StashDB ([how to join](https://guidelines.stashdb.org/docs/faq_getting-started/stashdb/accessing-stashdb/)) and JAVStash ([its Discord](https://discord.gg/jq2anJbxDb)) are invite-only."));
+    assert.ok(sourceStep.body.includes("An invite key for StashDB can be found in [its guide](https://guidelines.stashdb.org/docs/faq_getting-started/stashdb/accessing-stashdb/), and one for JAVStash on [its Discord](https://discord.gg/jq2anJbxDb)."));
     // Whoever is at a key's field has an account.
     for (const help of Object.values(sourceStep.fieldHelp)) assert.doesNotMatch(help, /invite/);
   });

@@ -638,7 +638,7 @@
           {
             "key": "stashdb",
             "title": "Connect a Catalogue source",
-            "body": "Connect one or more. StashDB ([how to join](https://guidelines.stashdb.org/docs/faq_getting-started/stashdb/accessing-stashdb/)) and JAVStash ([its Discord](https://discord.gg/jq2anJbxDb)) are invite-only. ThePornDB's token comes with a free [theporndb.net](https://theporndb.net) account.",
+            "body": "Connect one or more. An invite key for StashDB can be found in [its guide](https://guidelines.stashdb.org/docs/faq_getting-started/stashdb/accessing-stashdb/), and one for JAVStash on [its Discord](https://discord.gg/jq2anJbxDb). ThePornDB needs a free [account](https://theporndb.net).",
             "fields": [
               "stashdbApiKey",
               "theporndbApiKey",

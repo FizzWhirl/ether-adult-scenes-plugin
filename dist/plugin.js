@@ -2694,7 +2694,7 @@
       ...keys.javstash === "rejected" ? [`${JAVSTASH_KEY_REJECTED}.`] : []
     ];
     if (fixes.length) return fixes.join(" ");
-    return "Save the key of StashDB, ThePornDB or JAVStash on its card on Ether's Integrations page. StashDB and JAVStash are invite-only; ThePornDB's token comes with a free account.";
+    return "Save a Catalogue source's key on its card on Ether's Integrations page. An invite key can be found in StashDB's guide or on JAVStash's Discord; ThePornDB needs a free account.";
   }
   function importsFrom({ keySaved, javStashKeySaved, off = [], record }) {
     const importing2 = (source, name) => ({ name, source, started: record[IMPORT_EVENTS[source].started] !== void 0, finished: record[IMPORT_EVENTS[source].finished] !== void 0 });
