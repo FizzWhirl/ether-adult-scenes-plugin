@@ -23,7 +23,7 @@ import { sha256Hex } from "../playback/sha256.ts";
 import { readJSON } from "../storage.ts";
 import { besideOf } from "./beside.ts";
 import { changesTo, type Facts, ownNames } from "./facts.ts";
-import { blobsOf, startOf, Table, type Head } from "./table.ts";
+import { blobsOf, startOf, Table, TO_ASK, type Head } from "./table.ts";
 
 export const KINDS: readonly NameKind[] = ["performer", "studio", "tag"];
 
@@ -123,6 +123,8 @@ export async function gatherNotes(host: Host, kind: NameKind, keys: string[]): P
 interface Held {
   tables: Map<number, Table>;
   beside: { at: number; keys: string[]; rows: Rows } | null;
+  /** Of the tables of `at`, the rows a source is to be asked of (`rowsToAsk`). */
+  toAsk: { at: number; table: Uint32Array; added: Uint32Array } | null;
   /** What it knows to be in the lists, as it was told (`collect.ts`). */
   told: Set<string>;
   toldSince: number;
@@ -132,7 +134,7 @@ interface Held {
 const heldOf = instanceMemory(() => new Map<NameKind, Held>());
 function heldBy(host: Host, kind: NameKind): Held {
   const all = heldOf(host);
-  if (!all.has(kind)) all.set(kind, { tables: new Map(), beside: null, told: new Set(), toldSince: 0, noted: 0 });
+  if (!all.has(kind)) all.set(kind, { tables: new Map(), beside: null, toAsk: null, told: new Set(), toldSince: 0, noted: 0 });
   return all.get(kind)!;
 }
 
@@ -217,6 +219,33 @@ const isPrefix = (some: string[], of: string[]) => some.length <= of.length && s
 
 /** What the tables have, for whoever is not to wait for the notes to be read: what they tell besides is not in it. */
 export const rowsStored = async (host: Host, kind: NameKind): Promise<Rows> => storedRows(host, kind, (await readTables(host, kind)).now);
+
+/**
+ * The rows of the tables a source is to be asked of, and the ids of whom one was asked since, as the notes tell: all that asking needs, where rows made of the notes
+ * (`rowsFor`) take a look at everybody. Which rows is the same for as long as the tables are, and there may be a hundred thousand: looked up once.
+ */
+export const rowsToAsk = (host: Host, kind: NameKind): Promise<{ parts: [part: Table, rows: Uint32Array][]; asked: ReadonlySet<string> }> => again(async () => {
+  const [made, notes] = await nowOf(host, kind);
+  const within = new Set(notesIn(made));
+  const told = await readNotes(host, notes.filter((key) => !within.has(key)));
+  const held = heldBy(host, kind);
+  const at = atOf(made);
+  if (held.toAsk?.at !== at) {
+    const { table, added, replaced } = await storedRows(host, kind, made);
+    held.toAsk = { at, table: markedIn(table, replaced), added: markedIn(added) };
+  }
+  const { toAsk } = held;
+  const parts: [Table, Uint32Array][] = [[tableOf(host, kind, made?.head), toAsk.table]];
+  if (made?.beside) parts.push([tableOf(host, kind, made.beside.head), toAsk.added]);
+  return { parts, asked: new Set(told.flatMap((facts) => (facts.asked ? [facts.id] : []))) };
+});
+function markedIn(part: Table, but?: ReadonlySet<number>): Uint32Array {
+  const asked = part.column("asked");
+  const out = new Uint32Array(asked.length);
+  let n = 0;
+  for (let row = asked.indexOf(TO_ASK); row !== -1; row = asked.indexOf(TO_ASK, row + 1)) if (!but?.has(row)) out[n++] = row;
+  return out.slice(0, n);
+}
 
 /** What there is of what was told that these rows lack: `keepNotes` is for this alone. */
 export function lackedBy(kind: NameKind, { table, added, replaced }: Rows, told: Facts[]): Facts[] {

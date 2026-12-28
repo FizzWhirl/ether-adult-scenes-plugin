@@ -9,7 +9,7 @@ import { sourceOfId } from "../src/catalogue/scene-id.ts";
 import { tell } from "../src/directory/collect.ts";
 import { Listed } from "../src/directory/find.ts";
 import { keepBeside, keepNotes, notesOf, readTables, rowsFor } from "../src/directory/state.ts";
-import { blobsOf } from "../src/directory/table.ts";
+import { blobsOf, Table } from "../src/directory/table.ts";
 import { directoryTask } from "../src/directory/task.ts";
 import type { Facts } from "../src/directory/facts.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
@@ -331,6 +331,80 @@ describe("the lists of an install whose index was there before them", () => {
       for (const [site, times] of Object.entries(asked)) assert.ok(times <= 3, `${site} asked ${times} times for 120 of 50 a request`);
     }));
   }
+});
+
+describe("asking the sources of whom the lists have", () => {
+  /** An index of StashDB's and JAVStash's from before the lists, who is in it counted, and how often each was asked of Performers since. */
+  const unnamed = async (n: number) => {
+    const w = await installed({ stashdb: many(n), javstash: Array.from({ length: n }, (_, i) => theirs(i + 1, { performers: [credit(1000 + i, `Person ${i}`, { birth_date: null })] })) });
+    for (const key of await w.h.kv.list("directory/")) await w.h.kv.delete(key);
+    restartInstanceForTest(w.h);
+    while (((await readTables(w.h, "performer")).now?.asks ?? 0) === 0) await directoryTask.step(w.h, Date.now(), null);
+    const http = (w.h as unknown as { http: { fetch(request: HostFetchRequest): Promise<HostFetchResponse> } }).http;
+    const real = http.fetch.bind(http);
+    const asked: { site: string; at: number }[] = [];
+    http.fetch = async (request) => {
+      if (String(request.body).includes("PerformersById")) asked.push({ site: new URL(request.url).host, at: Date.now() });
+      return real(request);
+    };
+    /** Steps the lists' work alone, so many times at most, until this. */
+    const stepUntil = async (until: () => boolean) => {
+      for (let i = 0; i < 300 && !until(); i++) mock.timers.setTime(Date.now() + Math.max(100, (await directoryTask.step(w.h, Date.now(), null)).continueInMs ?? 0));
+    };
+    return Object.assign(w, { asked, stepUntil });
+  };
+
+  it("asks a source whose walk goes on now and then, another at once with time for the walk between, and all at their pace once it is over", withClock(T0, async () => {
+    const w = await unnamed(400);
+    const state = "javstash/index/state";
+    const whole = (await w.h.kv.get(state))!;
+    const { caughtUp: _, ...walking } = JSON.parse(whole);
+    await w.h.kv.put(state, JSON.stringify(walking));
+    const begun = Date.now();
+    await w.stepUntil(() => Date.now() >= begun + 60_000);
+    const at = (site: string) => w.asked.filter((one) => one.site === site).map((one) => one.at);
+    const between = (times: number[]) => Math.min(...times.slice(1).map((time, i) => time - times[i]!));
+    const [own, others] = [at("javstash.org"), at("stashdb.org")];
+    assert.ok(own.length >= 3 && between(own) >= 10_000, `JAVStash asked ${own.length} times in a minute, ${between(own)} ms apart`);
+    assert.ok(others.length === 8 && others.at(-1)! - begun < 30_000 && between(others) >= 1_000, `StashDB asked ${others.length} times in ${others.at(-1)! - begun} ms, ${between(others)} ms apart`);
+    await w.h.kv.put(state, whole);
+    const over = Date.now();
+    await w.stepUntil(() => at("javstash.org").length === 8);
+    assert.ok(Date.now() - over < 30_000, `${Date.now() - over} ms for the rest`);
+    assert.equal((await listPage(w, "performer", { q: "Person" })).count, 400);
+  }));
+
+  it("reads each file of the tables once however many steps it takes, and notes each answer once", withClock(T0, async () => {
+    const w = await unnamed(220);
+    const { cache } = w.h;
+    const open = cache.open.bind(cache);
+    const reads = new Map<string, number>();
+    cache.open = (async (...given: Parameters<typeof open>) => {
+      reads.set(String(given[0]), (reads.get(String(given[0])) ?? 0) + 1);
+      return open(...given);
+    }) as typeof open;
+    const noted: Facts[] = [];
+    const keep = w.h.kv.put.bind(w.h.kv);
+    w.h.kv.put = async (key, value) => {
+      if (key.startsWith("directory/new/performer/")) noted.push(...(JSON.parse(value) as Facts[]));
+      return keep(key, value);
+    };
+    const files = blobsOf((await readTables(w.h, "performer")).now!.head);
+    await w.stepUntil(() => w.asked.length === 10);
+    assert.equal(w.asked.length, 10, "220 of each source, 50 a request");
+    for (const file of files) assert.ok((reads.get(String(file)) ?? 0) <= 1, `${file} read ${reads.get(String(file))} times`);
+    assert.equal(noted.length, 440);
+    assert.equal(new Set(noted.map((one) => one.id)).size, 440);
+  }));
+
+  it("makes the ids of those it asks for alone, of many there are to ask for", withClock(T0, async () => {
+    // Making each one's id took Ether's engine half a second for 26,222, eight times a step.
+    const w = await unnamed(900);
+    await w.stepUntil(() => w.asked.length === 2);
+    const made = mock.method(Table.prototype, "idOf");
+    await w.stepUntil(() => w.asked.length === 4).finally(() => made.mock.restore());
+    assert.ok(made.mock.callCount() < 900, `${made.mock.callCount()} ids made for two requests of 50, of 1,800 to ask for`);
+  }));
 });
 
 describe("what the lists cost", () => {
