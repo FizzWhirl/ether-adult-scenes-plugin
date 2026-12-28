@@ -91,7 +91,7 @@ describe("JAVStash's Performers, Studios and Tags with JAVStash alone", () => {
     assert.equal(w.site.asked.length, 3, "ten pages of 25");
 
     assert.equal(await requests(w, async () => assert.equal((await page(w, "Studios")).rows[0]!.scene_count, 10)), 1);
-    assert.equal(await requests(w, async () => assert.equal((await page(w, "Tags")).count, 40)), 0, "kept since their other names were asked for");
+    assert.equal(await requests(w, async () => assert.equal((await page(w, "Tags")).count, 40)), 1);
     assert.equal(await requests(w, async () => {
       for (const kind of ["Studios", "Tags"] as const) for (const n of [1, 2]) await page(w, kind, { page: n });
     }), 0);

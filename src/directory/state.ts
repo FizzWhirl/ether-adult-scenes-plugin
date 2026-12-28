@@ -201,11 +201,13 @@ async function rowsOf(host: Host, kind: NameKind, made: Made | null, all: string
   if (had?.keys.length === keys.length) return had.rows;
   // Those of the notes since are put beside those there are.
   let rows = had?.rows ?? (await storedRows(host, kind, made));
-  const changes = besideOf(kind, rows, await readNotes(host, keys, had?.keys.length ?? 0));
-  if (changes.length > 0) {
+  const told = await readNotes(host, keys, had?.keys.length ?? 0);
+  rows = await puttingIn(kind, async () => {
+    const changes = besideOf(kind, rows, told);
+    if (changes.length === 0) return rows;
     const added = rows.added.with(changes.map(({ draft, added: row }) => ({ draft, row })), 0);
-    rows = { ...rows, added, replaced: overBy(added) };
-  }
+    return { ...rows, added, replaced: overBy(added) };
+  });
   if (keys.length > 0) rows = { ...rows, key: `${at} ${sha256Hex(keys.join(" ")).slice(0, 16)}` };
   held.beside = { at, keys, rows };
   return rows;
@@ -352,13 +354,30 @@ export async function letGoOfBefore(host: Host, kind: NameKind): Promise<void> {
   await host.kv.put(keyOf(kind), JSON.stringify({ v: 1, now } satisfies Tables));
 }
 
-/** Does this with the tables, once more where a blob of one was gone: let go of as another was made, or lost by Ether (`beginAgain`). */
+/** What came since a kind's table was made cannot be put in it: the fault is in those rows, or in how they are put in. */
+class Unfit extends Error {
+  readonly kind: NameKind;
+  constructor(kind: NameKind, why: Error) {
+    super(why.message);
+    this.kind = kind;
+  }
+}
+/** Puts rows of a kind together. Ether's own refusals are plain errors, and pass as they are. */
+export async function puttingIn<T>(kind: NameKind, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (caught) {
+    throw caught instanceof RangeError || caught instanceof TypeError ? new Unfit(kind, caught) : caught;
+  }
+}
+
+/** Does this with the tables, once more where a blob of one was gone: let go of as another was made, or lost by Ether (`beginAgain`); or where what came since does not fit (`giveUpBeside`). */
 export async function overTables<T>(host: Host, work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (caught) {
-    if (!(caught instanceof BlobGone) || !caught.ref) throw caught;
-    await beginAgain(host, caught.ref);
+    if (caught instanceof BlobGone && caught.ref) await beginAgain(host, caught.ref);
+    else if (!(caught instanceof Unfit) || !(await giveUpBeside(host, caught.kind))) throw caught;
     return work();
   }
 }
@@ -375,4 +394,21 @@ async function beginAgain(host: Host, lost: BlobRef): Promise<void> {
     }
     heldOf(host).delete(kind);
   }
+}
+/**
+ * Gives up what came to a kind since its large table was made, which stays and is shown: whom the index has of those the next count finds anew. Kept, they would stop the
+ * lists from ever being made again. False when there is none, so that the fault is another.
+ */
+async function giveUpBeside(host: Host, kind: NameKind): Promise<boolean> {
+  const { now, before } = await readTables(host, kind);
+  const within = new Set(now?.notes);
+  const since = (await notesOf(host, kind)).filter((key) => !within.has(key));
+  if (since.length === 0 && !now?.beside) return false;
+  const { beside, ...large } = now ?? { beside: undefined };
+  await host.kv.put(keyOf(kind), JSON.stringify({ v: 1, now: now && (large as Made), lost: true } satisfies Tables));
+  const stay = new Set(now ? blobsOf(now.head) : []);
+  await deleted(host, [...blobsIn(before), ...(beside ? blobsOf(beside.head) : [])].filter((ref) => !stay.has(ref)));
+  for (const key of since) await host.kv.delete(key);
+  heldOf(host).delete(kind);
+  return true;
 }

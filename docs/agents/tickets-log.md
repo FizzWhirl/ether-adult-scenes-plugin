@@ -2529,6 +2529,7 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **Read the table with `rowsFor`, inside `overTables`,** which reads once more when another instance let go of the table, and begins the kind again when Ether lost a blob of it.
 - **Chosen among three:** a storage key a name bucket (some 350,000 Performers are over what 10,000 keys of 50 MiB hold with their aliases), rows in the Scene index's own parts (a merge each hour, and every search a read of all parts), and one table read
   whole. The last is the least code and the fastest page; its price is that all of it is written when tens of thousands are new, so what is new waits beside it, in a small table and in notes.
+- **In `beside.ts` a row is known by its `no`,** looked up anew for each join: a join may move any row to the changes, and one held from before it was put in twice, which stopped the work each hour ("offset is out of bounds").
 - **Never mark a row as having no Scene from what a page counted:** the lists are told before the index has the Scene. A scroll keeps whom it left out (`leaveOut`).
 - **Removed:** `javstash-extras`, `held-lists`, `scene-orders`, `kept-order`, `named-performers`, `javstash/performer-pairs`, the sizes kept for the home counts, and ThePornDB's extras in a search.
 - **A Studio's found pairs and a Performer's** are in `theporndb/found-pairs.ts`, read wherever pairs were read before: a star, a history, a page's Scenes.
