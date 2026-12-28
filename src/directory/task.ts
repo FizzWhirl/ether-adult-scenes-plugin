@@ -12,6 +12,8 @@
 // - **Its source is asked** of a row it told too little of, some at a time and each once: StashDB for the web addresses of one who may be another source's, and for
 //   the ids and other names of Tags, which JAVStash is asked for next; and for whom the index has under an id nobody told of, ThePornDB too.
 //   One that refuses or fails rests, and the others go on.
+// - **A step asks each source once,** and takes about what its request does: it looks at the rows to ask for alone. Then the source rests until its pace has a turn again.
+// - **A walk goes first:** while a source's Scenes come in, that source is asked only each `WALK_FIRST_MS`, and after any other's answer the walk may have the job (`WALK_NEXT_MS`).
 // - A list being scrolled keeps the table it is of: none is made meanwhile that would take it away, but for what the Owner changed.
 
 import type { NameKind } from "../catalogue/kind.ts";
@@ -22,14 +24,16 @@ import { CATALOGUE_SOURCES, type CatalogueSourceName } from "../catalogue/source
 import { indexHasAllOf, keyWhileAsked, sourceAsked } from "../catalogue/source-asked.ts";
 import type { Host } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
+import { untilJavStashTurn } from "../javstash/client.ts";
 import { javStashFor } from "../javstash/key.ts";
 import { javStashRefused } from "../javstash/refusals.ts";
 import { PERFORMERS_BY_ID, StashDBError, type StashDB } from "../stashdb/client.ts";
 import { stashdbFor } from "../stashdb/key.ts";
 import { FIRST, QUEUE } from "../work/chooser.ts";
 import { BlobGone } from "../index/bytes.ts";
+import { ODD } from "../index/ids.ts";
 import { sceneIndex } from "../index/scene-index.ts";
-import type { ThePornDB } from "../theporndb/client.ts";
+import { type ThePornDB, untilNextTurn } from "../theporndb/client.ts";
 import { thePornDBFor } from "../theporndb/key.ts";
 import { STASHDB_RETRY_MS, thePornDBRefused } from "../theporndb/refusals.ts";
 import { GRAPH_SCENES, graphScenes, sceneFromGraph } from "../theporndb/scenes-by-id.ts";
@@ -39,7 +43,7 @@ import { type Names, namesShown } from "../javstash/names.ts";
 import { type Change, factsOfScenes, named, ownNames, performerFacts, studioFacts, tagFacts, type Facts } from "./facts.ts";
 import { knownPairs, notePairs } from "./known-pairs.ts";
 import { pairs } from "./pairs.ts";
-import { atOf, gatherNotes, inUse, isScrolled, keepBeside, keepNotes, keepTable, KINDS, lackedBy, lastRead, letGoOfBefore, NOTES_BESIDE, notesIn, notedSince, notesOf, overTables, puttingIn, readNotes, readTables, rowsFor, rowsIn, rowsWith, type Rows, type Tables } from "./state.ts";
+import { atOf, gatherNotes, inUse, isScrolled, keepBeside, keepNotes, keepTable, KINDS, lastRead, letGoOfBefore, NOTES_BESIDE, notesIn, notedSince, notesOf, overTables, puttingIn, readNotes, readTables, rowsFor, rowsIn, rowsToAsk, rowsWith, type Tables } from "./state.ts";
 import { SHAPE_OF, LENT, TO_ASK, type Column, type ColumnName, type Table } from "./table.ts";
 
 const WORDS: Record<NameKind, string> = { studio: "Studios", tag: "Tags", performer: "Performers" };
@@ -62,19 +66,29 @@ const AT_ONCE: Record<NameKind, number> = { performer: PERFORMERS_BY_ID, studio:
 /** And ThePornDB of its Performers: a hundred Scenes tell of a hundred of them, about, where there are more to choose from. */
 const THEIRS_AT_ONCE = 200;
 
-type Now = Awaited<ReturnType<typeof countsNow>> & { walking: boolean };
-type Due = "name anew" | "count now" | "put in" | "put beside" | "gather" | "count" | "ask";
+/**
+ * From one asking of a source to the next while its Scenes come in. They share a pace: with a turn whenever one came the asking had them all, and with one in four the walk keeps nine
+ * tenths of its speed. It is not left out altogether: whom the index had before there were lists is in none until named, and ThePornDB's walk takes days.
+ */
+const WALK_FIRST_MS = 10_000;
+/** After an asking of others meanwhile: the walk, which waits for its own turns, is stepped then. */
+const WALK_NEXT_MS = 1_000;
 
-/** Whether a source's Scenes are still being brought in. */
-async function isWalking(host: Host): Promise<boolean> {
-  for (const source of CATALOGUE_SOURCES) if (!(await indexHasAllOf(host, source)) && (await sourceAsked(host, source))) return true;
-  return false;
+type Now = Awaited<ReturnType<typeof countsNow>> & { walking: boolean };
+type Due = "name anew" | "count now" | "put in" | "put beside" | "gather" | "count";
+type Todo = { kind: NameKind; due: Due; current: () => Promise<Now> } | { kind: NameKind; due: "ask"; rows: Asked[] };
+
+/** The sources whose Scenes are still being brought in. */
+async function walked(host: Host): Promise<CatalogueSourceName[]> {
+  const out: CatalogueSourceName[] = [];
+  for (const source of CATALOGUE_SOURCES) if (!(await indexHasAllOf(host, source)) && (await sourceAsked(host, source))) out.push(source);
+  return out;
 }
 
 /** Without what is held they would be counted again at once; where no Scene was ever written, nothing is. */
 const isFilled = async (host: Host): Promise<boolean> => (await readIndexFilling(host)).held === "in" || !(await everWritten(host));
 
-/** What there is to do for a kind. */
+/** What there is to do for a kind before its sources are asked. */
 async function dueOf(host: Host, kind: NameKind, now: number, current: () => Promise<Now>): Promise<Due | null> {
   const tables = await readTables(host, kind);
   const { now: made, before, lost } = tables;
@@ -95,7 +109,7 @@ async function dueOf(host: Host, kind: NameKind, now: number, current: () => Pro
     if (await isToGather(host, kind, notes, now)) return "gather";
     if (made && (await isFilled(host)) && (await isToCount(host, kind, tables, now, current))) return "count";
   }
-  return made && made.asks > 0 && (await askable(host, kind, now)).length > 0 ? "ask" : null;
+  return null;
 }
 
 /** The notes in no table yet. */
@@ -116,14 +130,17 @@ async function isToCount(host: Host, kind: NameKind, { now: made }: Tables, now:
   return counts.view.mark !== last.mark && now - last.at >= DAY && now - (await lastRead(host, kind)) < LATELY_MS;
 }
 
-async function next(host: Host, now: number): Promise<{ kind: NameKind; due: Due; current: () => Promise<Now> } | null> {
+async function next(host: Host, now: number): Promise<Todo | null> {
   let known: Promise<Now> | undefined;
-  const current = () => (known ??= (async () => ({ ...(await countsNow(host)), walking: await isWalking(host) }))());
-  for (const want of ["name anew", "count now", "put in", "put beside", "gather", "count", "ask"] as const) {
-    for (const kind of KINDS) {
-      const due = await dueOf(host, kind, now, current);
-      if (due === want) return { kind, due, current };
-    }
+  const current = () => (known ??= (async () => ({ ...(await countsNow(host)), walking: (await walked(host)).length > 0 }))());
+  const dues = new Map<NameKind, Due | null>();
+  for (const kind of KINDS) dues.set(kind, await dueOf(host, kind, now, current));
+  for (const due of ["name anew", "count now", "put in", "put beside", "gather", "count"] as const) {
+    for (const kind of KINDS) if (dues.get(kind) === due) return { kind, due, current };
+  }
+  for (const kind of KINDS) {
+    const rows = await askable(host, kind, now);
+    if (rows.length > 0) return { kind, due: "ask", rows };
   }
   return null;
 }
@@ -221,23 +238,31 @@ interface Asked {
   /** Whose it is; `local`: no source's yet, a name alone. */
   source: Source;
 }
-/** The rows to ask a source of, as they are now, of each source so many; of names alone, those there is a source left to ask of. */
-function toAsk({ table, added, replaced }: Rows, most: Record<Source, number>, isLeft: (name: string) => boolean): Asked[] {
+/** The rows to ask a source of, of each source so many; of names alone, those there is a source left to ask of. */
+function toAsk({ parts, asked }: Awaited<ReturnType<typeof rowsToAsk>>, most: Record<Source, number>, isLeft: (name: string) => boolean): Asked[] {
   const out: Asked[] = [];
   const all = Object.values(most).reduce((a, b) => a + b);
-  for (const part of [table, added]) {
-    const asked = part.column("asked");
-    for (let row = asked.indexOf(TO_ASK); row !== -1 && out.length < all; row = asked.indexOf(TO_ASK, row + 1)) {
+  /** Shapes whose source has its share: most rows are passed over by this alone. */
+  const full = new Set<number>();
+  for (const [part, rows] of parts) {
+    const shape = part.column("shape");
+    for (let i = 0; i < rows.length && out.length < all; i++) {
+      const row = rows[i]!;
+      if (full.has(shape[row]!)) continue;
+      const source = part.sourceOf(row);
+      if (most[source] === 0) {
+        if (shape[row] !== ODD) full.add(shape[row]!);
+        continue;
+      }
       const id = part.idOf(row);
-      const source = part.isNamedOnly(row) ? "local" : sourceOfId(id);
-      if (most[source] === 0 || (part === table && replaced.has(row)) || (source === "local" && !isLeft(id))) continue;
+      if (asked.has(id) || (source === "local" && !isLeft(id))) continue;
       most[source]--;
       out.push({ id, source, name: ownNames({ ...part.named(row), values: { own: part.column("own")[row]! } }).name });
     }
   }
   return out;
 }
-/** A source that refused or failed, until when it is left alone, and what a step answers that waits for it alone. In memory: another instance asks it once more. */
+/** A source that is left alone, until when, and what a step answers that waits for it alone: one that refused or failed, or whose turn is still to come. In memory: another instance asks it once more. */
 interface Rest {
   until: number;
   step: TaskStep;
@@ -247,15 +272,22 @@ const isResting = (host: Host, source: CatalogueSourceName, now: number): boolea
 /** The names alone a source said it has nothing of, while another that is to be asked of them rests. */
 const unknownTo = instanceMemory(() => new Set<string>());
 const unknown = (source: CatalogueSourceName, kind: NameKind, name: string): string => `${source} ${kind} ${name}`;
+/** How long a source that answered is left alone: until its next turn, or longer while its Scenes come in. */
+async function untilNext(host: Host, source: CatalogueSourceName, walking: CatalogueSourceName[]): Promise<number> {
+  const turn = source === "stashdb" ? 0 : await (source === "javstash" ? untilJavStashTurn : untilNextTurn)(host.kv);
+  return walking.includes(source) ? Math.max(WALK_FIRST_MS, turn) : turn;
+}
 /** One request's worth of the rows some source is there to be asked of; `evenResting`: or will be. */
 async function askable(host: Host, kind: NameKind, now: number, evenResting = false): Promise<Asked[]> {
+  if (((await readTables(host, kind)).now?.asks ?? 0) === 0) return [];
   const on: CatalogueSourceName[] = [];
   for (const source of CATALOGUE_SOURCES) if ((evenResting || !isResting(host, source, now)) && (await sourceAsked(host, source))) on.push(source);
   const some = (is: boolean, many = AT_ONCE[kind]) => (is ? many : 0);
+  if (on.length === 0) return [];
   // A Studio of its name alone may be ThePornDB's; a Tag's page opens by its name.
   const ofNames = on.filter((source) => source !== "theporndb" || kind === "studio");
   const most = { stashdb: some(on.includes("stashdb")), javstash: some(on.includes("javstash")), theporndb: some(on.includes("theporndb") && kind === "performer", THEIRS_AT_ONCE), local: some(ofNames.length > 0) };
-  return toAsk(await rowsFor(host, kind), most, (name) => ofNames.some((source) => !unknownTo(host).has(unknown(source, kind, name))));
+  return toAsk(await rowsToAsk(host, kind), most, (name) => ofNames.some((source) => !unknownTo(host).has(unknown(source, kind, name))));
 }
 
 /** What a step says of a source that refused or failed, and when it may be asked again. */
@@ -271,7 +303,7 @@ function restOf(source: CatalogueSourceName, caught: unknown, now: number): Rest
 async function waiting(host: Host, now: number): Promise<TaskStep | null> {
   const [first] = [...resting(host).values()].filter(({ until }) => until > now).sort((a, b) => a.until - b.until);
   if (!first) return null;
-  for (const kind of KINDS) if (((await readTables(host, kind)).now?.asks ?? 0) > 0 && (await askable(host, kind, now, true)).length > 0) return first.step.done ? first.step : { ...first.step, continueInMs: first.until - now };
+  for (const kind of KINDS) if ((await askable(host, kind, now, true)).length > 0) return first.step.done ? first.step : { ...first.step, continueInMs: Math.max(0, first.until - Date.now()) };
   return null;
 }
 
@@ -279,7 +311,7 @@ async function waiting(host: Host, now: number): Promise<TaskStep | null> {
  * Asks StashDB, then JAVStash of those it lacks, then ThePornDB, what they have of these: with that they were asked. What one tells is kept whatever another does: whom
  * one that refused or failed was to be asked of, and no other told of, stays to be asked, and it rests meanwhile.
  */
-async function ask(host: Host, kind: NameKind, rows: Asked[], now: number): Promise<Facts[]> {
+async function ask(host: Host, kind: NameKind, rows: Asked[], now: number, walking: CatalogueSourceName[]): Promise<Facts[]> {
   const out: Facts[] = [];
   const isTheirs = (row: Asked) => row.source === "theporndb";
   let left = rows.filter((row) => !isTheirs(row));
@@ -290,11 +322,15 @@ async function ask(host: Host, kind: NameKind, rows: Asked[], now: number): Prom
     const key = mine.length > 0 ? await keyWhileAsked(host, source) : null;
     if (key === null) return null;
     try {
-      if (!isResting(host, source, now)) return { mine, told: await work(key, mine) };
+      if (!isResting(host, source, now)) {
+        const told = await work(key, mine);
+        resting(host).set(source, { until: Date.now() + (await untilNext(host, source, walking)), step: { done: false, progress: askingFor(kind) } });
+        return { mine, told };
+      }
     } catch (caught) {
       // The index let go of a file as it was read: no fault of the source's.
       if (caught instanceof BlobGone) throw caught;
-      resting(host).set(source, restOf(source, caught, now));
+      resting(host).set(source, restOf(source, caught, Date.now()));
     }
     for (const row of mine) unasked.add(row);
     return null;
@@ -323,8 +359,9 @@ async function ask(host: Host, kind: NameKind, rows: Asked[], now: number): Prom
     }
     if (got.size === 0) isUnknownTo("theporndb", answer.mine);
   }
-  // The row itself was asked for, whoever answered.
-  return [...out, ...rows.filter((row) => !unasked.has(row)).map(({ id, name }) => ({ id, name, asItWas: true as const, asked: true as const }))];
+  // The row itself was asked for, whoever answered, and under whichever id.
+  const answered = new Set(out.map((facts) => facts.id));
+  return [...out, ...rows.filter((row) => !unasked.has(row) && !answered.has(row.id)).map(({ id, name }) => ({ id, name, asItWas: true as const, asked: true as const }))];
 }
 /** What ThePornDB tells of these by some Scenes the index has of any of them, in one request: others each time, as it may fail on one for good. */
 async function byTheirScenes(host: Host, tpdb: ThePornDB, kind: "performer" | "studio", rows: Asked[], now: number): Promise<Facts[]> {
@@ -343,6 +380,7 @@ async function told(db: StashDB, kind: NameKind, rows: Asked[]): Promise<(Facts 
   return kind === "studio" ? (await db.studiosNamed(names)).map((s) => s && { ...studioFacts(s, true), ...asked }) : (await db.tagsNamed(names)).map((t) => t && { ...tagFacts(t, true), ...asked });
 }
 
+const askingFor = (kind: NameKind): string => `Asking for the other names of the ${WORDS[kind]}`;
 const DOING = "Putting Performers, Studios and Tags in one list";
 async function step(host: Host, now: number): Promise<TaskStep> {
   const todo = await next(host, now);
@@ -350,15 +388,17 @@ async function step(host: Host, now: number): Promise<TaskStep> {
     await forgetCount(host);
     return (await waiting(host, now)) ?? { done: true, progress: "The lists of Performers, Studios and Tags are current." };
   }
-  const { kind, due, current } = todo;
+  const { kind, due } = todo;
   let progress: string;
-  if (due === "ask") {
-    const facts = await ask(host, kind, await askable(host, kind, now), now);
-    await keepNotes(host, kind, lackedBy(kind, await rowsFor(host, kind), facts));
-    const rest = facts.length === 0 && !(await next(host, now)) ? await waiting(host, now) : null;
-    if (rest) return rest;
-    progress = `Asking for the other names of the ${WORDS[kind]}`;
-  } else if (due === "gather") {
+  if (todo.due === "ask") {
+    const walking = await walked(host);
+    const facts = await ask(host, kind, todo.rows, now, walking);
+    await keepNotes(host, kind, facts);
+    // With nothing else to do it comes back at the turn it waits for: a step only to be refused one would take longer than the request on slow cores.
+    const rest = (await next(host, Date.now())) ? null : await waiting(host, Date.now());
+    return rest ?? { done: false, progress: askingFor(kind), continueInMs: walking.length > 0 ? WALK_NEXT_MS : 0 };
+  }
+  if (due === "gather") {
     await gatherNotes(host, kind, await notesSince(host, kind, await readTables(host, kind)));
     progress = `Gathering what is new of the ${WORDS[kind]}`;
   } else if (due === "put beside") {
@@ -368,7 +408,7 @@ async function step(host: Host, now: number): Promise<TaskStep> {
     const rows = await puttingIn(kind, () => make(host, kind, now));
     progress = `Listed ${rows.toLocaleString("en")} ${WORDS[kind]}`;
   } else {
-    const is = await current();
+    const is = await todo.current();
     const numbers = await countOn(host, kind, is);
     if (!numbers) return { done: false, progress: `Counting the Scenes of the ${WORDS[kind]}`, continueInMs: 0 };
     try {

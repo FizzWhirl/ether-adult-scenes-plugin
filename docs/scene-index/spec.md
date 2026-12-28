@@ -285,8 +285,14 @@ three, and for every app:
 - **When Ether loses a blob** of the tables, those before them and the notes have everybody.
 - **Lists that are not there though the index is filled** (an index from before them, or both tables lost) mend themselves (`task.ts`), with no walk: a count lists whom the index has, Studios and Tags by name at once, and the sources are asked who
   the ids are, each Performer listed once named. StashDB and JAVStash name 50 ids a request: some 2,400 and 530 requests. ThePornDB names nobody by id, so it is asked for a hundred Scenes of Performers not named yet, and tells of all in them: with 200,000 to
-  400,000 reckoned at 2 to 6 hours of its pace of a request each 3 seconds, where its walk takes some four days. What one source answers is kept whatever another does: one that
+  400,000 reckoned at 2 to 6 hours of its pace of a request each 3 seconds, or 7 to 20 at the one each 10 seconds it gets beside its walk, which takes some four days. What one source answers is kept whatever another does: one that
   refuses or fails rests (its own pace, 5 minutes when silent, else an hour) while the others go on, and the rows only it can tell of wait.
+- **A walk goes before the asking.** A first list lacks no name, in either language: whoever the walk brings in comes with it, and only a web address that would tell two are one is asked for. Names are lacking where the index was there
+  before the lists, and those Performers are in none until asked for, so the asking does not wait for the walk's end. While a source's Scenes come in that source is asked once in 10 seconds (one in four turns of JAVStash's pace), and after an answer of
+  another the walk is stepped. Reckoned with the job's own rules (`work/chooser.ts`), a page of 5 s and a put of 45 s after each five: 1,800 Scenes a minute without asking, 1,680 beside the source's own, 1,730 beside another's; 820 with the 19 s a request
+  took before (#339); and next to none with cheap steps that take every turn there is.
+- **An asking costs about what its request does:** the rows to ask for are read off two columns of the tables (who is to be asked for, and whose they are), and the notes since say who was asked. No row is made of a note for it, and ids are made
+  of those asked for alone. A source that answered rests until its pace has a turn, so no step is spent on being refused one.
 - **Rows that cannot be put in** (a fault of the plugin's own) never stop the work, nor a list being read: what came since the large table was made is given up, and a count finds whom the index has of those anew. The large table itself is never given up
   for it: a fault that comes with nothing beside the table ends the run each hour, saying why, and the lists stay as they were.
 
@@ -311,6 +317,8 @@ ThePornDB, whose number is not known, two guesses). The time of the plugin alone
 
 - **On a Mac a job runs on the slow cores,** three to five times slower ("The index as built"): the large table made is then some 2 to 3 minutes, 4 at worst of the larger guess, reckoned and not measured, of the 5 a step may take. So
   at most 20,000 rows wait for it. About half is encoding the bytes for Ether; the names go as text, which costs nothing.
+- **Asking JAVStash of all its 26,222 Performers** (525 requests, none of its Scenes coming in, no ThePornDB in the table) takes some 35 minutes on the slow cores, where the pace alone takes 21. Reckoned from the first 9,000, measured there with 0.7 s a
+  request: 75 s a thousand, of which 12 to 25 s put them in the small table, and once the large table is made. A step takes 1.4 s there, and 0.8 to 0.9 s on the fast cores, the request in it.
 - **Notes are what a cold instance takes longest over:** 2,000 of them make a first page 3.0 s, or 3.3. So 1,000 go in the small table.
 - **Writes:** a day in which something is new writes the large table once and the numbers once, 36 MB; an hour writes only notes, 140 bytes a new row. A first import, reckoned from these sizes: 0.1 GB for StashDB alone, 0.5 GB for all
   three with 200,000 of ThePornDB's (51 large tables, 314 small), 1.0 GB with 400,000.

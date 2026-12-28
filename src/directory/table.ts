@@ -18,6 +18,7 @@
 import { FileReader, FileWriter, textOf, type BlobRef } from "../index/bytes.ts";
 import { digitsOf, idOfBytes, ODD, shapeOf, type Shape } from "../index/ids.ts";
 import { folded } from "../index/cut-words.ts";
+import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { CatalogueSourceName } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
 import { utf8Encode } from "../sources/bytes.ts";
@@ -411,6 +412,12 @@ export class Table {
     if (shape === ODD) return this.head.odd[this.column("no")[row]!]!;
     return idOfBytes(shape as Shape, this.column("high")[row]!, this.low, row * 12);
   }
+  /** Whose it is, without making its id; `local`: no source's yet, a name alone. */
+  sourceOf(row: number): ReturnType<typeof sourceOfId> {
+    const shape = this.column("shape")[row]!;
+    if (shape === NAMED) return "local";
+    return shape === ODD ? sourceOfId(this.idOf(row)) : SOURCE_OF[shape as Exclude<Shape, typeof ODD>];
+  }
   /** Whether no source gave an id for it. */
   isNamedOnly(row: number): boolean {
     return this.column("shape")[row] === NAMED;
@@ -759,6 +766,8 @@ function tableOfDrafts(host: Host, given: { draft: Draft; line: string }[], star
 
 /** The `shape` of a source's rows (`index/ids.ts`). */
 export const SHAPE_OF = { stashdb: 0, theporndb: 2, javstash: 4 } as const satisfies Record<CatalogueSourceName, Shape>;
+
+const SOURCE_OF = { 0: "stashdb", 1: "local", 2: "theporndb", 4: "javstash" } as const;
 
 const isWorded = (name: ColumnName): name is Worded => (WORDED as readonly string[]).includes(name);
 /** A word's place in the head's, put there when it is new; 0 for none, or one past what a column holds. */

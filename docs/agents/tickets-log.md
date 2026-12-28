@@ -2613,4 +2613,12 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **A short Pack Release** keeps the seeders of a torrent to try (`e` in `PackFileRef`).
 - **Before seeders** still go the away cap (`capFirst`) and, for a VR player, what a PC decodes (`pcFirst`).
 - **Not covered:** not run again on an Ether. A record stored before keeps its order until its next search or debrid check.
+## #339 The lists' asking takes what its requests take, and leaves the walk its time (2026-12-28)
+
+- **What and why, with the times:** `docs/scene-index/spec.md`, "The lists". A step took 19 s because `next` looked at each kind once for every kind of work, seven times, and each look made the ids of all rows there were to ask for; then once more to ask, and once a
+  minute for the want.
+- **`rowsToAsk`** (`directory/state.ts`) is for whoever is to ask the sources: which rows of the tables as stored, looked up once for a table, and the ids the notes say were asked. `rowsFor` makes rows of the notes, which takes a look at everybody.
+- **`resting`** (`directory/task.ts`) holds a source's next turn too, not a refusal alone, so no step is spent on being refused.
+- **Never let short steps of the lists come back at once beside a walk:** in the job's own rules they then take every turn of a shared pace, and the walk has none. Hence `WALK_FIRST_MS` and `WALK_NEXT_MS`.
+- **Not covered:** the rest is in an instance's memory, so another instance may ask a source once more within the 10 seconds; its pace holds all the same.
 - No KV key, kind item field or manifest permission added.
