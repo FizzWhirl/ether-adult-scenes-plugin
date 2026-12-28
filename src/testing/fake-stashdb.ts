@@ -13,12 +13,13 @@ import type { Phrase, PhraseAnswer } from "../stash/understand.ts";
 /** How long Ether waits for an answer (`defaultHostHTTPFetchTimeout`, `internal/plugins/host.go`, v0.4.2-beta.10). */
 const LATE_MS = 30_000;
 
+const createdOf = (one: object) => ("created" in one ? { created: String(one.created) } : {});
 const rowOfScene = (s: StashScene): RowScene => ({
   id: s.id, title: s.title, code: s.code, release_date: s.release_date, production_date: s.production_date, duration: s.duration, created: s.created,
   ...(s.duration ? {} : { fingerprints: s.fingerprints ?? [] }),
-  studio: s.studio && { name: s.studio.name, parent: s.studio.parent && { name: s.studio.parent.name } },
+  studio: s.studio && { id: s.studio.id, name: s.studio.name, aliases: s.studio.aliases ?? [], ...createdOf(s.studio), parent: s.studio.parent && { id: s.studio.parent.id, name: s.studio.parent.name } },
   performers: s.performers.map(({ performer: p }) => ({ performer: {
-    id: p.id, name: p.name, gender: p.gender, birth_date: p.birth_date ?? null, ethnicity: p.ethnicity ?? null, country: p.country ?? null,
+    id: p.id, name: p.name, ...(p.deleted ? { deleted: true } : {}), disambiguation: p.disambiguation ?? null, aliases: p.aliases ?? [], ...createdOf(p), gender: p.gender, birth_date: p.birth_date ?? null, ethnicity: p.ethnicity ?? null, country: p.country ?? null,
     hair_color: p.hair_color ?? null, eye_color: p.eye_color ?? null, breast_type: p.breast_type ?? null, career_start_year: p.career_start_year ?? null,
   } })),
   tags: s.tags.map((t) => ({ name: t.name })),
@@ -92,7 +93,17 @@ export class FakeStashDB implements StashDB {
   /** What a row is made of and nothing else, as the plugin's own request asks it (`queryRows`). */
   async rowsByDate(page: number, perPage: number) {
     const { count, scenes } = await this.scenesByDate(page, perPage);
-    return { count, scenes: scenes.map(rowOfScene) };
+    return { count, scenes: scenes.map((s) => rowOfScene(this.withDetails(s))) };
+  }
+  /** A Scene with what its Performers and Studio have beside (`details`), as far as a Scene's request asks it. */
+  withDetails(s: StashScene): StashScene {
+    const { performer, studio } = this.details;
+    const told = (p: StashScene["performers"][number]["performer"]) => ({ ...p, ...performer?.({ ...p, aliases: p.aliases ?? [], urls: [], images: [] } as unknown as StashPerformer) });
+    const { aliases, created } = (s.studio && studio?.({ ...s.studio, urls: [], images: [] } as unknown as StashStudio)) || {};
+    return {
+      ...s, performers: s.performers.map((p) => ({ ...p, performer: told(p.performer) })),
+      studio: s.studio && { ...s.studio, ...(aliases ? { aliases } : {}), ...(created ? { created } : {}) },
+    } as StashScene;
   }
   async scenesByUpdated(page: number, perPage: number, filter?: SceneFilter) {
     const all = this.sorted().filter((s) => this.matches(s, filter));
@@ -526,10 +537,10 @@ export function stashdbFetch(db: FakeStashDB): HttpService["fetch"] {
       data = Object.fromEntries(Object.entries(variables).map(([k, input]) => [k, { scenes: db.studiosDay(input.date.value, input.studios.value, input.page, input.per_page) }]));
     } else if (query.startsWith("query QueryRows(")) {
       const got = await db.rowsByDate(variables.input.page, variables.input.per_page);
-      // StashDB's are asked by themselves; JAVStash's with the rows, of every Scene, and its Performers' aliases.
-      const inFull = /fingerprints/.test(query) && /aliases/.test(query);
-      const whole = new Map(inFull ? db.scenes.map((s) => [s.id, s]) : []);
-      data = { queryScenes: { ...got, scenes: got.scenes.map(({ fingerprints: _, ...s }) => (inFull ? { ...s, fingerprints: whole.get(s.id)?.fingerprints ?? [], performers: s.performers.map(({ performer }, i) => ({ performer: { ...performer, aliases: whole.get(s.id)?.performers[i]?.performer.aliases ?? [] } })) } : s)) } };
+      // StashDB's are asked by themselves; JAVStash's with the rows, of every Scene, and its Performers' web addresses.
+      const inFull = /fingerprints/.test(query) && /urls/.test(query);
+      const whole = new Map(inFull ? db.scenes.map((s) => [s.id, db.withDetails(s)]) : []);
+      data = { queryScenes: { ...got, scenes: got.scenes.map(({ fingerprints: _, ...s }) => (inFull ? { ...s, fingerprints: whole.get(s.id)?.fingerprints ?? [], performers: s.performers.map(({ performer }, i) => ({ performer: { ...performer, urls: (whole.get(s.id)?.performers[i]?.performer as { urls?: { url: string }[] } | undefined)?.urls ?? [] } })) } : s)) } };
     } else if (query.startsWith("query RowLengths(")) {
       // s0: findScene(id: $i0) …, one id each.
       data = Object.fromEntries(await Promise.all(Object.entries(variables).map(async ([k, id]) => [`s${k.slice(1)}`, { fingerprints: (await db.scene(String(id)))?.fingerprints ?? [] }])));

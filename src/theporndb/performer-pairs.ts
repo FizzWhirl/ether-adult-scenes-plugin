@@ -68,7 +68,7 @@ const wholeDay = (date: string | null | undefined) => (date && /^\d{4}-\d{2}-\d{
  * A web address as compared: its host (`www.` aside), path (no trailing slash) and query, any
  * case, without the scheme or a `#`. Null for a bare site (no path): a site is anyone's.
  */
-function linkOf(url: string): string | null {
+export function linkOf(url: string): string | null {
   const text = url.trim();
   const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`;
   const host = httpParts(withScheme)?.hostname.replace(/^www\./, "");

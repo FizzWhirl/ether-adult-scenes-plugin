@@ -5,8 +5,7 @@
 // name to one of them (`resolveName`) and checks it against the Scene index again before using it.
 // The lists come from two places:
 //
-// - **The Tags, Studios and networks a Scene listed here has** (`scene-orders.ts`, put in order by
-//   Background work), and the look values the Scene index has a Scene of. A word is matched to them loosely
+// - **The Tags, Studios and networks a Scene listed here has** (`stash/directory.ts` `namesListed`), and the look values the Scene index has a Scene of. A word is matched to them loosely
 //   (`similarity`: a whole word, a prefix, a plural, one or two letters off), so a misspelt
 //   "blondie" or "redheaded" or "stepsis" offers the Tags it may be.
 // - **StashDB's answer for the word** (`phrases`, the reader's own lookup, remembered for a day):
@@ -18,7 +17,7 @@
 import type { Host } from "../host.ts";
 import { COUNTRIES } from "../catalogue/countries.ts";
 import { indexCounts } from "../stash/index-counts.ts";
-import { namesListed } from "../stash/scene-orders.ts";
+import { namesListed } from "../stash/directory.ts";
 import type { NameReader } from "../stash/name-reader.ts";
 import { fold, LOOK_WORDS, type Phrase } from "../stash/understand.ts";
 

@@ -79,7 +79,7 @@ describe("StashDB client", () => {
     const page = await createStashDB({ fetch, apiKey: "k" }).rowsByDate(2, 4);
     assert.deepEqual(sent.map((x) => x.op), ["QueryRows", "RowLengths"]);
     assert.deepEqual(sent[0]!.variables.input, { page: 2, per_page: 4, sort: "DATE", direction: "DESC" });
-    assert.doesNotMatch(sent[0]!.request.body!, /fingerprints|images|details|urls|aliases/);
+    assert.doesNotMatch(sent[0]!.request.body!, /fingerprints|images|details|urls/);
     assert.deepEqual(sent[1]!.variables, { i0: "b", i1: "gone" });
     assert.equal(page.count, 9);
     assert.deepEqual(page.scenes.map((s) => s.fingerprints), [undefined, fingerprints, undefined, []]);

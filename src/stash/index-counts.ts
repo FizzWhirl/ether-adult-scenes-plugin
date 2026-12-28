@@ -25,8 +25,8 @@ export interface IndexCounts {
   view: IndexView;
   /** What its counts ask of every Scene. */
   ask: IndexAsk;
-  /** The Scenes of each row, in order. */
-  of(kind: NameKind, rows: CountedRow[]): Promise<number[]>;
+  /** The Scenes of each row, in order. `also`: the names of other sources' rows that are one with some of them. */
+  of(kind: NameKind, rows: CountedRow[], also?: CountedRow[]): Promise<number[]>;
   /** The Scenes of each group of values, any of them. */
   any(groups: BrowseFacetAlt[][]): Promise<number[]>;
 }
@@ -56,8 +56,8 @@ export async function indexCounts(host: Host, names: NameLookup, touched: () => 
     view,
     ask,
     any,
-    async of(kind, list) {
-      const own = new Map(list.map((r) => [r.id, r.name]));
+    async of(kind, list, also = []) {
+      const own = new Map([...also, ...list].map((r) => [r.id, r.name]));
       const known: NameLookup = async (of, ids) => (await Promise.all(ids.map(async (id) => own.get(id) ?? (await names(of, [id]))[0] ?? []))).flat();
       const groups: BrowseFacetAlt[][] = [];
       for (const row of list) groups.push(await groupOf(host, kv, kind, row, known));

@@ -314,13 +314,18 @@ export interface SceneDays {
  * (`rowsByDate`): a row made from this is the one its whole Scene gives, as no more than this is read of either.
  */
 export interface RowScene extends Pick<StashScene, "id" | "title" | "code" | "release_date" | "production_date" | "duration" | "fingerprints" | "created" | "sceneType" | "underAge"> {
-  studio: { name: string; parent: { name: string } | null } | null;
+  /** With what the lists of Studios keep of it (`directory/facts.ts`), as Performers have theirs. */
+  studio: { name: string; id?: string; aliases?: string[]; created?: string; parent: { name: string; id?: string } | null } | null;
   performers: { performer: RowPerformer }[];
   tags: { name: string }[];
 }
 export type RowPerformer = Pick<StashPerformerRef, "id" | "name" | "gender" | "birth_date" | "ethnicity" | "country" | "hair_color" | "eye_color" | "breast_type" | "career_start_year"> & {
-  /** Asked with the rows of JAVStash alone (`queryRows`). */
   aliases?: string[];
+  deleted?: boolean;
+  disambiguation?: string | null;
+  created?: string;
+  /** Asked with the rows of JAVStash alone (`queryRows`): they say who a Performer is on the other sources. */
+  urls?: { url: string }[];
 };
 
 /** Why a call failed, in the terms the owner page and Test button report. */
@@ -375,11 +380,11 @@ const FINGERPRINT_SCENES = `query FingerprintScenes($fingerprints: [[Fingerprint
 const QUERY_SCENES = `query QueryScenes($input: SceneQueryInput!) {
   queryScenes(input: $input) { count scenes { ${SCENE_FIELDS} } }
 }`;
-/** `RowScene`, a fifth of a whole Scene; the fingerprints, more than all the rest of it, only of those without a length (`rowsByDate`), unless `inFull` asks them of all, and the Performers' aliases. */
+/** `RowScene`, a third of a whole Scene; the fingerprints, more than all the rest of it, only of those without a length (`rowsByDate`), unless `inFull` asks them of all, and the Performers' web addresses. */
 const queryRows = (inFull = false) => `query QueryRows($input: SceneQueryInput!) {
   queryScenes(input: $input) { count scenes { id title code release_date production_date duration created${inFull ? " fingerprints { duration submissions reports }" : ""}
-    studio { name parent { name } }
-    performers { performer { id name gender birth_date ethnicity country hair_color eye_color breast_type career_start_year${inFull ? " aliases" : ""} } }
+    studio { id name aliases created parent { id name } }
+    performers { performer { id name deleted disambiguation aliases created gender birth_date ethnicity country hair_color eye_color breast_type career_start_year${inFull ? " urls { url }" : ""} } }
     tags { name } } }
 }`;
 /** Scenes one request asks the fingerprints of: 269 took StashDB 0.7 s (2026-12-27). */

@@ -61,7 +61,7 @@ interface ListPlaces {
 }
 
 /** A page of a list, and the list's count. */
-export interface ListPage<T> {
+interface ListPage<T> {
   count: number;
   list: T[];
   /** The time or the batches ran out before the page's first row was found. */
@@ -117,12 +117,6 @@ async function keepListPlaces(host: Host, list: string, places: ListPlaces): Pro
   } catch {
     // Storage full or busy: the next page finds its place again.
   }
-}
-
-/** How many rows a list has, as far as its pages have told: `all` when none was read. */
-export async function knownCount(host: Host, list: string, all: number, size: number): Promise<number> {
-  const p = await readListPlaces(host, list);
-  return p ? countOf(p, size) : all;
 }
 
 /**

@@ -151,42 +151,30 @@ What it asks JAVStash, by the tests with its fake:
 
 The Scenes a Viewer looks up, covers and Favourites' histories come besides.
 
-### Performers, Studios and Tags (`stash/directory.ts`, `stash/javstash-extras.ts`, `src/javstash/kept-lists.ts`, `performer-pairs.ts`; #324)
+### Performers, Studios and Tags (`src/directory/`, `stash/directory.ts`; #324, #326)
 
-**From the Scene index, with nothing asked:** every number of Scenes, the order by number of Scenes, and the Scenes a page of one lists. **From JAVStash:** the
-rows themselves, with its own sorts and filters, by `queryPerformers`, `queryStudios` and `queryTags`.
+They are in the one list of every source (`docs/scene-index/spec.md`, "The lists"), alone or beside the others: who is in it, the order, the search, the filters and every number come from the
+plugin's own table, and JAVStash is asked only for the details of the rows a page shows, a hundred in a request.
 
-- **With JAVStash alone** its lists are the apps' lists, with what StashDB's have.
-- **A Performer's Latin name is found by the index** (`named-performers.ts`). JAVStash has it as an alias, and `queryPerformers` reads no alias: `names` goes by the name and the
-  disambiguation. The index has the aliases among each Scene's words, but not whose they are. So a page of 40 Scenes with the words is asked for, whose Performers tell their aliases, then
-  one of Scenes without those found, four at most. The words may be in any order. Those found are sorted and filtered here; a sort only JAVStash has goes by number of Scenes.
-  A name shared by very many finds those with most Scenes, not all. Words in Japanese go to `queryPerformers`, so a former name in Japanese, an alias, is not found.
-  JAVStash reads a Studio's and a Tag's aliases itself.
-- **A request reads a hundred rows,** whatever a page holds, and an answer makes six at most. Each answer is kept 10 minutes in Ether's cache, for every Viewer and instance.
-  A Viewer's Favourites, and the rows a picker holds, are read a page in one request, never one each.
-- **Only a Performer or Tag with a Scene listed is shown,** and none before the index has its first Scenes.
-- **A search or filter that finds more than 500** has JAVStash's own order when it is sorted by number of Scenes: to order more would take too much of the minute.
-- **Beside StashDB or ThePornDB** a list is the other source's, as ThePornDB's are not in StashDB's lists. A search by name has JAVStash's own after the other's, for the requests of a search.
+- **A name is found** in Japanese or Latin letters, and so are a Performer's other and former names: every Scene JAVStash gives tells its Performers' aliases. Of a Studio and a Tag the walk tells the name
+  alone: Background work asks for a Tag's others (100 in a request), and a Studio's come when it is opened.
 - **The same person, once:** when JAVStash links to them on StashDB or ThePornDB; or a name or alias agrees, and so do the whole birthday or a web address. A shared name alone
-  is not enough, and then both are listed, so that nobody's Scenes are lost. The pairing is kept where ThePornDB's are, and the two are one: their Scenes, their number, and the star.
-  It is made when a search lists both. A star on StashDB's or ThePornDB's then brings the JAVStash history too.
-- **The same Studio or Tag, once:** when the name is the same letter for letter, or, for a Studio, when a name and the web address agree.
+  is not enough, and then both are listed, so that nobody's Scenes are lost. It is decided for everybody in Background work, and a star then brings the history of both.
+- **The same Studio or Tag, once:** when the name is the same letter for letter, or, for a Studio, when a name and the web address agree. The walk brings no
+  web address, so where one alone would tell, JAVStash is asked for those Studios by name, 25 in a request, each once.
+- **Sorted by the name shown** ("The language"): a change of the setting puts the table in the other order in one step, with nothing asked.
 - **Their pictures** are the third kind below ("Pictures").
-- **While JAVStash is asked nothing** (it rejected the key, or its card is off), and from the answer on that tells of the rejection, the lists with JAVStash alone are of the Scenes Ether holds
-  (`stash/held-lists.ts`): the index says who is in them and how often, and the names are those kept. Performers are then in order of their Scenes whatever the sort, found by the name JAVStash lists
-  or the Latin one, and no other alias, and a filter by what only JAVStash knows finds none. The Owner is told of the key where they are told of any (above); no list says it.
-- **By which name a Performer shows** is told below ("The language").
+- **While JAVStash rejects the key, or its card is off,** the lists are of the Scenes that are still listed: of JAVStash's those Ether holds. The rows show what the table has.
 
 What it asks JAVStash, by the tests with its fake, for lists of 25 rows a page:
 
 | What a Viewer does | Requests |
 |---|---|
-| Opens Performers, Studios or Tags | 1, or 2 in random order |
+| Opens Performers, Studios or Tags, in any order | 1 |
 | Scrolls ten pages | 3 in all |
 | Opens it again within 10 minutes | 0 |
-| Searches Performers by a Latin name | 2 for a whole name as a rule, 5 at most for up to a hundred found |
-| Searches by a Japanese name | 1 |
-| The same, sorted by number of Scenes | 1 for each hundred found, and 1 for each hundred shown |
+| Searches by a name in any letters, sorted or not | 1 for each hundred shown |
+| Sorts by what only JAVStash can tell, with no StashDB key | 1 more for each hundred gone through |
 | Opens one Performer, Studio or Tag | 1, and none for the numbers |
 | Looks at 25 rows of Performers or Studios for the first time | 25 more, one a picture |
 | Looks at them again | 0 |

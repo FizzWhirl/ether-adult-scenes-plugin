@@ -3,6 +3,7 @@
 // through `handle`, with both fakes answering over the host's HTTP and the clock mocked.
 
 import assert from "node:assert/strict";
+import { listsMade } from "../src/testing/work.ts";
 import { describe, it, mock } from "node:test";
 
 import { NO_FILTERS } from "../src/catalogue/filters.ts";
@@ -174,11 +175,16 @@ describe("a Tag both sources have", () => {
     assert.equal((await open(w, "Outdoors"))?.id, OUTDOORS);
     assert.equal((await star(w, "Outdoors")).id, OUTDOORS);
     assert.deepEqual(await tagsTab(w, "Outdoors"), [{ id: OUTDOORS, name: "Outdoors", favorite: true }]);
+    await listsMade(w.h);
     w.h.secrets.delete(API_KEY_SECRET);
     restartInstanceForTest(w.h);
     const id = await idOnScene(w, "Morning Light", "Outdoors");
     assert.equal((await open(w, id))?.name, "Outdoors", "no dead link");
-    assert.equal((await star(w, id)).id, (await tagsTab(w, "Outdoors"))[0]!.id);
+    await star(w, "Outdoors", false);
+    assert.equal((await tagsTab(w, "Outdoors"))[0]!.favorite, false, "by either id");
+    await star(w, id);
+    assert.equal((await tagsTab(w, "Outdoors"))[0]!.favorite, true);
+    assert.equal((await open(w, id))?.favorite, true);
   }));
 
   it("keeps its name, and is not starred as ThePornDB's, while StashDB cannot say whether it has it", withClock(T0, async () => {

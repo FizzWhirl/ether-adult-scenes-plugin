@@ -14,7 +14,7 @@ import { POPULAR_DAYS_KEY, type Popular } from "../theporndb/popular.ts";
 import type { MemoryHost } from "./memory-host.ts";
 import { WAIT_LIMIT_MS } from "../work/chooser.ts";
 import { readWorkState } from "../work/job.ts";
-import { sceneOrdersTask } from "../stash/scene-orders.ts";
+import { directoryTask } from "../directory/task.ts";
 
 /** Nothing to step within `WAIT_LIMIT_MS`: the job's run only waits for a task to fall due. */
 export async function workIdle(host: Host, now = Date.now()): Promise<boolean> {
@@ -35,9 +35,9 @@ export async function indexItems(host: Host, items: KindItemInput[]): Promise<vo
   await indexFilled(host);
 }
 
-/** The Studios, Performers and Tags put in order of their Scenes, as Background work keeps them (`stash/scene-orders.ts`): the names searched for a near miss among them. */
-export async function ordersMade(host: Host, now = Date.now()): Promise<void> {
-  while ((await sceneOrdersTask.wanted(host, now)) !== null) await sceneOrdersTask.step(host, now, Date.now);
+/** The lists of Performers, Studios and Tags made and counted, as Background work keeps them (`directory/task.ts`). */
+export async function listsMade(host: Host, now = Date.now()): Promise<void> {
+  while ((await directoryTask.wanted(host, now)) !== null) await directoryTask.step(host, now, Date.now);
 }
 
 /**

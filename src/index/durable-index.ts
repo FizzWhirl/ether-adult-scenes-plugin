@@ -7,6 +7,7 @@
 // date, and a Scene is put without a look at where it belongs. The list of parts is `part-list.ts`'s.
 
 import { isBackgroundWork } from "../call-kind.ts";
+import { tellOfScenes } from "../directory/collect.ts";
 import type { Host } from "../host.ts";
 import { BlobGone, Unnamed } from "./bytes.ts";
 import { countsOf, listedFor, matchesOf, valuesOf } from "./match.ts";
@@ -33,6 +34,7 @@ export function durableIndex(host: Host, until = Infinity): SceneIndex {
   const changed = (plan: Planner) => sound(host, until, () => change(host, until, plan));
   return {
     put: async (source, scenes, marksOf) => {
+      await tellOfScenes(host, scenes.map((given) => ("level" in given ? given : "scene" in given ? given.scene : given)));
       const drafts = new Map<string, Draft>();
       const values = putValues(host);
       for (const scene of scenes) {

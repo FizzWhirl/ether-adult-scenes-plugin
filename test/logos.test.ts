@@ -10,7 +10,8 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import type { StashDB, StashStudio } from "../src/stashdb/client.ts";
-import { findStudio, findStudios, stashDbLists } from "../src/stash/directory.ts";
+import { findStudio } from "../src/stash/directory.ts";
+import { rowsListed } from "../src/testing/lists.ts";
 import { NEW_LOGOS_PER_ANSWER, toStashStudio } from "../src/stash/directory-rows.ts";
 import { REFUSED } from "../src/stash/images.ts";
 import { forKodi } from "../src/stash/kodi.ts";
@@ -123,9 +124,9 @@ describe("SVG-only Studio logos", () => {
     await host.kv.put(`images/${good.slice(0, 2)}`, JSON.stringify({ [`svg:${good}`]: ["", ""], [`svg:${still}`]: ["", ""] }));
     const s = studio(1, [svgImage(good)]);
     const t = studio(2, [svgImage(still)]);
-    const shown = await findStudios(host, stashDbLists(dbOf([s, t])), { per_page: 25 }, {}, await mineOf(host));
+    const shown = await rowsListed(host, dbOf([s, t]), "studio");
     assert.deepEqual(
-      shown.studios.map((x: { image_path: string | null }) => x.image_path),
+      shown.rows.map((x) => x.image_path),
       [logoPath(s, good), logoPath(t, still)],
       "linked again, as not yet tried",
     );
@@ -158,7 +159,7 @@ describe("SVG-only Studio logos", () => {
     const network = Object.fromEntries(list.map((_, i) => [imageUrl(uuid(0x6000 + i)), { bytes: SVG_DOC }]));
     const host = logoHost(network);
     const db = dbOf(list);
-    const page = async () => (await findStudios(host, stashDbLists(db), { per_page: 25 }, {}, await mineOf(host))).studios.map((s: { image_path: string | null }) => s.image_path);
+    const page = async () => (await rowsListed(host, db, "studio")).rows.map((s) => s.image_path);
     const first = await page();
     const linked = first.filter((p) => p !== null) as string[];
     assert.equal(linked.length, NEW_LOGOS_PER_ANSWER, "a grid of SVG logos is not a grid of slow calls");

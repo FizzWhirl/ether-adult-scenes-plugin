@@ -137,12 +137,6 @@ async function creditedWith(host: Host, ids: string[], limit = MOST_SCENES): Pro
   return (held?.items ?? []).flatMap(({ hints }) => (hints as { stash?: { performers?: Person[] } } | undefined)?.stash?.performers ?? []);
 }
 
-/** JAVStash's ids of the Studios or Tags whose names are stored, by name. */
-export async function javStashIdsNamed(host: Host, kind: "studio" | "tag"): Promise<Map<string, string>> {
-  const all = await Promise.all([..."0123456789abcdef"].map((digit) => storedNames.read(host.kv, storePrefix(kind) + digit)));
-  return new Map(all.flatMap((names) => Object.entries(names)).flatMap(([id, name]) => (isJavStashId(id) ? [[name, id] as const] : [])));
-}
-
 /** No Catalogue source can be asked for a list: words an app may show. `thePornDB`: its token is saved, beside StashDB's Scenes whose key was removed. */
 export class NoCatalogueSource extends Error {
   constructor(thePornDB: boolean) {

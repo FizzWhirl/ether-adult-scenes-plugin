@@ -148,7 +148,8 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   request fetched from (its newest 10 pages of 25, newest first), instead of walking it again. #65's
   history walk writes through the same `keepStashDbScenes`. Each Scene a StashDB lookup keeps, in the request or by
   Background work, is noted in its lookup record (`noteLookedUp`, `keepLookedUp`). A Tag's page: #64 (below, "Tags").
-- **As built (Performer search and directory across sources, 2026-12-21):** on any Scope that is
+- **As built (Performer search and directory across sources, 2026-12-21; since #326 the lists are one of every source, read from the
+  plugin's own table: `docs/scene-index/spec.md`, "The lists"):** on any Scope that is
   not the whole of StashDB, Performers with no held Scene (`inLibrary: "no"` / `performers/hidden`)
   are no longer hidden from `FindPerformers` (neither via the Performer catalogue nor via the
   StashDB fallback); only Performers with `scene_count === 0` are hidden (unless `scene_count` is

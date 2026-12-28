@@ -8,7 +8,7 @@
 //   goes (the removal task, #67, decides). A finished walk is kept as finished while wanted, so
 //   favouring it again does not walk it again.
 // - **The Favourites' upkeep** is the task's own: each step first wants the walk of every Favourite
-//   Studio and Performer of its source (`allFavourites`: a paired Performer reads as StashDB's; `favouredIds`: JAVStash's with it)
+//   Studio and Performer of its source (`favouredIds`: one that is another source's too with them)
 //   and unwants those no Viewer favours any more. A star or unstar does the same
 //   at once (`boxFavouriteChanged`, from StashFlow's mutation).
 // - **The walk:** the source's `studioScenes` (its child Studios too) or `performerScenes`,
@@ -35,6 +35,7 @@ import { isKeyed, kvRecords } from "../kv-records.ts";
 import { count, n } from "../numbers.ts";
 import { allFavourites } from "../stash/viewer-state.ts";
 import { performerTwins } from "../theporndb/performer-pair-store.ts";
+import { studioTwins } from "../theporndb/stashdb-lists.ts";
 import { QUEUE } from "../work/chooser.ts";
 import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task.ts";
 import { type Names, namesShown, shownNames } from "../javstash/names.ts";
@@ -114,10 +115,14 @@ export async function unwantBoxHistory(host: Host, of: HistoryOf, reason: string
 /** Whether any Viewer favours this Studio or Performer. */
 const favouredIn = (favourites: Set<string>, id: string) => [...favourites].some((f) => f.toLowerCase() === id.toLowerCase());
 
-/** Every Viewer's Favourites, for JAVStash's walks with the ids its own Performers have: one paired with StashDB's or ThePornDB's is starred under that one's. */
+/** Every id of these Performers or Studios on any source. */
+const TWINS = { performer: performerTwins, studio: studioTwins };
+
+/** Every Viewer's Favourites, with the ids they have on this source: one it shares with another is starred under the one it is shown as. */
 async function favouredIds(host: Host, box: StashBox) {
   const { performer, studio } = await allFavourites(host.kv);
-  return { performer: box === JAVSTASH ? new Set(await performerTwins(host.kv, [...performer])) : performer, studio };
+  // StashDB's own is the one shown: another id of a Performer there is one it merged away.
+  return box === STASHDB ? { performer, studio } : { performer: new Set(await performerTwins(host.kv, [...performer])), studio: new Set(await studioTwins(host.kv, [...studio])) };
 }
 
 /**
@@ -125,9 +130,9 @@ async function favouredIds(host: Host, box: StashBox) {
  * it. Wanted only while walks may step (`walksMayStep`): the task's upkeep wants it then.
  */
 export async function boxFavouriteChanged(host: Host, kind: HistoryOf["kind"], id: string, now = Date.now()): Promise<void> {
-  for (const one of kind === "studio" ? [id] : await performerTwins(host.kv, [id])) {
+  for (const one of await TWINS[kind](host.kv, [id])) {
     const box = boxOf(one);
-    if (!box || (one !== id && box !== JAVSTASH)) continue;
+    if (!box) continue;
     if ((await walksMayStep(host, box)) && favouredIn((await favouredIds(host, box))[kind], one)) await wantBoxHistory(host, { kind, id: one }, FAVOURITE, now);
     else await unwantBoxHistory(host, { kind, id: one }, FAVOURITE);
   }

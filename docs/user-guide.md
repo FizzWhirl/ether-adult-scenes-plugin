@@ -234,8 +234,7 @@ Scenes. A resume point saved in StashFlow is offered, and the O-count is kept.
 What differs from StashFlow:
 
 - Kodi keeps its own resume points and play counts, and does not send them back.
-- The Performers, Studios and Tags screens show only the first 200 by name of StashDB, or of JAVStash alone, less those with no Scenes. With
-  ThePornDB and no StashDB key they show its first 50. A saved filter, or
+- The Performers, Studios and Tags screens show only the first 200 of the list by name. A saved filter, or
   StashFlow, reaches the others.
 - Kodi's search does not read names and ages as [StashFlow's does](#searching).
 - There are no markers and no Tag images. A Local Scene with an image beside its video shows a card with its
@@ -504,52 +503,33 @@ yet.
 
 ### Performers, Studios and Tags
 
-These lists are read live from the source, so they need it to be reachable. While StashDB is down, or its key is removed,
-the page of one that Ether has Scenes of still opens, and lists those Scenes; it lacks a picture and details.
+Each is one list of every Catalogue source you connected, in every app. A Performer, Studio or Tag that two sources have is there once, with the
+Scenes of both, and shows StashDB's details, else JAVStash's, else ThePornDB's.
 
-- **Looks, measurements, career dates, tattoos and piercings** filter only your Favourites and the Performers
-  you rated, as StashDB cannot filter by them. Height is a filter there, but not a sort.
-- **Favourites only,** or a filter by your rating, sorts by name, date added or changed, number of Scenes,
-  your rating, and a Performer's birth date, death date or career start. With more than 500 of them, they list
-  newest star first, or best rated first under a rating filter. A search or another filter then reads only the
-  first 500.
-- **Your rating** lists those you rated first, then the rest in the usual order.
-- **The number of Scenes** on a row is what its page lists: every Scene in the [Scene index](#the-scene-index) that What
+- **Who is one person:** two sources' Performers are one when a source links them, or when a name and the birthday or a web address agree.
+  If only the name agrees, both are listed. Background work finds this out, so someone new can be there twice for some hours.
+- **The lists fill with the [Scene index](#the-scene-index):** someone is listed once it has a Scene of theirs, and the total grows while it fills.
+  One with no Scene to list is left out.
+- **They need no source to answer.** The details and pictures of the rows you look at come from the sources; while one does not answer, its rows
+  show their name and what else the plugin knows.
+- **A search** finds any part of a name, or another or former name, in Latin or Japanese letters. A single Latin letter lists the names that begin with it. Whole names come first, then names that begin
+  with what you typed, each by number of Scenes. ThePornDB's other names of a Performer are found only once somebody opened that Performer.
+- **You can sort** by name, number of Scenes, birth date, career start, date added and random. The date changed, first and last Scene and death
+  date are what StashDB says, or JAVStash without StashDB: the others come after. Those a sort knows nothing of are last, and a filter leaves them out.
+- **You can filter** by name, other names, gender, birth date, age, number of Scenes, ethnicity, country, hair, eyes, breast type, start of the career and Studio.
+  Measurements, height, the end of a career, tattoos and piercings filter only your Favourites and the Performers you rated, as no source can filter by them.
+- **Favourites only,** or a filter by your rating, lists newest star first, or best rated first, unless you sort. When it takes the source to tell, only the first 500 are read.
+- **Your rating** lists those you rated first, then the rest by number of Scenes.
+- **The number of Scenes** on a row is what its page lists: every Scene in the index that What
   to import keeps, and those you played, rated or have a file of. A Studio's has its sub-studios'. Scenes a Rule hides
   are still counted.
-- **Sorting by number of Scenes** takes any number of rows, with a search or filter too. The order is made
-  again once a day while someone uses it, so a row can stand a place or two from where its number puts it. A filter
-  of Performers by Studio works for up to 2,000 of them.
-- **With ThePornDB alone,** a filter by number of Scenes lists the most Scenes first, whatever the sort. A Studio
-  ThePornDB does not name in time is missing until you open the list again.
-- **"This page took too long to find"** means few rows fit among many, or that StashDB or ThePornDB has not
+- **The order by number of Scenes** is counted once a day while someone uses the list, so a row can stand a place or two from where its number
+  puts it. After you change What to import, or turn a source on or off, the total can be a little out until Background work has counted again.
+- **"This page took too long to find"** means few rows fit among many, or that a source has not
   answered in time. It is not the end of the list: scroll or try again, and it goes on from there.
-- **A Performer or Tag with no Scene to list** is left out. While the index still fills with StashDB's Scenes, it is
-  listed all the same, and opening it asks StashDB for its Scenes.
-- **With both sources,** a search for a Performer's name also asks ThePornDB, and lists those only it has
-  after StashDB's. ThePornDB's own Tags are listed under **Favourites only**.
-- **With JAVStash beside another source,** a search by name also lists JAVStash's own Performers, Studios and Tags, after the
-  others. Without a search the list is the other source's. A Performer in both is listed once when JAVStash links to them, or when
-  a name and the birthday or a web address agree. If only the name agrees, both are listed.
 - **A Tag that has been renamed** still opens from a Scene that carries the old name. If no source has the Tag
   any more, its page lists its Scenes and says that it cannot be starred.
-
-**With JAVStash alone:**
-
-- The lists are JAVStash's, with the same sorts and filters. A name is found in Japanese or in Latin letters.
-- A Latin name many Performers share lists those with the most Scenes, not all: add the family name. A former name in Japanese
-  is not found.
-- Performers and Tags are listed once the Scene index has a Scene of theirs, so the lists grow while it fills.
-- A search or filter that finds more than 500 cannot be put in order of number of Scenes. It keeps the usual order.
-- While JAVStash rejects the key, or its card is off, the lists have only those of the Scenes in Ether.
-
-**With ThePornDB and no StashDB key:**
-
-- Performers list those with Scenes here, the most first. Name, date added, date changed and random work too. Another
-  sort is refused.
-- Studios and Tags are in ThePornDB's order, unless you sort by number of Scenes.
-- A search matches names only, and other filters are refused.
-- While ThePornDB is busy, a page can come back empty. Look again shortly.
+- **Right after an install,** before the index has its first Scenes, the lists are StashDB's own, or ThePornDB's without it.
 
 ## Favourites, saved filters and Groups
 
@@ -859,8 +839,8 @@ from **Diagnostics**. Please leave out titles and names.
 
 ## Known limits
 
-- **When StashDB is down,** Scenes still browse and play, and imports wait. Performer, Studio and Tag lists
-  need it.
+- **When StashDB is down,** Scenes still browse and play, and imports wait. Its Performers, Studios and Tags are
+  listed without their pictures.
 - **Some of JAVStash's pictures come late.** JAVStash allows few requests a minute, so past the first 45 new pictures of
   Performers or Studios in a minute a card stays blank until you look again a minute later. On the cards of Scenes, their
   Performers have a picture only once you have opened one of their pages.

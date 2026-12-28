@@ -14,6 +14,7 @@ import { allFavourites } from "../stash/viewer-state.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { unwantHistory, walksWantedFor, wantHistory, type HistoryOf } from "./history.ts";
 import { twinsOfPerformer } from "./performer-pair-store.ts";
+import { studioTwins } from "./stashdb-lists.ts";
 
 /** A walk's reason while a Viewer favours it. */
 export const FAVOURITE = "favourite";
@@ -25,10 +26,17 @@ export const FAVOURITE = "favourite";
  */
 export async function favouriteHistoryChanged(host: Host, kind: "studio" | "performer", id: string, now = Date.now()): Promise<void> {
   if (kind === "performer") return performerFavouriteChanged(host, id, now);
-  if (!isThePornDbId(id) && sourceOfId(id) !== "stashdb") return;
-  const favoured = [...(await allFavourites(host.kv)).studio].some((f) => f.toLowerCase() === id.toLowerCase());
-  if (favoured) await wantHistory(host, { kind, id }, FAVOURITE, now);
-  else await unwantHistory(host, { kind, id }, FAVOURITE);
+  const favoured = favouredAmong((await allFavourites(host.kv)).studio, await studioTwins(host.kv, [id]));
+  for (const walked of await walkedForStudio(host, id)) {
+    if (favoured) await wantHistory(host, { kind, id: walked }, FAVOURITE, now);
+    else await unwantHistory(host, { kind, id: walked }, FAVOURITE);
+  }
+}
+
+/** The walks a Studio's star wants: StashDB's Studio has its ThePornDB gaps walked, which finds its twin there; another's is walked as the ThePornDB Studios that are it. */
+async function walkedForStudio(host: Host, id: string): Promise<string[]> {
+  if (sourceOfId(id) === "stashdb") return [id];
+  return (await studioTwins(host.kv, [id])).filter((one) => isThePornDbId(one) || sourceOfId(one) === "stashdb");
 }
 
 /**
@@ -61,14 +69,12 @@ async function favouriteWalks(host: Host): Promise<{ want: HistoryOf[]; stop: Hi
   const favourites = await allFavourites(host.kv);
   const stashKey = (await readApiKey(host)) !== null;
   const want: HistoryOf[] = [];
-  for (const id of favourites.studio) if (isThePornDbId(id) || (stashKey && sourceOfId(id) === "stashdb")) want.push({ kind: "studio", id: id.toLowerCase() });
+  for (const id of favourites.studio) for (const walked of await walkedForStudio(host, id)) if (stashKey || sourceOfId(walked) !== "stashdb") want.push({ kind: "studio", id: walked.toLowerCase() });
   for (const id of favourites.performer) {
-    if (sourceOfId(id) !== "stashdb") continue;
     for (const tpdb of (await twinsOfPerformer(host.kv, id)).filter(isThePornDbId)) want.push({ kind: "performer", id: tpdb.toLowerCase() });
   }
   const stop: HistoryOf[] = [];
-  const studios = new Set([...favourites.studio].map((f) => f.toLowerCase()));
-  for (const walk of await walksWantedFor(host, "studio", FAVOURITE)) if (!studios.has(walk.id.toLowerCase())) stop.push(walk);
+  for (const walk of await walksWantedFor(host, "studio", FAVOURITE)) if (!favouredAmong(favourites.studio, await studioTwins(host.kv, [walk.id]))) stop.push(walk);
   for (const walk of await walksWantedFor(host, "performer", FAVOURITE)) if (!favouredAmong(favourites.performer, await twinsOfPerformer(host.kv, walk.id))) stop.push(walk);
   return { want, stop };
 }

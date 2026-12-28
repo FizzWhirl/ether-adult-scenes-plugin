@@ -16,7 +16,7 @@ import { fromHint, lengthTolerance, resolve } from "../src/playback/resolve.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { forKodi } from "../src/stash/kodi.ts";
 import { artLink, toStashScene } from "../src/stash/stash-scene.ts";
-import { thePornDBPerformers, thePornDBStudios, thePornDBTags } from "../src/stash/theporndb-directory.ts";
+import { listPage } from "../src/testing/lists.ts";
 import { thePornDBNames } from "../src/theporndb/names.ts";
 import { kvIds } from "../src/theporndb/source.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
@@ -27,9 +27,7 @@ import { stashGraphQL, thePornDBInstall, withClock } from "../src/testing/thepor
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import type { TpdbPerformer, TpdbSite, TpdbTag } from "../src/theporndb/client.ts";
-import { indexHeld } from "../src/catalogue/index-writes.ts";
 import { indexItems } from "../src/testing/work.ts";
-import { countsOf } from "../src/testing/counts.ts";
 
 const T0 = Date.parse("2026-12-21T10:00:00Z");
 
@@ -63,9 +61,7 @@ describe("Kodi ThePornDB-only fixes", () => {
     w.tpdb.performers = [performer(20, "Jane Doe")];
     w.tpdb.tags = [tag(30, "Anal")];
 
-    await thePornDBStudios(w.h, { page: 1, per_page: 25 }, {}, [], undefined, await countsOf(w.h));
-    await thePornDBPerformers(w.h, { page: 1, per_page: 25 }, {}, [], [], undefined, await countsOf(w.h));
-    await thePornDBTags(w.h, { page: 1, per_page: 25 }, {}, [], undefined, await countsOf(w.h));
+    for (const kind of ["studio", "performer", "tag"] as const) await listPage(w, kind);
 
     const studioId = thePornDbId(tpdbUuid(10, 1));
     const performerId = thePornDbId(tpdbUuid(20, 2));
@@ -83,9 +79,9 @@ describe("Kodi ThePornDB-only fixes", () => {
     const w = thePornDBInstall(new FakeThePornDB(() => Date.now()));
     w.tpdb.sites = Array.from({ length: 80 }, (_, i) => site(100 + i, `Site ${i}`));
 
-    const res = await thePornDBStudios(w.h, { page: 1, per_page: -1 }, {}, [], undefined, await countsOf(w.h));
+    const res = await listPage(w, "studio", { per_page: -1 });
     assert.equal(res.count, 80);
-    assert.equal(res.studios.length, 50);
+    assert.equal(res.rows.length, 50);
     assert.equal(w.tpdb.received.length, 2);
   }));
 
@@ -103,10 +99,9 @@ describe("Kodi ThePornDB-only fixes", () => {
 });
 
 describe("Kodi while StashDB's walk goes on, thumbnails, and mixed studio logos", () => {
-  it("keeps StashDB Studios and Tags whose Scenes the walk has not reached, despite scene_count > 0", async () => {
+  it("lists StashDB's Studios and Tags until the walk has told of any, despite scene_count > 0", async () => {
     const host = new MemoryHost();
     host.secrets.set(API_KEY_SECRET, "stash-key");
-    await indexHeld(host, [{ id: "other", level: "scene", playable: true, title: "Other", fields: { studio: "Gamma", tags: ["Other"] } }]);
     const db = new FakeStashDB();
     db.studios = async () => ({
       count: 1,

@@ -12,7 +12,7 @@ import type { StashScene } from "../src/stashdb/client.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, T0 } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
-import { indexItems, ordersMade } from "../src/testing/work.ts";
+import { indexItems, listsMade } from "../src/testing/work.ts";
 import { searchPlan } from "../src/testing/search-plan.ts";
 
 let n = 0;
@@ -51,7 +51,7 @@ async function library(from: StashScene[] = scenes) {
   const host = new MemoryHost();
   await indexWalked(host, "stashdb", from);
   await indexItems(host, all);
-  await ordersMade(host);
+  await listsMade(host);
   (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: etherBrowse(all).browse };
   return host;
 }

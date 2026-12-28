@@ -2,11 +2,11 @@
 // Scene index's counts, or counts told by a test that is not about them.
 
 import type { Host } from "../host.ts";
-import type { Mine } from "../stash/directory.ts";
+import type { Mine } from "../stash/directory-details.ts";
 import { indexCounts, type IndexCounts } from "../stash/index-counts.ts";
 
 /** The counts of this host's Scene index. */
-export const countsOf = (host: Host): Promise<IndexCounts> => indexCounts(host, async () => []);
+const countsOf = (host: Host): Promise<IndexCounts> => indexCounts(host, async () => []);
 
 /** These counts, by a row's id or name; 0 of any other. */
 const countsTold = async (host: Host, told: Record<string, number>): Promise<IndexCounts> => ({ ...(await countsOf(host)), of: async (_, rows) => rows.map((r) => told[r.id] ?? told[r.name] ?? 0) });

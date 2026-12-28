@@ -29,6 +29,7 @@ import { isKeyed, kvRecords } from "../kv-records.ts";
 import { fnv1a, fnvBucket } from "../fnv.ts";
 import { readJSON } from "../storage.ts";
 import { RESULT_CAP, type ThePornDB } from "./client.ts";
+import { shownAs, shownFor } from "./found-pairs.ts";
 import { idsOfStashDbPerformer } from "./performer-pair-store.ts";
 import { thePornDBListsFor, TPDB_QUERY } from "./source.ts";
 
@@ -74,17 +75,31 @@ async function studioTwinsOf(kv: Pick<KvService, "get">, stashId: string): Promi
   return Array.isArray(found) ? found : [];
 }
 
-/** These Studio ids with each one's twins on the other sources, kept under StashDB's id (JAVStash's under ThePornDB's too): its list shows their Scenes too. */
+/** These Studio ids with every id that is one of them on any source, noted here or found as the lists' table is made (`found-pairs.ts`): a list of one shows the Scenes of all. */
 export async function studioTwins(kv: Pick<KvService, "get">, ids: string[]): Promise<string[]> {
   const out = new Set(ids);
-  for (const id of ids) if (sourceOfId(id) !== "javstash") for (const twin of await studioTwinsOf(kv, id).catch(() => [])) out.add(twin);
+  const add = (id: string | null) => void (id && out.add(id));
+  for (const id of out) {
+    add(await shownAs(kv, id).catch(() => null));
+    for (const twin of [...(await studioTwinsOf(kv, id).catch(() => [])), ...(await shownFor(kv, id).catch(() => []))]) add(twin);
+  }
   return [...out];
 }
 
-/** Every Studio noted as another's twin. */
-export async function allStudioTwins(kv: Pick<KvService, "get" | "list">): Promise<string[]> {
-  const out: string[] = [];
-  for (const key of await kv.list(STUDIO_TWINS_PREFIX)) for (const twins of Object.values(await twinsKept.read(kv, key))) if (Array.isArray(twins)) out.push(...twins);
+/** Each of these Studios that is shown as another's, to that one. Throws when storage cannot be read. */
+export async function asPairedStudios(kv: Pick<KvService, "get">, ids: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (const id of ids) {
+    const as = sourceOfId(id) === "stashdb" ? null : await shownAs(kv, id);
+    if (as) out.set(id, as);
+  }
+  return out;
+}
+
+/** Every Studio noted as another's twin, to that one. */
+export async function allStudioTwins(kv: Pick<KvService, "get" | "list">): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (const key of await kv.list(STUDIO_TWINS_PREFIX)) for (const [of, twins] of Object.entries(await twinsKept.read(kv, key))) if (Array.isArray(twins)) for (const twin of twins) out.set(twin, of);
   return out;
 }
 
@@ -98,7 +113,7 @@ interface StashDbList {
 export async function thePornDBTwinOf(kv: Pick<KvService, "get">, list: StashDbList): Promise<string | null> {
   if (sourceOfId(list.id) !== "stashdb") return null;
   try {
-    const twins = list.kind === "studio" ? await studioTwinsOf(kv, list.id) : await idsOfStashDbPerformer(kv, list.id);
+    const twins = list.kind === "studio" ? await studioTwins(kv, [list.id]) : await idsOfStashDbPerformer(kv, list.id);
     return twins.find((id) => sourceOfId(id) === "theporndb") ?? null;
   } catch {
     return null;

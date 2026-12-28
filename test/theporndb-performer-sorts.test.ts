@@ -1,5 +1,4 @@
-// StashFlow's Performers screen with ThePornDB alone: its sorts, those with
-// most Scenes first, and a Performer name search with both keys over several pages.
+// StashFlow's Performers screen with ThePornDB alone: those with most Scenes first, and its sorts.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -9,10 +8,9 @@ import type { KindItemInput } from "../src/host.ts";
 import type { TpdbPerformer } from "../src/theporndb/client.ts";
 import { FakeThePornDB, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
-import { thePornDBPerformerExtras, thePornDBPerformers } from "../src/stash/theporndb-directory.ts";
 import { rememberThePornDBNames } from "../src/theporndb/names.ts";
-import { countsOf } from "../src/testing/counts.ts";
-import { indexItems, ordersMade } from "../src/testing/work.ts";
+import { listPage, namesIn } from "../src/testing/lists.ts";
+import { indexItems, listsMade } from "../src/testing/work.ts";
 
 const T0 = Date.parse("2026-12-23T10:00:00Z");
 const idOf = (n: number) => `tpdb-${tpdbUuid(n, 2)}`;
@@ -34,66 +32,36 @@ async function install(scenes: KindItemInput[]) {
   await w.h.kinds!.upsert(KIND, scenes);
   await indexItems(w.h, scenes);
   await rememberThePornDBNames(w.h, PEOPLE.map((p) => ["performer", `tpdb-${p.id}`, p.name]));
-  await ordersMade(w.h);
+  await listsMade(w.h);
   return w;
 }
 const SCENES = [scene(1, [30, 7]), scene(2, [30, 7]), scene(3, [30, 12], [30]), scene(4, [12], []), scene(5, [9], [9], { localFile: "no" })];
-const names = (r: { performers: { name: string }[] }) => r.performers.map((p) => p.name);
 
 describe("Performers with ThePornDB alone", () => {
-  it("lists those with Scenes, the most first, and none a gender not listed features", withClock(T0, async () => {
+  it("lists those with Scenes, the most first, with their pictures", withClock(T0, async () => {
     const w = await install(SCENES);
-    const first = await thePornDBPerformers(w.h, { page: 1, per_page: 25, sort: "scenes_count", direction: "DESC" }, {}, [], ["FEMALE"], undefined, await countsOf(w.h));
-    assert.deepEqual(first.performers.map((p) => [p.name, p.scene_count, p.image_path]), [["Person 30", 3, "https://thumb.theporndb.net/30.jpg"], ["Person 07", 2, "https://thumb.theporndb.net/7.jpg"]]);
-    assert.deepEqual(names(await thePornDBPerformers(w.h, { page: 1, per_page: 2 }, {}, [], ["FEMALE"], undefined, await countsOf(w.h))), ["Person 30", "Person 07"], "and with no sort picked");
+    for (const filter of [{ sort: "scenes_count", direction: "DESC" }, {}]) {
+      const { rows } = await listPage(w, "performer", filter);
+      assert.deepEqual(rows.map((r) => [r.name, r.scene_count]), [["Person 30", 3], ["Person 07", 2], ["Person 12", 2]]);
+      assert.equal(rows[0]!.image_path, "https://thumb.theporndb.net/30.jpg");
+    }
   }));
 
-  it("still lists the most popular while ThePornDB refuses", withClock(T0, async () => {
+  it("still lists them while ThePornDB refuses", withClock(T0, async () => {
     const w = await install(SCENES);
     w.tpdb.refuseAll = true;
-    assert.deepEqual(names(await thePornDBPerformers(w.h, { page: 1, per_page: 25 }, {}, [], ["FEMALE"], undefined, await countsOf(w.h))), ["Person 30", "Person 07"]);
+    assert.deepEqual(namesIn(await listPage(w, "performer")), ["Person 30", "Person 07", "Person 12"]);
   }));
 
-  it("sorts by name, date added and date changed as ThePornDB does", withClock(T0, async () => {
-    const w = await install(SCENES);
-    const orders: string[] = [];
-    for (const [sort, direction] of [["name", "ASC"], ["name", "DESC"], ["created_at", "DESC"], ["created_at", "ASC"], ["updated_at", "DESC"], ["updated_at", "ASC"]] as const) {
-      const got = await thePornDBPerformers(w.h, { page: 1, per_page: 5, sort, direction }, {}, [], ["FEMALE"], undefined, await countsOf(w.h));
-      assert.equal(got.performers.length, 5);
-      if (sort === "name") assert.equal(names(got)[0], direction === "ASC" ? "Person 01" : "Person 40");
-      orders.push(new URL(w.tpdb.received.at(-1)!.url).searchParams.get("orderBy")!);
-    }
-    assert.deepEqual(orders, ["asc_name", "desc_name", "recently_created", "reverse_created", "recently_updated", "reverse_updated"]);
-  }));
-
-  it("refuses a sort ThePornDB lacks by name, asking it nothing", withClock(T0, async () => {
-    const w = await install(SCENES);
-    for (const [sort, words] of [["birthdate", /birth date/], ["career_length", /career length/]] as const)
-      await assert.rejects(thePornDBPerformers(w.h, { page: 1, per_page: 5, sort }, {}, [], ["FEMALE"], undefined, await countsOf(w.h)), words);
-    assert.equal(w.tpdb.received.length, 0);
-  }));
-
-  it("shuffles the most popular at random, the same for one seed", withClock(T0, async () => {
+  it("sorts by name and at random with nothing asked, and refuses by name what it cannot sort by", withClock(T0, async () => {
     const w = await install(Array.from({ length: 20 }, (_, i) => scene(i + 1, [i + 1])));
-    const page = async (sort: string) => names(await thePornDBPerformers(w.h, { page: 1, per_page: 10, sort }, {}, [], ["FEMALE"], undefined, await countsOf(w.h)));
+    assert.equal(namesIn(await listPage(w, "performer", { sort: "name", direction: "ASC" }))[0], "Person 01");
+    assert.equal(namesIn(await listPage(w, "performer", { sort: "name", direction: "DESC" }))[0], "Person 20");
+    const page = async (sort: string) => namesIn(await listPage(w, "performer", { per_page: 10, sort }));
     assert.deepEqual(await page("random_12"), await page("random_12"));
     assert.notDeepEqual(await page("random_12"), await page("random_99"));
-  }));
-
-});
-
-describe("a Performer name search with both keys", () => {
-  it("shows no ThePornDB Performer twice over its pages when StashDB has some of them", withClock(T0, async () => {
-    const w = await install([]);
-    const inStashDb = ["Person 02", "Person 03", "Person 05"].map((name) => ({ name, aliases: [], birth_date: null }));
-    const seen: string[] = [];
-    for (let page = 1; page <= 4; page++) {
-      const { extras } = await thePornDBPerformerExtras(w.h, {
-        filter: { q: "person", page, per_page: 10 }, criteria: {}, starred: [], shown: ["FEMALE"], indexed: await countsOf(w.h), keep: () => true, stashCount: 3, stashPerformers: async () => inStashDb,
-      });
-      seen.push(...extras.map((p) => p.name));
-    }
-    assert.equal(seen.length, 37);
-    assert.equal(new Set(seen).size, 37);
+    await assert.rejects(listPage(w, "performer", { sort: "career_length" }), /career length/);
+    await assert.rejects(listPage(w, "performer", { sort: "updated_at" }), /only StashDB and JAVStash have it/);
+    assert.equal(w.tpdb.received.length, 0);
   }));
 });

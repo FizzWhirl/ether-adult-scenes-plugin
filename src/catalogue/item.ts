@@ -70,7 +70,8 @@ export function stashImageId(url: string | undefined): string | undefined {
 export interface StashHints {
   /** Its Studio, and the Studio's parent's id (StashDB's parent, ThePornDB's parent or network), which the removal task reads for a Favourite parent Studio (`rolling-window/touched.ts`). */
   studio: { id: string; name: string; parent?: string } | null;
-  performers: (Person & { image?: string })[];
+  /** `gone`: its source has them deleted, and still names them here. */
+  performers: (Person & { image?: string; gone?: true })[];
   urls: string[];
   director: string | null;
   image?: string;
@@ -87,7 +88,7 @@ function stashHints(scene: StashScene): StashHints {
     if (seen.has(performer.id)) continue;
     seen.add(performer.id);
     const image = stashImageId(performer.images?.[0]?.url);
-    performers.push({ id: performer.id, name: performer.name, ...latinIn(performer), ...(image ? { image } : {}) });
+    performers.push({ id: performer.id, name: performer.name, ...latinIn(performer), ...(image ? { image } : {}), ...(performer.deleted ? { gone: true as const } : {}) });
   }
   const best = poster(scene);
   const image = stashImageId(best?.url);
