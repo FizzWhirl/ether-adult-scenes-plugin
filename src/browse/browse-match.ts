@@ -79,7 +79,8 @@ export function matcher(asked: KindBrowseQuery): (item: BrowseItem) => boolean {
 /** Lower case as Go's `strings.ToLower`: letter by letter, so "İ" is one letter and "Σ" has one form. */
 const goLower = (s: string) => [...s].map((c) => [...c.toLowerCase()][0]!).join("");
 const unmarked = (s: string) => s.normalize("NFD").replace(/\p{Mn}/gu, "");
-const runs = (s: string) => s.split(/[^\p{L}\p{Nd}]+/u).filter(Boolean);
+/** Not by `split`: each call makes its regular expression anew, 0.4 ms for this one in Ether's engine. */
+const runs = (s: string): string[] => s.match(/[\p{L}\p{Nd}]+/gu) ?? [];
 
 /** The words of a search Ether looks for: runs of letters and digits, the first 16 (`tokenizeSearchQuery`, `pluginitems/search.go`, v0.4.2-beta.10). */
 export const searchTokens = (text: string): string[] => runs(goLower(text.normalize("NFC"))).slice(0, 16);
@@ -94,7 +95,7 @@ export function searchedWords(item: BrowseItem): string[] {
 /** The same of one text. */
 export function wordsIn(given: string): string[] {
   // Most Scenes: letter by letter, 100 of a source's took 0.7 s in Ether's engine (2026-12-25).
-  if (/^[\n\x20-\x7e]*$/.test(given)) return [...new Set(given.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean))];
+  if (/^[\n\x20-\x7e]*$/.test(given)) return [...new Set(given.toLowerCase().match(/[a-z0-9]+/g))];
   const text = goLower(given.normalize("NFC"));
   return [...new Set([...runs(text).map(unmarked), ...runs(unmarked(text))])];
 }

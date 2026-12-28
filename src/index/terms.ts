@@ -79,7 +79,7 @@ export const saysByGender = (field: string): boolean => BY_GENDER.has(field);
 export const forGender = (field: string, gender: string): string => `${field}@${gender}`;
 
 /** Ether finds a person by name whatever its case and spacing. */
-export const personKept = (name: string): string => name.toLowerCase().split(/\s+/).filter(Boolean).join(" ");
+export const personKept = (name: string): string => (name.toLowerCase().match(/\S+/g) ?? []).join(" ");
 
 /** The term of a row that has any value of a field. */
 export const anyOf = (field: string): Term => termOf("any", field);

@@ -2508,3 +2508,16 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **A bad or late answer asks for fewer** (`askFewer`); one Scene the source cannot answer alone goes in `Run.leftKept`, with those Ether did not take, for the next run.
 - **Measured** with 1,000 kept Scenes of some 5 KB (`test/upcoming.test.ts`), the most a step read and wrote of the list: 9.5 MB and 4.75 MB before; 138 KB and 69 KB in the import now, 69 KB and nothing in a sync that changes none.
 - No KV key, kind item field or manifest permission added.
+
+## #336 The Scene index's puts and merges of Japanese Scenes (2026-12-28)
+
+- **What and why, with the times:** `docs/scene-index/spec.md`, "JAVStash's walk". The format is as it was, and what is written of the same Scenes or parts, byte for byte: checked, with the parts merged as before, over a walk of 60,800 made-up
+  Scenes and two mixed runs of the three sources with removals, marks and searches.
+- **`MERGE_BYTES`** (`index/durable-index.ts`) bounds a merge by the bytes of its parts, beside `TIERS`; a part of half that is not merged again.
+- **`cutWords`** (`index/cut-words.ts`) gives a text's pairs of letters as numbers (`index/pairs.ts`) and its other words; `indexedWords` is the same as texts. `KINDS` says of each UTF-16 unit what it is, looked up once an instance by the
+  rule for a whole text; a letter that may be another beside its neighbours sends the text through `cutByText`.
+- **`RowsByKey`** (`index/part-gather.ts`) is how anything is gathered by key from several parts: `key * span + row` in a `Float64Array`, sorted by the engine, the rows cut out by a copy into a `Uint16Array`.
+- **`PartContent.nextWord` and `nextTerm`** may give views of shared memory: good until the next is asked.
+- **Never `split(regex)` or `matchAll`** for each title or name (`test/index-merge.test.ts` counts the expressions made).
+- **Not covered:** base64 is a sixth of a merge and a twelfth of a put, and Ether's engine has none of its own. The walk is not at the pace of its requests on slow cores: a put for five pages is some 40 to 70 s there. No real walk was run.
+- No KV key, kind item field or manifest permission added.

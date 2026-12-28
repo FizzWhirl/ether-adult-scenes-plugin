@@ -31,7 +31,7 @@ import { changeJavStashIndex, PAGE_SIZE, readJavStashIndex, type JavStashIndex }
 import { javStashForRows } from "./key.ts";
 import { javStashRefused } from "./refusals.ts";
 
-/** Five pages: enough for a part that is written again but once (`TIERS`, `index/durable-index.ts`), and no more, as a Japanese title takes a put more than twice a Latin one's time. */
+/** Five pages: enough for a part that is written again but once (`TIERS`, `index/durable-index.ts`), and no more, as those gathered are asked for again when another instance takes the next step. */
 const SCENES_A_PUT = 2_200;
 /** It is one long run; after that a step a day, for the trending Scenes. */
 const PERIOD_MS = 24 * 60 * 60_000;
