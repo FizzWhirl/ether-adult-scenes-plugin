@@ -20,6 +20,8 @@
 // Available or not. Here any row that shares a key with it is of its title, also where several do and it cannot be told which of them are one.
 // Only what a row says itself counts for the others, never what it is left out for through them.
 // But not between two rows of one source with one product code and different Studios: a western Studio numbers its Scenes itself (`EP-10`), so those are two titles.
+// Two of JAVStash's are one all the same: its codes are one title's each, whichever label each row names.
+// A ThePornDB Scene Merged into StashDB's has the keys of StashDB's row, not its own (`TitleKeys`).
 //
 // **A Local Scene** is of no title here. One whose file is named by a code that JAVStash has for a title so left out is in no list either
 // (`IndexState.localLeftOut`): JAVStash's codes are one title's each, whatever the file's length.

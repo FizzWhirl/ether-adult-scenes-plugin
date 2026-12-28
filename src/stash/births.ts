@@ -5,6 +5,7 @@
 // `birthdate` on the Scene. The stored item keeps only the Performers' ids and names, so the dates
 // are read when a Scene is opened, each from the Performer's own source, and remembered for a
 // week. A lookup that fails leaves that Performer's date empty: the name still shows, without an age.
+// A remembered date that leaves the Scene out is asked for again each time, as it may have been corrected.
 //
 // - **StashDB's Performers:** each one's page, together, in one host call (`http.fetchMany`
 //   through the StashDB client).
@@ -43,10 +44,18 @@ export async function birthDates(host: Host, db: StashDB | null, { id: sceneId, 
   const known = knownOf(host);
   const out = new Map<string, string | null>();
   const ask: string[] = [];
+  const leavesOut = (births: Iterable<string | null>) => leftOutByAge({ release_date: date, production_date: null, performers: [...births].map((birth_date) => ({ performer: { birth_date } })) });
+  // One that leaves the Scene out may have been corrected since: the Scene can be listed again by now. It holds while its source does not answer.
+  const doubted = new Map<string, string | null>();
   for (const id of ids) {
     const kept = known.get(id);
-    if (kept && now - kept.at < BIRTH_TTL_MS) out.set(id, kept.birth);
-    else ask.push(id);
+    const isKept = kept !== undefined && now - kept.at < BIRTH_TTL_MS;
+    if (isKept && !leavesOut([kept.birth])) {
+      out.set(id, kept.birth);
+      continue;
+    }
+    ask.push(id);
+    if (isKept) doubted.set(id, kept.birth);
   }
   const remember = (id: string, birth: string | null) => {
     known.set(id, { at: now, birth });
@@ -73,8 +82,8 @@ export async function birthDates(host: Host, db: StashDB | null, { id: sceneId, 
     }
   }
   if (known.size > 5000) known.clear();
-  const performers = [...out.values()].map((birth_date) => ({ performer: { birth_date } }));
-  return leftOutByAge({ release_date: date, production_date: null, performers }) ? "left out" : out;
+  for (const [id, birth] of doubted) if (!out.has(id)) out.set(id, birth);
+  return leavesOut(out.values()) ? "left out" : out;
 }
 
 /** ThePornDB's record of a kept Scene, asked at once; null without a token, or when it fails. */

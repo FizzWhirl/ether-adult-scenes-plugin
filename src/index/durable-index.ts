@@ -16,7 +16,7 @@ import { beginAgain, deleteBlobs, deleteOldLists, inTurn, MaybeSwitched, readLis
 import { changesOf, mergedContent, withoutKnown, type MergeInput } from "./part-merge.ts";
 import { writeBody, writePart, type PartBody } from "./part-write.ts";
 import { countChanges, noChanges, PART_ROWS, type RowChanges, type MarkedRow } from "./part-format.ts";
-import { INDEX_SOURCES, type IndexSource, type IndexStatus, type IndexView, type KnownScene, type LeftOutRow, type SceneIndex } from "./scene-index.ts";
+import { INDEX_SOURCES, type IndexSource, type IndexStatus, type IndexView, type KnownScene, type LeftOutRow, type SceneIndex, type TitleKeys } from "./scene-index.ts";
 import { putValues } from "./put-values.ts";
 import { readPart, type IndexState, type PartEntry } from "./state.ts";
 import { HELD_TERM, TWIN_UNDER_AGE, type Term } from "./terms.ts";
@@ -142,6 +142,15 @@ function viewOf(host: Host, first: IndexState): IndexView {
       state.find(drafts.map((d) => d.id), (_, i, row) => addRow(asIfPut.gone, i, row));
       settleTitles(state, asIfPut);
       return new Set(drafts.filter((d) => d.marks.includes(TWIN_UNDER_AGE)).map((d) => d.id));
+    }),
+    titleKeys: (ids) => ask(() => {
+      const out = new Map<string, TitleKeys>();
+      const asked = [...new Set(ids)];
+      state.find(asked, (at, i, row) => {
+        const keys = state.parts[i]!.twinKeysOf("stashdb", [row]).get(row);
+        if (keys) out.set(asked[at]!, { released: state.parts[i]!.releasedAt(row), keys });
+      });
+      return out;
     }),
     stashDbTwins: (ids) => ask(() => {
       const theirs: { id: string; keys: number[] }[] = [];

@@ -355,4 +355,20 @@ describe("Local Scenes written in an older shape (#148)", () => {
     assert.equal((stored().fields as Record<string, unknown>).performerCount, 0);
     assert.equal(await ctx.host.kv.get(LOCAL_SCENE_SHAPE_KEY), String(LOCAL_SCENE_SHAPE));
   });
+
+  it("gain the product codes their files are named by from shape 2 on (#309)", async () => {
+    const { LOCAL_SCENE_SHAPE_KEY } = await import("../src/local/scan.ts");
+    const ctx = await setup({ "QXZV-718.mp4": video(60) });
+    await scan(ctx.host, ctx.db);
+    const stored = () => ctx.host.storedItems("scene").find((i) => i.id.startsWith("local-"))!;
+    const codes = () => (stored().hints as { fileCodes?: string[] }).fileCodes;
+    const written = codes();
+    assert.equal(written?.length, 1);
+    const old = structuredClone(stored());
+    delete (old.hints as { fileCodes?: string[] }).fileCodes;
+    await ctx.host.kinds.upsert("scene", [old]);
+    await ctx.host.kv.put(LOCAL_SCENE_SHAPE_KEY, "2");
+    await scan(ctx.host, ctx.db);
+    assert.deepEqual(codes(), written);
+  });
 });

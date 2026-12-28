@@ -209,9 +209,10 @@ interface Place {
  * What a Local Scene's item carries, raised whenever `writeLocalScene` writes something new: at
  * the end of the next scan every Local Scene is written again once, as the Catalogue's Scenes are
  * at a new `ITEM_SHAPE`. 1 (1.0.0-rc.16, #148): the picture in its link (#125) and its Performer
- * and Tag counts (#141). 2: its frame as the item's artwork (#125).
+ * and Tag counts (#141). 2: its frame as the item's artwork (#125). 3: the product codes its file is
+ * named by (#309).
  */
-export const LOCAL_SCENE_SHAPE = 2;
+export const LOCAL_SCENE_SHAPE = 3;
 /** The `LOCAL_SCENE_SHAPE` every Local Scene was last written in. */
 export const LOCAL_SCENE_SHAPE_KEY = "local/scene-shape";
 /** Set once the parts identified before #176 were split off (`splitEarlierParts`); a new part is split as it is identified. */

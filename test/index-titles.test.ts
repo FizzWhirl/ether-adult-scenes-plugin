@@ -244,6 +244,18 @@ describe("a title with a Performer under 18 in one source's row (ADR-0013)", () 
     }
   });
 
+  it("takes another Studio's with its product code in JAVStash, whose codes are one title's each", async () => {
+    const of = (n: number, more: Partial<StashScene> = {}) => scene(`javs-${uuid(n)}`, { code: "QXZV-718", release_date: "2026-10-10", studio: { id: `s${n}`, name: `Studio ${n}`, parent: null }, ...more });
+    const [bad, relabelled] = [of(11, who("Name A", "2010-01-01")), of(12)];
+    for (const order of [[bad, relabelled], [relabelled, bad]]) {
+      const { put, page, tidied } = index();
+      for (const one of order) await put(one);
+      assert.deepEqual(await page({ everyRow: true }), []);
+      await tidied();
+      assert.deepEqual(await page({ everyRow: true }), []);
+    }
+  });
+
   it("takes every row with its key where it cannot be told which are one", async () => {
     const other = scene(uuid(4), { release_date: "2026-11-01" });
     const { put, page } = index();

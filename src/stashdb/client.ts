@@ -117,6 +117,8 @@ export interface StashScene {
   deleted: boolean;
   /** The plugin leaves the Scene out for a Performer's age (`catalogue/adults-only.ts`): `deleted` is set with it. Of no source's answer. */
   underAge?: true;
+  /** Set with `underAge` on one its source has deleted too. */
+  deletedThere?: true;
   created: string;
   updated: string;
   urls: { url: string; site: { name: string } }[];

@@ -269,7 +269,7 @@ As built (#304): the index settles it from its own rows as they are put, taken a
 - **Watched, rated and Favourite Scenes** stay with their own Scene: a title watched as StashDB's is not marked watched as JAVStash's. Lists of what was watched
   or rated, in StashFlow and in a VR player, have StashDB's Scene, and lists of unwatched Scenes leave the title out.
 - **A Performer under 18 leaves out the whole title** (ADR-0013), whichever row says it: no row of it is listed in place of another, whatever What to import leaves out, is Available or is held.
-  Any row with the same code within the 62 days goes with it, also where the codes cannot tell which are one title, but not one of the same source and another Studio.
+  Any row with the same code within the 62 days goes with it, also where the codes cannot tell which are one title, but not one of the same source and another Studio, unless that source is JAVStash.
   A Local Scene whose file is named by that code goes too, if the code is JAVStash's. Performers with no birth date known leave nothing out.
   It holds for the days to import, a Scene kept back until its date, a Favourite's history, and a Release or file found by its code.
 - **Its cost,** with 1,150,000 made-up Scenes of StashDB's, 402,000 of JAVStash's and 18,000 titles in both (Node on a Mac): 6 bytes a row with a code, 1.3% of the index.
