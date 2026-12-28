@@ -104,12 +104,26 @@ describe("a Release's readiness", () => {
       { infoHash: hash(4), score: 60, seeders: 9 },
       { infoHash: hash(5), score: 50, seeders: 0, cached: true },
       { nzbRef: "https://indexer.example/nzb/1", score: 40, seeders: 0 },
-      { infoHash: hash(6), score: 30, seeders: 7, downloadRefused: true },
+      { infoHash: hash(6), score: 30, seeders: 70, downloadRefused: true },
     ];
     const shown = (cs: Candidate[]) => cs.map((c) => c.infoHash?.[0] ?? "n").join("");
     assert.equal(shown(rank(list)), "62345n1");
     assert.equal(shown(rank(list.map(({ downloadRefused: _d, ...c }) => c))), "12345n6", "torrents Ether may download as before");
     assert.equal(shown(bestKept(list, 4)), "5n62", "what plays, then the best seeded to try");
+  });
+
+  it("puts one seeder before none, and of torrents to try alike in all else the larger, by the size of the Scene's own file", () => {
+    const MB = 1024 * 1024;
+    const toTry = (name: string, more: Partial<Candidate>): Candidate => ({ infoHash: name.repeat(40), title: name, downloadRefused: true, ...more });
+    const order = (...list: Candidate[]) => rank(list).map((c) => c.title).join("");
+    assert.equal(order(toTry("a", { score: 900 }), toTry("b", { seeders: 1 })), "ba");
+    assert.equal(order(toTry("a", { size: 1000 * MB }), toTry("b", { size: 3000 * MB }), toTry("c", {})), "bac");
+    assert.equal(order(toTry("a", { size: 2010 * MB }), toTry("b", { size: 2050 * MB })), "ab", "one step of 200 MB");
+    assert.equal(order(toTry("a", { size: 2000 * MB }), toTry("b", { size: 90_000 * MB, file: "x.mp4", fileSize: 1000 * MB }), toTry("c", { size: 90_000 * MB, file: "y.mp4" })), "abc", "a Pack's file");
+    assert.equal(order(toTry("a", { size: 1000 * MB, seeders: 40 }), toTry("b", { size: 3000 * MB, seeders: 39 })), "ab", "after the seeders themselves");
+    const { downloadRefused: _a, ...small } = toTry("a", { size: 1000 * MB });
+    const { downloadRefused: _b, ...large } = toTry("b", { size: 3000 * MB });
+    assert.equal(order(small, large), "ab", "torrents Ether may download as before");
   });
 
   it("hands a bare magnet in no tier", () => {

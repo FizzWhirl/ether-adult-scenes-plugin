@@ -446,7 +446,7 @@ async function writeVerdicts(host: Host, item: KindItemInput & { unavailable?: u
  * one that is there. Ether tries two at once and four after two were not there (`OpenSources`,
  * `internal/kindstream/kindstream.go:655` at v0.4.2), each for 30 s at most
  * (`defaultKindCandidateOpenTimeout`, `internal/plugins/adapters/kindresolver.go:155`). A service it
- * keeps 20 s between adds to (`defaultRDAddSpacing`, `internal/debrid/pacing.go:23`) then answers for
+ * keeps 20 s between adds to (`defaultRDAddSpacing`, `internal/debrid/pacing.go:23`; not for a Play in Ether's own apps, ether#2122) then answers for
  * the first two or three (33 to 48 s on a test Ether, 2026-12-28); the rest end with no add. Others get through all.
  */
 function notHeldLast(releases: Candidate[], beside: boolean): Candidate[] {

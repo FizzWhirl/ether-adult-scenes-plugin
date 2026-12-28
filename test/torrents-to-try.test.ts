@@ -118,9 +118,15 @@ describe("a Play with a debrid service that cannot say what it holds", () => {
     assert.deepEqual((await store.get(item.id))!.releases.map((c) => c.infoHash), [6, 5, 7, 1, 2].map(hashOf));
   });
 
-  it("gives an Ether tier of its own to each number of seeders, though the quality is the same", async () => {
-    const { answer } = await press(ether(torrents(3), { cannotSay: [] }).host, T);
-    assert.deepEqual(answer.sources!.map((s) => s.tier), [300, 301, 302]);
+  it("counts seeders in groups, as Ether does, so within one the quality decides: two Scenes tried on 2026-12-28 (issue 351)", async () => {
+    const order = async (seeders: number[], scored: number) => {
+      const list = seeders.map((n, i): Candidate => ({ title: `${NAME}-T${i + 1}`, infoHash: hashOf(i + 1), seeders: n, indexer: "Indexer 1", ...(i === scored ? { score: 100 } : {}) }));
+      const { answer } = await press(ether(list, { cannotSay: [] }).host, T);
+      return answer.sources!.map((s) => [Number.parseInt(s.release!.infoHash!.slice(0, 2), 16), s.tier]);
+    };
+    assert.deepEqual(await order([66, 62, 49, 22, 18], 4), [[1, 300], [2, 300], [3, 300], [5, 301], [4, 302]]);
+    assert.deepEqual(await order([124, 40, 16, 12, 12], 4), [[1, 300], [2, 300], [5, 301], [3, 302], [4, 302]]);
+    assert.deepEqual(await order([124, 40, 12], 1), [[2, 300], [1, 301], [3, 302]], "40 and 124 are one group");
   });
 
   it("keeps the order of the scores where the indexer gives no seeders", async () => {

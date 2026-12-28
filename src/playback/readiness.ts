@@ -43,7 +43,7 @@
 // worse one, and a cached torrent and a good NZB of one quality are Ether's to order.
 
 import { capFirst } from "./away.ts";
-import { debridTorrent, MAX_DOWNLOADABLE, MAX_RELEASES, rank, type Candidate } from "./search.ts";
+import { debridTorrent, MAX_DOWNLOADABLE, MAX_RELEASES, rank, seederGroup, type Candidate } from "./search.ts";
 
 /** One Release's state. `neither`: no debrid torrent and no NZB (a bare magnet link), which never plays. */
 type ReleaseState =
@@ -141,9 +141,10 @@ export interface Tiered<C extends Candidate> {
  * Releases in Play's order: tier 1, 2, 3, each in the order given with the away cap's first
  * (`capFirst`), and each with Ether's `tier`: Play's tier times 100 plus a count that steps on at
  * each change of quality (score, resolution) inside it, so only Releases alike share one. Torrents to
- * try are alike only with as many seeders too, which they are ordered by (`rank`): Ether would else
- * order them by what it knows of their size and delivery (`RoutePlayableTierContext`,
- * `internal/resolver/routing.go:572` at v0.4.2).
+ * try are alike only in one group of seeders too, which they are ordered by (`rank`). Among those Ether
+ * keeps the order given, but for one it knows to be cached, which goes first, and one too large for how
+ * fast it lately read, which goes last (`RoutePlayableTierContext`, `internal/resolver/routing.go:572`
+ * at v0.4.2); and one that is ready plays without waiting for those before it (`sourcesEquivalent`).
  *
  * A torrent to try is left out beside a Release known to play: Ether opens two sources at once
  * (`OpenSources`, `internal/kindstream/kindstream.go:655` at v0.4.2), so it would be added to the
@@ -159,7 +160,7 @@ export function inTiers<C extends Candidate>(releases: readonly C[], cap = 0): T
     let tries = releases.some(playsNow) ? MAX_DOWNLOADABLE : Infinity;
     for (const release of capFirst(handed.filter((c) => handTier(c) === tier), cap)) {
       if (triedAtPlay(release) && tries-- <= 0) continue;
-      const quality = `${triedAtPlay(release) ? (release.seeders ?? 0) : ""}|${release.score ?? ""}|${release.resolution ?? ""}`;
+      const quality = `${triedAtPlay(release) ? seederGroup(release) : ""}|${release.score ?? ""}|${release.resolution ?? ""}`;
       if (quality !== last) step = Math.min(step + 1, 99);
       last = quality;
       out.push({ release, tier: tier * 100 + step });

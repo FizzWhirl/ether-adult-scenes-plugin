@@ -142,6 +142,7 @@ that moved, keeping what the oldest supported Ether needs.
 - ether#1921, not in v0.4.2 (it comes with the next beta): `kinds.delete(kind, ids, {keepTouched: true})`
   leaves what any Viewer starred, rated, listed or half watched and names it in `kept`. No event tells of
   a Favourite made in Ether's own apps, so until then a Scene the Rolling window has passed can leave with one.
+- ether#2122, open: a Play from a plugin's own app waits the 20 s between adds to Real-Debrid, which one in Ether's apps does not.
 - ether#2120, not in v0.4.2: `debrid_check` is to answer `unknown: true` for a torrent no service said it has while one could
   not say. It replaces the question in `src/playback/cannot-say.ts`.
 - Still open: ether#1923 (`kinds.replace`, a Viewer's state moved with a Merge), ether#1925 (a Play's
