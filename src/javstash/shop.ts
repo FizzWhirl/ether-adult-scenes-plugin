@@ -8,23 +8,23 @@
 
 const PICTURES = "https://pics.dmm.co.jp";
 const ID = "([a-z0-9_]+)";
-/** The title as a download, on the shop's own page or on the database that lists the shop's titles. */
-const DOWNLOAD = [new RegExp(`^https?://video\\.dmm\\.co\\.jp/av/content/?\\?(?:[^#]*&)?id=${ID}(?:[&#]|$)`, "i"), new RegExp(`^https?://(?:www\\.)?r18\\.dev/videos/vod/movies/detail/-/id=${ID}/?(?:[?#]|$)`, "i")];
-/** The title as a disc. */
-const DISC = [new RegExp(`^https?://www\\.dmm\\.co\\.jp/mono/dvd/-/detail/=/cid=${ID}/?(?:[?#]|$)`, "i")];
+/** Where a title is sold, and its picture there. For one not there the shop redirects to a picture that says so, and nobody can tell it from a cover: so the surest is first. */
+const SHELVES: { page: RegExp; picture: (id: string) => string }[] = [
+  // The disc: there for each of 176 titles, where 4 of 170 lacked the download's.
+  { page: new RegExp(`^https?://www\\.dmm\\.co\\.jp/mono/dvd/-/detail/=/cid=${ID}/?(?:[?#]|$)`, "i"), picture: (id) => `mono/movie/adult/${id}/${id}pl.jpg` },
+  // The download.
+  { page: new RegExp(`^https?://video\\.dmm\\.co\\.jp/av/content/?\\?(?:[^#]*&)?id=${ID}(?:[&#]|$)`, "i"), picture: (id) => `digital/video/${id}/${id}pl.jpg` },
+  // The download on the shop's shelf of amateur titles, 300 pixels square.
+  { page: new RegExp(`^https?://video\\.dmm\\.co\\.jp/amateur/content/?\\?(?:[^#]*&)?id=${ID}(?:[&#]|$)`, "i"), picture: (id) => `digital/amateur/${id}/${id}jp.jpg` },
+  // The database that lists the shop's titles, which does not say which shelf its id is of.
+  { page: new RegExp(`^https?://(?:www\\.)?r18\\.dev/videos/vod/movies/detail/-/id=${ID}/?(?:[?#]|$)`, "i"), picture: (id) => `digital/video/${id}/${id}pl.jpg` },
+];
 
-function idIn(urls: string[], pages: RegExp[]): string | undefined {
-  for (const url of urls) for (const page of pages) {
-    const id = page.exec(url)?.[1];
-    if (id) return id.toLowerCase();
-  }
-  return undefined;
-}
-
-/** The picture's address: the download's, else the disc's; null when that shop has no page among these. */
+/** The picture's address; null when that shop has no page among these. */
 export function shopPicture(urls: string[]): string | null {
-  const download = idIn(urls, DOWNLOAD);
-  if (download) return `${PICTURES}/digital/video/${download}/${download}pl.jpg`;
-  const disc = idIn(urls, DISC);
-  return disc ? `${PICTURES}/mono/movie/adult/${disc}/${disc}pl.jpg` : null;
+  for (const { page, picture } of SHELVES) for (const url of urls) {
+    const id = page.exec(url)?.[1];
+    if (id) return `${PICTURES}/${picture(id.toLowerCase())}`;
+  }
+  return null;
 }

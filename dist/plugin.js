@@ -1761,27 +1761,29 @@
   });
 
   // src/javstash/shop.ts
-  function idIn(urls, pages) {
-    for (const url of urls) for (const page of pages) {
-      const id = page.exec(url)?.[1];
-      if (id) return id.toLowerCase();
-    }
-    return void 0;
-  }
   function shopPicture(urls) {
-    const download = idIn(urls, DOWNLOAD);
-    if (download) return `${PICTURES}/digital/video/${download}/${download}pl.jpg`;
-    const disc = idIn(urls, DISC);
-    return disc ? `${PICTURES}/mono/movie/adult/${disc}/${disc}pl.jpg` : null;
+    for (const { page, picture: picture2 } of SHELVES) for (const url of urls) {
+      const id = page.exec(url)?.[1];
+      if (id) return `${PICTURES}/${picture2(id.toLowerCase())}`;
+    }
+    return null;
   }
-  var PICTURES, ID, DOWNLOAD, DISC;
+  var PICTURES, ID, SHELVES;
   var init_shop = __esm({
     "src/javstash/shop.ts"() {
       "use strict";
       PICTURES = "https://pics.dmm.co.jp";
       ID = "([a-z0-9_]+)";
-      DOWNLOAD = [new RegExp(`^https?://video\\.dmm\\.co\\.jp/av/content/?\\?(?:[^#]*&)?id=${ID}(?:[&#]|$)`, "i"), new RegExp(`^https?://(?:www\\.)?r18\\.dev/videos/vod/movies/detail/-/id=${ID}/?(?:[?#]|$)`, "i")];
-      DISC = [new RegExp(`^https?://www\\.dmm\\.co\\.jp/mono/dvd/-/detail/=/cid=${ID}/?(?:[?#]|$)`, "i")];
+      SHELVES = [
+        // The disc: there for each of 176 titles, where 4 of 170 lacked the download's.
+        { page: new RegExp(`^https?://www\\.dmm\\.co\\.jp/mono/dvd/-/detail/=/cid=${ID}/?(?:[?#]|$)`, "i"), picture: (id) => `mono/movie/adult/${id}/${id}pl.jpg` },
+        // The download.
+        { page: new RegExp(`^https?://video\\.dmm\\.co\\.jp/av/content/?\\?(?:[^#]*&)?id=${ID}(?:[&#]|$)`, "i"), picture: (id) => `digital/video/${id}/${id}pl.jpg` },
+        // The download on the shop's shelf of amateur titles, 300 pixels square.
+        { page: new RegExp(`^https?://video\\.dmm\\.co\\.jp/amateur/content/?\\?(?:[^#]*&)?id=${ID}(?:[&#]|$)`, "i"), picture: (id) => `digital/amateur/${id}/${id}jp.jpg` },
+        // The database that lists the shop's titles, which does not say which shelf its id is of.
+        { page: new RegExp(`^https?://(?:www\\.)?r18\\.dev/videos/vod/movies/detail/-/id=${ID}/?(?:[?#]|$)`, "i"), picture: (id) => `digital/video/${id}/${id}pl.jpg` }
+      ];
     }
   });
 
@@ -2317,7 +2319,7 @@
       CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
       CONTROLS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
       cleaned = (scene) => JSON.parse(JSON.stringify(scene), (_k, v) => typeof v === "string" && CONTROL.test(v) ? v.replace(CONTROLS, "") : v);
-      ITEM_SHAPE = 13;
+      ITEM_SHAPE = 14;
       MAX_HINT_BYTES = 15 * 1024;
       ASCII2 = /^[\x00-\x7f]*$/;
       MAX_SUMMARY_CHARS = 2e4;
