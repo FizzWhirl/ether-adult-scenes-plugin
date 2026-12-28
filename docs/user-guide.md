@@ -595,7 +595,7 @@ other, and is in the **Unmatched** Group. How a file is matched is under
 
 ## Settings
 
-Open the plugin on Ether's **Plugins** page, then its **Settings** tab. It has six parts. A setting shows
+Open the plugin on Ether's **Plugins** page, then its **Settings** tab. It has seven parts. A setting shows
 only when it applies, and a source's settings show once its key is saved.
 
 The keys themselves are on each source's card on Ether's **Integrations** page. Turn a card off to stop that
