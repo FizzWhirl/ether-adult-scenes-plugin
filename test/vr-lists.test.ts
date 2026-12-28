@@ -143,6 +143,25 @@ describe("a VR player's lists", () => {
     assert.deepEqual([of["Continue watching"], of["Top rated by you"], of["Not watched yet"], of.Recent], [[1], [1], [102, 3], [101, 102, 3]]);
   }));
 
+  it("have none with a Performer under 18 on its date, whatever the Viewer did with it (ADR-0013)", withClock(T0, async () => {
+    const born = (birth_date: string) => ({ ...performer(1), performer: { ...performer(1).performer, birth_date } });
+    const t = await install(scenes(6, (i) => ({ studio: studio(1), performers: [born(i === 2 ? "2010-01-01" : "1990-01-01")] }) as never), { available: upTo(6), trending: upTo(6) });
+    for (const n of upTo(6)) await state(t).update(uuid(n), () => ({ plays: 1, playedAt: T0, resume: 60, rating: 80 }));
+    await state(t).setFavourite("performer", uuid(7001), true);
+    await save(t, "Mine", {});
+    const without2 = async () => {
+      const lists = await library(t);
+      assert.ok(lists.length >= 7, lists.map(([name]) => name).join());
+      for (const [name, l] of lists) assert.deepEqual([...l].sort(), [1, 3, 4, 5, 6], name);
+      const opened = await handle({ method: "GET", path: `${VR_ADAPTER_PREFIX}/scene/${uuid(2)}`, headers: { "X-Ether-Viewer": VIEWER, "X-Ether-Origin": t.h.origin! } }, t.h);
+      assert.equal(opened.status, 404);
+    };
+    await without2();
+    await runBackgroundWork(t.w);
+    await without2();
+    assert.deepEqual(heldNow(t), [1, 3, 4, 5, 6]);
+  }));
+
   it("are the Viewer's own", withClock(T0, async () => {
     const t = await install(scenes(5));
     await state(t, "3").update(uuid(1), () => ({ rating: 80, resume: 5, plays: 2, playedAt: T0 }));

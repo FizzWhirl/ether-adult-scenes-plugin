@@ -119,9 +119,10 @@ and the like) and the app's Performer age filter describe its Featured Performer
 _Avoid_: main performer, star, lead
 
 **Age in the Scene**:
-How old a Performer was on the Scene's date, worked out from StashDB's birth date and the Scene's
-date. Never the Performer's age today; that is asked as the year they were born.
-A Scene with a Performer whose Age in it is under 18 is in no part of the Catalogue (ADR-0013).
+How old a Performer was on the Scene's date, worked out from the birth date their Catalogue source,
+StashDB or ThePornDB, has and the Scene's date. Never the Performer's age today; that is asked as the year they were born.
+A Scene with a Performer whose Age in it is under 18, or may be by a date known only in part, is in no
+part of the Catalogue (ADR-0013).
 A bare "age" is fine where what is beside it says whose and when: "Youngest woman's age" on a
 Scene, "under 30" in a search.
 _Avoid_: performer age, current age, age (alone, where it could be the Performer's age today)

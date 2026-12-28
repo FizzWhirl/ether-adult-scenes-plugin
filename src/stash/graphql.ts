@@ -616,7 +616,8 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         // Birth dates, so StashFlow shows each Performer's age on the Scene's date (`births.ts`).
         const db = await stashdbOf(host, options.stashdb).catch(() => null);
         const shownThere = options.kodi ? { performers: scene.performers } : await portraitsOnPage(host, db, scene.performers, untilKept());
-        const births = await birthDates(host, db, item.id, scene.performers.map((p) => p.id), Date.now(), shownThere.rows).catch(() => new Map<string, string | null>());
+        const births = await birthDates(host, db, { id: item.id, date: scene.date }, scene.performers.map((p) => p.id), Date.now(), shownThere.rows).catch(() => new Map<string, string | null>());
+        if (births === "left out") return { data: { findScene: null } };
         const performers = shownThere.performers.map((p) => ({ ...p, birthdate: births.get(p.id) ?? null }));
         return { data: { findScene: { ...scene, performers, sceneStreams: sceneStreams(item.id, ticket, releases, options.kodi ? [] : local, !options.kodi) } } };
       }

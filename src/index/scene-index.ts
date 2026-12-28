@@ -118,10 +118,12 @@ export interface IndexView {
   leftOutByAge(ids: string[]): Promise<Map<string, LeftOutRow>>;
 }
 
-/** A row left out for a Performer's age: whether Ether holds the Scene, and what says so, the row itself (`own`) or another of its title (`twin`). */
 export interface LeftOutRow {
+  /** Whether Ether holds it. */
   held: boolean;
+  /** Its own row says it. */
   own: boolean;
+  /** Another row of its title does (`titles.ts`). */
   twin: boolean;
 }
 
