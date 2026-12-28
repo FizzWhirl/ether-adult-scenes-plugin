@@ -126,8 +126,9 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
 
 - **Ether shows the plugin as needing attention** when it does, such as when a key was refused. It always said
   Healthy.
-- **New Scenes come in while StashDB does not answer for one kind of change,** such as merged Tags. The whole sync
-  stood still until it did. That one is asked for again each sync, and **Diagnostics** names it.
+- **StashDB's syncs no longer stand still on its merged Tags.** Everything deleted, merged or renamed is one quick
+  request, not seven slow ones. Should StashDB not answer for it, new Scenes still come in, it is asked for again each
+  sync, and **Diagnostics** says so.
 - **Play searches your indexers** for a Scene that was Prepared ahead with nothing found. It used to say no
   Release was found for up to an hour.
 - **Scenes Prepared ahead for your saved filters** are those the filter lists. What it leaves out was prepared too, and nothing was for a range such as 20 to 30 minutes.

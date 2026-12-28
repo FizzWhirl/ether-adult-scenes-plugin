@@ -10,7 +10,7 @@
 // from its state (`STATE_KEYS`).
 //
 // **A run is a list of tasks.** The import is one: every Scene of the days to import. A sync reads the Scenes
-// changed since the last run, then each edit stream (`sync.ts`), and appends a re-fetch task for
+// changed since the last run, then the edits (`sync.ts`), and appends a re-fetch task for
 // whatever merges and renames named, batched. Both ask, after their Scenes, for those kept back until a date
 // that has come (`upcoming.ts`), when there are any.
 //
@@ -24,7 +24,7 @@
 // which would take the library down with it (plan §4.1). A rejected key stops the run and says
 // so; an unreachable source retries with growing pauses, then stops and leaves the run for the
 // task's next try (`work-task.ts`: `FAILED_PAUSE_MS` on, `work/job.ts`). JAVStash's pace putting a request off is no trouble:
-// the step comes back at its turn. A source that answers, but not for one kind of edit or one re-fetch, holds up neither
+// the step comes back at its turn. A source that answers, but not for its edits or one re-fetch, holds up neither
 // the rest nor the next sync's Scenes: that one is left to the next sync (`left-for-next.ts`).
 
 import { goneAtSource, leftOutByAge } from "./adults-only.ts";
@@ -36,7 +36,6 @@ import { noteNamesOf } from "../stash/known-names.ts";
 import { SCENES_BY_ID, StashDBError, type SceneFilter, type StashDB, type StashScene } from "../stashdb/client.ts";
 import {
   batchRefetches,
-  EDIT_STREAMS,
   isoMs,
   MIN_PAGE_SIZE,
   startRefetch,
@@ -59,7 +58,7 @@ import { ITEM_SHAPE } from "./item.ts";
 import { isItemRejection, sceneItem, sceneMap } from "./write-scenes.ts";
 import { leftOutAsTwins, maybeStored } from "./index-held.ts";
 import { indexDeleted, indexWalked } from "./index-writes.ts";
-import { canBeLeft, inWords, keepLeft, leaveHead, leftInWords, leftSince, refetchesLeft, wasLeft } from "./left-for-next.ts";
+import { canBeLeft, inWords, keepLeft, leaveHead, leftInWords, editsLeftSince, refetchesLeft, wasLeft } from "./left-for-next.ts";
 import { performersMerged } from "./performers-merged.ts";
 import { offText, REQUEST_GAP_MS, STASHDB, type StashBox } from "./stash-box.ts";
 import { refreshTrending } from "./trending.ts";
@@ -215,7 +214,7 @@ function newRun(state: CatalogueState, now: string, wanted: Wanted, indexSince: 
     ...(full && kind === "sync" ? { full } : {}),
     ...(forIndex ? { indexSince } : {}),
     startedAt: now,
-    tasks: kind === "import" ? scenes : [...scenes, ...EDIT_STREAMS.map((walk) => ({ walk })), ...refetchesLeft(state).map((refetch) => ({ refetch, left: true as const }))],
+    tasks: kind === "import" ? scenes : [...scenes, { walk: "edits" }, ...refetchesLeft(state).map((refetch) => ({ refetch, left: true as const }))],
     cursor: null,
     newestScene: null,
     sceneTotal: null,
@@ -246,7 +245,7 @@ const CHANGED = "changed";
 
 function cursorFor(task: Exclude<RunTask, { due: number }>, run: Run, state: CatalogueState, { full, changed }: StashBox["pages"], nowMs: number): WalkCursor {
   if ("refetch" in task) return startRefetch(task.refetch, full);
-  if (task.walk !== "scenes") return startWalk(task.walk, earlier(leftSince(state, task.walk) ?? state.editsSince ?? run.startedAt, run.indexSince), changed);
+  if (task.walk !== "scenes") return startWalk(task.walk, earlier(editsLeftSince(state) ?? state.editsSince ?? run.startedAt, run.indexSince), changed);
   // The days newest released first (`byDate`): the next run's `scenesSince` is then this
   // run's start (`finish`), as the walk reports no newest `updated`.
   if (isFullRun(run)) return { ...startWalk("scenes", null, full), byDate: true, days: { from: recentFrom(run.days, nowMs) } };
@@ -437,7 +436,7 @@ function describe({ name }: StashBox, run: Run): string {
     const slow = c.tooSlow ? ` (${n(c.tooSlow)} Ether could not write in time, kept as they were)` : "";
     return `${verb}: ${n(c.upserted)}${run.sceneTotal !== null ? ` of ${n(run.sceneTotal)}` : ""} Scenes${slow}`;
   }
-  const doing = !head ? "finishing" : "due" in head ? "Scenes whose release date has come" : "refetch" in head ? "re-fetching merged and renamed" : head.walk === "scenes" ? "changed Scenes" : head.walk;
+  const doing = !head ? "finishing" : "due" in head ? "Scenes whose release date has come" : "refetch" in head ? "re-fetching merged and renamed" : inWords(head);
   return `Syncing ${name} (${doing}): ${n(c.upserted)} Scenes updated, ${n(c.deleted)} removed`;
 }
 

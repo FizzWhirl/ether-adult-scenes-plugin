@@ -265,6 +265,7 @@ export interface ScenePage {
 /** One applied edit, as the sync reads it. */
 export interface StashEdit {
   id: string;
+  target_type: "SCENE" | "PERFORMER" | "TAG" | "STUDIO";
   operation: "CREATE" | "MODIFY" | "DESTROY" | "MERGE";
   closed: string | null;
   target: { id: string } | null;
@@ -277,25 +278,6 @@ export interface StashEdit {
   /** What the changed fields were before: a birth date taken away is null in `details`, as one not changed is. */
   old_details?: { birthdate?: string | null } | null;
 }
-
-export interface EditPage {
-  count: number;
-  edits: StashEdit[];
-}
-
-/**
- * Which edits the sync follows. Scene merges are absent: StashDB has never applied one.
- * Renames are walked as all MODIFY edits of that type and filtered by `details`, since StashDB
- * cannot filter on what an edit changed.
- */
-export type EditStream =
-  | "scene-destroys"
-  | "performer-merges"
-  | "tag-merges"
-  | "studio-merges"
-  | "performer-renames"
-  | "tag-renames"
-  | "studio-renames";
 
 /**
  * Narrow a Scene query to some Tags or Performers (any of `ids`), or to one Studio.
@@ -418,8 +400,8 @@ export const SCENES_BY_ID = 40;
 const findScene = (fields: string) => `query FindScene($id: ID!) { findScene(id: $id) { ${fields} } }`;
 
 const QUERY_EDITS = `query QueryEdits($input: EditQueryInput!) {
-  queryEdits(input: $input) { count edits {
-    id operation closed
+  queryEdits(input: $input) { edits {
+    id target_type operation closed
     target { ... on Scene { id } ... on Performer { id } ... on Tag { id } ... on Studio { id } }
     merge_sources { ... on Scene { id } ... on Performer { id } ... on Tag { id } ... on Studio { id } }
     details { ... on PerformerEdit { name disambiguation birthdate } ... on TagEdit { name } ... on StudioEdit { name parent { id } } }
@@ -477,16 +459,6 @@ export const PERFORMERS_BY_ID = 50;
 const TAG_FIELDS = "id name aliases description created updated";
 
 const ME = `query Me { version { version } me { name roles } }`;
-
-const EDIT_FILTERS: Record<EditStream, { target_type: string; operation: string }> = {
-  "scene-destroys": { target_type: "SCENE", operation: "DESTROY" },
-  "performer-merges": { target_type: "PERFORMER", operation: "MERGE" },
-  "tag-merges": { target_type: "TAG", operation: "MERGE" },
-  "studio-merges": { target_type: "STUDIO", operation: "MERGE" },
-  "performer-renames": { target_type: "PERFORMER", operation: "MODIFY" },
-  "tag-renames": { target_type: "TAG", operation: "MODIFY" },
-  "studio-renames": { target_type: "STUDIO", operation: "MODIFY" },
-};
 
 function filterInput(filter: SceneFilter | undefined): Record<string, unknown> {
   if (!filter) return {};
@@ -610,8 +582,12 @@ export interface StashDB {
    * Asked 40 files a call (StashDB's limit). Send only 16-digit hashes: a longer one reads as 0.
    */
   scenesByFingerprints(files: FingerprintQuery[][]): Promise<StashScene[][]>;
-  /** One page of applied edits of one kind, most recently closed first. */
-  edits(stream: EditStream, page: number, perPage: number): Promise<EditPage>;
+  /**
+   * One page of the applied edits, most recently closed first. Of every kind, and with no `count`: StashDB has an index of when
+   * an edit was closed, and none of its kind. The 500 newest took it 0.8 to 1.6 s, of merged Tags alone 3.2 to 3.9 s, back to 2021,
+   * and with their count 4.2 to 15.8 s; on that day one kind at a time often came later than Ether's 30 s (2026-12-29).
+   */
+  edits(page: number, perPage: number): Promise<StashEdit[]>;
   /** One Scene by id, including a deleted one (`deleted: true`); null when unknown. */
   scene(id: string): Promise<StashScene | null>;
   /** Studios' images by id, in one request; an unknown id is null. For logos on Scenes. */
@@ -1016,11 +992,11 @@ export function createStashDB(options: StashDBOptions): StashDB {
       }
       return out;
     },
-    async edits(stream, page, perPage) {
-      const data = await call<{ queryEdits: EditPage }>(QUERY_EDITS, {
-        input: { ...EDIT_FILTERS[stream], applied: true, sort: "CLOSED_AT", direction: "DESC", page, per_page: perPage },
+    async edits(page, perPage) {
+      const data = await call<{ queryEdits: { edits: StashEdit[] } }>(QUERY_EDITS, {
+        input: { applied: true, sort: "CLOSED_AT", direction: "DESC", page, per_page: perPage },
       });
-      return data.queryEdits;
+      return data.queryEdits.edits;
     },
     async scene(id) {
       const data = await call<{ findScene: StashScene | null }>(findScene(scene), { id });

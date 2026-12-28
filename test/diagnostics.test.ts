@@ -67,8 +67,8 @@ describe("the Diagnostics page", () => {
     const { h } = counted();
     h.secrets.set("stashdbApiKey", "k");
     const since = "2026-11-22T10:00:00Z";
-    put(h, "catalogue/state", { version: 1, scenesSince: since, editsSince: since, run: null, lastError: null, lastFinished: since, left: [{ walk: "tag-merges", since }, { walk: "studio-renames", since }] });
-    assert.equal(value((await page(h)).data.catalogue, "left"), "merged Tags, renamed Studios");
+    put(h, "catalogue/state", { version: 1, scenesSince: since, editsSince: since, run: null, lastError: null, lastFinished: since, left: [{ walk: "edits", since }, { refetch: { by: "tags", ids: ["t1"] } }] });
+    assert.equal(value((await page(h)).data.catalogue, "left"), "deletions, merges and renames, Scenes of what was merged or renamed");
   });
 
   it("has a sync error row for each connected source, and for no other", async () => {

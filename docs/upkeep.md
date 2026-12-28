@@ -82,7 +82,7 @@ The same as from StashDB: every title into the Scene index once the key is saved
 once you press **Start importing**. A Favourite maker or Performer brings their whole JAVStash history.
 
 **The pace.** Background work asks JAVStash once every 2.4 seconds, and all of the plugin at most 54 times a minute, as JAVStash allows 60. Thirty days are
-about 10 requests, of 500 titles each, and some minutes for Ether to save them. After that a quiet hour is 8 requests, and a day about 200.
+about 10 requests, of 500 titles each, and some minutes for Ether to save them. After that a quiet hour is 2 requests, and a day about 50.
 
 ## Looking Scenes up
 
@@ -450,8 +450,8 @@ the last removal pass, and says when that was. Scenes Available is counted as ea
     for again within 18 seconds, the longest Ether may take to answer.
   - **No such section** after a try with a player means that Ether let no request through: Adult VR is off or has no
     Viewer in Ether's Apps, the player is not on the home network, or it was given another address.
-- **Catalogue:** each source's last sync error in full, and how far StashDB and JAVStash are synced. **Not answered for by StashDB**, or JAVStash, names a kind
-  of change, such as merged Tags, that it left unanswered at the last sync: it is asked for again each sync, and the rest comes in. **ThePornDB and StashDB failures** names what either always fails on. Until that is
+- **Catalogue:** each source's last sync error in full, and how far StashDB and JAVStash are synced. **Not answered for by StashDB**, or JAVStash, names what it
+  left unanswered at the last sync, such as its deletions, merges and renames: that is asked for again each sync, and the rest comes in. **ThePornDB and StashDB failures** names what either always fails on. Until that is
   settled, Scenes with that title or day are not Merged, for 30 days at most. **ThePornDB changes passed over** says when
   there were more changes than ThePornDB lists.
 - **Playback:** Scenes searched and Available, how full the store of Releases is, Packs listed, Favourites' Packs, and the

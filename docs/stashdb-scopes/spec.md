@@ -283,8 +283,8 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
     a sync asks its changed Scenes without the date, and writes one outside it when held). Narrowing the days or
     moving from a year to Recent days removes nothing through a walk (`keepsAllOf` ignores the
     days); from the whole to a year still does until #68.
-  - 0 Recent days on Recent days only: the build and syncs walk no Scenes (the edit streams still
-    run).
+  - 0 Recent days on Recent days only: the build and syncs walk no Scenes (the edits are still
+    read).
   - Settings order: StashDB's Scope, Released from (year), Days of recent Scenes, then the rest
     (#92: the four make the Catalogue tab; see [The settings' layout](#the-settings-layout-92)).
   - As built (#88, the Owner testing as a new user): every field's help, group description, set-up

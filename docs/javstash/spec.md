@@ -145,8 +145,8 @@ somebody looks at is always fetched.
 ### Kept in step (`catalogue/stash-box.ts`, `catalogue/job.ts`, `stashdb/history.ts`; #303)
 
 Recent days, the hourly sync, Favourites' whole histories and Scenes looked up are StashDB's tasks, told which
-stash-box they ask. The index's walk is StashDB's, at JAVStash's pace. New Scenes are not in JAVStash's edit stream: they and changed
-ones are read by `UPDATED_AT`, and the edit stream says only what was deleted, Merged or renamed.
+stash-box they ask. The index's walk is StashDB's, at JAVStash's pace. New Scenes are not among JAVStash's edits: they and changed
+ones are read by `UPDATED_AT`, and the edits say only what was deleted, Merged or renamed.
 
 As built:
 
@@ -164,17 +164,19 @@ As built:
 - **Removal** counts a Scene by JAVStash's days to import or the Rolling window, the longer. The Tags and Studios left out reach JAVStash's older Scenes as they do StashDB's.
 - **The sync asks no names of sister Studios** (`withoutSisters`): they would be requests more, for what only Matching by Studio reads.
 - **A request whose turn has not come is no failure:** the step comes back at its turn, and no retry is counted.
-- **One kind of edit, or one re-fetch, that is not answered for is left to the next sync** (both sources, `catalogue/left-for-next.ts`). On 2026-12-29 StashDB did not answer for its
-  merged Tags within 30 s for hours, and the sync waiting there brought in no new Scene. After five retries it asks whether the source answers at all: if so the run goes on without
-  that one, which keeps the time it is to be read from and is tried once each sync, by the smallest page. If not, the run waits as before. The changed Scenes are never left.
+- **The edits are read in one walk, of every kind, with no count** (both sources, `stashdb/sync.ts`). Asked for seven kinds one after the other, each with its count, StashDB read through all its edits for
+  each: it has an index of when an edit was closed and none of its kind. On 2026-12-29 its merged Tags did not come within 30 s for hours. Measured that day: the 500 newest edits of every kind 0.8 to 1.6 s;
+  500 merged Tags 3.2 to 3.9 s, and with their count 4.2 to 15.8 s. StashDB closes about 1,000 edits a day, JAVStash 100 in 3.5 days, so an hour's are one page.
+- **Edits, or one re-fetch, that are not answered for are left to the next sync** (both sources, `catalogue/left-for-next.ts`): the sync that waited for the merged Tags brought in no new Scene. After five retries it asks whether the source answers at all: if so the run goes on without
+  them; edits keep the time they are to be read from, and are tried once each sync, by the smallest page. If not, the run waits as before. The changed Scenes are never left.
   A re-fetch left takes the run's others with it, unasked and ahead of it: a sync spends itself on one, and the next begins with another.
 
 What it asks JAVStash, by the tests with its fake:
 
 | When | Requests |
 |---|---|
-| An hour in which little changed | 8: one page of changed Scenes, and one of each of 7 edit streams |
-| A day | 8 each hour, one for the trending titles, one for those of them to be Prepared ahead, and one for the Scenes whose date has come: 195 |
+| An hour in which little changed | 2: one page of changed Scenes, and one of edits |
+| A day | 2 each hour, one for the trending titles, one for those of them to be Prepared ahead, and one for the Scenes whose date has come: 51 |
 | The first import of 30 days, at 150 Scenes a day | 9 pages of 500, and once the username: 10, 2.4 s apart |
 | A Merge or rename there | One or more besides, to read again the Scenes it touched |
 

@@ -540,8 +540,8 @@ describe("a sync after the import", () => {
     assert.deepEqual(items.get("s290")!.fields!.tags, ["New name"], "a Scene untouched since the import is re-fetched");
     assert.equal(items.size, 299);
     assert.match(steps.at(-1)!.progress, /Synced StashDB/);
-    // Scenes walk + 7 edit streams + 1 batched re-fetch, each one request.
-    assert.equal(steps.length, 9);
+    // The changed Scenes, the edits and one batched re-fetch, each one request.
+    assert.equal(steps.length, 3);
     const state = await readState(host);
     assert.equal(state.scenesSince, iso(after));
   });
@@ -554,7 +554,7 @@ describe("a sync after the import", () => {
     db.asked = [];
     clock.t = after + MIN;
     await runJob(host, db, clock);
-    const refetchPages = db.asked.length - 8;
+    const refetchPages = db.asked.length - 2;
     assert.equal(refetchPages, 1);
   });
 });
@@ -648,7 +648,7 @@ describe("StashDB trouble", () => {
     mock.timers.setTime(T0 + 2 * HOUR);
     await runJob(host, db, { t: T0 + 2 * HOUR });
     const sizes = db.asked.map(([, size]) => size);
-    assert.deepEqual(sizes, [500, ...Array(9).fill(250)], "two pages of Scenes, then the seven kinds of edit");
+    assert.deepEqual(sizes, [500, 250, 250, 250], "two pages of Scenes, then the edits");
   }));
 
   it("keeps every job answer within Ether's 1,024-byte progress limit, however long StashDB's error", async () => {
@@ -701,7 +701,7 @@ describe("StashDB trouble", () => {
     assert.equal(db.calls, 1);
   });
 
-  describe("that does not answer for one kind of edit", () => {
+  describe("that does not answer for its edits, or for a re-fetch", () => {
     const merge = (closed: number) => ({ id: "m1", operation: "MERGE" as const, closed: iso(closed), target: { id: "tag-1" }, merge_sources: [{ id: "old" }] });
     /** An import done; then `fails` are not answered, a Tag was Merged into another, a Scene changed and one was deleted. */
     async function hourAfter(fails: { edits?: boolean; refetch?: boolean; all?: boolean }) {
@@ -720,9 +720,9 @@ describe("StashDB trouble", () => {
       const late = () => new StashDBError("unreachable", "StashDB unreachable: host call timed out", undefined, 0, true);
       const [edits, updated, check] = [db.edits.bind(db), db.scenesByUpdated.bind(db), db.check.bind(db)];
       const asked = { edits: 0, refetch: 0, check: 0 };
-      db.edits = async (stream, ...page) => {
-        if (stream === "tag-merges" && ++asked.edits && (fails.edits || fails.all)) throw late();
-        return edits(stream, ...page);
+      db.edits = async (...page) => {
+        if (++asked.edits && (fails.edits || fails.all)) throw late();
+        return edits(...page);
       };
       db.scenesByUpdated = async (page, size, filter) => {
         if (filter && ++asked.refetch && (fails.refetch || fails.all)) throw late();
@@ -740,8 +740,8 @@ describe("StashDB trouble", () => {
     it("brings in the rest, leaves that to the next syncs, and loses none of it", async () => {
       const w = await hourAfter({ edits: true });
       const steps = await runJob(w.host, w.db, w.clock);
-      assert.match(steps.at(-1)!.progress, /^Synced StashDB: .*; left to the next sync, as StashDB did not answer for them: merged Tags$/);
-      assert.deepEqual([w.item("s5")!.title, w.item("s7"), w.item("s40")!.fields!.tags], ["Better title", undefined, ["Old name"]]);
+      assert.match(steps.at(-1)!.progress, /^Synced StashDB: .*; left to the next sync, as StashDB did not answer for them: deletions, merges and renames$/);
+      assert.deepEqual([w.item("s5")!.title, w.item("s7")!.id, w.item("s40")!.fields!.tags], ["Better title", "s7", ["Old name"]]);
       const state = await readState(w.host);
       assert.deepEqual([state.run, state.lastError, state.lastFinished], [null, null, iso(w.clock.t)]);
       assert.equal(w.asked.check, 1);
@@ -756,7 +756,7 @@ describe("StashDB trouble", () => {
       w.clock.t += 60 * MIN;
       const last = await runJob(w.host, w.db, w.clock);
       assert.doesNotMatch(last.at(-1)!.progress, /left/);
-      assert.deepEqual(w.item("s40")!.fields!.tags, ["New name"], "Merged two syncs ago");
+      assert.deepEqual([w.item("s7"), w.item("s40")!.fields!.tags], [undefined, ["New name"]], "deleted and Merged two syncs ago");
       assert.equal((await readState(w.host)).left, undefined);
     });
 
@@ -795,14 +795,17 @@ describe("StashDB trouble", () => {
       assert.deepEqual((await readState(w.host)).left, [{ refetch: { by: "parentStudio", id: "studio-1" } }]);
     });
 
-    it("leaves a Merge too whose Performers it does not answer for as the answer is written", async () => {
+    it("leaves the edits too when it is the Performers of a Merge it does not answer for, as they are written", async () => {
       const w = await hourAfter({});
       w.db.editsBy["performer-merges"] = [{ id: "p1", operation: "MERGE", closed: iso(w.clock.t - MIN), target: { id: "0193a6c2-0000-7000-8000-000000000001" }, merge_sources: [{ id: "0193a6c2-0000-7000-8000-000000000002" }] }];
       let asked = 0;
       Object.assign(w.db, { performersById: async () => { asked++; throw new StashDBError("unreachable", "StashDB unreachable: host call timed out", undefined, 0, true); } });
       const steps = await runJob(w.host, w.db, w.clock);
-      assert.match(steps.at(-1)!.progress, /did not answer for them: merged Performers$/);
+      assert.match(steps.at(-1)!.progress, /did not answer for them: deletions, merges and renames$/);
       assert.equal(asked, MAX_RETRIES + 1);
+      Object.assign(w.db, { performersById: async () => [] });
+      w.clock.t += 60 * MIN;
+      await runJob(w.host, w.db, w.clock);
       assert.deepEqual([w.item("s7"), w.item("s40")!.fields!.tags], [undefined, ["New name"]]);
     });
 
@@ -811,7 +814,7 @@ describe("StashDB trouble", () => {
       const steps = await runJob(w.host, w.db, w.clock);
       assert.match(steps.at(-1)!.progress, /next scheduled sync carries on from here/);
       const state = await readState(w.host);
-      assert.deepEqual([state.run!.tasks[0], state.lastError!.failure, state.left], [{ walk: "tag-merges" }, "unreachable", undefined]);
+      assert.deepEqual([state.run!.tasks[0], state.lastError!.failure, state.left], [{ walk: "edits" }, "unreachable", undefined]);
       w.fails.all = false;
       await runJob(w.host, w.db, w.clock);
       assert.deepEqual(w.item("s40")!.fields!.tags, ["New name"]);

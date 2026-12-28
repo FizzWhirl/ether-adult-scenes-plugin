@@ -451,7 +451,7 @@ describe("JAVStash not answering the sync", () => {
 });
 
 describe("what it costs JAVStash", () => {
-  it("the first import of 30 days, 150 Scenes a day: 9 requests; then 8 an hour, and two a day more", withClock(T0, async () => {
+  it("the first import of 30 days, 150 Scenes a day: 9 requests; then 2 an hour, and two a day more", withClock(T0, async () => {
     const w = javStashInstall(Array.from({ length: 4_500 }, (_, i) => theirs(i + 1, { release_date: iso(T0 - (i % 30) * DAY).slice(0, 10) })), { settings: { javstashRecentDays: 30 } });
     (w.db as StashDB).trending = async (most) => w.db.scenes.slice(0, most);
     await w.work();
@@ -469,6 +469,6 @@ describe("what it costs JAVStash", () => {
     const day = w.site.asked.slice(from);
     const trending = day.filter(({ variables }) => (variables.input as { sort?: string } | undefined)?.sort === "TRENDING");
     const byId = day.filter(({ variables }) => variables.input === undefined);
-    assert.deepEqual([day.length, trending.length, byId.length], [194, 1, 1], "the trending Scenes, and those of them to be prepared ahead");
+    assert.deepEqual([day.length, trending.length, byId.length], [50, 1, 1], "the trending Scenes, and those of them to be prepared ahead");
   }));
 });

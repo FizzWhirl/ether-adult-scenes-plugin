@@ -1,8 +1,8 @@
-// What a sync leaves to the next one: an edit stream or a re-fetch that a stash-box does not answer for though it
-// answers otherwise. Seen on 2026-12-29: StashDB did not answer for its merged Tags within Ether's 30 s for hours,
-// and the sync, kept waiting there, brought in none of its new Scenes.
+// What a sync leaves to the next one: the edits, or a re-fetch, that a stash-box does not answer for though it
+// answers otherwise. Seen on 2026-12-29: StashDB did not answer for its merged Tags, then asked for by themselves, within
+// Ether's 30 s for hours, and the sync, kept waiting there, brought in none of its new Scenes.
 //
-// A stream left keeps the time its edits were to be read from, so none is lost. The changed Scenes are never left:
+// Edits left keep the time they were to be read from, so none is lost. The changed Scenes are never left:
 // they are what a sync is for.
 
 import type { SceneFilter } from "../stashdb/client.ts";
@@ -20,8 +20,8 @@ export const canBeLeft = (task: RunTask): boolean => "refetch" in task || ("walk
 /** Whether the sync before left it: it is then asked for by the smallest page. */
 export const wasLeft = ({ left }: Left, task: RunTask): boolean => (left ?? []).some((one) => same(one, task));
 
-/** From when a stream left is read; undefined for one that was not. */
-export const leftSince = ({ left }: Left, walk: Stream): string | undefined => left?.flatMap((one) => ("walk" in one && one.walk === walk ? [one.since] : []))[0];
+/** From when the edits left are read; undefined when none were. */
+export const editsLeftSince = ({ left }: Left): string | undefined => left?.flatMap((one) => ("walk" in one ? [one.since] : []))[0];
 
 export const refetchesLeft = ({ left }: Left): SceneFilter[] => (left ?? []).flatMap((one) => ("refetch" in one ? [one.refetch] : []));
 
@@ -47,18 +47,12 @@ export function keepLeft(state: Left, run: Run): void {
 
 const WORDS: Readonly<Record<Stream, string>> = {
   scenes: "changed Scenes",
-  "scene-destroys": "deleted Scenes",
-  "performer-merges": "merged Performers",
-  "tag-merges": "merged Tags",
-  "studio-merges": "merged Studios",
-  "performer-renames": "renamed Performers",
-  "tag-renames": "renamed Tags",
-  "studio-renames": "renamed Studios",
+  edits: "deletions, merges and renames",
 };
 
 export const inWords = (task: RunTask | LeftTask): string => ("walk" in task ? WORDS[task.walk] : "Scenes of what was merged or renamed");
 
-/** "merged Tags, renamed Studios"; null with none left. */
+/** "deletions, merges and renames"; null with none left. */
 export function leftInWords({ left }: Left): string | null {
   return left?.length ? [...new Set(left.map(inWords))].join(", ") : null;
 }
