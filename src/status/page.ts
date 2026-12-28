@@ -34,7 +34,7 @@ import { removalRows } from "../rolling-window/status.ts";
 import type { Host } from "../host.ts";
 import { SYNC_DUE_MS } from "../catalogue/job.ts";
 import { indexProgress, SLOW, waitsForOwner, type IndexProgress } from "../catalogue/index-filling.ts";
-import { stashDbWalking } from "../catalogue/index-keeping.ts";
+import { javStashWalking, stashDbWalking } from "../catalogue/index-keeping.ts";
 import { emptyState, readState, type CatalogueState } from "../catalogue/state.ts";
 import { isSaved } from "../secret.ts";
 import { readApiKey } from "../stashdb/key.ts";
@@ -258,7 +258,7 @@ export function availableAndSynced(states: { stashdb: CatalogueState | null; jav
 /** How far each source's part of the Scene index is, in one line; null while none has a key or was walked. */
 async function indexLine(host: Host, record: Promise<SetupRecord>, readsJavStash: Promise<JavStashRead>): Promise<{ text: string; stands: boolean } | null> {
   const [stashdb, thePornDB, javStash] = await Promise.all([
-    Promise.all([isSaved(readApiKey(host)), stashdbOn(host)]).then(([saved, on]) => indexProgress(host, saved, on)),
+    Promise.all([isSaved(readApiKey(host)), stashdbOn(host)]).then(([saved, on]) => indexProgress(host, saved, on, async () => (await readsJavStash).saved && javStashWalking(host))),
     Promise.all([isSaved(readThePornDBKey(host)), thePornDBOn(host)]).then(([saved, on]) => thePornDBProgress(host, saved, on, record)),
     readsJavStash.then(({ saved, on, rejected }) => javStashIndexProgress(host, saved, waitsForOwner(saved, on, { source: "JAVStash", key: "JAVStash API key", place: JAVSTASH_KEY_PLACE }), rejected)),
   ]);

@@ -112,13 +112,16 @@ export const waitsForOwner = (saved: boolean, on: boolean, { source, key, place 
 /** Pages came late, so the walk asks for smaller ones (`WalkCursor.fullSize`), as the Status page says it. */
 export const SLOW = "StashDB's answers arrive slowly, so it is asked for fewer Scenes at a time";
 
-/** How far StashDB's is; null while it was never walked and has no key (`saved`; `on`: its card). */
-export async function indexProgress(host: Host, saved: boolean, on: boolean): Promise<IndexProgress | null> {
+/** How far StashDB's is; null while it was never walked and has no key (`saved`; `on`: its card). `afterJavStash`: whether JAVStash's walk goes first, asked only while this one could go on. */
+export async function indexProgress(host: Host, saved: boolean, on: boolean, afterJavStash: () => Promise<boolean>): Promise<IndexProgress | null> {
   const { held, stashdb, waits: stoodStill } = await readIndexFilling(host);
   if (!stashdb && !saved) return null;
   const waits = waitsForOwner(saved, on, { source: "StashDB", key: "StashDB API key", place: KEY_PLACE }) ?? stoodStill;
   // Background work begins it at its next call, whether or not Start importing was pressed.
   const takesIn = held !== "in" && held.after !== "";
+  if (!waits && !takesIn && stashdb?.cursor !== null && (await afterJavStash())) {
+    return { text: stashdb ? `StashDB: ${n(stashdb.walked)} Scenes so far, the rest after JAVStash's` : "StashDB: after JAVStash's", stands: false, grows: true };
+  }
   if (!stashdb) return { text: waits ? `StashDB: not started. ${waits}` : !takesIn ? "StashDB: starts soon" : "Taking in the Scenes in Ether first", stands: waits !== undefined, grows: waits === undefined };
   const { cursor, walked, total, caughtUp } = stashdb;
   if (cursor === null) return { text: caughtUp ? `All ${n(total ?? walked)} StashDB Scenes` : `All ${n(total ?? walked)} StashDB Scenes, but for changes the next sync brings in`, stands: false, grows: false };

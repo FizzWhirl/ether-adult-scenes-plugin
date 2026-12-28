@@ -538,6 +538,16 @@ describe("JAVStash's Performers, Studios and Tags beside the other sources", () 
     }
   }));
 
+  it("has a person once whose link to StashDB came before StashDB's Scenes did, with no name in common", withClock(T0, async () => {
+    const stashdb = stashdbWith(onStashDb(1, SAKURA, "Mara Quay"));
+    const w = javStashInstall([theirs(1, { performers: [credit(1, "桜")] })], { stashdb });
+    w.db.details.performer = () => ({ aliases: [], urls: [{ url: `https://stashdb.org/performers/${SAKURA}` }] });
+    await w.work();
+    mock.timers.setTime(Date.now() + 25 * 3_600_000);
+    await w.work();
+    assert.deepEqual((await page(w, "Performers")).rows.map((r) => [r.id, r.scene_count]), [[SAKURA, 2]]);
+  }));
+
   it("has one person once, by JAVStash's link or by name and birthday, with the Scenes and the star of both", withClock(T0, async () => {
     for (const by of ["link", "birthday"] as const) {
       const stashdb = stashdbWith(onStashDb(1, SAKURA, "Sakura Pier"));

@@ -258,6 +258,9 @@ As built (#302): the walk is StashDB's (`catalogue/index-walk.ts` has what both 
 - **A page is 500 Scenes,** and one that is late or too large is asked for in halves, down to 100. Each begins a little before the end of the one before, so all
   402,203 take some 900 requests. At one each 2.4 s, that is some 40 minutes, and what putting them in the index takes besides:
   5.5 s for each 1,000 at a request's priority and 1.9 s for their merge, three to five times that on the slow cores of a Mac (#336; `docs/scene-index/spec.md`, "JAVStash's walk").
+- **It goes before StashDB's walk,** which waits while this one is getting on (`javStashWalking`, `catalogue/index-keeping.ts`), as ThePornDB's waits for
+  StashDB's. Beside each other, StashDB's pages of a minute or more left it some 4,500 Scenes a quarter hour: 20 hours for all (the Owner's
+  Ether, 2026-12-29). StashDB is still asked beside the lists till its own is over. One that stands still is not waited for.
 - **Five pages are gathered in memory for one put,** so that a Scene is written to disk twice, as StashDB's is. A restart, or another instance taking the
   next step, reads again only what came since the last put; an instance that finds a gathering begun by another gathers half as much.
 - **After the walk** the hourly sync keeps it in step ("Kept in step", above).

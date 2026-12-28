@@ -36,6 +36,9 @@ async function install(scenes: StashScene[], others: StashScene[], { days = 0, t
     await w.runNow();
   }
   await w.work();
+  // StashDB's walk comes after JAVStash's: what Ether holds has its titles within the hour (`names-task.ts`).
+  mock.timers.setTime(Date.now() + HOUR);
+  await w.work();
   mock.timers.setTime(Date.now() + 2 * 60_000);
   restartInstanceForTest(w.h);
   return w;

@@ -147,6 +147,16 @@ async function indexStep(host: Host, now: number): Promise<TaskStep> {
   return { done: false, progress: walkLine(into.state), continueInMs: await untilJavStashTurn(host.kv) };
 }
 
+/** A step; one that fails of what nobody foresaw has the walk stand still too, as StashDB's waits for one that gets on (`javStashWalking`). */
+async function step(host: Host, now: number): Promise<TaskStep> {
+  try {
+    return await indexStep(host, now);
+  } catch (caught) {
+    if (!isWalked(await readJavStashIndex(host))) await stand(host, "JAVStash's Scenes could not be read; tried again later", true);
+    throw caught;
+  }
+}
+
 export const javStashIndexTask: Task = {
   id: "javstash-index",
   name: "Scene index: JAVStash",
@@ -154,6 +164,6 @@ export const javStashIndexTask: Task = {
   periodMs: PERIOD_MS,
   sources: ["javstash"],
   wanted,
-  step: (host, now) => indexStep(host, now).catch(stopped("Reading JAVStash into the Scene index")),
+  step: (host, now) => step(host, now).catch(stopped("Reading JAVStash into the Scene index")),
   runNow: async (host, now) => (await wanted(host, now)) !== null,
 };

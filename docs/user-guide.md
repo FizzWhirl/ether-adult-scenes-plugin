@@ -168,8 +168,8 @@ fills by itself in the background once a key is saved, the newest Scenes first:
 
 | Source | What it holds | How long it takes |
 |---|---|---|
-| **StashDB** | Every Scene | A few hours |
-| **JAVStash** | Every title | One to a few hours |
+| **JAVStash** | Every title | A few hours, up to ten on a slow computer |
+| **StashDB** | Every Scene | A few hours, or a day when its answers arrive slowly, once JAVStash's is done |
 | **ThePornDB** | Every studio's Scenes, but not [creator sites'](upkeep.md#creator-sites), JAV titles or movies | About four days, once StashDB's is done |
 
 **While it fills, everything works.** Lists show the Scenes Ether has and those read so far, so they and their counts

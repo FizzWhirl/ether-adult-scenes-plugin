@@ -158,6 +158,41 @@ describe("JAVStash's walk into the Scene index", () => {
     await w.workUntil(async () => (await w.statusSays()) === "All 300 JAVStash Scenes");
   }));
 
+  it("goes before StashDB's walk, which goes on from where it was once this one is over", withClock(T0, async () => {
+    const stashdb = new FakeStashDB();
+    stashdb.scenes = Array.from({ length: 50 }, (_, i) => FakeStashDB.scene(i + 1, T0 - (i + 1) * DAY));
+    const w = javStashInstall(many(7_000), { stashdb });
+    await w.workUntil(async () => (await w.rows()).javstash > 0);
+    assert.equal((await w.rows()).stashdb, 0);
+    assert.match((await w.statusSays())!, /^StashDB: after JAVStash's\. JAVStash: \d,\d{3} of 7,000 Scenes, \d,\d{3} to go\. Lists and their counts grow as it fills$/);
+    await w.work();
+    assert.deepEqual([(await w.rows()).javstash, (await w.rows()).stashdb], [7_000, 50]);
+    assert.match((await w.statusSays())!, /^All 50 StashDB Scenes.*All 7,000 JAVStash Scenes/);
+  }));
+
+  it("is not waited for by StashDB's while it stands still, whatever the reason", withClock(T0, async () => {
+    const stateKey = "javstash/index/state";
+    const reasons: Record<string, (w: ReturnType<typeof javStashInstall>) => void> = {
+      "no answer": (w) => void (w.instead.answer = () => ({ status: 502, headers: {}, body: "" })),
+      "an answer nobody foresaw": (w) => void (w.instead.answer = () => ({ status: 200, headers: {}, body: JSON.stringify({ data: { queryScenes: { count: 1, scenes: [null] } } }) })),
+      "its record cannot be read": (w) => {
+        const get = w.h.kv.get.bind(w.h.kv);
+        w.h.kv.get = async (key: string) => (key === stateKey ? Promise.reject(new Error("storage is busy")) : get(key));
+      },
+    };
+    for (const [reason, happens] of Object.entries(reasons)) {
+      const stashdb = new FakeStashDB();
+      stashdb.scenes = Array.from({ length: 50 }, (_, i) => FakeStashDB.scene(i + 1, T0 - (i + 1) * DAY));
+      const w = javStashInstall(many(7_000), { stashdb });
+      happens(w);
+      for (let i = 0; i < 4 && (await w.rows()).stashdb < 50; i++) {
+        await w.work();
+        mock.timers.setTime(Date.now() + HOUR);
+      }
+      assert.deepEqual([(await w.rows()).stashdb, (await w.rows()).javstash], [50, 0], reason);
+    }
+  }));
+
   it("lists only what Ether holds while the key is gone, and all of it once it is back, without another walk", withClock(T0, async () => {
     const w = javStashInstall(many(300));
     await w.work();
