@@ -137,8 +137,8 @@ export class Listed {
     const [table, at] = this.at(row);
     return table.named(at);
   }
-  /** What its source calls it, and its other names there. */
-  ownNames(row: number): { name: string; also: string[] } {
+  /** What its source calls it, its other names there, and which of them is its name in Latin letters (`facts.ts`). */
+  ownNames(row: number): ReturnType<typeof ownNames> {
     const { name, also } = this.named(row);
     return ownNames({ name, also, values: { own: this.number("own", row) } });
   }

@@ -9,6 +9,9 @@ import { base64Encode } from "../sources/bytes.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { FakeStashDB, stashdbFetch } from "./fake-stashdb.ts";
 
+/** What a query asks of Performers. */
+const PEOPLE = /\b(?:performers?|findPerformer\([^)]*\)) \{((?:[^{}]|\{[^{}]*\})*)\}/g;
+
 export class FakeJavStash {
   static readonly KEY = "a JAVStash key";
   static readonly USER = "someone";
@@ -41,6 +44,7 @@ export class FakeJavStash {
     assert.doesNotMatch(query, /search(Scene|Performer)/, "JAVStash's own search");
     assert.doesNotMatch(JSON.stringify(variables), /javs-|tpdb-|local-/, "an id of the plugin's own spelling");
     assert.ok(Number((variables.input as { per_page?: number } | undefined)?.per_page ?? 0) <= 1000, "the most it gives at once");
+    for (const [, asked] of query.matchAll(PEOPLE)) if (/\baliases\b/.test(asked!)) assert.match(asked!, /\burls \{ url \}/, "whose name is chosen of their aliases, their web addresses are asked too");
     if (this.down) throw new Error("connection refused");
     if (/\bme\b/.test(query)) return { status: 200, headers: {}, body: JSON.stringify({ data: { version: { version: "v0.10.3" }, me: { name: FakeJavStash.USER, roles: ["READ"] } } }) };
     assert.match(request.headers?.["User-Agent"] ?? "", new RegExp(`\\(user: ${FakeJavStash.USER}\\)$`));

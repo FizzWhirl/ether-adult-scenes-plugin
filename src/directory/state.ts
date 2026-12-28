@@ -13,6 +13,7 @@
 // and the notes its first page was of (`directory/scrolls`), and none is made in place of those in use.
 
 import type { NameKind } from "../catalogue/kind.ts";
+import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import { BlobGone, Unnamed, type BlobRef } from "../index/bytes.ts";
 import { instanceMemory } from "../instance-memory.ts";
@@ -21,7 +22,7 @@ import { namesShown } from "../javstash/names.ts";
 import { sha256Hex } from "../playback/sha256.ts";
 import { readJSON } from "../storage.ts";
 import { besideOf } from "./beside.ts";
-import { changesTo, type Facts } from "./facts.ts";
+import { changesTo, type Facts, ownNames } from "./facts.ts";
 import { blobsOf, startOf, Table, type Head } from "./table.ts";
 
 export const KINDS: readonly NameKind[] = ["performer", "studio", "tag"];
@@ -381,6 +382,20 @@ export async function overTables<T>(host: Host, work: () => Promise<T>): Promise
     return work();
   }
 }
+/** The names in Latin letters the lists have for these Performers, by id: of those JAVStash told of last (`Facts.latin`). One with none is left out. */
+export const latinNamesListed = (host: Host, ids: string[]): Promise<Map<string, string>> =>
+  overTables(host, async () => {
+    const some = [...new Set(ids)].filter((id) => sourceOfId(id) === "javstash");
+    if (some.length === 0) return new Map();
+    const { table, added } = await rowsFor(host, "performer");
+    // What came since goes before the table's.
+    const drafts = [table, added].flatMap((part) => [...part.rowsOf(some).values()].map((row) => part.draftOf(row)));
+    return new Map(drafts.flatMap((draft) => {
+      const { latin } = ownNames(draft);
+      return latin === undefined ? [] : [[draft.id, latin] as const];
+    }));
+  });
+
 /**
  * A kind whose tables have lost this blob goes back to those before them, which with the notes there are have all of it; where those have lost it too it begins again, from
  * the notes and whom the index has, whose sources are then asked for their names (`task.ts`).

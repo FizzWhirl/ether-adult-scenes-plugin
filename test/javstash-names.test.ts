@@ -33,7 +33,7 @@ describe("which alias is a Performer's name in Latin letters", () => {
     ["a sound Japanese has no letter for", "ステファニー", ["Che Port", "Stefani", "Sutefani"], "Sutefani"],
     ["a name, not a handle", "鈴原 澪", ["mio_s", "mio.suzuhara", "Mio Suzuhara"], "Mio Suzuhara"],
     ["a handle where there is no other", "鈴原 澪", ["mio_s"], "mio_s"],
-    ["the name most aliases are spellings of, of one all in kanji", "鈴原澪", ["Rena Oda", "Mio Suzuhara", "Suzuhara Mio", "Miho Suzuhara"], "Mio Suzuhara"],
+    ["the name most aliases are spellings of, of one all in kanji", "鈴原澪", ["Ai Kitamori", "Mio Suzuhara", "Suzuhara Mio", "Miho Suzuhara"], "Mio Suzuhara"],
     ["none, of a name in Latin letters", "MIO", ["ミオ", "Mio Suzuhara"], null],
     ["none, where all are Japanese", "鈴原澪", ["すずはらみお", ""], null],
     ["one, of a name partly in Latin letters", "MIO 鈴原", ["Mio Suzuhara"], "Mio Suzuhara"],
@@ -42,6 +42,28 @@ describe("which alias is a Performer's name in Latin letters", () => {
     it(what, () => {
       assert.equal(latinNameOf(name, aliases), latin);
       assert.equal(latinNameOf(name, [...aliases].reverse()), latin, "in whatever order JAVStash lists them");
+    });
+
+  const SAME = ["Ai Kitamori", "Mio Suzuhara", "北森愛"];
+  const byAddress: [what: string, name: string, aliases: string[], urls: string[], latin: string][] = [
+    ["none: the shorter, of two that nothing tells apart", "鈴原澪", SAME, ["https://names.example/actress/1234/", "https://names.example/wiki/鈴原澪"], "Ai Kitamori"],
+    ["the surname first", "鈴原澪", SAME, ["https://names.example/av-actress/suzuhara-mio/"], "Mio Suzuhara"],
+    ["the given name first, among other words", "鈴原澪", SAME, ["https://names.example/en/Mio_Suzuhara_official"], "Mio Suzuhara"],
+    ["with nothing between, in a query", "鈴原澪", SAME, ["https://names.example/model.php?alias=suzuharamio0412&id=3"], "Mio Suzuhara"],
+    ["beside letters that are no UTF-8", "鈴原澪", SAME, ["https://names.example/d/%c7%c8%c2%bf", "https://names.example/suzuhara-mio"], "Mio Suzuhara"],
+    ["romanised otherwise", "水無月悠", ["Ai Kitamori", "Yu Minazuki"], ["https://names.example/minaduki-yuu"], "Yu Minazuki"],
+    ["a long vowel at the join", "佐藤彩", ["Ai Kitamori", "Sato Aya"], ["https://names.example/satoh-aya"], "Sato Aya"],
+    ["the name most of them have", "鈴原澪", SAME, ["https://a.example/kitamori-ai", "https://b.example/suzuhara-mio", "https://c.example/mio-suzuhara"], "Mio Suzuhara"],
+    ["each address once", "鈴原澪", SAME, ["https://a.example/kitamori-ai/kitamori-ai?name=kitamori-ai", "https://b.example/suzuhara-mio", "https://c.example/mio-suzuhara"], "Mio Suzuhara"],
+    ["less than the kana say", "森野ひかり", ["Anna Kido", "Hikari Morino"], ["https://a.example/kido-anna", "https://b.example/kido-anna"], "Hikari Morino"],
+    ["where two have the given name in kana", "森野ひかり", ["Hikari Oda", "Hikari Morino"], ["https://a.example/morino-hikari"], "Hikari Morino"],
+    ["a name of one word only by itself", "鈴原澪", ["Mio", "Mio Suzuhara"], ["https://a.example/suzuhara-mio", "https://b.example/miotto"], "Mio Suzuhara"],
+    ["a name of one word", "鈴原澪", ["Ai Kitamori", "Suzu"], ["https://a.example/suzu/"], "Suzu"],
+  ];
+  for (const [what, name, aliases, urls, latin] of byAddress)
+    it(`by the web addresses, ${what}`, () => {
+      assert.equal(latinNameOf(name, aliases, urls), latin);
+      assert.equal(latinNameOf(name, [...aliases].reverse(), [...urls].reverse()), latin, "in whatever order JAVStash lists them");
     });
 
   it("leaves JAVStash's own among the others, and another source's Performer as they are", () => {
@@ -187,6 +209,68 @@ describe("JAVStash's names", () => {
     assert.deepEqual([older!.id, others.length], [javs(400), 0]);
     assert.deepEqual((older!.fields!.performers as { name: string }[]).map((p) => p.name), ["Hikari Morino"], "named as in Ether");
   }));
+});
+
+/** One all in kanji whose addresses have the name that the aliases alone do not tell from a former one. */
+const ADDRESSES = [{ url: "https://names.example/av-actress/suzuhara-mio/" }];
+const addressed = credit(4, "鈴原澪", { aliases: ["Ai Kitamori", "Mio Suzuhara", "北森愛"], urls: ADDRESSES });
+
+describe("a name the web addresses tell", () => {
+  /** A held title and one only the index has, both with this Performer. */
+  const withThem = async (person: typeof addressed) => {
+    const w = javStashInstall([theirs(1, { performers: [person] }), theirs(400, { performers: [person] })], { settings: { javstashRecentDays: 30 } });
+    await w.post("/ether/action/start-import");
+    await w.runNow();
+    await w.work();
+    mock.timers.setTime(Date.now() + 2 * 60_000);
+    return w;
+  };
+
+  it("is one wherever a Performer comes from, and stays while JAVStash rejects the key", withClock(T0, async () => {
+    const w = await withThem(addressed);
+    const everywhere = async () => {
+      assert.deepEqual((await performers(w)).map((p) => p.name), ["Mio Suzuhara"], "the list");
+      assert.deepEqual((await performers(w, { q: "Ai Kitamori" })).map((p) => p.name), ["Mio Suzuhara"], "a search by a former name");
+      assert.equal((await performer(w, 4)).name, "Mio Suzuhara", "their page");
+      assert.deepEqual(await onScene(w, 1), ["Mio Suzuhara"], "a Scene Ether holds");
+      assert.deepEqual(await onScene(w, 400), ["Mio Suzuhara"], "one looked up");
+      assert.deepEqual(await onCards(w), ["Mio Suzuhara"], "a list of Scenes");
+      assert.deepEqual(inEther(w), ["Mio Suzuhara"], "Ether's own pages");
+    };
+    await everywhere();
+    w.instead.answer = () => ({ status: 401, headers: {}, body: "Unauthorized" });
+    restartInstanceForTest(w.h);
+    mock.timers.setTime(Date.now() + 20 * 60_000);
+    await performers(w).catch(() => undefined);
+    await everywhere();
+  }));
+
+  it("comes to Ether's items too once JAVStash has the address, with nothing asked for it", withClock(T0, async () => {
+    const before = credit(4, "鈴原澪", { aliases: ["Ai Kitamori", "Mio Suzuhara", "北森愛"], urls: [] });
+    const w = await withThem(before);
+    assert.deepEqual([inEther(w), (await performer(w, 4)).name], [["Ai Kitamori"], "Ai Kitamori"]);
+    (before.performer as unknown as { urls: object[] }).urls = ADDRESSES;
+    mock.timers.setTime(Date.now() + 20 * 60_000);
+    assert.equal((await performer(w, 4)).name, "Mio Suzuhara");
+    const asked = w.site.asked.length;
+    w.settings.javstashLanguage = "javstash";
+    while (!(await namesTask.step(w.h, Date.now(), undefined)).done);
+    assert.deepEqual(inEther(w), ["鈴原澪"]);
+    delete w.settings.javstashLanguage;
+    while (!(await namesTask.step(w.h, Date.now(), undefined)).done);
+    assert.deepEqual([inEther(w), w.site.asked.slice(asked)], [["Mio Suzuhara"], []]);
+    assert.deepEqual(await onScene(w, 1), ["Mio Suzuhara"]);
+  }));
+
+  it("leaves Matching every name it had, one of one word that is shown no more too", () => {
+    const person = (urls: object[]) => credit(4, "鈴原澪", { aliases: ["Suzu", "Mio Suzuhara", "Ai Kitamori"], urls });
+    const names = (urls: object[]) => sceneFacts(theirsAs(javs(1), [person(urls)])).performers;
+    const [without, by] = [names([]), names([{ url: "https://names.example/suzuhara-mio" }])];
+    assert.ok(by.includes("Mio Suzuhara"));
+    assert.deepEqual(without.filter((n) => !by.includes(n)), []);
+    const one = (urls: object[]) => sceneFacts(theirsAs(javs(1), [credit(4, "澪", { aliases: ["Suzu", "Mio Suzuhara"], urls })])).performers;
+    assert.deepEqual([one([]).includes("Suzu"), one(ADDRESSES).includes("Suzu"), one(ADDRESSES).includes("Mio Suzuhara")], [true, true, true]);
+  });
 });
 
 /** The Scene as the client answers it, with the plugin's ids. */

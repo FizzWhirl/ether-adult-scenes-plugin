@@ -630,7 +630,7 @@ Tags; one it lacks shows ThePornDB's, if that has it. A title neither has stays 
 the title you see is Japanese in Latin letters, as that is how they wrote it. Lists sorted by title go by the title shown.
 
 Performers show in Latin letters where JAVStash has such a name for them, and their page lists the other names. JAVStash does not say which of a Performer's Latin names is
-the present one: the plugin goes by how the Japanese name reads, so one who has worked under several names may show under a former one.
+the present one: the plugin goes by how the Japanese name reads and by the web addresses JAVStash lists for them, so one who has worked under several names may still show under a former one.
 
 A search, and a Tag's page, find a title by either language, whichever you choose. After a change your apps show the other language at once;
 Vela and Ether's own pages follow within minutes of the next Background work, which starts within 15. When StashDB or ThePornDB

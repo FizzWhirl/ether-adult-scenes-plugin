@@ -19,6 +19,8 @@ export interface Facts {
   name: string;
   /** Its other names. */
   also?: string[];
+  /** JAVStash's Performers': their name in Latin letters, null for none, of an answer that tells their web addresses (`latin-name.ts`). */
+  latin?: string | null;
   /** They are all it has. */
   whole?: true;
   /** What tells it from another of its name. */
@@ -74,6 +76,7 @@ export function performerFacts(p: { [K in keyof Told]: Told[K] | null } & Pick<T
   return {
     id: p.id, name: p.name, words,
     ...(p.aliases && (whole || p.aliases.length > 0) ? { also: p.aliases } : {}),
+    ...(p.urls && p.aliases && sourceOfId(p.id) === "javstash" ? { latin: latinIn({ id: p.id, name: p.name, aliases: p.aliases, urls: p.urls }).latin ?? null } : {}),
     ...(whole ? { whole: true as const } : {}),
     ...(p.disambiguation ? { note: p.disambiguation } : {}),
     ...(p.birth_date ? { born: p.birth_date } : {}),
@@ -148,16 +151,16 @@ const numbersOf = (texts: (string | null)[]): number[] => [...new Set(texts.flat
 
 const blank = (id: string, name: string): Draft => ({ id, name, also: [], note: "", values: {}, words: {}, names: [], links: [] });
 
-/** What its source calls it, and its other names there, whichever its line begins with. */
-export function ownNames({ name, also, values }: Pick<Draft, "name" | "also" | "values">): { name: string; also: string[] } {
-  if (!values.own || values.own === LATIN_NEXT) return { name, also };
-  return { name: also[0]!, also: [...also.slice(1), ...(values.own === SHOWN ? [name] : [])] };
+/** What its source calls it, and its other names there, whichever its line begins with; and `latin`, the one of them that was chosen as the name in Latin letters. */
+export function ownNames({ name, also, values }: Pick<Draft, "name" | "also" | "values">): { name: string; also: string[]; latin?: string } {
+  if (values.own === LATIN_NEXT) return { name, also, latin: also[0]! };
+  if (values.own === SHOWN) return { name: also[0]!, also: [...also.slice(1), name], latin: name };
+  return values.own ? { name: also[0]!, also: also.slice(1) } : { name, also };
 }
-/** A row of a Performer with the name to show at the head of its line: JAVStash's as chosen, or the one `lent` to it. */
-export function named(draft: Draft, by: Names, lent?: string): Draft {
+/** A row of a Performer with the name to show at the head of its line: JAVStash's as chosen, or the one `lent` to it. `latin`: its name in Latin letters. */
+export function named(draft: Draft, by: Names, lent?: string, latin = ownNames(draft).latin): Draft {
   const { name, also } = ownNames(draft);
   const { own: _, ...values } = draft.values;
-  const { latin } = latinIn({ id: draft.id, name, aliases: also });
   const shown = lent ?? nameShown({ name, ...(latin ? { latin } : {}) }, by);
   if (shown === name && latin) return { ...draft, name, also: [latin, ...also.filter((n) => n !== latin)], values: { ...values, own: LATIN_NEXT } };
   return shown === name ? { ...draft, name, also, values } : { ...draft, name: shown, also: [name, ...also.filter((n) => n !== shown)], values: { ...values, own: lent === undefined ? SHOWN : LENT } };
@@ -166,7 +169,8 @@ export function named(draft: Draft, by: Names, lent?: string): Draft {
 /** The row a table is to have for what was told now, from the one it has; null when nothing in it is new. `aboveNow`: the Studio a row is under now, by id. */
 function draftedWith(kind: NameKind, had: Draft, told: Facts, by: Names, isNew: boolean, aboveNow: () => string | null): Draft | null {
   const { own: _, ...own } = had.values;
-  const draft: Draft = { ...had, ...ownNames(had), values: own };
+  const { latin: hadLatin, ...hadNames } = ownNames(had);
+  const draft: Draft = { ...had, ...hadNames, values: own };
   const others = told.whole ? (told.also ?? []) : [...draft.also, ...(told.also ?? []), ...(draft.name === told.name ? [] : [draft.name])];
   const also = [...new Set(others.map((n) => n.trim()))].filter((n) => n !== "" && n !== told.name);
   const values = { ...draft.values };
@@ -179,8 +183,12 @@ function draftedWith(kind: NameKind, had: Draft, told: Facts, by: Names, isNew: 
   const links = told.links ? numbersOf(told.links.map(kind === "studio" ? siteOf : linkOf)) : draft.links;
   const above = told.above && told.above !== (draft.above ?? aboveNow()) ? told.above : draft.above;
   const next: Draft = { id: told.id, name: told.name, also, note: told.note ?? draft.note, values, words, names: numbersOf([told.name, ...also].map(comparedName[kind])), links, ...(above ? { above } : {}), ...(told.is ?? draft.is ? { is: (told.is ?? draft.is)! } : {}) };
-  if (!isNew && same(draft, next)) return null;
-  return kind === "performer" ? named(next, by, had.values.own === LENT ? had.name : undefined) : next;
+  if (kind !== "performer") return !isNew && same(draft, next) ? null : next;
+  // What tells no addresses leaves the choice made by them.
+  const kept = hadLatin && draft.name === told.name && also.includes(hadLatin) ? hadLatin : latinIn({ id: told.id, name: told.name, aliases: also }).latin;
+  const latin = told.latin === undefined ? kept : (told.latin ?? undefined);
+  if (!isNew && latin === hadLatin && same(draft, next)) return null;
+  return named(next, by, had.values.own === LENT ? had.name : undefined, latin);
 }
 
 /** Whether two drafts of one row say the same, whatever the order of its other names. */

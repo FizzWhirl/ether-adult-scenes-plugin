@@ -4,12 +4,16 @@
 // It goes by how names are built, never by whose they are:
 //
 // - **The kana in the name say how it is read,** so an alias with that reading is of this name, and not of a former one.
+// - **The web addresses JAVStash lists for them have a name in Latin letters,** most with the surname first (`/actress/surname-given/`). The one most of them have is
+//   taken. They come after the kana, as some are of a former name still: a page of one maker, an account opened long ago.
 // - **An alias that reads as another of the Japanese aliases** is that name's.
 // - **A surname stands first in Japanese.** Of a name in both orders the one with the given name first is taken, where the kana tell which that is.
 //   Where they do not, the shorter word is taken for the given name.
 // - **The name most aliases are spellings of** goes before a former one, and of two spellings (`Yuuri`, `Yuri`) the shorter.
 //
-// A name all in kanji says nothing of its reading: with former names beside it, the alias taken may be one of those.
+// A name all in kanji says nothing of its reading: where the addresses do not either, with former names beside it, the alias taken may be one of those.
+
+import { fnv1a } from "../fnv.ts";
 
 const JAPANESE = /[\u3005-\u3007\u3041-\u3096\u30a1-\u30fa\u30fc\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9f]/u;
 const KANJI = /[\u3005\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/u;
@@ -29,12 +33,9 @@ const MORAE: Record<string, string> = Object.fromEntries(
 );
 Object.assign(MORAE, { ぢ: "zi", づ: "zu", や: "ya", ゆ: "yu", よ: "yo", ゃ: "ya", ゅ: "yu", ょ: "yo", わ: "wa", ゎ: "wa", を: "o", ん: "n", ゔ: "bu", っ: "", ー: "" });
 
-/** The ways one sound is written, made one: `shi` and `si`, `l` and `r`, a long vowel and a short one. */
-function folded(latin: string): string {
-  return latin
-    .normalize("NFD")
-    .toLowerCase()
-    .replace(/[^a-z]/g, "")
+/** The ways one sound is written, made one: `shi` and `si`, `zu` and `du`, `l` and `r`, a long vowel and a short one. Of small letters, and what stands between them. */
+const levelled = (letters: string): string =>
+  letters
     .replace(/l/g, "r")
     .replace(/v/g, "b")
     .replace(/sh(?=[auo])/g, "sy")
@@ -46,12 +47,37 @@ function folded(latin: string): string {
     .replace(/sh/g, "s")
     .replace(/ch/g, "t")
     .replace(/ts/g, "t")
-    .replace(/dz/g, "z")
+    .replace(/dz|d(?=u)/g, "z")
     .replace(/f/g, "h")
     .replace(/m(?=[bp])/g, "n")
     .replace(/h(?![aiueoy])/g, "")
     .replace(/ou/g, "o")
     .replace(/(.)\1+/g, "$1");
+
+const small = (text: string): string => text.normalize("NFD").toLowerCase();
+const folded = (latin: string): string => levelled(small(latin).replace(/[^a-z]/g, ""));
+
+/** The web addresses without their hosts, a line each: every part of the path and the query as one word in `folded` letters, between slashes. */
+function addressLines(urls: readonly string[]): string[] {
+  const text = urls.map((url) => {
+    const rest = url.trim().replace(/^\w+:\/\/[^/?#]*/, "").replace(/\s+/g, " ");
+    try {
+      return decodeURIComponent(rest);
+    } catch {
+      // Escapes of letters that are no UTF-8 (a Japanese site's own) are none of the name.
+      return rest.replace(/%[\da-f]{2}/gi, " ");
+    }
+  });
+  // All in one, for speed. Each word by itself first, then those of a part as one, as a sound may be written across the join.
+  const words = small(text.map((line) => line.replace(/\n/g, " ")).join("\n")).replace(/[/?&=#]+/g, "/").replace(/\p{M}+/gu, "").replace(/[^a-z/\n]+/g, " ");
+  return levelled(levelled(words).replace(/ /g, "")).split("\n").map((line) => `/${line}/`);
+}
+
+/** How many of the addresses have the name, in either order; a name of one word only as a whole part, as it may stand in any other. */
+function addressesWith(words: string[], lines: string[]): number {
+  const [name, turned] = [levelled(words.join("")), levelled([...words].reverse().join(""))];
+  if (name === "") return 0;
+  return lines.filter((line) => (words.length > 1 ? line.includes(name) || line.includes(turned) : line.includes(`/${name}/`))).length;
 }
 
 const hiragana = (text: string): string => text.normalize("NFKC").replace(/[\u30a1-\u30f6]/gu, (kana) => String.fromCharCode(kana.charCodeAt(0) - 0x60));
@@ -103,22 +129,23 @@ const asName = (alias: string): boolean => alias.split(/\s+/).every((word) => /^
 /** Told once each: a Performer with many aliases is in many Scenes. */
 const told = new Map<string, string>();
 
-/** The name in Latin letters of one JAVStash lists by another; null when it is in those already, or there is none. */
-export function latinNameOf(name: string, aliases: readonly string[]): string | null {
+/** The name in Latin letters of one JAVStash lists by another; null when it is in those already, or there is none. `urls`: the web addresses it lists for them. */
+export function latinNameOf(name: string, aliases: readonly string[], urls: readonly string[] = []): string | null {
   if (isLatin(name)) return null;
   const latin = [...new Set(aliases.map((a) => a.trim()))].filter(isLatin);
   if (latin.length < 2) return latin[0] ?? null;
-  const key = [name, ...aliases].join("\n");
+  const key = [name, ...aliases, fnv1a(urls.join("\n"))].join("\n");
   let best = told.get(key);
   if (best === undefined) {
-    best = bestOf(name, aliases, latin);
+    best = bestOf(name, aliases, latin, urls);
     if (told.size >= 2_000) told.clear();
     told.set(key, best);
   }
   return best;
 }
 
-function bestOf(name: string, aliases: readonly string[], latin: string[]): string {
+function bestOf(name: string, aliases: readonly string[], latin: string[], urls: readonly string[]): string {
+  const addresses = addressLines(urls);
   const runs = runsOf(name);
   // One that begins as the name does may be the name written otherwise, and one all in kana how a name in kanji is read: neither speaks for another.
   const others = aliases.filter((a) => JAPANESE.test(a) && plain(a).slice(0, 2) !== plain(name).slice(0, 2) && (runs.length > 0 || KANJI.test(a))).map(runsOf);
@@ -133,7 +160,7 @@ function bestOf(name: string, aliases: readonly string[], latin: string[]): stri
     const own = fit(words, runs);
     return {
       alias,
-      by: [own, own < 1 && others.some((o) => fit(words, o) === 1) ? 0 : 1, asName(alias) ? 1 : 0, -Math.abs(words.length - wordsMeant), words.reduce((sum, w) => sum + times(w), 0) / words.length, givenFirst(words, runs), runs.length > 0 ? 0 : words.at(-1)!.length - words[0]!.length, -alias.length],
+      by: [own, addressesWith(words, addresses), own < 1 && others.some((o) => fit(words, o) === 1) ? 0 : 1, asName(alias) ? 1 : 0, -Math.abs(words.length - wordsMeant), words.reduce((sum, w) => sum + times(w), 0) / words.length, givenFirst(words, runs), runs.length > 0 ? 0 : words.at(-1)!.length - words[0]!.length, -alias.length],
     };
   });
   ranked.sort((a, b) => {

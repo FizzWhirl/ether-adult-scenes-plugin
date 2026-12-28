@@ -98,7 +98,7 @@ export class FakeStashDB implements StashDB {
   /** A Scene with what its Performers and Studio have beside (`details`), as far as a Scene's request asks it. */
   withDetails(s: StashScene): StashScene {
     const { performer, studio } = this.details;
-    const told = (p: StashScene["performers"][number]["performer"]) => ({ ...p, ...performer?.({ ...p, aliases: p.aliases ?? [], urls: [], images: [] } as unknown as StashPerformer) });
+    const told = (p: StashScene["performers"][number]["performer"]) => ({ ...p, ...performer?.({ ...p, aliases: p.aliases ?? [], urls: p.urls ?? [], images: [] } as unknown as StashPerformer) });
     const { aliases, created } = (s.studio && studio?.({ ...s.studio, urls: [], images: [] } as unknown as StashStudio)) || {};
     return {
       ...s, performers: s.performers.map((p) => ({ ...p, performer: told(p.performer) })),
@@ -339,7 +339,7 @@ export class FakeStashDB implements StashDB {
         const seen = by.get(p.id);
         if (seen) seen.scene_count++;
         else by.set(p.id, {
-          id: p.id, name: p.name, disambiguation: p.disambiguation, aliases: p.aliases ?? [], gender: p.gender, urls: [],
+          id: p.id, name: p.name, disambiguation: p.disambiguation, aliases: p.aliases ?? [], gender: p.gender, urls: p.urls ?? [],
           birth_date: null, death_date: null, ethnicity: null, country: null, eye_color: null, hair_color: null, height: null,
           cup_size: null, band_size: null, waist_size: null, hip_size: null, breast_type: null, career_start_year: null, career_end_year: null, tattoos: null, piercings: null,
           images: (p.images ?? []).map((i) => ({ url: i.url, width: 300 })), scene_count: 1,

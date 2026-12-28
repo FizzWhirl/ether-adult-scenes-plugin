@@ -15,7 +15,7 @@ import { notePairs } from "../directory/known-pairs.ts";
 import { LENT } from "../directory/table.ts";
 import type { Host } from "../host.ts";
 import { inGroups } from "../http-many.ts";
-import { latinIn, type Names, namesShown, rowNamedIn } from "../javstash/names.ts";
+import { type Names, namesShown, rowNamedIn } from "../javstash/names.ts";
 import { boundedBy } from "../lookups/answer-time.ts";
 import type { StashDB, StashPerformer, StashStudio, StashTag } from "../stashdb/client.ts";
 import { stashdbFor } from "../stashdb/key.ts";
@@ -62,7 +62,7 @@ export const NAMED = { performer: performerOf, studio: studioOf, tag: (id: strin
 function known(listed: Listed, row: number, by: Names): RowOf[NameKind] {
   const { kind } = listed;
   const { note } = listed.named(row);
-  const { name, also } = listed.ownNames(row);
+  const { name, also, latin } = listed.ownNames(row);
   const added = listed.number("added", row);
   const created = added === 0 ? KEPT_AT : new Date(added * 86_400_000).toISOString();
   const told = { ...NAMED[kind](listed.idOf(row), name), aliases: also, created, updated: created };
@@ -73,7 +73,7 @@ function known(listed: Listed, row: number, by: Names): RowOf[NameKind] {
   }
   const gender = listed.word("gender", row);
   const career = listed.number("career", row);
-  const performer = rowNamedIn({ ...(told as StashPerformer), ...latinIn(told) }, by);
+  const performer = rowNamedIn({ ...(told as StashPerformer), ...(latin ? { latin } : {}) }, by);
   return {
     ...performer,
     disambiguation: note || null, gender: gender === NO_GENDER ? null : gender, birth_date: bornText(listed.number("born", row)),
