@@ -2,9 +2,13 @@
 // says that it was asked too often. ThePornDB's client keeps its site's limit by it. JAVStash's paces Background work by it, and
 // counts each minute's requests besides (`javstash/minute.ts`).
 //
-// Both live in one KV value, since Ether runs up to four instances of the plugin over one storage and
-// a request lands on any of them. KV has no compare-and-set, so two instances reading the value at the same
+// Both live in KV, since Ether runs up to four instances of the plugin over one storage and
+// a request lands on any of them. KV has no compare-and-set, so two instances reading the pace at the same
 // moment can both take one turn: a pair at most a turn, which the gap has to leave room for.
+//
+// **Each rest is a key of its own,** which says until when and is never written again: the longest there is holds. In the pace's own value, what
+// was sent beside the refused request and answered after it would write back the pace it had read, without the rest. A rest is taken away only by the answer to a
+// request sent after it was over (`Gone`).
 //
 // Someone waiting on the answer (an Owner's picker, a Viewer's list or search) takes the pool's next turn at
 // once (`borrow`), the turns after it moving a gap later, so the pace over a minute stays the same. With a
@@ -22,8 +26,10 @@ import { LONGEST_RETRY_AFTER_MS } from "./retry-after.ts";
 export interface PaceOf {
   /** The site, as messages name it. */
   name: string;
-  /** The KV key of the pace and its rest, which every instance reads. */
+  /** The KV key of the pace, which every instance reads. */
   key: string;
+  /** What the keys of its rests begin with (`Rest`). */
+  restKey: string;
   /** The key of the Viewer's request now waiting on the pace, if any: one at a time, so waits never fill the pool's lanes. */
   waiterKey: string;
   /** The key of when the pace last refused a request (ms): another than the one that has the turn is waiting (`untilNextTurn`). */
@@ -41,15 +47,30 @@ interface Pace {
   v: 1;
   /** When the next request may go. */
   next: number;
-  /** A cooldown after a 429 runs until then. */
-  until: number;
-  /** The cooldown the last 429 started; 0 once a request succeeds. */
-  cooldownMs: number;
   /** Who took the last turn, read back to find two requests that took the same one. */
   by?: string;
 }
 
-const NO_PACE: Pace = { v: 1, next: 0, until: 0, cooldownMs: 0 };
+const NO_PACE: Pace = { v: 1, next: 0 };
+
+/** The site refused as asked too often: nothing is sent until then. */
+interface Rest {
+  key: string;
+  until: number;
+  /** How long it was, or would have been had the site not said: the next in a row is twice that. */
+  cooldownMs: number;
+}
+const restsOf = async (of: PaceOf, kv: Pick<KvService, "list">): Promise<Rest[]> =>
+  (await kv.list(of.restKey)).map((key) => {
+    const [until, cooldownMs] = key.slice(of.restKey.length).split("_").map(Number);
+    return { key, until: until || 0, cooldownMs: cooldownMs || 0 };
+  });
+const lastOf = (rests: Rest[]): number => Math.max(0, ...rests.map(({ until }) => until));
+/** Until when the site rests; a time gone by when it does not. */
+export const untilRested = async (of: PaceOf, kv: Pick<KvService, "list">): Promise<number> => lastOf(await restsOf(of, kv));
+
+/** A request let go: the keys of the rests that were over then. What becomes of it says nothing of a rest begun since. */
+export type Gone = ReadonlySet<string>;
 
 /** A token naming one request's write, read back to tell it from another's (KV has no compare-and-set). */
 const token = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
@@ -59,7 +80,7 @@ async function readPace(kv: KvService, key: string): Promise<Pace> {
     const raw = await kv.get(key);
     const parsed = raw ? (JSON.parse(raw) as Partial<Pace>) : null;
     if (parsed?.v !== 1) return NO_PACE;
-    return { v: 1, next: Number(parsed.next) || 0, until: Number(parsed.until) || 0, cooldownMs: Number(parsed.cooldownMs) || 0, ...(typeof parsed.by === "string" ? { by: parsed.by } : {}) };
+    return { v: 1, next: Number(parsed.next) || 0, ...(typeof parsed.by === "string" ? { by: parsed.by } : {}) };
   } catch {
     return NO_PACE;
   }
@@ -75,7 +96,7 @@ async function readPace(kv: KvService, key: string): Promise<Pace> {
  * those of a lower level no step at all.
  */
 export async function untilNextTurn(of: PaceOf, kv: KvService): Promise<number> {
-  const [{ next, until }, refused] = await Promise.all([readPace(kv, of.key), Promise.resolve(kv.get(of.refusedKey)).catch(() => null)]);
+  const [{ next }, until, refused] = await Promise.all([readPace(kv, of.key), untilRested(of, kv).catch(() => 0), Promise.resolve(kv.get(of.refusedKey)).catch(() => null)]);
   const at = Date.now();
   const contested = at - (Number(refused) || 0) < 2 * of.gapMs;
   return Math.max(YIELD_MS, Math.max(next, until) - at + (contested ? YIELD_MS : 0));
@@ -83,7 +104,7 @@ export async function untilNextTurn(of: PaceOf, kv: KvService): Promise<number> 
 
 interface PaceClient {
   /** Throws while the site rests; takes no turn. */
-  awake(): Promise<void>;
+  awake(): Promise<Gone>;
   /**
    * Takes the pool's next turn, or throws how long until there is one. `borrow`: takes it now if
    * the turns are no further ahead than that; `deadline`: a later turn is taken and waited for, if
@@ -92,11 +113,11 @@ interface PaceClient {
    * request wrote the same turn after it, this one takes the next, once, when it has a `deadline`, else is `paced`. Two requests can still share a turn
    * when each reads its own write back before the other writes (a few milliseconds apart).
    */
-  takeTurn(borrow?: number, deadline?: number): Promise<void>;
-  /** The site refused as asked too often: the whole pool rests, as long as it said (`saysMs`), else a minute, doubling to an hour until a request succeeds. */
-  rest(saysMs: number | null): Promise<never>;
-  /** A request was answered: the next rest is a short one again. */
-  answered(): Promise<void>;
+  takeTurn(borrow?: number, deadline?: number): Promise<Gone>;
+  /** The site refused this request as asked too often: the whole pool rests, as long as it said (`saysMs`), else a minute, doubling to an hour until a request succeeds. A rest there is already is only ever made longer. */
+  rest(saysMs: number | null, gone: Gone): Promise<never>;
+  /** This request was answered: the next rest is a short one again, unless one began since it was sent. */
+  answered(gone: Gone): Promise<void>;
 }
 
 export function paceClient(of: PaceOf, { kv, now = Date.now, wait = (ms) => pause.until(now() + ms) }: { kv: KvService; now?: (() => number) | undefined; wait?: ((ms: number) => void) | undefined }): PaceClient {
@@ -105,10 +126,18 @@ export function paceClient(of: PaceOf, { kv, now = Date.now, wait = (ms) => paus
   const coolingDown = (ms: number) => of.refusal("cooling_down", `${of.name} refused too many requests; waiting before asking again`, ms);
   const paced = (ms: number, why = `${of.name}'s pace: the next request is not due yet`) => of.refusal("paced", why, ms);
 
-  async function turn(borrow: number, deadline: number | undefined, again: boolean): Promise<void> {
+  /** The rests that are over; throws while there is one that is not. */
+  async function rested(): Promise<Gone> {
+    const rests = await restsOf(of, kv);
+    const left = lastOf(rests) - now();
+    if (left > 0) throw coolingDown(left);
+    return new Set(rests.map(({ key }) => key));
+  }
+
+  async function turn(borrow: number, deadline: number | undefined, again: boolean): Promise<Gone> {
+    const gone = await rested();
     const pace = await read();
     const at = now();
-    if (pace.until > at) throw coolingDown(pace.until - at);
     const ahead = pace.next - at;
     const delay = ahead - borrow;
     if (delay > 0 && (deadline === undefined || at + delay > deadline - LEAST_FETCH_MS)) throw paced(ahead);
@@ -122,12 +151,11 @@ export function paceClient(of: PaceOf, { kv, now = Date.now, wait = (ms) => paus
       if (deadline !== undefined && !again) return turn(borrow, deadline, true);
       throw paced(of.gapMs, `Another request took the same turn of ${of.name}'s pace`);
     }
-    if (delay <= 0) return;
+    if (delay <= 0) return gone;
     wait(delay);
     await unmarkWaiting(me);
     // A cooldown another instance started meanwhile holds this request too.
-    const after = await read();
-    if (after.until > now()) throw coolingDown(after.until - now());
+    return rested();
   }
 
   /** Marks this request as the one Viewer's request waiting on the pace; false when another is. */
@@ -152,32 +180,35 @@ export function paceClient(of: PaceOf, { kv, now = Date.now, wait = (ms) => paus
     }
   }
 
+  /** Takes away rests that were over. */
+  async function forget(gone: Gone): Promise<void> {
+    for (const key of gone) await kv.delete(key);
+  }
+
   return {
-    async awake() {
-      const { until } = await read();
-      if (until > now()) throw coolingDown(until - now());
-    },
+    awake: rested,
     async takeTurn(borrow = 0, deadline) {
       try {
-        await turn(borrow, deadline, false);
+        return await turn(borrow, deadline, false);
       } catch (caught) {
         if ((caught as { failure?: unknown }).failure === "paced") await Promise.resolve(kv.put(of.refusedKey, String(now()))).catch(() => undefined);
         throw caught;
       }
     },
-    async rest(saysMs) {
-      const pace = await read();
+    async rest(saysMs, gone) {
+      const rests = await restsOf(of, kv);
       const at = now();
-      // Another instance may have started this cooldown already: it is not doubled again.
-      if (pace.until > at) throw coolingDown(pace.until - at);
-      const cooldownMs = pace.cooldownMs > 0 ? Math.min(pace.cooldownMs * 2, LONGEST_RETRY_AFTER_MS) : FIRST_COOLDOWN_MS;
-      const waitMs = saysMs ?? cooldownMs;
-      await write({ ...pace, until: at + waitMs, cooldownMs });
-      throw coolingDown(waitMs);
+      const until = lastOf(rests);
+      // One begun since this request was sent is of the same round of requests: it is not doubled again.
+      const same = rests.filter(({ key }) => !gone.has(key));
+      const longest = (some: Rest[]) => Math.max(0, ...some.map(({ cooldownMs }) => cooldownMs));
+      const cooldownMs = longest(same) || Math.min(2 * longest(rests), LONGEST_RETRY_AFTER_MS) || FIRST_COOLDOWN_MS;
+      const mine = until > at && saysMs === null ? until : Math.max(until, at + (saysMs ?? cooldownMs));
+      if (mine > until) await kv.put(`${of.restKey}${mine}_${cooldownMs}_${token()}`, "1");
+      // This one's length has theirs in it.
+      if (mine > until) await forget(gone);
+      throw coolingDown(mine - at);
     },
-    async answered() {
-      const pace = await read();
-      if (pace.cooldownMs > 0) await write({ ...pace, cooldownMs: 0 });
-    },
+    answered: forget,
   };
 }

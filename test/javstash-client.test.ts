@@ -149,6 +149,23 @@ describe("a request to JAVStash", () => {
     clock.t += 1_000;
     await instance().scenesByUpdated(1, 25);
   });
+
+  it("sends no picture where another instance was refused as they were let go", async () => {
+    const { clock, kv } = world();
+    let sent = 0;
+    const picture = "7a7a0000-0000-4000-8000-000000000001";
+    const between = { ...kv, list: kv.list.bind(kv), get: kv.get.bind(kv), delete: kv.delete.bind(kv), put: async (key: string, value: string) => {
+      await kv.put(key, value);
+      if (key.endsWith(picture)) await kv.put(`javstash/rest/${clock.t + 60_000}_60000_other`, "1");
+    } } as typeof kv;
+    const http = httpOf(async (r: HostFetchRequest) => {
+      if (r.method === "GET") sent++;
+      return { status: 200, headers: {}, body: JSON.stringify({ data: { version: { version: "v0.10.3" }, me: { name: USER, roles: ["READ"] } } }) };
+    });
+    const got = await createJavStash({ http, kv: between, apiKey: "key", now: () => clock.t, waitedOn: true }).pictures([picture]);
+    assert.equal(sent, 0);
+    assert.equal((got[0] as StashDBError).retryInMs, 60_000);
+  });
 });
 
 describe("the JAVStash key", () => {

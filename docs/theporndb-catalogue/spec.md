@@ -102,7 +102,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   plugin, 25 a page. Requests are paced (start at 20 a minute) with one cooldown in KV shared by
   the pool; a 429 (no `Retry-After`) backs off from 60 s, doubling to an hour. Lists are walked by
   single `date`, never past 10,000 results. As built (#6): the pace is shared by the pool too, one
-  request every 3 s in one KV value (`theporndb/pace`) with the cooldown; the guest has no timers,
+  request every 3 s in one KV value (`theporndb/pace`), and each cooldown in a key of its own (`theporndb/rest/`); the guest has no timers,
   so a request whose turn has not come throws `paced` or `cooling_down` with `retryInMs`, and a
   job comes back then. A step that had its turn comes back at the next one booked, a second after it
   while the pace refuses others, and never sooner than a second after its end, so a walk of long steps

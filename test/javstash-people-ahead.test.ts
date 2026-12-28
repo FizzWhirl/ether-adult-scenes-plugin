@@ -72,7 +72,7 @@ describe("the pictures of those most looked at, before anybody looks", () => {
     const rows = [...(await page(w, "Performers")), ...(await page(w, "Performers", { page: 2 })), ...(await page(w, "Studios"))];
     assert.ok(rows.length > 60);
     assert.equal(await shown(w, rows), rows.length);
-    assert.equal(w.at.length - sent, 2, "whose rows they are, a request a list");
+    assert.equal(w.at.length - sent, 3, "whose rows they are, a request a page");
     const query = "query FindScenes($filter: FindFilterType) { findScenes(filter: $filter) { scenes { id performers { id image_path } } } }";
     const { scenes } = (await stashGraphQL(w, "FindScenes", query, { filter: { page: 1, per_page: 5, sort: "date", direction: "DESC" } }, "7")).findScenes as { scenes: { performers: Row[] }[] };
     assert.ok(scenes.every((s) => s.performers.length > 0 && s.performers.every((p) => p.image_path !== null)), "on the cards of Scenes too");
@@ -283,7 +283,7 @@ describe("the pictures of a list that is scrolled", () => {
     await stashGraphQL(w, "FindPerformer", "query FindPerformer($id: ID!) { findPerformer(id: $id) { id image_path } }", { id: first!.id }, "7");
     let sent = w.at.length;
     await w.work();
-    assert.equal(w.at.length - sent, 80, "two pages of 40 are in a hundred rows");
+    assert.equal(w.at.length - sent, 81, "the rows of the page after, as two pages of 40 are in a hundred rows, and the pictures of both");
     later(w);
     const second = await page(w, "Performers", { ...byName, page: 2 });
     assert.equal(await shown(w, second), 40);
@@ -299,6 +299,20 @@ describe("the pictures of a list that is scrolled", () => {
     assert.equal(await shown(w, [...third, ...(await page(w, "Performers", { ...byName, page: 4 }))]), 80);
     assert.equal(w.site.pictured.length, sent);
     assert.equal(w.site.pictured.length, 160, "each once, and no further than a hundred rows ahead");
+  }));
+
+  it("wake no Background work for a page opened again, though many after it have none", withClock(T0, async () => {
+    const w = javStashInstall(each(100));
+    await w.work();
+    later(w);
+    const looked = () => String(w.h.kv.get("javstash/people/looked"));
+    await page(w, "Performers", byName);
+    assert.match(looked(), /"drawn"/);
+    await w.work();
+    const [had, asked] = [looked(), w.site.asked.length];
+    restartInstanceForTest(w.h);
+    await page(w, "Performers", byName);
+    assert.deepEqual([looked(), w.site.asked.length], [had, asked]);
   }));
 
   it("ask nothing where they are kept", withClock(T0, async () => {

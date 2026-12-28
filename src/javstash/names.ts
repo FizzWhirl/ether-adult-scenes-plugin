@@ -46,6 +46,10 @@ export function latinIn({ id, name, aliases, urls }: Named): Pick<Person, "latin
   if (!one) had.push((one = { name, urls, latin: latinNameOf(name, aliases, urls?.map((u) => u.url)) }));
   return one.latin === null ? {} : { latin: one.latin };
 }
+/** Notes the Latin name chosen before for one with these very names, so that `latinIn` need not choose. */
+export function noteLatin({ name, aliases, urls }: Named, latin: string | null): void {
+  if (aliases && !foundLatin.has(aliases)) foundLatin.set(aliases, [{ name, urls, latin }]);
+}
 /** By the aliases as an answer has them, with all else a name was chosen by: a Performer is asked of some four times on a page's way to Ether, now with their addresses and now without. */
 const foundLatin = new WeakMap<readonly string[], (Pick<Named, "name" | "urls"> & { latin: string | null })[]>();
 

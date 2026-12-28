@@ -270,6 +270,18 @@ describe("a name the web addresses tell", () => {
     assert.deepEqual(await onScene(w, 1), ["Mio Suzuhara"]);
   }));
 
+  it("is the one the lists chose on a Scene somebody waits for, but where JAVStash has other aliases by now", withClock(T0, async () => {
+    const w = javStashInstall([400, 401].map((n) => theirs(n, { performers: [addressed] })));
+    await w.work();
+    const inItem = async (n: number) => (await onScene(w, n), (w.item(javs(n))!.fields!.performers as { name: string }[]).map((p) => p.name));
+    /** JAVStash's answer now, of the Scene itself: the lists hear of a change as it is told of. */
+    const says = (over: object) => (w.db.scenes = w.db.scenes.map((s) => ({ ...s, performers: [credit(4, "鈴原澪", { aliases: ["Ai Kitamori", "Mio Suzuhara", "北森愛"], ...over })] })));
+    says({ urls: [{ url: "https://names.example/av-actress/kitamori-ai/" }] });
+    assert.deepEqual(await inItem(400), ["Mio Suzuhara"]);
+    says({ urls: ADDRESSES, aliases: ["Ai Kitamori", "Ai Kita", "北森愛"] });
+    assert.notDeepEqual(await inItem(401), ["Mio Suzuhara"]);
+  }));
+
   it("is told anew of a Performer first seen without the addresses, or with them, and is not kept from the answer before", () => {
     const seen = (urls: object[]) => theirsAs(javs(1), [credit(4, "鈴原澪", { aliases: ["Ai Kitamori", "Mio Suzuhara", "北森愛"], urls })]).performers[0]!.performer;
     const name = (person: ReturnType<typeof seen>) => shownNames(person, "latin").name;

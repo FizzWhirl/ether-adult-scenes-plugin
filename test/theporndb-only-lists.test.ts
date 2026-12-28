@@ -151,7 +151,7 @@ describe("StashFlow's lists on a ThePornDB-only install", () => {
   it("goes at most two turns ahead of Background work's requests, else waits for its turn as a search does", withClock(T0, async () => {
     const w = install();
     // Three turns ahead, and another Viewer's request waiting on the pace: answered at once, nothing sent.
-    await w.h.kv.put(PACE_KEY, JSON.stringify({ v: 1, next: Date.now() + 7_000, until: 0, cooldownMs: 0 }));
+    await w.h.kv.put(PACE_KEY, JSON.stringify({ v: 1, next: Date.now() + 7_000 }));
     await w.h.kv.put(VIEWER_WAIT_KEY, JSON.stringify({ by: "a search", until: Date.now() + 1_000 }));
     const start = Date.now();
     assert.equal(((await stashGraphQL(w, "FindStudios", STUDIOS)).findStudios as { count: number }).count, 0);
@@ -159,7 +159,7 @@ describe("StashFlow's lists on a ThePornDB-only install", () => {
     assert.equal(Date.now(), start, "no wait");
     // With no one waiting, the turn a second away is waited for, within the request's time.
     await w.h.kv.delete(VIEWER_WAIT_KEY);
-    await w.h.kv.put(PACE_KEY, JSON.stringify({ v: 1, next: Date.now() + 7_000, until: 0, cooldownMs: 0 }));
+    await w.h.kv.put(PACE_KEY, JSON.stringify({ v: 1, next: Date.now() + 7_000 }));
     assert.equal(((await stashGraphQL(w, "FindStudios", STUDIOS)).findStudios as { count: number }).count, sites.length);
     assert.equal(Date.now(), start + 1_000, "waited a second for its turn");
   }));

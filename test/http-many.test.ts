@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 
 import { stashdbFor } from "../src/stashdb/key.ts";
 import type { HostFetchManyResult, HostFetchRequest, HostFetchResponse, HttpService } from "../src/host.ts";
-import { askTogether, batchesOf, batchingFetch, fetchAll, originOf } from "../src/http-many.ts";
+import { askTogether, batchesOf, batchingFetch, fetchAll, originOf, sideBySide } from "../src/http-many.ts";
 import { rowsListed } from "../src/testing/lists.ts";
 import { nameLookup } from "../src/stash/known-names.ts";
 import type { StashDB } from "../src/stashdb/client.ts";
@@ -181,5 +181,48 @@ describe("StashDB reads made together", () => {
     const a = await rowsListed(many.host, many.db, "studio", {}, { criteria: { favorite: true }, mine: await mineOf(many.host, { starred: ids }) });
     assert.ok(many.calls.length <= 2, many.calls.join());
     assert.equal(a.rows.length, 4);
+  });
+});
+
+describe("sideBySide", () => {
+  it("sends the first request of each in one host call, however much one reads before it, and those after by themselves", async () => {
+    const { http, calls } = recordingHttp(byUrl, true);
+    const ask = (name: string, reads: number, then?: string) => async (own: typeof http) => {
+      for (let i = 0; i < reads; i++) await Promise.resolve();
+      const first = (await own.fetch({ url: `https://x.example/${name}` })).body;
+      return then ? [first, (await own.fetch({ url: `https://x.example/${then}` })).body] : [first];
+    };
+    const got = await sideBySide(http, [ask("a", 0, "c"), ask("b", 20), async () => ["nothing asked"]]);
+    assert.deepEqual(got.map((one) => (one.status === "fulfilled" ? one.value : one.reason)), [["/a", "/c"], ["/b"], ["nothing asked"]]);
+    assert.deepEqual(calls, ["fetchMany×2", "fetch"]);
+    assert.deepEqual(await sideBySide(http, []), []);
+  });
+
+  it("answers each alone when one is refused before it is sent, or fails", async () => {
+    const { http, calls } = recordingHttp((r) => (r.url.endsWith("/late") ? fault("timeout", "host call timed out") : byUrl(r)), true);
+    const of = (name: string) => async (own: typeof http) => (await own.fetch({ url: `https://x.example/${name}` })).body;
+    const refused = async () => {
+      await new Promise((resolve) => setImmediate(resolve));
+      throw new Error("refused");
+    };
+    const got = await sideBySide(http, [of("a"), of("late"), refused]);
+    assert.deepEqual(got.map(({ status }) => status), ["fulfilled", "rejected", "rejected"]);
+    assert.deepEqual(calls, ["fetchMany×2"]);
+  });
+
+  it("hears those that refuse first, so that none asks on before that is known", async () => {
+    for (const nth of [0, 1, 2]) {
+      const sent: string[] = [];
+      let rests = false;
+      const { http } = recordingHttp((r) => (sent.push(r.url), r.url.endsWith(`/${nth}`) ? { status: 429, headers: {}, body: "" } : byUrl(r)), true);
+      const ask = (i: number) => async (own: typeof http) => {
+        const { status } = await own.fetch({ url: `https://x.example/${i}` });
+        await new Promise((resolve) => setImmediate(resolve));
+        if (status === 429) rests = true;
+        else if (!rests) await own.fetch({ url: `https://x.example/${i}/more` });
+      };
+      await sideBySide(http, [0, 1, 2].map(ask));
+      assert.equal(sent.length, 3, `the ${nth + 1}. refused`);
+    }
   });
 });

@@ -366,7 +366,7 @@ export function sceneDuration(scene: Pick<StashScene, "duration" | "fingerprints
   return Math.round(votes[votes.length - 1]![0]);
 }
 
-/** Ether refuses a `strings` field with more values than this (`validateFieldValue`, pluginitems/limits.go). */
+/** Ether refuses a `strings` or `people` field with more values than this, and every item written with it (`validateFieldValue`, pluginitems/limits.go). */
 export const MAX_LIST_VALUES = 256;
 
 /** A Scene item's title when its Scene has none: its code, else this. */
@@ -377,7 +377,7 @@ export const itemTitle = (scene: Pick<StashScene, "title" | "code">): string => 
 
 /** Whether an item's title is a stand-in (`sceneToItem`) rather than its Scene's own. */
 export const standInTitle = (title: string, code: string | null | undefined): boolean => title === UNTITLED_SCENE || (!!code?.trim() && title === code.trim());
-const fitList = (values: string[]) => (values.length > MAX_LIST_VALUES ? values.slice(0, MAX_LIST_VALUES) : values);
+const fitList = <T>(values: T[]): T[] => (values.length > MAX_LIST_VALUES ? values.slice(0, MAX_LIST_VALUES) : values);
 
 /** The date a Scene is listed by: its release, else its production. */
 export const sceneDate = (scene: Pick<StashScene, "release_date" | "production_date">): string | null => scene.release_date ?? scene.production_date;
@@ -387,12 +387,15 @@ export const sceneDate = (scene: Pick<StashScene, "release_date" | "production_d
  * `available` is the plugin's own state, restated on every write because Ether replaces fields.
  */
 function sceneFields(scene: StashScene, available?: boolean, filters: CatalogueFilters = NO_FILTERS): Record<string, unknown> {
+  // The Scene index has everyone of a cast (`index/row.ts`), so the cut is made here.
+  const plain = plainFields(scene, available === undefined ? {} : { availability: available ? "yes" : "no" }, performerLooks(scene, sceneDate(scene), filters));
   return {
-    performers: performerPeople(scene),
+    performers: fitList(performerPeople(scene)),
     // Ether's Performers tab lists this field: only the genders the owner's lists show
     // (the `list…` toggles). `performers` keeps everyone, for filters, search and Rules.
-    featured: performerPeople(scene, (g) => listsPerformer(g, filters)),
-    ...plainFields(scene, available === undefined ? {} : { availability: available ? "yes" : "no" }, performerLooks(scene, sceneDate(scene), filters)),
+    featured: fitList(performerPeople(scene, (g) => listsPerformer(g, filters))),
+    ...plain,
+    performerIds: fitList(plain.performerIds as string[]),
   };
 }
 

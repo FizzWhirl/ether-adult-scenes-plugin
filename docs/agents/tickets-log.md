@@ -2651,3 +2651,20 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **A put of a Scene whose row is as it was** sets its marks (`putting`, `index/durable-index.ts`), for every source.
 - **Not covered:** a Tag opened as StashDB's has no stretch of its own, as no JAVStash id of a Tag is kept beside its name. A random page and a search have only the plugin's own part shorter, as their Scenes lie far apart. The page fetched ahead by Background work goes by id too: it does not know its list. The first request of an instance costs some 2 s to start it. No real JAVStash was asked by the plugin.
 - KV: `javstash/lists-rest`. No kind item field or manifest permission added.
+
+## #354 A first page of JAVStash's lists and Scenes on the whole index (2026-12-28)
+
+- **What and why, with the times before and after:** `docs/javstash/spec.md`, "Performers, Studios and Tags" and "What a page asks". Measured on the test Ether with JAVStash's key.
+- **`javstash/lists-rest` was set by a healthy list:** 3 s was less than a stretch of 40 Scenes takes on a slow minute. `stretchWaits` says how long one is waited for, and `fromJavStash` (`lookups/by-id.ts`) notes a failed one only once those by id came.
+- **`sideBySide`** (`http-many.ts`) sends the first request of each of some asks in one `fetchMany`, whatever each reads before it, and answers what became of each.
+- **A page's rows and the pages after it:** `drawnRows` asks for the page alone, `noteLooked` has the pages after it (`javstash/people/looked`, `next` a list for each page, Tags too), and `keepPages` keeps a request's answer page by page, under the question each will ask.
+- **The plugin's own part of a page of Scenes** was 1.0 to 5.8 s, most of it on the cast. The Latin name of a Performer the lists know is read from their table (`chosen-names.ts`), where their web addresses were told; a Performer said alike in several Scenes is
+  taken apart once (`comingIn`); and a row that stands tells the lists nothing (`hasRow`, `index/durable-index.ts`).
+- **A field takes 256 entries,** `people` as `strings`, or Ether refuses all that is written with the item, by a message `isItemRejection` did not know (`invalid item: item "…"`). `MemoryHost` refuses so now.
+- **A rest is a key of its own** (`pace.ts`, for ThePornDB too): it was a part of the pace's value, which each answer and each turn read and wrote back, so a 200 sent beside a 429 put the time before it back. `awake` and `takeTurn` answer which rests were over
+  as the request went (`Gone`), and `answered` takes away those alone. `sideBySide` hears refusals first, one answer after another.
+- **A gap in a page** (`atGap`, `index-list.ts`): `Progress.stalls` counts the asks that got no further, and after `MOST_STALLS` the page is shown without what never comes. Those (`FAILING`) and the ones owed do not make their source `silent`, and are `apart` in what is asked: alone at the head of the next page, they closed the list.
+- **Pages of one list are one scroll** and go on with the tables and notes its first page had, so a measurement of what a table costs begins with page 1.
+- **Not covered:** a list page is JAVStash's 1 to 2.4 s at least, unless Background work was there first. Keeping all Studios and Tags ahead (some 50 requests) would take that away for them; it is not built. A page of collections with hundreds of Performers each spends
+  5 s of its own, 3.4 of them in Ether's engine. By id, a page of 40 at JAVStash's slowest may still be shown in two asks. Vela's own screens were tried with the fake alone.
+- KV: `javstash/rest/`, `theporndb/rest/`, `scene-index/failing`. No kind item field or manifest permission added. `javstash/people/looked` and the two paces have another shape, which only unreleased builds wrote.

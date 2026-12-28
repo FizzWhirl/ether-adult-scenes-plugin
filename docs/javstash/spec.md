@@ -95,7 +95,8 @@ The item holds no address of it, as Ether would fetch that itself, under its own
   whatever the headers say, and asks again after an error when it next draws the card, 30 s later at the soonest. So the address never changes.
 - **Kodi asks the plugin for no picture,** so its list fetches those it lacks, six at once, within the 3 s it gives pictures: 18 when six take 0.9 s. The next list has the rest.
 - **An answer that is no JPEG, PNG, WebP or GIF, or is over 2 MB,** is noted on the item as none, and not asked for again for a week.
-- **A 403, a 429 or a `Retry-After`** rests every request to JAVStash.
+- **A 403, a 429 or a `Retry-After`** rests every request to JAVStash. Each rest is a KV key of its own, never written again (`pace.ts`), so an answer to a request sent beside the refused one cannot end it, on any instance. Of requests
+  sent side by side the refusals are heard first, and nothing is sent after them but what was on its way.
 
 **3. Its pictures of Performers and Studios** (`people-pictures.ts`, #324), fetched as the second kind are, by the app's own request, and counted in the same 54 a minute:
 
@@ -128,8 +129,8 @@ the 45, and without this every card of it would be blank.
 - **A list has the minute while it is scrolled:** for two minutes after a page with a new picture was opened, only that list's are fetched. Before the first such page this task may have had its 27 of the minute, so of that page as few as
   18 new pictures come at once, not 45.
 - **Where nothing is lacking** a page of a list writes nothing: whose picture was fetched ahead is one read an instance a minute.
-- **A list somebody opens goes before the rest of these** (`noteLooked`): the pictures of the page and of the others in the same hundred rows, and, once the last of those pages is opened, the next hundred rows: one request,
-  whose answer the next page is then given from. So it is at most some 100 pictures ahead. The 27 a minute of Background work count what the apps were sent, so in the minute of a page of 40 new pictures it fetches none.
+- **A list somebody opens goes before the rest of these** (`noteLooked`): the rows of the other pages in the same hundred, and, once the last of those pages is opened, the next hundred rows, each time one request
+  whose answer those pages are then given from; and the pictures of them all. So it is at most some 100 pictures ahead. Tags have no pictures, and their rows are asked for so too. The 27 a minute of Background work count what the apps were sent, so in the minute of a page of 40 new pictures it fetches none.
 - **Who scrolls fast past what is kept** sees blank cards from the 46th new picture in a minute on. StashFlow 1.48.0 (`stash_image.dart`) asks for a refused one three times within half a second, shows its placeholder, and asks again
   only when it draws the card again, 30 s later at the soonest: after scrolling away and back, or opening the list anew. Nothing on a card that stays on screen asks by itself.
 
@@ -174,7 +175,11 @@ The Scenes a Viewer looks up, covers and Favourites' histories come besides.
 ### Performers, Studios and Tags (`src/directory/`, `stash/directory.ts`; #324, #326)
 
 They are in the one list of every source (`docs/scene-index/spec.md`, "The lists"), alone or beside the others: who is in it, the order, the search, the filters and every number come from the
-plugin's own table, and JAVStash is asked only for the details of the rows a page shows, a hundred in a request.
+plugin's own table, and JAVStash is asked only for the details of the rows a page shows, in one request.
+
+- **A page asks for its own rows alone** (#354): stash-box looks them up one after another, some 40 ms each, so a page of 25 that asked for the hundred about it waited for a hundred: 1.3 to 4.6 s of JAVStash's. Background work asks for
+  the rest ahead ("Pictures"). Nothing that is counted is asked for, as the table has the numbers: a Performer's count of Scenes was half of such an answer's time. A Studio's number of Performers is 0 in a list, as ThePornDB's is, for which no
+  app has a place there.
 
 - **A name is found** in Japanese or Latin letters, and so are a Performer's other and former names: every Scene JAVStash gives tells its Performers' aliases. Of a Studio and a Tag the walk tells the name
   alone: Background work asks for a Tag's others (100 in a request), and a Studio's come when it is opened.
@@ -191,32 +196,56 @@ What it asks JAVStash, by the tests with its fake, for lists of 25 rows a page:
 | What a Viewer does | Requests |
 |---|---|
 | Opens Performers, Studios or Tags, in any order | 1 |
-| Scrolls ten pages | 3 in all |
+| Scrolls ten pages | 1 and 2 to 3 by Background work, or 10 when it comes to none of them |
 | Opens it again within 10 minutes | 0 |
 | Searches by a name in any letters, sorted or not | 1 for each hundred shown |
 | Sorts by what only JAVStash can tell, with no StashDB key | 1 more for each hundred gone through |
 | Opens one Performer, Studio or Tag | 1, and none for the numbers |
 | Looks at 25 rows of Performers or Studios for the first time | 25 more, one a picture |
 | Looks at them again, or at those fetched ahead | 0 |
-| Opens the last page of a hundred rows | 1 more, by Background work, for the next hundred: opening those pages then asks none |
+| Opens the first page of a hundred rows | 1 more, by Background work, for the rest of them: opening those pages then asks none |
+| Opens the last page of a hundred rows | 1 more, by Background work, for the next hundred |
 
-### What a page asks (`src/lookups/by-id.ts`, `javstash/stretch.ts`, `stash/source-lists.ts`; #341)
+### What a page asks (`src/lookups/by-id.ts`, `javstash/stretch.ts`, `stash/source-lists.ts`; #341, #354)
 
-The Scene index says which Scenes a page has, and those Ether does not hold are asked of JAVStash by id, 40 in a request. stash-box looks up each `findScene` of a request by itself, and
+The Scene index says which Scenes a page has, and those Ether does not hold are asked of JAVStash by id, 10 in a request, side by side, or 40 in one by Background work. stash-box looks up each `findScene` of a request by itself, and
 the Scenes of a list together. Measured on 2026-12-28, for 25 Scenes with every field: by id 2.2 to 3.8 s; as a list by Studio 0.9 to 1.3 s, by Tag 1.1 to 1.5 s, by date alone 0.9 to 1.1 s, by Performer 0.7 to 1.9 s.
 
 - **Scenes that lie together in a list of JAVStash's are asked for as a stretch of it** (`queryScenes`, newest first, from the day after the newest of them). The lists are those the page is of, by a Performer, a Studio or a Tag,
   and all of JAVStash's by date. The index says how many Scenes the stretch has: it is asked for only when at least 5 of the page's are in it, and it has at most one and a half times as many Scenes as those: at twice as many it took longer than by id.
-- **The others go by id in the same request:** those with no date, or that the list lacks. A random page, a search, the newest of all JAVStash's (some 150 a day) and a Studio that brought out dozens of titles on one day go by id, as before.
+- **The others go by id side by side with it:** those with no date, or that the list lacks. A random page, a search, the newest of all JAVStash's (some 150 a day) and a Studio that brought out dozens of titles on one day go by id, as before.
 - **The page is the index's either way.** Of a stretch only the Scenes asked for are taken, by their ids, so the order, the total and what is left out are not JAVStash's to change.
   Each Scene passes the same under-18 rule as one asked for by id.
 - **A Performer or Studio shown as StashDB's** is asked for by the id JAVStash has for them, where the two are known to be one. A Tag of StashDB's is not: its name alone is known on both, so such a page goes by date or by id.
-- **A stretch is waited for 3 s, and never at the price of the page.** Once under load such a list did not come in 50 s. One is asked for only when what it would leave is time enough for the same Scenes by id
-  (350 ms and 140 a Scene). After one that is late or fails, the lists are asked for nothing for 10 minutes, on every instance (`javstash/lists-rest` in KV, written at no other time).
-- **Never more requests than before, with two exceptions,** each one more, by id, for what is missing: a stretch that did not come, which the 10 minutes keep from repeating; and one that lacks a Scene the index has there.
-  The second is of a Scene with a production date and no release date, which the index goes by and JAVStash's list by date has not, or one whose date has changed since. None with only a production date was seen on 2026-12-28.
-- **On an Ether v0.4.2 of its own,** with a made-up JAVStash as slow as the real one was (350 ms and 85 a Scene by id, 45 of a list; medians, a Mac in use): 25 of a Performer's Scenes, none seen before, took 3.9 s and take 3.0,
-  1.7 of them JAVStash's; a random page 3.6 and 3.4, 2.3 of them JAVStash's.
+- **A stretch is waited for 5 s, and never at the price of the page.** Those of 40 Scenes took 1.0 to 4.4 s; once under load one did not come in 50 s. One is asked for only when what it would leave is time enough for the same Scenes by id
+  (1 s and 75 ms a Scene), and with 2.5 s of its own at least. After one that is late or fails where those by id then all come, the lists are asked for nothing for 10 minutes, on every instance (`javstash/lists-rest` in KV, written at no
+  other time). Where those by id are late as well JAVStash itself is slow, and the lists are not to blame. At 3 s a healthy list of 40 Scenes set that rest, and for 10 minutes each page went by id, which took 13 s and failed at 17.
+- **What comes in time is kept, whatever the rest does.** So those by id go ten to a request: forty in one came all at once after 5.8 s, four times ten after 1.5 to 4.0. A page that is out of time leaves the Scenes it
+  lacks to Background work, before those of the page after, and the next ask has them or goes on with them; so do a search in Vela, which waits for 4 s, and a Performer or Studio opened there.
+- **More requests than before in three cases:** a page by id is one for each ten of its Scenes, up to 4 for 40, but takes no more than a quarter of the room its minute has left, so that with room for few it is one of 40; a stretch that did not come is asked for again by id, which the 10 minutes keep from repeating; and so is what a stretch lacks that the index has there.
+  The last is a Scene with a production date and no release date, which the index goes by and JAVStash's list by date has not, or one whose date has changed since. None with only a production date was seen on 2026-12-28.
+- **No page has a hole.** Where JAVStash answers for some of a page's Scenes and not for others (a request failed, or its minute was full), the page stops at the first that did not come and says that it is not found yet, as when the time runs out;
+  the next ask goes on from there. After two asks that get no further it goes on without them, and they are owed to the pages after, which begin with them
+  as soon as they come. While JAVStash answers nothing at all, the Scenes held are shown, as of every source. Of what did not come Background work is left no more than the next page needs.
+- **A Scene that always fails does not end the list.** Those given up on are noted for ten minutes (`scene-index/failing`): no page waits for them again, each asks for those it is owed in a request of their own, beside those of the Scenes it needs without them,
+  and that they fail says nothing of JAVStash. Background work asks for them by themselves too. So one that always fails keeps from the list those asked for in one request with it, ten at most as a rule.
+- **Vela's search and Kodi show what came,** the first as no page follows it, the second as it takes a page that is not full and asks no second time. Kodi's next page begins with what did not come, so that each Scene is there once, though those come after some that follow them.
+- **The Studios beside one named after its parent** are asked for once a page.
+- **A title with more than 256 Performers** has 256 in its item (`fitList`, `catalogue/item.ts`): with more Ether refuses it and every item written with it, so that a page with such a title never opened. The Scene index has them all, so the plugin's own lists and the under-18 rule go by everyone. Ether goes by
+  the item: a Rule on a Performer, and Vela's Performer list, do not see the 257th.
+
+On the test Ether with all of JAVStash's index and its key alone, 2026-12-28 (JAVStash's own speed varies twofold within minutes; "the rest" is the plugin's work, the index and the writes):
+
+| First look at | Before | Now | JAVStash's part, the rest now |
+|---|---|---|---|
+| 25 Performers | 8.4 to 9.1 s | 1.5 to 2.2 s | 1.0 to 1.8, 0.4 s; 0.8 s on an instance new to them |
+| 25 Studios | 4.7 s | 1.3 to 2.5 s | 0.8 to 1.7, 0.4 to 0.8 s |
+| 25 Tags | 1.8 s | 1.8 to 2.8 s | 1.3 to 2.4, 0.4 to 0.5 s |
+| A Performer's newest 25 | 8.3 to 9.5 s | 4.4 s | 2.0, 2.3 s |
+| A Performer's newest 40 | 7.8 to 12.3 s | 4.2 s | 1.7, 2.5 s |
+| The same, collections with hundreds of Performers | never | 8.4 s | 3.0, 5.4 s |
+| A Studio's newest 25; 40 | 2.0; 3.0 s | 1.8; 2.5 s | 0.8, 1.0 s; 1.1, 1.4 s |
+| By id, as while the lists rest: 25; 40 | 40: 13.0 s, or failed at 17 | 3.7 to 5.5; 5.6 to 8.6 s | 2.5 to 3.5; 4.1 to 5.0 s |
 
 ### In the Scene index (`src/javstash/index-task.ts`)
 

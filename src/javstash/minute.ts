@@ -44,11 +44,16 @@ const sentOf = (key: string): Sent => {
   return { key, at: Number(at) || 0, picture };
 };
 
+const isIn = (at: number) => (s: Sent): boolean => Math.abs(at - s.at) < MINUTE_MS;
+
+/** How many more somebody who waits may send in this minute. */
+export const roomInMinute = async (kv: Pick<KvService, "list">, at: number): Promise<number> => Math.max(0, MOST_A_MINUTE - (await kv.list(PREFIX)).map(sentOf).filter(isIn(at)).length);
+
 /** Counts one request about to be sent. Throws "paced", with how long to wait, when the minute has `most`. */
 export async function countRequest(kv: KvService, at: number, most: number, picture?: string): Promise<void> {
   const mine = `${PREFIX}${at}_${Math.random().toString(36).slice(2, 12)}${picture ? `_${picture}` : ""}`;
   await kv.put(mine, "1");
-  const isRecent = (s: Sent) => Math.abs(at - s.at) < MINUTE_MS;
+  const isRecent = isIn(at);
   const refuse = async (refusal: StashDBError): Promise<never> => {
     await kv.delete(mine);
     throw refusal;

@@ -79,7 +79,7 @@ const scroll = async (w: JavStashInstall, kind: Kind, filter: Record<string, unk
 };
 
 describe("JAVStash's Performers, Studios and Tags with JAVStash alone", () => {
-  it("are listed with the number of Scenes the index has, for a request a hundred rows", withClock(T0, async () => {
+  it("are listed with the number of Scenes the index has, for a request a page that nobody asked for before", withClock(T0, async () => {
     const w = await ready(catalogue());
     let first!: Awaited<ReturnType<typeof page>>;
     assert.equal(await requests(w, async () => (first = await page(w, "Performers"))), 1);
@@ -88,13 +88,34 @@ describe("JAVStash's Performers, Studios and Tags with JAVStash alone", () => {
     assert.ok(first.rows.every((r) => r.id.startsWith("javs-") && r.scene_count > 0));
     const all = await scroll(w, "Performers");
     assert.equal(new Set(all.map((r) => r.id)).size, 250, "none twice");
-    assert.equal(w.site.asked.length, 3, "ten pages of 25");
+    assert.equal(w.site.asked.length, 10, "ten pages of 25 before Background work comes to any");
 
     assert.equal(await requests(w, async () => assert.equal((await page(w, "Studios")).rows[0]!.scene_count, 10)), 1);
     assert.equal(await requests(w, async () => assert.equal((await page(w, "Tags")).count, 40)), 1);
     assert.equal(await requests(w, async () => {
-      for (const kind of ["Studios", "Tags"] as const) for (const n of [1, 2]) await page(w, kind, { page: n });
+      for (const kind of ["Studios", "Tags"] as const) await page(w, kind);
     }), 0);
+  }));
+
+  it("ask for the page's own rows and nothing that is counted, and leave the rest of a hundred to Background work in one request", withClock(T0, async () => {
+    const w = await ready(catalogue());
+    const asked = (from: number) => w.site.asked.slice(from).filter(({ query }) => /^query (PerformersListed|Named)/.test(query));
+    const rowsOf = ({ variables }: { variables: object }) => Object.keys(variables).length;
+    for (const [kind, all] of [["Performers", 300], ["Studios", 30], ["Tags", 40]] as const) {
+      let { length } = w.site.asked;
+      await page(w, kind);
+      assert.deepEqual(asked(length).map(rowsOf), [25], kind);
+      assert.doesNotMatch(asked(length)[0]!.query, /count\b/, kind);
+      await w.work();
+      assert.deepEqual(asked(length).map(rowsOf), [25, Math.min(100, all) - 25], kind);
+      ({ length } = w.site.asked);
+      restartInstanceForTest(w.h);
+      const pages = Math.min(4, Math.ceil(all / 25));
+      for (let n = 2; n <= pages; n++) await page(w, kind, { page: n });
+      assert.deepEqual(asked(length), [], kind);
+      await w.work();
+      assert.deepEqual(asked(length).map(rowsOf), all > 100 ? [100] : [], `${kind}: the next hundred, once the last page of these is open`);
+    }
   }));
 
   it("ask nothing again for a list seen again soon, on another instance too, and ask once after ten minutes", withClock(T0, async () => {
@@ -117,7 +138,7 @@ describe("JAVStash's Performers, Studios and Tags with JAVStash alone", () => {
     assert.match(w.site.asked[0]!.query, /^query PerformersListed/);
     const all = await scroll(w, "Performers", by);
     assert.equal(new Set(all.map((r) => r.id)).size, 250);
-    assert.equal(w.site.asked.length, 3);
+    assert.equal(w.site.asked.length, 10);
     for (const kind of ["Studios", "Tags"] as const) assert.ok(await requests(w, async () => assert.ok((await page(w, kind, by)).rows.length >= 25)) <= 1);
     assert.equal(await requests(w, async () => assert.equal((await page(w, "Performers", { ...by, q: "人物29" })).rows.length, 11)), 1);
   }));
@@ -499,7 +520,7 @@ describe("JAVStash's Performers, Studios and Tags beside the other sources", () 
     return db;
   };
 
-  it("are in the one list and the one search with StashDB's, a request a hundred rows", withClock(T0, async () => {
+  it("are in the one list and the one search with StashDB's, a request a page", withClock(T0, async () => {
     const stashdb = stashdbWith(onStashDb(1, SAKURA, "Person 77", {}, "Label 77 Films"));
     const w = await ready(catalogue(60), { stashdb });
     let found!: Awaited<ReturnType<typeof page>>;
@@ -508,7 +529,7 @@ describe("JAVStash's Performers, Studios and Tags beside the other sources", () 
     assert.equal(await requests(w, async () => {
       const rest = [...(await page(w, "Performers", { q: "Person", sort: "name", page: 2 })).rows, ...(await page(w, "Performers", { q: "Person", sort: "name", page: 3 })).rows];
       assert.equal(new Set([...found.rows, ...rest].map((r) => r.id)).size, 61);
-    }), 0);
+    }), 2);
     assert.equal((await page(w, "Studios", { q: "Label" })).count, 31);
     assert.deepEqual(names(await page(w, "Tags", { q: "タグ12" })), ["タグ12"]);
     for (const sort of ["name", "scenes_count", "birthdate", "created_at", "random_5"]) {

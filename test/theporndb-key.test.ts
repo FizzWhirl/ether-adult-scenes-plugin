@@ -83,7 +83,7 @@ describe("Test connection on ThePornDB's card", () => {
 });
 
 describe("the Test button, with a ThePornDB token saved", () => {
-  const nextTurnIn = (h: MemoryHost, ms: number) => h.kv.put("theporndb/pace", JSON.stringify({ v: 1, next: Date.now() + ms, until: 0, cooldownMs: 0 }));
+  const nextTurnIn = (h: MemoryHost, ms: number) => h.kv.put("theporndb/pace", JSON.stringify({ v: 1, next: Date.now() + ms }));
 
   it("is checked ahead of the plugin's own requests, on the card and in guided set-up too", async () => {
     const { h, tpdb } = install();

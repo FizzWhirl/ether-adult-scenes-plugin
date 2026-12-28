@@ -54,13 +54,27 @@ export function javStashInstall(scenes: StashScene[], { stashdb, theporndb, sett
   const at: number[] = [];
   /** What JAVStash answers in place of itself, while set; nothing: as itself. */
   const instead: { answer?: (request: HostFetchRequest) => void | { status: number; headers: Record<string, string>; body: string } } = {};
-  (h as unknown as { http: unknown }).http = httpOf(async (request: HostFetchRequest) => {
+  const http = httpOf(async (request: HostFetchRequest) => {
     if (theporndb && isThePornDB(request.url)) return theporndb.fetch(request);
     if (stashdb && !site.owns(request)) return stashdbFetch(stashdb)(request);
     assert.ok(site.owns(request), request.url);
     at.push(Date.now());
     return instead.answer?.(request) ?? site.fetch(request);
   });
+  /** Those of one call are on their way together: it takes as long as the slowest. */
+  const fetchMany: typeof http.fetchMany = async (requests) => {
+    const began = Date.now();
+    let last = began;
+    const answers: Awaited<ReturnType<typeof http.fetchMany>> = [];
+    for (const request of requests) {
+      if (Date.now() !== began) mock.timers.setTime(began);
+      answers.push(...(await http.fetchMany([request])));
+      last = Math.max(last, Date.now());
+    }
+    if (last !== began) mock.timers.setTime(last);
+    return answers;
+  };
+  (h as unknown as { http: unknown }).http = { ...http, fetchMany };
   const status = async () => (await statusPage(h, Date.now())).data;
   const w = {
     h, site, at, settings, instead,

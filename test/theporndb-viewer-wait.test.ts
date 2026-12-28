@@ -263,7 +263,7 @@ describe("ThePornDB within the Viewer's request: its time, the pool's lanes and 
   it("waits for a turn only until StashFlow's 15 s from when Ether took the request", withClock(T0, async () => {
     const w = install();
     // The pace's next turn is 10 s away, 4 s past what a Viewer may go ahead; the request reached Ether 9 s ago, so a wait would end past its time.
-    await w.h.kv.put(PACE_KEY, JSON.stringify({ v: 1, next: Date.now() + 10_000, until: 0, cooldownMs: 0 }));
+    await w.h.kv.put(PACE_KEY, JSON.stringify({ v: 1, next: Date.now() + 10_000 }));
     const start = Date.now();
     await findScenesArrived(w, 9_000, { q: "Behind The Booty" });
     assert.equal(w.tpdb.received.length, 0);
@@ -276,7 +276,7 @@ describe("ThePornDB within the Viewer's request: its time, the pool's lanes and 
 
   it("answers at once with what is held while another Viewer's request waits for the pace", withClock(T0, async () => {
     const w = install();
-    await w.h.kv.put(PACE_KEY, JSON.stringify({ v: 1, next: Date.now() + 8_000, until: 0, cooldownMs: 0 }));
+    await w.h.kv.put(PACE_KEY, JSON.stringify({ v: 1, next: Date.now() + 8_000 }));
     await w.h.kv.put(VIEWER_WAIT_KEY, JSON.stringify({ by: "another", until: Date.now() + 2_000 }));
     const start = Date.now();
     assert.equal((await findScenes(w, { q: "Behind The Booty" })).count, 0);

@@ -16,26 +16,48 @@ import { stashBoxSource } from "../stashdb/source.ts";
 /** The keys an id stands under in what a stash-box answers. */
 const ID_KEYS = new Set(["id", "merged_into_id"]);
 /** What has none in it, and is most of a Scene. */
-const NO_IDS = new Set(["fingerprints", "urls"]);
+const NO_IDS = new Set(["fingerprints", "urls", "images", "aliases"]);
 
 /** What JAVStash answers, with the plugin's ids. */
 export const withPluginIds = <T>(answer: T): T => comingIn(answer, new Map()) as T;
 
-/** `people`: the Performers credited so far in this answer, by all that is said of them: two that differ in anything, a birth date say, stay two. One of many Scenes is one object: what is found out of them, as their Latin name (`names.ts`), is found out once. */
-function comingIn(value: unknown, people: Map<string, unknown>): unknown {
+/** One credited in an answer, and as it was made; `said`: all that was said of them, once another of the id came. */
+interface Credited {
+  as: object;
+  said?: string;
+  made: unknown;
+}
+
+/**
+ * `people`: the Performers credited so far in this answer, by id, each once for all that is said of them: two that differ in anything, a birth date say, stay two. One
+ * of many Scenes is one object: what is found out of them, as their Latin name (`names.ts`), is found out once. Text and numbers are not
+ * passed here: a call for each is most of the work in Ether's engine.
+ */
+function comingIn(value: unknown, people: Map<string, Credited[]>): unknown {
   if (typeof value !== "object" || value === null) return value;
   if (Array.isArray(value)) return typeof value[0] === "string" ? value : value.map((v) => comingIn(v, people));
   if (value instanceof Map) return new Map([...value].map(([k, v]) => [k, comingIn(v, people)]));
   const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value)) {
-    if (k === "performer" && typeof v?.id === "string") {
-      const said = JSON.stringify(v);
-      if (!people.has(said)) people.set(said, comingIn(v, people));
-      out[k] = people.get(said);
-    } else if (NO_IDS.has(k)) out[k] = v;
-    else out[k] = ID_KEYS.has(k) && typeof v === "string" && isStashDbId(v) ? javStashId(v) : comingIn(v, people);
+  for (const k in value) {
+    const v = (value as Record<string, unknown>)[k];
+    if (typeof v === "string") out[k] = ID_KEYS.has(k) && isStashDbId(v) ? javStashId(v) : v;
+    else if (typeof v !== "object" || v === null || NO_IDS.has(k)) out[k] = v;
+    else out[k] = k === "performer" && typeof (v as { id?: unknown }).id === "string" ? credited(v as { id: string }, people) : comingIn(v, people);
   }
   return out;
+}
+
+function credited(person: { id: string }, people: Map<string, Credited[]>): unknown {
+  const had = people.get(person.id);
+  if (!had) {
+    const made = comingIn(person, people);
+    people.set(person.id, [{ as: person, made }]);
+    return made;
+  }
+  const said = JSON.stringify(person);
+  let one = had.find((h) => (h.said ??= JSON.stringify(h.as)) === said);
+  if (!one) had.push((one = { as: person, said, made: comingIn(person, people) }));
+  return one.made;
 }
 
 function goingOut(value: unknown): unknown {

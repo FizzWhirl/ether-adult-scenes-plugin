@@ -172,6 +172,13 @@ export function addedAt(item: KindItemInput, seconds: number): KindItemInput {
   return item;
 }
 
+/** As Ether (`validateFieldValue`, `pluginitems/limits.go`, v0.4.2; seen 2026-12-28): one item with a longer list refuses all that are written with it. */
+function checkFields({ id, fields }: KindItemInput): void {
+  for (const [key, value] of Object.entries(fields ?? {})) {
+    if (Array.isArray(value) && value.length > 256) throw new Error(`pluginitems: invalid item: item "${id}" field "${key}": ${typeof value[0] === "string" ? "strings array has more than 256 values" : "people array has more than 256 entries"}`);
+  }
+}
+
 export class MemoryHost implements Host {
   /** The address the app used, as Ether passes it in `X-Ether-Origin`; absolute links use it. */
   origin: string | null = null;
@@ -470,6 +477,7 @@ export class MemoryHost implements Host {
     this.kinds = {
       upsert: (kind, items) => {
         this.calls.upserts += 1;
+        for (const item of items) checkFields(item);
         let store = this.itemsByKind.get(kind);
         if (!store) {
           store = new Map();

@@ -6,13 +6,14 @@
 //   requests sent side by side.
 // - **ThePornDB** answers `GRAPH_SCENES` in one request (`theporndb/scenes-by-id.ts`), at a Viewer's place in its pace
 //   (`viewerThePornDB`), sent with StashDB's first in one round.
-// - **JAVStash** answers as StashDB does, a request after another: they go at once, ahead of what nobody waits for. Those that lie together
-//   in a list of its own are asked for as a stretch of it (`javstash/stretch.ts`).
+// - **JAVStash** answers as StashDB does, but takes longer: those that lie together in a list of its own are asked for as a stretch of it
+//   (`javstash/stretch.ts`), and the others by id in smaller requests beside it, so that a page out of time keeps what came.
 //
 // A ThePornDB Scene the index lists is kept as it is: it asked StashDB nothing when it was indexed
 // either, and one that is surely StashDB's too is not listed (`index/twins.ts`) or is Merged later
 // (`theporndb/merge.ts`). So a page costs no check of each Scene with StashDB, as a lookup's does.
 
+import { isBackgroundWork } from "../call-kind.ts";
 import { readFilters } from "../catalogue/filters.ts";
 import { goneAtSource, leftOutByAge } from "../catalogue/adults-only.ts";
 import { heldSceneIds, heldSceneItem } from "../catalogue/held-item.ts";
@@ -24,13 +25,14 @@ import { upsertScenes } from "../catalogue/scene-writes.ts";
 import { writeScenes } from "../catalogue/write-scenes.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { type EnglishRecords, sceneIndex } from "../index/scene-index.ts";
-import { askTogether, inGroups, takingAlong } from "../http-many.ts";
+import { askTogether, inGroups, sideBySide, takingAlong } from "../http-many.ts";
+import { roomInMinute } from "../javstash/minute.ts";
 import { englishFrom, idsOf, recordsFor, withEnglish, wordsHeld, wordsOf } from "../javstash/english.ts";
 import { javStashNow } from "../javstash/key.ts";
 import type { English } from "../javstash/names.ts";
-import { type ListOf, mayAskStretch, noteStretchFailed, STRETCH_WAITS_MS, stretchOf } from "../javstash/stretch.ts";
+import { byIdGroups, type ListOf, noteStretchFailed, stretchOf, stretchWaits } from "../javstash/stretch.ts";
 import { noteLookedUp } from "../rolling-window/seen.ts";
-import { SCENES_BY_ID, type StashDB, type StashScene } from "../stashdb/client.ts";
+import { SCENES_BY_ID, type SistersAsked, type StashDB, type StashScene, type Stretch } from "../stashdb/client.ts";
 import { stashdbFor } from "../stashdb/key.ts";
 import { noteTagIds } from "../stash/tag-ids.ts";
 import { withKnownPairs } from "../theporndb/performer-pairs.ts";
@@ -46,6 +48,10 @@ import { boundedBy, KEEP_MS, viewerAnswerBy, withHttp } from "./answer-time.ts";
 interface Asked {
   given?: StashDB;
   lists?: () => Promise<readonly ListOf[]>;
+  /** The Studios beside JAVStash's asked for: once a page, whatever number of requests and looks it takes. */
+  sisters?: SistersAsked;
+  /** Of JAVStash's, those that failed before: asked for in requests of their own, as one that always fails takes with it all that is asked for in its request. */
+  apart?: ReadonlySet<string>;
 }
 
 type ById = Map<string, StashScene | null>;
@@ -55,19 +61,20 @@ const none = (ids: string[]): ById => new Map(ids.map((id) => [id, null]));
  * The Scenes of these ids as their source gives them now, null for one it no longer has, or whose source is asked nothing now (`sourceAsked`),
  * or that is left out for a Performer's age by what it gives now, which the index did not know; an id it did not answer by `until` is absent. Never throws.
  */
-export async function fetchById(host: Host, ids: string[], until: number, { given, lists }: Asked = {}): Promise<ById> {
-  const found = await askedById(host, ids, until, { given, lists });
+export async function fetchById(host: Host, ids: string[], until: number, how: Asked = {}): Promise<ById> {
+  const found = await askedById(host, ids, until, how);
   const barred = [...found.values()].filter((s) => s !== null && leftOutByAge(s)) as StashScene[];
   await leaveByAge(host, barred).catch(() => undefined);
   for (const { id } of barred) found.set(id, null);
   return found;
 }
 
-async function askedById(host: Host, ids: string[], until: number, { given, lists }: Asked): Promise<ById> {
+async function askedById(host: Host, ids: string[], until: number, how: Asked): Promise<ById> {
+  const { given } = how;
   const javs = ids.filter((id) => sourceOfId(id) === "javstash");
   if (javs.length > 0) {
     const others = ids.filter((id) => sourceOfId(id) !== "javstash");
-    const [found, rest] = await Promise.all([fromJavStash(host, javs, until, lists), others.length > 0 ? askedById(host, others, until, { given }) : new Map()]);
+    const [found, rest] = await Promise.all([fromJavStash(host, javs, until, how), others.length > 0 ? askedById(host, others, until, { given }) : new Map()]);
     return new Map([...found, ...rest]);
   }
   const [ours, theirs] = [ids.filter((id) => sourceOfId(id) === "stashdb"), ids.filter((id) => sourceOfId(id) === "theporndb")];
@@ -91,12 +98,12 @@ interface ToKeep {
  * `fetchById` for Scenes that are kept and shown, with the words JAVStash's are shown with (`javstash/english.ts`): those of a record Ether does not hold are asked of its source with
  * the Scenes, so a page is one request a source, the other records' among them. `held`: Scenes held whose words are of earlier records, each with those there are now.
  */
-export async function fetchToKeep(host: Host, ids: string[], until: number, { given, lists, held = new Map() }: Asked & { held?: ReadonlyMap<string, EnglishRecords> } = {}): Promise<ToKeep> {
+export async function fetchToKeep(host: Host, ids: string[], until: number, { held = new Map(), ...how }: Asked & { held?: ReadonlyMap<string, EnglishRecords> } = {}): Promise<ToKeep> {
   const records = new Map([...((await recordsFor(host, ids)) ?? []), ...held]);
-  if (records.size === 0) return { scenes: ids.length > 0 ? await fetchById(host, ids, until, { given, lists }) : new Map(), english: new Map() };
+  if (records.size === 0) return { scenes: ids.length > 0 ? await fetchById(host, ids, until, how) : new Map(), english: new Map() };
   const words = new Map(await wordsHeld(host, records.values()).catch(() => []));
   const others = [...new Set([...records.values()].flatMap(idsOf))].filter((id) => !words.has(id));
-  const got = await fetchById(host, [...new Set([...ids, ...others])], until, { given, lists });
+  const got = await fetchById(host, [...new Set([...ids, ...others])], until, how);
   const fetched = others.flatMap((id) => got.get(id) ?? []);
   const [ours, theirs] = [fetched.filter((s) => sourceOfId(s.id) !== "theporndb"), fetched.filter((s) => sourceOfId(s.id) === "theporndb")];
   for (const scene of [...ours, ...(theirs.length > 0 ? await withKnownStashDbTags(host, theirs).catch(() => []) : [])]) words.set(scene.id, wordsOf(scene));
@@ -128,16 +135,36 @@ export async function keepEnglish(host: Host, of: ReadonlyMap<string, English | 
 /** Notes what a stash-box answered for these ids: a deleted Scene is one it no longer has. */
 const answered = (out: ById, ids: string[], scenes: (StashScene | null)[]): void => ids.forEach((id, i) => out.set(id, scenes[i] && !goneAtSource(scenes[i]!) ? scenes[i]! : null));
 
-async function fromJavStash(host: Host, asked: string[], until: number, lists?: Asked["lists"]): Promise<ById> {
+async function fromJavStash(host: Host, asked: string[], until: number, { lists, sisters = new Map(), apart }: Asked): Promise<ById> {
   const out: ById = new Map();
   try {
     const key = await keyWhileAsked(host, "javstash");
     if (!key) return none(asked);
-    const db = javStashNow(boundedBy(host, until), key);
-    for (const group of inGroups(asked, SCENES_BY_ID)) {
-      await askStretch(host, db, group, until, lists, out);
-      const left = group.filter((id) => !out.has(id));
-      if (left.length > 0) answered(out, left, await db.scenesById!(left));
+    const on = (http: Host["http"]) => javStashNow(boundedBy(withHttp(host, http), until), key, sisters);
+    /** By id: for somebody waiting in several requests, so that what comes in time is there whatever the others do. */
+    const byId = async (ids: string[]) => (isBackgroundWork(host) ? inGroups(ids, SCENES_BY_ID) : byIdGroups(ids, await roomInMinute(host.kv, Date.now()))).map((some) => async (http: Host["http"]) => answered(out, some, await on(http).scenesById!(some)));
+    const failedBefore = asked.filter((id) => apart?.has(id));
+    const groups = inGroups(asked.filter((id) => !apart?.has(id)), SCENES_BY_ID);
+    if (groups.length === 0) groups.push([]);
+    for (const [n, group] of groups.entries()) {
+      const found = group.length > 0 ? await stretchFor(host, group, until, lists).catch(() => null) : null;
+      const ofList = found && (async (http: Host["http"]) => {
+        const scenes = await on(http).scenesInStretch!(found.stretch, found.inIt, found.waits);
+        const came = found.inIt.flatMap((id, i) => (scenes[i] ? [{ id, scene: scenes[i] }] : []));
+        answered(out, came.map(({ id }) => id), came.map(({ scene }) => scene));
+      });
+      const asks = [...(ofList ? [ofList] : []), ...(await byId(group.filter((id) => !found?.inIt.includes(id))))];
+      // With the last, whose place in the minute goes before theirs; what becomes of them says nothing of the others.
+      const again = n === groups.length - 1 ? await byId(failedBefore) : [];
+      const settled = (await sideBySide(host.http, [...asks, ...again])).slice(0, asks.length);
+      const isRefused = (some: PromiseSettledResult<void>[]) => some.some(({ status }) => status === "rejected");
+      const [ofStretch, others] = found ? [settled[0]!, settled.slice(1)] : [null, settled];
+      if (isRefused(others)) break;
+      // Those the list did not bring, for which there is time (`stretchWaits`).
+      const left = found ? found.inIt.filter((id) => !out.has(id)) : [];
+      if (left.length > 0 && isRefused(await sideBySide(host.http, await byId(left)))) break;
+      // The lists alone are at fault then: they are left in peace a while.
+      if (found && ofStretch?.status === "rejected") await noteStretchFailed(host.kv, ofStretch.reason, found.waits, Date.now()).catch(() => undefined);
     }
   } catch {
     // Paced, resting, slow or failing: the rest are not answered.
@@ -145,20 +172,11 @@ async function fromJavStash(host: Host, asked: string[], until: number, lists?: 
   return out;
 }
 
-/** Asks for those of these that lie together in one stretch of a list, the others with them by id; none when they do not. Those it does not bring are asked for by id after it, for which there is time (`mayAskStretch`). */
-async function askStretch(host: Host, db: StashDB, ids: string[], until: number, lists: Asked["lists"], out: ById): Promise<void> {
-  try {
-    if (!(await mayAskStretch(host.kv, ids, until, Date.now()))) return;
-    const found = await stretchOf(await sceneIndex(host).at(), ids, await lists?.());
-    if (!found) return;
-    const others = ids.filter((id) => !found.inIt.includes(id));
-    const scenes = await db.scenesInStretch!(found.stretch, found.inIt, others, STRETCH_WAITS_MS);
-    const came = [...found.inIt, ...others].flatMap((id, i) => (scenes[i] === undefined ? [] : [{ id, scene: scenes[i] }]));
-    answered(out, came.map(({ id }) => id), came.map(({ scene }) => scene));
-  } catch (caught) {
-    // As if it had none of them.
-    await noteStretchFailed(host.kv, caught, Date.now()).catch(() => undefined);
-  }
+/** Those of these that lie together in one stretch of a list, and how long it is waited for; null when they are all asked for by id. */
+async function stretchFor(host: Host, ids: string[], until: number, lists: Asked["lists"]): Promise<{ stretch: Stretch; inIt: string[]; waits: number } | null> {
+  const waits = await stretchWaits(host.kv, ids, until, Date.now());
+  const found = waits === null ? null : await stretchOf(await sceneIndex(host).at(), ids, await lists?.());
+  return found && { ...found, waits: waits! };
 }
 
 async function fromStashDB(host: Host, asked: string[], until: number, given?: StashDB): Promise<ById> {

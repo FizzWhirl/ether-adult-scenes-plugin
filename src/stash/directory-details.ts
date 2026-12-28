@@ -3,7 +3,8 @@
 //
 // - **A row that several sources share** has StashDB's details and picture first, then JAVStash's, then ThePornDB's. JAVStash and ThePornDB are asked
 //   for their own rows, and for the picture of one the sources before them have none of.
-// - **JAVStash is asked for a hundred rows of the list at once**, those about the page: it counts requests, so four pages of 25 are one.
+// - **JAVStash is asked for the page's own rows alone**, as each takes it some 40 ms more. It counts requests too, so those of the pages after are left to Background
+//   work, a hundred in one (`javstash/people-task.ts`), and kept a page at a time: who scrolls on finds them.
 // - **A source that cannot be asked** leaves its rows with what the table knows: their names, birthday and number of Scenes.
 
 import type { NameKind } from "../catalogue/kind.ts";
@@ -125,20 +126,22 @@ type Members = ReturnType<typeof membersOf>;
 /** JAVStash's own of these rows, those it has. */
 const javStashAmong = (all: Members) => all.flatMap((ids) => ids.find(({ id }) => sourceOfId(id) === "javstash") ?? []);
 
-/** Leaves the pictures of a page and of those after it to Background work. One that StashDB has too shows StashDB's. */
-async function noteAhead(host: Host, kind: "performer" | "studio", about: Members, found: ReadonlyMap<string, { picture?: string }>, ahead: Members): Promise<void> {
-  const shown = new Set(ahead.map((ids) => ids[0]!.id));
+/** Leaves the pages after a page to Background work, and the pictures of them all. One that StashDB has too shows StashDB's. */
+async function noteAhead(host: Host, kind: NameKind, page: Members, found: ReadonlyMap<string, { picture?: string }>, later: Members[]): Promise<void> {
   await noteLooked(host, kind, {
-    page: about.flatMap(([{ id } = { id: "" }]) => {
+    page: page.flatMap(([{ id } = { id: "" }]) => {
       const picture = found.get(id)?.picture;
       return picture ? [{ id, picture }] : [];
     }),
-    next: javStashAmong(ahead).map(({ id, name }) => ({ id, name, drawn: shown.has(id) })),
+    next: later.map((rows) => {
+      const shown = new Set(rows.map((ids) => ids[0]!.id));
+      return javStashAmong(rows).map(({ id, name }) => ({ id, name, drawn: shown.has(id) }));
+    }),
   });
 }
 
-/** These rows of the list, in their order, with their numbers of Scenes. `about`: the hundred they are among, for a page of a list. `ahead`: the hundred after, once the last of those are shown. */
-export async function drawnRows(host: Host, listed: Listed, rows: number[], scenes: number[], mine: Mine, sources: ListSources, about?: number[], ahead: number[] = []): Promise<StashRow[]> {
+/** These rows of the list, in their order, with their numbers of Scenes. `later`: of a page of a list, those of the pages after it that Background work is to ask for. */
+export async function drawnRows(host: Host, listed: Listed, rows: number[], scenes: number[], mine: Mine, sources: ListSources, later?: number[][]): Promise<StashRow[]> {
   const { kind } = listed;
   const idsOf = (some: number[]) => membersOf(listed, some);
   const all = idsOf(rows);
@@ -158,9 +161,9 @@ export async function drawnRows(host: Host, listed: Listed, rows: number[], scen
   for (const [source, db] of [["stashdb", sources.stashdb], ["javstash", sources.javstash]] as const) {
     const wanted = db ? asked(source) : [];
     if (wanted.length === 0) continue;
-    const near = source === "javstash" ? idsOf(about ?? rows) : [];
-    const found = await boxRows(db!, kind, source === "javstash" ? javStashAmong(near) : wanted);
-    if (about && source === "javstash" && kind !== "tag") await noteAhead(host, kind, near.slice(Math.max(0, about.indexOf(rows[0]!))), found as Map<string, StashPerformer | StashStudio>, idsOf(ahead));
+    // All it has of the page, whichever are wanted: the same question each time, which the answer is kept by.
+    const found = await boxRows(db!, kind, source === "javstash" ? javStashAmong(all) : wanted);
+    if (later && source === "javstash") await noteAhead(host, kind, all, found as Map<string, { picture?: string }>, later.map(idsOf));
     await noteNames(host, kind, found.values());
     const choice = kind === "studio" ? await chooseLogos(host, withRelatives([...found.values()] as StashStudio[])) : () => false;
     for (const { id, row, as } of wanted) {

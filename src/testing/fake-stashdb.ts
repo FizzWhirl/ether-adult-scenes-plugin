@@ -568,9 +568,7 @@ export function stashdbFetch(db: FakeStashDB): HttpService["fetch"] {
       // s0: findScene(id: $i0) …, one id each.
       data = Object.fromEntries(await Promise.all(Object.entries(variables).map(async ([k, id]) => [`s${k.slice(1)}`, await db.scene(String(id))])));
     } else if (query.startsWith("query ScenesInStretch(")) {
-      // list: queryScenes(input: $list), s0: findScene(id: $i0) …, one id each.
-      const { list, ...ids } = variables;
-      data = { list: { scenes: db.stretch(list) }, ...Object.fromEntries(await Promise.all(Object.entries(ids).map(async ([k, id]) => [`s${k.slice(1)}`, await db.scene(String(id))]))) };
+      data = { queryScenes: { scenes: db.stretch(variables.list) } };
     } else if (query.startsWith("query SearchScenes(")) {
       data = { searchScenes: { scenes: await db.searchScenes(String(variables.term), Number(variables.perPage)) } };
     } else if (query.startsWith("query SearchedScenes(")) {

@@ -161,7 +161,7 @@ describe("ThePornDB's walk into the Scene index", () => {
     // The list of sites, then the lists made of it.
     await busy.step();
     await busy.step();
-    await busy.h.kv.put("theporndb/pace", JSON.stringify({ v: 1, next: Date.now() + 2_000, until: 0, cooldownMs: 0 }));
+    await busy.h.kv.put("theporndb/pace", JSON.stringify({ v: 1, next: Date.now() + 2_000 }));
     const s = await thePornDBIndexStep(busy.h, Date.now());
     assert.equal(s.refused, undefined);
     assert.equal(s.done, false);
