@@ -78,7 +78,8 @@ field's values, and one step of its own upkeep.
   Performers is left out wherever it is. The walk's rounds wait for StashDB's (the list of sites and the changes do not, #242), which has the storage first, but not for one that stands still (a rejected key, no answer). On the 5,500 sites sampled the code
   finds the four platforms and no other, and leaves out 3,301 sites (60%); the other 2,199 are 629 lists.
 - **ThePornDB's changes** are read hourly (as built, #242; this said daily), and their Scenes fetched 100 a request by GraphQL
-  (`https://theporndb.net/graphql`, `findScene` under aliases; `ApiKey` header).
+  (`https://theporndb.net/graphql`, `findScene` under aliases; `ApiKey` header). As built (#309): one with a Performer without a birth
+  date is asked of REST by itself too, as only REST has the site's own birthday of them (ADR-0013).
   As built (#224): a request that fails is asked again for half as many, down to one Scene, which is then left out and tried a day
   later. GraphQL gives a Scene's site without what it is under, so the list of sites is kept, compactly, as a directory (about 1 MB): a
   changed Scene's network and whether it is a creator's come from there, and a site not in it is asked for by itself, once. After a gap of more than 13 days, or of more changes than ThePornDB lists (10,000, about two days'), the sites and rounds are walked
@@ -336,6 +337,7 @@ Scenes Ether does not hold (Ether browses only what it holds).
 
 From a trial on a real day (2026-12-26: ThePornDB alone, 1 day to import) and ThePornDB's own counts: about 5,000 changes a day, 85 to 155 pages a day to
 import, 1,085 pages of sites. One request each 3 s is 28,800 a day. "After" is counted from the code and its tests, not yet on a real Ether.
+#309 adds a request for each new studio Scene with a Performer without a birth date: at most some 1,000 a day, not measured.
 
 | | Before | After |
 |---|---|---|

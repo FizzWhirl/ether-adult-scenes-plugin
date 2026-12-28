@@ -686,6 +686,7 @@ These apply to every source, in lists and in what is imported.
 by that gender. Their age stays unknown, so an app's age filter leaves their Scenes out.
 
 **A Scene with a Performer recorded as under 18 on its date is always left out,** and no setting changes that.
+Where only a year or a month is known, the Scene is left out when that Performer may have been.
 
 Changing these shows in lists at once. What that does to the Scenes Ether holds is under
 [Changing what to import](upkeep.md#changing-what-to-import).

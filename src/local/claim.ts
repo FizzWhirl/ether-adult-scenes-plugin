@@ -23,8 +23,9 @@
 // A step answers null (not its file: the next step), "taken" (done with: off the queue), "again"
 // (changed so it is claimed afresh from step 1) or `{ wait }` (an Ether job runs: the call pauses).
 
-import { goneAtSource, leftOutByAge } from "../catalogue/adults-only.ts";
+import { goneAtSource } from "../catalogue/adults-only.ts";
 import type { CatalogueFilters } from "../catalogue/filters.ts";
+import { isSceneLeftOut } from "../catalogue/index-held.ts";
 import { isLocalSceneId, localSceneId } from "../catalogue/scene-id.ts";
 import type { FolderHashJob, Host } from "../host.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
@@ -87,7 +88,7 @@ type Step = (ctx: ClaimContext, file: Queued) => Promise<Claim>;
  * Performer's age: its files stay its own. A name Match is never a part.
  */
 async function splitIfPart(ctx: ClaimContext, path: string, scene: StashScene): Promise<void> {
-  if (partNumber(path) && !leftOutByAge(scene)) await splitParts({ ...ctx, counts: ctx.run.counts }, scene);
+  if (partNumber(path) && !(await isSceneLeftOut(ctx.host, scene))) await splitParts({ ...ctx, counts: ctx.run.counts }, scene);
 }
 
 /** 1. A Missing file listed again unchanged: its record and Scene as they were. */

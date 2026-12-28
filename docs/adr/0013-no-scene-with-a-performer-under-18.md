@@ -11,8 +11,15 @@ source, with no setting and with a test. The Owner decided on this rule on 2026-
 
 **A Scene is left out when any Performer in it, of any gender or none, was under 18 on its date** by the birth date and the date
 recorded. A recorded age of 0 and a birth after the Scene count: a wrong date leaves the Scene out rather than in. **There is no
-setting**, and nothing else the Owner chose bears on it. An unknown age leaves nothing out. Where a date is a year or a month
-alone, the Scene is left out only when the Performer would be under 18 even if born on its first day and the Scene of its last.
+setting**, and nothing else the Owner chose bears on it. An unknown age leaves nothing out.
+
+**In doubt a Scene is out.** Where the dates known allow that a Performer was under 18, they count as under 18: a birth date that is a
+year or a month alone is taken as its last day, and a Scene's as its first; of a release and a production date the earlier counts.
+Born in 2002 and in a Scene of 2020-01-02 is out, born in 2001 is in. The ages shown, sorted and filtered by are as they were,
+so such a Scene could say 18.
+
+**The same Scene on the other source is out too,** whichever of the two has the birth date, and so is its item. To share a day, title,
+Studio and Performer with it is enough here; not to list a Scene twice takes that there is only one such Scene.
 
 One function says it (`leftOutByAge`, `src/catalogue/adults-only.ts`). It is asked where the sources answer, where a Scene is
 written to Ether, and of every row by every question of the Scene index.
@@ -27,7 +34,13 @@ written to Ether, and of every row by every question of the Scene index.
 ## Consequences
 
 - A Scene with a wrong date in StashDB or ThePornDB is missing until it is corrected there.
-- Those written before the rule are out of every list from the first request, and Background work removes them from Ether
-  at once, whatever Touched them.
+- Those written before the rule are out of every list from the first request by what their own rows and items say, and Background
+  work removes them from Ether at once, whatever Touched them. **Some of it only a row written since says:** a year or a month alone,
+  a production date, a ThePornDB site's own birthday, and that the other source's copy is under the rule. A Scene that is out by one of
+  these alone is listed until its row, or its copy's, is written again. Only builds that were never released filled an index without
+  them. Such an index is filled again once; there is no migration. A release before this has no index, and fills its first one with all of it.
+- ThePornDB's GraphQL does not say what birthday a site itself has of a Performer; its REST API does. A changed Scene with a Performer
+  without a birth date is so asked of REST too, one request each, before it is listed or kept.
+- A Performer's birth date corrected at either source has their Scenes asked for again, once for each date: they leave, or come back.
 - A Local file of such a Scene stays known as its file, and is shown nowhere: as a Local Scene it would be in the library again.
 - A new source has to give its Scenes through `marked`, with their Performers' birth dates.

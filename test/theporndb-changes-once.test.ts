@@ -34,7 +34,7 @@ const lamps = [5, 6, 7, 8, 9].map((i) => site(40 + i, `Lamp ${i}`, lantern));
 const quiet = Array.from({ length: 80 }, (_, i) => site(200 + i, `Quiet ${i}`));
 const everySite = [harbour, north, meadow, clips, ...creators, lantern, ...series, ...lamps];
 
-const people = [1, 2, 3, 4, 5, 6].map((id): TpdbPerformer => ({ id: tpdbUuid(id, 2), _id: id, name: `Person ${"ABCDEF"[id - 1]}`, disambiguation: null, aliases: [], extras: { gender: "Female", birthday: null } }));
+const people = [1, 2, 3, 4, 5, 6].map((id): TpdbPerformer => ({ id: tpdbUuid(id, 2), _id: id, name: `Person ${"ABCDEF"[id - 1]}`, disambiguation: null, aliases: [], extras: { gender: "Female", birthday: "1990-01-01" } }));
 let made = 0;
 /** A Scene of `on` dated so many days before T0, long unchanged. */
 function scene(on: TpdbSite, daysAgo: number, by = people[made % people.length]!): TpdbScene {
@@ -255,6 +255,40 @@ describe("Whether a ThePornDB Studio is a creator's", () => {
     assert.deepEqual(w.ids(), ids(...theirs));
     assert.deepEqual(w.urls().slice(before).map((u) => u.pathname).filter((p) => !p.startsWith("/changes/")), ["/graphql"]);
     assert.equal(w.kept().find((i) => i.id === idOf(theirs[0]!))?.fields?.network, "Lantern");
+  }));
+});
+
+describe("A changed Scene with a Performer who has no birth date", () => {
+  it("is asked of REST before it goes in, once, and a creator's not at all", withClock(T0, async () => {
+    const undated: TpdbPerformer = { ...people[0]!, id: tpdbUuid(7, 2), _id: 7, name: "Person G", extras: { gender: "Female", birthday: null } };
+    const w = world([scene(north, 60)]);
+    await runBackgroundWork(w);
+    const [late, old] = [now(scene(meadow, 1, undated)), now(scene(meadow, 300, undated))];
+    w.tpdb.scenes.push(late, old, now(scene(creators[2]!, 1, undated)));
+    await w.later(HOUR);
+    assert.deepEqual(w.byId().map((u) => `tpdb-${u.pathname.slice(8)}`).sort(), ids(late, old));
+    assert.deepEqual(w.ids(), ids(late));
+    for (const s of [late, old]) now(s, { title: "Renamed" });
+    await w.later(HOUR);
+    assert.deepEqual([w.byId().length, w.title(late)], [2, "Renamed"], "listed since, with the same day and Performers");
+    now(late, { date: dayOf(2) });
+    await w.later(HOUR);
+    assert.equal(w.byId().length, 3, "of another day now");
+  }));
+
+  it("is asked again while ThePornDB fails on it, and does not hold the others up", withClock(T0, async () => {
+    const undated: TpdbPerformer = { ...people[0]!, id: tpdbUuid(7, 2), _id: 7, name: "Person G", extras: { gender: "Female", birthday: null } };
+    const w = world([scene(north, 60)]);
+    await runBackgroundWork(w);
+    const [late, other] = [now(scene(meadow, 1, undated)), now(scene(meadow, 1))];
+    w.tpdb.scenes.push(late, other);
+    w.tpdb.broken = (url) => (url.pathname === `/scenes/${late.id}` ? 500 : null);
+    await w.later(HOUR);
+    await w.later(HOUR);
+    assert.deepEqual(w.ids(), ids(other));
+    w.tpdb.broken = null;
+    for (let h = 0; h < 30; h++) await w.later(HOUR);
+    assert.deepEqual(w.ids(), ids(late, other));
   }));
 });
 

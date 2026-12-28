@@ -4,6 +4,7 @@
 // asked (`match.ts`). Read by the functions the item itself is built with (`catalogue/item.ts`), so
 // the two cannot disagree.
 
+import { leftOutByAge } from "../catalogue/adults-only.ts";
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { AGE_FIELDS, ageAt } from "../catalogue/ages.ts";
 import { itemTitle, Looks, plainFields, releasedAt, rowWithoutControls, sceneDate, sceneDuration } from "../catalogue/item.ts";
@@ -32,9 +33,8 @@ export const DEBUTS = "debuts";
 const NO_GENDER_AGES = { youngest: "youngestNoGender", oldest: "oldestNoGender" } as const;
 export const BORN_AFTER = "bornAfter";
 /**
- * A text field of the index's own: "yes" for a Scene its source's answer was marked as left out for a
- * Performer's age (`catalogue/adults-only.ts`), whatever the ages in the row say. Most rows of such
- * Scenes have the ages alone (`Part.underAge`).
+ * A text field of the index's own: "yes" for a Scene left out for a Performer's age
+ * (`catalogue/adults-only.ts`), which the ages in its row need not say. A row made from an item has the ages alone (`Part.underAge`).
  */
 export const UNDER_AGE = "underAge";
 /** Each gender's youngest and oldest age fields, a Performer's without one among them. */
@@ -133,7 +133,7 @@ export function rowOf(given: SceneToIndex): IndexRow {
   const fields: Record<string, unknown> = { performers, ...plainFields(scene) };
   if ("scene" in given) for (const [key, value] of Object.entries(given.fields)) if (!NOT_OWN.has(key)) fields[key] = value;
   agesForImport(scene, date, fields);
-  if (scene.underAge) fields[UNDER_AGE] = "yes";
+  if (leftOutByAge(scene)) fields[UNDER_AGE] = "yes";
   return {
     id: scene.id,
     title: itemTitle(scene),

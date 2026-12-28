@@ -62,6 +62,7 @@ import { plural } from "../actions.ts";
 import { countsSentence, endJobRun } from "../job-reply.ts";
 import { pressRunNow } from "../work/routes.ts";
 import { readFilters } from "../catalogue/filters.ts";
+import { isSceneLeftOut } from "../catalogue/index-held.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import type { FolderEntry, Host } from "../host.ts";
 import { fingerprintQuery, lookUpFingerprints, lookUpOnThePornDB, sceneOf, thePornDBQuery, type FingerprintFile, type Fingerprints, type FingerprintVerdict } from "./fingerprint.ts";
@@ -880,7 +881,7 @@ async function splitEarlierParts(ctx: SplitContext, source: CatalogueSource, run
   while (run.splitting.length > 0 && (splitCount === 0 || more())) {
     splitCount++;
     const scene = await source.scene(run.splitting[0]!).catch(() => null);
-    if (scene && !scene.deleted) await splitParts(ctx, scene);
+    if (scene && !scene.deleted && !(await isSceneLeftOut(ctx.host, scene))) await splitParts(ctx, scene);
     else if (!scene) run.splitRetry = true;
     run.splitting = run.splitting.slice(1);
   }
