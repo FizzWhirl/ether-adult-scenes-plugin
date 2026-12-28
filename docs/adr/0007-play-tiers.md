@@ -12,7 +12,14 @@ Put aside, at once, in three tiers**, and Ether moves down the list when one fai
 
 1. cached torrents, NZBs found good, and NZBs a finished check pass could not reach;
 2. NZBs never checked;
-3. torrents no debrid service holds (Ether may queue one for download).
+3. torrents no debrid service is known to hold (Ether may queue one for download, or only try it).
+
+*Amended 2026-12-28 (issue 343):* under "Cached torrents only" tier 3 held nothing with an info hash, as Ether was
+taken to refuse it. But `debrid_check` answers alike for "not cached" and "this service cannot say" (Real-Debrid,
+AllDebrid, Debrid-Link), so with such a service alone nothing was ever offered. Those torrents are now *tried*
+(`triedAtPlay`), whatever the service: five when nothing plays now, two after NZBs that may not, and none beside a
+Release known to play, because Ether opens two sources at once and would add one to the Viewer's account for
+nothing. Only a Play's search stores them. One that was not there is put aside for 30 minutes.
 
 Each Release's `tier` is set, so Ether's ranked window reorders only within a tier
 (`kindstream.go:408, :473`). A whole-Scene Play, a retry after Ether names failed Releases, and a

@@ -2546,4 +2546,14 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **A row that shows another's name (`LENT`)** has its own name first of the others and the Latin one next. Whether a row is news is asked of the row as it would be kept, so what a row cannot keep is told once.
 - **Not covered:** a pass over the items begins only when the index changed, as before, and never where only Local Scenes credit JAVStash's Performers: those keep a former name. An item's `performerNames`, which Matching reads, follow
   when its Scene is read again. A short name may stand in a longer one's address (`Yu A` in `mikami-yua`). `Alice` and `アリス` are not read as one. No migration: a table and items an earlier build wrote have the new name once JAVStash tells of the Performer again.
+## #343 A debrid service that cannot say what it has cached (2026-12-28)
+
+- **What and why:** ADR 0007, tier 3 as amended. `triedAtPlay` (`readiness.ts`) is a torrent with `downloadRefused`; the field's name stays, as records hold it.
+- **`inTiers` leaves them out beside a Release `knownToPlay`,** for Play, the menu and a VR player alike; a Local file does the same in `resolve` and `vrOrder`.
+- **`toTry`** (`resolve.ts`) is what a Scene with nothing else hands over. It asks the debrid service again after 15 minutes: Ether answers a torrent it played as cached for 12 hours, with Real-Debrid too.
+- **Chosen:** no rule names a service, as Ether does not say which kind it has. `pending` is not set beside them: `tryPendingFallback` ends the press on "preparing".
+- **Doubles:** `cannotSay` and `added` in `fakeSources`; its `debrid_check` leaves `cached: false` out, as Ether does.
+- **Ether seldom says that one was not there:** "not cached" is no refusal (`IsPluginRefusal`, `kindstream.go:101`), so a press again
+  within 15 minutes opens the list it kept, and the plugin is not asked. Put aside (`notThere`) is for an app that names what failed, or an ask within those minutes. So a sixth torrent is seldom reached.
+- **Not covered:** nothing was run on a real Real-Debrid account. Packs stay unread with such a service, as listing one needs an add to the account.
 - No KV key, kind item field or manifest permission added.

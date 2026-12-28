@@ -84,8 +84,15 @@ describe("a Release's readiness", () => {
     }
   });
 
-  it("hands a torrent refused under Cached torrents only, and a bare magnet, in no tier", () => {
-    assert.equal(handTier({ ...STATES.notHeld!, downloadRefused: true }), null);
+  it("hands a torrent Ether may not download last, to be tried, and only while nothing is known to play", () => {
+    const toTry = { ...STATES.notHeld!, downloadRefused: true };
+    assert.equal(handTier(toTry), 3);
+    const order = (...beside: Candidate[]) => inTiers([toTry, ...beside]).map((t) => t.release);
+    for (const known of [STATES.cached!, STATES.good!]) assert.deepEqual(order(known), [known]);
+    for (const unsure of [STATES.neverChecked!, STATES.couldNotCheck!]) assert.deepEqual(order(unsure), [unsure, toTry]);
+  });
+
+  it("hands a bare magnet in no tier", () => {
     assert.equal(handTier({ title: "t", magnet: "magnet:?xt=urn:btih:ee" }), null);
   });
 

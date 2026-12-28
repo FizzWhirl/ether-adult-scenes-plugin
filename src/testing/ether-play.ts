@@ -15,6 +15,9 @@
 // `openPreparedRelease`, :4403). This double holds no such torrent cached (it knows no info hash
 // for it), so one fails as not cached, and may be queued.
 //
+// Whether the service could say beforehand that it holds the torrent makes no difference to an open:
+// Ether adds it and plays it when it is there (`Service.acquireOn`, `internal/debrid/service.go` at v0.4.2).
+//
 // An answer of `pending` with no sources starts its job at once.
 
 /** A source as the resolver hands it over (the fields this double reads). */

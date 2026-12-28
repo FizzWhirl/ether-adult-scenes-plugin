@@ -49,7 +49,7 @@ export interface Candidate {
    * Ether as `release.fileHint` with `fileIndex`, not as `release.file`.
    */
   insideArchive?: boolean;
-  /** A torrent nobody holds, which the owner's "Cached torrents only" refuses (`markCached`): never kept. */
+  /** A torrent no debrid service says it holds, while the owner's "Cached torrents only" refuses a download (`markCached`): only tried, at Play (`triedAtPlay`). */
   downloadRefused?: boolean;
   title?: string;
   size?: number;
@@ -495,7 +495,8 @@ function holdersOf(answer: Candidate[]): Map<string, { id?: string; name?: strin
 /**
  * The owner's "Cached torrents only", which a `debrid_check` answer carries at its top level (Ether's
  * `docs/plugin-kinds.md`, "The result also includes the owner's `cachedOnly` policy"): a torrent no
- * debrid service holds is then refused at open ("not cached by any debrid provider"), never queued.
+ * debrid service holds then fails at open ("not cached by any debrid provider"), never queued. The
+ * answer does not say whether a service could tell (`triedAtPlay`, `readiness.ts`).
  */
 const cachedOnlyOf = (answer: unknown) => (answer as { cachedOnly?: unknown } | null)?.cachedOnly === true;
 

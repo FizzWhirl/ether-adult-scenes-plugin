@@ -244,10 +244,12 @@ to Ether in three groups, each in the order of your quality profile:
 1. those that start at once: torrents your debrid service holds, and Usenet Releases found complete or that could not
    be checked;
 2. Usenet Releases not checked yet;
-3. torrents your debrid service does not hold, which Ether may download if you allow it.
+3. torrents no debrid service is known to hold. Ether may download one if you allow it. If you allow cached torrents only,
+   it tries them, as some services cannot say what they have cached. None is tried beside a Release known to play.
 
 Play waits only when nothing is stored for the Scene, and then only until something can be handed over. If you allow
-cached torrents only, a Scene with none is searched again.
+cached torrents only, a Scene with none known is searched again an hour after its last search. A torrent Ether
+says was not there is left out for 30 minutes.
 
 **Checks.**
 
@@ -274,7 +276,7 @@ Hint provider's, then those of its Performers and Studio. It reads the Pack's li
 file that Matches. For one Scene it makes at most 12 searches and reads 16 Packs. The Play's note says how many were
 found, and why any were not read.
 
-- **Torrent Packs** are read only if your debrid service holds them.
+- **Torrent Packs** are read only if your debrid service says that it holds them.
 - **RAR archives** are matched by the videos stored in them. Compressed archives cannot be.
 - **When a file's name is unclear,** and Ether has a language model, the model picks. Its pick must pass the same
   checks as a name, and is remembered.
