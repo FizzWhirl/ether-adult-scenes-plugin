@@ -10,14 +10,14 @@ import type { HostFetchRequest } from "../host.ts";
 import { sceneIndex } from "../index/scene-index.ts";
 import { JAVSTASH_KEY_SECRET } from "../javstash/key.ts";
 import { handle } from "../plugin.ts";
-import type { EditStream, StashScene } from "../stashdb/client.ts";
+import type { StashScene } from "../stashdb/client.ts";
 import { API_KEY_SECRET } from "../stashdb/key.ts";
 import { statusPage } from "../status/page.ts";
 import { THEPORNDB_KEY_SECRET } from "../theporndb/key.ts";
 import { RUN_NOW_JOB } from "../work/routes.ts";
 import { WORK_JOB } from "../work/job.ts";
 import { FakeJavStash } from "./fake-javstash.ts";
-import { FakeStashDB, iso, stashdbFetch } from "./fake-stashdb.ts";
+import { FakeStashDB, iso, stashdbFetch, type EditKind } from "./fake-stashdb.ts";
 import { FakeThePornDB, isThePornDB } from "./fake-theporndb.ts";
 import { httpOf, MemoryHost } from "./memory-host.ts";
 import { runBackgroundWork, stashGraphQL } from "./theporndb-install.ts";
@@ -101,8 +101,8 @@ export function javStashInstall(scenes: StashScene[], { stashdb, theporndb, sett
     held: () => h.storedItems(KIND).filter((i) => !i.hidden).map((i) => i.id),
     item: (id: string) => h.storedItems(KIND).find((i) => i.id === id),
     /** JAVStash closes this edit now. */
-    edit: (stream: EditStream, id: string, details: unknown = null, from: string[] = []) =>
-      void site.db.editsBy[stream].unshift({ id: `e${Date.now()}`, closed: iso(Date.now()), target: { id }, merge_sources: from.map((source) => ({ id: source })), details } as never),
+    edit: (kind: EditKind, id: string, details: unknown = null, from: string[] = []) =>
+      void site.db.editsBy[kind].unshift({ id: `e${Date.now()}`, closed: iso(Date.now()), target: { id }, merge_sources: from.map((source) => ({ id: source })), details } as never),
     post: async (path: string, body: unknown = {}) => (await handle({ method: "POST", path, body }, h)).body as unknown as Record<string, unknown>,
     /** The job a button answered, as Ether runs it. */
     async runNow() {

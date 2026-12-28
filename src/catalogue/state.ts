@@ -12,7 +12,7 @@ import { STATE_KEYS } from "./state-key.ts";
 /** `left`: a re-fetch the sync before left (`left-for-next.ts`), asked for by itself. */
 export type RunTask = { walk: Stream } | { refetch: SceneFilter; left?: true } | { due: number };
 
-/** What a sync left to the next (`left-for-next.ts`). `since`: from when the stream's edits are still to be read. */
+/** What a sync left to the next (`left-for-next.ts`). `since`: from when the edits are still to be read. */
 export type LeftTask = { walk: Stream; since: string } | { refetch: SceneFilter };
 
 export interface Run {

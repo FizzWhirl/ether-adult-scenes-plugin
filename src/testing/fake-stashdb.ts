@@ -3,7 +3,7 @@
 
 import type { NameKind } from "../catalogue/kind.ts";
 import {
-  createStashDB, StashDBError, type DirectoryQuery, type EditPage, type FingerprintQuery, type EditStream, type RowScene, type SceneFilter, type SceneDays, type StashDB, type StashPerformer,
+  createStashDB, StashDBError, type DirectoryQuery, type StashEdit, type FingerprintQuery, type RowScene, type SceneFilter, type SceneDays, type StashDB, type StashPerformer,
   type StashScene, type StudioDay, type StudioLike, type StashStudio, type StashTag,
 } from "../stashdb/client.ts";
 import type { HostFetchRequest, HostFetchResponse, HttpService } from "../host.ts";
@@ -25,10 +25,25 @@ const rowOfScene = (s: StashScene): RowScene => ({
   tags: s.tags.map((t) => ({ name: t.name })),
 });
 
+/** The kinds of edit a sync follows. */
+const EDIT_KINDS = {
+  "scene-destroys": { target_type: "SCENE", operation: "DESTROY" },
+  "performer-merges": { target_type: "PERFORMER", operation: "MERGE" },
+  "tag-merges": { target_type: "TAG", operation: "MERGE" },
+  "studio-merges": { target_type: "STUDIO", operation: "MERGE" },
+  "performer-renames": { target_type: "PERFORMER", operation: "MODIFY" },
+  "tag-renames": { target_type: "TAG", operation: "MODIFY" },
+  "studio-renames": { target_type: "STUDIO", operation: "MODIFY" },
+} as const satisfies Record<string, Pick<StashEdit, "target_type" | "operation">>;
+export type EditKind = keyof typeof EDIT_KINDS;
+/** The real one's edits go back years: a sync always comes to one closed before it. */
+const BEFORE_ALL: StashEdit = { id: "e0", target_type: "SCENE", operation: "CREATE", closed: "2019-01-01T00:00:00Z", target: { id: "s-first" }, merge_sources: [], details: {} };
+
 /** An in-memory StashDB with offset paging, newest first, like the real one. */
 export class FakeStashDB implements StashDB {
   scenes: StashScene[] = [];
-  editsBy: Record<EditStream, EditPage["edits"]> = {
+  /** The applied edits by kind; `edits` answers them together, each with its kind's target and operation. */
+  editsBy: Record<EditKind, Omit<StashEdit, "target_type">[]> = {
     "scene-destroys": [], "performer-merges": [], "tag-merges": [], "studio-merges": [],
     "performer-renames": [], "tag-renames": [], "studio-renames": [],
   };
@@ -136,9 +151,10 @@ export class FakeStashDB implements StashDB {
     this.afterPage?.(page);
     return { count: all.length, scenes };
   }
-  async edits(stream: EditStream, page: number, perPage: number) {
-    const all = this.editsBy[stream];
-    return { count: all.length, edits: this.slice(all, page, perPage) };
+  async edits(page: number, perPage: number) {
+    const all = Object.entries(this.editsBy).flatMap(([kind, edits]) => edits.map((edit): StashEdit => ({ ...edit, ...EDIT_KINDS[kind as EditKind] })));
+    const closed = (edit: StashEdit) => (edit.closed === null ? Number.MAX_SAFE_INTEGER : isoMs(edit.closed));
+    return this.slice([...all.sort((a, b) => closed(b) - closed(a)), BEFORE_ALL], page, perPage);
   }
   async scene(id: string) {
     return this.scenes.find((s) => s.id === id) ?? null;
@@ -608,9 +624,7 @@ export function stashdbFetch(db: FakeStashDB): HttpService["fetch"] {
       const filter = variables.input.parentStudio ? { by: "parentStudio" as const, id: String(variables.input.parentStudio) } : { by: "performers" as const, ids: variables.input.performers.value as string[] };
       data = { queryScenes: await db.scenesByCreated(variables.input.page, variables.input.per_page, filter) };
     } else if (query.includes("queryEdits")) {
-      const { target_type: target, operation, page, per_page: perPage } = variables.input;
-      const stream = `${String(target).toLowerCase()}-${{ DESTROY: "destroys", MERGE: "merges", MODIFY: "renames" }[operation as "MERGE"]}` as EditStream;
-      data = { queryEdits: await db.edits(stream, page, perPage) };
+      data = { queryEdits: { edits: await db.edits(variables.input.page, variables.input.per_page) } };
     }
     else if (query.includes("queryPerformers")) data = { queryPerformers: await db.performers(variables.input) };
     else if (query.includes("queryStudios")) data = { queryStudios: await db.studios(variables.input) };

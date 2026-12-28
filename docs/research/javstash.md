@@ -58,7 +58,7 @@ code or live's database); **[S]** another tool's code or a user's report; **[?]*
   | Code match does not pad zeros | `SAVR-242` and `SAVR-00242` are two lookups |
   | `searchPerformers` ending in `"` is an exact name or alias match | A cheap way to pair by name |
   | `hidevr`, `hidecomp` on `SceneQueryInput`; `CODE` sort | Compilations and VR can be left out at the source |
-  | No `findScenes(ids)`, no `sceneChangelog` | Same as StashDB v0.10.3: our edit-stream sync applies |
+  | No `findScenes(ids)`, no `sceneChangelog` | Same as StashDB v0.10.3: our sync by edits applies |
   | No `MaxPerPage` in its `helpers.go` | Large pages may work; upstream now caps at 100 |
 
 - **Codes.** `Scene.code` is a plain string, and `queryScenes` filters by it (`code:
@@ -151,7 +151,7 @@ fork's source says.
 
 ### What JAVStash could reuse of the StashDB client
 
-- `createStashDB` already takes a `url`. Queries, edit streams, fingerprints, Studio and Performer
+- `createStashDB` already takes a `url`. Queries, edits, fingerprints, Studio and Performer
   searches should run unchanged [I].
 - Needed: a prefix on every id in and out (the client drops ids that are not bare UUIDs), a
   User-Agent, a pace and cooldown shared by the pool (ThePornDB's `takeTurn` is the model), errors that

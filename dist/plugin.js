@@ -5838,11 +5838,11 @@ ${id.toLowerCase()}<`);
         }
         return out;
       },
-      async edits(stream, page, perPage) {
+      async edits(page, perPage) {
         const data = await call2(QUERY_EDITS, {
-          input: { ...EDIT_FILTERS[stream], applied: true, sort: "CLOSED_AT", direction: "DESC", page, per_page: perPage }
+          input: { applied: true, sort: "CLOSED_AT", direction: "DESC", page, per_page: perPage }
         });
-        return data.queryEdits;
+        return data.queryEdits.edits;
       },
       async scene(id) {
         const data = await call2(findScene(scene), { id });
@@ -5929,7 +5929,7 @@ ${id.toLowerCase()}<`);
       }
     };
   }
-  var STASHDB_URL, namedAfterParent, StashDBError, SCENE_HEAD, sceneFields2, FINGERPRINT_FILES_PER_CALL, fingerprintScenes, queryScenes, queryRows, LENGTHS_AT_ONCE, DAY_SCENES, searchScenes, SEARCHED_SCENES, CODE_SCENES, SCENES_BY_ID, findScene, QUERY_EDITS, PERFORMER_ROW_FIELDS, PERFORMER_FIELDS, STUDIO_ROW_FIELDS, STUDIO_FIELDS, WORD_STUDIO_FIELDS, NAMED_PERFORMER_FIELDS, NAMED_PERFORMERS2, PERFORMERS_BY_ID, TAG_FIELDS, ME, EDIT_FILTERS, SCENES_ON_A_DATE, PHRASE_PERFORMERS, PHRASE_STUDIOS, oneWord, siteUrls, byUrlFields, LIKE_STUDIOS, LIKE_PAGES, LETTERS_APART_FROM, FIND_BY_KIND;
+  var STASHDB_URL, namedAfterParent, StashDBError, SCENE_HEAD, sceneFields2, FINGERPRINT_FILES_PER_CALL, fingerprintScenes, queryScenes, queryRows, LENGTHS_AT_ONCE, DAY_SCENES, searchScenes, SEARCHED_SCENES, CODE_SCENES, SCENES_BY_ID, findScene, QUERY_EDITS, PERFORMER_ROW_FIELDS, PERFORMER_FIELDS, STUDIO_ROW_FIELDS, STUDIO_FIELDS, WORD_STUDIO_FIELDS, NAMED_PERFORMER_FIELDS, NAMED_PERFORMERS2, PERFORMERS_BY_ID, TAG_FIELDS, ME, SCENES_ON_A_DATE, PHRASE_PERFORMERS, PHRASE_STUDIOS, oneWord, siteUrls, byUrlFields, LIKE_STUDIOS, LIKE_PAGES, LETTERS_APART_FROM, FIND_BY_KIND;
   var init_client2 = __esm({
     "src/stashdb/client.ts"() {
       "use strict";
@@ -5983,8 +5983,8 @@ ${id.toLowerCase()}<`);
       SCENES_BY_ID = 40;
       findScene = (fields) => `query FindScene($id: ID!) { findScene(id: $id) { ${fields} } }`;
       QUERY_EDITS = `query QueryEdits($input: EditQueryInput!) {
-  queryEdits(input: $input) { count edits {
-    id operation closed
+  queryEdits(input: $input) { edits {
+    id target_type operation closed
     target { ... on Scene { id } ... on Performer { id } ... on Tag { id } ... on Studio { id } }
     merge_sources { ... on Scene { id } ... on Performer { id } ... on Tag { id } ... on Studio { id } }
     details { ... on PerformerEdit { name disambiguation birthdate } ... on TagEdit { name } ... on StudioEdit { name parent { id } } }
@@ -6004,15 +6004,6 @@ ${id.toLowerCase()}<`);
       PERFORMERS_BY_ID = 50;
       TAG_FIELDS = "id name aliases description created updated";
       ME = `query Me { version { version } me { name roles } }`;
-      EDIT_FILTERS = {
-        "scene-destroys": { target_type: "SCENE", operation: "DESTROY" },
-        "performer-merges": { target_type: "PERFORMER", operation: "MERGE" },
-        "tag-merges": { target_type: "TAG", operation: "MERGE" },
-        "studio-merges": { target_type: "STUDIO", operation: "MERGE" },
-        "performer-renames": { target_type: "PERFORMER", operation: "MODIFY" },
-        "tag-renames": { target_type: "TAG", operation: "MODIFY" },
-        "studio-renames": { target_type: "STUDIO", operation: "MODIFY" }
-      };
       SCENES_ON_A_DATE = 25;
       PHRASE_PERFORMERS = 10;
       PHRASE_STUDIOS = 25;
@@ -31182,7 +31173,6 @@ Answer with the JSON object only.` }
   // src/stashdb/sync.ts
   init_client2();
   init_source3();
-  var EDIT_STREAMS = ["scene-destroys", "performer-merges", "tag-merges", "studio-merges", "performer-renames", "tag-renames", "studio-renames"];
   var OVERLAP_MS = 10 * 60 * 1e3;
   var FULL_PAGE_SIZE = 1500;
   var INCREMENTAL_PAGE_SIZE = 500;
@@ -31212,27 +31202,27 @@ Answer with the JSON object only.` }
   var none = () => ({ upserts: [], deletes: [], performerMerges: [], refetch: [] });
   var renamed = (edit, ...fields) => fields.some((f) => edit.details?.[f] != null);
   var EDIT_RULES = {
-    "scene-destroys": (_e, target2, out) => {
+    "SCENE DESTROY": (_e, target2, out) => {
       out.deletes.push(target2);
     },
-    "performer-merges": (edit, target2, out) => {
+    "PERFORMER MERGE": (edit, target2, out) => {
       for (const source of edit.merge_sources) out.performerMerges.push({ from: source.id, to: target2 });
       out.refetch.push({ by: "performers", ids: [target2] });
     },
-    "tag-merges": (_e, target2, out) => {
+    "TAG MERGE": (_e, target2, out) => {
       out.refetch.push({ by: "tags", ids: [target2] });
     },
-    "studio-merges": (_e, target2, out) => {
+    "STUDIO MERGE": (_e, target2, out) => {
       out.refetch.push({ by: "parentStudio", id: target2 });
     },
-    "performer-renames": (edit, target2, out) => {
+    "PERFORMER MODIFY": (edit, target2, out) => {
       const born = edit.details?.birthdate != null || edit.old_details?.birthdate != null;
       if (born || renamed(edit, "name", "disambiguation")) out.refetch.push({ by: "performers", ids: [target2] });
     },
-    "tag-renames": (edit, target2, out) => {
+    "TAG MODIFY": (edit, target2, out) => {
       if (renamed(edit, "name")) out.refetch.push({ by: "tags", ids: [target2] });
     },
-    "studio-renames": (edit, target2, out) => {
+    "STUDIO MODIFY": (edit, target2, out) => {
       if (renamed(edit, "name", "parent")) out.refetch.push({ by: "parentStudio", id: target2 });
     }
   };
@@ -31256,16 +31246,15 @@ Answer with the JSON object only.` }
     const changes = none();
     if (cursor.stream === "scenes") {
       const byDate = cursor.byDate && cursor.since === null && !cursor.filter;
-      const got2 = byDate ? await db.scenesByDate(page, cursor.pageSize, cursor.days) : cursor.since !== null && !cursor.filter ? await stashdbSource(db).changesSince(cursor.since, page, cursor.pageSize) : await db.scenesByUpdated(page, cursor.pageSize, cursor.filter);
-      changes.upserts = got2.scenes.filter((s) => floor === null || isoMs(s.updated) >= floor);
-      return { changes, stamps: got2.scenes.map((s) => s.updated), total: got2.count };
+      const got = byDate ? await db.scenesByDate(page, cursor.pageSize, cursor.days) : cursor.since !== null && !cursor.filter ? await stashdbSource(db).changesSince(cursor.since, page, cursor.pageSize) : await db.scenesByUpdated(page, cursor.pageSize, cursor.filter);
+      changes.upserts = got.scenes.filter((s) => floor === null || isoMs(s.updated) >= floor);
+      return { changes, stamps: got.scenes.map((s) => s.updated), total: got.count };
     }
-    const got = await db.edits(cursor.stream, page, cursor.pageSize);
-    const kept10 = got.edits.filter((e) => floor === null || e.closed === null || isoMs(e.closed) >= floor);
-    const rule = EDIT_RULES[cursor.stream];
-    for (const edit of kept10) if (edit.target) rule(edit, edit.target.id, changes);
+    const edits = await db.edits(page, cursor.pageSize);
+    const kept10 = edits.filter((e) => floor === null || e.closed === null || isoMs(e.closed) >= floor);
+    for (const edit of kept10) if (edit.target) EDIT_RULES[`${edit.target_type} ${edit.operation}`]?.(edit, edit.target.id, changes);
     changes.refetch = batchRefetches(changes.refetch);
-    return { changes, stamps: got.edits.map((e) => e.closed), total: got.count };
+    return { changes, stamps: edits.map((e) => e.closed), total: null };
   }
   async function walkStep(db, cursor) {
     const floor = cursor.since === null ? null : isoMs(cursor.since) - OVERLAP_MS;
@@ -31294,14 +31283,15 @@ Answer with the JSON object only.` }
     let size = cursor.pageSize;
     let start = (page - 1) * size;
     let full2 = fullSize;
-    if (fetched > 0 && fetched < size && start + fetched < got.total) {
+    const total = got.total ?? Infinity;
+    if (fetched > 0 && fetched < size && start + fetched < total) {
       size = fetched;
       start = (page - 1) * size;
       full2 = void 0;
     }
     const newest = cursor.byDate ? null : cursor.newest ?? (start === 0 ? got.stamps.find((s) => s !== null) ?? null : null);
     const reachedSince = floor !== null && got.stamps.some((s) => s !== null && isoMs(s) < floor);
-    const reachedEnd = fetched === 0 || start + fetched >= got.total;
+    const reachedEnd = fetched === 0 || start + fetched >= total;
     const offset = Math.max(cursor.offset, start + fetched);
     if (full2 !== void 0 && Date.now() - asked3 < QUICK_MS) {
       const larger = size * 2 < full2 * 0.9 ? size * 2 : full2;
@@ -32554,7 +32544,7 @@ Answer with the JSON object only.` }
   var same5 = (left, task) => "walk" in left ? "walk" in task && task.walk === left.walk : "refetch" in task && JSON.stringify(task.refetch) === JSON.stringify(left.refetch);
   var canBeLeft = (task) => "refetch" in task || "walk" in task && task.walk !== "scenes";
   var wasLeft = ({ left }, task) => (left ?? []).some((one2) => same5(one2, task));
-  var leftSince = ({ left }, walk2) => left?.flatMap((one2) => "walk" in one2 && one2.walk === walk2 ? [one2.since] : [])[0];
+  var editsLeftSince = ({ left }) => left?.flatMap((one2) => "walk" in one2 ? [one2.since] : [])[0];
   var refetchesLeft = ({ left }) => (left ?? []).flatMap((one2) => "refetch" in one2 ? [one2.refetch] : []);
   function leaveHead(run, since) {
     const [head, ...rest] = run.tasks;
@@ -32570,13 +32560,7 @@ Answer with the JSON object only.` }
   }
   var WORDS3 = {
     scenes: "changed Scenes",
-    "scene-destroys": "deleted Scenes",
-    "performer-merges": "merged Performers",
-    "tag-merges": "merged Tags",
-    "studio-merges": "merged Studios",
-    "performer-renames": "renamed Performers",
-    "tag-renames": "renamed Tags",
-    "studio-renames": "renamed Studios"
+    edits: "deletions, merges and renames"
   };
   var inWords = (task) => "walk" in task ? WORDS3[task.walk] : "Scenes of what was merged or renamed";
   function leftInWords({ left }) {
@@ -32756,7 +32740,7 @@ Answer with the JSON object only.` }
       ...full2 && kind === "sync" ? { full: full2 } : {},
       ...forIndex ? { indexSince } : {},
       startedAt: now,
-      tasks: kind === "import" ? scenes3 : [...scenes3, ...EDIT_STREAMS.map((walk2) => ({ walk: walk2 })), ...refetchesLeft(state).map((refetch) => ({ refetch, left: true }))],
+      tasks: kind === "import" ? scenes3 : [...scenes3, { walk: "edits" }, ...refetchesLeft(state).map((refetch) => ({ refetch, left: true }))],
       cursor: null,
       newestScene: null,
       sceneTotal: null,
@@ -32778,7 +32762,7 @@ Answer with the JSON object only.` }
   var CHANGED = "changed";
   function cursorFor(task, run, state, { full: full2, changed: changed2 }, nowMs) {
     if ("refetch" in task) return startRefetch(task.refetch, full2);
-    if (task.walk !== "scenes") return startWalk(task.walk, earlier(leftSince(state, task.walk) ?? state.editsSince ?? run.startedAt, run.indexSince), changed2);
+    if (task.walk !== "scenes") return startWalk(task.walk, earlier(editsLeftSince(state) ?? state.editsSince ?? run.startedAt, run.indexSince), changed2);
     if (isFullRun(run)) return { ...startWalk("scenes", null, full2), byDate: true, days: { from: recentFrom(run.days, nowMs) } };
     return startWalk("scenes", earlier(state.scenesSince ?? run.startedAt, run.indexSince), changed2);
   }
@@ -32898,7 +32882,7 @@ Answer with the JSON object only.` }
       const slow = c.tooSlow ? ` (${n(c.tooSlow)} Ether could not write in time, kept as they were)` : "";
       return `${verb}: ${n(c.upserted)}${run.sceneTotal !== null ? ` of ${n(run.sceneTotal)}` : ""} Scenes${slow}`;
     }
-    const doing = !head ? "finishing" : "due" in head ? "Scenes whose release date has come" : "refetch" in head ? "re-fetching merged and renamed" : head.walk === "scenes" ? "changed Scenes" : head.walk;
+    const doing = !head ? "finishing" : "due" in head ? "Scenes whose release date has come" : "refetch" in head ? "re-fetching merged and renamed" : inWords(head);
     return `Syncing ${name} (${doing}): ${n(c.upserted)} Scenes updated, ${n(c.deleted)} removed`;
   }
   var waitsForTurn = (box, run, { retryInMs }) => ({ progress: `${describe(box, run)}; waiting for its turn to ask ${box.name}`, continueInMs: Math.max(retryInMs, REQUEST_GAP_MS3) });

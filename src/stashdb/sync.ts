@@ -1,16 +1,18 @@
 // Walking StashDB for changes, one page per step, so an Ether continuation job can stop and
 // resume between any two pages.
 //
-// Streams, each newest first, each walked until it reaches `since` (minus an overlap):
+// Two streams, each newest first, each walked until it reaches `since` (minus an overlap): `scenes`, the changed Scenes to
+// upsert (`queryScenes` by `UPDATED_AT`), and `edits`, the applied edits by `CLOSED_AT`, which yield by their kind:
 //
-// | Stream              | Source (applied edits by `CLOSED_AT`) | Yields                                  |
-// |---------------------|---------------------------------------|-----------------------------------------|
-// | `scenes`            | `queryScenes`, `UPDATED_AT` DESC      | Scenes to upsert                        |
-// | `scene-destroys`    | SCENE DESTROY                         | Scene ids to delete                     |
-// | `performer-merges`  | PERFORMER MERGE                       | Performer id → survivor, and a re-fetch |
-// | `tag-merges`        | TAG MERGE                             | A re-fetch of the surviving Tag         |
-// | `studio-merges`     | STUDIO MERGE                          | A re-fetch of the surviving Studio      |
-// | `*-renames`         | MODIFY of that type                   | A re-fetch, only if the name changed    |
+// | Edit                            | Yields                                  |
+// |---------------------------------|-----------------------------------------|
+// | SCENE DESTROY                   | A Scene id to delete                    |
+// | PERFORMER MERGE                 | Performer id → survivor, and a re-fetch |
+// | TAG MERGE, STUDIO MERGE         | A re-fetch of the survivor              |
+// | PERFORMER, TAG or STUDIO MODIFY | A re-fetch, only if the name changed    |
+//
+// **The edits are read whole, of every kind** (`StashDB.edits` says why): about 1,000 a day, so one page an hour, and 2 for a day
+// missed. No Scene MERGE is among them: StashDB has never applied one.
 //
 // **Re-fetches exist because merges and renames do not touch the Scenes they affect** (measured:
 // a Tag merged on 2026-09-24 left 3,401 Scenes with `updated` back to 2020; 8 of 9 renames
@@ -19,9 +21,9 @@
 // re-fetches into as few walks as possible: up to 100 Tags or Performers each.
 // Measured over a week of edits: 220 targets, 6,066 Scenes.
 //
-// With `since: null` the `scenes` stream is the full import: every page to the end. Edit streams
-// are never walked from `null` (Performer MODIFY alone is 142,000 edits); the import records the
-// time it started and the edit streams begin there.
+// With `since: null` the `scenes` stream is the full import: every page to the end. The edits
+// are never walked from `null` (Performer MODIFY alone is 142,000); the import records the
+// time it started and the edits are read from there.
 //
 // **Why newest first.** StashDB pages by offset. Walking newest first, a Scene updated mid-walk
 // moves to page 1, behind us, and later pages shift down by one: one Scene is seen twice, and the
@@ -54,17 +56,16 @@
 //   the end of the stream. StashDB then paged by its own size, so the walk adopts it and works
 //   out where it really is. Re-reading a few items after the switch is harmless (upserts).
 //
-// The end of the stream is decided by StashDB's `count`, never by a short page alone.
+// The end of the Scenes is decided by StashDB's `count`, never by a short page alone. The edits come with no count: they end at
+// `since`, or at a page with none.
 //
 // **`newest`** is the timestamp of the first item on page 1. The caller stores it as the next
 // `since` only when the walk finishes, so an interrupted walk is repeated rather than lost.
 
-import { StashDBError, type EditStream, type RowScene, type SceneFilter, type SceneDays, type StashDB, type StashEdit, type StashScene } from "./client.ts";
+import { StashDBError, type RowScene, type SceneFilter, type SceneDays, type StashDB, type StashEdit, type StashScene } from "./client.ts";
 import { stashdbSource } from "./source.ts";
 
-export type Stream = "scenes" | EditStream;
-/** The edits a sync reads after the changed Scenes, in this order. */
-export const EDIT_STREAMS: readonly EditStream[] = ["scene-destroys", "performer-merges", "tag-merges", "studio-merges", "performer-renames", "tag-renames", "studio-renames"];
+export type Stream = "scenes" | "edits";
 
 /** Margin for clock skew and for rows committed out of timestamp order. */
 export const OVERLAP_MS = 10 * 60 * 1000;
@@ -124,7 +125,7 @@ interface WalkStep<Got = Changes> {
   /** The cursor for the next step, or null when the walk is finished. */
   next: WalkCursor | null;
   newest: string | null;
-  /** StashDB's total for the stream, or null when this step fetched nothing (page shrunk). */
+  /** StashDB's total of the Scenes; null for edits, and when this step fetched nothing (page shrunk). */
   total: number | null;
   /** It fetched nothing as the page did not arrive in time: StashDB has said nothing. */
   late?: true;
@@ -165,30 +166,30 @@ const none = (): Changes => ({ upserts: [], deletes: [], performerMerges: [], re
 const renamed = (edit: StashEdit, ...fields: ("name" | "disambiguation" | "parent")[]) =>
   fields.some((f) => edit.details?.[f] != null);
 
-/** What each edit stream makes of one applied edit with a target. */
-const EDIT_RULES: Record<EditStream, (edit: StashEdit, target: string, out: Changes) => void> = {
-  "scene-destroys": (_e, target, out) => {
+/** What a sync makes of one applied edit with a target, by its kind; one of another kind changes no Scene held. */
+const EDIT_RULES: Partial<Record<`${StashEdit["target_type"]} ${StashEdit["operation"]}`, (edit: StashEdit, target: string, out: Changes) => void>> = {
+  "SCENE DESTROY": (_e, target, out) => {
     out.deletes.push(target);
   },
-  "performer-merges": (edit, target, out) => {
+  "PERFORMER MERGE": (edit, target, out) => {
     for (const source of edit.merge_sources) out.performerMerges.push({ from: source.id, to: target });
     out.refetch.push({ by: "performers", ids: [target] });
   },
-  "tag-merges": (_e, target, out) => {
+  "TAG MERGE": (_e, target, out) => {
     out.refetch.push({ by: "tags", ids: [target] });
   },
-  "studio-merges": (_e, target, out) => {
+  "STUDIO MERGE": (_e, target, out) => {
     out.refetch.push({ by: "parentStudio", id: target });
   },
-  "performer-renames": (edit, target, out) => {
+  "PERFORMER MODIFY": (edit, target, out) => {
     // Their Scenes are left out by their age, or not (`catalogue/adults-only.ts`).
     const born = edit.details?.birthdate != null || edit.old_details?.birthdate != null;
     if (born || renamed(edit, "name", "disambiguation")) out.refetch.push({ by: "performers", ids: [target] });
   },
-  "tag-renames": (edit, target, out) => {
+  "TAG MODIFY": (edit, target, out) => {
     if (renamed(edit, "name")) out.refetch.push({ by: "tags", ids: [target] });
   },
-  "studio-renames": (edit, target, out) => {
+  "STUDIO MODIFY": (edit, target, out) => {
     // A new parent changes what the Studio's Scenes show as their parent Studio.
     if (renamed(edit, "name", "parent")) out.refetch.push({ by: "parentStudio", id: target });
   },
@@ -199,8 +200,8 @@ const REFETCH_BATCH = 100;
 
 /**
  * Fold re-fetches into as few walks as possible: Tags and Performers deduplicated and batched
- * up to `REFETCH_BATCH` ids a walk, Studios deduplicated one a walk. Use it across streams too,
- * since one sync's edit streams often name the same targets.
+ * up to `REFETCH_BATCH` ids a walk, Studios deduplicated one a walk. Use it across pages too,
+ * since one sync's edits often name the same targets.
  */
 export function batchRefetches(filters: SceneFilter[], batch = REFETCH_BATCH): SceneFilter[] {
   const ids = { tags: new Set<string>(), performers: new Set<string>() };
@@ -221,7 +222,8 @@ export function batchRefetches(filters: SceneFilter[], batch = REFETCH_BATCH): S
 interface Fetched<Got = Changes> {
   changes: Got;
   stamps: (string | null)[];
-  total: number;
+  /** Null when not known: the stream then ends at `since`, or at a page with nothing. */
+  total: number | null;
 }
 
 async function fetchPage(db: StashDB, cursor: WalkCursor, page: number, floor: number | null): Promise<Fetched> {
@@ -238,13 +240,12 @@ async function fetchPage(db: StashDB, cursor: WalkCursor, page: number, floor: n
     changes.upserts = got.scenes.filter((s) => floor === null || isoMs(s.updated) >= floor);
     return { changes, stamps: got.scenes.map((s) => s.updated), total: got.count };
   }
-  const got = await db.edits(cursor.stream, page, cursor.pageSize);
+  const edits = await db.edits(page, cursor.pageSize);
   // An applied edit always has `closed`; if one does not, keep it rather than stop early.
-  const kept = got.edits.filter((e) => floor === null || e.closed === null || isoMs(e.closed) >= floor);
-  const rule = EDIT_RULES[cursor.stream];
-  for (const edit of kept) if (edit.target) rule(edit, edit.target.id, changes);
+  const kept = edits.filter((e) => floor === null || e.closed === null || isoMs(e.closed) >= floor);
+  for (const edit of kept) if (edit.target) EDIT_RULES[`${edit.target_type} ${edit.operation}`]?.(edit, edit.target.id, changes);
   changes.refetch = batchRefetches(changes.refetch);
-  return { changes, stamps: got.edits.map((e) => e.closed), total: got.count };
+  return { changes, stamps: edits.map((e) => e.closed), total: null };
 }
 
 export async function walkStep(db: StashDB, cursor: WalkCursor): Promise<WalkStep> {
@@ -281,7 +282,8 @@ async function pageStep<Got>(cursor: WalkCursor, floor: number | null, nothing: 
   let size = cursor.pageSize;
   let start = (page - 1) * size;
   let full = fullSize;
-  if (fetched > 0 && fetched < size && start + fetched < got.total) {
+  const total = got.total ?? Infinity;
+  if (fetched > 0 && fetched < size && start + fetched < total) {
     // A short page that is not the end: StashDB capped the page size and paged by its own.
     size = fetched;
     start = (page - 1) * size;
@@ -290,7 +292,7 @@ async function pageStep<Got>(cursor: WalkCursor, floor: number | null, nothing: 
 
   const newest = cursor.byDate ? null : (cursor.newest ?? (start === 0 ? got.stamps.find((s): s is string => s !== null) ?? null : null));
   const reachedSince = floor !== null && got.stamps.some((s) => s !== null && isoMs(s) < floor);
-  const reachedEnd = fetched === 0 || start + fetched >= got.total;
+  const reachedEnd = fetched === 0 || start + fetched >= total;
   const offset = Math.max(cursor.offset, start + fetched);
   if (full !== undefined && Date.now() - asked < QUICK_MS) {
     const larger = size * 2 < full * 0.9 ? size * 2 : full;

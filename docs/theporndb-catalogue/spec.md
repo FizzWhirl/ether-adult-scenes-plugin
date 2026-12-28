@@ -95,7 +95,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   `src/testing/catalogue-source-cases.ts`. It also has `performersNamed` (the feed's and Local
   files' Performer lookup by name) and, optional, `studiosByWord` and `studioScenesNear` (Local
   files' Studio step). What only StashDB has stays on its client: the whole-Catalogue walk with
-  its import scope and edit streams (`stashdb/sync.ts`; a sync's changed Scenes go through
+  its import scope and edits (`stashdb/sync.ts`; a sync's changed Scenes go through
   `changesSince`), trending, the Performer, Studio and Tag directory, names and phrases. An
   adapter answers only ids of its own source (`sourceOfId` in `scene-id.ts`).
 - **ThePornDB client** (`src/theporndb/`): REST, `Authorization: Bearer`, a `User-Agent` naming the

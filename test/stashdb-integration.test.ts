@@ -156,6 +156,7 @@ describe("the card's status when a run ends early", () => {
   it("reads ok again, not loading, once the card is turned off under a run", async () => {
     const settings: Record<string, unknown> = {};
     const host = hostWith(settings);
+    await host.kv.put(IMPORT_ASKED_KEYS.stashdb, "yes");
     const db = new FakeStashDB();
     db.scenes = [1, 2, 3].map((n) => newScene(n));
     db.cap = 1;

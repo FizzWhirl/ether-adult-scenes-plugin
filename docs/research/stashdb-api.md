@@ -73,11 +73,15 @@ rewrites the join rows or the entity, not the Scene.
 | Studio | 13,626 | ~8/day | ~1 in 11 (name or parent) |
 | Tag | 5,311 | ~0.6/day | ~1 in 14 |
 
-So the sync walks MERGE edits and MODIFY edits per type as well, and for each merge or each
+So the sync walks the edits as well, and for each merge or each
 MODIFY that changes a field a Scene shows (`details.name`, a Performer's `disambiguation`, a
 Studio's `parent`), it **re-fetches the target's Scenes** with `queryScenes` narrowed by
 `tags`/`performers` `INCLUDES` or by `parentStudio` (the Studio and its child Studios). StashDB
 cannot filter edits by what they changed, so all MODIFY edits are read and filtered here.
+
+**Edits are asked for whole, not by kind** (2026-12-29; `docs/javstash/spec.md`, "Kept in step", has the times): StashDB has an index
+on when an edit was closed, and none on its type or operation, so a rare kind, or any `count`, has it read through most of them.
+1,000 edits of every kind went back 25 hours. Until then each kind was a walk of its own.
 
 `tags` and `performers` take many ids, so re-fetches are batched up to 100 targets a walk;
 `parentStudio` takes one.
