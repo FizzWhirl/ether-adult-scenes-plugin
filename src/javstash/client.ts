@@ -15,10 +15,10 @@
 
 import type { HostFetchRequest, HostFetchResponse, HttpService, KvService } from "../host.ts";
 import { fetchAll } from "../http-many.ts";
-import { paceClient, untilNextTurn, type PaceOf } from "../pace.ts";
+import { paceClient, untilNextTurn, type Gone, type PaceOf } from "../pace.ts";
 import { PLUGIN_VERSION } from "../plugin-id.ts";
 import { retryAfterMs } from "../retry-after.ts";
-import { createStashDB, StashDBError, type StashDB, type StashScene } from "../stashdb/client.ts";
+import { createStashDB, type SistersAsked, StashDBError, type StashDB, type StashScene } from "../stashdb/client.ts";
 import { readJSON } from "../storage.ts";
 import { base64Decode } from "../sources/bytes.ts";
 import { countRequest, MOST_A_MINUTE, MOST_FOR_A_LIST, MOST_IN_BACKGROUND } from "./minute.ts";
@@ -36,6 +36,7 @@ const JAVSTASH_USER_KEY = "javstash/user";
 const PACE: PaceOf = {
   name: "JAVStash",
   key: JAVSTASH_PACE_KEY,
+  restKey: "javstash/rest/",
   waiterKey: "javstash/viewer-wait",
   refusedKey: "javstash/pace-refused",
   gapMs: JAVSTASH_GAP_MS,
@@ -65,6 +66,8 @@ interface JavStashOptions {
   rowsAlone?: true;
   /** A step's later requests wait for their turn, a few seconds, where they would be refused: for the few that need a second. */
   waits?: true;
+  /** `StashDBOptions.sisters`. */
+  sisters?: SistersAsked;
   /** `StashDBOptions.keyHeard`: told besides the record kept here (`rejected-key.ts`). */
   keyHeard?: (accepted: boolean) => Promise<void>;
   /** `StashDBOptions.agesHeard`. */
@@ -112,7 +115,7 @@ const asRefusal = (caught: unknown): StashDBError => {
   throw caught;
 };
 
-export function createJavStash({ http, kv, apiKey, waitedOn, rowsAlone, waits, keyHeard, agesHeard, now = Date.now }: JavStashOptions): JavStash {
+export function createJavStash({ http, kv, apiKey, waitedOn, rowsAlone, waits, sisters, keyHeard, agesHeard, now = Date.now }: JavStashOptions): JavStash {
   const pace = paceClient(PACE, { kv, now });
   const mark = keyMark(apiKey);
   let user: string | null = null;
@@ -121,28 +124,29 @@ export function createJavStash({ http, kv, apiKey, waitedOn, rowsAlone, waits, k
   let hadTurn = false;
 
   /** Lets one request go, or throws how long until it may. */
-  async function letGo(picture?: string, most = waitedOn ? MOST_A_MINUTE : MOST_IN_BACKGROUND): Promise<void> {
-    await (waitedOn ? pace.awake() : pace.takeTurn(0, waits && hadTurn ? now() + TURN_WAITS_MS : undefined));
+  async function letGo(picture?: string, most = waitedOn ? MOST_A_MINUTE : MOST_IN_BACKGROUND): Promise<Gone> {
+    const gone = await (waitedOn ? pace.awake() : pace.takeTurn(0, waits && hadTurn ? now() + TURN_WAITS_MS : undefined));
     hadTurn = true;
     await countRequest(kv, now(), most, picture);
+    return gone;
   }
   const named = (request: HostFetchRequest): HostFetchRequest => ({ ...request, headers: { ...request.headers, "User-Agent": userAgent(user) } });
-  async function heard(response: HostFetchResponse): Promise<HostFetchResponse> {
+  async function heard(response: HostFetchResponse, gone: Gone): Promise<HostFetchResponse> {
     const saysMs = [403, 429, 503].includes(response.status) ? retryAfterMs(response.headers, now()) : null;
     // A wrong key is a 401 (stash-box): a 403 comes from what stands before the site, and says nothing of the key.
     if (response.status === 403) {
-      return pace.rest(saysMs).catch((caught) => {
+      return pace.rest(saysMs, gone).catch((caught) => {
         throw new StashDBError("unreachable", "JAVStash answered HTTP 403; waiting before asking again", 403, (caught as StashDBError).retryInMs);
       });
     }
-    if (response.status === 429 || saysMs !== null) return pace.rest(saysMs);
-    if (response.status < 400) await pace.answered();
+    if (response.status === 429 || saysMs !== null) return pace.rest(saysMs, gone);
+    if (response.status < 400) await pace.answered(gone);
     return response;
   }
   async function send(request: HostFetchRequest): Promise<HostFetchResponse> {
     if (request.method === "POST" && BARRED.test((JSON.parse(String(request.body)) as { query: string }).query)) throw new StashDBError("bad_response", "JAVStash allows applications no search of its own; nothing was asked");
-    await letGo();
-    return heard(await http.fetch(named(request)));
+    const gone = await letGo();
+    return heard(await http.fetch(named(request)), gone);
   }
 
   async function knownUser(): Promise<void> {
@@ -198,19 +202,28 @@ export function createJavStash({ http, kv, apiKey, waitedOn, rowsAlone, waits, k
         answers.set(id, asRefusal(caught));
       }
     }
+    let gone: Gone;
+    try {
+      // They go together: a rest begun since the first was let go holds them all.
+      gone = await pace.awake();
+    } catch (caught) {
+      const refusal = asRefusal(caught);
+      return ids.map((id) => answers.get(id) ?? refusal);
+    }
     const came = await fetchAll(http, going.map((id) => named({ method: "GET", url: `${PICTURES_URL}${id}?size=${PICTURE_SIZE}`, timeoutMs: PICTURE_TIMEOUT_MS })));
     for (const [i, { response }] of came.entries()) {
+      const id = going[i]!;
       let answer: PictureAnswer;
       try {
         if (!response) throw new StashDBError("unreachable", "JAVStash's picture did not arrive");
-        const { status } = await heard(response);
+        const { status } = await heard(response, gone);
         answer = status >= 500 ? new StashDBError("unreachable", `JAVStash answered HTTP ${status}`, status) : pictureIn(response);
       } catch (caught) {
         answer = asRefusal(caught);
       }
-      answers.set(going[i]!, answer);
+      answers.set(id, answer);
     }
     return ids.map((id) => answers.get(id)!);
   }
-  return { ...createStashDB({ ...asked, agesHeard, inFull: true, ...(rowsAlone ? { withoutSisters: true as const } : {}), fetch: sendNamed }), check, pictures };
+  return { ...createStashDB({ ...asked, agesHeard, inFull: true, ...(rowsAlone ? { withoutSisters: true as const } : {}), ...(sisters ? { sisters } : {}), fetch: sendNamed }), check, pictures };
 }

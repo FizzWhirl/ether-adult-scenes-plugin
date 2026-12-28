@@ -22,20 +22,43 @@ type Bucket = Record<string, { at: number; ref: string }>;
 const readBucket = async (host: Host, key: string): Promise<Bucket> =>
   (await readJSON<Bucket>(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v)).catch(() => null)) ?? {};
 
+const placeOf = (question: unknown[]): { id: string; key: string } => {
+  const id = sha256Hex(JSON.stringify(question)).slice(0, 32);
+  return { id, key: ANSWERS_PREFIX + id[0] };
+};
+async function keptAt(host: Host, question: unknown[]): Promise<Bucket[string] | undefined> {
+  const { id, key } = placeOf(question);
+  const known = (await readBucket(host, key))[id];
+  return known && Date.now() - known.at < KEEP_MS ? known : undefined;
+}
+/** Whether an answer to the question is kept, but for one Ether's cache dropped. */
+export const isAnswerKept = async (host: Host, question: unknown[]): Promise<boolean> => (await keptAt(host, question)) !== undefined;
+
+/** The answer kept for the question; undefined for none. */
+export async function readAnswer<T>(host: Host, question: unknown[]): Promise<T | undefined> {
+  const known = await keptAt(host, question);
+  if (!known || !host.cache) return undefined;
+  try {
+    return (JSON.parse(blobText(await host.cache.open(known.ref))) as { answer: T }).answer;
+  } catch {
+    // Ether's cache dropped it.
+    return undefined;
+  }
+}
+
 /** The answer kept for the question, else the one `ask` gives, kept. */
 export async function keptAnswer<T>(host: Host, question: unknown[], ask: () => Promise<T>): Promise<T> {
-  if (!host.cache) return ask();
-  const id = sha256Hex(JSON.stringify(question)).slice(0, 32);
-  const key = ANSWERS_PREFIX + id[0];
-  const known = (await readBucket(host, key))[id];
-  if (known && Date.now() - known.at < KEEP_MS) {
-    try {
-      return (JSON.parse(blobText(await host.cache.open(known.ref))) as { answer: T }).answer;
-    } catch {
-      // Ether's cache dropped it.
-    }
-  }
+  const kept = await readAnswer<T>(host, question);
+  if (kept !== undefined) return kept;
   const answer = await ask();
+  await keepAnswer(host, question, answer);
+  return answer;
+}
+
+/** Keeps the answer to a question, for `keptAnswer`. Never throws. */
+export async function keepAnswer(host: Host, question: unknown[], answer: unknown): Promise<void> {
+  if (!host.cache) return;
+  const { id, key } = placeOf(question);
   try {
     // With its question's id, two answers alike are two blobs, and dropping one leaves the other.
     const ref = blobRef(await host.cache.put(LIBRARY_KEY, "answer.json", { body: JSON.stringify({ id, answer }) }));
@@ -50,5 +73,4 @@ export async function keptAnswer<T>(host: Host, question: unknown[], ask: () => 
   } catch {
     // Storage or the cache is full or busy: asked again next time.
   }
-  return answer;
 }

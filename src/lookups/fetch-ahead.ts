@@ -29,18 +29,20 @@ interface NextPage {
   ids: string[];
   at: number;
   hides?: true;
+  /** Those of them that failed for the Viewer (`Asked.apart`). */
+  apart?: string[];
 }
 
 /** The pages noted lately, the latest first. */
 const noted = async (host: Host, now: number): Promise<NextPage[]> => ((await readJSON<NextPage[]>(host.kv, AHEAD_KEY, (v) => Array.isArray(v))) ?? []).filter((p) => now - p.at < KEPT_MS);
 
 /** Leaves a list's next page to Background work, in place of the one before it; `hides`: the list notes as looked up those of it that it shows. Best effort. */
-export async function fetchAhead(host: Host, list: string, ids: string[], { hides = false } = {}): Promise<void> {
+export async function fetchAhead(host: Host, list: string, ids: string[], { hides = false, apart = [] }: { hides?: boolean; apart?: string[] } = {}): Promise<void> {
   if (ids.length === 0) return;
   const now = Date.now();
   try {
     const others = (await noted(host, now)).filter((p) => p.list !== list);
-    await host.kv.put(AHEAD_KEY, JSON.stringify([{ list, ids: hides ? ids : ids.slice(0, MOST_SCENES), at: now, ...(hides ? { hides } : {}) }, ...others].slice(0, MOST_PAGES)));
+    await host.kv.put(AHEAD_KEY, JSON.stringify([{ list, ids: hides ? ids : ids.slice(0, MOST_SCENES), at: now, ...(hides ? { hides } : {}), ...(apart.length > 0 ? { apart } : {}) }, ...others].slice(0, MOST_PAGES)));
   } catch {
     // The page fetches its Scenes itself.
   }
@@ -56,7 +58,7 @@ async function fetchAheadStep(host: Host, now: number): Promise<TaskStep> {
   // One wrongly said to be held is fetched by the page itself.
   const held = await markedHeld(host, next.ids);
   const toFetch = next.ids.filter((id) => !held.has(id));
-  const got = await fetchToKeep(host, toFetch.slice(0, MOST_SCENES), now + FETCH_MS);
+  const got = await fetchToKeep(host, toFetch.slice(0, MOST_SCENES), now + FETCH_MS, { apart: new Set(next.apart) });
   const scenes = [...got.scenes.values()].filter((s) => s !== null);
   await keepFetched(host, scenes, now, { lookedUp: !next.hides });
   // Read again: a Viewer may have scrolled on meanwhile.

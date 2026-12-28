@@ -427,13 +427,16 @@ const QUERY_EDITS = `query QueryEdits($input: EditQueryInput!) {
   } }
 }`;
 
-const PERFORMER_FIELDS = `id name disambiguation aliases gender urls { url } birth_date death_date ethnicity country
+/** A Performer but for their number of Scenes, which the plugin counts itself: it is counted for each row, half of what twenty-five of JAVStash's take. */
+const PERFORMER_ROW_FIELDS = `id name disambiguation aliases gender urls { url } birth_date death_date ethnicity country
   eye_color hair_color height cup_size band_size waist_size hip_size breast_type career_start_year career_end_year
-  tattoos { location description } piercings { location description } images { url width } scene_count
+  tattoos { location description } piercings { location description } images { url width }
   created updated`;
+const PERFORMER_FIELDS = `${PERFORMER_ROW_FIELDS} scene_count`;
 
-const STUDIO_FIELDS = `id name aliases urls { url } images { url width } parent { id name images { url width } }
-  performers(input: { page: 1, per_page: 1, sort: NAME, direction: ASC }) { count } created updated`;
+/** A Studio but for its number of Performers, which is counted for each as well. */
+const STUDIO_ROW_FIELDS = "id name aliases urls { url } images { url width } parent { id name images { url width } } created updated";
+const STUDIO_FIELDS = `${STUDIO_ROW_FIELDS} performers(input: { page: 1, per_page: 1, sort: NAME, direction: ASC }) { count }`;
 
 /** A Studio as `studiosByWord` answers it: what it is known by. */
 export interface WordStudio {
@@ -491,6 +494,9 @@ function filterInput(filter: SceneFilter | undefined): Record<string, unknown> {
   return { [filter.by]: { value: filter.ids, modifier: "INCLUDES" } };
 }
 
+/** The names of a parent Studio's Studios, or their being asked for, by its id. */
+export type SistersAsked = Map<string, Promise<string[]>>;
+
 interface StashDBOptions {
   fetch: HttpService["fetch"];
   apiKey: string;
@@ -503,6 +509,8 @@ interface StashDBOptions {
   inFull?: true;
   /** Whole Scenes without their `sisters` (`asAnswered`), which may take requests of their own: for who only makes rows of them. */
   withoutSisters?: true;
+  /** The `sisters` asked for, by the parent Studio's id, where several clients answer one page: once for all of them. */
+  sisters?: SistersAsked;
   /** Told of the whole Scenes in each answer, before the caller is (`catalogue/leave-by-age.ts`). */
   agesHeard?: (scenes: StashScene[]) => Promise<void>;
   /** Told what each answer says of the key, before the caller is: accepted, or rejected. One that says nothing of it, and a request refused before it was sent, are not told. */
@@ -592,10 +600,10 @@ export interface StashDB {
   /** Scenes by id, in one request (at most `SCENES_BY_ID`), in order; an unknown id is null. May include deleted Scenes. */
   scenesById?(ids: string[]): Promise<(StashScene | null)[]>;
   /**
-   * The same of the Scenes `inIt`, which are thought to be in this stretch, and of `others`: in one request, in half the time or less, as a stash-box
-   * reads a list at once and each id by itself. One of `inIt` that the stretch does not have is undefined: it may be further on, or deleted.
+   * The same of Scenes thought to be in this stretch, in one request and half the time or less, as a stash-box reads a list at once and each id
+   * by itself. One that the stretch does not have is undefined: it may be further on, or deleted.
    */
-  scenesInStretch?(stretch: Stretch, inIt: string[], others: string[], timeoutMs?: number): Promise<(StashScene | null | undefined)[]>;
+  scenesInStretch?(stretch: Stretch, ids: string[], timeoutMs?: number): Promise<(StashScene | undefined)[]>;
   /**
    * The Scenes holding any of each file's fingerprints (`findScenesBySceneFingerprints`): one list of
    * Scenes per file, in order, each Scene's fingerprints with their hash, algorithm and duration.
@@ -773,11 +781,11 @@ export function createStashDB(options: StashDBOptions): StashDB {
     return parsed.data;
   }
 
-  // A parent Studio's Studios, asked once per parent in this client's life: few Studios are named
+  // A parent Studio's Studios, asked once per parent in this client's life, or its page's: few Studios are named
   // after their parent (three on StashDB, 2026-11-28), so most pages ask nothing.
   const SISTERS_PAGE = 100;
   const SISTERS_PAGES = 10;
-  const sistersAsked = new Map<string, Promise<string[]>>();
+  const sistersAsked: SistersAsked = options.sisters ?? new Map();
   const sistersOf = (parentId: string): Promise<string[]> => {
     let asked = sistersAsked.get(parentId);
     if (!asked) {
@@ -991,16 +999,13 @@ export function createStashDB(options: StashDBOptions): StashDB {
       const data = await call<Record<string, StashScene | null>>(q, Object.fromEntries(list.map((id, i) => [`i${i}`, id])));
       return asAnswered(list.map((_, i) => data[`s${i}`] ?? null));
     },
-    async scenesInStretch({ filter, before, most }, inIt, others, timeoutMs) {
-      const vars = ["$list: SceneQueryInput!", ...others.map((_, i) => `$i${i}: ID!`)];
-      const fields = ["list: queryScenes(input: $list) { scenes { ...FoundScene } }", ...others.map((_, i) => `s${i}: findScene(id: $i${i}) { ...FoundScene }`)];
-      const q = `query ScenesInStretch(${vars.join(", ")}) { ${fields.join(" ")} } fragment FoundScene on Scene { ${scene} studio { images { url width } } }`;
+    async scenesInStretch({ filter, before, most }, ids, timeoutMs) {
+      const q = `query ScenesInStretch($list: SceneQueryInput!) { queryScenes(input: $list) { scenes { ...FoundScene } } } fragment FoundScene on Scene { ${scene} studio { images { url width } } }`;
       const list = { ...filterInput(filter), date: { value: before, modifier: "LESS_THAN" }, page: 1, per_page: most, sort: "DATE", direction: "DESC" };
-      const data = await call<{ list: { scenes: StashScene[] } } & Record<string, StashScene | null>>(q, { list, ...Object.fromEntries(others.map((id, i) => [`i${i}`, id])) }, timeoutMs);
-      const found = new Map(data.list.scenes.map((s) => [s.id, s]));
-      const listed = inIt.map((id) => found.get(id));
-      await asAnswered([...listed.flatMap((s) => s ?? []), ...others.map((_, i) => data[`s${i}`] ?? null)]);
-      return [...listed, ...others.map((_, i) => data[`s${i}`] ?? null)];
+      const { queryScenes } = await call<{ queryScenes: { scenes: StashScene[] } }>(q, { list }, timeoutMs);
+      const found = new Map(queryScenes.scenes.map((s) => [s.id, s]));
+      await asAnswered(ids.flatMap((id) => found.get(id) ?? []));
+      return ids.map((id) => found.get(id));
     },
     async scenesByFingerprints(files) {
       const out: StashScene[][] = [];
@@ -1064,7 +1069,9 @@ export function createStashDB(options: StashDBOptions): StashDB {
       return (await call<{ findStudio: StashStudio | null }>(q, { id })).findStudio;
     },
     async studiosNamed(names) {
-      return named<StashStudio>("findStudio", STUDIO_FIELDS, names);
+      // JAVStash takes a second more to count them, which no app shows in a list.
+      if (!options.inFull) return named<StashStudio>("findStudio", STUDIO_FIELDS, names);
+      return (await named<Omit<StashStudio, "performers">>("findStudio", STUDIO_ROW_FIELDS, names)).map((s) => s && { ...s, performers: { count: 0 } });
     },
     async tagsNamed(names) {
       return named<StashTag>("findTag", TAG_FIELDS, names);
@@ -1073,7 +1080,7 @@ export function createStashDB(options: StashDBOptions): StashDB {
       const asked = ids.filter(isStashDbId);
       if (asked.length === 0) return ids.map(() => null);
       const vars = asked.map((_, i) => `$i${i}: ID!`).join(", ");
-      const body = asked.map((_, i) => `p${i}: findPerformer(id: $i${i}) { ${PERFORMER_FIELDS} }`).join(" ");
+      const body = asked.map((_, i) => `p${i}: findPerformer(id: $i${i}) { ${PERFORMER_ROW_FIELDS} }`).join(" ");
       const data = await call<Record<string, StashPerformer | null>>(`query PerformersListed(${vars}) { ${body} }`, Object.fromEntries(asked.map((id, i) => [`i${i}`, id])));
       const found = new Map(asked.map((id, i) => [id, data[`p${i}`] ?? null]));
       return ids.map((id) => found.get(id) ?? null);

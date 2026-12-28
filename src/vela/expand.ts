@@ -14,6 +14,7 @@ import { type IndexView, sceneIndex } from "../index/scene-index.ts";
 import { ALSO_NAMED } from "../index/terms.ts";
 import type { Person } from "../javstash/names.ts";
 import { fetchToKeep, keepFetched } from "../lookups/by-id.ts";
+import { fetchAhead } from "../lookups/fetch-ahead.ts";
 import { askOfRows, rowsAsked } from "../stash/rows-listed.ts";
 import { heldItems } from "./held.ts";
 import { anySourceAsked } from "./live-search.ts";
@@ -54,6 +55,8 @@ export async function expandFacet(host: Host, asked: Record<string, unknown>, no
   const wanted = ids.filter((id) => !held.has(id)).slice(0, from === 0 ? FIRST : NEXT);
   if (wanted.length === 0) return json(200, { items: [] });
   const { scenes: fetched } = await fetchToKeep(host, wanted, now + FETCH_MS);
+  // Those that did not come in time are held when the page is asked for again.
+  await fetchAhead(host, `vela/${facet}/${value}`, wanted.filter((id) => !fetched.has(id)));
   if (fetched.size === 0) return pluginError(502, "not_answered", "The Catalogue sources did not answer in time");
   await keepFetched(host, [...fetched.values()].filter((s) => s !== null), now);
   const items = await heldItems(host, wanted.filter((id) => fetched.get(id)));

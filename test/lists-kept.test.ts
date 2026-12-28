@@ -8,7 +8,7 @@ import type { HostFetchRequest, HostFetchResponse } from "../src/host.ts";
 import { sourceOfId } from "../src/catalogue/scene-id.ts";
 import { tell } from "../src/directory/collect.ts";
 import { Listed } from "../src/directory/find.ts";
-import { keepBeside, keepNotes, notesOf, readTables, rowsFor } from "../src/directory/state.ts";
+import { keepBeside, keepNotes, notesOf, readNotes, readTables, rowsFor } from "../src/directory/state.ts";
 import { blobsOf, Table } from "../src/directory/table.ts";
 import { directoryTask } from "../src/directory/task.ts";
 import type { Facts } from "../src/directory/facts.ts";
@@ -509,7 +509,52 @@ describe("what the lists cost", () => {
     assert.equal(read, 0);
   }));
 
-  it("a page of a hundred of JAVStash's one request, whichever page is opened first", withClock(T0, async () => {
+  it("a page of Scenes somebody waits for no look at the lists where the index has them as they are, and a note of who is new", withClock(T0, async () => {
+    const scenes = Array.from({ length: 60 }, (_, i) => theirs(i + 1, { performers: [credit(1000 + i, `Person ${i}`)] }));
+    const w = await installed({ javstash: scenes });
+    const get = w.h.kv.get.bind(w.h.kv);
+    let looks = 0;
+    w.h.kv.get = (key: string) => {
+      if (key === "directory/performer") looks++;
+      return get(key);
+    };
+    const before = await notesOf(w.h, "performer");
+    const page = (n: number) => stashGraphQL(w, "FindScenes", "query FindScenes($filter: FindFilterType) { findScenes(filter: $filter) { count scenes { id title } } }", { filter: { page: n, per_page: 20, sort: "date", direction: "DESC" } });
+    await page(1);
+    assert.deepEqual([w.held().length, looks], [20, 0]);
+    // Since the walk one has come to be credited.
+    w.db.scenes = w.db.scenes.map((s, i) => (i === 23 ? { ...s, performers: [...s.performers, credit(2000, "Robin Vale")] } : s));
+    await page(2);
+    const news = (await notesOf(w.h, "performer")).filter((key) => !before.includes(key));
+    assert.deepEqual((await readNotes(w.h, news)).map((facts) => facts.name), ["Robin Vale"]);
+    assert.deepEqual(await rowsOf(w, "Robin Vale"), [["Robin Vale", 1]]);
+  }));
+
+  it("an instance that has just begun no look at what was told a while ago", withClock(T0, async () => {
+    const w = await installed({ javstash: Array.from({ length: 100 }, (_, i) => theirs(i + 1, { performers: Array.from({ length: 10 }, (_, k) => credit(1000 + 10 * i + k, `Person ${10 * i + k}`)) })) });
+    const facts = (from: number, n: number): Facts[] => Array.from({ length: n }, (_, i) => ({ id: javs(3000 + from + i), name: `Told ${from + i}`, seen: true }));
+    await keepNotes(w.h, "performer", facts(0, 20));
+    const isInTable = async () => {
+      const { now } = await readTables(w.h, "performer");
+      const within = new Set([...(now!.notes ?? []), ...(now!.beside?.notes ?? [])]);
+      return (await notesOf(w.h, "performer")).every((key) => within.has(key));
+    };
+    await after(w, 15 * 60_000);
+    assert.equal(await isInTable(), false, "a few are soon read");
+    await keepNotes(w.h, "performer", facts(20, 40));
+    await workAll(w.h);
+    assert.equal(await isInTable(), false, "more may come");
+    await after(w, 15 * 60_000);
+    assert.equal(await isInTable(), true);
+    // While somebody browses on there is always one just told.
+    await keepNotes(w.h, "performer", facts(60, 50));
+    await after(w, 8 * 60_000);
+    await keepNotes(w.h, "performer", facts(110, 5));
+    await after(w, 4 * 60_000);
+    assert.equal(await isInTable(), true, "nor does it wait for them to be done");
+  }));
+
+  it("a page of JAVStash's one request, whichever page is opened first", withClock(T0, async () => {
     const w = await installed({ javstash: Array.from({ length: 130 }, (_, i) => theirs(i + 1, { performers: [credit(1000 + i, `Person ${String(i).padStart(3, "0")}`, { birth_date: null })] })) });
     for (const page of [3, 1]) {
       const { length } = w.at;

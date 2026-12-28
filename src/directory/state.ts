@@ -23,7 +23,7 @@ import { sha256Hex } from "../playback/sha256.ts";
 import { readJSON } from "../storage.ts";
 import { besideOf } from "./beside.ts";
 import { changesTo, type Facts, ownNames } from "./facts.ts";
-import { blobsOf, startOf, Table, TO_ASK, type Head } from "./table.ts";
+import { blobsOf, LENT, startOf, Table, TO_ASK, type Head } from "./table.ts";
 
 export const KINDS: readonly NameKind[] = ["performer", "studio", "tag"];
 
@@ -429,6 +429,26 @@ export const latinNamesListed = (host: Host, ids: string[]): Promise<Map<string,
       return rows.map(([id, row]) => [id, ownNames({ id, ...part.named(row), values: { own: own[row]! } }).latin] as const);
     }));
     return new Map([...latin].flatMap(([id, name]) => (name === undefined ? [] : [[id, name] as const])));
+  });
+
+/**
+ * What the lists' tables have of these JAVStash Performers' names, by id: their own, the others and the one in Latin letters, null for none. Of those alone whose web addresses
+ * were told as that was chosen (`latin-name.ts`), as the choice goes by them.
+ */
+export const namesChosen = (host: Host, ids: string[]): Promise<Map<string, { name: string; also: string[]; latin: string | null }>> =>
+  overTables(host, async () => {
+    const { table, added } = await rowsStored(host, "performer");
+    return new Map([table, added].flatMap((part) => {
+      const rows = [...part.rowsOf(ids)];
+      if (rows.length === 0) return [];
+      const [own, asked] = [part.column("own"), part.column("asked")];
+      return rows.flatMap(([id, row]) => {
+        // One that shows another's name does not say that it has none in Latin letters.
+        const { name, also, latin } = ownNames({ id, ...part.named(row), values: { own: own[row]! } });
+        const isChosen = asked[row] !== 0 && asked[row] !== TO_ASK && (latin !== undefined || own[row] !== LENT);
+        return isChosen ? [[id, { name, also, latin: latin ?? null }] as const] : [];
+      });
+    }));
   });
 
 /**

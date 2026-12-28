@@ -13,7 +13,6 @@ import { runBackgroundWork, stashGraphQL, thePornDBInstall, withClock } from "..
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 import { HISTORY_PREFIX } from "../src/theporndb/history.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
-import { PACE_KEY } from "../src/theporndb/client.ts";
 import { statusPage } from "../src/status/page.ts";
 import { askThePornDB, thePornDBStep } from "../src/theporndb/on-demand.ts";
 import { readThePornDBSync, thePornDBSyncTask, WANTED_READS } from "../src/theporndb/sync.ts";
@@ -140,7 +139,7 @@ describe("the Status page's ThePornDB figures", () => {
     assert.equal(await value("theporndb-studios"), "2");
     assert.match(String(await value("theporndb-scenes")), /^3 \(counted /);
     assert.equal(await value("theporndb-cooldown"), undefined);
-    await w.h.kv.put(PACE_KEY, JSON.stringify({ v: 1, next: 0, until: Date.now() + 5 * 60_000, cooldownMs: 300_000 }));
+    await w.h.kv.put(`theporndb/rest/${Date.now() + 5 * 60_000}_300000_a`, "1");
     assert.match(String(await value("theporndb-cooldown")), /resume in 5 minutes/);
   }));
 });

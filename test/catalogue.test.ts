@@ -380,6 +380,15 @@ describe("Scenes Ether would refuse", () => {
     assert.deepEqual((small.hints as { performerNames: string[] }).performerNames.length > 0, true, "ordinary Scenes are untouched");
   });
 
+  it("names no more of a cast than Ether takes in a field, and says how many there are", () => {
+    const db = newScenes(1);
+    const id = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+    db.scenes[0]!.performers = Array.from({ length: 300 }, (_, i) => ({ as: null, performer: { id: id(i), name: `Performer Number ${i}`, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [], images: [] } }));
+    const fields = sceneToItem(db.scenes[0]!).fields as Record<string, { name: string }[]>;
+    assert.deepEqual(["performers", "featured", "performerIds"].map((key) => fields[key]!.length), [256, 256, 256]);
+    assert.deepEqual([fields.performers![255]!.name, fields.performerIds![255], fields.performerCount], ["Performer Number 255", id(255), 300]);
+  });
+
   it("cuts a summary over Ether's 20,000 characters, and leaves others alone", () => {
     const long = "word ".repeat(6000).trim();
     const cut = fitSummary(long);
@@ -409,6 +418,9 @@ describe("Scenes Ether would refuse", () => {
     const wrapped = `__ETHER_FAULT__${JSON.stringify({ code: "x", message: 'plugins: kind item "s7": summary is longer than 20000 characters' })}`;
     assert.ok(isItemRejection(new Error(wrapped)));
     assert.ok(!isItemRejection(new Error("StashDB answered HTTP 502")));
+    // A field with more than it may have, as Ether v0.4.2 names it (seen 2026-12-28).
+    const field = `__ETHER_FAULT__${JSON.stringify({ code: "host_error", message: 'pluginitems: invalid item: item "s7" field "featured": people array has more than 256 entries' })}`;
+    assert.ok(isItemRejection(new Error(field)));
     // A database error inside one item's write, as Ether names it since #768.
     const pg = '__ETHER_FAULT__{"code":"host_error","message":"pluginitems: kind item \\"s7\\": ERROR: value too long (SQLSTATE 22001)"}';
     assert.ok(isItemRejection(new Error(pg)));

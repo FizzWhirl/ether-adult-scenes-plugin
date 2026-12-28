@@ -5,10 +5,12 @@
 //   left out, as StashDB's picture is shown. JAVStash is asked for a hundred of them at once, which picture is whose, and then for each picture.
 // - **Each is asked for once** (`ASKED_KEY`), and no picture is fetched here of which there ever was a copy: Ether's cache drops what was opened longest
 //   ago, and is not filled in circles. What an app asks for is fetched all the same.
-// - **The list somebody looks at goes first:** the rest of its page, the pages of the same hundred rows, and the next hundred once the last of these is opened.
+// - **The list somebody looks at goes first:** the rows of the pages after the one opened, of Tags too, which that page did not ask for: those of the same hundred rows,
+//   and the next hundred once the last of these is opened, each time in one request. Then the pictures of them all.
 // - **The covers of Scenes go before any of it** (`covers-task.ts`).
 
 import { javStashUuidOf, sourceOfId } from "../catalogue/scene-id.ts";
+import type { NameKind } from "../catalogue/kind.ts";
 import { keyWhileAsked } from "../catalogue/source-asked.ts";
 import { Listed } from "../directory/find.ts";
 import { overTables, readTables, rowsFor } from "../directory/state.ts";
@@ -19,13 +21,14 @@ import { count } from "../numbers.ts";
 import { cachedImage } from "../stash/images.ts";
 import { allFavourites } from "../stash/viewer-state.ts";
 import { StashDBError, type StashDB, type StashPerformer, type StashStudio } from "../stashdb/client.ts";
+import { sha256Hex } from "../playback/sha256.ts";
 import { readJSON } from "../storage.ts";
 import { FIRST, QUEUE, type Level } from "../work/chooser.ts";
 import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task.ts";
 import { untilJavStashTurn } from "./client.ts";
 import { picturesTask } from "./covers-task.ts";
 import { javStashWalked } from "./index-state.ts";
-import { pictureOf, withKeptLists } from "./kept-lists.ts";
+import { arePagesKept, keepPages, pictureOf } from "./kept-lists.ts";
 import { javStashFor } from "./key.ts";
 import { AlreadyAsked } from "./minute.ts";
 import { fetchPortraitAhead, keptPortraits, notePortraits, picturesLacking } from "./people-pictures.ts";
@@ -82,6 +85,8 @@ interface Person {
 
 // ---- The list somebody looks at ----
 
+/** All kinds: a Tag has no picture, but its rows are asked for ahead too. */
+const LISTED: readonly NameKind[] = [...PICTURED, "tag"];
 const LOOKED_KEY = "javstash/people/looked";
 const LOOKED_MS = 10 * 60_000;
 /** So long after a page with new pictures was opened those most looked at wait: the minute is for the pages after it. */
@@ -90,18 +95,20 @@ interface Looked {
   at: number;
   /** The pictures of its rows, from the page's first on. */
   pictures: string[];
-  /** The rows after those, not asked for yet; `drawn`: with JAVStash's picture. */
-  next: (Person & { drawn: boolean })[];
+  /** The rows of the pages after it, not looked at yet; `drawn`: with JAVStash's picture. */
+  next: (Person & { drawn: boolean })[][];
+  /** Names the pages after it: gone through when nothing is left of it, whoever of them has no picture. */
+  of: string;
 }
-type LookedLists = Partial<Record<Pictured, Looked>>;
+type LookedLists = Partial<Record<NameKind, Looked>>;
 const readLooked = async (host: Host): Promise<LookedLists> => (await readJSON<LookedLists>(host.kv, LOOKED_KEY, isKeyed).catch(() => null)) ?? {};
 
 /** Whose picture was fetched ahead, as an instance read it lately: a page of a list reads this once, not where each copy is. */
 const aheadOf = instanceMemory(() => ({ at: 0, asked: {} as Asked }));
 const AHEAD_READ_MS = 60_000;
 
-/** Leaves the pictures of a list being looked at to Background work, in place of those of its kind before; `page`: its rows with a picture, from the page's first on. Nothing is written where none is lacking. Never throws. */
-export async function noteLooked(host: Host, kind: Pictured, { page, next }: { page: { id: string; picture: string }[]; next: Looked["next"] }): Promise<void> {
+/** Leaves what is after a page that is looked at to Background work, in place of that of its kind before; `page`: its rows with a picture; `next`: those of the pages after it. Nothing is written where nothing is lacking. Never throws. */
+export async function noteLooked(host: Host, kind: NameKind, { page, next }: { page: { id: string; picture: string }[]; next: Looked["next"] }): Promise<void> {
   try {
     const ahead = aheadOf(host);
     if (Date.now() - ahead.at >= AHEAD_READ_MS) Object.assign(ahead, { at: Date.now(), asked: await readAsked(host) });
@@ -109,23 +116,28 @@ export async function noteLooked(host: Host, kind: Pictured, { page, next }: { p
     const pictures = page.filter((row) => !isAhead(row)).map(({ picture }) => picture);
     // Of the others, up to the first that has no copy.
     while (pictures.length > 0 && (await cachedImage(host, pictures[0]!))) pictures.shift();
-    const after = next.some((row) => row.drawn && !isAhead(row)) ? next.slice(0, AT_ONCE) : [];
+    const of = sha256Hex(JSON.stringify(next.map((rows) => rows.map(({ id }) => id)))).slice(0, 16);
+    const lists = await readLooked(host);
+    const had = lists[kind];
+    const isDone = had?.of === of && had.pictures.length + had.next.length === 0 && Date.now() - had.at < LOOKED_MS;
+    const after = isDone ? [] : next.flat().some((row) => row.drawn && !isAhead(row)) || !(await arePagesKept(host, kind, next)) ? next : [];
     if (pictures.length + after.length === 0) return;
-    await host.kv.put(LOOKED_KEY, JSON.stringify({ ...(await readLooked(host)), [kind]: { at: Date.now(), pictures, next: after } } satisfies LookedLists));
+    await host.kv.put(LOOKED_KEY, JSON.stringify({ ...lists, [kind]: { at: Date.now(), pictures, next: after, of } } satisfies LookedLists));
   } catch {
     // Storage full or busy: the app asks for them itself.
   }
 }
 
 /** What is left of the list of a kind, unless another page was opened meanwhile. */
-async function leaveOfLooked(host: Host, kind: Pictured, at: number, left: Omit<Looked, "at">): Promise<void> {
+async function leaveOfLooked(host: Host, kind: NameKind, at: number, left: Omit<Looked, "at" | "of">): Promise<void> {
   const lists = await readLooked(host);
-  if (lists[kind]?.at === at) await host.kv.put(LOOKED_KEY, JSON.stringify({ ...lists, [kind]: { at, ...left } } satisfies LookedLists));
+  const had = lists[kind];
+  if (had?.at === at) await host.kv.put(LOOKED_KEY, JSON.stringify({ ...lists, [kind]: { ...had, ...left } } satisfies LookedLists));
 }
 
-const lookedNow = async (host: Host, now: number): Promise<[Pictured, Looked][]> => {
+const lookedNow = async (host: Host, now: number): Promise<[NameKind, Looked][]> => {
   const lists = await readLooked(host);
-  return PICTURED.flatMap((kind): [Pictured, Looked][] => {
+  return LISTED.flatMap((kind): [NameKind, Looked][] => {
     const list = lists[kind];
     return list && now - list.at < LOOKED_MS && list.pictures.length + list.next.length > 0 ? [[kind, list]] : [];
   }).sort(([, a], [, b]) => b.at - a.at);
@@ -134,31 +146,35 @@ const lookedNow = async (host: Host, now: number): Promise<[Pictured, Looked][]>
 /** A step for the lists looked at; null when nothing of them is left. */
 async function lookedStep(host: Host, key: string, now: number): Promise<TaskStep | null> {
   const lacking = await picturesLacking(host);
-  for (const [kind, { at, pictures, next }] of await lookedNow(host, now)) {
+  for (const [kind, { at, pictures: ofPage, next }] of await lookedNow(host, now)) {
+    const people = next.flat();
+    const { rows, asked } = await keepPages(host, javStashFor(host, key), kind, next);
+    const found = kind === "tag" ? [] : await picturesOf(host, kind, people, rows as (StashPerformer | StashStudio | null)[]);
+    const drawn = new Set(people.filter((one) => one.drawn).map(({ id }) => id));
+    const pictures = [...ofPage, ...found.flatMap(({ id, picture }) => (picture && drawn.has(id) ? [picture] : []))];
+    if (asked) {
+      await leaveOfLooked(host, kind, at, { pictures, next: [] });
+      return { done: false, progress: "Asked for the next pages of a list that is looked at.", continueInMs: await untilJavStashTurn(host.kv) };
+    }
     for (let i = 0; i < pictures.length; i++) {
       const picture = pictures[i]!;
       if (lacking.has(picture) || (await cachedImage(host, picture))) continue;
       const answer = await fetchPortraitAhead(host, key, picture);
       if (answer instanceof StashDBError && answer.failure === "paced" && !(answer instanceof AlreadyAsked)) throw answer;
       // One that did not come is the app's to ask for.
-      await leaveOfLooked(host, kind, at, { pictures: pictures.slice(i + 1), next });
+      await leaveOfLooked(host, kind, at, { pictures: pictures.slice(i + 1), next: [] });
       if (answer instanceof StashDBError && !(answer instanceof AlreadyAsked)) throw answer;
       return { done: false, progress: "Fetching the pictures of a list that is looked at.", continueInMs: await untilJavStashTurn(host.kv) };
     }
-    // As the page that shows them will ask, for which the answer is kept.
-    const found = next.length > 0 ? await askedOf(host, withKeptLists(host, javStashFor(host, key)), kind, next) : [];
-    const drawn = new Set(next.filter((one) => one.drawn).map(({ id }) => id));
-    await leaveOfLooked(host, kind, at, { pictures: found.flatMap(({ id, picture }) => (picture && drawn.has(id) ? [picture] : [])), next: [] });
-    if (next.length > 0) return { done: false, progress: "Asked whose pictures the next page has.", continueInMs: await untilJavStashTurn(host.kv) };
+    await leaveOfLooked(host, kind, at, { pictures: [], next: [] });
   }
   return null;
 }
 
 // ---- Those most looked at ----
 
-/** Which picture is whose of these, a hundred at most: one request, as a list makes it. */
-async function askedOf(host: Host, db: StashDB, kind: Pictured, people: Person[]): Promise<{ id: string; picture?: string }[]> {
-  const rows: (StashPerformer | StashStudio | null)[] = kind === "performer" ? await db.performersListed(people.map(({ id }) => id)) : await db.studiosNamed(people.map(({ name }) => name));
+/** Which picture is whose of these, by the rows JAVStash answered for them. */
+async function picturesOf(host: Host, kind: Pictured, people: Person[], rows: (StashPerformer | StashStudio | null)[]): Promise<{ id: string; picture?: string }[]> {
   const found = people.flatMap(({ id }, i) => {
     const row = rows[i];
     const picture = row && (row.picture ?? pictureOf(row));
@@ -167,6 +183,9 @@ async function askedOf(host: Host, db: StashDB, kind: Pictured, people: Person[]
   if (kind === "performer") await notePortraits(host, found);
   return found;
 }
+/** A hundred at most: one request, as a list makes it. */
+const askedOf = async (host: Host, db: StashDB, kind: Pictured, people: Person[]): Promise<{ id: string; picture?: string }[]> =>
+  picturesOf(host, kind, people, kind === "performer" ? await db.performersListed(people.map(({ id }) => id)) : await db.studiosNamed(people.map(({ name }) => name)));
 
 /** Those of a kind who are JAVStash's alone, or have no StashDB row: the Favourites, then by number of Scenes. */
 async function mostLookedAt(host: Host, kind: Pictured, starred: ReadonlySet<string>): Promise<Person[]> {

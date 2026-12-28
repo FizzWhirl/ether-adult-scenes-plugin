@@ -52,7 +52,7 @@ import { besideIndex, type BesideIndex } from "../lookups/found-scenes.ts";
 import type { Known, SearchWords } from "../lookups/lookups.ts";
 import { viewerAnswerBy, WRITE_MS } from "../lookups/answer-time.ts";
 import { sha256Hex } from "../playback/sha256.ts";
-import type { StashDB, StashScene } from "../stashdb/client.ts";
+import type { SistersAsked, StashDB, StashScene } from "../stashdb/client.ts";
 import { readJSON } from "../storage.ts";
 import { noteLookedUp } from "../rolling-window/seen.ts";
 import { mergedInto } from "../theporndb/merged.ts";
@@ -91,7 +91,7 @@ const REST_MS = 1_500;
 const LOOK_ON = 1_000;
 /** Scenes shown at most of a list that is cut anew as a source gives more of it: they are named in the question. Past them the list goes on as it was. */
 const MOST_SHOWN = 5_000;
-/** Asks for a page not found yet as no source answered, before the list ends with what there is. */
+/** Asks for a page not found yet as no source answered, or not for its next Scene, before the list goes on with what there is. */
 const MOST_STALLS = 2;
 /** Places read at once, past a page's first. */
 const MOST_AT_ONCE = 200;
@@ -103,6 +103,10 @@ const MOST_HIDDEN = 1_000;
 const FEW_HIDDEN = 100;
 /** The Viewers a list went on so for, and when. */
 const NARROW = "stash/narrow-viewers";
+/** The Scenes given up on: they failed while their source answered for others, ask after ask. No page waits for them again for `FAILING_MS`, though each asks for those it is owed. */
+const FAILING = "scene-index/failing";
+const FAILING_MS = 10 * 60_000;
+const MOST_FAILING = 200;
 const NARROW_MS = 24 * 3_600_000;
 /** Scenes left for Background work to fetch ahead of a list that shows few, at most. */
 const MOST_AHEAD = 500;
@@ -133,6 +137,10 @@ interface Run {
 
 /** How far a page not found yet has got; its next ask goes on from there. */
 interface Progress extends Run {
+  /** It stopped at a Scene whose source answered for others of the page: how many asks in a row got no further since. */
+  stalls?: number;
+  /** Those that did not come at those asks. */
+  failed?: string[];
   /** Its Scenes so far. */
   shown: string[];
   /** The place it goes on at, and what is `owed` before it. */
@@ -245,7 +253,7 @@ export async function indexedPage(asked: ScrolledList): Promise<IndexedPage> {
   const beside = size > 1 ? await besideIndex(host, filter, list.criteria) : null;
   const scroll: Scroll = { mark: view.mark, ...bare(question), last: begun?.last ?? page, shifts: begun?.shifts ?? [], owed: begun?.owed ?? [], expects: begun?.expects, ...(beside || begun?.grows ? { grows: true as const } : {}), run: begun?.run, sort, opened: begun?.opened };
   const start = Math.max(0, (page - 1) * size + (scroll.shifts.filter(([from]) => from <= page).at(-1)?.[1] ?? 0));
-  const place: Place = { page, size, start, owed: page > scroll.last ? scroll.owed : [], run: scroll.run ?? { hidden: 0 } };
+  const place: Place = { page, size, start, owed: page > scroll.last ? scroll.owed : [], run: scroll.run ?? { hidden: 0 }, ...(list.shortPages ? { gaps: true as const } : {}) };
   const part = goesOn?.last === page - 1 ? goesOn.part : undefined;
   const cut = await cutPage(list, { question, reading, mark: view.mark }, place, part);
   if (beside && page === 1 && !part && (cut.items.length === size || cut.unfinished)) await beside.later();
@@ -260,13 +268,22 @@ export async function indexedPage(asked: ScrolledList): Promise<IndexedPage> {
   await noteShown(host, [cut.reading, ...(live ? [live.reading] : [])], passedOver > 0 || start > (page - 1) * size ? items : []);
   /** The Scenes after this page's: a list that shows few of what it goes through needs as many more. */
   const after = (need: number) => (live ?? cut).reading.ids(shown, end, Math.max(need, Math.min(MOST_AHEAD, Math.ceil((need * (end - start)) / Math.max(1, items.length)))));
-  /** Leaves them to Background work. When some are hidden the page that shows them notes them (`noteShown`). */
-  const leave = (ids: string[]) => fetchAhead(host, key, ids, { hides: end - (page - 1) * size > items.length });
-  const { stopped, resume } = live ?? cut;
+  const { stopped, resume, atGap, failed } = live ?? cut;
+  /** Leaves to Background work the `need` Scenes the next answer begins with, those that did not come and then the ones after; and those that failed, by themselves. When some are hidden the page that shows them notes them (`noteShown`). */
+  const leave = async (need: number, goesOn: boolean) => {
+    const apart = new Set(failed);
+    const due = owed.filter((id) => !apart.has(id)).slice(0, need);
+    const next = goesOn && due.length < need ? (await after(need + failed.length)).filter((id) => !apart.has(id)) : [];
+    await fetchAhead(host, key, [...new Set([...due, ...next, ...failed])], { hides: end - (page - 1) * size - owed.length > items.length, apart: failed });
+  };
   if (unfinished && size > 1 && !list.shortPages && (page > 1 || items.length === 0 || (stopped && size > ANY_SCENE))) {
     const further = resume.end > (part?.end ?? start) || resume.shown.length > (part?.shown.length ?? 0) || resume.owed.length < (part?.owed ?? place.owed).length;
-    if (further && page > (begun?.last ?? 0)) await keepScroll(host, key, { ...scroll, ...bare(shown), mark, last: page - 1, expects, part: resume }, begun);
-    if (stopped && !shown.heldRest) await leave(await after(size - items.length));
+    const before = part?.stalls ?? 0;
+    // Once some were given up on, the page waits for no others.
+    const stalls = before >= MOST_STALLS ? before : atGap ? (further ? 0 : before + 1) : undefined;
+    const so = stalls === undefined ? resume : { ...resume, stalls, failed };
+    if ((further || atGap) && page > (begun?.last ?? 0)) await keepScroll(host, key, { ...scroll, ...bare(shown), mark, last: page - 1, expects, part: so }, begun);
+    await leave(size - resume.shown.length, stopped && !shown.heldRest);
     throw new PageNotFoundYet();
   }
   if (live?.stalled && begun && page > begun.last && (begun.stalls ?? 0) < MOST_STALLS) {
@@ -287,22 +304,24 @@ export async function indexedPage(asked: ScrolledList): Promise<IndexedPage> {
     const ofRandom = !isRandom ? {} : { ahead, ...(page === 1 ? { opened: { at: same?.at ?? Date.now(), ids: items.map((i) => i.id) } } : {}) };
     if (size > 1) await keepScroll(host, key, { ...scroll, ...bare(shown), mark, last: page, shifts, owed, expects, run, ...ofRandom }, begun);
   }
-  await leave(ahead);
+  await leave(size, goesOnAhead || ((atGap || failed.length > 0) && !shown.heldRest));
   const { count, answeredBy } = shown;
   return { count: expects === undefined ? count : countWhileAdding(count, items.length, expects, page, size), items, answeredBy };
 }
 
 /**
  * The first Scenes of the list, for what asks for no page after: one Scene pasted, and Vela's search. As the index has them now: no source
- * is asked for more of the list, no scroll is begun and nothing is fetched ahead. Its `count` is the index's, those a Rule hides among them.
+ * is asked for more of the list, no scroll is begun and nothing after them is fetched ahead. Its `count` is the index's, those a Rule hides among them.
  */
 export async function firstPage(list: IndexedList): Promise<IndexedPage> {
   const { perPage: size } = pageAsked(list.filter, MAX_PER_PAGE);
   const view = await sceneIndex(list.host).at();
   const reading = readingOf(list, view);
   const question = await questionOf(list, reading, size);
-  const { items, unfinished, question: shown } = await cutPage(list, { question, reading, mark: view.mark }, { page: 1, size, start: 0, owed: [], run: { hidden: 0 } });
+  const { items, unfinished, owed, failed, question: shown } = await cutPage(list, { question, reading, mark: view.mark }, { page: 1, size, start: 0, owed: [], run: { hidden: 0 }, gaps: true });
   await noteShown(list.host, [reading], items);
+  // Those that did not come: the next ask finds them, and notes those it shows.
+  await fetchAhead(list.host, keyOf(list), owed.slice(0, size), { hides: true, apart: failed });
   if (unfinished && items.length === 0 && !list.shortPages) throw new PageNotFoundYet();
   return { count: shown.count, items, answeredBy: shown.answeredBy };
 }
@@ -344,6 +363,17 @@ async function noteNarrow(host: Host, viewer: string | null): Promise<void> {
   await Promise.resolve(host.kv.put(NARROW, JSON.stringify({ ...Object.fromEntries(since), [viewer ?? ""]: Date.now() }))).catch(() => undefined);
 }
 
+/** The Scenes given up on lately, and when each last failed. */
+const failingScenes = async (kv: Host["kv"]): Promise<Record<string, number>> =>
+  Object.fromEntries(Object.entries((await readJSON<Record<string, number>>(kv, FAILING, (v) => typeof v === "object" && !Array.isArray(v)).catch(() => null)) ?? {}).filter(([, at]) => Date.now() - at < FAILING_MS));
+/** Best effort: a page then waits for them as at first. */
+async function noteFailing(kv: Host["kv"], known: Record<string, number>, ids: string[]): Promise<void> {
+  const now = Date.now();
+  if (ids.every((id) => now - (known[id] ?? 0) < FAILING_MS / 2)) return;
+  const newest = Object.entries({ ...known, ...Object.fromEntries(ids.map((id) => [id, now])) }).sort(([, a], [, b]) => b - a);
+  await Promise.resolve(kv.put(FAILING, JSON.stringify(Object.fromEntries(newest.slice(0, MOST_FAILING))))).catch(() => undefined);
+}
+
 const readingOf = (list: IndexedList, view: IndexView): Reading => new Reading(list, view, (list.answerBy ?? viewerAnswerBy(undefined, Date.now())) - REST_MS);
 
 /** A question alone, of a scroll or not. */
@@ -357,6 +387,8 @@ interface Place {
   start: number;
   owed: string[];
   run: Run;
+  /** Shown with what came, whatever did not: what asks for it takes a page that is not full, or asks for none after it. */
+  gaps?: true;
 }
 
 /** A page cut from the index, and what of. */
@@ -509,8 +541,15 @@ class Reading {
   private readonly silent = new Set<string>();
   /** Those a source gave or no longer has: more of the list can be found, given time. */
   private readonly answered = new Set<string>();
+  /** Sources that answered for some. */
+  private readonly answering = new Set<string>();
+  /** Those not waited for, and asked for by themselves: given up on (`FAILING`), or about to be. That they fail says nothing of their source. */
+  private apart = new Set<string>();
+  /** The Scenes owed by the pages before, which may be such as fail. */
+  private due = new Set<string>();
   /** JAVStash's own lists that the question's Scenes are of. */
   private lists?: () => Promise<ListOf[]>;
+  private readonly sisters: SistersAsked = new Map();
   /** The last stretch of a query read, which the next often begins in. */
   private stretch: { part: Part; from: number; ids: string[] } | null = null;
 
@@ -589,7 +628,7 @@ class Reading {
     const asked = wanted.slice(0, room);
     const held = new Map([...late].flatMap(([id, records]) => (records ? [[id, records] as const] : [])));
     const until = this.until - (this.fetched.size + asked.length + late.size) * WRITE_MS;
-    const { scenes: got, english } = asked.length + held.size > 0 ? await fetchToKeep(this.list.host, asked, until, { given: this.list.stashdb, lists: this.lists, held }) : { scenes: new Map<string, StashScene | null>(), english: new Map() };
+    const { scenes: got, english } = asked.length + held.size > 0 ? await fetchToKeep(this.list.host, asked, until, { given: this.list.stashdb, lists: this.lists, sisters: this.sisters, apart: this.apart, held }) : { scenes: new Map<string, StashScene | null>(), english: new Map() };
     await this.reword(new Map([...late.keys()].flatMap((id) => (!held.has(id) || english.has(id) ? [[id, english.get(id)] as const] : []))));
     for (const [id, scene] of got) {
       this.answered.add(id);
@@ -600,11 +639,12 @@ class Reading {
     await noteStudioLogos(this.list.host, new Map([...got.values()].flatMap((s) => (s?.studio?.images ? [[s.studio.id, { id: s.studio.id, images: s.studio.images }]] : []))));
     // Out of time after some were answered: the others are left for the next ask, which goes on there.
     const out = this.answered.size > 0 ? asked : wanted;
-    const answering = new Set([...got.keys()].map(sourceOfId));
+    const answeredNow = new Set([...got.keys()].map(sourceOfId));
+    for (const source of answeredNow) this.answering.add(source);
     for (const id of out) {
       if (got.has(id)) continue;
       this.unanswered.add(id);
-      if (asked.length < wanted.length || !answering.has(sourceOfId(id))) this.silent.add(sourceOfId(id));
+      if (asked.length < wanted.length || !(answeredNow.has(sourceOfId(id)) || this.apart.has(id) || this.due.has(id))) this.silent.add(sourceOfId(id));
     }
   }
 
@@ -649,16 +689,30 @@ class Reading {
   /**
    * A page's Scenes from `start` on, those `owed` first, or from where it had got (`part`); `end`, the place the next page begins at; and what is owed then.
    * `unfinished`: it is not full, and the list has more: for want of time alone when `stopped`, and it goes on from `resume`.
-   * `narrow`: it stopped at `reached`, as a Rule hides all that is fetched.
+   * `narrow`: it stopped at `reached`, as a Rule hides all that is fetched. `atGap`: it stopped at a Scene that did not come while its source answered for others, now
+   * or for the ask it goes on from: that one is soon there, and a page past it would have a hole. A source that answers nothing is looked past, for the Scenes held.
+   * After `MOST_STALLS` such asks the page goes on without those that `failed`, which are owed to the next.
    */
-  async fill(question: Question, { page, start, size, owed, run }: Place, part?: Progress): Promise<{ items: Item[]; end: number; owed: string[]; run: Run; unfinished: boolean; stopped: boolean; narrow: boolean; resume: Progress; reached: Progress }> {
+  async fill(question: Question, { page, start, size, owed, run, gaps }: Place, part?: Progress): Promise<{ items: Item[]; end: number; owed: string[]; run: Run; unfinished: boolean; stopped: boolean; atGap: boolean; failed: string[]; narrow: boolean; resume: Progress; reached: Progress }> {
     this.lists = async () => (await Promise.all(question.parts.map((p) => ("ids" in p ? [] : javStashLists(this.list.host.kv, this.list.criteria, p.query))))).flat();
     const items: Item[] = [];
     const left: string[] = [];
     let { hidden, shows } = part ?? run;
     let late = false;
+    let atGap = false;
+    const { kv } = this.list.host;
+    const failing = await failingScenes(kv);
+    const givesUp = (part?.stalls ?? 0) >= MOST_STALLS;
+    this.apart = new Set([...Object.keys(failing), ...(givesUp ? (part?.failed ?? []) : [])]);
+    const isGap = (id: string) => {
+      const source = sourceOfId(id);
+      // It answered, and then no more, its minute full: what is held far down the list is not shown for what is next.
+      const stuck = this.answering.has(source) && this.silent.has(source);
+      if (gaps ? !this.list.shortPages : this.apart.has(id)) return false;
+      return gaps || givesUp ? stuck : part?.stalls !== undefined || this.answering.has(source);
+    };
     let resume: Progress | undefined;
-    const soFar = (at: number, due: string[]): Progress => ({ shown: items.map((i) => i.id), end: at, owed: due, hidden, ...(shows ? { shows } : {}) });
+    const soFar = (at: number, due: string[]): Progress => ({ shown: items.map((i) => i.id), end: at, owed: [...left, ...due].slice(0, LOOK_ON), hidden, ...(shows ? { shows } : {}) });
     if (part) {
       await this.look(part.shown);
       items.push(...part.shown.flatMap((id) => this.seen.get(id) ?? []));
@@ -675,11 +729,13 @@ class Reading {
           items.push(item);
           if (this.answered.has(id)) [hidden, shows] = [0, true];
         } else if (this.passed.has(id)) hidden += this.answered.has(id) ? 1 : 0;
-        else if (this.unanswered.has(id)) {
-          resume ??= at(gone);
+        else if (this.unanswered.has(id) && !isGap(id)) {
+          // Past one given up on, the page goes on from where it got to.
+          if (!this.apart.has(id) && (this.silent.has(sourceOfId(id)) || !givesUp)) resume ??= at(gone);
           left.push(id);
         } else {
           late = true;
+          atGap = this.unanswered.has(id);
           break;
         }
         gone++;
@@ -688,7 +744,12 @@ class Reading {
     };
     const from = part?.end ?? start;
     const due = part?.owed ?? owed;
-    const later = due.slice(await take(due.slice(0, size), (gone) => soFar(from, due.slice(gone))));
+    const first = due.slice(0, size);
+    this.due = new Set(first);
+    // Together with what the page needs besides, should those that failed do so again: a slow one would leave no time for the others.
+    const unsure = new Set([...first, ...(givesUp ? (part?.failed ?? []) : [])].filter((id) => this.apart.has(id))).size;
+    if (first.length + unsure > 0) await this.look([...first, ...(await this.ids(question, from, Math.max(0, size - items.length - first.length + unsure)))]);
+    const later = due.slice(await take(first, (gone) => soFar(from, due.slice(gone))));
     let end = from;
     let ended = false;
     let narrow = false;
@@ -705,10 +766,14 @@ class Reading {
       most = Math.max(size - items.length, Math.min(2 * most, enough()));
       narrow = items.length < size && !question.heldRest && end <= MOST_SHOWN && hidden >= FEW_HIDDEN && hidden >= (await this.mostHidden(shows));
     }
-    const all = [...left, ...later].slice(0, LOOK_ON);
+    const reached = soFar(end, later);
+    const all = reached.owed;
     const unfinished = items.length < size && (!ended || all.length > 0);
-    const reached = soFar(end, all);
-    return { items, end, owed: all, run: { hidden, ...(shows ? { shows } : {}) }, unfinished, stopped: unfinished && !ended && this.answered.size > 0, narrow, resume: resume ?? reached, reached };
+    /** It failed, and not for want of its source, which answered for others or was asked for no other. */
+    const isFailing = (id: string) => !this.silent.has(sourceOfId(id)) && (this.apart.has(id) || this.due.has(id) || this.answering.has(sourceOfId(id)));
+    await noteFailing(kv, failing, left.filter(isFailing));
+    const failed = [...new Set([...(part?.failed ?? []).filter((id) => !this.seen.has(id) && !this.passed.has(id)), ...[...this.unanswered].filter((id) => this.apart.has(id) || isFailing(id) || (atGap && this.answering.has(sourceOfId(id))))])].slice(0, MOST_FAILING);
+    return { items, end, owed: all, run: { hidden, ...(shows ? { shows } : {}) }, unfinished, stopped: unfinished && !ended && (atGap || this.answered.size > 0), atGap: unfinished && atGap, failed, narrow, resume: resume ?? reached, reached };
   }
 
   /** How many may be fetched in vain, one after another. */

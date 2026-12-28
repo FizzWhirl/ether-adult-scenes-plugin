@@ -33,6 +33,7 @@ import type { IndexCounts } from "./index-counts.ts";
 import { keptAnswer } from "./kept-answers.ts";
 import { namesShown, rowNamedIn } from "../javstash/names.ts";
 import { keptLatin, keptNames, NoCatalogueSource, noteNames } from "./known-names.ts";
+import { inGroups } from "../http-many.ts";
 import { answeredPage, PageNotFoundYet, rowsFrom, type ListSource } from "./list-places.ts";
 import { randomSeed } from "./random-order.ts";
 import { type FindFilter, pageAsked } from "./scenes.ts";
@@ -40,7 +41,7 @@ import { sortInWords } from "./sort-words.ts";
 import { letGoOfOldNames } from "./tag-ids.ts";
 import { thePornDBList, thePornDBNamed } from "./theporndb-directory.ts";
 
-/** Rows whose details JAVStash is asked for at once. */
+/** Rows whose details JAVStash is asked for at once by Background work: of the pages after the one that is looked at. */
 const ABOUT = 100;
 /** The most one page may hold; Stash's `per_page: -1` ("all") is capped here too. */
 export const MAX_DIRECTORY_PAGE = 200;
@@ -191,16 +192,17 @@ async function pageOf(host: Host, kind: NameKind, { filter, criteria, mine, show
   /** Names a list for its next page. */
   const named = (more: string | null = null) => [question, more, ask.notOnlyOf ?? null, but];
   const from = (page - 1) * perPage;
-  const answer = async (found: Found, count: number, rows: number[], about = rows, ahead?: number[]): Promise<ListAnswer | "again"> => {
+  const answer = async (found: Found, count: number, rows: number[], later: number[][] = []): Promise<ListAnswer | "again"> => {
     const scenes = await scenesOf(listed, rows, mine);
     if (!own && !(await areListed(host, listed, asked, rows, scenes, () => found.rows(from, LOOKED_AT), mine))) return "again";
-    return { count, rows: await drawnRows(host, listed, rows, scenes, mine, sources, about, ahead) };
+    return { count, rows: await drawnRows(host, listed, rows, scenes, mine, sources, later) };
   };
-  /** A page of a list the table has all of, with those beside it that a request holds as well: as many whole pages as are in a hundred rows. */
+  /** A page of a list the table has all of, with those after it that a request holds: up to the end of a hundred rows, as many whole pages as are in them, or once this is their last the next hundred. */
   const pageIn = (found: Found) => {
-    const about = Math.max(1, Math.floor(ABOUT / perPage)) * perPage;
-    const next = from - (from % about) + about;
-    return answer(found, found.count, found.rows(from, perPage), found.rows(next - about, about), from + perPage >= next ? found.rows(next, about) : []);
+    const whole = Math.floor(ABOUT / perPage);
+    const pages = whole - ((page - 1) % whole) - 1 || whole;
+    const later = whole === 0 ? [] : inGroups(found.rows(from + perPage, pages * perPage), perPage);
+    return answer(found, found.count, found.rows(from, perPage), later);
   };
   if (own) {
     const ordered = await ownOrder(host, listed, own, filter, left, sources);

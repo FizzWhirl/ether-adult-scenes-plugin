@@ -34,13 +34,17 @@ export function durableIndex(host: Host, until = Infinity): SceneIndex {
   const changed = (plan: Planner) => sound(host, until, () => change(host, until, plan));
   return {
     put: async (source, scenes, marksOf) => {
-      await tellOfScenes(host, scenes.map((given) => ("level" in given ? given : "scene" in given ? given.scene : given)));
       const drafts = new Map<string, Draft>();
       const values = putValues(host);
+      const news: typeof scenes = [];
+      // Whoever wrote a row told the lists of its Scene, and most a page fetches have theirs: somebody waiting does not wait for that again.
+      const state = source === "held" || isBackgroundWork(host) ? null : await sound(host, until, now);
       for (const scene of scenes) {
         const draft = draftOf(scene, values);
         drafts.set(draft.id, draft);
+        if (!state || !hasRow(state, source, draft)) news.push(scene);
       }
+      await tellOfScenes(host, news.map((given) => ("level" in given ? given : "scene" in given ? given.scene : given)));
       const plan = putting(host, source, [...drafts.values()], marksOf === undefined ? undefined : Number(marksOf));
       if ((await changed(plan)) > CROWDED && isBackgroundWork(host)) await sound(host, until, () => upkeep(host, until));
     },
@@ -201,6 +205,13 @@ function setMarks(plan: Plan, i: number, row: number, marks: Term[]): void {
  * `written`: the rows its part has by then.
  */
 type Planner = (of: { state: IndexState; read: Read; written?: ReadonlySet<Draft> }) => Plan;
+
+/** Whether a source's own row of the Scene says what this one would, but for its marks. */
+function hasRow(state: IndexState, source: IndexSource, { id, sign }: Draft): boolean {
+  let has = false;
+  state.find([id], (_, i, row) => (has ||= state.entries[i]!.source === source && state.parts[i]!.sign(row) === sign));
+  return has;
+}
 
 /** `marksOf`: the state as of which the marks given were read. A row marked since keeps what it has now. */
 function putting(host: Host, source: IndexSource, drafts: Draft[], marksOf?: number): Planner {

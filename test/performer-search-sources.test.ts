@@ -308,7 +308,7 @@ describe("Performer search with both StashDB and ThePornDB keys saved", () => {
     assert.equal(tpdb.received.length, 0);
 
     // Paced / cooling down: returns StashDB alone.
-    await host.kv.put(PACE_KEY, JSON.stringify({ v: 1, next: Date.now() + 60_000, until: Date.now() + 60_000, cooldownMs: 60_000 }));
+    await host.kv.put(PACE_KEY, JSON.stringify({ v: 1, next: Date.now() + 60_000 }));
     const cooled = await find(host, db, { filter: { q: "nova", page: 1, per_page: 25 } });
     assert.deepEqual(cooled.performers.map((p) => p.name), ["Nova Stash"]);
 

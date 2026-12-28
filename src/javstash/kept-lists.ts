@@ -6,8 +6,9 @@
 // an app or to Ether, which has the plugin's copy instead (`people-pictures.ts`). One JAVStash lately had not is left out of the answer.
 
 import type { Host } from "../host.ts";
-import { keptAnswer as kept } from "../stash/kept-answers.ts";
-import type { StashDB, StashPerformer, StashStudio } from "../stashdb/client.ts";
+import type { NameKind } from "../catalogue/kind.ts";
+import { isAnswerKept, keepAnswer, keptAnswer as kept, readAnswer } from "../stash/kept-answers.ts";
+import type { StashDB, StashPerformer, StashStudio, StashTag } from "../stashdb/client.ts";
 import { coverIdOf } from "./cover.ts";
 import { latinIn, namesShown, rowNamedIn } from "./names.ts";
 import { picturesLacking } from "./people-pictures.ts";
@@ -51,6 +52,32 @@ async function shownPerformers<R extends StashPerformer | null>(host: Host, rows
 }
 const pictured = async <R>(host: Host, question: unknown[], ask: () => Promise<R[]>, each: Each<R>): Promise<R[]> => shown(host, await kept(host, question, async () => each(await ask(), named)), each);
 
+/** Those a page of a list has of JAVStash's, in its order. */
+type PageOfRows = { id: string; name: string }[];
+/** What a page asks for its rows: a Performer by id, a Studio or a Tag by name. */
+const ROWS_OF = { performer: "performers of", studio: "studios of", tag: "tags of" } as const;
+const questionOf = (kind: NameKind, page: PageOfRows): unknown[] => [ROWS_OF[kind], page.map(({ id, name }) => (kind === "performer" ? id : name))];
+
+/** Whether the rows of all these pages are kept. */
+export async function arePagesKept(host: Host, kind: NameKind, pages: PageOfRows[]): Promise<boolean> {
+  for (const page of pages) if (page.length > 0 && !(await isAnswerKept(host, questionOf(kind, page)))) return false;
+  return true;
+}
+
+type RowOfAny = StashPerformer | StashStudio | StashTag;
+/** The rows of some pages, those not kept asked for in one request, and kept for each to find as it asks for its own (`withKeptLists`). `db`: the client alone. */
+export async function keepPages(host: Host, db: StashDB, kind: NameKind, pages: PageOfRows[]): Promise<{ rows: (RowOfAny | null)[]; asked: boolean }> {
+  const kept = await Promise.all(pages.map((page) => (page.length === 0 ? [] : readAnswer<(RowOfAny | null)[]>(host, questionOf(kind, page)))));
+  const lacking = pages.filter((_, i) => !kept[i]);
+  if (lacking.length === 0) return { rows: kept.flatMap((rows) => rows!), asked: false };
+  const [ids, names] = [lacking.flat().map(({ id }) => id), lacking.flat().map(({ name }) => name)];
+  const came = kind === "performer" ? performersKept(await db.performersListed(ids)) : kind === "studio" ? ofStudios(await db.studiosNamed(names), named) : await db.tagsNamed(names);
+  let from = 0;
+  const own = new Map(lacking.map((page) => [page, came.slice(from, (from += page.length))]));
+  for (const [page, rows] of own) await keepAnswer(host, questionOf(kind, page), rows);
+  return { rows: pages.flatMap((page, i) => kept[i] ?? own.get(page)!), asked: true };
+}
+
 /** JAVStash's client (`javStashNow`), its lists and single Performers, Studios and Tags kept. */
 export const withKeptLists = (host: Host, db: StashDB): StashDB => ({
   ...db,
@@ -69,9 +96,9 @@ export const withKeptLists = (host: Host, db: StashDB): StashDB => ({
     return { count, studios: await shown(host, rows, ofStudios) };
   },
   tags: (input, timeoutMs) => kept(host, ["tags", input], () => db.tags(input, timeoutMs)),
-  performersListed: (ids) => kept(host, ["performers of", ids], async () => performersKept(await db.performersListed(ids))).then((rows) => shownPerformers(host, rows)),
-  studiosNamed: (names) => pictured(host, ["studios of", names], () => db.studiosNamed(names), ofStudios),
-  tagsNamed: (names) => kept(host, ["tags of", names], () => db.tagsNamed(names)),
+  performersListed: (ids) => kept(host, [ROWS_OF.performer, ids], async () => performersKept(await db.performersListed(ids))).then((rows) => shownPerformers(host, rows)),
+  studiosNamed: (names) => pictured(host, [ROWS_OF.studio, names], () => db.studiosNamed(names), ofStudios),
+  tagsNamed: (names) => kept(host, [ROWS_OF.tag, names], () => db.tagsNamed(names)),
   performer: async (id) => (await shownPerformers(host, await kept(host, ["performer", id], async () => performersKept([await db.performer(id)]))))[0]!,
   studio: async (id) => (await pictured(host, ["studio", id], async () => [await db.studio(id)], ofStudios))[0]!,
   tag: (id) => kept(host, ["tag", id], () => db.tag(id)),

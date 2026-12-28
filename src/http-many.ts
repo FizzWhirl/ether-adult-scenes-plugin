@@ -259,3 +259,40 @@ export function takingAlong(http: HttpService): TakenAlong {
     },
   };
 }
+
+/**
+ * Asks each its own request, the first requests of all of them sent as one `fetchAll`, and answers what became of each, in order: a request on its own client
+ * is on its way when the others are, however much each reads before it. What one asks after its first goes at once. The answers are heard one after
+ * another, those that refuse or failed first, so that none asks on before what they say is known.
+ */
+export async function sideBySide<T>(http: HttpService, asks: readonly ((http: HttpService) => Promise<T>)[]): Promise<PromiseSettledResult<T>[]> {
+  const waiting: { ask: number; request: HostFetchRequest; settle: (answer: Fetched) => void }[] = [];
+  let coming = asks.length;
+  const hasCome = async () => {
+    if (--coming > 0 || waiting.length === 0) return;
+    const answers = await fetchAll(http, waiting.map((w) => w.request)).catch((caught) => waiting.map((): Fetched => ({ error: asError(caught) })));
+    const failed = ({ response }: Fetched) => Number(!response || response.status >= 400);
+    for (const { w, answer } of waiting.map((w, i) => ({ w, answer: answers[i]! })).sort((a, b) => failed(b.answer) - failed(a.answer))) {
+      w.settle(answer);
+      await runs[w.ask]!.catch(() => undefined);
+    }
+  };
+  const runs = asks.map(async (ask, i) => {
+    let isFirst = true;
+    const fetch: HttpService["fetch"] = (request) => {
+      if (!isFirst) return http.fetch(request);
+      isFirst = false;
+      return new Promise((resolve, reject) => {
+        waiting.push({ ask: i, request, settle: ({ response, error }) => (error ? reject(error) : resolve(response!)) });
+        void hasCome();
+      });
+    };
+    try {
+      return await ask({ ...http, fetch });
+    } finally {
+      // It asked for nothing: refused before it was sent.
+      if (isFirst) void hasCome();
+    }
+  });
+  return Promise.allSettled(runs);
+}

@@ -309,7 +309,7 @@ describe("rechecking ThePornDB's Scenes", () => {
     it(`writes one as not Available when its torrent is no longer held, the rest of it as it was: ${name}`, async () => {
       const { host, scene, requests } = await kept({ cached: () => false }, secrets);
       const before = structuredClone(itemOf(host, scene.id));
-      const pace = JSON.stringify({ v: 1, next: NOW + 60_000, until: NOW + 60_000, cooldownMs: 60_000 });
+      const pace = JSON.stringify({ v: 1, next: NOW + 60_000 });
       await host.kv.put(PACE_KEY, pace);
       const step = await recheckStep(host, NOW + 1000);
       assert.deepEqual(itemOf(host, scene.id), { ...before, fields: { ...before.fields, availability: "no" } });

@@ -30,6 +30,7 @@ import { itemLeftOutByAge, leftOutByAge } from "./adults-only.ts";
 import { upsertScenes } from "./scene-writes.ts";
 import { isTimeout, reasonOf } from "../ether-error.ts";
 import type { Host, KindItemInput } from "../host.ts";
+import { takeNamesChosen } from "../javstash/chosen-names.ts";
 import { isHiddenFromLists, LOCAL_FILE_FIELD, withLocalFile } from "../local/file-marks.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { ReleaseStore } from "../playback/store.ts";
@@ -89,6 +90,7 @@ async function allowed(host: Host, scenes: StashScene[]): Promise<StashScene[]> 
 
 /** Write these Scenes from their Catalogue source's answers; answers the items written, those Ether does not take left out (`writeItems`). */
 export async function writeScenes(host: Host, given: StashScene[], options: WriteOptions): Promise<KindItemInput[]> {
+  await takeNamesChosen(host, given).catch(() => undefined);
   const scenes = await allowed(host, given);
   if (scenes.length === 0) return [];
   await noteNamesOf(host, scenes, Date.now()).catch(() => undefined);
@@ -282,5 +284,7 @@ export function isItemRejection(caught: unknown): boolean {
   // Ether's fault arrives wrapped as JSON (`__ETHER_FAULT__{"message":"… kind item \\"id\\": …"}`),
   // so the quotes may be escaped (seen 2026-11-21, a summary over 20,000 characters). Since #768
   // Ether names the item for a database error too (`pluginitems: kind item "<id>": …`).
-  return /kind item \\?"[^"\\]*\\?":/.test(message);
+  // One with a field Ether does not take it names another way: `pluginitems: invalid item: item "<id>" field "featured": …`
+  // (`limits.go`, seen 2026-12-28).
+  return /kind item \\?"[^"\\]*\\?":|invalid item: item \\?"/.test(message);
 }

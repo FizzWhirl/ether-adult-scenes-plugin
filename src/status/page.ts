@@ -52,7 +52,7 @@ import { indexersListed, noteFinished, nothingYet, readSetup, setupProgress, wor
 import { importStopped, newScenesStopped } from "./stopped-sync.ts";
 import { button, linked, linkedTable, otherPages, PAGES_PANEL, relative, row, table, when, whenIso, type LinkedRow, type PageRow, type Row } from "./view.ts";
 import { readWorkFacts, type WorkState } from "../work/job.ts";
-import { PACE_KEY } from "../theporndb/client.ts";
+import { thePornDBRestsUntil } from "../theporndb/client.ts";
 import { readThePornDBSync, thePornDBSyncFailure, thePornDBSyncRow } from "../theporndb/sync.ts";
 import { readThePornDBIndex, thePornDBIndexProgress } from "../theporndb/index-state.ts";
 import { readThePornDBKey, THEPORNDB_KEY_PLACE, thePornDBOn } from "../theporndb/key.ts";
@@ -77,11 +77,11 @@ const steps = () => ({
 
 /** The Status page's ThePornDB rows: the Favourite Studios imported, the Scenes held, and the cooldown while one runs. */
 async function thePornDBRows(host: Host, counts: HeldCounts | null, now: number): Promise<Row[]> {
-  const pace = await readJSON<{ until?: number }>(host.kv, PACE_KEY, (v) => typeof v === "object").catch(() => null);
+  const until = await thePornDBRestsUntil(host.kv).catch(() => 0);
   const rows: Row[] = [];
   if (counts && counts.thePornDBStudios > 0) rows.push(row("theporndb-studios", "ThePornDB Favourite Studios imported", n(counts.thePornDBStudios)));
   if (counts) rows.push(row("theporndb-scenes", "ThePornDB Scenes in Ether", `${n(counts.thePornDB)} (counted ${relative(counts.at, now)})`));
-  if (pace?.until && pace.until > now) rows.push(row("theporndb-cooldown", "ThePornDB cooldown", `ThePornDB asked the plugin to wait: its requests resume ${relative(pace.until, now)}`, "warning"));
+  if (until > now) rows.push(row("theporndb-cooldown", "ThePornDB cooldown", `ThePornDB asked the plugin to wait: its requests resume ${relative(until, now)}`, "warning"));
   return rows;
 }
 

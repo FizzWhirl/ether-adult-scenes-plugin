@@ -28,7 +28,7 @@
 // (`continueInMs`), and one that had its turn comes back at the next (`untilNextTurn`).
 
 import type { HostFetchRequest, HttpService, KvService } from "../host.ts";
-import { paceClient, untilNextTurn as untilNextTurnOf, type PaceOf } from "../pace.ts";
+import { paceClient, untilNextTurn as untilNextTurnOf, untilRested, type Gone, type PaceOf } from "../pace.ts";
 import { retryAfterMs } from "../retry-after.ts";
 import type { StashScene } from "../stashdb/client.ts";
 
@@ -231,11 +231,15 @@ export interface Waiting {
 const PACE: PaceOf = {
   name: "ThePornDB",
   key: PACE_KEY,
+  restKey: "theporndb/rest/",
   waiterKey: VIEWER_WAIT_KEY,
   refusedKey: REFUSED_KEY,
   gapMs: REQUEST_GAP_MS,
   refusal: (kind, message, retryInMs) => new ThePornDBError(kind, message, kind === "cooling_down" ? 429 : undefined, retryInMs),
 };
+
+/** Until when ThePornDB rests, as it refused too many requests; a time gone by when it does not. */
+export const thePornDBRestsUntil = (kv: KvService): Promise<number> => untilRested(PACE, kv);
 
 /** How long a step that asked ThePornDB something waits before its next (`pace.ts`). */
 export const untilNextTurn = (kv: KvService): Promise<number> => untilNextTurnOf(PACE, kv);
@@ -254,8 +258,9 @@ export function createThePornDB(options: ThePornDBOptions): ThePornDB {
   }
 
   async function ask<T>(request: Pick<HostFetchRequest, "method" | "url" | "headers" | "body">, borrow: number, waiting: Waiting = {}): Promise<T | null> {
+    let gone: Gone;
     try {
-      await pace.takeTurn(borrow, waiting.deadline);
+      gone = await pace.takeTurn(borrow, waiting.deadline);
     } catch (caught) {
       if (caught instanceof ThePornDBError) caught.hadTurn = hadTurn;
       throw caught;
@@ -275,7 +280,7 @@ export function createThePornDB(options: ThePornDBOptions): ThePornDB {
     }
     const { status } = response;
     const saysMs = status === 429 || status === 503 ? retryAfterMs(response.headers, now()) : null;
-    if (status === 429 || saysMs !== null) return pace.rest(saysMs);
+    if (status === 429 || saysMs !== null) return pace.rest(saysMs, gone);
     if (status === 401) throw new ThePornDBError("key_rejected", "ThePornDB rejected the API token", status);
     if (status === 404) return null;
     if (status === 403 || status >= 500) throw new ThePornDBError("unreachable", `ThePornDB answered HTTP ${status}`, status);
@@ -286,7 +291,7 @@ export function createThePornDB(options: ThePornDBOptions): ThePornDB {
     } catch {
       throw new ThePornDBError("bad_response", "ThePornDB answered with a body that is not JSON", status);
     }
-    await pace.answered();
+    await pace.answered(gone);
     return parsed;
   }
 

@@ -61,6 +61,8 @@ const SHARE = 1 / 8;
 const MOST_BESIDE = 20_000;
 /** Notes of so many rows are put in the small table: a list reads them all, a second or two of them. */
 const NOTED = 1_000;
+/** Or so many told longer ago than `JUST_NOW_MS`, so at most once in that time: each instance puts them beside the table anew, at some 5 ms a row. */
+const NOTED_LONG_AGO = 50;
 /** And of so many at most in one step, before anything is put in the large one. */
 const MOST_NOTED = 5_000;
 /** Those a source is asked of in one request. */
@@ -107,7 +109,7 @@ async function dueOf(host: Host, kind: NameKind, now: number, current: () => Pro
   if (!before || !(await inUse(host, kind, atOf(before), now))) {
     if (made && noted >= MOST_NOTED) return "put beside";
     if (beside > 0 && (beside >= Math.min(MOST_BESIDE, (made?.head.rows ?? 0) * SHARE) || age >= DAY)) return "put in";
-    if (noted >= NOTED) return "put beside";
+    if (noted >= NOTED || (made && noted - rowsIn(notedSince(notes, now - JUST_NOW_MS)) >= NOTED_LONG_AGO)) return "put beside";
     if (await isToGather(host, kind, notes, now)) return "gather";
     if (made && (await isFilled(host)) && (await isToCount(host, kind, tables, now, current))) return "count";
   }
