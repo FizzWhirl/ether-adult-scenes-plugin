@@ -3202,7 +3202,7 @@
           const kept10 = await this.marked();
           if (kept10) return kept10;
           const found3 = await this.findMarked(until2);
-          if (Date.now() < until2) await this.kv.put(MARKED, JSON.stringify(found3));
+          if (Date.now() < until2) await Promise.resolve(this.kv.put(MARKED, JSON.stringify(found3))).catch(() => void 0);
           return found3;
         }
         /** Makes the record of them anew from the whole Scene index: `put` and `remove` keep it, and may be stopped on the way. */
@@ -3302,7 +3302,7 @@
       VR_TAGS = /* @__PURE__ */ new Set(["Virtual Reality", "180\xB0", "190\xB0", "200\xB0", "220\xB0", "360\xB0", "Fisheye", "3D Available", "Augmented Reality", "VR\u5C02\u7528"]);
       hasVrTag = (item) => ownTags(item).some((t) => VR_TAGS.has(t));
       MOST_MARKED = 256;
-      markedScenes = async (host, until2 = Infinity) => (await new LocalFileStore(host.kv).markedScenes(until2)).slice(0, MOST_MARKED);
+      markedScenes = async (host, until2 = Infinity, most = MOST_MARKED) => (await new LocalFileStore(host.kv).markedScenes(until2)).slice(0, most);
     }
   });
 
@@ -19353,8 +19353,8 @@ ${id.toLowerCase()}<`);
   async function rowsAsked(...asked3) {
     const [host] = asked3;
     const rows = await rowsWithVr(...asked3);
-    if ((await settingsForViewer(host))?.[VR_ONLY_SETTING] !== true) return rows;
-    const marked3 = await markedScenes(host);
+    if (!await leavesVrOut(host)) return rows;
+    const marked3 = await markedScenes(host, Infinity, Infinity);
     const flat = { excludeFacets: { tags: [...VR_TAGS], ...marked3.length > 0 ? { stashId: marked3 } : {} } };
     return { ...rows, any: rows.any.map((q) => bothOf(q, flat)) };
   }
@@ -19380,7 +19380,7 @@ ${id.toLowerCase()}<`);
     const others = known4.filter((id) => !listed2.has(id));
     return others.length > 0 ? [imported, local2, { facets: { stashId: others }, excludeFacets: { [LOCAL_FILE_FIELD]: ["no"] } }] : [imported, local2];
   }
-  var askOfRows, anyOfThese;
+  var askOfRows, leavesVrOut, anyOfThese;
   var init_rows_listed = __esm({
     "src/stash/rows-listed.ts"() {
       "use strict";
@@ -19399,6 +19399,7 @@ ${id.toLowerCase()}<`);
       init_number_range();
       init_query_both();
       askOfRows = ({ any, heldOnly, listed: listed2, ownTitles }) => ({ sources: Object.fromEntries(INDEX_SOURCES.map((source) => [source, any])), heldOnly, listed: listed2, ...ownTitles ? { ownTitles } : {} });
+      leavesVrOut = async (host) => (await settingsForViewer(host))?.[VR_ONLY_SETTING] === true;
       anyOfThese = async (view, facets, { list }) => (await view.counts([Object.entries(facets).map(([field, values]) => ({ field, values }))], { query: {}, listed: list }))[0] > 0;
     }
   });
@@ -23563,9 +23564,9 @@ ${id.toLowerCase()}<`);
   });
 
   // src/stash/index-counts.ts
-  async function indexCounts(host, names4, touched = async () => [], mark) {
-    const view = await sceneIndex(host).at(mark);
-    const ask4 = { query: {}, ...askOfRows(await rowsAsked(host, view, touched)) };
+  async function indexCounts(host, names4, touched = async () => [], rows = rowsAsked) {
+    const view = await sceneIndex(host).at();
+    const ask4 = { query: {}, ...askOfRows(await rows(host, view, touched)) };
     const read6 = /* @__PURE__ */ new Map();
     const kv = {
       get: (key) => {
@@ -29453,7 +29454,7 @@ Answer with the JSON object only.` }
     }
     push2(out.studios, studios);
     const looks = LOOK_FIELDS.flatMap((field) => out[field].map((value) => ({ field, values: [value] })));
-    const counted2 = await indexCounts(host, async () => []).then(({ any }) => any(looks.map((look) => [look])), () => null);
+    const counted2 = await indexCounts(host, async () => [], void 0, rowsWithVr).then(({ any }) => any(looks.map((look) => [look])), () => null);
     if (counted2) for (const field of LOOK_FIELDS) out[field] = out[field].filter((value) => looks.some((l, i) => l.field === field && l.values[0] === value && counted2[i] > 0));
     return out;
   }
@@ -29482,6 +29483,7 @@ Answer with the JSON object only.` }
       "use strict";
       init_countries();
       init_index_counts();
+      init_rows_listed();
       init_directory();
       init_understand();
       LOOK_FIELDS = ["hair", "eyes", "ethnicity", "country"];
@@ -29656,7 +29658,7 @@ Answer with the JSON object only.` }
     let index;
     const scenesOf3 = async (field, value) => {
       const of = searchMemory(host).kept;
-      if (index?.of !== of) index = { of, counts: indexCounts(host, async () => []) };
+      if (index?.of !== of) index = { of, counts: indexCounts(host, async () => [], void 0, rowsWithVr) };
       return (await (await index.counts).any([[{ field, values: [value] }]]))[0];
     };
     const has2 = cachedHas(async (field, value) => await scenesOf3(field, value) > 0, Date.now, searchMemory(host).has);
@@ -29702,6 +29704,7 @@ Answer with the JSON object only.` }
       "use strict";
       init_fnv();
       init_index_counts();
+      init_rows_listed();
       init_known_names();
       init_understand();
       init_learned();
@@ -29898,7 +29901,7 @@ Answer with the JSON object only.` }
   }
   async function favouritesNewest(ctx) {
     const favouriteCache = favouriteCacheOf(ctx.host);
-    const key = JSON.stringify([ctx.viewer, ctx.withVr, ctx.favourites.performer, ctx.favourites.studio]);
+    const key = JSON.stringify([ctx.viewer, ctx.withVr || !await leavesVrOut(ctx.host), ctx.favourites.performer, ctx.favourites.studio]);
     const now = Date.now();
     const kept10 = favouriteCache.get(key);
     if (kept10 && now - kept10.at < FAVOURITES_TTL_MS) return kept10.ids;
@@ -31849,7 +31852,7 @@ Answer with the JSON object only.` }
   var FIELDS2 = { performer: ["performerIds"], studio: ["studio", "network"], tag: ["tags"] };
   async function countsNow(host) {
     const counts = await indexCounts(host, async () => []);
-    return { counts, asked: JSON.stringify(counts.ask, (name, value) => name === "released" ? "later" : value) };
+    return { counts, asked: JSON.stringify(counts.ask, (name, value) => name === "released" ? "later" : name === "stashId" ? "marked" : value) };
   }
   var readCounting = (host) => readJSON(host.kv, COUNTING_KEY, (c) => typeof c?.asked === "string" && Array.isArray(c.shares)).catch(() => null);
   async function forgetCount(host) {

@@ -36,5 +36,5 @@ export async function isVrScene(host: Host, item: KindItemInput): Promise<boolea
 /** More in one house have most likely been given Tags, and every list asks for these by id. */
 const MOST_MARKED = 256;
 
-/** The Local Scenes that are VR Scenes by their files' names, for the lists: the Scene index knows Tags and no file's name. */
-export const markedScenes = async (host: Host, until = Infinity): Promise<string[]> => (await new LocalFileStore(host.kv).markedScenes(until)).slice(0, MOST_MARKED);
+/** The Local Scenes that are VR Scenes by their files' names, for the lists: the Scene index knows Tags and no file's name. `most`: of those, for a list that leaves them out all. */
+export const markedScenes = async (host: Host, until = Infinity, most = MOST_MARKED): Promise<string[]> => (await new LocalFileStore(host.kv).markedScenes(until)).slice(0, most);

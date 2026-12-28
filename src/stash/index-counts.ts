@@ -12,7 +12,7 @@ import type { NameKind } from "../catalogue/kind.ts";
 import type { BrowseFacetAlt, Host, KindBrowseQuery, KvService } from "../host.ts";
 import { inGroups } from "../http-many.ts";
 import { sceneIndex, type IndexAsk, type IndexView } from "../index/scene-index.ts";
-import { askOfRows, rowsAsked } from "./rows-listed.ts";
+import { askOfRows, rowsAsked, rowsWithVr } from "./rows-listed.ts";
 import { sceneQuery, type NameLookup } from "./scenes.ts";
 
 /** A Studio, Performer or Tag to count: a Tag no source has an id for has its name as one. */
@@ -35,10 +35,12 @@ export interface IndexCounts {
 const GROUPS_AT_ONCE = 200;
 const CRITERION: Record<NameKind, string> = { performer: "performers", studio: "studios", tag: "tags" };
 
-/** The counts for a Viewer who touched these Scenes. `names`: of the ids beside the rows' own. `mark`: of that state of the index, while it is kept. */
-export async function indexCounts(host: Host, names: NameLookup, touched: () => Promise<string[]> = async () => [], mark?: string): Promise<IndexCounts> {
-  const view = await sceneIndex(host).at(mark);
-  const ask: IndexAsk = { query: {}, ...askOfRows(await rowsAsked(host, view, touched)) };
+/**
+ * The counts for a Viewer who touched these Scenes. `names`: of the ids beside the rows' own. `rows`: which are listed; to tell what a word names, those for VR players alone too (`rowsWithVr`).
+ */
+export async function indexCounts(host: Host, names: NameLookup, touched: () => Promise<string[]> = async () => [], rows: typeof rowsWithVr = rowsAsked): Promise<IndexCounts> {
+  const view = await sceneIndex(host).at();
+  const ask: IndexAsk = { query: {}, ...askOfRows(await rows(host, view, touched)) };
   // The twins are kept in 256 keys: each is read once for all the rows of an answer.
   const read = new Map<string, Promise<string | null>>();
   const kv: Pick<KvService, "get"> = {

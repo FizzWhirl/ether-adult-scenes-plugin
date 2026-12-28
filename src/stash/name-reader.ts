@@ -3,6 +3,7 @@
 
 import { fnv1a } from "../fnv.ts";
 import { indexCounts, type IndexCounts } from "./index-counts.ts";
+import { rowsWithVr } from "./rows-listed.ts";
 import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import { stashdbOf } from "./known-names.ts";
@@ -92,7 +93,7 @@ export function nameReader(host: Host, given?: StashDB, ask: PhraseLookup = phra
   let index: { of: number; counts: Promise<IndexCounts> } | undefined;
   const scenesOf = async (field: string, value: string): Promise<number> => {
     const of = searchMemory(host).kept;
-    if (index?.of !== of) index = { of, counts: indexCounts(host, async () => []) };
+    if (index?.of !== of) index = { of, counts: indexCounts(host, async () => [], undefined, rowsWithVr) };
     return (await (await index.counts).any([[{ field, values: [value] }]]))[0]!;
   };
   const has = cachedHas(async (field, value) => (await scenesOf(field, value)) > 0, Date.now, searchMemory(host).has);

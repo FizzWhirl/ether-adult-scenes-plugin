@@ -40,12 +40,15 @@ export interface RowsAsked {
 /** The same as the index takes it: rows of every source that pass any of `any`. */
 export const askOfRows = ({ any, heldOnly, listed, ownTitles }: RowsAsked): Omit<IndexAsk, "query"> => ({ sources: Object.fromEntries(INDEX_SOURCES.map((source) => [source, any])), heldOnly, listed, ...(ownTitles ? { ownTitles } : {}) });
 
+/** VR Scenes are for VR players alone. */
+export const leavesVrOut = async (host: Host): Promise<boolean> => (await settingsForViewer(host))?.[VR_ONLY_SETTING] === true;
+
 /** The rows of a Viewer's lists in an app that is no VR player: as `rowsWithVr` has them, less the VR Scenes while those are for VR players alone. */
 export async function rowsAsked(...asked: Parameters<typeof rowsWithVr>): Promise<RowsAsked> {
   const [host] = asked;
   const rows = await rowsWithVr(...asked);
-  if ((await settingsForViewer(host))?.[VR_ONLY_SETTING] !== true) return rows;
-  const marked = await markedScenes(host);
+  if (!(await leavesVrOut(host))) return rows;
+  const marked = await markedScenes(host, Infinity, Infinity);
   const flat: KindBrowseQuery = { excludeFacets: { tags: [...VR_TAGS], ...(marked.length > 0 ? { stashId: marked } : {}) } };
   return { ...rows, any: rows.any.map((q) => bothOf(q, flat)) };
 }
