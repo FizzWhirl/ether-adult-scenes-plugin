@@ -306,6 +306,13 @@ export type SceneFilter =
   | { by: "tags" | "performers"; ids: string[] }
   | { by: "parentStudio"; id: string };
 
+/** The newest `most` Scenes of a filter, or of all, dated before a day (`YYYY-MM-DD`). */
+export interface Stretch {
+  filter?: SceneFilter;
+  before: string;
+  most: number;
+}
+
 /** Of the Scenes by date, only those released after `from` (`YYYY-MM-DD`): the days to import. */
 export interface SceneDays {
   from: string;
@@ -584,6 +591,11 @@ export interface StashDB {
   scenesByCode?(codes: string[], ids: string[]): Promise<StashScene[]>;
   /** Scenes by id, in one request (at most `SCENES_BY_ID`), in order; an unknown id is null. May include deleted Scenes. */
   scenesById?(ids: string[]): Promise<(StashScene | null)[]>;
+  /**
+   * The same of the Scenes `inIt`, which are thought to be in this stretch, and of `others`: in one request, in half the time or less, as a stash-box
+   * reads a list at once and each id by itself. One of `inIt` that the stretch does not have is undefined: it may be further on, or deleted.
+   */
+  scenesInStretch?(stretch: Stretch, inIt: string[], others: string[], timeoutMs?: number): Promise<(StashScene | null | undefined)[]>;
   /**
    * The Scenes holding any of each file's fingerprints (`findScenesBySceneFingerprints`): one list of
    * Scenes per file, in order, each Scene's fingerprints with their hash, algorithm and duration.
@@ -978,6 +990,17 @@ export function createStashDB(options: StashDBOptions): StashDB {
       const q = `query ScenesById(${list.map((_, i) => `$i${i}: ID!`).join(", ")}) { ${list.map((_, i) => `s${i}: findScene(id: $i${i}) { ...FoundScene }`).join(" ")} } fragment FoundScene on Scene { ${scene} studio { images { url width } } }`;
       const data = await call<Record<string, StashScene | null>>(q, Object.fromEntries(list.map((id, i) => [`i${i}`, id])));
       return asAnswered(list.map((_, i) => data[`s${i}`] ?? null));
+    },
+    async scenesInStretch({ filter, before, most }, inIt, others, timeoutMs) {
+      const vars = ["$list: SceneQueryInput!", ...others.map((_, i) => `$i${i}: ID!`)];
+      const fields = ["list: queryScenes(input: $list) { scenes { ...FoundScene } }", ...others.map((_, i) => `s${i}: findScene(id: $i${i}) { ...FoundScene }`)];
+      const q = `query ScenesInStretch(${vars.join(", ")}) { ${fields.join(" ")} } fragment FoundScene on Scene { ${scene} studio { images { url width } } }`;
+      const list = { ...filterInput(filter), date: { value: before, modifier: "LESS_THAN" }, page: 1, per_page: most, sort: "DATE", direction: "DESC" };
+      const data = await call<{ list: { scenes: StashScene[] } } & Record<string, StashScene | null>>(q, { list, ...Object.fromEntries(others.map((id, i) => [`i${i}`, id])) }, timeoutMs);
+      const found = new Map(data.list.scenes.map((s) => [s.id, s]));
+      const listed = inIt.map((id) => found.get(id));
+      await asAnswered([...listed.flatMap((s) => s ?? []), ...others.map((_, i) => data[`s${i}`] ?? null)]);
+      return [...listed, ...others.map((_, i) => data[`s${i}`] ?? null)];
     },
     async scenesByFingerprints(files) {
       const out: StashScene[][] = [];

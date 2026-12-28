@@ -228,7 +228,11 @@ function putting(host: Host, source: IndexSource, drafts: Draft[], marksOf?: num
       const walk = rows.map(([i]) => state.entries[i]!.source).find((s) => s !== "held");
       const own = source === "held" ? (walk ?? source) : source;
       const [i, row] = rows[0] ?? [-1, -1];
-      if (!written?.has(draft) && rows.length === 1 && state.entries[i]!.source === own && state.parts[i]!.sign(row) === draft.sign && sameMarks(now!, given(draft.marks))) return;
+      if (!written?.has(draft) && rows.length === 1 && state.entries[i]!.source === own && state.parts[i]!.sign(row) === draft.sign) {
+        // The row stands. A page of Scenes that come to be held is this, and marks alone are far less to write than the rows.
+        if (!sameMarks(now!, given(draft.marks))) setMarks(plan, i, row, given(draft.marks));
+        return;
+      }
       plan.fresh.push({ source: own, draft });
       for (const [part, r] of rows) addRow(plan.gone, part, r);
     });

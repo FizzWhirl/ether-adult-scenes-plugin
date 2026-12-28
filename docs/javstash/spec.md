@@ -200,6 +200,24 @@ What it asks JAVStash, by the tests with its fake, for lists of 25 rows a page:
 | Looks at them again, or at those fetched ahead | 0 |
 | Opens the last page of a hundred rows | 1 more, by Background work, for the next hundred: opening those pages then asks none |
 
+### What a page asks (`src/lookups/by-id.ts`, `javstash/stretch.ts`, `stash/source-lists.ts`; #341)
+
+The Scene index says which Scenes a page has, and those Ether does not hold are asked of JAVStash by id, 40 in a request. stash-box looks up each `findScene` of a request by itself, and
+the Scenes of a list together. Measured on 2026-12-28, for 25 Scenes with every field: by id 2.2 to 3.8 s; as a list by Studio 0.9 to 1.3 s, by Tag 1.1 to 1.5 s, by date alone 0.9 to 1.1 s, by Performer 0.7 to 1.9 s.
+
+- **Scenes that lie together in a list of JAVStash's are asked for as a stretch of it** (`queryScenes`, newest first, from the day after the newest of them). The lists are those the page is of, by a Performer, a Studio or a Tag,
+  and all of JAVStash's by date. The index says how many Scenes the stretch has: it is asked for only when at least 5 of the page's are in it, and it has at most one and a half times as many Scenes as those: at twice as many it took longer than by id.
+- **The others go by id in the same request:** those with no date, or that the list lacks. A random page, a search, the newest of all JAVStash's (some 150 a day) and a Studio that brought out dozens of titles on one day go by id, as before.
+- **The page is the index's either way.** Of a stretch only the Scenes asked for are taken, by their ids, so the order, the total and what is left out are not JAVStash's to change.
+  Each Scene passes the same under-18 rule as one asked for by id.
+- **A Performer or Studio shown as StashDB's** is asked for by the id JAVStash has for them, where the two are known to be one. A Tag of StashDB's is not: its name alone is known on both, so such a page goes by date or by id.
+- **A stretch is waited for 3 s, and never at the price of the page.** Once under load such a list did not come in 50 s. One is asked for only when what it would leave is time enough for the same Scenes by id
+  (350 ms and 140 a Scene). After one that is late or fails, the lists are asked for nothing for 10 minutes, on every instance (`javstash/lists-rest` in KV, written at no other time).
+- **Never more requests than before, with two exceptions,** each one more, by id, for what is missing: a stretch that did not come, which the 10 minutes keep from repeating; and one that lacks a Scene the index has there.
+  The second is of a Scene with a production date and no release date, which the index goes by and JAVStash's list by date has not, or one whose date has changed since. None with only a production date was seen on 2026-12-28.
+- **On an Ether v0.4.2 of its own,** with a made-up JAVStash as slow as the real one was (350 ms and 85 a Scene by id, 45 of a list; medians, a Mac in use): 25 of a Performer's Scenes, none seen before, took 3.9 s and take 3.0,
+  1.7 of them JAVStash's; a random page 3.6 and 3.4, 2.3 of them JAVStash's.
+
 ### In the Scene index (`src/javstash/index-task.ts`)
 
 As built (#302): the walk is StashDB's (`catalogue/index-walk.ts` has what both share), as a task of Background work of its own.

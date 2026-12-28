@@ -14,8 +14,6 @@
 //
 // A name all in kanji says nothing of its reading: where the addresses do not either, with former names beside it, the alias taken may be one of those.
 
-import { fnv1a } from "../fnv.ts";
-
 const JAPANESE = /[\u3005-\u3007\u3041-\u3096\u30a1-\u30fa\u30fc\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9f]/u;
 const KANJI = /[\u3005\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/u;
 const KANA = /[\u3041-\u3096\u30fc]+/gu;
@@ -23,7 +21,10 @@ const LATIN = /\p{Script=Latin}/u;
 const OTHER_LETTER = /(?!\p{Script=Latin})\p{L}/u;
 
 /** Written in Latin letters alone. */
-export const isLatin = (name: string): boolean => LATIN.test(name) && !OTHER_LETTER.test(name);
+export const isLatin = (name: string): boolean => (ASCII.test(name) ? /[a-z]/i.test(name) : !JAPANESE_LETTER.test(name) && LATIN.test(name) && !OTHER_LETTER.test(name));
+/** Nearly every name is one of these, and tells itself without the letters of all scripts, which are dear in Ether's engine. */
+const ASCII = /^[\0-\x7f]*$/;
+const JAPANESE_LETTER = /[\u3041-\u3096\u30a1-\u30fa\u4e00-\u9fff]/;
 
 /** Hiragana, a row of the table a line, and how each is written in `folded` letters. */
 const MORAE: Record<string, string> = Object.fromEntries(
@@ -34,28 +35,33 @@ const MORAE: Record<string, string> = Object.fromEntries(
 );
 Object.assign(MORAE, { ぢ: "zi", づ: "zu", や: "ya", ゆ: "yu", よ: "yo", ゃ: "ya", ゅ: "yu", ょ: "yo", わ: "wa", ゎ: "wa", を: "o", ん: "n", ゔ: "bu", っ: "", ー: "" });
 
-/** The ways one sound is written, made one: `shi` and `si`, `zu` and `du`, `l` and `r`, a long vowel and a short one. Of small letters, and what stands between them. */
-const levelled = (letters: string): string =>
-  letters
-    .replace(/l/g, "r")
-    .replace(/v/g, "b")
-    .replace(/sh(?=[auo])/g, "sy")
-    .replace(/ch(?=[auo])/g, "ty")
-    .replace(/j(?=[auo])/g, "zy")
-    .replace(/j/g, "z")
-    .replace(/c(?!h)/g, "k")
-    .replace(/yy/g, "y")
-    .replace(/sh/g, "s")
-    .replace(/ch/g, "t")
-    .replace(/ts/g, "t")
-    .replace(/dz|d(?=u)/g, "z")
-    .replace(/f/g, "h")
-    .replace(/m(?=[bp])/g, "n")
-    .replace(/h(?![aiueoy])/g, "")
-    .replace(/ou/g, "o")
-    .replace(/(.)\1+/g, "$1");
+/** The ways one sound is written, made one: `shi` and `si`, `zu` and `du`, `l` and `r`, a long vowel and a short one. Of small letters, and what stands between them.
+ *  An expression is run only on a text with its letter: a word has few of them, and each run is dear in Ether's engine. */
+function levelled(letters: string): string {
+  let text = letters;
+  const turn = (letter: string, pattern: RegExp, to: string): void => {
+    if (text.includes(letter)) text = text.replace(pattern, to);
+  };
+  turn("l", /l/g, "r");
+  turn("v", /v/g, "b");
+  turn("sh", /sh(?=[auo])/g, "sy");
+  turn("ch", /ch(?=[auo])/g, "ty");
+  turn("j", /j(?=[auo])/g, "zy");
+  turn("j", /j/g, "z");
+  turn("c", /c(?!h)/g, "k");
+  turn("yy", /yy/g, "y");
+  turn("sh", /sh/g, "s");
+  turn("ch", /ch/g, "t");
+  turn("ts", /ts/g, "t");
+  turn("d", /dz|d(?=u)/g, "z");
+  turn("f", /f/g, "h");
+  turn("m", /m(?=[bp])/g, "n");
+  turn("h", /h(?![aiueoy])/g, "");
+  turn("ou", /ou/g, "o");
+  return text.replace(/(.)\1+/g, "$1");
+}
 
-const small = (text: string): string => text.normalize("NFD").toLowerCase();
+const small = (text: string): string => (ASCII.test(text) ? text : text.normalize("NFD")).toLowerCase();
 const folded = (latin: string): string => levelled(small(latin).replace(/[^a-z]/g, ""));
 
 /** The web addresses without their hosts, a line each: every part of the path and the query between slashes, its words put together as each is in `folded` letters, and then once more as they fold as one. */
@@ -132,45 +138,63 @@ function givenFirst(words: string[], runs: Run[]): number {
 const asName = (alias: string): boolean => alias.split(/\s+/).every((word) => /^\p{Lu}[\p{L}\p{M}'’.-]*$/u.test(word)) && !/\.\p{L}/u.test(alias);
 
 /** Told once each: a Performer with many aliases is in many Scenes. */
-const told = new Map<string, string>();
+const told = new Map<string, string | null>();
 
 /** The name in Latin letters of one JAVStash lists by another; null when it is in those already, or there is none. `urls`: the web addresses it lists for them. */
 export function latinNameOf(name: string, aliases: readonly string[], urls: readonly string[] = []): string | null {
   if (isLatin(name)) return null;
-  const latin = [...new Set(aliases.map((a) => a.trim()))].filter(isLatin);
-  if (latin.length < 2) return latin[0] ?? null;
-  const key = [name, ...aliases, fnv1a(urls.join("\n"))].join("\n");
+  // The addresses whole: to hash their thousand letters takes Ether's engine longer than to keep them.
+  const key = [name, ...aliases, "", ...urls].join("\n");
   let best = told.get(key);
   if (best === undefined) {
-    best = bestOf(name, aliases, latin, urls);
+    const latin = [...new Set(aliases.map((a) => a.trim()))].filter(isLatin);
+    best = latin.length < 2 ? (latin[0] ?? null) : bestOf(name, aliases, latin, urls);
     if (told.size >= 2_000) told.clear();
     told.set(key, best);
   }
   return best;
 }
 
+interface Candidate {
+  alias: string;
+  words: string[];
+}
+
 function bestOf(name: string, aliases: readonly string[], latin: string[], urls: readonly string[]): string {
-  const addresses = addressLines(urls);
   const runs = runsOf(name);
+  const read: Candidate[] = latin.map((alias) => ({ alias, words: alias.split(/\s+/).map(folded).filter(Boolean) }));
+  const own = new Map(read.map((c) => [c, fit(c.words, runs)]));
   // One that begins as the name does may be the name written otherwise, and one all in kana how a name in kanji is read: neither speaks for another.
-  const others = aliases.filter((a) => JAPANESE.test(a) && plain(a).slice(0, 2) !== plain(name).slice(0, 2) && (runs.length > 0 || KANJI.test(a))).map(runsOf);
-  const read = new Map(latin.map((alias) => [alias, alias.split(/\s+/).map(folded).filter(Boolean)]));
+  const others = once(() => aliases.filter((a) => JAPANESE.test(a) && plain(a).slice(0, 2) !== plain(name).slice(0, 2) && (runs.length > 0 || KANJI.test(a))).map(runsOf));
+  const addresses = once(() => addressLines(urls));
   /** In how many of the aliases a word is. */
-  const times = (word: string) => [...read.values()].filter((words) => words.includes(word)).length;
+  const times = (word: string) => read.filter(({ words }) => words.includes(word)).length;
   // One or two letters are a stage name of one word; more, in kanji, a surname and a given name.
   const letters = [...name].filter((c) => JAPANESE.test(c)).length;
   const wordsMeant = /[\s・]/u.test(name.trim()) || letters > 2 ? 2 : 1;
-  const ranked = latin.map((alias) => {
-    const words = read.get(alias)!;
-    const own = fit(words, runs);
-    return {
-      alias,
-      by: [own, asName(alias) ? 1 : 0, words.length < wordsMeant ? 0 : addressesWith(words, addresses), own < 1 && others.some((o) => fit(words, o) === 1) ? 0 : 1, -Math.abs(words.length - wordsMeant), words.reduce((sum, w) => sum + times(w), 0) / words.length, givenFirst(words, runs), runs.length > 0 ? 0 : words.at(-1)!.length - words[0]!.length, -alias.length],
-    };
-  });
-  ranked.sort((a, b) => {
-    const at = a.by.findIndex((x, i) => x !== b.by[i]);
-    return at < 0 ? (a.alias < b.alias ? -1 : 1) : b.by[at]! - a.by[at]!;
-  });
-  return ranked[0]!.alias;
+  /** What tells, the first first. The next is asked only of those the ones before it leave alike: the addresses are most of the work, and the kana often tell alone. */
+  const signs: ((c: Candidate) => number)[] = [
+    (c) => own.get(c)!,
+    ({ alias }) => (asName(alias) ? 1 : 0),
+    ({ words }) => (words.length < wordsMeant ? 0 : addressesWith(words, addresses())),
+    (c) => (own.get(c)! < 1 && others().some((o) => fit(c.words, o) === 1) ? 0 : 1),
+    ({ words }) => -Math.abs(words.length - wordsMeant),
+    ({ words }) => words.reduce((sum, w) => sum + times(w), 0) / (words.length || 1),
+    ({ words }) => givenFirst(words, runs),
+    ({ words }) => (runs.length > 0 ? 0 : (words.at(-1)?.length ?? 0) - (words[0]?.length ?? 0)),
+    ({ alias }) => -alias.length,
+  ];
+  let left = read;
+  for (const sign of signs) {
+    if (left.length === 1) break;
+    const said = left.map(sign);
+    const most = Math.max(...said);
+    left = left.filter((_, i) => said[i] === most);
+  }
+  return left.map(({ alias }) => alias).sort()[0]!;
+}
+
+function once<T>(make: () => T): () => T {
+  let made: { of: T } | undefined;
+  return () => (made ??= { of: make() }).of;
 }

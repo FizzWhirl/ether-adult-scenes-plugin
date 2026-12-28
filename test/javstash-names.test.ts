@@ -64,6 +64,10 @@ describe("which alias is a Performer's name in Latin letters", () => {
     ["no given name alone before the whole one", "鈴原澪", ["Mio", "Mio Suzuhara"], ["https://a.example/suzuhara-mio", "https://b.example/mio/", "https://c.example/?n=mio"], "Mio Suzuhara"],
     ["among words that run together as other sounds", "鈴原海", ["Ai Kitamori", "Umi Suzuhara"], ["https://a.example/video-umi-suzuhara"], "Umi Suzuhara"],
   ];
+  it("a name, beside an alias with no letter of the alphabet's own", () => {
+    for (const urls of [[], ["https://names.example/suzuhara-mio"]]) assert.equal(latinNameOf("鈴原澪", ["Ø", "Mio Suzuhara", "Ł"], urls), "Mio Suzuhara");
+  });
+
   for (const [what, name, aliases, urls, latin] of byAddress)
     it(`by the web addresses, ${what}`, () => {
       assert.equal(latinNameOf(name, aliases, urls), latin);
@@ -265,6 +269,19 @@ describe("a name the web addresses tell", () => {
     assert.deepEqual([inEther(w), w.site.asked.slice(asked)], [["Mio Suzuhara"], []]);
     assert.deepEqual(await onScene(w, 1), ["Mio Suzuhara"]);
   }));
+
+  it("is told anew of a Performer first seen without the addresses, or with them, and is not kept from the answer before", () => {
+    const seen = (urls: object[]) => theirsAs(javs(1), [credit(4, "鈴原澪", { aliases: ["Ai Kitamori", "Mio Suzuhara", "北森愛"], urls })]).performers[0]!.performer;
+    const name = (person: ReturnType<typeof seen>) => shownNames(person, "latin").name;
+    for (const [first, then] of [[[], ADDRESSES], [ADDRESSES, []]]) {
+      const said = [first!, then!].map((urls) => (urls.length > 0 ? "Mio Suzuhara" : "Ai Kitamori"));
+      assert.deepEqual([name(seen(first!)), name(seen(then!))], said, "in another answer");
+      const one = seen(first!);
+      assert.equal(name(one), said[0]);
+      Object.assign(one, { urls: then });
+      assert.equal(name(one), said[1], "the same one, told more of");
+    }
+  });
 
   it("leaves Matching every name it had, one of one word that is shown no more too", () => {
     const person = (urls: object[]) => credit(4, "鈴原澪", { aliases: ["Suzu", "Mio Suzuhara", "Ai Kitamori"], urls });

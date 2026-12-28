@@ -438,6 +438,7 @@ searches have them; the times are of a request as the client sees it. 89,000 mor
   and not at its hour. With no Background work at all they stop at 1,000 (`MOST_TINY`), some hundreds of pages looked up or Scenes played: what a request
   would add then is noted, as when the turn is taken, and put in by the task once it runs; of such notes the newest 100 are kept. A list's time grows in
   step with their number (a part 2 µs in Node on a Mac, 2 to 3 ms in Ether's engine by the line above), so 1,000 add 2 to 3 s; not measured on an Ether.
+- **A Scene put again as it is** but for its marks, as each of a page's that comes to be held, has its marks set and its row left where it is (#341): no new row, and none gone for upkeep to clear.
 - **Of ids:** the 40 on a page in 0.2 s, 300 in 0.8 s, 1,000 in 2.2 s, right after marks changed.
 - **Counts** of 40 groups 0.45 s, of 300 2.2 s. **Every value** of a field with its count is for Background work.
 - **The three orders** (#250, 2026-12-27; a real index of 943,000 of StashDB's Scenes in 48 parts, Ether's engine outside an Ether, on a Mac in use; what a

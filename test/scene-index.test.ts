@@ -12,6 +12,7 @@ import { ageAt } from "../src/catalogue/ages.ts";
 import { sceneDate, sceneToItem } from "../src/catalogue/item.ts";
 import type { BrowseFacetAlt, KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { LISTED_FIELDS, sceneIndex, type IndexSource, type PageAsk, type SceneIndex, type SceneToIndex } from "../src/index/scene-index.ts";
+import { HELD, HELD_ONLY } from "../src/index/marks.ts";
 import { rowOf } from "../src/index/row.ts";
 import { sortTitle } from "../src/index/sort-title.ts";
 import { twinKeys } from "../src/index/twins.ts";
@@ -20,6 +21,7 @@ import { localSceneItem } from "../src/local/scenes.ts";
 import type { LocalFileRecord } from "../src/local/store.ts";
 import { etherShape, searchedWords, soughtWords } from "../src/browse/browse-match.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
+import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { chance, importFrom, someMarks, queryFrom, sceneMaker, type Chance } from "../src/testing/index-cases.ts";
 import { addedAt, addedAtOf, MemoryHost } from "../src/testing/memory-host.ts";
@@ -350,6 +352,26 @@ describe("the Scene index as it changes", () => {
     }
     const { rows: counted } = await index.status();
     assert.equal(counted.stashdb + counted.theporndb + counted.held, rows.length);
+  });
+
+  it("stores of a Scene put again as it was no more than its marks, when those alone changed", async () => {
+    const scenes = Array.from({ length: 40 }, (_, i) => FakeStashDB.scene(i, Date.UTC(2026, 5, 1) + i * 86_400_000));
+    const grownBy = async (change: (index: SceneIndex) => Promise<void>) => {
+      const index = sceneIndex(new MemoryHost());
+      await index.put("stashdb", scenes);
+      const { bytes } = await index.status();
+      await change(index);
+      const { ids } = await (await index.at()).page({ query: { facets: HELD_ONLY }, offset: 0, limit: 100 });
+      return { ids: ids.sort(), bytes: (await index.status()).bytes - bytes };
+    };
+    const marked = await grownBy((index) => index.mark(new Map(scenes.map((s) => [s.id, { ...HELD }]))));
+    assert.equal(marked.ids.length, 40);
+    assert.deepEqual(await grownBy((index) => index.put("stashdb", scenes.map((scene) => ({ scene, fields: { ...HELD } })))), marked);
+    // One that changed is put whole, beside those that did not.
+    const [first, ...rest] = scenes as [StashScene, ...StashScene[]];
+    const renamed = await grownBy((index) => index.put("stashdb", [{ ...first, title: "Another" }, ...rest].map((scene) => ({ scene, fields: { ...HELD } }))));
+    assert.deepEqual(renamed.ids, marked.ids);
+    assert.ok(renamed.bytes > marked.bytes);
   });
 
   it("lists some thousand Scenes named by their ids, in any order", async () => {

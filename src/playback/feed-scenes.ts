@@ -75,7 +75,7 @@ export async function scenesInIndex(host: Host, source: CatalogueSourceName, rel
     const half = Math.ceil(releases.length / 2);
     return [...(await scenesInIndex(host, source, releases.slice(0, half), stashdb)), ...(await scenesInIndex(host, source, releases.slice(half), stashdb))];
   }
-  const fetched = ids.length > 0 ? await fetchById(host, ids, Date.now() + FETCH_WITHIN_MS, stashdb) : new Map<string, StashScene | null>();
+  const fetched = ids.length > 0 ? await fetchById(host, ids, Date.now() + FETCH_WITHIN_MS, { given: stashdb }) : new Map<string, StashScene | null>();
   // Whose Scene is missing cannot be told.
   if (ids.some((id) => !fetched.has(id))) return unknown;
   const scenes = ids.flatMap((id) => fetched.get(id) ?? []);

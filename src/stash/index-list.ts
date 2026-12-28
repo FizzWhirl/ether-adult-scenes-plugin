@@ -44,6 +44,7 @@ import { sceneIndex, type IndexView } from "../index/scene-index.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { LOCAL_SCENE_FIELD } from "../local/scenes.ts";
 import { behind } from "../javstash/english.ts";
+import type { ListOf } from "../javstash/stretch.ts";
 import { type English, titlesOf } from "../javstash/names.ts";
 import { fetchToKeep, keepEnglish, keepFetched } from "../lookups/by-id.ts";
 import { fetchAhead } from "../lookups/fetch-ahead.ts";
@@ -63,6 +64,7 @@ import { bothOf } from "./query-both.ts";
 import { askOfRows, rowsAsked, type RowsAsked } from "./rows-listed.ts";
 import { heldScenes, type Item } from "./scene-browse.ts";
 import { trendingWord, type FindFilter, type ScenePlan, pageAsked } from "./scenes.ts";
+import { javStashLists } from "./source-lists.ts";
 import { isoDate } from "./stash-scene.ts";
 import { isTitleOf, mayBeTitle, MAX_TITLE_FIRST, type AnsweredBy } from "./title-search.ts";
 
@@ -507,6 +509,8 @@ class Reading {
   private readonly silent = new Set<string>();
   /** Those a source gave or no longer has: more of the list can be found, given time. */
   private readonly answered = new Set<string>();
+  /** JAVStash's own lists that the question's Scenes are of. */
+  private lists?: () => Promise<ListOf[]>;
   /** The last stretch of a query read, which the next often begins in. */
   private stretch: { part: Part; from: number; ids: string[] } | null = null;
 
@@ -585,7 +589,7 @@ class Reading {
     const asked = wanted.slice(0, room);
     const held = new Map([...late].flatMap(([id, records]) => (records ? [[id, records] as const] : [])));
     const until = this.until - (this.fetched.size + asked.length + late.size) * WRITE_MS;
-    const { scenes: got, english } = asked.length + held.size > 0 ? await fetchToKeep(this.list.host, asked, until, { given: this.list.stashdb, held }) : { scenes: new Map<string, StashScene | null>(), english: new Map() };
+    const { scenes: got, english } = asked.length + held.size > 0 ? await fetchToKeep(this.list.host, asked, until, { given: this.list.stashdb, lists: this.lists, held }) : { scenes: new Map<string, StashScene | null>(), english: new Map() };
     await this.reword(new Map([...late.keys()].flatMap((id) => (!held.has(id) || english.has(id) ? [[id, english.get(id)] as const] : []))));
     for (const [id, scene] of got) {
       this.answered.add(id);
@@ -648,6 +652,7 @@ class Reading {
    * `narrow`: it stopped at `reached`, as a Rule hides all that is fetched.
    */
   async fill(question: Question, { page, start, size, owed, run }: Place, part?: Progress): Promise<{ items: Item[]; end: number; owed: string[]; run: Run; unfinished: boolean; stopped: boolean; narrow: boolean; resume: Progress; reached: Progress }> {
+    this.lists = async () => (await Promise.all(question.parts.map((p) => ("ids" in p ? [] : javStashLists(this.list.host.kv, this.list.criteria, p.query))))).flat();
     const items: Item[] = [];
     const left: string[] = [];
     let { hidden, shows } = part ?? run;
