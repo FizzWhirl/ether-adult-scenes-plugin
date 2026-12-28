@@ -2,6 +2,7 @@
 // StashDB's card holds its key; `catalogue/integration.ts` explains the card), and its check, for the
 // card's Test connection, set-up's Check the keys and the Test button.
 
+import { hearsAges } from "../catalogue/leave-by-age.ts";
 import { readSettings } from "../catalogue/settings.ts";
 import type { Host } from "../host.ts";
 import { plainCaught } from "../plain-failure.ts";
@@ -11,7 +12,7 @@ import { StashDBError, type StashDB } from "../stashdb/client.ts";
 import { noteJavStashAnswered } from "./at-rest.ts";
 import { createJavStash, type JavStash } from "./client.ts";
 import { isRejected, JAVSTASH_KEY_REJECTED } from "./rejected-key.ts";
-import { withJavStashIds } from "./source.ts";
+import { withJavStashIds, withPluginIds } from "./source.ts";
 
 /** The secret's name is the settings field's key (Ether derives it), and is declared. */
 export const JAVSTASH_KEY_SECRET = "javstashApiKey";
@@ -46,7 +47,7 @@ export const javStashPictures = (host: Host, apiKey: string, options: { waitedOn
 
 /** Every client of JAVStash's is made here. Whoever asks, JAVStash's answer about the key is noted, by the client itself (`rejected-key.ts`) and in set-up's record. */
 const clientFor = (host: Host, apiKey: string, options: { waitedOn?: true; rowsAlone?: true; waits?: true } = {}): JavStash =>
-  createJavStash({ http: host.http, kv: host.kv, apiKey, keyHeard: (accepted) => noteKeyAnswer(host, accepted, Date.now(), "javstash"), ...options });
+  createJavStash({ http: host.http, kv: host.kv, apiKey, keyHeard: (accepted) => noteKeyAnswer(host, accepted, Date.now(), "javstash"), agesHeard: (scenes) => hearsAges(host)(withPluginIds(scenes)), ...options });
 
 /** JAVStash asked whether it accepts the saved key, in a sentence; null when none is saved. */
 export async function checkJavStashKey(host: Host): Promise<{ answer: "accepted" | "rejected" | "not checked"; text: string } | null> {

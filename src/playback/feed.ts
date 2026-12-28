@@ -42,7 +42,9 @@ import { plural } from "../actions.ts";
 import { countsSentence, endJobRun } from "../job-reply.ts";
 import { readFilters, keepScene, type CatalogueFilters } from "../catalogue/filters.ts";
 import { indexHasAllOf, sourceAsked } from "../catalogue/source-asked.ts";
+import { isSceneLeftOut } from "../catalogue/index-held.ts";
 import { sceneToItem } from "../catalogue/item.ts";
+import { leaveByAge } from "../catalogue/leave-by-age.ts";
 import { kvRecords } from "../kv-records.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import type { Host, KindItemInput } from "../host.ts";
@@ -321,6 +323,8 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
     // Its Match alone brings the Scene, so it is kept only once its Release is stored: a creator site's on
     // "Only when looked up" (#83), and one of StashDB's that Ether does not hold.
     let byReleaseOnly = false;
+    /** The plugin leaves its Scene out for a Performer's age (`catalogue/adults-only.ts`). */
+    let leftOut = false;
     // Whether ThePornDB is being asked for this release's Scene: what fails then is its answer.
     let askingThePornDB = false;
     let askingJavStash = false;
@@ -339,6 +343,10 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
         askingThePornDB = false;
         askingJavStash = false;
         if (scene) {
+          if (await isSceneLeftOut(host, scene)) {
+            leftOut = true;
+            break;
+          }
           if (source.name !== "theporndb") byReleaseOnly = !(await heldSceneItem(host, scene.id));
           // A ThePornDB Scene is in the Catalogue only once kept; one left out (What to import, a
           // creator site, a Scene StashDB holds) stores nothing.
@@ -384,6 +392,11 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
     }
     if (!scene) {
       if (!waits) lookLater();
+      continue;
+    }
+    // The Release is no other Scene's, and is not kept.
+    if (leftOut) {
+      await leaveByAge(host, [scene]);
       continue;
     }
     run.matched++;

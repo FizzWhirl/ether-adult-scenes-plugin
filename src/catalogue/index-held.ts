@@ -7,12 +7,11 @@
 
 import type { Host, KindBrowseQuery, KindItemInput } from "../host.ts";
 import { HELD_ONLY, PLAYABLE } from "../index/marks.ts";
-import { INDEX_SOURCES, sceneIndex, type LeftOutRow } from "../index/scene-index.ts";
+import { INDEX_SOURCES, sceneIndex } from "../index/scene-index.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { itemLeftOutByAge, leftOutByAge } from "./adults-only.ts";
 import { missedScenes, readIndexFilling } from "./index-filling.ts";
 import { lateScenes } from "./late-scenes.ts";
-import { sourceOfId } from "./scene-id.ts";
 
 /** Those of these Scenes the index has as held in Ether. */
 export async function markedHeld(host: Host, ids: string[]): Promise<Set<string>> {
@@ -25,29 +24,32 @@ export async function markedHeld(host: Host, ids: string[]): Promise<Set<string>
 
 /**
  * These items but those of Scenes the plugin leaves out for a Performer's age (`adults-only.ts`), written before
- * that was so and not removed yet: by what each says, and by its row, which alone has a birth after the Scene.
+ * that was so and not removed yet, and of Local Scenes whose file is of a title left out: by what each says, and by its row.
  * For what is asked by id; a list from the index has none.
  */
 export async function withoutLeftOut<I extends KindItemInput>(host: Host, items: I[]): Promise<I[]> {
   const some = items.filter((i) => !itemLeftOutByAge(i));
-  const ids = some.map((i) => i.id).filter((id) => sourceOfId(id) !== "local");
+  const ids = some.map((i) => i.id);
   if (ids.length === 0) return some;
   const leftOut = await (await sceneIndex(host).at()).leftOutByAge(ids);
   return leftOut.size === 0 ? some : some.filter((i) => !leftOut.has(i.id));
 }
 
 /**
- * Those of these Scenes that are left out for the same Scene on the other source (`index/twins.ts`), which has a Performer
+ * Whether the index leaves the Scene of this id out: for an answer that needs none of its item, as each range of a file and each picture is asked for.
+ * No while the index cannot be read: a Play of one is refused as it begins (`playback/resolve.ts`).
+ */
+export const isIdLeftOut = (host: Host, id: string): Promise<boolean> => sceneIndex(host).at().then((view) => view.leftOutByAge([id])).then((leftOut) => leftOut.size > 0, () => false);
+
+/**
+ * Those of these Scenes that are left out for the same title on any source (`index/titles.ts`), which has a Performer
  * under 18 in it: their own answer does not say it. None while the index cannot be read, as no write fails for it.
  */
-export async function leftOutAsTwins(host: Host, ids: string[]): Promise<Set<string>> {
-  if (ids.length === 0) return new Set();
-  const leftOut = await sceneIndex(host).at().then((view) => view.leftOutByAge(ids)).catch(() => new Map<string, LeftOutRow>());
-  return new Set([...leftOut].filter(([, { twin }]) => twin).map(([id]) => id));
-}
+export const leftOutAsTwins = async (host: Host, scenes: StashScene[]): Promise<Set<string>> =>
+  scenes.length === 0 ? new Set() : sceneIndex(host).at().then((view) => view.leftOutBeside(scenes)).catch(() => new Set<string>());
 
-/** Whether the plugin leaves this Scene out for a Performer's age: by its own answer, or by the other source's of the same Scene. */
-export const isSceneLeftOut = async (host: Host, scene: StashScene): Promise<boolean> => leftOutByAge(scene) || (await leftOutAsTwins(host, [scene.id])).size > 0;
+/** Whether the plugin leaves this Scene out for a Performer's age: by its own answer, or by any source's of the same title. */
+export const isSceneLeftOut = async (host: Host, scene: StashScene): Promise<boolean> => leftOutByAge(scene) || (await leftOutAsTwins(host, [scene])).size > 0;
 
 /** What a row says of a Scene the plugin has something of. */
 const HAS_SOMETHING: KindBrowseQuery[] = [{ facets: HELD_ONLY }, ...Object.entries(PLAYABLE).map(([field, value]) => ({ facets: { [field]: [value] } }))];

@@ -47,6 +47,9 @@ export function termOf(field: string, value: string): Term {
 /** The terms of a field whose values can be listed are together, before all others, so `values` can go through them alone: 2^50 for each field. */
 export const LISTED_SPAN = 2 ** 50;
 
+/** Whether a term is a Studio's. */
+export const isStudio = (term: Term): boolean => Math.floor(term / LISTED_SPAN) === LISTED_FIELDS.indexOf("studio");
+
 /** The item's number fields, of the kind's `int` and `date` ones (`manifest.json`), and the index's own. */
 export const DATES: ReadonlySet<string> = new Set(["production"]);
 export const NUMBERS: ReadonlySet<string> = new Set([
@@ -98,7 +101,7 @@ export const TWIN_HELD = termOf("twin", "held");
 export const TWIN_BY_CODE = termOf("twin", "code");
 /** Of every row of a title that product codes tell, the one listed too: what a list asks besides is asked of such a title's rows together (`chosen.ts`). */
 export const TWIN_CODED = termOf("twin", "coded");
-/** Of a row that is out of every list for another row of its title, which has a Performer under 18 (`titles.ts`). Not one of those `chosen.ts` or an id brings a row back from. */
+/** Of a row that is out of every list for another row of its title, which has a Performer under 18 (`titles.ts`); none for one that has such a Performer itself. Not one of those `chosen.ts` or an id brings a row back from. */
 export const TWIN_UNDER_AGE = termOf("twin", "underAge");
 export const TWIN_TERMS: readonly Term[] = [TWIN, TWIN_JAVSTASH, TWIN_HELD, TWIN_BY_CODE, TWIN_CODED, TWIN_UNDER_AGE];
 /** Marks as terms (`marks.ts`). */

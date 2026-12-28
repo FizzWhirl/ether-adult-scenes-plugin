@@ -69,6 +69,7 @@ import { answeredPage, rowsFrom, type ListSource } from "./list-places.ts";
 import { randomBatch, randomSeed } from "./random-order.ts";
 import { heldScenes } from "./scene-browse.ts";
 import type { StashHints } from "../catalogue/item.ts";
+import { hearsAges } from "../catalogue/leave-by-age.ts";
 import { type FindFilter, pageAsked } from "./scenes.ts";
 import { sceneOrder } from "./scene-orders.ts";
 import { sortInWords } from "./sort-words.ts";
@@ -368,7 +369,9 @@ function live(host: Host, answerBy = viewerAnswerBy(undefined, Date.now())): Liv
       const tpdb = stopped || ids.length === 0 ? null : await asked();
       if (!tpdb) return [];
       try {
-        return (await graphScenes(tpdb, ids.map(thePornDBUuidOf))).found.map((s) => sceneFromGraph(s, null));
+        const scenes = (await graphScenes(tpdb, ids.map(thePornDBUuidOf))).found.map((s) => sceneFromGraph(s, null));
+        await hearsAges(host)(scenes);
+        return scenes;
       } catch {
         stopped = true;
         return [];

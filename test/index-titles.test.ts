@@ -154,6 +154,104 @@ describe("a title several sources hold", () => {
   });
 });
 
+describe("a title with a Performer under 18 in one source's row (ADR-0013)", () => {
+  // ThePornDB's is StashDB's by its day, title, Studio and Performer, and StashDB's is JAVStash's by its code: no two others are told of each other.
+  const same = { title: "Night at the pier", studio: { id: "s", name: "Blue Lamp", parent: null }, release_date: "2026-10-20" };
+  const who = (name: string, birth_date: string | null) => ({ performers: [{ ...person(name), performer: { ...person(name).performer, birth_date } }] });
+  /** The three; the Performer is under 18 by `from` alone. */
+  const three = (from: string | null) => [
+    javstash(who("Name J", from === J ? "2010-01-01" : null)),
+    stashDb({ ...same, ...who("Anna Stone", from === S ? "2010-01-01" : null) }),
+    thePornDb({ ...same, code: null, ...who("Anna Stone", from === T ? "2010-01-01" : null) }),
+  ];
+  const TAG = { id: "t", name: "Harbour" };
+
+  it("is in no list whichever says it and comes first, held, Available or named, and is listed again once none says it", async () => {
+    for (const from of [J, S, T]) {
+      for (const order of orders(three(from))) {
+        const { kept, put, page, tidied } = index();
+        await put(...order, scene(uuid(9), { code: "PIER-900", tags: [TAG] }));
+        const none = async () => {
+          for (const ask of [{}, { query: { query: "pier" } }, { query: { facets: { stashId: [J, S, T, uuid(9)] } } }, { everyRow: true }, { heldOnly: ["javstash"] as IndexSource[] }, { heldOnly: ["stashdb", "javstash", "theporndb"] as IndexSource[] }]) {
+            assert.deepEqual((await page(ask)).filter((id) => id !== uuid(9)), [], `${from} of ${order.map((s) => s.id)}, asked ${JSON.stringify(ask)}`);
+          }
+          const view = await kept.at();
+          assert.deepEqual([...(await view.leftOutByAge([J, S, T, uuid(9)]))].map(([id, { own }]) => [id, own]).sort(), [J, S, T].map((id) => [id, id === from]).sort());
+          assert.deepEqual([...(await view.listedAs([J, S, T]))], []);
+        };
+        await none();
+        await kept.mark(new Map([J, S, T].map((id) => [id, { held: "yes", availability: "yes" }])));
+        await none();
+        await tidied();
+        await none();
+        await put(...three(null));
+        assert.equal((await page({ everyRow: true })).length, 4);
+        await put(three(from)[[J, S, T].indexOf(from)]!);
+        await none();
+        await kept.remove([from]);
+        assert.equal((await page({ everyRow: true })).length, 3, "gone from its source");
+      }
+    }
+  });
+
+  it("is not brought back by What to import, which lists StashDB's of a title whose JAVStash one it leaves out", async () => {
+    for (const from of [null, J, S, T]) {
+      const { kept, put, page } = index();
+      const [ofJavStash, ...others] = three(from);
+      await put({ ...ofJavStash!, tags: [TAG] }, ...others);
+      const view = await kept.at();
+      for (const leavesOut of [{ excludeFacets: { tags: ["Harbour"] } }, { facets: { duration: ["99999.."] } }]) {
+        const asked = { sources: { javstash: [leavesOut], stashdb: [{}], theporndb: [{}], held: [{}] } };
+        assert.deepEqual([await page(asked), [...(await view.listedAs([J, T], asked))].sort()], from === null ? [[S], [[J, S], [T, S]]] : [[], []], `${from}, ${JSON.stringify(leavesOut)}`);
+      }
+    }
+  });
+
+  it("is told of a Scene before it is in the index, by its code or by all there is to a title", async () => {
+    const beside = async (inIndex: StashScene[], scenes: StashScene[]) => {
+      const { kept, put } = index();
+      await put(...inIndex);
+      return [...(await (await kept.at()).leftOutBeside(scenes))].sort();
+    };
+    const [ofJavStash, ofStashDb, ofThePornDb] = three(J);
+    assert.deepEqual(await beside([ofJavStash!], [ofStashDb!, ofThePornDb!]), [S, T], "ThePornDB's through StashDB's, which comes with it");
+    assert.deepEqual(await beside([ofJavStash!, ofStashDb!], [ofThePornDb!]), [T]);
+    assert.deepEqual(await beside([], three(T)), [S, J]);
+    assert.deepEqual(await beside(three(J), three(null)), [], "as its source gives it now");
+  });
+
+  it("leaves another Studio's with its product code alone in the same source, and takes it in another", async () => {
+    const minor = who("Name A", "2010-01-01");
+    const of = (n: number, more: Partial<StashScene>) => scene(uuid(n), { code: "EP-10", release_date: "2026-10-10", studio: { id: `s${n}`, name: `Studio ${n}`, parent: null }, ...more });
+    const bad = of(11, minor);
+    const sister = of(12, { studio: bad.studio });
+    const unnamed = of(13, { studio: null });
+    const others = [of(14, {}), of(15, { release_date: "2026-11-01" })];
+    const elsewhere = scene(J, { code: "EP-10", release_date: "2026-10-10" });
+    for (const order of [[bad, sister, unnamed, ...others, elsewhere], [elsewhere, ...others, unnamed, sister, bad]]) {
+      const { put, page, tidied } = index();
+      await put(...order);
+      const want = others.map((s) => s.id);
+      const listed = async () => (await page({ everyRow: true }));
+      assert.deepEqual(await listed(), want);
+      await tidied();
+      assert.deepEqual(await listed(), want);
+      // Told of them as one is written, too.
+      await put(others[0]!);
+      assert.deepEqual(await listed(), want);
+      await put({ ...bad, studio: null });
+      assert.deepEqual(await listed(), [], "of no Studio, it may be any of them");
+    }
+  });
+
+  it("takes every row with its key where it cannot be told which are one", async () => {
+    const other = scene(uuid(4), { release_date: "2026-11-01" });
+    const { put, page } = index();
+    await put(javstash(who("Name J", "2010-01-01")), stashDb(), other, scene(uuid(5), { release_date: "2027-11-01" }));
+    assert.deepEqual(await page(), [uuid(5)], "a year later it is another");
+  });
+});
+
 describe("a title found by what another source says of it", () => {
   const ways = (ask: Partial<PageAsk>[], page: (ask: Partial<PageAsk>) => Promise<string[]>) => Promise.all(ask.map(page));
 

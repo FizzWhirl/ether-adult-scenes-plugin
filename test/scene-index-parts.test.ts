@@ -218,7 +218,7 @@ describe("the Scene index's parts", () => {
       assert.deepEqual((await view.page({ ...EVERY, everyRow: true })).ids.sort(), [...every].sort());
       const [leftOut, ownAge] = [await view.leftOutByAge(["nobody", ...rows.map((r) => r.id)]), new Set(rows.filter((r) => r.underAge).map((r) => r.id))];
       assert.deepEqual([...leftOut.keys()].sort(), [...minors].sort());
-      for (const [id, { held, own, twin }] of leftOut) assert.deepEqual([held, own, twin || own], [rows.find((r) => r.id === id)!.fields.held === "yes", ownAge.has(id), true]);
+      for (const [id, said] of leftOut) assert.deepEqual(said, { held: rows.find((r) => r.id === id)!.fields.held === "yes", own: ownAge.has(id) });
       for (const heldOnly of [[], ["stashdb"], ["javstash"], ["stashdb", "javstash"]] as IndexSource[][]) {
         const [notNow, unheld] = [twinsNotListed(rows, heldOnly), new Set(rows.filter((r) => heldOnly.includes(now.get(r.id)!.source) && r.fields.held !== "yes").map((r) => r.id))];
         assert.deepEqual((await listed(index, heldOnly)).sort(), every.filter((id) => !notNow.has(id) && !unheld.has(id)).sort(), `${heldOnly} asked nothing`);

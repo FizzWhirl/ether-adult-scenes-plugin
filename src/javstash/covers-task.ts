@@ -10,6 +10,7 @@
 //   circles. What an app asks for is fetched all the same.
 
 import { heldSceneItem } from "../catalogue/held-item.ts";
+import { withoutLeftOut } from "../catalogue/index-held.ts";
 import { KIND, kindsOf } from "../catalogue/kind.ts";
 import { JAVSTASH_PREFIX } from "../catalogue/scene-id.ts";
 import { keyWhileAsked } from "../catalogue/source-asked.ts";
@@ -123,7 +124,7 @@ async function nextCover(host: Host, state: State, tally: Tally, now: number): P
         if ((state.passedOver[id] ?? 0) > now || tally.fetched.some((f) => f.id === id)) continue;
         // Read again: an app may have asked for it since.
         const item = await heldSceneItem(host, id);
-        if (item && lacksCover(item)) return { id, cover: coverOf(item)!.id };
+        if (item && lacksCover(item) && (await withoutLeftOut(host, [item])).length > 0) return { id, cover: coverOf(item)!.id };
       }
       delete tally.page;
       const full = page.bytes >= FILL_BYTES;

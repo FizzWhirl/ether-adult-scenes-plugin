@@ -32,8 +32,9 @@ function titlesOf(rows: Row[]): { titles: Row[][]; codes: Row[][]; isShared: (a:
   const coded = grouped(own.filter((r) => codeOf.get(r) !== null), (a, b) => codeOf.get(a) === codeOf.get(b) && Math.abs(dayOf(a) - dayOf(b)) <= TWO_MONTHS);
   const codes = coded.filter((group) => group.length > 1 && new Set(group.map((r) => sourceOfId(r.id))).size === group.length && group.every((a) => group.every((b) => Math.abs(dayOf(a) - dayOf(b)) <= TWO_MONTHS)));
   const keys = new Map(own.map((r) => [r, new Set(twinKeys(r))]));
+  const ofOtherStudio = (a: Row, b: Row): boolean => sourceOfId(a.id) === sourceOfId(b.id) && !!a.fields.studio && !!b.fields.studio && a.fields.studio !== b.fields.studio;
   const isShared = (a: Row, b: Row): boolean =>
-    codeOf.has(a) && codeOf.has(b) && ((codeOf.get(a) !== null && codeOf.get(a) === codeOf.get(b) && Math.abs(dayOf(a) - dayOf(b)) <= TWO_MONTHS) || [...keys.get(a)!].some((k) => keys.get(b)!.has(k)));
+    codeOf.has(a) && codeOf.has(b) && ((codeOf.get(a) !== null && codeOf.get(a) === codeOf.get(b) && Math.abs(dayOf(a) - dayOf(b)) <= TWO_MONTHS && !ofOtherStudio(a, b)) || [...keys.get(a)!].some((k) => keys.get(b)!.has(k)));
   const stashdb = own.filter((r) => sourceOfId(r.id) === "stashdb");
   const pairs = own.filter((r) => sourceOfId(r.id) === "theporndb").flatMap((theirs) => {
     const twins = stashdb.filter((r) => [...keys.get(theirs)!].some((k) => keys.get(r)!.has(k)));
@@ -44,7 +45,7 @@ function titlesOf(rows: Row[]): { titles: Row[][]; codes: Row[][]; isShared: (a:
   return { titles: grouped([...groupsOf.keys()], (a, b) => groupsOf.get(a)!.some((group) => group.includes(b))), codes, isShared };
 }
 
-/** Which of these rows are in no list for a Performer under 18: one with one in it, one that shares its product code or all there is to a title with such a row, and the others of their titles. */
+/** Which of these rows are in no list for a Performer under 18: one with one in it, one that shares its product code (not with one of its source and another Studio) or all there is to a title with such a row, and the others of their titles. */
 export function leftOutOf(rows: Row[]): Set<string> {
   const { titles, isShared } = titlesOf(rows);
   const barred = rows.filter((row) => row.underAge);

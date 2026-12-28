@@ -5,9 +5,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it, mock } from "node:test";
 
+import { indexWalked } from "../src/catalogue/index-writes.ts";
 import { inGroups } from "../src/http-many.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 import { handle } from "../src/plugin.ts";
+import { withPluginIds } from "../src/javstash/source.ts";
 import type { StashPerformer, StashScene } from "../src/stashdb/client.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
@@ -617,5 +619,79 @@ describe("JAVStash's Performers, Studios and Tags beside the other sources", () 
     w.site.down = true;
     const { count, rows } = await page(w, "Performers", { q: "Person" });
     assert.deepEqual([count, rows.map((r) => r.id)], [1, [SAKURA]]);
+  }));
+});
+
+describe("a title with a Performer under 18 on its date (ADR-0013), in JAVStash's Performers, Studios and Tags", () => {
+  /** Scenes 1 to 5 and 9 of person 1, label 1 and Tag 1; 9 is under the rule, and has a Performer, label and Tag of its own as well. */
+  const scenes = [...[1, 2, 3, 4, 5].map((n) => theirs(n, { performers: [person(1)], studio: maker(6001, "Label 1"), tags: [tag(7001, "タグ1")] })),
+    theirs(9, { title: "Pier 9", performers: [person(1), person(2)], studio: maker(6002, "Label 2"), tags: [tag(7001, "タグ1"), tag(7002, "タグ2")] })];
+  const minor = scenes.map((s) => (s.id === uuid(9) ? { ...s, performers: [person(1), person(2, { birth_date: "2010-01-01" })] } : s));
+  const SHOWN = "query FindScenes($filter: FindFilterType, $scene_filter: SceneFilterType) { findScenes(filter: $filter, scene_filter: $scene_filter) { count scenes { id paths { screenshot } performers { id image_path } } } }";
+  const ofRow = async (w: JavStashInstall, criterion: string, id: string) => (await stashGraphQL(w, "FindScenes", SHOWN, { filter: { page: 1, per_page: 40 }, scene_filter: { [criterion]: { value: [id], modifier: "INCLUDES" } } })).findScenes as { count: number; scenes: { id: string }[] };
+
+  async function shownNowhere(w: JavStashInstall, alone = true): Promise<void> {
+    for (const [kind, one, criterion, own, others] of [
+      ["Performers", "Performer", "performers", PERSON(1), PERSON(2)], ["Studios", "Studio", "studios", javs(6001), javs(6002)], ["Tags", "Tag", "tags", javs(7001), javs(7002)],
+    ] as const) {
+      for (const filter of [{}, { sort: "scenes_count", direction: "DESC" }, { sort: "name" }, ...(kind === "Performers" ? [{ q: "Person" }] : [])]) {
+        // Somebody or a label with that title alone may still be listed, as with no Scenes. Beside StashDB they are found by a search alone.
+        const { rows } = await page(w, kind, filter);
+        const theirs = rows.filter((r) => r.id.startsWith("javs-"));
+        for (const r of theirs) assert.equal(r.scene_count, r.id === own ? 5 : 0, `${kind}, ${JSON.stringify(filter)}, ${r.name}`);
+        if (alone || "q" in filter) assert.ok(theirs.some((r) => r.id === own), `${kind}, ${JSON.stringify(filter)}`);
+      }
+      assert.equal((await open(w, one, own))!.scene_count, 5, kind);
+      assert.equal((await open(w, one, others))?.scene_count ?? 0, 0, kind);
+      const { count, scenes: of } = await ofRow(w, criterion, own);
+      assert.deepEqual([count, of.map((s) => s.id).sort()], [5, [1, 2, 3, 4, 5].map(javs)], kind);
+      assert.deepEqual((await ofRow(w, criterion, others)).scenes, [], kind);
+    }
+    const found = await ofRow(w, "performers", PERSON(1));
+    assert.ok(!JSON.stringify(found).includes(uuid(9)), "nor in the address of a picture");
+    for (const query of [{ v: "1" }, { c: "abcdef01" }, { i: "1" }] as Record<string, string>[]) {
+      const reply = await handle({ method: "GET", path: STASH_GRAPHQL.replace("/graphql", `/scene/${javs(9)}/screenshot`), headers: { "X-Ether-Viewer": "7" }, query }, w.h);
+      assert.equal(reply.status, 404, JSON.stringify(query));
+    }
+  }
+
+  it("is in no list, count or picture, with JAVStash alone", withClock(T0, async () => {
+    await shownNowhere(await ready(minor));
+  }));
+
+  it("is in none beside StashDB, which alone has the birth date", withClock(T0, async () => {
+    const stashdb = new FakeStashDB();
+    stashdb.scenes = [{ ...onStashDb(9, "5b0c2b1e-0000-4000-8000-000000000702", "Somebody", { birth_date: "2010-01-01" }), code: "PIER-009", release_date: scenes[5]!.release_date }];
+    await shownNowhere(await ready(scenes, { stashdb }), false);
+  }));
+
+  it("leaves them once JAVStash says it", withClock(T0, async () => {
+    const w = await ready(scenes);
+    assert.deepEqual((await page(w, "Performers", { sort: "scenes_count", direction: "DESC" })).rows.map((r) => r.scene_count), [6, 1]);
+    w.db.scenes = minor;
+    w.edit("performer-renames", uuid(5002), { birthdate: "changed" });
+    mock.timers.setTime(Date.now() + 2 * 3_600_000);
+    await w.work();
+    mock.timers.setTime(Date.now() + 11 * 60_000);
+    await w.work();
+    await shownNowhere(w);
+  }));
+
+  it("is in none while JAVStash is asked nothing and Ether's Scenes stand for it", withClock(T0, async () => {
+    // Ether holds them all, that title too, when JAVStash says it.
+    const w = await ready(scenes, { settings: { javstashRecentDays: 60 } });
+    await w.post("/ether/action/start-import");
+    await w.runNow();
+    await w.work();
+    assert.ok(w.held().includes(javs(9)));
+    await indexWalked(w.h, "javstash", withPluginIds(minor));
+    w.settings["integration.javstash.enabled"] = false;
+    w.site.asked.length = 0;
+    const rowsOf = async (kind: Kind) => (await page(w, kind)).rows.map((r) => [r.id, r.scene_count]);
+    for (const kind of ["Performers", "Studios", "Tags"] as const) for (const [id, n] of await rowsOf(kind)) assert.ok(![PERSON(2), javs(6002), javs(7002)].includes(String(id)) && Number(n) <= 5, `${kind}: ${id}, ${n}`);
+    mock.timers.setTime(Date.now() + 60 * 60_000);
+    await w.work();
+    for (const [kind, own] of [["Performers", PERSON(1)], ["Studios", javs(6001)], ["Tags", javs(7001)]] as const) assert.deepEqual(await rowsOf(kind), [[own, 5]], kind);
+    assert.equal(w.site.asked.length, 0);
   }));
 });

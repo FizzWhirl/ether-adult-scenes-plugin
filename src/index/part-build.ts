@@ -11,7 +11,7 @@ import type { IndexSource, SceneToIndex } from "./scene-index.ts";
 import { sortTitle } from "./sort-title.ts";
 import { MIN_AGE } from "../catalogue/ages.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
-import { codeKey, twinKeys } from "./twins.ts";
+import { codeKey, keyOfCode, twinKeys } from "./twins.ts";
 import { PutValues, valueText } from "./put-values.ts";
 import { forGender, genderKept, HIGH, LISTED_SPAN, NUMBERS, OWN_STASH_ID_NOT, termOf, TEXTS, UNDER_AGE_TERMS, type Term } from "./terms.ts";
 
@@ -26,7 +26,7 @@ export interface Draft {
   numbers: Map<string, number>;
   /** `twinKeys`, as a part takes them. */
   twins: number[];
-  /** `codeKey`, as a part takes it: none or one. */
+  /** `codeKey`, as a part takes it: none or one, but for a Local Scene's file. */
   codes: number[];
   /** Values of the listed fields by their terms: those of all the Scenes put with it, and of others. */
   names: ReadonlyMap<Term, [ListedField, string]>;
@@ -94,16 +94,17 @@ export function draftOf(given: SceneToIndex, known = new PutValues()): Draft {
   for (const name of row.also ?? []) add(known.wordsOf(name));
   const own = [...terms];
   const code = codeKey(row);
+  const codes = [...(code === null ? [] : [code]), ...(row.fileCodes ?? []).map(keyOfCode)];
   return {
     id: row.id, released: row.released, title: sortTitle(row.title), words: { inTitle, elsewhere, count }, terms: own, marks: markTerms(fields, known),
-    numbers, twins: twinKeys(row, known.plain).map((key) => twinKeyOf(key, row.released)), codes: code === null ? [] : [code * 65_536], names: known.names,
-    underAge: UNDER_AGE_TERMS.some((t) => terms.has(t)) || Object.values(ALL_AGE_FIELDS).some(({ youngest }) => (numbers.get(youngest) ?? MIN_AGE) < MIN_AGE), sign: signOf(row, own, numbers, code),
+    numbers, twins: twinKeys(row, known.plain).map((key) => twinKeyOf(key, row.released)), codes: codes.map((key) => key * 65_536), names: known.names,
+    underAge: UNDER_AGE_TERMS.some((t) => terms.has(t)) || Object.values(ALL_AGE_FIELDS).some(({ youngest }) => (numbers.get(youngest) ?? MIN_AGE) < MIN_AGE), sign: signOf(row, own, numbers, codes),
   };
 }
 const listOf = (value: unknown): string[] => (value === undefined || value === null ? [] : Array.isArray(value) ? (value.every((v) => typeof v === "string") ? value : value.map(valueText)) : [valueText(value)]);
 
 /** The order its terms and numbers come in does not count. */
-function signOf(row: Pick<IndexRow, "title" | "released" | "also">, terms: Term[], numbers: Draft["numbers"], code: number | null): number {
+function signOf(row: Pick<IndexRow, "title" | "released" | "also">, terms: Term[], numbers: Draft["numbers"], codes: number[]): number {
   let sign = termOf("title", row.title) | 0;
   if (row.also) sign = (sign + termOf("also", [...row.also].sort().join("\n"))) | 0;
   // A term as its upper 32 bits and its lower 32, which share some.
@@ -116,7 +117,7 @@ function signOf(row: Pick<IndexRow, "title" | "released" | "also">, terms: Term[
   const number = (field: string, v: number) => (sign = (sign + Math.imul(Math.imul(v, 0x9e3779b1) ^ Math.imul(v / 2 ** 32 + 1, 0x85ebca6b), byField(field))) | 0);
   for (const [field, v] of numbers) number(field, v);
   number("released", row.released);
-  if (code !== null) number("code", code);
+  for (const code of codes) number("code", code);
   return sign >>> 0;
 }
 const multipliers = new Map<string, number>();
@@ -146,11 +147,8 @@ const twinKeyOf = (key: string, released: number): number => parseInt(key.slice(
 /** Whose Scene an id is, of the two a twin is of: a StashDB Scene may be only held until the walk comes to it. */
 export const twinSide = (id: string): TwinSide => (sourceOfId(id) === "theporndb" ? "theporndb" : "stashdb");
 
-/** The side a row's product code is on; none of a Local Scene, which has no key. */
-export const codeSide = (id: string): CodeSide => {
-  const source = sourceOfId(id);
-  return source === "local" ? "stashdbCodes" : `${source}Codes`;
-};
+/** The side a row's product code is on. */
+export const codeSide = (id: string): CodeSide => `${sourceOfId(id)}Codes`;
 
 function twinsOf(drafts: Draft[], side: KeySide): TwinRows {
   const keys = drafts.flatMap((d, row) => (twinSide(d.id) === side || codeSide(d.id) === side ? (twinSide(d.id) === side ? d.twins : d.codes).map((key) => [Math.floor(key / 65_536), row] as const) : []));

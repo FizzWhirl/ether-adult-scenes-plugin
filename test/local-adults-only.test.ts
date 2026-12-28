@@ -1,7 +1,7 @@
 // A Local file of a Scene the plugin leaves out for a Performer's age (ADR-0013) stays that Scene's file,
 // and is shown nowhere: not as the Scene, and not as a Local Scene. Through each step by which the
 // folder scan may claim a file (`src/local/claim.ts`), and by what the Owner does with one, driven as Ether
-// runs the scan. Each once with the birth date on the Scene itself, and once with only ThePornDB having it.
+// runs the scan. Each once with the birth date on the Scene itself, and once with only ThePornDB or JAVStash having it.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -10,7 +10,7 @@ import { localRemoveAction, localRestoreAction } from "../src/local/ignored.ts";
 import { localLibraryPage } from "../src/local/page.ts";
 import { localScanStep, PARTS_SPLIT_KEY } from "../src/local/scan.ts";
 import { LocalFileStore } from "../src/local/store.ts";
-import { sceneIndex } from "../src/index/scene-index.ts";
+import { sceneIndex, type IndexSource } from "../src/index/scene-index.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import type { FakeFile } from "../src/testing/fake-folders.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
@@ -27,6 +27,7 @@ const video = (n: number): FakeFile => ({ size: 1_500_000_000 + n, mtime: 1_732_
 
 const harbour = (birth_date: string | null, id = SCENE): StashScene => ({
   ...FakeStashDB.scene(1, T0 - 400 * DAY), id, title: "Harbour Lights", release_date: "2024-03-15", duration: 1800, tags: [],
+  code: "HARB-024",
   studio: { id: "st-harbour", name: "Harbour Pictures", parent: null },
   performers: [{ as: null, performer: { id: `${id}-p`, name: "Ada Quay", disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [], birth_date } }] as StashScene["performers"],
   fingerprints: [1, 2, 3].map((n) => ({ hash: oshash(n), algorithm: "OSHASH", duration: 1800, submissions: 2, reports: 0 })) as StashScene["fingerprints"],
@@ -34,9 +35,11 @@ const harbour = (birth_date: string | null, id = SCENE): StashScene => ({
 const NAMED = "HarbourPictures.24.03.15.Ada.Quay.Harbour.Lights.XXX.1080p.mp4";
 
 /** StashDB's Scene, and what else says that its Performer was under 18. */
-const WORLDS = {
-  "by its own birth date": { scene: harbour("2008-01-01"), beside: [] },
-  "by ThePornDB's alone": { scene: harbour(null), beside: [harbour("2008-01-01", "tpdb-00000000-0000-4000-8000-000000000001")] },
+const WORLDS: Record<string, { scene: StashScene; beside: { source: IndexSource; scene: StashScene } | null }> = {
+  "by its own birth date": { scene: harbour("2008-01-01"), beside: null },
+  "by ThePornDB's alone": { scene: harbour(null), beside: { source: "theporndb", scene: { ...harbour("2008-01-01", "tpdb-00000000-0000-4000-8000-000000000001"), code: null } } },
+  // The same title by its product code alone.
+  "by JAVStash's alone": { scene: harbour(null), beside: { source: "javstash", scene: { ...harbour("2008-01-01", "javs-00000000-0000-4000-8000-000000000001"), title: "Lights of the Harbour", studio: null, code: "harb00024" } } },
 };
 
 for (const [by, { scene, beside }] of Object.entries(WORLDS)) {
@@ -47,7 +50,7 @@ for (const [by, { scene, beside }] of Object.entries(WORLDS)) {
       const db = new FakeStashDB();
       db.scenes = [scene];
       await sceneIndex(host).put("stashdb", [scene]);
-      if (beside.length > 0) await sceneIndex(host).put("theporndb", beside);
+      if (beside) await sceneIndex(host).put(beside.source, [beside.scene]);
       let now = T0;
       const scan = async (later = 1000) => {
         now += later;

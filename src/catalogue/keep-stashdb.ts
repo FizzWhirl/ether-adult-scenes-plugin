@@ -12,11 +12,13 @@ import { LocalFileStore } from "../local/store.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { keepScene, type CatalogueFilters } from "./filters.ts";
 import { maybeStored } from "./index-held.ts";
+import { leaveByAge } from "./leave-by-age.ts";
 import { isUpcoming, readShowUpcoming, isoDay } from "./upcoming.ts";
 import { writeScenes } from "./write-scenes.ts";
 
-/** Writes those of these Scenes the Catalogue keeps; answers the ids written. */
+/** Writes those of these Scenes the Catalogue keeps; answers the ids written. Those left out for a Performer's age leave Ether (`leave-by-age.ts`). */
 export async function keepStashDbScenes(host: Host, given: StashScene[], filters: CatalogueFilters, nowMs: number): Promise<string[]> {
+  await leaveByAge(host, given);
   const scenes = [...new Map(given.filter((s) => !s.deleted).map((s) => [s.id, s])).values()];
   if (scenes.length === 0) return [];
   const files = new LocalFileStore(host.kv);

@@ -19,6 +19,10 @@
 // **Beside one the plugin leaves out for a Performer's age** (`catalogue/adults-only.ts`), whose row stays for this, no row of the title is listed, held,
 // Available or not. Here any row that shares a key with it is of its title, also where several do and it cannot be told which of them are one.
 // Only what a row says itself counts for the others, never what it is left out for through them.
+// But not between two rows of one source with one product code and different Studios: a western Studio numbers its Scenes itself (`EP-10`), so those are two titles.
+//
+// **A Local Scene** is of no title here. One whose file is named by a code that JAVStash has for a title so left out is in no list either
+// (`IndexState.localLeftOut`): JAVStash's codes are one title's each, whatever the file's length.
 
 import { UNTITLED_SCENE } from "../catalogue/item.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
@@ -57,9 +61,14 @@ export const DAYS_APART = 62;
 /** 32 bits of a row's product code; null for one with no code that can be read or no date, and for a Local Scene. Of 1,500,000 codes a few hundred pairs differ and have one key, and next to none of those are of two sources and near in date. */
 export function codeKey({ id, code, released }: Pick<IndexRow, "id" | "code" | "released">): number | null {
   const read = released === 0 || sourceOfId(id) === "local" ? null : pairingCode(code);
-  if (read === null) return null;
-  // Codes differ in their last letters, which FNV alone leaves in the low bits: a part looks for a key by its high ones.
+  return read === null ? null : keyOfCode(read);
+}
+/** The same of a code as `pairingCode` reads it. */
+export function keyOfCode(read: string): number {
+  // Codes differ in their last letters, which FNV alone leaves in the low bits, and the two hashes much alike: a part looks for a key by its high ones,
+  // and two codes of a maker's with one key would be taken for one title.
   const [a, b] = hashed(read);
-  const mixed = Math.imul(a ^ (a >>> 16) ^ b, 0x85ebca6b);
-  return (mixed ^ (mixed >>> 13)) >>> 0;
+  let mixed = Math.imul(a ^ (a >>> 16), 0x85ebca6b) ^ b;
+  mixed = Math.imul(mixed ^ (mixed >>> 13), 0xc2b2ae35);
+  return (mixed ^ (mixed >>> 16)) >>> 0;
 }

@@ -17,14 +17,16 @@
 
 import { upsertScenes } from "../catalogue/scene-writes.ts";
 import { fitSummary, LENGTH_MINUTES_FIELD, releasedAt, SCENE_LEVEL } from "../catalogue/item.ts";
-import { localSceneId } from "../catalogue/scene-id.ts";
+import { isLocalSceneId, localSceneId } from "../catalogue/scene-id.ts";
 import type { Host, KindItemInput } from "../host.ts";
+import { sceneIndex } from "../index/scene-index.ts";
 import type { Filled } from "./auto-fill.ts";
 import { GUESS_LABEL, LocalSceneDetailsStore, type Guess, type LocalSceneDetails } from "./details.ts";
 import { scenePicture, type ScenePicture } from "./frames.ts";
+import { codesNamed } from "../matching/jav-name.ts";
 import { nameOf } from "./identify.ts";
-import { GUESSED_FIELD, hiddenFromLists, LOCAL_SCENE_FIELD, withLocalFile } from "./file-marks.ts";
-import { localSceneIdOf, type LocalFileRecord } from "./store.ts";
+import { GUESSED_FIELD, hiddenFromLists, isHiddenFromLists, LOCAL_SCENE_FIELD, withLocalFile } from "./file-marks.ts";
+import { LocalFileStore, localSceneIdOf, type LocalFileRecord } from "./store.ts";
 
 export { kindsOf } from "../catalogue/kind.ts";
 export { hiddenFromLists, LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD, withLocalFile } from "./file-marks.ts";
@@ -76,6 +78,7 @@ export function localSceneItem(file: LocalFileRecord, details: LocalSceneDetails
   fields.performerCount = details.performers.length;
   fields.tagCount = details.tags?.length ?? 0;
   if (details.guessed.length > 0) fields[GUESSED_FIELD] = details.guessed.map((g) => GUESS_LABEL[g]);
+  const codes = codesNamed(nameOf(file.path)).map(({ key }) => key);
   const item: KindItemInput = {
     id,
     level: SCENE_LEVEL,
@@ -88,6 +91,8 @@ export function localSceneItem(file: LocalFileRecord, details: LocalSceneDetails
       ...(details.date ? { date: details.date } : {}),
       // What its picture is (`scenePicture`): its link in StashFlow changes with it.
       ...(picture ? { picture: picture.stamp } : {}),
+      // Whether it is of a JAV title the plugin leaves out is told by them (`index/twins.ts`).
+      ...(codes.length > 0 ? { fileCodes: codes } : {}),
       stash: {
         studio: details.studio ?? null,
         performers: details.performers,
@@ -119,5 +124,24 @@ export async function writeLocalScene(host: Host, file: LocalFileRecord, options
   const id = file.sceneId ?? localSceneIdOf(file) ?? localSceneId("");
   const details = options.details ?? (await new LocalSceneDetailsStore(host.kv).get(id)) ?? undefined;
   const picture = options.hidden ? undefined : await scenePicture(host, id);
-  await upsertScenes(host, [options.hidden ? hiddenLocalSceneItem(file, details) : localSceneItem(file, details, picture)]);
+  const item = options.hidden ? hiddenLocalSceneItem(file, details) : localSceneItem(file, details, picture);
+  await upsertScenes(host, [item]);
+  if (!options.hidden) await hideLeftOut(host, [item]);
+}
+
+const fileCodesOf = (item: KindItemInput): unknown[] | undefined => (item.hints as { fileCodes?: unknown[] } | undefined)?.fileCodes;
+
+/**
+ * Hides those of these Local Scenes whose file is of a title the plugin leaves out for a Performer's age (`index/twins.ts`), and lists again those that were hidden
+ * for it. No app gets one from the index meanwhile; this is for Ether's own library, as a Scene is written and once a day (`rolling-window/removal.ts`).
+ */
+export async function hideLeftOut(host: Host, items: KindItemInput[]): Promise<void> {
+  const coded = items.filter((i) => isLocalSceneId(i.id) && (fileCodesOf(i)?.length ?? 0) > 0);
+  if (coded.length === 0) return;
+  const leftOut = await (await sceneIndex(host).at()).leftOutByAge(coded.map((i) => i.id));
+  const [listed, hidden] = [coded.filter((i) => !isHiddenFromLists(i)), coded.filter(isHiddenFromLists)];
+  // One whose file is Missing stays hidden.
+  const withFiles = hidden.length > 0 ? await new LocalFileStore(host.kv).scenesWithFiles(hidden.map((i) => i.id)) : new Set<string>();
+  const changed = [...listed.filter((i) => leftOut.has(i.id)).map(hiddenFromLists), ...hidden.filter((i) => !leftOut.has(i.id) && withFiles.has(i.id)).map(withLocalFile)];
+  if (changed.length > 0) await upsertScenes(host, changed);
 }

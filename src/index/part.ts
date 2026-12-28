@@ -10,7 +10,7 @@ import { keptColumns, type Kept } from "./kept.ts";
 import { textsOf } from "./letters.ts";
 import { dayBits } from "./part-build.ts";
 import { ID_BYTES, NAME_BLOCK, TITLE_BLOCK, type RowChanges, type HeadRef, type MarkedRow, type Names, type NumberAt, type PartHead, type TwinRows, type KeySide, yearOf } from "./part-format.ts";
-import { ALL, among, both, isDense, listed, NONE, span, union, wordsFor, type Rows } from "./rows.ts";
+import { ALL, among, both, has, isDense, listed, NONE, span, union, wordsFor, type Rows } from "./rows.ts";
 import type { ListedField } from "./scene-index.ts";
 import { MIN_AGE } from "../catalogue/ages.ts";
 import { ALL_AGE_FIELDS } from "./row.ts";
@@ -469,6 +469,13 @@ export class Part {
       if (own.length > 0) out.set(row, own);
     }
     return out;
+  }
+  private readonly studios = new Map<number, Term[]>();
+  /** The terms of a row's Studio. Each Studio of the part is looked at, so only the few rows are asked for that `titles.ts` has to tell apart. */
+  studiosOf(row: number): Term[] {
+    let own = this.studios.get(row);
+    if (!own) this.studios.set(row, (own = [...this.nameTerms("studio")].filter((term) => has(this.terms.rows(term), row))));
+    return own;
   }
   nameTerms(field: ListedField): Float64Array {
     const at = this.head.names[field];

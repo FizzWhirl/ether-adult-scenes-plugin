@@ -5,13 +5,14 @@
 //
 // **A Performer under 18 in one row leaves every row of the title out** (`catalogue/adults-only.ts`), told here of the rows together (`marksOfTitle`), with a mark of its own
 // that nothing brings a row back from. "Of the title" is wider for this, as in doubt a Scene is out: also each row that shares a key with that one,
-// of its own source too, whether or not they are told to be one (`besideUnderAge`). The rows with one are few, so a row put is compared with those alone.
+// of its own source too unless its Studio is another, whether or not they are told to be one (`besideUnderAge`). The rows with one are few, so a row put is compared with those alone.
 
 import { codeSide, twinSide, type Draft } from "./part-build.ts";
 import { bySide, type CodeSide, type KeySide, type TwinSide } from "./part-format.ts";
 import type { Part } from "./part.ts";
 import type { HeldOnly, IndexState } from "./state.ts";
-import { HELD_TERM, PLAYABLE_TERMS, TWIN, TWIN_BY_CODE, TWIN_CODED, TWIN_HELD, TWIN_JAVSTASH, TWIN_TERMS, TWIN_UNDER_AGE, type Term } from "./terms.ts";
+import { has } from "./rows.ts";
+import { HELD_TERM, PLAYABLE_TERMS, TWIN, TWIN_BY_CODE, TWIN_CODED, TWIN_HELD, TWIN_JAVSTASH, TWIN_TERMS, TWIN_UNDER_AGE, isStudio, type Term } from "./terms.ts";
 import { DAYS_APART } from "./twins.ts";
 
 /** What a change is to the rows there are, by the part's place in the state. */
@@ -78,7 +79,7 @@ class Titles {
     this.change = change;
     this.leaving = new Map([...change.gone].map(([i, rows]) => [i, new Set(rows)]));
     for (const { draft } of change.fresh) {
-      if (draft.codes.length + draft.twins.length === 0) continue;
+      if (draft.codes.length + draft.twins.length === 0 || codeSide(draft.id) === "localCodes") continue;
       const rank = CODES.indexOf(codeSide(draft.id)) as Rank;
       const row = this.rowOf(rank, draft.released, draft.codes, draft.twins, draft.marks, [-1, this.drafts.length], draft);
       this.drafts.push(row);
@@ -143,18 +144,32 @@ class Titles {
       return keys.flatMap((key) => found.get(key)!);
     });
   }
+  /** Whether two rows are each of a Studio, and not of one. */
+  private ofOtherStudio(a: Pick<TitleRow, "at" | "draft">, b: Pick<TitleRow, "at" | "draft">): boolean {
+    const [one, other] = a.draft ? [a, b] : [b, a];
+    const studios = this.studiosOf(one);
+    return studios.length > 0 && !studios.some((studio) => this.isOfStudio(other, studio)) && this.studiosOf(other).length > 0;
+  }
+  private studiosOf({ at: [i, row], draft }: Pick<TitleRow, "at" | "draft">): Term[] {
+    return draft ? draft.terms.filter(isStudio) : this.state.parts[i]!.studiosOf(row);
+  }
+  private isOfStudio({ at: [i, row], draft }: Pick<TitleRow, "at" | "draft">, studio: Term): boolean {
+    return draft ? draft.terms.includes(studio) : has(this.state.parts[i]!.terms.rows(studio), row);
+  }
   private readonly partsUnderAge = new Map<KeySide, readonly (readonly [i: number, byKey: ReadonlyMap<number, number[]>])[]>();
   /** Whether a row shares a key with another that says a Performer in it was under 18. */
   besideUnderAge(row: TitleRow): boolean {
     const isOther = (i: number, r: number): boolean => !(row.at[0] === i && row.at[1] === r) && !this.state.isGone(i, r) && !this.leaving.get(i)?.has(r);
     const isBeside = (side: KeySide, key: number, near: (released: number) => boolean): boolean => {
-      if (this.fresh[side].get(key)?.some((other) => other.underAge && other !== row && near(other.day * 86_400))) return true;
+      // Of one source, with one product code (`twins.ts`).
+      const isAnothers = (other: Pick<TitleRow, "at" | "draft">): boolean => side === CODES[row.rank] && this.ofOtherStudio(row, other);
+      if (this.fresh[side].get(key)?.some((other) => other.underAge && other !== row && near(other.day * 86_400) && !isAnothers(other))) return true;
       let parts = this.partsUnderAge.get(side);
       if (!parts) {
         parts = this.state.parts.map((part, i) => [i, part.underAgeByKey(side)] as const).filter(([, byKey]) => byKey.size > 0);
         this.partsUnderAge.set(side, parts);
       }
-      return parts.some(([i, byKey]) => byKey.get(key)?.some((r) => isOther(i, r) && near(this.state.parts[i]!.releasedAt(r))));
+      return parts.some(([i, byKey]) => byKey.get(key)?.some((r) => isOther(i, r) && near(this.state.parts[i]!.releasedAt(r)) && !isAnothers({ at: [i, r] })));
     };
     return row.codes.some((key) => CODES.some((side) => isBeside(side, key, (released) => isNear(released, row.day * 86_400)))) ||
       row.twins.some((key) => (["stashdb", "theporndb"] as const).some((side) => isBeside(side, key, () => true)));
@@ -243,8 +258,7 @@ function titlesIn(rows: Iterable<TitleRow>): TitleRow[][] {
 /** The marks each row of a title is to have. `besideUnderAge`: as `Titles.besideUnderAge`. */
 function marksOfTitle(title: TitleRow[], besideUnderAge: (row: TitleRow) => boolean): Map<TitleRow, Term[]> {
   const coded = title.some((row) => row.byCode);
-  const beside = title.filter(besideUnderAge);
-  const leftOut = title.filter((row) => row.underAge || beside.includes(row));
+  const leftOut = title.some((row) => row.underAge || besideUnderAge(row));
   return new Map(title.map((row) => {
     const before = isPlayable(row.marks) ? [] : title.filter((other) => other.rank < row.rank);
     const twin = [
@@ -253,7 +267,7 @@ function marksOfTitle(title: TitleRow[], besideUnderAge: (row: TitleRow) => bool
       ...(before.some((other) => other.marks.includes(HELD_TERM)) ? [TWIN_HELD] : []),
       ...(before.length > 0 && row.byCode ? [TWIN_BY_CODE] : []),
       ...(coded ? [TWIN_CODED] : []),
-      ...(leftOut.some((other) => other !== row) || beside.includes(row) ? [TWIN_UNDER_AGE] : []),
+      ...(leftOut && !row.underAge ? [TWIN_UNDER_AGE] : []),
     ];
     return [row, twin.length > 0 ? [...row.marks, ...twin].sort((a, b) => a - b) : row.marks];
   }));

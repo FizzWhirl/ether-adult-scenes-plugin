@@ -20,6 +20,7 @@
 // index's rows, whose walk leaves both out: one held has a row only while it is held (`IndexSource`), and is not asked for then.
 
 import { marked } from "../catalogue/adults-only.ts";
+import { hearsAges } from "../catalogue/leave-by-age.ts";
 import { thePornDbId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import { sceneIndex } from "../index/scene-index.ts";
@@ -111,6 +112,7 @@ export async function scenesFromGraph(host: Host, found: GraphScene[]): Promise<
   const directory = siteDirectory(host);
   const scenes: StashScene[] = [];
   for (const s of found) scenes.push(sceneFromGraph(s, (s.studio && (await directory(s.studio)))?.above ?? null));
+  await hearsAges(host)(scenes);
   const open = scenes.filter(leavesAgeOpen).map((s) => s.id);
   if (open.length === 0) return scenes;
   const said = await (await sceneIndex(host).at()).leftOutByAge(open);

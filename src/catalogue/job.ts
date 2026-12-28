@@ -293,7 +293,7 @@ async function apply({ host, box, run, changes: given, wanted: { filters, days }
   const spent: Omit<Applied, "storeKept"> = { availabilityMs: 0, buildMs: 0, writeMs: 0, writes: 0, written: [], upserts: [] };
   let at = Date.now();
   // One left out by age leaves Ether as it comes, whatever holds it there; its Local files stay its own (`adults-only.ts`).
-  const twins = await leftOutAsTwins(host, given.upserts.map((s) => s.id));
+  const twins = await leftOutAsTwins(host, given.upserts);
   const isBarred = (s: StashScene) => leftOutByAge(s) || twins.has(s.id);
   const barred = given.upserts.filter(isBarred).map((s) => s.id);
   const changes = { ...given, upserts: given.upserts.filter((s) => !isBarred(s)) };
@@ -323,7 +323,7 @@ async function apply({ host, box, run, changes: given, wanted: { filters, days }
   const outsideIds = split.write.filter((s) => !held.has(s.id) && mayHave.has(s.id) && !inDate(s)).map((s) => s.id);
   const inEther = outsideIds.length > 0 ? await heldSceneIds(host, outsideIds) : new Set<string>();
   // Some of these waited for their date, and were judged before it.
-  const outAsTwins = await leftOutAsTwins(host, split.write.map((s) => s.id));
+  const outAsTwins = await leftOutAsTwins(host, split.write);
   const upserts = split.write.filter((s) => !leftOutByAge(s) && !outAsTwins.has(s.id) && (held.has(s.id) || inEther.has(s.id) || inDate(s)));
   spent.upserts = upserts;
   // The Owner's filters: a Scene that fails is not written, and is removed if it was before.

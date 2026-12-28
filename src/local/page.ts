@@ -435,9 +435,11 @@ async function sceneRows(host: Host, query: Record<string, string | string[]>): 
     new LocalSceneDetailsStore(host.kv).all().catch(() => [] as [string, LocalSceneDetails][]),
     new LocalFileStore(host.kv).scenesInLibrary().catch(() => new Set<string>()),
   ]);
+  // None of a title the plugin leaves out for a Performer's age, as in the lists.
+  const leftOut = inLibrary.size > 0 ? await (await sceneIndex(host).at()).leftOutByAge([...inLibrary]) : new Map<string, unknown>();
   const by = await namesShown(host);
   // Read for what they show alone: an edit posts ids.
-  const live = new Map(all.filter(([id]) => inLibrary.has(id)).map(([id, d]) => [id, { ...d, performers: d.performers.map((p) => ({ id: p.id, name: nameShown(p, by) })) }]));
+  const live = new Map(all.filter(([id]) => inLibrary.has(id) && !leftOut.has(id)).map(([id, d]) => [id, { ...d, performers: d.performers.map((p) => ({ id: p.id, name: nameShown(p, by) })) }]));
   const rows = [...live].map(([id, d]) => sceneRow(id, d));
   rows.sort((a, b) => Number(b.guessed !== "") - Number(a.guessed !== "") || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
   const page = pageOf(query, SCENES_PAGE_PARAM, rows.length);

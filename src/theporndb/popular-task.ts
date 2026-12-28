@@ -15,7 +15,7 @@ import type { Host } from "../host.ts";
 import { n } from "../numbers.ts";
 import { QUEUE } from "../work/chooser.ts";
 import { stopped, wantedAs, type Task, type TaskStep } from "../work/task.ts";
-import { PER_PAGE, untilNextTurn, type TpdbScene } from "./client.ts";
+import { PER_PAGE, untilNextTurn, type ThePornDB, type TpdbScene } from "./client.ts";
 import { hasEvery, readThePornDBIndex } from "./index-state.ts";
 import { indexThePornDBScenes } from "./index-walk.ts";
 import { creatorSiteLeftOut } from "./keep.ts";
@@ -23,7 +23,7 @@ import { readThePornDBKey, thePornDBFor } from "./key.ts";
 import { answersList, dueAgain, leaveOut, leaveOutPage, leftOut, noLongerLeftOut, resting, type LeftOut } from "./left-out.ts";
 import { changePopular, countLate, countPage, listPopular, passOver, peopleWith, popularDays, readPopular, type Popular } from "./popular.ts";
 import { refused } from "./refusals.ts";
-import { sceneFromThePornDB } from "./source.ts";
+import { scenesAnswered } from "./source.ts";
 import { daysLeftToPage } from "./widening.ts";
 
 const DAY_MS = 86_400_000;
@@ -64,9 +64,10 @@ async function wanted(host: Host, now: number): Promise<boolean> {
 }
 
 /** Puts those of these Scenes that somebody has a file of in the Scene index, but creators': the walk may not have come to them. */
-async function intoIndex(host: Host, scenes: TpdbScene[], now: number): Promise<void> {
-  const theirs = await creatorSiteLeftOut(host, scenes.map(sceneFromThePornDB), { choice: "off" });
-  const studios = scenes.filter((s) => peopleWith(s) > 0).map(sceneFromThePornDB).filter((s) => !theirs(s));
+async function intoIndex(host: Host, tpdb: ThePornDB, rows: TpdbScene[], now: number): Promise<void> {
+  const scenes = await scenesAnswered(tpdb, rows);
+  const theirs = await creatorSiteLeftOut(host, scenes, { choice: "off" });
+  const studios = scenes.filter((s, i) => peopleWith(rows[i]!) > 0 && !theirs(s));
   if (studios.length > 0) await indexThePornDBScenes(host, studios, now);
 }
 
@@ -91,7 +92,7 @@ async function popularStep(host: Host, now: number): Promise<TaskStep> {
   const anyList = () => answersList(tpdb, "/scenes");
   try {
     const got = await tpdb.scenesOn("scenes", day, page);
-    await intoIndex(host, got.items, now);
+    await intoIndex(host, tpdb, got.items, now);
     if (late) {
       await countLate(host, day, got.items);
       await noLongerLeftOut(host.kv, "popular", late.id);

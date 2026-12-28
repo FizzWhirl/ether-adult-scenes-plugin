@@ -25,7 +25,7 @@
 
 import { readState } from "../catalogue/state.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
-import { leftOutNamesNote } from "../catalogue/filters.ts";
+import { leftOutNamesNote } from "../catalogue/left-out-names.ts";
 import { parseAddonJson, PROVIDERS, providerOn, type HintProvider } from "../hints/providers.ts";
 import { HINT_TIMEOUT_MS } from "../hints/tpb.ts";
 import type { Host } from "../host.ts";

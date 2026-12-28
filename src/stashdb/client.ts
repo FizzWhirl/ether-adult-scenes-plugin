@@ -490,6 +490,8 @@ interface StashDBOptions {
   rowsInFull?: true;
   /** Whole Scenes without their `sisters` (`asAnswered`), which may take requests of their own: for who only makes rows of them. */
   withoutSisters?: true;
+  /** Told of the whole Scenes in each answer, before the caller is (`catalogue/leave-by-age.ts`). */
+  agesHeard?: (scenes: StashScene[]) => Promise<void>;
   /** Told what each answer says of the key, before the caller is: accepted, or rejected. One that says nothing of it, and a request refused before it was sent, are not told. */
   keyHeard?: (accepted: boolean) => Promise<void>;
 }
@@ -572,7 +574,7 @@ export interface StashDB {
   searchScenes(term: string, perPage: number): Promise<StashScene[]>;
   /** The same search's page `page` (from 1), with StashDB's count of the Scenes it finds, each with its names and date alone. May include deleted Scenes. */
   searchedScenes?(term: string, page: number, perPage: number): Promise<{ count: number; scenes: SearchedScene[] }>;
-  /** The Scenes whose code is exactly one of these, and those of these ids, in one request; none deleted. For few of either: each is a query of its own to the stash-box. */
+  /** The Scenes whose code is exactly one of these, and those of these ids, in one request; none that the stash-box has deleted. For few of either: each is a query of its own to the stash-box. */
   scenesByCode?(codes: string[], ids: string[]): Promise<StashScene[]>;
   /** Scenes by id, in one request (at most `SCENES_BY_ID`), in order; an unknown id is null. May include deleted Scenes. */
   scenesById?(ids: string[]): Promise<(StashScene | null)[]>;
@@ -779,16 +781,18 @@ export function createStashDB(options: StashDBOptions): StashDB {
     return asked;
   };
   /**
-   * Mark the Scenes the plugin leaves out for a Performer's age (`marked`), and fill
+   * Mark the Scenes the plugin leaves out for a Performer's age (`marked`), tell of them (`agesHeard`), and fill
    * `studio.parent.sisters` on those whose Studio is named after its parent. Every method that
    * answers whole Scenes passes them through here. A failed ask leaves the Scene as
    * StashDB gave it: the names only widen what Matches, and the Scenes themselves are worth more
    * than them.
    */
-  async function asAnswered<S extends StashScene | null>(scenes: S[]): Promise<S[]> {
+  async function asAnswered<S extends StashScene | null>(scenes: S[], { sisters = !options.withoutSisters } = {}): Promise<S[]> {
+    const whole = scenes.filter((s) => s !== null);
+    for (const scene of whole) Object.assign(scene, marked(scene));
+    await options.agesHeard?.(whole);
     for (const scene of scenes) {
-      if (scene) Object.assign(scene, marked(scene));
-      const studio = options.withoutSisters ? null : scene?.studio;
+      const studio = sisters ? scene?.studio : null;
       if (!studio?.parent || !namedAfterParent(studio)) continue;
       const parent = studio.parent;
       try {
@@ -956,7 +960,7 @@ export function createStashDB(options: StashDBOptions): StashDB {
         Object.fromEntries([...codes.map((code, k) => [`c${k}`, input(code)]), ...ids.map((id, k) => [`i${k}`, id])]),
       );
       const found = [...codes.flatMap((_, k) => (data[`c${k}`] as { scenes: StashScene[] } | null)?.scenes ?? []), ...ids.flatMap((_, k) => (data[`s${k}`] as StashScene | null) ?? [])];
-      return found.filter((s, i) => !s.deleted && found.findIndex((o) => o.id === s.id) === i);
+      return asAnswered(found.filter((s, i) => !s.deleted && found.findIndex((o) => o.id === s.id) === i), { sisters: false });
     },
     async scenesById(ids) {
       const list = ids.slice(0, SCENES_BY_ID);

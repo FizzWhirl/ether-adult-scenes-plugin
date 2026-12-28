@@ -18,6 +18,7 @@ import { chosenVersion, rememberVersion, sourceOfLink } from "./versions.ts";
 import { BROWSE_PROBE_PATH, browseProbe } from "../status/browse-probe.ts";
 import { APP_SERVED, noteSetup } from "../status/setup.ts";
 import { blobRef, blobReply, cachedImage, IMAGE_TIMEOUT_MS, LIBRARY_KEY, notNow, rememberImage, svgLogo } from "./images.ts";
+import { isIdLeftOut } from "../catalogue/index-held.ts";
 import { isLocalSceneId, isSceneId, isStashDbId } from "../catalogue/scene-id.ts";
 import { localPictureReply } from "../local/picture-reply.ts";
 import { coverReply, pictureBy } from "../javstash/covers.ts";
@@ -137,7 +138,8 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
   if (scene && (method === "GET" || method === "HEAD")) {
     // A Merged ThePornDB Scene's id plays and pictures its StashDB twin (`theporndb/merge.ts`).
     const id = await redirected(host.kv, decodeURIComponent(scene[1]!));
-    if (!isSceneId(id)) return notFound("scene");
+    // One left out for a Performer's age is here no more, though Ether may hold it still.
+    if (!isSceneId(id) || (await isIdLeftOut(host, id))) return notFound("scene");
     if (scene[2] === "screenshot") {
       // Not an opening: every card of a list asks for its picture (`rolling-window/seen.ts`).
       if (isLocalSceneId(id)) return localPictureReply(host, id);

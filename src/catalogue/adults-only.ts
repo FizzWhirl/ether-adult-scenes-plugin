@@ -6,12 +6,12 @@
 //   Scene is out: a birth date's missing month or day is taken as its last, a Scene's as its first, and of a
 //   release and a production date the earlier counts. No birth date or no Scene date is no age, and leaves
 //   nothing out. The ages shown, sorted and filtered by are `ageAt`'s, which can be one more.
-// - **What a Catalogue source answers is marked** (`marked`: StashDB's client, ThePornDB's
+// - **What a Catalogue source answers is marked** (`marked`: the stash-boxes' client, StashDB's and JAVStash's, ThePornDB's
 //   `sceneFromThePornDB` and `scenesFromGraph`), as deleted, so whatever passes over a deleted Scene
 //   passes over it, while the page it came on keeps its length and the walks theirs.
 // - **What writes an item refuses one** (`write-scenes.ts`, `job.ts`), marked or not.
 // - **Its row stays in the Scene index**, in no list, search or count (`IndexState.absent`): it keeps
-//   the same Scene on the other source, perhaps without the birth date, out as its twin (`index/twins.ts`).
+//   every other row of its title, perhaps without the birth date, out too (`index/titles.ts`).
 // - **An item written before the rule** is refused by what it says itself (`itemLeftOutByAge`) and what
 //   the index says of it (`IndexView.leftOutByAge`), and removed (`rolling-window/removal.ts`).
 
