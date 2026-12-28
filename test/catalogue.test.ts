@@ -701,6 +701,123 @@ describe("StashDB trouble", () => {
     assert.equal(db.calls, 1);
   });
 
+  describe("that does not answer for one kind of edit", () => {
+    const merge = (closed: number) => ({ id: "m1", operation: "MERGE" as const, closed: iso(closed), target: { id: "tag-1" }, merge_sources: [{ id: "old" }] });
+    /** An import done; then `fails` are not answered, a Tag was Merged into another, a Scene changed and one was deleted. */
+    async function hourAfter(fails: { edits?: boolean; refetch?: boolean; all?: boolean }) {
+      const host = hostWith();
+      const db = newScenes(50);
+      db.scenes[40]!.tags = [{ id: "tag-1", name: "Old name" }];
+      const clock = { t: T0 };
+      await runJob(host, db, clock);
+      const at = clock.t + 30 * MIN;
+      clock.t += 60 * MIN;
+      db.editsBy["tag-merges"] = [merge(at)];
+      db.editsBy["scene-destroys"] = [{ id: "e1", operation: "DESTROY", closed: iso(at), target: { id: "s7" }, merge_sources: [] }];
+      db.scenes[40]!.tags = [{ id: "tag-1", name: "New name" }];
+      db.scenes[5]!.title = "Better title";
+      db.scenes[5]!.updated = iso(at);
+      const late = () => new StashDBError("unreachable", "StashDB unreachable: host call timed out", undefined, 0, true);
+      const [edits, updated, check] = [db.edits.bind(db), db.scenesByUpdated.bind(db), db.check.bind(db)];
+      const asked = { edits: 0, refetch: 0, check: 0 };
+      db.edits = async (stream, ...page) => {
+        if (stream === "tag-merges" && ++asked.edits && (fails.edits || fails.all)) throw late();
+        return edits(stream, ...page);
+      };
+      db.scenesByUpdated = async (page, size, filter) => {
+        if (filter && ++asked.refetch && (fails.refetch || fails.all)) throw late();
+        return updated(page, size, filter);
+      };
+      db.check = async () => {
+        asked.check++;
+        if (fails.all) throw late();
+        return check();
+      };
+      const item = (id: string) => host.storedItems(KIND).find((i) => i.id === id);
+      return { host, db, clock, fails, asked, item };
+    }
+
+    it("brings in the rest, leaves that to the next syncs, and loses none of it", async () => {
+      const w = await hourAfter({ edits: true });
+      const steps = await runJob(w.host, w.db, w.clock);
+      assert.match(steps.at(-1)!.progress, /^Synced StashDB: .*; left to the next sync, as StashDB did not answer for them: merged Tags$/);
+      assert.deepEqual([w.item("s5")!.title, w.item("s7"), w.item("s40")!.fields!.tags], ["Better title", undefined, ["Old name"]]);
+      const state = await readState(w.host);
+      assert.deepEqual([state.run, state.lastError, state.lastFinished], [null, null, iso(w.clock.t)]);
+      assert.equal(w.asked.check, 1);
+
+      // The next is not held up: it is asked for once.
+      Object.assign(w.asked, { edits: 0, check: 0 });
+      w.clock.t += 60 * MIN;
+      assert.ok((await runJob(w.host, w.db, w.clock)).every((s) => (s.continueInMs ?? 0) <= REQUEST_GAP_MS));
+      assert.deepEqual([w.asked.edits, w.asked.check], [1, 1]);
+
+      w.fails.edits = false;
+      w.clock.t += 60 * MIN;
+      const last = await runJob(w.host, w.db, w.clock);
+      assert.doesNotMatch(last.at(-1)!.progress, /left/);
+      assert.deepEqual(w.item("s40")!.fields!.tags, ["New name"], "Merged two syncs ago");
+      assert.equal((await readState(w.host)).left, undefined);
+    });
+
+    it("does the same for the Scenes of what was Merged", async () => {
+      const w = await hourAfter({ refetch: true });
+      assert.match((await runJob(w.host, w.db, w.clock)).at(-1)!.progress, /did not answer for them: Scenes of what was merged or renamed$/);
+      Object.assign(w.asked, { refetch: 0 });
+      w.clock.t += 60 * MIN;
+      await runJob(w.host, w.db, w.clock);
+      assert.equal(w.asked.refetch, 1);
+      w.fails.refetch = false;
+      w.clock.t += 60 * MIN;
+      await runJob(w.host, w.db, w.clock);
+      assert.deepEqual([w.item("s40")!.fields!.tags, (await readState(w.host)).left], [["New name"], undefined]);
+    });
+
+    it("spends itself on one of several re-fetches, and the next sync begins with another", async () => {
+      const w = await hourAfter({});
+      const studio = (n: number) => ({ id: `r${n}`, operation: "MODIFY" as const, closed: iso(w.clock.t - 30 * MIN), target: { id: `studio-${n}` }, merge_sources: [], details: { name: "New" } });
+      w.db.editsBy["tag-merges"] = [];
+      w.db.editsBy["studio-renames"] = [1, 2, 3].map(studio);
+      const updated = w.db.scenesByUpdated.bind(w.db);
+      const asked: string[] = [];
+      w.db.scenesByUpdated = async (page, size, filter) => {
+        if (filter?.by !== "parentStudio") return updated(page, size, filter);
+        asked.push(filter.id);
+        if (filter.id === "studio-1") throw new StashDBError("unreachable", "StashDB unreachable: host call timed out", undefined, 0, true);
+        return { count: 0, scenes: [] };
+      };
+      await runJob(w.host, w.db, w.clock);
+      assert.deepEqual(new Set(asked), new Set(["studio-1"]));
+      asked.length = 0;
+      w.clock.t += 60 * MIN;
+      await runJob(w.host, w.db, w.clock);
+      assert.deepEqual(asked, ["studio-2", "studio-3", "studio-1"]);
+      assert.deepEqual((await readState(w.host)).left, [{ refetch: { by: "parentStudio", id: "studio-1" } }]);
+    });
+
+    it("leaves a Merge too whose Performers it does not answer for as the answer is written", async () => {
+      const w = await hourAfter({});
+      w.db.editsBy["performer-merges"] = [{ id: "p1", operation: "MERGE", closed: iso(w.clock.t - MIN), target: { id: "0193a6c2-0000-7000-8000-000000000001" }, merge_sources: [{ id: "0193a6c2-0000-7000-8000-000000000002" }] }];
+      let asked = 0;
+      Object.assign(w.db, { performersById: async () => { asked++; throw new StashDBError("unreachable", "StashDB unreachable: host call timed out", undefined, 0, true); } });
+      const steps = await runJob(w.host, w.db, w.clock);
+      assert.match(steps.at(-1)!.progress, /did not answer for them: merged Performers$/);
+      assert.equal(asked, MAX_RETRIES + 1);
+      assert.deepEqual([w.item("s7"), w.item("s40")!.fields!.tags], [undefined, ["New name"]]);
+    });
+
+    it("waits as before while StashDB answers nothing at all", async () => {
+      const w = await hourAfter({ all: true });
+      const steps = await runJob(w.host, w.db, w.clock);
+      assert.match(steps.at(-1)!.progress, /next scheduled sync carries on from here/);
+      const state = await readState(w.host);
+      assert.deepEqual([state.run!.tasks[0], state.lastError!.failure, state.left], [{ walk: "tag-merges" }, "unreachable", undefined]);
+      w.fails.all = false;
+      await runJob(w.host, w.db, w.clock);
+      assert.deepEqual(w.item("s40")!.fields!.tags, ["New name"]);
+    });
+  });
+
   it("carries on from the same page once StashDB is back", async () => {
     const host = hostWith();
     const db = newScenes(4500);

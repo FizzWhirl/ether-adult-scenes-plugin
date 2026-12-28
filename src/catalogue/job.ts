@@ -24,7 +24,8 @@
 // which would take the library down with it (plan §4.1). A rejected key stops the run and says
 // so; an unreachable source retries with growing pauses, then stops and leaves the run for the
 // task's next try (`work-task.ts`: `FAILED_PAUSE_MS` on, `work/job.ts`). JAVStash's pace putting a request off is no trouble:
-// the step comes back at its turn.
+// the step comes back at its turn. A source that answers, but not for one kind of edit or one re-fetch, holds up neither
+// the rest nor the next sync's Scenes: that one is left to the next sync (`left-for-next.ts`).
 
 import { goneAtSource, leftOutByAge } from "./adults-only.ts";
 import { deleteScenes, upsertScenes } from "./scene-writes.ts";
@@ -37,6 +38,7 @@ import {
   batchRefetches,
   EDIT_STREAMS,
   isoMs,
+  MIN_PAGE_SIZE,
   startRefetch,
   startSlow,
   startWalk,
@@ -57,6 +59,7 @@ import { ITEM_SHAPE } from "./item.ts";
 import { isItemRejection, sceneItem, sceneMap } from "./write-scenes.ts";
 import { leftOutAsTwins, maybeStored } from "./index-held.ts";
 import { indexDeleted, indexWalked } from "./index-writes.ts";
+import { canBeLeft, inWords, keepLeft, leaveHead, leftInWords, leftSince, refetchesLeft, wasLeft } from "./left-for-next.ts";
 import { performersMerged } from "./performers-merged.ts";
 import { offText, REQUEST_GAP_MS, STASHDB, type StashBox } from "./stash-box.ts";
 import { refreshTrending } from "./trending.ts";
@@ -212,7 +215,7 @@ function newRun(state: CatalogueState, now: string, wanted: Wanted, indexSince: 
     ...(full && kind === "sync" ? { full } : {}),
     ...(forIndex ? { indexSince } : {}),
     startedAt: now,
-    tasks: kind === "import" ? scenes : [...scenes, ...EDIT_STREAMS.map((walk) => ({ walk }))],
+    tasks: kind === "import" ? scenes : [...scenes, ...EDIT_STREAMS.map((walk) => ({ walk })), ...refetchesLeft(state).map((refetch) => ({ refetch, left: true as const }))],
     cursor: null,
     newestScene: null,
     sceneTotal: null,
@@ -243,7 +246,7 @@ const CHANGED = "changed";
 
 function cursorFor(task: Exclude<RunTask, { due: number }>, run: Run, state: CatalogueState, { full, changed }: StashBox["pages"], nowMs: number): WalkCursor {
   if ("refetch" in task) return startRefetch(task.refetch, full);
-  if (task.walk !== "scenes") return startWalk(task.walk, earlier(state.editsSince ?? run.startedAt, run.indexSince), changed);
+  if (task.walk !== "scenes") return startWalk(task.walk, earlier(leftSince(state, task.walk) ?? state.editsSince ?? run.startedAt, run.indexSince), changed);
   // The days newest released first (`byDate`): the next run's `scenesSince` is then this
   // run's start (`finish`), as the walk reports no newest `updated`.
   if (isFullRun(run)) return { ...startWalk("scenes", null, full), byDate: true, days: { from: recentFrom(run.days, nowMs) } };
@@ -253,12 +256,12 @@ function cursorFor(task: Exclude<RunTask, { due: number }>, run: Run, state: Cat
 /** The earlier of the time the Scenes held are synced to and the one the Scene index is, when the run is for both. */
 const earlier = (since: string, indexSince: string | undefined): string => (indexSince !== undefined && isoMs(indexSince) < isoMs(since) ? indexSince : since);
 
-/** Queue re-fetches after the walks, folded with any already queued. */
+/** Queue re-fetches after the walks, folded with any already queued, but for one left before: it would hold up the others. */
 function queueRefetches(run: Run, found: SceneFilter[]): void {
   if (found.length === 0) return;
   const [head, ...rest] = run.tasks;
-  const walks = rest.filter((t) => !("refetch" in t));
-  const queued = rest.flatMap((t) => ("refetch" in t ? [t.refetch] : []));
+  const walks = rest.filter((t) => !("refetch" in t) || t.left);
+  const queued = rest.flatMap((t) => ("refetch" in t && !t.left ? [t.refetch] : []));
   const refetches = batchRefetches([...queued, ...found]).map((refetch) => ({ refetch }));
   run.tasks = [...(head ? [head] : []), ...walks, ...refetches];
 }
@@ -445,6 +448,7 @@ function finish({ name, followsFrom }: StashBox, state: CatalogueState, run: Run
   state.scenesSince = followsFrom === "start" ? run.startedAt : (run.newestScene ?? state.scenesSince ?? run.startedAt);
   state.editsSince = run.startedAt;
   state.lastFinished = now;
+  keepLeft(state, run);
   if (isFullRun(run)) Object.assign(state, { fullFinished: now, itemShape: run.shape, filterKey: run.writtenWith, days: run.days });
   // Fewer days now: raised again later, they are read again.
   else if (state.days !== undefined) state.days = Math.min(state.days, run.days);
@@ -453,7 +457,9 @@ function finish({ name, followsFrom }: StashBox, state: CatalogueState, run: Run
   const c = run.counts;
   const what = run.kind === "import" ? `Imported ${n(c.upserted)} Scenes from ${name}` : `Synced ${name}: ${n(c.upserted)} Scenes updated, ${n(c.deleted)} removed`;
   const queued = c.queued ? `; ${n(c.queued)} new from favourites and saved filters queued to prepare` : "";
-  return { progress: what + queued, done: true };
+  const left = leftInWords(state);
+  const later = left ? `; left to the next sync, as ${name} did not answer for them: ${left}` : "";
+  return { progress: what + queued + later, done: true };
 }
 
 /** The run is over: its state is saved, the Scenes held counted, and a finished import noted for set-up step 3 (`status/setup.ts`). */
@@ -467,6 +473,20 @@ async function finishAndSave(host: Host, box: StashBox, state: CatalogueState, r
   await noteHeldCounts(host, Date.parse(now));
   await publishStatus(host, box.source, "ok", now);
   return step;
+}
+
+/** The run's head is left to the next sync (`left-for-next.ts`), and the run goes on with the rest. */
+async function goesOnWithout(host: Host, box: StashBox, state: CatalogueState, run: Run, cursor: WalkCursor, now: string): Promise<JobStep> {
+  const head = run.tasks[0]!;
+  leaveHead(run, cursor.since ?? run.startedAt);
+  run.cursor = null;
+  delete run.asksIfUp;
+  // Pages came late to the last: the next begins as small.
+  if (cursor.fullSize !== undefined) run.slowPage = cursor.pageSize;
+  state.lastError = null;
+  if (run.tasks.length === 0) return finishAndSave(host, box, state, run, now);
+  await writeState(host, box, state);
+  return { progress: `Left ${box.name}'s ${inWords(head)} to the next sync, as it does not answer for them`, continueInMs: await box.untilNext(host) };
 }
 
 interface JobOptions {
@@ -519,21 +539,24 @@ export async function syncStep(box: StashBox, given: Host, options: JobOptions =
   const due = await dueNow(host, db, run, upcoming);
   const head = run.tasks[0];
   if (!head) return finishAndSave(host, box, state, run, now());
-  const cursor = "due" in head ? null : run.cursor ?? startSlow(cursorFor(head, run, state, box.pages, Date.parse(now())), run.slowPage ?? Infinity);
+  const cursor = "due" in head ? null : run.cursor ?? startSlow(cursorFor(head, run, state, box.pages, Date.parse(now())), wasLeft(state, head) ? MIN_PAGE_SIZE : run.slowPage ?? Infinity);
 
-  let step;
-  const t0 = Date.now();
-  try {
-    step = cursor === null ? await dueStep(db, due?.ids ?? []) : await walkStep(db, cursor);
-  } catch (caught) {
-    if (!(caught instanceof StashDBError)) throw caught;
-    // Its turn has not come: nothing was asked, and the step finds the run as it is.
-    if (caught.failure === "paced") return waitsForTurn(box, run, caught);
+  /** The source failed at this step's request, or at one that writing its answer took: tried again, left to the next sync, or the run stops. */
+  const unanswered = async (run: Run, caught: StashDBError): Promise<JobStep> => {
+    state.run = run;
+    const asksIfUp = run.asksIfUp === true;
+    delete run.asksIfUp;
+    const triedEnough = run.retries >= MAX_RETRIES || run.left !== undefined || wasLeft(state, head) || caught.failure === "too_large";
+    if (!asksIfUp && canBeLeft(head) && triedEnough && caught.failure !== "key_rejected" && caught.retryInMs === 0) {
+      Object.assign(run, { cursor, retries: 0, asksIfUp: true });
+      await writeState(host, box, state);
+      return { progress: `${name} did not answer for its ${inWords(head)}; asking whether it answers at all`, continueInMs: await box.untilNext(host) };
+    }
     state.lastError = { failure: caught.failure, message: caught.message, at: now(), since: failingSince, ...(caught.retryInMs > QUEUE_PERIOD_MS ? { waitsLonger: true as const } : {}) };
     if (caught.failure === "key_rejected" && notesKey) await noteKeyAnswer(host, false);
     run.cursor = cursor;
     if (due && (caught.failure === "bad_response" || caught.failure === "too_large" || caught.late)) askFewer(run, due.ids);
-    if ((caught.failure === "unreachable" || caught.failure === "bad_response") && run.retries < MAX_RETRIES) {
+    if ((caught.failure === "unreachable" || caught.failure === "bad_response") && !asksIfUp && run.retries < MAX_RETRIES) {
       run.retries += 1;
       await writeState(host, box, state);
       const wait = Math.max(caught.retryInMs, Math.min(300_000, 15_000 * 2 ** (run.retries - 1)));
@@ -545,13 +568,27 @@ export async function syncStep(box: StashBox, given: Host, options: JobOptions =
     await publishStatus(host, source, "error", state.lastFinished);
     const why = caught.failure === "key_rejected" ? `${box.keyRejected}.` : `Stopped: ${caught.message}. The next scheduled sync carries on from here.`;
     return { progress: why, done: true };
+  };
+
+  let step;
+  const t0 = Date.now();
+  try {
+    if (run.asksIfUp && cursor !== null) {
+      await db.check();
+      return await goesOnWithout(host, box, state, run, cursor, now());
+    }
+    step = cursor === null ? await dueStep(db, due?.ids ?? []) : await walkStep(db, cursor);
+  } catch (caught) {
+    if (!(caught instanceof StashDBError)) throw caught;
+    // Its turn has not come: nothing was asked, and the step finds the run as it is.
+    if (caught.failure === "paced") return waitsForTurn(box, run, caught);
+    return unanswered(run, caught);
   }
   if (step.late && step.next) {
     run.cursor = step.next;
     await writeState(host, box, state);
     return { progress: `${name}'s answer did not arrive in time; asking for ${n(step.next.pageSize)} at a time`, continueInMs: await box.untilNext(host) };
   }
-  run.retries = 0;
   // It answered: health stops reporting the last failure (`health` in plugin.ts).
   state.lastError = null;
   if (notesKey) await noteKeyAnswer(host, true);
@@ -580,6 +617,7 @@ export async function syncStep(box: StashBox, given: Host, options: JobOptions =
       await writeState(host, box, state);
       return waitsForTurn(box, before, caught);
     }
+    if (caught instanceof StashDBError) return unanswered(before, caught);
     const message = caught instanceof Error ? caught.message : String(caught);
     // A write that ran out of Ether's 30 s for one host call is tried again smaller (a quarter,
     // down to one item): the same 100 items timed out 44 times in a row on PostgreSQL
@@ -599,6 +637,7 @@ export async function syncStep(box: StashBox, given: Host, options: JobOptions =
     await publishStatus(host, source, "error", state.lastFinished);
     return { progress: `Stopped: Ether refused a write (${message}). The next scheduled sync carries on from here.`, done: true };
   }
+  run.retries = 0;
   const { written, upserts, storeKept, ...spent } = applied;
   // Where the call's time went, shown in the job's progress (measuring the import's speed).
   run.timing = { fetchMs: t1 - t0, ...spent, applyMs: Date.now() - t1 };

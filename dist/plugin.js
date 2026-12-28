@@ -4621,9 +4621,9 @@
         const rests = await restsOf(of, kv);
         const at = now();
         const until2 = lastOf(rests);
-        const same5 = rests.filter(({ key }) => !gone.has(key));
+        const same6 = rests.filter(({ key }) => !gone.has(key));
         const longest = (some) => Math.max(0, ...some.map(({ cooldownMs: cooldownMs2 }) => cooldownMs2));
-        const cooldownMs = longest(same5) || Math.min(2 * longest(rests), LONGEST_RETRY_AFTER_MS) || FIRST_COOLDOWN_MS;
+        const cooldownMs = longest(same6) || Math.min(2 * longest(rests), LONGEST_RETRY_AFTER_MS) || FIRST_COOLDOWN_MS;
         const mine = until2 > at && saysMs === null ? until2 : Math.max(until2, at + (saysMs ?? cooldownMs));
         if (mine > until2) await kv.put(`${of.restKey}${mine}_${cooldownMs}_${token()}`, "1");
         if (mine > until2) await forget2(gone);
@@ -5472,9 +5472,9 @@ ${id.toLowerCase()}<`);
     const name = plain2(tpdb.name);
     return !stash.deleted && name !== "" && [stash.name, ...stash.aliases ?? []].some((n2) => plain2(webEnding ? withoutWebEnding(n2) : n2) === name);
   }
-  function ofTheName(found3, same5) {
-    const exact3 = found3.filter((one2) => same5(one2, false));
-    return exact3.length > 0 ? { named: exact3, webEnding: false } : { named: found3.filter((one2) => same5(one2, true)), webEnding: true };
+  function ofTheName(found3, same6) {
+    const exact3 = found3.filter((one2) => same6(one2, false));
+    return exact3.length > 0 ? { named: exact3, webEnding: false } : { named: found3.filter((one2) => same6(one2, true)), webEnding: true };
   }
   function sameAddress(tpdb, stash) {
     const host = siteOf(tpdb.url);
@@ -5505,8 +5505,8 @@ ${id.toLowerCase()}<`);
     const pair2 = async (studio, found3) => {
       const { named: named6, webEnding } = ofTheName(found3, (s, ending) => sameStudioName(studio, s, ending));
       const agreeing = named6.filter((s) => sameAddress(studio, s));
-      const same5 = agreeing.length === 0 && !webEnding && siteOf(studio.url) === null ? named6 : agreeing;
-      const pairing = { ids: (same5.length > 0 ? same5 : named6).map((s) => s.id), nameOnly: same5.length === 0 && named6.length > 0 };
+      const same6 = agreeing.length === 0 && !webEnding && siteOf(studio.url) === null ? named6 : agreeing;
+      const pairing = { ids: (same6.length > 0 ? same6 : named6).map((s) => s.id), nameOnly: same6.length === 0 && named6.length > 0 };
       for (const s of agreeing) await noteStudioTwin(host.kv, s.id, studio.id);
       await pairsKept2.change(host.kv, pairKey(studio.id), (had) => ({ ...had, [thePornDBUuidOf(studio.id)]: { ...pairing, at: now } })).catch(() => void 0);
       pairings.set(studio.id, pairing);
@@ -8438,8 +8438,8 @@ ${id.toLowerCase()}<`);
       const theirs = twin.performers.map(({ as, performer }) => ({ ...performer, birth_date: performer.birth_date ?? null, aliases: [...performer.aliases ?? [], ...as ? [as] : []] }));
       for (const { performer } of ours?.performers ?? []) {
         if (sourceOfId(performer.id) !== "theporndb" || performer.identity?.stashdb || (await pairOf2(performer.id))?.stashdb) continue;
-        const same5 = samePerformerAcrossSources(factsOf(performer), theirs, true);
-        if (same5) await pair2(performer.id, refOf2(same5));
+        const same6 = samePerformerAcrossSources(factsOf(performer), theirs, true);
+        if (same6) await pair2(performer.id, refOf2(same6));
       }
     }
     const asked3 = /* @__PURE__ */ new Set();
@@ -8472,7 +8472,7 @@ ${id.toLowerCase()}<`);
     };
     const byName = async (group) => {
       const found3 = await stashdb.performersByName?.(group.map((p) => p.name)) ?? [];
-      return group.map((p, i) => samePerformerAcrossSources(factsOf(p), found3[i] ?? [])).map((same5) => same5 ? refOf2(same5) : null);
+      return group.map((p, i) => samePerformerAcrossSources(factsOf(p), found3[i] ?? [])).map((same6) => same6 ? refOf2(same6) : null);
     };
     const [linked2, named6] = [toAsk3.filter((p) => p.identity?.stashdb), toAsk3.filter((p) => !p.identity?.stashdb)];
     const ask4 = async (group) => group[0].identity?.stashdb ? byLink(group) : byName(group);
@@ -11070,13 +11070,13 @@ ${id.toLowerCase()}<`);
           this.size += more.length;
         }
         /** `text` for a rest of a few letters of which the first is not ASCII, as nearly all words of a Japanese title are; false, and nothing written, with a letter of two halves. */
-        few(text4, same5) {
+        few(text4, same6) {
           this.room(3 + 3 * FEW_LETTERS);
           const { data } = this;
           const start = this.size + 2;
           let at = start;
           data[at++] = PLAIN3;
-          for (let i = same5; i < text4.length; i++) {
+          for (let i = same6; i < text4.length; i++) {
             const c = text4.charCodeAt(i);
             if (c < 128) data[at++] = c;
             else if (c < 2048) {
@@ -11089,7 +11089,7 @@ ${id.toLowerCase()}<`);
               data[at++] = 128 | c & 63;
             }
           }
-          data[start - 2] = same5;
+          data[start - 2] = same6;
           data[start - 1] = at - start;
           this.size = at;
           return true;
@@ -11159,13 +11159,13 @@ ${id.toLowerCase()}<`);
         }
         /** The part of `text` the one before it does not start with, and how much it does. */
         text(text4, before) {
-          let same5 = 0;
+          let same6 = 0;
           const most = Math.min(text4.length, before.length);
-          while (same5 < most && text4.charCodeAt(same5) === before.charCodeAt(same5)) same5++;
-          if (same5 > 0 && (text4.charCodeAt(same5 - 1) & 64512) === 55296) same5--;
-          if (text4.length - same5 <= FEW_LETTERS && same5 < 128 && text4.charCodeAt(same5) > 127 && this.few(text4, same5)) return;
-          this.number(same5);
-          const own = lettersOf2(text4, same5);
+          while (same6 < most && text4.charCodeAt(same6) === before.charCodeAt(same6)) same6++;
+          if (same6 > 0 && (text4.charCodeAt(same6 - 1) & 64512) === 55296) same6--;
+          if (text4.length - same6 <= FEW_LETTERS && same6 < 128 && text4.charCodeAt(same6) > 127 && this.few(text4, same6)) return;
+          this.number(same6);
+          const own = lettersOf2(text4, same6);
           this.number(own.length);
           this.add(own);
         }
@@ -11189,7 +11189,7 @@ ${id.toLowerCase()}<`);
           }
         }
         read() {
-          const same5 = this.number();
+          const same6 = this.number();
           const len = this.number();
           const { data } = this;
           const end = this.at + len;
@@ -11203,7 +11203,7 @@ ${id.toLowerCase()}<`);
             rest += SAYS[c];
           }
           this.at = end;
-          return this.text = same5 === 0 ? rest : this.text.slice(0, same5) + rest;
+          return this.text = same6 === 0 ? rest : this.text.slice(0, same6) + rest;
         }
       };
       PairTexts = class extends Texts {
@@ -14884,14 +14884,14 @@ ${id.toLowerCase()}<`);
                 break;
               }
               if (pair2 >= 0 && data[at + 2] === PLAIN3 && data[at + 3] >>> 4 === 14) {
-                const same5 = data[at];
+                const same6 = data[at];
                 const length = data[at + 1];
-                if (same5 === 1 && length === 4) {
+                if (same6 === 1 && length === 4) {
                   pair2 = pair2 - pair2 % 65536 + ((data[at + 3] & 15) << 12 | (data[at + 4] & 63) << 6 | data[at + 5] & 63);
                   at += 6;
                   continue;
                 }
-                if (same5 === 0 && length === 7 && data[at + 6] >>> 4 === 14) {
+                if (same6 === 0 && length === 7 && data[at + 6] >>> 4 === 14) {
                   pair2 = ((data[at + 3] & 15) << 12 | (data[at + 4] & 63) << 6 | data[at + 5] & 63) * 65536 + ((data[at + 6] & 15) << 12 | (data[at + 7] & 63) << 6 | data[at + 8] & 63);
                   at += 9;
                   continue;
@@ -16617,10 +16617,10 @@ ${id.toLowerCase()}<`);
           return (await this.personal()).ratings;
         }
         /** Star or unstar one item: a parent Studio alone, never its sub-studios with it (#151). One paired is the one it is shown as; `same`: every id of a Tag on its sources, that of the one shown first. */
-        async setFavourite(kind, given2, on, same5 = [given2]) {
-          const id = kind === "tag" ? same5[0] : await this.meant(kind, given2);
+        async setFavourite(kind, given2, on, same6 = [given2]) {
+          const id = kind === "tag" ? same6[0] : await this.meant(kind, given2);
           const p = await this.personal(true);
-          const list = new Set(p.favourites[kind].filter((one2) => one2 === id || !same5.includes(one2)));
+          const list = new Set(p.favourites[kind].filter((one2) => one2 === id || !same6.includes(one2)));
           if (on) list.add(id);
           else list.delete(id);
           p.favourites[kind] = [...list];
@@ -29498,8 +29498,8 @@ Answer with the JSON object only.` }
     if (pool.includes(v)) return v;
     const key = fold(v);
     if (!key) return null;
-    const same5 = pool.filter((name) => fold(name) === key);
-    return same5.length === 1 ? same5[0] : null;
+    const same6 = pool.filter((name) => fold(name) === key);
+    return same6.length === 1 ? same6[0] : null;
   }
   function fitCandidates(c, maxBytes = 12e3) {
     const out = Object.fromEntries(Object.entries(c).map(([k, v]) => [k, [...v]]));
@@ -30284,8 +30284,8 @@ Answer with the JSON object only.` }
     const own = scrolls.filter((s) => s.sort === sort);
     const begun3 = page === 1 ? scrolls.find((s) => s.last === 0 && s.part) : own.find((s) => s.last >= page - 1) ?? own[0];
     const opens = page === 1 && !begun3 && sort !== void 0 && size > ANY_SCENE;
-    const same5 = opens ? own.find((s) => Date.now() - (s.opened?.at ?? -Infinity) < SAME_PAGE_MS)?.opened : void 0;
-    const first = opens ? [.../* @__PURE__ */ new Set([...same5?.ids ?? [], ...scrolls[0]?.ahead ?? []])] : [];
+    const same6 = opens ? own.find((s) => Date.now() - (s.opened?.at ?? -Infinity) < SAME_PAGE_MS)?.opened : void 0;
+    const first = opens ? [.../* @__PURE__ */ new Set([...same6?.ids ?? [], ...scrolls[0]?.ahead ?? []])] : [];
     const list = { ...asked3, first };
     const view = await sceneIndex(host).at(begun3?.mark);
     const goesOn2 = begun3?.mark === view.mark ? begun3 : void 0;
@@ -30335,7 +30335,7 @@ Answer with the JSON object only.` }
       const shift = end - page * size;
       const shifts = scroll.shifts.filter(([from]) => from <= page);
       if (shift !== (shifts.at(-1)?.[1] ?? 0)) shifts.push([page + 1, shift]);
-      const ofRandom = !isRandom ? {} : { ahead, ...page === 1 ? { opened: { at: same5?.at ?? Date.now(), ids: items.map((i) => i.id) } } : {} };
+      const ofRandom = !isRandom ? {} : { ahead, ...page === 1 ? { opened: { at: same6?.at ?? Date.now(), ids: items.map((i) => i.id) } } : {} };
       if (size > 1) await keepScroll(host, key, { ...scroll, ...bare(shown2), mark, last: page, shifts, owed, expects, run, ...ofRandom }, begun3);
     }
     await leave(size, goesOnAhead || (atGap || failed2.length > 0) && !shown2.heldRest);
@@ -32550,6 +32550,39 @@ Answer with the JSON object only.` }
   init_index_held();
   init_index_writes();
 
+  // src/catalogue/left-for-next.ts
+  var same5 = (left, task) => "walk" in left ? "walk" in task && task.walk === left.walk : "refetch" in task && JSON.stringify(task.refetch) === JSON.stringify(left.refetch);
+  var canBeLeft = (task) => "refetch" in task || "walk" in task && task.walk !== "scenes";
+  var wasLeft = ({ left }, task) => (left ?? []).some((one2) => same5(one2, task));
+  var leftSince = ({ left }, walk2) => left?.flatMap((one2) => "walk" in one2 && one2.walk === walk2 ? [one2.since] : [])[0];
+  var refetchesLeft = ({ left }) => (left ?? []).flatMap((one2) => "refetch" in one2 ? [one2.refetch] : []);
+  function leaveHead(run, since) {
+    const [head, ...rest] = run.tasks;
+    const refetches = head && "refetch" in head ? rest.filter((task) => "refetch" in task) : [];
+    const left = [...refetches, ...head ? [head] : []].flatMap((task) => "refetch" in task ? [{ refetch: task.refetch }] : "walk" in task ? [{ walk: task.walk, since }] : []);
+    run.left = [...run.left ?? [], ...left].filter((one2, i, all) => !all.slice(i + 1).some((other) => same5(one2, other)));
+    run.tasks = rest.filter((task) => !refetches.includes(task));
+  }
+  function keepLeft(state, run) {
+    if (run.kind === "import") return;
+    if (run.left) state.left = run.left;
+    else delete state.left;
+  }
+  var WORDS3 = {
+    scenes: "changed Scenes",
+    "scene-destroys": "deleted Scenes",
+    "performer-merges": "merged Performers",
+    "tag-merges": "merged Tags",
+    "studio-merges": "merged Studios",
+    "performer-renames": "renamed Performers",
+    "tag-renames": "renamed Tags",
+    "studio-renames": "renamed Studios"
+  };
+  var inWords = (task) => "walk" in task ? WORDS3[task.walk] : "Scenes of what was merged or renamed";
+  function leftInWords({ left }) {
+    return left?.length ? [...new Set(left.map(inWords))].join(", ") : null;
+  }
+
   // src/catalogue/performers-merged.ts
   init_collect();
   init_http_many();
@@ -32723,7 +32756,7 @@ Answer with the JSON object only.` }
       ...full2 && kind === "sync" ? { full: full2 } : {},
       ...forIndex ? { indexSince } : {},
       startedAt: now,
-      tasks: kind === "import" ? scenes3 : [...scenes3, ...EDIT_STREAMS.map((walk2) => ({ walk: walk2 }))],
+      tasks: kind === "import" ? scenes3 : [...scenes3, ...EDIT_STREAMS.map((walk2) => ({ walk: walk2 })), ...refetchesLeft(state).map((refetch) => ({ refetch, left: true }))],
       cursor: null,
       newestScene: null,
       sceneTotal: null,
@@ -32745,7 +32778,7 @@ Answer with the JSON object only.` }
   var CHANGED = "changed";
   function cursorFor(task, run, state, { full: full2, changed: changed2 }, nowMs) {
     if ("refetch" in task) return startRefetch(task.refetch, full2);
-    if (task.walk !== "scenes") return startWalk(task.walk, earlier(state.editsSince ?? run.startedAt, run.indexSince), changed2);
+    if (task.walk !== "scenes") return startWalk(task.walk, earlier(leftSince(state, task.walk) ?? state.editsSince ?? run.startedAt, run.indexSince), changed2);
     if (isFullRun(run)) return { ...startWalk("scenes", null, full2), byDate: true, days: { from: recentFrom(run.days, nowMs) } };
     return startWalk("scenes", earlier(state.scenesSince ?? run.startedAt, run.indexSince), changed2);
   }
@@ -32753,8 +32786,8 @@ Answer with the JSON object only.` }
   function queueRefetches(run, found3) {
     if (found3.length === 0) return;
     const [head, ...rest] = run.tasks;
-    const walks3 = rest.filter((t) => !("refetch" in t));
-    const queued = rest.flatMap((t) => "refetch" in t ? [t.refetch] : []);
+    const walks3 = rest.filter((t) => !("refetch" in t) || t.left);
+    const queued = rest.flatMap((t) => "refetch" in t && !t.left ? [t.refetch] : []);
     const refetches = batchRefetches([...queued, ...found3]).map((refetch) => ({ refetch }));
     run.tasks = [...head ? [head] : [], ...walks3, ...refetches];
   }
@@ -32873,6 +32906,7 @@ Answer with the JSON object only.` }
     state.scenesSince = followsFrom === "start" ? run.startedAt : run.newestScene ?? state.scenesSince ?? run.startedAt;
     state.editsSince = run.startedAt;
     state.lastFinished = now;
+    keepLeft(state, run);
     if (isFullRun(run)) Object.assign(state, { fullFinished: now, itemShape: run.shape, filterKey: run.writtenWith, days: run.days });
     else if (state.days !== void 0) state.days = Math.min(state.days, run.days);
     state.lastError = null;
@@ -32880,7 +32914,9 @@ Answer with the JSON object only.` }
     const c = run.counts;
     const what = run.kind === "import" ? `Imported ${n(c.upserted)} Scenes from ${name}` : `Synced ${name}: ${n(c.upserted)} Scenes updated, ${n(c.deleted)} removed`;
     const queued = c.queued ? `; ${n(c.queued)} new from favourites and saved filters queued to prepare` : "";
-    return { progress: what + queued, done: true };
+    const left = leftInWords(state);
+    const later = left ? `; left to the next sync, as ${name} did not answer for them: ${left}` : "";
+    return { progress: what + queued + later, done: true };
   }
   async function finishAndSave(host, box, state, run, now) {
     const step7 = finish2(box, state, run, now);
@@ -32891,6 +32927,17 @@ Answer with the JSON object only.` }
     await noteHeldCounts(host, Date.parse(now));
     await publishStatus(host, box.source, "ok", now);
     return step7;
+  }
+  async function goesOnWithout(host, box, state, run, cursor, now) {
+    const head = run.tasks[0];
+    leaveHead(run, cursor.since ?? run.startedAt);
+    run.cursor = null;
+    delete run.asksIfUp;
+    if (cursor.fullSize !== void 0) run.slowPage = cursor.pageSize;
+    state.lastError = null;
+    if (run.tasks.length === 0) return finishAndSave(host, box, state, run, now);
+    await writeState3(host, box, state);
+    return { progress: `Left ${box.name}'s ${inWords(head)} to the next sync, as it does not answer for them`, continueInMs: await box.untilNext(host) };
   }
   async function syncStep(box, given2, options = {}) {
     const { source, name, keyPlace } = box;
@@ -32925,37 +32972,52 @@ Answer with the JSON object only.` }
     const due = await dueNow(host, db, run, upcoming);
     const head = run.tasks[0];
     if (!head) return finishAndSave(host, box, state, run, now());
-    const cursor = "due" in head ? null : run.cursor ?? startSlow(cursorFor(head, run, state, box.pages, Date.parse(now())), run.slowPage ?? Infinity);
-    let step7;
-    const t0 = Date.now();
-    try {
-      step7 = cursor === null ? await dueStep(db, due?.ids ?? []) : await walkStep(db, cursor);
-    } catch (caught) {
-      if (!(caught instanceof StashDBError)) throw caught;
-      if (caught.failure === "paced") return waitsForTurn(box, run, caught);
+    const cursor = "due" in head ? null : run.cursor ?? startSlow(cursorFor(head, run, state, box.pages, Date.parse(now())), wasLeft(state, head) ? MIN_PAGE_SIZE : run.slowPage ?? Infinity);
+    const unanswered = async (run2, caught) => {
+      state.run = run2;
+      const asksIfUp = run2.asksIfUp === true;
+      delete run2.asksIfUp;
+      const triedEnough = run2.retries >= MAX_RETRIES || run2.left !== void 0 || wasLeft(state, head) || caught.failure === "too_large";
+      if (!asksIfUp && canBeLeft(head) && triedEnough && caught.failure !== "key_rejected" && caught.retryInMs === 0) {
+        Object.assign(run2, { cursor, retries: 0, asksIfUp: true });
+        await writeState3(host, box, state);
+        return { progress: `${name} did not answer for its ${inWords(head)}; asking whether it answers at all`, continueInMs: await box.untilNext(host) };
+      }
       state.lastError = { failure: caught.failure, message: caught.message, at: now(), since: failingSince, ...caught.retryInMs > QUEUE_PERIOD_MS ? { waitsLonger: true } : {} };
       if (caught.failure === "key_rejected" && notesKey) await noteKeyAnswer(host, false);
-      run.cursor = cursor;
-      if (due && (caught.failure === "bad_response" || caught.failure === "too_large" || caught.late)) askFewer(run, due.ids);
-      if ((caught.failure === "unreachable" || caught.failure === "bad_response") && run.retries < MAX_RETRIES) {
-        run.retries += 1;
+      run2.cursor = cursor;
+      if (due && (caught.failure === "bad_response" || caught.failure === "too_large" || caught.late)) askFewer(run2, due.ids);
+      if ((caught.failure === "unreachable" || caught.failure === "bad_response") && !asksIfUp && run2.retries < MAX_RETRIES) {
+        run2.retries += 1;
         await writeState3(host, box, state);
-        const wait = Math.max(caught.retryInMs, Math.min(3e5, 15e3 * 2 ** (run.retries - 1)));
+        const wait = Math.max(caught.retryInMs, Math.min(3e5, 15e3 * 2 ** (run2.retries - 1)));
         const what = caught.failure === "unreachable" ? `${name} unreachable` : `${name} answered badly`;
         return { progress: `${what}; trying again in ${Math.round(wait / 1e3)} s (${caught.message})`, continueInMs: wait };
       }
-      run.retries = 0;
+      run2.retries = 0;
       await writeState3(host, box, state);
       await publishStatus(host, source, "error", state.lastFinished);
       const why = caught.failure === "key_rejected" ? `${box.keyRejected}.` : `Stopped: ${caught.message}. The next scheduled sync carries on from here.`;
       return { progress: why, done: true };
+    };
+    let step7;
+    const t0 = Date.now();
+    try {
+      if (run.asksIfUp && cursor !== null) {
+        await db.check();
+        return await goesOnWithout(host, box, state, run, cursor, now());
+      }
+      step7 = cursor === null ? await dueStep(db, due?.ids ?? []) : await walkStep(db, cursor);
+    } catch (caught) {
+      if (!(caught instanceof StashDBError)) throw caught;
+      if (caught.failure === "paced") return waitsForTurn(box, run, caught);
+      return unanswered(run, caught);
     }
     if (step7.late && step7.next) {
       run.cursor = step7.next;
       await writeState3(host, box, state);
       return { progress: `${name}'s answer did not arrive in time; asking for ${n(step7.next.pageSize)} at a time`, continueInMs: await box.untilNext(host) };
     }
-    run.retries = 0;
     state.lastError = null;
     if (notesKey) await noteKeyAnswer(host, true);
     const isSceneWalk = "walk" in head && head.walk === "scenes";
@@ -32977,6 +33039,7 @@ Answer with the JSON object only.` }
         await writeState3(host, box, state);
         return waitsForTurn(box, before, caught);
       }
+      if (caught instanceof StashDBError) return unanswered(before, caught);
       const message = caught instanceof Error ? caught.message : String(caught);
       const timedOut = isTimeout(caught);
       const batch = timedOut ? Math.max(1, Math.floor((before.batch ?? UPSERT_BATCH) / 4)) : before.batch;
@@ -32993,6 +33056,7 @@ Answer with the JSON object only.` }
       await publishStatus(host, source, "error", state.lastFinished);
       return { progress: `Stopped: Ether refused a write (${message}). The next scheduled sync carries on from here.`, done: true };
     }
+    run.retries = 0;
     const { written, upserts, storeKept, ...spent } = applied;
     run.timing = { fetchMs: t1 - t0, ...spent, applyMs: Date.now() - t1 };
     const since = run.kind === "import" ? null : state.scenesSince;
@@ -38772,9 +38836,9 @@ Answer with the JSON object only.` }
     if (ours.length > 0) {
       const marks = new Set(alone2.map((to) => titles[to]).filter((mark) => mark !== 0));
       const known4 = /* @__PURE__ */ new Set([...Object.values(twins2).flat(), ...pass.look?.asked ?? []]);
-      const same5 = ours.flatMap((i) => !known4.has(i.id) && marks.has(titleMark(i.title)) ? [i.id] : []);
-      const merged3 = await mergedInto(kv, same5);
-      const ask4 = same5.filter((id) => !merged3.has(id));
+      const same6 = ours.flatMap((i) => !known4.has(i.id) && marks.has(titleMark(i.title)) ? [i.id] : []);
+      const merged3 = await mergedInto(kv, same6);
+      const ask4 = same6.filter((id) => !merged3.has(id));
       return await looking({ ...pass, cursor: ours.at(-1).id, ...ask4.length > 0 ? { page: { ask: ask4, wait: [] } } : {} });
     }
     if (pass.look?.found) return await looking({ ...pass, cursor: void 0, look: { asked: pass.look.asked } });
@@ -42161,7 +42225,7 @@ ${phrase}`);
     StudioUpdate: (v) => rateOnly(v, "studio", "studioUpdate", "Studio"),
     UpdatePerformerFavorite: (v) => star("performer", "performerUpdate", "Performer", v.favorite),
     UpdateStudioFavorite: (v) => star("studio", "studioUpdate", "Studio", v.favorite),
-    UpdateTagFavorite: (v, _now, same5) => star("tag", "tagUpdate", "Tag", v.favorite, same5)
+    UpdateTagFavorite: (v, _now, same6) => star("tag", "tagUpdate", "Tag", v.favorite, same6)
   };
   var FAVOURITE_KIND = { UpdateStudioFavorite: "studio", UpdatePerformerFavorite: "performer" };
   var SCENE_PERSONAL = new Set(Object.keys(PERSONAL2).filter((op) => op.startsWith("Scene") || op === "UpdateSceneRating"));
@@ -42183,9 +42247,9 @@ ${phrase}`);
       return { [root]: { __typename: type, id, rating100: rating ?? null } };
     };
   }
-  function star(kind, root, type, favorite, same5) {
+  function star(kind, root, type, favorite, same6) {
     return async (s, id) => {
-      await s.setFavourite(kind, id, favorite === true, same5);
+      await s.setFavourite(kind, id, favorite === true, same6);
       return { [root]: { __typename: type, id, favorite: favorite === true } };
     };
   }
@@ -44391,6 +44455,8 @@ ${phrase}`);
       const named6 = source === "stashdb" ? "" : ` with ${name}`;
       const since = whenIso(state.scenesSince, now);
       if (since) rows.push(row(key("since"), `Synced${named6} up to`, since));
+      const left = leftInWords(state);
+      if (left) rows.push(row(key("left"), `Not answered for by ${name}, asked again each sync`, left, "warning"));
       const call2 = lastCallTiming(state, name);
       if (call2) rows.push(row(key("call"), `Last call of the run under way${named6}`, call2));
     }

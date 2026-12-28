@@ -28,6 +28,7 @@ import { readJavStashKey } from "../javstash/key.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { readThePornDBKey } from "../theporndb/key.ts";
 import { lastCallTiming } from "../catalogue/job.ts";
+import { leftInWords } from "../catalogue/left-for-next.ts";
 import { emptyState, readState, type CatalogueState } from "../catalogue/state.ts";
 import { n } from "../numbers.ts";
 import { dueRetries, readPrewarmState } from "../playback/prewarm-queue.ts";
@@ -200,6 +201,8 @@ function catalogueRows(states: Record<StashBoxName, CatalogueState>, thePornDB: 
     const named = source === "stashdb" ? "" : ` with ${name}`;
     const since = whenIso(state.scenesSince, now);
     if (since) rows.push(row(key("since"), `Synced${named} up to`, since));
+    const left = leftInWords(state);
+    if (left) rows.push(row(key("left"), `Not answered for by ${name}, asked again each sync`, left, "warning"));
     const call = lastCallTiming(state, name);
     if (call) rows.push(row(key("call"), `Last call of the run under way${named}`, call));
   }

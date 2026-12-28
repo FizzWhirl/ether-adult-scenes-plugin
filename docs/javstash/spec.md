@@ -164,6 +164,10 @@ As built:
 - **Removal** counts a Scene by JAVStash's days to import or the Rolling window, the longer. The Tags and Studios left out reach JAVStash's older Scenes as they do StashDB's.
 - **The sync asks no names of sister Studios** (`withoutSisters`): they would be requests more, for what only Matching by Studio reads.
 - **A request whose turn has not come is no failure:** the step comes back at its turn, and no retry is counted.
+- **One kind of edit, or one re-fetch, that is not answered for is left to the next sync** (both sources, `catalogue/left-for-next.ts`). On 2026-12-29 StashDB did not answer for its
+  merged Tags within 30 s for hours, and the sync waiting there brought in no new Scene. After five retries it asks whether the source answers at all: if so the run goes on without
+  that one, which keeps the time it is to be read from and is tried once each sync, by the smallest page. If not, the run waits as before. The changed Scenes are never left.
+  A re-fetch left takes the run's others with it, unasked and ahead of it: a sync spends itself on one, and the next begins with another.
 
 What it asks JAVStash, by the tests with its fake:
 

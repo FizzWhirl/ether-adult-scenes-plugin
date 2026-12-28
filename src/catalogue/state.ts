@@ -9,7 +9,11 @@ import type { StashBoxName } from "./source.ts";
 import { STATE_KEYS } from "./state-key.ts";
 
 /** `due`: the Scenes kept back whose date has come (`upcoming.ts`), so many asked for at once. */
-export type RunTask = { walk: Stream } | { refetch: SceneFilter } | { due: number };
+/** `left`: a re-fetch the sync before left (`left-for-next.ts`), asked for by itself. */
+export type RunTask = { walk: Stream } | { refetch: SceneFilter; left?: true } | { due: number };
+
+/** What a sync left to the next (`left-for-next.ts`). `since`: from when the stream's edits are still to be read. */
+export type LeftTask = { walk: Stream; since: string } | { refetch: SceneFilter };
 
 export interface Run {
   /** The first import of the days to import, or a sync. */
@@ -37,6 +41,10 @@ export interface Run {
     queued?: number;
   };
   retries: number;
+  /** The head was not answered for: the next step asks whether the source answers at all, and leaves the head to the next sync if so. */
+  asksIfUp?: true;
+  /** What this run left to the next. */
+  left?: LeftTask[];
   /** A sync that reads every Scene of the days to import again, not only changed ones: more days, another choice of what to import, or a new item shape. */
   full?: boolean;
   /** A sync the Scene index follows too: from when StashDB's changes are walked for it (`index-filling.ts`). */
@@ -69,6 +77,8 @@ export interface CatalogueState {
   days?: number;
   /** Walk edits closed since this: the time the last finished run started. */
   editsSince: string | null;
+  /** What the last sync did not get; absent with none. */
+  left?: LeftTask[];
   run: Run | null;
   /** `since`: the first of the failures with no success between. `waitsLonger`: the source asked for more than the 15 minutes a failed sync waits. */
   lastError: { failure: string; message: string; at: string; since?: string; waitsLonger?: true } | null;
