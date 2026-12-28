@@ -256,7 +256,7 @@ function sourceInstruction(keys: SourceKeys): string {
     ...(keys.javstash === "rejected" ? [`${JAVSTASH_KEY_REJECTED}.`] : []),
   ];
   if (fixes.length) return fixes.join(" ");
-  return "Save the key of StashDB, ThePornDB or JAVStash on its card on Ether's Integrations page. StashDB and JAVStash are invite-only; ThePornDB's token comes with a free account.";
+  return "Save a Catalogue source's key on its card on Ether's Integrations page. An invite key can be found in StashDB's guide or on JAVStash's Discord; ThePornDB needs a free account.";
 }
 
 export interface SetupFacts {
