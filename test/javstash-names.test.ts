@@ -58,7 +58,11 @@ describe("which alias is a Performer's name in Latin letters", () => {
     ["less than the kana say", "森野ひかり", ["Anna Kido", "Hikari Morino"], ["https://a.example/kido-anna", "https://b.example/kido-anna"], "Hikari Morino"],
     ["where two have the given name in kana", "森野ひかり", ["Hikari Oda", "Hikari Morino"], ["https://a.example/morino-hikari"], "Hikari Morino"],
     ["a name of one word only by itself", "鈴原澪", ["Mio", "Mio Suzuhara"], ["https://a.example/suzuhara-mio", "https://b.example/miotto"], "Mio Suzuhara"],
-    ["a name of one word", "鈴原澪", ["Ai Kitamori", "Suzu"], ["https://a.example/suzu/"], "Suzu"],
+    ["a name of one word", "澪", ["Ai Kitamori", "Suzu"], ["https://a.example/suzu/"], "Suzu"],
+    ["no handle before a name, however many have it", "鈴原澪", ["Mio Suzuhara", "mio_suzu"], ["https://a.example/mio_suzu", "https://b.example/mio_suzu"], "Mio Suzuhara"],
+    ["no handle written as a name either", "鈴原澪", ["Mio Suzuhara", "Miosuzu"], ["https://a.example/miosuzu", "https://b.example/miosuzu"], "Mio Suzuhara"],
+    ["no given name alone before the whole one", "鈴原澪", ["Mio", "Mio Suzuhara"], ["https://a.example/suzuhara-mio", "https://b.example/mio/", "https://c.example/?n=mio"], "Mio Suzuhara"],
+    ["among words that run together as other sounds", "鈴原海", ["Ai Kitamori", "Umi Suzuhara"], ["https://a.example/video-umi-suzuhara"], "Umi Suzuhara"],
   ];
   for (const [what, name, aliases, urls, latin] of byAddress)
     it(`by the web addresses, ${what}`, () => {

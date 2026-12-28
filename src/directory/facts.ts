@@ -7,6 +7,7 @@
 import type { NameKind } from "../catalogue/kind.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import { fnv1a } from "../fnv.ts";
+import { isLatin } from "../javstash/latin-name.ts";
 import { latinIn, type Names, nameShown } from "../javstash/names.ts";
 import { personName, plain, withoutWebEnding } from "../matching/fold-name.ts";
 import type { RowPerformer, RowScene, StashPerformer, StashScene, StashStudio, StashTag } from "../stashdb/client.ts";
@@ -151,19 +152,24 @@ const numbersOf = (texts: (string | null)[]): number[] => [...new Set(texts.flat
 
 const blank = (id: string, name: string): Draft => ({ id, name, also: [], note: "", values: {}, words: {}, names: [], links: [] });
 
-/** What its source calls it, and its other names there, whichever its line begins with; and `latin`, the one of them that was chosen as the name in Latin letters. */
-export function ownNames({ name, also, values }: Pick<Draft, "name" | "also" | "values">): { name: string; also: string[]; latin?: string } {
+/** What its source calls it, and its other names there, whichever its line begins with; and `latin`, the one of them that was chosen as the name in Latin letters: told of one that shows another's name (`LENT`) only with its `id`. */
+export function ownNames({ id, name, also, values }: Pick<Draft, "name" | "also" | "values"> & { id?: string }): { name: string; also: string[]; latin?: string } {
   if (values.own === LATIN_NEXT) return { name, also, latin: also[0]! };
   if (values.own === SHOWN) return { name: also[0]!, also: [...also.slice(1), name], latin: name };
-  return values.own ? { name: also[0]!, also: also.slice(1) } : { name, also };
+  if (!values.own) return { name, also };
+  // Its own name is first of the others, and the Latin one next (`named`).
+  const [own, ...others] = also;
+  const latin = id && sourceOfId(id) === "javstash" && !isLatin(own!) ? others[0] : undefined;
+  return { name: own!, also: others, ...(latin && isLatin(latin) ? { latin } : {}) };
 }
 /** A row of a Performer with the name to show at the head of its line: JAVStash's as chosen, or the one `lent` to it. `latin`: its name in Latin letters. */
 export function named(draft: Draft, by: Names, lent?: string, latin = ownNames(draft).latin): Draft {
   const { name, also } = ownNames(draft);
   const { own: _, ...values } = draft.values;
   const shown = lent ?? nameShown({ name, ...(latin ? { latin } : {}) }, by);
-  if (shown === name && latin) return { ...draft, name, also: [latin, ...also.filter((n) => n !== latin)], values: { ...values, own: LATIN_NEXT } };
-  return shown === name ? { ...draft, name, also, values } : { ...draft, name: shown, also: [name, ...also.filter((n) => n !== shown)], values: { ...values, own: lent === undefined ? SHOWN : LENT } };
+  const latinFirst = latin ? [latin, ...also.filter((n) => n !== latin)] : also;
+  if (shown === name && latin) return { ...draft, name, also: latinFirst, values: { ...values, own: LATIN_NEXT } };
+  return shown === name ? { ...draft, name, also, values } : { ...draft, name: shown, also: [name, ...latinFirst.filter((n) => n !== shown)], values: { ...values, own: lent === undefined ? SHOWN : LENT } };
 }
 
 /** The row a table is to have for what was told now, from the one it has; null when nothing in it is new. `aboveNow`: the Studio a row is under now, by id. */
@@ -184,11 +190,12 @@ function draftedWith(kind: NameKind, had: Draft, told: Facts, by: Names, isNew: 
   const above = told.above && told.above !== (draft.above ?? aboveNow()) ? told.above : draft.above;
   const next: Draft = { id: told.id, name: told.name, also, note: told.note ?? draft.note, values, words, names: numbersOf([told.name, ...also].map(comparedName[kind])), links, ...(above ? { above } : {}), ...(told.is ?? draft.is ? { is: (told.is ?? draft.is)! } : {}) };
   if (kind !== "performer") return !isNew && same(draft, next) ? null : next;
-  // What tells no addresses leaves the choice made by them.
-  const kept = hadLatin && draft.name === told.name && also.includes(hadLatin) ? hadLatin : latinIn({ id: told.id, name: told.name, aliases: also }).latin;
-  const latin = told.latin === undefined ? kept : (told.latin ?? undefined);
-  if (!isNew && latin === hadLatin && same(draft, next)) return null;
-  return named(next, by, had.values.own === LENT ? had.name : undefined, latin);
+  // What tells no addresses leaves the choice made by them, and that there was none to choose, but for an alias that is new.
+  const isSameName = draft.name === told.name;
+  const kept = hadLatin && isSameName && also.includes(hadLatin) ? hadLatin : latinIn({ id: told.id, name: told.name, aliases: isSameName && !hadLatin ? also.filter((n) => !draft.also.includes(n)) : also }).latin;
+  const row = named(next, by, had.values.own === LENT ? had.name : undefined, told.latin === undefined ? kept : (told.latin ?? undefined));
+  // Of the rows as they are kept: one that shows another's name does not keep that it has no Latin one.
+  return !isNew && same(draft, next) && ownNames(row).latin === hadLatin ? null : row;
 }
 
 /** Whether two drafts of one row say the same, whatever the order of its other names. */

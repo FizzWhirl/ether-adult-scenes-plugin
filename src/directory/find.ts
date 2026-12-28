@@ -140,7 +140,7 @@ export class Listed {
   /** What its source calls it, its other names there, and which of them is its name in Latin letters (`facts.ts`). */
   ownNames(row: number): ReturnType<typeof ownNames> {
     const { name, also } = this.named(row);
-    return ownNames({ name, also, values: { own: this.number("own", row) } });
+    return ownNames({ id: this.idOf(row), name, also, values: { own: this.number("own", row) } });
   }
   ownName(row: number): string {
     return this.ownNames(row).name;

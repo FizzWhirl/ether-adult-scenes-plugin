@@ -5,7 +5,8 @@
 //
 // - **The kana in the name say how it is read,** so an alias with that reading is of this name, and not of a former one.
 // - **The web addresses JAVStash lists for them have a name in Latin letters,** most with the surname first (`/actress/surname-given/`). The one most of them have is
-//   taken. They come after the kana, as some are of a former name still: a page of one maker, an account opened long ago.
+//   taken. They come after the kana, as some are of a former name still: a page of one maker, an account opened long ago. An account's own name (`mio_s`) is in every
+//   address of its account, so an alias written as a name goes before one that is not, and one with a word less than the name has no addresses counted.
 // - **An alias that reads as another of the Japanese aliases** is that name's.
 // - **A surname stands first in Japanese.** Of a name in both orders the one with the given name first is taken, where the kana tell which that is.
 //   Where they do not, the shorter word is taken for the given name.
@@ -57,7 +58,7 @@ const levelled = (letters: string): string =>
 const small = (text: string): string => text.normalize("NFD").toLowerCase();
 const folded = (latin: string): string => levelled(small(latin).replace(/[^a-z]/g, ""));
 
-/** The web addresses without their hosts, a line each: every part of the path and the query as one word in `folded` letters, between slashes. */
+/** The web addresses without their hosts, a line each: every part of the path and the query between slashes, its words put together as each is in `folded` letters, and then once more as they fold as one. */
 function addressLines(urls: readonly string[]): string[] {
   const text = urls.map((url) => {
     const rest = url.trim().replace(/^\w+:\/\/[^/?#]*/, "").replace(/\s+/g, " ");
@@ -68,16 +69,20 @@ function addressLines(urls: readonly string[]): string[] {
       return rest.replace(/%[\da-f]{2}/gi, " ");
     }
   });
-  // All in one, for speed. Each word by itself first, then those of a part as one, as a sound may be written across the join.
+  // All in one, for speed.
   const words = small(text.map((line) => line.replace(/\n/g, " ")).join("\n")).replace(/[/?&=#]+/g, "/").replace(/\p{M}+/gu, "").replace(/[^a-z/\n]+/g, " ");
-  return levelled(levelled(words).replace(/ /g, "")).split("\n").map((line) => `/${line}/`);
+  const joined = levelled(words).replace(/ /g, "");
+  // Both, as nothing tells a join from a sound where an address has the words together: `itoumi` is Ito Umi, and `video-umi` has no `ou`.
+  const asOne = levelled(joined).split("\n");
+  return joined.split("\n").map((line, i) => `/${line}/${asOne[i]}/`);
 }
 
 /** How many of the addresses have the name, in either order; a name of one word only as a whole part, as it may stand in any other. */
 function addressesWith(words: string[], lines: string[]): number {
-  const [name, turned] = [levelled(words.join("")), levelled([...words].reverse().join(""))];
-  if (name === "") return 0;
-  return lines.filter((line) => (words.length > 1 ? line.includes(name) || line.includes(turned) : line.includes(`/${name}/`))).length;
+  if (words.length === 0) return 0;
+  const either = [words.join(""), [...words].reverse().join("")];
+  const names = [...new Set([...either, ...either.map(levelled)])].map((name) => (words.length > 1 ? name : `/${name}/`));
+  return lines.filter((line) => names.some((name) => line.includes(name))).length;
 }
 
 const hiragana = (text: string): string => text.normalize("NFKC").replace(/[\u30a1-\u30f6]/gu, (kana) => String.fromCharCode(kana.charCodeAt(0) - 0x60));
@@ -160,7 +165,7 @@ function bestOf(name: string, aliases: readonly string[], latin: string[], urls:
     const own = fit(words, runs);
     return {
       alias,
-      by: [own, addressesWith(words, addresses), own < 1 && others.some((o) => fit(words, o) === 1) ? 0 : 1, asName(alias) ? 1 : 0, -Math.abs(words.length - wordsMeant), words.reduce((sum, w) => sum + times(w), 0) / words.length, givenFirst(words, runs), runs.length > 0 ? 0 : words.at(-1)!.length - words[0]!.length, -alias.length],
+      by: [own, asName(alias) ? 1 : 0, words.length < wordsMeant ? 0 : addressesWith(words, addresses), own < 1 && others.some((o) => fit(words, o) === 1) ? 0 : 1, -Math.abs(words.length - wordsMeant), words.reduce((sum, w) => sum + times(w), 0) / words.length, givenFirst(words, runs), runs.length > 0 ? 0 : words.at(-1)!.length - words[0]!.length, -alias.length],
     };
   });
   ranked.sort((a, b) => {
