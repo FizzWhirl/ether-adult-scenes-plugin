@@ -12,9 +12,9 @@ import { readState } from "../src/catalogue/state.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import { isUpcoming, SHOW_UPCOMING_SETTING, UPCOMING_KEYS } from "../src/catalogue/upcoming.ts";
-import type { StashDB } from "../src/stashdb/client.ts";
+import { createStashDB, StashDBError, type StashDB } from "../src/stashdb/client.ts";
 import { FULL_PAGE_SIZE } from "../src/stashdb/sync.ts";
-import { FakeStashDB, iso, MIN, T0 } from "../src/testing/fake-stashdb.ts";
+import { FakeStashDB, iso, MIN, stashdbFetch, T0 } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 
 const DAY = 24 * 60 * MIN;
@@ -38,9 +38,19 @@ async function runJob(host: MemoryHost, db: StashDB, clock: { t: number }): Prom
   throw new Error("job did not finish");
 }
 
+/** StashDB asked for many Scenes by id in one request, as the plugin's own client asks it. */
+class StashDBById extends FakeStashDB {
+  /** Every such request: its ids. */
+  byIdAsked: string[][] = [];
+  async scenesById(asked: string[]) {
+    this.byIdAsked.push(asked);
+    return createStashDB({ apiKey: "fake", fetch: stashdbFetch(this) }).scenesById!(asked);
+  }
+}
+
 /** Released Scenes, plus one dated three days after T0. */
-function library(): FakeStashDB {
-  const db = new FakeStashDB();
+function library(): StashDBById {
+  const db = new StashDBById();
   for (let i = 0; i < 5; i++) db.scenes.push({ ...FakeStashDB.scene(i, T0 - i * MIN), release_date: day(T0 - (i + 1) * DAY) });
   db.scenes.push({ ...FakeStashDB.scene(9, T0 - 10 * MIN), release_date: day(T0 + 3 * DAY) });
   return db;
@@ -195,7 +205,7 @@ describe("a kept Scene whose date has come", () => {
       assert.deepEqual(kept(host), ["s9"]);
 
       clock.t += 3 * DAY;
-      // Two pages of new Scenes: the second page's step does not try s9 again.
+      // Two pages of new Scenes, before s9 is asked for.
       for (let i = 0; i < FULL_PAGE_SIZE + 2; i++) db.scenes.push({ ...FakeStashDB.scene(100 + i, clock.t - i), release_date: day(T0) });
       // Ether fails every write that holds s9, and takes the others.
       const kinds = host.kinds as unknown as { upsert: (kind: string, items: { id: string }[]) => unknown };
@@ -223,6 +233,178 @@ describe("a kept Scene whose date has come", () => {
       assert.deepEqual(kept(host), []);
     });
   }
+});
+
+describe("the source asked for the kept Scenes whose date has come", () => {
+  const AHEAD = ["s20", "s21", "s22"];
+  /** Three kept back, whose date has come since. */
+  async function due() {
+    const host = await hostWith();
+    const db = library();
+    for (const [i, id] of AHEAD.entries()) db.scenes.push({ ...FakeStashDB.scene(20 + i, T0 - DAY), id, release_date: day(T0 + 2 * DAY) });
+    const clock = { t: T0 };
+    await runJob(host, db, clock);
+    clock.t += 2 * DAY;
+    const listed = () => AHEAD.filter((id) => ids(host).has(id));
+    assert.deepEqual([listed(), kept(host).sort()], [[], [...AHEAD, "s9"]]);
+    const scene = (id: string) => db.scenes.find((s) => s.id === id)!;
+    return { host, db, clock, listed, scene, sync: () => runJob(host, db, clock) };
+  }
+
+  it("keeps one whose date it has moved on, with its new date, until then", async () => {
+    const { host, clock, listed, scene, sync } = await due();
+    // As it is found on the day, its change not walked.
+    scene("s21").release_date = day(clock.t + 4 * DAY);
+    await sync();
+    assert.deepEqual([listed(), kept(host).sort()], [["s20", "s22"], ["s21", "s9"]]);
+    clock.t += 3 * DAY;
+    await sync();
+    assert.deepEqual(kept(host), ["s21"]);
+    clock.t += DAY;
+    await sync();
+    assert.deepEqual([listed(), kept(host)], [AHEAD, []]);
+  });
+
+  it("asks again for one whose date it brought forward and Ether did not take", async () => {
+    const { host, clock, scene, sync } = await due();
+    await sync();
+    clock.t += 60 * MIN;
+    Object.assign(scene("s9"), { release_date: day(T0), updated: iso(clock.t) });
+    const kinds = host.kinds as unknown as { upsert: (kind: string, items: { id: string }[]) => unknown };
+    const upsert = kinds.upsert.bind(host.kinds);
+    kinds.upsert = (kind, items) => {
+      if (items.some((item) => item.id === "s9")) throw new Error('pluginitems: kind item "s9": statement timeout');
+      return upsert(kind, items);
+    };
+    await sync();
+    assert.deepEqual(JSON.parse(host.kv.get(UPCOMING_KEYS.stashdb) as string), { s9: { release_date: day(T0) } });
+    kinds.upsert = upsert;
+    // Changed long enough ago that no walk brings it.
+    scene("s9").updated = iso(T0 - DAY);
+    await sync();
+    assert.deepEqual([ids(host).has("s9"), kept(host)], [true, []]);
+  });
+
+  it("neither lists nor keeps one it has deleted, or one left out for a Performer's age", async () => {
+    const { host, listed, scene, sync } = await due();
+    scene("s20").deleted = true;
+    scene("s21").performers = [{ as: null, performer: { id: "p1", name: "Wren Alder", disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [], birth_date: day(T0 - 17 * 365 * DAY) } }] as unknown as ReturnType<typeof scene>["performers"];
+    await sync();
+    assert.deepEqual([listed(), kept(host)], [["s22"], ["s9"]]);
+  });
+
+  it("loses nothing when it does not answer that day: they are listed by the sync it answers", async () => {
+    const { host, db, clock, listed, sync } = await due();
+    const answer = db.scenesById.bind(db);
+    db.scenesById = async () => {
+      throw new StashDBError("unreachable", "StashDB unreachable");
+    };
+    const steps = await sync();
+    assert.match(steps.at(-1)!.progress, /^Stopped: StashDB unreachable/);
+    assert.deepEqual([listed(), kept(host).sort()], [[], [...AHEAD, "s9"]]);
+    db.scenesById = answer;
+    clock.t += 60 * MIN;
+    await sync();
+    assert.deepEqual([listed(), kept(host)], [AHEAD, ["s9"]]);
+  });
+
+  it("lists the others when there is one it cannot answer, which stays kept", async () => {
+    const { host, db, clock, listed, sync } = await due();
+    const answer = db.scenesById.bind(db);
+    db.scenesById = async (asked) => {
+      if (asked.includes("s20")) throw new StashDBError("bad_response", "StashDB: internal system error");
+      return answer(asked);
+    };
+    const steps = await sync();
+    assert.match(steps.at(-1)!.progress, /^Synced StashDB/);
+    assert.deepEqual([listed(), kept(host).sort()], [["s21", "s22"], ["s20", "s9"]]);
+    db.scenesById = answer;
+    clock.t += 60 * MIN;
+    await sync();
+    assert.deepEqual(listed(), AHEAD);
+  });
+});
+
+describe("a thousand Scenes dated ahead", () => {
+  const COUNT = 1_000;
+  const uuid = (n: number) => `7a7a0000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  /** Each some 5 KB as its source gives it, 30 a day from tomorrow on, and 200 released ones changed since; in pages of 500. */
+  async function install(settings: Record<string, unknown> = {}) {
+    const host = await hostWith(settings);
+    const db = new StashDBById();
+    db.cap = 500;
+    const credits = Array.from({ length: 12 }, (_, i) => ({ as: null, performer: { id: uuid(9_000 + i), name: `Performer number ${i}`, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [], birth_date: "1990-02-03" } }));
+    for (let i = 0; i < COUNT + 200; i++) {
+      const ahead = i < COUNT ? 1 + Math.floor(i / 30) : -1 - (i % 20);
+      db.scenes.push({ ...FakeStashDB.scene(i, T0 - DAY - ((i + 200) % (COUNT + 200)) * MIN), id: uuid(i), release_date: day(T0 + ahead * DAY), details: "What it is about. ".repeat(100), performers: credits } as unknown as (typeof db.scenes)[number]);
+    }
+    /** What a step read and wrote of the kept list, in bytes. */
+    const bytes = { read: 0, written: 0 };
+    const kv = host.kv as unknown as { get: (key: string) => string | null; put: (key: string, value: string) => unknown };
+    const [get, put] = [kv.get.bind(host.kv), kv.put.bind(host.kv)];
+    kv.get = (key) => {
+      const value = get(key);
+      if (key === UPCOMING_KEYS.stashdb) bytes.read += value?.length ?? 0;
+      return value;
+    };
+    kv.put = (key, value) => {
+      if (key === UPCOMING_KEYS.stashdb) bytes.written += value.length;
+      return put(key, value);
+    };
+    const clock = { t: T0 };
+    /** A whole run, and the bytes of each of its steps. */
+    const run = async () => {
+      const steps: (typeof bytes)[] = [];
+      for (let done = false; !done; ) {
+        Object.assign(bytes, { read: 0, written: 0 });
+        done = (await catalogueStep(host, { stashdb: db, now: () => iso((clock.t += 1000)) })).done === true;
+        steps.push({ ...bytes });
+      }
+      return steps;
+    };
+    return { host, db, clock, run, settings };
+  }
+
+  it("are a list under 100 KB, which a step that changes nothing of it does not write", async (t) => {
+    const { host, clock, run } = await install();
+    const most = (steps: { read: number; written: number }[]) => [Math.max(...steps.map((s) => s.read)), Math.max(...steps.map((s) => s.written))];
+    const imported = most(await run());
+    assert.equal(kept(host).length, COUNT);
+    const size = (host.kv.get(UPCOMING_KEYS.stashdb) as string).length;
+    clock.t += 60 * MIN;
+    const quiet = most(await run());
+    t.diagnostic(JSON.stringify({ size, imported, quiet }));
+    assert.ok(size < 100_000, `${size} bytes`);
+    assert.ok(imported.every((b) => b <= 2 * size), `${imported} bytes of a step of the import`);
+    assert.deepEqual([quiet[0]! <= 2 * size, quiet[1]], [true, 0], `${quiet} bytes of a step of a quiet sync`);
+  });
+
+  it("are asked for by id once a day, in one request, when some are due and not before", async () => {
+    const { host, db, clock, run } = await install();
+    await run();
+    clock.t += 60 * MIN;
+    await run();
+    assert.equal(db.byIdAsked.length, 0);
+    clock.t += DAY;
+    for (let i = 0; i < 3; i++) {
+      await run();
+      clock.t += 60 * MIN;
+    }
+    assert.deepEqual(db.byIdAsked.map((asked) => asked.length), [30]);
+    assert.equal(ids(host).size, 230);
+    assert.equal(kept(host).length, COUNT - 30);
+  });
+
+  it("are all handed over by one sync once the Owner lists them, a request of 40 a step", async () => {
+    const { host, db, clock, run, settings } = await install();
+    await run();
+    settings[SHOW_UPCOMING_SETTING] = true;
+    clock.t += 60 * MIN;
+    await run();
+    assert.equal(ids(host).size, COUNT + 200);
+    assert.deepEqual(kept(host), []);
+    assert.equal(db.byIdAsked.length, COUNT / 40);
+  });
 });
 
 describe("the import", () => {

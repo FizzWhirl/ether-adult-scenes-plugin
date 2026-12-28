@@ -26,7 +26,7 @@
 // | `watch/<viewer>/<hex>` (16 per Viewer), `favourites/<viewer>`, `presets/<viewer>` | Each Viewer's own | the rest, never dropped |
 // | `catalogue/state`, `javstash/state` | StashDB's sync, and JAVStash's (`catalogue/job.ts`) | under 2 KB each |
 // | `catalogue/import-asked`, `catalogue/sync-asked`, `javstash/import-asked`, `javstash/sync-asked` | Start importing pressed, for good, and a sync asked for (`catalogue/state.ts`, `job.ts`) | under 30 bytes each |
-// | `catalogue/upcoming`, `javstash/upcoming` | The Scenes held back until their release day (`catalogue/upcoming.ts`) | ~50 bytes a Scene |
+// | `catalogue/upcoming`, `javstash/upcoming` | The Scenes held back until their release day, each its id and date (`catalogue/upcoming.ts`) | ~70 bytes a Scene, ~65 KB for the 900 JAVStash dates ahead |
 // | `theporndb/sync`, `theporndb/held` | ThePornDB's sync and its run's held ids; whether the Catalogue holds ThePornDB Scenes (`theporndb/sync.ts`, `keep.ts`) | under 8 KB |
 // | `theporndb/pace`, `theporndb/pace-refused`, `theporndb/viewer-wait`, `theporndb/window` | ThePornDB's pace and cooldown, when it last refused a request, and the one Viewer's request waiting on it (`client.ts`); the days to import (`widening.ts`) | under 50 KB in all |
 // | `javstash/pace`, `javstash/pace-refused`, `javstash/viewer-wait`, `javstash/user` | The pace of Background work's requests to JAVStash, as ThePornDB's, its rests, and the username its requests carry (`javstash/client.ts`) | under 1 KB |

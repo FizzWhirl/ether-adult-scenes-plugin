@@ -96,7 +96,7 @@ describe("a change after a failed read writes nothing, whatever the record", () 
   it("a kept-back Scene: the write step stops", async () => {
     const { kv } = new MemoryHost();
     const kept = { ...FakeStashDB.scene(1, T0), id: STASH(1), release_date: "2027-03-01" };
-    const rule = { source: "stashdb" as const, today: "2026-12-19", showAll: false, releaseDue: false, leftKept: [] };
+    const rule = { source: "stashdb" as const, today: "2026-12-19", showAll: false };
     await (await splitUpcoming(kv, [kept], [], new Set(), rule)).store([]);
     const before = await kv.get(UPCOMING_KEYS.stashdb);
     const mend = failing(kv, (k) => k === UPCOMING_KEYS.stashdb);

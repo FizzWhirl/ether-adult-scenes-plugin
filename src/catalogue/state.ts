@@ -8,7 +8,8 @@ import type { Stream, WalkCursor } from "../stashdb/sync.ts";
 import type { StashBoxName } from "./source.ts";
 import { STATE_KEYS } from "./state-key.ts";
 
-export type RunTask = { walk: Stream } | { refetch: SceneFilter };
+/** `due`: the Scenes kept back whose date has come (`upcoming.ts`), so many asked for at once. */
+export type RunTask = { walk: Stream } | { refetch: SceneFilter } | { due: number };
 
 export interface Run {
   /** The first import of the days to import, or a sync. */
@@ -49,7 +50,7 @@ export interface Run {
   tooSlow?: string[];
   /** After a write timed out: `batch` does not grow past this until the walk reaches the next page. */
   batchCap?: number;
-  /** Scenes kept back whose date has come that this run could not write: left to the next run (`upcoming.ts`). */
+  /** Scenes kept back whose date has come that this run could not get or write: left to the next run (`upcoming.ts`). */
   leftKept?: string[];
   /** The `ITEM_SHAPE` this run writes. */
   shape: number;

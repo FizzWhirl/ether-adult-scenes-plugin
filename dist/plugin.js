@@ -14172,49 +14172,47 @@
   async function readShowUpcoming(host) {
     return (await readSettings(host))[SHOW_UPCOMING_SETTING] === true;
   }
-  async function splitUpcoming(kv, upserts, deletes, local2, { source, today, showAll, releaseDue, leftKept }) {
-    const before = await keptScenes.read(kv, UPCOMING_KEYS[source]);
-    const kept11 = { ...before };
+  async function dueUpcoming(kv, { source, today, showAll }, leftKept) {
+    const kept11 = Object.entries(await keptScenes.read(kv, UPCOMING_KEYS[source]));
+    return kept11.filter(([id, scene]) => (showAll || !isUpcoming(scene, today)) && !leftKept.includes(id)).map(([id]) => id);
+  }
+  async function splitUpcoming(kv, upserts, gone, local2, { source, today, showAll }) {
+    if (upserts.length === 0 && gone.length === 0) return { write: [], keptBack: [], store: async () => [] };
+    const kept11 = { ...await keptScenes.read(kv, UPCOMING_KEYS[source]) };
     let changed2 = false;
+    const keep6 = (id, release_date) => {
+      if (id in kept11 && kept11[id].release_date === release_date) return;
+      kept11[id] = { release_date };
+      changed2 = true;
+    };
     const write6 = [];
     const keptBack = [];
-    const leaving = /* @__PURE__ */ new Map();
     for (const scene of upserts) {
-      if (!showAll && !local2.has(scene.id) && isUpcoming(scene, today)) {
-        kept11[scene.id] = scene;
-        keptBack.push(scene.id);
-        changed2 = true;
-      } else {
+      const { id, release_date } = scene;
+      if (showAll || local2.has(id) || !isUpcoming(scene, today)) {
         write6.push(scene);
-        if (scene.id in kept11) leaving.set(scene.id, scene);
+        continue;
       }
+      keptBack.push(id);
+      keep6(id, release_date);
     }
-    for (const id of deletes) {
-      if (id in kept11) {
-        delete kept11[id];
-        changed2 = true;
-      }
-    }
-    for (const [id, scene] of releaseDue ? Object.entries(kept11) : []) {
-      if (keptBack.includes(id) || leaving.has(id) || leftKept.includes(id)) continue;
-      if (showAll || !isUpcoming(scene, today)) {
-        write6.push(scene);
-        leaving.set(id, scene);
-      }
-    }
+    const leave = (id) => {
+      if (!(id in kept11)) return;
+      delete kept11[id];
+      changed2 = true;
+    };
+    gone.forEach(leave);
     const store = async (unwritten) => {
       const missed2 = new Set(unwritten);
       const staying = [];
-      for (const [id, scene] of leaving) {
-        const stays = missed2.has(id);
-        if (stays) staying.push(id);
-        if (stays && kept11[id] === scene) continue;
-        if (stays) kept11[id] = scene;
-        else delete kept11[id];
-        changed2 = true;
+      for (const { id, release_date } of write6) {
+        if (!missed2.has(id)) leave(id);
+        else if (id in kept11) {
+          keep6(id, release_date);
+          staying.push(id);
+        }
       }
-      if (!changed2) return staying;
-      await keptScenes.change(kv, UPCOMING_KEYS[source], () => kept11);
+      if (changed2) await keptScenes.change(kv, UPCOMING_KEYS[source], () => kept11);
       return staying;
     };
     return { write: write6, keptBack, store };
@@ -27694,7 +27692,7 @@ Answer with the JSON object only.` }
     const full2 = readsTheDays(state, wanted7);
     const kind = full2 && state.fullFinished === void 0 ? "import" : "sync";
     const forIndex = !full2 && indexSince !== null;
-    const scenes3 = wanted7.days === 0 && !forIndex ? [] : [{ walk: "scenes" }];
+    const scenes3 = wanted7.days === 0 && !forIndex ? [] : [{ walk: "scenes" }, { due: SCENES_BY_ID }];
     return {
       kind,
       ...full2 && kind === "sync" ? { full: full2 } : {},
@@ -27730,10 +27728,31 @@ Answer with the JSON object only.` }
   function queueRefetches(run, found3) {
     if (found3.length === 0) return;
     const [head, ...rest] = run.tasks;
-    const walks3 = rest.filter((t) => "walk" in t);
+    const walks3 = rest.filter((t) => !("refetch" in t));
     const queued = rest.flatMap((t) => "refetch" in t ? [t.refetch] : []);
     const refetches = batchRefetches([...queued, ...found3]).map((refetch) => ({ refetch }));
     run.tasks = [...head ? [head] : [], ...walks3, ...refetches];
+  }
+  async function dueNow(host, db, run, upcoming) {
+    const head = run.tasks[0];
+    if (!head || !("due" in head)) return null;
+    const due = await dueUpcoming(host.kv, upcoming, run.leftKept ?? []);
+    if (due.length === 0) {
+      run.tasks = run.tasks.slice(1);
+      return null;
+    }
+    const ids = due.slice(0, db.scenesById ? head.due : 1);
+    return { ids, last: ids.length === due.length };
+  }
+  async function dueStep(db, ids) {
+    const found3 = db.scenesById ? await db.scenesById(ids) : [await db.scene(ids[0])];
+    const upserts = found3.filter((s) => s !== null && !goneAtSource(s));
+    const has2 = new Set(upserts.map((s) => s.id));
+    return { changes: { upserts, deletes: ids.filter((id) => !has2.has(id)), performerMerges: [], refetch: [] }, next: null, newest: null, total: null };
+  }
+  function askFewer(run, ids) {
+    if (ids.length === 1) run.leftKept = [...run.leftKept ?? [], ...ids];
+    run.tasks = [{ due: ids.length === 1 ? SCENES_BY_ID : Math.ceil(ids.length / 4) }, ...run.tasks.slice(1)];
   }
   async function apply({ host, box, run, changes: given2, wanted: { filters, days }, db, nowMs, upcoming }) {
     const spent = { availabilityMs: 0, buildMs: 0, writeMs: 0, writes: 0, written: [], upserts: [] };
@@ -27749,7 +27768,7 @@ Answer with the JSON object only.` }
     const stored3 = await maybeStored(host, ids);
     const local2 = await files2.scenesWithFiles(stored3);
     const held2 = /* @__PURE__ */ new Set([...local2, ...await files2.scenesWithMissing(stored3)]);
-    const split = await splitUpcoming(host.kv, changes.upserts, [...changes.deletes, ...barred], held2, { source: box.source, today: isoDay(nowMs), leftKept: run.leftKept ?? [], ...upcoming });
+    const split = await splitUpcoming(host.kv, changes.upserts, [...changes.deletes, ...barred], held2, upcoming);
     const mayHave = new Set(stored3);
     const remove2 = async (gone) => deleteAll(host, gone.filter((id) => mayHave.has(id)));
     await remove2(split.keptBack);
@@ -27757,8 +27776,7 @@ Answer with the JSON object only.` }
     const inDate = (s) => days > 0 && (s.release_date ?? s.production_date ?? "") > from;
     const outsideIds = split.write.filter((s) => !held2.has(s.id) && mayHave.has(s.id) && !inDate(s)).map((s) => s.id);
     const inEther = outsideIds.length > 0 ? await heldSceneIds(host, outsideIds) : /* @__PURE__ */ new Set();
-    const outAsTwins = await leftOutAsTwins(host, split.write);
-    const upserts = split.write.filter((s) => !leftOutByAge(s) && !outAsTwins.has(s.id) && (held2.has(s.id) || inEther.has(s.id) || inDate(s)));
+    const upserts = split.write.filter((s) => held2.has(s.id) || inEther.has(s.id) || inDate(s));
     spent.upserts = upserts;
     const scenes3 = upserts.filter((s) => held2.has(s.id) || keepScene(s, filters));
     await remove2(upserts.filter((s) => !held2.has(s.id) && !keepScene(s, filters)).map((s) => s.id));
@@ -27817,12 +27835,12 @@ Answer with the JSON object only.` }
   function describe({ name }, run) {
     const c = run.counts;
     const head = run.tasks[0];
-    if (isFullRun(run) && head && "walk" in head && head.walk === "scenes") {
+    if (isFullRun(run) && head && ("due" in head || "walk" in head && head.walk === "scenes")) {
       const verb = run.kind === "import" ? `Importing ${name}'s newest Scenes` : `Reading ${name}'s days to import again`;
       const slow = c.tooSlow ? ` (${n(c.tooSlow)} Ether could not write in time, kept as they were)` : "";
       return `${verb}: ${n(c.upserted)}${run.sceneTotal !== null ? ` of ${n(run.sceneTotal)}` : ""} Scenes${slow}`;
     }
-    const doing = !head ? "finishing" : "refetch" in head ? "re-fetching merged and renamed" : head.walk === "scenes" ? "changed Scenes" : head.walk;
+    const doing = !head ? "finishing" : "due" in head ? "Scenes whose release date has come" : "refetch" in head ? "re-fetching merged and renamed" : head.walk === "scenes" ? "changed Scenes" : head.walk;
     return `Syncing ${name} (${doing}): ${n(c.upserted)} Scenes updated, ${n(c.deleted)} removed`;
   }
   var waitsForTurn = (box, run, { retryInMs }) => ({ progress: `${describe(box, run)}; waiting for its turn to ask ${box.name}`, continueInMs: Math.max(retryInMs, REQUEST_GAP_MS3) });
@@ -27878,19 +27896,22 @@ Answer with the JSON object only.` }
     const run = state.run ??= newRun2(state, now(), wanted7, await box.index.followedFrom(host));
     run.days = Math.min(run.days, wanted7.days);
     if (isFullRun(run)) await noteSetup(host, IMPORT_EVENTS[source].started);
+    const upcoming = { source, today: isoDay(Date.parse(now())), showAll: showUpcoming };
+    const due = await dueNow(host, db, run, upcoming);
     const head = run.tasks[0];
     if (!head) return finishAndSave(host, box, state, run, now());
-    const cursor = run.cursor ?? startSlow(cursorFor(head, run, state, box.pages, Date.parse(now())), run.slowPage ?? Infinity);
+    const cursor = "due" in head ? null : run.cursor ?? startSlow(cursorFor(head, run, state, box.pages, Date.parse(now())), run.slowPage ?? Infinity);
     let step5;
     const t0 = Date.now();
     try {
-      step5 = await walkStep(db, cursor);
+      step5 = cursor === null ? await dueStep(db, due?.ids ?? []) : await walkStep(db, cursor);
     } catch (caught) {
       if (!(caught instanceof StashDBError)) throw caught;
       if (caught.failure === "paced") return waitsForTurn(box, run, caught);
       state.lastError = { failure: caught.failure, message: caught.message, at: now(), since: failingSince, ...caught.retryInMs > QUEUE_PERIOD_MS ? { waitsLonger: true } : {} };
       if (caught.failure === "key_rejected" && notesKey) await noteKeyAnswer(host, false);
       run.cursor = cursor;
+      if (due && (caught.failure === "bad_response" || caught.failure === "too_large" || caught.late)) askFewer(run, due.ids);
       if ((caught.failure === "unreachable" || caught.failure === "bad_response") && run.retries < MAX_RETRIES) {
         run.retries += 1;
         await writeState(host, box, state);
@@ -27923,7 +27944,7 @@ Answer with the JSON object only.` }
     try {
       if (step5.changes.deletes.length > 0) await indexDeleted(host, step5.changes.deletes);
       await indexWalked(host, source, step5.changes.upserts);
-      applied = await apply({ host, box, run, changes: step5.changes, wanted: wanted7, db, nowMs: Date.parse(now()), upcoming: { showAll: showUpcoming, releaseDue: isSceneWalk } });
+      applied = await apply({ host, box, run, changes: step5.changes, wanted: wanted7, db, nowMs: Date.parse(now()), upcoming });
     } catch (caught) {
       if (caught instanceof StashDBError && caught.failure === "paced") {
         state.run = { ...before, cursor };
@@ -27964,13 +27985,14 @@ Answer with the JSON object only.` }
     if (step5.next) {
       run.cursor = step5.next;
     } else {
-      run.tasks = run.tasks.slice(1);
+      run.tasks = [...due && !due.last ? [{ due: SCENES_BY_ID }] : [], ...run.tasks.slice(1)];
       run.cursor = null;
-      if (cursor.fullSize === void 0) delete run.slowPage;
-      else run.slowPage = cursor.pageSize;
+      if (cursor?.fullSize !== void 0) run.slowPage = cursor.pageSize;
+      else if (cursor) delete run.slowPage;
     }
     const leftKept = await storeKept();
     if (leftKept.length > 0) run.leftKept = [.../* @__PURE__ */ new Set([...run.leftKept ?? [], ...leftKept])];
+    if (step5.next === null) await dueNow(host, db, run, upcoming);
     if (run.tasks.length === 0) {
       return finishAndSave(host, box, state, run, now());
     }

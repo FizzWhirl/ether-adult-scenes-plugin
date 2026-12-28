@@ -389,6 +389,27 @@ describe("a title with a Performer under 18 on its date (ADR-0013)", () => {
   }));
 });
 
+describe("JAVStash's Scenes dated ahead", () => {
+  it("are kept as their dates, and asked for by id in one request on the day", withClock(T0, async () => {
+    const w = months();
+    const dated = (days: number) => iso(T0 + days * DAY).slice(0, 10);
+    w.db.scenes = [...[61, 62, 63].map((n) => theirs(n, { release_date: dated(n === 63 ? 2 : 1), created: iso(T0), updated: iso(T0 - DAY) })), ...w.db.scenes];
+    await imported(w);
+    const byId = () => w.site.asked.filter((a) => a.query.startsWith("query ScenesById(")).map((a) => Object.values(a.variables).sort());
+    const kept = async () => JSON.parse((await w.h.kv.get("javstash/upcoming")) ?? "{}") as unknown;
+    const before = byId().length;
+    assert.deepEqual(await kept(), { [javs(61)]: { release_date: dated(1) }, [javs(62)]: { release_date: dated(1) }, [javs(63)]: { release_date: dated(2) } });
+    await hour(w);
+    assert.deepEqual(byId().slice(before), [], "none is due");
+    later(DAY);
+    await w.work();
+    await hour(w);
+    assert.deepEqual(byId().slice(before), [[uuid(61), uuid(62)]]);
+    assert.deepEqual([w.held().includes(javs(61)), w.held().includes(javs(62)), w.held().includes(javs(63))], [true, true, false]);
+    assert.deepEqual(await kept(), { [javs(63)]: { release_date: dated(2) } });
+  }));
+});
+
 describe("JAVStash not answering the sync", () => {
   it("a rejected key stops it, is said, and an accepted one sets it going", withClock(T0, async () => {
     const w = months({ stashdb: stashdb() });

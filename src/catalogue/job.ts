@@ -11,7 +11,8 @@
 //
 // **A run is a list of tasks.** The import is one: every Scene of the days to import. A sync reads the Scenes
 // changed since the last run, then each edit stream (`sync.ts`), and appends a re-fetch task for
-// whatever merges and renames named, batched.
+// whatever merges and renames named, batched. Both ask, after their Scenes, for those kept back until a date
+// that has come (`upcoming.ts`), when there are any.
 //
 // **Two readers of a sync.** The Scene index takes every changed Scene once the source's walk is finished
 // (`Run.indexSince`). Ether holds those within the days to import, and changes to the Scenes held already
@@ -25,13 +26,13 @@
 // task's next try (`work-task.ts`: `FAILED_PAUSE_MS` on, `work/job.ts`). JAVStash's pace putting a request off is no trouble:
 // the step comes back at its turn.
 
-import { leftOutByAge } from "./adults-only.ts";
+import { goneAtSource, leftOutByAge } from "./adults-only.ts";
 import { deleteScenes, upsertScenes } from "./scene-writes.ts";
 import { publishStatus, settleWhileOff } from "./integration.ts";
 import { isTimeout } from "../ether-error.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { noteNamesOf } from "../stash/known-names.ts";
-import { StashDBError, type SceneFilter, type StashDB, type StashScene } from "../stashdb/client.ts";
+import { SCENES_BY_ID, StashDBError, type SceneFilter, type StashDB, type StashScene } from "../stashdb/client.ts";
 import {
   batchRefetches,
   EDIT_STREAMS,
@@ -60,7 +61,7 @@ import { offText, REQUEST_GAP_MS, STASHDB, type StashBox } from "./stash-box.ts"
 import { refreshTrending } from "./trending.ts";
 import { IMPORT_EVENTS, noteKeyAnswer, noteSetup } from "../status/setup.ts";
 import { n } from "../numbers.ts";
-import { readShowUpcoming, splitUpcoming, isoDay, type UpcomingRule } from "./upcoming.ts";
+import { dueUpcoming, readShowUpcoming, splitUpcoming, isoDay, type UpcomingRule } from "./upcoming.ts";
 
 import { asJobHost } from "../job-host.ts";
 import type { StashBoxName } from "./source.ts";
@@ -204,7 +205,7 @@ function newRun(state: CatalogueState, now: string, wanted: Wanted, indexSince: 
   // The days' Scenes alone are read then, so it is no sync of the index's.
   const forIndex = !full && indexSince !== null;
   // With 0 days there is no Scene to read; a sync still reads the edits, for the Scenes held.
-  const scenes: RunTask[] = wanted.days === 0 && !forIndex ? [] : [{ walk: "scenes" }];
+  const scenes: RunTask[] = wanted.days === 0 && !forIndex ? [] : [{ walk: "scenes" }, { due: SCENES_BY_ID }];
   return {
     kind,
     ...(full && kind === "sync" ? { full } : {}),
@@ -239,7 +240,7 @@ function beginsAgain(state: CatalogueState, run: Run, wanted: Wanted): boolean {
 /** No `filterKey`: What to import changed while a run wrote by it. */
 const CHANGED = "changed";
 
-function cursorFor(task: RunTask, run: Run, state: CatalogueState, { full, changed }: StashBox["pages"], nowMs: number): WalkCursor {
+function cursorFor(task: Exclude<RunTask, { due: number }>, run: Run, state: CatalogueState, { full, changed }: StashBox["pages"], nowMs: number): WalkCursor {
   if ("refetch" in task) return startRefetch(task.refetch, full);
   if (task.walk !== "scenes") return startWalk(task.walk, earlier(state.editsSince ?? run.startedAt, run.indexSince), changed);
   // The days newest released first (`byDate`): the next run's `scenesSince` is then this
@@ -255,10 +256,43 @@ const earlier = (since: string, indexSince: string | undefined): string => (inde
 function queueRefetches(run: Run, found: SceneFilter[]): void {
   if (found.length === 0) return;
   const [head, ...rest] = run.tasks;
-  const walks = rest.filter((t) => "walk" in t);
+  const walks = rest.filter((t) => !("refetch" in t));
   const queued = rest.flatMap((t) => ("refetch" in t ? [t.refetch] : []));
   const refetches = batchRefetches([...queued, ...found]).map((refetch) => ({ refetch }));
   run.tasks = [...(head ? [head] : []), ...walks, ...refetches];
+}
+
+/**
+ * What this step asks for by id of the Scenes kept back whose date has come (`upcoming.ts`), and whether it is the
+ * last of them; null when the run is at another task. A run with none due is past the task without a step of its own.
+ */
+async function dueNow(host: Host, db: StashDB, run: Run, upcoming: UpcomingRule): Promise<{ ids: string[]; last: boolean } | null> {
+  const head = run.tasks[0];
+  if (!head || !("due" in head)) return null;
+  const due = await dueUpcoming(host.kv, upcoming, run.leftKept ?? []);
+  if (due.length === 0) {
+    run.tasks = run.tasks.slice(1);
+    return null;
+  }
+  const ids = due.slice(0, db.scenesById ? head.due : 1);
+  return { ids, last: ids.length === due.length };
+}
+
+/** The Scenes of these ids as their source has them today, as a page of a walk gives its own. */
+async function dueStep(db: StashDB, ids: string[]): ReturnType<typeof walkStep> {
+  const found = db.scenesById ? await db.scenesById(ids) : [await db.scene(ids[0]!)];
+  const upserts = found.filter((s): s is StashScene => s !== null && !goneAtSource(s));
+  const has = new Set(upserts.map((s) => s.id));
+  return { changes: { upserts, deletes: ids.filter((id) => !has.has(id)), performerMerges: [], refetch: [] }, next: null, newest: null, total: null };
+}
+
+/**
+ * The source answered badly, or late, for so many ids: fewer are asked for next. One it cannot answer even alone
+ * stays kept, for the next run, so that it holds up neither the others nor the edits.
+ */
+function askFewer(run: Run, ids: string[]): void {
+  if (ids.length === 1) run.leftKept = [...(run.leftKept ?? []), ...ids];
+  run.tasks = [{ due: ids.length === 1 ? SCENES_BY_ID : Math.ceil(ids.length / 4) }, ...run.tasks.slice(1)];
 }
 
 /** What one step's changes are written with (`apply`). */
@@ -271,7 +305,7 @@ interface ApplyContext {
   db: StashDB;
   nowMs: number;
   /** Scenes dated after today (`upcoming.ts`). */
-  upcoming: Omit<UpcomingRule, "source" | "today" | "leftKept">;
+  upcoming: UpcomingRule;
 }
 
 /** What a step's write did: where its time went, what it wrote, and the kept list still to store. */
@@ -309,10 +343,9 @@ async function apply({ host, box, run, changes: given, wanted: { filters, days }
   const stored = await maybeStored(host, ids);
   const local = await files.scenesWithFiles(stored);
   const held = new Set([...local, ...(await files.scenesWithMissing(stored))]);
-  // Scenes dated after today wait for their date; those whose date has come join this write
-  // (`upcoming.ts`). One kept back is removed in case an earlier write listed it. The kept list
-  // itself is stored when the step is done (`storeKept`).
-  const split = await splitUpcoming(host.kv, changes.upserts, [...changes.deletes, ...barred], held, { source: box.source, today: isoDay(nowMs), leftKept: run.leftKept ?? [], ...upcoming });
+  // Scenes dated after today wait for their date (`upcoming.ts`). One kept back is removed in case an earlier write
+  // listed it. The kept list itself is stored when the step is done (`storeKept`).
+  const split = await splitUpcoming(host.kv, changes.upserts, [...changes.deletes, ...barred], held, upcoming);
   const mayHave = new Set(stored);
   const remove = async (gone: string[]) => deleteAll(host, gone.filter((id) => mayHave.has(id)));
   await remove(split.keptBack);
@@ -322,9 +355,7 @@ async function apply({ host, box, run, changes: given, wanted: { filters, days }
   const inDate = (s: StashScene) => days > 0 && (s.release_date ?? s.production_date ?? "") > from;
   const outsideIds = split.write.filter((s) => !held.has(s.id) && mayHave.has(s.id) && !inDate(s)).map((s) => s.id);
   const inEther = outsideIds.length > 0 ? await heldSceneIds(host, outsideIds) : new Set<string>();
-  // Some of these waited for their date, and were judged before it.
-  const outAsTwins = await leftOutAsTwins(host, split.write);
-  const upserts = split.write.filter((s) => !leftOutByAge(s) && !outAsTwins.has(s.id) && (held.has(s.id) || inEther.has(s.id) || inDate(s)));
+  const upserts = split.write.filter((s) => held.has(s.id) || inEther.has(s.id) || inDate(s));
   spent.upserts = upserts;
   // The Owner's filters: a Scene that fails is not written, and is removed if it was before.
   const scenes = upserts.filter((s) => held.has(s.id) || keepScene(s, filters));
@@ -397,12 +428,12 @@ async function apply({ host, box, run, changes: given, wanted: { filters, days }
 function describe({ name }: StashBox, run: Run): string {
   const c = run.counts;
   const head = run.tasks[0];
-  if (isFullRun(run) && head && "walk" in head && head.walk === "scenes") {
+  if (isFullRun(run) && head && ("due" in head || ("walk" in head && head.walk === "scenes"))) {
     const verb = run.kind === "import" ? `Importing ${name}'s newest Scenes` : `Reading ${name}'s days to import again`;
     const slow = c.tooSlow ? ` (${n(c.tooSlow)} Ether could not write in time, kept as they were)` : "";
     return `${verb}: ${n(c.upserted)}${run.sceneTotal !== null ? ` of ${n(run.sceneTotal)}` : ""} Scenes${slow}`;
   }
-  const doing = !head ? "finishing" : "refetch" in head ? "re-fetching merged and renamed" : head.walk === "scenes" ? "changed Scenes" : head.walk;
+  const doing = !head ? "finishing" : "due" in head ? "Scenes whose release date has come" : "refetch" in head ? "re-fetching merged and renamed" : head.walk === "scenes" ? "changed Scenes" : head.walk;
   return `Syncing ${name} (${doing}): ${n(c.upserted)} Scenes updated, ${n(c.deleted)} removed`;
 }
 
@@ -483,14 +514,16 @@ export async function syncStep(box: StashBox, given: Host, options: JobOptions =
   // Set-up progress is noted as this job reaches it (`status/setup.ts`): an import under way here,
   // the source's answer about the key below, a finished import in `finishAndSave`.
   if (isFullRun(run)) await noteSetup(host, IMPORT_EVENTS[source].started);
+  const upcoming = { source, today: isoDay(Date.parse(now())), showAll: showUpcoming };
+  const due = await dueNow(host, db, run, upcoming);
   const head = run.tasks[0];
   if (!head) return finishAndSave(host, box, state, run, now());
-  const cursor = run.cursor ?? startSlow(cursorFor(head, run, state, box.pages, Date.parse(now())), run.slowPage ?? Infinity);
+  const cursor = "due" in head ? null : run.cursor ?? startSlow(cursorFor(head, run, state, box.pages, Date.parse(now())), run.slowPage ?? Infinity);
 
   let step;
   const t0 = Date.now();
   try {
-    step = await walkStep(db, cursor);
+    step = cursor === null ? await dueStep(db, due?.ids ?? []) : await walkStep(db, cursor);
   } catch (caught) {
     if (!(caught instanceof StashDBError)) throw caught;
     // Its turn has not come: nothing was asked, and the step finds the run as it is.
@@ -498,6 +531,7 @@ export async function syncStep(box: StashBox, given: Host, options: JobOptions =
     state.lastError = { failure: caught.failure, message: caught.message, at: now(), since: failingSince, ...(caught.retryInMs > QUEUE_PERIOD_MS ? { waitsLonger: true as const } : {}) };
     if (caught.failure === "key_rejected" && notesKey) await noteKeyAnswer(host, false);
     run.cursor = cursor;
+    if (due && (caught.failure === "bad_response" || caught.failure === "too_large" || caught.late)) askFewer(run, due.ids);
     if ((caught.failure === "unreachable" || caught.failure === "bad_response") && run.retries < MAX_RETRIES) {
       run.retries += 1;
       await writeState(host, box, state);
@@ -537,7 +571,7 @@ export async function syncStep(box: StashBox, given: Host, options: JobOptions =
     // them goes in, and out what the source deleted, before `apply` writes one of those hidden.
     if (step.changes.deletes.length > 0) await indexDeleted(host, step.changes.deletes);
     await indexWalked(host, source, step.changes.upserts);
-    applied = await apply({ host, box, run, changes: step.changes, wanted, db, nowMs: Date.parse(now()), upcoming: { showAll: showUpcoming, releaseDue: isSceneWalk } });
+    applied = await apply({ host, box, run, changes: step.changes, wanted, db, nowMs: Date.parse(now()), upcoming });
   } catch (caught) {
     if (caught instanceof StashDBError && caught.failure === "paced") {
       state.run = { ...before, cursor };
@@ -589,10 +623,11 @@ export async function syncStep(box: StashBox, given: Host, options: JobOptions =
   if (step.next) {
     run.cursor = step.next;
   } else {
-    run.tasks = run.tasks.slice(1);
+    // More are due: the next step asks for them, as many again as one request holds.
+    run.tasks = [...(due && !due.last ? [{ due: SCENES_BY_ID }] : []), ...run.tasks.slice(1)];
     run.cursor = null;
-    if (cursor.fullSize === undefined) delete run.slowPage;
-    else run.slowPage = cursor.pageSize;
+    if (cursor?.fullSize !== undefined) run.slowPage = cursor.pageSize;
+    else if (cursor) delete run.slowPage;
   }
 
   // The kept list is stored last, just before the run moves past this page: a step stopped
@@ -600,6 +635,8 @@ export async function syncStep(box: StashBox, given: Host, options: JobOptions =
   // lost). Stored after the run instead, a stop between the two would lose the page's kept Scenes.
   const leftKept = await storeKept();
   if (leftKept.length > 0) run.leftKept = [...new Set([...(run.leftKept ?? []), ...leftKept])];
+  // With none due, a run whose Scenes are read is not held up by a step to find that out.
+  if (step.next === null) await dueNow(host, db, run, upcoming);
   if (run.tasks.length === 0) {
     return finishAndSave(host, box, state, run, now());
   }
