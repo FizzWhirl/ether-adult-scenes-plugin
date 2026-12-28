@@ -2561,3 +2561,18 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
   does not believe TorBox's "not cached" until TorBox has refused to add it, so it is added once more. A VR player's Play is handed one torrent an ask, so five that are not there take five presses.
 - **Not covered:** nothing was run on a real Real-Debrid account. Packs stay unread with such a service, as listing one needs an add to the account.
 - No KV key, kind item field or manifest permission added.
+## #342 The pictures of JAVStash's Performers and Studios most looked at are fetched ahead (2026-12-28)
+
+- **What and why, with the numbers:** `docs/javstash/spec.md`, "Pictures". `peoplePicturesTask` (`javstash/people-task.ts`) is `picturesTask`'s sibling; it stands back while that one is wanted.
+- **`src/directory/` is only read:** the task takes ids from the lists' table (`Listed.find`) and asks JAVStash itself whose picture is which, 25 requests at first. The lists' own asking (`directory/task.ts`) has the pictures of some
+  rows and drops them; keeping them there would save those 25 and cost its records a column.
+- **`noteLooked`** is told by `drawnRows` of the pictures of a page and those after it, and of the next hundred rows once the last page of a hundred is opened. Those are asked for through `withKeptLists` with the question the page will ask, so the ids must be in the list's order.
+- **`fetchPortraitAhead`** (`javstash/people-pictures.ts`) is one picture at Background work's pace. `cachedImage` answers for a copy Ether has dropped too: that is how none is fetched twice.
+- **A test that counts pictures or requests** of lists gives JAVStash's fake its pictures only after `w.work()` (`ready` in `test/javstash-people.test.ts`): else they are kept ahead.
+- **`javstash/portraits/<hex>`** goes by a hash of the whole id, and names the copy too: `keptPortraits` notes one it had to look for, and the task calls it for each hundred that came.
+  `images/<2 hex>` still goes by the picture's first two digits: all 500 pictures of the Performers with most Scenes are v4 ids, spread evenly (at most 7 on a pair). Should JAVStash's newer pictures get v7 ids, those would share a key and push each other out.
+- **A picture that did not come** has an `until` in the task's queue; there is no count of tries.
+- **Left as they are, being rare:** Ether's cache refuses to take a picture (the step fails, and is tried again on the schedule); a hundred that JAVStash fails on each time is asked for first again and holds up those after it;
+  once 192 MB are reached none is fetched ahead again until people are forgotten (`MOST_ASKED`).
+- **Not covered:** the size of a picture is an estimate, and going through the table once a day was not timed on Ether's engine. A picture changed at JAVStash comes at the next look.
+- KV: `javstash/people/`. No kind item field or manifest permission added.

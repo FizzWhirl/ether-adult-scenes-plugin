@@ -191,15 +191,16 @@ async function pageOf(host: Host, kind: NameKind, { filter, criteria, mine, show
   /** Names a list for its next page. */
   const named = (more: string | null = null) => [question, more, ask.notOnlyOf ?? null, but];
   const from = (page - 1) * perPage;
-  const answer = async (found: Found, count: number, rows: number[], about?: number[]): Promise<ListAnswer | "again"> => {
+  const answer = async (found: Found, count: number, rows: number[], about = rows, ahead?: number[]): Promise<ListAnswer | "again"> => {
     const scenes = await scenesOf(listed, rows, mine);
     if (!own && !(await areListed(host, listed, asked, rows, scenes, () => found.rows(from, LOOKED_AT), mine))) return "again";
-    return { count, rows: await drawnRows(host, listed, rows, scenes, mine, sources, about) };
+    return { count, rows: await drawnRows(host, listed, rows, scenes, mine, sources, about, ahead) };
   };
   /** A page of a list the table has all of, with those beside it that a request holds as well: as many whole pages as are in a hundred rows. */
   const pageIn = (found: Found) => {
     const about = Math.max(1, Math.floor(ABOUT / perPage)) * perPage;
-    return answer(found, found.count, found.rows(from, perPage), found.rows(from - (from % about), about));
+    const next = from - (from % about) + about;
+    return answer(found, found.count, found.rows(from, perPage), found.rows(next - about, about), from + perPage >= next ? found.rows(next, about) : []);
   };
   if (own) {
     const ordered = await ownOrder(host, listed, own, filter, left, sources);

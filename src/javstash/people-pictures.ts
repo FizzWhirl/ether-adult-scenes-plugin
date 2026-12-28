@@ -1,5 +1,5 @@
 // The pictures of JAVStash's Performers and Studios (docs/javstash/spec.md, "Pictures"), by the way of its covers (`covers.ts`): an app's
-// request for one asks JAVStash for it, waits, keeps the copy and answers with it. Nothing is fetched before somebody looks.
+// request for one asks JAVStash for it, waits, keeps the copy and answers with it. Those most looked at are kept before anybody looks (`people-task.ts`).
 //
 // - **Where a copy is** goes beside those of StashDB's images (`stash/images.ts`), by the picture's id: no item of Ether's has these
 //   rows. The copy stays as long as Ether's cache keeps it, and is fetched again at the next look once it has gone.
@@ -7,13 +7,16 @@
 // - **A list's pictures leave room in the minute** for the page one of its rows is opened on (`MOST_FOR_A_LIST`).
 
 import { javStashUuidOf } from "../catalogue/scene-id.ts";
+import { fnv1a } from "../fnv.ts";
 import type { Host } from "../host.ts";
 import { notFound, type Response } from "../http.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { blobReply, cachedImage, type Cached, notNow, rememberImage } from "../stash/images.ts";
+import { StashDBError } from "../stashdb/client.ts";
 import { readJSON } from "../storage.ts";
 import { isCached } from "./cover.ts";
-import { fetchPictures } from "./covers.ts";
+import { fetchPictures, keepPicture } from "./covers.ts";
+import { javStashPictures } from "./key.ts";
 
 /** By picture: when JAVStash had none there that can be shown (ms). */
 const LACKING_KEY = "javstash/pictures-lacking";
@@ -41,18 +44,32 @@ export async function fetchPortraits(host: Host, pictures: string[], until: numb
     copies.set(picture, kept);
     if (kept && copy!.bytes !== undefined) await rememberImage(host, picture, kept);
   }
-  const lacking = [...copies].flatMap(([picture, copy]) => (copy ? [] : [[picture, Date.now()] as const]));
-  if (lacking.length > 0) {
-    const all = [...(await lackingNow(host)), ...lacking].slice(-MOST_LACKING);
-    // Storage full or busy: it is asked for at the next look.
-    await Promise.resolve(host.kv.put(LACKING_KEY, JSON.stringify(Object.fromEntries(all)))).catch(() => undefined);
-  }
+  await noteLacking(host, [...copies].flatMap(([picture, copy]) => (copy ? [] : [picture])));
   return copies;
 }
 
-/** Whose picture is which, of the Performers whose own page or Scene's page was opened, by their id at JAVStash: 16 keys, the first noted dropped first. */
+async function noteLacking(host: Host, pictures: string[]): Promise<void> {
+  if (pictures.length === 0) return;
+  const all = [...(await lackingNow(host)), ...pictures.map((picture) => [picture, Date.now()] as const)].slice(-MOST_LACKING);
+  // Storage full or busy: it is asked for at the next look.
+  await Promise.resolve(host.kv.put(LACKING_KEY, JSON.stringify(Object.fromEntries(all)))).catch(() => undefined);
+}
+
+/** Asks for one picture at Background work's pace, and keeps it: its bytes, 0 where JAVStash has none, or why it did not come. */
+export async function fetchPortraitAhead(host: Host, key: string, picture: string): Promise<number | StashDBError> {
+  const answer = (await javStashPictures(host, key)([picture]))[0]!;
+  if (answer instanceof StashDBError) return answer;
+  if (answer === null) await noteLacking(host, [picture]);
+  else await rememberImage(host, picture, [await keepPicture(host, picture, answer.bodyBase64), "image/jpeg"]);
+  return answer?.bytes ?? 0;
+}
+
+/**
+ * Whose picture is which, of the Performers whose own page or Scene's page was opened or whose picture is fetched ahead, by their id at JAVStash, and once it is known where the copy is (`<picture> <ref>`), so
+ * that a card costs no read of its own: 16 keys by a hash of the whole id, as newer ids all begin alike; the first noted dropped first.
+ */
 const WHOSE_PREFIX = "javstash/portraits/";
-const MOST_A_KEY = 200;
+const MOST_A_KEY = 300;
 /** How long an instance goes by what it read. */
 const READ_AGAIN_MS = 60_000;
 type Whose = Record<string, string>;
@@ -63,10 +80,11 @@ const readWhose = async (host: Host, key: string): Promise<Whose> => {
   whoseOf(host).set(key, { at: Date.now(), whose });
   return whose;
 };
+const pictureIn = (noted: string | undefined): string | undefined => noted?.split(" ")[0];
 const byKey = (ids: string[]): Map<string, string[]> => {
   const keys = new Map<string, string[]>();
   for (const id of ids) {
-    const key = WHOSE_PREFIX + javStashUuidOf(id)[0]!.toLowerCase();
+    const key = WHOSE_PREFIX + (fnv1a(javStashUuidOf(id).toLowerCase()) % 16).toString(16);
     keys.set(key, [...(keys.get(key) ?? []), id]);
   }
   return keys;
@@ -77,26 +95,34 @@ export async function notePortraits(host: Host, rows: Iterable<{ id: string; pic
   const pictures = new Map([...rows].flatMap(({ id, picture }) => (picture ? [[id, picture] as const] : [])));
   for (const [key, ids] of byKey([...pictures.keys()])) {
     const whose = await readWhose(host, key);
-    const changed = ids.filter((id) => whose[javStashUuidOf(id)] !== pictures.get(id));
+    const changed = ids.filter((id) => pictureIn(whose[javStashUuidOf(id)]) !== pictures.get(id));
     if (changed.length === 0) continue;
-    const all = { ...whose, ...Object.fromEntries(changed.map((id) => [javStashUuidOf(id), pictures.get(id)!])) };
-    const stays = Object.fromEntries(Object.entries(all).slice(-MOST_A_KEY));
-    whoseOf(host).set(key, { at: Date.now(), whose: stays });
-    // Storage full or busy: a list has no picture of them.
-    await Promise.resolve(host.kv.put(key, JSON.stringify(stays))).catch(() => undefined);
+    await writeWhose(host, key, { ...whose, ...Object.fromEntries(changed.map((id) => [javStashUuidOf(id), pictures.get(id)!])) });
   }
 }
+async function writeWhose(host: Host, key: string, all: Whose): Promise<void> {
+  const stays = Object.fromEntries(Object.entries(all).slice(-MOST_A_KEY));
+  whoseOf(host).set(key, { at: Date.now(), whose: stays });
+  // Storage full or busy: a list has no picture of them, or looks for the copy again.
+  await Promise.resolve(host.kv.put(key, JSON.stringify(stays))).catch(() => undefined);
+}
 
-/** The pictures of those of these Performers of which a copy is kept, by their id here: showing one asks JAVStash nothing. */
+/** The pictures of those of these Performers of which a copy is kept, by their id here: showing one asks JAVStash nothing. Notes where a copy is that it had to look for. */
 export async function keptPortraits(host: Host, ids: string[]): Promise<Map<string, string>> {
   const kept = new Map<string, string>();
   for (const [key, some] of byKey(ids)) {
     const known = whoseOf(host).get(key);
     const whose = known && Date.now() - known.at < READ_AGAIN_MS ? known.whose : await readWhose(host, key);
+    const found: Whose = {};
     for (const id of some) {
-      const picture = whose[javStashUuidOf(id)];
-      if (picture && (await keptPicture(host, picture))) kept.set(id, picture);
+      const [picture, ref] = whose[javStashUuidOf(id)]?.split(" ") ?? [];
+      if (!picture) continue;
+      const copy = ref && isCached(host, ref) ? ref : (await keptPicture(host, picture))?.[0];
+      if (!copy) continue;
+      kept.set(id, picture);
+      if (copy !== ref) found[javStashUuidOf(id)] = `${picture} ${copy}`;
     }
+    if (Object.keys(found).length > 0) await writeWhose(host, key, { ...(await readWhose(host, key)), ...found });
   }
   return kept;
 }
