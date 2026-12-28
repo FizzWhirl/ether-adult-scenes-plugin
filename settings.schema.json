@@ -542,8 +542,15 @@
     {
       "id": "vr",
       "title": "VR players",
-      "description": "One name and password for DeoVR, HereSphere and the like, which otherwise show your VR Scenes to anyone on your home network.",
+      "description": "Set one name and password for DeoVR, HereSphere and the like, which otherwise show your VR Scenes to anyone on your home network.",
       "fields": [
+        {
+          "key": "vrOnly",
+          "kind": "bool",
+          "label": "Show VR Scenes in VR players only",
+          "description": "On: StashFlow and Kodi leave VR Scenes out. Vela still shows those that Ether holds.",
+          "default": false
+        },
         {
           "key": "vrName",
           "kind": "text",

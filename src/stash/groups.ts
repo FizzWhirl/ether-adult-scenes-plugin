@@ -31,8 +31,8 @@ import { LocalFileStore } from "../local/store.ts";
 import { readPrepared } from "../playback/prepared.ts";
 import { readPrewarmState } from "../playback/prewarm-queue.ts";
 import { idsOf, isSet, UnsupportedFilter } from "./criteria.ts";
-import { indexCounts } from "./index-counts.ts";
-import { bothOf } from "./query-both.ts";
+import { sceneIndex } from "../index/scene-index.ts";
+import { askOfRows, rowsAsked, rowsWithVr } from "./rows-listed.ts";
 import { type FindFilter, type NameLookup, pageAsked } from "./scenes.ts";
 import { performerTwins } from "../theporndb/performer-pair-store.ts";
 import { studioTwins } from "../theporndb/stashdb-lists.ts";
@@ -74,6 +74,8 @@ export interface GroupContext {
   names: NameLookup;
   /** A StashDB client was handed in (the tests'), which stands for a saved key. */
   stashdb?: boolean;
+  /** For a VR player, which has VR Scenes though other apps may not. */
+  withVr?: boolean;
 }
 
 const hasFavourites = (f: Favourites) => f.performer.length > 0 || f.studio.length > 0;
@@ -145,7 +147,7 @@ const favouriteCacheOf = instanceMemory(() => new Map<string, { at: number; ids:
 /** The newest Scenes with any favourite Performer or Studio (that Studio's own Scenes, not its sub-studios', #151). */
 async function favouritesNewest(ctx: GroupContext): Promise<string[]> {
   const favouriteCache = favouriteCacheOf(ctx.host);
-  const key = JSON.stringify([ctx.viewer, ctx.favourites.performer, ctx.favourites.studio]);
+  const key = JSON.stringify([ctx.viewer, ctx.withVr, ctx.favourites.performer, ctx.favourites.studio]);
   const now = Date.now();
   const kept = favouriteCache.get(key);
   if (kept && now - kept.at < FAVOURITES_TTL_MS) return kept.ids;
@@ -156,8 +158,9 @@ async function favouritesNewest(ctx: GroupContext): Promise<string[]> {
     { field: "studio", values: studio.length > 0 ? await ctx.names("studio", await studioTwins(kv, studio)) : [] },
   ].filter(({ values }) => values.length > 0);
   if (any.length === 0) return [];
-  const { view, ask } = await indexCounts(ctx.host, ctx.names);
-  const { ids } = await view.page({ ...ask, query: { ...bothOf(ask.query, { anyOf: [any] }), sort: "released:desc" }, offset: 0, limit: GROUP_SCENES_MAX });
+  const view = await sceneIndex(ctx.host).at();
+  const rows = await (ctx.withVr ? rowsWithVr : rowsAsked)(ctx.host, view, async () => []);
+  const { ids } = await view.page({ query: { anyOf: [any], sort: "released:desc" }, ...askOfRows(rows), offset: 0, limit: GROUP_SCENES_MAX });
   if (favouriteCache.size > 100) favouriteCache.clear();
   favouriteCache.set(key, { at: now, ids });
   return ids;

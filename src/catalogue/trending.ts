@@ -24,7 +24,7 @@ import type { Host, KvService } from "../host.ts";
 import { inTurn } from "../in-turn.ts";
 import { sceneIndex } from "../index/scene-index.ts";
 import { instanceMemory } from "../instance-memory.ts";
-import { askOfRows, rowsAsked } from "../stash/rows-listed.ts";
+import { askOfRows, rowsWithVr } from "../stash/rows-listed.ts";
 import { StashDBError, type RowScene } from "../stashdb/client.ts";
 import { indexWalked } from "./index-writes.ts";
 import type { CatalogueSourceName } from "./source.ts";
@@ -80,7 +80,7 @@ export async function trendingIds(host: Host, given: readonly CatalogueSourceNam
   if (ids.length === 0) return ids;
   try {
     const view = await sceneIndex(host).at();
-    const as = await view.listedAs(ids, askOfRows(await rowsAsked(host, view, async () => [], [...given])));
+    const as = await view.listedAs(ids, askOfRows(await rowsWithVr(host, view, async () => [], [...given])));
     return [...new Set(ids.map((id) => as.get(id) ?? id))];
   } catch {
     // An index that cannot be read leaves them as their sources name them.

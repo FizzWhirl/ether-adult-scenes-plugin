@@ -3021,6 +3021,291 @@
     }
   });
 
+  // src/catalogue/vr-marks.ts
+  function hasPlayersMark(path) {
+    const name = path.split("/").pop();
+    return lensIn(name) !== void 0 || VR_ANGLE.test(name) || angleIn(name) !== void 0 && layoutIn(name) !== void 0;
+  }
+  var alone, LENS, FISHEYE, ANGLE, VR_ANGLE, LAYOUT, LAYOUTS, wordOf, lensIn, angleIn, layoutIn;
+  var init_vr_marks = __esm({
+    "src/catalogue/vr-marks.ts"() {
+      "use strict";
+      alone = (words6, flags = "i") => new RegExp(`(?:^|[^a-z0-9])(${words6})(?![a-z0-9])`, flags);
+      LENS = alone("MKX200|MKX220|VRCA220|RF52|FISHEYE190");
+      FISHEYE = /(?:^|[^A-Za-z0-9])FISHEYE(?![A-Za-z0-9])/;
+      ANGLE = alone("(?:VR)?(?:180(?:x180)?|360)");
+      VR_ANGLE = alone("VR(?:180|360)");
+      LAYOUT = alone("SBS|LR|TB|MONO");
+      LAYOUTS = { SBS: "SBS", LR: "SBS", TB: "TB", MONO: "mono" };
+      wordOf = (re, name) => re.exec(name)?.[1]?.toUpperCase();
+      lensIn = (name) => wordOf(LENS, name) ?? (FISHEYE.test(name) ? "FISHEYE" : void 0);
+      angleIn = (name) => wordOf(ANGLE, name) === void 0 ? void 0 : /360/.test(wordOf(ANGLE, name)) ? 360 : 180;
+      layoutIn = (name) => LAYOUTS[wordOf(LAYOUT, name) ?? ""];
+    }
+  });
+
+  // src/local/store.ts
+  function matchedScene(scene) {
+    const date = scene.release_date ?? scene.production_date ?? void 0;
+    return { title: scene.title || scene.id, ...scene.studio?.name ? { studio: scene.studio.name } : {}, ...date ? { date } : {} };
+  }
+  function localSceneIdOf(r) {
+    if (r.md5) return localSceneId(r.md5);
+    const oshash = r.fingerprints?.oshash;
+    return oshash ? localSceneId("0".repeat(16) + oshash) : null;
+  }
+  function parse2(raw) {
+    if (!raw) return {};
+    try {
+      const value = JSON.parse(raw);
+      return value && typeof value === "object" ? value : {};
+    } catch {
+      return {};
+    }
+  }
+  var contentKey, fileDigits, FILES, SCENES, MISSING_SCENES, PARTS, MARKED, fileKey, fileBucket, sceneBucket, isSceneFile, sceneOfRecord, partOfRecord, sceneMissing, LocalFileStore;
+  var init_store = __esm({
+    "src/local/store.ts"() {
+      "use strict";
+      init_fnv();
+      init_scene_id();
+      init_vr_marks();
+      init_storage();
+      contentKey = (r) => r.fingerprints?.oshash ?? r.md5;
+      fileDigits = (r) => r.md5 ?? r.fingerprints?.oshash ?? "";
+      FILES = "local/files/";
+      SCENES = "local/scenes/";
+      MISSING_SCENES = "local/missing-scenes/";
+      PARTS = "local/parts/";
+      MARKED = "local/marked-scenes";
+      fileKey = (root, path) => `${root}\0${path}`;
+      fileBucket = (root, path) => FILES + fnvBucket(fileKey(root, path));
+      sceneBucket = (index, sceneId) => index + fnvBucket(sceneId.toLowerCase());
+      isSceneFile = (r) => r.state === "identified" || r.state === "unmatched";
+      sceneOfRecord = (r) => r && isSceneFile(r) ? r.sceneId : void 0;
+      partOfRecord = (r) => r?.state === "unmatched" ? r.partOf : void 0;
+      sceneMissing = (r) => r?.state === "missing" ? r.sceneId : void 0;
+      LocalFileStore = class {
+        constructor(kv) {
+          this.kv = kv;
+        }
+        async get(root, path) {
+          return parse2(await this.kv.get(fileBucket(root, path)))[fileKey(root, path)] ?? null;
+        }
+        /** Every file record, reading each of the (at most 256) file keys once. */
+        async all() {
+          const out = [];
+          for (const key of await this.kv.list(FILES) ?? []) out.push(...Object.values(parse2(await this.kv.get(key))));
+          return out;
+        }
+        /**
+         * Store a file's record, keeping the Scene indexes in step with it. Its new Scene is told before the
+         * record is written, its old one after: stopped on the way, the file is still found under the Scene
+         * its record names (an index entry the record does not bear out is passed over, `indexedFiles`).
+         */
+        async put(record) {
+          const { root, path } = record;
+          const before = await this.get(root, path);
+          const links = [
+            { index: SCENES, from: sceneOfRecord(before), to: sceneOfRecord(record) },
+            { index: MISSING_SCENES, from: sceneMissing(before), to: sceneMissing(record) },
+            { index: PARTS, from: partOfRecord(before), to: partOfRecord(record) }
+          ].filter(({ from, to }) => from !== to);
+          for (const { index, to } of links) if (to) await this.link(index, to, root, path);
+          const key = fileBucket(root, path);
+          const bucket = parse2(await this.kv.get(key));
+          bucket[fileKey(root, path)] = record;
+          await this.kv.put(key, JSON.stringify(bucket));
+          for (const { index, from } of links) if (from) await this.unlink(index, from, root, path);
+          for (const { index, from, to } of links) if (index === SCENES) for (const id of [from, to]) await this.noteMarked(id, path);
+        }
+        /** Forget a file altogether (removed from the library), dropping it from its Scene's files. */
+        async remove(root, path) {
+          const key = fileBucket(root, path);
+          const bucket = parse2(await this.kv.get(key));
+          const before = bucket[fileKey(root, path)];
+          if (!before) return null;
+          delete bucket[fileKey(root, path)];
+          if (Object.keys(bucket).length > 0) await this.kv.put(key, JSON.stringify(bucket));
+          else await this.kv.delete(key);
+          for (const [index, sceneId] of [[SCENES, sceneOfRecord(before)], [MISSING_SCENES, sceneMissing(before)], [PARTS, partOfRecord(before)]]) {
+            if (sceneId) await this.unlink(index, sceneId, root, path);
+          }
+          await this.noteMarked(sceneOfRecord(before), path);
+          return before;
+        }
+        async link(index, sceneId, root, path) {
+          const key = sceneBucket(index, sceneId);
+          const bucket = parse2(await this.kv.get(key));
+          const files2 = bucket[sceneId] ?? [];
+          if (!files2.some(([r, p]) => r === root && p === path)) files2.push([root, path]);
+          bucket[sceneId] = files2;
+          await this.kv.put(key, JSON.stringify(bucket));
+        }
+        async unlink(index, sceneId, root, path) {
+          const key = sceneBucket(index, sceneId);
+          const bucket = parse2(await this.kv.get(key));
+          const files2 = (bucket[sceneId] ?? []).filter(([r, p]) => r !== root || p !== path);
+          if (files2.length > 0) bucket[sceneId] = files2;
+          else delete bucket[sceneId];
+          if (Object.keys(bucket).length > 0) await this.kv.put(key, JSON.stringify(bucket));
+          else await this.kv.delete(key);
+        }
+        /** A Scene's Local files (a StashDB Scene's or a Local Scene's), in the order they were found. */
+        forScene(sceneId) {
+          return this.indexedFiles(SCENES, sceneId, sceneOfRecord);
+        }
+        /** A Scene's Local files and its Missing ones still waiting: every record holding it in the library. */
+        async inLibraryFor(sceneId) {
+          return [...await this.forScene(sceneId), ...await this.indexedFiles(MISSING_SCENES, sceneId, sceneMissing)];
+        }
+        /**
+         * Whether the Scene has a Local file or a Missing one still waiting, no file record read for a
+         * Scene that has neither: the removal task's question for each Scene it reads (a Scene
+         * with a Local file is Touched, `rolling-window/touched.ts`).
+         */
+        async holdsAnyFor(sceneId) {
+          return (await this.scenesWithFiles([sceneId])).size > 0 || (await this.scenesWithMissing([sceneId])).size > 0;
+        }
+        async indexedFiles(index, sceneId, of) {
+          const refs = parse2(await this.kv.get(sceneBucket(index, sceneId)))[sceneId] ?? [];
+          const out = [];
+          for (const [root, path] of refs) {
+            const record = await this.get(root, path);
+            if (record && of(record) === sceneId) out.push(record);
+          }
+          return out;
+        }
+        /** The files split from a StashDB Scene as its parts, each now its own Local Scene's (`parts.ts`). */
+        async partsOf(sceneId) {
+          const refs = parse2(await this.kv.get(sceneBucket(PARTS, sceneId)))[sceneId] ?? [];
+          const out = [];
+          for (const [root, path] of refs) {
+            const record = await this.get(root, path);
+            if (record && partOfRecord(record) === sceneId) out.push(record);
+          }
+          return out;
+        }
+        /** Which of these Scenes have a Local file, reading each Scene-index key once, and each key of the files found there. */
+        async scenesWithFiles(sceneIds) {
+          return new Set((await this.forScenes(sceneIds)).keys());
+        }
+        /** The Local files of those of these Scenes that have any, read as `scenesWithFiles` reads them; those not reached by `until` are left out. */
+        forScenes(sceneIds, until2 = Infinity) {
+          return this.indexed(SCENES, sceneIds, sceneOfRecord, until2);
+        }
+        /**
+         * The Local Scenes that are VR Scenes by a file's name, the last to come first. From their record; before there is one,
+         * from the Scene index as far as `until` lets it be read, and kept as the record when that is all of it.
+         */
+        async markedScenes(until2 = Infinity) {
+          const kept10 = await this.marked();
+          if (kept10) return kept10;
+          const found3 = await this.findMarked(until2);
+          if (Date.now() < until2) await this.kv.put(MARKED, JSON.stringify(found3));
+          return found3;
+        }
+        /** Makes the record of them anew from the whole Scene index: `put` and `remove` keep it, and may be stopped on the way. */
+        async recordMarked() {
+          await this.kv.put(MARKED, JSON.stringify(await this.findMarked(Infinity)));
+        }
+        async marked() {
+          const ids = parse2(await this.kv.get(MARKED));
+          return Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : null;
+        }
+        async findMarked(until2) {
+          const out = [];
+          for (const key of await this.kv.list(SCENES) ?? []) {
+            if (Date.now() >= until2) break;
+            for (const [id, files2] of Object.entries(parse2(await this.kv.get(key)))) if (isLocalSceneId(id) && files2.some(([, path]) => hasPlayersMark(path))) out.push(id);
+          }
+          return out;
+        }
+        /** Puts a Scene that a file came to or left in the record, or takes it out. One not made yet is left so: with this Scene alone it would pass for whole. */
+        async noteMarked(sceneId, path) {
+          if (!sceneId || !isLocalSceneId(sceneId) || !hasPlayersMark(path)) return;
+          const ids = await this.marked();
+          if (!ids) return;
+          const files2 = parse2(await this.kv.get(sceneBucket(SCENES, sceneId)))[sceneId] ?? [];
+          const is = files2.some(([, p]) => hasPlayersMark(p));
+          if (is !== ids.includes(sceneId)) await this.kv.put(MARKED, JSON.stringify(is ? [sceneId, ...ids] : ids.filter((id) => id !== sceneId)));
+        }
+        /** Which of these Scenes have a Missing file: kept in the library through the wait. */
+        async scenesWithMissing(sceneIds) {
+          return new Set((await this.indexed(MISSING_SCENES, sceneIds, sceneMissing)).keys());
+        }
+        /**
+         * Every Scene in the library through a Local file: one with a file now, or a Missing one still
+         * waiting. Reads the two indexes' keys (at most 256 each), never the file records, so a Scene a file
+         * left as the plugin stopped may be among them (`put`): for choosing what to show, not what to write.
+         */
+        async scenesInLibrary() {
+          const out = /* @__PURE__ */ new Set();
+          for (const index of [SCENES, MISSING_SCENES]) {
+            for (const key of await this.kv.list(index) ?? []) for (const [id, files2] of Object.entries(parse2(await this.kv.get(key)))) if (files2.length > 0) out.add(id);
+          }
+          return out;
+        }
+        /** Whether any Scene is in the library through a Local file, from the indexes' key listings alone. */
+        async anyInLibrary() {
+          for (const index of [SCENES, MISSING_SCENES]) if ((await this.kv.list(index) ?? []).length > 0) return true;
+          return false;
+        }
+        /** Of these Scenes, those the index names a file for whose record bears it out (`put`), with those files. */
+        async indexed(index, sceneIds, of, until2 = Infinity) {
+          const byBucket = /* @__PURE__ */ new Map();
+          for (const id of sceneIds) {
+            const key = sceneBucket(index, id);
+            byBucket.set(key, [...byBucket.get(key) ?? [], id]);
+          }
+          const out = /* @__PURE__ */ new Map();
+          const files2 = /* @__PURE__ */ new Map();
+          const recordOf = async (sceneId, [root, path]) => {
+            const key = fileBucket(root, path);
+            if (!files2.has(key)) files2.set(key, parse2(await this.kv.get(key)));
+            const record = files2.get(key)[fileKey(root, path)];
+            return record !== void 0 && of(record) === sceneId ? [record] : [];
+          };
+          for (const key of await keysToRead(this.kv, index, [...byBucket.keys()])) {
+            if (Date.now() >= until2) break;
+            const ids = byBucket.get(key);
+            const raw = await this.kv.get(key);
+            if (!raw || !ids.some((id) => raw.includes(`"${id}":`))) continue;
+            const bucket = parse2(raw);
+            for (const id of new Set(ids)) {
+              const own = [];
+              for (const file of bucket[id] ?? []) own.push(...await recordOf(id, file));
+              if (own.length > 0) out.set(id, own);
+            }
+          }
+          return out;
+        }
+      };
+    }
+  });
+
+  // src/catalogue/vr.ts
+  async function isVrScene(host, item) {
+    if (hasVrTag(item)) return true;
+    if (!isLocalSceneId(item.id)) return false;
+    return (await new LocalFileStore(host.kv).forScene(item.id).catch(() => [])).some((r) => hasPlayersMark(r.path));
+  }
+  var VR_ONLY_SETTING, VR_TAGS, hasVrTag, MOST_MARKED, markedScenes;
+  var init_vr = __esm({
+    "src/catalogue/vr.ts"() {
+      "use strict";
+      init_names();
+      init_store();
+      init_scene_id();
+      init_vr_marks();
+      VR_ONLY_SETTING = "vrOnly";
+      VR_TAGS = /* @__PURE__ */ new Set(["Virtual Reality", "180\xB0", "190\xB0", "200\xB0", "220\xB0", "360\xB0", "Fisheye", "3D Available", "Augmented Reality", "VR\u5C02\u7528"]);
+      hasVrTag = (item) => ownTags(item).some((t) => VR_TAGS.has(t));
+      MOST_MARKED = 256;
+      markedScenes = async (host, until2 = Infinity) => (await new LocalFileStore(host.kv).markedScenes(until2)).slice(0, MOST_MARKED);
+    }
+  });
+
   // src/catalogue/upcoming.ts
   function isUpcoming(scene, today) {
     return (scene.release_date ?? "") > today;
@@ -5798,265 +6083,6 @@ ${id.toLowerCase()}<`);
       PLAYABLE = { availability: "yes", [LOCAL_FILE_FIELD]: "yes" };
       marksOf = (item) => ({ ...HELD, ...Object.fromEntries(OF_ITEMS.flatMap((key) => item.fields?.[key] === void 0 ? [] : [[key, item.fields[key]]])) });
       marksFrom = (has2) => ({ ...has2.held ? HELD : {}, ...has2.localFile ? PLAYABLE : { availability: has2.available ? "yes" : "no" } });
-    }
-  });
-
-  // src/catalogue/vr-marks.ts
-  function hasPlayersMark(path) {
-    const name = path.split("/").pop();
-    return lensIn(name) !== void 0 || VR_ANGLE.test(name) || angleIn(name) !== void 0 && layoutIn(name) !== void 0;
-  }
-  var alone, LENS, FISHEYE, ANGLE, VR_ANGLE, LAYOUT, LAYOUTS, wordOf, lensIn, angleIn, layoutIn;
-  var init_vr_marks = __esm({
-    "src/catalogue/vr-marks.ts"() {
-      "use strict";
-      alone = (words6, flags = "i") => new RegExp(`(?:^|[^a-z0-9])(${words6})(?![a-z0-9])`, flags);
-      LENS = alone("MKX200|MKX220|VRCA220|RF52|FISHEYE190");
-      FISHEYE = /(?:^|[^A-Za-z0-9])FISHEYE(?![A-Za-z0-9])/;
-      ANGLE = alone("(?:VR)?(?:180(?:x180)?|360)");
-      VR_ANGLE = alone("VR(?:180|360)");
-      LAYOUT = alone("SBS|LR|TB|MONO");
-      LAYOUTS = { SBS: "SBS", LR: "SBS", TB: "TB", MONO: "mono" };
-      wordOf = (re, name) => re.exec(name)?.[1]?.toUpperCase();
-      lensIn = (name) => wordOf(LENS, name) ?? (FISHEYE.test(name) ? "FISHEYE" : void 0);
-      angleIn = (name) => wordOf(ANGLE, name) === void 0 ? void 0 : /360/.test(wordOf(ANGLE, name)) ? 360 : 180;
-      layoutIn = (name) => LAYOUTS[wordOf(LAYOUT, name) ?? ""];
-    }
-  });
-
-  // src/local/store.ts
-  function matchedScene(scene) {
-    const date = scene.release_date ?? scene.production_date ?? void 0;
-    return { title: scene.title || scene.id, ...scene.studio?.name ? { studio: scene.studio.name } : {}, ...date ? { date } : {} };
-  }
-  function localSceneIdOf(r) {
-    if (r.md5) return localSceneId(r.md5);
-    const oshash = r.fingerprints?.oshash;
-    return oshash ? localSceneId("0".repeat(16) + oshash) : null;
-  }
-  function parse2(raw) {
-    if (!raw) return {};
-    try {
-      const value = JSON.parse(raw);
-      return value && typeof value === "object" ? value : {};
-    } catch {
-      return {};
-    }
-  }
-  var contentKey, fileDigits, FILES, SCENES, MISSING_SCENES, PARTS, MARKED, fileKey, fileBucket, sceneBucket, isSceneFile, sceneOfRecord, partOfRecord, sceneMissing, LocalFileStore;
-  var init_store = __esm({
-    "src/local/store.ts"() {
-      "use strict";
-      init_fnv();
-      init_scene_id();
-      init_vr_marks();
-      init_storage();
-      contentKey = (r) => r.fingerprints?.oshash ?? r.md5;
-      fileDigits = (r) => r.md5 ?? r.fingerprints?.oshash ?? "";
-      FILES = "local/files/";
-      SCENES = "local/scenes/";
-      MISSING_SCENES = "local/missing-scenes/";
-      PARTS = "local/parts/";
-      MARKED = "local/marked-scenes";
-      fileKey = (root, path) => `${root}\0${path}`;
-      fileBucket = (root, path) => FILES + fnvBucket(fileKey(root, path));
-      sceneBucket = (index, sceneId) => index + fnvBucket(sceneId.toLowerCase());
-      isSceneFile = (r) => r.state === "identified" || r.state === "unmatched";
-      sceneOfRecord = (r) => r && isSceneFile(r) ? r.sceneId : void 0;
-      partOfRecord = (r) => r?.state === "unmatched" ? r.partOf : void 0;
-      sceneMissing = (r) => r?.state === "missing" ? r.sceneId : void 0;
-      LocalFileStore = class {
-        constructor(kv) {
-          this.kv = kv;
-        }
-        async get(root, path) {
-          return parse2(await this.kv.get(fileBucket(root, path)))[fileKey(root, path)] ?? null;
-        }
-        /** Every file record, reading each of the (at most 256) file keys once. */
-        async all() {
-          const out = [];
-          for (const key of await this.kv.list(FILES) ?? []) out.push(...Object.values(parse2(await this.kv.get(key))));
-          return out;
-        }
-        /**
-         * Store a file's record, keeping the Scene indexes in step with it. Its new Scene is told before the
-         * record is written, its old one after: stopped on the way, the file is still found under the Scene
-         * its record names (an index entry the record does not bear out is passed over, `indexedFiles`).
-         */
-        async put(record) {
-          const { root, path } = record;
-          const before = await this.get(root, path);
-          const links = [
-            { index: SCENES, from: sceneOfRecord(before), to: sceneOfRecord(record) },
-            { index: MISSING_SCENES, from: sceneMissing(before), to: sceneMissing(record) },
-            { index: PARTS, from: partOfRecord(before), to: partOfRecord(record) }
-          ].filter(({ from, to }) => from !== to);
-          for (const { index, to } of links) if (to) await this.link(index, to, root, path);
-          const key = fileBucket(root, path);
-          const bucket = parse2(await this.kv.get(key));
-          bucket[fileKey(root, path)] = record;
-          await this.kv.put(key, JSON.stringify(bucket));
-          for (const { index, from } of links) if (from) await this.unlink(index, from, root, path);
-          for (const { index, from, to } of links) if (index === SCENES) for (const id of [from, to]) await this.noteMarked(id, path);
-        }
-        /** Forget a file altogether (removed from the library), dropping it from its Scene's files. */
-        async remove(root, path) {
-          const key = fileBucket(root, path);
-          const bucket = parse2(await this.kv.get(key));
-          const before = bucket[fileKey(root, path)];
-          if (!before) return null;
-          delete bucket[fileKey(root, path)];
-          if (Object.keys(bucket).length > 0) await this.kv.put(key, JSON.stringify(bucket));
-          else await this.kv.delete(key);
-          for (const [index, sceneId] of [[SCENES, sceneOfRecord(before)], [MISSING_SCENES, sceneMissing(before)], [PARTS, partOfRecord(before)]]) {
-            if (sceneId) await this.unlink(index, sceneId, root, path);
-          }
-          await this.noteMarked(sceneOfRecord(before), path);
-          return before;
-        }
-        async link(index, sceneId, root, path) {
-          const key = sceneBucket(index, sceneId);
-          const bucket = parse2(await this.kv.get(key));
-          const files2 = bucket[sceneId] ?? [];
-          if (!files2.some(([r, p]) => r === root && p === path)) files2.push([root, path]);
-          bucket[sceneId] = files2;
-          await this.kv.put(key, JSON.stringify(bucket));
-        }
-        async unlink(index, sceneId, root, path) {
-          const key = sceneBucket(index, sceneId);
-          const bucket = parse2(await this.kv.get(key));
-          const files2 = (bucket[sceneId] ?? []).filter(([r, p]) => r !== root || p !== path);
-          if (files2.length > 0) bucket[sceneId] = files2;
-          else delete bucket[sceneId];
-          if (Object.keys(bucket).length > 0) await this.kv.put(key, JSON.stringify(bucket));
-          else await this.kv.delete(key);
-        }
-        /** A Scene's Local files (a StashDB Scene's or a Local Scene's), in the order they were found. */
-        forScene(sceneId) {
-          return this.indexedFiles(SCENES, sceneId, sceneOfRecord);
-        }
-        /** A Scene's Local files and its Missing ones still waiting: every record holding it in the library. */
-        async inLibraryFor(sceneId) {
-          return [...await this.forScene(sceneId), ...await this.indexedFiles(MISSING_SCENES, sceneId, sceneMissing)];
-        }
-        /**
-         * Whether the Scene has a Local file or a Missing one still waiting, no file record read for a
-         * Scene that has neither: the removal task's question for each Scene it reads (a Scene
-         * with a Local file is Touched, `rolling-window/touched.ts`).
-         */
-        async holdsAnyFor(sceneId) {
-          return (await this.scenesWithFiles([sceneId])).size > 0 || (await this.scenesWithMissing([sceneId])).size > 0;
-        }
-        async indexedFiles(index, sceneId, of) {
-          const refs = parse2(await this.kv.get(sceneBucket(index, sceneId)))[sceneId] ?? [];
-          const out = [];
-          for (const [root, path] of refs) {
-            const record = await this.get(root, path);
-            if (record && of(record) === sceneId) out.push(record);
-          }
-          return out;
-        }
-        /** The files split from a StashDB Scene as its parts, each now its own Local Scene's (`parts.ts`). */
-        async partsOf(sceneId) {
-          const refs = parse2(await this.kv.get(sceneBucket(PARTS, sceneId)))[sceneId] ?? [];
-          const out = [];
-          for (const [root, path] of refs) {
-            const record = await this.get(root, path);
-            if (record && partOfRecord(record) === sceneId) out.push(record);
-          }
-          return out;
-        }
-        /** Which of these Scenes have a Local file, reading each Scene-index key once, and each key of the files found there. */
-        async scenesWithFiles(sceneIds) {
-          return new Set((await this.forScenes(sceneIds)).keys());
-        }
-        /** The Local files of those of these Scenes that have any, read as `scenesWithFiles` reads them; those not reached by `until` are left out. */
-        forScenes(sceneIds, until2 = Infinity) {
-          return this.indexed(SCENES, sceneIds, sceneOfRecord, until2);
-        }
-        /**
-         * The Local Scenes that are VR Scenes by a file's name, the last to come first. From their record; before `recordMarked` has made it,
-         * from the Scene index as far as `until` lets it be read.
-         */
-        async markedScenes(until2 = Infinity) {
-          return await this.marked() ?? this.findMarked(until2);
-        }
-        /** Makes the record of them anew from the whole Scene index: `put` and `remove` keep it, and may be stopped on the way. */
-        async recordMarked() {
-          await this.kv.put(MARKED, JSON.stringify(await this.findMarked(Infinity)));
-        }
-        async marked() {
-          const ids = parse2(await this.kv.get(MARKED));
-          return Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : null;
-        }
-        async findMarked(until2) {
-          const out = [];
-          for (const key of await this.kv.list(SCENES) ?? []) {
-            if (Date.now() >= until2) break;
-            for (const [id, files2] of Object.entries(parse2(await this.kv.get(key)))) if (isLocalSceneId(id) && files2.some(([, path]) => hasPlayersMark(path))) out.push(id);
-          }
-          return out;
-        }
-        /** Puts a Scene that a file came to or left in the record, or takes it out. One not made yet is left so: with this Scene alone it would pass for whole. */
-        async noteMarked(sceneId, path) {
-          if (!sceneId || !isLocalSceneId(sceneId) || !hasPlayersMark(path)) return;
-          const ids = await this.marked();
-          if (!ids) return;
-          const files2 = parse2(await this.kv.get(sceneBucket(SCENES, sceneId)))[sceneId] ?? [];
-          const is = files2.some(([, p]) => hasPlayersMark(p));
-          if (is !== ids.includes(sceneId)) await this.kv.put(MARKED, JSON.stringify(is ? [sceneId, ...ids] : ids.filter((id) => id !== sceneId)));
-        }
-        /** Which of these Scenes have a Missing file: kept in the library through the wait. */
-        async scenesWithMissing(sceneIds) {
-          return new Set((await this.indexed(MISSING_SCENES, sceneIds, sceneMissing)).keys());
-        }
-        /**
-         * Every Scene in the library through a Local file: one with a file now, or a Missing one still
-         * waiting. Reads the two indexes' keys (at most 256 each), never the file records, so a Scene a file
-         * left as the plugin stopped may be among them (`put`): for choosing what to show, not what to write.
-         */
-        async scenesInLibrary() {
-          const out = /* @__PURE__ */ new Set();
-          for (const index of [SCENES, MISSING_SCENES]) {
-            for (const key of await this.kv.list(index) ?? []) for (const [id, files2] of Object.entries(parse2(await this.kv.get(key)))) if (files2.length > 0) out.add(id);
-          }
-          return out;
-        }
-        /** Whether any Scene is in the library through a Local file, from the indexes' key listings alone. */
-        async anyInLibrary() {
-          for (const index of [SCENES, MISSING_SCENES]) if ((await this.kv.list(index) ?? []).length > 0) return true;
-          return false;
-        }
-        /** Of these Scenes, those the index names a file for whose record bears it out (`put`), with those files. */
-        async indexed(index, sceneIds, of, until2 = Infinity) {
-          const byBucket = /* @__PURE__ */ new Map();
-          for (const id of sceneIds) {
-            const key = sceneBucket(index, id);
-            byBucket.set(key, [...byBucket.get(key) ?? [], id]);
-          }
-          const out = /* @__PURE__ */ new Map();
-          const files2 = /* @__PURE__ */ new Map();
-          const recordOf = async (sceneId, [root, path]) => {
-            const key = fileBucket(root, path);
-            if (!files2.has(key)) files2.set(key, parse2(await this.kv.get(key)));
-            const record = files2.get(key)[fileKey(root, path)];
-            return record !== void 0 && of(record) === sceneId ? [record] : [];
-          };
-          for (const key of await keysToRead(this.kv, index, [...byBucket.keys()])) {
-            if (Date.now() >= until2) break;
-            const ids = byBucket.get(key);
-            const raw = await this.kv.get(key);
-            if (!raw || !ids.some((id) => raw.includes(`"${id}":`))) continue;
-            const bucket = parse2(raw);
-            for (const id of new Set(ids)) {
-              const own = [];
-              for (const file of bucket[id] ?? []) own.push(...await recordOf(id, file));
-              if (own.length > 0) out.set(id, own);
-            }
-          }
-          return out;
-        }
-      };
     }
   });
 
@@ -10427,7 +10453,9 @@ ${id.toLowerCase()}<`);
     const settings = await settingsForViewer(host);
     const types = settings ? typesLeftOut(settings) : [];
     const today = settings?.[SHOW_UPCOMING_SETTING] === true ? "9999" : isoDay(Date.now());
+    const vrOnly = settings?.[VR_ONLY_SETTING] === true;
     return (scene) => {
+      if (vrOnly && scene.tags.some((t) => VR_TAGS.has(t.name))) return false;
       const { sceneType, underAge } = scene;
       return !underAge && keepScene(scene, filters) && !isUpcoming(scene, today) && !(sceneType && types.includes(sceneType));
     };
@@ -10464,6 +10492,7 @@ ${id.toLowerCase()}<`);
       "use strict";
       init_filters();
       init_settings();
+      init_vr();
       init_upcoming();
       init_names();
       init_file_marks();
@@ -19321,7 +19350,15 @@ ${id.toLowerCase()}<`);
   });
 
   // src/stash/rows-listed.ts
-  async function rowsAsked(host, view, touched, given2 = []) {
+  async function rowsAsked(...asked3) {
+    const [host] = asked3;
+    const rows = await rowsWithVr(...asked3);
+    if ((await settingsForViewer(host))?.[VR_ONLY_SETTING] !== true) return rows;
+    const marked3 = await markedScenes(host);
+    const flat = { excludeFacets: { tags: [...VR_TAGS], ...marked3.length > 0 ? { stashId: marked3 } : {} } };
+    return { ...rows, any: rows.any.map((q) => bothOf(q, flat)) };
+  }
+  async function rowsWithVr(host, view, touched, given2 = []) {
     const filters = await filtersForViewer(host);
     const heldOnly = [];
     for (const source of CATALOGUE_SOURCES) if (!given2.includes(source) && !await sourceAsked(host, source).catch(() => true)) heldOnly.push(source);
@@ -19353,6 +19390,7 @@ ${id.toLowerCase()}<`);
       init_source2();
       init_source_asked();
       init_upcoming();
+      init_vr();
       init_scene_index();
       init_what_to_import();
       init_names();
@@ -23713,7 +23751,7 @@ ${id.toLowerCase()}<`);
     if (ids.length === 0) return ids;
     try {
       const view = await sceneIndex(host).at();
-      const as = await view.listedAs(ids, askOfRows(await rowsAsked(host, view, async () => [], [...given2])));
+      const as = await view.listedAs(ids, askOfRows(await rowsWithVr(host, view, async () => [], [...given2])));
       return [...new Set(ids.map((id) => as.get(id) ?? id))];
     } catch {
       return ids;
@@ -25331,27 +25369,6 @@ ${id.toLowerCase()}<`);
       init_merged();
       isLeftOut = async (host, item) => (await withoutLeftOut(host, [item])).length === 0;
       NOT_HERE = "The plugin does not have this Scene.";
-    }
-  });
-
-  // src/catalogue/vr.ts
-  async function isVrScene(host, item) {
-    if (hasVrTag(item)) return true;
-    if (!isLocalSceneId(item.id)) return false;
-    return (await new LocalFileStore(host.kv).forScene(item.id).catch(() => [])).some((r) => hasPlayersMark(r.path));
-  }
-  var VR_TAGS, hasVrTag, MOST_MARKED, markedScenes;
-  var init_vr = __esm({
-    "src/catalogue/vr.ts"() {
-      "use strict";
-      init_names();
-      init_store();
-      init_scene_id();
-      init_vr_marks();
-      VR_TAGS = /* @__PURE__ */ new Set(["Virtual Reality", "180\xB0", "190\xB0", "200\xB0", "220\xB0", "360\xB0", "Fisheye", "3D Available", "Augmented Reality", "VR\u5C02\u7528"]);
-      hasVrTag = (item) => ownTags(item).some((t) => VR_TAGS.has(t));
-      MOST_MARKED = 256;
-      markedScenes = async (host, until2 = Infinity) => (await new LocalFileStore(host.kv).markedScenes(until2)).slice(0, MOST_MARKED);
     }
   });
 
@@ -29881,7 +29898,7 @@ Answer with the JSON object only.` }
   }
   async function favouritesNewest(ctx) {
     const favouriteCache = favouriteCacheOf(ctx.host);
-    const key = JSON.stringify([ctx.viewer, ctx.favourites.performer, ctx.favourites.studio]);
+    const key = JSON.stringify([ctx.viewer, ctx.withVr, ctx.favourites.performer, ctx.favourites.studio]);
     const now = Date.now();
     const kept10 = favouriteCache.get(key);
     if (kept10 && now - kept10.at < FAVOURITES_TTL_MS) return kept10.ids;
@@ -29892,8 +29909,9 @@ Answer with the JSON object only.` }
       { field: "studio", values: studio.length > 0 ? await ctx.names("studio", await studioTwins(kv, studio)) : [] }
     ].filter(({ values }) => values.length > 0);
     if (any.length === 0) return [];
-    const { view, ask: ask4 } = await indexCounts(ctx.host, ctx.names);
-    const { ids } = await view.page({ ...ask4, query: { ...bothOf(ask4.query, { anyOf: [any] }), sort: "released:desc" }, offset: 0, limit: GROUP_SCENES_MAX });
+    const view = await sceneIndex(ctx.host).at();
+    const rows = await (ctx.withVr ? rowsWithVr : rowsAsked)(ctx.host, view, async () => []);
+    const { ids } = await view.page({ query: { anyOf: [any], sort: "released:desc" }, ...askOfRows(rows), offset: 0, limit: GROUP_SCENES_MAX });
     if (favouriteCache.size > 100) favouriteCache.clear();
     favouriteCache.set(key, { at: now, ids });
     return ids;
@@ -30009,8 +30027,8 @@ Answer with the JSON object only.` }
       init_prepared();
       init_prewarm_queue();
       init_criteria();
-      init_index_counts();
-      init_query_both();
+      init_scene_index();
+      init_rows_listed();
       init_scenes2();
       init_performer_pair_store();
       init_stashdb_lists();
@@ -39835,7 +39853,7 @@ Answer with the JSON object only.` }
   var NEWEST = "released:desc";
   var VR = { facets: { tags: [...VR_TAGS] } };
   async function vrRows(host, view, marked3, touched) {
-    const rows = await rowsAsked(host, view, touched);
+    const rows = await rowsWithVr(host, view, touched);
     const among2 = marked3.length > 0 ? [VR, { facets: { stashId: marked3 } }] : [VR];
     return { ...rows, any: among2.flatMap((vr) => rows.any.map((q) => bothOf(q, vr))) };
   }
@@ -39890,7 +39908,7 @@ Answer with the JSON object only.` }
       ...state ? { history: async () => history } : {},
       // Words that name a Studio, Performer or Tag are read as Background work last asked them; else the search is as typed.
       understand: held2 ? searchReader(host, void 0, nameReader(host, void 0, async () => failed("no source is asked"))) : searchReader(host),
-      groups: { host, viewer, favourites, names: names4 }
+      groups: { host, viewer, favourites, names: names4, withVr: true }
     });
     const saved = ({ name, find_filter, object_filter }) => ({
       name,

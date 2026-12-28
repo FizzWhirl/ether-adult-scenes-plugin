@@ -13,7 +13,7 @@ import { CATALOGUE_SOURCES } from "../catalogue/source.ts";
 import { keptNames, nameLookup, noteNames } from "../stash/known-names.ts";
 import { nameReader, searchReader } from "../stash/name-reader.ts";
 import { bothOf } from "../stash/query-both.ts";
-import { askOfRows, rowsAsked, type RowsAsked } from "../stash/rows-listed.ts";
+import { askOfRows, rowsWithVr, type RowsAsked } from "../stash/rows-listed.ts";
 import { savedCriteria } from "../stash/saved-form.ts";
 import { sceneFinder } from "../stash/scene-finder.ts";
 import type { FindFilter, NameLookup } from "../stash/scenes.ts";
@@ -51,7 +51,7 @@ const NEWEST = "released:desc";
 const VR: KindBrowseQuery = { facets: { tags: [...VR_TAGS] } };
 /** The rows of a Viewer's lists that are VR Scenes: by their Tags, or by id those a file's name says are (`marked`). */
 async function vrRows(host: Host, view: IndexView, marked: string[], touched: () => Promise<string[]>): Promise<RowsAsked> {
-  const rows = await rowsAsked(host, view, touched);
+  const rows = await rowsWithVr(host, view, touched);
   const among: KindBrowseQuery[] = marked.length > 0 ? [VR, { facets: { stashId: marked } }] : [VR];
   return { ...rows, any: among.flatMap((vr) => rows.any.map((q) => bothOf(q, vr))) };
 }
@@ -121,7 +121,7 @@ export async function listsOf(host: Host, viewer: string | null, { held, marked 
     ...(state ? { history: async () => history } : {}),
     // Words that name a Studio, Performer or Tag are read as Background work last asked them; else the search is as typed.
     understand: held ? searchReader(host, undefined, nameReader(host, undefined, async () => failed("no source is asked"))) : searchReader(host),
-    groups: { host, viewer, favourites, names },
+    groups: { host, viewer, favourites, names, withVr: true },
   });
   const saved = ({ name, find_filter, object_filter }: Preset): ViewerList => ({
     name,
