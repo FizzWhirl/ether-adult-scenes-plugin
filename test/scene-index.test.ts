@@ -6,8 +6,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { leftOutByAge } from "../src/catalogue/adults-only.ts";
 import { GENDER_VALUES, keepScene, NO_FILTERS } from "../src/catalogue/filters.ts";
-import { ageAt, sceneDate, sceneToItem } from "../src/catalogue/item.ts";
+import { ageAt } from "../src/catalogue/ages.ts";
+import { sceneDate, sceneToItem } from "../src/catalogue/item.ts";
 import type { BrowseFacetAlt, KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { LISTED_FIELDS, sceneIndex, type IndexSource, type PageAsk, type SceneIndex, type SceneToIndex } from "../src/index/scene-index.ts";
 import { rowOf } from "../src/index/row.ts";
@@ -23,6 +25,10 @@ import { chance, importFrom, someMarks, queryFrom, sceneMaker, type Chance } fro
 import { addedAt, addedAtOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { titleSortKey } from "../src/testing/title-sort.ts";
 
+/** On the item of a Scene with a Performer under 18, which no list has (`test/adults-only.test.ts`). */
+const UNDER_AGE = Symbol("under age");
+const listable = <I extends KindItemInput>(items: I[]): I[] => items.filter((i) => !(i as { [UNDER_AGE]?: boolean })[UNDER_AGE]);
+
 /** A Scene as it was indexed: what Ether's item of it would be, with these genders listed. */
 interface Kept { source: IndexSource; given: SceneToIndex; item: (list: string[]) => KindItemInput }
 
@@ -31,7 +37,7 @@ function kept(source: IndexSource, scene: StashScene, marks?: Record<string, unk
     source,
     given: marks ? { scene, fields: marks } : scene,
     item: (list) => {
-      const item = sceneToItem(scene, undefined, { ...NO_FILTERS, list });
+      const item = { ...sceneToItem(scene, undefined, { ...NO_FILTERS, list }), [UNDER_AGE]: leftOutByAge(scene) };
       return addedAt(marks ? { ...item, fields: { ...item.fields, ...marks } } : item, Date.parse(scene.created) / 1000);
     },
   };
@@ -55,7 +61,8 @@ const finds: NonNullable<Parameters<typeof etherBrowse>[1]> = (text, item) => {
   return soughtWords(text).every(({ word, starts }) => has.some((w) => w === word || (starts && w.startsWith(word)) || (/\p{Script=Han}/u.test(word) && w.includes(word))));
 };
 /** Ether's answer over these items: its text search takes no sort, so with one asked the matches are browsed without the text. */
-function etherAnswers(items: KindItemInput[], asked: KindBrowseQuery): { ids: string[]; count: number } {
+function etherAnswers(given: KindItemInput[], asked: KindBrowseQuery): { ids: string[]; count: number } {
+  let items = listable(given);
   let q = asked;
   if (q.query && q.sort) {
     const { query, ...rest } = q;
@@ -313,7 +320,7 @@ describe("the Scene index as it changes", () => {
     const before = await index.at();
     const want = await before.page(all({ query: { sort: "released:desc" } }));
     const make = sceneMaker(63);
-    await index.put("stashdb", Array.from({ length: 50 }, () => make()));
+    await index.put("stashdb", Array.from({ length: 50 }, () => ({ ...make(), performers: [] })));
     await index.remove(want.ids.slice(0, 20));
     while (await index.upkeep());
     assert.deepEqual(await before.page(all({ query: { sort: "released:desc" } })), want);
@@ -360,7 +367,8 @@ describe("the Scene index as it changes", () => {
 
   it("leaves a walk's rows when Scenes only held are taken out", async () => {
     const make = sceneMaker(75);
-    const [walked, looked, both] = [make(), make(), make()];
+    const one = (): StashScene => ({ ...make(), performers: [] });
+    const [walked, looked, both] = [one(), one(), one()];
     const { index } = await filled([kept("stashdb", walked), kept("held", looked), kept("held", both)]);
     await index.put("stashdb", [both]);
     await index.put("held", [walked]);

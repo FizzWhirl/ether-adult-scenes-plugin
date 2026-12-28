@@ -2,8 +2,9 @@
 // values are listed, 52 for the others). Two values of one number could not be told apart: among
 // 300,000 Performers that two are is one chance in 25,000.
 
+import { MIN_AGE } from "../catalogue/ages.ts";
 import { GENDERS, LENGTH_MINUTES_FIELD } from "../catalogue/item.ts";
-import { ALL_AGE_FIELDS, AS_ITS_ITEM, BORN_AFTER, DEBUTS, LISTED_FIELDS, LOOKS, NO_GENDER, type ListedField } from "./row.ts";
+import { ALL_AGE_FIELDS, AS_ITS_ITEM, BORN_AFTER, DEBUTS, LISTED_FIELDS, LOOKS, NO_GENDER, UNDER_AGE, type ListedField } from "./row.ts";
 import { HELD, MARKS, PLAYABLE } from "./marks.ts";
 
 export type Term = number;
@@ -55,7 +56,7 @@ export const NUMBERS: ReadonlySet<string> = new Set([
 /** Its text fields, and the index's own. A field in neither set holds nothing: Ether drops its value as an item is written. */
 export const TEXTS: ReadonlySet<string> = new Set([
   "studio", "tags", ...MARKS, "genders", "network", "stashId", "ages", "hair", "eyes", "ethnicity", "country", "breasts", DEBUTS,
-  "performerIds", "unknownAgeGenders", "sceneType", BORN_AFTER,
+  "performerIds", "unknownAgeGenders", "sceneType", BORN_AFTER, UNDER_AGE,
 ]);
 /**
  * Asked in a list's query alone, no field of a row: the JAVStash Scenes with every word of a name among what a search finds them by
@@ -81,6 +82,12 @@ export const personKept = (name: string): string => name.toLowerCase().split(/\s
 export const anyOf = (field: string): Term => termOf("any", field);
 /** The rows whose `stashId` is not their own id: none, of what the plugin writes. */
 export const OWN_STASH_ID_NOT = termOf("odd", "stashId");
+/** What says of a row that a Performer in it is under 18, besides the youngest ages of `ALL_AGE_FIELDS`: a birth after the Scene, its source's answer, and the ages of the genders that have no such field. */
+export const UNDER_AGE_TERMS: readonly Term[] = [
+  anyOf(BORN_AFTER),
+  termOf(UNDER_AGE, "yes"),
+  ...[OTHER, AS_ITS_ITEM].flatMap((gender) => Array.from({ length: MIN_AGE }, (_, age) => termOf(forGender("ages", gender), String(age)))),
+];
 /** Marks no item has, of a row not listed for another of its title (`twins.ts`): for a StashDB row. */
 export const TWIN = termOf("twin", "yes");
 /** For a JAVStash row. */
@@ -91,7 +98,9 @@ export const TWIN_HELD = termOf("twin", "held");
 export const TWIN_BY_CODE = termOf("twin", "code");
 /** Of every row of a title that product codes tell, the one listed too: what a list asks besides is asked of such a title's rows together (`chosen.ts`). */
 export const TWIN_CODED = termOf("twin", "coded");
-export const TWIN_TERMS: readonly Term[] = [TWIN, TWIN_JAVSTASH, TWIN_HELD, TWIN_BY_CODE, TWIN_CODED];
+/** Of a row that is out of every list for another row of its title, which has a Performer under 18 (`titles.ts`). Not one of those `chosen.ts` or an id brings a row back from. */
+export const TWIN_UNDER_AGE = termOf("twin", "underAge");
+export const TWIN_TERMS: readonly Term[] = [TWIN, TWIN_JAVSTASH, TWIN_HELD, TWIN_BY_CODE, TWIN_CODED, TWIN_UNDER_AGE];
 /** Marks as terms (`marks.ts`). */
 const termsOf = (marks: Readonly<Record<string, string>>): Term[] => Object.entries(marks).map(([field, value]) => termOf(field, value));
 export const HELD_TERM = termsOf(HELD)[0]!;

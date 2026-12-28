@@ -119,7 +119,8 @@ export interface TpdbScenePerformer {
   image?: string | null;
   /**
    * The site's own record of them, which is all there is of one without a `parent` (2026-12-26). Its
-   * gender is read then (`performerGender`), its `birthday` never: unlike a shared Performer's it has no
+   * gender is read then (`performerGender`), its `birthday` only to leave a
+   * Scene out for a Performer under 18 (`catalogue/adults-only.ts`): unlike a shared Performer's it has no
    * `birthday_type` to say it is not exact (ThePornDB's `PerformerExtraDataObject`), a wrong one would
    * leave a Scene out by Youngest and Oldest age where an unknown one is not judged, and with the name
    * it would pair them with a StashDB Performer (`performer-pairs.ts`).

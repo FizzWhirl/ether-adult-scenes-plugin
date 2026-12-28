@@ -8,12 +8,12 @@ import { keptAnswers } from "./kept.ts";
 import { bySide, type HeadRef, type KeySide } from "./part-format.ts";
 import { lowerBound } from "./in-order.ts";
 import { inKeyOrder, Part } from "./part.ts";
-import { ALL, both, countBits, isList, NONE, setBits, union, wordsFor, type Counted, type Rows } from "./rows.ts";
+import { ALL, both, countBits, has, isList, NONE, setBits, union, wordsFor, type Counted, type Rows } from "./rows.ts";
 import { tagWords, type TagWords } from "./tag-words.ts";
 import type { SoughtWord } from "../browse/browse-match.ts";
 import { codeOf, piecesOf } from "./cut-words.ts";
 import type { IndexSource } from "./scene-index.ts";
-import { TWIN, TWIN_HELD, TWIN_JAVSTASH, type Term } from "./terms.ts";
+import { TWIN, TWIN_HELD, TWIN_JAVSTASH, TWIN_UNDER_AGE, type Term } from "./terms.ts";
 
 /** A part as the list of parts names it. */
 export interface PartEntry {
@@ -253,9 +253,13 @@ export class IndexState {
     const gone = this.gone(i);
     return gone !== null && ((gone.bits[row >>> 5]! >>> (row & 31)) & 1) === 1;
   }
-  /** The rows of a part no list has, whatever it asks. */
+  /** The rows of a part no list has, whatever it asks: those gone, and those of a title with a Performer under 18 (`catalogue/adults-only.ts`). */
   absent(i: number): Rows {
-    return this.gone(i)?.bits ?? NONE;
+    return this.once(`absent/${i}`, () => union([this.gone(i)?.bits ?? NONE, this.parts[i]!.underAge(), this.withMark(i, TWIN_UNDER_AGE)], this.entries[i]!.n));
+  }
+  /** Whether a row says itself that a Performer in it was under 18. */
+  isUnderAge(i: number, row: number): boolean {
+    return has(this.parts[i]!.underAge(), row);
   }
   /** The rows of a part listed as another of their title (`twins.ts`). Of the sources in `heldOnly` only a row held in Ether stands for others. */
   hidden(i: number, heldOnly: HeldOnly = []): Rows {

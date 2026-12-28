@@ -11,6 +11,7 @@
 //   `internal/pluginitems/store.go`). What the plugin's own stores say (Available, a Local file) is given
 //   on every write, including re-fetches.
 
+import { AGE_FIELDS, ageAt } from "./ages.ts";
 import { listsPerformer, NO_FILTERS, type CatalogueFilters } from "./filters.ts";
 import type { KindItemInput } from "../host.ts";
 import { creditedAs, performerNames, studioAliases } from "../matching/facts.ts";
@@ -225,52 +226,11 @@ export const GENDERS: Record<string, string> = {
   NON_BINARY: "Non-binary",
 };
 
-const DATE = /^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?$/;
-
-/**
- * Whole years from a birth date to a Scene's date. StashDB gives either as a day, a month or a
- * year (15 of 229 Performers' birth dates were a year alone, 2026-11-21); a missing month or day
- * is taken as the first, as `releasedAt` does. Null when either is not a date.
- */
-export function ageAt(birth: string, date: string): number | null {
-  const [b, d] = [dayNumber(birth), dayNumber(date)];
-  // A day is a year of 10,000: whole years are what is left of the difference.
-  return b === null || d === null ? null : Math.floor((d - b) / 10_000);
-}
-/** `2023-05-01` as 20,230,501. Read once each: a Scene's date is asked for each Performer, and theirs in every Scene of theirs. */
-const dayNumbers = new Map<string, number | null>();
-function dayNumber(text: string): number | null {
-  let day = dayNumbers.get(text);
-  if (day === undefined) {
-    const m = DATE.exec(text);
-    day = m && +m[1]! * 10_000 + +(m[2] ?? 1) * 100 + +(m[3] ?? 1);
-    if (dayNumbers.size >= 5_000) dayNumbers.clear();
-    dayNumbers.set(text, day);
-  }
-  return day;
-}
-
-/**
- * The Ages in the Scene a search or a filter can name: from `MIN_AGE` to `MAX_AGE`. Every age
- * StashDB's dates give is kept as recorded (`ageInScene`), one under `MIN_AGE` or over `MAX_AGE`
- * too: it comes from a wrong birth or Scene date, passes no age that is asked for, and so keeps
- * its Scene off every such list.
- */
-export const MIN_AGE = 18;
-export const MAX_AGE = 120;
-
-/**
- * Every age `ages` may hold, as it spells them ("0" to "120"): "any of them" is a Scene with a
- * Featured Performer of known age, "none of them" one with none (the age filter's "is set" and
- * "is empty"). 121 values of Ether's 256 a browse.
- */
-export const EVERY_AGE: readonly string[] = Array.from({ length: MAX_AGE + 1 }, (_, i) => String(i));
-
 /**
  * A Performer's Age in the Scene, as every age field writes it; null when it is not known (no
- * birth date, no Scene date, or a birth after the Scene). Every age is kept, under 18 too (the
- * owner's choice, 2026-11-25): one under 18 comes from a wrong date on StashDB, and an age search
- * for every Performer then rules the Scene out on it instead of counting the age as unknown.
+ * birth date, no Scene date, or a birth after the Scene). One under 18 is written into the Scene's
+ * row in the index alone, which is in no list by it (`adults-only.ts`); no item is written with one
+ * since 2026-12-28.
  */
 function ageInScene(birth: string | null | undefined, date: string | null): number | null {
   if (!birth || !date) return null;
@@ -335,20 +295,6 @@ export class Looks {
     else if (have.length < MAX_LIST_VALUES && !have.includes(value)) have.push(value);
   }
 }
-
-/**
- * The two number fields of each of StashDB's genders: the youngest and the oldest Age in the Scene
- * of its Performers. Declared in the manifest's scene kind, where a field can never be removed or
- * retyped once installed.
- */
-export const AGE_FIELDS: Record<string, { youngest: string; oldest: string }> = {
-  FEMALE: { youngest: "youngestFemale", oldest: "oldestFemale" },
-  MALE: { youngest: "youngestMale", oldest: "oldestMale" },
-  TRANSGENDER_FEMALE: { youngest: "youngestTransFemale", oldest: "oldestTransFemale" },
-  TRANSGENDER_MALE: { youngest: "youngestTransMale", oldest: "oldestTransMale" },
-  INTERSEX: { youngest: "youngestIntersex", oldest: "oldestIntersex" },
-  NON_BINARY: { youngest: "youngestNonBinary", oldest: "oldestNonBinary" },
-};
 
 /** The genders with a Performer of unknown age, spelled as `genders` spells them (`GENDERS`). */
 export const UNKNOWN_AGE_GENDERS_FIELD = "unknownAgeGenders";

@@ -49,6 +49,7 @@
 // - **Files are named by `packFileId`**: the index, and inside an archive set the path's hash too
 //   (the set's files share one index).
 
+import { goneAtSource } from "../catalogue/adults-only.ts";
 import type { Host } from "../host.ts";
 import { withTagsOf } from "../catalogue/write-scenes.ts";
 import { keepScene, readFilters, type CatalogueFilters } from "../catalogue/filters.ts";
@@ -161,10 +162,10 @@ export async function holdScenesPage(host: Host, sources: CatalogueSources, kind
     return;
   }
   held.fails = 0;
-  // Every Scene, those the plugin's Owner settings leave out of the Catalogue too: such a Same-day
+  // Every Scene, those the plugin's Owner settings or a Performer's age leave out of the Catalogue too: such a Same-day
   // Scene still ties for a file. Only the Catalogue's are written (`writeAssigned`).
   const scenes: HeldScene[] = got.scenes
-    .filter((s) => !s.deleted)
+    .filter((s) => !goneAtSource(s))
     .map((s) => ({ i: s.id, f: compact(sceneFacts(s)), ...(matchedBefore.has(sceneMark(s.id)) ? {} : { n: 1 as const }) }));
   held.fresh = (held.fresh ?? 0) + scenes.filter((s) => s.n).length;
   if (scenes.length > 0) {

@@ -29,6 +29,7 @@
 // fetch that fails throws before anything changes, and the sync tries the page again. A Scene
 // StashDB does not know at all becomes Local Scenes with their file names as titles.
 
+import { leftOutByAge } from "../catalogue/adults-only.ts";
 import { upsertScenes } from "../catalogue/scene-writes.ts";
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { sceneToItem, SCENE_LEVEL } from "../catalogue/item.ts";
@@ -82,7 +83,8 @@ const presentThenMissing = (files: LocalFileRecord[]): LocalFileRecord[] => [
 /**
  * The Scenes `ids`, deleted by the source they are of, whose client is handed in: each one's files become Local Scenes (above), and
  * one that had a Local file or a Missing one is kept hidden while its Viewers' history moves. Returns
- * those kept; the caller deletes the rest as any deleted Scene. The source failing throws before any change.
+ * those kept; the caller deletes the rest as any deleted Scene. The files of one the plugin leaves out for a
+ * Performer's age stay its own, shown nowhere. The source failing throws before any change.
  */
 export async function deletedScenesLeave(host: Host, db: StashDB, ids: string[], filters: CatalogueFilters, now: number): Promise<Set<string>> {
   const kept = new Set<string>();
@@ -102,6 +104,7 @@ export async function deletedScenesLeave(host: Host, db: StashDB, ids: string[],
   const detailsStore = new LocalSceneDetailsStore(host.kv);
   for (const [id, own] of bySceneId) {
     const scene = scenes.get(id) ?? null;
+    if (scene && leftOutByAge(scene)) continue;
     const groups = new Map<string, LocalFileRecord[]>();
     for (const r of own) {
       // Its contents not read yet: forgotten, so the next scan reads the file afresh as a new one.

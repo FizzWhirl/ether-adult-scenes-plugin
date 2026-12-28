@@ -27,6 +27,7 @@
 // Missing with them (decision 25), and at the slow relook of every Local Scene by its stored
 // fingerprints (`scan.ts`; StashDB gains fingerprints over time).
 
+import { leftOutByAge } from "../catalogue/adults-only.ts";
 import { deleteScenes, upsertScenes } from "../catalogue/scene-writes.ts";
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import type { Host, KindItemState, KvService } from "../host.ts";
@@ -244,5 +245,5 @@ export async function foldLocalScene(host: Host, localId: string, scene: StashSc
   } else await deleteScenes(host, [localId]);
   await detailsStore.delete(localId);
   await writeSceneWithFile(host, scene, filters);
-  await noteFold(host.kv, { from: localId, fromTitle: title, to: scene.id, toTitle: scene.title ?? scene.id, at: now });
+  if (!leftOutByAge(scene)) await noteFold(host.kv, { from: localId, fromTitle: title, to: scene.id, toTitle: scene.title ?? scene.id, at: now });
 }

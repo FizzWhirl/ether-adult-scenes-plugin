@@ -6,7 +6,8 @@
 // string; whether StashFlow ever needs it to be numeric is checked against the app itself.
 
 import type { NameKind } from "../catalogue/kind.ts";
-import { AGE_FIELDS, BREAST_TYPES, EVERY_AGE, MAX_AGE, MIN_AGE, readable } from "../catalogue/item.ts";
+import { AGE_FIELDS, EVERY_AGE, MAX_AGE, MIN_AGE } from "../catalogue/ages.ts";
+import { BREAST_TYPES, readable } from "../catalogue/item.ts";
 import { COUNTRIES, countryName } from "../catalogue/countries.ts";
 import type { AgesAsked, BrowseFacetAlt, KindBrowseQuery } from "../host.ts";
 import { asksNothing, dateRanges, idsOf, isSet, passes, rangesOf, UnsupportedFilter, withModifier, type DateCriterion, type IntCriterion, type StringCriterion } from "./criteria.ts";

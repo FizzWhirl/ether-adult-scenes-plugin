@@ -100,6 +100,7 @@ field's values, and one step of its own upkeep.
   As built (#224): the index settles it from its rows (`src/index/twins.ts`), in the same write as either comes, goes or is marked, so no request is made and it does not matter which came
   first: the same day, title and Studio's name, a Performer's name in common, and one such StashDB Scene only. One Available or with a
   Local file is listed all the same, as the Merge settles those. A JAV title is told by its product code, and JAVStash's row comes first (#304, `docs/javstash/spec.md`, "One title, once").
+  As built (#309, 2026-12-28): no list, search or count has a row with a Performer under 18 on its date (ADR-0013), nor any other row of its title. They stay in the index.
 - **The pace** (one request each 3 s) is ThePornDB's as before: a Viewer first, then what keeps lists right, the walk last. As built (#242,
   `index-task.ts`): a Viewer; the hour's changes and the sync, by turns; the days to import and the walk, every other turn each while days are
   left; the walk alone, when nothing else asks. Beside StashDB's walk or sync (#280, `work/chooser.ts`, rule 6): after a page of theirs, when those take 10 s or more, half as long again is

@@ -9,7 +9,8 @@ import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
 import { indexWalked } from "../src/catalogue/index-writes.ts";
-import { AGE_FIELDS, sceneToItem } from "../src/catalogue/item.ts";
+import { AGE_FIELDS } from "../src/catalogue/ages.ts";
+import { sceneToItem } from "../src/catalogue/item.ts";
 import type { KindItemInput } from "../src/host.ts";
 import { handle, withoutBodyWhenBlob } from "../src/plugin.ts";
 import { dateRanges, passes, rangesOf } from "../src/stash/criteria.ts";

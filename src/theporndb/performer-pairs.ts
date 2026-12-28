@@ -28,6 +28,7 @@
 //   a paired Performer, weekly, and walks the ThePornDB history of a Favourite StashDB Performer's
 //   twins.
 
+import { marked } from "../catalogue/adults-only.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
@@ -227,7 +228,8 @@ export function withStashDbPerformers(scene: StashScene, twins: Map<string, Stas
     seen.add(named.performer.id);
     return [named];
   });
-  return { ...scene, performers };
+  // StashDB may have the birth date ThePornDB lacks.
+  return marked({ ...scene, performers });
 }
 
 /** Performers already paired with StashDB's named as those are, as a Scene kept in Ether has them. No new pairing is looked for: that asks StashDB for each. */

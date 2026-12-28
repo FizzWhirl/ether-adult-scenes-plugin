@@ -26,6 +26,7 @@
 // which no Catalogue source has (`local/scenes.ts`, `local/fold.ts`), and a Scene being hidden
 // (`theporndb/merge.ts`, `local/deleted.ts`).
 
+import { itemLeftOutByAge, leftOutByAge } from "./adults-only.ts";
 import { upsertScenes } from "./scene-writes.ts";
 import { isTimeout, reasonOf } from "../ether-error.ts";
 import type { Host, KindItemInput } from "../host.ts";
@@ -77,14 +78,16 @@ async function builtItems(host: Host, scenes: StashScene[], { filters, stored, l
 export const sceneMap = (scenes: StashScene[]): ReadonlyMap<string, StashScene> => new Map(scenes.map((s) => [s.id, s]));
 
 /** Write these Scenes from their Catalogue source's answers; answers the items written, those Ether does not take left out (`writeItems`). */
-export async function writeScenes(host: Host, scenes: StashScene[], options: WriteOptions): Promise<KindItemInput[]> {
+export async function writeScenes(host: Host, given: StashScene[], options: WriteOptions): Promise<KindItemInput[]> {
+  const scenes = given.filter((s) => !leftOutByAge(s));
   if (scenes.length === 0) return [];
   await noteNamesOf(host, scenes, Date.now()).catch(() => undefined);
   return writeItems(host, await builtItems(host, scenes, options), sceneMap(scenes));
 }
 
-/** Write one Scene from its Catalogue source's answer. Throws when Ether refuses it: the caller's next step needs it written. */
+/** Write one Scene from its Catalogue source's answer, but for one left out by age (`adults-only.ts`). Throws when Ether refuses it: the caller's next step needs it written. */
 export async function writeScene(host: Host, scene: StashScene, options: WriteOptions): Promise<void> {
+  if (leftOutByAge(scene)) return;
   await upsertScenes(host, await builtItems(host, [scene], options), sceneMap([scene]));
 }
 
@@ -96,6 +99,7 @@ export interface SceneState {
 
 /** Write one StashDB Scene from StashDB's answer in this state, its stores read by the caller. Throws when Ether refuses it. */
 export async function writeSceneAs(host: Host, scene: StashScene, { available, local }: SceneState, filters: CatalogueFilters): Promise<void> {
+  if (leftOutByAge(scene)) return;
   const when = (yes: boolean | undefined) => new Set(yes ? [scene.id] : []);
   await upsertScenes(host, [sceneItem(scene, { available: when(available), local: when(local) }, filters)], sceneMap([scene]));
 }
@@ -115,7 +119,7 @@ export async function rewriteHeld(host: Host, id: string, state: SceneState, { k
 async function writeHeld(host: Host, id: string, to: (held: KindItemInput) => KindItemInput | null, inHand?: KindItemInput): Promise<"written" | "leftOut" | "none"> {
   const item = (await heldSceneItem(host, id)) ?? inHand;
   if (!item || isHiddenFromLists(item) || (await mergedInto(host.kv, [id])).size > 0) return "none";
-  const next = to(item);
+  const next = itemLeftOutByAge(item) ? null : to(item);
   if (!next) return "leftOut";
   await upsertScenes(host, [next]);
   return "written";

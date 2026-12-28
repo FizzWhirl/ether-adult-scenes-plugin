@@ -92,7 +92,8 @@ Fields (Scene kind, all `indexed`, never removable)
   gender, for Female, Male, Transgender female, Transgender male, Intersex, Non-binary. Over every
   credited Performer of that gender whose birth date and the Scene's date give an age, whatever
   the Performers screens list. Absent when the Scene has no such Performer with a known age. The
-  same age arithmetic and the same handling of ages under 18 as the text ages.
+  same age arithmetic and the same handling of ages under 18 as the text ages. As built (#309,
+  2026-12-28): a Scene with an age under 18 is no longer kept at all (ADR-0013), so no item has one.
 - One `strings` field, the genders with an unknown age: each gender that has a credited Performer
   with no age (no birth date, or the Scene has no date). Its values are spelled as the existing
   Performer gender field spells them.
@@ -295,7 +296,8 @@ Test doubles
   `test/catalogue-items.test.ts`, `test/manifest.test.ts`, `test/stash.test.ts` (the age filter),
   `test/understand.test.ts` and `test/looks-search.test.ts` (search reading), `test/births.test.ts`.
 - Fields: a Scene with two women and a man of known ages; one with an unknown age; one with no
-  date; one with no men; an age under 18; each of the six genders once.
+  date; one with no men; an age under 18 (since 2026-12-28 left out of the plugin, ADR-0013); each
+  of the six genders once.
 - Filter: one listed gender, two listed genders, "is empty", "is set", an unknown age present; and
   a test that the query sent to Ether holds no range in `facets` and asks for no exact total.
 - Search, per the standard "a new rule is tested with the names that nearly fit": each approved

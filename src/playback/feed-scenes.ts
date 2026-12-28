@@ -20,6 +20,7 @@
 // the Scene's title lacks (`noOthers`), or that fits two Scenes, is therefore the source's to answer; so
 // is one whose Scenes were not all fetched.
 
+import { goneAtSource } from "../catalogue/adults-only.ts";
 import { releasedAt } from "../catalogue/item.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import { sourceAsked, indexHasAllOf } from "../catalogue/source-asked.ts";
@@ -265,7 +266,7 @@ export async function sceneOfRelease(source: Pick<CatalogueSource, "performersNa
  * and a call has one.
  */
 async function daysMatches(source: Pick<CatalogueSource, "scenesOn"> & { name?: CatalogueSource["name"] }, title: string, date: string, performerIds: string[], days: Record<string, StashScene[]>): Promise<StashScene[]> {
-  const matching = async (ids: string[]) => (await source.scenesOn!(date, ids, SCENES_ON_A_DATE)).filter((sc) => !sc.deleted && releaseMatchesScene(sceneFacts(sc), title));
+  const matching = async (ids: string[]) => (await source.scenesOn!(date, ids, SCENES_ON_A_DATE)).filter((sc) => !goneAtSource(sc) && releaseMatchesScene(sceneFacts(sc), title));
   if (source.name !== "theporndb") return matching(performerIds);
   const found = new Map<string, StashScene>();
   for (const id of new Set(performerIds)) for (const sc of (days[id] ??= await matching([id]))) found.set(sc.id, sc);
@@ -287,7 +288,7 @@ async function javTitleOfRelease(jav: CatalogueSource, queued: QueuedRelease): P
   const searches = releaseProductCodes(title).flatMap((code) => codeSearches(code).map((query) => ({ query, code })));
   for (let i = progress.codeSearchesDone ?? 0; i < searches.length; i++) {
     const { query, code } = searches[i]!;
-    const found = (await jav.search(query, PER_PAGE)).filter((sc) => !sc.deleted && sameProductCode(sc.code, code));
+    const found = (await jav.search(query, PER_PAGE)).filter((sc) => !goneAtSource(sc) && sameProductCode(sc.code, code));
     const best = scenesItNames(found, sceneFacts, title)[0] ?? found[0];
     if (best) return best;
     progress.codeSearchesDone = i + 1;
@@ -322,7 +323,7 @@ export async function sceneOfQueued(source: CatalogueSource, queued: QueuedRelea
     if (name) {
       if (progress.numbered === undefined) progress.numbered = await source.sceneByNumber(queued.tpdbNumber);
       const numbered = progress.numbered;
-      if (numbered && !numbered.deleted) {
+      if (numbered && !goneAtSource(numbered)) {
         const day = await daysMatches(source, title, name.date, numbered.performers.map((p) => p.performer.id), (progress.days ??= {}));
         const tried = [...[numbered].filter((sc) => releaseMatchesScene(sceneFacts(sc), title)), ...day.filter((d) => d.id !== numbered.id)];
         const found = scenesItNames(tried, sceneFacts, title)[0];

@@ -17,6 +17,7 @@
 // one state key, the Ignored list's and the folds' keys, the settings, the Local Scenes' details and the Scene
 // indexes (at most 256 keys each), and never lists the folders or the file records.
 
+import { sceneIndex } from "../index/scene-index.ts";
 import { n } from "../numbers.ts";
 import type { Host } from "../host.ts";
 import { button, otherPages, PAGES_PANEL, row, table, when, type PageRow, type Row } from "../status/view.ts";
@@ -443,9 +444,11 @@ async function sceneRows(host: Host, query: Record<string, string | string[]>): 
   return { scenes: rows.slice((page - 1) * TABLE_PAGE_ROWS, page * TABLE_PAGE_ROWS), total: rows.length, page, live };
 }
 
-/** The Local files Matched to a StashDB Scene, newest first, one page of `TABLE_PAGE_ROWS`. */
+/** The Local files Matched to a StashDB Scene, newest first, one page of `TABLE_PAGE_ROWS`; none of a Scene the plugin leaves out for a Performer's age. */
 async function matchedRows(host: Host, several: boolean, query: Record<string, string | string[]>): Promise<{ rows: MatchedRow[]; total: number; page: number }> {
-  const files = (await new LocalFileStore(host.kv).all().catch(() => [] as LocalFileRecord[])).filter((r) => r.state === "identified");
+  const all = (await new LocalFileStore(host.kv).all().catch(() => [] as LocalFileRecord[])).filter((r) => r.state === "identified");
+  const leftOut = all.length > 0 ? await (await sceneIndex(host).at()).leftOutByAge(all.flatMap((r) => r.sceneId ?? [])) : new Map<string, unknown>();
+  const files = all.filter((r) => !leftOut.has(r.sceneId ?? ""));
   files.sort((a, b) => b.seenAt - a.seenAt || a.path.localeCompare(b.path));
   const page = pageOf(query, MATCHED_PAGE_PARAM, files.length);
   const rows = files.slice((page - 1) * TABLE_PAGE_ROWS, page * TABLE_PAGE_ROWS).map((r) => ({

@@ -8,7 +8,9 @@
 
 import type { Host, KindItemInput } from "../host.ts";
 import type { StashDB, StashScene } from "../stashdb/client.ts";
-import { ageAt, sceneDuration } from "./item.ts";
+import { leftOutByAge } from "./adults-only.ts";
+import { ageAt } from "./ages.ts";
+import { sceneDuration } from "./item.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { javStashNow, readJavStashKey } from "../javstash/key.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
@@ -176,10 +178,12 @@ export function keepsAllOf(before: CatalogueFilters, now: CatalogueFilters): boo
 export const mayKeepMore = (before: CatalogueFilters, now: CatalogueFilters): boolean => !keepsAllOf(now, before);
 
 /**
- * Whether a Scene belongs in the catalogue. With any gender rule set, a Scene whose Performers
+ * Whether a Scene belongs in the catalogue. One the plugin leaves out for a Performer's age never
+ * does, whatever is chosen (`adults-only.ts`). With any gender rule set, a Scene whose Performers
  * have no gender on StashDB (or that lists none) is skipped: nothing shows that it matches.
  */
 export function keepScene(scene: StashScene, f: CatalogueFilters): boolean {
+  if (leftOutByAge(scene)) return false;
   if (narrows(f) && !passes(scene, f)) return false;
   if (f.keep.length === 0 && f.drop.length === 0) return true;
   const present = new Set(scene.performers.flatMap(({ performer }) => (performer.gender ? [performer.gender] : [])));

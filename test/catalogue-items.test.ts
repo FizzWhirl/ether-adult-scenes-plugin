@@ -6,7 +6,8 @@ import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
 import type { CatalogueFilters } from "../src/catalogue/filters.ts";
-import { ageAt, fitSummary, MAX_SUMMARY_CHARS, performerLooks, sceneToItem, utf8Length } from "../src/catalogue/item.ts";
+import { ageAt } from "../src/catalogue/ages.ts";
+import { fitSummary, MAX_SUMMARY_CHARS, performerLooks, sceneToItem, utf8Length } from "../src/catalogue/item.ts";
 import type { KindItemInput } from "../src/host.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 
@@ -100,12 +101,12 @@ describe("the featured Performers' ages and looks (shape 4)", () => {
   const scene = (date: string | null, ...performers: ReturnType<typeof performer>[]) =>
     ({ ...scenes[0]!, release_date: date, production_date: null, performers }) as StashScene;
 
-  it("counts whole years to the Scene's date, a missing month or day being the first", () => {
+  it("counts whole years to the Scene's date, a missing month or day being the first of a birth's and the last of a Scene's", () => {
     assert.equal(ageAt("2000-06-15", "2020-06-14"), 19);
     assert.equal(ageAt("2000-06-15", "2020-06-15"), 20);
     assert.equal(ageAt("2000", "2020-01-01"), 20);
     assert.equal(ageAt("2000-06", "2020-05"), 19);
-    assert.equal(ageAt("2000-06-15", "2020"), 19);
+    assert.equal(ageAt("2000-06-15", "2020"), 20, "the oldest they may have been");
     assert.equal(ageAt("unknown", "2020"), null);
   });
 

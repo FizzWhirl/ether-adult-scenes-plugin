@@ -190,13 +190,15 @@ async function namedOf(host: Host, kind: "studio" | "tag", whose: CatalogueSourc
   return [...out].map(([key, n]) => ({ key, name: key, n }));
 }
 
+/** Changed when the index leaves other Scenes out of every list, so that the orders from before are made again: now, those with a Performer under 18 (`catalogue/adults-only.ts`). */
+const NOT_LISTED = "under-18";
 /**
  * What an order is of, the key of the one as things are now, and what is asked of every Scene for it. The key is without the day from
  * which on Scenes are not listed yet (`rowsAsked`), or each would be another question.
  */
 const keysOf = (kind: NameKind, whose: CatalogueSourceName, { ask }: IndexCounts) => {
   const of = `${kind}:${whose}`;
-  return { of, key: JSON.stringify([of, ask], (name, value: unknown) => (name === "released" ? "later" : value)), asked: JSON.stringify([of, ask]) };
+  return { of, key: JSON.stringify([of, ask, NOT_LISTED], (name, value: unknown) => (name === "released" ? "later" : value)), asked: JSON.stringify([of, ask, NOT_LISTED]) };
 };
 /** The source whose rows are put in order: StashDB while none can be asked. */
 const ordersFrom = async (host: Host): Promise<CatalogueSourceName> => (await listsFrom(host)) ?? "stashdb";

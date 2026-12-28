@@ -15,6 +15,10 @@
 //
 // **One Available or with a Local file is listed all the same:** it can be played. The task that
 // Merges held Scenes into StashDB's settles ThePornDB's (`theporndb/merge.ts`); nothing is Merged with JAVStash's (ADR-0012).
+//
+// **Beside one the plugin leaves out for a Performer's age** (`catalogue/adults-only.ts`), whose row stays for this, no row of the title is listed, held,
+// Available or not. Here any row that shares a key with it is of its title, also where several do and it cannot be told which of them are one.
+// Only what a row says itself counts for the others, never what it is left out for through them.
 
 import { UNTITLED_SCENE } from "../catalogue/item.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";

@@ -30,7 +30,7 @@
 // one, #708). The job's end writes what it keeps in place of the search's part (`finish`,
 // `ReleaseStore.searched`).
 
-import { onSceneItIsNow } from "./now-of.ts";
+import { isLeftOut, NOT_HERE, onSceneItIsNow } from "./now-of.ts";
 import { writeReleases } from "./availability.ts";
 import { exactNameQuery, tpbAddonBase } from "../hints/tpb.ts";
 import type { Host, KindItemInput } from "../host.ts";
@@ -145,6 +145,7 @@ export async function prepare(host: Host, given: PrepareRequest, now = Date.now(
 export async function prepareCall(host: Host, request: PrepareRequest, now = Date.now(), clock: () => number = Date.now, savedOnly = false): Promise<PrepareOutcome> {
   const item = request.item;
   if (!item?.id) return { done: true, progress: "No Scene in the request." };
+  if (await isLeftOut(host, item)) return { done: true, progress: NOT_HERE };
   const store = new ReleaseStore(host);
   const runs = new PackRunStore(host);
   const before = await store.get(item.id);
