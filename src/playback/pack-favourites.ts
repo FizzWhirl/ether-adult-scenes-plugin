@@ -500,8 +500,9 @@ async function search({ job, s, limits, now, again }: Call): Promise<PackFavouri
   // Nobody waits on this job (`complete`), and Ether answers it from the results it saved, so none is kept (`savedOnly`).
   const answer = await packSearch(job, query, now, { complete: true, savedOnly: true }).catch(() => ({ candidates: [] as Candidate[] }));
   const packs = candidatesOf(answer).filter((c) => typeof c.title === "string" && isPackFor(facts, c.title) && releaseKey(c));
-  await markCached(job, packs);
   const cannotSay = await debridCannotSay(job);
+  if (cannotSay) await new PackStore(job).recallHashes(packs);
+  await markCached(job, packs);
   const seen = new Set(pass.leads.map(keptKeyOf));
   const matched = await matchedPacks(job, pass.key);
   const toMatch = new Set(pass.toMatch ?? []);
@@ -649,17 +650,18 @@ async function matchPack({ job, pass }: MatchingCall): Promise<string> {
   // whether it still holds a torrent, once, before its Scenes are given its files. One known by
   // Ether's descriptor alone is asked at the start of every Match (`checkDescriptors`, through
   // `release_files`): a search lets it through unasked, since `debrid_check` takes info hashes only.
+  // Where a service cannot say, it is not asked so, but by the hash an earlier listing read, if any.
   const unasked = m.fresh ? debridTorrent(pack.release) : descriptorOnly(pack.release);
   if (unasked && m.at === 0 && m.chunk === 0 && !pass.notCached?.[m.key]) {
     const asked = { ...pack.release };
-    const answered = asked.infoHash ? await markCached(job, [asked]) : (await checkDescriptors(job, [asked], 1)) > 0 && asked.cached !== undefined;
+    const answered = asked.infoHash || asked.refHash ? await markCached(job, [asked]) : (await checkDescriptors(job, [asked], 1)) > 0 && asked.cached !== undefined;
     if (!answered || !playsNow(asked)) pass.notCached = { ...pass.notCached, [m.key]: asked.downloadRefused ? "refused" : "uncached" };
   }
   // A Pack whose download the Owner refuses is not Matched at all (no file given or taken): the
-  // gained Scenes are left for a later pass (not recorded as Matched, `finishPass`).
-  if (m.fresh && pass.notCached?.[m.key] === "refused") {
+  // gained Scenes, or the Pack, are left for a later pass (not recorded as Matched, `finishPass`).
+  if (pass.notCached?.[m.key] === "refused") {
     delete pass.matching;
-    return `Favourites' Packs: ${pack.release.title ?? "a pack"} is not known to be cached now; ${pass.name}'s new Scenes are Matched against it on a later pass.`;
+    return `Favourites' Packs: ${pack.release.title ?? "a pack"} is not known to be cached now; ${pass.name}'s ${m.fresh ? "new " : ""}Scenes are Matched against it on a later pass.`;
   }
   if (!(await matchSlice(job, pack, m, held))) return `Favourites' Packs: Matching ${pack.release.title ?? "a pack"} against ${pass.name}'s Scenes.`;
   // Weighed against the Pack's record (another favourite's Match, or this one's before), so one

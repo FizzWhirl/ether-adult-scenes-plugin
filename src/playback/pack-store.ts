@@ -10,7 +10,7 @@ import { blobRef } from "../stash/images.ts";
 import { isQuotaError } from "../storage.ts";
 import { PackIndex, spanOf, type PackSpan } from "./pack-index.ts";
 import { isVideoFile } from "./pack-rule.ts";
-import { keptKey, withoutIndexerKey, type Candidate } from "./search.ts";
+import { descriptorOnly, keptKey, keptKeyOf, withoutIndexerKey, type Candidate } from "./search.ts";
 
 /** At most this many video files are remembered per pack. */
 const MAX_REMEMBERED_FILES = 1500;
@@ -25,10 +25,10 @@ interface PackRecord {
   release: Candidate;
 }
 
-/** What of a pack's release is kept to open it again: its name, info hash, NZB or torrent reference, and indexer. */
+/** What of a pack's release is kept to open it again: its name, info hash, NZB or torrent reference (with the hash read of it), and indexer. */
 function packRelease(c: Candidate): Candidate {
   const out: Candidate = {};
-  for (const k of ["title", "infoHash", "magnet", "nzbRef", "torrentRef", "indexer", "indexerId", "size"] as const) {
+  for (const k of ["title", "infoHash", "magnet", "nzbRef", "torrentRef", "refHash", "indexer", "indexerId", "size"] as const) {
     if (c[k] !== undefined) (out as Record<string, unknown>)[k] = c[k];
   }
   // Never an indexer's API key in storage: Ether's `r1:` references carry none, and are kept as they are.
@@ -94,6 +94,14 @@ export class PackStore {
   async withRelease(key: string): Promise<ReadPack | null> {
     const got = await this.read(key);
     return got ? { files: filesOf(got.record), release: got.record.release } : null;
+  }
+
+  /** Give packs a search found by Ether's descriptor alone the info hash an earlier listing read (`Candidate.refHash`). */
+  async recallHashes(packs: Candidate[]): Promise<void> {
+    for (const c of packs) {
+      const hash = descriptorOnly(c) ? (await this.withRelease(keptKeyOf(c)))?.release.refHash : undefined;
+      if (hash) c.refHash = hash;
+    }
   }
 
   /** Mark a pack used at `now`: the Packs used longest ago are the first deleted. */

@@ -211,7 +211,7 @@ export function toSource(c: Candidate, sceneSec?: number) {
   // A file inside a pack is named by its own name; the pack's name says little.
   const name = c.file ? c.file.split(/[\\/]/).pop()! : (c.title ?? "");
   // The Release's state (`readiness.ts`) is the plugin's own.
-  const { file: _file, fileSize: _fileSize, insideArchive: _inside, ...candidate } = withoutState(c);
+  const { file: _file, fileSize: _fileSize, insideArchive: _inside, refHash: _refHash, ...candidate } = withoutState(c);
   const release: Record<string, unknown> = { candidate };
   if (c.infoHash) release.infoHash = c.infoHash;
   else if (c.magnet) release.magnet = c.magnet;

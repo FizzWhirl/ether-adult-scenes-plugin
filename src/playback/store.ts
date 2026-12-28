@@ -148,6 +148,8 @@ interface PackFileRef {
   h?: string;
   /** A torrent the debrid service holds. */
   c?: 1;
+  /** A torrent only to be tried (`Candidate.downloadRefused`). */
+  t?: 1;
   /** A good NZB, and when it was found so (`Candidate.usenetOk`, `usenetCheckedAt`). */
   ok?: boolean;
   at?: number;
@@ -190,6 +192,7 @@ function refOf(c: Candidate, pack: ReadPack | null): PackFileRef | null {
   const ref: PackFileRef = { p: keptKeyOf(c), i: file.index };
   if (file.insideArchive) ref.h = hashText(file.path);
   if (debridTorrent(c) && c.cached === true) ref.c = 1;
+  if (c.downloadRefused) ref.t = 1;
   if (c.usenetOk !== undefined && c.usenetCheckedAt !== undefined) Object.assign(ref, { ok: c.usenetOk, at: c.usenetCheckedAt });
   if (c.usenetMissedAt !== undefined) ref.u = c.usenetMissedAt;
   if (c.score !== undefined) ref.s = c.score;
@@ -205,6 +208,7 @@ function opened(ref: PackFileRef, pack: ReadPack | null): Candidate | null {
   const c: Candidate = { ...pack.release, fileIndex: file.index, file: file.path, fileSize: file.size };
   if (file.insideArchive) c.insideArchive = true;
   if (debridTorrent(c)) c.cached = ref.c === 1;
+  if (ref.t) c.downloadRefused = true;
   Object.assign(c, usenetStateOf(ref));
   if (ref.s !== undefined) c.score = ref.s;
   if (ref.r !== undefined) c.resolution = ref.r;
@@ -215,7 +219,7 @@ function opened(ref: PackFileRef, pack: ReadPack | null): Candidate | null {
 /** Only what is needed to play and rank a Release again, so records stay small. */
 function compact(c: Candidate): Candidate {
   const out: Candidate = {};
-  for (const k of ["infoHash", "magnet", "nzbRef", "torrentRef", "fileIndex", "file", "fileSize", "insideArchive", "downloadRefused", "title", "size", "seeders", "cached", "cachedBy", "indexer", "score", "resolution", "probe"] as const) {
+  for (const k of ["infoHash", "magnet", "nzbRef", "torrentRef", "refHash", "fileIndex", "file", "fileSize", "insideArchive", "downloadRefused", "title", "size", "seeders", "cached", "cachedBy", "indexer", "score", "resolution", "probe"] as const) {
     if (c[k] !== undefined && c[k] !== null) (out as Record<string, unknown>)[k] = c[k];
   }
   // An NZB's state (`readiness.ts`).

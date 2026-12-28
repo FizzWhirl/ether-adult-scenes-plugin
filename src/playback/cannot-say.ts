@@ -13,11 +13,10 @@
 
 import type { Host } from "../host.ts";
 import { readJSON } from "../storage.ts";
-import { keptKeyOf, type Candidate } from "./search.ts";
 
 const SAYS_KEY = "debrid/says";
-/** The question is asked again after this long, as the Owner may change the service. */
-export const ASK_EVERY_MS = 6 * 60 * 60 * 1000;
+/** The question is asked again after this long, as the Owner may change the service: one cache question to a service that can say. */
+export const ASK_EVERY_MS = 60 * 60 * 1000;
 /** After a failure, asked again after this long: a service that is down fails it too, and is believed again at its first answer. */
 export const ASK_AGAIN_MS = 30 * 60 * 1000;
 /** This many failures running, and a service cannot say. */
@@ -73,10 +72,10 @@ export async function packsNotThere(host: Host, now: number): Promise<Map<string
   return new Map(Object.entries(kept).filter(([, at]) => now - at < NOT_THERE_MS));
 }
 
-/** Remember that a Pack was added to be read and was not there. */
-export async function notePackNotThere(host: Host, pack: Candidate, now: number): Promise<void> {
+/** Remember that a Pack, by its `keptKey`, was added to be read and was not there. */
+export async function notePackNotThere(host: Host, key: string, now: number): Promise<void> {
   const kept = await packsNotThere(host, now);
-  kept.set(keptKeyOf(pack), now);
+  kept.set(key, now);
   const latest = [...kept].sort(([, a], [, b]) => b - a).slice(0, MAX_NOT_THERE);
   try {
     await host.kv.put(NOT_THERE_KEY, JSON.stringify(Object.fromEntries(latest)));

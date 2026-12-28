@@ -2581,11 +2581,17 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 
 - **What and why:** ADR 0007 as amended; `upstream/contract.md` has which calls are foreground, and what `release_files` does in each.
 - **`playback/cannot-say.ts`** learns that a service cannot say: `release_files` of a made-up info hash, in the schedule's own call
-  alone, as a foreground call would add it. Two failures running, 30 minutes apart, and `debridCannotSay` is true; one answer and it is
+  alone, as a foreground call would add it. It asks every hour. Two failures running, 30 minutes apart, and `debridCannotSay` is true; one answer and it is
   false. Its `unknown: true` replaces this once Ether has it (ether#2120).
 - **`PackSearchState.toAdd`** holds those Packs, apart from `leads`, filled only when `mayAdd`. So nothing changes where every service can say.
 - **`addToRead`** reads them once `leads` and `queries` are empty and `worthAdding`. `listFiles` leaves `cached` undefined when the listing
   failed: only `false` is remembered (`packs/not-there`, a week).
+- **`checkDescriptors` asks nothing where a service cannot say,** as asking adds the torrent, unless `mayAdd`: a Scene's own torrents at a
+  Play, two a wave. So Background work adds nothing, whoever pressed it, and a Pack read before is added again only by `addToRead`.
+- **`Candidate.refHash`** is the info hash Ether read of a Pack known by descriptor alone, kept with the Pack: `debrid_check` can then be
+  asked. The Pack's key stays its `torrentRef`. Set only by `addToRead`: TorBox's `debrid_check` does not see a zipped torrent of 100 files or more, which `release_files` does.
+- **A short Pack Release keeps `downloadRefused`** (`t` in `PackFileRef`): it was lost, so a Pack's file to try became one to download.
+- **`triedBefore` stays:** torrents Ether may download are handed over with `pending`, and its job reads the Packs in the same press. `searchAfresh` is not called there.
 - **`packsLeft`** on a Scene's record: Packs were left for torrents to try. `toTry` searches again for them once `triedLately`. When all
   the NZBs found fail their check, the same job goes back to the Packs.
 - **Chosen:** three Packs a Play, but the second and third only in the Packs' first 20 seconds: Ether spaces adds to Real-Debrid 20 s apart, so two fit there.
@@ -2594,4 +2600,7 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
   cannot say until its next answer, at most 45 minutes later; Ether still asks it before any add. A service with 100 files or more in a
   Pack (`likelyZipOnly`) may then get it added. Favourites' Packs and Prepared ahead add no
   Pack, by a Run now neither (its calls are foreground, so a torrent known by descriptor alone was added there before).
+- **Left as they are:** NZB Packs listed first may use up the Packs' 30 seconds, so none is added in that Play (Real-Debrid beside Usenet).
+  A magnet Ether is still converting may be answered as not cached, and is then left out for a week. With "remove uncached" off, each Pack that is not there stays in the account, and downloads.
+  A Scene whose file is in a Pack known by descriptor alone stays Available with such a service, as Recheck cannot ask.
 - KV: `debrid/says`, `packs/not-there`; `packsLeft` in a Scene's record. No kind item field or manifest permission added.
