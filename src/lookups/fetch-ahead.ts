@@ -12,7 +12,7 @@ import { count } from "../numbers.ts";
 import { readJSON } from "../storage.ts";
 import { FIRST } from "../work/chooser.ts";
 import { stopped, wantedAs, type Task, type TaskStep } from "../work/task.ts";
-import { fetchById, keepFetched } from "./by-id.ts";
+import { fetchToKeep, keepFetched } from "./by-id.ts";
 
 const AHEAD_KEY = "scene-index/ahead";
 const MOST_PAGES = 8;
@@ -56,8 +56,8 @@ async function fetchAheadStep(host: Host, now: number): Promise<TaskStep> {
   // One wrongly said to be held is fetched by the page itself.
   const held = await markedHeld(host, next.ids);
   const toFetch = next.ids.filter((id) => !held.has(id));
-  const got = await fetchById(host, toFetch.slice(0, MOST_SCENES), now + FETCH_MS);
-  const scenes = [...got.values()].filter((s) => s !== null);
+  const got = await fetchToKeep(host, toFetch.slice(0, MOST_SCENES), now + FETCH_MS);
+  const scenes = [...got.scenes.values()].filter((s) => s !== null);
   await keepFetched(host, scenes, now, { lookedUp: !next.hides });
   // Read again: a Viewer may have scrolled on meanwhile.
   const later = await noted(host, now);

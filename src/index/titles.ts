@@ -12,11 +12,11 @@ import { bySide, type CodeSide, type KeySide, type TwinSide } from "./part-forma
 import type { Part } from "./part.ts";
 import type { HeldOnly, IndexState } from "./state.ts";
 import { has } from "./rows.ts";
-import { HELD_TERM, PLAYABLE_TERMS, TWIN, TWIN_BY_CODE, TWIN_CODED, TWIN_HELD, TWIN_JAVSTASH, TWIN_TERMS, TWIN_UNDER_AGE, isStudio, type Term } from "./terms.ts";
-import { DAYS_APART } from "./twins.ts";
+import { GIVES_ENGLISH, HELD_TERM, PLAYABLE_TERMS, TWIN, TWIN_BY_CODE, TWIN_CODED, TWIN_ENGLISH, TWIN_HELD, TWIN_JAVSTASH, TWIN_TERMS, TWIN_UNDER_AGE, isStudio, type Term } from "./terms.ts";
+import { DAYS_APART, isEnglish } from "./twins.ts";
 
 /** What a change is to the rows there are, by the part's place in the state. */
-interface Changed {
+export interface Changed {
   fresh: { draft: Draft }[];
   gone: Map<number, number[]>;
   marks: Map<number, Map<number, Term[]>>;
@@ -255,10 +255,22 @@ function titlesIn(rows: Iterable<TitleRow>): TitleRow[][] {
   return [...titles.values()];
 }
 
+const idOf = (state: IndexState, { draft, at: [i, row] }: TitleRow): string => draft?.id ?? state.parts[i]!.id(row);
+/** In the order they come first in. Of two StashDB Scenes a ThePornDB one is each by another rule, the first by id: a part changes places. */
+const inOrder = (state: IndexState, title: TitleRow[]): TitleRow[] => title.sort((a, b) => a.rank - b.rank || (idOf(state, a) < idOf(state, b) ? -1 : 1));
+
+/** The row whose title JAVStash's of the same title is shown by; undefined without one of JAVStash's, or without an English one. */
+function givesEnglish(state: IndexState, title: TitleRow[]): TitleRow | undefined {
+  if (!title.some((row) => row.rank === JAVSTASH)) return undefined;
+  return inOrder(state, title).find(({ rank, draft, at: [i, row] }) => rank !== JAVSTASH && isEnglish(draft?.title ?? state.parts[i]!.titleOf(row)));
+}
+
 /** The marks each row of a title is to have. `besideUnderAge`: as `Titles.besideUnderAge`. */
-function marksOfTitle(title: TitleRow[], besideUnderAge: (row: TitleRow) => boolean): Map<TitleRow, Term[]> {
+function marksOfTitle(state: IndexState, title: TitleRow[], besideUnderAge: (row: TitleRow) => boolean): Map<TitleRow, Term[]> {
   const coded = title.some((row) => row.byCode);
   const leftOut = title.some((row) => row.underAge || besideUnderAge(row));
+  // One left out neither lends a title nor is shown with another's.
+  const english = leftOut ? undefined : givesEnglish(state, title);
   return new Map(title.map((row) => {
     const before = isPlayable(row.marks) ? [] : title.filter((other) => other.rank < row.rank);
     const twin = [
@@ -268,6 +280,8 @@ function marksOfTitle(title: TitleRow[], besideUnderAge: (row: TitleRow) => bool
       ...(before.length > 0 && row.byCode ? [TWIN_BY_CODE] : []),
       ...(coded ? [TWIN_CODED] : []),
       ...(leftOut && !row.underAge ? [TWIN_UNDER_AGE] : []),
+      ...(english && row.rank === JAVSTASH ? [TWIN_ENGLISH] : []),
+      ...(row === english ? [GIVES_ENGLISH] : []),
     ];
     return [row, twin.length > 0 ? [...row.marks, ...twin].sort((a, b) => a - b) : row.marks];
   }));
@@ -298,7 +312,7 @@ export function settleTitles(state: IndexState, change: Changed): void {
     from.push(...titles.of(i, turned));
   }
   for (const title of titlesIn(titles.reached(from))) {
-    for (const [{ draft, at: [i, row] }, marks] of marksOfTitle(title, (row) => titles.besideUnderAge(row))) {
+    for (const [{ draft, at: [i, row] }, marks] of marksOfTitle(state, title, (row) => titles.besideUnderAge(row))) {
       if (draft) draft.marks = marks;
       else if (!sameMarks(marks, change.marks.get(i)?.get(row) ?? state.marksOf(i, row))) {
         const have = change.marks.get(i);
@@ -321,16 +335,17 @@ export interface OfTitle {
   rank: number;
   lists: boolean;
   playable: boolean;
+  /** Of a Scene about to be put: its id. It has no place yet. */
+  asPut?: string;
 }
-/** The titles these rows are of, each with its rows in the order they come first in. `heldOnly`: as `IndexAsk.heldOnly`. */
-export function titlesAt(state: IndexState, asked: Iterable<Place>, heldOnly: HeldOnly): OfTitle[][] {
-  const titles = new Titles(state);
+/** The titles these rows are of, each with its rows in the order they come first in. `heldOnly`: as `IndexAsk.heldOnly`. With a `change` as if it were made, and the titles of the rows it brings too. */
+export function titlesAt(state: IndexState, asked: Iterable<Place>, heldOnly: HeldOnly, change?: Changed): OfTitle[][] {
+  const titles = new Titles(state, change);
   const byPart = new Map<number, number[]>();
   for (const [i, row] of asked) push(byPart, i, row);
-  const from = [...byPart].flatMap(([i, rows]) => titles.of(i, rows));
-  const idOf = ({ at: [i, row] }: TitleRow): string => state.parts[i]!.id(row);
-  // Of two StashDB Scenes a ThePornDB one is each by another rule, the first by id: a part changes places.
-  return titlesIn(titles.reached(from)).map((title) => title.sort((a, b) => a.rank - b.rank || (idOf(a) < idOf(b) ? -1 : 1)).map((row) => ({
+  const from = [...titles.drafts, ...[...byPart].flatMap(([i, rows]) => titles.of(i, rows))];
+  return titlesIn(titles.reached(from)).map((title) => inOrder(state, title).map((row) => ({
     at: row.at, rank: row.rank, playable: isPlayable(row.marks), lists: !row.underAge && !row.wasLeftOut && (row.marks.includes(HELD_TERM) || !heldOnly.includes(RANKS[row.rank])),
+    ...(row.draft ? { asPut: row.draft.id } : {}),
   })));
 }

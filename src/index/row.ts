@@ -98,12 +98,12 @@ function alsoOf(code: unknown, otherNames: string[]): Pick<IndexRow, "also"> {
 
 export function rowOf(given: SceneToIndex): IndexRow {
   if ("level" in given) {
-    const fields = ownNamed(given).fields ?? {};
+    const { title, fields = {} } = ownNamed(given);
     const hints = given.hints as { code?: unknown; fileCodes?: unknown; performerNames?: string[]; stash?: { performers?: Person[] } } | undefined;
     const latin = (hints?.stash?.performers ?? []).flatMap((p) => p.latin ?? []);
     return {
       id: given.id,
-      title: given.title,
+      title,
       // A Local Scene has the Latin names alone, of JAVStash's Performers it credits.
       ...(sourceOfId(given.id) === "javstash" ? alsoOf(hints?.code, [...new Set([...(hints?.performerNames ?? []), ...latin])]) : alsoOf(null, latin)),
       ...codeIn(hints?.code),

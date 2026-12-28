@@ -748,8 +748,8 @@ describe("JAVStash's Scenes", () => {
         // As the sources had it first: two are held, and StashDB's is listed too as it is Available.
         await read(w);
         await walked(w);
-        assert.deepEqual(await listed(w), ["Pier Night", "Pier Night in Japan"]);
-        const items = ["Pier Night", "Pier Night in Japan"].map((t) => w.h.storedItems(KIND).find((i) => i.title === t) as KindItemInput);
+        assert.deepEqual(await listed(w), ["Pier Night", "Pier Night"], "JAVStash's by StashDB's title");
+        const items = [uuid(2), `javs-${uuid(201)}`].map((id) => w.h.storedItems(KIND).find((i) => i.id === id) as KindItemInput);
         Object.assign(w.db, { scenes: known.stashdb });
         Object.assign(w.tpdb, { scenes: known.theporndb, performers: known.people });
         w.javs.db.scenes = known.javstash;

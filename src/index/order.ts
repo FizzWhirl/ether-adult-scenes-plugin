@@ -11,11 +11,13 @@ import { parseFieldSort } from "../stash/field-sort.ts";
 import type { Matches } from "./match.ts";
 import type { NumberOf, Part } from "./part.ts";
 import { TITLE_BLOCK } from "./part-format.ts";
-import { ALL, both, countBits, listed, NONE, rowAt, toBits, type Counted, type Rows } from "./rows.ts";
+import { ALL, both, countBits, has, listed, NONE, rowAt, toBits, type Counted, type Rows } from "./rows.ts";
 import { ALL_AGE_FIELDS, showsLooks } from "./row.ts";
 import type { PageAsk } from "./scene-index.ts";
+import { shownBy } from "./shown-titles.ts";
 import { shuffledPlace } from "./shuffle.ts";
 import type { IndexState } from "./state.ts";
+import { GIVES_ENGLISH, TWIN_ENGLISH } from "./terms.ts";
 
 /** A row of a part, by the part's place in the state. */
 type Place = [part: number, row: number];
@@ -49,8 +51,8 @@ function followed(first: Taken, then: Take, offset: number, limit: number): Plac
   return lacks === 0 ? first.places : [...first.places, ...then(Math.max(0, offset - first.of), lacks).places];
 }
 
-function inOrder(state: IndexState, matches: Matches, { query: q, listed: genders = [] }: PageAsk, offset: number, limit: number): Place[] {
-  if (q.query && !q.sort) return bestFirst(state, matches, q.query, offset, limit);
+function inOrder(state: IndexState, matches: Matches, { query: q, listed: genders = [], ownTitles = false }: PageAsk, offset: number, limit: number): Place[] {
+  if (q.query && !q.sort) return bestFirst(state, matches, q.query, ownTitles, offset, limit);
   const runs = (list: Matches, of: (part: Part, i: number) => Run[]): Run[] => state.parts.flatMap((part, i) => (list.parts[i]!.count === 0 ? [] : of(part, i)));
   /** The rows of the list whose number is not `lo` or more in any of these fields. */
   const without = (fields: string[], lo: number): Matches => narrowed(state, matches, [], (part) => fields.map((f) => part.range(f, lo, Infinity)));
@@ -59,7 +61,7 @@ function inOrder(state: IndexState, matches: Matches, { query: q, listed: gender
     const { key, desc } = field;
     const ages = key === "youngest" || key === "oldest" ? listedAges(key, genders) : null;
     const own = runs(matches, (part, i) => (ages ? ageRuns(part, i, key as "youngest", ages, desc) : numberRun(part, i, key, desc)));
-    return followed(byNumber(state, matches, own, desc, desc, offset, limit), (o, l) => byTitle(state, without(ages ?? [key], -Infinity), false, o, l), offset, limit);
+    return followed(byNumber(state, matches, own, desc, desc, offset, limit), (o, l) => byTitle(state, without(ages ?? [key], -Infinity), false, ownTitles, o, l), offset, limit);
   }
   const [name, dir] = (q.sort ?? "title").split(":");
   const byIds = (list: Matches): Take => (o, l) => byNumber(state, list, runs(list, (part, i) => [{ i, size: part.n, rows: (from, to) => part.byId(from, to), value: () => 0 }]), false, false, o, l);
@@ -78,7 +80,7 @@ function inOrder(state: IndexState, matches: Matches, { query: q, listed: gender
     const first = offset < zero.count ? byIds(zero)(offset, Math.min(limit, zero.count - offset)) : { places: [], of: 0 };
     return followed({ ...first, of: zero.count }, own, offset, limit);
   }
-  return byTitle(state, matches, dir === "desc", offset, limit).places;
+  return byTitle(state, matches, dir === "desc", ownTitles, offset, limit).places;
 }
 
 /** The rows of a list that are also in each of some sets, and in none of others. */
@@ -353,8 +355,11 @@ function skipDates(state: IndexState, matches: Matches, desc: boolean, offset: n
 /**
  * By title, then id. Of a row's title only the block it is in is looked at, which says between which
  * two numbers it lies; the titles themselves are read for the rows that may be on the page.
+ *
+ * A JAVStash row shown by another's title is where that title stands: its own place is passed over, and it is found from the row
+ * that gives the title (`shownBy`), unless `ownTitles`.
  */
-function byTitle(state: IndexState, matches: Matches, desc: boolean, offset: number, limit: number): Taken {
+function byTitle(state: IndexState, matches: Matches, desc: boolean, ownTitles: boolean, offset: number, limit: number): Taken {
   if (matches.count === 0) return { places: [], of: 0 };
   const need = offset + limit;
   // Each row by the most its title can be; `lows` has the least.
@@ -369,15 +374,37 @@ function byTitle(state: IndexState, matches: Matches, desc: boolean, offset: num
     lows[found.count] = lo;
     found.add(hi, i, place);
   };
-  const lanes = state.parts.flatMap((part, i) => {
-    const { rows, count } = matches.parts[i]!;
-    if (count === 0) return [];
+  // The rows of the list shown by another's title, and the others.
+  const elsewhere = matches.parts.map(({ count }, i): Rows => (ownTitles || count === 0 ? NONE : state.withMark(i, TWIN_ENGLISH)));
+  const split = (is: boolean): Counted[] => matches.parts.map((all, i) => {
+    const marked = elsewhere[i]!;
+    if (marked.length === 0) return is ? { rows: NONE, count: 0 } : all;
+    return is ? both([all.rows, marked], [], state.parts[i]!.n) : both([all.rows], [marked], state.parts[i]!.n);
+  });
+  const shown = split(true);
+  const laneOf = (part: Part, i: number, { rows, count }: Counted, gives = false) => {
     const numbers = part.titleNumbers();
     const after = (b: number): number => (b + 1 < numbers.length ? numbers[b + 1]! : Infinity);
     const least = desc ? (b: number) => -after(b) : (b: number) => numbers[b]!;
     const most = desc ? (b: number) => -numbers[b]! : after;
-    return [{ i, part, rows, count, least, most, blocks: numbers.length, done: 0, front: -Infinity }];
-  });
+    return { i, part, rows, count, gives, least, most, blocks: numbers.length, done: 0, front: -Infinity };
+  };
+  let lanes = split(false).flatMap((own, i) => (own.count === 0 ? [] : [laneOf(state.parts[i]!, i, own)]));
+  /** Those found by another's title, and where that is: `found` has them by their place here, as rows of a part past the last. */
+  const lent: { own: Place; by: Place }[] = [];
+  const LENT = state.parts.length;
+  const lenders = new Map<number, { places: Uint16Array; lane: ReturnType<typeof laneOf> }>();
+  const lend = (rows: Place[]): void => {
+    for (const [[i, row], [j, by]] of shownBy(state, rows)) {
+      if (!has(shown[i]!.rows, row)) continue;
+      let of = lenders.get(j);
+      if (!of) lenders.set(j, (of = { places: state.parts[j]!.titlePlaces(), lane: laneOf(state.parts[j]!, j, { rows: NONE, count: 0 }) }));
+      const place = of.places[by]!;
+      const b = Math.floor(place / TITLE_BLOCK);
+      add(of.lane.least(b), of.lane.most(b), LENT, lent.length);
+      lent.push({ own: [i, row], by: [j, place] });
+    }
+  };
   if (isShort(state, matches.count, need, state.size, lanes.length)) {
     for (const { i, part, rows, count, least, most } of lanes) {
       const places = part.titlePlaces();
@@ -388,30 +415,44 @@ function byTitle(state: IndexState, matches: Matches, desc: boolean, offset: num
         add(least(b), most(b), i, place);
       }
     }
+    lend(shown.flatMap(({ rows, count }, i) => (count === 0 ? [] : Array.from(listed(rows, count, state.parts[i]!.n), (row): Place => [i, row]))));
   } else {
-    const has = new Map(lanes.map(({ i, part, rows }) => [i, rows === ALL ? null : toBits(rows, part.n)]));
+    // Those shown by another's title are met as that title is.
+    if (shown.some(({ count }) => count > 0)) {
+      lanes = [...lanes, ...state.parts.flatMap((part, i) => {
+        const giving = both([state.withMark(i, GIVES_ENGLISH)], [state.absent(i)], part.n);
+        return giving.count === 0 ? [] : [laneOf(part, i, giving, true)];
+      })];
+    }
+    const bitsOf = lanes.map(({ part, rows }) => (rows === ALL ? null : toBits(rows, part.n)));
     let step = Math.max(2, Math.min(256, Math.ceil((passed(state, matches.count, need) * 1.3) / lanes.length / TITLE_BLOCK)));
     for (;;) {
       const last = found.count >= need ? found.sorted()[need - 1]! : Infinity;
       const active = lanes.filter((l) => l.done < l.blocks && l.front <= last);
       if (active.length === 0) break;
       if (last === Infinity && found.count > 0) step = Math.min(512, step * 2);
+      const met: Place[] = [];
       for (const lane of active) {
-        const { i, part, blocks } = lane;
+        const { i, part, blocks, gives } = lane;
         const to = Math.min(blocks, lane.done + step);
         const [first, end] = desc ? [blocks - to, blocks - lane.done] : [lane.done, to];
         const from = first * TITLE_BLOCK;
         const rows = part.byTitle(from, Math.min(part.n, end * TITLE_BLOCK));
-        const bits = has.get(i);
+        const bits = bitsOf[lanes.indexOf(lane)];
         for (let k = 0; k < rows.length; k++) {
           const r = rows[k]!;
           if (bits && ((bits[r >>> 5]! >>> (r & 31)) & 1) === 0) continue;
+          if (gives) {
+            met.push([i, r]);
+            continue;
+          }
           const b = first + Math.floor(k / TITLE_BLOCK);
           add(lane.least(b), lane.most(b), i, from + k);
         }
         lane.done = to;
         lane.front = lane.most(desc ? first : end - 1);
       }
+      if (met.length > 0) lend(met);
     }
   }
   const of = found.count;
@@ -424,9 +465,11 @@ function byTitle(state: IndexState, matches: Matches, desc: boolean, offset: num
   for (let k = 0; k < of; k++) {
     if (found.keys[k]! < least) before++;
     else if (lows[k]! <= most) {
-      const [i, place] = placeOf(found.places[k]!);
-      const part = state.parts[i]!;
-      near.push({ ...part.titleAt(place), i, start: 0 });
+      const at = found.places[k]!;
+      const from = at < LENT * 65_536 ? null : lent[at - LENT * 65_536]!;
+      const [i, place] = from ? from.by : placeOf(at);
+      const title = state.parts[i]!.titleAt(place);
+      near.push(from ? { key: title.key, i: from.own[0], row: from.own[1], start: 0 } : { ...title, i, start: 0 });
     }
   }
   const way = desc ? -1 : 1;
@@ -451,18 +494,18 @@ function byTitle(state: IndexState, matches: Matches, desc: boolean, offset: num
 // ---- a text search, best first ----
 
 /** Those with every word in the title first, then those with fewer words in all, then by title. */
-function bestFirst(state: IndexState, matches: Matches, text: string, offset: number, limit: number): Place[] {
+function bestFirst(state: IndexState, matches: Matches, text: string, ownTitles: boolean, offset: number, limit: number): Place[] {
   const words = soughtWords(text);
   const titled = (part: Part, i: number): Rows => both(words.map((w) => state.word(i, w).inTitle), [], part.n).rows;
-  const first = byWords(state, narrowed(state, matches, [titled], () => []), offset, limit);
-  return followed(first, (o, l) => byWords(state, narrowed(state, matches, [], (part, i) => [titled(part, i)]), o, l), offset, limit);
+  const first = byWords(state, narrowed(state, matches, [titled], () => []), ownTitles, offset, limit);
+  return followed(first, (o, l) => byWords(state, narrowed(state, matches, [], (part, i) => [titled(part, i)]), ownTitles, o, l), offset, limit);
 }
 
 /** With at most this many Scenes found, each one's words are looked at. */
 const FEW_FOUND = 20_000;
 
 /** From the fewest words on, and by title among those of one number, until the page is full. */
-function byWords(state: IndexState, matches: Matches, offset: number, limit: number): Taken {
+function byWords(state: IndexState, matches: Matches, ownTitles: boolean, offset: number, limit: number): Taken {
   if (offset >= matches.count) return { places: [], of: matches.count };
   const withWords = matches.count < FEW_FOUND ? wordsOfEach(state, matches) : wordsInOrder(state, matches);
   const most = Math.max(...matches.parts.map(({ count }, i) => (count === 0 ? 0 : state.parts[i]!.head.words.steps.at.at(-1)![0])));
@@ -471,7 +514,7 @@ function byWords(state: IndexState, matches: Matches, offset: number, limit: num
   for (let w = 0; w <= most && places.length < limit; w++) {
     const parts = withWords(w);
     const count = parts.reduce((n, p) => n + p.count, 0);
-    if (from + count > offset) places.push(...byTitle(state, { parts, count }, false, Math.max(0, offset - from), limit - places.length).places);
+    if (from + count > offset) places.push(...byTitle(state, { parts, count }, false, ownTitles, Math.max(0, offset - from), limit - places.length).places);
     from += count;
   }
   return { places, of: matches.count };

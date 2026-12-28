@@ -12,6 +12,7 @@ import { trendingIds } from "../catalogue/trending.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { sceneIndex, type IndexView } from "../index/scene-index.ts";
 import type { SearchWords } from "../lookups/lookups.ts";
+import { itemWordedIn, titlesOf } from "../javstash/names.ts";
 import { knownIds, lookUpPasted, pastedIn, type Pasted } from "../lookups/pasted.ts";
 import { isThePornDbId } from "../catalogue/scene-id.ts";
 import { noteLookedUp } from "../rolling-window/seen.ts";
@@ -205,7 +206,8 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
 }
 
 /** Whether a search's plan lists this item: its reading, or its words as typed being the item's title. */
-export function planLists(plan: ScenePlan, item: KindItemInput): boolean {
+export function planLists(plan: ScenePlan, given: KindItemInput): boolean {
+  const item = itemWordedIn(given, "javstash");
   if (!plan.empty && queryMatches(plan.query, item)) return true;
-  return Boolean(plan.plain && !plan.plain.empty && isTitleOf(plan.typed ?? "", item.title) && queryMatches(plan.plain.query, item));
+  return Boolean(plan.plain && !plan.plain.empty && titlesOf(given).some((title) => isTitleOf(plan.typed ?? "", title)) && queryMatches(plan.plain.query, item));
 }

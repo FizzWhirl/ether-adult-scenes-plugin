@@ -28,6 +28,7 @@
 
 import { UNTITLED_SCENE } from "../catalogue/item.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
+import { isLatin } from "../javstash/latin-name.ts";
 import { plain, withoutWebEnding } from "../matching/fold-name.ts";
 import { pairingCode } from "../matching/product-code.ts";
 import type { IndexRow } from "./row.ts";
@@ -74,3 +75,9 @@ export function keyOfCode(read: string): number {
   mixed = Math.imul(mixed ^ (mixed >>> 13), 0xc2b2ae35);
   return (mixed ^ (mixed >>> 16)) >>> 0;
 }
+
+/**
+ * Whether a title is one to show for JAVStash's Japanese one, by its key (`sortTitle`): in Latin letters, and more than a product code, which is what a
+ * record without a title has for one. Romanised Japanese is taken too: letters alone do not tell it from English.
+ */
+export const isEnglish = (key: string): boolean => isLatin(key) && key !== UNTITLED_SCENE.toLowerCase() && (/\s/.test(key) || pairingCode(key.replace(/\d+/g, (run) => run.replace(/^0+(?=\d{3})/, ""))) === null);

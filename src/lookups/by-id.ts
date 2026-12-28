@@ -14,19 +14,23 @@
 
 import { readFilters } from "../catalogue/filters.ts";
 import { goneAtSource, leftOutByAge } from "../catalogue/adults-only.ts";
-import { heldSceneIds } from "../catalogue/held-item.ts";
+import { heldSceneIds, heldSceneItem } from "../catalogue/held-item.ts";
 import { maybeStored } from "../catalogue/index-held.ts";
 import { leaveByAge } from "../catalogue/leave-by-age.ts";
 import { sourceOfId, thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import { keyWhileAsked } from "../catalogue/source-asked.ts";
+import { upsertScenes } from "../catalogue/scene-writes.ts";
 import { writeScenes } from "../catalogue/write-scenes.ts";
-import type { Host } from "../host.ts";
-import { sceneIndex } from "../index/scene-index.ts";
+import type { Host, KindItemInput } from "../host.ts";
+import { type EnglishRecords, sceneIndex } from "../index/scene-index.ts";
 import { askTogether, inGroups, takingAlong } from "../http-many.ts";
+import { englishFrom, idsOf, recordsFor, withEnglish, wordsHeld, wordsOf } from "../javstash/english.ts";
 import { javStashNow } from "../javstash/key.ts";
+import type { English } from "../javstash/names.ts";
 import { noteLookedUp } from "../rolling-window/seen.ts";
 import { SCENES_BY_ID, type StashDB, type StashScene } from "../stashdb/client.ts";
 import { stashdbFor } from "../stashdb/key.ts";
+import { noteTagIds } from "../stash/tag-ids.ts";
 import { withKnownPairs } from "../theporndb/performer-pairs.ts";
 import { noteThePornDBHeld } from "../theporndb/keep.ts";
 import { thePornDBFor } from "../theporndb/key.ts";
@@ -67,6 +71,50 @@ async function askedById(host: Host, ids: string[], until: number, given?: Stash
   const found = await fromStashDB(withHttp(host, along.http), ours, until, given);
   await along.send();
   return new Map([...found, ...(await asked)]);
+}
+
+/** Scenes fetched to be kept, JAVStash's with the English title and Tags of their other records (`StashScene.english`); and `english`, by their ids, that of Scenes held. */
+interface ToKeep {
+  scenes: ById;
+  english: ReadonlyMap<string, English>;
+}
+
+/**
+ * `fetchById` for Scenes that are kept and shown, with the words JAVStash's are shown with (`javstash/english.ts`): those of a record Ether does not hold are asked of its source with
+ * the Scenes, so a page is one request a source, the other records' among them. `held`: Scenes held whose words are of earlier records, each with those there are now.
+ */
+export async function fetchToKeep(host: Host, ids: string[], until: number, { given, held = new Map() }: { given?: StashDB; held?: ReadonlyMap<string, EnglishRecords> } = {}): Promise<ToKeep> {
+  const records = new Map([...((await recordsFor(host, ids)) ?? []), ...held]);
+  if (records.size === 0) return { scenes: ids.length > 0 ? await fetchById(host, ids, until, given) : new Map(), english: new Map() };
+  const words = new Map(await wordsHeld(host, records.values()).catch(() => []));
+  const others = [...new Set([...records.values()].flatMap(idsOf))].filter((id) => !words.has(id));
+  const got = await fetchById(host, [...new Set([...ids, ...others])], until, given);
+  const fetched = others.flatMap((id) => got.get(id) ?? []);
+  const [ours, theirs] = [fetched.filter((s) => sourceOfId(s.id) !== "theporndb"), fetched.filter((s) => sourceOfId(s.id) === "theporndb")];
+  for (const scene of [...ours, ...(theirs.length > 0 ? await withKnownStashDbTags(host, theirs).catch(() => []) : [])]) words.set(scene.id, wordsOf(scene));
+  // An app is given the ids of the Tags shown, and would have them asked for by name.
+  if (ours.length > 0) await noteTagIds(host, new Map(ours.flatMap((s) => s.tags.map((t) => [t.name, t.id] as const)))).catch(() => undefined);
+  const english = new Map([...records].flatMap(([id, of]): [string, English][] => {
+    const own = englishFrom(of, words);
+    return own ? [[id, own]] : [];
+  }));
+  const scenes: ById = new Map(ids.flatMap((id): [string, StashScene | null][] => {
+    const scene = got.get(id);
+    return scene === undefined ? [] : [[id, scene && english.has(id) ? { ...scene, english: english.get(id)! } : scene]];
+  }));
+  return { scenes, english };
+}
+
+/** Writes the items Ether holds of these Scenes again, each with this English, or with none. */
+export async function keepEnglish(host: Host, of: ReadonlyMap<string, English | undefined>): Promise<void> {
+  const items: KindItemInput[] = [];
+  for (const [id, english] of of) {
+    const item = await heldSceneItem(host, id);
+    if (!item) continue;
+    const { unavailable: _, ...held } = item as KindItemInput & { unavailable?: unknown };
+    items.push(withEnglish(held, english));
+  }
+  if (items.length > 0) await upsertScenes(host, items);
 }
 
 /** Notes what a stash-box answered for these ids: a deleted Scene is one it no longer has. */
@@ -147,7 +195,7 @@ export async function holdAgain(host: Host, id: string, answerBy?: number, given
     const index = await sceneIndex(host).at();
     if (!(await index.known([id])).has(id) || (await index.leftOutByAge([id])).size > 0 || (await heldSceneIds(host, [id])).size > 0) return false;
     const until = (answerBy ?? viewerAnswerBy(undefined, Date.now())) - KEEP_MS;
-    const scene = (await fetchById(host, [id], until, given)).get(id);
+    const scene = (await fetchToKeep(host, [id], until, { given })).scenes.get(id);
     if (!scene) return false;
     // One a Rule hides leaves again soon: opening it is what notes it.
     await keepFetched(host, [scene], Date.now(), { lookedUp: false });

@@ -5,6 +5,7 @@ import { isLocalSceneId, isSceneId, sourceOfId } from "../catalogue/scene-id.ts"
 import { isVrScene, VR_TAGS } from "../catalogue/vr.ts";
 import type { Host } from "../host.ts";
 import { coverOf } from "../javstash/cover.ts";
+import { itemWordedIn, namesShown, ownTags } from "../javstash/names.ts";
 import { versionName } from "../playback/pc-order.ts";
 import { type VrFile, type VrStored, vrStoredOf } from "../playback/vr-files.ts";
 import { findScene, type Item } from "../stash/scene-browse.ts";
@@ -59,8 +60,9 @@ interface Reading {
 /** Scenes as a list has them, by id. One that cannot be written is left out, as a player that cannot read one shows none. */
 export async function vrTiles(host: Host, items: Item[], links: VrLinks, reading: Reading): Promise<Map<string, VrTile>> {
   const all = await vrStoredOf(host, items, reading);
+  const names = await namesShown(host);
   const out = new Map<string, VrTile>();
-  for (const item of items) {
+  for (const item of items.map((i) => itemWordedIn(i, names))) {
     const stored = all.get(item.id)!;
     try {
       out.set(item.id, vrTile(item, markFor(item, stored, projectionFor(item, stored)), links));
@@ -76,7 +78,7 @@ const versionsOf = (stored: VrStored): VrFile[] => stored.files.slice(0, MOST_VE
 /** Null when nothing says it or the versions differ, or not all that is stored was read. */
 function projectionFor(item: Item, stored: VrStored): Projection | null {
   if (!stored.read) return null;
-  const tags = Array.isArray(item.fields?.tags) ? item.fields.tags.filter((t) => VR_TAGS.has(t)) : [];
+  const tags = ownTags(item).filter((t) => VR_TAGS.has(t));
   return oneProjection(versionsOf(stored).map(({ facts }) => projectionOf(facts, noGuessOf(tags))));
 }
 
@@ -100,7 +102,8 @@ function vrTile(item: Item, mark: string, links: VrLinks): VrTile {
   return { id: item.id, title: title + mark, seconds: duration > 0 ? Math.round(duration) : 0, picture: pictureOf(item, links), link: links.scene(item.id) };
 }
 
-export async function vrScene(host: Host, item: Item, links: VrLinks, reading: Reading): Promise<VrScene> {
+export async function vrScene(host: Host, given: Item, links: VrLinks, reading: Reading): Promise<VrScene> {
+  const item = itemWordedIn(given, await namesShown(host));
   const stored = (await vrStoredOf(host, [item], reading)).get(item.id)!;
   const names = new Map<string, number>();
   const versions = versionsOf(stored).map(({ id, facts }, i): VrVersion => {

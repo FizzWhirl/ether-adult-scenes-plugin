@@ -2487,3 +2487,15 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
   the next ones 0.1 to 1.1 ms and 0.3 to 1.4 ms, a put of 2,200 Scenes 88 and 94 ms, `leftOutBeside` of 40 Scenes 8 ms both.
 - **Not covered:** a JAV title of ThePornDB left out by its Performer's birthday, when ThePornDB corrects that: its lists of a Performer's Scenes have no JAV titles, so it is out until it is changed itself or looked up again.
 - No kind item field, manifest permission or KV key added.
+
+## #330 A JAVStash title shows the English title and Tags another source has (2026-12-28)
+
+- **What and why:** the spec, "The language". The setting is `javstashLanguage` (#306's `javstashNames`), its values as they were.
+- **Never read `item.title` or `fields.tags` of a held item for a decision:** they are what shows. `ownNamed(item)` has JAVStash's title, Tags and names, `ownTags` the Tags, `titlesOf` every title it may be found by.
+- **`fetchToKeep`** (`lookups/by-id.ts`) is `fetchById` for Scenes that are written: use it wherever a fetched Scene is kept, or its item has no English until a list or the hourly pass sees it. `StashScene.english` carries the words to `upsertScenes`.
+- **`IndexView.english(ids)`** names the records; `IndexAsk.ownTitles` orders by JAVStash's own titles. Two marks in the index: `TWIN_ENGLISH`, `GIVES_ENGLISH`, settled with the pairing (`marksOfTitle`).
+- **The order of a list by title changed,** so `ORDERED` (`stash/index-list.ts`) is 3.
+- **`english(ids, asPut)`** answers for Scenes as they are about to be put too, so a title that pairs as it is imported is written with its English words when Ether holds the other record. Nothing is asked for it: where Ether does not hold that one, a list or the hourly pass brings them.
+- **A title left out by the under-18 rule** has no English and gives none: no `GIVES_ENGLISH`, and `englishRecords` passes it over.
+- **Not covered:** an app that asks for one held Scene by id shows the words its item has, new ones once a list or the pass brought them. A Studio's name stays JAVStash's.
+- Hints: `stash.english`, no higher `ITEM_SHAPE`, as nothing with JAVStash is released. KV: `javstash/names` has two more fields. No manifest permission added.

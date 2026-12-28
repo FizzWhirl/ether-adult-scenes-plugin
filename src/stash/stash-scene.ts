@@ -14,7 +14,7 @@ import { readJSON } from "../storage.ts";
 import type { Candidate } from "../playback/search.ts";
 import { cardStamp } from "../local/pictures.ts";
 import { coverOf, keptCover } from "../javstash/cover.ts";
-import { nameShown, type Names } from "../javstash/names.ts";
+import { nameShown, type Names, wordsShown } from "../javstash/names.ts";
 import { PLUGIN_ID } from "../plugin-id.ts";
 import { isLocalSceneId, sourceOfId } from "../catalogue/scene-id.ts";
 import { SVG_CLEANER_VERSION } from "./svg-clean.ts";
@@ -211,17 +211,17 @@ function sceneTime(item: Item): string | null {
   return date ? `${date}T00:00:00Z` : null;
 }
 
-/** `names`: by which of their names JAVStash's Performers are shown. */
+/** `names`: in which language JAVStash's title, Tags and Performers are shown. */
 export function toStashScene(item: Item, state: SceneState = NO_STATE, stream?: string, kodi = false, names: Names = "latin") {
   const h = hintsOf(item);
-  const fields = (item.fields ?? {}) as { duration?: number; availability?: string; tags?: unknown };
+  const fields = (item.fields ?? {}) as { duration?: number; availability?: string };
   const duration = typeof fields.duration === "number" ? fields.duration : 0;
   const id = item.id;
-  const tagNames = Array.isArray(fields.tags) ? fields.tags.filter((t): t is string => typeof t === "string") : [];
+  const { title, tags } = wordsShown(item, names);
   return {
     __typename: "Scene",
     id,
-    title: item.title,
+    title,
     code: codeOf(item),
     details: item.summary ?? null,
     director: h.director,
@@ -244,7 +244,7 @@ export function toStashScene(item: Item, state: SceneState = NO_STATE, stream?: 
         id,
         // The source the Scene is from, never StashDB for another's (`scene-id.ts`).
         path: `${isLocalSceneId(id) ? "stashdb" : sourceOfId(id)}:${id}`,
-        basename: item.title,
+        basename: title,
         size: 0,
         duration,
         video_codec: "",
@@ -278,7 +278,7 @@ export function toStashScene(item: Item, state: SceneState = NO_STATE, stream?: 
     // Its logo is added where Scenes are answered (`studioLogos`, `graphql.ts`).
     studio: h.studio ? { __typename: "Studio", id: h.studio.id, name: h.studio.name, image_path: null as string | null } : null,
     // Ids are added where Scenes are answered (`stash/tag-ids.ts`); until then a Tag's id is its name.
-    tags: tagNames.map((name) => ({ __typename: "Tag", id: name, name })),
+    tags: tags.map((name) => ({ __typename: "Tag", id: name, name })),
     performers: h.performers.map((p) => ({
       __typename: "Performer",
       id: p.id,

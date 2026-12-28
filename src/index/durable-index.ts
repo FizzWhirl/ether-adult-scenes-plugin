@@ -18,6 +18,8 @@ import { writeBody, writePart, type PartBody } from "./part-write.ts";
 import { countChanges, noChanges, PART_ROWS, type RowChanges, type MarkedRow } from "./part-format.ts";
 import { INDEX_SOURCES, type IndexSource, type IndexStatus, type IndexView, type KnownScene, type LeftOutRow, type SceneIndex, type TitleKeys } from "./scene-index.ts";
 import { putValues } from "./put-values.ts";
+import { englishRecords } from "./shown-titles.ts";
+import type { StashScene } from "../stashdb/client.ts";
 import { readPart, type IndexState, type PartEntry } from "./state.ts";
 import { HELD_TERM, TWIN_UNDER_AGE, type Term } from "./terms.ts";
 import { given, sameMarks, settleTitles } from "./titles.ts";
@@ -136,12 +138,9 @@ function viewOf(host: Host, first: IndexState): IndexView {
     }),
     heldLeftOut: () => ask(() => state.heldLeftOut()),
     leftOutBeside: (scenes) => ask(() => {
-      const known = putValues(host);
-      const drafts = scenes.map((scene) => draftOf({ scene, fields: {} }, known));
-      const asIfPut: Plan = { ...noPlan(), fresh: drafts.map((draft) => ({ source: "held", draft })) };
-      state.find(drafts.map((d) => d.id), (_, i, row) => addRow(asIfPut.gone, i, row));
+      const asIfPut = planOf(host, state, scenes);
       settleTitles(state, asIfPut);
-      return new Set(drafts.filter((d) => d.marks.includes(TWIN_UNDER_AGE)).map((d) => d.id));
+      return new Set(asIfPut.fresh.map(({ draft }) => draft).filter((d) => d.marks.includes(TWIN_UNDER_AGE)).map((d) => d.id));
     }),
     titleKeys: (ids) => ask(() => {
       const out = new Map<string, TitleKeys>();
@@ -152,6 +151,7 @@ function viewOf(host: Host, first: IndexState): IndexView {
       });
       return out;
     }),
+    english: (ids, asPut = []) => ask(() => englishRecords(state, ids, asPut.length > 0 ? planOf(host, state, asPut) : undefined)),
     stashDbTwins: (ids) => ask(() => {
       const theirs: { id: string; keys: number[] }[] = [];
       const asked = [...new Set(ids)];
@@ -175,6 +175,13 @@ interface Plan {
   marks: Map<number, Map<number, Term[]>>;
 }
 const noPlan = (): Plan => ({ fresh: [], gone: new Map(), marks: new Map() });
+/** These Scenes as if they were put, for a question alone. */
+function planOf(host: Host, state: IndexState, scenes: StashScene[]): Plan {
+  const known = putValues(host);
+  const plan: Plan = { ...noPlan(), fresh: scenes.map((scene) => ({ source: "held", draft: draftOf({ scene, fields: {} }, known) })) };
+  state.find(plan.fresh.map(({ draft }) => draft.id), (_, i, row) => addRow(plan.gone, i, row));
+  return plan;
+}
 const isNothing = (p: Plan): boolean => p.fresh.length === 0 && p.gone.size === 0 && p.marks.size === 0;
 function addRow(rows: Map<number, number[]>, i: number, row: number): void {
   const have = rows.get(i);

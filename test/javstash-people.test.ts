@@ -160,7 +160,7 @@ describe("JAVStash's Performers, Studios and Tags with JAVStash alone", () => {
     const w = await ready([
       ...Array.from({ length: 90 }, (_, i) => theirs(i + 1, { performers: [sora] })), ...Array.from({ length: 50 }, (_, i) => theirs(i + 101, { performers: [sota] })),
       theirs(201, { performers: together }), theirs(202, { performers: [credit(5, "森", { aliases: ["Mori"] })], title: "Minato Sora" }),
-    ], { settings: { javstashNames: "javstash" } });
+    ], { settings: { javstashLanguage: "javstash" } });
     const facts = w.db.details.performer!;
     w.db.details.performer = (p) => ({ ...facts(p), birth_date: p.name === "蒼" ? "1990-01-01" : "1999-01-01" });
     const own = await w.db.performers({ page: 1, per_page: 25, sort: "NAME", direction: "ASC", names: "Minato" });

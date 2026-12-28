@@ -11,6 +11,7 @@ import type { StashScene } from "../stashdb/client.ts";
 import { leftOutByAge } from "./adults-only.ts";
 import { ageAt } from "./ages.ts";
 import { sceneDuration } from "./item.ts";
+import { ownTags } from "../javstash/names.ts";
 import { readSettings, settingsForViewer } from "./settings.ts";
 
 /** StashDB's Performer genders, as the settings list them. */
@@ -189,10 +190,10 @@ export function keepScene(scene: StashScene, f: CatalogueFilters): boolean {
   return !f.drop.some((g) => present.has(g));
 }
 
-/** Whether a held Scene has a Tag, or is of a Studio or parent Studio, left out: `passes`' rule on what its item says. */
-export function hasNameLeftOut(item: { fields?: KindItemInput["fields"] }, f: Pick<CatalogueFilters, "noTags" | "noStudios">): boolean {
-  const { tags, studio, network } = item.fields ?? {};
-  if (f.noTags?.length && Array.isArray(tags) && tags.some((t) => f.noTags!.includes(t))) return true;
+/** Whether a held Scene has a Tag, or is of a Studio or parent Studio, left out: `passes`' rule on what its item says, of its own source's Tags whichever are shown. */
+export function hasNameLeftOut(item: Pick<KindItemInput, "fields" | "hints">, f: Pick<CatalogueFilters, "noTags" | "noStudios">): boolean {
+  const { studio, network } = item.fields ?? {};
+  if (f.noTags?.length && ownTags(item).some((t) => f.noTags!.includes(t))) return true;
   return !!f.noStudios?.length && [studio, network].some((name) => typeof name === "string" && f.noStudios!.includes(name));
 }
 

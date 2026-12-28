@@ -20,6 +20,7 @@ import type { NameKind } from "../catalogue/kind.ts";
 import { isStashDbId } from "../catalogue/scene-id.ts";
 import { isTimeout } from "../ether-error.ts";
 import type { HttpService } from "../host.ts";
+import type { English } from "../javstash/names.ts";
 import { retryAfterMs } from "../retry-after.ts";
 import type { Phrase, PhraseAnswer } from "../stash/understand.ts";
 
@@ -102,6 +103,8 @@ const namedAfterParent = (studio: { name: string; parent: { name: string } | nul
 export interface StashScene {
   id: string;
   title: string | null;
+  /** Of JAVStash's alone, once looked for: the title and Tags another source's record of it has (`javstash/english.ts`). */
+  english?: English;
   details: string | null;
   release_date: string | null;
   production_date: string | null;

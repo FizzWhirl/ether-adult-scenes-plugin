@@ -1,21 +1,22 @@
-// By which of their names JAVStash's Performers are shown (docs/javstash/spec.md, "Names"): the Owner's setting "JAVStash's names", Latin
-// letters where there are any, or as JAVStash has them.
+// In which language JAVStash's Performers, titles and Tags are shown (docs/javstash/spec.md, "The language"): the Owner's setting "JAVStash's
+// language", English or Latin letters where there are any, or as JAVStash has it.
 //
-// - **Everything inside goes by JAVStash's own name,** whatever the setting: the Scene index, Matching, pairing and what is kept. The Latin one
-//   is beside it (`latin`), and the choice is made as a name goes out: here, and nowhere else.
-// - **An item of Ether's is read by Ether's own pages, Vela and Rules, which ask the plugin nothing,** so its people fields have the names
+// - **Everything inside goes by JAVStash's own,** whatever the setting: the Scene index, Matching, pairing and what is kept. A Performer's Latin name
+//   is beside it (`latin`), and so are the title and Tags another source's record of the title has (`English`, got by `english.ts`). The choice is made as they go out: here, and nowhere else,
+//   but for a list by title, which the index puts in the order of the titles shown (`index/shown-titles.ts`).
+// - **An item of Ether's is read by Ether's own pages, Vela and Rules, which ask the plugin nothing,** so its title, Tags and people are those
 //   shown (`itemNamedIn`), put there by the one write there is (`catalogue/scene-writes.ts`). Its hints have both, so `names-task.ts` can
-//   name it the other way without JAVStash, and what reads those fields asks for JAVStash's own first (`ownNamed`).
+//   write it the other way without JAVStash, and what reads those fields asks for JAVStash's own first (`ownNamed`).
 
 import { settingsForViewer } from "../catalogue/settings.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { latinNameOf } from "./latin-name.ts";
 
-const NAMES_SETTING = "javstashNames";
+const LANGUAGE_SETTING = "javstashLanguage";
 export type Names = "latin" | "javstash";
 
-export const namesIn = (settings: Record<string, unknown> | null): Names => (settings?.[NAMES_SETTING] === "javstash" ? "javstash" : "latin");
+export const namesIn = (settings: Record<string, unknown> | null): Names => (settings?.[LANGUAGE_SETTING] === "javstash" ? "javstash" : "latin");
 /** The names an app is shown now. Never throws. */
 export const namesShown = async (host: Host): Promise<Names> => namesIn(await settingsForViewer(host));
 
@@ -62,8 +63,44 @@ export function rowNamedIn<P extends { name: string; latin?: string; shownAs?: s
 type Entry = string | { name: string };
 const nameOf = (entry: Entry): string => (typeof entry === "string" ? entry : entry.name);
 
-/** The item with its people named so, whichever way they are named in it. Those a compilation's hints have no room for stay as JAVStash has them. */
-export function itemNamedIn<I extends KindItemInput>(item: I, by: Names): I {
+/** What a JAVStash Scene has from other sources' records of its title: a title and Tags in English, either alone too. `mark` names those records as they were (`EnglishRecords`). */
+export interface English {
+  mark: string;
+  title?: string;
+  tags?: string[];
+}
+/** The same in an item's hints, with JAVStash's own beside it: the item's fields have the one that is shown. */
+interface KeptEnglish extends English {
+  own?: { title: string; tags: string[] };
+}
+
+export const englishIn = (item: Pick<KindItemInput, "hints">): KeptEnglish | undefined => (item.hints as { stash?: { english?: KeptEnglish } } | undefined)?.stash?.english;
+
+/** An item's Tags as its own source has them. */
+export function ownTags(item: Pick<KindItemInput, "fields" | "hints">): string[] {
+  const { tags } = englishIn(item)?.own ?? item.fields ?? {};
+  return Array.isArray(tags) ? tags.filter((t): t is string => typeof t === "string") : [];
+}
+/** Every title an item may be shown by. */
+export const titlesOf = (item: Pick<KindItemInput, "title" | "hints">): string[] => [...new Set([item.title, englishIn(item)?.own?.title, englishIn(item)?.title])].filter((t) => t !== undefined);
+
+/** An item's title and Tags as shown, whichever it has in its fields. */
+export function wordsShown(item: Pick<KindItemInput, "title" | "fields" | "hints">, by: Names): { title: string; tags: string[] } {
+  const { own, title, tags } = englishIn(item) ?? {};
+  if (!own) return { title: item.title, tags: ownTags(item) };
+  return by === "latin" ? { title: title ?? own.title, tags: tags ?? own.tags } : own;
+}
+
+/** The item with its title and Tags so, whichever it has. Not `tagCount`, which stays JAVStash's, as a list asks for it. */
+export function itemWordedIn<I extends KindItemInput>(item: I, by: Names): I {
+  if (!englishIn(item)?.own) return item;
+  const { title, tags } = wordsShown(item, by);
+  return { ...item, title, fields: { ...item.fields, tags } };
+}
+
+/** The item with its title, Tags and people so, whichever way they are in it. Those a compilation's hints have no room for stay as JAVStash has them. */
+export function itemNamedIn<I extends KindItemInput>(given: I, by: Names): I {
+  const item = itemWordedIn(given, by);
   const people = (item.hints as { stash?: { performers?: Person[] } } | undefined)?.stash?.performers ?? [];
   if (!people.some((p) => p.latin !== undefined)) return item;
   // Two people may have one name in Latin letters: it stands for both.
@@ -80,5 +117,5 @@ export function itemNamedIn<I extends KindItemInput>(item: I, by: Names): I {
   return { ...item, fields };
 }
 
-/** The item with JAVStash's own names, as everything inside goes by. */
+/** The item with JAVStash's own title, Tags and names, as everything inside goes by. */
 export const ownNamed = <I extends KindItemInput>(item: I): I => itemNamedIn(item, "javstash");
