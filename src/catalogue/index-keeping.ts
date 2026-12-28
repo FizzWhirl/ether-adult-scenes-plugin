@@ -4,6 +4,7 @@
 import type { Host } from "../host.ts";
 import { sceneIndex, type IndexStatus } from "../index/scene-index.ts";
 import type { TaskStep } from "../work/task.ts";
+import { readJavStashIndex } from "../javstash/index-state.ts";
 import { readIndexFilling, type IndexFilling } from "./index-filling.ts";
 import { sourceAsked } from "./source-asked.ts";
 
@@ -27,6 +28,20 @@ export async function houseStep(host: Host, again: (rows: IndexStatus["rows"]) =
   if (await index.upkeep()) return { done: false, progress: "Tidying the Scene index", continueInMs: 0 };
   const next = await again((await index.status()).rows);
   return next === null ? null : { done: false, progress: `The Scene index is gone from Ether's storage: ${next}`, continueInMs: 0 };
+}
+
+/**
+ * JAVStash's walk is getting on: there is more of it, and it does not stand still (no answer, no room). StashDB's waits for it: some
+ * 900 requests of a few seconds each, beside StashDB's 400 pages of a minute or more, which would leave it the time between them.
+ * One that cannot be told holds nobody up.
+ */
+export async function javStashWalking(host: Host): Promise<boolean> {
+  try {
+    const { walk, waits } = await readJavStashIndex(host);
+    return waits === undefined && walk?.cursor !== null && (await sourceAsked(host, "javstash"));
+  } catch {
+    return false;
+  }
 }
 
 /** StashDB can be walked, and is not walked yet. */

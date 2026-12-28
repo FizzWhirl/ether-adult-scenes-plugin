@@ -5,7 +5,8 @@
 //    meanwhile is in the index already, from its Scene, and is passed over; one a sync put there as StashDB's gets its item's marks.
 // 2. **StashDB's walk:** every Scene of StashDB, as much of it as its row is made of, newest released first, a page of about 3,000 a step (level 3, so
 //    anything due goes first; half as long as a page took is then for others' short steps, `work/chooser.ts`, rule 6). Nothing of it is written
-//    to Ether. It resumes from the page it was at, after a restart, an outage or a key removed for a while.
+//    to Ether. It resumes from the page it was at, after a restart, an outage or a key removed for a while. JAVStash's walk, which is
+//    far shorter, goes first while it is getting on (`javStashWalking`).
 // 3. **What changed on StashDB while it ran** is brought in by the sync, by its own streams from the walk's
 //    start on (`job.ts`, `Run.indexSince`), which then keeps the index in step.
 // 4. **Upkeep** (`SceneIndex.upkeep`): before each page of the walk, once an hour after, and as
@@ -29,7 +30,7 @@ import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task
 import { changeIndexFilling, readIndexFilling, type IndexFilling, type StashDbWalk } from "./index-filling.ts";
 import { noteHeldCounts } from "./count-held.ts";
 import { markedHeld } from "./index-held.ts";
-import { hasRoom, houseStep, NO_ROOM, stashDbWalkLeft } from "./index-keeping.ts";
+import { hasRoom, houseStep, javStashWalking, NO_ROOM, stashDbWalkLeft } from "./index-keeping.ts";
 import { anyMissed, indexHeld, indexStashDbScenes, takeMissed } from "./index-writes.ts";
 import { nextPage, walkFrom } from "./index-walk.ts";
 import { SCENE_LEVEL } from "./item.ts";
@@ -60,7 +61,7 @@ async function indexWanted(host: Host, now: number): Promise<Level | null> {
   // On an install with no Scene yet there is nothing to take in: a walk's first step says so.
   if (state.held === "in" ? await anyMissed(host) : await everWritten(host)) return UPKEEP;
   if (await sceneIndex(host).crowded()) return UPKEEP;
-  if ((await stashDbWalkLeft(host, state)) && (await hasRoom(host))) return QUEUE;
+  if ((await stashDbWalkLeft(host, state)) && !(await javStashWalking(host)) && (await hasRoom(host))) return QUEUE;
   return (await upkeepDue(host, state, now)) ? UPKEEP : null;
 }
 
@@ -113,6 +114,7 @@ export async function indexStep(host: Host, now: number, options: { stashdb?: St
     await noteHeldCounts(host, now);
   }
   if (!(await stashDbWalkLeft(host, state))) return { done: true, progress: "The Scene index is up to date." };
+  if (await javStashWalking(host)) return { done: true, progress: "StashDB's walk goes on after JAVStash's." };
   if (!(await hasRoom(host))) {
     await stand(host, state, NO_ROOM);
     return { done: true, progress: `StashDB's walk stands still: ${NO_ROOM}.` };

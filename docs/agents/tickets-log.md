@@ -2020,7 +2020,7 @@ ages and looks (2026-11-21). 5: `availability`, `debuts` and `ageKnown` as pick 
 `tagAliases`, a `backdrop` (2026-11-23). 6: every Tag alias, every age from 18 up (2026-11-23). 7 and 8: no Tag aliases, for their size (2026-11-24). 9: no `sites`
 and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags in the hints (58% of them), no control characters in names (2026-11-24). 10: `performerIds`, `agesAll`, ages under 18
 (2026-11-25). 11: the length in `index`, `performerCount`, `tagCount`, `studioAliases` (2026-11-29). 12: `agesByGender` and the length in minutes, for Rules; no `agesAll` (2026-11-30). 13: no
-`ageKnown` (v1).
+`ageKnown` (v1). 14: the shop's cover of a JAVStash title of an amateur label or sold on disc alone (2026-12-29).
 ## #248 The Scene index's code after the Scope went (2026-12-27)
 
 - **No behaviour changed but one:** a Viewer's request tidies nothing of the index. `SceneIndex.crowded` has the index's task wanted at once past 80 small parts; `isBackgroundWork` tells the two

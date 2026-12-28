@@ -79,7 +79,11 @@ export function javStashInstall(scenes: StashScene[], { stashdb, theporndb, sett
   const w = {
     h, site, at, settings, instead,
     db: site.db,
-    work: (calls?: number) => runBackgroundWork(w, calls),
+    /** As the schedule runs it; twice with StashDB, whose walk waits for JAVStash's and may begin by the next call. */
+    async work(calls?: number) {
+      const ran = await runBackgroundWork(w, calls);
+      return stashdb && calls === undefined ? runBackgroundWork(w) : ran;
+    },
     /** Background work until `until`, the clock moving as it asks. */
     async workUntil(until: () => boolean | Promise<boolean>) {
       let continuation: unknown;

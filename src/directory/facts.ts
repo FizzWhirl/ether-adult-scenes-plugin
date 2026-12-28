@@ -147,7 +147,8 @@ export const bornText = (born: number): string | null => {
 
 /** A name as rows of several sources are found to share one: a Performer's words, a Studio's letters. */
 const comparedName: Record<NameKind, (name: string) => string> = { performer: personName, studio: (name) => plain(withoutWebEnding(name)), tag: () => "" };
-const numberOf = (text: string): number => fnv1a(text) >>> 0;
+/** A name or web address as the table keeps it. */
+export const numberOf = (text: string): number => fnv1a(text) >>> 0;
 const numbersOf = (texts: (string | null)[]): number[] => [...new Set(texts.flatMap((t) => (t ? [numberOf(t)] : [])))];
 
 const blank = (id: string, name: string): Draft => ({ id, name, also: [], note: "", values: {}, words: {}, names: [], links: [] });

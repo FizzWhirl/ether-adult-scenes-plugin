@@ -3,6 +3,7 @@
 //
 // - **A Performer** by their source's link to them on another, as they came (`beside.ts`); else a name or alias in common with the same whole birthday or a web address in common, and
 //   never when two whole birthdays differ, nor when it fits two (`theporndb/performer-pairs.ts`). A shared name alone joins nobody.
+//   A link that came before whom it is to is found here (`linkedBefore`).
 // - **A Studio** by its name letter for letter, as Scenes are listed by it; or by name, case and a web ending aside, and web address.
 // - **A Tag** by its name letter for letter, or by the name it had before StashDB renamed it.
 // - And whoever was paired as a Scene was kept (`known`).
@@ -12,8 +13,10 @@
 // Of rows that are one, StashDB's is shown, else JAVStash's, else ThePornDB's. What the one shown lacks to be filtered and sorted by it has from the others.
 
 import type { NameKind } from "../catalogue/kind.ts";
-import { sourceOfId } from "../catalogue/scene-id.ts";
+import { isStashDbId, isThePornDbId, sourceOfId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import { personName, plain, withoutWebEnding } from "../matching/fold-name.ts";
+import { linkOf } from "../theporndb/performer-pairs.ts";
+import { numberOf } from "./facts.ts";
 import { TO_ASK, type Column, type ColumnName, type Table, WORDED } from "./table.ts";
 
 const ORDER = ["stashdb", "javstash", "theporndb", "local"];
@@ -118,6 +121,17 @@ export function pairs(kind: NameKind, table: Table, fresh: ReadonlySet<number>, 
     const { name, also } = table.named(row);
     return [name, ...also].map(compared).filter(Boolean);
   };
+  for (const [row, to] of linkedBefore(table, rows)) {
+    // Two of StashDB's are never one for a link another source has to both.
+    if (table.isUnnamed(row) || table.isUnnamed(to) || shown(row) === shown(to) || sourceOfId(table.idOf(shown(row))) === sourceOfId(table.idOf(to))) continue;
+    // The table has the address as a number, which two may have: a name in common settles it, else its source is asked again, and tells the address itself.
+    const names = new Set(namesOf(row));
+    if (namesOf(to).some((name) => names.has(name))) join(row, to, true);
+    else if (asked[row] !== TO_ASK) {
+      asked[row] = TO_ASK;
+      asks = true;
+    }
+  }
   /** For each of the lower-ranked rows, those it may be. */
   const candidates = new Map<number, Set<number>>();
   for (const [a, b] of sharingNames(table, rows)) {
@@ -156,6 +170,29 @@ export function pairs(kind: NameKind, table: Table, fresh: ReadonlySet<number>, 
     else if (best.length === 0) maybe.forEach(ask);
   }
   return settled();
+}
+
+/** A Performer's own page at StashDB or ThePornDB, as other sources link to it. */
+const pageOf = (id: string): string | null =>
+  isStashDbId(id) ? linkOf(`https://stashdb.org/performers/${id}`) : isThePornDbId(id) ? linkOf(`https://theporndb.net/performers/${thePornDBUuidOf(id)}`) : null;
+
+/** Rows with a web address that may be the page of one of `rows`, each with that one: of two sources, the one walked last brings whom the other linked to long before. */
+function* linkedBefore(table: Table, rows: number[]): Generator<[row: number, to: number]> {
+  if (!table.has("links")) return;
+  const pages = new Map<number, number>();
+  for (const row of rows) {
+    const page = pageOf(table.idOf(row));
+    if (page) pages.set(numberOf(page), row);
+  }
+  if (pages.size === 0) return;
+  const { counts, values } = table.list("links");
+  let at = 0;
+  for (let row = 0; row < counts.length; row++) {
+    for (const end = at + counts[row]!; at < end; at++) {
+      const to = pages.get(values[at]!);
+      if (to !== undefined && to !== row) yield [row, to];
+    }
+  }
 }
 
 /** Pairs of rows with a name in common, one of `rows` in each: a look at every name of the table. */

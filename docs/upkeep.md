@@ -409,7 +409,7 @@ Ether's **Background jobs** shows two jobs of the plugin. One is named after the
 | **StashDB sync**, **JAVStash sync**, **ThePornDB sync** | The hourly syncs. |
 | **Scene index** | Reads every StashDB Scene, newest first, into the plugin's own small record of Scenes, and takes in those Ether holds. All of StashDB takes a few hours. It adds nothing to Ether, gives way to other work, and carries on after a restart. |
 | **Scene index: ThePornDB** | Reads ThePornDB's studio Scenes into the same record, with a ThePornDB token: the newest of every Studio first, then the older ones, about four days in all at the pace ThePornDB allows. Creators' own pages on clip platforms are left out, as are JAV titles and movies. The Scenes come after StashDB's, and wait while most else asks ThePornDB. What changed on ThePornDB is read each hour, for the index and for Ether. When Ether's storage for the plugin has no room for more, the oldest stay out, and the Status page says so. |
-| **Scene index: JAVStash** | Reads every JAVStash title into the same record, newest first: about 900 requests, an hour or more. Its trending titles are read here too. |
+| **Scene index: JAVStash** | Reads every JAVStash title into the same record, newest first: about 900 requests, an hour or more. StashDB's wait for it. Its trending titles are read here too. |
 | **What Viewers look up on StashDB**, **… on ThePornDB** | The rest of what a search or page asked for. |
 | **The next page of lists** | The Scenes of the page after the one a Viewer scrolled to, those Ether does not hold. |
 | **Whole histories from StashDB**, **… from JAVStash**, **… from ThePornDB** | Every Scene of each Favourite. |
