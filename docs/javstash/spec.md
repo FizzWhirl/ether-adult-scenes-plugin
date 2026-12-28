@@ -132,6 +132,8 @@ As built:
 - **What changed is read once,** by the sync, for the index and for Ether: into the index every Scene, into Ether those of the days to import and those held.
   Each sync reads on from the start of the one before, a little earlier, and not from the newest Scene seen as StashDB's does: JAVStash adds many at once and
   then none for hours, and those would be read and written again every hour. The index's task only walks, and asks for the trending titles. With 0 days to import, or before the button, the sync begins once the walk has finished.
+- **A Scene dated after today is kept as its id and date** (#333), and asked for by id once its date has come, 40 in a request and only when one is due. JAVStash dates about a third of its new titles
+  ahead: 901 of 2,726 on 2026-12-28. It is written as a page's Scenes are, so the under-18 rule and the English words count as they stand that day. Turning on "List Scenes before their release date" asks for all of them, a request a step: about 23.
 - **A Scene JAVStash deletes leaves Ether too.** One with a Local file becomes a Local Scene, as StashDB's do.
 - **A Favourite's history** is of a Studio, its makers' labels among it, or a Performer, by JAVStash's ids. The Packs of JAVStash's Favourites are not looked for.
 - **Removal** counts a Scene by JAVStash's days to import or the Rolling window, the longer. The Tags and Studios left out reach JAVStash's older Scenes as they do StashDB's.
@@ -143,7 +145,7 @@ What it asks JAVStash, by the tests with its fake:
 | When | Requests |
 |---|---|
 | An hour in which little changed | 8: one page of changed Scenes, and one of each of 7 edit streams |
-| A day | 8 each hour, one for the trending titles, and one for those of them to be Prepared ahead: 194 |
+| A day | 8 each hour, one for the trending titles, one for those of them to be Prepared ahead, and one for the Scenes whose date has come: 195 |
 | The first import of 30 days, at 150 Scenes a day | 9 pages of 500, and once the username: 10, 2.4 s apart |
 | A Merge or rename there | One or more besides, to read again the Scenes it touched |
 

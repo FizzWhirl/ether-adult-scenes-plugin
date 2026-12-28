@@ -2499,3 +2499,12 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **A title left out by the under-18 rule** has no English and gives none: no `GIVES_ENGLISH`, and `englishRecords` passes it over.
 - **Not covered:** an app that asks for one held Scene by id shows the words its item has, new ones once a list or the pass brought them. A Studio's name stays JAVStash's.
 - Hints: `stash.english`, no higher `ITEM_SHAPE`, as nothing with JAVStash is released. KV: `javstash/names` has two more fields. No manifest permission added.
+
+## #333 Scenes dated ahead kept as ids and dates (2026-12-28)
+
+- **The kept list** (`catalogue/upcoming.ts`) is `{ release_date }` by Scene id. Whole Scenes an earlier build kept under the same key read as they are, and go as their dates come.
+- **`RunTask` has a third kind, `{ due: n }`,** after the Scene walk: up to `n` due ids a step, by `scenesById` with the sync's own client. `dueNow` (`job.ts`) passes over it without a step or a request when none is due.
+- **What comes back is that step's `Changes`,** so `apply` treats it as a page's Scenes. An id not answered, or deleted there, is among its `deletes`.
+- **A bad or late answer asks for fewer** (`askFewer`); one Scene the source cannot answer alone goes in `Run.leftKept`, with those Ether did not take, for the next run.
+- **Measured** with 1,000 kept Scenes of some 5 KB (`test/upcoming.test.ts`), the most a step read and wrote of the list: 9.5 MB and 4.75 MB before; 138 KB and 69 KB in the import now, 69 KB and nothing in a sync that changes none.
+- No KV key, kind item field or manifest permission added.
