@@ -701,8 +701,19 @@ export interface FakeSourcesOptions {
   saved?: Array<Record<string, unknown>>;
   /** `indexer_search` results for a query (candidates as Ether returns them). */
   search?: (query: string) => Array<Record<string, unknown>>;
-  /** Info hashes a debrid service holds. */
+  /** Info hashes a debrid service holds, and says so. */
   cached?: string[];
+  /**
+   * Info hashes held by a debrid service that cannot say what it holds (`CheckCached` answers
+   * `ErrUnsupported`, such as `internal/debrid/realdebrid.go:222`). `debrid_check` answers them as
+   * any torrent not cached: it drops the `definitive` that tells the two apart
+   * (`internal/plugins/adapters/kindresolver.go:2681`, `:2728`). `release_files` finds out by adding
+   * the torrent (`Service.acquireOn`), and in Background work adds nothing and fails for every
+   * torrent not known to be cached (`errBackgroundUndecided`, `internal/debrid/service.go:2638`). At v0.4.2.
+   */
+  cannotSay?: string[];
+  /** Each torrent `release_files` added to the account of the service that cannot say is pushed here. */
+  added?: string[];
   /** A torrent's files by info hash; listed only while it is cached, as Ether does. */
   torrentFiles?: Record<string, ReleaseFile[]>;
   /**
@@ -807,7 +818,8 @@ export function fakeSources(options: FakeSourcesOptions): NonNullable<Host["sour
           return { candidates: [], enabled: options.debridEnabled === true };
         case "debrid_check": {
           const hashes = [...(q.infoHashes ?? []), ...(q.infoHash ? [q.infoHash] : [])].map((h) => h.toLowerCase());
-          return { candidates: hashes.map((h) => ({ infoHash: h, cached: cached.has(h) })), ...(options.cachedOnly !== undefined ? { cachedOnly: options.cachedOnly } : {}) };
+          // Ether leaves `cached: false` out (`omitempty`, `internal/core/kinditem.go`).
+          return { candidates: hashes.map((h) => ({ infoHash: h, ...(cached.has(h) ? { cached: true } : {}) })), ...(options.cachedOnly !== undefined ? { cachedOnly: options.cachedOnly } : {}) };
         }
         case "release_files": {
           const cand: Record<string, unknown> = { ...((q.candidate as Record<string, unknown> | undefined) ?? {}) };
@@ -821,7 +833,11 @@ export function fakeSources(options: FakeSourcesOptions): NonNullable<Host["sour
           if (hash) {
             cand.infoHash = hash;
             // Ether leaves `cached: false` out (`omitempty`, `internal/core/kinditem.go` at 9e06f652a).
-            if (!cached.has(hash)) return { candidates: [{ ...cand }] };
+            if (!cached.has(hash) && options.cannotSay) {
+              if (options.background?.()) throw new Error("debrid: not supported by this provider: available only in the foreground");
+              options.added?.push(hash);
+            }
+            if (!cached.has(hash) && !options.cannotSay?.includes(hash)) return { candidates: [{ ...cand }] };
             // Ether reads archive members for an NZB only (`ListArchiveMembers`); a torrent listing has none.
             const listed = (options.torrentFiles?.[hash] ?? []).map(({ members: _members, ...f }) => f);
             return { candidates: [{ ...cand, cached: true, ...(listed.length > 0 ? { files: listed } : {}) }] };

@@ -20,11 +20,13 @@
 // | good                | yes      | yes          | yes         | no               | 1        |
 // | couldn't be checked | yes      | yes          | no          | no               | 1        |
 //
-// [1] A torrent Ether may download (`waitsForDownload`), one known only by its descriptor too; one
-// refused under "Cached torrents only" is handed in no tier.
+// [1] A torrent Ether may download (`waitsForDownload`), one known only by its descriptor too, or
+// one it only tries (`triedAtPlay`), which is handed over only while nothing beside it is known to
+// play (`inTiers`).
 //
 // `handTier` answers both what Play hands Ether and what StashFlow's menu offers, in the same
-// order (`inTiers`): every Release in a tier and not put aside.
+// order (`inTiers`): every Release in a tier and not put aside, but for a torrent to try beside one
+// known to play.
 //
 // `needsCheck` (checked within a pass): never checked, couldn't be checked, or good and older
 // than the pass's limit.
@@ -99,23 +101,34 @@ export function needsCheck(c: Candidate, now: number, staleMs: number): boolean 
 }
 
 /**
- * A torrent no debrid service holds yet. Ether queues one such torrent for download when every
+ * A torrent no debrid service is known to hold, for Ether to download. Ether queues one such torrent for download when every
  * other source failed and the owner turned "Cached torrents only" off (#708,
  * `settleUncachedReleases`, `internal/plugins/adapters/kindresolver.go:3323` at 9e06f652a); with
- * the setting on it is refused at once, so then it is not kept at all (`downloadRefused`, known
- * from a `debrid_check` answer: a torrent with an info hash). One known only by Ether's descriptor
+ * the setting on it is only tried (`triedAtPlay`; `downloadRefused`, known from a `debrid_check`
+ * answer: a torrent with an info hash). One known only by Ether's descriptor
  * is such a torrent too (play-tiers decision 15): Ether fetches it through the plugin to open it
  * (`resolveTorrent`, :4312, from `openPreparedRelease`, :4403) and counts it a torrent in both
  * #708 and #853 (`isTorrentReleaseSource`, :3271).
  */
 export const waitsForDownload = (c: Candidate) => stateOf(c).is === "notHeld" && c.downloadRefused !== true;
 
-/** Play's tier for a Release (ADR 0007), or null when it is handed in none (a bare magnet, a torrent that cannot be downloaded). */
+/**
+ * A torrent no debrid service says it holds, while Ether may download none ("Cached torrents only").
+ * That is not "not cached": some services cannot say what they hold (`CheckCached` answers
+ * `ErrUnsupported`, such as `internal/debrid/realdebrid.go:222`), and Ether's `debrid_check` drops the
+ * `definitive` that tells the two apart (`internal/plugins/adapters/kindresolver.go:2681`, `:2728`,
+ * both at v0.4.2). Only a Play finds out: Ether adds the torrent, plays it when it is there, and
+ * takes it away again when it is not. Where the service did say no, Ether remembers that for 30
+ * minutes and fails it without asking.
+ */
+export const triedAtPlay = (c: Candidate) => stateOf(c).is === "notHeld" && c.downloadRefused === true;
+
+/** Play's tier for a Release (ADR 0007), or null when it is handed in none (a bare magnet). */
 export function handTier(c: Candidate): 1 | 2 | 3 | null {
   const { is } = stateOf(c);
   if (is === "cached" || is === "good" || is === "couldNotCheck") return 1;
   if (is === "neverChecked") return 2;
-  return waitsForDownload(c) ? 3 : null;
+  return is === "notHeld" ? 3 : null;
 }
 
 /** A Release as Play hands it over: with Ether's `tier`. */
@@ -128,13 +141,18 @@ export interface Tiered<C extends Candidate> {
  * Releases in Play's order: tier 1, 2, 3, each in the order given with the away cap's first
  * (`capFirst`), and each with Ether's `tier`: Play's tier times 100 plus a count that steps on at
  * each change of quality (score, resolution) inside it, so only Releases alike share one.
+ *
+ * A torrent to try is left out beside a Release known to play: Ether opens two sources at once
+ * (`OpenSources`, `internal/kindstream/kindstream.go:655` at v0.4.2), so it would be added to the
+ * Viewer's debrid account, and taken away again, at Plays that never needed it.
  */
 export function inTiers<C extends Candidate>(releases: readonly C[], cap = 0): Tiered<C>[] {
   const out: Tiered<C>[] = [];
+  const handed = releases.some(knownToPlay) ? releases.filter((c) => !triedAtPlay(c)) : releases;
   for (const tier of [1, 2, 3] as const) {
     let last: string | undefined;
     let step = -1;
-    for (const release of capFirst(releases.filter((c) => handTier(c) === tier), cap)) {
+    for (const release of capFirst(handed.filter((c) => handTier(c) === tier), cap)) {
       const quality = `${release.score ?? ""}|${release.resolution ?? ""}`;
       if (quality !== last) step = Math.min(step + 1, 99);
       last = quality;

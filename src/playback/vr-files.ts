@@ -8,7 +8,7 @@ import { type LocalFileRecord, LocalFileStore } from "../local/store.ts";
 import { ownerAwayCap } from "./away.ts";
 import { sourceIdOf } from "./choice.ts";
 import { type FileFacts, localFacts, pcFirst, releaseFacts } from "./pc-order.ts";
-import { handTier, inTiers } from "./readiness.ts";
+import { inTiers, triedAtPlay, waitsForDownload } from "./readiness.ts";
 import type { Candidate } from "./search.ts";
 import { nothingFoundFor, notPutAside, ReleaseStore, type SceneReleases } from "./store.ts";
 import { type VrPlay, vrPlays } from "./vr-play.ts";
@@ -27,20 +27,22 @@ const ofRelease = (release: Candidate): VrFile => ({ id: sourceIdOf(release), fa
 /** A Scene's files in the order a VR player's Play tries them: Local files, then Play's tiers, and in each what a PC decodes first. */
 export function vrOrder(local: LocalSource[], record: SceneReleases | null | undefined, now: number, cap: number): VrFile[] {
   // The tiers and the cap keep the order they are given in.
-  const releases = record ? inTiers(pcFirst(notPutAside(record, now), releaseFacts), cap) : [];
+  // A torrent to try gives way to a Local file as to any Release known to play (`inTiers`).
+  const offered = record ? notPutAside(record, now).filter((c) => local.length === 0 || !triedAtPlay(c)) : [];
+  const releases = inTiers(pcFirst(offered, releaseFacts), cap);
   return [...pcFirst(local, localFacts).map((l) => ({ id: l.id, facts: localFacts(l), local: l })), ...releases.map(({ release }) => ofRelease(release))];
 }
 
 /** The file its Play has, among those stored or as it was noted; undefined when that is a Local file no longer there. */
 export const fileOfPlay = (play: VrPlay, files: VrFile[]): VrFile | undefined => files.find((f) => f.id === play.file) ?? (play.release ? ofRelease(play.release) : undefined);
 
-/** `fileOfPlay` for a Play that starts again: not a Release put aside since, nor a torrent nobody holds, which gives way to whatever was found since. */
+/** `fileOfPlay` for a Play that starts again: not a Release put aside since, nor a torrent waiting to be downloaded, which gives way to whatever was found since. */
 export function fileToStart(play: VrPlay | undefined, files: VrFile[], record: SceneReleases | null | undefined, now: number): VrFile | undefined {
   const file = play && !(play.release && record?.putAside?.has(play.release, now)) ? fileOfPlay(play, files) : undefined;
   return file && waitsForAService(file) ? undefined : file;
 }
 
-export const waitsForAService = (file: VrFile): boolean => file.release !== undefined && handTier(file.release) === 3;
+export const waitsForAService = (file: VrFile): boolean => file.release !== undefined && waitsForDownload(file.release);
 
 /** What is stored of a Scene, for a VR player. */
 export interface VrStored {

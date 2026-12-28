@@ -21,7 +21,7 @@
 import type { Host } from "../host.ts";
 import { isFromStart } from "../request-headers.ts";
 import { readJSON } from "../storage.ts";
-import { handTier } from "./readiness.ts";
+import { waitsForDownload } from "./readiness.ts";
 import type { Candidate } from "./search.ts";
 
 /** The source of a Play from its start. */
@@ -76,9 +76,9 @@ export async function stillPlaying(host: Host, sceneId: string, play: VrPlay, no
   if (now - play.at >= AGAIN_MS) await noteVrPlay(host, sceneId, { ...play, at: now }, now);
 }
 
-/** Whether Ether asking again for a Play from the start means that the file did not open. A torrent nobody holds may only be on its way. */
+/** Whether Ether asking again for a Play from the start means that the file did not open. A torrent Ether may download may only be on its way. */
 export const didNotOpen = (play: VrPlay, now: number, etherKeepsMs: number): boolean =>
-  now - play.startedAt >= ONE_PRESS_MS && now - play.startedAt < etherKeepsMs && !(play.release && handTier(play.release) === 3);
+  now - play.startedAt >= ONE_PRESS_MS && now - play.startedAt < etherKeepsMs && !(play.release && waitsForDownload(play.release));
 
 /** The source a VR player's request for a Scene's file names, by the `Range` it asks for. Reads one key and writes nothing. */
 export async function vrSource(host: Host, sceneId: string, range: string | undefined, now = Date.now()): Promise<string> {

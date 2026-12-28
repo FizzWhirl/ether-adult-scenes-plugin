@@ -26,8 +26,8 @@
 // Scene Available; a bad one puts it aside. The job's run keeps only what it needs to go on (the
 // Releases still to check, the rounds made). The job is the Play's own, so Ether runs it in the
 // foreground and its checks spend the 20 a minute, never the day's background allowance
-// (`action_jobs.go:569-571` at 9e06f652a). Torrents nobody holds are kept last (Ether may download
-// one, #708). The job's end writes what it keeps in place of the search's part (`finish`,
+// (`action_jobs.go:569-571` at 9e06f652a). Torrents nobody is known to hold are kept last (Ether may
+// download one, #708, or only tries them, `triedAtPlay`). The job's end writes what it keeps in place of the search's part (`finish`,
 // `ReleaseStore.searched`).
 
 import { isLeftOut, NOT_HERE, onSceneItIsNow } from "./now-of.ts";
@@ -40,7 +40,7 @@ import { emptyStats, knownPacks, listPacks, MAX_LEADS, MAX_PACK_LISTINGS, PACK_W
 import { maySlowStep, tookSlowStep } from "./call-clock.ts";
 import { PutAside } from "./put-aside.ts";
 import { factsFromItem, MAX_RELEASES, rank, releaseKey, sameFile, sceneSeconds, searchDone, searchWave, startSearch, type Candidate, type SearchState } from "./search.ts";
-import { afterPass, checkedGood, playsNow, startsAtOnce, stateOf, waitsForDownload } from "./readiness.ts";
+import { afterPass, checkedGood, playsNow, startsAtOnce, stateOf, triedAtPlay, waitsForDownload } from "./readiness.ts";
 import { ReleaseStore, type SceneReleases } from "./store.ts";
 import { withoutTheDaysOtherScenes } from "./days-scenes.ts";
 import { withoutOtherScenes, type WhyCounts } from "../matching/rule-f.ts";
@@ -65,12 +65,15 @@ interface PrepareOutcome extends PrepareStep {
 /** The job's name in the plugin's log. */
 const LOG_NAME = "Play";
 
-/** The Owner's sentence for a finished search: how many Releases play now, or that none does yet. */
-function sentenceOf(item: { title?: unknown }, ready: number, fresh = true): string {
+/** The Owner's sentence for a finished search: how many Releases play now, how many torrents a Play tries (`triedAtPlay`), or that there is nothing yet. */
+function sentenceOf(item: { title?: unknown }, releases: Candidate[], fresh = true): string {
+  const ready = releases.filter(playsNow).length;
+  const toTry = releases.filter(triedAtPlay).length;
   const title = titleInLine(item.title);
   // No promise of a search that never comes: a Play searches again only after `NOTHING_FOUND_TTL_MS`
   // from the search (`fresh`: this one; a repeat answers from one made moments ago).
   if (ready > 0) return `${title}: ${plural(ready, "Release", "Releases")} found.`;
+  if (toTry > 0) return `${title}: ${plural(toTry, "torrent", "torrents")} found that no debrid service is known to hold. A Play tries ${toTry === 1 ? "it" : "them"}.`;
   return fresh ? `${title}: nothing to play yet. A Play an hour or more from now searches again.` : `${title}: nothing to play yet.`;
 }
 
@@ -162,7 +165,7 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
   if (run?.savedOnly && !savedOnly) run = null;
   if (!run) {
     if (before && before.checkedAt > 0 && before.searchedAt !== undefined && now - before.searchedAt < REPEAT_WINDOW_MS) {
-      return { done: true, progress: sentenceOf(item, before.releases.filter(playsNow).length, false), detail: "Searched just now." };
+      return { done: true, progress: sentenceOf(item, before.releases, false), detail: "Searched just now." };
     } else {
       // One exact-name search at most, so the Scene's own terms still get their turn. The first
       // pack searches ride in the last wave's spare places (`SEARCH_WAVE`).
@@ -193,7 +196,7 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
     return { done: false, progress, continueInMs: Math.max(PACK_CONTINUE_MS, Math.min(continueInMs, 60_000)) };
   };
 
-  /** What will be kept of these Releases, best first, each once: those that play now, then torrents nobody holds yet. */
+  /** What will be kept of these Releases, best first, each once: those that play now, then torrents nobody is known to hold. */
   const keepable = (releases: Candidate[]) => {
     const seen = new Set<string>();
     const unique = rank(releases).filter((c) => {
@@ -203,17 +206,18 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
       return true;
     });
     const playNow = unique.filter((c) => playsNow(c) && !aside.has(c)).slice(0, MAX_CANDIDATES);
-    // Torrents nobody holds yet go last, for Ether to download when the owner allows (#708).
-    const toDownload = unique.filter((c) => waitsForDownload(c) && !aside.has(c)).slice(0, MAX_DOWNLOADABLE);
-    return { unique, playNow, toDownload };
+    // Then those for Ether to download when the owner allows (#708), or to try. A torrent is tried
+    // for a Viewer's Play alone: Background work, which cannot know that one is there, stores none.
+    const last = notHeldLast(unique.filter((c) => !aside.has(c) && !(savedOnly && triedAtPlay(c))), false);
+    return { unique, playNow, last };
   };
 
-  /** Move on to checking the NZBs of what will be kept. Torrents nobody holds are kept last, unchecked. */
+  /** Move on to checking the NZBs of what will be kept. Torrents nobody is known to hold are kept last, unchecked. */
   const toCheck = (releases: Candidate[], searches: number, note: string, inPack: boolean) => {
-    const { unique, playNow, toDownload } = keepable(releases);
+    const { unique, playNow, last } = keepable(releases);
     current.phase = "check";
     const saw = { unmatched: current.seen?.unmatched ?? 0, matched: unique.length, playable: playNow.length, ...whyAndNear(current.seen) };
-    current.check = { releases: [...playNow, ...toDownload], leftOut: current.leftOutBefore ?? { incomplete: 0, wrongLength: 0 }, searches, note, inPack, rounds: 0, seen: saw };
+    current.check = { releases: [...playNow, ...last], leftOut: current.leftOutBefore ?? { incomplete: 0, wrongLength: 0 }, searches, note, inPack, rounds: 0, seen: saw };
   };
 
   /**
@@ -268,9 +272,9 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
         // search is not whole yet, so the Hint provider's torrents are kept for the waves to come
         // (play-tiers decision 31).
         if (search.found.some(playsNow) && !search.found.some(startsAtOnce)) {
-          const { playNow, toDownload } = keepable((await foundSoFar(search.found)).releases);
+          const { playNow, last } = keepable((await foundSoFar(search.found)).releases);
           if (playNow.length > 0) {
-            await handOver(host, item, store, [...playNow, ...toDownload], now, false, savedOnly);
+            await handOver(host, item, store, [...playNow, ...last], now, false, savedOnly);
           }
         }
       }
@@ -402,11 +406,23 @@ async function writeVerdicts(host: Host, item: KindItemInput & { unavailable?: u
   return record?.putAside ?? PutAside.none;
 }
 
-/** What the job keeps of its Releases, best first: those that play now, then torrents waiting to be downloaded, less those put aside. */
+/**
+ * The torrents nobody is known to hold, as many as are kept after the Releases that play now: `MAX_DOWNLOADABLE`,
+ * but `MAX_RELEASES` where they are only tried and nothing plays now (`beside` false). Ether tries
+ * two at once and four after two were not there (`OpenSources`, `internal/kindstream/kindstream.go:655`
+ * at v0.4.2), a few seconds each, so five fit in a Play, and any may be the one that is there.
+ */
+function notHeldLast(releases: Candidate[], beside: boolean): Candidate[] {
+  const notHeld = releases.filter((c) => waitsForDownload(c) || triedAtPlay(c));
+  return notHeld.slice(0, !beside && notHeld.some(triedAtPlay) ? MAX_RELEASES : MAX_DOWNLOADABLE);
+}
+
+/** What the job keeps of its Releases, best first: those that play now, then torrents to download or to try (`notHeldLast`), less those put aside. */
 function keptOf(releases: Candidate[], putAside: PutAside, now: number): Candidate[] {
   const gone = putAside.at(now);
   const left = releases.filter((c) => !gone.has(c));
-  return [...left.filter(playsNow).slice(0, MAX_RELEASES), ...left.filter(waitsForDownload).slice(0, MAX_DOWNLOADABLE)];
+  const playNow = left.filter(playsNow).slice(0, MAX_RELEASES);
+  return [...playNow, ...notHeldLast(left, playNow.length > 0)];
 }
 
 /**
@@ -534,6 +550,7 @@ async function finish(
   // Kept but not playing now can only be a torrent nobody holds: every NZB kept plays now, a
   // never-checked one included (`playsNow`), so the miss line below counts them as torrents.
   const ready = kept.filter(playsNow);
+  const others = kept.length === 0 ? "" : `; ${plural(kept.length, "torrent", "torrents")} ${kept.some(triedAtPlay) ? "no debrid service is known to hold, for a Play to try" : "a debrid service could download"}`;
   await runs.delete(item.id);
   const releasesOf = (n: number) => `${n} Usenet release${n === 1 ? "" : "s"}`;
   const bad = (incomplete > 0 ? ` ${releasesOf(incomplete)} Ether found incomplete left out.` : "") + (wrongLength > 0 ? ` ${releasesOf(wrongLength)} of the wrong length left out.` : "");
@@ -542,10 +559,10 @@ async function finish(
   const searched = searchesOf(check.searches);
   return {
     done: true,
-    progress: sentenceOf(item, ready.length, !savedOnly),
+    progress: sentenceOf(item, kept, !savedOnly),
     detail: ready.length > 0
       ? `Found ${ready.length} matching release${ready.length === 1 ? "" : "s"}${where} in ${searched}.${bad}${unchecked}${check.note}${timing}`
-      : `No matching release that plays now in ${searched}${kept.length > 0 ? `; ${kept.length} torrent${kept.length === 1 ? "" : "s"} a debrid service could download` : ""}.${unmatchedNote(check.seen)}${bad}${unchecked}${check.note}${timing}`,
+      : `No matching release that plays now in ${searched}${others}.${unmatchedNote(check.seen)}${bad}${unchecked}${check.note}${timing}`,
   };
 }
 

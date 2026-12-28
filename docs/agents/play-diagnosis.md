@@ -43,6 +43,6 @@ count right.
 - **Usenet copies incomplete:** `engine_open` "release is incomplete … lacks N of M parts":
   no complete copy; the 32-article check missed it.
 - **Torrents refused:** "not cached by any debrid provider": the owner's Cached torrents only is
-  on (`config.json` `debrid.cachedOnly`).
+  on (`config.json` `debrid.cachedOnly`), and none of the torrents tried was there (`triedAtPlay`).
 - **The model gave no answer:** the model note names why (`payment_required` is the provider
   out of credit; the account may be shared with another plugin's Ether).

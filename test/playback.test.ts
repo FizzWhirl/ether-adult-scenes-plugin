@@ -392,13 +392,13 @@ describe("pressing Play", () => {
     assert.deepEqual(await resolve(old.host, { item }, T + NOTHING_FOUND_TTL_MS), { pending: true, retryInMs: 1000, job: PREPARE_JOB });
   });
 
-  it("keeps no torrent nobody holds when the owner turned on Cached torrents only: Ether would refuse it", async () => {
-    // Live 2026-11-30: two Slayed Scenes were offered such torrents and Ether refused them at once.
+  it("keeps torrents nobody is known to hold when the owner turned on Cached torrents only, for a Play to try and not to download", async () => {
+    // More in `torrents-to-try.test.ts`.
     const host = new MemoryHost({ sources: { search: () => [{ ...torrent(RIGHT, "AA") }, { ...torrent(RIGHT_720, "BB") }], cachedOnly: true } });
     await prepare(host, { item }, T);
     assert.match(host.logs.at(-1)!, /No matching release that plays now in /);
     assert.doesNotMatch(host.logs.at(-1)!, /could download/);
-    assert.deepEqual((await new ReleaseStore(host).get(item.id))!.releases, []);
+    assert.deepEqual((await new ReleaseStore(host).get(item.id))!.releases.map((c) => c.infoHash), ["AA", "BB"]);
   });
 
   it("does not offer a stored torrent a debrid service has since dropped, while Cached torrents only is on", async () => {

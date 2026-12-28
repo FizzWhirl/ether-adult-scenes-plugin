@@ -8,6 +8,7 @@
 // | `failedToPlay`            | NZB: as `incomplete` · torrent: whole, for good       | for good                  |
 // | `mayHaveFailed`           | NZB: that file, 30 min · torrent: whole, for good     | for good                  |
 // | `failedNotHeld`           | —                                                     | whole NZB, 30 min [1]     |
+// | `notThere`                | whole Pack, 30 min [3]                                | whole torrent, 30 min [3] |
 // | `wrongLength`             | that file, for good                                   | whole Release, for good   |
 // | `noFileLeft`              | whole Pack for this Scene, for good                   | —                         |
 // | `notFound`                | that file, 30 min [2]                                 | —                         |
@@ -17,6 +18,8 @@
 // [2] A file Ether cannot find by the name its check gives, though it checks another file of its
 // Pack (`askFile`, decisions 44 and 45): Play names it the same way. After 30 minutes, Ether's
 // bad verdict's time, it is searched and checked afresh.
+// [3] A torrent Ether tried (`triedAtPlay`, `readiness.ts`) that no debrid service had. One may have
+// it later, so 30 minutes: Ether's own memory of "not cached".
 //
 // **A Pack's NZB file is judged alone** (Ether v0.3.29, #1025, play-tiers decisions 34–37): its
 // check names it (`usenet.ts`) and Ether records a playback failure against the file played, so a
@@ -42,7 +45,7 @@ import { isUsenet } from "./readiness.ts";
 import { hashText, keptKey, keptKeyOf, type Candidate } from "./search.ts";
 
 /** Why a Release is put aside (the table above). */
-export type PutAsideReason = "incomplete" | "failedToPlay" | "mayHaveFailed" | "failedNotHeld" | "wrongLength" | "noFileLeft" | "notFound";
+export type PutAsideReason = "incomplete" | "failedToPlay" | "mayHaveFailed" | "failedNotHeld" | "notThere" | "wrongLength" | "noFileLeft" | "notFound";
 
 /**
  * How long Ether keeps a bad verdict, a playback failure included, for every plugin and Scene
@@ -204,6 +207,8 @@ function entryFor(c: Candidate, reason: PutAsideReason, now: number): Entry {
       return usenet && c.file ? { key: fileKeyOf(c), until: forAWhile } : entryFor(c, "failedToPlay", now);
     case "failedNotHeld":
       return usenet ? { key: keptKeyOf(c), until: forAWhile } : { key: keptKeyOf(c) };
+    case "notThere":
+      return { key: keptKeyOf(c), until: forAWhile };
     case "wrongLength":
       return { key: fileKeyOf(c) };
     case "noFileLeft":

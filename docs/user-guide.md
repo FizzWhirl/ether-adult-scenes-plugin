@@ -112,6 +112,9 @@ every hour.
 Press **Open Sources**. Add an **indexer** that covers adult releases, and a **debrid service** or a **Usenet
 provider**. The step finishes once Ether lists an indexer.
 
+Some debrid services, such as Real-Debrid, AllDebrid and Debrid-Link, cannot say what they have cached. See
+[Known limits](#known-limits).
+
 ### 5. Add your own files (optional)
 
 Pick the folders that hold files of Scenes, press **Save**, then **Save and continue**. The plugin only
@@ -567,7 +570,7 @@ menu, for example "2160p · 4.2 GB · Debrid".
 - **Direct** picks for you, and tries the next Release if one fails.
 - **A Release you pick** plays alone. If it fails, you are told.
 - The words say where it comes from: your debrid service (by name), **Usenet**, **pack** (a file inside a Pack)
-  or **torrent** (one your debrid service does not hold yet).
+  or **torrent** (one no debrid service is known to hold: Ether tries it, or downloads it if you allow that).
 
 A Usenet Release found broken leaves the menu. Ether's own apps list the same versions.
 
@@ -844,6 +847,9 @@ from **Diagnostics**. Please leave out titles and names.
 - **Some of JAVStash's pictures come late.** JAVStash allows few requests a minute, so past the first 45 new pictures of
   Performers or Studios in a minute a card stays blank until you look again a minute later. On the cards of Scenes, their
   Performers have a picture only once you have opened one of their pages.
+- **Some debrid services cannot say what they have cached,** such as Real-Debrid, AllDebrid and Debrid-Link. A Play then
+  tries up to five torrents, a few seconds each, and plays the one that is there. If none is, Ether says that none is cached.
+  With such a service alone, a Scene is not marked Available when its torrents are found, and torrent Packs are not read.
 - **Pictures** of StashDB's Scenes load straight from stashdb.org, so the device must reach it. A ThePornDB
   Scene's picture comes through Ether, except in Kodi, and so does a JAVStash title's.
 - **Some Studio logos stay blank.** Ether converts StashDB's SVG logos a few at a time, and cannot convert

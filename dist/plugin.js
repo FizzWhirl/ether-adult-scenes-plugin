@@ -6444,14 +6444,15 @@ ${id.toLowerCase()}<`);
     const { is } = stateOf(c);
     if (is === "cached" || is === "good" || is === "couldNotCheck") return 1;
     if (is === "neverChecked") return 2;
-    return waitsForDownload(c) ? 3 : null;
+    return is === "notHeld" ? 3 : null;
   }
   function inTiers(releases, cap = 0) {
     const out = [];
+    const handed = releases.some(knownToPlay) ? releases.filter((c) => !triedAtPlay(c)) : releases;
     for (const tier of [1, 2, 3]) {
       let last;
       let step5 = -1;
-      for (const release of capFirst(releases.filter((c) => handTier(c) === tier), cap)) {
+      for (const release of capFirst(handed.filter((c) => handTier(c) === tier), cap)) {
         const quality = `${release.score ?? ""}|${release.resolution ?? ""}`;
         if (quality !== last) step5 = Math.min(step5 + 1, 99);
         last = quality;
@@ -6468,7 +6469,7 @@ ${id.toLowerCase()}<`);
     const { is } = stateOf(c);
     return is === "neverChecked" || is === "couldNotCheck" ? { ...withoutState(c), usenetMissedAt: now } : c;
   }
-  var isUsenet, playsNow, startsAtOnce, knownToPlay, checkedGood, waitsForDownload, asGood;
+  var isUsenet, playsNow, startsAtOnce, knownToPlay, checkedGood, waitsForDownload, triedAtPlay, asGood;
   var init_readiness = __esm({
     "src/playback/readiness.ts"() {
       "use strict";
@@ -6489,6 +6490,7 @@ ${id.toLowerCase()}<`);
       };
       checkedGood = (c) => stateOf(c).is === "good";
       waitsForDownload = (c) => stateOf(c).is === "notHeld" && c.downloadRefused !== true;
+      triedAtPlay = (c) => stateOf(c).is === "notHeld" && c.downloadRefused === true;
       asGood = (c, now) => ({ ...withoutState(c), usenetOk: true, usenetCheckedAt: now });
     }
   });
@@ -6519,6 +6521,8 @@ ${id.toLowerCase()}<`);
         return usenet && c.file ? { key: fileKeyOf(c), until: forAWhile } : entryFor(c, "failedToPlay", now);
       case "failedNotHeld":
         return usenet ? { key: keptKeyOf(c), until: forAWhile } : { key: keptKeyOf(c) };
+      case "notThere":
+        return { key: keptKeyOf(c), until: forAWhile };
       case "wrongLength":
         return { key: fileKeyOf(c) };
       case "noFileLeft":
@@ -25989,9 +25993,12 @@ Answer with the JSON object only.` }
   });
 
   // src/playback/prepare.ts
-  function sentenceOf(item, ready, fresh2 = true) {
+  function sentenceOf(item, releases, fresh2 = true) {
+    const ready = releases.filter(playsNow).length;
+    const toTry2 = releases.filter(triedAtPlay).length;
     const title = titleInLine(item.title);
     if (ready > 0) return `${title}: ${plural(ready, "Release", "Releases")} found.`;
+    if (toTry2 > 0) return `${title}: ${plural(toTry2, "torrent", "torrents")} found that no debrid service is known to hold. A Play tries ${toTry2 === 1 ? "it" : "them"}.`;
     return fresh2 ? `${title}: nothing to play yet. A Play an hour or more from now searches again.` : `${title}: nothing to play yet.`;
   }
   function packNoteOf(stats2, left, stopped2 = false) {
@@ -26035,7 +26042,7 @@ Answer with the JSON object only.` }
     if (run?.savedOnly && !savedOnly) run = null;
     if (!run) {
       if (before && before.checkedAt > 0 && before.searchedAt !== void 0 && now - before.searchedAt < REPEAT_WINDOW_MS) {
-        return { done: true, progress: sentenceOf(item, before.releases.filter(playsNow).length, false), detail: "Searched just now." };
+        return { done: true, progress: sentenceOf(item, before.releases, false), detail: "Searched just now." };
       } else {
         const exact3 = (before?.hintNames ?? []).slice(0, 1).map(exactNameQuery);
         run = { ...newRun(now, "known"), search: startSearch(facts, exact3, packQueries(facts), savedOnly), ...savedOnly ? { savedOnly } : {} };
@@ -26061,14 +26068,14 @@ Answer with the JSON object only.` }
         return true;
       });
       const playNow = unique3.filter((c) => playsNow(c) && !aside.has(c)).slice(0, MAX_CANDIDATES);
-      const toDownload = unique3.filter((c) => waitsForDownload(c) && !aside.has(c)).slice(0, MAX_DOWNLOADABLE);
-      return { unique: unique3, playNow, toDownload };
+      const last = notHeldLast(unique3.filter((c) => !aside.has(c) && !(savedOnly && triedAtPlay(c))), false);
+      return { unique: unique3, playNow, last };
     };
     const toCheck = (releases, searches, note, inPack) => {
-      const { unique: unique3, playNow, toDownload } = keepable(releases);
+      const { unique: unique3, playNow, last } = keepable(releases);
       current2.phase = "check";
       const saw = { unmatched: current2.seen?.unmatched ?? 0, matched: unique3.length, playable: playNow.length, ...whyAndNear(current2.seen) };
-      current2.check = { releases: [...playNow, ...toDownload], leftOut: current2.leftOutBefore ?? { incomplete: 0, wrongLength: 0 }, searches, note, inPack, rounds: 0, seen: saw };
+      current2.check = { releases: [...playNow, ...last], leftOut: current2.leftOutBefore ?? { incomplete: 0, wrongLength: 0 }, searches, note, inPack, rounds: 0, seen: saw };
     };
     const foundSoFar = async (found3) => {
       const own = await withoutTheDaysOtherScenes(host, item, withoutOtherScenes(facts, found3));
@@ -26105,9 +26112,9 @@ Answer with the JSON object only.` }
           tookSlowStep(budget);
           alongside = await searchWave(host, facts, search2, aside);
           if (search2.found.some(playsNow) && !search2.found.some(startsAtOnce)) {
-            const { playNow, toDownload } = keepable((await foundSoFar(search2.found)).releases);
+            const { playNow, last } = keepable((await foundSoFar(search2.found)).releases);
             if (playNow.length > 0) {
-              await handOver(host, item, store, [...playNow, ...toDownload], now, false, savedOnly);
+              await handOver(host, item, store, [...playNow, ...last], now, false, savedOnly);
             }
           }
         }
@@ -26211,10 +26218,15 @@ Answer with the JSON object only.` }
     );
     return record?.putAside ?? PutAside.none;
   }
+  function notHeldLast(releases, beside2) {
+    const notHeld = releases.filter((c) => waitsForDownload(c) || triedAtPlay(c));
+    return notHeld.slice(0, !beside2 && notHeld.some(triedAtPlay) ? MAX_RELEASES : MAX_DOWNLOADABLE);
+  }
   function keptOf3(releases, putAside, now) {
     const gone = putAside.at(now);
     const left = releases.filter((c) => !gone.has(c));
-    return [...left.filter(playsNow).slice(0, MAX_RELEASES), ...left.filter(waitsForDownload).slice(0, MAX_DOWNLOADABLE)];
+    const playNow = left.filter(playsNow).slice(0, MAX_RELEASES);
+    return [...playNow, ...notHeldLast(left, playNow.length > 0)];
   }
   function besideKept(found3, latest) {
     return rank([...found3, ...(latest?.releases ?? []).filter((c) => !found3.some((f) => sameFile(f, c)))]);
@@ -26285,6 +26297,7 @@ Answer with the JSON object only.` }
       }));
     }
     const ready = kept10.filter(playsNow);
+    const others = kept10.length === 0 ? "" : `; ${plural(kept10.length, "torrent", "torrents")} ${kept10.some(triedAtPlay) ? "no debrid service is known to hold, for a Play to try" : "a debrid service could download"}`;
     await runs2.delete(item.id);
     const releasesOf = (n2) => `${n2} Usenet release${n2 === 1 ? "" : "s"}`;
     const bad = (incomplete > 0 ? ` ${releasesOf(incomplete)} Ether found incomplete left out.` : "") + (wrongLength > 0 ? ` ${releasesOf(wrongLength)} of the wrong length left out.` : "");
@@ -26293,8 +26306,8 @@ Answer with the JSON object only.` }
     const searched2 = searchesOf(check.searches);
     return {
       done: true,
-      progress: sentenceOf(item, ready.length, !savedOnly),
-      detail: ready.length > 0 ? `Found ${ready.length} matching release${ready.length === 1 ? "" : "s"}${where} in ${searched2}.${bad}${unchecked}${check.note}${timing}` : `No matching release that plays now in ${searched2}${kept10.length > 0 ? `; ${kept10.length} torrent${kept10.length === 1 ? "" : "s"} a debrid service could download` : ""}.${unmatchedNote(check.seen)}${bad}${unchecked}${check.note}${timing}`
+      progress: sentenceOf(item, kept10, !savedOnly),
+      detail: ready.length > 0 ? `Found ${ready.length} matching release${ready.length === 1 ? "" : "s"}${where} in ${searched2}.${bad}${unchecked}${check.note}${timing}` : `No matching release that plays now in ${searched2}${others}.${unmatchedNote(check.seen)}${bad}${unchecked}${check.note}${timing}`
     };
   }
   function unmatchedNote(seen) {
@@ -26472,13 +26485,14 @@ Answer with the JSON object only.` }
       ONE_PRESS_MS = 1e3;
       vrPlays = async (host, now) => Object.fromEntries(Object.entries(await readJSON(host.kv, KEY2, (v) => typeof v === "object" && !Array.isArray(v)) ?? {}).filter(([, p]) => now - p.at < KEPT_MS));
       vrPlayOf = async (host, sceneId, now) => (await vrPlays(host, now))[sceneId];
-      didNotOpen = (play, now, etherKeepsMs) => now - play.startedAt >= ONE_PRESS_MS && now - play.startedAt < etherKeepsMs && !(play.release && handTier(play.release) === 3);
+      didNotOpen = (play, now, etherKeepsMs) => now - play.startedAt >= ONE_PRESS_MS && now - play.startedAt < etherKeepsMs && !(play.release && waitsForDownload(play.release));
     }
   });
 
   // src/playback/vr-files.ts
   function vrOrder(local2, record, now, cap) {
-    const releases = record ? inTiers(pcFirst(notPutAside(record, now), releaseFacts), cap) : [];
+    const offered = record ? notPutAside(record, now).filter((c) => local2.length === 0 || !triedAtPlay(c)) : [];
+    const releases = inTiers(pcFirst(offered, releaseFacts), cap);
     return [...pcFirst(local2, localFacts).map((l) => ({ id: l.id, facts: localFacts(l), local: l })), ...releases.map(({ release }) => ofRelease(release))];
   }
   function fileToStart(play, files2, record, now) {
@@ -26515,7 +26529,7 @@ Answer with the JSON object only.` }
       init_vr_play();
       ofRelease = (release) => ({ id: sourceIdOf(release), facts: releaseFacts(release), release });
       fileOfPlay = (play, files2) => files2.find((f) => f.id === play.file) ?? (play.release ? ofRelease(play.release) : void 0);
-      waitsForAService = (file) => file.release !== void 0 && handTier(file.release) === 3;
+      waitsForAService = (file) => file.release !== void 0 && waitsForDownload(file.release);
     }
   });
 
@@ -26552,9 +26566,10 @@ Answer with the JSON object only.` }
     for (const c of mine.filter(newlyFailed(putAside, now))) {
       const key = releaseKey(c);
       const unsure = heldCount.get(key) > named6.get(key) || putAside.hasOtherFileOf(c, now);
-      out = out.add(c, unsure ? "mayHaveFailed" : "failedToPlay", now);
+      out = out.add(c, triedAtPlay(c) ? "notThere" : unsure ? "mayHaveFailed" : "failedToPlay", now);
     }
-    for (const c of failed2) if (!heldCount.has(releaseKey(c))) out = out.add(c, "failedNotHeld", now);
+    const known4 = (c) => !c.nzbRef && putAside.hasForAWhile(c, now);
+    for (const c of failed2) if (!heldCount.has(releaseKey(c)) && !known4(c)) out = out.add(c, "failedNotHeld", now);
     return out;
   }
   function withDebridAnswer(c, asked3) {
@@ -26622,7 +26637,7 @@ Answer with the JSON object only.` }
       if (local2.length > 0) {
         const chosen4 = request.source ? local2.filter((l) => l.id === request.source) : local2;
         if (request.source) return chosen4.length > 0 ? { sources: chosen4 } : { sources: [], reasons: [CHOSEN_GONE] };
-        const releases = record ? sourcesOf(handOrder(record, now), sceneSeconds(item)) : [];
+        const releases = record ? sourcesOf(handOrder(record, now).filter((t) => !triedAtPlay(t.release)), sceneSeconds(item)) : [];
         return { sources: [...local2, ...releases] };
       }
     }
@@ -26665,10 +26680,12 @@ Answer with the JSON object only.` }
         return searchAfresh(host, item, record, now);
       }
       record = await revisited(host, item, record, now);
+      if (onlyToTry(record, now)) record = await toTry(host, item, record, now);
+      if (!record) return { pending: true, retryInMs: 1e3, job: PREPARE_JOB };
       const order2 = handOrder(record, now, cap);
       if (order2.length > 0) {
         await store.update(item.id, (latest) => ({ ...latest, servedAt: now }));
-        if (order2.every((t) => handTier(t.release) === 3)) return { sources: sourcesOf(order2, sceneSeconds(item)), pending: true, retryInMs: 1e3, job: PREPARE_JOB };
+        if (order2.every((t) => waitsForDownload(t.release))) return { sources: sourcesOf(order2, sceneSeconds(item)), pending: true, retryInMs: 1e3, job: PREPARE_JOB };
         return { sources: sourcesOf(order2, sceneSeconds(item)) };
       }
       return { pending: true, retryInMs: 1e3, job: PREPARE_JOB };
@@ -26677,13 +26694,17 @@ Answer with the JSON object only.` }
   }
   async function searchAfresh(host, item, record, now) {
     const before = (record.putAside ?? PutAside.none).current(now);
-    const putAside = record.releases.filter(newlyFailed(before, now)).reduce((aside, c) => aside.add(c, "mayHaveFailed", now), before);
+    const handed = handOrder(record, now).map((t) => t.release);
+    const putAside = handed.filter(newlyFailed(before, now)).reduce((aside, c) => aside.add(c, triedAtPlay(c) ? "notThere" : "mayHaveFailed", now), before);
     await writeReleases(host, item.id, { cause: "play", scene: { item } }, () => new ReleaseStore(host).searched(item.id, { releases: [], checkedAt: 0, putAside, hintedAt: now }));
     return { pending: true, retryInMs: 1e3, job: PREPARE_JOB };
   }
   async function revisited(host, item, record, now) {
     const lastAsked2 = Math.max(record.cacheCheckedAt ?? 0, record.servedAt ?? 0, record.checkedAt);
-    if (now - lastAsked2 < REVISIT_CHECK_MS || !record.releases.some((c) => c.infoHash)) return record;
+    return now - lastAsked2 < REVISIT_CHECK_MS ? record : askedAgain(host, item, record, now);
+  }
+  async function askedAgain(host, item, record, now) {
+    if (!record.releases.some((c) => c.infoHash)) return record;
     const asked3 = record.releases.map((c) => ({ ...c }));
     if (!await refreshCached(host, asked3)) return record;
     const answer5 = new Map(asked3.map((c) => [releaseKey(c), c]));
@@ -26694,6 +26715,16 @@ Answer with the JSON object only.` }
       () => new ReleaseStore(host).update(item.id, (latest) => ({ ...latest, releases: rank(latest.releases.map((c) => withDebridAnswer(c, answer5.get(releaseKey(c))))), cacheCheckedAt: now }))
     );
     return written ?? record;
+  }
+  function onlyToTry(record, now) {
+    const offered = notPutAside(record, now);
+    return offered.some(triedAtPlay) && offered.every((c) => handTier(c) === 3);
+  }
+  async function toTry(host, item, record, now) {
+    const lately = record.searchedAt !== void 0 && now - record.searchedAt < NOTHING_FOUND_TTL_MS;
+    if (!lately && await new PackRunStore(host).active(item.id, now)) return null;
+    const said = now - Math.max(record.cacheCheckedAt ?? 0, record.checkedAt) < RESOLUTION_MEMORY_MS ? record : await askedAgain(host, item, record, now);
+    return lately || notPutAside(said, now).some(playsNow) ? said : null;
   }
   async function lookFor(host, item, record, now, whole3) {
     if (await new PackRunStore(host).active(item.id, now)) return { pending: true, retryInMs: 1e3, job: PREPARE_JOB };
@@ -26725,7 +26756,15 @@ Answer with the JSON object only.` }
     const failed2 = play && didNotOpen(play, now, RESOLUTION_MEMORY_MS) ? [...play.failed ?? [], play.file] : play?.failed ?? [];
     let files2 = await orderOf(record);
     const kept10 = play && failed2.includes(play.file) ? void 0 : fileToStart(play, files2, record, now);
-    if (!kept10 && record) files2 = await orderOf(await revisited(host, item, record, now));
+    if (!kept10 && record) {
+      let latest = await revisited(host, item, record, now);
+      files2 = await orderOf(latest);
+      if (failed2.length === 0 && files2.length > 0 && files2.every((f) => f.release) && onlyToTry(latest, now)) {
+        latest = await toTry(host, item, latest, now);
+        if (!latest) return { pending: true, retryInMs: 1e3, job: PREPARE_JOB };
+        files2 = await orderOf(latest);
+      }
+    }
     const next2 = kept10 ?? files2.find((f) => !failed2.includes(f.id));
     const file = next2 ?? files2.find((f) => f.local);
     if (file) {
@@ -26816,7 +26855,7 @@ Answer with the JSON object only.` }
       LOCAL_FILE_MISSING = "This Scene's file is not in your folders just now.";
       PICTURE_MISSING = "This Scene's picture is not in your folders just now.";
       NZB_MIRROR = "ether-nzb:";
-      putAsideWhenFailed = (c) => handTier(c) !== 3;
+      putAsideWhenFailed = (c) => !waitsForDownload(c);
       newlyFailed = (aside, now) => (c) => putAsideWhenFailed(c) && !aside.hasForAWhile(c, now);
       lengthTolerance = (sceneSec) => Math.max(30, Math.round(sceneSec * 0.02));
       sourcesOf = (order2, sceneSec) => order2.map(({ release, tier }) => ({ ...toSource(release, sceneSec), tier }));

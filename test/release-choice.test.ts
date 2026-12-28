@@ -479,9 +479,8 @@ describe("the Scene's file details", () => {
     assert.deepEqual(r, { shown: FHD_T.infoHash, played: FHD_T.infoHash });
   });
 
-  it("name a torrent nobody holds when it is all Play hands over, and nothing when nothing is handed", async () => {
+  it("name a torrent nobody holds, or one to try, when it is all Play hands over", async () => {
     assert.deepEqual(await both({ releases: [UNCACHED], checkedAt: T - 1000 }), { shown: UNCACHED.infoHash, played: UNCACHED.infoHash });
-    const r = await both({ releases: [{ ...UNCACHED, downloadRefused: true }], checkedAt: T - 1000 });
-    assert.equal(r.shown, null);
+    assert.deepEqual(await both({ releases: [{ ...UNCACHED, downloadRefused: true }], checkedAt: T - 1000, searchedAt: T - 1000 }), { shown: UNCACHED.infoHash, played: UNCACHED.infoHash });
   });
 });

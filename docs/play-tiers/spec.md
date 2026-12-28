@@ -97,7 +97,9 @@ and `update` own what a write keeps; `packs.ts` is split along the modules it ho
   tiers. The away cap orders inside each tier. A Scene whose only Releases are torrents nobody holds
   is handed them however long ago it was searched, with `pending` beside them (#853, decision 25):
   Ether tries them and starts the prepare job, which searches afresh, only if every one failed as
-  not cached under "Cached torrents only"; with it off Ether downloads one. A torrent nobody holds that
+  not cached under "Cached torrents only"; with it off Ether downloads one. *Changed 2026-12-28 (issue 343):* a
+  torrent `debrid_check` said nothing good of under that setting is kept too, to be tried (ADR 0007), without
+  `pending` for an hour from the search and searched for first after it (`toTry`). A torrent nobody holds that
   fails at open (Ether names it, or asks again within its 15 minutes) is not put aside (decision
   32): it failed for not being held, and the search Ether starts may keep it again. The
   prepare job's check of a stored record without a search (`onlyVerify`) went with `needsVerify`:
