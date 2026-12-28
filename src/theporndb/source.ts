@@ -341,10 +341,17 @@ export function sceneFromThePornDB(s: TpdbScene): StashScene {
   return marked(leftOutByAge({ ...scene, performers: bySite }) ? { ...scene, underAge: true } : scene);
 }
 
+/** The Scenes of what ThePornDB answered: every answer of its REST passes here (`catalogue/leave-by-age.ts`). */
+export async function scenesAnswered(tpdb: ThePornDB, rows: TpdbScene[]): Promise<StashScene[]> {
+  const scenes = rows.map(sceneFromThePornDB);
+  await tpdb.agesHeard?.(scenes);
+  return scenes;
+}
+
 /** One Scene, JAV title or movie by its UUID, from its own list (ThePornDB answers no other); null when it has none. */
 export async function thePornDBSceneIn(tpdb: ThePornDB, list: ThePornDBList, uuid: string): Promise<StashScene | null> {
   const found = await tpdb.get<{ data?: TpdbScene }>(`/${list}/${uuid.toLowerCase()}`);
-  return found?.data?.id ? sceneFromThePornDB(found.data) : null;
+  return found?.data?.id ? (await scenesAnswered(tpdb, [found.data]))[0]! : null;
 }
 
 /** ThePornDB's Scene lists as the adapter and the history walks (`history.ts`) read them. */
@@ -397,7 +404,7 @@ function thePornDBLists(tpdb: ThePornDB, ids: ThePornDBIds): ThePornDBLists {
       const answer = await tpdb.get<{ data?: TpdbScene[]; meta?: { total?: number } }>(`/${list}`, { ...query, page: pageNo, per_page: size });
       const items = Array.isArray(answer?.data) ? answer.data : [];
       const total = Number(answer?.meta?.total);
-      return { count: Number.isFinite(total) ? Math.min(total, RESULT_CAP) : (pageNo - 1) * size + items.length, scenes: items.map(sceneFromThePornDB), numbers: items.flatMap(numbersOf) };
+      return { count: Number.isFinite(total) ? Math.min(total, RESULT_CAP) : (pageNo - 1) * size + items.length, scenes: await scenesAnswered(tpdb, items), numbers: items.flatMap(numbersOf) };
     },
   };
 }
@@ -458,7 +465,7 @@ export function thePornDBSource(tpdb: ThePornDB, ids: ThePornDBIds, options: The
       // `/scenes/<number>` answers as `/scenes/<uuid>` does (namer's `metadataapi.py` asks it so).
       if (!Number.isSafeInteger(n) || n <= 0) return null;
       const found = await tpdb.get<{ data?: TpdbScene }>(`/scenes/${n}`);
-      return found?.data?.id ? sceneFromThePornDB(found.data) : null;
+      return found?.data?.id ? (await scenesAnswered(tpdb, [found.data]))[0]! : null;
     },
     async search(term, perPage) {
       return (await scenes({ q: term }, 1, perPage)).scenes;
@@ -471,7 +478,7 @@ export function thePornDBSource(tpdb: ThePornDB, ids: ThePornDBIds, options: The
         for (const h of hashes) {
           const answer = await tpdb.get<{ data?: TpdbScene[] | TpdbScene }>(`/scenes/hash/${encodeURIComponent(h.hash)}`, { type: h.algorithm });
           const list = Array.isArray(answer?.data) ? answer.data : answer?.data ? [answer.data] : [];
-          found = list.map(sceneFromThePornDB);
+          found = await scenesAnswered(tpdb, list);
           if (found.length > 0) break;
         }
         out.push(found);

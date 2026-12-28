@@ -16,10 +16,9 @@
 //
 // These are newer than the Scene's row, and ThePornDB's record has the site's own birthdays, which a Scene that came by GraphQL was
 // kept without. One they show to have a Performer under 18 in it (`catalogue/adults-only.ts`) is `"left out"`: not shown, and ThePornDB's
-// out of Ether at once. StashDB's goes as the sync comes to the birth date's edit.
+// out of Ether at once. A stash-box's goes as its edits are read, the birth date's among them.
 
 import { leftOutByAge } from "../catalogue/adults-only.ts";
-import { leaveByAge } from "../catalogue/leave-by-age.ts";
 import { sourceOfId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
@@ -28,7 +27,7 @@ import { javStashOf } from "./known-names.ts";
 import type { TpdbScene } from "../theporndb/client.ts";
 import { keptListOf } from "../theporndb/keep.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
-import { sceneFromThePornDB } from "../theporndb/source.ts";
+import { scenesAnswered } from "../theporndb/source.ts";
 import { noteTrailers } from "../theporndb/trailers.ts";
 
 /** How long a birth date (or its absence) is remembered. */
@@ -66,10 +65,7 @@ export async function birthDates(host: Host, db: StashDB | null, { id: sceneId, 
   }
   if (ask.some((id) => sourceOfId(id) === "theporndb") && sourceOfId(sceneId) === "theporndb") {
     const scene = await thePornDBSceneNow(host, sceneId);
-    if (scene && leftOutByAge(scene)) {
-      await leaveByAge(host, [scene]).catch(() => undefined);
-      return "left out";
-    }
+    if (scene && leftOutByAge(scene)) return "left out";
     // One that came by GraphQL has no trailer: this answer has it, so it is kept (`theporndb/trailers.ts`).
     if (scene?.trailer) await noteTrailers(host.kv, [{ id: sceneId, trailer: scene.trailer }]);
     for (const { performer } of scene?.performers ?? []) {
@@ -86,8 +82,9 @@ async function thePornDBSceneNow(host: Host, sceneId: string) {
   try {
     const token = await readThePornDBKey(host);
     if (!token) return null;
-    const found = await thePornDBFor(host, token).getNow<{ data?: TpdbScene }>(`/${await keptListOf(host, sceneId)}/${thePornDBUuidOf(sceneId)}`);
-    return found?.data?.id ? sceneFromThePornDB(found.data) : null;
+    const tpdb = thePornDBFor(host, token);
+    const found = await tpdb.getNow<{ data?: TpdbScene }>(`/${await keptListOf(host, sceneId)}/${thePornDBUuidOf(sceneId)}`);
+    return found?.data?.id ? (await scenesAnswered(tpdb, [found.data]))[0]! : null;
   } catch {
     return null;
   }

@@ -18,8 +18,16 @@ year or a month alone is taken as its last day, and a Scene's as its first; of a
 Born in 2002 and in a Scene of 2020-01-02 is out, born in 2001 is in. The ages shown, sorted and filtered by are as they were,
 so such a Scene could say 18.
 
-**The same Scene on the other source is out too,** whichever of the two has the birth date, and so is its item. To share a day, title,
-Studio and Performer with it is enough here; not to list a Scene twice takes that there is only one such Scene.
+**The same title on any other source is out too,** whichever of them has the birth date, and so are its items: of StashDB's, JAVStash's and
+ThePornDB's rows of a title one is enough, also where two of them are one only through the third. To share a day, title,
+Studio and Performer with such a Scene is enough here, or its product code within the dates in which that is one title; not to list a title twice takes that it can be told which
+Scenes are one. Two Scenes of one source with the same code and different Studios are different titles: a western Studio numbers its own.
+
+**What any source says counts from the moment it says it,** whatever the plugin then does with that Scene: one that is Merged into
+another, or is not kept at all, still says it of the title.
+
+**A Local Scene whose file is named by such a title's code** is in no list either, when the code is JAVStash's, where each is one title's.
+Its length is not asked. It stays in Ether, hidden, as the file is still the Owner's.
 
 One function says it (`leftOutByAge`, `src/catalogue/adults-only.ts`). It is asked where the sources answer, where a Scene is
 written to Ether, and of every row by every question of the Scene index.
@@ -27,20 +35,22 @@ written to Ether, and of every row by every question of the Scene index.
 ## Considered options
 
 - **A setting, on as installed.** It could be turned off.
-- **The Scene's row out of the index too,** as for one its source deleted. Its ThePornDB twin, which may have no birth date,
-  would then be listed in its place. The row stays, in no list, search or count, and keeps the twin out.
+- **The Scene's row out of the index too,** as for one its source deleted. The same title of another source, which may have no birth date,
+  would then be listed in its place. The row stays, in no list, search or count, and keeps the others out.
 - **A list of words or names as well.** The Owner chose the age alone for now.
 
 ## Consequences
 
-- A Scene with a wrong date in StashDB or ThePornDB is missing until it is corrected there.
+- A Scene with a wrong date in StashDB, JAVStash or ThePornDB is missing until it is corrected there.
 - Those written before the rule are out of every list from the first request by what their own rows and items say, and Background
   work removes them from Ether at once, whatever Touched them. **Some of it only a row written since says:** a year or a month alone,
-  a production date, a ThePornDB site's own birthday, and that the other source's copy is under the rule. A Scene that is out by one of
+  a production date, a ThePornDB site's own birthday, and that another source's copy is under the rule. A Scene that is out by one of
   these alone is listed until its row, or its copy's, is written again. Only builds that were never released filled an index without
   them. Such an index is filled again once; there is no migration. A release before this has no index, and fills its first one with all of it.
 - ThePornDB's GraphQL does not say what birthday a site itself has of a Performer; its REST API does. A changed Scene with a Performer
   without a birth date is so asked of REST too, one request each, before it is listed or kept.
-- A Performer's birth date corrected at either source has their Scenes asked for again, once for each date: they leave, or come back.
+- A Performer's birth date corrected at any source has their Scenes asked for again, once for each date: they leave, or come back.
 - A Local file of such a Scene stays known as its file, and is shown nowhere: as a Local Scene it would be in the library again.
+- **A Scene no walk reads is noted too:** a JAV title of ThePornDB that a look or a Release finds, and that is left out, has a row from then on, so that JAVStash's of the same code goes with it.
+- A Scene Ether holds is removed by the next Background work after a row of its title says so, whichever source's.
 - A new source has to give its Scenes through `marked`, with their Performers' birth dates.

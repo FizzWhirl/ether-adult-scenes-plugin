@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
 import { INDEX_FILLING_KEY } from "../src/catalogue/index-filling.ts";
+import { indexWalked } from "../src/catalogue/index-writes.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import { upsertScenes } from "../src/catalogue/scene-writes.ts";
@@ -160,6 +161,17 @@ describe("a VR player's lists", () => {
     await runBackgroundWork(t.w);
     await without2();
     assert.deepEqual(heldNow(t), [1, 3, 4, 5, 6]);
+    // Of a title JAVStash has too, by its code, whose birth date StashDB does not know.
+    const coded = { ...scene(3, { code: "PIER-003", studio: studio(1), performers: [born("1990-01-01")] } as never) };
+    await indexWalked(t.h, "stashdb", [coded]);
+    // Its file is asked for piece by piece, and the plugin keeps the Scene in mind a few minutes for that.
+    const piece = async (n: number) => (await handle({ method: "GET", path: `${VR_ADAPTER_PREFIX}/scene/${uuid(n)}/play`, headers: { "X-Ether-Viewer": VIEWER, "X-Ether-Origin": t.h.origin! } }, t.h)).status;
+    assert.deepEqual([await piece(3), await piece(3)], [200, 200]);
+    await indexWalked(t.h, "javstash", [{ ...scene(103, { code: "pier00003", release_date: coded.release_date, performers: [born("2010-01-01")] } as never), id: `javs-${uuid(103)}` }]);
+    assert.deepEqual([await piece(3), await piece(1)], [404, 200]);
+    for (const [name, l] of await library(t)) assert.deepEqual([...l].sort(), [1, 4, 5, 6], name);
+    await runBackgroundWork(t.w);
+    assert.deepEqual(heldNow(t), [1, 4, 5, 6]);
   }));
 
   it("are the Viewer's own", withClock(T0, async () => {

@@ -59,7 +59,7 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
   removed after 30 days, or the days you set. It stays in the lists, and is fetched again when someone looks at it.
 - **A new Release brings its Scene:** your indexers' newest Releases are Matched against every Scene of the index, and the
   Scene of one that Matches is kept, to be downloaded or checked at Play too.
-- **A Scene with a Performer recorded as under 18 on its date is always left out,** from either source, and there is no setting
+- **A Scene with a Performer recorded as under 18 on its date is always left out,** whichever source says so, and there is no setting
   for it. Those already in Ether are in no list from the update on, and are then removed.
 - **Changing What to import** shows in lists at once, and so does turning JAV titles or movies off.
 - **When StashDB or ThePornDB says how long to wait** before asking again, the plugin waits that long, up to an hour.

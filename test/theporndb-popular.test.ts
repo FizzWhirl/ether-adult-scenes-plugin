@@ -189,6 +189,14 @@ describe("Popular on ThePornDB, in the Trending Group", () => {
     assert.deepEqual(await inGroup(w), [13, 2, 3, 1], "at once, when it is let in");
   }));
 
+  it("tells of one with a Performer under 18, nobody having a file of it, for the same title of another source", withClock(T0, async () => {
+    const guest = { id: tpdbUuid(1001, 3), _id: 1001, name: "Guest", parent: { id: tpdbUuid(1001, 2), _id: 1001, name: "Guest", disambiguation: null, aliases: [], extras: { gender: "Female", birthday: "2015-01-01" } } } as TpdbScene["performers"][number];
+    const w = await install([...FEW, scene(14, ago(9), [], { performers: [guest] }), scene(15, ago(9), people(9), { performers: [guest] })]);
+    await w.work();
+    assert.deepEqual(await inGroup(w), [2, 3, 1]);
+    assert.deepEqual([...(await (await sceneIndex(w.h).at()).leftOutByAge([1, 14, 15].map((n) => `tpdb-${tpdbUuid(n)}`))).keys()].sort(), [14, 15].map((n) => `tpdb-${tpdbUuid(n)}`));
+  }));
+
   const both = scene(21, ago(9), people(8), { title: "Late Ferry", performers: [{ id: tpdbUuid(1000, 3), _id: 1000, name: "Ada Lane" }] });
   const twin = { ...ours(504), title: "Late Ferry", release_date: ago(9), studio: LAMP, performers: [{ as: null, performer: { id: "sp-ada", name: "Ada Lane", disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [] } }] } as StashScene;
 

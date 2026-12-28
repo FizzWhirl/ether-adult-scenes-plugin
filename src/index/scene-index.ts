@@ -25,7 +25,7 @@
 
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import type { BrowseFacetAlt, Host, KindBrowseQuery, KindItemInput } from "../host.ts";
-import type { RowScene } from "../stashdb/client.ts";
+import type { RowScene, StashScene } from "../stashdb/client.ts";
 import { LISTED_FIELDS, type ListedField } from "./row.ts";
 import { durableIndex } from "./durable-index.ts";
 
@@ -116,15 +116,17 @@ export interface IndexView {
   stashDbTwins(ids: string[]): Promise<Map<string, string>>;
   /** Those of these ids the plugin leaves out for a Performer's age (`catalogue/adults-only.ts`), as the rows say: in no list, search or count. */
   leftOutByAge(ids: string[]): Promise<Map<string, LeftOutRow>>;
+  /** The ids of all that are left out so and held in Ether. */
+  heldLeftOut(): Promise<string[]>;
+  /** Those of these Scenes, as their source gives them now and in the index or not, that another of their title leaves out so (`titles.ts`). */
+  leftOutBeside(scenes: StashScene[]): Promise<Set<string>>;
 }
 
 export interface LeftOutRow {
   /** Whether Ether holds it. */
   held: boolean;
-  /** Its own row says it. */
+  /** Its own row says it; else another of its title does (`titles.ts`). */
   own: boolean;
-  /** Another row of its title does (`titles.ts`). */
-  twin: boolean;
 }
 
 export interface IndexStatus {

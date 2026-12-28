@@ -174,6 +174,13 @@ describe("a new Release of a Scene Ether does not hold", () => {
       await run(w);
       assert.deepEqual([w.held(), await w.releases(1), await w.releases(2)], [["Harbour Morning"], 0, 1], `the index ${filled ? "whole" : "not filled"}`);
     }
+    // Only JAVStash has the birth date, for the title of the same code.
+    const [ofJavStash, ofStashDb] = ["2010-01-01", ""].map((born_, n) => ({ ...scene(n + 3, "Harbour Night", daysAgo(40), [born("Ada Quay", born_)]), code: "HARB-300" }));
+    const w = await install([{ ...ofStashDb!, performers: [credit("Ada Quay")] }]);
+    await sceneIndex(w.h).put("javstash", [{ ...ofJavStash!, id: `javs-${uuid(3)}` }]);
+    w.feed.push(cached(named("BrazzersExxtra", ofStashDb!.release_date!, "Ada Quay Harbour Night")));
+    await run(w);
+    assert.deepEqual([w.held(), await w.releases(4)], [[], 0]);
   }));
 
   it("is as before until the index answers lists: StashDB is asked about each Release", withClock(T0, async () => {

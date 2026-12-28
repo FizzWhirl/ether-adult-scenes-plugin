@@ -21,8 +21,10 @@
 //   Scenes were released before the gap. An older Scene edited or deleted in the gap stays as it was. The Scenes held of the days
 //   to import are fetched again (`chooseAgain`), and the days that ended in the gap are paged through (`widening.ts`).
 
+import { leftOutByAge } from "../catalogue/adults-only.ts";
 import { indexDropped } from "../catalogue/index-writes.ts";
 import { releasedAt } from "../catalogue/item.ts";
+import { leaveByAge } from "../catalogue/leave-by-age.ts";
 import { thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import { isoDay } from "../catalogue/upcoming.ts";
 import type { Host } from "../host.ts";
@@ -75,30 +77,34 @@ async function bringIn(host: Host, { found, gone }: ScenesById, now: number): Pr
     const scene = sceneFromGraph(s, site.above);
     (site.creators || namedAfterItsPerformer(scene) ? creators : studios).push(scene);
   }
-  const written = await creatorsWritten(host, creators.filter(leavesAgeOpen), now);
-  const asked = [...studios.filter(leavesAgeOpen), ...creators.filter((s) => written.has(s.id))];
+  const open = creators.filter(leavesAgeOpen);
+  const said = await (await sceneIndex(host).at()).leftOutByAge(open.map((s) => s.id));
+  const written = await creatorsWritten(host, open, now);
+  const asked = [...studios.filter(leavesAgeOpen), ...open.filter((s) => written.has(s.id) || said.get(s.id)?.own)];
   const before = await readBefore(host, asked);
-  const open = new Set(asked.filter((s) => !before.has(s.id)));
-  unknown.births = [...open].map((s) => thePornDBUuidOf(s.id));
+  const toAsk = new Set(asked.filter((s) => !before.has(s.id)));
+  unknown.births = [...toAsk].map((s) => thePornDBUuidOf(s.id));
   await indexDropped(host, "theporndb", gone.map(thePornDbId));
-  await putChanged(host, { studios: studios.filter((s) => !open.has(s)), creators: creators.filter((s) => !open.has(s)) }, now);
+  await putChanged(host, { studios: studios.filter((s) => !toAsk.has(s)), creators: creators.filter((s) => !toAsk.has(s)) }, now);
   return unknown;
 }
 
-/** Those of these Scenes that are listed with the day and the undated Performers they have now: REST said then that none was under 18. */
+/** Those of these Scenes that the index has, listed or hidden behind their twin, with the day and the undated Performers they have now: REST said then that none was under 18. */
 async function readBefore(host: Host, scenes: StashScene[]): Promise<Set<string>> {
   const view = await sceneIndex(host).at();
   const out = new Set<string>();
   for (const s of scenes) {
     const undated = s.performers.flatMap(({ performer: p }) => (p.birth_date ? [] : [p.id]));
-    const { count } = await view.page({ query: { facets: { stashId: [s.id], released: [String(releasedAt(s.release_date))] }, allFacets: { performerIds: undated } }, offset: 0, limit: 1 });
+    const { count } = await view.page({ query: { facets: { stashId: [s.id], released: [String(releasedAt(s.release_date))] }, allFacets: { performerIds: undated } }, everyRow: true, offset: 0, limit: 1 });
     if (count > 0) out.add(s.id);
   }
   return out;
 }
 
 async function putChanged(host: Host, { studios, creators }: { studios: StashScene[]; creators: StashScene[] }, now: number, options?: { whole: boolean }): Promise<void> {
-  await indexDropped(host, "theporndb", creators.map((s) => s.id));
+  // One left out for a Performer's age has a row, as it keeps the same title of another source out.
+  await leaveByAge(host, creators);
+  await indexDropped(host, "theporndb", creators.filter((s) => !leftOutByAge(s)).map((s) => s.id));
   await indexThePornDBScenes(host, studios, now);
   // Of those left out for a Performer's age none is written: a creator's held one leaves by the keep.
   await keepChanged(host, [...studios, ...creators], now, options);

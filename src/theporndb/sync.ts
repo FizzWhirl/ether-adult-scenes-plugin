@@ -83,6 +83,7 @@ import { PERFORMERS_BY_ID, StashDBError, type StashScene } from "../stashdb/clie
 import { answersAnother, answersList, besides, leaveOut, leaveOutPage, leftOut, LEFT_OUT_PREFIX, noLongerLeftOut, titleAndDay } from "./left-out.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
 import { noteStrictTwins } from "./merge.ts";
+import { mergedIntoScene } from "./merged.ts";
 import { noteOutdated } from "./outdated.ts";
 import { holdsThePornDBScenes, keepThePornDBScenes, keptThePornDBItem } from "./keep.ts";
 import { keepChanged } from "./changed-scenes.ts";
@@ -224,6 +225,13 @@ async function heldThePornDBScenes(host: Host, uuids: string[]): Promise<string[
   return out;
 }
 
+/** Which of these JAV titles and movies are asked for again: those held, and those left out for a Performer's age, which a corrected date brings back. */
+async function titlesFollowed(host: Host, uuids: string[]): Promise<string[]> {
+  const held = new Set(await heldThePornDBScenes(host, uuids));
+  const leftOut = await (await sceneIndex(host).at()).leftOutByAge(uuids.map(thePornDbId));
+  return uuids.filter((uuid) => held.has(uuid) || leftOut.get(thePornDbId(uuid))?.own);
+}
+
 async function publishCard(host: Host, health: "loading" | "ok" | "error", lastSync: number | undefined): Promise<void> {
   try {
     await host.kv.put(THEPORNDB_STATUS_KEY, JSON.stringify({ ...(lastSync !== undefined && lastSync <= Date.now() ? { lastSync: new Date(lastSync).toISOString() } : {}), health }));
@@ -263,7 +271,7 @@ async function atStream(host: Host, run: Run, stream: Stream): Promise<Run> {
   const since = (await readThePornDBSync(host)).behind?.[stream];
   const again = (await leftOut(host.kv, "sync")).flatMap((e) => (e.again?.stream === stream ? [e] : []));
   const uuids = again.flatMap((e) => (typeof e.again!.uuid === "string" ? [e.again!.uuid] : []));
-  const pending = stream === "performers" ? uuids : await heldThePornDBScenes(host, uuids);
+  const pending = stream === "performers" ? uuids : await titlesFollowed(host, uuids);
   if (pending.length < uuids.length) await noLongerLeftOut(host.kv, "sync", (id) => uuids.some((u) => !pending.includes(u) && id === `${stream}/${u}`));
   return { ...rest, ...(since ? { since } : {}), stream, page: 1, more: true, pending, renamedAgain: again.flatMap((e) => (e.again!.renamed ? [e.again!.renamed as Renamed] : [])) };
 }
@@ -314,7 +322,7 @@ async function changesPage(host: Host, tpdb: ThePornDB, run: Run, stream: Change
     return read.more ? read : endOfStream(host, read, stream, false);
   }
   await noLongerLeftOut(host.kv, "sync", (id) => id === `changes/${stream}` || id === `changes/${stream}/${run.page}`);
-  const pending = stream !== "performers" ? await heldThePornDBScenes(host, got.ids) : await performersKnown(host, got.ids.map(thePornDbId));
+  const pending = stream !== "performers" ? await titlesFollowed(host, got.ids) : await performersKnown(host, got.ids.map(thePornDbId));
   const read: Run = { ...run, page: run.page + 1, more: got.more && got.ids.length > 0, pending };
   return read.more ? read : endOfStream(host, read, stream, got.capped && run.page === LAST_CHANGES_PAGE && got.ids.length > 0);
 }
@@ -323,24 +331,33 @@ async function changesPage(host: Host, tpdb: ThePornDB, run: Run, stream: Change
  * Whether a changed Performer's Scenes are to be asked for again for their birthday (`catalogue/adults-only.ts`): it is
  * another than some were left out by, or by it they were under 18 in one that is still listed. Never twice for the same birthday.
  */
-async function bornOtherwise(host: Host, id: string, birthday: string): Promise<boolean> {
+async function bornOtherwise(host: Host, whom: { id: string; name: string }, birthday: string): Promise<boolean> {
+  const { id } = whom;
   const noted = (await minorsNoted(host, [id])).get(id);
   if (noted?.askedBy === birthday) return false;
-  if ((noted && noted.birthday !== birthday) || (await listedUnderAge(host, id, birthday))) {
+  if ((noted && noted.birthday !== birthday) || (await listedUnderAge(host, whom, birthday))) {
     await noteAskedAgain(host, id, birthday);
     return true;
   }
   return false;
 }
 
-/** Whether a Scene of ThePornDB's that a list still has credits this Performer on a day they were under 18, born then. */
-async function listedUnderAge(host: Host, id: string, birthday: string): Promise<boolean> {
+/**
+ * Whether a Scene of any source's that is not left out, one hidden behind its twin too, credits this Performer on a day they were under 18, born then. One of
+ * theirs Merged into StashDB's has no row of its own: for a Performer not paired with StashDB's, one that has such a Scene and credits their name does.
+ */
+async function listedUnderAge(host: Host, { id, name }: { id: string; name: string }, birthday: string): Promise<boolean> {
   const adult = adultFrom(birthday);
   if (adult === null) return false;
   // A row names one paired with StashDB's by StashDB's id; one without a date has 0.
-  const ids = [id, (await readPair(host.kv, id))?.stashdb?.id].filter((x) => x !== undefined);
+  const pair = (await readPair(host.kv, id))?.stashdb?.id;
   const view = await sceneIndex(host).at();
-  return (await view.page({ query: { facets: { performerIds: ids, released: [writeRange(1, adult - 1)] } }, sources: { theporndb: [], held: [] }, offset: 0, limit: 1 })).count > 0;
+  const crediting = (whom: Record<string, string[]>, limit: number) => view.page({ query: { facets: { ...whom, released: [writeRange(1, adult - 1)] } }, everyRow: true, offset: 0, limit });
+  if ((await crediting({ performerIds: pair ? [id, pair] : [id] }, 1)).count > 0) return true;
+  if (pair) return false;
+  const merged = mergedIntoScene(host.kv);
+  for (const scene of (await crediting({ performers: [name] }, 200)).ids) if ((await merged(scene)).length > 0) return true;
+  return false;
 }
 
 /** Those of a Performer's Scenes that the index has as left out for a Performer's age, and by what ThePornDB says now are not: back in the lists, and in Ether those of the days to import. */
@@ -399,6 +416,7 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
         return leaveOutChanged(host, tpdb, run, run.stream, next, caught, now);
       }
       await noLongerLeftOut(host.kv, "sync", `${run.stream}/${next}`);
+      if (scene) await comeBack(host, [scene], now);
       // One surely StashDB's is noted for the task to Merge (`merge.ts`); one Merged is left as it is.
       const again = scene ? await noteStrictTwins(host, [scene], now) : [];
       const kept = again.length > 0 ? await keepThePornDBScenes(host, again, now) : { written: [] };
@@ -417,7 +435,7 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
     const name = found?.data?.name;
     const known = (await thePornDBNames(host, "performer", [id])).get(id);
     // Asked of each: one renamed and born otherwise is asked for once.
-    const again = name !== undefined && ((await bornOtherwise(host, id, birthDateOf(found?.data?.extras) ?? "")) || (known !== undefined && name !== known));
+    const again = name !== undefined && ((await bornOtherwise(host, { id, name }, birthDateOf(found?.data?.extras) ?? "")) || (known !== undefined && name !== known));
     return { ...run, pending: rest, ...(again ? { renamed: { id, page: 1 } } : {}) };
   }
   if (run.more && run.stream !== "wanted" && run.stream !== "pairs") {

@@ -4,7 +4,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { filterKey, filtersOfKey, keepsAllOf, keepScene, leftOutNamesNote, mayKeepMore, readFilters, type CatalogueFilters } from "../src/catalogue/filters.ts";
+import { filterKey, filtersOfKey, keepsAllOf, keepScene, mayKeepMore, readFilters, type CatalogueFilters } from "../src/catalogue/filters.ts";
+import { leftOutNamesNote } from "../src/catalogue/left-out-names.ts";
 import { askForImport } from "../src/catalogue/job.ts";
 import { catalogueStep } from "../src/testing/catalogue-step.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";

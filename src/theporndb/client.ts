@@ -30,6 +30,7 @@
 import type { HostFetchRequest, HttpService, KvService } from "../host.ts";
 import { paceClient, untilNextTurn as untilNextTurnOf, type PaceOf } from "../pace.ts";
 import { retryAfterMs } from "../retry-after.ts";
+import type { StashScene } from "../stashdb/client.ts";
 
 const THEPORNDB_API = "https://api.theporndb.net";
 /** Its GraphQL, which takes the token as `ApiKey` (measured 2026-12-26). */
@@ -204,6 +205,8 @@ export interface ThePornDB {
   getNow<T>(path: string, query?: Record<string, string | number>, waiting?: Waiting): Promise<T | null>;
   /** One paced GraphQL query, its answer whole: a field ThePornDB fails on is null, with an error naming its alias. `waiting`: at once, as `getNow`. */
   graphql<T>(query: string, waiting?: Waiting): Promise<GraphQLAnswer<T>>;
+  /** Told of the Scenes in each answer (`source.ts`, `scenesAnswered`), before the caller is (`catalogue/leave-by-age.ts`). */
+  agesHeard?(scenes: StashScene[]): Promise<void>;
 }
 
 interface GraphQLAnswer<T> {

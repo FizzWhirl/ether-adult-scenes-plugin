@@ -18,7 +18,7 @@ import { fetchAll } from "../http-many.ts";
 import { paceClient, untilNextTurn, type PaceOf } from "../pace.ts";
 import { PLUGIN_VERSION } from "../plugin-id.ts";
 import { retryAfterMs } from "../retry-after.ts";
-import { createStashDB, StashDBError, type StashDB } from "../stashdb/client.ts";
+import { createStashDB, StashDBError, type StashDB, type StashScene } from "../stashdb/client.ts";
 import { readJSON } from "../storage.ts";
 import { base64Decode } from "../sources/bytes.ts";
 import { countRequest, MOST_A_MINUTE, MOST_FOR_A_LIST, MOST_IN_BACKGROUND } from "./minute.ts";
@@ -67,6 +67,8 @@ interface JavStashOptions {
   waits?: true;
   /** `StashDBOptions.keyHeard`: told besides the record kept here (`rejected-key.ts`). */
   keyHeard?: (accepted: boolean) => Promise<void>;
+  /** `StashDBOptions.agesHeard`. */
+  agesHeard?: (scenes: StashScene[]) => Promise<void>;
   now?: () => number;
 }
 
@@ -110,7 +112,7 @@ const asRefusal = (caught: unknown): StashDBError => {
   throw caught;
 };
 
-export function createJavStash({ http, kv, apiKey, waitedOn, rowsAlone, waits, keyHeard, now = Date.now }: JavStashOptions): JavStash {
+export function createJavStash({ http, kv, apiKey, waitedOn, rowsAlone, waits, keyHeard, agesHeard, now = Date.now }: JavStashOptions): JavStash {
   const pace = paceClient(PACE, { kv, now });
   const mark = keyMark(apiKey);
   let user: string | null = null;
@@ -210,5 +212,5 @@ export function createJavStash({ http, kv, apiKey, waitedOn, rowsAlone, waits, k
     }
     return ids.map((id) => answers.get(id)!);
   }
-  return { ...createStashDB({ ...asked, rowsInFull: true, ...(rowsAlone ? { withoutSisters: true as const } : {}), fetch: sendNamed }), check, pictures };
+  return { ...createStashDB({ ...asked, agesHeard, rowsInFull: true, ...(rowsAlone ? { withoutSisters: true as const } : {}), fetch: sendNamed }), check, pictures };
 }

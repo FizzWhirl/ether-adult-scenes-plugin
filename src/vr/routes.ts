@@ -9,6 +9,7 @@ import { json, notFound, text, type Response } from "../http.ts";
 import { count } from "../numbers.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { localPictureReply } from "../local/picture-reply.ts";
+import { isIdLeftOut } from "../catalogue/index-held.ts";
 import { isLocalSceneId } from "../catalogue/scene-id.ts";
 import { coverOf } from "../javstash/cover.ts";
 import { coverReply, pictureBy } from "../javstash/covers.ts";
@@ -144,7 +145,7 @@ const openedOf = instanceMemory(() => new Map<string, { until: number; item: Ite
 async function openedScene(host: Host, viewer: string | null, id: string): Promise<Item | null> {
   const [opened, key, now] = [openedOf(host), `${viewer} ${id}`, Date.now()];
   const known = opened.get(key);
-  if (known && known.until > now) return known.item;
+  if (known && known.until > now) return (await isIdLeftOut(host, id)) ? null : known.item;
   const item = await findVrScene(host, id);
   if (opened.size >= 200) opened.clear();
   if (item) opened.set(key, { until: now + OPENED_MS, item });

@@ -11,6 +11,7 @@
 
 import { plainCaught } from "../plain-failure.ts";
 import { THEPORNDB_KEY_PLACE } from "../catalogue/integration.ts";
+import { hearsAges } from "../catalogue/leave-by-age.ts";
 import { readSettings } from "../catalogue/settings.ts";
 import type { Host } from "../host.ts";
 import { span } from "../numbers.ts";
@@ -43,7 +44,7 @@ export function thePornDBFor(host: Host, apiKey: string): ThePornDB {
     else if (response.status >= 200 && response.status < 300) await noteKeyAnswer(host, true, Date.now(), "theporndb");
     return response;
   };
-  return createThePornDB({ fetch, kv: host.kv, apiKey });
+  return { ...createThePornDB({ fetch, kv: host.kv, apiKey }), agesHeard: hearsAges(host) };
 }
 
 /** Where the Owner saves and checks the token (`catalogue/integration.ts`, beside StashDB's). */

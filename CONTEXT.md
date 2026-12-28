@@ -120,7 +120,7 @@ _Avoid_: main performer, star, lead
 
 **Age in the Scene**:
 How old a Performer was on the Scene's date, worked out from the birth date their Catalogue source,
-StashDB or ThePornDB, has and the Scene's date. Never the Performer's age today; that is asked as the year they were born.
+StashDB, JAVStash or ThePornDB, has and the Scene's date. Never the Performer's age today; that is asked as the year they were born.
 A Scene with a Performer whose Age in it is under 18, or may be by a date known only in part, is in no
 part of the Catalogue (ADR-0013).
 A bare "age" is fine where what is beside it says whose and when: "Youngest woman's age" on a

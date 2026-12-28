@@ -2,6 +2,7 @@
 // know whether StashDB can be asked (ThePornDB's gap fill, its Tags, the sources, What to import's
 // pickers) do not pull in the catalogue job.
 
+import { hearsAges } from "../catalogue/leave-by-age.ts";
 import type { Host } from "../host.ts";
 import { batchingFetch } from "../http-many.ts";
 import { instanceMemory } from "../instance-memory.ts";
@@ -23,5 +24,5 @@ const pause = instanceMemory(() => ({ until: 0 }));
  * `http.fetchMany` call (`batchingFetch`).
  */
 export function stashdbFor(host: Host, apiKey: string): StashDB {
-  return createStashDB({ fetch: batchingFetch(host.http), apiKey, pause: pause(host) });
+  return createStashDB({ fetch: batchingFetch(host.http), apiKey, pause: pause(host), agesHeard: hearsAges(host) });
 }

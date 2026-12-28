@@ -16,6 +16,9 @@ import { stashBoxSource } from "../stashdb/source.ts";
 /** The keys an id stands under in what a stash-box answers. */
 const ID_KEYS = new Set(["id", "merged_into_id"]);
 
+/** What JAVStash answers, with the plugin's ids. */
+export const withPluginIds = <T>(answer: T): T => comingIn(answer) as T;
+
 function comingIn(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(comingIn);
   if (value instanceof Map) return new Map([...value].map(([k, v]) => [k, comingIn(v)]));

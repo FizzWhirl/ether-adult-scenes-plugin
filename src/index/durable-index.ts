@@ -129,10 +129,19 @@ function viewOf(host: Host, first: IndexState): IndexView {
       const out = new Map<string, LeftOutRow>();
       state.find(asked, (at, i, row) => {
         const marks = state.marksOf(i, row);
-        const [own, twin] = [state.isUnderAge(i, row), marks.includes(TWIN_UNDER_AGE)];
-        if (own || twin) out.set(asked[at]!, { held: marks.includes(HELD_TERM), own, twin });
+        const own = state.isUnderAge(i, row);
+        if (own || marks.includes(TWIN_UNDER_AGE) || state.localLeftOut(i).includes(row)) out.set(asked[at]!, { held: marks.includes(HELD_TERM), own });
       });
       return out;
+    }),
+    heldLeftOut: () => ask(() => state.heldLeftOut()),
+    leftOutBeside: (scenes) => ask(() => {
+      const known = putValues(host);
+      const drafts = scenes.map((scene) => draftOf({ scene, fields: {} }, known));
+      const asIfPut: Plan = { ...noPlan(), fresh: drafts.map((draft) => ({ source: "held", draft })) };
+      state.find(drafts.map((d) => d.id), (_, i, row) => addRow(asIfPut.gone, i, row));
+      settleTitles(state, asIfPut);
+      return new Set(drafts.filter((d) => d.marks.includes(TWIN_UNDER_AGE)).map((d) => d.id));
     }),
     stashDbTwins: (ids) => ask(() => {
       const theirs: { id: string; keys: number[] }[] = [];

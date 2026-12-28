@@ -7,19 +7,28 @@ import { describe, it, mock } from "node:test";
 
 import { INDEX_FILLING_KEY } from "../src/catalogue/index-filling.ts";
 import { indexStep } from "../src/catalogue/index-task.ts";
+import { indexWalked } from "../src/catalogue/index-writes.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
+import { NO_FILTERS } from "../src/catalogue/filters.ts";
 import { askForImport } from "../src/catalogue/job.ts";
 import { KIND } from "../src/catalogue/kind.ts";
+import { localSceneId } from "../src/catalogue/scene-id.ts";
+import { upsertScenes } from "../src/catalogue/scene-writes.ts";
+import { writeScenes } from "../src/catalogue/write-scenes.ts";
 import type { HostFetchRequest, KindItemInput } from "../src/host.ts";
 import { sceneIndex } from "../src/index/scene-index.ts";
+import { JAVSTASH_KEY_SECRET, javStashNow } from "../src/javstash/key.ts";
 import { localLibraryPage } from "../src/local/page.ts";
+import { localSceneItem } from "../src/local/scenes.ts";
 import { localScanStep } from "../src/local/scan.ts";
 import { prepare } from "../src/playback/prepare.ts";
 import { fetchById } from "../src/lookups/by-id.ts";
 import { resolve } from "../src/playback/resolve.ts";
-import type { StashScene } from "../src/stashdb/client.ts";
+import type { StashDB, StashScene } from "../src/stashdb/client.ts";
+import { stashRoute } from "../src/stash/routes.ts";
 import { API_KEY_SECRET, stashdbFor } from "../src/stashdb/key.ts";
 import { catalogueStep } from "../src/testing/catalogue-step.ts";
+import { FakeJavStash } from "../src/testing/fake-javstash.ts";
 import type { FakeFile } from "../src/testing/fake-folders.ts";
 import { FakeStashDB, iso, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { FakeThePornDB, isThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
@@ -28,10 +37,12 @@ import { listedInEveryOrder } from "../src/testing/scene-library.ts";
 import { runBackgroundWork, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 import { thePornDBIndexFilled } from "../src/testing/work.ts";
 import type { TpdbPerformer, TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
-import { indexThePornDBScenes } from "../src/theporndb/index-walk.ts";
+import { indexThePornDBScenes, noteIfCreatorsOwn, pageAgain } from "../src/theporndb/index-walk.ts";
 import { THEPORNDB_KEY_SECRET, thePornDBFor } from "../src/theporndb/key.ts";
+import { noteMergedInto } from "../src/theporndb/merged.ts";
 import { writePair } from "../src/theporndb/performer-pair-store.ts";
-import { thePornDBSceneIn } from "../src/theporndb/source.ts";
+import { graphScenes, scenesFromGraph } from "../src/theporndb/scenes-by-id.ts";
+import { thePornDBSceneIn, thePornDBSourceFor } from "../src/theporndb/source.ts";
 import { heldItems } from "../src/vela/held.ts";
 
 const T0 = Date.parse("2026-12-28T10:00:00Z");
@@ -63,6 +74,8 @@ interface World {
   stashdb?: StashScene[];
   theporndb?: TpdbScene[];
   people?: TpdbPerformer[];
+  /** JAVStash's, by the ids it has them by; with its key saved. */
+  javstash?: StashScene[];
   /** Those of StashDB's the walk put in the index before this rule. */
   indexed?: StashScene[];
   /** Items written before this rule. */
@@ -72,7 +85,7 @@ interface World {
   filling?: true;
 }
 
-async function install({ stashdb = [], theporndb = [], people = [], indexed = [], held = [], settings = {}, filling }: World) {
+async function install({ stashdb = [], theporndb = [], people = [], javstash, indexed = [], held = [], settings = {}, filling }: World) {
   const db = new FakeStashDB();
   db.scenes = stashdb;
   const tpdb = new FakeThePornDB(() => Date.now());
@@ -82,7 +95,9 @@ async function install({ stashdb = [], theporndb = [], people = [], indexed = []
   if (theporndb.length > 0) h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
   (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, packFavourites: false, recentDays: 0, theporndbRecentDays: 0, ...settings }) };
   const wire = stashdbFetch(db);
-  (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => (isThePornDB(request.url) ? tpdb.fetch(request) : wire(request)));
+  const javs = new FakeJavStash(javstash ?? []);
+  if (javstash) h.secrets.set(JAVSTASH_KEY_SECRET, FakeJavStash.KEY);
+  (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => (javs.owns(request) ? javs.fetch(request) : isThePornDB(request.url) ? tpdb.fetch(request) : wire(request)));
   if (indexed.length > 0) await sceneIndex(h).put("stashdb", indexed);
   if (held.length > 0) {
     await h.kinds.upsert(KIND, held.map((s) => sceneToItem(s, true)));
@@ -92,7 +107,7 @@ async function install({ stashdb = [], theporndb = [], people = [], indexed = []
     await h.kv.put(INDEX_FILLING_KEY, JSON.stringify({ v: 1, held: "in", stashdb: { since: new Date(T0).toISOString(), cursor: null, tail: [], walked: 1, total: 1, caughtUp: true } }));
     await thePornDBIndexFilled(h, { changedFrom: T0 });
   }
-  return { h, db, tpdb, held: () => h.storedItems(KIND).map((i) => i.title).sort() };
+  return { h, db, tpdb, javs, held: () => h.storedItems(KIND).map((i) => i.title).sort() };
 }
 type Install = Awaited<ReturnType<typeof install>>;
 /** ThePornDB's Scenes put in the index as its walk puts them. */
@@ -380,6 +395,122 @@ describe("a Scene both sources have", () => {
   }));
 });
 
+// `catalogue/leave-by-age.ts` lists them. The same title of the other source is listed until then, and has no birth date.
+describe("each way a source's answer comes, whatever becomes of its Scene after", () => {
+  const OSHASH = "0123456789abcdef";
+  const guest = person(1, SEVENTEEN);
+  const isBarred = async (w: Install, id: string) => (await (await sceneIndex(w.h).at()).leftOutByAge([id])).size > 0;
+  const gone = async (w: Install, id: string, title: string) => {
+    assert.ok(await isBarred(w, id), "before anybody looks");
+    assert.deepEqual([await listed(w, { q: title }), await opened(w, id)], [[], null]);
+    await runBackgroundWork(w);
+    assert.deepEqual([w.held(), await listed(w)], [[], []]);
+  };
+
+  interface Becomes { list?: "jav" | "movies"; more?: Partial<TpdbScene>; studio?: string; merged?: true }
+  /** What becomes of ThePornDB's Scene 21, beside StashDB's 2. */
+  const BECOMES = {
+    "that gets a row": {},
+    "Merged into StashDB's, its Performer under another name": { merged: true, more: { title: "Pier Evening", performers: [{ id: tpdbUuid(1021, 3), _id: 1021, name: "Guest One", parent: { ...guest, name: "Guest One" } }] } },
+    "that is a creator's own": { studio: guest.name },
+    "that is a JAV title": { list: "jav", more: { type: "JAV", external_id: "pier-201", title: "Pier Evening" } },
+    "that is a movie": { list: "movies", more: { type: "Movie" } },
+  } satisfies Record<string, Becomes>;
+  const beside = async ({ list, more = {}, studio = site.name, merged }: Becomes) => {
+    const copy = ours(2, "Pier Night", [null], { code: list ? "PIER-201" : null, studio: { id: uuid(9002), name: studio, parent: null } });
+    copy.performers[0]!.performer.name = guest.name;
+    const scene = theirs(21, "Pier Night", guest, { site: { ...site, name: studio }, hashes: [{ hash: OSHASH, type: "OSHASH", duration: 1800 }] as TpdbScene["hashes"], ...more });
+    const w = await install({ stashdb: [copy], held: [copy], theporndb: [scene], people: [guest] });
+    w.db.details.studio = () => ({ urls: [{ url: "https://pierfilms.example/" }] });
+    Object.assign(w.tpdb, { scenes: [], sites: [{ ...site, name: studio }], [list ?? "scenes"]: [scene] });
+    if (merged) await noteMergedInto(w.h, tpdbId(21), copy.id);
+    assert.deepEqual(await listed(w), ["Pier Night"]);
+    const client = thePornDBFor(w.h, FakeThePornDB.TOKEN);
+    return { w, client, source: thePornDBSourceFor(w.h, client), scene };
+  };
+  const byId = ({ client }: Beside, list: "scenes" | "jav" | "movies" = "scenes") => thePornDBSceneIn(client, list, tpdbUuid(21));
+  type Beside = Awaited<ReturnType<typeof beside>>;
+  const WAYS: Record<string, (b: Beside) => Promise<unknown>> = {
+    "by its id": (b) => byId(b),
+    "by its number": ({ source }) => source.sceneByNumber!(21),
+    "by a hash": ({ source }) => source.scenesByHashes([[{ hash: OSHASH, algorithm: "OSHASH" }]]),
+    "by a search": ({ source }) => source.search("Pier", 25),
+    "in GraphQL": async ({ w, client }) => scenesFromGraph(w.h, (await graphScenes(client, [tpdbUuid(21)])).found),
+    "on a page of the walk of its sites asked for again": ({ w, client }) => pageAgain(w.h, client, { list: "cu", page: 1 }, Date.now()),
+    "on the first page of a site under nobody": ({ w, client }) => noteIfCreatorsOwn(w.h, client, 30),
+    "among the changes": async ({ w, scene }) => {
+      scene.last_updated = iso(T0 + HOUR).replace(/\.\d{3}Z$/, ".000000Z");
+      mock.timers.setTime(T0 + 2 * DAY);
+      await runBackgroundWork(w);
+    },
+  };
+  for (const what of ["that gets a row", "Merged into StashDB's, its Performer under another name", "that is a creator's own"] as const) {
+    for (const [how, ask] of Object.entries(WAYS)) {
+      it(`ThePornDB's ${what}, ${how}`, withClock(T0, async () => {
+        const b = await beside(BECOMES[what]);
+        await ask(b);
+        await gone(b.w, uuid(2), "Pier Night");
+      }));
+    }
+  }
+  for (const what of ["that is a JAV title", "that is a movie"] as const) {
+    it(`ThePornDB's ${what}, by its id`, withClock(T0, async () => {
+      const b = await beside(BECOMES[what]);
+      await byId(b, BECOMES[what].list);
+      await gone(b.w, uuid(2), "Pier Night");
+    }));
+  }
+
+  const BOX: Record<string, (db: StashDB, scene: StashScene) => Promise<unknown>> = {
+    scenesByUpdated: (db) => db.scenesByUpdated(1, 25),
+    scenesByDate: (db) => db.scenesByDate(1, 25),
+    scenesByCreated: (db, s) => db.scenesByCreated(1, 25, { by: "performers", ids: [s.performers[0]!.performer.id] }),
+    trending: (db) => db.trending!(25),
+    scenesOn: (db, s) => db.scenesOn!(DATE, [s.performers[0]!.performer.id], 25),
+    studioScenesNear: (db) => db.studioScenesNear!(DATE, [HARBOUR.id], 25),
+    studioScenesOn: (db) => db.studioScenesOn!([{ studioId: HARBOUR.id, date: DATE }]),
+    searchScenes: (db) => db.searchScenes("Pier", 25),
+    scenesByCode: (db) => db.scenesByCode!(["PIER-201"], []),
+    scenesById: (db, s) => db.scenesById!([s.id]),
+    scenesByFingerprints: (db) => db.scenesByFingerprints([[{ hash: OSHASH, algorithm: "OSHASH" }]]),
+    scene: (db, s) => db.scene(s.id),
+  };
+  for (const [method, ask] of Object.entries(BOX)) {
+    it(`a stash-box's, by ${method}`, withClock(T0, async () => {
+      const says = ours(201, "Pier Night", [SEVENTEEN], { code: "PIER-201", fingerprints: [{ hash: OSHASH, algorithm: "OSHASH", duration: 1800, submissions: 2, reports: 0 }] as StashScene["fingerprints"] });
+      const w = await install({ stashdb: [says] });
+      Object.assign(w.db, { trending: async () => [says] });
+      const theirsId = `javs-${uuid(301)}`;
+      await indexWalked(w.h, "javstash", [{ ...ours(301, "Pier Night in Japan", [null], { code: "PIER-201" }), id: theirsId }]);
+      assert.ok(!(await isBarred(w, theirsId)));
+      await ask(stashdbFor(w.h, "key"), says);
+      await gone(w, theirsId, "Pier Night in Japan");
+    }));
+  }
+  it("JAVStash's, under the plugin's ids", withClock(T0, async () => {
+    const copy = ours(2, "Pier Night", [null], { code: "PIER-201" });
+    const w = await install({ stashdb: [copy], held: [copy], javstash: [ours(201, "Pier Night in Japan", [SEVENTEEN], { code: "PIER-201" })] });
+    const [found] = await javStashNow(w.h, FakeJavStash.KEY).scenesByCode!(["PIER-201"], []);
+    assert.equal(found!.id, `javs-${uuid(201)}`);
+    await gone(w, copy.id, "Pier Night");
+  }));
+
+  it("brings the title back once the source says otherwise", withClock(T0, async () => {
+    for (const what of ["Merged into StashDB's, its Performer under another name", "that is a creator's own", "that is a JAV title"] as const) {
+      const becomes: Becomes = BECOMES[what];
+      const b = await beside(becomes);
+      const read = async () => indexThePornDBScenes(b.w.h, [(await byId(b, becomes.list))!], Date.now());
+      await read();
+      assert.deepEqual(await listed(b.w), [], what);
+      const credited = b.scene.performers[0]!;
+      b.scene.performers = [{ ...credited, parent: { ...credited.parent!, extras: { ...guest.extras, birthday: "1990-01-01" } } as TpdbPerformer }];
+      mock.timers.setTime(Date.now() + HOUR);
+      await read();
+      assert.ok(!(await isBarred(b.w, uuid(2))), what);
+    }
+  }));
+});
+
 describe("ThePornDB's Performers", () => {
   const changedPerson = (who: TpdbPerformer, birthday: string) => {
     who.extras!.birthday = birthday;
@@ -398,6 +529,27 @@ describe("ThePornDB's Performers", () => {
     changedPerson(guest, "1990-01-01");
     await runBackgroundWork(w);
     assert.deepEqual(await listed(w), ["Pier One", "Pier Two"]);
+  }));
+
+  it("have those left out whose row another source's copy hides, or that were Merged, whatever else they are in", withClock(T0, async () => {
+    for (const merged of [false, true]) {
+      for (const date of ["2026-12-19", "2026-12-25"]) {
+        const guest = person(1, null);
+        const copy = ours(2, "Pier Night", [null], { studio: { id: uuid(9002), name: "Pier Films", parent: null } });
+        copy.performers[0]!.performer.name = guest.name;
+        // They are 18 on 21 December.
+        const w = await install({ stashdb: [copy], indexed: [copy], theporndb: [theirs(21, "Pier Night", guest), theirs(22, "Pier Two", guest, { date })], people: [guest] });
+        w.db.details.studio = () => ({ urls: [{ url: "https://pierfilms.example/" }] });
+        if (merged) await noteMergedInto(w.h, tpdbId(21), copy.id);
+        await walked(w);
+        await listed(w, { q: tpdbUuid(22) });
+        await runBackgroundWork(w);
+        assert.deepEqual(await listed(w), ["Pier Night", "Pier Two"]);
+        changedPerson(guest, SEVENTEEN);
+        await runBackgroundWork(w);
+        assert.deepEqual(await listed(w), date > SEVENTEEN.replace("2008", "2026") ? ["Pier Two"] : [], `${merged ? "Merged" : "hidden"}, ${date}`);
+      }
+    }
   }));
 
   it("have them asked for once for a birthday, and not for another Performer's of the same name", withClock(T0, async () => {
@@ -441,6 +593,169 @@ describe("ThePornDB's Performers", () => {
   }));
 });
 
+describe("JAVStash's Scenes", () => {
+  const javsId = (n: number) => `javs-${uuid(n)}`;
+  /** JAVStash's Scene `n`, with product code PIER-`n`. */
+  const jav = (n: number, title: string, births: (string | null)[], more: Partial<StashScene> = {}): StashScene => ours(n, title, births, { code: `PIER-${n}`, ...more });
+  const good = jav(101, "Pier One", [EIGHTEEN]);
+  const unknown = jav(102, "Pier Two", [null, null]);
+  const bad = jav(103, "Pier Three", [EIGHTEEN, SEVENTEEN]);
+  const doubted = jav(104, "Pier Four", ["2008"]);
+  const madeBefore = jav(105, "Pier Five", [EIGHTEEN], { production_date: "2026-12-01" });
+  const barred = [bad, doubted, madeBefore];
+  /** JAVStash's walk and the changes it reads each hour. */
+  const read = async (w: Install, later = 0) => {
+    mock.timers.setTime(Date.now() + later);
+    await runBackgroundWork(w);
+  };
+
+  it("are read into the index whole, and listed but for these", withClock(T0, async () => {
+    // Most of a page of them together, first and between.
+    const many = Array.from({ length: 1_100 }, (_, i) => jav(1000 + i, `Harbour ${i}`, [i < 600 || i % 3 === 0 ? SEVENTEEN : EIGHTEEN], { code: `HARB-${i}` }));
+    const all = [...many, good, unknown, ...barred];
+    const w = await install({ javstash: all });
+    await read(w);
+    assert.equal((await sceneIndex(w.h).status()).rows.javstash, all.length, "each read once");
+    const count = async (filter: Record<string, unknown> = {}) => ((await stashGraphQL(w, "FindScenes", SCENES, { filter: { page: 1, per_page: 1, ...filter }, scene_filter: {} })).findScenes as { count: number }).count;
+    assert.equal(await count(), 2 + many.filter((s) => s.performers[0]!.performer.birth_date === EIGHTEEN).length);
+    assert.deepEqual(await listed(w, { q: "Pier" }), ["Pier One", "Pier Two"], "one with no birth date known stays");
+    const pages: string[] = [];
+    for (let page = 1; page <= 9; page++) {
+      const { scenes } = (await stashGraphQL(w, "FindScenes", SCENES, { filter: { page, per_page: 40, sort: "title" }, scene_filter: {} })).findScenes as { scenes: { title: string }[] };
+      assert.equal(scenes.length, page === 9 ? 335 - 8 * 40 : 40, `page ${page} is full`);
+      pages.push(...scenes.map((s) => s.title));
+    }
+    assert.equal(new Set(pages).size, 335);
+    assert.deepEqual(w.held().filter((t) => t!.startsWith("Pier")), ["Pier One", "Pier Two"]);
+  }));
+
+  it("are found by no id, link, code or word, before the walk has come to them and after", withClock(T0, async () => {
+    for (const walkedTo of [false, true]) {
+      const w = await install({ javstash: [good, ...barred] });
+      if (walkedTo) await read(w);
+      for (const s of barred) {
+        for (const q of [s.id, javsId(Number(s.id.slice(-3))), `https://javstash.org/scenes/${s.id}`, s.code!, s.title!]) assert.deepEqual(await listed(w, { q }), [], q);
+        assert.equal(await opened(w, `javs-${s.id}`), null, s.title!);
+      }
+      assert.equal((await opened(w, `javs-${good.id}`))?.title ?? "not held", walkedTo ? "Pier One" : "not held");
+      assert.deepEqual(await listed(w, { q: `https://javstash.org/scenes/${good.id}` }), ["Pier One"]);
+      assert.deepEqual(w.held(), ["Pier One"]);
+    }
+  }));
+
+  it("are not among the trending ones", withClock(T0, async () => {
+    const w = await install({ javstash: [good, unknown, ...barred] });
+    Object.assign(w.javs.db, { trending: async () => [bad, good, doubted, unknown] });
+    await read(w);
+    assert.deepEqual(await listed(w, { q: "trending" }), ["Pier One", "Pier Two"]);
+    const { findGroups } = await stashGraphQL(w, "FindGroups", "query FindGroups { findGroups { count groups { id scene_count } } }", {}) as { findGroups: { groups: { id: string; scene_count: number }[] } };
+    assert.equal(findGroups.groups.find((g) => g.id === "trending")?.scene_count, 2);
+  }));
+
+  it("leave at once when a birth date is corrected there, and come back when it is corrected again", withClock(T0, async () => {
+    const w = await install({ javstash: [good, unknown] });
+    await read(w);
+    assert.deepEqual(await listed(w), ["Pier One", "Pier Two"]);
+    const item = w.h.storedItems(KIND).find((i) => i.title === "Pier One") as KindItemInput;
+    const edited = (id: string, ago: number) => ({ id, operation: "MODIFY", closed: iso(Date.now() + 2 * HOUR - ago), target: { id: good.performers[0]!.performer.id }, merge_sources: [], details: { birthdate: "changed" } });
+    w.javs.db.scenes = [{ ...born(good, SEVENTEEN, 0), updated: good.updated }, unknown];
+    w.javs.db.editsBy["performer-renames"] = [edited("e1", HOUR)] as never;
+    await read(w, 2 * HOUR);
+    assert.deepEqual([w.held(), await listed(w)], [["Pier Two"], ["Pier Two"]]);
+    assert.equal(await opened(w, item.id), null);
+    assert.deepEqual(await resolve(w.h, { item }), { sources: [], reasons: ["The plugin does not have this Scene."] });
+    assert.deepEqual(await prepare(w.h, { item }), { done: true, progress: "The plugin does not have this Scene." });
+    w.javs.db.scenes = [good, unknown];
+    w.javs.db.editsBy["performer-renames"].unshift(edited("e2", HOUR) as never);
+    await read(w, 2 * HOUR);
+    assert.deepEqual(await listed(w), ["Pier One", "Pier Two"]);
+  }));
+
+  it("do not show one whose Performer's birth date has changed there, before that is read", withClock(T0, async () => {
+    const w = await install({ javstash: [good] });
+    await read(w);
+    assert.deepEqual(await listed(w), ["Pier One"]);
+    w.javs.db.scenes = [born(good, SEVENTEEN, T0)];
+    (w.javs.db.details as Record<string, unknown>).performer = () => ({ birth_date: SEVENTEEN });
+    const asked = "query FindScene($id: ID) { findScene(id: $id) { id title performers { id birthdate } } }";
+    assert.equal((await stashGraphQL(w, "FindScene", asked, { id: `javs-${good.id}` })).findScene, null);
+  }));
+
+  describe("of a title StashDB and ThePornDB have too", () => {
+    const on = { id: uuid(9002), name: "Pier Films", parent: null };
+    /** The title at each source, by the birth date each gives. ThePornDB's is StashDB's by its Performer, and StashDB's is JAVStash's by its code. */
+    const title = (births: { javstash?: string; stashdb?: string; theporndb?: string }) => {
+      const guest = person(1, births.theporndb ?? null);
+      const ofStashDb = ours(2, "Pier Night", [births.stashdb ?? null], { studio: on, code: "PIER-201" });
+      ofStashDb.performers[0]!.performer.name = guest.name;
+      return { stashdb: [ofStashDb], javstash: [jav(201, "Pier Night in Japan", [births.javstash ?? null], { release_date: "2026-12-01" })], theporndb: [theirs(21, "Pier Night", guest)], people: [guest] };
+    };
+
+    for (const says of ["javstash", "stashdb", "theporndb"] as const) {
+      it(`leave with them when ${says} alone has the birth date, whatever is held`, withClock(T0, async () => {
+        const known = title({ [says]: SEVENTEEN });
+        const w = await install({ ...title({}), held: title({}).stashdb });
+        // As the sources had it first: two are held, and StashDB's is listed too as it is Available.
+        await read(w);
+        await walked(w);
+        assert.deepEqual(await listed(w), ["Pier Night", "Pier Night in Japan"]);
+        const items = ["Pier Night", "Pier Night in Japan"].map((t) => w.h.storedItems(KIND).find((i) => i.title === t) as KindItemInput);
+        Object.assign(w.db, { scenes: known.stashdb });
+        Object.assign(w.tpdb, { scenes: known.theporndb, performers: known.people });
+        w.javs.db.scenes = known.javstash;
+        // One source is read again.
+        if (says === "theporndb") await walked(w);
+        else await indexWalked(w.h, says, says === "stashdb" ? known.stashdb : known.javstash.map((s) => ({ ...s, id: `javs-${s.id}` })));
+        for (const filter of [{}, { q: "Pier" }, { q: "PIER-201" }]) assert.deepEqual(await listed(w, filter), []);
+        for (const item of items) {
+          assert.equal(await opened(w, item.id), null, item.title);
+          assert.deepEqual(await resolve(w.h, { item }), { sources: [], reasons: ["The plugin does not have this Scene."] });
+          assert.deepEqual(await prepare(w.h, { item }), { done: true, progress: "The plugin does not have this Scene." });
+        }
+        assert.deepEqual((await heldItems(w.h, items.map((i) => i.id))), []);
+        await runBackgroundWork(w);
+        assert.deepEqual([w.held(), await listed(w)], [[], []]);
+        for (const id of [uuid(2), `javs-${uuid(201)}`, tpdbId(21)]) assert.deepEqual([await listed(w, { q: id }), w.held()], [[], []], `${id}, looked up again`);
+      }));
+    }
+
+    it("are not brought back by What to import that leaves JAVStash's out", withClock(T0, async () => {
+      for (const births of [{}, { javstash: SEVENTEEN }]) {
+        const { stashdb, javstash } = title(births);
+        const w = await install({ stashdb, indexed: stashdb, javstash: javstash.map((s) => ({ ...s, duration: 600 })), settings: { minMinutes: 20 } });
+        await read(w);
+        assert.deepEqual(await listed(w), births.javstash ? [] : ["Pier Night"]);
+      }
+    }));
+
+    it("keep a JAV title of ThePornDB out that no walk reads, and are kept out by one", withClock(T0, async () => {
+      const guest = person(1, null);
+      const minor = person(2, SEVENTEEN);
+      const entry = (n: number, code: string, who: TpdbPerformer) => theirs(n, `${code}: Pier Morning`, who, { external_id: code.toLowerCase(), type: "JAV" } as Partial<TpdbScene>);
+      const w = await install({ javstash: [jav(301, "Pier Morning", [SEVENTEEN], { release_date: DATE }), jav(302, "Pier Evening", [null], { release_date: DATE })], people: [guest, minor], settings: { jav: true } });
+      w.h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
+      w.tpdb.scenes = [];
+      w.tpdb.jav = [entry(41, "PIER-301", guest), entry(42, "PIER-302", minor)];
+      await read(w);
+      assert.deepEqual(await listed(w), ["Pier Evening"]);
+      for (const n of [41, 42]) assert.deepEqual([n, await listed(w, { q: tpdbUuid(n) })], [n, []]);
+      assert.deepEqual(w.held().filter((t) => t !== "Pier Evening"), [], "ThePornDB's was never held");
+      assert.deepEqual(await listed(w), [], "and JAVStash's is out, as ThePornDB says it");
+    }));
+
+    it("are left out by one that is refused as a Release's or a sync's is written", withClock(T0, async () => {
+      const w = await install({ javstash: [jav(302, "Pier Evening", [null], { release_date: DATE })] });
+      await read(w);
+      assert.deepEqual(await listed(w), ["Pier Evening"]);
+      const refused = { ...jav(42, "Pier Evening", [SEVENTEEN], { release_date: DATE, code: "pier00302" }), id: tpdbId(42) };
+      assert.deepEqual(await writeScenes(w.h, [refused], { filters: NO_FILTERS }), []);
+      assert.deepEqual(await listed(w), []);
+      await read(w);
+      assert.deepEqual(w.held(), []);
+    }));
+  });
+});
+
 describe("one held in Ether since before the rule", () => {
   const good = ours(1, "Harbour One", [EIGHTEEN]);
   const bad = ours(2, "Harbour Two", [SEVENTEEN]);
@@ -462,6 +777,42 @@ describe("one held in Ether since before the rule", () => {
     await runBackgroundWork(w);
     assert.deepEqual(w.held(), ["Harbour One"]);
     assert.deepEqual(await listed(w), ["Harbour One"]);
+  }));
+});
+
+describe("one said to be so after a Viewer has seen it, while Ether still holds it", () => {
+  const many = Array.from({ length: 20 }, (_, i) => ours(100 + i, `Harbour ${String(i).padStart(2, "0")}`, [null], { code: `HARB-${100 + i}` }));
+  const it7 = many[7]!;
+  /** The other source's copy, whose Performer has a birth date. */
+  const copy = { ...it7, id: `javs-${uuid(207)}`, performers: ours(107, "", [SEVENTEEN]).performers };
+  const page = async (w: Install, n: number) => ((await stashGraphQL(w, "FindScenes", SCENES, { filter: { page: n, per_page: 5, sort: "title", direction: "ASC" }, scene_filter: {} })).findScenes as { scenes: { title: string }[] }).scenes.map((s) => s.title);
+
+  it("is not on the next page of a scroll begun before", withClock(T0, async () => {
+    for (const held of [true, false]) {
+      for (const says of ["itself", "its copy"]) {
+        const w = await install({ stashdb: many, ...(held ? { held: many } : { indexed: many }) });
+        await page(w, 1);
+        if (says === "its copy") await sceneIndex(w.h).put("javstash", [copy]);
+        else {
+          w.db.scenes = many.map((s) => (s === it7 ? { ...it7, performers: copy.performers } : s));
+          await indexWalked(w.h, "stashdb", [{ ...it7, performers: copy.performers }]);
+        }
+        const second = await page(w, 2);
+        assert.ok(second.includes("Harbour 06") && !second.includes("Harbour 07"), `${held ? "held" : "not held"}, by ${says}: ${second}`);
+      }
+    }
+  }));
+
+  it("gives an app no picture and no file, whichever way it asks", withClock(T0, async () => {
+    const local = localSceneId("0123456789abcdef0123456789abcdef");
+    const w = await install({ stashdb: many, held: many });
+    const ask = async (path: string, query: Record<string, string> = {}) => (await stashRoute(w.h, { method: "GET", path, headers: {}, query } as never)).status;
+    const ways = (id: string): [string, Record<string, string>?][] => [[`/scene/${id}/stream`], [`/scene/${id}/stream.video`], [`/scene/${id}/stream.m3u8`], [`/scene/${id}/screenshot`, { v: "1" }], [`/scene/${id}/screenshot`, { i: "1" }], [`/scene/${id}/screenshot`, { c: "abcdef01" }]];
+    assert.equal(await ask(`/scene/${it7.id}/stream`), 200);
+    await sceneIndex(w.h).put("javstash", [copy]);
+    await upsertScenes(w.h, [{ ...localSceneItem({ root: "/media", path: "HARB-107.mp4", size: 1, mtime: 1, md5: local.slice(6), state: "unmatched", sceneId: local, seenAt: T0 }), id: local }]);
+    for (const id of [it7.id, copy.id, local]) for (const [path, query] of ways(id)) assert.equal(await ask(path, query), 404, `${path} ${JSON.stringify(query)}`);
+    assert.equal(await ask(`/scene/${many[8]!.id}/stream`), 200);
   }));
 });
 

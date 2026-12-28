@@ -15,7 +15,8 @@
 //   them (the manifest declares it adapter-only); the removal runs whether or not they did, and the
 //   setting's help says so. Plays there are seen, by Ether's watch events.
 // - **Never kept:** a Scene the plugin leaves out for a Performer's age (`catalogue/adults-only.ts`), whatever
-//   Touched it: the pass removes it as it reads it, no list first. Its row stays in the index, out of every list.
+//   Touched it. One the index knows of goes at once, whichever source's row says it of the title (`IndexView.heldLeftOut`); any other
+//   as the pass reads it, no list first. Its row stays in the index, out of every list.
 // - **The pass:** once a UTC day, level 3, the plugin's items walked by id (`kinds.items`, a page of
 //   1,000 a step). Untouched Scenes whose last day kept is tomorrow or earlier are written to the
 //   pass's due list as it walks (`due.ts`: pages of 500, at most 50,000 Scenes), published at its
@@ -46,8 +47,10 @@ import { SCENE_LEVEL } from "../catalogue/item.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import { hasNameLeftOut, NO_FILTERS, filtersIn, leavesOutNoMore, readFilters, type CatalogueFilters } from "../catalogue/filters.ts";
 import { daysToImportIn, keptByDateDays, readSettings, rollingWindowIn } from "../catalogue/settings.ts";
+import { sceneIndex } from "../index/scene-index.ts";
 import { kvRecords } from "../kv-records.ts";
 import { isHiddenFromLists } from "../local/file-marks.ts";
+import { hideLeftOut } from "../local/scenes.ts";
 import { count, n } from "../numbers.ts";
 import { ReleaseStore } from "../playback/store.ts";
 import { goneFromCatalogue } from "../theporndb/left-out.ts";
@@ -215,17 +218,17 @@ async function judge(host: Host, items: KindItemInput[], settings: Record<string
   const leftOutAt = Number((await host.kv.get(LEFT_OUT_AT_KEY)) ?? 0);
   const out: Verdicts = { remove: [], due: [], dueNext: new Set(), leftOut: {}, lookedUp: 0 };
   for (const item of scenes) {
+    const source = sourceOfId(item.id);
+    if (source === "local") continue;
     if (!allowed.has(item.id)) {
       out.remove.push(item.id);
       continue;
     }
     // A Merged ThePornDB Scene, by its redirect or, that lost to a damaged key, by its hidden item,
     // which only a Merge hides. A StashDB Scene is hidden only while its history moves (`local/deleted.ts`).
-    if (merged.has(item.id.toLowerCase()) || (sourceOfId(item.id) === "theporndb" && isHiddenFromLists(item))) continue;
+    if (merged.has(item.id.toLowerCase()) || (source === "theporndb" && isHiddenFromLists(item))) continue;
     const held = heldSceneOf(item);
     const dated = dateDayOf(item);
-    const source = sourceOfId(item.id);
-    if (source === "local") continue;
     const byDate = keptByDateDays(settings, source);
     const byItsDate = dated !== null && dated >= today - daysToImportIn(settings, source);
     const leftOut = source !== "theporndb" && !byItsDate && hasNameLeftOut(item, names);
@@ -272,11 +275,19 @@ async function removeScenes(host: Host, ids: string[]): Promise<void> {
   await forgetLate(host.kv, ids);
 }
 
+/** Those Ether holds that the index leaves out for a Performer's age. None while the index cannot be read, as the pass goes on without. */
+const heldLeftOut = (host: Host): Promise<string[]> => sceneIndex(host).at().then((view) => view.heldLeftOut()).catch(() => []);
+
 /** One step of the pass, never beside a step of the Merge task (`turns.ts`): a Scene judged untouched could be Merged into before it is removed. */
 async function removalStep(host: Host, now: number): Promise<TaskStep> {
   if (!(await takeTurn(host, "removal", now))) return { done: false, progress: "Removing untouched Scenes: waiting for ThePornDB Scenes to be Merged into StashDB's.", continueInMs: TURN_WAIT_MS };
   try {
-    return await passStep(host, now);
+    const leftOut = await heldLeftOut(host);
+    if (leftOut.length === 0) return await passStep(host, now);
+    const first = leftOut.slice(0, PAGE);
+    await removeScenes(host, first);
+    const more = first.length < leftOut.length || (await passWanted(host, now));
+    return { progress: `Removed ${count(first.length, "Scene")} the plugin leaves out.`, ...(more ? { done: false, continueInMs: 0 } : { done: true }) };
   } finally {
     await endTurn(host, "removal");
   }
@@ -300,6 +311,7 @@ async function passStep(host: Host, now: number): Promise<TaskStep> {
   const failure = reads.failed();
   if (failure) throw failure instanceof Error ? failure : new Error(String(failure));
   if (verdicts.remove.length > 0) await removeScenes(host, verdicts.remove);
+  await hideLeftOut(host, page.items);
   const due = await addDue(host.kv, pass.due, verdicts.due, verdicts.leftOut);
   // The list takes the page's due Scenes in order, until it is full.
   const listedNow = verdicts.due.slice(0, dueListed(due) - dueListed(pass.due));
@@ -328,10 +340,10 @@ async function passStep(host: Host, now: number): Promise<TaskStep> {
 }
 
 /**
- * Wanted while a pass is under way, once a UTC day, at once until one has removed what a Performer's age leaves out, and at once when more names were left out since
+ * A pass is wanted while one is under way, once a UTC day, at once until one has removed what a Performer's age leaves out, and at once when more names were left out since
  * the last pass started (the configure route starts no job, so the next schedule reads it).
  */
-async function removalWanted(host: Host, now: number): Promise<boolean> {
+async function passWanted(host: Host, now: number): Promise<boolean> {
   const state = await readRemovalState(host);
   if (state.pass) return true;
   // An install that holds nothing yet has nothing to begin with.
@@ -345,7 +357,7 @@ export const removalTask: Task = {
   name: "Removing untouched Scenes",
   does: "Removes Scenes nobody touched for the days you set",
   periodMs: DAY_MS,
-  wanted: async (host, now) => ((await removalWanted(host, now)) ? QUEUE : null),
+  wanted: async (host, now) => ((await passWanted(host, now)) || (await heldLeftOut(host)).length > 0 ? QUEUE : null),
   nextDueAt: async (host) => {
     const last = (await readRemovalState(host)).last;
     return last ? (last.day + 1) * DAY_MS : null;

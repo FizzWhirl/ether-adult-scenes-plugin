@@ -72,7 +72,7 @@ import { answersList, dueAgain as dueLeftOut, leaveOut, leaveOutPage, leftOut, n
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
 import { noteOutdated } from "./outdated.ts";
 import { countPage } from "./popular.ts";
-import { sceneFromThePornDB } from "./source.ts";
+import { scenesAnswered } from "./source.ts";
 import { releasedAt } from "../catalogue/item.ts";
 import { HELD_ONLY } from "../index/marks.ts";
 import { sceneIndex } from "../index/scene-index.ts";
@@ -343,9 +343,10 @@ interface DayPlace {
  * (a re-walk): a Scene the Catalogue holds already is not written again, nor asked of StashDB.
  */
 async function walkDayPage(host: Host, token: string, day: string, at: DayPlace, lists: readonly ThePornDBList[], now: number, doing: string, failed: (caught: unknown) => Promise<"page" | "whole" | TaskStep | null>, skipHeld = false, creatorSites?: CreatorSites): Promise<{ kept: number; next: DayPlace | null } | { refused: TaskStep } | "rests"> {
+  const tpdb = thePornDBFor(host, token);
   let got;
   try {
-    got = await thePornDBFor(host, token).scenesOn(at.list, day, at.page, at.onward);
+    got = await tpdb.scenesOn(at.list, day, at.page, at.onward);
   } catch (caught) {
     const later = refused(caught, doing);
     if (later) return { refused: later };
@@ -354,7 +355,7 @@ async function walkDayPage(host: Host, token: string, day: string, at: DayPlace,
     if (out === "whole") return "rests";
     return out === "page" ? { kept: 0, next: { ...at, page: at.page + 1 } } : { refused: out };
   }
-  const listed = got.items.map(sceneFromThePornDB);
+  const listed = await scenesAnswered(tpdb, got.items);
   let scenes = listed;
   if (skipHeld) {
     const held = new Set<string>();

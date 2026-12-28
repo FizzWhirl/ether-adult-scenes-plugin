@@ -6,6 +6,7 @@
 
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { isSceneLeftOut } from "../catalogue/index-held.ts";
+import { leaveByAge } from "../catalogue/leave-by-age.ts";
 import { isThePornDbId } from "../catalogue/scene-id.ts";
 import { writeScene } from "../catalogue/write-scenes.ts";
 import type { Host } from "../host.ts";
@@ -17,10 +18,10 @@ import { keepThePornDBScenes } from "../theporndb/keep.ts";
  * as it is: its Tags mapped and `theporndb/held` set. Its look-up asked the keep first
  * (`keepsWithLocalFile`), so the keep refusing it here (Merged or deleted meanwhile) or failing
  * (StashDB not answering for its Tags) throws, and the step is tried again. One the plugin leaves out for a
- * Performer's age is not written: its file is known as that Scene's, and shown nowhere.
+ * Performer's age is not written, and leaves Ether: its file is known as that Scene's, and shown nowhere.
  */
 export async function writeSceneWithFile(host: Host, scene: StashScene, filters: CatalogueFilters, now = Date.now()): Promise<void> {
-  if (await isSceneLeftOut(host, scene)) return;
+  if (await isSceneLeftOut(host, scene)) return leaveByAge(host, [scene]);
   if (isThePornDbId(scene.id)) {
     if ((await keepThePornDBScenes(host, [scene], now, { localFiles: [scene.id] })).written.length > 0) return;
     throw new Error(`ThePornDB's Scene ${scene.id} was not kept: it was Merged or deleted meanwhile, or Ether did not take it`);

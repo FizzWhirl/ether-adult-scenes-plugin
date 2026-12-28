@@ -97,8 +97,8 @@ export interface PartContent {
   tags?: TagWords;
 }
 
-/** Twin keys of the two sources that have them, and each source's product codes. */
-export const KEY_SIDES = ["stashdb", "theporndb", "javstashCodes", "stashdbCodes", "theporndbCodes"] as const;
+/** Twin keys of the two sources that have them, each source's product codes, and those a Local Scene's file is named by. */
+export const KEY_SIDES = ["stashdb", "theporndb", "javstashCodes", "stashdbCodes", "theporndbCodes", "localCodes"] as const;
 export type KeySide = (typeof KEY_SIDES)[number];
 export type TwinSide = "stashdb" | "theporndb";
 export type CodeSide = Exclude<KeySide, TwinSide>;

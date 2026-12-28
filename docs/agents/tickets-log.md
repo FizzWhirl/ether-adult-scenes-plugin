@@ -2364,11 +2364,12 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
   with an undated Performer is asked of REST by itself before it goes in, unless it is listed with the same day and undated Performers. By the figures of docs/scene-index/spec.md that is at most some 1,000 of the day's 28,800 requests; not measured.
 - **Found out late,** by a fresh answer or a pairing made after the walk: whoever fetches a listed Scene calls `leaveByAge`, which marks the row, so that it is not counted and asked for again at each look.
 - **Birth dates corrected:** StashDB's edits of a Performer's birth date refetch their Scenes. ThePornDB says only that a Performer changed: the Scenes of theirs are asked for again when the index lists one they were under 18 in by
-  the birthday given now (by id, theirs or the paired StashDB one), or when it is another than Scenes were left out by (`theporndb/minors.ts`), once a birthday. A JAV title or movie has no row, so it comes back only when it is looked up or walked again.
+  the birthday given now (by id, theirs or the paired StashDB one), or when it is another than Scenes were left out by (`theporndb/minors.ts`), once a birthday.
 - **Matching** still weighs such a Scene, so that a file or Release that is surely its own is not given to another (`goneAtSource`).
 - **Measured** on a generated index: the first question of an instance takes 1 to 3 ms more at a million rows (9 to 12 ms), about 1 ms at 300,000; later ones take what they did.
-- New row field `underAge`, "yes" only when a source's answer says more than the ages kept (a ThePornDB entry's own birthday). `rolling-window/state` has `adultsOnly` once a pass has removed what was held.
-- No kind item field, manifest permission or KV key added.
+- **The Local library** asks both ways too (`isSceneLeftOut`): no part, fold or Local Scene is made of such a Scene's file (`test/local-adults-only.test.ts`, each claim step).
+- New row field `underAge`, "yes" on every row the rule leaves out by its own answer. The changes' run (`theporndb/index`) has `births`, the Scenes still to ask of REST. `rolling-window/state` has `adultsOnly` once a pass has removed what was held.
+- KV: `theporndb/minors/<hex>`, whom ThePornDB Scenes are left out for, and by which birthday. No kind item field or manifest permission added.
 
 ## #305 JAV titles searched and Matched by product code (2026-12-28)
 
@@ -2453,3 +2454,32 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **The test's model** let a later put land before an earlier one, which Ether does not. It now keeps their order, and in exchange lets the clock go on while a state is being written, and sleep 4 or 40 minutes.
   40 seeds, some 5 s; 1 to 1000 pass.
 - One KV key added, `scene-index/in-order`, written with each change: a page none of whose Scenes is held makes six writes of KV, not five. No kind item field or manifest permission added.
+
+## #309 The under-18 rule for JAVStash's Scenes (2026-12-28)
+
+- **JAVStash's answers are marked** where StashDB's are: its client is `createStashDB`'s (`asAnswered`). Its rows go in whole, so its walk counts and goes on as before.
+- **The bar is of the whole title** (`marksOfTitle`): `TWIN_UNDER_AGE` is on every other row of a title of which one row says it, and on each row that shares a code or key with such a row, also where
+  that makes no title (`Titles.besideUnderAge`). It is a mark of its own, taken out in `IndexState.absent` and not in `hidden()`, and `titlesAt` lets no such row be one a list may have, so `chosen.ts` cannot bring one back.
+- **`IndexView.leftOutBeside(scenes)`** asks it of Scenes as their source gives them now, in the index or not: each write (`allowed`, `job.ts`) and `isSceneLeftOut` go by it.
+- **`indexLeftOut` notes one the index did not know,** a JAV title of ThePornDB, as no walk reads those and JAVStash's row must go with it.
+- **`IndexView.heldLeftOut()`:** the removal is wanted as soon as Ether holds a Scene whose row is left out, whichever source's row says it, and takes those first.
+- **`catalogue/ages.ts`** has what the rule reads of dates, out of `item.ts`: `stashdb/client.ts` marks its answers by the rule, and may import nothing that imports a client.
+- **JAVStash's sync, days to import and histories** go by the rule as StashDB's do (`job.ts`; `keepStashDbScenes`, which takes one held out of Ether too). One kept back until its date is judged again on the day,
+  by what every source's row says then.
+- **The lookup by code** (`scenesByCode`) answers such a title marked. It still Matches, so that its Release or file is given to no other: the feed keeps neither Scene nor Release (`feed.ts`), and a file stays that Scene's,
+  shown nowhere. Either way the title is noted for its other sources' rows (`leaveByAge`), also before JAVStash's walk has come to it. As its row is absent from every question, each new Release of it asks JAVStash for the code again, at most every ten minutes.
+- **A code in the name of a file that StashDB's Scene has** gives it to that Scene, as for any file; what JAVStash alone knows of it counts once its row is in the index.
+- **What a source says of an age is noted as its answer comes** (`hearsAges`), whatever becomes of the Scene after: Merged, a creator's own, a JAV title, Matched to nothing. The header of `catalogue/leave-by-age.ts` lists the ways in,
+  and `test/adults-only.test.ts` has a test of each ("each way a source's answer comes"). A new way in goes through `asAnswered`, `scenesAnswered` or `indexThePornDBScenes`, or calls `hearsAges`. A ThePornDB Scene that gets no row
+  otherwise has one while it is left out, under StashDB's names where it was Merged, and loses it when ThePornDB says otherwise (`indexNoLongerLeftOut`).
+- **A birthday corrected at ThePornDB** is held against every row, one hidden behind another source's copy too, and for a Performer not paired with StashDB's against the StashDB Scenes of their name that a ThePornDB Scene was Merged into.
+- **Within one source** two Scenes of one code and different Studios are two titles (`Titles.besideUnderAge`): a western Studio numbers its own (`EP-10`). Between sources a code alone goes on being enough.
+- **While Ether still holds one** `heldScenes` (a page of a scroll begun before), the stream and screenshot routes and a VR player's five minutes ask the index (`withoutLeftOut`, `isIdLeftOut`). A link of Ether's own (`.ether-media`) comes to `resolve`, which refuses it.
+- **A Local Scene whose file is named by the code of such a title of JAVStash's** is in no list either, whatever its length (`IndexState.localLeftOut`). It is not deleted: Ether keeps its item hidden (`hideLeftOut`, as it is written and in each
+  removal pass), and lists it again once JAVStash says otherwise. New item hint `fileCodes` (no kind item field), which a Local Scene has once it is written again.
+- **`catalogue/left-out-names.ts`** came out of `filters.ts`, which may import no source's key: a key's client now notes ages.
+- **`codeKey` mixes its two hashes better:** of 338,000 made-up codes 674 pairs had one key, and by chance it is 13; it is 14 now. Two codes with one key would leave out, or list as one, two titles.
+- **Measured** with 1,150,000 made-up Scenes of StashDB's, 402,000 of JAVStash's and 300,000 of ThePornDB's (Node on a Mac), none left out and then 2% of each: an instance's first list 5 to 8 ms and 8 to 11 ms,
+  the next ones 0.1 to 1.1 ms and 0.3 to 1.4 ms, a put of 2,200 Scenes 88 and 94 ms, `leftOutBeside` of 40 Scenes 8 ms both.
+- **Not covered:** a JAV title of ThePornDB left out by its Performer's birthday, when ThePornDB corrects that: its lists of a Performer's Scenes have no JAV titles, so it is out until it is changed itself or looked up again.
+- No kind item field, manifest permission or KV key added.

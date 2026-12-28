@@ -40,6 +40,7 @@ import { mergedInto } from "../theporndb/merged.ts";
 import type { CatalogueFilters } from "./filters.ts";
 import { heldSceneItem } from "./held-item.ts";
 import { leftOutAsTwins } from "./index-held.ts";
+import { indexLeftOut } from "./index-writes.ts";
 import { sceneToItem } from "./item.ts";
 import { KIND, kindsOf } from "./kind.ts";
 import { ALONE_MS, forgetLate, lateScenes, noteHeld, noteLate, type LateScenes, type ToList } from "./late-scenes.ts";
@@ -78,11 +79,12 @@ async function builtItems(host: Host, scenes: StashScene[], { filters, stored, l
 /** Scenes by id, as `upsertScenes` takes them for the Scene index. */
 export const sceneMap = (scenes: StashScene[]): ReadonlyMap<string, StashScene> => new Map(scenes.map((s) => [s.id, s]));
 
-/** These Scenes but those the plugin leaves out for a Performer's age (`adults-only.ts`), by their own answers or by the other source's of the same Scene. */
+/** These Scenes but those the plugin leaves out for a Performer's age (`adults-only.ts`), by their own answers or by any source's of the same title. Those left out by their own are noted in the index, for the others of their titles. */
 async function allowed(host: Host, scenes: StashScene[]): Promise<StashScene[]> {
-  const some = scenes.filter((s) => !leftOutByAge(s));
-  const twins = await leftOutAsTwins(host, some.map((s) => s.id));
-  return some.filter((s) => !twins.has(s.id));
+  const barred = scenes.filter(leftOutByAge);
+  if (barred.length > 0) await indexLeftOut(host, barred);
+  const twins = await leftOutAsTwins(host, scenes);
+  return scenes.filter((s) => !leftOutByAge(s) && !twins.has(s.id));
 }
 
 /** Write these Scenes from their Catalogue source's answers; answers the items written, those Ether does not take left out (`writeItems`). */

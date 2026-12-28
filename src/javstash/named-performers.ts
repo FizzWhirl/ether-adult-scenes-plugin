@@ -43,7 +43,8 @@ export async function performersNamed(host: Host, site: StashDB, indexed: IndexC
         return null;
       });
       if (!scenes) break;
-      for (const scene of scenes) for (const { performer: p } of scene?.performers ?? []) if ([p.name, ...(p.aliases ?? [])].some(isNamed)) people.set(p.id, p.name);
+      // One left out for a Performer's age is told as deleted (`catalogue/adults-only.ts`).
+      for (const scene of scenes) for (const { performer: p } of (scene?.deleted ? null : scene?.performers) ?? []) if ([p.name, ...(p.aliases ?? [])].some(isNamed)) people.set(p.id, p.name);
     }
     return [...people].map(([id, name]) => ({ id, name }));
   });

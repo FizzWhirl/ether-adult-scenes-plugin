@@ -55,6 +55,8 @@ export interface IndexRow {
   also?: string[];
   /** Its product code, as its source writes it (`codeKey`). */
   code?: string;
+  /** The product codes a Local Scene's file is named by, as `pairingCode` reads them. */
+  fileCodes?: string[];
   /** Unix seconds; 0 with no date, as Ether stores it. */
   released: number;
   /** 0 with no date. A Scene of 1970-01-01 has this year and a `released` of 0. */
@@ -88,6 +90,7 @@ const NOT_OWN: ReadonlySet<string> = new Set([...LOOKS, DEBUTS]);
 const withoutLooks = (fields: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(fields).filter(([key]) => !NOT_OWN.has(key)));
 
 const codeIn = (code: unknown): Pick<IndexRow, "code"> => (typeof code === "string" && code !== "" ? { code } : {});
+const fileCodesIn = (codes: unknown): Pick<IndexRow, "fileCodes"> => (Array.isArray(codes) ? { fileCodes: codes.filter((c) => typeof c === "string") } : {});
 function alsoOf(code: unknown, otherNames: string[]): Pick<IndexRow, "also"> {
   const also = [...(typeof code === "string" ? [code] : []), ...otherNames];
   return also.length > 0 ? { also } : {};
@@ -96,7 +99,7 @@ function alsoOf(code: unknown, otherNames: string[]): Pick<IndexRow, "also"> {
 export function rowOf(given: SceneToIndex): IndexRow {
   if ("level" in given) {
     const fields = ownNamed(given).fields ?? {};
-    const hints = given.hints as { code?: unknown; performerNames?: string[]; stash?: { performers?: Person[] } } | undefined;
+    const hints = given.hints as { code?: unknown; fileCodes?: unknown; performerNames?: string[]; stash?: { performers?: Person[] } } | undefined;
     const latin = (hints?.stash?.performers ?? []).flatMap((p) => p.latin ?? []);
     return {
       id: given.id,
@@ -104,6 +107,7 @@ export function rowOf(given: SceneToIndex): IndexRow {
       // A Local Scene has the Latin names alone, of JAVStash's Performers it credits.
       ...(sourceOfId(given.id) === "javstash" ? alsoOf(hints?.code, [...new Set([...(hints?.performerNames ?? []), ...latin])]) : alsoOf(null, latin)),
       ...codeIn(hints?.code),
+      ...fileCodesIn(hints?.fileCodes),
       released: given.released ?? 0,
       year: given.year ?? 0,
       added: seconds(given.etag),

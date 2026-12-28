@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
 import { KIND } from "../src/catalogue/kind.ts";
+import { sceneIndex } from "../src/index/scene-index.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 import { JAVSTASH_KEY_SECRET } from "../src/javstash/key.ts";
 import { PREPARE_JOB } from "../src/playback/resolve.ts";
@@ -290,6 +291,101 @@ describe("JAVStash's Scenes in Ether, kept in step", () => {
     await star("Performer", javs(702), false);
     await w.work();
     assert.ok(!w.held().includes(javs(400)));
+  }));
+});
+
+describe("a title with a Performer under 18 on its date (ADR-0013)", () => {
+  /** The Performer of Scene `n`, born on this day. */
+  const cast = (n: number, birth_date: string | null) => [credit(700 + n, `Person ${n}`, { birth_date })];
+  const MINOR = "2010-01-01";
+  const ADULT = "1990-01-01";
+  /** StashDB's Scene `n` of the title JAVStash has as Scene `n`, by its code. */
+  const theirsToo = (n: number, birth_date: string | null): StashScene => ({ ...theirs(n), id: `5a5a0000-0000-4000-8000-${String(n).padStart(12, "0")}`, title: `Meadow ${n}`, code: `pier00${String(n).padStart(3, "0")}`, performers: cast(n, birth_date) });
+  const corrected = (w: JavStashInstall, n: number, birth_date: string) => {
+    w.db.scenes = w.db.scenes.map((s) => (s.id === uuid(n) ? { ...s, performers: cast(n, birth_date) } : s));
+    w.edit("performer-renames", uuid(700 + n), { birthdate: birth_date });
+  };
+  /** The ids written into Ether from now on. */
+  const written = (w: JavStashInstall): Set<string> => {
+    const seen = new Set<string>();
+    const kinds = w.h.kinds!;
+    const upsert = kinds.upsert.bind(kinds);
+    kinds.upsert = (kind, items) => {
+      for (const { id } of items) seen.add(id);
+      return upsert(kind, items);
+    };
+    return seen;
+  };
+  const without = (all: string[], ...gone: number[]) => sorted(all.filter((id) => !gone.map(javs).includes(id)));
+
+  it("is not among the imported days, and leaves or comes back by the hour its birth date is corrected", withClock(T0, async () => {
+    const w = months();
+    w.db.scenes = w.db.scenes.map((s, i) => ({ ...s, performers: cast(i + 1, i === 2 ? MINOR : i === 3 ? null : ADULT) }));
+    await imported(w);
+    assert.deepEqual(sorted(w.held()), without(WITHIN, 3));
+    assert.equal((await list(w)).count, 59);
+    corrected(w, 5, MINOR);
+    corrected(w, 3, ADULT);
+    await hour(w);
+    // The list has shown older ones.
+    assert.deepEqual(sorted(w.held().filter((id) => WITHIN.includes(id))), without(WITHIN, 5));
+    assert.deepEqual(ids(await list(w, { q: "PIER-005" })), []);
+    assert.deepEqual(ids(await list(w, { q: "PIER-003" })), [javs(3)]);
+  }));
+
+  it("is imported from neither source while the other alone has the birth date, and what is held of it leaves", withClock(T0, async () => {
+    const db = new FakeStashDB();
+    db.scenes = [theirsToo(1, MINOR), theirsToo(2, null), theirsToo(3, null)];
+    const w = months({ stashdb: db, settings: { recentDays: 30 } });
+    w.db.scenes = w.db.scenes.map((s, i) => ({ ...s, performers: cast(i + 1, i === 1 ? MINOR : null) }));
+    await imported(w);
+    const ofStashDb = () => heldOf(w, "5a5a").map((id) => Number(id.slice(-3)));
+    assert.deepEqual([sorted(heldOf(w, "javs-")), ofStashDb()], [without(WITHIN, 1, 2), [3]]);
+    corrected(w, 3, MINOR);
+    await hour(w);
+    assert.deepEqual([sorted(heldOf(w, "javs-")), ofStashDb()], [without(WITHIN, 1, 2, 3), []]);
+    for (const n of [1, 2, 3]) assert.deepEqual(ids(await list(w, { q: `PIER-00${n}` })), []);
+    const into = written(w);
+    change(w, 1, { title: "Another name" });
+    change(w, 4, { title: "Another name too" });
+    await hour(w);
+    assert.deepEqual([...into], [javs(4)], "a change of its own does not bring it in");
+  }));
+
+  it("does not come on the day it was kept back for, by a birth date known before or since", withClock(T0, async () => {
+    const w = await imported(months());
+    const tomorrow = iso(T0 + DAY).slice(0, 10);
+    w.db.scenes = [...[61, 62, 63, 64].map((n) => theirs(n, { release_date: tomorrow, performers: cast(n, n === 61 ? MINOR : null), created: iso(Date.now()), updated: iso(Date.now()) })), ...w.db.scenes];
+    await hour(w);
+    const keptBack = async () => Object.keys(JSON.parse((await w.h.kv.get("javstash/upcoming")) ?? "{}")).sort();
+    assert.deepEqual(await keptBack(), upTo(3, 62), "one known to be left out is not kept at all");
+    corrected(w, 62, MINOR);
+    await hour(w);
+    assert.deepEqual(await keptBack(), upTo(2, 63));
+    // Only another source's row says it of this one, whose own copy waits as it was.
+    await sceneIndex(w.h).put("stashdb", [{ ...theirsToo(63, MINOR), release_date: tomorrow }]);
+    const into = written(w);
+    later(DAY);
+    await w.work();
+    assert.deepEqual([...into].filter((id) => upTo(4, 61).includes(id)), [javs(64)]);
+    assert.deepEqual(w.held().filter((id) => upTo(4, 61).includes(id)), [javs(64)]);
+    assert.deepEqual(await keptBack(), []);
+  }));
+
+  it("is in no Favourite's history, and one held since before leaves as the history is read", withClock(T0, async () => {
+    const w = months();
+    const wren = credit(700, "Wren Alder", { birth_date: ADULT });
+    w.db.scenes = [...w.db.scenes, ...many(4, 200).map((s, i) => ({ ...s, performers: [wren, ...cast(200 + i, i === 1 ? MINOR : null)] }))];
+    await imported(w);
+    // Seen in a list, and so held.
+    await list(w, { q: "PIER-203" });
+    await w.work();
+    assert.ok(w.held().includes(javs(203)));
+    w.db.scenes = w.db.scenes.map((s) => (s.id === uuid(203) ? { ...s, performers: [wren, ...cast(203, MINOR)] } : s));
+    await stashGraphQL(w, "UpdatePerformerFavorite", "mutation UpdatePerformerFavorite($id: ID!, $favorite: Boolean!) { performerUpdate(input: { id: $id, favorite: $favorite }) { id } }", { id: javs(700), favorite: true });
+    await w.work();
+    assert.deepEqual(sorted(w.held().filter((id) => upTo(4, 200).includes(id))), [javs(200), javs(202)]);
+    assert.deepEqual(ids(await list(w, { q: "PIER-203" })), []);
   }));
 });
 

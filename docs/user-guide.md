@@ -687,6 +687,8 @@ by that gender. Their age stays unknown, so an app's age filter leaves their Sce
 
 **A Scene with a Performer recorded as under 18 on its date is always left out,** and no setting changes that.
 Where only a year or a month is known, the Scene is left out when that Performer may have been.
+When several sources have the same title, one of them saying so is enough.
+A file of yours that is named by the product code of such a JAVStash title is not listed as a Local Scene either.
 
 Changing these shows in lists at once. What that does to the Scenes Ether holds is under
 [Changing what to import](upkeep.md#changing-what-to-import).

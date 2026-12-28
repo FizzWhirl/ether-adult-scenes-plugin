@@ -11,8 +11,11 @@ import type { HostFetchRequest, KindItemInput } from "../src/host.ts";
 import { sceneIndex } from "../src/index/scene-index.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 import { JAVSTASH_GAP_MS } from "../src/javstash/client.ts";
-import { checkJavStashKey, JAVSTASH_KEY_SECRET } from "../src/javstash/key.ts";
+import { checkJavStashKey, JAVSTASH_KEY_SECRET, javStashNow } from "../src/javstash/key.ts";
+import { isHiddenFromLists } from "../src/local/file-marks.ts";
+import { localLibraryPage } from "../src/local/page.ts";
 import { localScanStep } from "../src/local/scan.ts";
+import { LocalFileStore } from "../src/local/store.ts";
 import { feedDueAt, FEED_EVERY_MS, feedStep, readFeedState } from "../src/playback/feed.ts";
 import { prepare } from "../src/playback/prepare.ts";
 import { resolve } from "../src/playback/resolve.ts";
@@ -26,7 +29,7 @@ import { FakeJavStash } from "../src/testing/fake-javstash.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { lookedUpOn } from "../src/testing/rolling-window.ts";
-import { withClock } from "../src/testing/theporndb-install.ts";
+import { runBackgroundWork, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 import { indexFilled, javStashIndexFilled } from "../src/testing/work.ts";
 
 const T0 = Date.parse("2026-12-28T10:00:00Z");
@@ -302,6 +305,93 @@ describe("a Play of a JAV title", () => {
     assert.deepEqual(w.searched, ["QXZV-718"]);
     assert.deepEqual(await w.releases(javs(1)), ["[FHD] QXZV-718-C x"]);
     assert.equal(((await resolve(w.h, { item })) as { sources: unknown[] }).sources.length, 1);
+  }));
+});
+
+/** The same title on StashDB, by its code; its Performer born on this day. */
+const onStashDb = (n: number, code: string, birth_date: string | null): StashScene => title(n, code, { title: `Meadow ${n}`, performers: [{ ...title(n, code).performers[0], performer: { ...title(n, code).performers[0]!.performer, birth_date } }] });
+const MINOR = "2010-01-01";
+const bornOn = (birth_date: string | null) => ({ performers: onStashDb(1, "A-1", birth_date).performers });
+
+describe("a title with a Performer under 18 on its date, named by its code (ADR-0013)", () => {
+  it("is not brought by a Release, whether the index has it or JAVStash alone, and its Release is kept nowhere", withClock(T0, async () => {
+    const stashdb = [onStashDb(501, "QXZV-720", MINOR), onStashDb(502, "QXZV-900", null)];
+    const w = await install([title(1, "QXZV-718", bornOn(MINOR)), title(2, "QXZV-719"), title(5, "QXZV-720", bornOn(null))], { newer: [title(3, "QXZV-900", bornOn(MINOR)), title(4, "QXZV-901", bornOn(null))], stashdb });
+    w.feed.push(...["QXZV-718 x", "QXZV-719 x", "QXZV-720 x", "QXZV-900 x", "QXZV-901 x"].map(cached));
+    await readFeed(w);
+    assert.deepEqual(w.held(), [javs(2), javs(4)], "720's is known by StashDB alone, 900's by JAVStash alone");
+    for (const id of [javs(1), javs(3), javs(5), uuid(501), uuid(502)]) assert.deepEqual(await w.releases(id), [], id);
+    assert.deepEqual((await readFeedState(w.h)).queue, []);
+    const [said] = await javStashNow(w.h, FakeJavStash.KEY).scenesByCode!(["QXZV-900"], []);
+    assert.deepEqual([said!.id, said!.deleted, said!.underAge], [javs(3), true, true], "marked as it is answered");
+    // What JAVStash said of 900 keeps StashDB's of it out too.
+    const { ids } = await (await sceneIndex(w.h).at()).page({ query: {}, offset: 0, limit: 40 });
+    assert.deepEqual([...ids].sort(), [javs(2), javs(4)]);
+  }));
+
+  it("is what its Local file is, which is shown nowhere", withClock(T0, async () => {
+    const video = (n: number): FakeFile => ({ size: 1_600_000_000 + n, mtime: 1_732_000_000, md5: n.toString(16).padStart(32, "b"), video: { durationSec: 7200, width: 1920, height: 1080 } });
+    const files = { "QXZV-718.mp4": video(1), "QXZV-720.mp4": video(2), "QXZV-900.mp4": video(3), "QXZV-719.mp4": video(4), "QXZV-721.mp4": video(5) };
+    // Two of a title that JAVStash has too, one source of each knowing the birth date: a code in StashDB's names its Scene first.
+    const stashdb = [onStashDb(501, "QXZV-720", MINOR), onStashDb(503, "QXZV-721", null)];
+    const w = await install([title(1, "QXZV-718", bornOn(MINOR)), title(2, "QXZV-719"), title(5, "QXZV-720", bornOn(null)), title(6, "QXZV-721", bornOn(MINOR))], { newer: [title(3, "QXZV-900", bornOn(MINOR))], stashdb, files });
+    for (let i = 0; i < 2; i++) {
+      await scan(w);
+      const of = Object.fromEntries((await new LocalFileStore(w.h.kv).all()).map((r) => [r.path, `${r.state} ${r.sceneId}`]));
+      assert.deepEqual(of, { "QXZV-718.mp4": `identified ${javs(1)}`, "QXZV-719.mp4": `identified ${javs(2)}`, "QXZV-720.mp4": `identified ${uuid(501)}`, "QXZV-721.mp4": `identified ${uuid(503)}`, "QXZV-900.mp4": `identified ${javs(3)}` });
+      assert.deepEqual(w.held(), [javs(2)], "and no Local Scene is made of any");
+      const { data } = await localLibraryPage(w.h, {});
+      assert.deepEqual([data.matched.length, data.scenes], [1, []]);
+      assert.ok(!/QXZV-(?:718|72|900)/.test(JSON.stringify(data)), "nor is any on the Local library's page");
+    }
+  }));
+});
+
+describe("a Local Scene whose file is named by the code of such a title", () => {
+  const LONG = 7200;
+  const video = (n: number, durationSec: number): FakeFile => ({ size: 1_600_000_000 + n, mtime: 1_732_000_000, md5: n.toString(16).padStart(32, "c"), video: { durationSec, width: 1920, height: 1080 } });
+  const find = async (w: Install) => ((await stashGraphQL({ h: w.h }, "FindScenes", "query FindScenes { findScenes { count scenes { title } } }", { filter: { per_page: 40 } })).findScenes as { scenes: { title: string }[] }).scenes.map((s) => s.title).sort();
+  const open = async (w: Install, id: string) => (await stashGraphQL({ h: w.h }, "FindScene", "query FindScene($id: ID) { findScene(id: $id) { title } }", { id })).findScene;
+  /** Ether's own library lists it. */
+  const inEther = (w: Install, name: string) => w.h.storedItems(KIND).some((i) => i.title === name && !isHiddenFromLists(i));
+  const local = (w: Install, name: string) => w.h.storedItems(KIND).find((i) => i.id.startsWith("local-") && i.title === name)!;
+
+  it("is in no list though its length is another's, or two titles have the code", withClock(T0, async () => {
+    const files = { "QXZV-718.mp4": video(1, 3600), "QXZV-718-A.mp4": video(2, 3600), "QXZV-800.mp4": video(3, LONG), "QXZV-719.mp4": video(4, 3600), "Pier Night.mp4": video(5, LONG) };
+    const w = await install([title(1, "QXZV-718", bornOn(MINOR)), title(2, "QXZV-800", bornOn(MINOR)), title(3, "QXZV-800", bornOn(null)), title(4, "QXZV-719")], { files });
+    await scan(w);
+    assert.deepEqual((await find(w)).filter((t) => /QXZV|Night/.test(t)), ["Pier Night", "QXZV-719"]);
+    for (const name of ["QXZV-718", "QXZV-718-A", "QXZV-800"]) {
+      assert.equal(await open(w, local(w, name).id), null, name);
+      assert.ok(!inEther(w, name), name);
+      assert.deepEqual(await resolve(w.h, { item: local(w, name) }), { sources: [], reasons: ["The plugin does not have this Scene."] });
+    }
+    assert.deepEqual((await localLibraryPage(w.h, {})).data.scenes.map((s) => (s as { title: string }).title).sort(), ["Pier Night", "QXZV-719"]);
+  }));
+
+  it("goes once JAVStash says it, stays in Ether hidden, and is back when JAVStash says otherwise", withClock(T0, async () => {
+    const w = await install([], { files: { "QXZV-718.mp4": video(1, LONG) } });
+    await scan(w);
+    assert.deepEqual([await find(w), inEther(w, "QXZV-718")], [["QXZV-718"], true]);
+    const say = (birth: string | null) => sceneIndex(w.h).put("javstash", [{ ...title(1, "QXZV-718", bornOn(birth)), id: javs(1) }]);
+    const day = async () => {
+      mock.timers.setTime(Date.now() + 2 * DAY);
+      await runBackgroundWork(w);
+    };
+    await say(MINOR);
+    assert.deepEqual([await find(w), await open(w, local(w, "QXZV-718").id)], [[], null]);
+    await day();
+    assert.deepEqual([await find(w), inEther(w, "QXZV-718"), local(w, "QXZV-718") !== undefined], [[], false, true]);
+    await say(null);
+    await day();
+    assert.ok(inEther(w, "QXZV-718"));
+    assert.ok((await find(w)).includes("QXZV-718"));
+  }));
+
+  it("stays where another source alone has the code so: only JAVStash's are one title's each", withClock(T0, async () => {
+    const w = await install([title(3, "QXZV-999")], { stashdb: [onStashDb(501, "EP-10", MINOR)], files: { "EP-10 holiday.mp4": video(1, 60) } });
+    await scan(w);
+    assert.ok((await find(w)).includes("EP-10 holiday"));
   }));
 });
 

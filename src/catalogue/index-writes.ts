@@ -29,11 +29,12 @@ import { isHiddenFromLists } from "../local/file-marks.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { ReleaseStore } from "../playback/store.ts";
 import type { RowScene, StashScene } from "../stashdb/client.ts";
+import { mergedInto } from "../theporndb/merged.ts";
 import { heldSceneItem } from "./held-item.ts";
 import { markedHeld } from "./index-held.ts";
 import { mended, missedIn, misses, noteMissed } from "./index-filling.ts";
 import { sourceOfId } from "./scene-id.ts";
-import type { CatalogueSourceName } from "./source.ts";
+import { CATALOGUE_SOURCES, type CatalogueSourceName } from "./source.ts";
 
 /** What a request waits at most for others to finish changing the index. */
 const REQUEST_WAITS_MS = 2_000;
@@ -97,19 +98,46 @@ export async function indexWalked(host: Host, source: CatalogueSourceName, scene
 }
 export const indexStashDbScenes = (host: Host, scenes: RowScene[]): Promise<void> => indexWalked(host, "stashdb", scenes);
 
+/** These Scenes, those of ThePornDB's that were Merged into StashDB's as StashDB names them: surely one title, whatever alias either source credits, so their rows must share a key (`index/twins.ts`). */
+async function asMergedInto(host: Host, scenes: StashScene[]): Promise<StashScene[]> {
+  const merged = await mergedInto(host.kv, scenes.map((s) => s.id));
+  const out: StashScene[] = [];
+  for (const scene of scenes) {
+    const into = merged.get(scene.id.toLowerCase());
+    const { title, released, fields = {} } = (into && (await heldSceneItem(host, into))) || {};
+    const names = Array.isArray(fields.performers) ? fields.performers.map((p) => (typeof p === "string" ? p : String((p as { name?: unknown }).name))) : [];
+    out.push(!title || released === undefined || names.length === 0 ? scene : {
+      ...scene, underAge: true, title, release_date: new Date(released * 1000).toISOString().slice(0, 10), studio: { id: scene.id, parent: null, ...scene.studio, name: String(fields.studio ?? "") },
+      performers: names.map((name) => ({ as: null, performer: { id: scene.id, name, disambiguation: null, gender: null, deleted: false, merged_into_id: null, aliases: [], birth_date: null } })),
+    });
+  }
+  return out;
+}
+
 /**
- * These Scenes are left out for a Performer's age (`leave-by-age.ts`): the row of each one the index has says so from now on.
+ * These Scenes are left out for a Performer's age (`leave-by-age.ts`): the row of each says so from now on, one no walk has come to, or
+ * comes to (a ThePornDB JAV title), among them: it keeps the same title of another source out.
  * Background work throws when the index is not changed; while somebody waits it is noted, and the next look at the Scene does it.
  */
 export async function indexLeftOut(host: Host, scenes: StashScene[]): Promise<void> {
   const ids = scenes.map((s) => s.id);
   const say = async (index: SceneIndex) => {
     const view = await index.at();
-    const [known, said] = [await view.known(ids), await view.leftOutByAge(ids)];
-    const listed = scenes.filter((s) => known.has(s.id) && !said.get(s.id)?.own);
-    for (const source of ["stashdb", "theporndb"] as const) await indexWalked(host, source, listed.filter((s) => sourceOfId(s.id) === source), index);
+    const said = await view.leftOutByAge(ids);
+    const unsaid = scenes.filter((s) => !said.get(s.id)?.own);
+    if (unsaid.length === 0) return;
+    const named = await asMergedInto(host, unsaid);
+    for (const source of CATALOGUE_SOURCES) await indexWalked(host, source, named.filter((s) => sourceOfId(s.id) === source), index);
   };
   await (isBackgroundWork(host) ? say(sceneIndex(host)) : orNote(host, ids, say));
+}
+
+/** These Scenes, which the index has a row of for a Performer's age alone, are left out for it no more: the row goes. Throws when the index is not changed. */
+export async function indexNoLongerLeftOut(host: Host, ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const index = sceneIndex(host);
+  const said = [...(await (await index.at()).leftOutByAge(ids))].flatMap(([id, { own }]) => (own ? [id] : []));
+  if (said.length > 0) await index.remove(said);
 }
 
 /** A stash-box deleted these Scenes: out of the index, held or not. Throws when the index is not changed. */

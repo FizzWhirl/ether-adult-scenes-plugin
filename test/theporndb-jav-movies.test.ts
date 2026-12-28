@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
 import { installSources } from "../src/catalogue/sources.ts";
+import { sceneIndex } from "../src/index/scene-index.ts";
 import { JAVSTASH_KEY_SECRET } from "../src/javstash/key.ts";
 import { feedStep } from "../src/playback/feed.ts";
 import type { Candidate } from "../src/playback/search.ts";
@@ -115,6 +116,12 @@ describe("JAV titles and movies from ThePornDB", () => {
     await runBackgroundWork(w);
     assert.deepEqual(keptTitles(w), want);
     assert.deepEqual((await findScenes(w, {})).scenes.map((s) => s.title).sort(), want);
+
+    // The days to import alone tell of them, for the same titles of other sources.
+    const days = install({ jav: true, movies: true, theporndbRecentDays: 60 });
+    Object.assign(days.tpdb, { scenes: [], jav: w.tpdb.jav, movies: w.tpdb.movies });
+    await runBackgroundWork(days);
+    assert.deepEqual([...(await (await sceneIndex(days.h).at()).leftOutByAge([31, 32, 33, 34].map((n) => `tpdb-${tpdbUuid(n)}`))).keys()].sort(), [32, 34].map((n) => `tpdb-${tpdbUuid(n)}`));
   }));
 
   it("keeps no JAV title or movie while off, even one ThePornDB answers among its Scenes", withClock(T0, async () => {

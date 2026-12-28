@@ -23,7 +23,7 @@ import { keepThePornDBScenes } from "../theporndb/keep.ts";
 import { thePornDBFor } from "../theporndb/key.ts";
 import { mergedInto } from "../theporndb/merged.ts";
 import { viewerThePornDB } from "../theporndb/on-demand.ts";
-import { sceneFromThePornDB } from "../theporndb/source.ts";
+import { scenesAnswered } from "../theporndb/source.ts";
 import { boundedBy, KEEP_MS, viewerAnswerBy } from "./answer-time.ts";
 
 /** What was pasted: ids the Scene may have here, what StashDB is asked by, and ThePornDB; for JAVStash, its id here. */
@@ -116,7 +116,7 @@ async function askThePornDB(tpdb: ThePornDB, asked: NonNullable<Pasted["thepornd
   for (const { path, query } of paths) {
     const data = (await tpdb.get<{ data?: TpdbScene[] | TpdbScene }>(path, query))?.data;
     const found = (Array.isArray(data) ? data : [data]).filter((s): s is TpdbScene => !!s?.id);
-    if (found.length > 0) return found.map(sceneFromThePornDB);
+    if (found.length > 0) return scenesAnswered(tpdb, found);
   }
   return [];
 }

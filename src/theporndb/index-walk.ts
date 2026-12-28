@@ -17,7 +17,9 @@
 //   JAV titles and movies, and a Scene Merged into StashDB's.
 // - **The trailers of VR Scenes** are kept from the same answers (`noteVrTrailers`), as the index has none.
 
-import { indexWalked } from "../catalogue/index-writes.ts";
+import { leftOutByAge } from "../catalogue/adults-only.ts";
+import { indexNoLongerLeftOut, indexWalked } from "../catalogue/index-writes.ts";
+import { leaveByAge } from "../catalogue/leave-by-age.ts";
 import { hasVrTag } from "../catalogue/vr.ts";
 import type { Host, KvService } from "../host.ts";
 import { sceneIndex } from "../index/scene-index.ts";
@@ -31,7 +33,7 @@ import { mergedInto } from "./merged.ts";
 import { noteMinors } from "./minors.ts";
 import { withKnownPairs } from "./performer-pairs.ts";
 import { namedAfterItsPerformer, oneCreatorIn } from "./single-creator.ts";
-import { sceneFromThePornDB, TPDB_QUERY } from "./source.ts";
+import { sceneFromThePornDB, scenesAnswered, TPDB_QUERY } from "./source.ts";
 import { withStashDbTags } from "./tags.ts";
 import { noteTrailers } from "./trailers.ts";
 
@@ -117,6 +119,7 @@ export async function roundPage(host: Host, tpdb: ThePornDB, state: ThePornDBInd
   const scenes = got.rows.map(sceneFromThePornDB);
   const single = r.round === 1 && list.kind !== "n";
   if (list.kind === "c" && page === 1 && (await notedIfCreatorsOwn(host, got.rows))) {
+    await leaveByAge(host, scenes);
     return { state: await turned(host, state, { ...r, at: r.at + 1, asked: r.asked + 1, ...(single ? { single: { ...r.single, asked: r.single.asked + 1 } } : {}) }, lists.length) };
   }
   const read = await indexThePornDBScenes(host, scenes, now);
@@ -144,7 +147,9 @@ async function notedIfCreatorsOwn(host: Host, rows: TpdbScene[]): Promise<boolea
 /** Asks for the first page of a site under nobody added since the list of sites was read, by its number, and notes it when it is a single creator's own. One ThePornDB does not answer for stays a studio's. */
 export async function noteIfCreatorsOwn(host: Host, tpdb: ThePornDB, site: number): Promise<void> {
   try {
-    await notedIfCreatorsOwn(host, (await scenesPage(tpdb, { kind: "c", site, from: 0 }, 1)).rows);
+    const { rows } = await scenesPage(tpdb, { kind: "c", site, from: 0 }, 1);
+    await notedIfCreatorsOwn(host, rows);
+    await scenesAnswered(tpdb, rows);
   } catch (caught) {
     if (!(caught instanceof ThePornDBError) || (caught.failure !== "unreachable" && caught.failure !== "bad_response")) throw caught;
   }
@@ -173,17 +178,24 @@ async function turned(host: Host, state: ThePornDBIndex, given: Rounds, length: 
 
 /** A page left out before, asked for once more: its Scenes, as they are there now, put in the index. */
 export async function pageAgain(host: Host, tpdb: ThePornDB, again: { list: string; page: number }, now: number): Promise<void> {
-  await indexThePornDBScenes(host, (await scenesPage(tpdb, readList(again.list), again.page)).rows.map(sceneFromThePornDB), now);
+  await indexThePornDBScenes(host, await scenesAnswered(tpdb, (await scenesPage(tpdb, readList(again.list), again.page)).rows), now);
 }
 
-/** Puts these ThePornDB Scenes in the index but those left out; how many it put. */
+/**
+ * Puts these ThePornDB Scenes in the index but those it has none of (a creator's, a JAV title, a movie, one Merged into StashDB's); how many it put.
+ * Of those, one with a Performer under 18 has a row all the same, for the same title of another source (`leave-by-age.ts`), until ThePornDB says otherwise.
+ */
 export async function indexThePornDBScenes(host: Host, scenes: StashScene[], now: number): Promise<number> {
-  const studios = scenes.filter((s) => !s.sceneType && !namedAfterItsPerformer(s));
+  const [studios, others]: [StashScene[], StashScene[]] = [[], []];
+  for (const s of scenes) (s.sceneType || namedAfterItsPerformer(s) ? others : studios).push(s);
   await noteMinors(host, studios);
   const merged = await mergedInto(host.kv, studios.map((s) => s.id));
   const tagged = await withStashDbTags(host, studios, now);
   const kept = tagged.filter((s) => !merged.has(s.id.toLowerCase()));
   if (kept.length > 0) await indexWalked(host, "theporndb", await withKnownPairs(host, kept));
+  others.push(...tagged.filter((s) => merged.has(s.id.toLowerCase())));
+  await leaveByAge(host, others);
+  await indexNoLongerLeftOut(host, others.filter((s) => !leftOutByAge(s)).map((s) => s.id));
   await noteVrTrailers(host, tagged, merged);
   return kept.length;
 }

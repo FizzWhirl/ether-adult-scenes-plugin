@@ -8,12 +8,12 @@ import { keptAnswers } from "./kept.ts";
 import { bySide, type HeadRef, type KeySide } from "./part-format.ts";
 import { lowerBound } from "./in-order.ts";
 import { inKeyOrder, Part } from "./part.ts";
-import { ALL, both, countBits, has, isList, NONE, setBits, union, wordsFor, type Counted, type Rows } from "./rows.ts";
+import { ALL, both, countBits, has, isList, listed, NONE, setBits, union, wordsFor, type Counted, type Rows } from "./rows.ts";
 import { tagWords, type TagWords } from "./tag-words.ts";
 import type { SoughtWord } from "../browse/browse-match.ts";
 import { codeOf, piecesOf } from "./cut-words.ts";
 import type { IndexSource } from "./scene-index.ts";
-import { TWIN, TWIN_HELD, TWIN_JAVSTASH, TWIN_UNDER_AGE, type Term } from "./terms.ts";
+import { HELD_TERM, TWIN, TWIN_HELD, TWIN_JAVSTASH, TWIN_UNDER_AGE, type Term } from "./terms.ts";
 
 /** A part as the list of parts names it. */
 export interface PartEntry {
@@ -253,9 +253,37 @@ export class IndexState {
     const gone = this.gone(i);
     return gone !== null && ((gone.bits[row >>> 5]! >>> (row & 31)) & 1) === 1;
   }
-  /** The rows of a part no list has, whatever it asks: those gone, and those of a title with a Performer under 18 (`catalogue/adults-only.ts`). */
+  /** The rows of a part no list has, whatever it asks: those gone, and those of a title with a Performer under 18 (`catalogue/adults-only.ts`), a Local Scene of one among them. */
   absent(i: number): Rows {
-    return this.once(`absent/${i}`, () => union([this.gone(i)?.bits ?? NONE, this.parts[i]!.underAge(), this.withMark(i, TWIN_UNDER_AGE)], this.entries[i]!.n));
+    return this.once(`absent/${i}`, () => union([this.gone(i)?.bits ?? NONE, this.parts[i]!.underAge(), this.withMark(i, TWIN_UNDER_AGE), this.localLeftOut(i)], this.entries[i]!.n));
+  }
+  /** The product codes, as a part has them, of JAVStash's titles with a Performer under 18. */
+  private codesLeftOut(): ReadonlySet<number> {
+    return this.once("codesLeftOut", () => new Set(this.parts.flatMap((part, i) => {
+      if (!part.hasKeys("javstashCodes")) return [];
+      const own = [...part.underAgeByKey("javstashCodes")].flatMap(([key, rows]) => (rows.some((row) => !this.isGone(i, row)) ? [key] : []));
+      const { rows, count } = both([this.withMark(i, TWIN_UNDER_AGE)], [this.gone(i)?.bits ?? NONE], part.n);
+      return [...own, ...[...part.twinKeysOf("javstashCodes", listed(rows, count, part.n)).values()].flat()];
+    })));
+  }
+  /** The rows of a part of Local Scenes whose file is named by one of those codes (`twins.ts`), in order. */
+  localLeftOut(i: number): Uint16Array {
+    return this.once(`localLeftOut/${i}`, () => {
+      const part = this.parts[i]!;
+      if (!part.hasKeys("localCodes")) return NONE;
+      const codes = this.codesLeftOut();
+      if (codes.size === 0) return NONE;
+      const { hashes, rows } = part.twins("localCodes");
+      return Uint16Array.from(new Set(rows.filter((_, at) => codes.has(hashes[at]! * 65_536)))).sort();
+    });
+  }
+  /** The ids of the rows left out for a Performer's age whose Scenes Ether holds, Local Scenes apart: those stay there, hidden. */
+  heldLeftOut(): string[] {
+    return this.once("heldLeftOut", () => this.parts.flatMap((part, i) => {
+      const { n } = this.entries[i]!;
+      const { rows, count } = both([union([part.underAge(), this.withMark(i, TWIN_UNDER_AGE)], n), this.term(i, HELD_TERM)], [this.gone(i)?.bits ?? NONE], n);
+      return [...listed(rows, count, n)].map((row) => part.id(row));
+    }));
   }
   /** Whether a row says itself that a Performer in it was under 18. */
   isUnderAge(i: number, row: number): boolean {
@@ -299,7 +327,7 @@ export class IndexState {
 
   /** Names what the later parts say of a part's rows: while it is the same, so is every answer the part gives. */
   said(i: number): string {
-    return `${(this.gone(i)?.by ?? []).map((e) => e.p).join(".")}/${this.marked(i)?.key ?? ""}`;
+    return `${(this.gone(i)?.by ?? []).map((e) => e.p).join(".")}/${this.marked(i)?.key ?? ""}/${this.localLeftOut(i).join(".")}`;
   }
   private readonly shows: Counted[] = [];
   /** The rows of a part that a list with no filter has. */
