@@ -35,7 +35,7 @@ A few words used throughout:
   - **ThePornDB** is open to anyone with a free account.
   - **With StashDB and ThePornDB,** StashDB is the record, and ThePornDB adds only the Scenes StashDB lacks.
   - **JAVStash** has some 400,000 JAV titles, and works alone or beside them. It is invite-only: the invite codes are on
-    its Discord. A title that StashDB or ThePornDB also has is listed once, as JAVStash has it,
+    [its Discord](https://discord.gg/jq2anJbxDb). A title that StashDB or ThePornDB also has is listed once, as JAVStash has it,
     when both give it the same product code and their dates are at most two months apart. You find it by either's names. The other's
     Scene is listed too while it is Available or you have a file of it.
 - **Sources in Ether:** an indexer that covers adult releases, and a debrid service or a Usenet provider.
@@ -81,7 +81,7 @@ press **Open** beside it. Each step is saved as you go, and you can open the ste
 Paste your StashDB **API key** (from your StashDB account page), your ThePornDB **API token** (from the API
 page of your ThePornDB account), your JAVStash **API key** (from your JAVStash account page), or more than one. Press **Check the keys**. The step says what each source answered.
 No StashDB account yet? [StashDB's guide](https://guidelines.stashdb.org/docs/faq_getting-started/stashdb/accessing-stashdb/) shows
-where to get an invite key. The invite key only makes the account: the plugin needs the API key you get after.
+where to get an invite key, and JAVStash's invite codes are on [its Discord](https://discord.gg/jq2anJbxDb). An invite only makes the account: the plugin needs the API key you get after.
 
 This step is required: Ether hides the plugin's Scenes until it is done. You can change a key later on
 its card on Ether's **Integrations** page. Once a key is saved, the [Scene index](#the-scene-index) begins to fill.

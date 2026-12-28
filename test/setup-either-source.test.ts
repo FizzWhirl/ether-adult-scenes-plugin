@@ -33,7 +33,7 @@ const done = (setup: Row[]) => setup.map((r) => r.value === "Done");
 const health = async (h: MemoryHost) => (await handle({ method: "GET", path: "/ether/health" }, h)).body as { status: string; reason: string };
 const testButton = async (h: MemoryHost) => (await handle({ method: "POST", path: "/ether/test" }, h)).body as unknown as { ok: boolean; message: string };
 const wizard = async (h: MemoryHost, path: string) => (await handle({ method: "POST", path, body: JSON.stringify({ step: "x", fields: {} }) }, h)).body as unknown as { ok: boolean; detail: string; fields?: Record<string, string> };
-const sourceStep = manifest.ether.contributes.setup.steps[0] as { key: string; title: string; body: string; fields: string[]; test: string; required: boolean };
+const sourceStep = manifest.ether.contributes.setup.steps[0] as { key: string; title: string; body: string; fields: string[]; fieldHelp: Record<string, string>; test: string; required: boolean };
 
 /** An install with either key or both; StashDB and ThePornDB each accept the right one. */
 function install(keys: { stashdb?: string; tpdb?: string }) {
@@ -121,8 +121,10 @@ describe("1. Connect a Catalogue source", () => {
     assert.equal(sourceStep.title, "Connect a Catalogue source");
     assert.deepEqual(sourceStep.fields, ["stashdbApiKey", "theporndbApiKey", "javstashApiKey"]);
     assert.equal(sourceStep.required, true);
-    // StashDB's own page: it replaces its invite keys, so none is copied here (#295).
-    assert.ok(sourceStep.body.includes("StashDB is invite-only: [its guide](https://guidelines.stashdb.org/docs/faq_getting-started/stashdb/accessing-stashdb/)"));
+    // Where an invite is got: StashDB's own page, as it replaces its keys (#295), and JAVStash's Discord, as Stash's list of stash-boxes links to it.
+    assert.ok(sourceStep.body.includes("StashDB ([how to join](https://guidelines.stashdb.org/docs/faq_getting-started/stashdb/accessing-stashdb/)) and JAVStash ([its Discord](https://discord.gg/jq2anJbxDb)) are invite-only."));
+    // Whoever is at a key's field has an account.
+    for (const help of Object.values(sourceStep.fieldHelp)) assert.doesNotMatch(help, /invite/);
   });
 
   it("the wizard's step fails with no key saved, and says to save either", async () => {
