@@ -1,9 +1,10 @@
-// Stash's criteria for Performers, Studios and Tags as StashDB's query (`directoryCriteria`), and that query tested
-// on a row at hand (`checkedHere`), for the lists StashDB cannot search: a Viewer's starred and rated rows. What the
-// first writes the second reads, key for key.
+// Stash's criteria for Performers, Studios and Tags as a stash-box's query (`directoryCriteria`), and that query as what is asked of the
+// lists' own table (`tableCriteria`). What the table does not know is left to the source: asked of it, or tested on the rows it gives
+// (`localMatch`) for a Viewer's starred and rated ones.
 
 import type { NameKind } from "../catalogue/kind.ts";
-import type { StashPerformer, StashStudio, StashTag } from "../stashdb/client.ts";
+import type { Ask } from "../directory/find.ts";
+import type { StashPerformer } from "../stashdb/client.ts";
 import { asksNothing, idsOf, isSet, passes, UnsupportedFilter, withModifier, type DateCriterion, type IntCriterion, type StringCriterion } from "./criteria.ts";
 
 const ENUM = (v: string) => v.trim().toUpperCase().replace(/[\s-]+/g, "_");
@@ -158,16 +159,6 @@ function textTest(c: { value?: unknown; modifier?: string }, actual: string | nu
   }
 }
 
-/** Whole years between a `YYYY-MM-DD` birth date and today, as StashDB's age filter counts. */
-function ageOf(birth: string | null | undefined): number | null {
-  const m = birth ? /^(\d{4})-(\d{2})-(\d{2})/.exec(birth) : null;
-  if (!m) return null;
-  const now = new Date();
-  let age = now.getUTCFullYear() - Number(m[1]);
-  if (now.getUTCMonth() + 1 < Number(m[2]) || (now.getUTCMonth() + 1 === Number(m[2]) && now.getUTCDate() < Number(m[3]))) age--;
-  return age;
-}
-
 /** A date criterion on `YYYY-MM-DD` strings, which compare in order. */
 function dateTest(c: { value?: unknown; modifier?: string }, actual: string | null | undefined): boolean {
   if (!actual) return false;
@@ -189,52 +180,91 @@ function dateTest(c: { value?: unknown; modifier?: string }, actual: string | nu
 
 const modList = (list: unknown): { location: string; description: string | null }[] => (Array.isArray(list) ? list : []);
 
-/** `localMatch`, or null when a criterion can be checked only by StashDB. */
-export function checkedHere<T>(asked: Record<string, unknown>): ((row: T) => boolean) | null {
-  try {
-    return localMatch(asked) as unknown as (row: T) => boolean;
-  } catch (caught) {
-    if (caught instanceof UnsupportedFilter) return null;
-    throw caught;
-  }
-}
+type Text = { value?: unknown; modifier?: string };
+/** A word of the table's as a test: one nobody told passes no test but for that. */
+const wordTest = (c: Text) => (word: string | null) => (word === null ? c.modifier === "IS_NULL" : textTest({ ...c, value: ENUM(String(c.value ?? "")) }, word));
+
+const day = (date: unknown): number => Number(String(date ?? "").replace(/-/g, "").padEnd(8, "0"));
+/** `YYYYMMDD`, a part not known 00: what compares as the dates do. */
+const bornTest = ({ value, modifier = "EQUALS" }: Text) => (born: number) =>
+  born !== 0 && { EQUALS: born === day(value), NOT_EQUALS: born !== day(value), GREATER_THAN: born > day(value), LESS_THAN: born < day(value) }[modifier] === true;
 
 /**
- * StashDB query input (as `directoryCriteria` builds it) as a test on one StashDB row, for lists
- * StashDB cannot search: the Viewer's favourites and rated rows. Every criterion must pass.
+ * A query (`directoryCriteria`) as the table's, and what of it the table cannot judge: `left`. A row of which the thing asked is not
+ * known is left out.
  */
-export function localMatch(input: Record<string, unknown>): (row: StashPerformer | StashStudio | StashTag) => boolean {
-  const tests = Object.entries(input).map(([key, c]): ((row: Record<string, any>) => boolean) => {
-    const crit = c as { value?: unknown; modifier?: string; location?: string };
+export function tableCriteria(asked: Record<string, unknown>): { ask: Pick<Ask, "named" | "numbers" | "worded" | "note" | "above">; left: Record<string, unknown> } {
+  const left: Record<string, unknown> = {};
+  const named: NonNullable<Ask["named"]> = [];
+  const worded: NonNullable<Ask["worded"]> = {};
+  const born: ((n: number) => boolean)[] = [];
+  const ask: ReturnType<typeof tableCriteria>["ask"] = {};
+  const now = new Date();
+  const today = now.getUTCFullYear() * 10_000 + (now.getUTCMonth() + 1) * 100 + now.getUTCDate();
+  for (const [key, c] of Object.entries(asked)) {
+    const text = c as Text;
+    const int = c as IntCriterion;
     switch (key) {
       case "name":
-        // JAVStash's by both names, so that the setting of which is shown changes nothing.
-        return (r) => [r.name, r.latin ?? ""].some((name) => lower(name).includes(lower(c)));
-      case "alias":
-        return (r) => (r.aliases ?? []).some((a: string) => lower(a).includes(lower(c)));
       case "names":
-        return (r) => [r.name, ...(r.aliases ?? [])].some((a: string) => lower(a).includes(lower(c)));
+        named.push({ words: String(c), first: key === "name" });
+        break;
       case "disambiguation":
-      case "country":
-        return (r) => textTest(crit, r[key]);
+        ask.note = (note) => textTest(text, note);
+        break;
       case "gender":
+        worded.gender = (word) => word === ENUM(String(c));
+        break;
       case "ethnicity":
-        return (r) => r[key] === c;
+        worded.ethnicity = (word) => word === c;
+        break;
+      case "country":
+        worded.country = wordTest(text);
+        break;
       case "eye_color":
+        worded.eyes = wordTest(text);
+        break;
       case "hair_color":
+        worded.hair = wordTest(text);
+        break;
       case "breast_type":
-        return (r) => textTest(crit, r[key]);
+        worded.breasts = wordTest(text);
+        break;
+      case "birthdate":
+        born.push(bornTest(text));
+        break;
+      case "birth_year":
+        born.push((n) => passes(int, n === 0 ? null : Math.floor(n / 10_000)));
+        break;
+      case "age":
+        // Of a whole birthday alone.
+        born.push((n) => passes(int, n % 100 === 0 ? null : Math.floor((today - n) / 10_000)));
+        break;
+      case "career_start_year":
+        ask.numbers = { career: (n) => passes(int, n === 0 ? null : 1900 + n) };
+        break;
+      case "parent":
+        ask.above = (text.value as string[] | undefined) ?? [];
+        break;
+      default:
+        left[key] = c;
+    }
+  }
+  if (named.length > 0) ask.named = named;
+  if (Object.keys(worded).length > 0) ask.worded = worded;
+  if (born.length > 0) ask.numbers = { ...ask.numbers, born: (n) => born.every((passes) => passes(n)) };
+  return { ask, left };
+}
+
+/** What the table leaves of a query (`tableCriteria`) as a test on a source's own row of a Performer. Every criterion must pass. */
+export function localMatch(left: Record<string, unknown>): (row: StashPerformer) => boolean {
+  const tests = Object.entries(left).map(([key, c]): ((row: StashPerformer) => boolean) => {
+    const crit = c as { value?: unknown; modifier?: string; location?: string };
+    switch (key) {
       case "height":
         return (r) => passes(crit as IntCriterion, r.height ?? null);
-      case "birth_year":
-        return (r) => passes(crit as IntCriterion, r.birth_date ? Number(String(r.birth_date).slice(0, 4)) : null);
-      case "age":
-        return (r) => passes(crit as IntCriterion, ageOf(r.birth_date));
-      case "career_start_year":
       case "career_end_year":
-        return (r) => passes(crit as IntCriterion, r[key] ?? null);
-      case "birthdate":
-        return (r) => dateTest(crit, r.birth_date);
+        return (r) => passes(crit as IntCriterion, r.career_end_year ?? null);
       case "deathdate":
         return (r) => dateTest(crit, r.death_date);
       case "tattoos":
@@ -244,15 +274,10 @@ export function localMatch(input: Record<string, unknown>): (row: StashPerformer
         const want = lower(crit.location);
         return (r) => modList(r[key]).some((m) => lower(m.location).includes(want) || lower(m.description).includes(want));
       }
-      case "parent": {
-        const ids = (crit.value as string[] | undefined) ?? [];
-        return (r) => ids.includes(r.parent?.id);
-      }
       default:
-        // `studio_id`: a Performer's Studios are not read for a list; checking them would cost a
-        // StashDB request per row.
+        // `studio_id`: a Performer's Studios are not read for a list; checking them would cost a request a row.
         throw new UnsupportedFilter("a Studio together with favourites or your rating");
     }
   });
-  return (row) => tests.every((t) => t(row as Record<string, any>));
+  return (row) => tests.every((t) => t(row));
 }

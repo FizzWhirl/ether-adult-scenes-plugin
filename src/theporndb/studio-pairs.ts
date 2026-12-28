@@ -47,7 +47,7 @@ const PAIR_AGAIN_MS = 7 * 24 * 60 * 60_000;
 const STUDIOS_A_REQUEST = { size: 40, smaller: 8 };
 
 /** A web address's host, `www.` aside; null when it is not one. */
-function siteOf(url: string | null | undefined): string | null {
+export function siteOf(url: string | null | undefined): string | null {
   const text = url?.trim() ?? "";
   if (!text) return null;
   const host = httpParts(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`)?.hostname ?? "";

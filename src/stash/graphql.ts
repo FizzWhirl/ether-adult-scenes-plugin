@@ -18,19 +18,19 @@ import type { NameKind } from "../catalogue/kind.ts";
 import { viewerWords } from "../plain-failure.ts";
 import { playAsked, noteSetup } from "../status/setup.ts";
 import type { Host } from "../host.ts";
-import { type StashDB, StashDBError } from "../stashdb/client.ts";
+import { type StashDB } from "../stashdb/client.ts";
 import { isLocalSceneId, isSceneId, isSourceId, sourceOfId, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
 import { holdAgain } from "../lookups/by-id.ts";
 import { boundedBy, viewerAnswerBy } from "../lookups/answer-time.ts";
-import { thePornDBFound, thePornDBSizes, thePornDBPerformer, thePornDBPerformers, thePornDBStudio, thePornDBStudios, thePornDBTag, thePornDBTagNamed, thePornDBTags } from "./theporndb-directory.ts";
+import { thePornDBPerformer, thePornDBStudio, thePornDBTag, thePornDBTagNamed } from "./theporndb-directory.ts";
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
 import { withArguments } from "./arguments.ts";
 import { indexCounts, type IndexCounts } from "./index-counts.ts";
-import { findPerformer, findPerformers, findStudio, findStudios, findTag, findTags, countTests, heldTag, javStashLists, javStashRows, keptRow, MAX_DIRECTORY_PAGE, stashDbLists, type ListsOf } from "./directory.ts";
-import { withJavStash } from "./javstash-extras.ts";
-import { listsFrom } from "../catalogue/source-asked.ts";
+import { findPerformer, findRows, findStudio, findTag, heldTag, idsOfRow, keptRow, listSizes, MAX_DIRECTORY_PAGE, withPicture } from "./directory.ts";
+import { javStashRows, listSources, type ListSources } from "./directory-details.ts";
+import { readJavStashKey } from "../javstash/key.ts";
 import { readThePornDBKey } from "../theporndb/key.ts";
-import { keptSizes, stashDbSizes, stats } from "./stats.ts";
+import { stats } from "./stats.ts";
 import { studioLogos } from "./directory-rows.ts";
 import { searchReader } from "./name-reader.ts";
 import { javStashOf, NoCatalogueSource, nameLookup, noteNames, stashdbOf } from "./known-names.ts";
@@ -165,7 +165,7 @@ const reportsPlay = (op: string, vars: Record<string, unknown>) =>
 type Personal = (state: ViewerState, id: string) => Promise<unknown>;
 
 /** History and favourite mutations: each changes only the asking Viewer's own record. */
-const PERSONAL: Record<string, (vars: Record<string, unknown>, now: number) => Personal | string> = {
+const PERSONAL: Record<string, (vars: Record<string, unknown>, now: number, same?: string[]) => Personal | string> = {
   SceneSaveActivity: (v) => async (s, id) => {
     const resume = typeof v.resume_time === "number" ? v.resume_time : undefined;
     const watched = typeof v.play_duration === "number" && v.play_duration > 0 ? v.play_duration : 0;
@@ -205,7 +205,7 @@ const PERSONAL: Record<string, (vars: Record<string, unknown>, now: number) => P
   StudioUpdate: (v) => rateOnly(v, "studio", "studioUpdate", "Studio"),
   UpdatePerformerFavorite: (v) => star("performer", "performerUpdate", "Performer", v.favorite),
   UpdateStudioFavorite: (v) => star("studio", "studioUpdate", "Studio", v.favorite),
-  UpdateTagFavorite: (v) => star("tag", "tagUpdate", "Tag", v.favorite),
+  UpdateTagFavorite: (v, _now, same) => star("tag", "tagUpdate", "Tag", v.favorite, same),
 };
 
 /** The favourite mutations whose ThePornDB Studio or Performer has its history walked. */
@@ -235,9 +235,10 @@ function rateOnly(v: Record<string, unknown>, kind: "performer" | "studio", root
   };
 }
 
-function star(kind: NameKind, root: string, type: string, favorite: unknown): Personal {
+/** `same`: every id of what the lists show as one with it. */
+function star(kind: NameKind, root: string, type: string, favorite: unknown, same?: string[]): Personal {
   return async (s, id) => {
-    await s.setFavourite(kind, id, favorite === true);
+    await s.setFavourite(kind, id, favorite === true, same);
     return { [root]: { __typename: type, id, favorite: favorite === true } };
   };
 }
@@ -450,7 +451,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       // A Scene's id may be a Local or ThePornDB Scene's; a Performer's, Studio's or Tag's is a Catalogue source's.
       if (!(SCENE_PERSONAL.has(op) ? isSceneId(id) : isSourceId(id))) return error(`No such item: ${id}`, "NOT_FOUND");
       const now = options.now?.() ?? Date.now();
-      const run = personal(vars, now);
+      const run = personal(vars, now, op === "UpdateTagFavorite" ? await idsOfRow(host, "tag", id).catch(() => [id]) : undefined);
       if (typeof run === "string") return error(run, "READ_ONLY");
       const data = await run(state, id);
       // A Favourite's whole history is walked while any Viewer favours it: ThePornDB's
@@ -464,23 +465,6 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       if (reportsPlay(op, vars)) await noteSetup(host, "scenePlayed");
       return { data };
     }
-    // Whose lists of Performers, Studios and Tags are shown: StashDB's when one is handed in (the tests').
-    let whose: ReturnType<typeof listsFrom> | undefined;
-    const from = () => (whose ??= options.stashdb ? Promise.resolve("stashdb" as const) : listsFrom(host));
-    const alone = async () => (await from()) === "theporndb";
-    /** StashDB's lists, or JAVStash's with its key alone; `NoCatalogueSource` with no key. */
-    const lists = async (): Promise<ListsOf> =>
-      (await from()) === "javstash" ? javStashLists(host, await javStashOf(host, untilKept())) : stashDbLists(await stashdbOf(host, options.stashdb));
-    /** A list of theirs. The answer that tells JAVStash rejects the key is of what Ether holds, as those after it are. */
-    const listed = async <T>(find: (lists: ListsOf) => Promise<T>): Promise<T> => {
-      try {
-        return await find(await lists());
-      } catch (caught) {
-        if (!(caught instanceof StashDBError) || caught.failure !== "key_rejected" || (await from()) !== "javstash") throw caught;
-        counts = undefined;
-        return find(await lists());
-      }
-    };
     /** When a source has to have answered for its row or list, for the answer to be in time without it. */
     const untilKept = () => (options.answerBy ?? viewerAnswerBy(undefined, Date.now())) - KEPT_ROW_MS;
     const presets = await answerPresets(op, vars, state, async () => (await trendingTexts(host, options.stashdb ? ["stashdb"] : []))?.name ?? null);
@@ -512,25 +496,40 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         throw caught;
       }
     };
+    let asking: Promise<ListSources> | undefined;
+    const sources = () => (asking ??= listSources(host, untilKept(), options.answerBy, options.stashdb));
     const performerById = async (id: string) => {
-      if (!isSourceId(id) && (await alone())) return null;
-      // A ThePornDB or JAVStash Performer paired with StashDB's is StashDB's (`theporndb/performer-pairs.ts`), while a StashDB key is saved; JAVStash's may be ThePornDB's.
-      const paired = await stashDbPerformerOf(host.kv, id).catch(() => null);
-      const key = paired === null ? null : await (sourceOfId(paired) === "theporndb" ? readThePornDBKey : readApiKey)(host).catch(() => null);
-      const meant = paired !== null && key !== null ? paired : id;
-      if (sourceOfId(meant) === "theporndb") return thePornDBPerformer(host, meant, favourites.performer, options.answerBy, await counted());
-      return orKept("performer", meant, findPerformer);
+      if (!isSourceId(id)) return null;
+      // One several sources have is shown as StashDB's, else JAVStash's (`theporndb/performer-pair-store.ts`), while that one has a key.
+      const shownAs = await stashDbPerformerOf(host.kv, id).catch(() => null);
+      const key = shownAs === null ? null : await { stashdb: readApiKey, javstash: readJavStashKey, theporndb: readThePornDBKey, local: async () => null }[sourceOfId(shownAs)](host).catch(() => null);
+      const meant = shownAs !== null && key !== null ? shownAs : id;
+      const own = await mine("performer");
+      if (sourceOfId(meant) === "theporndb") return thePornDBPerformer(host, meant, favourites.performer, options.answerBy, own.indexed);
+      return withPicture(host, "performer", (await orKept("performer", meant, findPerformer)) as { id: string; image_path: string | null } | null, own, await sources());
+    };
+    /** A Studio or Tag opened by an id another source has for it has the Viewer's star and rating of the row that is shown. */
+    const asListed = async (kind: "studio" | "tag", id: string) => {
+      const given = kind === "tag" ? {} : ratings.studio;
+      if (favourites[kind].length === 0 && Object.keys(given).length === 0) return;
+      const ids = await idsOfRow(host, kind, id).catch(() => [id]);
+      if (!favourites[kind].includes(id) && ids.some((one) => favourites[kind].includes(one))) favourites[kind].push(id);
+      const rated = ids.find((one) => given[one] !== undefined);
+      if (rated !== undefined) given[id] ??= given[rated]!;
     };
     const tagById = async (given: string) => {
       const tag = isTagName(given) ? await namedTag(host, given, options) : { id: given };
       if (tag.id === null) return heldTag(given, tag.why, await counted());
+      await asListed("tag", tag.id);
       if (sourceOfId(tag.id) === "theporndb") return thePornDBTag(host, tag.id, favourites.tag, options.answerBy, await counted());
       return orKept("tag", tag.id, findTag);
     };
     const asked = (criteria: "performer_filter" | "studio_filter" | "tag_filter") => [(vars.filter ?? {}) as FindFilter, (vars[criteria] ?? {}) as Record<string, unknown>] as const;
-    /** ThePornDB's list of a name search with JAVStash's own rows after it. */
-    const besideThePornDB = async <L extends string, T extends { count: number } & Record<L, { id: string; name: string }[]>>(kind: NameKind, list: L, found: T, filter: FindFilter, criteria: Record<string, unknown>): Promise<T> =>
-      withJavStash(host, kind, list, found, { filter, criteria, ...(await mine(kind)), keep: countTests(criteria).keep, count: found.count, stashdb: null, answerBy: options.answerBy, others: (words) => thePornDBFound(host, kind, words, options.answerBy) });
+    /** A page of the one list of every source (`directory.ts`). */
+    const listed = async (kind: NameKind) => {
+      const [filter, criteria] = asked(`${kind}_filter`);
+      return findRows(host, kind, { filter, criteria, mine: await mine(kind), shown: kind === "performer" ? await listedForViewer(host) : [] }, await sources());
+    };
     const groups: GroupContext = { host, viewer: options.viewer ?? null, favourites, names, stashdb: options.stashdb !== undefined };
     // StashFlow's search box is read for names; Kodi's add-on searches as before.
     const reading = readingOf(host, ((vars.filter ?? {}) as FindFilter).q ?? "", options.stashdb, !options.kodi);
@@ -637,10 +636,8 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
           const performers = await eachById(ids, performerById);
           return { data: { findPerformers: { __typename: "FindPerformersResultType", count: performers.length, performers } } };
         }
-        const [filter, criteria] = asked("performer_filter");
-        // With ThePornDB and no StashDB key, its own lists answer (`theporndb-directory.ts`); else StashDB's or JAVStash's. A name search has the others' own rows too.
-        if (await alone()) return { data: { findPerformers: await besideThePornDB("performer", "performers", await thePornDBPerformers(host, filter, criteria, favourites.performer, await listedForViewer(host), options.answerBy, await counted()), filter, criteria) } };
-        return { data: { findPerformers: await listed(async (l) => findPerformers(host, l, filter, criteria, await mine("performer"), await listedForViewer(host), options.answerBy)) } };
+        const { count, rows } = await listed("performer");
+        return { data: { findPerformers: { __typename: "FindPerformersResultType", count, performers: rows } } };
       }
       case "FindPerformer": {
         const shown = await performerById(String(vars.id ?? ""));
@@ -649,14 +646,14 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         return { data: { findPerformer: onOwnPage(shown) } };
       }
       case "FindStudios": {
-        const [filter, criteria] = asked("studio_filter");
-        if (await alone()) return { data: { findStudios: await besideThePornDB("studio", "studios", await thePornDBStudios(host, filter, criteria, favourites.studio, options.answerBy, await counted()), filter, criteria) } };
-        return { data: { findStudios: await listed(async (l) => findStudios(host, l, filter, criteria, await mine("studio"), options.kodi, options.answerBy)) } };
+        const { count, rows } = await listed("studio");
+        return { data: { findStudios: { __typename: "FindStudiosResultType", count, studios: rows } } };
       }
       case "FindStudio":
-        if (!isSourceId(String(vars.id ?? "")) && (await alone())) return { data: { findStudio: null } };
+        if (!isSourceId(String(vars.id ?? ""))) return { data: { findStudio: null } };
+        await asListed("studio", String(vars.id));
         if (sourceOfId(String(vars.id ?? "")) === "theporndb") return { data: { findStudio: await thePornDBStudio(host, String(vars.id), favourites.studio, options.answerBy, await counted()) } };
-        return { data: { findStudio: onOwnPage(await orKept("studio", String(vars.id ?? ""), findStudio)) } };
+        return { data: { findStudio: onOwnPage(await withPicture(host, "studio", (await orKept("studio", String(vars.id ?? ""), findStudio)) as { id: string; image_path: string | null } | null, await mine("studio"), await sources())) } };
       // The marker editor's Tag picker asks the same question with fewer fields.
       case "FindTags":
       case "FindMarkerPrimaryTag": {
@@ -666,14 +663,12 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
           const tags = await eachById(ids, tagById);
           return { data: { findTags: { __typename: "FindTagsResultType", count: tags.length, tags } } };
         }
-        const [filter, criteria] = asked("tag_filter");
-        if (await alone()) return { data: { findTags: await besideThePornDB("tag", "tags", await thePornDBTags(host, filter, criteria, favourites.tag, options.answerBy, await counted()), filter, criteria) } };
-        return { data: { findTags: await listed(async (l) => findTags(host, l, filter, criteria, await mine("tag"), options.kodi, options.answerBy)) } };
+        const { count, rows } = await listed("tag");
+        return { data: { findTags: { __typename: "FindTagsResultType", count, tags: rows } } };
       }
       case "FindTag":
         return { data: { findTag: await tagById(String(vars.id ?? "")) } };
       case "GetStats":
-        // With ThePornDB alone, the sizes its lists last gave, else 0: the home screen asks it nothing. With no key to ask by, 0.
         return {
           data: {
             stats: await stats(fieldsAsked(request.query, op, "stats"), {
@@ -681,7 +676,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
                 const { view, ask } = await counted();
                 return (await view.page({ ...ask, offset: 0, limit: 1 })).count;
               },
-              sizes: async () => ((await alone()) ? thePornDBSizes(host) : lists().then(({ source, db }) => keptSizes(host, source, () => stashDbSizes(db)), noSizes)),
+              sizes: async () => listSizes(host, await listedForViewer(host)),
               groups: async () => (await listGroups(groups)).length,
               ...(state ? { history: () => state.history() } : {}),
             }),
@@ -708,12 +703,6 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
     if (caught instanceof NoCatalogueSource) return error(caught.message, "NO_CATALOGUE_SOURCE");
     return error(viewerWords(host, op, caught), "INTERNAL");
   }
-}
-
-/** The home screen's sizes where there is no source to ask, so its Scenes are still counted. */
-function noSizes(caught: unknown) {
-  if (caught instanceof NoCatalogueSource) return { performers: 0, studios: 0, tags: 0 };
-  throw caught;
 }
 
 /**

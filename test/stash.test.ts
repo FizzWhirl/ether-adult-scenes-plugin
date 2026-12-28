@@ -22,7 +22,7 @@ import { DocumentError, fillSelection, operationIn, readDocument, type Selection
 import { ABSTRACT_TYPES, ENUM_TYPES, OBJECT_TYPES } from "../src/stash/schema.generated.ts";
 import { LIBRARY_KEY, stashRoute } from "../src/stash/routes.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
-import { indexItems, ordersMade } from "../src/testing/work.ts";
+import { indexItems, listsMade } from "../src/testing/work.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { shownInMenu } from "../src/testing/stashflow-streams.ts";
@@ -59,7 +59,7 @@ async function hostWithLibrary(all: KindItemInput[] = items, from: StashScene[] 
   const host = new MemoryHost();
   if (from.length > 0) await indexWalked(host, "stashdb", from);
   await indexItems(host, all);
-  await ordersMade(host);
+  await listsMade(host);
   const streamed: string[] = [];
   const cached: string[] = [];
   const h = host as unknown as Record<string, unknown>;
@@ -227,51 +227,46 @@ describe("Performers, Studios and Tags", () => {
     db.studioImages = read;
   });
 
-  it("sorts Performers as StashDB can, leaving out unknown birth dates, and refuses a sort it cannot (2026-11-25)", async () => {
-    const { host } = await hostWithLibrary();
-    const asked: Record<string, unknown>[] = [];
-    const performers = db.performers.bind(db);
-    db.performers = async (input) => (asked.push(input), performers(input));
-    await dir(host, "FindPerformers", { filter: { sort: "birthdate", direction: "DESC", per_page: 5 } });
-    assert.deepEqual([asked.at(-1)!.sort, asked.at(-1)!.direction, asked.at(-1)!.birthdate], ["BIRTHDATE", "DESC", { value: "1900-01-01", modifier: "GREATER_THAN" }]);
-    await dir(host, "FindPerformers", { filter: { sort: "career_start", direction: "DESC", per_page: 5 } });
-    assert.equal(asked.at(-1)!.sort, "CAREER_START_YEAR");
-    await dir(host, "FindPerformers", { filter: { sort: "latest_scene", direction: "DESC", per_page: 5 } });
-    assert.equal(asked.at(-1)!.sort, "LAST_SCENE");
-    await dir(host, "FindPerformers", { filter: { sort: "rating", direction: "DESC", per_page: 5 } });
-    assert.equal(asked.at(-1)!.sort, "POPULARITY", "nothing rated: most popular first, as before");
-    const height = await dir(host, "FindPerformers", { filter: { sort: "height", direction: "DESC", per_page: 5 } });
-    db.performers = performers;
-    assert.equal(height.errors![0]!.message, "This server can't sort Performers by height (StashDB has no such sort).");
+  /** What StashDB is asked for a list, and the answer; `more`: what it says of a Performer as well. */
+  async function listed(op: string, variables: Record<string, unknown>, more: (p: { id: string }) => object = () => ({})) {
+    const library = realScenes.map((sc) => ({ ...sc, performers: sc.performers.map((c) => ({ ...c, performer: { ...c.performer, ...more(c.performer) } })) }) as StashScene);
+    const { host } = await hostWithLibrary(items, library);
+    const [before, had] = [db.directoryAsked.length, db.details.performer];
+    db.details.performer = more as NonNullable<typeof had>;
+    const answered = await dir(host, op, variables);
+    if (had) db.details.performer = had;
+    else delete db.details.performer;
+    return { ...answered, asked: db.directoryAsked.slice(before) as unknown as Record<string, unknown>[] };
+  }
+
+  it("sorts Performers itself, by what only StashDB knows as StashDB does, and refuses a sort nobody has (2026-11-25)", async () => {
+    const byBirth = await listed("FindPerformers", { filter: { sort: "birthdate", direction: "DESC", per_page: 100 } }, (p) => (p.id < "8" ? { birth_date: `199${p.id[1]!.replace(/\D/, "9")}-01-02` } : {}));
+    const born = byBirth.data!.findPerformers.performers.map((p: { birthdate: string | null }) => p.birthdate) as (string | null)[];
+    const known = born.filter((b) => b !== null);
+    assert.ok(known.length > 1);
+    assert.deepEqual(born, [...[...known].sort().reverse(), ...born.filter((b) => b === null)], "those without a birthday last");
+    for (const sort of ["career_start", "rating"]) assert.deepEqual((await listed("FindPerformers", { filter: { sort, direction: "DESC", per_page: 5 } })).asked, [], sort);
+    const latest = await listed("FindPerformers", { filter: { sort: "latest_scene", direction: "DESC", per_page: 5 } });
+    assert.equal(latest.asked[0]!.sort, "LAST_SCENE");
+    assert.equal(latest.data!.findPerformers.count, byBirth.data!.findPerformers.count, "everybody is in it");
+    const height = await listed("FindPerformers", { filter: { sort: "height", direction: "DESC", per_page: 5 } });
+    assert.equal(height.errors![0]!.message, "This server can't sort Performers by height (no Catalogue source has such a sort).");
   });
 
   it("refuses Performers by career length, as Stash v0.32.1 does (no such sort), in either direction", async () => {
-    const { host } = await hostWithLibrary();
-    const asked: Record<string, unknown>[] = [];
-    const performers = db.performers.bind(db);
-    db.performers = async (input) => (asked.push(input), performers(input));
     for (const direction of ["ASC", "DESC"]) {
-      const r = await dir(host, "FindPerformers", { filter: { sort: "career_length", direction, per_page: 5 } });
-      assert.equal(r.errors?.[0]?.message, "This server can't sort Performers by career length (StashDB has no such sort).", direction);
+      const r = await listed("FindPerformers", { filter: { sort: "career_length", direction, per_page: 5 } });
+      assert.equal(r.errors?.[0]?.message, "This server can't sort Performers by career length (no Catalogue source has such a sort).", direction);
       assert.equal(r.data?.findPerformers ?? null, null);
+      assert.deepEqual(r.asked, []);
     }
-    db.performers = performers;
-    assert.deepEqual(asked, [], "StashDB is not asked");
   });
 
-  it("refuses hair and eye colour on StashDB's Performer list, which ignores them, and names a value StashDB lacks (2026-11-25)", async () => {
-    const { host } = await hostWithLibrary();
-    const hair = await dir(host, "FindPerformers", { filter: { per_page: 5 }, performer_filter: { hair_color: { value: "Black", modifier: "EQUALS" } } });
-    assert.match(hair.errors![0]!.message, /hair colour \(StashDB does not filter/);
-    const eye = await dir(host, "FindPerformers", { filter: { per_page: 5 }, performer_filter: { eye_color: { value: "Blue", modifier: "EQUALS" } } });
-    assert.match(eye.errors![0]!.message, /eye colour/);
-    const performers = db.performers.bind(db);
-    db.performers = async () => {
-      throw new Error("StashDB: DARK_BLONDE is not a valid EthnicityFilterEnum");
-    };
-    const bad = await dir(host, "FindPerformers", { filter: { per_page: 5 }, performer_filter: { ethnicity: { value: "dark blonde", modifier: "EQUALS" } } });
-    db.performers = performers;
-    assert.match(bad.errors![0]!.message, /"dark blonde" as an ethnicity \(StashDB has no such value\)/);
+  it("filters Performers by the colours StashDB ignores, and finds nobody by a value there is not", async () => {
+    const hair = await listed("FindPerformers", { filter: { per_page: 5 }, performer_filter: { hair_color: { value: "Black", modifier: "EQUALS" } } }, (p) => ({ hair_color: p.id === real.performers[0]!.performer.id ? "BLACK" : "BLONDE" }));
+    assert.deepEqual(hair.data!.findPerformers.performers.map((p: { id: string }) => p.id), [real.performers[0]!.performer.id]);
+    const bad = await listed("FindPerformers", { filter: { per_page: 5 }, performer_filter: { ethnicity: { value: "dark blonde", modifier: "EQUALS" } } });
+    assert.equal(bad.data!.findPerformers.count, 0);
   });
 
   it("answers the Performers and Tags asked for by id, in that order, leaving out one StashDB does not have", async () => {
@@ -313,36 +308,17 @@ describe("Performers, Studios and Tags", () => {
     assert.equal(toStashStudio({ ...studio, images: [] }, 1).image_path, null);
   });
 
-  it("asks StashDB in its own terms: names search, sorts it has, a random page of the most popular for random", async () => {
-    const { host } = await hostWithLibrary();
-    await dir(host, "FindPerformers", { filter: { q: " riley ", sort: "scenes_count", direction: "DESC", per_page: -1 } });
-    await dir(host, "FindPerformers", { filter: { sort: "random_123" }, performer_filter: { gender: { value: "FEMALE", modifier: "EQUALS" } } });
-    await dir(host, "FindStudios", { filter: { sort: "scenes_count" }, studio_filter: { parents: { value: ["p1"], modifier: "INCLUDES" } } });
-    const asked = db.directoryAsked.slice(-4);
-    assert.deepEqual(asked[0], { page: 1, per_page: 100, sort: "POPULARITY", direction: "DESC", names: "riley" }, "put in order here, by the Scenes listed");
-    // Random: the list's size (one row), then one page of the most popular at random (2026-11-23).
-    assert.deepEqual(asked[1], { page: 1, per_page: 1, sort: "POPULARITY", direction: "DESC", gender: "FEMALE" });
-    assert.deepEqual({ ...asked[2], page: 1 }, { page: 1, per_page: 25, sort: "POPULARITY", direction: "DESC", gender: "FEMALE" });
-    // StashDB cannot sort Studios by Scene count: every one it lists is read and sorted here (#155).
-    assert.deepEqual(asked[3], { page: 1, per_page: 100, sort: "NAME", direction: "ASC", parent: { value: ["p1"], modifier: "INCLUDES" } });
-  });
-
-  it("sorts Studios by Scene count under a criterion, and refuses Performers of a Studio too many to sort here (#155)", async () => {
-    // Each Studio's first Scene copied: the first Studio's three more times, the second's once.
-    const firsts = [...new Map(realScenes.filter((sc) => sc.studio).map((sc) => [sc.studio!.id, sc] as const)).values()];
-    const copies = [0, 0, 0, 1].map((i, n) => ({ ...firsts[i]!, id: `00000000-0000-4000-8000-00000000000${n}` }));
-    const { host } = await hostWithLibrary([...realScenes, ...copies].map((sc) => sceneToItem(sc, false)), [...realScenes, ...copies]);
-    const counted = (r: { data?: Record<string, any> }) => r.data!.findStudios.studios.map((x: { scene_count: number }) => x.scene_count);
-    const desc = counted(await dir(host, "FindStudios", { filter: { sort: "scenes_count", direction: "DESC", per_page: -1 }, studio_filter: { parents: { value: ["p1"], modifier: "INCLUDES" } } }));
-    assert.ok(desc.length > 2 && desc.some((n: number) => n !== desc[0]), JSON.stringify(desc));
-    assert.deepEqual(desc, [...desc].sort((a: number, b: number) => b - a));
-    const asc = counted(await dir(host, "FindStudios", { filter: { sort: "scenes_count", direction: "ASC", per_page: -1 }, studio_filter: { parents: { value: ["p1"], modifier: "INCLUDES" } } }));
-    assert.deepEqual(asc, [...desc].reverse());
-    // Whether a Performer is of a Studio is StashDB's to say, row by row.
-    const many = new FakeStashDB();
-    many.performers = async () => ({ count: 2001, performers: [] });
-    const r = (await answer(host, { operationName: "FindPerformers", variables: { filter: { sort: "scenes_count" }, performer_filter: { studios: { value: ["p1"], modifier: "INCLUDES" } } } }, { stashdb: many })) as { errors?: { message: string }[] };
-    assert.match(r.errors![0]!.message, /can't sort by number of scenes with a filter only StashDB can check matching more than 2000 Performers/);
+  it("sorts the Studios under one by number of Scenes, asking StashDB for no list", async () => {
+    const parent = "00000000-0000-4000-8000-0000000000b0";
+    const under = [1, 2, 3].map((n) => ({ id: `00000000-0000-4000-8000-0000000000a${n}`, name: `Under ${n}`, parent: { id: parent, name: "Above" } }));
+    const more = under.flatMap((studio, i) => Array.from({ length: i + 1 }, (_, n) => ({ ...real, id: `00000000-0000-4000-9000-0000000000${i}${n}`, studio }) as StashScene));
+    const { host } = await hostWithLibrary([...realScenes, ...more].map((sc) => sceneToItem(sc, false)), [...realScenes, ...more]);
+    const asked = db.directoryAsked.length;
+    for (const [direction, counts] of [["DESC", [3, 2, 1]], ["ASC", [1, 2, 3]]] as const) {
+      const { studios } = (await dir(host, "FindStudios", { filter: { sort: "scenes_count", direction, per_page: -1 }, studio_filter: { parents: { value: [parent], modifier: "INCLUDES" } } })).data!.findStudios;
+      assert.deepEqual(studios.map((x: { scene_count: number }) => x.scene_count), counts);
+    }
+    assert.equal(db.directoryAsked.length, asked);
   });
 
   it("opens one Performer, Studio and Tag by StashDB id, and null for an unknown one", async () => {
@@ -362,11 +338,12 @@ describe("Performers, Studios and Tags", () => {
 
   it("counts Tags and Studios as their Scene lists do", async () => {
     const { host } = await hostWithLibrary();
-    const tags = (await dir(host, "FindTags", { filter: { per_page: 50 } })).data!.findTags.tags as { name: string; scene_count: number }[];
-    const studios = (await dir(host, "FindStudios", { filter: { per_page: 50 } })).data!.findStudios.studios as { name: string; scene_count: number }[];
+    const tags = (await dir(host, "FindTags", { filter: { per_page: 50 } })).data!.findTags.tags as { id: string; name: string; scene_count: number }[];
+    const studios = (await dir(host, "FindStudios", { filter: { per_page: 50 } })).data!.findStudios.studios as { id: string; name: string; scene_count: number }[];
     assert.ok(tags.length > 0 && studios.length > 0);
-    for (const t of tags) assert.equal(t.scene_count, items.filter((i) => facetValues(i, "tags").includes(t.name)).length, t.name);
-    for (const s of studios) assert.equal(s.scene_count, items.filter((i) => facetValues(i, "studio").includes(s.name)).length, s.name);
+    const scenesWith = async (criterion: string, id: string) => (await dir(host, "FindScenes", { filter: { per_page: 1 }, scene_filter: { [criterion]: { value: [id], modifier: "INCLUDES" } } })).data!.findScenes.count;
+    for (const t of tags.slice(0, 20)) assert.equal(t.scene_count, await scenesWith("tags", t.id), t.name);
+    for (const x of studios) assert.equal(x.scene_count, await scenesWith("studios", x.id), x.name);
   });
 
   it("sorts Studios and Tags by Scene count, most first or fewest first, across pages", async () => {
@@ -546,11 +523,8 @@ describe("watch history and favourites, per Viewer", () => {
     for (const x of studios.slice(0, 500)) await ask("UpdateStudioFavorite", { id: x.id, favorite: true });
     assert.deepEqual(await favourites(), { counts: [500], names: byName(studios.slice(0, 500)) }, "500 favourites: sorted as asked");
     await ask("UpdateStudioFavorite", { id: studios[500]!.id, favorite: true });
-    // One more than can be read to sort them: every one, newest star first, on every page the count of them all.
-    assert.deepEqual(await favourites(), { counts: [501], names: studios.map((x) => x.name).reverse() });
-    // A search past the bound reads the 500 newest stars: the oldest star is not among what it finds.
-    assert.equal(studios[0]!.name, "Studio 000");
-    assert.deepEqual(await favourites("Studio 00"), { counts: [9], names: byName(studios.slice(1).filter((x) => x.name.startsWith("Studio 00"))) });
+    assert.deepEqual(await favourites(), { counts: [501], names: byName(studios) });
+    assert.deepEqual(await favourites("Studio 00"), { counts: [15], names: byName(studios.filter((x) => x.name.includes("00"))) });
   });
 
   it("puts a Viewer's rated Performers first under a search too, only those it finds, then StashDB's order (#157)", async () => {
@@ -912,15 +886,17 @@ describe("filters", () => {
     assert.equal((await scenes(host, "7", { organized: null })).data!.findScenes.count, realScenes.length, "All");
   });
 
-  it("asks StashDB for the Performer criteria it has, and refuses the rest", async () => {
+  it("checks the Performer criteria it can itself, asks StashDB for its Scenes' Studio, and refuses what neither has", async () => {
     const { host } = await hostWithLibrary();
-    // Height, hair colour and the like are refused on StashDB's list, which ignores them (2026-11-25).
-    await run(host, "7", "FindPerformers", { performer_filter: { country: { value: "US", modifier: "EQUALS" }, age: { value: 30, modifier: "LESS_THAN" }, aliases: { value: "riley", modifier: "INCLUDES" }, ignore_auto_tag: false } });
-    const asked = db.directoryAsked.at(-1)!;
-    assert.deepEqual([asked.country, asked.age, asked.names], [{ value: "US", modifier: "EQUALS" }, { value: 30, modifier: "LESS_THAN" }, "riley"], "aliases through `names`, which StashDB applies");
-    for (const f of [{ height_cm: { value: 170, modifier: "GREATER_THAN" } }, { career_start: { value: "2020-01-01", modifier: "GREATER_THAN" } }, { tattoos: { value: "arm", modifier: "INCLUDES" } }]) {
+    const before = db.directoryAsked.length;
+    const own = await run(host, "7", "FindPerformers", { performer_filter: { country: { value: "US", modifier: "EQUALS" }, age: { value: 30, modifier: "LESS_THAN" }, aliases: { value: "riley", modifier: "INCLUDES" }, career_start: { value: "2020-01-01", modifier: "GREATER_THAN" }, ignore_auto_tag: false } });
+    assert.equal(own.errors, undefined);
+    assert.equal(db.directoryAsked.length, before);
+    await run(host, "7", "FindPerformers", { performer_filter: { studios: { value: [a.studio!.id], modifier: "INCLUDES" } } });
+    assert.equal(db.directoryAsked[before]!.studio_id, a.studio!.id);
+    for (const f of [{ height_cm: { value: 170, modifier: "GREATER_THAN" } }, { tattoos: { value: "arm", modifier: "INCLUDES" } }]) {
       const refused = await run(host, "7", "FindPerformers", { performer_filter: f });
-      assert.match(refused.errors![0]!.message, /StashDB does not filter its Performers by it/, JSON.stringify(f));
+      assert.match(refused.errors![0]!.message, /no Catalogue source filters its Performers by it/, JSON.stringify(f));
     }
     const r = await run(host, "7", "FindPerformers", { performer_filter: { weight: { value: 60, modifier: "GREATER_THAN" } } });
     assert.match(r.errors![0]!.message, /weight/);
@@ -1035,21 +1011,18 @@ describe("filters", () => {
     it("lists exactly the genders picked, whatever is Required", async () => {
       const { host } = await hostWithLibrary();
       set(host, { listGenders: ["FEMALE"], genderMale: "required" });
-      await run(host, "7", "FindPerformers", { filter: { per_page: 10 } });
-      assert.equal(db.directoryAsked.at(-1)!.gender, "FEMALE", "one gender: StashDB's own filter");
-      await run(host, "7", "FindPerformers", { filter: { per_page: 10 }, performer_filter: { gender: { value_list: ["MALE"], modifier: "INCLUDES" } } });
-      assert.equal(db.directoryAsked.at(-1)!.gender, "MALE", "the screen's own gender choice wins");
+      assert.deepEqual([...new Set(await listed(host))], ["FEMALE"]);
+      const men = (await run(host, "7", "FindPerformers", { filter: { per_page: 10 }, performer_filter: { gender: { value_list: ["MALE"], modifier: "INCLUDES" } } })).data!.findPerformers.performers;
+      assert.deepEqual([...new Set(men.map((p: { id: string }) => genders.get(p.id)))], ["MALE"], "the screen's own gender choice wins");
       set(host, { listGenders: ["FEMALE", "NON_BINARY"], genderMale: "required" });
       const shown = await listed(host);
-      assert.equal(db.directoryAsked.at(-1)!.gender, undefined, "several: checked here");
       assert.ok(shown.length > 0 && shown.every((g: string) => ["FEMALE", "NON_BINARY"].includes(g)));
     });
 
     it("left empty, lists the Required genders", async () => {
       const { host } = await hostWithLibrary();
       set(host, { listGenders: [], genderFemale: "required", genderMale: "allowed", genderTransMale: "excluded" });
-      await run(host, "7", "FindPerformers", { filter: { per_page: 10 } });
-      assert.equal(db.directoryAsked.at(-1)!.gender, "FEMALE");
+      assert.deepEqual([...new Set(await listed(host))], ["FEMALE"]);
       set(host, { genderFemale: "required", genderTransFemale: "required" });
       const shown = await listed(host);
       assert.ok(shown.length > 0 && shown.every((g: string) => ["FEMALE", "TRANSGENDER_FEMALE"].includes(g)));
@@ -1059,7 +1032,6 @@ describe("filters", () => {
       const { host } = await hostWithLibrary();
       set(host, { genderMale: "allowed", genderTransMale: "excluded" });
       const shown = await listed(host);
-      assert.equal(db.directoryAsked.at(-1)!.gender, undefined);
       assert.ok(new Set(shown).size > 1, "more than one gender is shown");
     });
   });
@@ -1337,10 +1309,10 @@ describe("Kodi's Stash add-on", () => {
     assert.ok(p.length > 0 && p.every((x: { scene_count: number }) => x.scene_count > 0));
     const s = (await kodi(host, "findStudios", { filter: all(), studio_filter: withScenes })).data!.findStudios.studios;
     assert.ok(s.length > 0 && s.every((x: { scene_count: number }) => x.scene_count > 0));
-    // A Studio StashDB lists with no Scene in this library is dropped from the page.
+    // Of one Scene: its Studio, and the one above.
     const { host: narrow } = await hostWithLibrary(items.slice(0, 1), realScenes.slice(0, 1));
     const one = (await kodi(narrow, "findStudios", { filter: all(), studio_filter: withScenes })).data!.findStudios.studios;
-    assert.deepEqual(one.map((x: { id: string }) => x.id), [real.studio!.id]);
+    assert.deepEqual(one.map((x: { id: string }) => x.id).sort(), [real.studio!.id, real.studio!.parent!.id].sort());
     const exact = await kodi(host, "findStudios", { filter: all(), studio_filter: { scene_count: { modifier: "BETWEEN", value: 2, value2: 3 } } });
     assert.ok(exact.data!.findStudios.studios.every((x: { scene_count: number }) => x.scene_count >= 2 && x.scene_count <= 3), "any Scene-count test is checked on the page's rows");
   });

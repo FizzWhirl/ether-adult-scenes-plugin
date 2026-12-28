@@ -1,4 +1,4 @@
-// StashDB's photos of Performers whose row or Scene does not say them: a Local Scene's, and one of JAVStash's who is StashDB's too (`javstash-extras.ts`). Its details hold their ids and names only
+// StashDB's photos of Performers whose row or Scene does not say them: a Local Scene's, and one of JAVStash's who is StashDB's too (`directory-details.ts`). Its details hold their ids and names only
 // (`local/details.ts`), where a StashDB Scene's item carries each photo's id, so StashDB is asked for
 // them, as a Studio's logo is (`studioLogos`): the Performers of a page together in one request
 // (`PERFORMERS_BY_ID`), each answer remembered a day. A Viewer waits for the

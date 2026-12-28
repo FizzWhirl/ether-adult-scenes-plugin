@@ -302,9 +302,9 @@ describe("JAVStash's Scenes in lists and searches", () => {
     const pages = await Promise.all([1, 2, 3].map((page) => list(w, { page, per_page: 2 })));
     assert.deepEqual(pages.flatMap(ids).sort(), every);
     assert.deepEqual(ids(await list(w, { q: "quiet evening" })), [javs(1)]);
-    assert.deepEqual(ids(await list(w, {}, performer)), [javs(1)]);
+    assert.deepEqual(ids(await list(w, {}, performer)).sort(), [javs(1), javs(2)], "JAVStash's Performer is the same person, with another Scene there");
     const counted = async () => ((await stashGraphQL(w, "FindPerformer", "query FindPerformer($id: ID!) { findPerformer(id: $id) { scene_count } }", { id: uuid(50) })).findPerformer as { scene_count: number }).scene_count;
-    assert.equal(await counted(), 1);
+    assert.equal(await counted(), 2);
     assert.deepEqual(ids(await list(w, { q: title })), [title], "a link to StashDB's opens StashDB's");
   }));
 

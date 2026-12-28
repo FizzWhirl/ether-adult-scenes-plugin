@@ -25,6 +25,7 @@ import { JAVSTASH_PREFIX, LOCAL_SCENE_PREFIX, THEPORNDB_PREFIX } from "../catalo
 import { isKeyed, kvRecords } from "../kv-records.ts";
 import { etherTouchedBy } from "../rolling-window/ether-touches.ts";
 import { asPairedPerformers } from "../theporndb/performer-pair-store.ts";
+import { asPairedStudios } from "../theporndb/stashdb-lists.ts";
 import type { SceneState } from "./stash-scene.ts";
 
 /** What one Viewer did with one Scene. Absent fields are Stash's defaults. */
@@ -247,8 +248,8 @@ export class ViewerState {
   }
 
   /**
-   * The Viewer's Favourites and ratings, a paired ThePornDB Performer read as their StashDB one
-   * (`asPairedPerformers`; StashDB's own rating wins). Nothing is written here: a read that wrote
+   * The Viewer's Favourites and ratings, one paired read as the one it is shown as
+   * (`PAIRED`; that one's own rating wins). Nothing is written here: a read that wrote
    * could overwrite a star given meanwhile. The fold is kept by the Viewer's next star or rating
    * (`setFavourite`, `setRating`), never by a job. `strict` (a write): a pairing that cannot be read
    * fails it, rather than leave a ThePornDB id to fold back after an unstar.
@@ -259,9 +260,12 @@ export class ViewerState {
       favourites: { performer: f.performer ?? [], studio: f.studio ?? [], tag: f.tag ?? [] },
       ratings: { performer: f.ratings?.performer ?? {}, studio: f.ratings?.studio ?? {} },
     };
-    const asking = asPairedPerformers(this.kv, [...read.favourites.performer, ...Object.keys(read.ratings.performer)]);
-    const paired = strict ? await asking : await asking.catch(() => new Map<string, string>());
-    return paired.size === 0 ? read : foldPaired(read, paired);
+    for (const kind of ["performer", "studio"] as const) {
+      const asking = PAIRED[kind](this.kv, [...read.favourites[kind], ...Object.keys(read.ratings[kind])]);
+      const paired = strict ? await asking : await asking.catch(() => new Map<string, string>());
+      if (paired.size > 0) foldPaired(read, kind, paired);
+    }
+    return read;
   }
 
   private async savePersonal(p: { favourites: Favourites; ratings: Ratings }): Promise<void> {
@@ -276,11 +280,11 @@ export class ViewerState {
     return (await this.personal()).ratings;
   }
 
-  /** Star or unstar one item: a parent Studio alone, never its sub-studios with it (#151). A paired ThePornDB Performer is their StashDB one. */
-  async setFavourite(kind: NameKind, given: string, on: boolean): Promise<void> {
-    const id = kind === "performer" ? await this.meant(given) : given;
+  /** Star or unstar one item: a parent Studio alone, never its sub-studios with it (#151). One paired is the one it is shown as; `same`: every id of a Tag on its sources, that of the one shown first. */
+  async setFavourite(kind: NameKind, given: string, on: boolean, same: string[] = [given]): Promise<void> {
+    const id = kind === "tag" ? same[0]! : await this.meant(kind, given);
     const p = await this.personal(true);
-    const list = new Set(p.favourites[kind]);
+    const list = new Set(p.favourites[kind].filter((one) => one === id || !same.includes(one)));
     if (on) list.add(id);
     else list.delete(id);
     p.favourites[kind] = [...list];
@@ -289,16 +293,16 @@ export class ViewerState {
 
   /** Rate a Performer or Studio 1–100; undefined clears it. */
   async setRating(kind: "performer" | "studio", given: string, rating: number | undefined): Promise<void> {
-    const id = kind === "performer" ? await this.meant(given) : given;
+    const id = await this.meant(kind, given);
     const p = await this.personal(true);
     if (rating === undefined) delete p.ratings[kind][id];
     else p.ratings[kind][id] = rating;
     await this.savePersonal(p);
   }
 
-  /** The Performer a Viewer means by an id: a paired ThePornDB Performer is their StashDB one. Throws when the pairing cannot be read. */
-  private async meant(id: string): Promise<string> {
-    return (await asPairedPerformers(this.kv, [id])).get(id) ?? id;
+  /** The Performer or Studio a Viewer means by an id: one paired is the one it is shown as. Throws when the pairing cannot be read. */
+  private async meant(kind: keyof Ratings, id: string): Promise<string> {
+    return (await PAIRED[kind](this.kv, [id])).get(id) ?? id;
   }
 
   async presets(): Promise<Preset[]> {
@@ -349,22 +353,27 @@ export async function allFavourites(kv: KvService): Promise<{ performer: Set<str
       if (Array.isArray(ids)) for (const id of ids) if (typeof id === "string") out[kind].add(id);
     }
   }
-  // A paired ThePornDB Performer is their StashDB one, as each Viewer's own read has it.
-  const paired = await asPairedPerformers(kv, [...out.performer]);
-  out.performer = new Set([...out.performer].map((id) => paired.get(id) ?? id));
+  // One paired is the one it is shown as, as each Viewer's own read has it.
+  for (const kind of ["performer", "studio"] as const) {
+    const paired = await PAIRED[kind](kv, [...out[kind]]);
+    out[kind] = new Set([...out[kind]].map((id) => paired.get(id) ?? id));
+  }
   return out;
 }
 
-/** Favourites and ratings with each paired ThePornDB Performer as their StashDB one; StashDB's own rating wins. */
-function foldPaired(p: { favourites: Favourites; ratings: Ratings }, paired: Map<string, string>): { favourites: Favourites; ratings: Ratings } {
-  const performer = [...new Set(p.favourites.performer.map((id) => paired.get(id) ?? id))];
+/** Each of these that is shown as another source's, to that one. */
+const PAIRED: Record<keyof Ratings, (kv: KvService, ids: string[]) => Promise<Map<string, string>>> = { performer: asPairedPerformers, studio: asPairedStudios };
+
+/** Favourites and ratings with each one paired as the one it is shown as; that one's own rating wins. */
+function foldPaired(p: { favourites: Favourites; ratings: Ratings }, kind: keyof Ratings, paired: Map<string, string>): void {
+  p.favourites[kind] = [...new Set(p.favourites[kind].map((id) => paired.get(id) ?? id))];
   const rated: Record<string, number> = {};
-  for (const [id, rating] of Object.entries(p.ratings.performer)) if (!paired.has(id)) rated[id] = rating;
-  for (const [id, rating] of Object.entries(p.ratings.performer)) {
+  for (const [id, rating] of Object.entries(p.ratings[kind])) if (!paired.has(id)) rated[id] = rating;
+  for (const [id, rating] of Object.entries(p.ratings[kind])) {
     const to = paired.get(id);
     if (to && rated[to] === undefined) rated[to] = rating;
   }
-  return { favourites: { ...p.favourites, performer }, ratings: { ...p.ratings, performer: rated } };
+  p.ratings[kind] = rated;
 }
 
 /** The Viewer Ether named for this request, or null (a direct call, or a test without one). */

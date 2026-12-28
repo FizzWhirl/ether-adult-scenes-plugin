@@ -11,7 +11,7 @@ import { readState } from "../src/catalogue/state.ts";
 import { MODEL_CALLS_KEPT_PER_MINUTE, ModelLedger, SEARCH_CALLER, SEARCH_CALLS_KEPT_PER_MINUTE } from "../src/model-ledger.ts";
 import { indexWalked } from "../src/catalogue/index-writes.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
-import { indexItems, ordersMade } from "../src/testing/work.ts";
+import { indexItems, listsMade } from "../src/testing/work.ts";
 import { answer } from "../src/stash/graphql.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { FakeAI, questionOf, type Scripted } from "../src/testing/fake-ai.ts";
@@ -49,7 +49,7 @@ async function library(ai?: FakeAI) {
   const host = new MemoryHost();
   await indexWalked(host, "stashdb", scenes);
   await indexItems(host, items);
-  await ordersMade(host);
+  await listsMade(host);
   host.kv.put(STATE_KEY, JSON.stringify({ ...(await readState(host)), itemShape: ITEM_SHAPE }));
   (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: etherBrowse(items).browse };
   if (ai) host.ai = ai;

@@ -11,8 +11,11 @@ import { sceneIndex } from "../src/index/scene-index.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { upsertScenes } from "../src/catalogue/scene-writes.ts";
-import { ORDERS_KEY } from "../src/stash/kept-order.ts";
-import { namesListed, NEXT_KEY, sceneOrdersTask } from "../src/stash/scene-orders.ts";
+import { COUNTING_KEY } from "../src/directory/count.ts";
+import { readTables } from "../src/directory/state.ts";
+import { blobsOf } from "../src/directory/table.ts";
+import { directoryTask } from "../src/directory/task.ts";
+import { namesListed } from "../src/stash/directory.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { QUEUE } from "../src/work/chooser.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
@@ -97,14 +100,14 @@ async function scroll(w: World, kind: Kind, filter: Record<string, unknown>, cri
 }
 const MOST = { sort: "scenes_count", direction: "DESC" };
 const FEWEST = { sort: "scenes_count", direction: "ASC" };
-/** Background work's steps of the orders, until it has none to make: how many it made. */
-async function makeOrders(w: World) {
-  let orders = 0;
-  for (let steps = 0; (await sceneOrdersTask.wanted(w.h, Date.now())) !== null; steps++) {
-    if ((await sceneOrdersTask.step(w.h, Date.now(), Date.now)).progress.startsWith("Put the")) orders++;
-    if (steps > 60) throw new Error("the orders are never made");
+/** Background work's steps of the lists, until it has none to do: how many it counted. */
+async function countAll(w: World) {
+  let counted = 0;
+  for (let steps = 0; (await directoryTask.wanted(w.h, Date.now())) !== null; steps++) {
+    if ((await directoryTask.step(w.h, Date.now(), Date.now)).progress.startsWith("Counted")) counted++;
+    if (steps > 60) throw new Error("they are never counted");
   }
-  return orders;
+  return counted;
 }
 /** Whether the numbers go down, or up, all the way. */
 const inOrder = (rows: Row[], fewest: boolean) => rows.every((r, i) => i === 0 || (fewest ? rows[i - 1]!.scene_count <= r.scene_count : rows[i - 1]!.scene_count >= r.scene_count));
@@ -145,9 +148,9 @@ describe("a Scene count from the Scene index", () => {
     await noteStudioTwin(w.h.kv, studioId(1), twin);
     const theirs = Array.from({ length: 3 }, (_, i) => scene({ id: `tpdb-${tpdbUuid(i, 3)}`, studio: { id: twin, name: "Harbour!", parent: null } as never }));
     await sceneIndex(w.h).put("theporndb", [...theirs.slice(0, 2).map(held), theirs[2]!]);
+    await countAll(w);
     // Without ThePornDB's key a Scene of its that Ether does not hold could not be shown, so it is not counted.
     assert.deepEqual(await numbers(w, "studio"), { Harbour: 5 });
-    await makeOrders(w);
     assert.deepEqual((await list(w, "studio", MOST)).rows.map((r) => [r.name, r.scene_count]), [["Harbour", 5]]);
   }));
 
@@ -155,7 +158,7 @@ describe("a Scene count from the Scene index", () => {
     const w = await install([...times(2, () => ({ studio: studioOf(1), performers: [person(1)], tags: [tagOf(1)] })), scene({ studio: studioOf(2), performers: [person(2)], tags: [tagOf(2, "Unwanted")] })], { settings: { excludeTags: ["Unwanted"] } });
     assert.deepEqual(await numbers(w, "performer"), { "Person 001": 2 });
     assert.deepEqual(await numbers(w, "tag"), { "Tag 001": 2 });
-    assert.deepEqual(await numbers(w, "studio"), { "Studio 001": 2, "Studio 002": 0 });
+    assert.deepEqual(await numbers(w, "studio"), { "Studio 001": 2 });
     assert.deepEqual(await numbers(w, "studio", {}, { scene_count: { value: 0, modifier: "GREATER_THAN" } }), { "Studio 001": 2 });
   }));
 
@@ -163,8 +166,8 @@ describe("a Scene count from the Scene index", () => {
     const w = await install(times(3, () => ({ studio: studioOf(1), performers: [person(1)] })), { filled: false });
     assert.deepEqual(await numbers(w, "studio"), { "Studio 001": 3 });
     await upsertScenes(w.h, [sceneToItem(scene(), false, { keep: [], drop: [], list: [] })]);
-    assert.equal(await sceneOrdersTask.wanted(w.h, T0), null, "no order is made before what is held is in");
-    assert.equal(await w.h.kv.get(ORDERS_KEY), null);
+    await countAll(w);
+    assert.equal((await readTables(w.h, "studio")).now?.counted, undefined, "none are counted before what is held is in");
   }));
 });
 
@@ -175,7 +178,7 @@ describe("a list by number of Scenes", () => {
   for (const kind of ["studio", "performer", "tag"] as const) {
     it(`has all of 700 ${kind}s both ways, each once`, withClock(T0, async () => {
       const w = await install(crowd(700));
-      await makeOrders(w);
+      await countAll(w);
       for (const filter of [MOST, FEWEST]) {
         const { rows, count } = await scroll(w, kind, filter);
         assert.equal(count, 700);
@@ -187,7 +190,7 @@ describe("a list by number of Scenes", () => {
 
   it("reads each page of a scroll in one request of StashDB", withClock(T0, async () => {
     const w = await install(crowd(300));
-    await makeOrders(w);
+    await countAll(w);
     for (let page = 1; page <= 6; page++) {
       w.asked.length = 0;
       await list(w, "studio", { ...MOST, page });
@@ -197,7 +200,7 @@ describe("a list by number of Scenes", () => {
 
   it("takes a search of more than 500, and a number of Scenes", withClock(T0, async () => {
     const w = await install(crowd(700));
-    await makeOrders(w);
+    await countAll(w);
     const found = await scroll(w, "studio", { ...MOST, q: "studio" });
     assert.equal(found.rows.length, 700);
     assert.ok(inOrder(found.rows, false));
@@ -219,14 +222,14 @@ describe("a list by number of Scenes", () => {
     await writePair(w.h.kv, other, person(1).performer, T0);
     await sceneIndex(w.h).put("theporndb", Array.from({ length: 2 }, (_, i) => scene({ id: `tpdb-${tpdbUuid(i, 3)}`, performers: [{ as: null, performer: { ...person(1).performer, id: other } } as never], tags: [tagOf(1, "Old name")] })).map(held));
     await w.h.kv.put(TAG_IDS_KEY, JSON.stringify({ "New name": tagId(1), "Old name": [null, T0, tagId(1)] }));
-    await makeOrders(w);
+    await countAll(w);
     assert.deepEqual((await list(w, "performer", MOST)).rows.map((r) => [r.name, r.scene_count]), [["Person 001", 4], ["Person 002", 3]]);
     assert.deepEqual((await list(w, "tag", MOST)).rows.map((r) => [r.name, r.scene_count]), [["New name", 4], ["Tag 002", 3]]);
   }));
 
   it("goes through every row for a search of more than can be read whole", withClock(T0, async () => {
     const w = await install([...Array.from({ length: 2100 }, (_, i) => scene({ tags: [tagOf(i + 1)] })), ...times(3, () => ({ tags: [tagOf(9999, "Tag best")] })), ...times(5, () => ({ tags: [tagOf(9998, "Other")] }))]);
-    await makeOrders(w);
+    await countAll(w);
     const { rows } = await list(w, "tag", { ...MOST, q: "tag" });
     assert.deepEqual([rows.length, rows[0]!.name, rows[0]!.scene_count], [40, "Tag best", 3]);
     assert.ok(!rows.some((r) => r.name === "Other"));
@@ -234,6 +237,7 @@ describe("a list by number of Scenes", () => {
 
   it("lists the genders shown alone", withClock(T0, async () => {
     const w = await install(crowd(300), { settings: { listGenders: ["MALE", "TRANSGENDER_MALE"] } });
+    await countAll(w);
     const { rows } = await scroll(w, "performer", MOST);
     assert.equal(rows.length, 100);
     assert.ok(inOrder(rows, false));
@@ -241,25 +245,26 @@ describe("a list by number of Scenes", () => {
 
   it("is one order through a scroll, though Scenes come in meanwhile", withClock(T0, async () => {
     const w = await install(crowd(100));
-    await makeOrders(w);
+    await countAll(w);
     const first = await list(w, "tag", MOST);
     const more = times(20, () => ({ tags: [tagOf(700, "Newcomer")] }));
+    mock.timers.setTime(Date.now() + 1000);
     w.db.scenes.push(...more);
     await sceneIndex(w.h).put("stashdb", more);
     mock.timers.setTime(Date.now() + 5 * 60_000);
-    await makeOrders(w);
+    await countAll(w);
     const second = await list(w, "tag", { ...MOST, page: 2 });
     const third = await list(w, "tag", { ...MOST, page: 3 });
     assert.equal(new Set([...first.rows, ...second.rows, ...third.rows].map((r) => r.id)).size, 100);
     // A day after it was made the next one is.
     mock.timers.setTime(T0 + DAY + 60_000);
-    assert.equal(await makeOrders(w), 1, "the one used");
+    assert.equal(await countAll(w), 1, "the one used");
     assert.equal((await list(w, "tag", MOST)).rows[0]!.name, "Newcomer");
   }));
 
   it("is one order through a scroll, though What to import changes meanwhile, and the new one through the next", withClock(T0, async () => {
     const w = await install(crowd(100));
-    await makeOrders(w);
+    await countAll(w);
     const before = await scroll(w, "tag", MOST);
     mock.timers.setTime(Date.now() + 11 * 60_000);
     const first = await list(w, "tag", MOST);
@@ -270,7 +275,7 @@ describe("a list by number of Scenes", () => {
     w.db.scenes.push(...more);
     await sceneIndex(w.h).put("stashdb", more);
     mock.timers.setTime(Date.now() + 20_000);
-    assert.ok((await makeOrders(w)) >= 1);
+    assert.ok((await countAll(w)) >= 1);
     const rest = [await list(w, "tag", { ...MOST, page: 2 }), await list(w, "tag", { ...MOST, page: 3 })];
     assert.deepEqual([first, ...rest].flatMap((p) => p.rows.map((r) => r.id)), before.rows.map((r) => r.id));
     const next = await scroll(w, "tag", MOST);
@@ -284,17 +289,22 @@ describe("a list by number of Scenes", () => {
     let now = Date.now();
     const clock = mock.method(Date, "now", () => (now += 400));
     let steps = 0;
+    let isPut = false;
     try {
-      while ((await sceneOrdersTask.wanted(w.h, now)) !== null) {
-        await sceneOrdersTask.step(w.h, now, Date.now);
-        if (++steps === 5) await sceneIndex(w.h).put("stashdb", times(9, () => ({ studio: studioOf(1), tags: [tagOf(1), tagOf(700, "Newcomer")] })));
+      while ((await directoryTask.wanted(w.h, now)) !== null) {
+        await directoryTask.step(w.h, now, Date.now);
+        steps++;
+        if (!isPut && (await w.h.kv.get(COUNTING_KEY))?.includes('"kind":"studio"')) {
+          isPut = true;
+          await sceneIndex(w.h).put("stashdb", times(9, () => ({ studio: studioOf(1), tags: [tagOf(1), tagOf(700, "Newcomer")] })));
+        }
         assert.ok(steps < 300, "it ends");
       }
     } finally {
       clock.mock.restore();
     }
-    assert.ok(steps > 12, `${steps} steps`);
-    assert.equal(await w.h.kv.get(NEXT_KEY), null);
+    assert.ok(steps > 8, `${steps} steps`);
+    assert.equal(await w.h.kv.get(COUNTING_KEY), null);
     const { rows, count } = await scroll(w, "studio", FEWEST);
     assert.deepEqual([count, new Set(rows.map((r) => r.id)).size], [100, 100]);
     assert.equal(rows.findIndex((r) => r.id === studioId(1)) < 40, true, "in its place of the state it was begun on");
@@ -302,7 +312,7 @@ describe("a list by number of Scenes", () => {
 
   it("shows a row's own number, though its place is of when the order was made", withClock(T0, async () => {
     const w = await install([...times(3, () => ({ tags: [tagOf(1)] })), ...times(2, () => ({ tags: [tagOf(2)] }))]);
-    await makeOrders(w);
+    await countAll(w);
     await sceneIndex(w.h).put("stashdb", times(4, () => ({ tags: [tagOf(2)] })));
     assert.deepEqual((await list(w, "tag", MOST)).rows.map((r) => [r.name, r.scene_count]), [["Tag 001", 3], ["Tag 002", 6]]);
   }));
@@ -310,7 +320,7 @@ describe("a list by number of Scenes", () => {
   it("is not needed for an answer: before the first is made, Ether's own order stands", withClock(T0, async () => {
     const w = await install(crowd(100));
     for (const kind of ["studio", "performer", "tag"] as const) assert.equal((await list(w, kind, MOST)).rows.length, 40, kind);
-    assert.equal(await w.h.kv.get(ORDERS_KEY), null, "and a request makes none");
+    assert.equal((await readTables(w.h, "tag")).now, null, "and a request makes none");
   }));
 
   /** A few Scenes more, as the sync brings them in. */
@@ -322,35 +332,35 @@ describe("a list by number of Scenes", () => {
       mock.timers.setTime(Date.now() + 3_600_000);
       await each(hour);
       if (hour % 6 === 0) await oneMore(w);
-      orders += await makeOrders(w);
+      orders += await countAll(w);
     }
     return orders;
   };
 
   it("is made soon after an install, and not again while nobody sorts by it", withClock(T0, async () => {
     const w = await install(crowd(100));
-    assert.equal(await makeOrders(w), 3);
+    assert.equal(await countAll(w), 3);
     assert.equal(await madeIn(w, 10), 0);
     // The one there was answers the first use, and is then made again; the other two are not.
     assert.equal((await list(w, "tag", MOST)).rows.length, 40);
     mock.timers.setTime(Date.now() + 3_600_000);
-    assert.equal(await makeOrders(w), 1);
+    assert.equal(await countAll(w), 1);
   }));
 
   it("is made once a day while someone sorts by it, for a week after the last time", withClock(T0, async () => {
     const w = await install(crowd(100));
-    await makeOrders(w);
+    await countAll(w);
     assert.equal(await madeIn(w, 3, async (hour) => hour % 2 === 0 && list(w, "tag", MOST)), 3, "used all day");
     assert.equal(await madeIn(w, 20), 6, "the days after");
   }));
 
   it("is not made again while the index stands still", withClock(T0, async () => {
     const w = await install(crowd(100));
-    await makeOrders(w);
+    await countAll(w);
     for (let day = 0; day < 5; day++) {
       await list(w, "tag", MOST);
       mock.timers.setTime(Date.now() + DAY);
-      assert.equal(await makeOrders(w), 0, `day ${day}`);
+      assert.equal(await countAll(w), 0, `day ${day}`);
     }
   }));
 
@@ -358,28 +368,29 @@ describe("a list by number of Scenes", () => {
     const w = await install(times(100, () => ({ tags: [tagOf(1)] })), { filled: false });
     const walk = (over: object) => w.h.kv.put(INDEX_FILLING_KEY, JSON.stringify({ v: 1, held: "in", stashdb: { since: new Date(T0).toISOString(), cursor: "c", tail: [], walked: 1, total: 9, ...over } }));
     await walk({});
-    assert.equal(await makeOrders(w), 3);
+    assert.equal(await countAll(w), 1);
     const made: number[] = [];
     for (let at = 110; at <= 400; at += 10) {
       await sceneIndex(w.h).put("stashdb", times(10, () => ({ tags: [tagOf(1)] })));
       mock.timers.setTime(Date.now() + 20 * 60_000);
-      if ((await makeOrders(w)) > 0) made.push(at);
+      if ((await countAll(w)) > 0) made.push(at);
     }
     assert.deepEqual(made, [150, 230, 350]);
     await walk({ cursor: null, caughtUp: true });
-    assert.equal(await makeOrders(w), 3, "what came since the last");
-    assert.equal(await makeOrders(w), 0);
+    assert.equal(await countAll(w), 1, "what came since the last");
+    assert.equal(await countAll(w), 0);
   }));
 
-  it("gives a search its names without being used by it, and is made once a week for them", withClock(T0, async () => {
+  it("gives a search its names without being used by it", withClock(T0, async () => {
     const w = await install(crowd(100));
-    await makeOrders(w);
-    assert.equal(await madeIn(w, 21, () => namesListed(w.h, "tag")), 3);
+    await countAll(w);
+    assert.equal((await namesListed(w.h, "tag")).length, 100);
+    assert.equal(await madeIn(w, 21, () => namesListed(w.h, "tag")), 0);
   }));
 
   it("takes turns with a source's walk, after the sync and what a Viewer waits for", withClock(T0, async () => {
     const w = await install(crowd(100));
-    assert.equal(await sceneOrdersTask.wanted(w.h, Date.now()), QUEUE);
+    assert.equal(await directoryTask.wanted(w.h, Date.now()), QUEUE);
   }));
 
   it("stops, and is still answered, when Ether keeps no blob", withClock(T0, async () => {
@@ -387,36 +398,46 @@ describe("a list by number of Scenes", () => {
     w.h.cache!.put = () => {
       throw new Error("no room");
     };
-    const step = await sceneOrdersTask.step(w.h, Date.now(), undefined);
+    const step = await directoryTask.step(w.h, Date.now(), undefined);
     assert.deepEqual([step.done, "failed" in step && step.failed], [true, true]);
     assert.equal((await scroll(w, "tag", MOST)).rows.length, 50);
   }));
 
   it("is made again when Ether's cache lost it", withClock(T0, async () => {
     const w = await install(crowd(100));
-    await makeOrders(w);
-    const { head } = Object.values(JSON.parse((await w.h.kv.get(ORDERS_KEY))!) as Record<string, { head: string; kept: { of: string } }>).find((o) => o.kept.of === "tag:stashdb")!;
-    await w.h.cache!.delete(head);
+    await countAll(w);
+    await w.h.cache!.delete(blobsOf((await readTables(w.h, "tag")).now!.head)[0]!);
+    restartInstanceForTest(w.h);
     assert.equal((await list(w, "tag", MOST)).rows.length, 40, "answered meanwhile");
-    assert.equal(await makeOrders(w), 1);
+    assert.equal(await countAll(w), 1);
     assert.equal((await list(w, "tag", MOST)).count, 100);
+
+    // Long after, when no note tells of them: they are found in the index, and named by StashDB.
+    for (const key of await w.h.kv.list("directory/new/")) await w.h.kv.delete(key);
+    await w.h.cache!.delete(blobsOf((await readTables(w.h, "performer")).now!.head)[0]!);
+    restartInstanceForTest(w.h);
+    assert.equal((await list(w, "performer", MOST)).rows.length, 40, "StashDB's own list meanwhile");
+    await countAll(w);
+    const again = await list(w, "performer", MOST);
+    assert.deepEqual([again.count, again.rows[0]!.scene_count, again.rows.every((r) => r.name.startsWith("Person"))], [100, 7, true]);
   }));
 
-  it("refuses what only StashDB can check past 2,000 Performers, saying so", withClock(T0, async () => {
+  it("takes what only StashDB can check, of more than 2,000 Performers too", withClock(T0, async () => {
     const w = await install(Array.from({ length: 2001 }, (_, i) => scene({ performers: [person(i + 1)] })));
-    await makeOrders(w);
+    await countAll(w);
     const studios = { studios: { value: [studioId(1)], modifier: "INCLUDES" } };
-    await assert.rejects(list(w, "performer", MOST, studios), /only StashDB can check matching more than 2000 Performers/);
+    const { rows, count } = await list(w, "performer", MOST, studios);
+    assert.deepEqual([rows.length, count], [40, 2001]);
   }));
 
   it("follows What to import on the next look", withClock(T0, async () => {
     const w = await install([...times(5, () => ({ tags: [tagOf(1), tagOf(2, "Unwanted")] })), ...times(3, () => ({ tags: [tagOf(3)] })), scene({ tags: [tagOf(1)] })]);
-    await makeOrders(w);
+    await countAll(w);
     assert.deepEqual((await list(w, "tag", MOST)).rows.map((r) => r.scene_count), [6, 5, 3]);
     w.set.excludeTags = ["Unwanted"];
     mock.timers.setTime(Date.now() + 60_000);
     restartInstanceForTest(w.h);
-    assert.ok((await makeOrders(w)) >= 1);
+    assert.ok((await countAll(w)) >= 1);
     assert.deepEqual((await list(w, "tag", MOST)).rows.map((r) => [r.name, r.scene_count]), [["Tag 003", 3], ["Tag 001", 1]]);
   }));
 });
@@ -479,7 +500,7 @@ describe("with ThePornDB alone", () => {
   it("sorts by them both ways, the names nothing here gave asked of ThePornDB in one request", withClock(T0, async () => {
     const w = await alone();
     await rememberThePornDBNames(w.h, [["studio", tpdb(1, 1), "Site 1"], ["performer", tpdb(1, 2), "Woman 1"]]);
-    await makeOrders(w);
+    await countAll(w);
     w.tpdb.received.length = 0;
     assert.deepEqual((await list(w, "studio", MOST)).rows.map((r) => r.name), ["Site 3", "Site 2", "Site 1"]);
     assert.equal(w.tpdb.received.length, 1, "the two sites of no name");

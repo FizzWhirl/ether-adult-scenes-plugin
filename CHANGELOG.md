@@ -38,9 +38,9 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
 - **JAV titles are found by product code:** a Play searches your indexers for the code alone, one or two searches where there were
   about four, and never takes a Release with another code. New Releases and your own files named by a code are Matched to JAVStash's
   titles. A neighbour's code, one part of a title, or several codes in one name is no Match.
-- **JAVStash's Performers, Studios and Tags** can be listed, sorted, filtered, opened and starred when JAVStash's is the only key. Search for one in
-  Japanese or Latin letters. Beside StashDB or ThePornDB, a search by name lists JAVStash's own after theirs, and a person surely in both once.
-  Their pictures come through the plugin, which fetches each when you first look at it.
+- **Performers, Studios and Tags are one list of every source,** in StashFlow, Kodi and every other app. One that several sources have is there once, with the
+  Scenes of all, and a star brings the history of all. Search by any part of a name, or another name, in Latin or Japanese letters, and sort or filter the whole list. It is
+  the plugin's own, so it opens with no source answering. JAVStash's pictures come through the plugin, which fetches each when you first look at it.
 - **JAVStash's language** is a setting: English or Latin letters, where known, as installed, or as JAVStash has it, mostly Japanese. With the
   first, a title that StashDB or ThePornDB has too shows their English title and Tags, and Performers show in Latin letters. A search finds either.
 - **JAVStash's trending titles** are in the Trending Group, the built-in saved filter and a search for `trending`. With a StashDB key
@@ -94,9 +94,8 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
 
 ### Changed
 
-- **Performers are no longer imported into a library of their own.** StashFlow's Performers screen asks the
-  Catalogue source as you browse. It can no longer filter all Performers by hair or eye colour,
-  measurements, career dates, tattoos or piercings, nor sort them by height. Those filters still work on
+- **Performers are no longer imported into a library of their own.** StashFlow's Performers screen can no longer filter all Performers by
+  measurements, height, the end of a career, tattoos or piercings, nor sort them by height. Those filters still work on
   your own Favourites and rated Performers. Rules on the Performers library go with it.
 - **Ether is told that the plugin is for adults.** Should a Marketplace offer it, Ether lists it there only with
   **Show adult content** on. An installed plugin, its updates and what Viewers see are not affected.

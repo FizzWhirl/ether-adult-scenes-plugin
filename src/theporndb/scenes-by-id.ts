@@ -144,3 +144,20 @@ export async function graphScenes(tpdb: ThePornDB, uuids: string[], { waiting }:
   });
   return out;
 }
+
+/** What a Scene shows of its Studio, or of one of its Performers. */
+export interface ShownInScene {
+  id: string;
+  image: string | null;
+  url: string | null;
+}
+/** What these Scenes show of theirs, `GRAPH_SCENES` at most, in one request. */
+export async function graphShown(tpdb: ThePornDB, kind: "performer" | "studio", uuids: string[]): Promise<ShownInScene[]> {
+  const fields = kind === "studio" ? "studio { id urls { url } images { url } }" : "performers { performer { id images { url } } }";
+  type Shown = { id: string; urls?: Urls; images?: Urls };
+  const { data } = await tpdb.graphql<{ studio?: Shown | null; performers?: { performer: Shown }[] | null }>(`{ ${uuids.map((id, i) => `s${i}: findScene(id: "${id}") { ${fields} }`).join(" ")} }`);
+  if (!data) throw new ThePornDBError("bad_response", "ThePornDB's GraphQL gave no data");
+  return Object.values(data).flatMap((scene) => (kind === "studio" ? [scene?.studio ?? []].flat() : (scene?.performers ?? []).map((p) => p.performer))).map(({ id, urls, images }) => ({
+    id, image: images?.[0]?.url ?? null, url: http(urls?.[0]?.url) ? urls![0]!.url : null,
+  }));
+}

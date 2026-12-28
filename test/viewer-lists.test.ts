@@ -13,7 +13,7 @@ import { indexItems } from "../src/testing/work.ts";
 import { answer, type GraphQLOptions } from "../src/stash/graphql.ts";
 import { PLUGIN_ID } from "../src/plugin-id.ts";
 import { ViewerState } from "../src/stash/viewer-state.ts";
-import type { DirectoryQuery, StashScene } from "../src/stashdb/client.ts";
+import type { StashScene } from "../src/stashdb/client.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { castScene, tagged } from "../src/testing/scene-library.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
@@ -457,14 +457,15 @@ describe("the home counts", () => {
     assert.deepEqual([other.total_play_count, other.scenes_played, other.total_o_count], [0, 0, 0]);
   });
 
-  it("wait 3 s at most for StashDB's sizes", async () => {
-    const waits: (number | undefined)[] = [];
-    for (const list of ["performers", "studios", "tags"] as const) {
-      const ask = w.db[list].bind(w.db) as (input: DirectoryQuery) => Promise<never>;
-      w.db[list] = (input: DirectoryQuery, timeoutMs?: number) => (waits.push(timeoutMs), ask(input));
+  it("are of the lists themselves, with StashDB asked nothing", async () => {
+    const asked = w.db.directoryAsked.length;
+    const { stats } = (await w.gql("GetStats")).data;
+    for (const [op, count] of [["FindPerformers", stats.performer_count], ["FindTags", stats.tag_count]] as const) {
+      const list = (await w.gql(op, { filter: { per_page: 1 } })).data[`f${op.slice(1)}`] as { count: number };
+      assert.equal(count, list.count, op);
     }
-    await w.gql("GetStats");
-    assert.deepEqual(waits, [3000, 3000, 3000]);
+    assert.ok(stats.performer_count > 0 && stats.tag_count > 0);
+    assert.equal(w.db.directoryAsked.length, asked);
   });
 
   it("read only what is asked", async () => {
@@ -474,30 +475,5 @@ describe("the home counts", () => {
     const r = await w.gql("GetStats", {}, { query: "query GetStats { stats { ...S } } fragment S on StatsResultType { scene_count }" });
     assert.equal(r.data.stats.scene_count, 100);
     assert.deepEqual([w.db.directoryAsked.length, reads.filter((k) => k.startsWith("watch/"))], [0, []]);
-  });
-
-  it("ask StashDB for its sizes once a day, and use the old ones when it cannot be asked", async () => {
-    const sizes = async () => {
-      const r = await w.gql("GetStats");
-      assert.equal(r.errors, undefined);
-      return [r.data.stats.performer_count, r.data.stats.tag_count];
-    };
-    const first = await sizes();
-    assert.ok(first[0] > 0);
-    const asked = w.db.directoryAsked.length;
-    assert.deepEqual(await sizes(), first);
-    assert.equal(w.db.directoryAsked.length, asked, "kept");
-    const kept = JSON.parse((await w.host.kv.get("stash/sizes"))!) as { at: number };
-    await w.host.kv.put("stash/sizes", JSON.stringify({ ...kept, at: Date.now() - 2 * DAY }));
-    w.db.performers = async () => Promise.reject(new Error("down"));
-    assert.deepEqual(await sizes(), first, "the old ones");
-    const down = w.db.directoryAsked.length;
-    assert.deepEqual(await sizes(), first);
-    assert.equal(w.db.directoryAsked.length, down, "not asked again at once");
-    await w.host.kv.delete("stash/sizes");
-    assert.deepEqual(await sizes(), [0, 0], "none kept: the Viewer's own counts still show");
-    const none = w.db.directoryAsked.length;
-    await sizes();
-    assert.equal(w.db.directoryAsked.length, none, "nor waited for again at once");
   });
 });

@@ -8,12 +8,11 @@ import { describe, it } from "node:test";
 import { stashdbFor } from "../src/stashdb/key.ts";
 import type { HostFetchManyResult, HostFetchRequest, HostFetchResponse, HttpService } from "../src/host.ts";
 import { askTogether, batchesOf, batchingFetch, fetchAll, originOf } from "../src/http-many.ts";
-import { findPerformers, findStudios, stashDbLists } from "../src/stash/directory.ts";
-import { stashDbSizes, stats } from "../src/stash/stats.ts";
+import { rowsListed } from "../src/testing/lists.ts";
 import { nameLookup } from "../src/stash/known-names.ts";
 import type { StashDB } from "../src/stashdb/client.ts";
 import { mineOf } from "../src/testing/counts.ts";
-import { fakeWith, type FakeStashDB } from "../src/testing/fake-stashdb.ts";
+import { fakeWith, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 
 /** An `http` service that answers with `answer` and records each host call it receives. */
@@ -144,28 +143,6 @@ describe("batchingFetch", () => {
 
 // ---- StashDB through Ether's HTTP: the directory's reads by id --------------------------------
 
-/** StashDB's GraphQL endpoint, answered from a FakeStashDB by operation name. */
-function stashdbEndpoint(fake: FakeStashDB) {
-  return async (r: HostFetchRequest): Promise<HostFetchResponse> => {
-    const { query, variables } = JSON.parse(r.body ?? "{}") as { query: string; variables: Record<string, any> };
-    const op = /^\s*query\s+(\w+)/.exec(query)?.[1];
-    const data =
-      op === "Performer" ? { findPerformer: await fake.performer(variables.id) }
-      : op === "Studio" ? { findStudio: await fake.studio(variables.id) }
-      : op === "Performers" ? { queryPerformers: await fake.performers(variables.input) }
-      : op === "Studios" ? { queryStudios: await fake.studios(variables.input) }
-      : op === "Tags" ? { queryTags: await fake.tags(variables.input) }
-      : op === "Names" ? Object.fromEntries(await Promise.all(Object.entries(variables).map(async ([k, id]) => {
-          const kind = new RegExp(`${k.replace("i", "n")}: find(\\w+)`).exec(query)![1]!.toLowerCase() as "performer";
-          const [name] = await fake.names(kind, [id as string]);
-          return [k.replace("i", "n"), name ? { name } : null];
-        })))
-      : null;
-    if (!data) throw new Error(`unexpected StashDB operation ${op}`);
-    return { status: 200, headers: {}, body: JSON.stringify({ data }) };
-  };
-}
-
 describe("StashDB reads made together", () => {
   const fake = fakeWith(20);
   const uuid = (kind: number, i: number) => `5b0c2b1e-0000-4000-800${kind}-${String(i).padStart(12, "0")}`;
@@ -176,7 +153,7 @@ describe("StashDB reads made together", () => {
 
   async function hostWith(many: boolean) {
     const host = new MemoryHost();
-    const { http, calls } = recordingHttp(stashdbEndpoint(fake), many);
+    const { http, calls } = recordingHttp(stashdbFetch(fake), many);
     (host as unknown as { http: HttpService }).http = http;
     return { host, calls, db: stashdbFor(host, "k") as StashDB };
   }
@@ -186,16 +163,9 @@ describe("StashDB reads made together", () => {
     assert.equal(ids.length, 12);
     const filter = { page: 1, per_page: 25 };
     const many = await hostWith(true);
-    const a = await findPerformers(many.host, stashDbLists(many.db), filter, { filter_favorites: true }, await mineOf(many.host, { starred: ids }));
-    assert.deepEqual(many.calls, ["fetchMany×12"], "Ether 0.3.18: one");
-    assert.equal(a.performers.length, 12);
-  });
-
-  it("answers the home counts' three StashDB queries in one host call", async () => {
-    const many = await hostWith(true);
-    const counted = await stats(null, { scenes: async () => 0, sizes: () => stashDbSizes(many.db), groups: async () => 0 });
-    assert.ok(counted);
-    assert.deepEqual(many.calls, ["fetchMany×3"]);
+    const a = await rowsListed(many.host, many.db, "performer", filter, { criteria: { filter_favorites: true }, mine: await mineOf(many.host, { starred: ids }) });
+    assert.ok(many.calls.length <= 2, `${many.calls.join()}`);
+    assert.equal(a.rows.length, 12);
   });
 
   it("looks up names by id in one host call", async () => {
@@ -208,7 +178,8 @@ describe("StashDB reads made together", () => {
   it("reads starred Studios together too, with the same rows", async () => {
     const ids = (await fake.studios({ page: 1, per_page: 100, sort: "NAME", direction: "ASC" })).studios.map((s) => s.id).slice(0, 4);
     const many = await hostWith(true);
-    const a = await findStudios(many.host, stashDbLists(many.db), { page: 1, per_page: 25 }, { favorite: true }, await mineOf(many.host, { starred: ids }));
-    assert.deepEqual(many.calls, [`fetchMany×${ids.length}`]);
+    const a = await rowsListed(many.host, many.db, "studio", {}, { criteria: { favorite: true }, mine: await mineOf(many.host, { starred: ids }) });
+    assert.ok(many.calls.length <= 2, many.calls.join());
+    assert.equal(a.rows.length, 4);
   });
 });

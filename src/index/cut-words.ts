@@ -27,7 +27,7 @@ const ACROSS = new RegExp(`([${LETTER}]) +(?=([${LETTER}]))`, "gu");
 const MOST_PAIRS = 12;
 
 /** `wordsIn`'s letters, a text at a time: small, without their marks (が as か), and of the usual width. */
-const folded = (text: string): string => text.normalize("NFKC").toLowerCase().normalize("NFD").replace(/\p{Mn}+/gu, "");
+export const folded = (text: string): string => text.normalize("NFKC").toLowerCase().normalize("NFD").replace(/\p{Mn}+/gu, "");
 // Never `split` or `matchAll`: each call of either makes its regular expression anew, 0.4 ms in Ether's engine for one that asks what a letter is.
 const wordsOf = (text: string): string[] => text.match(/[\p{L}\p{Nd}]+/gu) ?? [];
 const lettersOf = (run: string): string[] | string => (/[\ud800-\udfff]/.test(run) ? [...run] : run);

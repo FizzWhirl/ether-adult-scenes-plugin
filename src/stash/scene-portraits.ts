@@ -10,7 +10,7 @@ import type { Host } from "../host.ts";
 import { keptPortraits, notePortraits } from "../javstash/people-pictures.ts";
 import type { StashDB, StashPerformer } from "../stashdb/client.ts";
 import { stashDbPerformerOf } from "../theporndb/performer-pair-store.ts";
-import { javStashRows } from "./directory.ts";
+import { javStashRows } from "./directory-details.ts";
 import { javStashOf } from "./known-names.ts";
 import { stashDbPhotos } from "./performer-photos.ts";
 import { onOwnPage, portraitLink } from "./stash-scene.ts";

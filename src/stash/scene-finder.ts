@@ -23,7 +23,7 @@ import { groupById, groupMembers, groupsAsked, listGroups, withinGroups, type Gr
 import { firstPage, indexedPage, listedIds, type IndexedPage } from "./index-list.ts";
 import { PageNotFoundYet } from "./list-places.ts";
 import type { RowsAsked } from "./rows-listed.ts";
-import { namesListed } from "./scene-orders.ts";
+import { namesListed } from "./directory.ts";
 import { featuredGenders, pageAsked, sceneQuery, type FindFilter, type NameLookup, type SceneContext, type ScenePlan } from "./scenes.ts";
 import { isTitleOf } from "./title-search.ts";
 import type { Understood } from "./understand.ts";

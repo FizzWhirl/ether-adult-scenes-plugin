@@ -149,7 +149,8 @@ describe("JAVStash's names", () => {
     const sorted = async () => (await performers(w, { sort: "name", direction: "ASC" }, { filter_favorites: true })).map((p) => p.name);
     assert.deepEqual(await sorted(), ["Hikari Morino", "Mio", "名無し"]);
     w.settings.javstashLanguage = "javstash";
-    assert.deepEqual(await sorted(), ["名無し", "森野ひかり", "澪"].sort((a, b) => a.localeCompare(b, "en")));
+    await w.work();
+    assert.deepEqual(await sorted(), ["名無し", "森野ひかり", "澪"]);
   }));
 
   it("are Matched by either in either setting, one of one word too", withClock(T0, async () => {

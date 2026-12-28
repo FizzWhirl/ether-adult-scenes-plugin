@@ -24,7 +24,8 @@ const UNSPLIT: Record<string, string> = { ł: "l", ø: "o", æ: "ae", œ: "oe", 
  * words kept apart (`Sisi-Rose` is `sisi rose`; `Ann Abel` is not `Anna Bel`).
  */
 export const personName = (s: string | null | undefined) =>
-  (s ?? "")
+  // Most names, at a fraction of the work in Ether's engine.
+  !s || WORDS.test(s) ? (s ?? "").toLowerCase() : s
     .normalize("NFKD")
     .replace(/\p{M}/gu, "")
     .toLowerCase()
@@ -32,6 +33,7 @@ export const personName = (s: string | null | undefined) =>
     .replace(/(?<=[\p{L}\p{N}])['’.](?=[\p{L}\p{N}])/gu, "")
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
+const WORDS = /^[A-Za-z0-9]+(?: [A-Za-z0-9]+)*$/;
 
 /** Whether two titles are the same, case, accents, spaces and punctuation aside: words and numbers count ("Part 2" is not "Part 1"). */
 export const sameTitle = (a: string | null | undefined, b: string | null | undefined): boolean => plain(a) !== "" && plain(a) === plain(b);

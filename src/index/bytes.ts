@@ -29,7 +29,14 @@ const decoder = (() => {
 export const textOf = (bytes: Uint8Array): string => (bytes.length === 0 ? "" : decoder(bytes));
 
 /** Ether has no such blob: no failure that passes. */
-export class BlobGone extends Error {}
+export class BlobGone extends Error {
+  /** Which, for whoever has more files than the index's. */
+  readonly ref?: BlobRef;
+  constructor(why: string, ref?: BlobRef) {
+    super(why);
+    if (ref) this.ref = ref;
+  }
+}
 /** Ether's words for it (`blobcache.ErrNotFound`, `internal/blobcache/blobcache.go`; `plugins.ErrNotFound`, v0.4.2-beta.10). */
 const NOT_THERE = /\bnot found\b/;
 
@@ -39,7 +46,7 @@ function readBlob(host: Host, ref: BlobRef, offset: number, length: number): Uin
     if (guest.__ether_host_binary) return new Uint8Array(guest.__ether_host_binary("cache.read", `["${ref}",{"offset":${offset},"length":${length}}]`));
     return (host.cache!.read(ref, { offset, length }) as Uint8Array).slice();
   } catch (caught) {
-    throw NOT_THERE.test(reasonOf(caught)) ? new BlobGone(`a file of the Scene index is gone: ${reasonOf(caught)}`) : caught;
+    throw NOT_THERE.test(reasonOf(caught)) ? new BlobGone(`a file is gone: ${reasonOf(caught)}`, ref) : caught;
   }
 }
 /** Whether Ether still has a blob. */
@@ -139,9 +146,13 @@ export class FileWriter {
   private readonly made: (ref: BlobRef) => Promise<void>;
   size = 0;
 
-  constructor(host: Host, made: (ref: BlobRef) => Promise<void>) {
+  private readonly isAscii: boolean;
+
+  /** `isAscii`: every byte is a letter below 128, which goes to Ether as text: in its engine a megabyte of any other takes most of a second to encode. */
+  constructor(host: Host, made: (ref: BlobRef) => Promise<void>, isAscii = false) {
     this.host = host;
     this.made = made;
+    this.isAscii = isAscii;
     this.chunk = new Uint8Array(4096);
   }
   /** What is written so far, while it is in no blob yet. */
@@ -177,8 +188,11 @@ export class FileWriter {
     this.chunk = larger;
   }
   private async flush(): Promise<void> {
-    new Uint32Array(this.chunk.buffer, 0, 2).set([Math.random() * 2 ** 32, Date.now() % 2 ** 32]);
-    const ref = blobRef(await this.host.cache!.put("", "scene-index", { bodyBase64: base64Of(this.chunk.subarray(0, this.used)) }, { durable: true }));
+    const mark = new Uint32Array(this.chunk.buffer, 0, 2);
+    mark.set([Math.random() * 2 ** 32, Date.now() % 2 ** 32]);
+    if (this.isAscii) for (let i = 0; i < 2; i++) mark[i] = (mark[i]! & 0x3f3f3f3f) | 0x40404040;
+    const bytes = this.chunk.subarray(0, this.used);
+    const ref = blobRef(await this.host.cache!.put("", "scene-index", this.isAscii ? { body: textOf(bytes) } : { bodyBase64: base64Of(bytes) }, { durable: true }));
     if (!ref) throw new Error("the Scene index's blob was not stored");
     this.blobs.push(ref);
     this.used = MARK_BYTES;

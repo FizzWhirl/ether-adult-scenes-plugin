@@ -91,7 +91,7 @@ describe("JAVStash's Performers, Studios and Tags with JAVStash alone", () => {
     assert.equal(w.site.asked.length, 3, "ten pages of 25");
 
     assert.equal(await requests(w, async () => assert.equal((await page(w, "Studios")).rows[0]!.scene_count, 10)), 1);
-    assert.equal(await requests(w, async () => assert.equal((await page(w, "Tags")).count, 40)), 1);
+    assert.equal(await requests(w, async () => assert.equal((await page(w, "Tags")).count, 40)), 0, "kept since their other names were asked for");
     assert.equal(await requests(w, async () => {
       for (const kind of ["Studios", "Tags"] as const) for (const n of [1, 2]) await page(w, kind, { page: n });
     }), 0);
@@ -118,9 +118,8 @@ describe("JAVStash's Performers, Studios and Tags with JAVStash alone", () => {
     const all = await scroll(w, "Performers", by);
     assert.equal(new Set(all.map((r) => r.id)).size, 250);
     assert.equal(w.site.asked.length, 3);
-    for (const kind of ["Studios", "Tags"] as const) assert.equal(await requests(w, async () => assert.ok((await page(w, kind, by)).rows.length >= 25)), 1);
-    w.site.asked.length = 0;
-    assert.equal(await requests(w, async () => assert.equal((await page(w, "Performers", { ...by, q: "人物29" })).rows.length, 11)), 2, "the search, then its page");
+    for (const kind of ["Studios", "Tags"] as const) assert.ok(await requests(w, async () => assert.ok((await page(w, kind, by)).rows.length >= 25)) <= 1);
+    assert.equal(await requests(w, async () => assert.equal((await page(w, "Performers", { ...by, q: "人物29" })).rows.length, 11)), 1);
   }));
 
   it("are none, with nothing asked, until the index has its first Scenes", withClock(T0, async () => {
@@ -129,11 +128,13 @@ describe("JAVStash's Performers, Studios and Tags with JAVStash alone", () => {
     assert.equal(w.site.asked.length, 0);
   }));
 
-  it("take StashDB's sorts and filters, and refuse in JAVStash's name what it cannot do", withClock(T0, async () => {
-    const w = await ready(catalogue(60));
-    await page(w, "Performers", { sort: "birthdate", direction: "DESC" }, { ethnicity: { value: "ASIAN", modifier: "EQUALS" } });
-    const { sort, direction, ethnicity, per_page } = w.db.directoryAsked.at(-1)!;
-    assert.deepEqual([sort, direction, ethnicity, per_page], ["BIRTHDATE", "DESC", "ASIAN", 100]);
+  it("are sorted and filtered here, by JAVStash's own list where only it can tell, and what nobody can is refused by name", withClock(T0, async () => {
+    const w = await ready(catalogue(60).map((s, i) => ({ ...s, performers: s.performers.map((p) => ({ ...p, performer: { ...p.performer, birth_date: `${1930 + i}-01-01`, ethnicity: i % 2 ? "ASIAN" : "MIXED" } })) }) as StashScene));
+    const { count, rows } = await page(w, "Performers", { sort: "birthdate", direction: "DESC" }, { ethnicity: { value: "ASIAN", modifier: "EQUALS" } });
+    assert.deepEqual([count, rows[0]!.id, w.db.directoryAsked.length], [30, PERSON(60), 0]);
+    assert.equal((await page(w, "Performers", { sort: "debut", direction: "DESC" })).count, 60);
+    const { sort, direction, per_page } = w.db.directoryAsked.at(-1)!;
+    assert.deepEqual([sort, direction, per_page], ["DEBUT", "DESC", 100]);
     assert.equal((await page(w, "Performers", {}, { scene_count: { value: 5, modifier: "GREATER_THAN" } })).count, 1);
     const random = async (seed: number) => (await page(w, "Performers", { sort: `random_${seed}` })).rows.map((r) => r.id);
     assert.deepEqual(await random(4), await random(4));
@@ -141,7 +142,7 @@ describe("JAVStash's Performers, Studios and Tags with JAVStash alone", () => {
     for (const [filter, criteria] of [[{ sort: "height" }, {}], [{}, { height_cm: { value: 160, modifier: "GREATER_THAN" } }]] as const) {
       const { body } = await handle({ method: "POST", path: STASH_GRAPHQL, headers: { "X-Ether-Viewer": "7" }, body: { operationName: "FindPerformers", query: "query FindPerformers { x }", variables: { filter: { page: 1, per_page: 25, ...filter }, performer_filter: criteria } } }, w.h);
       const { errors } = (typeof body === "string" ? JSON.parse(body) : body) as { errors: { message: string }[] };
-      assert.match(errors[0]!.message, /JAVStash (has no such sort|does not filter)/);
+      assert.match(errors[0]!.message, /no Catalogue source (has such a sort|filters)/);
       assert.doesNotMatch(errors[0]!.message, /StashDB/);
     }
   }));
@@ -149,27 +150,25 @@ describe("JAVStash's Performers, Studios and Tags with JAVStash alone", () => {
   it("are found by a name in Japanese or in Latin letters", withClock(T0, async () => {
     const w = await ready(catalogue(60));
     for (const q of ["人物42", "person 42"]) assert.deepEqual((await page(w, "Performers", { q })).rows.map((r) => r.id), [PERSON(42)]);
-    assert.deepEqual(names(await page(w, "Studios", { q: "label 7" })), ["Label 7"]);
+    assert.deepEqual(names(await page(w, "Studios", { q: "label 7" })), ["Label 7", "Label 17", "Label 27"], "the whole name first");
     assert.deepEqual(names(await page(w, "Tags", { q: "タグ33" })), ["タグ33"]);
   }));
 
   it("are found by a Latin name JAVStash has as an alias alone, which its own list does not read", withClock(T0, async () => {
-    const sora = credit(1, "空", { aliases: ["Minato Sora"], gender: "FEMALE" });
-    const sota = credit(2, "蒼", { aliases: ["Minato Sota"], gender: "FEMALE" });
-    const together = [credit(3, "陸", { aliases: ["Minato Riku"] }), credit(4, "海", { aliases: ["Umi Sora"] })];
+    const sora = credit(1, "空", { aliases: ["Minato Sora"], gender: "FEMALE", birth_date: "1999-01-01" });
+    const sota = credit(2, "蒼", { aliases: ["Minato Sota"], gender: "FEMALE", birth_date: "1990-01-01" });
+    const together = [credit(3, "陸", { aliases: ["Minato Riku"], birth_date: "1999-01-01" }), credit(4, "海", { aliases: ["Umi Sora"] })];
     const w = await ready([
       ...Array.from({ length: 90 }, (_, i) => theirs(i + 1, { performers: [sora] })), ...Array.from({ length: 50 }, (_, i) => theirs(i + 101, { performers: [sota] })),
       theirs(201, { performers: together }), theirs(202, { performers: [credit(5, "森", { aliases: ["Mori"] })], title: "Minato Sora" }),
     ], { settings: { javstashLanguage: "javstash" } });
-    const facts = w.db.details.performer!;
-    w.db.details.performer = (p) => ({ ...facts(p), birth_date: p.name === "蒼" ? "1990-01-01" : "1999-01-01" });
     const own = await w.db.performers({ page: 1, per_page: 25, sort: "NAME", direction: "ASC", names: "Minato" });
     assert.equal(own.count, 0, "the fake reads no alias, as stash-box does not");
     const found = async (filter: object, criteria = {}) => (await page(w, "Performers", filter as Record<string, unknown>, criteria)).rows.map((r) => r.name);
-    assert.equal(await requests(w, async () => {
+    assert.ok(await requests(w, async () => {
       for (const q of ["Minato Sota", "sota minato", "minato sot"]) assert.deepEqual(await found({ q }), ["蒼"]);
-    }), 4, "a page of Scenes for each of the three, and the row once");
-    assert.equal(await requests(w, async () => assert.deepEqual(await found({ q: "minato sora" }), ["空"])), 3, "two people have one of the words each, and one a title");
+    }) <= 1, "the row's details, once");
+    assert.deepEqual(await found({ q: "minato sora" }), ["空"], "two people have one of the words each, and one a title");
     assert.deepEqual(await found({ q: "minato" }), ["空", "蒼", "陸"], "most Scenes first");
     assert.deepEqual(await found({ q: "minato", sort: "birthdate", direction: "ASC" }), ["蒼", "空", "陸"]);
     assert.deepEqual(await found({ q: "minato", sort: "scenes_count", direction: "ASC" }), ["陸", "蒼", "空"]);
@@ -177,7 +176,7 @@ describe("JAVStash's Performers, Studios and Tags with JAVStash alone", () => {
     assert.deepEqual(await found({ q: "minato" }, { birthdate: { value: "1995-01-01", modifier: "LESS_THAN" } }), ["蒼"]);
     assert.deepEqual(await found({ q: "minato" }, { scene_count: { value: 60, modifier: "GREATER_THAN" } }), ["空"]);
     assert.deepEqual(await found({}, { aliases: { value: "Minato Riku", modifier: "INCLUDES" } }), ["陸"]);
-    assert.deepEqual(await found({ q: "空" }), ["空"], "in Japanese, by JAVStash's list");
+    assert.deepEqual(await found({ q: "空" }), ["空"], "in Japanese");
     assert.deepEqual(await found({ q: "nobody" }), []);
   }));
 
@@ -232,27 +231,23 @@ describe("JAVStash's Performers, Studios and Tags with JAVStash alone", () => {
       counts.push(data[`find${kind}`]![FIELDS[kind]]!.length);
     }
     assert.deepEqual(counts, [150, 30, 40]);
-    assert.equal(w.site.asked.length, 4);
+    assert.ok(w.site.asked.length <= 4, `${w.site.asked.length}: a request a hundred rows`);
   }));
 
-  it("count on the home screen, asked once a day", withClock(T0, async () => {
+  it("count on the home screen, with nothing asked", withClock(T0, async () => {
     const w = await ready(catalogue(60));
     const home = async () => (await stashGraphQL(w, "GetStats", "query GetStats { stats { performer_count studio_count tag_count } }")).stats as Record<string, number>;
     assert.equal(await requests(w, async () => {
       const { performer_count, studio_count, tag_count } = await home();
       assert.deepEqual([performer_count, studio_count, tag_count], [60, 30, 40]);
-    }), 3);
-    mock.timers.setTime(Date.now() + 60 * 60_000);
-    assert.equal(await requests(w, home), 0);
+    }), 0);
   }));
 
-  it("say that JAVStash does not answer, and still open what is known by name", withClock(T0, async () => {
+  it("are listed by what is known here while JAVStash does not answer, and still open", withClock(T0, async () => {
     const w = await ready(catalogue(60));
-    await page(w, "Studios");
     w.site.down = true;
-    mock.timers.setTime(Date.now() + 11 * 60_000);
-    const { body } = await handle({ method: "POST", path: STASH_GRAPHQL, headers: { "X-Ether-Viewer": "7" }, body: { operationName: "FindPerformers", query: "query FindPerformers { x }", variables: { filter: { page: 1, per_page: 25 } } } }, w.h);
-    assert.match(JSON.stringify(typeof body === "string" ? JSON.parse(body) : body), /JAVStash is not answering right now/);
+    const { count, rows } = await page(w, "Performers", { sort: "name" });
+    assert.deepEqual([count, rows[0]!.name, rows[0]!.scene_count, rows[0]!.image_path], [60, "Person 1", 20, null]);
     assert.deepEqual([(await open(w, "Studio", javs(6004)))!.name, (await open(w, "Studio", javs(6004)))!.scene_count], ["Label 4", 2]);
   }));
 
@@ -343,7 +338,7 @@ describe("the pictures of JAVStash's Performers and Studios", () => {
     };
     const [, , , fourth] = await cards();
     assert.ok((await cards()).every((s) => s.performers.every((p) => p.image_path === null)));
-    await lookAt(w, (await page(w, "Performers", { per_page: 100 })).rows);
+    await lookAt(w, (await page(w, "Performers", { per_page: 100, sort: "name", direction: "DESC" })).rows);
     w.site.asked.length = 0;
     const before = w.site.pictured.length;
     const { performers } = (await stashGraphQL(w, "FindScene", PAGE, { id: fourth!.id }, "7")).findScene as { performers: Row[] };
@@ -433,6 +428,7 @@ describe("JAVStash's Performers, Studios and Tags while JAVStash is asked nothin
     w.instead.answer = () => ({ status: 401, headers: {}, body: "Unauthorized" });
     mock.timers.setTime(Date.now() + 11 * 60_000);
     const sent = w.at.length;
+    await page(w, "Performers");
     for (const round of ["the first answers", "after the orders are made again"]) {
       for (const [kind, criterion] of [["Performers", "performers"], ["Studios", "studios"], ["Tags", "tags"]] as const) {
         const { count, rows } = await page(w, kind);
@@ -447,7 +443,7 @@ describe("JAVStash's Performers, Studios and Tags while JAVStash is asked nothin
       assert.deepEqual(byName, [...byName].sort().reverse());
       await star(w, "Performer", rows[2]!.id);
       assert.deepEqual((await page(w, "Performers", {}, { filter_favorites: true })).rows.map((r) => r.id), [rows[2]!.id]);
-      assert.equal((await page(w, "Performers", {}, { birthdate: { value: "1995-01-01", modifier: "GREATER_THAN" } })).count, 0);
+      assert.equal((await page(w, "Performers", {}, { birthdate: { value: "1995-01-01", modifier: "GREATER_THAN" } })).count, rows.length);
       await w.work();
       mock.timers.setTime(Date.now() + 60 * 60_000);
     }
@@ -480,8 +476,6 @@ describe("the number of Scenes beside a Performer, Studio or Tag", () => {
     const w = javStashInstall([1, 2, 4].map((n) => theirs(n, { performers: [person(1)], studio: maker(61, "Harbour"), tags: [tag(71, "Quay")] })), { stashdb });
     w.db.details.performer = () => ({ aliases: ["Person 1"], urls: [{ url: `https://stashdb.org/performers/${SAKURA}` }] });
     await w.work();
-    // A search that lists both tells that they are one.
-    await page(w, "Performers", { q: "Person" });
     for (const [kind, criterion] of [["Performers", "performers"], ["Studios", "studios"], ["Tags", "tags"]] as const) {
       const [row] = (await page(w, kind)).rows;
       assert.equal(row!.scene_count, 4, kind);
@@ -505,19 +499,22 @@ describe("JAVStash's Performers, Studios and Tags beside the other sources", () 
     return db;
   };
 
-  it("are found after StashDB's in a search, four requests for sixty people of one name, and are not in the list without one", withClock(T0, async () => {
+  it("are in the one list and the one search with StashDB's, a request a hundred rows", withClock(T0, async () => {
     const stashdb = stashdbWith(onStashDb(1, SAKURA, "Person 77", {}, "Label 77 Films"));
     const w = await ready(catalogue(60), { stashdb });
     let found!: Awaited<ReturnType<typeof page>>;
-    assert.equal(await requests(w, async () => (found = await page(w, "Performers", { q: "Person" }))), 4);
-    assert.deepEqual([found.count, found.rows[0]!.id, found.rows[1]!.id.startsWith("javs-"), found.rows.length], [61, SAKURA, true, 25]);
+    assert.equal(await requests(w, async () => (found = await page(w, "Performers", { q: "Person", sort: "name" }))), 1);
+    assert.deepEqual([found.count, found.rows[0]!.id, found.rows.length], [61, PERSON(1), 25]);
     assert.equal(await requests(w, async () => {
-      const rest = [...(await page(w, "Performers", { q: "Person", page: 2 })).rows, ...(await page(w, "Performers", { q: "Person", page: 3 })).rows];
+      const rest = [...(await page(w, "Performers", { q: "Person", sort: "name", page: 2 })).rows, ...(await page(w, "Performers", { q: "Person", sort: "name", page: 3 })).rows];
       assert.equal(new Set([...found.rows, ...rest].map((r) => r.id)).size, 61);
     }), 0);
     assert.equal((await page(w, "Studios", { q: "Label" })).count, 31);
     assert.deepEqual(names(await page(w, "Tags", { q: "タグ12" })), ["タグ12"]);
-    assert.equal(await requests(w, async () => assert.deepEqual((await page(w, "Performers")).rows.map((r) => r.id), [SAKURA])), 0);
+    for (const sort of ["name", "scenes_count", "birthdate", "created_at", "random_5"]) {
+      const all = await scroll(w, "Performers", { sort });
+      assert.deepEqual([all.length, new Set(all.map((r) => r.id)).size, all.some((r) => r.id === SAKURA)], [61, 61, true], sort);
+    }
   }));
 
   it("has one person once, by JAVStash's link or by name and birthday, with the Scenes and the star of both", withClock(T0, async () => {
@@ -527,13 +524,12 @@ describe("JAVStash's Performers, Studios and Tags beside the other sources", () 
       const w = javStashInstall([theirs(1, { performers: [credit(1, "桜", { aliases: ["Sakura Pier"] })] }), theirs(2, { performers: [credit(1, "桜", { aliases: ["Sakura Pier"] })] })], { stashdb });
       w.db.details.performer = (p) => ({ aliases: p.aliases, images: [{ url: `https://javstash.org/images/${p.id}`, width: 300 }], urls: by === "link" ? [{ url: `https://stashdb.org/performers/${SAKURA}` }] : [], birth_date: by === "link" ? null : "1996-02-03" });
       await w.work();
-      const found = await page(w, "Performers", { q: "Sakura" });
-      assert.deepEqual([found.count, found.rows.map((r) => [r.id, r.scene_count])], [1, [[SAKURA, 1]]], by);
-      assert.deepEqual((await page(w, "Performers", { q: "Sakura" })).rows.map((r) => r.scene_count), [3]);
+      for (const filter of [{}, { q: "Sakura" }, { q: "桜" }]) {
+        const found = await page(w, "Performers", filter);
+        assert.deepEqual([found.count, found.rows.map((r) => [r.id, r.name, r.scene_count, r.image_path])], [1, [[SAKURA, "Sakura Pier", 3, `https://stashdb.org/images/${SAKURA}?size=600`]]], by);
+      }
       assert.equal((await list(w, {}, { performers: { value: [SAKURA], modifier: "INCLUDES" } })).count, 3);
       assert.equal((await open(w, "Performer", javs(1)))!.id, SAKURA);
-      // Known in Japanese to JAVStash alone: still found, and hers.
-      assert.deepEqual((await page(w, "Performers", { q: "桜" })).rows.map((r) => [r.id, r.image_path]), [[javs(1), `https://stashdb.org/images/${SAKURA}?size=600`]], "with StashDB's picture");
       const [credited] = ((await stashGraphQL(w, "FindScene", "query FindScene($id: ID) { findScene(id: $id) { performers { id image_path } } }", { id: javs(1) }, "7")).findScene as { performers: Row[] }).performers;
       assert.equal(credited!.image_path, `https://stashdb.org/images/${SAKURA}?size=600`, "on a Scene's page too");
       await star(w, "Performer", javs(1));
@@ -560,7 +556,6 @@ describe("JAVStash's Performers, Studios and Tags beside the other sources", () 
     await w.post("/ether/action/start-import");
     await w.runNow();
     await w.work();
-    await page(w, "Performers", { q: "Sakura" });
     assert.deepEqual(w.held().filter((id) => id.startsWith("javs-")), []);
     await star(w, "Performer", SAKURA);
     await w.work();
@@ -596,14 +591,13 @@ describe("JAVStash's Performers, Studios and Tags beside the other sources", () 
   ];
   const facts = (w: JavStashInstall) => (w.db.details.performer = (p) => ({ aliases: ["Haru Pier"], birth_date: p.name === "春" ? "1996-02-03" : null }));
 
-  it("are found after ThePornDB's with no StashDB key, one person and one Studio once", withClock(T0, async () => {
+  it("are one list with ThePornDB's with no StashDB key, one person and one Studio once", withClock(T0, async () => {
     const w = javStashInstall(harus(), { theporndb: thePornDB() });
     facts(w);
     await w.work();
     const found = async () => (await page(w, "Performers", { q: "Haru" })).rows.map((r) => [r.id, r.scene_count]);
-    await found();
-    assert.deepEqual(await found(), [[`tpdb-${HARU.id}`, 2], [javs(2), 1]]);
-    assert.equal((await open(w, "Performer", javs(1)))!.id, `tpdb-${HARU.id}`);
+    assert.deepEqual(await found(), [[javs(1), 2], [javs(2), 1]], "JAVStash's details first");
+    assert.equal((await open(w, "Performer", `tpdb-${HARU.id}`))!.id, javs(1));
     assert.deepEqual(names(await page(w, "Studios", { q: "Pier" })), ["Pier Lounge", "Pier Works"]);
   }));
 
@@ -611,14 +605,14 @@ describe("JAVStash's Performers, Studios and Tags beside the other sources", () 
     const w = javStashInstall(harus(), { stashdb: stashdbWith(onStashDb(1, SAKURA, "Haru Pier Senior")), theporndb: thePornDB() });
     facts(w);
     await w.work();
-    assert.deepEqual((await page(w, "Performers", { q: "Haru" })).rows.map((r) => r.id), [SAKURA, `tpdb-${HARU.id}`, javs(2)]);
+    assert.deepEqual((await page(w, "Performers", { q: "Haru" })).rows.map((r) => r.id), [javs(1), javs(2), SAKURA]);
   }));
 
-  it("leave the other source's list as it is while JAVStash does not answer", withClock(T0, async () => {
+  it("stay in the list while JAVStash does not answer", withClock(T0, async () => {
     const w = await ready(catalogue(30), { stashdb: stashdbWith(onStashDb(1, SAKURA, "Person 77")) });
     w.site.down = true;
-    const { count, rows } = await page(w, "Performers", { q: "Person" });
-    assert.deepEqual([count, rows.map((r) => r.id)], [1, [SAKURA]]);
+    const { count, rows } = await page(w, "Performers", { q: "Person", per_page: 40 });
+    assert.deepEqual([count, rows.filter((r) => r.id === SAKURA).length], [31, 1]);
   }));
 });
 

@@ -241,32 +241,67 @@ As built (#230, both sources):
 
 ### Counts
 
-As built (#225, #250, `src/stash/index-counts.ts`, `scene-orders.ts`, `kept-order.ts`):
+As built (#225, #250, #326, `src/stash/index-counts.ts`, `src/directory/count.ts`):
 
 - **A number** asks the index what the row's page asks (`sceneQuery`), of the rows a list shows (`rowsAsked`): sub-studios,
-  a ThePornDB twin's Scenes and a Tag's old names are in it. It is the asking Viewer's, exact as the page is read.
-- **A request counts about a page's worth** of rows in the index, 100 at most at once ("The index as built"). What is chosen or sorted
-  among more takes its numbers from the order below, and only the rows shown are counted exactly.
-- **The order** of all Studios, Performers or Tags needs every value of a field (9 to 28 s in a job on a Mac, "The index as built"), so only
-  Background work makes it: some shares of the values a step (`IndexView.values`), all of one state of the index, then put together and kept as
-  blobs in Ether's cache, read a page at a time. Until a new one is made the old one stands; before the first, the lists are in the source's own order.
-- **When it is made** (#250; `isDue`): the number on a row is counted as it is shown, so an old order only has a row out of its place. The first soon
-  after an install. Then once a day at most, if someone used it in the last week and the index changed; at the next look when What to import
-  changed and someone used it in the last week; when the index has half as many Scenes again, and once a walk ends, used or not, as most rows
-  would be missing. Nobody using it, it is left, and made again soon after its next use. Never in the middle of a scroll.
-  A search reads its names of Studios and Tags (`namesListed`), which is no use of the order: for them alone it is made once a week.
-- **In the job** it is one of the long queues (`QUEUE`): after the sync and what a Viewer waits for, and in turns with a source's walk. A walk of all of
-  StashDB has it made some twenty times, each half as large again as the one before: some two and a half minutes of steps in all, by reckoning.
-- **It is no Viewer's own,** and up to a day behind, or more if nobody uses it: a Scene listed only because one Viewer touched it, one that came in since, and a twin whose
-  name is only an alias of the StashDB Studio's, are in the number and not in the order, so such a row can stand a little off.
-- **With a search or criteria,** up to 2,000 rows StashDB finds are read and put in order. For more, the order of all is
-  gone through and each row checked here; a criterion only StashDB can check (a Performer's Studio) is refused past 2,000.
-- **Rows of no Scene:** a Performer and a Tag are left out, a Studio is shown with 0. While StashDB's walk goes on all are listed,
-  as their pages ask StashDB.
-- **With ThePornDB alone** the rows are those with Scenes in the index. The names the walk does not keep are asked for the rows shown
-  only: their newest Scenes, 50 in one request, say them, and they are remembered. A Studio they do not name is left out, a Performer
-  is asked by id, a Tag goes by its name. A search finds the names known; when it finds none, ThePornDB's own search answers.
+  a ThePornDB or JAVStash twin's Scenes and a Tag's old names are in it. It is the asking Viewer's, exact as the page is read.
+- **A request counts about a page's worth** of rows in the index, 100 at most at once ("The index as built").
+- **What a list is sorted and filtered by** is counted by Background work for all rows, as that needs every value of a field (9 to 28 s in a job on a Mac,
+  "The index as built"): some shares of the values a step (`IndexView.values`), all of one state of the index. It is no Viewer's own, and up to a day behind,
+  so a row can stand a little off the place its number gives it.
+- **When** (`src/directory/task.ts`): soon after an install; at once when What to import, a source's key or its card changes; when the index has half as many Scenes again, and once a
+  walk ends; then once a day at most, if someone used the list in the last week and the index changed.
 - **While a walk goes on** the numbers are what the index has, and grow (#231).
+
+### The lists
+
+As built (#326, `src/directory/`, `src/stash/directory.ts`). The Performers, Studios and Tags of every Catalogue source are one list each, for one source as for
+three, and for every app:
+
+- **A table of the plugin's own** says who is in a list, in which order and how many. No source is asked for that. A row has its id, name, other names, gender, birthday, day added,
+  looks as far as told, number of Scenes, and whom it is shown for. It is columns in durable blobs beside the index, read whole into memory: a list looks at every row.
+- **It is filled by what is read anyway** (`collect.ts`): whatever is put in the index tells of its Performers, Studio and Tags first, so whoever has a Scene there is in the lists, and no
+  request is made for it. A page that is opened tells more: ThePornDB's other names of a Performer come only so, as its walk does not have them.
+- **What is new waits beside the table** as notes in storage, and every reader has both, so a Performer is found as soon as a Scene of theirs is read. Background work puts the notes in the table at a
+  sixteenth of its rows, at 2,000, or after a day: a quiet hour writes only its few notes.
+- **Nobody vanishes between two tables:** the new one names the notes that are in it, and those stay with the table before it until the next. A list being scrolled stays with the
+  table and notes its first page was of, for 10 minutes after its last page, but for a change of the Owner's, which the next page shows. With Ether's quota full the table there is stays, and the notes go on beside it.
+- **One person, Studio or Tag is one row** (`pairs.ts`), joined as the table is made, by the rules there were: a source's own link; a name or other name in common and the same whole birthday, or a web address in
+  common. A name alone joins no Performer, and one who would fit two is joined to neither. A Studio is joined by its name letter for letter, or by name and web address; a Tag by its name, or one StashDB had for it.
+  Where a web address alone would tell, StashDB or JAVStash is asked for those Performers, 40 or so in a request, each once.
+- **The row shows** StashDB's details and picture, else JAVStash's, else ThePornDB's (`directory-details.ts`), and is opened, starred and rated as that one. Each source is asked once for the rows of a page, and the answer is kept 10
+  minutes. While a source is not asked or does not answer, the row shows what the table has.
+- **Order, search and total are of the whole.** A search is for parts of any name in any letters: whole names first, then names that begin with the words, then the rest, each by number of Scenes.
+  A sort puts those it knows nothing of last, and a criterion leaves them out.
+- **What only StashDB or JAVStash can judge** (a sort by date changed, last Scene, first Scene or death date; a Performer's Studio) is asked of StashDB, or of JAVStash without it. The others come after, or are left out.
+- **Nobody is listed with no Scene.** Between a change and the next count a row whose number comes out 0 is taken out as it is met, and the page is cut again; the total is right once it is counted.
+- **Before anybody is known,** while the first page of a walk comes in, StashDB's or ThePornDB's own list answers.
+- **When Ether loses a blob** of the table, the one before it and the notes have everybody. With both lost it begins again from the notes and from whom the index has, whose names StashDB and JAVStash are asked
+  for; ThePornDB's Performers come back as a Scene of theirs is read.
+
+**Measured** (2026-12-28; Ether v0.4.2-beta.10's own plugin engine on an M-series Mac with a host in memory, one instance of 256 MiB; made-up Performers: StashDB's 121,574, JAVStash's 26,222, and of
+ThePornDB, whose number is not known, two guesses). The time of the plugin alone: a page's numbers and its sources' answers come besides. These are fast cores; there a million turns of a loop take 0.5 s.
+
+| | ThePornDB 200,000 | ThePornDB 400,000 |
+|---|---|---|
+| Rows | 347,796 | 547,796 |
+| The table | 29.8 MB | 43.4 MB |
+| First page by number of Scenes, nothing in memory; by name; any next page | 0.07 s; 0.01 s; 0.01 s | the same |
+| By birthday with a gender, or random: the first page | 2.4 s | 3.3 s |
+| First search, nothing in memory; the next ones | 1.6 s; 0.5 to 0.7 s | 2.0 s; 0.7 to 0.9 s |
+| A search of one letter | 3.0 s | 3.7 s |
+| First page with 2,000 rows beside the table, nothing in memory; another order | 3.3 s; 0.8 to 3.3 s | 3.6 s; 0.7 to 4.3 s |
+| 3,000 Performers told of by a walk's page | 3.7 s | 4.2 s |
+| A table made with 2,100 more, joined | 25 s, 28.5 MB written | 35 s, 41 MB written |
+
+- **On a Mac a job runs on the slow cores,** three to five times slower ("The index as built"): a table made is then some 2 minutes, 3 at worst of the larger guess, reckoned and not measured, of the 5 a step may take. More
+  than half is encoding the bytes for Ether; the names go as text, which costs nothing.
+- **At most 2,000 rows wait beside the table,** as each instance puts them together first: with 6,000 a first page took 7.5 s.
+- **Writes:** a day in which something is new writes the table once and the numbers once, 33 MB; an hour writes only notes, 140 bytes a new row. A first walk writes the table at each 2,000 new rows, reckoned at 0.3 GB for StashDB alone and
+  2.5 GB for all three with 200,000 of ThePornDB's.
+- **Its room:** with Studios (120,000 at most, reckoned 10 MB) and Tags (under 1 MB) the tables are 41 MB, or 54, and twice that while the one before is kept: 82, or 108, of the 134 MB that are
+  not the index's.
+- **Not measured:** the lists with the whole index in a running Ether, and finding pictures of a page's ThePornDB rows there, which looks up five Scenes of each in the index and then asks ThePornDB once.
 
 ### New Releases
 
