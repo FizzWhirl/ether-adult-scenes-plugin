@@ -10005,7 +10005,7 @@ ${id.toLowerCase()}<`);
   }
   function heldBy(host, kind) {
     const all = heldOf(host);
-    if (!all.has(kind)) all.set(kind, { tables: /* @__PURE__ */ new Map(), beside: null, toAsk: null, told: /* @__PURE__ */ new Set(), toldSince: 0, noted: 0 });
+    if (!all.has(kind)) all.set(kind, { tables: /* @__PURE__ */ new Map(), beside: null, toAsk: null, askedIn: /* @__PURE__ */ new Map(), told: /* @__PURE__ */ new Set(), toldSince: 0, noted: 0 });
     return all.get(kind);
   }
   function toldTo(host, kind, now = Date.now()) {
@@ -10240,8 +10240,10 @@ ${id.toLowerCase()}<`);
       rowsToAsk = (host, kind) => again(async () => {
         const [made, notes] = await nowOf(host, kind);
         const within = new Set(notesIn(made));
-        const told3 = await readNotes(host, notes.filter((key) => !within.has(key)));
         const held2 = heldBy(host, kind);
+        const since = /* @__PURE__ */ new Map();
+        for (const key of notes) if (!within.has(key)) since.set(key, held2.askedIn.get(key) ?? (await readNotes(host, [key])).flatMap((facts) => facts.asked ? [facts.id] : []));
+        held2.askedIn = since;
         const at = atOf(made);
         if (held2.toAsk?.at !== at) {
           const { table: table2, added, replaced } = await storedRows(host, kind, made);
@@ -10250,7 +10252,7 @@ ${id.toLowerCase()}<`);
         const { toAsk: toAsk3 } = held2;
         const parts = [[tableOf(host, kind, made?.head), toAsk3.table]];
         if (made?.beside) parts.push([tableOf(host, kind, made.beside.head), toAsk3.added]);
-        return { parts, asked: new Set(told3.flatMap((facts) => facts.asked ? [facts.id] : [])) };
+        return { parts, asked: new Set([...since.values()].flat()) };
       });
       MOST_LEFT_OUT = 5e3;
       readScrolls = async (host) => await readJSON(host.kv, SCROLLS_KEY, isKeyed).catch(() => null) ?? {};
@@ -31409,6 +31411,8 @@ Answer with the JSON object only.` }
   init_key2();
   init_refusals();
   init_scenes_by_id();
+  init_kv_records();
+  init_storage();
   init_task();
 
   // src/directory/count.ts
@@ -31558,6 +31562,7 @@ Answer with the JSON object only.` }
     return counts.view.mark !== last.mark && now - last.at >= DAY3 && now - await lastRead2(host, kind) < LATELY_MS;
   }
   async function next(host, now) {
+    await hearRests(host, now);
     let known4;
     const current2 = () => known4 ??= (async () => ({ ...await countsNow(host), walking: (await walked(host)).length > 0 }))();
     const dues = /* @__PURE__ */ new Map();
@@ -31672,28 +31677,66 @@ Answer with the JSON object only.` }
     return out;
   }
   var resting2 = instanceMemory(() => /* @__PURE__ */ new Map());
-  var isResting = (host, source, now) => (resting2(host).get(source)?.until ?? 0) > now;
-  var unknownTo = instanceMemory(() => /* @__PURE__ */ new Set());
-  var unknown2 = (source, kind, name) => `${source} ${kind} ${name}`;
+  var restNow = (host, source, now) => {
+    const rest = resting2(host).get(source);
+    return rest && rest.until > now ? rest : null;
+  };
+  var WALKED_KEY = "directory/walked";
+  var readWalked = async (host) => await readJSON(host.kv, WALKED_KEY, isKeyed).catch(() => null) ?? {};
+  async function hearRests(host, now) {
+    for (const [source, until2] of Object.entries(await readWalked(host))) {
+      if (until2 > now && until2 <= now + WALK_FIRST_MS && !restNow(host, source, now)) resting2(host).set(source, { until: until2, isTurn: true, step: { done: false, progress: `${DOING}: waiting, as Scenes are being brought in.` } });
+    }
+  }
+  var unknownTo = instanceMemory(() => /* @__PURE__ */ new Map());
+  function unknown2(host, source, kind) {
+    const all = unknownTo(host);
+    const key = `${source} ${kind}`;
+    if (!all.has(key)) all.set(key, /* @__PURE__ */ new Set());
+    return all.get(key);
+  }
+  var ofNames = (kind, on) => ["stashdb", "javstash", "theporndb"].filter((source) => on.includes(source) && (source !== "theporndb" || kind === "studio"));
+  function nextOf(host, kind, name, on, now) {
+    for (const source of ofNames(kind, on)) {
+      if (unknown2(host, source, kind).has(name)) continue;
+      const rest = restNow(host, source, now);
+      if (!rest) return source;
+      if (rest.isTurn) return null;
+    }
+    return null;
+  }
+  function mostNames(host, kind, on, now, most) {
+    for (const source of ofNames(kind, on)) {
+      const rest = restNow(host, source, now);
+      if (!rest) return most;
+      if (rest.isTurn) most = Math.min(most, unknown2(host, source, kind).size);
+    }
+    return 0;
+  }
+  var sourcesAsked = async (host) => {
+    const on = [];
+    for (const source of CATALOGUE_SOURCES) if (await sourceAsked(host, source)) on.push(source);
+    return on;
+  };
   async function untilNext(host, source, walking) {
     const turn = source === "stashdb" ? 0 : await (source === "javstash" ? untilJavStashTurn : untilNextTurn2)(host.kv);
     return walking.includes(source) ? Math.max(WALK_FIRST_MS, turn) : turn;
   }
   async function askable(host, kind, now, evenResting = false) {
     if (((await readTables(host, kind)).now?.asks ?? 0) === 0) return [];
-    const on = [];
-    for (const source of CATALOGUE_SOURCES) if ((evenResting || !isResting(host, source, now)) && await sourceAsked(host, source)) on.push(source);
-    const some = (is, many = AT_ONCE2[kind]) => is ? many : 0;
-    if (on.length === 0) return [];
-    const ofNames = on.filter((source) => source !== "theporndb" || kind === "studio");
-    const most = { stashdb: some(on.includes("stashdb")), javstash: some(on.includes("javstash")), theporndb: some(on.includes("theporndb") && kind === "performer", THEIRS_AT_ONCE), local: some(ofNames.length > 0) };
-    return toAsk(await rowsToAsk(host, kind), most, (name) => ofNames.some((source) => !unknownTo(host).has(unknown2(source, kind, name))));
+    const on = await sourcesAsked(host);
+    const some = (source, many = AT_ONCE2[kind]) => on.includes(source) && (evenResting || !restNow(host, source, now)) ? many : 0;
+    const local2 = evenResting ? ofNames(kind, on).length > 0 ? AT_ONCE2[kind] : 0 : mostNames(host, kind, on, now, AT_ONCE2[kind]);
+    const most = { stashdb: some("stashdb"), javstash: some("javstash"), theporndb: kind === "performer" ? some("theporndb", THEIRS_AT_ONCE) : 0, local: local2 };
+    if (Object.values(most).every((many) => many === 0)) return [];
+    return toAsk(await rowsToAsk(host, kind), most, (name) => evenResting ? ofNames(kind, on).some((source) => !unknown2(host, source, kind).has(name)) : nextOf(host, kind, name, on, now) !== null);
   }
   function restOf(source, caught, now) {
     const isSilent = source === "stashdb" && caught instanceof StashDBError && caught.failure === "unreachable";
     const refused4 = isSilent ? { done: false, progress: `${DOING}: StashDB did not answer (${caught.message.slice(0, 200)}); trying again later.`, continueInMs: caught.retryInMs || STASHDB_RETRY_MS } : source === "theporndb" ? thePornDBRefused(caught, DOING) : source === "javstash" ? javStashRefused(caught, DOING) : null;
     const step6 = refused4 ?? stopped(DOING)(caught);
-    return { until: now + (step6.continueInMs ?? HOUR), step: step6 };
+    const isTurn = caught?.failure === "paced";
+    return { until: now + (step6.continueInMs ?? HOUR), step: step6, ...isTurn ? { isTurn } : {} };
   }
   async function waiting2(host, now) {
     const [first] = [...resting2(host).values()].filter(({ until: until2 }) => until2 > now).sort((a, b) => a.until - b.until);
@@ -31703,51 +31746,52 @@ Answer with the JSON object only.` }
   }
   async function ask(host, kind, rows, now, walking) {
     const out = [];
-    const isTheirs = (row2) => row2.source === "theporndb";
-    let left = rows.filter((row2) => !isTheirs(row2));
-    const unasked = /* @__PURE__ */ new Set();
-    const from = async (source, some, work) => {
-      const mine = some.filter((row2) => row2.source !== "local" || !unknownTo(host).has(unknown2(source, kind, row2.name)));
-      const key = mine.length > 0 ? await keyWhileAsked(host, source) : null;
+    const on = await sourcesAsked(host);
+    const done = /* @__PURE__ */ new Set();
+    const mineOf = (source) => rows.filter((row2) => !done.has(row2) && (row2.source === "local" ? nextOf(host, kind, row2.name, on, now) === source : row2.source === source));
+    const from = async (source, mine, work) => {
+      const key = mine.length > 0 && !restNow(host, source, now) ? await keyWhileAsked(host, source) : null;
       if (key === null) return null;
       try {
-        if (!isResting(host, source, now)) {
-          const told3 = await work(key, mine);
-          resting2(host).set(source, { until: Date.now() + await untilNext(host, source, walking), step: { done: false, progress: askingFor(kind) } });
-          return { mine, told: told3 };
-        }
+        const told3 = await work(key);
+        const until2 = Date.now() + await untilNext(host, source, walking);
+        resting2(host).set(source, { until: until2, isTurn: true, step: { done: false, progress: askingFor(kind) } });
+        if (walking.includes(source)) await Promise.resolve(host.kv.put(WALKED_KEY, JSON.stringify({ ...await readWalked(host), [source]: until2 }))).catch(() => void 0);
+        return told3;
       } catch (caught) {
         if (caught instanceof BlobGone) throw caught;
         resting2(host).set(source, restOf(source, caught, Date.now()));
+        return null;
       }
-      for (const row2 of mine) unasked.add(row2);
-      return null;
-    };
-    const isUnknownTo = (source, some) => {
-      for (const row2 of some) if (row2.source === "local") unknownTo(host).add(unknown2(source, kind, row2.name));
     };
     for (const source of ["stashdb", "javstash"]) {
-      const answer6 = await from(source, left.filter((row2) => row2.source === source || row2.source === "local"), (key, mine) => told2(source === "stashdb" ? stashdbFor(host, key) : javStashFor(host, key), kind, mine));
+      const mine = mineOf(source);
+      const answer6 = await from(source, mine, (key) => told2(source === "stashdb" ? stashdbFor(host, key) : javStashFor(host, key), kind, mine));
       if (!answer6) continue;
-      const got = new Set(answer6.mine.filter((_, i) => answer6.told[i]));
-      out.push(...answer6.told.filter((f) => !!f));
-      left = left.filter((row2) => !got.has(row2));
-      for (const row2 of got) unasked.delete(row2);
-      isUnknownTo(source, answer6.mine.filter((row2) => !got.has(row2)));
+      out.push(...answer6.filter((f) => !!f));
+      mine.forEach((row2, i) => {
+        if (answer6[i] || row2.source !== "local") done.add(row2);
+        else unknown2(host, source, kind).add(row2.name);
+      });
     }
-    const theirs = kind === "studio" ? left.filter((row2) => row2.source === "local") : rows.filter(isTheirs);
-    const answer5 = kind === "tag" ? null : await from("theporndb", theirs, (key, mine) => byTheirScenes(host, thePornDBFor(host, key), kind, mine, now));
+    const theirs = kind === "tag" ? [] : mineOf("theporndb");
+    const answer5 = await from("theporndb", theirs, (key) => byTheirScenes(host, thePornDBFor(host, key), kind, theirs, now));
     if (answer5) {
-      out.push(...answer5.told);
-      const got = new Set(answer5.told.map((one2) => kind === "studio" ? one2.name : one2.id));
-      for (const row2 of answer5.mine) {
-        if (got.has(kind === "studio" ? row2.name : row2.id)) unasked.delete(row2);
-        else if (got.size > 0) unasked.add(row2);
+      out.push(...answer5);
+      const got = new Set(answer5.map((one2) => kind === "studio" ? one2.name : one2.id));
+      for (const row2 of theirs) {
+        if (got.has(kind === "studio" ? row2.name : row2.id) || got.size === 0 && row2.source !== "local") done.add(row2);
+        else if (got.size === 0) unknown2(host, "theporndb", kind).add(row2.name);
       }
-      if (got.size === 0) isUnknownTo("theporndb", answer5.mine);
+    }
+    for (const row2 of rows) {
+      if (row2.source !== "local") continue;
+      if (!done.has(row2) && ofNames(kind, on).some((source) => !unknown2(host, source, kind).has(row2.name))) continue;
+      done.add(row2);
+      for (const source of CATALOGUE_SOURCES) unknown2(host, source, kind).delete(row2.name);
     }
     const answered2 = new Set(out.map((facts) => facts.id));
-    return [...out, ...rows.filter((row2) => !unasked.has(row2) && !answered2.has(row2.id)).map(({ id, name }) => ({ id, name, asItWas: true, asked: true }))];
+    return [...out, ...[...done].filter((row2) => !answered2.has(row2.id)).map(({ id, name }) => ({ id, name, asItWas: true, asked: true }))];
   }
   async function byTheirScenes(host, tpdb, kind, rows, now) {
     const view = await sceneIndex(host).at();
@@ -31816,7 +31860,7 @@ Answer with the JSON object only.` }
     step: (host, now) => overTables(host, () => step(host, now)).catch(stopped(DOING)),
     runNow: async (host, now) => {
       resting2(host).clear();
-      return await next(host, now) !== null;
+      return (await next(host, now) ?? await waiting2(host, now)) !== null;
     }
   };
 
@@ -37287,7 +37331,7 @@ Answer with the JSON object only.` }
     if (!Array.isArray(answer5?.data)) throw new ThePornDBError("bad_response", "ThePornDB answered /scenes without a list");
     return { rows: answer5.data, last: Math.min(Number(answer5.meta?.last_page) || page, LAST_PAGE), total: Number(answer5.meta?.total) || 0 };
   }
-  function nextOf(list, page, got, round, since) {
+  function nextOf2(list, page, got, round, since) {
     const days = got.rows.flatMap((r) => r.date ? [r.date] : []);
     if (got.rows.length === 0 || since && days.some((d) => d < since)) return null;
     if (page < got.last) return writeList(list);
@@ -37330,7 +37374,7 @@ Answer with the JSON object only.` }
       return { state: await turned(host, state, { ...r, at: r.at + 1, asked: r.asked + 1, ...single ? { single: { ...r.single, asked: r.single.asked + 1 } } : {} }, lists.length) };
     }
     const read6 = await indexThePornDBScenes(host, scenes3, now);
-    const next2 = failed2 ? page < got.last ? text4 : null : nextOf(list, page, got, r.round, state.since);
+    const next2 = failed2 ? page < got.last ? text4 : null : nextOf2(list, page, got, r.round, state.since);
     const pagesAfter = page === 1 && next2 !== null ? got.last - 1 : 0;
     const after2 = {
       ...r,

@@ -125,6 +125,8 @@ interface Held {
   beside: { at: number; keys: string[]; rows: Rows } | null;
   /** Of the tables of `at`, the rows a source is to be asked of (`rowsToAsk`). */
   toAsk: { at: number; table: Uint32Array; added: Uint32Array } | null;
+  /** Of each note in no table yet, the ids of whom a source was asked. */
+  askedIn: Map<string, string[]>;
   /** What it knows to be in the lists, as it was told (`collect.ts`). */
   told: Set<string>;
   toldSince: number;
@@ -134,7 +136,7 @@ interface Held {
 const heldOf = instanceMemory(() => new Map<NameKind, Held>());
 function heldBy(host: Host, kind: NameKind): Held {
   const all = heldOf(host);
-  if (!all.has(kind)) all.set(kind, { tables: new Map(), beside: null, toAsk: null, told: new Set(), toldSince: 0, noted: 0 });
+  if (!all.has(kind)) all.set(kind, { tables: new Map(), beside: null, toAsk: null, askedIn: new Map(), told: new Set(), toldSince: 0, noted: 0 });
   return all.get(kind)!;
 }
 
@@ -227,8 +229,11 @@ export const rowsStored = async (host: Host, kind: NameKind): Promise<Rows> => s
 export const rowsToAsk = (host: Host, kind: NameKind): Promise<{ parts: [part: Table, rows: Uint32Array][]; asked: ReadonlySet<string> }> => again(async () => {
   const [made, notes] = await nowOf(host, kind);
   const within = new Set(notesIn(made));
-  const told = await readNotes(host, notes.filter((key) => !within.has(key)));
   const held = heldBy(host, kind);
+  // A note is as it was written: each is read once.
+  const since = new Map<string, string[]>();
+  for (const key of notes) if (!within.has(key)) since.set(key, held.askedIn.get(key) ?? (await readNotes(host, [key])).flatMap((facts) => (facts.asked ? [facts.id] : [])));
+  held.askedIn = since;
   const at = atOf(made);
   if (held.toAsk?.at !== at) {
     const { table, added, replaced } = await storedRows(host, kind, made);
@@ -237,7 +242,7 @@ export const rowsToAsk = (host: Host, kind: NameKind): Promise<{ parts: [part: T
   const { toAsk } = held;
   const parts: [Table, Uint32Array][] = [[tableOf(host, kind, made?.head), toAsk.table]];
   if (made?.beside) parts.push([tableOf(host, kind, made.beside.head), toAsk.added]);
-  return { parts, asked: new Set(told.flatMap((facts) => (facts.asked ? [facts.id] : []))) };
+  return { parts, asked: new Set([...since.values()].flat()) };
 });
 function markedIn(part: Table, but?: ReadonlySet<number>): Uint32Array {
   const asked = part.column("asked");
@@ -247,7 +252,7 @@ function markedIn(part: Table, but?: ReadonlySet<number>): Uint32Array {
   return out.slice(0, n);
 }
 
-/** What there is of what was told that these rows lack: `keepNotes` is for this alone. */
+/** What there is of what was told that these rows lack: of what is read anyway, `keepNotes` is for this alone (`collect.ts`). */
 export function lackedBy(kind: NameKind, { table, added, replaced }: Rows, told: Facts[]): Facts[] {
   const lacked = new Set(changesTo(kind, table, told, { added, replaced }).map(({ draft }) => draft.id));
   return told.filter((facts) => lacked.has(facts.id));
