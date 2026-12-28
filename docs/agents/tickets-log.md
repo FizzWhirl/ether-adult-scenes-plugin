@@ -2601,6 +2601,6 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
   Pack (`likelyZipOnly`) may then get it added. Favourites' Packs and Prepared ahead add no
   Pack, by a Run now neither (its calls are foreground, so a torrent known by descriptor alone was added there before).
 - **Left as they are:** NZB Packs listed first may use up the Packs' 30 seconds, so none is added in that Play (Real-Debrid beside Usenet).
-  A magnet Ether is still converting may be answered as not cached, and is then left out for a week. With "remove uncached" off, each Pack that is not there stays in the account, and downloads.
+  A magnet Ether is still converting may be answered as not cached, and is then left out for a week. With "remove uncached" off, each Pack that is not there stays in the account, and may download there (not checked).
   A Scene whose file is in a Pack known by descriptor alone stays Available with such a service, as Recheck cannot ask.
 - KV: `debrid/says`, `packs/not-there`; `packsLeft` in a Scene's record. No kind item field or manifest permission added.
