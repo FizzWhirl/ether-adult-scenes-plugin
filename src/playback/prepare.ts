@@ -36,7 +36,7 @@ import { exactNameQuery, tpbAddonBase } from "../hints/tpb.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { plural } from "../actions.ts";
 import { endJobRun, titleInLine } from "../job-reply.ts";
-import { emptyStats, knownPacks, listPacks, MAX_LEADS, MAX_PACK_LISTINGS, PACK_WINDOW_MS, packQueries, searchPacks, startPackSearch, type ListingBudget, type PackSearchState, type PackStats } from "./pack-leads.ts";
+import { addToRead, emptyStats, knownPacks, listPacks, MAX_LEADS, MAX_PACK_LISTINGS, PACK_WINDOW_MS, packQueries, searchPacks, startPackSearch, type ListingBudget, type PackSearchState, type PackStats } from "./pack-leads.ts";
 import { maySlowStep, tookSlowStep } from "./call-clock.ts";
 import { PutAside } from "./put-aside.ts";
 import { factsFromItem, MAX_DOWNLOADABLE, MAX_RELEASES, rank, releaseKey, sameFile, sceneSeconds, searchDone, searchWave, startSearch, type Candidate, type SearchState } from "./search.ts";
@@ -112,13 +112,36 @@ function packNoteOf(stats: PackStats, left: number, stopped = false): string {
   const window = stopped ? ` Stopped looking after ${PACK_WINDOW_MS / 1000} s${left > 0 ? ` with ${left} pack${left === 1 ? "" : "s"} not listed` : ""}.` : "";
   // Every pack found is counted under why it was or was not looked at: none is left out unsaid.
   const unchecked = stats.unchecked ? `, ${stats.unchecked} torrent${stats.unchecked === 1 ? "" : "s"} debrid is asked about only when listed` : "";
+  const cannotSay = stats.cannotSay ? `, ${stats.cannotSay} a debrid service cannot say it has` : "";
+  const added = stats.added ? `, ${stats.added} added to your debrid account to read` : "";
   const putAside = stats.putAside ? `, ${stats.putAside} put aside for this Scene` : "";
   const beyond = stats.beyondLeads ? ` ${stats.beyondLeads} more beyond the first ${MAX_LEADS} not kept to list.` : "";
-  return ` Packs: ${stats.seen} found, ${stats.packs} could play now (${stats.uncached} not known to be cached, ${stats.noLink} without a link${unchecked}${putAside})${known}, ${stats.listings} of at most ${MAX_PACK_LISTINGS} listed${listed}${unread}${rest}.${series}${beyond}${window}`;
+  return ` Packs: ${stats.seen} found, ${stats.packs} could play now (${stats.uncached} not known to be cached, ${stats.noLink} without a link${unchecked}${cannotSay}${putAside})${known}, ${stats.listings} of at most ${MAX_PACK_LISTINGS} listed${listed}${added}${unread}${rest}.${series}${beyond}${window}`;
 }
 
 const packFailed = (e: unknown) => ` Pack search failed: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200);
 const searchesOf = (n: number, what = "search") => `${n} ${what}${n === 1 ? "" : "es"}`;
+
+/** A torrent no debrid service is known to hold, for a Play to try or to download. */
+const heldByNone = (c: Candidate) => triedAtPlay(c) || waitsForDownload(c);
+
+/**
+ * Whether a Play was handed torrents nobody is known to hold, and none of them played: Ether answers
+ * one that did as cached for 12 hours (`knownAvailability`, `internal/debrid/service.go` at v0.4.2).
+ */
+export const triedLately = (record: SceneReleases | null | undefined, now: number) =>
+  record?.servedAt !== undefined && now - record.servedAt < PLAYED_KNOWN_MS && record.releases.some(heldByNone);
+const PLAYED_KNOWN_MS = 12 * 60 * 60 * 1000;
+
+/**
+ * Whether to add packs to the debrid account to read them: not while something else can be handed
+ * over, which a Play tries first, with no wait and nothing added needlessly. Torrents nobody is known
+ * to hold were tried already when a Play was handed some lately (`triedBefore`).
+ */
+function worthAdding(run: PackRun): boolean {
+  const others = [...run.releases, ...(run.found ?? [])];
+  return run.triedBefore ? !others.some(playsNow) : !others.some((c) => playsNow(c) || heldByNone(c));
+}
 
 /** A new run with nothing in it, at `phase`. */
 function newRun(now: number, phase: PackRun["phase"]): PackRun {
@@ -171,7 +194,7 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
       // pack searches ride in the last wave's spare places (`SEARCH_WAVE`).
       const exact = (before?.hintNames ?? []).slice(0, 1).map(exactNameQuery);
       // Packs read before go first (`knownPacks`); the Scene's own searches follow.
-      run = { ...newRun(now, "known"), search: startSearch(facts, exact, packQueries(facts), savedOnly), ...(savedOnly ? { savedOnly } : {}) };
+      run = { ...newRun(now, "known"), search: startSearch(facts, exact, packQueries(facts), savedOnly), ...(savedOnly ? { savedOnly } : {}), ...(triedLately(before, now) ? { triedBefore: true } : {}) };
     }
   }
   const current: PackRun = run;
@@ -336,7 +359,12 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
       if (!found && !asker?.state.pending && current.leads.length === 0 && current.queries.length > 0) {
         found = (await searchPacks(host, facts, aside, current, budget, asker)) ?? (await listPacks(host, facts, current.leads, current.stats, now, budget, asker, current.tried, aside));
       }
-      const exhausted = current.leads.length === 0 && current.queries.length === 0;
+      // Nothing left that can be looked in without adding it to the debrid account.
+      if (!found && !asker?.state.pending && current.leads.length === 0 && current.queries.length === 0 && current.toAdd?.length) {
+        if (worthAdding(current)) found = await addToRead(host, facts, current, now, budget, () => now + clock() - budget.startedAt - windowFrom(), asker, aside);
+        else current.packsLeft = true;
+      }
+      const exhausted = current.leads.length === 0 && current.queries.length === 0 && (!current.toAdd?.length || current.packsLeft === true);
       if (found) toCheck([found, ...current.releases, ...(current.found ?? [])], searches(), noteOf(0), true);
       else if (asker?.state.pending) return later(`Looking inside packs for this Scene: asking the language model about a pack next.${noteOf(current.leads.length)}`);
       else if (exhausted || current.stats.listings >= MAX_PACK_LISTINGS) toCheck([...current.releases, ...(current.found ?? [])], searches(), noteOf(0), false);
@@ -374,6 +402,12 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
     current.phase = "search";
     return later("A pack read before held this Scene, but its file failed the Usenet check: searching the indexers instead.");
   }
+  // Everything else found failed the check: the packs left for it are read now, with a time of their own.
+  if (round.done && current.packsLeft && check.releases.length === 0) {
+    current.leftOutBefore = check.leftOut;
+    Object.assign(current, { check: undefined, packsLeft: undefined, releases: [], found: undefined, phase: "packs", packWindowFrom: now + clock() - budget.startedAt });
+    return later("The Usenet releases found failed the check: looking inside packs instead.");
+  }
   if (!round.done) {
     const good = check.releases.filter(checkedGood).length;
     const waiting = round.waitMs !== undefined && round.waitMs > PACK_CONTINUE_MS ? " Waiting for Ether's limit of Usenet checks a minute." : "";
@@ -384,7 +418,7 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
   // How long the job ran and from when, and its search waves: what a Play's time is pieced together from.
   const waves = current.waves?.length ? ` Each round of searches took ${current.waves.join(", ")}.` : "";
   const ran = ` Ran ${Math.round((now - current.startedAt) / 1000)} s from ${new Date(current.startedAt).toISOString().slice(11, 19)}Z.`;
-  return finish(host, item, store, runs, before, check, now, ranked, waves + ran, savedOnly);
+  return finish(host, item, store, runs, before, check, now, ranked, waves + ran, savedOnly, current.packsLeft);
 }
 
 /**
@@ -501,6 +535,7 @@ async function finish(
   /** The job's time, for its last line (search waves, how long it ran and from when). */
   timing = "",
   savedOnly = false,
+  packsLeft = false,
 ): Promise<PrepareOutcome> {
   const { incomplete, wrongLength } = check.leftOut;
   let kept: Candidate[] = [];
@@ -528,6 +563,7 @@ async function finish(
         hintedAt: latest?.hintedAt,
         hintNames: latest?.hintNames,
         hintsRanked,
+        ...(packsLeft ? { packsLeft } : {}),
         // Handed over already (`handOver`): when it was handed over still counts.
         ...(latest?.provisional && latest?.servedAt !== undefined ? { servedAt: latest.servedAt } : {}),
         ...(kept.some(playsNow)
@@ -635,6 +671,10 @@ interface PackRun extends PackSearchState {
   releases: Candidate[];
   /** The Scene's own searches (`findReleases`). */
   ownSearches: number;
+  /** A Play was handed torrents nobody is known to hold lately, and none played (`triedLately`). */
+  triedBefore?: boolean;
+  /** Torrent packs were not read, as there was something else to hand over (`SceneReleases.packsLeft`). */
+  packsLeft?: boolean;
   /** Where the job is (`"known"`: packs read before, `knownPacks`); absent: `"packs"`. */
   phase?: "known" | "search" | "packs" | "check";
   /** The Scene's own searches still to make. */

@@ -290,6 +290,8 @@ const PREFIXES: Record<string, string> = {
   "images/": "Image references",
   "pack-index/": "Packs in brief, and their blobs",
   "pack-search/": "Pack searches (a day)",
+  "packs/": "Packs of the TPB addon, and those not cached",
+  "debrid/": "Whether debrid can say what it has cached",
   "pack-ai/": "Tie-breaker answers",
   "pack-runs/": "Plays being prepared",
   "watch/": "Viewers' watch state",

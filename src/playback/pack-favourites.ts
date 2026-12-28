@@ -76,6 +76,7 @@ import {
 import { dropPendingOf, matchToWeigh, notePendingMatch, type PackFileMatch, updatePackFileMatch } from "./pack-match-record.ts";
 import { checkNextPackFile, DAILY_BUDGET_HINT, dropUnstarredChecks, packCheckDue, packChecksOutlook } from "./pack-checks.ts";
 import { playBeingPrepared } from "./prewarm.ts";
+import { debridCannotSay } from "./cannot-say.ts";
 import { candidatesOf, checkDescriptors, debridTorrent, descriptorOnly, keptKeyOf, markCached, releaseKey, studioWord, type Candidate } from "./search.ts";
 import { isUsenet, playsNow } from "./readiness.ts";
 import { utcDay } from "./prewarm-queue.ts";
@@ -500,12 +501,14 @@ async function search({ job, s, limits, now, again }: Call): Promise<PackFavouri
   const answer = await packSearch(job, query, now, { complete: true, savedOnly: true }).catch(() => ({ candidates: [] as Candidate[] }));
   const packs = candidatesOf(answer).filter((c) => typeof c.title === "string" && isPackFor(facts, c.title) && releaseKey(c));
   await markCached(job, packs);
+  const cannotSay = await debridCannotSay(job);
   const seen = new Set(pass.leads.map(keptKeyOf));
   const matched = await matchedPacks(job, pass.key);
   const toMatch = new Set(pass.toMatch ?? []);
   for (const c of packs) {
-    // A torrent known by Ether's descriptor alone is listed to learn whether debrid holds it.
-    if (!(playsNow(c) || descriptorOnly(c)) || seen.has(keptKeyOf(c))) continue;
+    // A torrent known by Ether's descriptor alone is listed to learn whether debrid holds it: not where
+    // a service cannot say, as a Run now's call, a foreground one, would add it to the account.
+    if (!(playsNow(c) || (descriptorOnly(c) && !cannotSay)) || seen.has(keptKeyOf(c))) continue;
     // Torrents only: the owner allows no NZB listings.
     if (isUsenet(c) && limits.grabsPerDay === 0) continue;
     seen.add(keptKeyOf(c));

@@ -834,11 +834,13 @@ export function fakeSources(options: FakeSourcesOptions): NonNullable<Host["sour
             cand.infoHash = hash;
             // Ether leaves `cached: false` out (`omitempty`, `internal/core/kinditem.go` at 9e06f652a).
             if (!cached.has(hash) && options.cannotSay) {
-              if (options.background?.()) throw new Error("debrid: not supported by this provider: available only in the foreground");
+              if (options.background?.()) throw new Error("plugins: host service unavailable");
               options.added?.push(hash);
             }
             if (!cached.has(hash) && !options.cannotSay?.includes(hash)) return { candidates: [{ ...cand }] };
             // Ether reads archive members for an NZB only (`ListArchiveMembers`); a torrent listing has none.
+            // A torrent Ether listed it knows to be cached (`knownAvailability`, for 12 hours: a test ends that with new sources).
+            cached.add(hash);
             const listed = (options.torrentFiles?.[hash] ?? []).map(({ members: _members, ...f }) => f);
             return { candidates: [{ ...cand, cached: true, ...(listed.length > 0 ? { files: listed } : {}) }] };
           }

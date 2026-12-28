@@ -7333,6 +7333,7 @@ ${id.toLowerCase()}<`);
     set("failed", s.failed);
     set("miss", s.miss);
     set("provisional", s.provisional);
+    set("packsLeft", s.packsLeft);
     set("servedAt", s.servedAt);
     set("putAside", s.putAside ?? latest?.putAside);
     set("hintedAt", s.hintedAt ?? latest?.hintedAt);
@@ -20577,7 +20578,7 @@ ${id.toLowerCase()}<`);
   });
 
   // src/local/pictures.ts
-  async function imageBeside(file, setAside) {
+  async function imageBeside(file, setAside2) {
     const slash = file.path.lastIndexOf("/");
     const folder = slash < 0 ? "" : file.path.slice(0, slash + 1);
     const name = file.path.slice(slash + 1);
@@ -20586,16 +20587,16 @@ ${id.toLowerCase()}<`);
     for (const base2 of [own, "poster", "movie"]) {
       for (const [ext, mime] of IMAGE_TYPES) {
         const path = `${folder}${base2}.${ext}`;
-        if (await setAside(file.root, path)) return { path, mime };
+        if (await setAside2(file.root, path)) return { path, mime };
       }
     }
     return null;
   }
   async function localPicture(host, sceneId) {
     const store = new LocalFileStore(host.kv);
-    const setAside = async (root, path) => (await store.get(root, path).catch(() => null))?.state === "set-aside";
+    const setAside2 = async (root, path) => (await store.get(root, path).catch(() => null))?.state === "set-aside";
     for (const file of bestFirst2(await store.forScene(sceneId).catch(() => []))) {
-      const image2 = await imageBeside(file, setAside);
+      const image2 = await imageBeside(file, setAside2);
       if (image2) return { id: `p-${fileDigits(file).slice(0, 6)}`, label: "Picture", pattern: "file", path: absolutePath(file.root, image2.path), mime: image2.mime };
     }
     return null;
@@ -20663,7 +20664,7 @@ ${id.toLowerCase()}<`);
   }, options) {
     const folders = foldersOf(host);
     const all = await new LocalFileStore(host.kv).all();
-    const setAside = new Set(all.filter((r) => r.state === "set-aside").map(fileKey2));
+    const setAside2 = new Set(all.filter((r) => r.state === "set-aside").map(fileKey2));
     const byScene = /* @__PURE__ */ new Map();
     for (const r of all) if (r.state === "unmatched" && r.sceneId) byScene.set(r.sceneId, [...byScene.get(r.sceneId) ?? [], r]);
     const wanted8 = new Set([...byScene.values()].map((files2) => fileKey2(bestFirst2(files2)[0])));
@@ -20685,7 +20686,7 @@ ${id.toLowerCase()}<`);
       if (options?.after !== void 0 && sceneId <= options.after) continue;
       const files2 = byScene.get(sceneId);
       const file = bestFirst2(files2)[0];
-      if (await imageBeside(file, (root, path) => setAside.has(fileKey2({ root, path })))) {
+      if (await imageBeside(file, (root, path) => setAside2.has(fileKey2({ root, path })))) {
         options?.onCursor?.(sceneId);
         continue;
       }
@@ -21207,9 +21208,9 @@ ${id.toLowerCase()}<`);
         if (far) return at.fetched;
         return Math.min(at.fetched + (byDay ? 1 : Math.max(1, pagesFor(adapter, target2 - at.covered))), lastPageOf(adapter, record));
       };
-      const triedLately = (record) => !(byDay && !first) && record.triedAt !== void 0 && now - record.triedAt < TRY_AGAIN_MS2 && (record.triedNeed ?? 0) >= wantOf2(record) && !(byDay && (record.triedTo ?? target2) < target2);
+      const triedLately2 = (record) => !(byDay && !first) && record.triedAt !== void 0 && now - record.triedAt < TRY_AGAIN_MS2 && (record.triedNeed ?? 0) >= wantOf2(record) && !(byDay && (record.triedTo ?? target2) < target2);
       const soonest = latestBy;
-      if (!list && held2 && wantOf2(base2) > fetchedOf(adapter, base2).fetched && (fetchingByOther(base2, me) || !triedLately(base2))) {
+      if (!list && held2 && wantOf2(base2) > fetchedOf(adapter, base2).fetched && (fetchingByOther(base2, me) || !triedLately2(base2))) {
         const longer = await endBy(true);
         if (longer > latestBy && (byDay || await held2.listed().catch(() => Infinity) < target2)) latestBy = longer;
         if (latestBy > soonest) checks.patientTo = soonest;
@@ -21222,7 +21223,7 @@ ${id.toLowerCase()}<`);
       const fetchedBefore = fetchedOf(adapter, base2).fetched;
       if (wantOf2(base2) <= fetchedBefore) return answered2(base2);
       const answerBy = beside2 && first && byDay && await lacks2().catch(() => 1) <= 0 ? latestBy - BESIDE_EARLIER_MS : latestBy;
-      if (fetchingByOther(base2, me) || triedLately(base2)) return answered2(base2);
+      if (fetchingByOther(base2, me) || triedLately2(base2)) return answered2(base2);
       const fetchUntil = answerBy - KEEP_MS;
       if ((ahead ? answerBy : fetchUntil) - Date.now() < LEAST_FETCH_MS) return { ...answered2(base2), late: true };
       const { fetched, covered: covered2 } = fetchedOf(adapter, base2);
@@ -25181,6 +25182,54 @@ ${id.toLowerCase()}<`);
     }
   });
 
+  // src/playback/cannot-say.ts
+  async function askWhetherDebridSays(host, now = Date.now()) {
+    if (!host.sources) return;
+    const last = await readSays(host);
+    const failed2 = last?.failed ?? 0;
+    if (last && now - last.at < (failed2 > 0 ? ASK_AGAIN_MS2 : ASK_EVERY_MS)) return;
+    const write6 = (says) => host.kv.put(SAYS_KEY, JSON.stringify(says));
+    await write6({ at: now, failed: failed2 });
+    let answered2 = true;
+    try {
+      await host.sources.resolve({ kind: "release_files", infoHash: NOBODYS });
+    } catch {
+      answered2 = false;
+    }
+    await write6({ at: now, failed: answered2 ? 0 : Math.min(failed2 + 1, FAILURES) });
+  }
+  async function packsNotThere(host, now) {
+    const kept10 = await readJSON(host.kv, NOT_THERE_KEY) ?? {};
+    return new Map(Object.entries(kept10).filter(([, at]) => now - at < NOT_THERE_MS));
+  }
+  async function notePackNotThere(host, pack, now) {
+    const kept10 = await packsNotThere(host, now);
+    kept10.set(keptKeyOf(pack), now);
+    const latest = [...kept10].sort(([, a], [, b]) => b - a).slice(0, MAX_NOT_THERE);
+    try {
+      await host.kv.put(NOT_THERE_KEY, JSON.stringify(Object.fromEntries(latest)));
+    } catch {
+    }
+  }
+  var SAYS_KEY, ASK_EVERY_MS, ASK_AGAIN_MS2, FAILURES, NOBODYS, readSays, debridCannotSay, NOT_THERE_KEY, NOT_THERE_MS, MAX_NOT_THERE;
+  var init_cannot_say = __esm({
+    "src/playback/cannot-say.ts"() {
+      "use strict";
+      init_storage();
+      init_search();
+      SAYS_KEY = "debrid/says";
+      ASK_EVERY_MS = 6 * 60 * 60 * 1e3;
+      ASK_AGAIN_MS2 = 30 * 60 * 1e3;
+      FAILURES = 2;
+      NOBODYS = "6497d0e2e9bc84dfd423624a263b5b5cba8adc28";
+      readSays = (host) => readJSON(host.kv, SAYS_KEY, (r) => typeof r.at === "number" && typeof r.failed === "number");
+      debridCannotSay = async (host) => ((await readSays(host))?.failed ?? 0) >= FAILURES;
+      NOT_THERE_KEY = "packs/not-there";
+      NOT_THERE_MS = 7 * 24 * 60 * 60 * 1e3;
+      MAX_NOT_THERE = 1e3;
+    }
+  });
+
   // src/playback/pack-leads.ts
   function packQueries(facts) {
     if (facts.movie) return [];
@@ -25412,9 +25461,10 @@ ${id.toLowerCase()}<`);
       untried.push(lead);
     }
     await markCached(host, untried.map((l) => l.candidate));
-    const described = untried.filter((l) => descriptorOnly(l.candidate) && l.candidate.cached === void 0);
+    if (state.mayAdd) await setAside(host, facts, aside, state, untried);
+    const described = state.mayAdd !== void 0 ? [] : untried.filter((l) => descriptorOnly(l.candidate) && l.candidate.cached === void 0);
     const usable = untried.filter((l) => playsNow(l.candidate) || described.includes(l));
-    state.stats.uncached += untried.length - usable.length;
+    if (!state.mayAdd) state.stats.uncached += untried.length - usable.length;
     state.stats.unchecked += described.length;
     state.stats.packs += usable.length - described.length;
     for (const lead of usable) {
@@ -25433,8 +25483,75 @@ ${id.toLowerCase()}<`);
     }
     return null;
   }
+  async function setAside(host, facts, aside, state, found3) {
+    const store = new PackStore(host);
+    for (const lead of found3) {
+      if (playsNow(lead.candidate)) continue;
+      state.stats.cannotSay = (state.stats.cannotSay ?? 0) + 1;
+      const files2 = await store.get(releaseKey(lead.candidate));
+      if (files2) {
+        state.stats.known = (state.stats.known ?? 0) + 1;
+        const held2 = await chooseIn(facts, lead, files2, aside);
+        if (!held2) continue;
+        if (triedAtPlay(held2)) {
+          state.found = [...state.found ?? [], held2];
+          continue;
+        }
+      }
+      state.toAdd = [...state.toAdd ?? [], lead];
+    }
+    if ((state.toAdd?.length ?? 0) > MAX_LEADS) {
+      const inOrder4 = orderLeads(state.toAdd, await leadContext(host, facts, state.tried));
+      state.stats.beyondLeads += inOrder4.length - MAX_LEADS;
+      state.toAdd = inOrder4.slice(0, MAX_LEADS);
+    }
+  }
+  async function addToRead(host, facts, state, now, budget, elapsed, asker, aside = NOTHING_ASIDE) {
+    const { stats: stats2 } = state;
+    const notThere = await packsNotThere(host, now);
+    const asked3 = (state.toAdd ?? []).filter((l) => !notThere.has(keptKeyOf(l.candidate)));
+    const passedOver = (state.toAdd ?? []).length - asked3.length;
+    stats2.cannotSay = (stats2.cannotSay ?? 0) - passedOver;
+    stats2.uncached += passedOver;
+    const leads = orderLeads(asked3, await leadContext(host, facts, state.tried));
+    state.toAdd = leads;
+    while (leads.length > 0 && !asker?.state.pending) {
+      if ((stats2.added ?? 0) >= MAX_ADDED_PACKS || stats2.listings >= MAX_PACK_LISTINGS || elapsed() >= (stats2.added ? PACK_ADD_WINDOW_MS : PACK_WINDOW_MS)) {
+        state.toAdd = [];
+        return null;
+      }
+      if (!maySlowStep(budget)) return null;
+      tookSlowStep(budget);
+      stats2.added = (stats2.added ?? 0) + 1;
+      stats2.listings++;
+      const lead = leads.shift();
+      delete lead.candidate.cached;
+      const files2 = await listFiles(host, lead.candidate);
+      if (lead.candidate.cached !== void 0) stats2.cannotSay--;
+      if (lead.candidate.cached === false) {
+        stats2.uncached++;
+        await notePackNotThere(host, lead.candidate, now);
+      }
+      if (lead.candidate.cached) stats2.packs++;
+      if (!files2) {
+        if (lead.candidate.cached !== false) stats2.unread = (stats2.unread ?? 0) + 1;
+        continue;
+      }
+      await keepListed(host, lead, files2, stats2, now);
+      const found3 = await chooseIn(facts, lead, files2, aside, asker);
+      if (found3) return found3;
+    }
+    return null;
+  }
+  async function keepListed(host, lead, files2, stats2, now) {
+    const videos = files2.filter(isVideoFile).length;
+    const archives = files2.filter((f) => ARCHIVE_PART.test(f.path)).length;
+    stats2.videos += videos;
+    stats2.archives += archives;
+    return { span: await new PackStore(host).put(releaseKey(lead.candidate), files2, now, lead.candidate), videos, archives };
+  }
   async function startPackSearch(host, facts, aside, now, base2, answered2 = /* @__PURE__ */ new Map(), budget, asker, savedOnly = false) {
-    const state = { leads: [], queries: host.sources ? packQueries(facts) : [], tried: [], searches: 0, stats: emptyStats(), ...savedOnly ? { savedOnly } : {} };
+    const state = { leads: [], queries: host.sources ? packQueries(facts) : [], tried: [], searches: 0, stats: emptyStats(), ...savedOnly ? { savedOnly } : {}, ...await debridCannotSay(host) ? { mayAdd: !savedOnly } : {} };
     if (base2 && host.sources) {
       const found3 = await take(host, facts, aside, state, await tpbPackLeads(host, base2, facts, now), asker);
       if (found3) return { found: found3, state };
@@ -25504,11 +25621,7 @@ ${id.toLowerCase()}<`);
           if (!(described && lead.candidate.cached === false)) stats2.unread = (stats2.unread ?? 0) + 1;
           continue;
         }
-        const videos = files2.filter(isVideoFile).length;
-        const archives = files2.filter((f) => ARCHIVE_PART.test(f.path)).length;
-        stats2.videos += videos;
-        stats2.archives += archives;
-        const span3 = await store.put(key, files2, now, lead.candidate);
+        const { span: span3, videos, archives } = await keepListed(host, lead, files2, stats2, now);
         if (videos === 0 && archives > 0) stats2.skipped = (stats2.skipped ?? 0) + dropSeries(leads, lead);
         if (span3.lo !== void 0 && leads.length > 1) {
           ctx ??= await leadContext(host, facts, [...known4, ...leads.map((l) => keptKeyOf(l.candidate))]);
@@ -25567,7 +25680,7 @@ ${id.toLowerCase()}<`);
     }
     return null;
   }
-  var MAX_PACK_SEARCHES, MAX_PACK_LISTINGS, MAX_LISTINGS_PER_CALL, MAX_LEADS, MIDDLE_FIRST_PARTS, PACK_CALL_BUDGET_MS, PACK_WINDOW_MS, TPB_INDEXER, MAX_TPB_PACKS, TPB_CATALOGUE_TTL_MS, TPB_PACK_TIMEOUT_MS, MEGAPACKS_CATALOGUE, TPB_CATALOGUE_KEY, packRequest, listingCost, emptyStats, likelyArchived, withFile, filesLeft, ARCHIVE_PART, withCacheOf, packLeadsOf, MAX_KNOWN_OPENED;
+  var MAX_PACK_SEARCHES, MAX_PACK_LISTINGS, MAX_LISTINGS_PER_CALL, MAX_ADDED_PACKS, PACK_ADD_WINDOW_MS, MAX_LEADS, MIDDLE_FIRST_PARTS, PACK_CALL_BUDGET_MS, PACK_WINDOW_MS, TPB_INDEXER, MAX_TPB_PACKS, TPB_CATALOGUE_TTL_MS, TPB_PACK_TIMEOUT_MS, MEGAPACKS_CATALOGUE, TPB_CATALOGUE_KEY, packRequest, listingCost, emptyStats, likelyArchived, withFile, filesLeft, ARCHIVE_PART, withCacheOf, packLeadsOf, MAX_KNOWN_OPENED;
   var init_pack_leads = __esm({
     "src/playback/pack-leads.ts"() {
       "use strict";
@@ -25583,9 +25696,12 @@ ${id.toLowerCase()}<`);
       init_call_clock();
       init_pack_rule();
       init_pack_store();
+      init_cannot_say();
       MAX_PACK_SEARCHES = 12;
       MAX_PACK_LISTINGS = 16;
       MAX_LISTINGS_PER_CALL = 2;
+      MAX_ADDED_PACKS = 3;
+      PACK_ADD_WINDOW_MS = 2e4;
       MAX_LEADS = 80;
       MIDDLE_FIRST_PARTS = 6;
       PACK_CALL_BUDGET_MS = 1e4;
@@ -26426,9 +26542,15 @@ Answer with the JSON object only.` }
     const series = stats2.skipped ? ` ${stats2.skipped} part${stats2.skipped === 1 ? "" : "s"} of a series not listed: another part held only archives.` : "";
     const window = stopped2 ? ` Stopped looking after ${PACK_WINDOW_MS / 1e3} s${left > 0 ? ` with ${left} pack${left === 1 ? "" : "s"} not listed` : ""}.` : "";
     const unchecked = stats2.unchecked ? `, ${stats2.unchecked} torrent${stats2.unchecked === 1 ? "" : "s"} debrid is asked about only when listed` : "";
+    const cannotSay = stats2.cannotSay ? `, ${stats2.cannotSay} a debrid service cannot say it has` : "";
+    const added = stats2.added ? `, ${stats2.added} added to your debrid account to read` : "";
     const putAside = stats2.putAside ? `, ${stats2.putAside} put aside for this Scene` : "";
     const beyond = stats2.beyondLeads ? ` ${stats2.beyondLeads} more beyond the first ${MAX_LEADS} not kept to list.` : "";
-    return ` Packs: ${stats2.seen} found, ${stats2.packs} could play now (${stats2.uncached} not known to be cached, ${stats2.noLink} without a link${unchecked}${putAside})${known4}, ${stats2.listings} of at most ${MAX_PACK_LISTINGS} listed${listed2}${unread2}${rest}.${series}${beyond}${window}`;
+    return ` Packs: ${stats2.seen} found, ${stats2.packs} could play now (${stats2.uncached} not known to be cached, ${stats2.noLink} without a link${unchecked}${cannotSay}${putAside})${known4}, ${stats2.listings} of at most ${MAX_PACK_LISTINGS} listed${listed2}${added}${unread2}${rest}.${series}${beyond}${window}`;
+  }
+  function worthAdding(run) {
+    const others = [...run.releases, ...run.found ?? []];
+    return run.triedBefore ? !others.some(playsNow) : !others.some((c) => playsNow(c) || heldByNone(c));
   }
   function newRun(now, phase) {
     return { leads: [], queries: [], tried: [], searches: 0, stats: emptyStats(), startedAt: now, touchedAt: now, releases: [], ownSearches: 0, phase };
@@ -26460,7 +26582,7 @@ Answer with the JSON object only.` }
         return { done: true, progress: sentenceOf(item, before.releases, false), detail: "Searched just now." };
       } else {
         const exact3 = (before?.hintNames ?? []).slice(0, 1).map(exactNameQuery);
-        run = { ...newRun(now, "known"), search: startSearch(facts, exact3, packQueries(facts), savedOnly), ...savedOnly ? { savedOnly } : {} };
+        run = { ...newRun(now, "known"), search: startSearch(facts, exact3, packQueries(facts), savedOnly), ...savedOnly ? { savedOnly } : {}, ...triedLately(before, now) ? { triedBefore: true } : {} };
       }
     }
     const current2 = run;
@@ -26583,7 +26705,11 @@ Answer with the JSON object only.` }
         if (!found3 && !asker?.state.pending && current2.leads.length === 0 && current2.queries.length > 0) {
           found3 = await searchPacks(host, facts, aside, current2, budget, asker) ?? await listPacks(host, facts, current2.leads, current2.stats, now, budget, asker, current2.tried, aside);
         }
-        const exhausted = current2.leads.length === 0 && current2.queries.length === 0;
+        if (!found3 && !asker?.state.pending && current2.leads.length === 0 && current2.queries.length === 0 && current2.toAdd?.length) {
+          if (worthAdding(current2)) found3 = await addToRead(host, facts, current2, now, budget, () => now + clock() - budget.startedAt - windowFrom(), asker, aside);
+          else current2.packsLeft = true;
+        }
+        const exhausted = current2.leads.length === 0 && current2.queries.length === 0 && (!current2.toAdd?.length || current2.packsLeft === true);
         if (found3) toCheck([found3, ...current2.releases, ...current2.found ?? []], searches(), noteOf(0), true);
         else if (asker?.state.pending) return later(`Looking inside packs for this Scene: asking the language model about a pack next.${noteOf(current2.leads.length)}`);
         else if (exhausted || current2.stats.listings >= MAX_PACK_LISTINGS) toCheck([...current2.releases, ...current2.found ?? []], searches(), noteOf(0), false);
@@ -26613,6 +26739,11 @@ Answer with the JSON object only.` }
       current2.phase = "search";
       return later("A pack read before held this Scene, but its file failed the Usenet check: searching the indexers instead.");
     }
+    if (round.done && current2.packsLeft && check.releases.length === 0) {
+      current2.leftOutBefore = check.leftOut;
+      Object.assign(current2, { check: void 0, packsLeft: void 0, releases: [], found: void 0, phase: "packs", packWindowFrom: now + clock() - budget.startedAt });
+      return later("The Usenet releases found failed the check: looking inside packs instead.");
+    }
     if (!round.done) {
       const good = check.releases.filter(checkedGood).length;
       const waiting3 = round.waitMs !== void 0 && round.waitMs > PACK_CONTINUE_MS ? " Waiting for Ether's limit of Usenet checks a minute." : "";
@@ -26622,7 +26753,7 @@ Answer with the JSON object only.` }
     }
     const waves = current2.waves?.length ? ` Each round of searches took ${current2.waves.join(", ")}.` : "";
     const ran = ` Ran ${Math.round((now - current2.startedAt) / 1e3)} s from ${new Date(current2.startedAt).toISOString().slice(11, 19)}Z.`;
-    return finish(host, item, store, runs2, before, check, now, ranked3, waves + ran, savedOnly);
+    return finish(host, item, store, runs2, before, check, now, ranked3, waves + ran, savedOnly, current2.packsLeft);
   }
   async function writeVerdicts(host, item, store, change4, now) {
     const { record } = await writeReleases(
@@ -26672,7 +26803,7 @@ Answer with the JSON object only.` }
     const emptied = releases.length === 0 && !latest.miss && !latest.failed;
     return { ...latest, releases, putAside, provisional: void 0, ...emptied ? { checkedAt: 0, searchedAt: void 0 } : {} };
   }
-  async function finish(host, item, store, runs2, before, check, now, hintsRanked, timing = "", savedOnly = false) {
+  async function finish(host, item, store, runs2, before, check, now, hintsRanked, timing = "", savedOnly = false, packsLeft = false) {
     const { incomplete, wrongLength } = check.leftOut;
     let kept10 = [];
     const settling = { cause: "search", scene: { item } };
@@ -26694,6 +26825,7 @@ Answer with the JSON object only.` }
           hintedAt: latest?.hintedAt,
           hintNames: latest?.hintNames,
           hintsRanked,
+          ...packsLeft ? { packsLeft } : {},
           // Handed over already (`handOver`): when it was handed over still counts.
           ...latest?.provisional && latest?.servedAt !== void 0 ? { servedAt: latest.servedAt } : {},
           ...kept10.some(playsNow) ? {} : {
@@ -26730,7 +26862,7 @@ Answer with the JSON object only.` }
     const top = Object.entries(seen.why ?? {}).sort(([, a], [, b]) => b - a).slice(0, 3).map(([why, n2]) => `${why} ${n2}`);
     return ` ${plural(seen.unmatched, "result", "results")} did not Match${top.length > 0 ? ` (${top.join(", ")})` : ""}.`;
   }
-  var LOG_NAME, PACK_CONTINUE_MS, PACK_WAIT_MS, PACK_BUSY_MS, REPEAT_WINDOW_MS, MAX_CANDIDATES, packFailed, searchesOf, leftOut2, saying, whyAndNear, PACK_RUN_STALE_MS, RUN_PREFIX, PackRunStore;
+  var LOG_NAME, PACK_CONTINUE_MS, PACK_WAIT_MS, PACK_BUSY_MS, REPEAT_WINDOW_MS, MAX_CANDIDATES, packFailed, searchesOf, heldByNone, triedLately, PLAYED_KNOWN_MS, leftOut2, saying, whyAndNear, PACK_RUN_STALE_MS, RUN_PREFIX, PackRunStore;
   var init_prepare = __esm({
     "src/playback/prepare.ts"() {
       "use strict";
@@ -26757,6 +26889,9 @@ Answer with the JSON object only.` }
       MAX_CANDIDATES = 2 * MAX_RELEASES;
       packFailed = (e) => ` Pack search failed: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200);
       searchesOf = (n2, what = "search") => `${n2} ${what}${n2 === 1 ? "" : "es"}`;
+      heldByNone = (c) => triedAtPlay(c) || waitsForDownload(c);
+      triedLately = (record, now) => record?.servedAt !== void 0 && now - record.servedAt < PLAYED_KNOWN_MS && record.releases.some(heldByNone);
+      PLAYED_KNOWN_MS = 12 * 60 * 60 * 1e3;
       leftOut2 = (latest, now) => (latest?.putAside ?? PutAside.none).current(now);
       saying = (releases) => JSON.stringify(releases.map((c) => [releaseKey(c), c.file ?? "", stateOf(c).is]));
       whyAndNear = (seen) => ({ ...seen?.why ? { why: seen.why } : {}, ...seen?.near?.length ? { near: seen.near } : {} });
@@ -27136,7 +27271,7 @@ Answer with the JSON object only.` }
     return offered.some(triedAtPlay) && offered.every((c) => handTier(c) === 3);
   }
   async function toTry(host, item, record, now) {
-    const lately = record.searchedAt !== void 0 && now - record.searchedAt < NOTHING_FOUND_TTL_MS;
+    const lately = record.searchedAt !== void 0 && now - record.searchedAt < NOTHING_FOUND_TTL_MS && !(record.packsLeft && triedLately(record, now));
     if (!lately && await new PackRunStore(host).active(item.id, now)) return null;
     const said = now - Math.max(record.cacheCheckedAt ?? 0, record.checkedAt) < RESOLUTION_MEMORY_MS ? record : await askedAgain(host, item, record, now);
     return lately || notPutAside(said, now).some(playsNow) ? said : null;
@@ -35774,6 +35909,7 @@ Answer with the JSON object only.` }
   }
 
   // src/playback/pack-favourites.ts
+  init_cannot_say();
   init_search();
   init_readiness();
   init_prewarm_queue();
@@ -35976,11 +36112,12 @@ Answer with the JSON object only.` }
     const answer5 = await packSearch(job, query, now, { complete: true, savedOnly: true }).catch(() => ({ candidates: [] }));
     const packs = candidatesOf(answer5).filter((c) => typeof c.title === "string" && isPackFor(facts, c.title) && releaseKey(c));
     await markCached(job, packs);
+    const cannotSay = await debridCannotSay(job);
     const seen = new Set(pass.leads.map(keptKeyOf));
     const matched = await matchedPacks(job, pass.key);
     const toMatch = new Set(pass.toMatch ?? []);
     for (const c of packs) {
-      if (!(playsNow(c) || descriptorOnly(c)) || seen.has(keptKeyOf(c))) continue;
+      if (!(playsNow(c) || descriptorOnly(c) && !cannotSay) || seen.has(keptKeyOf(c))) continue;
       if (isUsenet(c) && limits.grabsPerDay === 0) continue;
       seen.add(keptKeyOf(c));
       const span3 = await index.get(releaseKey(c));
@@ -43710,6 +43847,8 @@ ${phrase}`);
     "images/": "Image references",
     "pack-index/": "Packs in brief, and their blobs",
     "pack-search/": "Pack searches (a day)",
+    "packs/": "Packs of the TPB addon, and those not cached",
+    "debrid/": "Whether debrid can say what it has cached",
     "pack-ai/": "Tie-breaker answers",
     "pack-runs/": "Plays being prepared",
     "watch/": "Viewers' watch state",
@@ -43800,12 +43939,12 @@ ${phrase}`);
     const calls = Object.entries(minute.byCaller).sort((a, b) => b[1] - a[1]);
     const totalCalls = calls.reduce((sum, [, c]) => sum + c, 0);
     const hold = minute.holdUntil;
-    const triedLately = tried2 ? Object.values(tried2).filter((at) => typeof at === "number" && now - at < TRIED_TTL_MS).length : 0;
+    const triedLately2 = tried2 ? Object.values(tried2).filter((at) => typeof at === "number" && now - at < TRIED_TTL_MS).length : 0;
     const modelTable = [
       row("calls", "Calls in the last minute", totalCalls ? `${n(totalCalls)}: ${calls.map(([who, c]) => `${CALLERS[who] ?? who} ${n(c)}`).join(", ")}` : "None")
     ];
     if (hold !== void 0) modelTable.push(row("hold", "Paused", `Ether said too many calls; jobs ask again ${when(hold, now)}`, "warning"));
-    modelTable.push(row("tried", "Searches tried lately without an answer", `${n(triedLately)} (not asked again for an hour)`));
+    modelTable.push(row("tried", "Searches tried lately without an answer", `${n(triedLately2)} (not asked again for an hour)`));
     modelTable.push(row("words", "Search words", wordsLine(learned.length, misses2?.misses.length ?? 0, misses2?.last, now)));
     const storage = storageRows(usage, keys, summary3);
     const counted2 = await localScanCountRows(host).catch(() => []);
@@ -44158,6 +44297,9 @@ ${phrase}`);
     return { job: RUN_NOW_JOB, toast: { text: `${localScanTask.name} runs next`, kind: "info" } };
   }
 
+  // src/plugin.ts
+  init_cannot_say();
+
   // src/work/run-now.ts
   init_chooser();
   init_routes();
@@ -44355,7 +44497,10 @@ ${phrase}`);
     if (path === `/ether/action/${LOCAL_CONFIRM_LOSS_ACTION}` && method === "POST") return acted(host(), path, (h) => confirmLossAction(h));
     if (path === `/ether/action/${LOCAL_REMOVE_MISSING_ACTION}` && method === "POST") return acted(host(), path, (h) => removeMissingAction(h));
     if (path === `/ether/action/${LOCAL_FILE_ACTION}` && method === "POST") return acted(host(), path, (h) => localFileAction(h, bodyOf(body)));
-    if (path === WORK_SCHEDULE) return json(200, await workSchedule(host()).catch(() => ({})));
+    if (path === WORK_SCHEDULE) {
+      await askWhetherDebridSays(host()).catch(() => void 0);
+      return json(200, await workSchedule(host()).catch(() => ({})));
+    }
     if (path === WORK_JOB && method === "POST") return json(200, await jobCall("Background work", workStep(host(), bodyOf(body))));
     if (path === RUN_NOW_JOB && method === "POST") return json(200, await jobCall("Run now", runNowStep(host(), bodyOf(body))));
     if (path === `/ether/action/${RUN_TASK_ACTION}` && method === "POST") return acted(host(), path, (h) => runTaskAction(h, bodyOf(body)));

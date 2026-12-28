@@ -851,7 +851,11 @@ from **Diagnostics**. Please leave out titles and names.
   Performers have a picture only once you have opened one of their pages.
 - **Some debrid services cannot say what they have cached,** such as Real-Debrid, AllDebrid and Debrid-Link. A Play then
   tries up to five torrents, a few seconds each, and plays the one that is there. If none is, Ether says "No copy is ready to play."
-  With such a service alone, a Scene is not marked Available when its torrents are found, and torrent Packs are not read.
+  With such a service alone, a Scene is not marked Available when its torrents are found.
+- **Reading a torrent Pack with such a service adds it to your debrid account.** A Play does so for up to three Packs, and only when
+  it found nothing else to try for the Scene, or what it found did not play. It can take about a minute. Ether takes a Pack that is not
+  there out again, unless you turned that off. One that is there stays in your account, and its list of files is kept,
+  so it is not read again. After you connect such a service, it can take an hour until Packs are read.
 - **Pictures** of StashDB's Scenes load straight from stashdb.org, so the device must reach it. A ThePornDB
   Scene's picture comes through Ether, except in Kodi, and so does a JAVStash title's.
 - **Some Studio logos stay blank.** Ether converts StashDB's SVG logos a few at a time, and cannot convert

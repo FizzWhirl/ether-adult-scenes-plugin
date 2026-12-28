@@ -17,7 +17,9 @@
 // Costs: a listing queries the debrid service or fetches the NZB through its indexer (one grab,
 // 15–20 s). Packs listed before are free; new ones are listed a few per job call
 // (`MAX_LISTINGS_PER_CALL`), the job continuing across calls (`PackRun`) until a pack holds the
-// Scene, the leads run out, or `MAX_PACK_LISTINGS` for the Scene. Each pack's video file list is
+// Scene, the leads run out, or `MAX_PACK_LISTINGS` for the Scene. Where a debrid service cannot say
+// what it has cached (`cannot-say.ts`), a few torrent packs are added to the account last, which alone
+// tells (`addToRead`). Each pack's video file list is
 // kept for good in a durable blob (`PackStore`), so a second Scene from the same pack is matched
 // without listing it again; the Scene's own record keeps the pack Release it found.
 
@@ -30,10 +32,11 @@ import { packSearch } from "./pack-search-cache.ts";
 import { coverOf, PackIndex, titleYear, type PackSpan } from "./pack-index.ts";
 import { NOTHING_ASIDE, type Aside } from "./put-aside.ts";
 import { candidatesOf, checkDescriptors, debridTorrent, descriptorOnly, keptKey, keptKeyOf, lastPerformers, leadPerformers, markCached, releaseKey, SEARCH_WAVE, studioWord, type Candidate } from "./search.ts";
-import { playsNow } from "./readiness.ts";
+import { playsNow, triedAtPlay } from "./readiness.ts";
 import { maySlowStep, tookSlowStep, type CallClock } from "./call-clock.ts";
 import { isPackFor, isVideoFile, matchFile, ruleChoice, VIDEO_FILE } from "./pack-rule.ts";
 import { PackStore, type ReadPack } from "./pack-store.ts";
+import { debridCannotSay, notePackNotThere, packsNotThere } from "./cannot-say.ts";
 
 /**
  * What the leads ask when the in-pack rule leaves a Pack's files tied: the language model's
@@ -56,6 +59,19 @@ export const MAX_PACK_SEARCHES = 12;
 export const MAX_PACK_LISTINGS = 16;
 /** New listings per job call. */
 export const MAX_LISTINGS_PER_CALL = 2;
+/**
+ * Torrent packs a Play adds to the debrid account to read, at most (`addToRead`): an uncached one is
+ * taken away again only while the Owner's "remove uncached" is on, and a cached one stays.
+ */
+export const MAX_ADDED_PACKS = 3;
+/**
+ * No second pack is added once the packs have had this long (the first may be until `PACK_WINDOW_MS`,
+ * as any listing): one may take the 30 s Ether gives a listing (`sourceReleaseFilesTimeout`,
+ * `internal/plugins/adapters/kindresolver.go:2062` at v0.4.2), and Ether keeps 20 s between two such
+ * adds to one kind of service, waited for inside the listing (`defaultRDAddSpacing`, for
+ * `rdInspectionKey`, `internal/debrid/pacing.go:22`), so there two fit.
+ */
+const PACK_ADD_WINDOW_MS = 20_000;
 /** Packs kept to list per Scene, in order (a Studio's SiteRip comes in 50+ parts). */
 export const MAX_LEADS = 80;
 /** A numbered series this long is opened in the middle while none of its parts is placed. */
@@ -296,6 +312,10 @@ export interface PackStats {
   putAside: number;
   /** Packs to list beyond the `MAX_LEADS` kept, in listing order: never listed for this Scene. */
   beyondLeads: number;
+  /** Torrents a debrid service may hold but cannot say so, neither read nor known not to be cached yet. */
+  cannotSay?: number;
+  /** Packs added to the debrid account to read them (`addToRead`), of the `listings`. */
+  added?: number;
   /** `release_files` calls made for this Scene. */
   listings: number;
   /** In the packs listed: video files, and RAR/7z/ZIP parts (whose videos cannot be seen). */
@@ -484,8 +504,15 @@ export interface PackSearchState {
   /** Made from Background work (`SearchState.savedOnly`). */
   savedOnly?: boolean;
   stats: PackStats;
-  /** Whole releases the last performers' title searches found that do not play now (stored with the rest). */
+  /** Packs read before that hold the Scene, but no debrid service says it has now: torrents to try, stored with the rest. */
   found?: Candidate[];
+  /**
+   * Present when a debrid service cannot say what it has cached (`cannot-say.ts`): whether packs may be
+   * added to be read, as a Play's search may. Background work's may not, though Run now makes its calls foreground ones.
+   */
+  mayAdd?: boolean;
+  /** The torrent packs no service says it has, to be added and read once nothing else is left to look in (`addToRead`). */
+  toAdd?: PackLead[];
 }
 
 /**
@@ -547,10 +574,12 @@ async function take(
     untried.push(lead);
   }
   await markCached(host, untried.map((l) => l.candidate));
+  if (state.mayAdd) await setAside(host, facts, aside, state, untried);
   // A torrent known by descriptor alone is kept to list: listing it says whether debrid holds it.
-  const described = untried.filter((l) => descriptorOnly(l.candidate) && l.candidate.cached === undefined);
+  // Where a service cannot say, listing adds it, as it does any other.
+  const described = state.mayAdd !== undefined ? [] : untried.filter((l) => descriptorOnly(l.candidate) && l.candidate.cached === undefined);
   const usable = untried.filter((l) => playsNow(l.candidate) || described.includes(l));
-  state.stats.uncached += untried.length - usable.length;
+  if (!state.mayAdd) state.stats.uncached += untried.length - usable.length;
   state.stats.unchecked += described.length;
   state.stats.packs += usable.length - described.length;
   for (const lead of usable) {
@@ -569,6 +598,94 @@ async function take(
     if (found && (await descriptorPlays(host, lead, state.stats))) return withCacheOf(found, lead.candidate);
   }
   return null;
+}
+
+/**
+ * Of the packs just found, those no debrid service says it has, while one cannot say: kept to be added
+ * and read last (`toAdd`). One read before is not listed again: with the Scene's file in it, it is a
+ * torrent to try (`triedAtPlay`). Where Ether may download, handing it over could download the whole
+ * pack, so there it is added to be read again.
+ */
+async function setAside(host: Host, facts: SceneFacts, aside: Aside, state: PackSearchState, found: PackLead[]): Promise<void> {
+  const store = new PackStore(host);
+  for (const lead of found) {
+    if (playsNow(lead.candidate)) continue;
+    state.stats.cannotSay = (state.stats.cannotSay ?? 0) + 1;
+    const files = await store.get(releaseKey(lead.candidate));
+    if (files) {
+      state.stats.known = (state.stats.known ?? 0) + 1;
+      const held = await chooseIn(facts, lead, files, aside);
+      if (!held) continue;
+      if (triedAtPlay(held)) {
+        state.found = [...(state.found ?? []), held];
+        continue;
+      }
+    }
+    state.toAdd = [...(state.toAdd ?? []), lead];
+  }
+  // The run is stored between calls: no more are kept than of the other leads.
+  if ((state.toAdd?.length ?? 0) > MAX_LEADS) {
+    const inOrder = orderLeads(state.toAdd!, await leadContext(host, facts, state.tried));
+    state.stats.beyondLeads += inOrder.length - MAX_LEADS;
+    state.toAdd = inOrder.slice(0, MAX_LEADS);
+  }
+}
+
+/**
+ * Read the torrent packs a debrid service may have but cannot say so (`toAdd`), by adding them to the
+ * account: `release_files` in a Play's job, which is a foreground call (`startJob`, `isResolver`,
+ * `internal/plugins/action_jobs.go:810` at v0.4.2), adds a torrent, lists it when it is cached, and
+ * else takes it away again (`ListReleaseFiles`, `internal/debrid/service.go:1851`). One found not
+ * cached lately is passed over (`packsNotThere`). One a job call, at most `MAX_ADDED_PACKS`, while
+ * the packs' time lasts (`PACK_ADD_WINDOW_MS`; `elapsed` is what they have had). The rest are left
+ * to a later Play. Answers the pack with the Scene's file, cached.
+ */
+export async function addToRead(host: Host, facts: SceneFacts, state: PackSearchState, now: number, budget: CallClock, elapsed: () => number, asker?: PackTieBreaker, aside: Aside = NOTHING_ASIDE): Promise<Candidate | null> {
+  const { stats } = state;
+  const notThere = await packsNotThere(host, now);
+  const asked = (state.toAdd ?? []).filter((l) => !notThere.has(keptKeyOf(l.candidate)));
+  const passedOver = (state.toAdd ?? []).length - asked.length;
+  stats.cannotSay = (stats.cannotSay ?? 0) - passedOver;
+  stats.uncached += passedOver;
+  const leads = orderLeads(asked, await leadContext(host, facts, state.tried));
+  state.toAdd = leads;
+  while (leads.length > 0 && !asker?.state.pending) {
+    if ((stats.added ?? 0) >= MAX_ADDED_PACKS || stats.listings >= MAX_PACK_LISTINGS || elapsed() >= (stats.added ? PACK_ADD_WINDOW_MS : PACK_WINDOW_MS)) {
+      state.toAdd = [];
+      return null;
+    }
+    if (!maySlowStep(budget)) return null;
+    tookSlowStep(budget);
+    stats.added = (stats.added ?? 0) + 1;
+    stats.listings++;
+    const lead = leads.shift()!;
+    // What the answer says of it, and not what an earlier one did: a listing that fails says nothing.
+    delete lead.candidate.cached;
+    const files = await listFiles(host, lead.candidate);
+    if (lead.candidate.cached !== undefined) stats.cannotSay--;
+    if (lead.candidate.cached === false) {
+      stats.uncached++;
+      await notePackNotThere(host, lead.candidate, now);
+    }
+    if (lead.candidate.cached) stats.packs++;
+    if (!files) {
+      if (lead.candidate.cached !== false) stats.unread = (stats.unread ?? 0) + 1;
+      continue;
+    }
+    await keepListed(host, lead, files, stats, now);
+    const found = await chooseIn(facts, lead, files, aside, asker);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** Keep a pack's listing (`PackStore`) and count what is in it. */
+async function keepListed(host: Host, lead: PackLead, files: ReleaseFile[], stats: PackStats, now: number): Promise<{ span: PackSpan; videos: number; archives: number }> {
+  const videos = files.filter(isVideoFile).length;
+  const archives = files.filter((f) => ARCHIVE_PART.test(f.path)).length;
+  stats.videos += videos;
+  stats.archives += archives;
+  return { span: await new PackStore(host).put(releaseKey(lead.candidate), files, now, lead.candidate), videos, archives };
 }
 
 /**
@@ -591,7 +708,7 @@ export async function startPackSearch(
   /** Made from Background work (`SearchState.savedOnly`). */
   savedOnly = false,
 ): Promise<{ found: Candidate | null; state: PackSearchState }> {
-  const state: PackSearchState = { leads: [], queries: host.sources ? packQueries(facts) : [], tried: [], searches: 0, stats: emptyStats(), ...(savedOnly ? { savedOnly } : {}) };
+  const state: PackSearchState = { leads: [], queries: host.sources ? packQueries(facts) : [], tried: [], searches: 0, stats: emptyStats(), ...(savedOnly ? { savedOnly } : {}), ...((await debridCannotSay(host)) ? { mayAdd: !savedOnly } : {}) };
   if (base && host.sources) {
     const found = await take(host, facts, aside, state, await tpbPackLeads(host, base, facts, now), asker);
     if (found) return { found, state };
@@ -736,11 +853,7 @@ export async function listPacks(
         if (!(described && lead.candidate.cached === false)) stats.unread = (stats.unread ?? 0) + 1;
         continue;
       }
-      const videos = files.filter(isVideoFile).length;
-      const archives = files.filter((f) => ARCHIVE_PART.test(f.path)).length;
-      stats.videos += videos;
-      stats.archives += archives;
-      const span = await store.put(key, files, now, lead.candidate);
+      const { span, videos, archives } = await keepListed(host, lead, files, stats, now);
       if (videos === 0 && archives > 0) stats.skipped = (stats.skipped ?? 0) + dropSeries(leads, lead);
       // What this pack's days say about the rest (a series' other parts) changes their order.
       if (span.lo !== undefined && leads.length > 1) {
