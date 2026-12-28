@@ -8,6 +8,7 @@
 //   could not be shown. They are listed again once it is back, as its rows stay.
 // - **A Local file**, or the Viewer's touch: listed whatever What to import says.
 // - **Hidden** (`local/file-marks.ts`): never listed.
+// - **VR Scenes** are left to VR players while the Owner says so, whatever else would list them; a VR player's own lists always have them (`rowsWithVr`).
 
 import { filtersForViewer, type CatalogueFilters } from "../catalogue/filters.ts";
 import { releasedAt, SCENE_TYPE_FIELD } from "../catalogue/item.ts";
@@ -15,6 +16,7 @@ import { settingsForViewer } from "../catalogue/settings.ts";
 import { CATALOGUE_SOURCES, type CatalogueSourceName } from "../catalogue/source.ts";
 import { sourceAsked } from "../catalogue/source-asked.ts";
 import { SHOW_UPCOMING_SETTING, isoDay } from "../catalogue/upcoming.ts";
+import { markedScenes, VR_ONLY_SETTING, VR_TAGS } from "../catalogue/vr.ts";
 import type { Host, KindBrowseQuery } from "../host.ts";
 import { INDEX_SOURCES, type IndexAsk, type IndexSource, type IndexView } from "../index/scene-index.ts";
 import { whatToImport } from "../index/what-to-import.ts";
@@ -38,8 +40,18 @@ export interface RowsAsked {
 /** The same as the index takes it: rows of every source that pass any of `any`. */
 export const askOfRows = ({ any, heldOnly, listed, ownTitles }: RowsAsked): Omit<IndexAsk, "query"> => ({ sources: Object.fromEntries(INDEX_SOURCES.map((source) => [source, any])), heldOnly, listed, ...(ownTitles ? { ownTitles } : {}) });
 
-/** The rows of a Viewer's lists. `touched`: the Scenes the Viewer touched, read only when What to import leaves any out. `given`: a source whose client was handed in, so it is asked. */
-export async function rowsAsked(host: Host, view: IndexView, touched: () => Promise<string[]>, given: CatalogueSourceName[] = []): Promise<RowsAsked> {
+/** The rows of a Viewer's lists in an app that is no VR player: as `rowsWithVr` has them, less the VR Scenes while those are for VR players alone. */
+export async function rowsAsked(...asked: Parameters<typeof rowsWithVr>): Promise<RowsAsked> {
+  const [host] = asked;
+  const rows = await rowsWithVr(...asked);
+  if ((await settingsForViewer(host))?.[VR_ONLY_SETTING] !== true) return rows;
+  const marked = await markedScenes(host);
+  const flat: KindBrowseQuery = { excludeFacets: { tags: [...VR_TAGS], ...(marked.length > 0 ? { stashId: marked } : {}) } };
+  return { ...rows, any: rows.any.map((q) => bothOf(q, flat)) };
+}
+
+/** The rows of a Viewer's lists, VR Scenes among them. `touched`: the Scenes the Viewer touched, read only when What to import leaves any out. `given`: a source whose client was handed in, so it is asked. */
+export async function rowsWithVr(host: Host, view: IndexView, touched: () => Promise<string[]>, given: CatalogueSourceName[] = []): Promise<RowsAsked> {
   const filters = await filtersForViewer(host);
   const heldOnly: IndexSource[] = [];
   // One that cannot be told is asked.

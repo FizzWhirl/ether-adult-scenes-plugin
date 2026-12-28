@@ -708,6 +708,7 @@ Changing these shows in lists at once. What that does to the Scenes Ether holds 
 
 | Setting | As installed | What it does |
 |---|---|---|
+| **Show VR Scenes in VR players only** | Off | On: StashFlow's and Kodi's lists, searches and Scene counts leave VR Scenes out, also those you played or have a file of. DeoVR and HereSphere show them as before. A link to one still opens it. Vela goes on showing those Ether holds: to hide them there, give the Viewer a [Rule](#rules) on their Tags, and pick another Viewer for the headset. |
 | **Name**, **Password** | Empty: no sign-in | What a VR player asks for before it shows anything. See [A name and password](#a-name-and-password). |
 
 ## Untouched Scenes leave

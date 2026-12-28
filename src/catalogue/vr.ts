@@ -9,13 +9,17 @@
 // reads as 3D too), Augmented Reality 93%. Not VR: Reality Porn (0.1%), Virtual Sex (0.4%),
 // Virtual Date, Side-by-Side (a position), Spatial Audio (sound). No Studio or title words.
 //
-// JAVStash has one, VR専用 (VR only): on 245 of 5,000 titles sampled 2026-12-28, 243 of them with VR in the title too.
+// JAVStash has one, VR専用 (VR only): on 245 of 5,000 titles sampled 2026-12-28, 243 of them with VR in the title too. Of 183 on live with VR in
+// their title, Studio or a Tag (2026-12-29) each has that one or Virtual Reality.
 
 import type { Host, KindItemInput } from "../host.ts";
 import { ownTags } from "../javstash/names.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { isLocalSceneId } from "./scene-id.ts";
 import { hasPlayersMark } from "./vr-marks.ts";
+
+/** The setting that leaves VR Scenes to VR players: no other app lists them (`stash/rows-listed.ts`). */
+export const VR_ONLY_SETTING = "vrOnly";
 
 export const VR_TAGS: ReadonlySet<string> = new Set(["Virtual Reality", "180°", "190°", "200°", "220°", "360°", "Fisheye", "3D Available", "Augmented Reality", "VR専用"]);
 

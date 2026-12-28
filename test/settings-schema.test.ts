@@ -88,6 +88,7 @@ const ADDED_SINCE_V1: Record<string, Record<string, unknown>> = {
   stashdbNotConnected: { kind: "readonly", default: "No API key" },
   stashdbStartImport: { kind: "readonly", default: "Started in setup" },
   theporndbNotConnected: { kind: "readonly", default: "No API token" },
+  vrOnly: { kind: "bool", default: false },
   vrName: { kind: "text", default: "" },
   vrPassword: { kind: "secret" },
 };

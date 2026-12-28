@@ -39,6 +39,7 @@ const VIEWER = "12";
 const studio = (n: number) => ({ id: uuid(9000 + n), name: `Studio ${String(n).padStart(2, "0")}`, parent: null });
 const tag = (name: string) => ({ id: uuid(8000 + [...name].reduce((n, c) => n + c.charCodeAt(0), 0)), name });
 const VR = tag("Virtual Reality");
+const OUTDOORS = tag("Outdoors");
 const performer = (n: number) => ({ as: null, performer: { id: uuid(7000 + n), name: `Performer ${n}`, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [], birth_date: null } });
 
 /** VR Scene `n`, `n` days old, of a Studio of its own; `more` tags beside. */
@@ -381,6 +382,54 @@ describe("a saved filter as a VR player's list", () => {
     await save(t, "No order", {}, { sort: 5 });
     await save(t, "Last", {});
     assert.deepEqual(await names(t), ["Recent", "Not watched yet", "First", "No order", "Last"]);
+  }));
+});
+
+describe("VR Scenes in VR players only", () => {
+  /** What a Stash app lists, newest first, and how many it says there are. */
+  const flat = async (t: Install, scene_filter: Record<string, unknown> = {}, filter: Record<string, unknown> = {}) => {
+    t.h.mount = "/stash";
+    const query = "query FindScenes($filter: FindFilterType, $scene_filter: SceneFilterType) { findScenes(filter: $filter, scene_filter: $scene_filter) { count scenes { id } } }";
+    const { count, scenes } = (await stashGraphQL(t.w, "FindScenes", query, { filter: { per_page: 40, sort: "date", direction: "DESC", ...filter }, scene_filter }, VIEWER)).findScenes as { count: number; scenes: { id: string }[] };
+    t.h.mount = "/deovr";
+    assert.equal(count, scenes.length);
+    return scenes.map((s) => (s.id.startsWith("local-") ? "local" : Number(s.id.slice(-12))));
+  };
+  const world = async () => {
+    const t = await install(scenes(6, (i) => ({ studio: studio(1), ...(i % 2 === 0 ? { tags: [OUTDOORS] } : { more: [OUTDOORS] }) }) as never), { trending: [1, 2] });
+    await localScene(t, "Lake_180_SBS.mp4", 7);
+    await state(t).update(uuid(3), () => ({ plays: 1, playedAt: T0 }));
+    await state(t).setFavourite("studio", studio(1).id, true);
+    return t;
+  };
+
+  it("are in every app's lists as installed", withClock(T0, async () => {
+    assert.deepEqual(await flat(await world()), [1, 2, 3, 4, 5, 6, "local"]);
+  }));
+
+  it("leave a Stash app's lists, searches, Groups and counts, played or a file's own too, and stay in a VR player's", withClock(T0, async () => {
+    const t = await world();
+    await save(t, "Favourites' newest", { groups: ids(["fav-newest"]) });
+    const before = await library(t);
+    t.settings.vrOnly = true;
+    assert.deepEqual(await flat(t), [2, 4, 6]);
+    assert.deepEqual(await flat(t, { tags: { value: [OUTDOORS.id], modifier: "INCLUDES", depth: 0 } }), [2, 4, 6]);
+    assert.deepEqual(await flat(t, {}, { q: "Scene 3" }), []);
+    for (const [group, of] of [["trending", [2]], ["fav-newest", [2, 4, 6]], ["unmatched", []]] as const) assert.deepEqual(await flat(t, { groups: { value: [group], modifier: "INCLUDES" } }), of, group);
+    assert.deepEqual(await library(t), before);
+    assert.deepEqual(before.find(([name]) => name === "Favourites' newest")?.[1], [1, 3, 5]);
+    t.settings.vrOnly = false;
+    assert.equal((await flat(t)).length, 7);
+  }));
+
+  it("still open by their link, and are left out by the VR Tag of any record of a title", withClock(T0, async () => {
+    const t = await install([scene(1), scene(2, { code: "PIER-002", tags: [OUTDOORS] })]);
+    t.settings.vrOnly = true;
+    assert.deepEqual(await flat(t), [2]);
+    const { findScene } = await stashGraphQL(t.w, "FindScene", "query FindScene($id: ID!) { findScene(id: $id) { id } }", { id: uuid(1) }, VIEWER);
+    assert.equal((findScene as { id: string }).id, uuid(1));
+    await sceneIndex(t.h).put("javstash", [scene(2, { id: `javs-${uuid(2)}`, code: "PIER-002", tags: [tag("VR専用")] })]);
+    assert.deepEqual(await flat(t), []);
   }));
 });
 

@@ -108,7 +108,7 @@ describe("the steps the manifest declares", () => {
     for (const a of manifest.ether.contributes.frontendAdapters) assert.equal(lintCopy(a.label, 40), "", a.label);
     const vr = steps.find((s) => s.key === "vr")!;
     assert.ok(vr.body.includes(`(/ether/apps/plugin:${manifest.id}:${key})`), vr.body);
-    assert.deepEqual(vr.fields, (schema.groups as Array<{ id: string; fields: Array<{ key: string }> }>).find((g) => g.id === "vr")!.fields.map((f) => f.key));
+    assert.deepEqual(vr.fields, (schema.groups as Array<{ id: string; fields: Array<{ key: string }> }>).find((g) => g.id === "vr")!.fields.map((f) => f.key).filter((key) => key !== "vrOnly"), "the sign-in alone: what other apps show is for the settings");
   });
 
   // Issue #95: Ether v0.4.1-beta.2 shows these above the steps and after the last one, under

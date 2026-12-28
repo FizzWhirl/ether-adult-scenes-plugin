@@ -296,11 +296,15 @@ export class LocalFileStore {
   }
 
   /**
-   * The Local Scenes that are VR Scenes by a file's name, the last to come first. From their record; before `recordMarked` has made it,
-   * from the Scene index as far as `until` lets it be read.
+   * The Local Scenes that are VR Scenes by a file's name, the last to come first. From their record; before there is one,
+   * from the Scene index as far as `until` lets it be read, and kept as the record when that is all of it.
    */
   async markedScenes(until = Infinity): Promise<string[]> {
-    return (await this.marked()) ?? this.findMarked(until);
+    const kept = await this.marked();
+    if (kept) return kept;
+    const found = await this.findMarked(until);
+    if (Date.now() < until) await this.kv.put(MARKED, JSON.stringify(found));
+    return found;
   }
 
   /** Makes the record of them anew from the whole Scene index: `put` and `remove` keep it, and may be stopped on the way. */
