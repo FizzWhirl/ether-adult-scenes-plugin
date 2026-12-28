@@ -685,6 +685,8 @@ These apply to every source, in lists and in what is imported.
 **Some Performers have no ThePornDB profile of their own,** only a name and a gender given with the Scene. They count
 by that gender. Their age stays unknown, so an app's age filter leaves their Scenes out.
 
+**A Scene with a Performer recorded as under 18 on its date is always left out,** and no setting changes that.
+
 Changing these shows in lists at once. What that does to the Scenes Ether holds is under
 [Changing what to import](upkeep.md#changing-what-to-import).
 

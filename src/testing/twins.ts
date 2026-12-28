@@ -7,7 +7,7 @@ import type { IndexRow } from "../index/row.ts";
 import { twinKeys } from "../index/twins.ts";
 import { pairingCode } from "../matching/product-code.ts";
 
-type Row = Pick<IndexRow, "id" | "title" | "released" | "fields" | "code">;
+type Row = Pick<IndexRow, "id" | "title" | "released" | "fields" | "code"> & { underAge?: boolean };
 const ORDER = ["javstash", "stashdb", "theporndb"];
 const TWO_MONTHS = 62 * 86_400;
 const dayOf = (row: Row) => Math.floor(row.released / 86_400) * 86_400;
@@ -26,12 +26,14 @@ function grouped<T>(all: T[], are: (a: T, b: T) => boolean): T[][] {
 }
 
 /** The titles two or more of these rows are, those with one product code (`codes`) or by all there is to a title. */
-function titlesOf(rows: Row[]): { titles: Row[][]; codes: Row[][] } {
+function titlesOf(rows: Row[]): { titles: Row[][]; codes: Row[][]; isShared: (a: Row, b: Row) => boolean } {
   const own = rows.filter((r) => ORDER.includes(sourceOfId(r.id)));
   const codeOf = new Map(own.map((r) => [r, r.released === 0 ? null : pairingCode(r.code)]));
   const coded = grouped(own.filter((r) => codeOf.get(r) !== null), (a, b) => codeOf.get(a) === codeOf.get(b) && Math.abs(dayOf(a) - dayOf(b)) <= TWO_MONTHS);
   const codes = coded.filter((group) => group.length > 1 && new Set(group.map((r) => sourceOfId(r.id))).size === group.length && group.every((a) => group.every((b) => Math.abs(dayOf(a) - dayOf(b)) <= TWO_MONTHS)));
   const keys = new Map(own.map((r) => [r, new Set(twinKeys(r))]));
+  const isShared = (a: Row, b: Row): boolean =>
+    codeOf.has(a) && codeOf.has(b) && ((codeOf.get(a) !== null && codeOf.get(a) === codeOf.get(b) && Math.abs(dayOf(a) - dayOf(b)) <= TWO_MONTHS) || [...keys.get(a)!].some((k) => keys.get(b)!.has(k)));
   const stashdb = own.filter((r) => sourceOfId(r.id) === "stashdb");
   const pairs = own.filter((r) => sourceOfId(r.id) === "theporndb").flatMap((theirs) => {
     const twins = stashdb.filter((r) => [...keys.get(theirs)!].some((k) => keys.get(r)!.has(k)));
@@ -39,7 +41,15 @@ function titlesOf(rows: Row[]): { titles: Row[][]; codes: Row[][] } {
   });
   const linked = [...codes, ...pairs];
   const groupsOf = new Map(linked.flat().map((r) => [r, linked.filter((group) => group.includes(r))]));
-  return { titles: grouped([...groupsOf.keys()], (a, b) => groupsOf.get(a)!.some((group) => group.includes(b))), codes };
+  return { titles: grouped([...groupsOf.keys()], (a, b) => groupsOf.get(a)!.some((group) => group.includes(b))), codes, isShared };
+}
+
+/** Which of these rows are in no list for a Performer under 18: one with one in it, one that shares its product code or all there is to a title with such a row, and the others of their titles. */
+export function leftOutOf(rows: Row[]): Set<string> {
+  const { titles, isShared } = titlesOf(rows);
+  const barred = rows.filter((row) => row.underAge);
+  const out = new Set(rows.filter((row) => row.underAge || barred.some((other) => isShared(row, other))));
+  return new Set([...out, ...titles.filter((title) => title.some((row) => out.has(row))).flat()].map((row) => row.id));
 }
 
 const isPlayable = (row: Row) => Object.entries(PLAYABLE).some(([field, value]) => row.fields[field] === value);
@@ -61,7 +71,8 @@ interface Passing {
 }
 /** The rows a list has that must pass one of `any` (`index/chosen.ts`), and of the others of their titles the one listed. */
 export function listedOf(rows: Row[], any: Passing[], heldOnly: string[] = []): { listed: Set<string>; as: Map<string, string> } {
-  const shows = (row: Row) => row.fields.held === "yes" || !heldOnly.includes(sourceOfId(row.id));
+  const minors = leftOutOf(rows);
+  const shows = (row: Row) => !minors.has(row.id) && (row.fields.held === "yes" || !heldOnly.includes(sourceOfId(row.id)));
   const rank = (row: Row) => ORDER.indexOf(sourceOfId(row.id));
   const { titles, codes } = titlesOf(rows);
   const [as, listed] = [new Map<string, string>(), new Set(rows.filter((row) => shows(row) && any.some(({ passing }) => passing.has(row.id))).map((row) => row.id))];
@@ -78,10 +89,10 @@ export function listedOf(rows: Row[], any: Passing[], heldOnly: string[] = []): 
   return { listed, as };
 }
 
-/** For each row listed, itself and those not listed whose product code it has: what it is found by. */
+/** For each row any list may have and that is listed, itself and those not listed whose product code it has: what it is found by. */
 export function foundBy<T extends Row>(rows: T[]): Map<T, T[]> {
-  const not = twinsNotListed(rows);
+  const [not, minors] = [twinsNotListed(rows), leftOutOf(rows)];
   const { codes } = titlesOf(rows);
   const rank = (row: Row) => ORDER.indexOf(sourceOfId(row.id));
-  return new Map(rows.filter((r) => !not.has(r.id)).map((row) => [row, [row, ...codes.filter((group) => group.includes(row)).flatMap((group) => group.filter((other) => not.has(other.id) && rank(other) > rank(row)) as T[])]]));
+  return new Map(rows.filter((r) => !not.has(r.id) && !minors.has(r.id)).map((row) => [row, [row, ...codes.filter((group) => group.includes(row)).flatMap((group) => group.filter((other) => not.has(other.id) && rank(other) > rank(row)) as T[])]]));
 }

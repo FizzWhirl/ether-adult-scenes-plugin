@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, it, mock } from "node:test";
 
 import type { Host } from "../src/host.ts";
 import { MARK_KEPT_MS, sceneIndex, TurnTaken, type IndexSource, type SceneIndex } from "../src/index/scene-index.ts";
+import { leftOutByAge } from "../src/catalogue/adults-only.ts";
 import { rowOf } from "../src/index/row.ts";
 import { twinsNotListed } from "../src/testing/twins.ts";
 import { pause } from "../src/lookups/wait.ts";
@@ -42,7 +43,9 @@ async function emptied(host: MemoryHost): Promise<void> {
 /** An index of `parts` parts of a few Scenes. */
 async function indexOf(parts: number, rows = 5) {
   const host = new MemoryHost();
-  const make = sceneMaker(3);
+  const every = sceneMaker(3);
+  // None is left out for a Performer's age.
+  const make = (): StashScene => ({ ...every(), performers: [] });
   for (let i = 0; i < parts; i++) await sceneIndex(host).put("stashdb", Array.from({ length: rows }, () => make()));
   return { host, make };
 }
@@ -282,8 +285,8 @@ async function together(seed: number): Promise<void> {
   pause.idle = async (ms) => mock.timers.tick(ms);
 
   const world = owns.flatMap((own) => [...own.values()]);
-  const rows = world.map(({ scene, marks: fields }) => rowOf({ scene, fields }));
-  const off = twinsNotListed(rows);
+  const rows = world.map(({ scene, marks: fields }) => ({ ...rowOf({ scene, fields }), underAge: leftOutByAge(scene) }));
+  const off = new Set([...twinsNotListed(rows), ...rows.filter((r) => r.underAge).map((r) => r.id)]);
   const want = (shown: (id: string) => boolean) => rows.map((r) => r.id).filter((id) => !off.has(id) && shown(id)).sort();
   const available = new Set(world.filter((r) => r.marks.availability === "yes").map((r) => r.scene.id));
   const check = async (when: string) => {

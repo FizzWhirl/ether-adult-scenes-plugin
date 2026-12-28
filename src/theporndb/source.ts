@@ -16,6 +16,7 @@
 //   (`performerGender`, `TpdbScenePerformer.extra`).
 // - **A Studio's parent** is the site's parent, else its network (a site's sites hang from it).
 
+import { leftOutByAge, marked } from "../catalogue/adults-only.ts";
 import { thePornDbId, sourceOfId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host, KvService } from "../host.ts";
@@ -335,7 +336,9 @@ export function sceneFromThePornDB(s: TpdbScene): StashScene {
     ...kind,
     ...(trailer ? { trailer } : {}),
   };
-  return scene;
+  // The site's own record of a Performer is no age anywhere else, as it may not be exact (`client.ts`); here a wrong date leaves the Scene out.
+  const bySite = (s.performers ?? []).map((p) => ({ performer: { birth_date: birthDateOf(p.parent?.extras) ?? birthDateOf(p.extra ?? undefined) } }));
+  return marked(leftOutByAge({ ...scene, performers: bySite }) ? { ...scene, underAge: true } : scene);
 }
 
 /** One Scene, JAV title or movie by its UUID, from its own list (ThePornDB answers no other); null when it has none. */

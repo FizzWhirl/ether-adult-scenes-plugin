@@ -45,7 +45,7 @@
 // A Play from a VR player arrives with a `source` of its own too (`vr-play.ts`) and is handed one file, the first of
 // those a PC can decode (`vr-files.ts`): `forVrPlayer`. No other Play sees that order.
 
-import { onSceneItIsNow } from "./now-of.ts";
+import { isLeftOut, NOT_HERE, onSceneItIsNow } from "./now-of.ts";
 import { awayCap, capFirst, ownerAwayCap } from "./away.ts";
 import { isLocalSceneId, sourceOfId } from "../catalogue/scene-id.ts";
 import { isVrScene } from "../catalogue/vr.ts";
@@ -269,6 +269,7 @@ export async function resolve(host: Host, given: ResolveRequest, now = Date.now(
   // A picture is the item's own, even once its Scene became another.
   const request = isPictureSourceId(given.source) ? given : await onSceneItIsNow(host, given);
   const item = request.item!;
+  if (await isLeftOut(host, item)) return { sources: [], reasons: [NOT_HERE] };
   const reply = isVrSource(request.source) ? await forVrPlayer(host, request.source, item, now) : await answer(host, request, item, now);
   return (await isVrScene(host, item)) ? { ...reply, allowStereo: true } : reply;
 }

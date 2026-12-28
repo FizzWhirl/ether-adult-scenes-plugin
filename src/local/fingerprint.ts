@@ -18,6 +18,7 @@
 // With a ThePornDB key (#13), a file StashDB answers nothing for, or every file with no StashDB key,
 // is asked of ThePornDB by its pHash alone (`lookUpFingerprintInTurn`), a request a file and paced.
 
+import { goneAtSource, leftOutByAge } from "../catalogue/adults-only.ts";
 import { sceneDuration } from "../catalogue/item.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { CatalogueSources } from "../catalogue/sources.ts";
@@ -73,12 +74,13 @@ const CLEARLY_SEC = 2;
 /**
  * Decide among the Scenes StashDB answered for one file's fingerprints, by the file's length: each
  * Scene's length is that of its fingerprint matching the file's (the closest, if several), or the
- * Scene's own when StashDB matched it otherwise (a near PHASH).
+ * Scene's own when StashDB matched it otherwise (a near PHASH). One the plugin leaves out for a Performer's
+ * age is the file's Scene all the same: the file is that Scene's, and so shown nowhere, rather than a Local Scene.
  */
 function decideByFingerprint(found: StashScene[], asked: FingerprintQuery[], durationSec: number): FingerprintVerdict {
   const hashes = new Set(asked.map((q) => q.hash.toLowerCase()));
   const byId = new Map<string, StashScene>();
-  for (const s of found) if (!s.deleted && !byId.has(s.id)) byId.set(s.id, s);
+  for (const s of found) if (!goneAtSource(s) && !byId.has(s.id)) byId.set(s.id, s);
   const candidates = [...byId.values()].map((scene) => {
     const own = (scene.fingerprints ?? []).filter((f) => f.hash !== undefined && hashes.has(f.hash.toLowerCase()) && f.duration > 0).map((f) => f.duration);
     const lengths = own.length > 0 ? own : [sceneDuration(scene)].filter((d): d is number => !!d && d > 0);
@@ -159,7 +161,7 @@ export async function lookUpOnThePornDB(sources: CatalogueSources, file: Fingerp
   const merged = (await mergedInto(host.kv, [hit.id])).get(hit.id.toLowerCase());
   if (merged === undefined) {
     // A hit the keep would not write (deleted, left out) is no Scene's: the file stays a Local Scene.
-    const ours = async () => ((await keepsWithLocalFile(host, hit)) ? verdict : null);
+    const ours = async () => (leftOutByAge(hit) || (await keepsWithLocalFile(host, hit)) ? verdict : null);
     if (!sources.stashdb) {
       // StashDB's key removed: only a Studio StashDB was found not to hold (`key-removed.ts`).
       if ((await stashDbKeyRemoved(host)) && (await mayBeStashDbs(host, [hit])).has(hit.id)) return null;
@@ -168,8 +170,8 @@ export async function lookUpOnThePornDB(sources: CatalogueSources, file: Fingerp
     const twin = strictTwin(hit, (await stashDbHolds(host, [hit], now, sources.stashdb)).matches.get(hit.id));
     if (!twin) return ours();
     const scene = await sources.stashdb.scene(twin.id);
-    return scene && !scene.deleted ? { scene } : ours();
+    return scene && !goneAtSource(scene) ? { scene } : ours();
   }
   const scene = sources.stashdb ? await sources.stashdb.scene(merged) : null;
-  return scene && !scene.deleted ? { scene } : null;
+  return scene && !goneAtSource(scene) ? { scene } : null;
 }

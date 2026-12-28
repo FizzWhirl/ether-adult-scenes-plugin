@@ -2,12 +2,16 @@
 // (`settleTitles`), which writes the answer beside the rows as marks (`TWIN_TERMS`), so that a list only leaves a set of rows out.
 //
 // What a change can turn is found by going from row to row that share a key: a title is few rows, and most share none.
-// Whatever else is to hide a title whole is to be asked here, of its rows together (`marksOfTitle`).
+//
+// **A Performer under 18 in one row leaves every row of the title out** (`catalogue/adults-only.ts`), told here of the rows together (`marksOfTitle`), with a mark of its own
+// that nothing brings a row back from. "Of the title" is wider for this, as in doubt a Scene is out: also each row that shares a key with that one,
+// of its own source too, whether or not they are told to be one (`besideUnderAge`). The rows with one are few, so a row put is compared with those alone.
 
 import { codeSide, twinSide, type Draft } from "./part-build.ts";
 import { bySide, type CodeSide, type KeySide, type TwinSide } from "./part-format.ts";
+import type { Part } from "./part.ts";
 import type { HeldOnly, IndexState } from "./state.ts";
-import { HELD_TERM, PLAYABLE_TERMS, TWIN, TWIN_BY_CODE, TWIN_CODED, TWIN_HELD, TWIN_JAVSTASH, TWIN_TERMS, type Term } from "./terms.ts";
+import { HELD_TERM, PLAYABLE_TERMS, TWIN, TWIN_BY_CODE, TWIN_CODED, TWIN_HELD, TWIN_JAVSTASH, TWIN_TERMS, TWIN_UNDER_AGE, type Term } from "./terms.ts";
 import { DAYS_APART } from "./twins.ts";
 
 /** What a change is to the rows there are, by the part's place in the state. */
@@ -38,6 +42,10 @@ interface TitleRow {
   title: TitleRow;
   /** One of a source before its own has its product code. */
   byCode: boolean;
+  /** It says itself that a Performer in it was under 18. */
+  underAge: boolean;
+  /** It is left out for another row's Performer, by the marks it has: then so is what that one is found through. */
+  wasLeftOut: boolean;
 }
 
 /** A row's marks as it was given them. */
@@ -80,7 +88,11 @@ class Titles {
     this.hasJavStash = this.fresh.javstashCodes.size > 0 || state.parts.some((p) => p.hasKeys("javstashCodes"));
   }
   private rowOf(rank: Rank, released: number, codes: number[], twins: number[], marks: Term[], at: TitleRow["at"], draft?: Draft): TitleRow {
-    const row = { rank, day: dayOf(released), codes, twins, marks: given(marks), at, byCode: false, ...(draft ? { draft } : {}) } as TitleRow;
+    const [i, r] = at;
+    const row = {
+      rank, day: dayOf(released), codes, twins, marks: given(marks), at, byCode: false, ...(draft ? { draft } : {}),
+      underAge: draft ? draft.underAge : this.state.isUnderAge(i, r), wasLeftOut: !draft && this.state.marksOf(i, r).includes(TWIN_UNDER_AGE),
+    } as TitleRow;
     row.title = row;
     return row;
   }
@@ -124,6 +136,30 @@ class Titles {
     return found;
   }
 
+  /** The rows that share a key with one that has these, whichever source either is of. */
+  sharing({ codes, twins }: { codes: number[]; twins: number[] }): TitleRow[] {
+    return [...CODES.map((side) => [side, codes] as const), ...(["stashdb", "theporndb"] as const).map((side) => [side, twins] as const)].flatMap(([side, keys]) => {
+      const found = this.with(side, keys);
+      return keys.flatMap((key) => found.get(key)!);
+    });
+  }
+  private readonly partsUnderAge = new Map<KeySide, readonly (readonly [i: number, byKey: ReadonlyMap<number, number[]>])[]>();
+  /** Whether a row shares a key with another that says a Performer in it was under 18. */
+  besideUnderAge(row: TitleRow): boolean {
+    const isOther = (i: number, r: number): boolean => !(row.at[0] === i && row.at[1] === r) && !this.state.isGone(i, r) && !this.leaving.get(i)?.has(r);
+    const isBeside = (side: KeySide, key: number, near: (released: number) => boolean): boolean => {
+      if (this.fresh[side].get(key)?.some((other) => other.underAge && other !== row && near(other.day * 86_400))) return true;
+      let parts = this.partsUnderAge.get(side);
+      if (!parts) {
+        parts = this.state.parts.map((part, i) => [i, part.underAgeByKey(side)] as const).filter(([, byKey]) => byKey.size > 0);
+        this.partsUnderAge.set(side, parts);
+      }
+      return parts.some(([i, byKey]) => byKey.get(key)?.some((r) => isOther(i, r) && near(this.state.parts[i]!.releasedAt(r))));
+    };
+    return row.codes.some((key) => CODES.some((side) => isBeside(side, key, (released) => isNear(released, row.day * 86_400)))) ||
+      row.twins.some((key) => (["stashdb", "theporndb"] as const).some((side) => isBeside(side, key, () => true)));
+  }
+
   /** Of some product codes, those that rows of more than one source have, with all their rows. A code is mostly one source's: only then are its own rows looked for. */
   private shared(asked: Map<number, Set<Rank>>): Map<number, TitleRow[]> {
     for (const rank of [JAVSTASH, STASHDB, THEPORNDB]) this.with(CODES[rank]!, [...asked].flatMap(([key, whose]) => ([...whose].some((w) => w !== rank) ? [key] : [])));
@@ -139,6 +175,9 @@ class Titles {
     const first = new Set(from);
     const reached = new Set(first);
     const codes = new Map<number, TitleRow[]>();
+    // StashDB's not gone on from, and whether one of the rows is left out for a Performer's age: that is for its whole title, so then they are.
+    const passedOver: TitleRow[] = [];
+    let leftOut = false;
     for (let next = [...reached]; next.length > 0; ) {
       const now = next;
       next = [];
@@ -151,8 +190,10 @@ class Titles {
       for (const row of now) for (const key of row.codes) if (!codes.has(key)) whose.set(key, (whose.get(key) ?? new Set()).add(row.rank));
       for (const [key, rows] of this.shared(whose)) codes.set(key, rows);
       for (const row of now) for (const key of row.codes) for (const other of codes.get(key) ?? []) if (Math.abs(other.day - row.day) <= DAYS_APART) add(other);
-      // A StashDB row tells one of ThePornDB's of another only that JAVStash has the title.
-      const ours = now.filter((row) => row.rank === STASHDB && (this.hasJavStash || first.has(row)));
+      leftOut ||= now.some((row) => row.underAge || row.wasLeftOut);
+      // A StashDB row tells one of ThePornDB's of another only that JAVStash has the title, or that it is left out.
+      const goesOn = (row: TitleRow): boolean => this.hasJavStash || leftOut || first.has(row);
+      const ours = [...now.filter((row) => row.rank === STASHDB), ...passedOver.splice(0)].filter((row) => goesOn(row) || !passedOver.push(row));
       const theirs = now.filter((row) => row.rank === THEPORNDB);
       const stashDb = this.with("stashdb", theirs.flatMap((row) => row.twins));
       for (const row of theirs) for (const key of row.twins) stashDb.get(key)!.forEach(add);
@@ -199,9 +240,11 @@ function titlesIn(rows: Iterable<TitleRow>): TitleRow[][] {
   return [...titles.values()];
 }
 
-/** The marks each row of a title is to have. */
-function marksOfTitle(title: TitleRow[]): Map<TitleRow, Term[]> {
+/** The marks each row of a title is to have. `besideUnderAge`: as `Titles.besideUnderAge`. */
+function marksOfTitle(title: TitleRow[], besideUnderAge: (row: TitleRow) => boolean): Map<TitleRow, Term[]> {
   const coded = title.some((row) => row.byCode);
+  const beside = title.filter(besideUnderAge);
+  const leftOut = title.filter((row) => row.underAge || beside.includes(row));
   return new Map(title.map((row) => {
     const before = isPlayable(row.marks) ? [] : title.filter((other) => other.rank < row.rank);
     const twin = [
@@ -210,6 +253,7 @@ function marksOfTitle(title: TitleRow[]): Map<TitleRow, Term[]> {
       ...(before.some((other) => other.marks.includes(HELD_TERM)) ? [TWIN_HELD] : []),
       ...(before.length > 0 && row.byCode ? [TWIN_BY_CODE] : []),
       ...(coded ? [TWIN_CODED] : []),
+      ...(leftOut.some((other) => other !== row) || beside.includes(row) ? [TWIN_UNDER_AGE] : []),
     ];
     return [row, twin.length > 0 ? [...row.marks, ...twin].sort((a, b) => a - b) : row.marks];
   }));
@@ -218,7 +262,7 @@ function marksOfTitle(title: TitleRow[]): Map<TitleRow, Term[]> {
 /** Settle which rows are not listed for another of their title, of those a change brings, takes or marks, and of the rows these are, were or may be one title with: by their marks in the change. */
 export function settleTitles(state: IndexState, change: Changed): void {
   const titles = new Titles(state, change);
-  const from = [...titles.drafts];
+  const from = [...titles.drafts, ...titles.drafts.filter((row) => row.underAge).flatMap((row) => titles.sharing(row))];
   for (const [i, rows] of change.gone) {
     for (const side of [...CODES, "stashdb", "theporndb"] as const) {
       const keys = [...state.parts[i]!.twinKeysOf(side, rows).values()].flat();
@@ -229,6 +273,7 @@ export function settleTitles(state: IndexState, change: Changed): void {
         for (const key of keys) from.push(...found.get(key)!);
       }
     }
+    from.push(...titles.sharing(keysOf(state.parts[i]!, rows.filter((row) => state.isUnderAge(i, row)))));
   }
   for (const [i, rows] of change.marks) {
     const says = (marks: Term[]) => [marks.includes(HELD_TERM), isPlayable(marks)].join();
@@ -239,7 +284,7 @@ export function settleTitles(state: IndexState, change: Changed): void {
     from.push(...titles.of(i, turned));
   }
   for (const title of titlesIn(titles.reached(from))) {
-    for (const [{ draft, at: [i, row] }, marks] of marksOfTitle(title)) {
+    for (const [{ draft, at: [i, row] }, marks] of marksOfTitle(title, (row) => titles.besideUnderAge(row))) {
       if (draft) draft.marks = marks;
       else if (!sameMarks(marks, change.marks.get(i)?.get(row) ?? state.marksOf(i, row))) {
         const have = change.marks.get(i);
@@ -250,8 +295,13 @@ export function settleTitles(state: IndexState, change: Changed): void {
   }
 }
 
+function keysOf(part: Part, rows: number[]): { codes: number[]; twins: number[] } {
+  const of = (sides: readonly KeySide[]) => (rows.length === 0 ? [] : sides.flatMap((side) => [...part.twinKeysOf(side, rows).values()].flat()));
+  return { codes: of(CODES), twins: of(["stashdb", "theporndb"]) };
+}
+
 type Place = readonly [i: number, row: number];
-/** A row of a title: `lists`, that it is one a list can have, which of a source in `heldOnly` one held in Ether is alone. */
+/** A row of a title: `lists`, that it is one a list can have: none left out for a Performer's age, and of a source in `heldOnly` one held in Ether alone. */
 export interface OfTitle {
   at: Place;
   rank: number;
@@ -267,6 +317,6 @@ export function titlesAt(state: IndexState, asked: Iterable<Place>, heldOnly: He
   const idOf = ({ at: [i, row] }: TitleRow): string => state.parts[i]!.id(row);
   // Of two StashDB Scenes a ThePornDB one is each by another rule, the first by id: a part changes places.
   return titlesIn(titles.reached(from)).map((title) => title.sort((a, b) => a.rank - b.rank || (idOf(a) < idOf(b) ? -1 : 1)).map((row) => ({
-    at: row.at, rank: row.rank, playable: isPlayable(row.marks), lists: row.marks.includes(HELD_TERM) || !heldOnly.includes(RANKS[row.rank]),
+    at: row.at, rank: row.rank, playable: isPlayable(row.marks), lists: !row.underAge && !row.wasLeftOut && (row.marks.includes(HELD_TERM) || !heldOnly.includes(RANKS[row.rank])),
   })));
 }

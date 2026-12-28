@@ -7,6 +7,7 @@ import { describe, it } from "node:test";
 import type { KindBrowseQuery } from "../src/host.ts";
 import { sceneIndex, type IndexSource, type PageAsk, type SceneToIndex } from "../src/index/scene-index.ts";
 import { rowOf } from "../src/index/row.ts";
+import { leftOutByAge } from "../src/catalogue/adults-only.ts";
 import { sourceOfId } from "../src/catalogue/scene-id.ts";
 import { wordsIn } from "../src/browse/browse-match.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
@@ -190,7 +191,7 @@ describe("a title found by what another source says of it", () => {
     const c = chance(304);
     const make = sceneMaker(305);
     const { kept, put, page } = index();
-    const rows = new Map<string, ReturnType<typeof rowOf>>();
+    const rows = new Map<string, ReturnType<typeof rowOf> & { underAge: boolean }>();
     const words = ["red", "door", "massage", "night", "anna", "stone", "lee", "part"];
     let carried = 0;
     for (let round = 0; round < 25; round++) {
@@ -200,7 +201,7 @@ describe("a title found by what another source says of it", () => {
         return marked(own, c.odds(0.2) ? { held: "yes", availability: c.one(["yes", "no"]) } : {});
       });
       await put(...batch);
-      for (const one of batch) rows.set(one.scene.id, rowOf(one));
+      for (const one of batch) rows.set(one.scene.id, { ...rowOf(one), underAge: leftOutByAge(one.scene) });
       if (c.odds(0.3)) for (const id of c.some([...rows.keys()], 5)) await kept.remove([id]).then(() => rows.delete(id));
       if (round % 4 === 0) await kept.upkeep();
       const found = foundBy([...rows.values()]);

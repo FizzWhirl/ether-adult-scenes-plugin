@@ -19,6 +19,9 @@
 //
 // A question that names a Scene by its id is of that Scene: it is listed though another of its product code would be in its place, unless
 // that one is named too; and one that leaves a Scene out by its id leaves the title out.
+//
+// **A title with a Performer under 18 in any of its rows** (`catalogue/adults-only.ts`) is in no answer to a question, whatever it names, `everyRow` too:
+// `known` and `status` have its rows, and `leftOutByAge` says which they are.
 
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import type { BrowseFacetAlt, Host, KindBrowseQuery, KindItemInput } from "../host.ts";
@@ -111,6 +114,15 @@ export interface IndexView {
   listedAs(ids: string[], ask?: Omit<IndexAsk, "query" | "everyRow">): Promise<Map<string, string>>;
   /** The StashDB Scene that each of these of ThePornDB's surely is (`twins.ts`), by ThePornDB's id: one not in the index, or with no such Scene or several, is absent. */
   stashDbTwins(ids: string[]): Promise<Map<string, string>>;
+  /** Those of these ids the plugin leaves out for a Performer's age (`catalogue/adults-only.ts`), as the rows say: in no list, search or count. */
+  leftOutByAge(ids: string[]): Promise<Map<string, LeftOutRow>>;
+}
+
+/** A row left out for a Performer's age: whether Ether holds the Scene, and what says so, the row itself (`own`) or another of its title (`twin`). */
+export interface LeftOutRow {
+  held: boolean;
+  own: boolean;
+  twin: boolean;
 }
 
 export interface IndexStatus {

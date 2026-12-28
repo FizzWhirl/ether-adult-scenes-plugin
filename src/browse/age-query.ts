@@ -7,7 +7,8 @@
 // The opposite ("no men over 50", `noAgeWithin`) is exclusions alone, and so is a gender left out altogether
 // ("no men", `noneCredited`), of the text field `genders`.
 
-import { AGE_FIELDS, GENDERS, MAX_AGE, UNKNOWN_AGE_GENDERS_FIELD } from "../catalogue/item.ts";
+import { AGE_FIELDS, MAX_AGE } from "../catalogue/ages.ts";
+import { GENDERS, UNKNOWN_AGE_GENDERS_FIELD } from "../catalogue/item.ts";
 import type { AgesAsked, BrowseFacetAlt, KindBrowseQuery } from "../host.ts";
 import { writeRange } from "./number-range.ts";
 

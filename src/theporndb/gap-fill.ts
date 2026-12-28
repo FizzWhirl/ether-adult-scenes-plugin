@@ -22,6 +22,7 @@
 // Later tickets build on these two rules: Tags (#15), Performers (#16, `performer-pairs.ts`) and the Merge when StashDB's
 // key comes later (#17).
 
+import { goneAtSource } from "../catalogue/adults-only.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
@@ -49,7 +50,8 @@ const performerNames = (s: StashScene) =>
  * when either lists no Performers, with the same title.
  */
 export function stashDbSceneMatches(tpdb: StashScene, stash: StashScene, stashStudioId: string): boolean {
-  if (stash.deleted || stash.studio?.id !== stashStudioId) return false;
+  // One the plugin leaves out for a Performer's age is the same Scene still, and so keeps this one out.
+  if (goneAtSource(stash) || stash.studio?.id !== stashStudioId) return false;
   if (!tpdb.release_date || tpdb.release_date !== stash.release_date) return false;
   const ours = performerNames(tpdb);
   const theirs = performerNames(stash);

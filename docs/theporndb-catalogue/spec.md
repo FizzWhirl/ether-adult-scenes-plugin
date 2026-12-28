@@ -492,7 +492,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   in every sample and no other value was found, so any value is taken as not exact. As built (#211): a
   Performer with no `parent` is the site's own entry, and has its gender (`extra.gender`,
   `performerGender`) and no birthday or link, so it is paired only by a Scene both sources hold; a `parent`'s gender wins, also
-  when empty. `extra.birthday` is not read: nothing says whether it is exact. Scenes and
+  when empty. `extra.birthday` is read only to leave a Scene out for a Performer under 18 (#309, ADR-0013), and gives no age: nothing says whether it is exact. Scenes and
   Studios carry no StashDB link (a Scene's `links` empty, a site's null).
   **Storage:** a pairing is kept for good, in 256 keys each by FNV-1a of the id
   (`theporndb/pair/performer/<hh>`, and `theporndb/pair/stashdb-performer/<hh>` with each StashDB
