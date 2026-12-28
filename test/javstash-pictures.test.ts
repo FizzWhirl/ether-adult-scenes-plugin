@@ -163,7 +163,7 @@ describe("JAVStash's own picture, where no shop's is known", () => {
   it("comes for most of a screen while the Scene index is being read from JAVStash, and for the rest within half a minute", withClock(T0, async () => {
     const w = await holding(0, undefined, false);
     w.site.db.scenes = Array.from({ length: 20_000 }, (_, i) => FakeStashDB.scene(i + 100_000, T0 - i * 60_000));
-    await runBackgroundWork(w, 36);
+    await runBackgroundWork(w, 38);
     const walked = w.site.asked.length;
     assert.ok(Date.now() - T0 >= 65_000 && walked >= 25, `the walk is under way: ${walked} requests in ${Date.now() - T0} ms`);
     await write(w, Array.from({ length: 40 }, (_, i) => scene(i + 1)));

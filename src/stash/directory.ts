@@ -15,17 +15,19 @@
 import type { NameKind } from "../catalogue/kind.ts";
 import { thePornDBNames } from "../theporndb/names.ts";
 import { isSourceId, sourceOfId } from "../catalogue/scene-id.ts";
+import { CATALOGUE_SOURCES, type CatalogueSourceName } from "../catalogue/source.ts";
+import { sourceAsked } from "../catalogue/source-asked.ts";
 import { tell } from "../directory/collect.ts";
 import { performerFacts, studioFacts, tagFacts } from "../directory/facts.ts";
 import { Listed, type Ask, type Found } from "../directory/find.ts";
-import { keepNotes, KINDS, overTables, rowsFor } from "../directory/state.ts";
+import { KINDS, leaveOut, overTables, type Question, readTables, rowsFor, rowsScrolled } from "../directory/state.ts";
 import type { Host } from "../host.ts";
 import { sha256Hex } from "../playback/sha256.ts";
 import type { DirectoryQuery, StashDB, StashPerformer, StashStudio, StashTag } from "../stashdb/client.ts";
 import { askStashDb } from "../stashdb/lookups.ts";
 import { asksNothing, isSet, passes, UnsupportedFilter, type IntCriterion } from "./criteria.ts";
 import { directoryCriteria, localMatch, tableCriteria } from "./directory-criteria.ts";
-import { boxRows, drawnRows, scenesOf, type ListSources, type Mine, NAMED, type RowOf, type StashRow, tagOf } from "./directory-details.ts";
+import { boxRows, drawnRows, membersOf, notePairsBeside, scenesOf, type ListSources, type Mine, NAMED, type RowOf, type StashRow, tagOf } from "./directory-details.ts";
 import { chooseLogos, toStashPerformer, toStashStudio, toStashTag, withRelatives } from "./directory-rows.ts";
 import type { IndexCounts } from "./index-counts.ts";
 import { keptAnswer } from "./kept-answers.ts";
@@ -133,15 +135,19 @@ export async function findRows(host: Host, kind: NameKind, asked: ListAsked, sou
 /** Rows looked at beside a page's when one of it has no Scene listed. */
 const LOOKED_AT = 200;
 /**
- * Whether the table has every one of these with a Scene listed as their pages do. Between What to import, a source's card or a Scene changing and the next
- * count some have none: no list shows them, so they are taken out of the table and the page is cut again.
+ * So many left out of a list are a source's that is asked no more: whom it alone has are then all left out at once, those of a Scene Ether holds too, until the
+ * count that is due has them again. Of fewer, each is looked at.
  */
-async function areListed(host: Host, listed: Listed, rows: number[], scenes: number[], more: () => number[], mine: Mine): Promise<boolean> {
+const MANY_LEFT_OUT = 200;
+/**
+ * Whether every one of these has a Scene listed as their pages do. Between What to import or a Scene changing and the next count some have none: they are left
+ * out of this list, and the page is cut again. The table is not told: one whose Scene is on its way into the index has none for a moment.
+ */
+async function areListed(host: Host, listed: Listed, question: Question, rows: number[], scenes: number[], more: () => number[], mine: Mine): Promise<boolean> {
   if (scenes.every((n) => n > 0)) return true;
   const others = more().filter((row) => !rows.includes(row));
-  const all = [...rows, ...others];
   const numbers = [...scenes, ...(await scenesOf(listed, others, mine))];
-  await keepNotes(host, listed.kind, all.flatMap((row, i) => (numbers[i] === 0 ? listed.allOf(row).map((one) => ({ id: listed.idOf(one), name: listed.ownName(one), unseen: true as const })) : [])));
+  await leaveOut(host, listed.kind, question, [...rows, ...others].flatMap((row, i) => (numbers[i] === 0 ? [listed.number("no", row)] : [])));
   return false;
 }
 
@@ -163,7 +169,10 @@ async function pageOf(host: Host, kind: NameKind, { filter, criteria, mine, show
   const seed = sort === "random" ? randomSeed(filter.sort!) : undefined;
   const question = [unpaged, criteria, shown, own, rated, seed ?? null];
   if (own) await knownHere(host, kind, own, sources);
-  const listed = new Listed(host, kind, await rowsFor(host, kind, { asked: question, first: page === 1 || !isFirst }));
+  // What a row is counted of: the state of the index, and which of its Scenes are listed.
+  const asked: Question = { asked: question, first: page === 1, mark: `${mine.indexed.view.mark} ${sha256Hex(JSON.stringify(mine.indexed.ask)).slice(0, 12)}` };
+  const { rows: all, but } = await rowsScrolled(host, kind, asked);
+  const listed = new Listed(host, kind, all);
   if (listed.size === 0 && !own) return listNow(host, kind, { filter, criteria, mine, shown }, query, sources);
 
   const ask: Ask = {
@@ -177,24 +186,30 @@ async function pageOf(host: Host, kind: NameKind, { filter, criteria, mine, show
     ...(sort ? { sort } : {}),
     ...(ascending ? { ascending } : {}),
     ...(seed === undefined ? {} : { seed }),
+    ...(own ? {} : { notOnlyOf: but.length >= MANY_LEFT_OUT ? await askedNoMore(host, kind, mine.indexed.ask.heldOnly) : [], but }),
   };
+  /** Names a list for its next page. */
+  const named = (more: string | null = null) => [question, more, ask.notOnlyOf ?? null, but];
   const from = (page - 1) * perPage;
   const answer = async (found: Found, count: number, rows: number[], about?: number[]): Promise<ListAnswer | "again"> => {
     const scenes = await scenesOf(listed, rows, mine);
-    if (!own && !(await areListed(host, listed, rows, scenes, () => found.rows(from, LOOKED_AT), mine))) return "again";
+    if (!own && !(await areListed(host, listed, asked, rows, scenes, () => found.rows(from, LOOKED_AT), mine))) return "again";
     return { count, rows: await drawnRows(host, listed, rows, scenes, mine, sources, about) };
   };
-  /** A page of a list the table has all of, with the hundred rows it is among. */
-  const pageIn = (found: Found) => answer(found, found.count, found.rows(from, perPage), found.rows(from - (from % ABOUT), Math.max(ABOUT, perPage + (from % ABOUT))));
+  /** A page of a list the table has all of, with those beside it that a request holds as well: as many whole pages as are in a hundred rows. */
+  const pageIn = (found: Found) => {
+    const about = Math.max(1, Math.floor(ABOUT / perPage)) * perPage;
+    return answer(found, found.count, found.rows(from, perPage), found.rows(from - (from % about), about));
+  };
   if (own) {
     const ordered = await ownOrder(host, listed, own, filter, left, sources);
     // A sort a row says nothing of leaves the newest star first.
     const isSorted = byRating || (sort !== undefined && !boxSort && (filter.sort ?? "") !== "" && filter.sort !== "popularity") || (words && !filter.sort);
-    const found = listed.find(question, { ...ask, ...(ordered ? { of: ordered } : {}), ...(isSorted ? {} : { first: ordered ?? own }) });
+    const found = listed.find(named(), { ...ask, ...(ordered ? { of: ordered } : {}), ...(isSorted ? {} : { first: ordered ?? own }) });
     return pageIn(found);
   }
   if (Object.keys(left).length === 0 && !boxSort) {
-    const found = listed.find(question, ask);
+    const found = listed.find(named(), ask);
     return pageIn(found);
   }
 
@@ -209,17 +224,24 @@ async function pageOf(host: Host, kind: NameKind, { filter, criteria, mine, show
   if (!boxSort) {
     const ids = await idsOf(host, box, kind, input);
     if (ids) {
-      const found = listed.find([question, sha256Hex(ids.join())], { ...ask, among: ids });
+      const found = listed.find(named(sha256Hex(ids.join())), { ...ask, among: ids });
       return pageIn(found);
     }
   }
-  const found = listed.find(question, ask);
+  const found = listed.find(named(), ask);
   // Without a sort of its own the criterion's rows are the source's alone.
-  const rest = Object.keys(left).length > 0 ? null : listed.find([question, "rest"], { ...ask, notOf: box.source });
+  const rest = Object.keys(left).length > 0 ? null : listed.find(named("rest"), { ...ask, notOf: box.source });
   const got = await inBoxOrder(host, box, listed, input, found, from, perPage);
   if (!rest) return answer(found, got.count, got.rows);
   const more = got.rows.length < perPage ? rest.rows(Math.max(0, from - got.count), perPage - got.rows.length) : [];
   return answer(found, found.count, [...got.rows, ...more]);
+}
+
+/** The sources that were asked when the lists were counted and are not now: whom they alone have no list shows until the next count, which is due at once. */
+async function askedNoMore(host: Host, kind: NameKind, heldOnly: readonly string[] = []): Promise<CatalogueSourceName[]> {
+  if (heldOnly.length === 0) return [];
+  const { now } = await readTables(host, kind);
+  return now?.counted ? CATALOGUE_SOURCES.filter((source) => heldOnly.includes(source) && !now.counted!.heldOnly.includes(source)) : [];
 }
 
 /** Tells the table of a Viewer's own rows it has nothing of: starred before it was there, with no Scene in the index. */
@@ -372,9 +394,12 @@ async function listNow(host: Host, kind: NameKind, { filter, criteria, mine, sho
 
 /** How many of each kind the lists have, for the home screen. */
 export async function listSizes(host: Host, shown: string[]): Promise<{ performers: number; studios: number; tags: number }> {
+  const notAsked: CatalogueSourceName[] = [];
+  for (const source of CATALOGUE_SOURCES) if (!(await sourceAsked(host, source).catch(() => true))) notAsked.push(source);
   const [performers, studios, tags] = await Promise.all(KINDS.map((kind) => overTables(host, async () => {
     const listed = new Listed(host, kind, await rowsFor(host, kind));
-    return listed.find(["size", shown], kind === "performer" && shown.length > 0 ? { worded: { gender: (word) => word === null || shown.includes(word) } } : {}).count;
+    const notOnlyOf = await askedNoMore(host, kind, notAsked);
+    return listed.find(["size", shown, notOnlyOf], { notOnlyOf, ...(kind === "performer" && shown.length > 0 ? { worded: { gender: (word) => word === null || shown.includes(word) } } : {}) }).count;
   })));
   return { performers: performers!, studios: studios!, tags: tags! };
 }
@@ -388,6 +413,14 @@ export async function namesListed(host: Host, kind: "studio" | "tag"): Promise<s
 // One of them, as its page is opened
 
 const sceneCount = async (indexed: IndexCounts, kind: NameKind, row: { id: string; name: string }): Promise<number> => (await indexed.of(kind, [row]))[0]!;
+/** The Scenes of one that is opened, with those of whoever the lists show it for since their table was made: their page lists them from now on. */
+async function scenesOfOpened(host: Host, kind: NameKind, row: { id: string; name: string }, mine: Mine): Promise<number> {
+  const listed = new Listed(host, kind, await rowsFor(host, kind));
+  const at = listed.shownBy(row.id);
+  if (at === -1 || listed.idOf(at) !== row.id) return sceneCount(mine.indexed, kind, row);
+  await notePairsBeside(host, listed, [at]);
+  return (await mine.indexed.of(kind, [[row, ...membersOf(listed, [at])[0]!.slice(1)]]))[0]!;
+}
 /** Whether a stash-box's page of the id can be read: StashDB's or JAVStash's, each from its own `db`. */
 const ofStashBox = (id: string) => sourceOfId(id) === "stashdb" || sourceOfId(id) === "javstash";
 
@@ -397,8 +430,8 @@ export async function findPerformer(host: Host, db: StashDB, id: string, mine: M
   if (!p) return null;
   if (sourceOfId(id) === "stashdb") await askStashDb(host, { kind: "performer", id });
   await noteNames(host, "performer", [p]);
-  const scenes = await sceneCount(mine.indexed, "performer", p);
-  await tellOf(host, "performer", [p], scenes > 0 || p.scene_count > 0);
+  const scenes = await scenesOfOpened(host, "performer", p, mine);
+  await tellOf(host, "performer", [p], scenes > 0);
   return toStashPerformer(p, scenes, mine.starred.includes(p.id), mine.ratings?.[p.id] ?? null);
 }
 
@@ -409,7 +442,7 @@ export async function findStudio(host: Host, db: StashDB, id: string, mine: Mine
   if (sourceOfId(id) === "stashdb") await askStashDb(host, { kind: "studio", id });
   await noteNames(host, "studio", [s]);
   const logos = await chooseLogos(host, withRelatives([s]));
-  const scenes = await sceneCount(mine.indexed, "studio", s);
+  const scenes = await scenesOfOpened(host, "studio", s, mine);
   await tellOf(host, "studio", [s], scenes > 0);
   return toStashStudio(s, scenes, mine.starred.includes(s.id), mine.ratings?.[s.id] ?? null, logos);
 }
@@ -420,7 +453,7 @@ export async function findTag(host: Host, db: StashDB, id: string, mine: Mine) {
   if (!t) return null;
   if (sourceOfId(id) === "stashdb") await letGoOfOldNames(host, t.id, t.name);
   await noteNames(host, "tag", [t]);
-  const scenes = await sceneCount(mine.indexed, "tag", t);
+  const scenes = await scenesOfOpened(host, "tag", t, mine);
   await tellOf(host, "tag", [t], scenes > 0);
   return toStashTag(t, scenes, mine.starred.includes(t.id));
 }

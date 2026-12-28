@@ -115,9 +115,8 @@ export async function numbered(host: Host, kind: NameKind, table: Table, { of }:
   const known = kind === "performer" ? await thePornDBNames(host, kind, [...left.keys()].filter((id) => sourceOfId(id) === "theporndb")) : null;
   const lacking = [...left].flatMap(([key, n]): Draft[] => {
     const name = known ? (known.get(key) ?? "") : key;
-    if (known && !name && sourceOfId(key) === "theporndb") return [];
     // Without a name it is not listed yet.
-    return key ? [{ id: key, name, also: [], note: "", values: { scenes: name ? n : 0, ...(sourceOfId(key) === "theporndb" ? {} : { asked: TO_ASK }) }, words: {}, names: [], links: [] }] : [];
+    return key ? [{ id: key, name, also: [], note: "", values: { scenes: n, asked: TO_ASK }, words: {}, names: [], links: [] }] : [];
   });
   return { own, lacking };
 }

@@ -11,6 +11,7 @@ import { sourceOfId } from "../catalogue/scene-id.ts";
 import { keyWhileAsked, sourceAsked } from "../catalogue/source-asked.ts";
 import { bornText, NO_GENDER } from "../directory/facts.ts";
 import type { Listed } from "../directory/find.ts";
+import { notePairs } from "../directory/known-pairs.ts";
 import { LENT } from "../directory/table.ts";
 import type { Host } from "../host.ts";
 import { inGroups } from "../http-many.ts";
@@ -107,11 +108,16 @@ export interface Mine {
 export type StashRow = ReturnType<typeof toStashPerformer> | ReturnType<typeof toStashStudio> | ReturnType<typeof toStashTag>;
 
 /** Each of these rows with those it is shown for: it first. */
-const membersOf = (listed: Listed, rows: number[]) => rows.map((row) => listed.allOf(row).map((at) => ({ row: at, id: listed.idOf(at), name: listed.ownName(at) })));
+export const membersOf = (listed: Listed, rows: number[]) => rows.map((row) => listed.allOf(row).map((at) => ({ row: at, id: listed.idOf(at), name: listed.ownName(at) })));
 /** How many Scenes each of these rows has, as its page lists them. */
 export function scenesOf(listed: Listed, rows: number[], { indexed }: Mine): Promise<number[]> {
-  const all = membersOf(listed, rows);
-  return indexed.of(listed.kind, all.map(([shown]) => shown!), all.flat());
+  return indexed.of(listed.kind, membersOf(listed, rows));
+}
+
+/** Those of these rows that came to be one with another since the table was made: their pages have the Scenes of both from now on, as it says at its next making. */
+export async function notePairsBeside(host: Host, listed: Listed, rows: number[]): Promise<void> {
+  const since = rows.flatMap((row) => listed.allOf(row).slice(1).filter((one) => listed.isSince(one)).map((one) => ({ id: listed.idOf(one), as: listed.idOf(row) })));
+  await notePairs(host, listed.kind, since).catch(() => undefined);
 }
 
 /** These rows of the list, in their order, with their numbers of Scenes. `about`: the hundred they are among. */
@@ -156,6 +162,7 @@ export async function drawnRows(host: Host, listed: Listed, rows: number[], scen
       if (url && row === as) urls.set(as, url);
     }
   }
+  await notePairsBeside(host, listed, rows);
   // Their pages open by the names kept.
   const everyOne = all.flat();
   await rememberThePornDBNames(host, everyOne.flatMap(({ id, name }): [NameKind, string, string][] => (sourceOfId(id) === "theporndb" ? [[kind, id, name]] : []))).catch(() => undefined);

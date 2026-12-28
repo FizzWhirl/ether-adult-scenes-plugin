@@ -368,7 +368,8 @@ describe("a list by number of Scenes", () => {
     const w = await install(times(100, () => ({ tags: [tagOf(1)] })), { filled: false });
     const walk = (over: object) => w.h.kv.put(INDEX_FILLING_KEY, JSON.stringify({ v: 1, held: "in", stashdb: { since: new Date(T0).toISOString(), cursor: "c", tail: [], walked: 1, total: 9, ...over } }));
     await walk({});
-    assert.equal(await countAll(w), 1);
+    // The Performers and Studios as well, whom no list has yet: the index may have some nobody told of.
+    assert.equal(await countAll(w), 3);
     const made: number[] = [];
     for (let at = 110; at <= 400; at += 10) {
       await sceneIndex(w.h).put("stashdb", times(10, () => ({ tags: [tagOf(1)] })));
@@ -377,7 +378,7 @@ describe("a list by number of Scenes", () => {
     }
     assert.deepEqual(made, [150, 230, 350]);
     await walk({ cursor: null, caughtUp: true });
-    assert.equal(await countAll(w), 1, "what came since the last");
+    assert.equal(await countAll(w), 3, "what came since the last");
     assert.equal(await countAll(w), 0);
   }));
 

@@ -1,12 +1,16 @@
 // Where the tables of the lists are kept (`table.ts`), and what came since (docs/scene-index/spec.md, "The lists").
 //
-// **A table is durable blobs, made anew by Background work** (`task.ts`): too much to write for each new Performer. What the Scenes and pages
-// read since tell anew waits in storage under `directory/new/<kind>/<time>-<rows>-<random>` (`notes`), and whoever reads a list
-// reads those with the table, so that a Performer is found at once.
+// **Three places, each some tens of times as much to write as the next:**
+// - the **table**, durable blobs of all there are, some 40 MB of every source's Performers;
+// - the **small table** beside it (`Made.beside`), of whom came since and who is otherwise since: a table too, whose rows say which of the large one's
+//   they stand for and where they come among them (`over`, `place`);
+// - the **notes**, what the Scenes and pages read since tell, in storage under `directory/new/<kind>/<time>-<rows>-<random>`.
 //
-// **Nobody vanishes between two tables.** A new one is named with the notes that are in it, and those stay, with the table before it, until
-// the next is made: a request that read the notes first and the name after has all of both. A list being scrolled stays on the table
-// and the notes its first page was of (`directory/scrolls`), and no table is made in place of one in use.
+// Background work puts the notes in the small table and that in the large one (`task.ts`). Whoever reads a list reads all three, so that a Performer is found at once.
+//
+// **Nobody vanishes between two tables.** A new one is named with the notes that are in it, and those stay, with the tables before it, until
+// the next is made: a request that read the notes first and the names after has all of both. A list being scrolled stays on the tables
+// and the notes its first page was of (`directory/scrolls`), and none is made in place of those in use.
 
 import type { NameKind } from "../catalogue/kind.ts";
 import type { Host } from "../host.ts";
@@ -16,8 +20,9 @@ import { isKeyed, kvRecords } from "../kv-records.ts";
 import { namesShown } from "../javstash/names.ts";
 import { sha256Hex } from "../playback/sha256.ts";
 import { readJSON } from "../storage.ts";
+import { besideOf } from "./beside.ts";
 import { changesTo, type Facts } from "./facts.ts";
-import { blobsOf, Table, type Head } from "./table.ts";
+import { blobsOf, startOf, Table, type Head } from "./table.ts";
 
 export const KINDS: readonly NameKind[] = ["performer", "studio", "tag"];
 
@@ -39,6 +44,8 @@ interface Counted {
   at: number;
   /** What was asked of every Scene (What to import, and no hidden one). */
   asked: string;
+  /** The sources that were asked nothing then: only what is held was counted of them. */
+  heldOnly: string[];
   /** The state of the index, and about how many Scenes it had. */
   mark: string;
   size: number;
@@ -49,7 +56,9 @@ interface Made {
   head: Head;
   /** The notes that are in it, of those there still are. */
   notes: string[];
-  /** How many of its rows a source is to be asked of. */
+  /** The small table beside it, and the notes in that. */
+  beside?: { head: Head; notes: string[] };
+  /** How many rows of both a source is to be asked of. */
   asks: number;
   counted?: Counted;
 }
@@ -61,6 +70,12 @@ export interface Tables {
   lost?: true;
 }
 
+/** Names a table with the small one beside it: when the later of the two was made. */
+export const atOf = (made: Made | null | undefined): number => made?.beside?.head.at ?? made?.head.at ?? 0;
+/** The notes in them. */
+export const notesIn = (made: Made | null | undefined): string[] => [...(made?.notes ?? []), ...(made?.beside?.notes ?? [])];
+const blobsIn = (made: Made | undefined | null): BlobRef[] => (made ? [...blobsOf(made.head), ...(made.beside ? blobsOf(made.beside.head) : [])] : []);
+
 const keyOf = (kind: NameKind) => DIRECTORY_PREFIX + kind;
 const tables = kvRecords<Tables>((t) => t.v === 1 && (t.now === null || isKeyed(t.now)), () => ({ v: 1, now: null }));
 export const readTables = (host: Host, kind: NameKind): Promise<Tables> => tables.read(host.kv, keyOf(kind));
@@ -69,6 +84,11 @@ export const readTables = (host: Host, kind: NameKind): Promise<Tables> => table
 export const notesOf = async (host: Host, kind: NameKind): Promise<string[]> => (await host.kv.list(`${NOTES_PREFIX}${kind}/`)).sort();
 /** How many rows a note has, by its name. */
 export const rowsIn = (notes: string[]): number => notes.reduce((n, key) => n + Number(key.split("-")[1] ?? 0), 0);
+
+/** Those of these notes kept since a time. */
+export const notedSince = (notes: string[], time: number): string[] => notes.filter((key) => parseInt(key.slice(key.lastIndexOf("/") + 1).slice(0, TIME_LETTERS), 36) >= time);
+/** A time in the name of a note. */
+const TIME_LETTERS = 8;
 
 /** Keeps what is new to the table, for whoever reads the lists next. */
 export async function keepNotes(host: Host, kind: NameKind, facts: Facts[], now = Date.now()): Promise<void> {
@@ -83,7 +103,7 @@ export async function keepNotes(host: Host, kind: NameKind, facts: Facts[], now 
   }
 }
 
-/** Notes there may be beside a table before they are gathered: a page of ThePornDB's walk leaves one of a row or two, and Ether has 10,000 keys for a plugin. */
+/** Notes there may be beside the tables before they are gathered: a page of ThePornDB's walk leaves one of a row or two, and Ether has 10,000 keys for a plugin. */
 export const NOTES_BESIDE = 100;
 /** Writes these notes, one after another, as few, in place of them. A reader who listed them before finds them gone, and lists them again (`NoteGone`). */
 export async function gatherNotes(host: Host, kind: NameKind, keys: string[]): Promise<void> {
@@ -133,20 +153,20 @@ export interface Rows {
   replaced: ReadonlySet<number>;
 }
 
-export function tableOf(host: Host, kind: NameKind, made: Made | null): Table {
+function tableOf(host: Host, kind: NameKind, head: Head | undefined): Table {
   const { tables } = heldBy(host, kind);
-  const at = made?.head.at ?? 0;
+  const at = head?.at ?? 0;
   let table = tables.get(at);
   if (!table) {
-    table = new Table(host, made?.head);
-    // Those of two are all that is asked for: the one there is, and the one before it while it is scrolled.
-    while (tables.size >= 2) tables.delete(Math.min(...tables.keys()));
+    table = new Table(host, head);
+    // Those of two are all that is asked for: the ones there are, and those before them while they are scrolled.
+    while (tables.size >= 4) tables.delete(Math.min(...tables.keys()));
     tables.set(at, table);
   }
   return table;
 }
 
-/** A note listed a moment ago is not there: it was gathered, or is in the table that was made since. */
+/** A note listed a moment ago is not there: it was gathered, or is in a table that was made since. */
 class NoteGone extends Error {}
 /** What notes tell, from the `from`-th on. */
 export async function readNotes(host: Host, keys: string[], from = 0): Promise<Facts[]> {
@@ -159,38 +179,41 @@ export async function readNotes(host: Host, keys: string[], from = 0): Promise<F
   return out;
 }
 
+/** The table's rows that those of a small one stand for. */
+function overBy(beside: Table): Set<number> {
+  const out = new Set<number>();
+  if (beside.has("over")) for (const row of beside.column("over")) if (row !== 0) out.add(row - 1);
+  return out;
+}
+/** What the tables have, without the notes. */
+async function storedRows(host: Host, kind: NameKind, made: Made | null): Promise<Rows> {
+  const table = tableOf(host, kind, made?.head);
+  const { by = await namesShown(host) } = table.head;
+  const added = made?.beside ? tableOf(host, kind, made.beside.head) : new Table(host, startOf(table.head, by));
+  return { key: String(atOf(made)), table, added, replaced: overBy(added) };
+}
 async function rowsOf(host: Host, kind: NameKind, made: Made | null, all: string[]): Promise<Rows> {
-  const within = new Set(made?.notes ?? []);
+  const within = new Set(notesIn(made));
   const keys = all.filter((key) => !within.has(key));
-  const at = made?.head.at ?? 0;
+  const at = atOf(made);
   const held = heldBy(host, kind);
   const had = held.beside?.at === at && isPrefix(held.beside.keys, keys) ? held.beside : null;
   if (had?.keys.length === keys.length) return had.rows;
-  const table = tableOf(host, kind, made);
   // Those of the notes since are put beside those there are.
-  let { added, replaced } = had?.rows ?? { added: new Table(host, { ...new Table(host).head, next: table.head.next, by: table.head.by ?? (await namesShown(host)) }), replaced: new Set<number>() as ReadonlySet<number> };
-  const changes = changesTo(kind, table, await readNotes(host, keys, had?.keys.length ?? 0), { added, replaced });
-  const numberOf = (id: string): number => {
-    const row = added.rowOf(id);
-    return row !== -1 ? added.column("no")[row]! : table.rowOf(id) === -1 ? 0 : table.column("no")[table.rowOf(id)]!;
-  };
-  for (const { draft } of changes) {
-    // Paired as a table is made, but for one its source's own link names as another's: shown as that at once.
-    const is = draft.is && !draft.values.lead ? numberOf(draft.is) : 0;
-    if (is !== 0) draft.values.lead = table.rowNumbered(is) === -1 ? is : table.column("no")[table.shownFor(table.rowNumbered(is))]!;
-    const above = draft.above ? numberOf(draft.above) : 0;
-    if (above !== 0) {
-      draft.values.above = above;
-      delete draft.above;
-    }
+  let rows = had?.rows ?? (await storedRows(host, kind, made));
+  const changes = besideOf(kind, rows, await readNotes(host, keys, had?.keys.length ?? 0));
+  if (changes.length > 0) {
+    const added = rows.added.with(changes.map(({ draft, added: row }) => ({ draft, row })), 0);
+    rows = { ...rows, added, replaced: overBy(added) };
   }
-  added = added.with(changes.map(({ draft, added: row }) => ({ draft, row })), 0);
-  replaced = new Set([...replaced, ...changes.flatMap(({ row }) => (row === -1 ? [] : [row]))]);
-  const rows: Rows = { key: `${at} ${sha256Hex(keys.join(" ")).slice(0, 16)}`, table, added, replaced };
+  if (keys.length > 0) rows = { ...rows, key: `${at} ${sha256Hex(keys.join(" ")).slice(0, 16)}` };
   held.beside = { at, keys, rows };
   return rows;
 }
 const isPrefix = (some: string[], of: string[]) => some.length <= of.length && some.every((key, i) => of[i] === key);
+
+/** What the tables have, for whoever is not to wait for the notes to be read: what they tell besides is not in it. */
+export const rowsStored = async (host: Host, kind: NameKind): Promise<Rows> => storedRows(host, kind, (await readTables(host, kind)).now);
 
 /** What there is of what was told that these rows lack: `keepNotes` is for this alone. */
 export function lackedBy(kind: NameKind, { table, added, replaced }: Rows, told: Facts[]): Facts[] {
@@ -198,8 +221,13 @@ export function lackedBy(kind: NameKind, { table, added, replaced }: Rows, told:
   return told.filter((facts) => lacked.has(facts.id));
 }
 
-/** Which table and notes a list was last read of, by what was asked. */
-type Scrolls = Record<string, { table: number; last: string; used: number }>;
+/**
+ * Which tables and notes a list was last read of, by what was asked; and the rows left out of it (`but`, by `no`) as their pages list no Scene. They are for as long
+ * as the scroll goes on, and for a first page while what they were counted of (`mark`) is as it was: no row is marked, as one whose Scene is on its way into the index has none yet.
+ */
+type Scrolls = Record<string, { table: number; last: string; used: number; mark?: string; but?: number[] }>;
+/** Rows left out of a list at most: with more, what is listed has changed, and they are counted again. */
+const MOST_LEFT_OUT = 5_000;
 const readScrolls = async (host: Host): Promise<Scrolls> => (await readJSON<Scrolls>(host.kv, SCROLLS_KEY, isKeyed).catch(() => null)) ?? {};
 
 /** Whether a page of any list of the kind was read lately. */
@@ -211,41 +239,75 @@ export const inUse = async (host: Host, kind: NameKind, table: number, now: numb
 export const lastRead = async (host: Host, kind: NameKind): Promise<number> =>
   Math.max(0, ...Object.entries(await readScrolls(host)).flatMap(([key, s]) => (key.startsWith(kind) ? [s.used] : [])));
 
-/**
- * The rows a page of a list is of: all there are, or for a page after the first (`question` names the list) those its first page
- * was of. Without a question, all there are, and no scroll is noted.
- */
-export async function rowsFor(host: Host, kind: NameKind, question?: { asked: unknown; first: boolean }, now = Date.now()): Promise<Rows> {
+/** A list, by what it asks; whether its first page is asked for; and what its rows are counted of now. */
+export interface Question {
+  asked: unknown;
+  first: boolean;
+  mark: string;
+}
+const scrollKey = (kind: NameKind, asked: unknown) => `${kind} ${sha256Hex(JSON.stringify(asked)).slice(0, 24)}`;
+async function noteScroll(host: Host, scrolls: Scrolls, key: string, next: Scrolls[string]): Promise<void> {
+  const others = Object.entries(scrolls).filter(([k]) => k !== key).sort(([, a], [, b]) => b.used - a.used).slice(0, MOST_SCROLLS - 1);
+  await Promise.resolve(host.kv.put(SCROLLS_KEY, JSON.stringify(Object.fromEntries([[key, next], ...others])))).catch(() => undefined);
+}
+/** Leaves these out of the list from now on, by `no`. */
+export async function leaveOut(host: Host, kind: NameKind, { asked, mark }: Question, rows: number[]): Promise<void> {
+  const scrolls = await readScrolls(host);
+  const key = scrollKey(kind, asked);
+  const had = scrolls[key];
+  if (had) await noteScroll(host, scrolls, key, { ...had, mark, but: [...new Set([...(had.but ?? []), ...rows])].slice(-MOST_LEFT_OUT) });
+}
+
+/** All rows there are. */
+export const rowsFor = (host: Host, kind: NameKind): Promise<Rows> => again(async () => {
+  const [made, notes] = await nowOf(host, kind);
+  return rowsOf(host, kind, made, notes);
+});
+/** What the tables have with these notes alone. */
+export const rowsWith = async (host: Host, kind: NameKind, notes: string[]): Promise<Rows> => rowsOf(host, kind, (await readTables(host, kind)).now, notes);
+/** The rows a page of a list is of: all there are, or for a page after the first those its first page was of; and those of them left out of it. */
+export const rowsScrolled = (host: Host, kind: NameKind, question: Question, now = Date.now()): Promise<{ rows: Rows; but: number[] }> => again(() => scrolled(host, kind, question, now));
+
+async function again<T>(read: () => Promise<T>): Promise<T> {
   for (let tries = 1; ; tries++) {
     try {
-      return await rowsNow(host, kind, question, now);
+      return await read();
     } catch (caught) {
       if (!(caught instanceof NoteGone) || tries === 3) throw caught;
     }
   }
 }
-async function rowsNow(host: Host, kind: NameKind, question: { asked: unknown; first: boolean } | undefined, now: number): Promise<Rows> {
+async function nowOf(host: Host, kind: NameKind): Promise<[Made | null, string[], Made | undefined]> {
   // The notes first: those a table made meanwhile has are named in it.
   const notes = await notesOf(host, kind);
-  const { now: made, before } = await readTables(host, kind);
-  if (!question) return rowsOf(host, kind, made, notes);
-  const key = `${kind} ${sha256Hex(JSON.stringify(question.asked)).slice(0, 24)}`;
+  const { now, before } = await readTables(host, kind);
+  return [now, notes, before];
+}
+async function scrolled(host: Host, kind: NameKind, { asked, first, mark }: Question, now: number): Promise<{ rows: Rows; but: number[] }> {
+  const [made, notes, before] = await nowOf(host, kind);
+  const key = scrollKey(kind, asked);
   const scrolls = await readScrolls(host);
   const had = scrolls[key];
-  const goesOn = !question.first && had !== undefined && now - had.used < IN_USE_MS;
-  const its = goesOn ? [made, before].find((m) => (m?.head.at ?? 0) === had.table) : undefined;
+  const goesOn = !first && had !== undefined && now - had.used < IN_USE_MS;
+  const its = goesOn ? [made, before].find((m) => atOf(m) === had.table) : undefined;
   const last = its !== undefined ? had!.last : (notes.at(-1) ?? "");
   const on = its !== undefined ? its : made;
-  const next = { table: on?.head.at ?? 0, last, used: now };
-  if (!had || had.table !== next.table || had.last !== last || now - had.used >= SCROLL_NOTED_MS) {
-    const others = Object.entries(scrolls).filter(([k]) => k !== key).sort(([, a], [, b]) => b.used - a.used).slice(0, MOST_SCROLLS - 1);
-    await Promise.resolve(host.kv.put(SCROLLS_KEY, JSON.stringify(Object.fromEntries([[key, next], ...others])))).catch(() => undefined);
-  }
-  return rowsOf(host, kind, on, notes.filter((k) => k <= last));
+  const but = had?.but && (its !== undefined || had.mark === mark) ? had.but : [];
+  const next = { table: atOf(on), last, used: now, ...(but.length > 0 ? { mark: had!.mark!, but } : {}) };
+  if (!had || had.table !== next.table || had.last !== last || (had.but ?? []).length !== but.length || now - had.used >= SCROLL_NOTED_MS) await noteScroll(host, scrolls, key, next);
+  return { rows: await rowsOf(host, kind, on, notes.filter((k) => k <= last)), but };
 }
 
-/** Stores a table and names it, in place of the one there was; that stays, with its notes, as the one before. Full storage leaves all as it was, and throws. */
-export async function keepTable(host: Host, kind: NameKind, table: Table, notes: string[], asks: number, counted?: Counted): Promise<Made> {
+/** Stores a table and names it, in place of the one there was and the small one beside it; those stay, with their notes, as the ones before. Full storage leaves all as it was, and throws. */
+export const keepTable = (host: Host, kind: NameKind, table: Table, notes: string[], asks: number, counted?: Counted): Promise<void> =>
+  kept(host, kind, table, (head) => ({ head, notes, asks, ...(counted ? { counted } : {}) }));
+/** Stores a small table beside the one there is, in place of the one there was, in the same way. */
+export async function keepBeside(host: Host, kind: NameKind, small: Table, notes: string[], asks: number): Promise<void> {
+  const { now } = await readTables(host, kind);
+  await kept(host, kind, small, (head) => ({ ...now!, asks, beside: { head, notes } }));
+}
+
+async function kept(host: Host, kind: NameKind, table: Table, madeOf: (head: Head) => Made): Promise<void> {
   const had = await readTables(host, kind);
   await tidied(host, had);
   const blobs = new Unnamed();
@@ -255,19 +317,17 @@ export async function keepTable(host: Host, kind: NameKind, table: Table, notes:
     writing.push(ref);
     await host.kv.put(WRITING_KEY, JSON.stringify(writing));
   };
-  let made: Made;
+  let head: Head;
   try {
-    made = { head: await table.stored(add), notes, asks, ...(counted ? { counted } : {}) };
-    await host.kv.put(keyOf(kind), JSON.stringify({ v: 1, now: made, ...(had.now ? { before: had.now } : {}) } satisfies Tables));
+    head = await table.stored(add);
+    await host.kv.put(keyOf(kind), JSON.stringify({ v: 1, now: madeOf(head), ...(had.now ? { before: had.now } : {}) } satisfies Tables));
   } catch (caught) {
     await blobs.drop(host);
     throw caught;
   }
   blobs.keep();
   await host.kv.delete(WRITING_KEY);
-  const { tables } = heldBy(host, kind);
-  tables.set(made.head.at, new Table(host, made.head));
-  return made;
+  heldBy(host, kind).tables.set(head.at, new Table(host, head));
 }
 
 async function deleted(host: Host, refs: BlobRef[]): Promise<void> {
@@ -277,18 +337,18 @@ async function deleted(host: Host, refs: BlobRef[]): Promise<void> {
 async function tidied(host: Host, had: Tables): Promise<void> {
   const left = await readJSON<BlobRef[]>(host.kv, WRITING_KEY, Array.isArray).catch(() => null);
   if (!left) return;
-  const named = new Set([had.now, had.before].flatMap((m) => (m ? blobsOf(m.head) : [])));
+  const named = new Set([had.now, had.before].flatMap(blobsIn));
   await deleted(host, left.filter((ref) => !named.has(ref)));
   await host.kv.delete(WRITING_KEY);
 }
 
-/** Takes away the table before the one there is, before another is written: never three at once. Its notes are in both, so no reader wants them. */
+/** Takes away the tables before those there are, but for what they share, before another is written: never three at once. Their notes are in both, so no reader wants them. */
 export async function letGoOfBefore(host: Host, kind: NameKind): Promise<void> {
   const { now, before } = await readTables(host, kind);
   if (!now || !before) return;
-  const stay = new Set<BlobRef>(blobsOf(now.head));
-  await deleted(host, blobsOf(before.head).filter((ref) => !stay.has(ref)));
-  for (const key of before.notes) await host.kv.delete(key);
+  const stay = new Set<BlobRef>(blobsIn(now));
+  await deleted(host, blobsIn(before).filter((ref) => !stay.has(ref)));
+  for (const key of notesIn(before)) await host.kv.delete(key);
   await host.kv.put(keyOf(kind), JSON.stringify({ v: 1, now } satisfies Tables));
 }
 
@@ -303,14 +363,14 @@ export async function overTables<T>(host: Host, work: () => Promise<T>): Promise
   }
 }
 /**
- * A kind whose table has lost this blob goes back to the one before it, which with the notes there are has all of it; where that has lost it too it begins again, from
- * the notes and whom the index has, whose sources are then asked for their names.
+ * A kind whose tables have lost this blob goes back to those before them, which with the notes there are have all of it; where those have lost it too it begins again, from
+ * the notes and whom the index has, whose sources are then asked for their names (`task.ts`).
  */
 async function beginAgain(host: Host, lost: BlobRef): Promise<void> {
   for (const kind of KINDS) {
     const { now, before } = await readTables(host, kind);
-    if (now && blobsOf(now.head).includes(lost)) {
-      const isBefore = before !== undefined && !blobsOf(before.head).includes(lost);
+    if (now && blobsIn(now).includes(lost)) {
+      const isBefore = before !== undefined && !blobsIn(before).includes(lost);
       await host.kv.put(keyOf(kind), JSON.stringify((isBefore ? { v: 1, now: before } : { v: 1, now: null, lost: true }) satisfies Tables));
     }
     heldOf(host).delete(kind);

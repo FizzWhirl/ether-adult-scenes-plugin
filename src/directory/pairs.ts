@@ -1,7 +1,7 @@
 // Which rows of the lists' table are one Performer, Studio or Tag (docs/scene-index/spec.md, "The lists"), decided as Background work makes the table, for
 // its new rows against all there are, by the rules there were:
 //
-// - **A Performer** by their source's link to them on another; else a name or alias in common with the same whole birthday or a web address in common, and
+// - **A Performer** by their source's link to them on another, as they came (`beside.ts`); else a name or alias in common with the same whole birthday or a web address in common, and
 //   never when two whole birthdays differ, nor when it fits two (`theporndb/performer-pairs.ts`). A shared name alone joins nobody.
 // - **A Studio** by its name letter for letter, as Scenes are listed by it; or by name, case and a web ending aside, and web address.
 // - **A Tag** by its name letter for letter, or by the name it had before StashDB renamed it.
@@ -17,11 +17,13 @@ import { personName, plain, withoutWebEnding } from "../matching/fold-name.ts";
 import { TO_ASK, type Column, type ColumnName, type Table, WORDED } from "./table.ts";
 
 const ORDER = ["stashdb", "javstash", "theporndb", "local"];
+/** Whose row is shown for another's: the lower. A name no source gave an id for stands for nothing when there is one. */
+export const rankOf = (id: string, isNamedOnly: boolean): number => ORDER.indexOf(sourceOfId(id)) + (isNamedOnly ? 10 : 0);
 
 interface Paired {
   /** The columns that are anew. */
   columns: Partial<Record<ColumnName, Column>>;
-  /** Rows joined now, each with the one it is shown as. */
+  /** Rows joined now, or while they were beside the table, each with the one it is shown as. */
   found: { id: string; as: string }[];
 }
 /** What a row has from those it is shown for where its own source told none. */
@@ -31,7 +33,7 @@ const FILLED = [...WORDED, "born", "added", "career"] as const satisfies readonl
  * The rows of this table joined: those already so, those `known` (each id with the one it is shown as, in its sources' own words), and what the rules say of the
  * rows in `fresh`, by `no`.
  */
-export function pairs(kind: NameKind, table: Table, fresh: ReadonlySet<number>, links: ReadonlyMap<string, string>, known: Iterable<[id: string, as: string]>): Paired {
+export function pairs(kind: NameKind, table: Table, fresh: ReadonlySet<number>, known: Iterable<[id: string, as: string]>): Paired {
   const lead = table.column("lead").slice();
   const no = table.numbered().column("no");
   const found: Paired["found"] = [];
@@ -49,15 +51,13 @@ export function pairs(kind: NameKind, table: Table, fresh: ReadonlySet<number>, 
     if (joined === 0) return { columns, found };
     columns.lead = lead;
     columns.scenes = scenes;
+    const led: [row: number, to: number][] = [];
+    for (let row = 0; row < lead.length; row++) if (lead[row] !== 0) led.push([row, table.rowNumbered(lead[row]!)]);
     for (const name of FILLED) {
       if (!table.has(name)) continue;
       const had = table.column(name);
       let out: Column | null = null;
-      for (let row = 0; row < lead.length; row++) {
-        if (lead[row] === 0 || had[row] === 0) continue;
-        const to = table.rowNumbered(lead[row]!);
-        if ((out ?? had)[to] === 0) (out ??= had.slice())[to] = had[row]!;
-      }
+      for (const [row, to] of led) if (had[row] !== 0 && (out ?? had)[to] === 0) (out ??= had.slice())[to] = had[row]!;
       if (out) columns[name] = out;
     }
     return { columns, found };
@@ -66,11 +66,7 @@ export function pairs(kind: NameKind, table: Table, fresh: ReadonlySet<number>, 
   const leaders = new Set<number>();
   for (let row = 0; row < lead.length; row++) if (lead[row] !== 0) leaders.add(lead[row]!);
   const shown = (row: number): number => (lead[row] === 0 ? row : table.rowNumbered(lead[row]!));
-  const rank = (row: number): number => {
-    const id = table.idOf(row);
-    // A name no source gave an id for stands for nothing when there is one.
-    return ORDER.indexOf(sourceOfId(id)) + (table.isNamedOnly(row) ? 10 : 0);
-  };
+  const rank = (row: number): number => rankOf(table.idOf(row), table.isNamedOnly(row));
   /** Shows the one of these for the other, and says so when `tell`: as told, unless the other's source goes first. */
   const join = (row: number, as: number, tell: boolean): void => {
     let [from, to] = [shown(row), shown(as)];
@@ -90,17 +86,24 @@ export function pairs(kind: NameKind, table: Table, fresh: ReadonlySet<number>, 
     if (tell) found.push({ id: table.idOf(from), as: table.idOf(to) });
   };
 
-  const given = [...known];
-  const at = table.rowsOf([...given, ...links].flat());
-  // A Performer's are kept with whom each is; a Studio's only with the one there are others of.
-  for (const [some, tell] of [[given, kind === "studio"], [links, true]] as const) {
-    for (const [id, as] of some) {
-      const [row, to] = [at.get(id), at.get(as)];
-      // One without a name yet is in no list, and would take the other out of it.
-      if (row !== undefined && to !== undefined && !table.isUnnamed(row) && !table.isUnnamed(to)) join(row, to, tell);
-    }
-  }
   const rows = [...fresh].map((n) => table.rowNumbered(n)).filter((row) => row !== -1);
+  // Those joined beside the table: one shown that has no Scene of its own has theirs.
+  const without = new Set<number>();
+  for (const row of rows) {
+    if (lead[row] === 0) continue;
+    const to = shown(row);
+    if (scenes[to] === 0) without.add(to);
+    if (without.has(to)) scenes[to]! += scenes[row]!;
+    joined++;
+    if (kind !== "tag") found.push({ id: table.idOf(row), as: table.idOf(to) });
+  }
+  const given = [...known];
+  const at = table.rowsOf(given.flat());
+  for (const [id, as] of given) {
+    const [row, to] = [at.get(id), at.get(as)];
+    // One without a name yet is in no list, and would take the other out of it. A Performer's are kept with whom each is; a Studio's only with the one there are others of.
+    if (row !== undefined && to !== undefined && !table.isUnnamed(row) && !table.isUnnamed(to)) join(row, to, kind === "studio");
+  }
   if (kind !== "performer") {
     for (const row of rows) for (const other of table.rowsNamed(table.named(row).name)) if (other !== row) join(row, other, kind === "studio");
   }
