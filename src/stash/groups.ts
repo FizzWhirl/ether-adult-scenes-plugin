@@ -32,7 +32,7 @@ import { readPrepared } from "../playback/prepared.ts";
 import { readPrewarmState } from "../playback/prewarm-queue.ts";
 import { idsOf, isSet, UnsupportedFilter } from "./criteria.ts";
 import { sceneIndex } from "../index/scene-index.ts";
-import { askOfRows, rowsAsked, rowsWithVr } from "./rows-listed.ts";
+import { askOfRows, leavesVrOut, rowsAsked, rowsWithVr } from "./rows-listed.ts";
 import { type FindFilter, type NameLookup, pageAsked } from "./scenes.ts";
 import { performerTwins } from "../theporndb/performer-pair-store.ts";
 import { studioTwins } from "../theporndb/stashdb-lists.ts";
@@ -147,7 +147,7 @@ const favouriteCacheOf = instanceMemory(() => new Map<string, { at: number; ids:
 /** The newest Scenes with any favourite Performer or Studio (that Studio's own Scenes, not its sub-studios', #151). */
 async function favouritesNewest(ctx: GroupContext): Promise<string[]> {
   const favouriteCache = favouriteCacheOf(ctx.host);
-  const key = JSON.stringify([ctx.viewer, ctx.withVr, ctx.favourites.performer, ctx.favourites.studio]);
+  const key = JSON.stringify([ctx.viewer, ctx.withVr || !(await leavesVrOut(ctx.host)), ctx.favourites.performer, ctx.favourites.studio]);
   const now = Date.now();
   const kept = favouriteCache.get(key);
   if (kept && now - kept.at < FAVOURITES_TTL_MS) return kept.ids;

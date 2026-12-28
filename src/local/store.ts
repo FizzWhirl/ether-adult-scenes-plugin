@@ -303,7 +303,8 @@ export class LocalFileStore {
     const kept = await this.marked();
     if (kept) return kept;
     const found = await this.findMarked(until);
-    if (Date.now() < until) await this.kv.put(MARKED, JSON.stringify(found));
+    // A list somebody waits for goes before a storage that has no room.
+    if (Date.now() < until) await Promise.resolve(this.kv.put(MARKED, JSON.stringify(found))).catch(() => undefined);
     return found;
   }
 

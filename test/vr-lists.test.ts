@@ -10,8 +10,10 @@ import { sceneToItem } from "../src/catalogue/item.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import { upsertScenes } from "../src/catalogue/scene-writes.ts";
 import { TRENDING_KEY } from "../src/catalogue/trending.ts";
+import { countsNow } from "../src/directory/count.ts";
 import type { HostFetchRequest, KindItemInput } from "../src/host.ts";
 import { sceneIndex } from "../src/index/scene-index.ts";
+import { restartInstanceForTest } from "../src/instance-memory.ts";
 import { withLocalFile } from "../src/local/file-marks.ts";
 import { localSceneItem } from "../src/local/scenes.ts";
 import { LocalFileStore, type LocalFileRecord } from "../src/local/store.ts";
@@ -420,6 +422,31 @@ describe("VR Scenes in VR players only", () => {
     assert.deepEqual(before.find(([name]) => name === "Favourites' newest")?.[1], [1, 3, 5]);
     t.settings.vrOnly = false;
     assert.equal((await flat(t)).length, 7);
+    assert.deepEqual(await flat(t, { groups: { value: ["fav-newest"], modifier: "INCLUDES" } }), [1, 2, 3, 4, 5, 6], "at once");
+  }));
+
+  it("are left out in every order, and found by a VR player's saved search for what only they have", withClock(T0, async () => {
+    const t = await world();
+    await save(t, "By name", {}, { q: "Virtual Reality" });
+    const before = await library(t);
+    assert.deepEqual(before.find(([name]) => name === "By name")?.[1], [1, 3, 5]);
+    t.settings.vrOnly = true;
+    restartInstanceForTest(t.h);
+    assert.deepEqual(await library(t), before);
+    for (const order of [{ sort: "date", direction: "ASC" }, { sort: "random_1" }, { sort: "random_7" }, { sort: "title" }, { sort: "duration" }]) assert.deepEqual((await flat(t, {}, order)).sort(), [2, 4, 6], order.sort);
+  }));
+
+  it("are left out however many files there are, though storage is full, and one more file has no list counted anew", withClock(T0, async () => {
+    const t = await world();
+    for (let n = 100; n < 400; n++) await localScene(t, `Pier ${n}_180_SBS.mp4`, n);
+    t.settings.vrOnly = true;
+    const put = t.h.kv.put.bind(t.h.kv);
+    t.h.kv.put = async (key: string, ...rest: unknown[]) => (key.startsWith("local/") ? Promise.reject(new Error("storage is full")) : (put as (...all: unknown[]) => Promise<void>)(key, ...rest));
+    assert.deepEqual(await flat(t), [2, 4, 6]);
+    t.h.kv.put = put;
+    const { asked } = await countsNow(t.h);
+    await localScene(t, "Quay_180_SBS.mp4", 500);
+    assert.equal((await countsNow(t.h)).asked, asked);
   }));
 
   it("still open by their link, and are left out by the VR Tag of any record of a title", withClock(T0, async () => {

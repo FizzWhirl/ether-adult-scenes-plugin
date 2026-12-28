@@ -17,6 +17,7 @@
 import type { Host } from "../host.ts";
 import { COUNTRIES } from "../catalogue/countries.ts";
 import { indexCounts } from "../stash/index-counts.ts";
+import { rowsWithVr } from "../stash/rows-listed.ts";
 import { namesListed } from "../stash/directory.ts";
 import type { NameReader } from "../stash/name-reader.ts";
 import { fold, LOOK_WORDS, type Phrase } from "../stash/understand.ts";
@@ -174,7 +175,7 @@ export async function candidatesFor(host: Host, reader: NameReader, phrases: str
   push(out.studios, studios);
   // Looks a Scene here has.
   const looks = LOOK_FIELDS.flatMap((field) => out[field].map((value) => ({ field, values: [value] })));
-  const counted = await indexCounts(host, async () => []).then(({ any }) => any(looks.map((look) => [look])), () => null);
+  const counted = await indexCounts(host, async () => [], undefined, rowsWithVr).then(({ any }) => any(looks.map((look) => [look])), () => null);
   if (counted) for (const field of LOOK_FIELDS) out[field] = out[field].filter((value) => looks.some((l, i) => l.field === field && l.values[0] === value && counted[i]! > 0));
   return out;
 }

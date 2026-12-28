@@ -38,10 +38,10 @@ interface Counting {
 }
 type Share = [values: string[], counts: number[]];
 
-/** The counts as they are for no Viewer in particular, and what they ask of every Scene but the day from which on Scenes are not listed yet, or each would be another question. */
+/** The counts as they are for no Viewer in particular, and what they ask of every Scene but the day from which on Scenes are not listed yet, and which Local Scenes are left to VR players: each day and each such file would be another question. */
 export async function countsNow(host: Host): Promise<{ counts: IndexCounts; asked: string }> {
   const counts = await indexCounts(host, async () => []);
-  return { counts, asked: JSON.stringify(counts.ask, (name, value: unknown) => (name === "released" ? "later" : value)) };
+  return { counts, asked: JSON.stringify(counts.ask, (name, value: unknown) => (name === "released" ? "later" : name === "stashId" ? "marked" : value)) };
 }
 
 const readCounting = (host: Host) => readJSON<Counting>(host.kv, COUNTING_KEY, (c) => typeof c?.asked === "string" && Array.isArray(c.shares)).catch(() => null);
