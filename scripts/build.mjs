@@ -26,18 +26,21 @@
 //                                     # a research build (`live-harvest install --research`)
 
 import { build } from "esbuild";
+import { editionOf, editionSources, typecheckMarketplace } from "./edition.mjs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..");
+const args = process.argv.slice(2);
+const marketplace = editionOf(args);
 const arg = (name) => {
-  const at = process.argv.indexOf(name);
-  return at >= 0 ? process.argv[at + 1] : undefined;
+  const at = args.indexOf(name);
+  return at >= 0 ? args[at + 1] : undefined;
 };
 const ENTRY = resolve(ROOT, arg("--entry") ?? "src/entry.ts");
-const OUT = resolve(arg("--out") ?? resolve(ROOT, "dist/plugin.js"));
+const OUT = resolve(arg("--out") ?? resolve(ROOT, marketplace ? ".tmp/marketplace/plugin.js" : "dist/plugin.js"));
 
 /**
  * Node built-ins that must not appear in the bundle.
@@ -94,12 +97,15 @@ async function bundle() {
     sourcemap: false,
     metafile: true,
     logLevel: "silent",
+    plugins: [editionSources(ROOT, marketplace)],
+    minifySyntax: marketplace,
   });
 
   const problems = [];
 
   // 1. Nothing from Node, either as an import or as a bare global.
   for (const name of Object.keys(result.metafile.inputs)) {
+    if (marketplace && /(?:^|\/)src\/hints\//.test(name)) problems.push(`Marketplace bundle imports ${name}`);
     if (FORBIDDEN_MODULES.some((bad) => name === bad || name.startsWith(bad))) {
       problems.push(`bundle pulls in ${name}, which the guest does not have`);
     }
@@ -169,6 +175,7 @@ async function bundle() {
 }
 
 const check = process.argv.includes("--check");
+if (marketplace && process.argv.includes("--typecheck")) await typecheckMarketplace(ROOT);
 const { code, problems, bytes } = await bundle();
 
 if (problems.length > 0) {

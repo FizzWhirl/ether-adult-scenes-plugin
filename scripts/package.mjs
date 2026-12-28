@@ -15,8 +15,9 @@
 //   node scripts/package.mjs check            # Ether's install check over the package
 //   node scripts/package.mjs pack <out.etherpkg>
 
+import { editionOf, icon, network, removedSettings } from "./edition.mjs";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, rmSync, utimesSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,11 +43,52 @@ function etherBin() {
   return existsSync(local) ? local : "ether";
 }
 
-const [mode, out] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const marketplace = editionOf(args);
+const [mode, out] = args;
+const files = marketplace ? ["manifest.json", "settings.schema.json", "dist/plugin.js", icon, "LICENSE"] : PACKAGE_FILES;
+
+function stage(dir) {
+  for (const file of files) {
+    const source = marketplace && file === "dist/plugin.js" ? ".tmp/marketplace/plugin.js" : file;
+    cpSync(join(ROOT, source), join(dir, file), { recursive: true });
+  }
+  if (!marketplace) return;
+
+  const edit = (file, change) => {
+    const path = join(dir, file);
+    const doc = JSON.parse(readFileSync(path, "utf8"));
+    change(doc);
+    writeFileSync(path, JSON.stringify(doc, null, 2) + "\n");
+  };
+  edit("manifest.json", (manifest) => {
+    manifest.adult = true;
+    manifest.minEther = "0.4.2";
+    manifest.name = "Stash apps";
+    manifest.description = "For adults only (18+). Browse the StashDB catalogue in Stash apps and play through your own sources.";
+    manifest.ether.summary = "For adults only (18+). Browse StashDB and play through your own sources.";
+    manifest.ether.icon = icon;
+    manifest.ether.repo = "https://github.com/FizzWhirl/ether-adult-scenes-plugin";
+    manifest.ether.permissions.network = network;
+    const contributes = manifest.ether.contributes;
+    for (const adapter of contributes.frontendAdapters) adapter.icon = icon;
+    for (const integration of contributes.integrations) integration.logo = icon;
+    contributes.mediaKinds.find(({ key }) => key === "scene").fields.push({
+      key: "marketplaceReview", type: "string", label: "Catalogue review", indexed: true, rules: false,
+    });
+    contributes.setup.steps.find(({ key }) => key === "import").body =
+      "Choose which Scenes to import. The Catalogue leaves out Scenes that sexualise minors or where a credited Performer was under 18 on the Scene's date.";
+    contributes.setup.steps.find(({ key }) => key === "stashflow").body =
+      "Turn Stash on in Apps and create a sign-in. In StashFlow, use the Server address as Stash URL, choose Bearer Token, and paste the Access token. In Kodi's Stash add-on, insert \`kodi:<token>@\` before the host in the Server address and leave the API key empty.";
+  });
+  edit("settings.schema.json", (settings) => {
+    for (const group of settings.groups) group.fields = group.fields.filter(({ key }) => !removedSettings.includes(key));
+  });
+}
 if (mode === "check") {
   const dir = mkdtempSync(join(tmpdir(), "stash-apps-pkg-"));
   try {
-    for (const f of PACKAGE_FILES) cpSync(join(ROOT, f), join(dir, f), { recursive: true });
+    stage(dir);
     run(etherBin(), ["plugin", "check", dir]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -57,12 +99,14 @@ if (mode === "check") {
   const dir = mkdtempSync(join(tmpdir(), "stash-apps-pack-"));
   try {
     const fixed = new Date("2000-01-01T00:00:00Z");
-    for (const f of PACKAGE_FILES) {
-      cpSync(join(ROOT, f), join(dir, f), { recursive: true });
-      utimesSync(join(dir, f), fixed, fixed);
+    stage(dir);
+    for (const file of files) {
+      const path = join(dir, file);
+      if (marketplace) chmodSync(path, 0o644);
+      utimesSync(path, fixed, fixed);
     }
     rmSync(resolve(out), { force: true });
-    run("zip", ["-X", "-q", "-D", resolve(out), ...PACKAGE_FILES], { cwd: dir, env: { ...process.env, TZ: "UTC" } });
+    run("zip", ["-X", "-q", "-D", resolve(out), ...files], { cwd: dir, env: { ...process.env, TZ: "UTC" } });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

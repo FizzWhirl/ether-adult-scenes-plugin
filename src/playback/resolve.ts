@@ -42,10 +42,13 @@
 // Release alone. A choice no longer stored is "no source" with a reason; with nothing stored at
 // all, the prepare job runs as without a choice.
 
+// @marketplace import { itemAllowed } from "../editions/marketplace.ts";
 import { awayCap, capFirst, ownerAwayCap } from "./away.ts";
 import { isLocalSceneId } from "../catalogue/scene-id.ts";
 import type { Host, KindItemInput } from "../host.ts";
+// @full-only
 import { tpbAddonBase, tpbHints } from "../hints/tpb.ts";
+// @end-full
 import { releaseDescription, releaseToken, sourceIdOf, tokenOfSource } from "./choice.ts";
 import { PackRunStore } from "./prepare.ts";
 import { writeReleases } from "./availability.ts";
@@ -68,9 +71,11 @@ export const REVISIT_CHECK_MS = 24 * 60 * 60 * 1000;
 export const NOTHING_FOUND_TTL_MS = 60 * 60 * 1000;
 /** After a search fails (indexers down), wait this long before trying again. */
 export const SEARCH_FAILED_TTL_MS = 2 * 60 * 1000;
+// @full-only
 /** After the Hint provider had nothing usable for a Scene, ask it again after this long. */
 export const HINT_RECHECK_MS = 60 * 60 * 1000;
 
+// @end-full
 /** The reason given when the Release chosen in StashFlow's menu failed to play (§5.5). */
 export const CHOSEN_FAILED = "The chosen release failed to play. Choose another, or Direct.";
 /** The reason given when the Release chosen in the menu is no longer stored (dropped, or searched again since). */
@@ -266,6 +271,7 @@ export async function resolve(host: Host, request: ResolveRequest, now = Date.no
 async function answer(host: Host, request: ResolveRequest, now: number): Promise<unknown> {
   const item = request.item;
   if (!item?.id) return { sources: [], reasons: ["No Scene in the request."] };
+// @marketplace   if (!itemAllowed(item)) return { sources: [], reasons: ["Scene unavailable."] };
   const store = new ReleaseStore(host);
   let record = await store.get(item.id);
 
@@ -349,7 +355,10 @@ async function answer(host: Host, request: ResolveRequest, now: number): Promise
       // Pack's NZB file is put aside for its 30 minutes only (`mayHaveFailed`).
       const before = (record.putAside ?? PutAside.none).current(now);
       const putAside = record.releases.filter(newlyFailed(before, now)).reduce((aside, c) => aside.add(c, "mayHaveFailed", now), before);
+// @full-only
       await writeReleases(host, item.id, { cause: "play", scene: { item } }, () => store.searched(item.id, { releases: [], checkedAt: 0, putAside, hintedAt: now }));
+// @end-full
+// @marketplace       await writeReleases(host, item.id, { cause: "play", scene: { item } }, () => store.searched(item.id, { releases: [], checkedAt: 0, putAside }));
       return { pending: true, retryInMs: 1000, job: PREPARE_JOB };
     }
     // A revisit (last asked about more than a day ago): ask the debrid service which torrents it
@@ -385,8 +394,10 @@ async function answer(host: Host, request: ResolveRequest, now: number): Promise
   }
   // The prepare job is still going (searching, looking inside packs, checking): it answers when it ends.
   if (await new PackRunStore(host).active(item.id, now)) return { pending: true, retryInMs: 1000, job: PREPARE_JOB };
+// @full-only
   const hinted = await fromHint(host, item, record, now, whole);
   if (hinted) return hinted;
+// @end-full
   if (record && record.checkedAt > 0) {
     const ttl = record.failed ? SEARCH_FAILED_TTL_MS : NOTHING_FOUND_TTL_MS;
     if (now - record.checkedAt < ttl) {
@@ -399,6 +410,7 @@ async function answer(host: Host, request: ResolveRequest, now: number): Promise
   return { pending: true, retryInMs: 1000, job: PREPARE_JOB };
 }
 
+// @full-only
 /**
  * Ask the Hint provider, when the owner has set one up and it was not asked lately. Answers
  * Ether's sources when a hinted torrent Matches the Scene and a debrid service holds it; null
@@ -450,3 +462,4 @@ export async function fromHint(host: Host, item: KindItemInput, record: SceneRel
   const cap = await awayCap(host, item.id, now).catch(() => 0);
   return { sources: capFirst(releases, cap).map((c) => toSource(c)) };
 }
+// @end-full

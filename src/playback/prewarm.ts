@@ -57,7 +57,10 @@ import {
   waiting,
   type PrewarmState,
 } from "./prewarm-queue.ts";
+// @full-only
 import { fromHint, NOTHING_FOUND_TTL_MS } from "./resolve.ts";
+// @end-full
+// @marketplace import { NOTHING_FOUND_TTL_MS } from "./resolve.ts";
 import { ReleaseStore } from "./store.ts";
 import { ASKED_PREFIX, askedScenes } from "./asked.ts";
 import { LocalFileStore } from "../local/store.ts";
@@ -315,8 +318,10 @@ export async function prewarmStep(given: Host, now = Date.now(), clock: () => nu
     await save();
     // A quick call (about 0.1 s); the search below is the call's one slow step.
     if (!(await runs.get(id))) {
+// @full-only
       const hinted = await fromHint(host, item, record, now, false).catch(() => null);
       if (hinted) return finish("prewarmed", `${title}: the Hint provider's torrent is held by a debrid service${onRetry}.`);
+// @end-full
     }
   }
   if (now - state.current!.startedAt > PREWARM_SCENE_MAX_MS) {

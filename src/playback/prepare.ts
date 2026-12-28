@@ -30,8 +30,11 @@
 // one, #708). The job's end writes what it keeps in place of the search's part (`finish`,
 // `ReleaseStore.searched`).
 
+// @marketplace import { itemAllowed } from "../editions/marketplace.ts";
 import { writeReleases } from "./availability.ts";
+// @full-only
 import { exactNameQuery, tpbAddonBase } from "../hints/tpb.ts";
+// @end-full
 import type { Host, KindItemInput } from "../host.ts";
 import { plural } from "../actions.ts";
 import { endJobRun, titleInLine } from "../job-reply.ts";
@@ -140,6 +143,7 @@ export async function prepare(host: Host, request: PrepareRequest, now = Date.no
 export async function prepareCall(host: Host, request: PrepareRequest, now = Date.now(), clock: () => number = Date.now): Promise<PrepareOutcome> {
   const item = request.item;
   if (!item?.id) return { done: true, progress: "No Scene in the request." };
+// @marketplace   if (!itemAllowed(item)) return { done: true, progress: "Scene unavailable." };
   const store = new ReleaseStore(host);
   const runs = new PackRunStore(host);
   const before = await store.get(item.id);
@@ -157,7 +161,10 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
     } else {
       // One exact-name search at most, so the Scene's own terms still get their turn. The first
       // pack searches ride in the last wave's spare places (`SEARCH_WAVE`).
+// @full-only
       const exact = (before?.hintNames ?? []).slice(0, 1).map(exactNameQuery);
+// @end-full
+// @marketplace       const exact: string[] = [];
       // Packs read before go first (`knownPacks`); the Scene's own searches follow.
       run = { ...newRun(now, "known"), search: startSearch(facts, exact, packQueries(facts)) };
     }
@@ -216,9 +223,12 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
    */
   const foundSoFar = async (found: Candidate[]) => {
     const own = await withoutTheDaysOtherScenes(host, item, withoutOtherScenes(facts, found));
+// @full-only
     const hintReleases = (before?.hintReleases ?? []).filter((c) => !aside.has(c));
     const seen = new Set(own.map(releaseKey));
     return { own, releases: rank([...own, ...hintReleases.filter((c) => !seen.has(releaseKey(c)))]).slice(0, MAX_CANDIDATES) };
+// @end-full
+// @marketplace     return { own, releases: rank(own).slice(0, MAX_CANDIDATES) };
   };
 
   if (current.phase === "known") {
@@ -293,7 +303,10 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
       toCheck(releases, searches, "", false);
     } else {
       try {
+// @full-only
         const start = await startPackSearch(host, facts, aside, now, await tpbAddonBase(host), alongside, budget, asker);
+// @end-full
+// @marketplace         const start = await startPackSearch(host, facts, aside, now, null, alongside, budget, asker);
         if (start.found) {
           toCheck([start.found, ...releases, ...(start.state.found ?? [])], searches + start.state.searches, packNoteOf(start.state.stats, 0) + askNoteOf(current.ai), true);
         } else {
@@ -435,7 +448,9 @@ export async function handOver(
       searchedAt: now,
       provisional: true,
       putAside,
+// @full-only
       hintsRanked,
+// @end-full
       ...(latest?.provisional && latest.servedAt !== undefined ? { servedAt: latest.servedAt } : {}),
     };
   }));
@@ -473,9 +488,11 @@ async function finish(
       checkedAt: now,
       searchedAt: now,
       putAside: stored,
+// @full-only
       hintedAt: latest?.hintedAt,
       hintNames: latest?.hintNames,
       hintsRanked,
+// @end-full
       // Handed over already (`handOver`): when it was handed over still counts.
       ...(latest?.provisional && latest?.servedAt !== undefined ? { servedAt: latest.servedAt } : {}),
       ...(kept.some(playsNow)

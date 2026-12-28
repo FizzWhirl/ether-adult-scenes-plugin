@@ -19,6 +19,7 @@
 // so; an unreachable StashDB retries with growing pauses, then stops and leaves the run for the
 // task's next try (`work-task.ts`: `FAILED_PAUSE_MS` on, `work/job.ts`).
 
+// @marketplace import { sceneAllowed } from "../editions/marketplace.ts";
 import { KEY_PLACE, OFF_TEXT, publishStatus, settleWhileOff, stashdbOn } from "./integration.ts";
 import type { Host, KindItemInput, KindsService } from "../host.ts";
 import { batchingFetch } from "../http-many.ts";
@@ -529,7 +530,13 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
   // (`upcoming.ts`). One kept back is removed in case an earlier write listed it: never on the
   // first import, which has nothing to remove. The kept list itself is stored when the step is
   // done (`storeKept`).
+// @full-only
   const split = await splitUpcoming(host.kv, changes.upserts, changes.deletes, held, { today: todayOf(nowMs), leftKept: run.leftKept ?? [], ...upcoming });
+// @end-full
+// @marketplace   const allowed = changes.upserts.filter(sceneAllowed);
+// @marketplace   const blocked = changes.upserts.filter((scene) => !sceneAllowed(scene)).map(({ id }) => id);
+// @marketplace   if (blocked.length) await kinds.delete(KIND, blocked);
+// @marketplace   const split = await splitUpcoming(host.kv, allowed, [...changes.deletes, ...blocked], held, { today: todayOf(nowMs), leftKept: run.leftKept ?? [], ...upcoming });
   if (split.keptBack.length > 0 && run.kind !== "import") await kinds.delete(KIND, split.keptBack);
   const upserts = split.write;
   spent.upserts = upserts;

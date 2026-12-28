@@ -7,6 +7,9 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+- **Marketplace edition:** a separate package for Ether 0.4.2 and later, with a fixed catalogue
+  review and playback through your configured indexers and folders.
+
 - **Performers sorted by career length** are refused with a message, as Stash itself refuses that
   sort, rather than listed by career start. StashFlow does not offer it.
 

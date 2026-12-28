@@ -21,6 +21,7 @@
 // kept for good in a durable blob (`PackStore`), so a second Scene from the same pack is matched
 // without listing it again; the Scene's own record keeps the pack Release it found.
 
+// @marketplace import { minorText } from "../editions/marketplace.ts";
 import type { Host, ReleaseFile } from "../host.ts";
 import { fetchAll, type Fetched } from "../http-many.ts";
 import { performerMatches, releaseMatchesScene, studioMatches, type SceneFacts } from "../matching/rule-f.ts";
@@ -75,6 +76,7 @@ export const PACK_CALL_BUDGET_MS = 10_000;
  */
 export const PACK_WINDOW_MS = 30_000;
 /** The TPB addon's name as an indexer, on the leads its MegaPacks give. */
+// @full-only
 const TPB_INDEXER = "TPB 4K Porn";
 /** TPB MegaPacks whose video list is read per job. */
 export const MAX_TPB_PACKS = 2;
@@ -86,6 +88,7 @@ export const TPB_PACK_TIMEOUT_MS = 5000;
 export const MEGAPACKS_CATALOGUE = "megapacks_all";
 const TPB_CATALOGUE_KEY = "packs/tpb-catalogue";
 
+// @end-full
 /**
  * The pack searches for a Scene: the main performer's packs (the first featured one: a Scene often
  * lists its male co-star first), the Studio's site rips, the other featured performers' packs, then
@@ -117,6 +120,7 @@ export interface PackLead {
   pointed?: number;
 }
 
+// @full-only
 const packRequest = (url: string) => ({ url, headers: { Accept: "application/json" }, timeoutMs: TPB_PACK_TIMEOUT_MS });
 
 /** An addon answer's JSON; throws on a failed request, another status or a body that is not JSON. */
@@ -220,6 +224,7 @@ export async function tpbPackLeads(host: Host, base: string, facts: SceneFacts, 
   return leads;
 }
 
+// @end-full
 // ---- Listing and choosing -----------------------------------------------------------------------
 
 /**
@@ -258,7 +263,10 @@ export async function listFiles(host: Host, pack: Candidate): Promise<ReleaseFil
       // video member (#726, `internal/stream/check_articles.go`). Torrent listings carry none.
       const inside = (Array.isArray(f.members) ? f.members : []).flatMap((m) =>
         m && m.stored === true && typeof m.path === "string" && VIDEO_FILE.test(m.path) ? [{ index, path: m.path, size: typeof m.size === "number" ? m.size : 0, insideArchive: true }] : []);
+// @full-only
       return [{ index, path: f.path, size: typeof f.size === "number" ? f.size : 0 }, ...inside];
+// @end-full
+// @marketplace       return [{ index, path: f.path, size: typeof f.size === "number" ? f.size : 0 }, ...inside].filter(({ path }) => !minorText(path));
     });
   } catch {
     return null;
@@ -415,7 +423,9 @@ export function orderLeads(leads: PackLead[], ctx?: LeadContext): PackLead[] {
     const cover = coverOf(spans.get(keptKeyOf(l.candidate)), ctx?.day ?? null);
     const year = titleYear(name);
     return {
+// @full-only
       tpb: l.candidate.indexer === TPB_INDEXER ? 0 : 1,
+// @end-full
       cover: cover === "in" ? 0 : cover === "unknown" ? 1 : 2,
       archived: likelyArchived(name) ? 1 : 0,
       year: !ctx?.year || year === null ? 1 : year === ctx.year ? 0 : 2,
@@ -431,7 +441,9 @@ export function orderLeads(leads: PackLead[], ctx?: LeadContext): PackLead[] {
   return leads
     .map((l) => ({ l, r: rankOf(l) }))
     .sort((a, b) =>
+// @full-only
       a.r.tpb - b.r.tpb ||
+// @end-full
       a.r.cover - b.r.cover ||
       a.r.archived - b.r.archived ||
       a.r.year - b.r.year ||
@@ -586,6 +598,7 @@ export async function startPackSearch(
   asker?: PackTieBreaker,
 ): Promise<{ found: Candidate | null; state: PackSearchState }> {
   const state: PackSearchState = { leads: [], queries: host.sources ? packQueries(facts) : [], tried: [], searches: 0, stats: emptyStats() };
+// @full-only
   if (base && host.sources) {
     const found = await take(host, facts, aside, state, await tpbPackLeads(host, base, facts, now), asker);
     if (found) return { found, state };
@@ -597,6 +610,7 @@ export async function startPackSearch(
       return { found: null, state };
     }
   }
+// @end-full
   return {
     found: (await takeAnswered(host, facts, aside, state, answered, asker)) ?? (await searchPacks(host, facts, aside, state, budget, asker)),
     state,

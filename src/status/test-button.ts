@@ -20,10 +20,14 @@
 
 import { readApiKey, readState, stashdbFor } from "../catalogue/job.ts";
 import { scopeNamesNote } from "../catalogue/filters.ts";
+// @full-only
 import { parseAddonJson, PROVIDERS, providerOn, type HintProvider } from "../hints/providers.ts";
 import { HINT_TIMEOUT_MS } from "../hints/tpb.ts";
+// @end-full
 import type { Host } from "../host.ts";
+// @full-only
 import { fetchAll } from "../http-many.ts";
+// @end-full
 import { readScanState } from "../local/scan.ts";
 import { readCounts } from "../stash/counts.ts";
 import { StashDBError } from "../stashdb/client.ts";
@@ -107,11 +111,14 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
     parts.push(names);
     ok = false;
   }
+// @full-only
   const hints = await hintProvidersNote(host).catch(() => null);
   if (hints) parts.push(hints);
+// @end-full
   return { ok, message: parts.join(" ") };
 }
 
+// @full-only
 /**
  * "1 of 3 Hint providers did not answer.", of the providers that are on, each asked for its
  * manifest in one parallel round. Null when all answered, or none is on.
@@ -130,3 +137,4 @@ async function hintProvidersNote(host: Host): Promise<string | null> {
   }).length;
   return down > 0 ? `${down} of ${on.length} Hint ${on.length === 1 ? "provider" : "providers"} did not answer.` : null;
 }
+// @end-full

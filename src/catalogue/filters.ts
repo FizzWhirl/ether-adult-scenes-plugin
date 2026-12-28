@@ -12,6 +12,7 @@
 // checked on each Scene too, as the length is, since other walks (re-fetches of a Tag's or a
 // Performer's Scenes) do not carry them.
 
+// @marketplace import { sceneAllowed } from "../editions/marketplace.ts";
 import type { Host } from "../host.ts";
 import type { StashDB, StashScene } from "../stashdb/client.ts";
 import { ageAt, sceneDuration } from "./item.ts";
@@ -193,6 +194,7 @@ export function keepsAllOf(before: CatalogueFilters, now: CatalogueFilters): boo
  * have no gender on StashDB (or that lists none) is skipped: nothing shows that it matches.
  */
 export function keepScene(scene: StashScene, f: CatalogueFilters): boolean {
+// @marketplace   if (!sceneAllowed(scene)) return false;
   if (hasScope(f) && !inScope(scene, f)) return false;
   if (f.keep.length === 0 && f.drop.length === 0) return true;
   const present = new Set(scene.performers.flatMap(({ performer }) => (performer.gender ? [performer.gender] : [])));

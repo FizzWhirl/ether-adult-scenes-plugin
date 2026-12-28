@@ -27,6 +27,7 @@
 // What StashDB does not have is answered empty: ratings, Tag images, Performer Tags, galleries
 // and groups.
 
+// @marketplace import { tagAllowed } from "../editions/marketplace.ts";
 import { readHidden } from "../catalogue/performer-presence.ts";
 import { performersReady } from "../catalogue/performers.ts";
 import { catalogueQuery, cataloguePage } from "./performer-catalogue.ts";
@@ -1241,7 +1242,10 @@ export async function findTags(host: Host, db: StashDB, filter: FindFilter, crit
     byScenes(host, "tag", filter, (names) => db.tagsNamed(names)),
   );
   for (const t of list) remember(host, "tag", t.id, t.name);
+// @full-only
   const page = await counted(host, "tag", list, tests.keep, true);
+// @end-full
+// @marketplace   const page = await counted(host, "tag", list.filter(tagAllowed), tests.keep, true);
   return { __typename: "FindTagsResultType", count, tags: page.map(([t, n]) => toStashTag(t, n, mine.starred.includes(t.id))) };
 }
 
@@ -1264,6 +1268,7 @@ export async function findTag(host: Host, db: StashDB, id: string, mine: Mine = 
   // A Scene's Tag whose id was not known yet carries its name (`tag-ids.ts`).
   const t = UUID_ID.test(id) ? await db.tag(id) : ((await db.tagsNamed([id]).catch(() => [null]))[0] ?? null);
   if (!t) return null;
+// @marketplace   if (!tagAllowed(t)) return null;
   remember(host, "tag", t.id, t.name);
   return toStashTag(t, await sceneCount(host, "tag", t), mine.starred.includes(t.id));
 }

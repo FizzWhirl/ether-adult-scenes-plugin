@@ -93,7 +93,7 @@ export interface StashScene {
   urls: { url: string; site: { name: string } }[];
   studio: StashStudioRef | null;
   performers: { as: string | null; performer: StashPerformerRef }[];
-  tags: { id: string; name: string; aliases?: string[]; category?: { name: string } | null }[];
+  tags: { id: string; name: string; description?: string | null; aliases?: string[]; category?: { name: string } | null }[];
   images: StashImage[];
 }
 
@@ -249,7 +249,10 @@ const SCENE_REST = `urls { url site { name } }
   studio { id name aliases parent { id name aliases } }
   performers { as performer { id name disambiguation gender deleted merged_into_id aliases images { url }
     birth_date ethnicity country hair_color eye_color height cup_size breast_type career_start_year } }
+// @full-only
   tags { id name }
+// @end-full
+// @marketplace   tags { id name description aliases category { name } }
   images { url width height }`;
 const SCENE_FIELDS = `${SCENE_HEAD}
   fingerprints { duration submissions reports }

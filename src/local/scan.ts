@@ -75,6 +75,7 @@ import { goMissing, lossPercent, missingWaitMs, noteMissing, removeMissing, type
 import { foldersOf, picksChanged, readLocalRoots, rootsForScanStart } from "./roots.ts";
 import { LocalSceneDetailsStore } from "./details.ts";
 import { writeLocalScene } from "./scenes.ts";
+// @marketplace import { writeSceneWithFile } from "./scenes.ts";
 import { noteIgnored } from "./ignored.ts";
 import { expireFolds, foldLocalScene } from "./fold.ts";
 import { ByContent, movedRecord, pairMoves, probeForMoves, type MoveCandidate } from "./moves.ts";
@@ -655,7 +656,10 @@ export async function localScanStep(host: Host, options: { stashdb?: StashDB; no
   if (framing) {
     return pause("Taking pictures from videos.", framing.wait);
   }
+// @full-only
   if (await reshape(host, store, run, !s.last, () => clock() - started < CALL_BUDGET_MS)) {
+// @end-full
+// @marketplace   if (await reshape(host, store, run, !s.last, () => clock() - started < CALL_BUDGET_MS, db)) {
     return pause("Writing Local Scenes again.", 0);
   }
   if (db && (await splitEarlierParts({ host, store, detailsStore, record, counts: run.counts }, db, run, () => clock() - started < CALL_BUDGET_MS))) {
@@ -724,15 +728,25 @@ async function relookFiles(store: LocalFileStore, ids: string[]): Promise<[strin
  * are left for the next call. A library never scanned to the end (`fresh`) wrote its Local Scenes
  * in this shape already.
  */
+// @full-only
 async function reshape(host: Host, store: LocalFileStore, run: ScanRun, fresh: boolean, more: () => boolean): Promise<boolean> {
+// @end-full
+// @marketplace async function reshape(host: Host, store: LocalFileStore, run: ScanRun, fresh: boolean, more: () => boolean, db: StashDB | null): Promise<boolean> {
   if (!run.reshaping) {
     if (Number((await host.kv.get(LOCAL_SCENE_SHAPE_KEY)) ?? 0) >= LOCAL_SCENE_SHAPE) return false;
+// @full-only
     run.reshaping = fresh ? [] : [...new Set((await store.all()).filter((r) => r.state === "unmatched" && r.sceneId).map((r) => r.sceneId!))];
+// @end-full
+// @marketplace     run.reshaping = fresh ? [] : [...new Set((await store.all()).filter((r) => (r.state === "unmatched" || r.state === "identified") && r.sceneId).map((r) => r.sceneId!))];
   }
   while (run.reshaping.length > 0 && more()) {
     const id = run.reshaping[0]!;
     const file = bestFirst((await store.forScene(id)).filter((f) => f.state === "unmatched"))[0];
     if (file) await writeLocalScene(host, file);
+// @marketplace     else if (db && !isLocalSceneId(id)) {
+// @marketplace       const scene = await db.scene(id);
+// @marketplace       if (scene && !scene.deleted) await writeSceneWithFile(host, scene, await readFilters(host));
+// @marketplace     }
     run.reshaping = run.reshaping.slice(1);
   }
   if (run.reshaping.length > 0) return true;

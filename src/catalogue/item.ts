@@ -9,6 +9,7 @@
 //   `internal/pluginitems/store.go`). `available` and `hinted` are absent until Phase 2, which
 //   must supply them from its own store on every write, including re-fetches.
 
+// @marketplace import { reviewScene } from "../editions/marketplace.ts";
 import { listsPerformer, NO_FILTERS, type CatalogueFilters } from "./filters.ts";
 import type { KindItemInput } from "../host.ts";
 import { creditedAs, performerNames, studioAliases } from "../matching/facts.ts";
@@ -483,5 +484,6 @@ export function sceneToItem(given: StashScene, available?: boolean, filters: Cat
     const other = scene.images.find((i) => i.url !== image.url);
     if (other) item.art.push({ role: "backdrop", url: other.url, width: other.width, height: other.height });
   }
+// @marketplace   reviewScene(item, given);
   return item;
 }

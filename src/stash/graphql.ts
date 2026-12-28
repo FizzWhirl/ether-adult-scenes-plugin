@@ -13,6 +13,7 @@
 // (galleries, images, markers, jobs), plus each Viewer's watch history and favourites
 // (`viewer-state.ts`), saved filters, and the add-on's own Groups (`groups.ts`).
 
+// @marketplace import { datesAllowed, minorText } from "../editions/marketplace.ts";
 import { noteSetup } from "../status/setup.ts";
 import { stashImageId } from "../catalogue/item.ts";
 import { PERFORMER_KIND } from "../catalogue/performers.ts";
@@ -359,6 +360,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       if (!(await findScene(host, id))) return error(`Nothing was saved. No Local Scene has the id ${id}.`, "NOT_FOUND");
       const out = await localSceneUpdate(host, id, update, options.names ?? nameLookup(host, options.stashdb));
       if (!out.ok) return error(out.reason, out.code);
+// @marketplace       if (!(await findScene(host, id))) return error("Scene unavailable.", "NOT_FOUND");
       if (update.rating100 !== undefined && state) await rate(update.rating100)(state, id);
       return { data: { sceneUpdate: { __typename: "Scene", id } } };
     }
@@ -368,6 +370,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       if (!state) return error("Sign in with an Ether token to save this.", "UNAUTHENTICATED");
       // A Scene's id may be a Local Scene's; a Performer's, Studio's or Tag's is always StashDB's.
       if (!(SCENE_PERSONAL.has(op) ? isSceneId(id) : isStashDbId(id))) return error(`No such item: ${id}`, "NOT_FOUND");
+// @marketplace       if (SCENE_PERSONAL.has(op) && !(await findScene(host, id))) return error("No such Scene.", "NOT_FOUND");
       const run = personal(vars, options.now?.() ?? Date.now());
       if (typeof run === "string") return error(run, "READ_ONLY");
       const data = await run(state, id);
@@ -401,6 +404,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         return { data: { version: { __typename: "Version", version: STASH_VERSION, hash: "", build_time: "" } } };
       case "FindScenes": {
         const filter = (vars.filter ?? {}) as FindFilter;
+// @marketplace         if (minorText(filter.q)) return { data: { findScenes: { __typename: "FindScenesResultType", count: 0, scenes: [] } } };
         const page = filter.page ?? 1;
         // How the search box was read, so a poor search with words no rule understood can be
         // learned from (`src/words/`): asked about at once on page 1 (`inline.ts`), else later.
@@ -459,6 +463,10 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         // Birth dates, so StashFlow shows each Performer's age on the Scene's date (`births.ts`).
         const db = await stashdbOf(host, options.stashdb).catch(() => null);
         const births = db ? await birthDates(host, db, scene.performers.map((p) => p.id)).catch(() => new Map<string, string | null>()) : new Map<string, string | null>();
+// @marketplace         if (!datesAllowed(item, births.values())) {
+// @marketplace           await host.kinds?.delete("scene", [item.id]);
+// @marketplace           return { data: { findScene: null } };
+// @marketplace         }
         const performers = scene.performers.map((p) => ({ ...p, birthdate: births.get(p.id) ?? null }));
         return { data: { findScene: { ...scene, performers, sceneStreams: sceneStreams(item.id, ticket, releases, options.kodi ? [] : local) } } };
       }

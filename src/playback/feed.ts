@@ -37,9 +37,12 @@ import type { Host, KindItemInput } from "../host.ts";
 import { sceneFacts } from "../matching/facts.ts";
 import { SCENES_ON_A_DATE, type StashDB, type StashScene } from "../stashdb/client.ts";
 import { releaseMatchesScene, scenesItNames } from "../matching/rule-f.ts";
+// @full-only
 import { pollHintCatalogues } from "../hints/catalogues.ts";
 import { PROVIDERS } from "../hints/providers.ts";
 import { errorMessage, tpbAddonBase, tpbHints } from "../hints/tpb.ts";
+// @end-full
+// @marketplace const errorMessage = (caught: unknown) => caught instanceof Error ? caught.message : String(caught);
 import { MAX_PACK_FILES_TRIED } from "./verdict.ts";
 import { withSkipped } from "./indexers.ts";
 import { writeReleases } from "./availability.ts";
@@ -60,11 +63,13 @@ export const FEED_EVERY_MS = 30 * 60 * 1000;
  */
 export const FEED_RETRY_MS = 5 * 60 * 1000;
 export const MAX_SEEN = 3000;
+// @full-only
 /** Hint catalogue entries already read (`hints/catalogues.ts`). */
 export const MAX_HINT_SEEN = 6000;
 /** StashDB ids from TPB's catalogue waiting to be asked about. */
 export const MAX_STASH_IDS = 500;
 const HINT_LABELS = new Set(Object.values(PROVIDERS).map((p) => p.label));
+// @end-full
 export const MAX_QUEUE = 300;
 export const MAX_AGE_DAYS = 60;
 export const MAX_PER_CALL = 8;
@@ -106,7 +111,10 @@ export interface FeedRun {
   hints?: number;
 }
 
+// @full-only
 const emptyRun = (): FeedRun => ({ read: 0, fresh: 0, named: 0, matched: 0, stored: 0, ready: 0, hints: 0 });
+// @end-full
+// @marketplace const emptyRun = (): FeedRun => ({ read: 0, fresh: 0, named: 0, matched: 0, stored: 0, ready: 0 });
 
 export async function readFeedState(host: Host): Promise<FeedState> {
   try {
@@ -161,7 +169,10 @@ export async function feedWanted(host: Host, now = Date.now()): Promise<boolean>
   if (!(await feedReadable(host))) return false;
   const s = await readFeedState(host);
   const due = readDueAt(s);
+// @full-only
   return due === null || now >= due || s.queue.length > 0 || (s.stashIds?.length ?? 0) > 0;
+// @end-full
+// @marketplace   return due === null || now >= due || s.queue.length > 0;
 }
 
 /** Due a minute short of `FEED_EVERY_MS` after the last read, so a want read just early still reads it; null: never read, due now. */
@@ -195,7 +206,10 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   const started = clock();
   const s = await readFeedState(host);
   const run = (s.run ??= emptyRun());
+// @full-only
   if (s.queue.length === 0 && (s.stashIds?.length ?? 0) === 0 && (s.polledAt === undefined || now - s.polledAt >= FEED_EVERY_MS - 60_000)) {
+// @end-full
+// @marketplace   if (s.queue.length === 0 && (s.polledAt === undefined || now - s.polledAt >= FEED_EVERY_MS - 60_000)) {
     s.polledAt = now;
     s.errors = [];
     let answer: unknown = null;
@@ -222,6 +236,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
       if (s.queue.length < MAX_QUEUE) s.queue.push(c);
     }
     if (s.seen.length > MAX_SEEN) s.seen = s.seen.slice(-MAX_SEEN);
+// @full-only
     const hints = await pollHintCatalogues(host, now, new Set(s.hintSeen ?? []), s.tpbSkip ?? 0);
     s.hintSeen = [...(s.hintSeen ?? []), ...hints.seen].slice(-MAX_HINT_SEEN);
     s.tpbSkip = hints.tpbSkip;
@@ -233,6 +248,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
       if (s.queue.length < MAX_QUEUE) s.queue.push(c);
     }
     s.stashIds = [...(s.stashIds ?? []), ...hints.stashIds].slice(0, MAX_STASH_IDS);
+// @end-full
   }
   const store = new ReleaseStore(host);
   const apiKey = stashdb ? null : await readApiKey(host);
@@ -244,13 +260,17 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   while (db?.scenesOn && s.queue.length > 0 && looked < MAX_PER_CALL && clock() - started < CALL_BUDGET_MS) {
     const c = s.queue.shift()!;
     looked++;
+// @full-only
     const scene = await sceneOfRelease(db, c.title ?? "", now, HINT_LABELS.has(c.indexer ?? "") ? Infinity : MAX_AGE_DAYS, ids);
+// @end-full
+// @marketplace     const scene = await sceneOfRelease(db, c.title ?? "", now, MAX_AGE_DAYS, ids);
     if (!scene) continue;
     run.matched++;
     const stored = await keep(host, store, scene, c, now, checks);
     if (stored) run.stored++;
     if (stored === "ready") run.ready++;
   }
+// @full-only
   // StashDB ids TPB holds torrents for: ask it about each, as Play does, and keep what Matches.
   const tpbBase = (s.stashIds?.length ?? 0) > 0 ? await tpbAddonBase(host, now) : null;
   if ((s.stashIds?.length ?? 0) > 0 && !tpbBase) s.stashIds = [];
@@ -275,11 +295,18 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
       }
     }
   }
+// @end-full
   // Performer ids for the run (bounded): a name read twice costs one lookup.
   s.performerIds = Object.fromEntries([...ids].slice(-500));
+// @full-only
   if (s.queue.length > 0 || (s.stashIds?.length ?? 0) > 0) {
+// @end-full
+// @marketplace   if (s.queue.length > 0) {
     await writeState(host, s);
+// @full-only
     return { done: false, progress: progressOf(run, s.queue.length + (s.stashIds?.length ?? 0)), continueInMs: 1000 };
+// @end-full
+// @marketplace     return { done: false, progress: progressOf(run, s.queue.length), continueInMs: 1000 };
   }
   s.last = { ...run, at: now };
   delete s.run;
@@ -402,8 +429,11 @@ function sentenceOf(run: FeedRun): string {
 
 /** A run so far, in detail: a running job's line, and the finished run's line in the add-on's log. */
 function progressOf(run: FeedRun, left: number): string {
+// @full-only
   const hints = run.hints ? `, ${run.hints} from Hint providers` : "";
   const head = `Read ${run.read} recent release${run.read === 1 ? "" : "s"}, ${run.fresh} new${hints}, ${run.named} named after a Scene's date`;
+// @end-full
+// @marketplace   const head = `Read ${run.read} recent release${run.read === 1 ? "" : "s"}, ${run.fresh} new, ${run.named} named after a Scene's date`;
   const tail = `; ${run.matched} matched a Scene, ${run.stored} stored for Play, ${run.ready} ready now`;
   return `${head}${tail}${left > 0 ? `; ${left} left to match` : ""}.`;
 }

@@ -2,6 +2,7 @@
 //
 // Paths arrive relative to the adapter's mount (`/graphql`, `/scene/<id>/stream`).
 
+// @marketplace import { imageOf } from "../editions/marketplace.ts";
 import { isAway, noteAway, originHeader } from "../playback/away.ts";
 import type { Host } from "../host.ts";
 import type { Response } from "../http.ts";
@@ -167,7 +168,12 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
     const id = decodeURIComponent(scene[1]!);
     // A StashDB Scene or a Local Scene (`scene-id.ts`).
     if (!isSceneId(id)) return notFound("scene");
+// @full-only
     if (scene[2] === "screenshot") return isLocalSceneId(id) ? localScreenshot(host, id) : image(host, queryValue(request.query, "i"));
+// @end-full
+// @marketplace     const reviewed = await findScene(host, id);
+// @marketplace     if (!reviewed) return notFound("scene");
+// @marketplace     if (scene[2] === "screenshot") return isLocalSceneId(id) ? localScreenshot(host, id) : image(host, imageOf(reviewed));
     // `stream.m3u8?resolution=<token>` is one Release chosen in StashFlow's menu (plan §5.5): its
     // ticket names that Release's source (`r-<token>`, ether#661), which Ether passes to the
     // resolver and opens alone. Without a token, automatic.
@@ -193,7 +199,10 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
     // One browse at most: a look-up that failed rejects for each use, `noteAway` telling it from
     // a Scene not listed.
     let looked: ReturnType<typeof findScene> | undefined;
+// @full-only
     const visibleScene = () => (looked ??= findScene(host, id));
+// @end-full
+// @marketplace     const visibleScene = async () => reviewed;
     if (await wouldAsk(host, id)) {
       const item = await visibleScene().catch(() => null);
       if (item) await askForReleases(host, item);
@@ -209,6 +218,7 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
     return { status: 200, body: "", media: { itemRef: ref, ...(source === undefined ? {} : { source }) } };
   }
 
+// @full-only
   if (/^\/studio\/[^/]+\/logo$/.test(path) && (method === "GET" || method === "HEAD")) {
     return logo(host, queryValue(request.query, "i"));
   }
@@ -218,5 +228,6 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
     return image(host, queryValue(request.query, "i"));
   }
 
+// @end-full
   return { status: 404, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ detail: `no route for ${method} ${path}` }) };
 }

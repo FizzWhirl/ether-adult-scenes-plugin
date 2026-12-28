@@ -22,6 +22,7 @@
 // A step answers null (not its file: the next step), "taken" (done with: off the queue), "again"
 // (changed so it is claimed afresh from step 1) or `{ wait }` (an Ether job runs: the call pauses).
 
+// @marketplace import { minorText, sceneAllowed } from "../editions/marketplace.ts";
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { isLocalSceneId, localSceneId } from "../catalogue/scene-id.ts";
 import type { FolderHashJob, Host } from "../host.ts";
@@ -255,6 +256,12 @@ const identified: Step = async (ctx, file) => {
   const found = file.local ? null : byFingerprint ?? (verdict || ofLocalScene ? null : await identifyByName(db, file.path, file.probe!.durationSec, ctx.performers));
   // A part split from this Scene (`parts.ts`), or a file of its Local Scene, found to be it again
   // stays that Local Scene's.
+// @marketplace   if (found && !sceneAllowed(found)) {
+// @marketplace     await host.kinds?.delete("scene", [found.id, ...(held ? [held.id] : [])]);
+// @marketplace     await ctx.record({ root: file.root, path: file.path, size: file.size, mtime: file.mtime,
+// @marketplace       probe: file.probe, md5: file.md5, fingerprints, state: "ignored", seenAt: clock(), ignoredAt: clock() });
+// @marketplace     return "taken";
+// @marketplace   }
   const partOf = was?.partOf ?? (held ? await partOfLocalScene(store, held.id) : undefined);
   const scene = found && ofLocalScene && partOf === found.id ? null : found;
   // The same contents read again keep their MD5; a new Local Scene's id is its file's MD5, read
@@ -323,6 +330,7 @@ export const CLAIM_ORDER: readonly Step[] = [returned, read, paired, ignored, ne
 
 /** The claim on the file at the head of the queue: the first step's answer, or "taken" when none had one. */
 export async function claimFile(ctx: ClaimContext, file: Queued): Promise<Exclude<Claim, null>> {
+// @marketplace   if (minorText(file.path)) return "taken";
   twins.delete(file);
   for (const step of CLAIM_ORDER) {
     const claim = await step(ctx, file);

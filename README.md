@@ -151,3 +151,29 @@ problems privately, as [SECURITY.md](SECURITY.md) describes. Changes are listed 
 [MIT](LICENSE). The Stash logo in `assets/` belongs to the Stash project (AGPL-3.0); see
 [NOTICE](NOTICE). This add-on is not affiliated with or endorsed by Stash, StashDB, StashFlow, Kodi
 or Ether.
+
+
+## Marketplace edition
+
+Build with `npm run build -- --edition marketplace` and pack with
+`npm run pack -- .tmp/marketplace/stash-apps-marketplace.etherpkg --edition marketplace`.
+The Marketplace edition needs Ether 0.4.2 or later and the adult content switch. Playback
+uses your own indexers and folders. The two editions share a plugin ID, so installing one
+replaces the other. The catalogue is reviewed again, and releases are found again through
+your indexers. Your watch state, settings for the included features, and files are kept.
+
+The catalogue leaves out scenes whose metadata refers to minors or whose credited performers
+were under 18 on the production or release date. With a partial date it takes the earliest
+possible scene date and the latest possible birth date. The label “teen” alone does not
+identify a minor. Missing metadata cannot establish a person's age, and the review does
+not inspect media bytes.
+
+The Marketplace package uses these permissions.
+
+- `stashdb.org` reads catalogue metadata and artwork, and checks the StashDB connection.
+- The `stashdbApiKey` secret authenticates those StashDB requests.
+- Source search and checks find and check copies through the indexers and sources you set up in Ether.
+- Media probing reads file lengths and formats for matching and playback.
+- Folder reads scan and play the copies in folders you pick.
+- AI completion and search help read search terms and choose files in packs.
+- Durable storage keeps checked pack listings available between runs.

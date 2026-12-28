@@ -17,6 +17,7 @@
 // one state key, the Ignored list's and the folds' keys, the settings, the Local Scenes' details and the Scene
 // indexes (at most 256 keys each), and never lists the folders or the file records.
 
+// @marketplace import { minorText, reviewedStoredScene } from "../editions/marketplace.ts";
 import { n } from "../numbers.ts";
 import type { Host } from "../host.ts";
 import { button, row, table, when, type Row } from "../status/view.ts";
@@ -430,7 +431,10 @@ async function sceneRows(host: Host, query: Record<string, string | string[]>): 
     new LocalSceneDetailsStore(host.kv).all().catch(() => [] as [string, LocalSceneDetails][]),
     new LocalFileStore(host.kv).scenesInLibrary().catch(() => new Set<string>()),
   ]);
+// @full-only
   const live = new Map(all.filter(([id]) => inLibrary.has(id)));
+// @end-full
+// @marketplace   const live = new Map(all.filter(([id, details]) => inLibrary.has(id) && ![details.title, details.details].some(minorText)));
   const rows = [...live].map(([id, d]) => sceneRow(id, d));
   rows.sort((a, b) => Number(b.guessed !== "") - Number(a.guessed !== "") || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
   const page = pageOf(query, SCENES_PAGE_PARAM, rows.length);
@@ -442,7 +446,12 @@ async function matchedRows(host: Host, several: boolean, query: Record<string, s
   const files = (await new LocalFileStore(host.kv).all().catch(() => [] as LocalFileRecord[])).filter((r) => r.state === "identified");
   files.sort((a, b) => b.seenAt - a.seenAt || a.path.localeCompare(b.path));
   const page = pageOf(query, MATCHED_PAGE_PARAM, files.length);
+// @full-only
   const rows = files.slice((page - 1) * TABLE_PAGE_ROWS, page * TABLE_PAGE_ROWS).map((r) => ({
+// @end-full
+// @marketplace   const window = files.slice((page - 1) * TABLE_PAGE_ROWS, page * TABLE_PAGE_ROWS);
+// @marketplace   const safe = await Promise.all(window.map((r) => !minorText(r.path) && reviewedStoredScene(host, r.sceneId)));
+// @marketplace   const rows = window.filter((_, index) => safe[index]).map((r) => ({
     key: `${r.root}\u0000${r.path}`,
     // A file matched before titles were kept shows its Scene's id until a scan reads the title.
     title: r.matched?.title ?? r.sceneId ?? "",
@@ -504,7 +513,10 @@ export async function localLibraryPage(host: Host, query: Record<string, string 
   if (s.held) {
     held.push(row("reason", "Held back", `Scan ${when(s.held.at, now)} changed nothing: ${s.held.reasons.join("; ")}. Confirm to mark these files Missing.`, "warning"));
     const more = s.held.files - s.held.sample.length;
+// @full-only
     held.push(row("files", "Files that would go", `${s.held.sample.join(", ")}${more > 0 ? ` and ${n(more)} more` : ""}`));
+// @end-full
+// @marketplace     held.push(row("files", "Files that would go", `${s.held.sample.filter((path) => !minorText(path)).join(", ")}${more > 0 ? ` and ${n(more)} more` : ""}`));
   }
 
   const missing: Row[] = [];
@@ -513,6 +525,7 @@ export async function localLibraryPage(host: Host, query: Record<string, string 
     const wait = await missingWaitMs(host);
     const healthy = s.healthyMs ?? 0;
     for (const f of list) {
+// @marketplace       if (minorText(f.path)) continue;
       const days = Math.max(0, Math.ceil((wait - (healthy - f.missingAt)) / 86_400_000));
       missing.push(row(f.path, f.path, `Missing since ${when(f.since, now)}; removed in ${days} ${days === 1 ? "day" : "days"} of healthy scans`, "warning"));
     }
@@ -525,7 +538,10 @@ export async function localLibraryPage(host: Host, query: Record<string, string 
   if (!picked) return { spec: specFor(shown), data };
 
   const several = roots.length > 1;
+// @full-only
   data.unreadable = (s.unreadable?.files ?? []).map((f) => ({ key: `${f.root}\u0000${f.path}`, path: several ? `${f.root}/${f.path}` : f.path }));
+// @end-full
+// @marketplace   data.unreadable = (s.unreadable?.files ?? []).filter((f) => !minorText(f.path)).map((f) => ({ key: `${f.root}\u0000${f.path}`, path: several ? `${f.root}/${f.path}` : f.path }));
   const unreadableCount = s.unreadable?.count ?? 0;
   shown.unreadable = unreadableCount > 0;
   data.unreadableNote =
@@ -533,7 +549,10 @@ export async function localLibraryPage(host: Host, query: Record<string, string 
     "A video here is damaged, or in a format Ether cannot read: check it in another player, then replace it or convert it to MP4 or MKV. Each is read again when its file changes.";
 
   const ignoredList = await readIgnored(host.kv);
+// @full-only
   data.ignored = ignoredList.files.map((f) => ({ key: `${f.root}\u0000${f.path}`, path: f.path, scene: f.sceneId ?? "", since: `Ignored ${when(f.at, now)}` }));
+// @end-full
+// @marketplace   data.ignored = ignoredList.files.filter((f) => !minorText(f.path)).map((f) => ({ key: `${f.root}\u0000${f.path}`, path: f.path, scene: "", since: `Ignored ${when(f.at, now)}` }));
   shown.ignored = ignoredList.count > 0;
   data.ignoredNote =
     `${n(ignoredList.count)} Ignored ${ignoredList.count === 1 ? "file" : "files"}${ignoredList.count > data.ignored.length ? `, the latest ${n(data.ignored.length)} shown` : ""}. ` +
@@ -550,7 +569,11 @@ export async function localLibraryPage(host: Host, query: Record<string, string 
     "A Fingerprint match is StashDB's own record of the file. A name Match is read from the file and folder names: if one is wrong, remove the file below.";
 
   const foldList = await readFolds(host.kv);
+// @full-only
   data.folds = foldList.folds.map((f) => ({ key: `${f.from}\u0000${f.at}`, from: f.fromTitle, to: f.toTitle, at: `Folded ${when(f.at, now)}` }));
+// @end-full
+// @marketplace   const shownFolds = await Promise.all(foldList.folds.map((fold) => !minorText(fold.fromTitle) && reviewedStoredScene(host, fold.to)));
+// @marketplace   data.folds = foldList.folds.filter((_, index) => shownFolds[index]).map((f) => ({ key: `${f.from}\u0000${f.at}`, from: f.fromTitle, to: f.toTitle, at: `Folded ${when(f.at, now)}` }));
   shown.folds = foldList.count > 0;
   data.foldsNote =
     (foldList.count > data.folds.length ? `${n(foldList.count)} folds, the latest ${n(data.folds.length)} shown. ` : "") +
@@ -558,8 +581,13 @@ export async function localLibraryPage(host: Host, query: Record<string, string 
     `Local Scenes are checked again every ${RELOOK_DAYS} days; a name alone never folds one.`;
 
   const [{ scenes, total, page, live }, chosenId] = await Promise.all([sceneRows(host, query), editingScene(host)]);
+// @marketplace   if (chosenId && !(await reviewedStoredScene(host, chosenId))) live.delete(chosenId);
   const chosen = chosenId ? live.get(chosenId) : undefined;
+// @full-only
   data.scenes = scenes;
+// @end-full
+// @marketplace   const visible = await Promise.all(scenes.map((scene) => reviewedStoredScene(host, scene.id)));
+// @marketplace   data.scenes = scenes.filter((_, index) => visible[index]);
   data.scenesTotal = total;
   data.scenesPage = page;
   data.scenesPaged = total > TABLE_PAGE_ROWS;

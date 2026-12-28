@@ -15,6 +15,7 @@
 // every field on a write, so whoever writes a Scene with a Local file passes it through
 // `withLocalFile`.
 
+// @marketplace import { minorText, sceneAllowed } from "../editions/marketplace.ts";
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { fitSummary, ITEM_SHAPE, LENGTH_MINUTES_FIELD, PERFORMER_IDS_SHAPE, releasedAt, SCENE_LEVEL, sceneToItem } from "../catalogue/item.ts";
 import { KIND } from "../catalogue/kind.ts";
@@ -129,6 +130,7 @@ export function kindsOf(host: Host): KindsService {
 
 /** Write a StashDB Scene with its Local file: Available, and marked as having one. */
 export async function writeSceneWithFile(host: Host, scene: StashScene, filters: CatalogueFilters): Promise<void> {
+// @marketplace   if (!sceneAllowed(scene)) return kindsOf(host).delete(KIND, [scene.id]);
   await kindsOf(host).upsert(KIND, [withLocalFile(sceneToItem(scene, true, filters))]);
 }
 
@@ -138,6 +140,7 @@ export async function writeSceneWithFile(host: Host, scene: StashScene, filters:
  */
 export async function writeLocalScene(host: Host, file: LocalFileRecord, options: { details?: LocalSceneDetails; hidden?: boolean } = {}): Promise<void> {
   const id = file.sceneId ?? localSceneIdOf(file) ?? localSceneId("");
+// @marketplace   if (minorText(file.path)) return kindsOf(host).delete(KIND, [id]);
   const details = options.details ?? (await new LocalSceneDetailsStore(host.kv).get(id)) ?? undefined;
   await kindsOf(host).upsert(KIND, [options.hidden ? hiddenLocalSceneItem(file, details) : localSceneItem(file, details, await pictureStamp(host, id))]);
 }

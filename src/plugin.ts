@@ -16,6 +16,7 @@
 //   Go value of type core.KindResolveResponse".
 // - **A response that serves a blob carries no `body` key at all.**
 
+// @marketplace import { marketplaceHost } from "./editions/marketplace.ts";
 import { TEST_ROUTE } from "./catalogue/integration.ts";
 import { fitJobReply, prepareJobLabel } from "./job-reply.ts";
 import { syncNowAction } from "./catalogue/sync-now.ts";
@@ -299,7 +300,11 @@ export async function handle(request: RawRequest, host?: Host): Promise<EtherAns
   try {
     // Awaited inside the try, so a rejected route becomes an error response instead of
     // escaping the handler.
+// @full-only
     const response = await route(method, path, adapter, () => host ?? etherHost(), request.body, queryOf(request), request.headers ?? {});
+// @end-full
+// @marketplace     let scoped: Host | undefined;
+// @marketplace     const response = await route(method, path, adapter, () => (scoped ??= marketplaceHost(host ?? etherHost())), request.body, queryOf(request), request.headers ?? {});
     const answer = forEther(path, adapter, withoutBodyWhenBlob(response));
     if (adapter || typeof answer.body !== "object") return answer;
     return { ...answer, body: withJobLabel(answer.body, request.body) };

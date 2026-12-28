@@ -127,7 +127,10 @@ export function spreadOf(id: string): number {
  */
 export function dueAt(id: string, r: SceneReleases, since: number): number {
   if (r.recheckedAt !== undefined) return r.recheckedAt + RECHECK_EVERY_MS;
+// @full-only
   const found = Math.max(r.checkedAt ?? 0, r.hintedAt ?? 0);
+// @end-full
+// @marketplace   const found = r.checkedAt ?? 0;
   if (found >= since) return found + RECHECK_EVERY_MS;
   return since + Math.round(spreadOf(id) * RECHECK_EVERY_MS);
 }

@@ -93,12 +93,16 @@ jobs:
           pkg="stash-apps-$VERSION.etherpkg"
           npm ci
           npm run pack -- "dist-release/$pkg"
-          (cd dist-release && sha256sum "$pkg" > "$pkg.sha256")
+          marketplace="stash-apps-$VERSION-marketplace.etherpkg"
+          npm run build -- --edition marketplace
+          npm run pack -- "dist-release/$marketplace" --edition marketplace
+          node scripts/check-marketplace.mjs "dist-release/$marketplace"
+          (cd dist-release && for file in "$pkg" "$marketplace"; do sha256sum "$file" > "$file.sha256"; done)
           echo "path=dist-release/$pkg" >> "$GITHUB_OUTPUT"
           {
             echo
             echo '```'
-            cat "dist-release/$pkg.sha256"
+            cat dist-release/*.sha256
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -165,7 +169,7 @@ jobs:
           path: dist-release
 
       - name: The package the build job hashed
-        run: cd dist-release && sha256sum -c "stash-apps-$VERSION.etherpkg.sha256"
+        run: cd dist-release && sha256sum -c ./*.sha256
 
       - name: Attest build provenance
         # Attestations need a public repository (or GitHub Enterprise Cloud). In a dry run only
@@ -176,7 +180,7 @@ jobs:
           subject-path: dist-release/*.etherpkg
 
       - name: Publish
-        # A draft first, with both files, then published: a run that fails half-way leaves a draft,
+        # A draft first, with both packages and hashes, then published: a run that fails half-way leaves a draft,
         # which the re-run replaces. A release that is already published is never touched.
         if: github.event_name == 'push'
         env:
@@ -184,6 +188,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           pkg="dist-release/stash-apps-$VERSION.etherpkg"
+          marketplace="dist-release/stash-apps-$VERSION-marketplace.etherpkg"
           prerelease=()
           case "$VERSION" in 0.*|*-*) prerelease=(--prerelease) ;; esac
           if draft="$(gh release view "$GITHUB_REF_NAME" --json isDraft -q .isDraft 2>/dev/null)"; then
@@ -196,6 +201,6 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag "${prerelease[@]}" \
             --title "Adult scene apps (Stash) $VERSION" \
             --notes-file dist-release/release-body.md \
-            "$pkg" "$pkg.sha256"
+            "$pkg" "$pkg.sha256" "$marketplace" "$marketplace.sha256"
           gh release edit "$GITHUB_REF_NAME" --draft=false
           gh release view "$GITHUB_REF_NAME" --json url -q .url >> "$GITHUB_STEP_SUMMARY"

@@ -1,6 +1,7 @@
 // Finding Releases for a Scene (plan §5.1): search the owner's indexers through Ether, keep only
 // what matches the Scene by rule (f), and rank what is left (§5.3).
 
+// @marketplace import { minorText } from "../editions/marketplace.ts";
 import { skippedIndexers } from "./indexers.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { releaseVerdict, withoutOtherScenes, type SceneFacts, type WhyCounts } from "../matching/rule-f.ts";
@@ -217,7 +218,10 @@ export function cleanTitle(facts: SceneFacts, withoutScene = false): string {
 /** The candidates of a `sources.resolve` answer (`{candidates, …}`); none when it has none. */
 export function candidatesOf(answer: unknown): Candidate[] {
   const list = (answer as { candidates?: unknown } | null)?.candidates;
+// @full-only
   return Array.isArray(list) ? (list as Candidate[]) : [];
+// @end-full
+// @marketplace   return Array.isArray(list) ? (list as Candidate[]).filter((candidate) => candidate && !minorText(candidate.title)) : [];
 }
 
 /** Why a search no indexer answered fails (`noIndexerAnswered`): its message, and New releases' error. */

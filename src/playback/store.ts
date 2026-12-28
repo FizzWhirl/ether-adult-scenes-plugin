@@ -228,7 +228,10 @@ function compact(c: Candidate): Candidate {
 }
 
 /** When a record was last used: played, searched or hinted (ms). */
+// @full-only
 const lastUsed = (r: KeptRecord) => Math.max(r.servedAt ?? 0, r.checkedAt ?? 0, r.hintedAt ?? 0);
+// @end-full
+// @marketplace const lastUsed = (r: KeptRecord) => Math.max(r.servedAt ?? 0, r.checkedAt ?? 0);
 
 /**
  * Drop records from a bucket until its JSON is at most `target` characters: Scenes with nothing
@@ -264,19 +267,25 @@ function countIn(raw: string): { scenes: number; available: number } {
 /** A record as kept, with its Releases as kept (`ReleaseStore.kept`): the lists bounded, empty lists left out. */
 function stored(record: SceneReleases, releases: Kept[]): KeptRecord {
   const excluded = record.putAside?.stored();
+// @full-only
   const hintNames = record.hintNames?.slice(0, MAX_HINT_NAMES);
   const hintReleases = record.hintReleases?.slice(0, MAX_HINT_NAMES).map(compact);
+// @end-full
   const { putAside: _p, ...rest } = record;
   const out: KeptRecord = {
     ...rest,
     releases,
     ...(excluded?.length ? { excluded } : {}),
+// @full-only
     ...(hintNames?.length ? { hintNames } : {}),
     ...(hintReleases?.length ? { hintReleases } : {}),
+// @end-full
   };
   if (!excluded?.length) delete out.excluded;
+// @full-only
   if (!hintNames?.length) delete out.hintNames;
   if (!hintReleases?.length) delete out.hintReleases;
+// @end-full
   return out;
 }
 
@@ -321,9 +330,11 @@ function afterSearch(latest: SceneReleases | null, s: Searched): SceneReleases {
   set("provisional", s.provisional);
   set("servedAt", s.servedAt);
   set("putAside", s.putAside ?? latest?.putAside);
+// @full-only
   set("hintedAt", s.hintedAt ?? latest?.hintedAt);
   set("hintNames", s.hintNames ?? latest?.hintNames);
   set("hintReleases", s.hintReleases ?? (s.hintsRanked ? undefined : latest?.hintReleases));
+// @end-full
   return record;
 }
 

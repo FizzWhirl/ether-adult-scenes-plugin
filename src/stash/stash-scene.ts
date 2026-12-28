@@ -59,7 +59,10 @@ export const localPictureLink = (id: string, title: string, picture?: string) =>
  * GraphQL URL and sends its token with it.
  */
 /** `v`: the SVG cleaner's version, so an app that kept an older conversion loads the new one. */
+// @full-only
 export const logoLink = (studioId: string, svgImage: string) => `${MOUNT}/studio/${encodeURIComponent(studioId)}/logo?i=${svgImage}&v=${SVG_CLEANER_VERSION}`;
+// @end-full
+// @marketplace export const logoLink = (_studioId: string, svgImage: string) => `https://stashdb.org/images/${svgImage}`;
 
 /** StashDB's code for the Scene (`MIDA-139`), which `sceneToItem` keeps in the hints for rule (f). */
 function codeOf(item: Item): string | null {
