@@ -140,7 +140,10 @@ export interface Tiered<C extends Candidate> {
 /**
  * Releases in Play's order: tier 1, 2, 3, each in the order given with the away cap's first
  * (`capFirst`), and each with Ether's `tier`: Play's tier times 100 plus a count that steps on at
- * each change of quality (score, resolution) inside it, so only Releases alike share one.
+ * each change of quality (score, resolution) inside it, so only Releases alike share one. Torrents to
+ * try are alike only with as many seeders too, which they are ordered by (`rank`): Ether would else
+ * order them by what it knows of their size and delivery (`RoutePlayableTierContext`,
+ * `internal/resolver/routing.go:572` at v0.4.2).
  *
  * A torrent to try is left out beside a Release known to play: Ether opens two sources at once
  * (`OpenSources`, `internal/kindstream/kindstream.go:655` at v0.4.2), so it would be added to the
@@ -156,7 +159,7 @@ export function inTiers<C extends Candidate>(releases: readonly C[], cap = 0): T
     let tries = releases.some(playsNow) ? MAX_DOWNLOADABLE : Infinity;
     for (const release of capFirst(handed.filter((c) => handTier(c) === tier), cap)) {
       if (triedAtPlay(release) && tries-- <= 0) continue;
-      const quality = `${release.score ?? ""}|${release.resolution ?? ""}`;
+      const quality = `${triedAtPlay(release) ? (release.seeders ?? 0) : ""}|${release.score ?? ""}|${release.resolution ?? ""}`;
       if (quality !== last) step = Math.min(step + 1, 99);
       last = quality;
       out.push({ release, tier: tier * 100 + step });

@@ -310,7 +310,7 @@ describe("a Pack read by adding it", () => {
     const end = await search(host, at + 24 * 60 * MIN, other);
     assert.deepEqual(world.added, [hashOf(1)], "neither it nor the next one");
     const [release] = (await recordOf(host, other.id))!.releases;
-    assert.deepEqual([release!.infoHash, release!.file, release!.cached === true], [hashOf(1), OTHER_FILE, false]);
+    assert.deepEqual([release!.infoHash, release!.file, release!.cached === true, release!.seeders], [hashOf(1), OTHER_FILE, false, 9]);
     const handed = await play(host, end, other);
     assert.deepEqual([handed.sources!.length, handed.pending], [1, undefined], "tried, not one Ether may download");
     assert.equal(availability(host, other.id), "no");

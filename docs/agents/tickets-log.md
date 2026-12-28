@@ -2604,3 +2604,13 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
   A magnet Ether is still converting may be answered as not cached, and is then left out for a week. With "remove uncached" off, each Pack that is not there stays in the account, and may download there (not checked).
   A Scene whose file is in a Pack known by descriptor alone stays Available with such a service, as Recheck cannot ask.
 - KV: `debrid/says`, `packs/not-there`; `packsLeft` in a Scene's record. No kind item field or manifest permission added.
+
+## #348 Torrents to try: the best seeded first (2026-12-28)
+
+- **What and why:** ADR 0007 as amended. `rank` (`search.ts`) sorts those `triedAtPlay` by seeders in the places they have among the
+  others, so whatever is ranked, kept or handed over has the order, and no other Release moves.
+- **`inTiers`** counts the seeders of a torrent to try as part of its quality: Ether reorders sources of one `tier` by size and delivery (`RoutePlayableTierContext`).
+- **A short Pack Release** keeps the seeders of a torrent to try (`e` in `PackFileRef`).
+- **Before seeders** still go the away cap (`capFirst`) and, for a VR player, what a PC decodes (`pcFirst`).
+- **Not covered:** not run again on an Ether. A record stored before keeps its order until its next search or debrid check.
+- No KV key, kind item field or manifest permission added.

@@ -22,6 +22,11 @@ Release known to play, because Ether opens two sources at once and would add one
 nothing. StashFlow's menu and file details leave them out. Only a Play's search stores them, and wherever a Scene's
 Releases are cut to five, one that plays or may goes before them whatever the score (`bestKept`). One that was not there is put aside for 30 minutes.
 
+*Amended 2026-12-28 (issue 348):* torrents to try go by seeders, then by quality, and each number of seeders has an
+Ether `tier` of its own. On a test Ether with Real-Debrid the well scored ones, which nobody seeded, went first, and a
+Play got an answer about two or three only. Five are still handed over: a service whose adds are not spaced gets
+through them, and where they are spaced Ether gives up the rest without adding them.
+
 *Amended 2026-12-28 (issue 345):* with such a service a torrent Pack is read by adding it to the account (`addToRead`),
 last of all in a Play's Pack search and only while nothing else can be handed over, tier 3 included: trying a whole
 torrent takes seconds, reading Packs up to a minute. When those did not play, the next search reads the Packs. A Pack

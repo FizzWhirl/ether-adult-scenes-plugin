@@ -6502,7 +6502,7 @@ ${id.toLowerCase()}<`);
       let tries2 = releases.some(playsNow) ? MAX_DOWNLOADABLE : Infinity;
       for (const release of capFirst(handed.filter((c) => handTier(c) === tier), cap)) {
         if (triedAtPlay(release) && tries2-- <= 0) continue;
-        const quality = `${release.score ?? ""}|${release.resolution ?? ""}`;
+        const quality = `${triedAtPlay(release) ? release.seeders ?? 0 : ""}|${release.score ?? ""}|${release.resolution ?? ""}`;
         if (quality !== last) step6 = Math.min(step6 + 1, 99);
         last = quality;
         out.push({ release, tier: tier * 100 + step6 });
@@ -6771,9 +6771,11 @@ ${id.toLowerCase()}<`);
   }
   function rank(candidates) {
     const tier = (c) => debridTorrent(c) && c.cached ? 0 : c.nzbRef ? 1 : 2;
-    return [...candidates].sort(
+    const ranked3 = [...candidates].sort(
       (a, b) => (b.score ?? -Infinity) - (a.score ?? -Infinity) || tier(a) - tier(b) || (b.seeders ?? 0) - (a.seeders ?? 0)
     );
+    const toTry2 = ranked3.filter(triedAtPlay).sort((a, b) => (b.seeders ?? 0) - (a.seeders ?? 0));
+    return ranked3.map((c) => triedAtPlay(c) ? toTry2.shift() : c);
   }
   function closeWords(facts) {
     const words6 = /* @__PURE__ */ new Set();
@@ -7312,7 +7314,10 @@ ${id.toLowerCase()}<`);
     const ref = { p: keptKeyOf(c), i: file.index };
     if (file.insideArchive) ref.h = hashText(file.path);
     if (debridTorrent(c) && c.cached === true) ref.c = 1;
-    if (c.downloadRefused) ref.t = 1;
+    if (c.downloadRefused) {
+      ref.t = 1;
+      if (c.seeders) ref.e = c.seeders;
+    }
     if (c.usenetOk !== void 0 && c.usenetCheckedAt !== void 0) Object.assign(ref, { ok: c.usenetOk, at: c.usenetCheckedAt });
     if (c.usenetMissedAt !== void 0) ref.u = c.usenetMissedAt;
     if (c.score !== void 0) ref.s = c.score;
@@ -7327,6 +7332,7 @@ ${id.toLowerCase()}<`);
     if (file.insideArchive) c.insideArchive = true;
     if (debridTorrent(c)) c.cached = ref.c === 1;
     if (ref.t) c.downloadRefused = true;
+    if (ref.e !== void 0) c.seeders = ref.e;
     Object.assign(c, usenetStateOf(ref));
     if (ref.s !== void 0) c.score = ref.s;
     if (ref.r !== void 0) c.resolution = ref.r;

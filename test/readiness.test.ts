@@ -4,8 +4,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { afterPass, asGood, awaitsFirstCheck, checkedGood, handTier, inTiers, knownToPlay, needsCheck, playsNow, startsAtOnce, stateOf, withoutState } from "../src/playback/readiness.ts";
-import type { Candidate } from "../src/playback/search.ts";
+import { afterPass, asGood, awaitsFirstCheck, bestKept, checkedGood, handTier, inTiers, knownToPlay, needsCheck, playsNow, startsAtOnce, stateOf, withoutState } from "../src/playback/readiness.ts";
+import { rank, type Candidate } from "../src/playback/search.ts";
 
 const T = Date.UTC(2026, 11, 2, 12);
 const MIN = 60_000;
@@ -93,6 +93,23 @@ describe("a Release's readiness", () => {
     const more = [1, 2, 3].map((n) => ({ ...toTry, infoHash: `${n}`.repeat(40) }));
     assert.equal(inTiers([toTry, ...more]).length, 4, "all of them alone");
     assert.deepEqual(order(...more, STATES.neverChecked!), [STATES.neverChecked, toTry, more[0]], "two at most beside an NZB");
+  });
+
+  it("orders torrents to try by seeders in the places they have among the others, which keep theirs", () => {
+    const hash = (n: number) => String(n).repeat(40);
+    const list: Candidate[] = [
+      { infoHash: hash(1), score: 90, seeders: 0, downloadRefused: true },
+      { infoHash: hash(2), score: 80, seeders: 1 },
+      { infoHash: hash(3), score: 70, seeders: 5, downloadRefused: true },
+      { infoHash: hash(4), score: 60, seeders: 9 },
+      { infoHash: hash(5), score: 50, seeders: 0, cached: true },
+      { nzbRef: "https://indexer.example/nzb/1", score: 40, seeders: 0 },
+      { infoHash: hash(6), score: 30, seeders: 7, downloadRefused: true },
+    ];
+    const shown = (cs: Candidate[]) => cs.map((c) => c.infoHash?.[0] ?? "n").join("");
+    assert.equal(shown(rank(list)), "62345n1");
+    assert.equal(shown(rank(list.map(({ downloadRefused: _d, ...c }) => c))), "12345n6", "torrents Ether may download as before");
+    assert.equal(shown(bestKept(list, 4)), "5n62", "what plays, then the best seeded to try");
   });
 
   it("hands a bare magnet in no tier", () => {
