@@ -100,7 +100,7 @@ describe("a Play with a debrid service that cannot say what it holds", () => {
     assert.equal(availability(host), "no", "nobody has said that one is there");
     assert.equal((await store.get(item.id))!.releases.length, 5);
     assert.match(host.logs.at(-1)!, /; 5 torrents no debrid service is known to hold, for a Play to try/);
-    assert.doesNotMatch(host.logs.at(-1)!, /not cached \(|could download/);
+    assert.doesNotMatch(host.logs.at(-1)!, /not cached|could download/);
   });
 
   it("says in the job's last line that a Play tries them, not that nothing was found", async () => {

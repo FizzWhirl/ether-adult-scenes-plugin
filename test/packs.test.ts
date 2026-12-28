@@ -142,7 +142,7 @@ describe("finding a Scene inside a pack", () => {
   it("says so when debrid does not hold a torrent known by descriptor alone, and plays nothing from it", async () => {
     const { host } = setup({ search: (q: string) => packsOnly([described()])(q), descriptors: { [REF]: PACK }, torrentFiles: { [PACK]: files.torrent } });
     await runJob(host, item, T);
-    assert.match(host.logs.at(-1)!, /Packs: 1 found, 0 could play now \(1 not cached, 0 without a link\)/);
+    assert.match(host.logs.at(-1)!, /Packs: 1 found, 0 could play now \(1 not known to be cached, 0 without a link\)/);
     const answer = (await resolve(host, { item }, T + 60_000)) as { sources?: Source[] };
     assert.equal(answer.sources?.length ?? 0, 0);
   });
@@ -164,7 +164,7 @@ describe("finding a Scene inside a pack", () => {
     // A Play of it failed before (Ether's `client.exclude`, kept in the Scene's record).
     await new ReleaseStore(host).update(item.id, () => ({ releases: [], checkedAt: 0, putAside: PutAside.none.add({ infoHash: PACK }, "failedToPlay", T - 60_000) }));
     await prepare(host, { item }, T);
-    assert.match(host.logs.at(-1)!, /Packs: 1 found, 0 could play now \(0 not cached, 0 without a link, 1 put aside for this Scene\)/);
+    assert.match(host.logs.at(-1)!, /Packs: 1 found, 0 could play now \(0 not known to be cached, 0 without a link, 1 put aside for this Scene\)/);
   });
 
   it("finds the Scene inside a pack of RAR sets, by the files Ether lists inside them, and names it to Ether", async () => {
@@ -932,7 +932,7 @@ describe("a prepare job's time looking inside packs", () => {
     await new PackStore(host).put(`h:${OTHER}`, files.unrelated, T - 1000, { infoHash: OTHER });
     const steps = await runJob(host, item, T);
     assert.equal(of("release_files").length, 0);
-    assert.match(host.logs.at(-1)!, /Packs: 1 found, 1 could play now \(0 not cached, 0 without a link\), 1 listed before and looked inside, 0 of at most 16 listed\./);
+    assert.match(host.logs.at(-1)!, /Packs: 1 found, 1 could play now \(0 not known to be cached, 0 without a link\), 1 listed before and looked inside, 0 of at most 16 listed\./);
   });
 });
 

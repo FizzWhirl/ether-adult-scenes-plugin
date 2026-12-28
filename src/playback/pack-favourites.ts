@@ -656,7 +656,7 @@ async function matchPack({ job, pass }: MatchingCall): Promise<string> {
   // gained Scenes are left for a later pass (not recorded as Matched, `finishPass`).
   if (m.fresh && pass.notCached?.[m.key] === "refused") {
     delete pass.matching;
-    return `Favourites' Packs: ${pack.release.title ?? "a pack"} is no longer cached; ${pass.name}'s new Scenes are Matched against it on a later pass.`;
+    return `Favourites' Packs: ${pack.release.title ?? "a pack"} is not known to be cached now; ${pass.name}'s new Scenes are Matched against it on a later pass.`;
   }
   if (!(await matchSlice(job, pack, m, held))) return `Favourites' Packs: Matching ${pack.release.title ?? "a pack"} against ${pass.name}'s Scenes.`;
   // Weighed against the Pack's record (another favourite's Match, or this one's before), so one

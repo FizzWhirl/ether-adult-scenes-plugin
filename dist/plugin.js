@@ -26013,7 +26013,7 @@ Answer with the JSON object only.` }
     const unchecked = stats2.unchecked ? `, ${stats2.unchecked} torrent${stats2.unchecked === 1 ? "" : "s"} debrid is asked about only when listed` : "";
     const putAside = stats2.putAside ? `, ${stats2.putAside} put aside for this Scene` : "";
     const beyond = stats2.beyondLeads ? ` ${stats2.beyondLeads} more beyond the first ${MAX_LEADS} not kept to list.` : "";
-    return ` Packs: ${stats2.seen} found, ${stats2.packs} could play now (${stats2.uncached} not cached, ${stats2.noLink} without a link${unchecked}${putAside})${known4}, ${stats2.listings} of at most ${MAX_PACK_LISTINGS} listed${listed2}${unread2}${rest}.${series}${beyond}${window}`;
+    return ` Packs: ${stats2.seen} found, ${stats2.packs} could play now (${stats2.uncached} not known to be cached, ${stats2.noLink} without a link${unchecked}${putAside})${known4}, ${stats2.listings} of at most ${MAX_PACK_LISTINGS} listed${listed2}${unread2}${rest}.${series}${beyond}${window}`;
   }
   function newRun(now, phase) {
     return { leads: [], queries: [], tried: [], searches: 0, stats: emptyStats(), startedAt: now, touchedAt: now, releases: [], ownSearches: 0, phase };
@@ -35788,7 +35788,7 @@ Answer with the JSON object only.` }
     }
     if (m.fresh && pass.notCached?.[m.key] === "refused") {
       delete pass.matching;
-      return `Favourites' Packs: ${pack.release.title ?? "a pack"} is no longer cached; ${pass.name}'s new Scenes are Matched against it on a later pass.`;
+      return `Favourites' Packs: ${pack.release.title ?? "a pack"} is not known to be cached now; ${pass.name}'s new Scenes are Matched against it on a later pass.`;
     }
     if (!await matchSlice(job, pack, m, held2)) return `Favourites' Packs: Matching ${pack.release.title ?? "a pack"} against ${pass.name}'s Scenes.`;
     const { changes, writes, withdrawals } = weighMatch(pack, await matchToWeigh(job, m.key), m);
