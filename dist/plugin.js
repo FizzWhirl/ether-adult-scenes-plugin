@@ -6502,7 +6502,7 @@ ${id.toLowerCase()}<`);
       let tries2 = releases.some(playsNow) ? MAX_DOWNLOADABLE : Infinity;
       for (const release of capFirst(handed.filter((c) => handTier(c) === tier), cap)) {
         if (triedAtPlay(release) && tries2-- <= 0) continue;
-        const quality = `${triedAtPlay(release) ? release.seeders ?? 0 : ""}|${release.score ?? ""}|${release.resolution ?? ""}`;
+        const quality = `${triedAtPlay(release) ? seederGroup(release) : ""}|${release.score ?? ""}|${release.resolution ?? ""}`;
         if (quality !== last) step6 = Math.min(step6 + 1, 99);
         last = quality;
         out.push({ release, tier: tier * 100 + step6 });
@@ -6774,7 +6774,9 @@ ${id.toLowerCase()}<`);
     const ranked3 = [...candidates].sort(
       (a, b) => (b.score ?? -Infinity) - (a.score ?? -Infinity) || tier(a) - tier(b) || (b.seeders ?? 0) - (a.seeders ?? 0)
     );
-    const toTry2 = ranked3.filter(triedAtPlay).sort((a, b) => (b.seeders ?? 0) - (a.seeders ?? 0));
+    const toTry2 = ranked3.filter(triedAtPlay).sort(
+      (a, b) => seederGroup(b) - seederGroup(a) || (b.score ?? -Infinity) - (a.score ?? -Infinity) || (b.seeders ?? 0) - (a.seeders ?? 0) || sizeStep(b) - sizeStep(a)
+    );
     return ranked3.map((c) => triedAtPlay(c) ? toTry2.shift() : c);
   }
   function closeWords(facts) {
@@ -6944,7 +6946,7 @@ ${id.toLowerCase()}<`);
       ...Array.isArray(hints.creditedAs) ? { creditedAs: hints.creditedAs.filter((p) => Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "string") } : {}
     };
   }
-  var MAX_SEARCHES, SEARCH_WAVE, FIRST_WAVE, MAX_RELEASES, MAX_DOWNLOADABLE, studioWord, searchKey, escapeRegExp, NO_INDEXER_ANSWERED, releaseKey, descriptorOnly, debridTorrent, KEY_PARAM, keptKeyOf, sameFile, NEAR_MAX, NEAR_CHARS, looksClose, searchDone, FIRST_RESULTS, ONE_WAVE_RESULTS, cachedOnlyOf, askableHash, MAX_DESCRIPTOR_CHECKS;
+  var MAX_SEARCHES, SEARCH_WAVE, FIRST_WAVE, MAX_RELEASES, MAX_DOWNLOADABLE, studioWord, searchKey, escapeRegExp, NO_INDEXER_ANSWERED, releaseKey, descriptorOnly, debridTorrent, KEY_PARAM, keptKeyOf, sameFile, seederGroup, sizeStep, NEAR_MAX, NEAR_CHARS, looksClose, searchDone, FIRST_RESULTS, ONE_WAVE_RESULTS, cachedOnlyOf, askableHash, MAX_DESCRIPTOR_CHECKS;
   var init_search = __esm({
     "src/playback/search.ts"() {
       "use strict";
@@ -6977,6 +6979,8 @@ ${id.toLowerCase()}<`);
       KEY_PARAM = /([?&])(?:apikey|api_key|api|key|token|r|i)=[^&#]*/gi;
       keptKeyOf = (c) => keptKey(releaseKey(c));
       sameFile = (a, b) => keptKeyOf(a) === keptKeyOf(b) && (a.file || "") === (b.file || "");
+      seederGroup = (c) => (c.seeders ?? 0) > 0 ? Math.round(Math.log10(c.seeders)) : -1;
+      sizeStep = (c) => Math.round(((c.file ? c.fileSize : c.size) ?? 0) / (200 * 1024 * 1024));
       NEAR_MAX = 6;
       NEAR_CHARS = 100;
       looksClose = (title, words6) => {

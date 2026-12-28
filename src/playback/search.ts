@@ -335,12 +335,22 @@ export const keptKeyOf = (c: Candidate) => keptKey(releaseKey(c));
 export const sameFile = (a: Candidate, b: Candidate) => keptKeyOf(a) === keptKeyOf(b) && (a.file || "") === (b.file || "");
 
 /**
+ * A torrent's seeders as Ether compares them (`log10Rounded` and `activeTorrent`,
+ * `internal/resolver/ranking.go:472`, `:165` at v0.4.2): the rounded log10 of their number, so 40 and
+ * 124 are alike and 12 is a group lower. None, or not given, is lower than any.
+ */
+export const seederGroup = (c: Candidate) => ((c.seeders ?? 0) > 0 ? Math.round(Math.log10(c.seeders!)) : -1);
+
+/** The Scene's own file in steps of 200 MB, as Ether compares sizes (`ranking.go:424`); 0 when only its Pack's size is known. */
+const sizeStep = (c: Candidate) => Math.round(((c.file ? c.fileSize : c.size) ?? 0) / (200 * 1024 * 1024));
+
+/**
  * Best first: the owner's quality-profile score; then, for ties and unscored names, debrid-cached
  * torrent → Usenet → other torrent, then seeders (plan §5.3).
  *
- * Torrents to try (`triedAtPlay`) go by seeders first, in the places they have among the others: one
- * that nobody seeds is the least likely to be cached, and a Play gets through few (issue 348). One
- * whose indexer gives no seeders counts as having none.
+ * Torrents to try (`triedAtPlay`) go by their group of seeders first, in the places they have among the
+ * others: one that nobody seeds is the least likely to be cached, and a Play gets through few (issue
+ * 348). Within a group the order is the same as any Release's, and then the larger file first.
  */
 export function rank(candidates: Candidate[]): Candidate[] {
   const tier = (c: Candidate) => (debridTorrent(c) && c.cached ? 0 : c.nzbRef ? 1 : 2);
@@ -350,7 +360,13 @@ export function rank(candidates: Candidate[]): Candidate[] {
       tier(a) - tier(b) ||
       (b.seeders ?? 0) - (a.seeders ?? 0),
   );
-  const toTry = ranked.filter(triedAtPlay).sort((a, b) => (b.seeders ?? 0) - (a.seeders ?? 0));
+  const toTry = ranked.filter(triedAtPlay).sort(
+    (a, b) =>
+      seederGroup(b) - seederGroup(a) ||
+      (b.score ?? -Infinity) - (a.score ?? -Infinity) ||
+      (b.seeders ?? 0) - (a.seeders ?? 0) ||
+      sizeStep(b) - sizeStep(a),
+  );
   return ranked.map((c) => (triedAtPlay(c) ? toTry.shift()! : c));
 }
 

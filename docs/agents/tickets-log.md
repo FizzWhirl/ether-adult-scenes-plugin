@@ -2624,3 +2624,14 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **`directory/walked`** has the 10 seconds for every instance. A pool of 3 or more has no instance of its own for jobs (`CallDetailed` in Ether's `internal/plugins/wasm/wasm.go`): a job's call takes the one last given back, by a job or an app.
 - **Not covered:** the names a source said it has none of are in an instance's memory, so another instance asks it of those once more.
 - KV: `directory/walked`. No kind item field or manifest permission added.
+- No KV key, kind item field or manifest permission added.
+
+## #351 Torrents to try: seeders in groups, then quality, then size (2026-12-28)
+
+- **What and why:** ADR 0007 as amended. `rank` orders torrents to try by `seederGroup`, score, the seeders themselves, then `sizeStep`.
+- **None is a group below one to three seeders,** though both round to 0: Ether compares "any seeders" before their number (`activeTorrent`, `ranking.go:165`).
+- **`sizeStep`** reads `fileSize` of a file inside a Pack, never the Pack's size. A size not known goes last.
+- **One Ether `tier` for a group, score and resolution:** Ether then opens up to four of them at once after two failed, and plays a ready one without waiting for those before it.
+- **The 20 s between adds** is waived where the session broker marks a Viewer's Play (`core.WithExplicitPlay`), so in Vela, Plex and Jellyfin. A plugin's own app goes to the kind resolver without the mark: ether#2122.
+- **Tried on the test Ether (#348's order, spacing set to 3 s):** two Scenes played in some 15 s each. This order was not run there.
+- No KV key, kind item field or manifest permission added.

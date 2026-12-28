@@ -96,7 +96,7 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
 
 - **Torrents play with a debrid service that cannot say what it has cached,** such as Real-Debrid, AllDebrid or Debrid-Link. With
   Ether's **Cached torrents only** on, as installed, a Play used to offer none of them. Now Ether is given five that
-  Match, those with the most seeders first, and plays the one that is there. With Real-Debrid a Play may get through only two or three. Anything known to play still goes first, and such a Scene is not marked Available.
+  Match, best seeded first, and plays the one that is there. With Real-Debrid a Play in StashFlow, Kodi or a VR player may get through only two or three. Anything known to play still goes first, and such a Scene is not marked Available.
   StashFlow's stream menu does not list the torrents it only tries.
 - **Torrent Packs are read with such a debrid service too,** which is only possible by adding them to your debrid account. A Play adds up
   to three, and only when nothing else is found for the Scene, or what was found did not play. A Pack that is there is then played,

@@ -25,7 +25,12 @@ Releases are cut to five, one that plays or may goes before them whatever the sc
 *Amended 2026-12-28 (issue 348):* torrents to try go by seeders, then by quality, and each number of seeders has an
 Ether `tier` of its own. On a test Ether with Real-Debrid the well scored ones, which nobody seeded, went first, and a
 Play got an answer about two or three only. Five are still handed over: a service whose adds are not spaced gets
-through them, and where they are spaced Ether gives up the rest without adding them.
+through them, and where they are spaced Ether gives up the rest without adding them. Ether waives the 20 s for a Viewer's Play in
+its own apps, Plex and Jellyfin (`core.WithExplicitPlay`, `internal/sessions/broker.go:841` at v0.4.2), but not for one from a
+plugin's app (`internal/app/frontend_adapter.go`; ether#2122), so StashFlow, Kodi and VR players wait.
+
+*Amended 2026-12-28 (issue 351):* seeders count in Ether's own groups (`seederGroup`), and Ether's `tier` steps on at each group, score
+or resolution. Torrents of one step may be reordered by Ether, but only for one it knows to be cached or finds too large for its recent speed.
 
 *Amended 2026-12-28 (issue 345):* with such a service a torrent Pack is read by adding it to the account (`addToRead`),
 last of all in a Play's Pack search and only while nothing else can be handed over, tier 3 included: trying a whole

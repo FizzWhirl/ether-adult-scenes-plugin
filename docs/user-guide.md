@@ -850,8 +850,8 @@ from **Diagnostics**. Please leave out titles and names.
   new pictures 45 come in a minute, or some 18 while Background work is asking JAVStash too. Past those a card stays blank until you look again a minute later. On the cards of Scenes, other
   Performers have a picture only once you have opened one of their pages.
 - **Some debrid services cannot say what they have cached,** such as Real-Debrid, AllDebrid and Debrid-Link. A Play then
-  tries up to five torrents, those with the most seeders first, and plays the one that is there. With Real-Debrid each after the first
-  takes some 20 seconds, as Ether spaces them, so a Play may get through only two or three. If none is there, Ether says "No copy is ready to play."
+  tries up to five torrents, best seeded first, and plays the one that is there. With Real-Debrid, in StashFlow, Kodi and VR players, each after the first
+  takes some 20 seconds, as Ether spaces them, so a Play there may get through only two or three. If none is there, Ether says "No copy is ready to play."
   With such a service alone, a Scene is not marked Available when its torrents are found.
 - **Reading a torrent Pack with such a service adds it to your debrid account.** A Play does so for up to three Packs, and only when
   it found nothing else to try for the Scene, or what it found did not play. It can take about a minute. Ether takes a Pack that is not
