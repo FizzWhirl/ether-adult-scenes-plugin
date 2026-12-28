@@ -382,7 +382,7 @@ It changes Performers (96% of appearances have a Latin form), and the title and 
 - **Matching tries both names,** a Latin one of a single word too, and the one the aliases alone would give, where the addresses tell another. Searches go by the product code and JAVStash's own name, so none changes.
 - **A change is written into Ether's items** by a task of Background work of its own (`names-task.ts`): JAVStash's Scenes and Local Scenes, a hundred a step, those alone that change. JAVStash is asked
   nothing, and the index is not walked again. A month of titles, some 4,500, is 45 steps: 2 to 3 minutes at the 30 ms an item Ether took of others, not measured with these.
-- **Sorted by name,** a Viewer's Favourites and a search go by what shows. The whole list with JAVStash alone is in JAVStash's own order, by the Japanese name.
+- **Sorted by name,** every list goes by what shows ("Performers, Studios and Tags").
 - **A Performer's page in Vela** is asked for by the name in Ether's items. The index finds held Scenes with it, whose hints say whose it is (`vela/expand.ts`).
 - **What keeps JAVStash's own name:** the Performers of a compilation past the 100 or so there is room for in an item's hints, in Ether's pages. A Performer paired with StashDB's shows there under StashDB's name.
 
