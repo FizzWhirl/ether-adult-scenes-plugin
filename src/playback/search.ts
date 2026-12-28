@@ -1,6 +1,7 @@
 // Finding Releases for a Scene (plan §5.1): search the owner's indexers through Ether, keep only
 // what matches the Scene by rule (f), and rank what is left (§5.3).
 
+import { debridCannotSay } from "./cannot-say.ts";
 import { skippedIndexers } from "./indexers.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { ownNamed } from "../javstash/names.ts";
@@ -35,6 +36,12 @@ export interface Candidate {
    * debrid service holds it is known only through `release_files` (`checkDescriptors`).
    */
   torrentRef?: string;
+  /**
+   * The info hash of a Pack's torrent known by `torrentRef`, as Ether answered it when a Play added the
+   * Pack to be read (`addToRead`, `pack-leads.ts`): `debrid_check` can then be asked about it. The
+   * plugin's own: the Pack is still kept, and opened, by its `torrentRef`.
+   */
+  refHash?: string;
   fileIndex?: number;
   /**
    * The file inside a pack that is the Scene, as `release_files` listed it (#644): handed to
@@ -477,7 +484,7 @@ export async function searchWave(host: Host, facts: SceneFacts, state: SearchSta
   if (near.size > 0) state.near = [...near];
   if (fresh.some((c) => c.infoHash)) await markCached(host, fresh);
   // Torrents known by Ether's descriptor alone: their cache only through `release_files`.
-  const described = await checkDescriptors(host, fresh);
+  const described = await checkDescriptors(host, fresh, MAX_DESCRIPTOR_CHECKS, !state.savedOnly);
   const secs = (ms: number) => (ms / 1000).toFixed(1);
   state.timings = [...(state.timings ?? []), `${secs(searched - started)} s${fresh.some((c) => c.infoHash) || described > 0 ? ` + ${secs(Date.now() - searched)} s debrid` : ""}`];
   state.found = [...state.found, ...fresh];
@@ -502,9 +509,12 @@ function holdersOf(answer: Candidate[]): Map<string, { id?: string; name?: strin
  */
 const cachedOnlyOf = (answer: unknown) => (answer as { cachedOnly?: unknown } | null)?.cachedOnly === true;
 
+/** The info hash `debrid_check` can be asked about, if any. */
+const askableHash = (c: Candidate) => c.infoHash ?? c.refHash;
+
 /** Mark the torrents a debrid service has cached. False when no debrid service could be asked. */
 export async function markCached(host: Host, candidates: Candidate[]): Promise<boolean> {
-  const hashes = candidates.flatMap((c) => (c.infoHash ? [c.infoHash] : []));
+  const hashes = candidates.flatMap((c) => askableHash(c) ?? []);
   if (hashes.length === 0 || !host.sources) return false;
   try {
     const answer = await host.sources.resolve({ kind: "debrid_check", infoHashes: hashes });
@@ -513,11 +523,12 @@ export async function markCached(host: Host, candidates: Candidate[]): Promise<b
     const holders = holdersOf(cached);
     const cachedOnly = cachedOnlyOf(answer);
     for (const c of candidates) {
-      if (c.infoHash && cachedOnly && !isCached.has(c.infoHash.toLowerCase())) c.downloadRefused = true;
+      const hash = askableHash(c)?.toLowerCase();
+      if (hash && cachedOnly && !isCached.has(hash)) c.downloadRefused = true;
       else delete c.downloadRefused;
-      if (!c.infoHash || !isCached.has(c.infoHash.toLowerCase())) continue;
+      if (!hash || !isCached.has(hash)) continue;
       c.cached = true;
-      const by = holders.get(c.infoHash.toLowerCase());
+      const by = holders.get(hash);
       if (by) c.cachedBy = by;
     }
     return true;
@@ -539,16 +550,19 @@ const MAX_DESCRIPTOR_CHECKS = 2;
  * no debrid service is set up: an answer without it is not cached. A call that fails (the indexer
  * did not send the torrent) leaves `cached` as it was. At most `limit`, in order; answers how many
  * were asked.
+ *
+ * Where a debrid service cannot say what it has cached, the question adds the torrent to the account
+ * (`cannot-say.ts`): none is asked then, but for a Scene's own torrents at a Play (`mayAdd`).
  */
-export async function checkDescriptors(host: Host, candidates: Candidate[], limit = MAX_DESCRIPTOR_CHECKS): Promise<number> {
+export async function checkDescriptors(host: Host, candidates: Candidate[], limit = MAX_DESCRIPTOR_CHECKS, mayAdd = false): Promise<number> {
   const sources = host.sources;
   const asked = candidates.filter(descriptorOnly).slice(0, limit);
-  if (!sources || asked.length === 0) return 0;
+  if (!sources || asked.length === 0 || (!mayAdd && (await debridCannotSay(host)))) return 0;
   await Promise.all(
     asked.map(async (c) => {
       // Without what was last said of it: Ether answers the candidate it was sent, `cached` included
       // when no debrid service is asked (`release_files`, kindresolver.go at 9e06f652a).
-      const { file: _f, fileSize: _s, fileIndex: _i, insideArchive: _a, probe: _p, cached: _c, cachedBy: _b, ...candidate } = c;
+      const { file: _f, fileSize: _s, fileIndex: _i, insideArchive: _a, probe: _p, cached: _c, cachedBy: _b, refHash: _h, ...candidate } = c;
       try {
         const listed = candidatesOf(await sources.resolve({ kind: "release_files", candidate }))[0];
         if (!listed) return;

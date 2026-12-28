@@ -11,9 +11,10 @@ import { KIND } from "../src/catalogue/kind.ts";
 import type { ReleaseFile } from "../src/host.ts";
 import { ASK_AGAIN_MS, ASK_EVERY_MS, askWhetherDebridSays, debridCannotSay, NOT_THERE_MS } from "../src/playback/cannot-say.ts";
 import { MAX_ADDED_PACKS } from "../src/playback/pack-leads.ts";
+import { PackStore } from "../src/playback/pack-store.ts";
 import { prepare, prepareCall } from "../src/playback/prepare.ts";
 import { PREPARE_JOB, resolve } from "../src/playback/resolve.ts";
-import type { Candidate } from "../src/playback/search.ts";
+import { checkDescriptors, releaseKey, type Candidate } from "../src/playback/search.ts";
 import { NOTHING_FOUND_TTL_MS, ReleaseStore } from "../src/playback/store.ts";
 import { handle } from "../src/plugin.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
@@ -99,7 +100,17 @@ describe("whether a debrid service cannot say what it has cached", () => {
     assert.deepEqual(world.added, []);
   });
 
-  it("is no for a service that answers, asked again every few hours, and no again at its first answer", async () => {
+  it("is known within two hours of connecting such a service", async () => {
+    const { host, world, debridNow } = await ether([], { cached: [] }, { learned: false });
+    world.play = false;
+    await askWhetherDebridSays(host, T);
+    debridNow({ cannotSay: [] });
+    // The schedule comes every 15 minutes.
+    for (let i = 1; i <= 8; i++) await askWhetherDebridSays(host, T + i * 15 * MIN);
+    assert.equal(await debridCannotSay(host), true);
+  });
+
+  it("is no for a service that answers, asked again every hour, and no again at its first answer", async () => {
     const { host, world, debridNow } = await ether([], { cached: [] }, { learned: false });
     world.play = false;
     for (const at of [T, T + ASK_AGAIN_MS, T + ASK_EVERY_MS - 1]) await askWhetherDebridSays(host, at);
@@ -300,7 +311,81 @@ describe("a Pack read by adding it", () => {
     assert.deepEqual(world.added, [hashOf(1)], "neither it nor the next one");
     const [release] = (await recordOf(host, other.id))!.releases;
     assert.deepEqual([release!.infoHash, release!.file, release!.cached === true], [hashOf(1), OTHER_FILE, false]);
-    assert.equal((await play(host, end, other)).sources!.length, 1);
+    const handed = await play(host, end, other);
+    assert.deepEqual([handed.sources!.length, handed.pending], [1, undefined], "tried, not one Ether may download");
     assert.equal(availability(host, other.id), "no");
+  });
+});
+
+describe("a Pack known by Ether's descriptor alone", () => {
+  const refOf = (n: number) => `r1:${hashOf(n)}${"0".repeat(24)}`;
+  const described = (n: number, title = pack(n).title): Candidate => ({ title, torrentRef: refOf(n), size: 1e9, indexer: "Indexer 1" });
+  const descriptors = Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [refOf(n), hashOf(n)]));
+  /** These Packs read before, each with both Scenes in it. */
+  const readBefore = async (host: MemoryHost, ns: number[]) => {
+    for (const n of ns) await new PackStore(host).put(releaseKey(described(n)), files(FILE, OTHER_FILE), T - 60 * MIN, described(n));
+  };
+
+  it("read by a Play gives the next Scene its file with nothing added, and is tried once Ether no longer says that it is there", async () => {
+    const { host, world, debridNow } = await ether([described(1)], { cannotSay: [hashOf(1)], descriptors, torrentFiles: { [hashOf(1)]: files(FILE, OTHER_FILE) } });
+    let at = await search(host, T);
+    assert.equal((await play(host, at)).sources![0]!.release.file, FILE);
+    assert.deepEqual(world.added, [hashOf(1)]);
+    at = await search(host, at, other);
+    assert.deepEqual((await play(host, at, other)).sources!.map((s) => [s.release.file, Math.floor(s.tier! / 100)]), [[OTHER_FILE, 1]]);
+    assert.equal(availability(host, other.id), "yes");
+    assert.deepEqual(world.added, [hashOf(1)]);
+    debridNow({});
+    await new ReleaseStore(host).update(other.id, () => ({ releases: [], checkedAt: 0 }));
+    at = await search(host, at + 24 * 60 * MIN, other);
+    const handed = await play(host, at, other);
+    assert.deepEqual([handed.sources!.map((s) => [s.release.file, Math.floor(s.tier! / 100)]), handed.pending], [[[OTHER_FILE, 3]], undefined]);
+    assert.deepEqual(world.added, [hashOf(1)]);
+  });
+
+  it("sends Ether nothing of the plugin's own notes about it", async () => {
+    const { host } = await ether([described(1)], { cannotSay: [hashOf(1)], descriptors, torrentFiles: { [hashOf(1)]: files(FILE) } });
+    const at = await search(host, T);
+    assert.ok(!JSON.stringify(await play(host, at)).includes("refHash"));
+  });
+
+  it("is added within the three a Play may add, though six were read before", async () => {
+    const all = [1, 2, 3, 4, 5, 6];
+    const { host, world } = await ether(all.map((n) => described(n)), { cannotSay: [], descriptors });
+    await readBefore(host, all);
+    await search(host, T);
+    assert.deepEqual(world.added, [1, 2, 3].map(hashOf));
+  });
+
+  it("is not added by Prepared ahead, nor is a torrent of the Scene itself, though a Run now's calls are foreground ones", async () => {
+    const own: Candidate = { title: WHOLE.title, torrentRef: refOf(2), indexer: "Indexer 1" };
+    const { host, world } = await ether([described(1)], { cannotSay: [], descriptors }, { found: [own] });
+    await readBefore(host, [1]);
+    let step = await prepareCall(host, { item }, T, () => T, true);
+    for (let i = 1; !step.done && i < 50; i++) step = await prepareCall(host, { item }, T + i * 1000, () => T + i * 1000, true);
+    assert.deepEqual([step.done, listed(world), world.added], [true, [], []]);
+  });
+
+  it("is asked about for nobody but a Play where a service cannot say (New releases, Recheck), and as before where each can", async () => {
+    const { host, world } = await ether([], { cannotSay: [], descriptors });
+    assert.equal(await checkDescriptors(host, [described(1)], 1), 0);
+    assert.deepEqual(world.added, []);
+    const says = await ether([], { cached: [hashOf(1)], descriptors }, { learned: false });
+    const asked = described(1);
+    assert.equal(await checkDescriptors(says.host, [asked], 1), 1);
+    assert.equal(asked.cached, true);
+  });
+
+  it("is added in the press whose torrents to download were not there", async () => {
+    // A torrent of the Scene known by its descriptor alone is handed over with `pending`: Ether starts the job once it failed.
+    const own: Candidate = { title: WHOLE.title, torrentRef: refOf(2), indexer: "Indexer 1" };
+    const { host, world } = await ether(packs(1), { cannotSay: [hashOf(1)], descriptors, torrentFiles: { [hashOf(1)]: files(FILE) } }, { found: [own] });
+    let at = await search(host, T);
+    world.added.length = 0;
+    const handed = await play(host, at + MIN);
+    assert.deepEqual([handed.sources!.length, handed.pending], [1, true]);
+    at = await search(host, at + 2 * MIN);
+    assert.ok(world.added.includes(hashOf(1)));
+    assert.equal((await play(host, at)).sources![0]!.release.infoHash, hashOf(1));
   });
 });

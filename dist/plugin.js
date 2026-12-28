@@ -6284,6 +6284,53 @@ ${id.toLowerCase()}<`);
     }
   });
 
+  // src/playback/cannot-say.ts
+  async function askWhetherDebridSays(host, now = Date.now()) {
+    if (!host.sources) return;
+    const last = await readSays(host);
+    const failed2 = last?.failed ?? 0;
+    if (last && now - last.at < (failed2 > 0 ? ASK_AGAIN_MS : ASK_EVERY_MS)) return;
+    const write6 = (says) => host.kv.put(SAYS_KEY, JSON.stringify(says));
+    await write6({ at: now, failed: failed2 });
+    let answered2 = true;
+    try {
+      await host.sources.resolve({ kind: "release_files", infoHash: NOBODYS });
+    } catch {
+      answered2 = false;
+    }
+    await write6({ at: now, failed: answered2 ? 0 : Math.min(failed2 + 1, FAILURES) });
+  }
+  async function packsNotThere(host, now) {
+    const kept10 = await readJSON(host.kv, NOT_THERE_KEY) ?? {};
+    return new Map(Object.entries(kept10).filter(([, at]) => now - at < NOT_THERE_MS));
+  }
+  async function notePackNotThere(host, key, now) {
+    const kept10 = await packsNotThere(host, now);
+    kept10.set(key, now);
+    const latest = [...kept10].sort(([, a], [, b]) => b - a).slice(0, MAX_NOT_THERE);
+    try {
+      await host.kv.put(NOT_THERE_KEY, JSON.stringify(Object.fromEntries(latest)));
+    } catch {
+    }
+  }
+  var SAYS_KEY, ASK_EVERY_MS, ASK_AGAIN_MS, FAILURES, NOBODYS, readSays, debridCannotSay, NOT_THERE_KEY, NOT_THERE_MS, MAX_NOT_THERE;
+  var init_cannot_say = __esm({
+    "src/playback/cannot-say.ts"() {
+      "use strict";
+      init_storage();
+      SAYS_KEY = "debrid/says";
+      ASK_EVERY_MS = 60 * 60 * 1e3;
+      ASK_AGAIN_MS = 30 * 60 * 1e3;
+      FAILURES = 2;
+      NOBODYS = "6497d0e2e9bc84dfd423624a263b5b5cba8adc28";
+      readSays = (host) => readJSON(host.kv, SAYS_KEY, (r) => typeof r.at === "number" && typeof r.failed === "number");
+      debridCannotSay = async (host) => ((await readSays(host))?.failed ?? 0) >= FAILURES;
+      NOT_THERE_KEY = "packs/not-there";
+      NOT_THERE_MS = 7 * 24 * 60 * 60 * 1e3;
+      MAX_NOT_THERE = 1e3;
+    }
+  });
+
   // src/playback/pack-search-cache.ts
   async function read(host, key) {
     try {
@@ -6788,7 +6835,7 @@ ${id.toLowerCase()}<`);
     });
     if (near.size > 0) state.near = [...near];
     if (fresh2.some((c) => c.infoHash)) await markCached(host, fresh2);
-    const described = await checkDescriptors(host, fresh2);
+    const described = await checkDescriptors(host, fresh2, MAX_DESCRIPTOR_CHECKS, !state.savedOnly);
     const secs = (ms) => (ms / 1e3).toFixed(1);
     state.timings = [...state.timings ?? [], `${secs(searched2 - started)} s${fresh2.some((c) => c.infoHash) || described > 0 ? ` + ${secs(Date.now() - searched2)} s debrid` : ""}`];
     state.found = [...state.found, ...fresh2];
@@ -6801,7 +6848,7 @@ ${id.toLowerCase()}<`);
     return out;
   }
   async function markCached(host, candidates) {
-    const hashes = candidates.flatMap((c) => c.infoHash ? [c.infoHash] : []);
+    const hashes = candidates.flatMap((c) => askableHash(c) ?? []);
     if (hashes.length === 0 || !host.sources) return false;
     try {
       const answer5 = await host.sources.resolve({ kind: "debrid_check", infoHashes: hashes });
@@ -6810,11 +6857,12 @@ ${id.toLowerCase()}<`);
       const holders = holdersOf(cached);
       const cachedOnly = cachedOnlyOf(answer5);
       for (const c of candidates) {
-        if (c.infoHash && cachedOnly && !isCached2.has(c.infoHash.toLowerCase())) c.downloadRefused = true;
+        const hash2 = askableHash(c)?.toLowerCase();
+        if (hash2 && cachedOnly && !isCached2.has(hash2)) c.downloadRefused = true;
         else delete c.downloadRefused;
-        if (!c.infoHash || !isCached2.has(c.infoHash.toLowerCase())) continue;
+        if (!hash2 || !isCached2.has(hash2)) continue;
         c.cached = true;
-        const by = holders.get(c.infoHash.toLowerCase());
+        const by = holders.get(hash2);
         if (by) c.cachedBy = by;
       }
       return true;
@@ -6822,13 +6870,13 @@ ${id.toLowerCase()}<`);
       return false;
     }
   }
-  async function checkDescriptors(host, candidates, limit = MAX_DESCRIPTOR_CHECKS) {
+  async function checkDescriptors(host, candidates, limit = MAX_DESCRIPTOR_CHECKS, mayAdd = false) {
     const sources = host.sources;
     const asked3 = candidates.filter(descriptorOnly).slice(0, limit);
-    if (!sources || asked3.length === 0) return 0;
+    if (!sources || asked3.length === 0 || !mayAdd && await debridCannotSay(host)) return 0;
     await Promise.all(
       asked3.map(async (c) => {
-        const { file: _f, fileSize: _s, fileIndex: _i, insideArchive: _a, probe: _p, cached: _c, cachedBy: _b, ...candidate } = c;
+        const { file: _f, fileSize: _s, fileIndex: _i, insideArchive: _a, probe: _p, cached: _c, cachedBy: _b, refHash: _h, ...candidate } = c;
         try {
           const listed2 = candidatesOf(await sources.resolve({ kind: "release_files", candidate }))[0];
           if (!listed2) return;
@@ -6894,10 +6942,11 @@ ${id.toLowerCase()}<`);
       ...Array.isArray(hints.creditedAs) ? { creditedAs: hints.creditedAs.filter((p) => Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "string") } : {}
     };
   }
-  var MAX_SEARCHES, SEARCH_WAVE, FIRST_WAVE, MAX_RELEASES, MAX_DOWNLOADABLE, studioWord, searchKey, escapeRegExp, NO_INDEXER_ANSWERED, releaseKey, descriptorOnly, debridTorrent, KEY_PARAM, keptKeyOf, sameFile, NEAR_MAX, NEAR_CHARS, looksClose, searchDone, FIRST_RESULTS, ONE_WAVE_RESULTS, cachedOnlyOf, MAX_DESCRIPTOR_CHECKS;
+  var MAX_SEARCHES, SEARCH_WAVE, FIRST_WAVE, MAX_RELEASES, MAX_DOWNLOADABLE, studioWord, searchKey, escapeRegExp, NO_INDEXER_ANSWERED, releaseKey, descriptorOnly, debridTorrent, KEY_PARAM, keptKeyOf, sameFile, NEAR_MAX, NEAR_CHARS, looksClose, searchDone, FIRST_RESULTS, ONE_WAVE_RESULTS, cachedOnlyOf, askableHash, MAX_DESCRIPTOR_CHECKS;
   var init_search = __esm({
     "src/playback/search.ts"() {
       "use strict";
+      init_cannot_say();
       init_indexers();
       init_names();
       init_rule_f();
@@ -6936,6 +6985,7 @@ ${id.toLowerCase()}<`);
       FIRST_RESULTS = { firstResults: true, settleMs: 1e3, timeoutMs: 3e3 };
       ONE_WAVE_RESULTS = { timeoutMs: 8e3 };
       cachedOnlyOf = (answer5) => answer5?.cachedOnly === true;
+      askableHash = (c) => c.infoHash ?? c.refHash;
       MAX_DESCRIPTOR_CHECKS = 2;
     }
   });
@@ -7115,7 +7165,7 @@ ${id.toLowerCase()}<`);
   // src/playback/pack-store.ts
   function packRelease(c) {
     const out = {};
-    for (const k of ["title", "infoHash", "magnet", "nzbRef", "torrentRef", "indexer", "indexerId", "size"]) {
+    for (const k of ["title", "infoHash", "magnet", "nzbRef", "torrentRef", "refHash", "indexer", "indexerId", "size"]) {
       if (c[k] !== void 0) out[k] = c[k];
     }
     if (out.nzbRef) out.nzbRef = withoutIndexerKey(out.nzbRef);
@@ -7167,6 +7217,13 @@ ${id.toLowerCase()}<`);
         async withRelease(key) {
           const got = await this.read(key);
           return got ? { files: filesOf(got.record), release: got.record.release } : null;
+        }
+        /** Give packs a search found by Ether's descriptor alone the info hash an earlier listing read (`Candidate.refHash`). */
+        async recallHashes(packs) {
+          for (const c of packs) {
+            const hash2 = descriptorOnly(c) ? (await this.withRelease(keptKeyOf(c)))?.release.refHash : void 0;
+            if (hash2) c.refHash = hash2;
+          }
         }
         /** Mark a pack used at `now`: the Packs used longest ago are the first deleted. */
         async touch(key, now) {
@@ -7255,6 +7312,7 @@ ${id.toLowerCase()}<`);
     const ref = { p: keptKeyOf(c), i: file.index };
     if (file.insideArchive) ref.h = hashText(file.path);
     if (debridTorrent(c) && c.cached === true) ref.c = 1;
+    if (c.downloadRefused) ref.t = 1;
     if (c.usenetOk !== void 0 && c.usenetCheckedAt !== void 0) Object.assign(ref, { ok: c.usenetOk, at: c.usenetCheckedAt });
     if (c.usenetMissedAt !== void 0) ref.u = c.usenetMissedAt;
     if (c.score !== void 0) ref.s = c.score;
@@ -7268,6 +7326,7 @@ ${id.toLowerCase()}<`);
     const c = { ...pack.release, fileIndex: file.index, file: file.path, fileSize: file.size };
     if (file.insideArchive) c.insideArchive = true;
     if (debridTorrent(c)) c.cached = ref.c === 1;
+    if (ref.t) c.downloadRefused = true;
     Object.assign(c, usenetStateOf(ref));
     if (ref.s !== void 0) c.score = ref.s;
     if (ref.r !== void 0) c.resolution = ref.r;
@@ -7276,7 +7335,7 @@ ${id.toLowerCase()}<`);
   }
   function compact(c) {
     const out = {};
-    for (const k of ["infoHash", "magnet", "nzbRef", "torrentRef", "fileIndex", "file", "fileSize", "insideArchive", "downloadRefused", "title", "size", "seeders", "cached", "cachedBy", "indexer", "score", "resolution", "probe"]) {
+    for (const k of ["infoHash", "magnet", "nzbRef", "torrentRef", "refHash", "fileIndex", "file", "fileSize", "insideArchive", "downloadRefused", "title", "size", "seeders", "cached", "cachedBy", "indexer", "score", "resolution", "probe"]) {
       if (c[k] !== void 0 && c[k] !== null) out[k] = c[k];
     }
     if (c.usenetOk !== void 0 && c.usenetCheckedAt !== void 0) Object.assign(out, { usenetOk: c.usenetOk, usenetCheckedAt: c.usenetCheckedAt });
@@ -20971,7 +21030,7 @@ ${id.toLowerCase()}<`);
       if (!record || record.doneAt !== void 0 && now - record.doneAt > FORGET_AFTER_MS) await forget2(key);
       else kept10.push({ key, record });
     }
-    await forgetFound(host, new Set(kept10.filter(({ record }) => record.doneAt === void 0 || now - record.doneAt < ASK_AGAIN_MS).map(({ key }) => key)));
+    await forgetFound(host, new Set(kept10.filter(({ record }) => record.doneAt === void 0 || now - record.doneAt < ASK_AGAIN_MS2).map(({ key }) => key)));
     if (kept10.length > MAX_ASKS) {
       const order2 = (r) => isOpen(r) ? [1, r.askedAt] : [0, r.doneAt];
       kept10.sort((a, b) => order2(a.record)[0] - order2(b.record)[0] || order2(a.record)[1] - order2(b.record)[1]);
@@ -21031,7 +21090,7 @@ ${id.toLowerCase()}<`);
         const answered2 = asked3?.late ? null : asked3;
         if (!answered2 || kodiAll && answered2.total !== void 0 && answered2.total > perPage) await leaveForBackground(host, adapter, beside2, now);
       }
-      if (checks.smallerWorks) await Promise.resolve(host.kv.put(SMALLER_KEY, String(now + ASK_AGAIN_MS))).catch(() => void 0);
+      if (checks.smallerWorks) await Promise.resolve(host.kv.put(SMALLER_KEY, String(now + ASK_AGAIN_MS2))).catch(() => void 0);
     }
     return { ...out, ...knownFrom(sources) };
   }
@@ -21337,7 +21396,7 @@ ${id.toLowerCase()}<`);
     }
     return out;
   }
-  var ASK_PREFIX, FOUND_PREFIX2, MAX_ASKS, ASK_AGAIN_MS, FORGET_AFTER_MS, DRY_PAGES, MAX_TERM, BACKGROUND_SCENES, askNamed, isOpen, asksKept, readAsk, writeAsk, stands, turnOf, SCROLLED_MS, BESIDE_EARLIER_MS, TRY_AGAIN_MS2, SMALLER_KEY, asksSmaller, LIST_KINDS, pagesFor, reaches, lastPageOf, endedOf, fetchingByOther, frontierOf, FETCH_WAIT_STEP_MS, claimToken, joined3, settledOf;
+  var ASK_PREFIX, FOUND_PREFIX2, MAX_ASKS, ASK_AGAIN_MS2, FORGET_AFTER_MS, DRY_PAGES, MAX_TERM, BACKGROUND_SCENES, askNamed, isOpen, asksKept, readAsk, writeAsk, stands, turnOf, SCROLLED_MS, BESIDE_EARLIER_MS, TRY_AGAIN_MS2, SMALLER_KEY, asksSmaller, LIST_KINDS, pagesFor, reaches, lastPageOf, endedOf, fetchingByOther, frontierOf, FETCH_WAIT_STEP_MS, claimToken, joined3, settledOf;
   var init_lookups = __esm({
     "src/lookups/lookups.ts"() {
       "use strict";
@@ -21356,7 +21415,7 @@ ${id.toLowerCase()}<`);
       ASK_PREFIX = "lookups/ask/";
       FOUND_PREFIX2 = "lookups/found/";
       MAX_ASKS = 1e3;
-      ASK_AGAIN_MS = 24 * 60 * 6e4;
+      ASK_AGAIN_MS2 = 24 * 60 * 6e4;
       FORGET_AFTER_MS = 7 * 24 * 60 * 6e4;
       DRY_PAGES = 3;
       MAX_TERM = 200;
@@ -21366,7 +21425,7 @@ ${id.toLowerCase()}<`);
       asksKept = kvRecords((v) => v?.v === 1 && isKeyed(v.ask), () => null);
       readAsk = (host, key) => asksKept.read(host.kv, key).catch(() => null);
       writeAsk = (host, key, record) => host.kv.put(key, JSON.stringify(record));
-      stands = async (host, record, now) => (record.doneAt === void 0 || now - record.doneAt < ASK_AGAIN_MS) && record.choice === await choiceNow(host);
+      stands = async (host, record, now) => (record.doneAt === void 0 || now - record.doneAt < ASK_AGAIN_MS2) && record.choice === await choiceNow(host);
       turnOf = (record) => record.putOffAt ?? record.askedAt;
       SCROLLED_MS = 10 * 6e4;
       BESIDE_EARLIER_MS = 2e3;
@@ -25182,54 +25241,6 @@ ${id.toLowerCase()}<`);
     }
   });
 
-  // src/playback/cannot-say.ts
-  async function askWhetherDebridSays(host, now = Date.now()) {
-    if (!host.sources) return;
-    const last = await readSays(host);
-    const failed2 = last?.failed ?? 0;
-    if (last && now - last.at < (failed2 > 0 ? ASK_AGAIN_MS2 : ASK_EVERY_MS)) return;
-    const write6 = (says) => host.kv.put(SAYS_KEY, JSON.stringify(says));
-    await write6({ at: now, failed: failed2 });
-    let answered2 = true;
-    try {
-      await host.sources.resolve({ kind: "release_files", infoHash: NOBODYS });
-    } catch {
-      answered2 = false;
-    }
-    await write6({ at: now, failed: answered2 ? 0 : Math.min(failed2 + 1, FAILURES) });
-  }
-  async function packsNotThere(host, now) {
-    const kept10 = await readJSON(host.kv, NOT_THERE_KEY) ?? {};
-    return new Map(Object.entries(kept10).filter(([, at]) => now - at < NOT_THERE_MS));
-  }
-  async function notePackNotThere(host, pack, now) {
-    const kept10 = await packsNotThere(host, now);
-    kept10.set(keptKeyOf(pack), now);
-    const latest = [...kept10].sort(([, a], [, b]) => b - a).slice(0, MAX_NOT_THERE);
-    try {
-      await host.kv.put(NOT_THERE_KEY, JSON.stringify(Object.fromEntries(latest)));
-    } catch {
-    }
-  }
-  var SAYS_KEY, ASK_EVERY_MS, ASK_AGAIN_MS2, FAILURES, NOBODYS, readSays, debridCannotSay, NOT_THERE_KEY, NOT_THERE_MS, MAX_NOT_THERE;
-  var init_cannot_say = __esm({
-    "src/playback/cannot-say.ts"() {
-      "use strict";
-      init_storage();
-      init_search();
-      SAYS_KEY = "debrid/says";
-      ASK_EVERY_MS = 6 * 60 * 60 * 1e3;
-      ASK_AGAIN_MS2 = 30 * 60 * 1e3;
-      FAILURES = 2;
-      NOBODYS = "6497d0e2e9bc84dfd423624a263b5b5cba8adc28";
-      readSays = (host) => readJSON(host.kv, SAYS_KEY, (r) => typeof r.at === "number" && typeof r.failed === "number");
-      debridCannotSay = async (host) => ((await readSays(host))?.failed ?? 0) >= FAILURES;
-      NOT_THERE_KEY = "packs/not-there";
-      NOT_THERE_MS = 7 * 24 * 60 * 60 * 1e3;
-      MAX_NOT_THERE = 1e3;
-    }
-  });
-
   // src/playback/pack-leads.ts
   function packQueries(facts) {
     if (facts.movie) return [];
@@ -25319,10 +25330,10 @@ ${id.toLowerCase()}<`);
     });
     return leads;
   }
-  async function listFiles(host, pack) {
+  async function listFiles(host, pack, keepHash = false) {
     const sources = host.sources;
     if (!sources) return null;
-    const { file: _file, fileSize: _fileSize, cached: _cached, cachedBy: _cachedBy, ...candidate } = pack;
+    const { file: _file, fileSize: _fileSize, cached: _cached, cachedBy: _cachedBy, refHash: _refHash, ...candidate } = pack;
     try {
       const answer5 = await sources.resolve(
         pack.infoHash ? { kind: "release_files", infoHash: pack.infoHash } : { kind: "release_files", candidate }
@@ -25332,6 +25343,7 @@ ${id.toLowerCase()}<`);
       if (debridTorrent(pack)) {
         pack.cached = listed2.cached === true;
         if (!pack.cached) return null;
+        if (keepHash && descriptorOnly(pack) && listed2.infoHash) pack.refHash = listed2.infoHash;
       }
       const files2 = Array.isArray(listed2.files) ? listed2.files : [];
       if (files2.length === 0) return null;
@@ -25460,6 +25472,7 @@ ${id.toLowerCase()}<`);
       }
       untried.push(lead);
     }
+    if (state.mayAdd !== void 0) await store.recallHashes(untried.map((l) => l.candidate));
     await markCached(host, untried.map((l) => l.candidate));
     if (state.mayAdd) await setAside(host, facts, aside, state, untried);
     const described = state.mayAdd !== void 0 ? [] : untried.filter((l) => descriptorOnly(l.candidate) && l.candidate.cached === void 0);
@@ -25526,11 +25539,11 @@ ${id.toLowerCase()}<`);
       stats2.listings++;
       const lead = leads.shift();
       delete lead.candidate.cached;
-      const files2 = await listFiles(host, lead.candidate);
+      const files2 = await listFiles(host, lead.candidate, true);
       if (lead.candidate.cached !== void 0) stats2.cannotSay--;
       if (lead.candidate.cached === false) {
         stats2.uncached++;
-        await notePackNotThere(host, lead.candidate, now);
+        await notePackNotThere(host, keptKeyOf(lead.candidate), now);
       }
       if (lead.candidate.cached) stats2.packs++;
       if (!files2) {
@@ -27134,7 +27147,7 @@ Answer with the JSON object only.` }
   }
   function toSource(c, sceneSec) {
     const name = c.file ? c.file.split(/[\\/]/).pop() : c.title ?? "";
-    const { file: _file, fileSize: _fileSize, insideArchive: _inside, ...candidate } = withoutState(c);
+    const { file: _file, fileSize: _fileSize, insideArchive: _inside, refHash: _refHash, ...candidate } = withoutState(c);
     const release = { candidate };
     if (c.infoHash) release.infoHash = c.infoHash;
     else if (c.magnet) release.magnet = c.magnet;
@@ -36111,8 +36124,9 @@ Answer with the JSON object only.` }
     const index = new PackIndex(job);
     const answer5 = await packSearch(job, query, now, { complete: true, savedOnly: true }).catch(() => ({ candidates: [] }));
     const packs = candidatesOf(answer5).filter((c) => typeof c.title === "string" && isPackFor(facts, c.title) && releaseKey(c));
-    await markCached(job, packs);
     const cannotSay = await debridCannotSay(job);
+    if (cannotSay) await new PackStore(job).recallHashes(packs);
+    await markCached(job, packs);
     const seen = new Set(pass.leads.map(keptKeyOf));
     const matched = await matchedPacks(job, pass.key);
     const toMatch = new Set(pass.toMatch ?? []);
@@ -36215,12 +36229,12 @@ Answer with the JSON object only.` }
     const unasked = m.fresh ? debridTorrent(pack.release) : descriptorOnly(pack.release);
     if (unasked && m.at === 0 && m.chunk === 0 && !pass.notCached?.[m.key]) {
       const asked3 = { ...pack.release };
-      const answered2 = asked3.infoHash ? await markCached(job, [asked3]) : await checkDescriptors(job, [asked3], 1) > 0 && asked3.cached !== void 0;
+      const answered2 = asked3.infoHash || asked3.refHash ? await markCached(job, [asked3]) : await checkDescriptors(job, [asked3], 1) > 0 && asked3.cached !== void 0;
       if (!answered2 || !playsNow(asked3)) pass.notCached = { ...pass.notCached, [m.key]: asked3.downloadRefused ? "refused" : "uncached" };
     }
-    if (m.fresh && pass.notCached?.[m.key] === "refused") {
+    if (pass.notCached?.[m.key] === "refused") {
       delete pass.matching;
-      return `Favourites' Packs: ${pack.release.title ?? "a pack"} is not known to be cached now; ${pass.name}'s new Scenes are Matched against it on a later pass.`;
+      return `Favourites' Packs: ${pack.release.title ?? "a pack"} is not known to be cached now; ${pass.name}'s ${m.fresh ? "new " : ""}Scenes are Matched against it on a later pass.`;
     }
     if (!await matchSlice(job, pack, m, held2)) return `Favourites' Packs: Matching ${pack.release.title ?? "a pack"} against ${pass.name}'s Scenes.`;
     const { changes, writes, withdrawals } = weighMatch(pack, await matchToWeigh(job, m.key), m);

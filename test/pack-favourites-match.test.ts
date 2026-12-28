@@ -11,13 +11,14 @@ import { sceneToItem } from "../src/catalogue/item.ts";
 import type { ReleaseFile } from "../src/host.ts";
 import { GENDER_SETTING } from "../src/catalogue/filters.ts";
 import { packFavouritesStep, RESCAN_MS, STATE_KEY } from "../src/playback/pack-favourites.ts";
+import { PackStore } from "../src/playback/pack-store.ts";
 import { readPrepared } from "../src/playback/prepared.ts";
 import { recheckStep } from "../src/playback/recheck.ts";
 import type { Candidate } from "../src/playback/search.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
-import { MemoryHost } from "../src/testing/memory-host.ts";
+import { fakeSources, MemoryHost } from "../src/testing/memory-host.ts";
 import { awaitsFirstCheck } from "../src/playback/readiness.ts";
 
 const T = 1_800_000_000_000;
@@ -175,7 +176,6 @@ describe("favourites' packs Matched ahead of Play", () => {
   it("Matches a Pack a Play listed before from its kept list, with no listing", async () => {
     const a = scene("Sunny Smile", "2023-05-01");
     const { host, db, of, pack } = setup({ scenes: [a], packFiles: files("WowGirls.23.05.01.Sunny.Smile.mp4") });
-    const { PackStore } = await import("../src/playback/pack-store.ts");
     const { releaseKey } = await import("../src/playback/search.ts");
     await new PackStore(host).put(releaseKey(pack), files("WowGirls.23.05.01.Sunny.Smile.mp4"), T - 1000, pack);
     await run(host, db, T);
@@ -351,7 +351,6 @@ describe("favourites' packs Matched ahead of Play: a torrent known by Ether's de
     const a = scene("Sunny Smile", "2023-05-01");
     const { host, db, calls } = described([], [a]);
     // Listed by an earlier Play, then dropped from the debrid cache (the fake holds nothing for it now).
-    const { PackStore } = await import("../src/playback/pack-store.ts");
     const pack = { title: "WowGirls.2023.54Clips.XXX.HEVC.x265.MegaPACK", torrentRef: REF, seeders: 9, indexer: "x" };
     await new PackStore(host).put(`t:${REF}`, files("WowGirls.23.05.01.Sunny.Smile.mp4"), T - 86_400_000, pack);
     const resolve = host.sources!.resolve;
@@ -380,5 +379,24 @@ describe("favourites' packs Matched ahead of Play: a torrent known by Ether's de
     await recheckStep(host, T + 120_000);
     assert.equal(calls.filter((c) => c.kind === "release_files").length, before + 1, "asked by its descriptor");
     assert.equal(availability(host, a.id), "no");
+  });
+
+  it("adds nothing to the debrid account where a service cannot say what it has cached: one a Play read is Matched while Ether says that it is there, else on a later pass", async () => {
+    const a = scene("Sunny Smile", "2023-05-01");
+    const file = files("WowGirls.23.05.01.Sunny.Smile.mp4");
+    const pack = { title: "WowGirls.2023.54Clips.XXX.HEVC.x265.MegaPACK", torrentRef: REF, seeders: 9, indexer: "x" };
+    for (const [cached, refHash] of [[true, READ], [false, READ], [false, undefined]] as const) {
+      const { host, db } = described(file, [a]);
+      await host.kv.put("debrid/says", JSON.stringify({ at: T, failed: 2 }));
+      await new PackStore(host).put(`t:${REF}`, file, T - 86_400_000, { ...pack, ...(refHash ? { refHash } : {}) });
+      const asked: Array<Record<string, unknown>> = [];
+      const added: string[] = [];
+      // As in a Run now's calls, which are foreground ones.
+      host.sources = fakeSources({ calls: asked, added, cachedOnly: true, cannotSay: [READ], cached: cached ? [READ] : [], descriptors: { [REF]: READ }, torrentFiles: { [READ]: file }, search: (q: string) => (q === "WowGirls megapack" ? [{ ...pack }] : []) }) as typeof host.sources;
+      await run(host, db, T);
+      assert.deepEqual([added, asked.filter((c) => c.kind === "release_files")], [[], []]);
+      assert.equal(availability(host, a.id), cached ? "yes" : "no");
+      assert.equal((await releasesOf(host, a.id))[0]?.torrentRef, cached ? REF : undefined);
+    }
   });
 });

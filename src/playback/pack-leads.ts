@@ -248,13 +248,14 @@ export async function tpbPackLeads(host: Host, base: string, facts: SceneFacts, 
  * A torrent known by descriptor alone is listed by its candidate: Ether fetches the torrent through
  * its indexer, then asks debrid (`release_files`, `internal/plugins/adapters/kindresolver.go` at
  * 9e06f652a); what debrid said is set on `pack.cached`, so a caller can tell an uncached torrent
- * from a listing that failed (`cached` left unset).
+ * from a listing that failed (`cached` left unset). With `keepHash`, the info hash Ether read of such a
+ * torrent is set too (`Candidate.refHash`).
  */
-export async function listFiles(host: Host, pack: Candidate): Promise<ReleaseFile[] | null> {
+export async function listFiles(host: Host, pack: Candidate, keepHash = false): Promise<ReleaseFile[] | null> {
   const sources = host.sources;
   if (!sources) return null;
   // Without what was last said of its cache: Ether echoes the candidate's `cached` when no debrid is asked.
-  const { file: _file, fileSize: _fileSize, cached: _cached, cachedBy: _cachedBy, ...candidate } = pack;
+  const { file: _file, fileSize: _fileSize, cached: _cached, cachedBy: _cachedBy, refHash: _refHash, ...candidate } = pack;
   try {
     const answer = await sources.resolve(
       pack.infoHash ? { kind: "release_files", infoHash: pack.infoHash } : { kind: "release_files", candidate },
@@ -266,6 +267,7 @@ export async function listFiles(host: Host, pack: Candidate): Promise<ReleaseFil
       // (`omitempty`, `internal/core/kinditem.go`) and when no debrid service is set up.
       pack.cached = listed.cached === true;
       if (!pack.cached) return null;
+      if (keepHash && descriptorOnly(pack) && listed.infoHash) pack.refHash = listed.infoHash;
     }
     const files = Array.isArray(listed.files) ? (listed.files as Partial<ReleaseFile>[]) : [];
     // No files at all is no listing (Ether leaves `files` out when it has none): read again next time.
@@ -573,6 +575,7 @@ async function take(
     }
     untried.push(lead);
   }
+  if (state.mayAdd !== undefined) await store.recallHashes(untried.map((l) => l.candidate));
   await markCached(host, untried.map((l) => l.candidate));
   if (state.mayAdd) await setAside(host, facts, aside, state, untried);
   // A torrent known by descriptor alone is kept to list: listing it says whether debrid holds it.
@@ -661,11 +664,11 @@ export async function addToRead(host: Host, facts: SceneFacts, state: PackSearch
     const lead = leads.shift()!;
     // What the answer says of it, and not what an earlier one did: a listing that fails says nothing.
     delete lead.candidate.cached;
-    const files = await listFiles(host, lead.candidate);
+    const files = await listFiles(host, lead.candidate, true);
     if (lead.candidate.cached !== undefined) stats.cannotSay--;
     if (lead.candidate.cached === false) {
       stats.uncached++;
-      await notePackNotThere(host, lead.candidate, now);
+      await notePackNotThere(host, keptKeyOf(lead.candidate), now);
     }
     if (lead.candidate.cached) stats.packs++;
     if (!files) {
@@ -908,7 +911,8 @@ export async function knownPacks(host: Host, facts: SceneFacts, aside: Aside, as
     opened++;
     const lead: PackLead = { candidate: { ...release } };
     await markCached(host, [lead.candidate]);
-    // A torrent known by descriptor alone: debrid is asked through `release_files`.
+    // A torrent known by descriptor alone: debrid is asked through `release_files`, but not where that adds
+    // it to the account. The pack search then finds it, and `addToRead` counts it.
     await checkDescriptors(host, [lead.candidate], 1);
     return playsNow(lead.candidate) ? lead : null;
   };
