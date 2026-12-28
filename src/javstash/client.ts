@@ -212,5 +212,5 @@ export function createJavStash({ http, kv, apiKey, waitedOn, rowsAlone, waits, k
     }
     return ids.map((id) => answers.get(id)!);
   }
-  return { ...createStashDB({ ...asked, agesHeard, rowsInFull: true, ...(rowsAlone ? { withoutSisters: true as const } : {}), fetch: sendNamed }), check, pictures };
+  return { ...createStashDB({ ...asked, agesHeard, inFull: true, ...(rowsAlone ? { withoutSisters: true as const } : {}), fetch: sendNamed }), check, pictures };
 }

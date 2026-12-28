@@ -3,6 +3,9 @@
 // the items, so those are written again here, only those that change. JAVStash is asked nothing: a held Scene keeps both names of its Performers, its
 // own title and Tags, and the English ones. Those that are not of the records the Scene index has now are looked for anew: of Scenes Ether holds, else of their source by id.
 //
+// So are its Performers' Latin names that are not those the lists have now: JAVStash has a web address or an alias more since the Scene was read, which its
+// edit of a Performer alone brings to no Scene.
+//
 // It goes through JAVStash's Scenes, and Local Scenes, which may credit its Performers: after a change of the setting, and each hour in which the index changed.
 // One written meanwhile is in the language chosen already.
 
@@ -11,6 +14,7 @@ import { JAVSTASH_PREFIX, sourceOfId } from "../catalogue/scene-id.ts";
 import { upsertScenes } from "../catalogue/scene-writes.ts";
 import { readSettings } from "../catalogue/settings.ts";
 import type { Host, KindItemInput } from "../host.ts";
+import { latinNamesListed } from "../directory/state.ts";
 import { sceneIndex } from "../index/scene-index.ts";
 import { fetchToKeep } from "../lookups/by-id.ts";
 import { count } from "../numbers.ts";
@@ -18,7 +22,7 @@ import { readJSON } from "../storage.ts";
 import { QUEUE } from "../work/chooser.ts";
 import { QUEUE_PERIOD_MS, stopped, wantedAs, type Task, type TaskStep } from "../work/task.ts";
 import { behind, withEnglish } from "./english.ts";
-import { englishIn, itemNamedIn, type Names, namesIn } from "./names.ts";
+import { englishIn, itemNamedIn, itemWithLatin, type Names, namesIn, peopleIn } from "./names.ts";
 
 const STATE_KEY = "javstash/names";
 /** Items a step reads, and writes at most. */
@@ -65,11 +69,12 @@ async function step(host: Host, now: number): Promise<TaskStep> {
   const late = await behind(host, ours);
   const held = new Map([...late].flatMap(([id, records]) => (records ? [[id, records] as const] : [])));
   const { english } = held.size > 0 ? await fetchToKeep(host, [], Date.now() + FETCH_MS, { held }) : { english: new Map() };
+  const latin = await latinNamesListed(host, ours.flatMap((i) => peopleIn(i).map((p) => p.id)));
   const changed = ours.flatMap((item): KindItemInput[] => {
     const { unavailable: _, ...before } = item as KindItemInput & { unavailable?: unknown };
     const known = late.has(item.id) && (!held.has(item.id) || english.has(item.id));
-    const next = itemNamedIn(known ? withEnglish(before, english.get(item.id)) : before, to);
-    const said = ({ title, fields, ...i }: KindItemInput) => JSON.stringify([title, fields, englishIn(i)?.mark]);
+    const next = itemNamedIn(itemWithLatin(known ? withEnglish(before, english.get(item.id)) : before, latin), to);
+    const said = ({ title, fields, ...i }: KindItemInput) => JSON.stringify([title, fields, englishIn(i)?.mark, peopleIn(i).map((p) => p.latin)]);
     return said(next) === said(before) ? [] : [next];
   });
   if (changed.length > 0) await upsertScenes(host, changed);

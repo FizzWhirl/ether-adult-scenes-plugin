@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { besideOf } from "../src/directory/beside.ts";
-import { changesTo, type Facts } from "../src/directory/facts.ts";
+import { changesTo, type Facts, ownNames, performerFacts } from "../src/directory/facts.ts";
 import { Listed, type Ask } from "../src/directory/find.ts";
 import { startOf, Table } from "../src/directory/table.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
@@ -53,6 +53,26 @@ describe("the table of the lists", () => {
     assert.deepEqual(changesTo("performer", table, [fact(1, "Anna")]), [], "a Scene that tells less");
     const [change] = changesTo("performer", table, [{ id: uuid(1), name: "Anna", also: ["Nan"], whole: true }]);
     assert.deepEqual(change!.draft.also, ["Nan"]);
+  });
+
+  it("keeps the Latin name the web addresses told through what tells of none, in either language", () => {
+    const h = new MemoryHost({ sources: {} });
+    const id = `javs-${uuid(1)}`;
+    const aliases = ["Ai Kitamori", "Mio Suzuhara"];
+    const told = (over: object) => performerFacts({ id, name: "鈴原澪", aliases, ...over });
+    const urls = [{ url: "https://names.example/suzuhara-mio" }];
+    const latinIn = (table: Table) => ownNames(table.draftOf(0)).latin;
+    for (const by of ["latin", "javstash"] as const) {
+      const empty = new Table(h, startOf(new Table(h).head, by));
+      const byNames = put(empty, [told({})]);
+      assert.equal(latinIn(byNames), "Ai Kitamori");
+      const table = put(byNames, [told({ urls })]);
+      assert.deepEqual([latinIn(table), namesOf(table)], ["Mio Suzuhara", [by === "latin" ? "Mio Suzuhara" : "鈴原澪"]]);
+      assert.deepEqual(changesTo("performer", table, [told({}), { id, name: "鈴原澪" }]), [], "nothing new");
+      assert.equal(latinIn(put(table, [told({ gender: "FEMALE" })])), "Mio Suzuhara", "of what is new, not the name");
+      assert.equal(latinIn(put(table, [told({ name: "北森愛", aliases: ["Ai Kitamori"] })])), "Ai Kitamori", "one they took since");
+      assert.equal(latinIn(put(table, [told({ urls: [] })])), "Ai Kitamori", "their addresses were taken off");
+    }
   });
 
   it("shares the files of columns that are not anew", async () => {

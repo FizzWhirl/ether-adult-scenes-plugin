@@ -294,12 +294,24 @@ It changes Performers (96% of appearances have a Latin form), and the title and 
   made as a name goes out (`src/javstash/names.ts`): to an app as its answer is made, so a change shows at once; to Ether as an item is written (`upsertScenes`), as
   its own pages, Vela and Rules read the item and ask the plugin nothing. An item's hints have both names, and what reads its people takes JAVStash's (`ownNamed`).
 - **Which alias is the Latin name** (`latin-name.ts`): JAVStash does not say, and lists former names and other spellings beside it. It goes by how names are built, in this order: the alias that
-  reads as the kana in the name; not one that reads as another Japanese alias; written as a name and no handle; of as many words as the name has; the name most aliases are spellings of; the
-  given name first, by where the kana stand, or the shorter word of a name all in kanji; the shorter spelling. It is always one of the aliases, never made up.
-- **How it does:** JAVStash's own aliases were counted, not kept, so it was tried on the 58 Japanese Performers of StashDB's recorded answers, each turned round: the Japanese name given, StashDB's own among
-  the Latin aliases, up to some 30 of them. It took StashDB's for 48. Of the other 10, one is the name turned round, three are another spelling or form, one is no name at all, and five are a former or other name
-  of the same person: of a name all in kanji, or where two names share the given name in kana. The rule was made with these at hand, so others may do less well. With a single Latin alias there is nothing to choose.
-- **Matching tries both names,** a Latin one of a single word too.
+  reads as the kana in the name; the one most of the web addresses JAVStash lists for them have (#340); not one that reads as another Japanese alias; written as a name and no handle; of as many words as the
+  name has; the name most aliases are spellings of; the given name first, by where the kana stand, or the shorter word of a name all in kanji; the shorter spelling. It is always one of the aliases, never made up.
+- **An address has a name** when the path or the query has its words together, in either order and any romanising (`minaduki-yuu`, `YuMinazuki0412`); a name of one word only as a whole part. An address counts once, and all sites alike:
+  the common ones are right seven to nine times in ten, and none has a form that says which. They come after the kana, as some are of a former name. Before or after the sign of the other Japanese aliases made no difference.
+- **How it does:** tried on the 500 Performers with most Scenes (2026-12-28), split in two halves before the rule was made. Which alias the Japanese name reads as was settled first, by macOS's own reading of it where that is one of the
+  aliases and by hand for the others. 56 have one Latin alias or none, 10 none that is theirs.
+
+  | Shown by their name now | By the names alone | With the addresses |
+  |---|---|---|
+  | The half the rule was made on, 221 | 177 (80%) | 201 (91%) |
+  | The other half, 213 | 161 (76%) | 188 (88%) |
+
+  It put 63 right and 11 wrong. What stays wrong is mostly somebody whose addresses are all of a former name, or who has none that says.
+- **The addresses are asked wherever the aliases are,** in the same requests: the fake of the tests refuses a query that asks a JAVStash Performer's aliases without them. The index's walk asked them already. A whole Scene is some 1.1 to 1.6 KB
+  larger by them, by the 5,000 titles sampled: at most 0.8 MB a page of 500 of the days to import, and 4 MB a day for the sync's hourly pages if each were full.
+- **One name in every place:** every answer has the same aliases and addresses, and one rule reads them. The lists' table keeps the name an answer with addresses told, and one without leaves it (`Facts.latin`). A Scene Ether holds has the
+  name of when it was read; the task below puts the table's in its place, within about an hour of a page or a Scene that told of a new address.
+- **Matching tries both names,** a Latin one of a single word too, and the one the aliases alone would give, where the addresses tell another. Searches go by the product code and JAVStash's own name, so none changes.
 - **A change is written into Ether's items** by a task of Background work of its own (`names-task.ts`): JAVStash's Scenes and Local Scenes, a hundred a step, those alone that change. JAVStash is asked
   nothing, and the index is not walked again. A month of titles, some 4,500, is 45 steps: 2 to 3 minutes at the 30 ms an item Ether took of others, not measured with these.
 - **Sorted by name,** a Viewer's Favourites and a search go by what shows. The whole list with JAVStash alone is in JAVStash's own order, by the Japanese name.

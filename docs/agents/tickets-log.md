@@ -2537,3 +2537,11 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **Not covered:** other names only ThePornDB has of a Performer are known once that Performer was opened. While JAVStash or ThePornDB rejects its key, its Scenes that Ether does not hold are in no list, as before, and so
   are those who have no others. A Studio of JAVStash's shares StashDB's row by a web address only when the names agree too.
 - KV: `directory/`, `stash/answers/`, `theporndb/pair/found/`. No kind item field or manifest permission added.
+
+## #340 JAVStash's Performers by the name their web addresses have (2026-12-28)
+
+- **What, why and how well:** `docs/javstash/spec.md`, "The language". `latinNameOf(name, aliases, urls)` counts the addresses that have each alias; `latinIn` takes a Performer as a client answers them, `urls` and all.
+- **`StashDBOptions.inFull`** (was `rowsInFull`) asks the web addresses of every Scene's Performers too, for JAVStash alone. `sceneFields` and the queries made of it are built once a client.
+- **`Facts.latin`** is the name an answer with addresses told, `ownNames(...).latin` the one the table has, and `latinNamesListed` that of these ids. `names-task.ts` puts it in the items (`itemWithLatin`).
+- **Not covered:** a pass over the items begins only when the index changed, as before. `Alice` and `アリス` are not read as one. No migration: a table and items an earlier build wrote have the new name once JAVStash tells of the Performer again.
+- No KV key, kind item field or manifest permission added.

@@ -59,6 +59,8 @@ export interface StashPerformerRef {
   cup_size?: string | null;
   breast_type?: string | null;
   career_start_year?: number | null;
+  /** JAVStash's Performers only (`StashDBOptions.inFull`): a sign of which alias is their Latin name (`javstash/latin-name.ts`), and who they are on the other sources. */
+  urls?: { url: string }[];
   /**
    * ThePornDB's Performers only: what their record says that can show them to be a StashDB
    * Performer (`theporndb/performer-pairs.ts`). Never written to an item.
@@ -319,13 +321,11 @@ export interface RowScene extends Pick<StashScene, "id" | "title" | "code" | "re
   performers: { performer: RowPerformer }[];
   tags: { name: string }[];
 }
-export type RowPerformer = Pick<StashPerformerRef, "id" | "name" | "gender" | "birth_date" | "ethnicity" | "country" | "hair_color" | "eye_color" | "breast_type" | "career_start_year"> & {
+export type RowPerformer = Pick<StashPerformerRef, "id" | "name" | "gender" | "birth_date" | "ethnicity" | "country" | "hair_color" | "eye_color" | "breast_type" | "career_start_year" | "urls"> & {
   aliases?: string[];
   deleted?: boolean;
   disambiguation?: string | null;
   created?: string;
-  /** Asked with the rows of JAVStash alone (`queryRows`): they say who a Performer is on the other sources. */
-  urls?: { url: string }[];
 };
 
 /** Why a call failed, in the terms the owner page and Test button report. */
@@ -350,19 +350,15 @@ export class StashDBError extends Error {
 }
 
 const SCENE_HEAD = `id title details release_date production_date duration code director deleted created updated`;
-const SCENE_REST = `urls { url site { name } }
+/** What is asked of a whole Scene. `inFull` as in `StashDBOptions`; `hashes`: each fingerprint's hash and algorithm too, which the fingerprint lookup decides by. */
+const sceneFields = (inFull = false, hashes = "") => `${SCENE_HEAD}
+  fingerprints { ${hashes}duration submissions reports }
+  urls { url site { name } }
   studio { id name aliases parent { id name aliases } }
   performers { as performer { id name disambiguation gender deleted merged_into_id aliases images { url }
-    birth_date ethnicity country hair_color eye_color height cup_size breast_type career_start_year } }
+    birth_date ethnicity country hair_color eye_color height cup_size breast_type career_start_year${inFull ? " urls { url }" : ""} } }
   tags { id name }
   images { url width height }`;
-const SCENE_FIELDS = `${SCENE_HEAD}
-  fingerprints { duration submissions reports }
-  ${SCENE_REST}`;
-/** A Scene with each fingerprint's hash and algorithm too: the fingerprint lookup decides by them. */
-const FINGERPRINT_SCENE_FIELDS = `${SCENE_HEAD}
-  fingerprints { hash algorithm duration submissions reports }
-  ${SCENE_REST}`;
 
 /** A file's fingerprint as StashDB's lookup takes it (`FingerprintQueryInput`). StashDB takes no MD5 now. */
 export interface FingerprintQuery {
@@ -373,12 +369,12 @@ export interface FingerprintQuery {
 /** Files StashDB's fingerprint lookup takes in one call; 41 fails `too many scenes` (checked live, ticket 02). */
 export const FINGERPRINT_FILES_PER_CALL = 40;
 
-const FINGERPRINT_SCENES = `query FingerprintScenes($fingerprints: [[FingerprintQueryInput!]!]!) {
-  findScenesBySceneFingerprints(fingerprints: $fingerprints) { ${FINGERPRINT_SCENE_FIELDS} }
+const fingerprintScenes = (fields: string) => `query FingerprintScenes($fingerprints: [[FingerprintQueryInput!]!]!) {
+  findScenesBySceneFingerprints(fingerprints: $fingerprints) { ${fields} }
 }`;
 
-const QUERY_SCENES = `query QueryScenes($input: SceneQueryInput!) {
-  queryScenes(input: $input) { count scenes { ${SCENE_FIELDS} } }
+const queryScenes = (fields: string) => `query QueryScenes($input: SceneQueryInput!) {
+  queryScenes(input: $input) { count scenes { ${fields} } }
 }`;
 /** `RowScene`, a third of a whole Scene; the fingerprints, more than all the rest of it, only of those without a length (`rowsByDate`), unless `inFull` asks them of all, and the Performers' web addresses. */
 const queryRows = (inFull = false) => `query QueryRows($input: SceneQueryInput!) {
@@ -398,8 +394,8 @@ const DAY_SCENES = 25;
  * date, Performer names, Studio and network names and their aliases; any word may match, Scenes
  * matching more of the words first. Whether deleted Scenes are left out is not known: callers check.
  */
-const SEARCH_SCENES = `query SearchScenes($term: String!, $perPage: Int!) {
-  searchScenes(term: $term, page: 1, per_page: $perPage) { scenes { ${SCENE_FIELDS} } }
+const searchScenes = (fields: string) => `query SearchScenes($term: String!, $perPage: Int!) {
+  searchScenes(term: $term, page: 1, per_page: $perPage) { scenes { ${fields} } }
 }`;
 
 /** The same search a page at a time, with StashDB's count of what it finds and only what tells whether a Scene answers the words and a filter, and its date: about a tenth of whole Scenes. */
@@ -412,7 +408,7 @@ const CODE_SCENES = 5;
 /** Scenes one `scenesById` request reads: a Viewer's page. */
 export const SCENES_BY_ID = 40;
 
-const FIND_SCENE = `query FindScene($id: ID!) { findScene(id: $id) { ${SCENE_FIELDS} } }`;
+const findScene = (fields: string) => `query FindScene($id: ID!) { findScene(id: $id) { ${fields} } }`;
 
 const QUERY_EDITS = `query QueryEdits($input: EditQueryInput!) {
   queryEdits(input: $input) { count edits {
@@ -496,8 +492,8 @@ interface StashDBOptions {
   name?: string;
   /** Nothing is sent before `until`, which a refusal's `Retry-After` sets: shared by an instance's clients (`stashdbFor`). */
   pause?: { until: number };
-  /** A page of rows has the fingerprints of all its Scenes, for a stash-box that counts requests, and the Performers' aliases (`javstash/client.ts`). */
-  rowsInFull?: true;
+  /** Every Scene, a row too, has its Performers' web addresses, and a page of rows the fingerprints of all its Scenes: for a stash-box that counts requests (`javstash/client.ts`). */
+  inFull?: true;
   /** Whole Scenes without their `sisters` (`asAnswered`), which may take requests of their own: for who only makes rows of them. */
   withoutSisters?: true;
   /** Told of the whole Scenes in each answer, before the caller is (`catalogue/leave-by-age.ts`). */
@@ -815,6 +811,9 @@ export function createStashDB(options: StashDBOptions): StashDB {
     return scenes;
   }
 
+  const scene = sceneFields(options.inFull);
+  const scenesQuery = queryScenes(scene);
+
   return {
     async check() {
       // Whether the key is accepted is for `me` to say, not that an answer came.
@@ -824,22 +823,22 @@ export function createStashDB(options: StashDBOptions): StashDB {
       return { version: data.version.version, roles: data.me.roles, name: data.me.name };
     },
     async scenesByUpdated(page, perPage, filter) {
-      const data = await call<{ queryScenes: ScenePage }>(QUERY_SCENES, {
+      const data = await call<{ queryScenes: ScenePage }>(scenesQuery, {
         input: { ...filterInput(filter), page, per_page: perPage, sort: "UPDATED_AT", direction: "DESC" },
       });
       await asAnswered(data.queryScenes.scenes);
       return data.queryScenes;
     },
     async scenesByDate(page, perPage, days, filter) {
-      const data = await call<{ queryScenes: ScenePage }>(QUERY_SCENES, {
+      const data = await call<{ queryScenes: ScenePage }>(scenesQuery, {
         input: { ...(days ? { date: { value: days.from, modifier: "GREATER_THAN" } } : {}), ...filterInput(filter), page, per_page: perPage, sort: "DATE", direction: "DESC" },
       });
       await asAnswered(data.queryScenes.scenes);
       return data.queryScenes;
     },
     async rowsByDate(page, perPage) {
-      const { queryScenes: got } = await call<{ queryScenes: { count: number; scenes: RowScene[] } }>(queryRows(options.rowsInFull), { input: { page, per_page: perPage, sort: "DATE", direction: "DESC" } });
-      if (options.rowsInFull) return got;
+      const { queryScenes: got } = await call<{ queryScenes: { count: number; scenes: RowScene[] } }>(queryRows(options.inFull), { input: { page, per_page: perPage, sort: "DATE", direction: "DESC" } });
+      if (options.inFull) return got;
       const noLength = got.scenes.filter((s) => !s.duration);
       for (let i = 0; i < noLength.length; i += LENGTHS_AT_ONCE) {
         const own = noLength.slice(i, i + LENGTHS_AT_ONCE);
@@ -851,27 +850,27 @@ export function createStashDB(options: StashDBOptions): StashDB {
       return got;
     },
     async scenesByCreated(page, perPage, filter) {
-      const data = await call<{ queryScenes: ScenePage }>(QUERY_SCENES, {
+      const data = await call<{ queryScenes: ScenePage }>(scenesQuery, {
         input: { ...filterInput(filter), page, per_page: perPage, sort: "CREATED_AT", direction: "ASC" },
       });
       await asAnswered(data.queryScenes.scenes);
       return data.queryScenes;
     },
     async trending(limit) {
-      const data = await call<{ queryScenes: ScenePage }>(QUERY_SCENES, {
+      const data = await call<{ queryScenes: ScenePage }>(scenesQuery, {
         input: { page: 1, per_page: limit, sort: "TRENDING", direction: "DESC" },
       });
       return asAnswered(data.queryScenes.scenes);
     },
     async scenesOn(date, performerIds, perPage) {
-      const data = await call<{ queryScenes: ScenePage }>(QUERY_SCENES, {
+      const data = await call<{ queryScenes: ScenePage }>(scenesQuery, {
         input: { date: { value: date, modifier: "EQUALS" }, performers: { value: performerIds, modifier: "INCLUDES" }, page: 1, per_page: perPage, sort: "DATE", direction: "DESC" },
       });
       return asAnswered(data.queryScenes.scenes);
     },
     async studioScenesNear(date, studioIds, perPage) {
       const from = new Date(Date.parse(`${date}T00:00:00Z`) - 3 * 86_400_000).toISOString().slice(0, 10);
-      const data = await call<{ queryScenes: ScenePage }>(QUERY_SCENES, {
+      const data = await call<{ queryScenes: ScenePage }>(scenesQuery, {
         input: { date: { value: from, modifier: "GREATER_THAN" }, studios: { value: studioIds, modifier: "INCLUDES" }, page: 1, per_page: perPage, sort: "DATE", direction: "ASC" },
       });
       return asAnswered(data.queryScenes.scenes);
@@ -881,7 +880,7 @@ export function createStashDB(options: StashDBOptions): StashDB {
       let open = days.map((_, i) => i);
       for (let page = 1; open.length > 0; page++) {
         // s0: queryScenes(input: $s0) …, one Studio's day each.
-        const q = `query StudioScenesOn(${open.map((i) => `$s${i}: SceneQueryInput!`).join(", ")}) { ${open.map((i) => `s${i}: queryScenes(input: $s${i}) { scenes { ...DayScene } }`).join(" ")} } fragment DayScene on Scene { ${SCENE_FIELDS} }`;
+        const q = `query StudioScenesOn(${open.map((i) => `$s${i}: SceneQueryInput!`).join(", ")}) { ${open.map((i) => `s${i}: queryScenes(input: $s${i}) { scenes { ...DayScene } }`).join(" ")} } fragment DayScene on Scene { ${scene} }`;
         const input = ({ studioId, date }: StudioDay) => ({ date: { value: date, modifier: "EQUALS" }, studios: { value: [studioId], modifier: "INCLUDES" }, page, per_page: DAY_SCENES, sort: "DATE", direction: "ASC" });
         const data = await call<Record<string, { scenes: StashScene[] }>>(q, Object.fromEntries(open.map((i) => [`s${i}`, input(days[i]!)])));
         for (const i of open) out[i]!.push(...data[`s${i}`]!.scenes);
@@ -953,7 +952,7 @@ export function createStashDB(options: StashDBOptions): StashDB {
       return list.map((_, i) => data[`p${i}`] ?? null);
     },
     async searchScenes(term, perPage) {
-      const data = await call<{ searchScenes: { scenes: StashScene[] } }>(SEARCH_SCENES, { term, perPage });
+      const data = await call<{ searchScenes: { scenes: StashScene[] } }>(searchScenes(scene), { term, perPage });
       return asAnswered(data.searchScenes.scenes);
     },
     async searchedScenes(term, page, perPage) {
@@ -966,7 +965,7 @@ export function createStashDB(options: StashDBOptions): StashDB {
       const fields = [...codes.map((_, k) => `c${k}: queryScenes(input: $c${k}) { scenes { ...CodedScene } }`), ...ids.map((_, k) => `s${k}: findScene(id: $i${k}) { ...CodedScene }`)];
       const input = (code: string) => ({ code: { value: code, modifier: "EQUALS" }, page: 1, per_page: CODE_SCENES, sort: "DATE", direction: "DESC" });
       const data = await call<Record<string, StashScene | { scenes: StashScene[] } | null>>(
-        `query ScenesByCode(${vars.join(", ")}) { ${fields.join(" ")} } fragment CodedScene on Scene { ${SCENE_FIELDS} }`,
+        `query ScenesByCode(${vars.join(", ")}) { ${fields.join(" ")} } fragment CodedScene on Scene { ${scene} }`,
         Object.fromEntries([...codes.map((code, k) => [`c${k}`, input(code)]), ...ids.map((id, k) => [`i${k}`, id])]),
       );
       const found = [...codes.flatMap((_, k) => (data[`c${k}`] as { scenes: StashScene[] } | null)?.scenes ?? []), ...ids.flatMap((_, k) => (data[`s${k}`] as StashScene | null) ?? [])];
@@ -976,7 +975,7 @@ export function createStashDB(options: StashDBOptions): StashDB {
       const list = ids.slice(0, SCENES_BY_ID);
       if (list.length === 0) return [];
       // s0: findScene(id: $i0) { … } …, one id each.
-      const q = `query ScenesById(${list.map((_, i) => `$i${i}: ID!`).join(", ")}) { ${list.map((_, i) => `s${i}: findScene(id: $i${i}) { ...FoundScene }`).join(" ")} } fragment FoundScene on Scene { ${SCENE_FIELDS} studio { images { url width } } }`;
+      const q = `query ScenesById(${list.map((_, i) => `$i${i}: ID!`).join(", ")}) { ${list.map((_, i) => `s${i}: findScene(id: $i${i}) { ...FoundScene }`).join(" ")} } fragment FoundScene on Scene { ${scene} studio { images { url width } } }`;
       const data = await call<Record<string, StashScene | null>>(q, Object.fromEntries(list.map((id, i) => [`i${i}`, id])));
       return asAnswered(list.map((_, i) => data[`s${i}`] ?? null));
     },
@@ -984,7 +983,7 @@ export function createStashDB(options: StashDBOptions): StashDB {
       const out: StashScene[][] = [];
       for (let i = 0; i < files.length; i += FINGERPRINT_FILES_PER_CALL) {
         const chunk = files.slice(i, i + FINGERPRINT_FILES_PER_CALL);
-        const data = await call<{ findScenesBySceneFingerprints: (StashScene | null)[][] }>(FINGERPRINT_SCENES, { fingerprints: chunk });
+        const data = await call<{ findScenesBySceneFingerprints: (StashScene | null)[][] }>(fingerprintScenes(sceneFields(options.inFull, "hash algorithm ")), { fingerprints: chunk });
         for (let k = 0; k < chunk.length; k++) out.push(await asAnswered((data.findScenesBySceneFingerprints[k] ?? []).filter((s): s is StashScene => !!s)));
       }
       return out;
@@ -996,7 +995,7 @@ export function createStashDB(options: StashDBOptions): StashDB {
       return data.queryEdits;
     },
     async scene(id) {
-      const data = await call<{ findScene: StashScene | null }>(FIND_SCENE, { id });
+      const data = await call<{ findScene: StashScene | null }>(findScene(scene), { id });
       return (await asAnswered([data.findScene]))[0] ?? null;
     },
     async studioImages(ids) {

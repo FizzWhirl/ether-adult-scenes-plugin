@@ -33,11 +33,13 @@ interface Named {
   id: string;
   name: string;
   aliases?: readonly string[] | null;
+  /** The web addresses their source lists for them: a sign of which alias is the Latin name. */
+  urls?: readonly { url: string }[] | null;
 }
 
-/** The Latin name of a source's Performer, as `Person` has it: none for another source's than JAVStash's. */
-export function latinIn({ id, name, aliases }: Named): Pick<Person, "latin"> {
-  const latin = sourceOfId(id) === "javstash" ? latinNameOf(name, aliases ?? []) : null;
+/** The Latin name of a source's Performer, as `Person` has it: none for another source's than JAVStash's. Whatever JAVStash is asked for the aliases of tells the addresses too. */
+export function latinIn({ id, name, aliases, urls }: Named): Pick<Person, "latin"> {
+  const latin = sourceOfId(id) === "javstash" ? latinNameOf(name, aliases ?? [], urls?.map((u) => u.url)) : null;
   return latin === null ? {} : { latin };
 }
 
@@ -58,6 +60,20 @@ export function rowNamedIn<P extends { name: string; latin?: string; shownAs?: s
   const { shownAs: _, ...rest } = row;
   const shown = nameShown(row, by);
   return (shown === row.name ? rest : { ...rest, shownAs: shown }) as P;
+}
+
+interface Held {
+  stash?: { performers?: Person[] };
+}
+export const peopleIn = (item: Pick<KindItemInput, "hints">): Person[] => (item.hints as Held | undefined)?.stash?.performers ?? [];
+/** An item's people by the Latin names known now (`latin`, by id), shown as before by `itemNamedIn` alone. */
+export function itemWithLatin<I extends KindItemInput>(given: I, latin: ReadonlyMap<string, string>): I {
+  const people = peopleIn(given);
+  if (!people.some((p) => latin.has(p.id) && latin.get(p.id) !== p.latin)) return given;
+  // By JAVStash's own names first: the fields may have the Latin ones that were.
+  const item = ownNamed(given);
+  const hints = item.hints as Held;
+  return { ...item, hints: { ...hints, stash: { ...hints.stash, performers: people.map((p) => ({ ...p, ...(latin.has(p.id) ? { latin: latin.get(p.id)! } : {}) })) } } };
 }
 
 type Entry = string | { name: string };
@@ -101,7 +117,7 @@ export function itemWordedIn<I extends KindItemInput>(item: I, by: Names): I {
 /** The item with its title, Tags and people so, whichever way they are in it. Those a compilation's hints have no room for stay as JAVStash has them. */
 export function itemNamedIn<I extends KindItemInput>(given: I, by: Names): I {
   const item = itemWordedIn(given, by);
-  const people = (item.hints as { stash?: { performers?: Person[] } } | undefined)?.stash?.performers ?? [];
+  const people = peopleIn(item);
   if (!people.some((p) => p.latin !== undefined)) return item;
   // Two people may have one name in Latin letters: it stands for both.
   const shown = new Map<string, Set<string>>();

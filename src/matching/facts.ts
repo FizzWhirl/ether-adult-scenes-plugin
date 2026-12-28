@@ -41,8 +41,8 @@ export function performerNames(scene: StashScene): string[] {
   for (const { as, performer } of scene.performers) {
     names.push(performer.name);
     // Of one word too, as another source's name for them would be: no Release has the Japanese one.
-    const { latin } = latinIn(performer);
-    if (latin) names.push(latin);
+    // The one the aliases alone tell as well, where the web addresses tell another: it may be the name they had.
+    for (const { latin } of [latinIn(performer), latinIn({ ...performer, urls: null })]) if (latin) names.push(latin);
     if (as) names.push(as);
     // Two or more words: whitespace between two other characters (a test, not a split: cheaper in QuickJS).
     for (const alias of performer.aliases ?? []) if (TWO_WORDS.test(alias)) names.push(alias);

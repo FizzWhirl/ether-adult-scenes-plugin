@@ -373,9 +373,37 @@
     }
   });
 
+  // src/fnv.ts
+  function fnv1a(text4) {
+    let h = 2166136261;
+    for (let i = 0; i < text4.length; i++) h = Math.imul(h ^ text4.charCodeAt(i), 16777619);
+    return h >>> 0;
+  }
+  var fnvBucket;
+  var init_fnv = __esm({
+    "src/fnv.ts"() {
+      "use strict";
+      fnvBucket = (text4) => (fnv1a(text4) & 255).toString(16).padStart(2, "0");
+    }
+  });
+
   // src/javstash/latin-name.ts
-  function folded(latin) {
-    return latin.normalize("NFD").toLowerCase().replace(/[^a-z]/g, "").replace(/l/g, "r").replace(/v/g, "b").replace(/sh(?=[auo])/g, "sy").replace(/ch(?=[auo])/g, "ty").replace(/j(?=[auo])/g, "zy").replace(/j/g, "z").replace(/c(?!h)/g, "k").replace(/yy/g, "y").replace(/sh/g, "s").replace(/ch/g, "t").replace(/ts/g, "t").replace(/dz/g, "z").replace(/f/g, "h").replace(/m(?=[bp])/g, "n").replace(/h(?![aiueoy])/g, "").replace(/ou/g, "o").replace(/(.)\1+/g, "$1");
+  function addressLines(urls) {
+    const text4 = urls.map((url) => {
+      const rest = url.trim().replace(/^\w+:\/\/[^/?#]*/, "").replace(/\s+/g, " ");
+      try {
+        return decodeURIComponent(rest);
+      } catch {
+        return rest.replace(/%[\da-f]{2}/gi, " ");
+      }
+    });
+    const words6 = small(text4.map((line) => line.replace(/\n/g, " ")).join("\n")).replace(/[/?&=#]+/g, "/").replace(/\p{M}+/gu, "").replace(/[^a-z/\n]+/g, " ");
+    return levelled(levelled(words6).replace(/ /g, "")).split("\n").map((line) => `/${line}/`);
+  }
+  function addressesWith(words6, lines) {
+    const [name, turned2] = [levelled(words6.join("")), levelled([...words6].reverse().join(""))];
+    if (name === "") return 0;
+    return lines.filter((line) => words6.length > 1 ? line.includes(name) || line.includes(turned2) : line.includes(`/${name}/`)).length;
   }
   function runsOf(name) {
     const text4 = hiragana(name).replace(/[\s・･=＝]+/gu, " ").trim();
@@ -401,20 +429,21 @@
     const surnameFirst = (starts?.startsWith(first) || starts && first.startsWith(starts) ? 1 : 0) + (ends?.endsWith(last) || ends && last.endsWith(ends) ? 1 : 0);
     return Math.sign(surnameLast - surnameFirst);
   }
-  function latinNameOf(name, aliases) {
+  function latinNameOf(name, aliases, urls = []) {
     if (isLatin(name)) return null;
     const latin = [...new Set(aliases.map((a) => a.trim()))].filter(isLatin);
     if (latin.length < 2) return latin[0] ?? null;
-    const key = [name, ...aliases].join("\n");
+    const key = [name, ...aliases, fnv1a(urls.join("\n"))].join("\n");
     let best = told.get(key);
     if (best === void 0) {
-      best = bestOf(name, aliases, latin);
+      best = bestOf(name, aliases, latin, urls);
       if (told.size >= 2e3) told.clear();
       told.set(key, best);
     }
     return best;
   }
-  function bestOf(name, aliases, latin) {
+  function bestOf(name, aliases, latin, urls) {
+    const addresses = addressLines(urls);
     const runs2 = runsOf(name);
     const others = aliases.filter((a) => JAPANESE.test(a) && plain(a).slice(0, 2) !== plain(name).slice(0, 2) && (runs2.length > 0 || KANJI.test(a))).map(runsOf);
     const read6 = new Map(latin.map((alias) => [alias, alias.split(/\s+/).map(folded).filter(Boolean)]));
@@ -426,7 +455,7 @@
       const own = fit(words6, runs2);
       return {
         alias,
-        by: [own, own < 1 && others.some((o) => fit(words6, o) === 1) ? 0 : 1, asName(alias) ? 1 : 0, -Math.abs(words6.length - wordsMeant), words6.reduce((sum, w) => sum + times(w), 0) / words6.length, givenFirst(words6, runs2), runs2.length > 0 ? 0 : words6.at(-1).length - words6[0].length, -alias.length]
+        by: [own, addressesWith(words6, addresses), own < 1 && others.some((o) => fit(words6, o) === 1) ? 0 : 1, asName(alias) ? 1 : 0, -Math.abs(words6.length - wordsMeant), words6.reduce((sum, w) => sum + times(w), 0) / words6.length, givenFirst(words6, runs2), runs2.length > 0 ? 0 : words6.at(-1).length - words6[0].length, -alias.length]
       };
     });
     ranked3.sort((a, b) => {
@@ -435,10 +464,11 @@
     });
     return ranked3[0].alias;
   }
-  var JAPANESE, KANJI, KANA, LATIN, OTHER_LETTER, isLatin, MORAE, hiragana, plain, reading, asName, told;
+  var JAPANESE, KANJI, KANA, LATIN, OTHER_LETTER, isLatin, MORAE, levelled, small, folded, hiragana, plain, reading, asName, told;
   var init_latin_name = __esm({
     "src/javstash/latin-name.ts"() {
       "use strict";
+      init_fnv();
       JAPANESE = /[\u3005-\u3007\u3041-\u3096\u30a1-\u30fa\u30fc\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9f]/u;
       KANJI = /[\u3005\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/u;
       KANA = /[\u3041-\u3096\u30fc]+/gu;
@@ -464,6 +494,9 @@
         ].flatMap(([row2, consonant]) => [...row2].map((kana, i) => [kana, consonant + "aiueo"[i]]))
       );
       Object.assign(MORAE, { \u3062: "zi", \u3065: "zu", \u3084: "ya", \u3086: "yu", \u3088: "yo", \u3083: "ya", \u3085: "yu", \u3087: "yo", \u308F: "wa", \u308E: "wa", \u3092: "o", \u3093: "n", \u3094: "bu", \u3063: "", \u30FC: "" });
+      levelled = (letters2) => letters2.replace(/l/g, "r").replace(/v/g, "b").replace(/sh(?=[auo])/g, "sy").replace(/ch(?=[auo])/g, "ty").replace(/j(?=[auo])/g, "zy").replace(/j/g, "z").replace(/c(?!h)/g, "k").replace(/yy/g, "y").replace(/sh/g, "s").replace(/ch/g, "t").replace(/ts/g, "t").replace(/dz|d(?=u)/g, "z").replace(/f/g, "h").replace(/m(?=[bp])/g, "n").replace(/h(?![aiueoy])/g, "").replace(/ou/g, "o").replace(/(.)\1+/g, "$1");
+      small = (text4) => text4.normalize("NFD").toLowerCase();
+      folded = (latin) => levelled(small(latin).replace(/[^a-z]/g, ""));
       hiragana = (text4) => text4.normalize("NFKC").replace(/[\u30a1-\u30f6]/gu, (kana) => String.fromCharCode(kana.charCodeAt(0) - 96));
       plain = (name) => hiragana(name).replace(/[\s・]/gu, "");
       reading = (kana) => folded([...kana].reduce((read6, k) => ("\u3083\u3085\u3087\u3041\u3043\u3045\u3047\u3049".includes(k) ? read6.replace(/[iueo]$/, "") : read6) + (MORAE[k] ?? ""), ""));
@@ -473,8 +506,8 @@
   });
 
   // src/javstash/names.ts
-  function latinIn({ id, name, aliases }) {
-    const latin = sourceOfId(id) === "javstash" ? latinNameOf(name, aliases ?? []) : null;
+  function latinIn({ id, name, aliases, urls }) {
+    const latin = sourceOfId(id) === "javstash" ? latinNameOf(name, aliases ?? [], urls?.map((u) => u.url)) : null;
     return latin === null ? {} : { latin };
   }
   function shownNames(person2, by) {
@@ -485,6 +518,13 @@
     const { shownAs: _, ...rest } = row2;
     const shown2 = nameShown(row2, by);
     return shown2 === row2.name ? rest : { ...rest, shownAs: shown2 };
+  }
+  function itemWithLatin(given2, latin) {
+    const people = peopleIn(given2);
+    if (!people.some((p) => latin.has(p.id) && latin.get(p.id) !== p.latin)) return given2;
+    const item = ownNamed(given2);
+    const hints = item.hints;
+    return { ...item, hints: { ...hints, stash: { ...hints.stash, performers: people.map((p) => ({ ...p, ...latin.has(p.id) ? { latin: latin.get(p.id) } : {} })) } } };
   }
   function ownTags(item) {
     const { tags } = englishIn(item)?.own ?? item.fields ?? {};
@@ -502,7 +542,7 @@
   }
   function itemNamedIn(given2, by) {
     const item = itemWordedIn(given2, by);
-    const people = item.hints?.stash?.performers ?? [];
+    const people = peopleIn(item);
     if (!people.some((p) => p.latin !== void 0)) return item;
     const shown2 = /* @__PURE__ */ new Map();
     for (const p of people) for (const name of [p.name, p.latin]) if (name !== void 0) shown2.set(name, (shown2.get(name) ?? /* @__PURE__ */ new Set()).add(nameShown(p, by)));
@@ -516,7 +556,7 @@
     }
     return { ...item, fields };
   }
-  var LANGUAGE_SETTING, namesIn, namesShown, nameShown, otherNames, nameOf, englishIn, titlesOf, ownNamed;
+  var LANGUAGE_SETTING, namesIn, namesShown, nameShown, otherNames, peopleIn, nameOf, englishIn, titlesOf, ownNamed;
   var init_names = __esm({
     "src/javstash/names.ts"() {
       "use strict";
@@ -528,6 +568,7 @@
       namesShown = async (host) => namesIn(await settingsForViewer(host));
       nameShown = ({ name, latin }, by) => by === "latin" ? latin ?? name : name;
       otherNames = ({ name, aliases }, shown2) => shown2 === name ? [...aliases ?? []] : [.../* @__PURE__ */ new Set([name, ...aliases ?? []])].filter((other) => other !== shown2);
+      peopleIn = (item) => item.hints?.stash?.performers ?? [];
       nameOf = (entry) => typeof entry === "string" ? entry : entry.name;
       englishIn = (item) => item.hints?.stash?.english;
       titlesOf = (item) => [.../* @__PURE__ */ new Set([item.title, englishIn(item)?.own?.title, englishIn(item)?.title])].filter((t) => t !== void 0);
@@ -682,8 +723,7 @@
     const names4 = [];
     for (const { as, performer } of scene.performers) {
       names4.push(performer.name);
-      const { latin } = latinIn(performer);
-      if (latin) names4.push(latin);
+      for (const { latin } of [latinIn(performer), latinIn({ ...performer, urls: null })]) if (latin) names4.push(latin);
       if (as) names4.push(as);
       for (const alias of performer.aliases ?? []) if (TWO_WORDS.test(alias)) names4.push(alias);
     }
@@ -2349,20 +2389,6 @@
       NOTHING_NEW = "Nothing new.";
       TITLE_MAX_CHARS = 60;
       LOG_MAX_CHARS = 2e3;
-    }
-  });
-
-  // src/fnv.ts
-  function fnv1a(text4) {
-    let h = 2166136261;
-    for (let i = 0; i < text4.length; i++) h = Math.imul(h ^ text4.charCodeAt(i), 16777619);
-    return h >>> 0;
-  }
-  var fnvBucket;
-  var init_fnv = __esm({
-    "src/fnv.ts"() {
-      "use strict";
-      fnvBucket = (text4) => (fnv1a(text4) & 255).toString(16).padStart(2, "0");
     }
   });
 
@@ -5250,10 +5276,10 @@ ${id.toLowerCase()}<`);
     };
     async function asAnswered(scenes3, { sisters = !options.withoutSisters } = {}) {
       const whole3 = scenes3.filter((s) => s !== null);
-      for (const scene of whole3) Object.assign(scene, marked(scene));
+      for (const scene2 of whole3) Object.assign(scene2, marked(scene2));
       await options.agesHeard?.(whole3);
-      for (const scene of scenes3) {
-        const studio = sisters ? scene?.studio : null;
+      for (const scene2 of scenes3) {
+        const studio = sisters ? scene2?.studio : null;
         if (!studio?.parent || !namedAfterParent(studio)) continue;
         const parent = studio.parent;
         try {
@@ -5263,6 +5289,8 @@ ${id.toLowerCase()}<`);
       }
       return scenes3;
     }
+    const scene = sceneFields2(options.inFull);
+    const scenesQuery = queryScenes(scene);
     return {
       async check() {
         const data = await ask4(ME, {});
@@ -5271,22 +5299,22 @@ ${id.toLowerCase()}<`);
         return { version: data.version.version, roles: data.me.roles, name: data.me.name };
       },
       async scenesByUpdated(page, perPage, filter) {
-        const data = await call2(QUERY_SCENES, {
+        const data = await call2(scenesQuery, {
           input: { ...filterInput(filter), page, per_page: perPage, sort: "UPDATED_AT", direction: "DESC" }
         });
         await asAnswered(data.queryScenes.scenes);
         return data.queryScenes;
       },
       async scenesByDate(page, perPage, days, filter) {
-        const data = await call2(QUERY_SCENES, {
+        const data = await call2(scenesQuery, {
           input: { ...days ? { date: { value: days.from, modifier: "GREATER_THAN" } } : {}, ...filterInput(filter), page, per_page: perPage, sort: "DATE", direction: "DESC" }
         });
         await asAnswered(data.queryScenes.scenes);
         return data.queryScenes;
       },
       async rowsByDate(page, perPage) {
-        const { queryScenes: got } = await call2(queryRows(options.rowsInFull), { input: { page, per_page: perPage, sort: "DATE", direction: "DESC" } });
-        if (options.rowsInFull) return got;
+        const { queryScenes: got } = await call2(queryRows(options.inFull), { input: { page, per_page: perPage, sort: "DATE", direction: "DESC" } });
+        if (options.inFull) return got;
         const noLength = got.scenes.filter((s) => !s.duration);
         for (let i = 0; i < noLength.length; i += LENGTHS_AT_ONCE) {
           const own = noLength.slice(i, i + LENGTHS_AT_ONCE);
@@ -5297,27 +5325,27 @@ ${id.toLowerCase()}<`);
         return got;
       },
       async scenesByCreated(page, perPage, filter) {
-        const data = await call2(QUERY_SCENES, {
+        const data = await call2(scenesQuery, {
           input: { ...filterInput(filter), page, per_page: perPage, sort: "CREATED_AT", direction: "ASC" }
         });
         await asAnswered(data.queryScenes.scenes);
         return data.queryScenes;
       },
       async trending(limit) {
-        const data = await call2(QUERY_SCENES, {
+        const data = await call2(scenesQuery, {
           input: { page: 1, per_page: limit, sort: "TRENDING", direction: "DESC" }
         });
         return asAnswered(data.queryScenes.scenes);
       },
       async scenesOn(date, performerIds, perPage) {
-        const data = await call2(QUERY_SCENES, {
+        const data = await call2(scenesQuery, {
           input: { date: { value: date, modifier: "EQUALS" }, performers: { value: performerIds, modifier: "INCLUDES" }, page: 1, per_page: perPage, sort: "DATE", direction: "DESC" }
         });
         return asAnswered(data.queryScenes.scenes);
       },
       async studioScenesNear(date, studioIds, perPage) {
         const from = new Date(Date.parse(`${date}T00:00:00Z`) - 3 * 864e5).toISOString().slice(0, 10);
-        const data = await call2(QUERY_SCENES, {
+        const data = await call2(scenesQuery, {
           input: { date: { value: from, modifier: "GREATER_THAN" }, studios: { value: studioIds, modifier: "INCLUDES" }, page: 1, per_page: perPage, sort: "DATE", direction: "ASC" }
         });
         return asAnswered(data.queryScenes.scenes);
@@ -5326,7 +5354,7 @@ ${id.toLowerCase()}<`);
         const out = days.map(() => []);
         let open = days.map((_, i) => i);
         for (let page = 1; open.length > 0; page++) {
-          const q = `query StudioScenesOn(${open.map((i) => `$s${i}: SceneQueryInput!`).join(", ")}) { ${open.map((i) => `s${i}: queryScenes(input: $s${i}) { scenes { ...DayScene } }`).join(" ")} } fragment DayScene on Scene { ${SCENE_FIELDS} }`;
+          const q = `query StudioScenesOn(${open.map((i) => `$s${i}: SceneQueryInput!`).join(", ")}) { ${open.map((i) => `s${i}: queryScenes(input: $s${i}) { scenes { ...DayScene } }`).join(" ")} } fragment DayScene on Scene { ${scene} }`;
           const input = ({ studioId, date }) => ({ date: { value: date, modifier: "EQUALS" }, studios: { value: [studioId], modifier: "INCLUDES" }, page, per_page: DAY_SCENES, sort: "DATE", direction: "ASC" });
           const data = await call2(q, Object.fromEntries(open.map((i) => [`s${i}`, input(days[i])])));
           for (const i of open) out[i].push(...data[`s${i}`].scenes);
@@ -5390,7 +5418,7 @@ ${id.toLowerCase()}<`);
         return list.map((_, i) => data[`p${i}`] ?? null);
       },
       async searchScenes(term, perPage) {
-        const data = await call2(SEARCH_SCENES, { term, perPage });
+        const data = await call2(searchScenes(scene), { term, perPage });
         return asAnswered(data.searchScenes.scenes);
       },
       async searchedScenes(term, page, perPage) {
@@ -5402,7 +5430,7 @@ ${id.toLowerCase()}<`);
         const fields = [...codes.map((_, k) => `c${k}: queryScenes(input: $c${k}) { scenes { ...CodedScene } }`), ...ids.map((_, k) => `s${k}: findScene(id: $i${k}) { ...CodedScene }`)];
         const input = (code) => ({ code: { value: code, modifier: "EQUALS" }, page: 1, per_page: CODE_SCENES, sort: "DATE", direction: "DESC" });
         const data = await call2(
-          `query ScenesByCode(${vars.join(", ")}) { ${fields.join(" ")} } fragment CodedScene on Scene { ${SCENE_FIELDS} }`,
+          `query ScenesByCode(${vars.join(", ")}) { ${fields.join(" ")} } fragment CodedScene on Scene { ${scene} }`,
           Object.fromEntries([...codes.map((code, k) => [`c${k}`, input(code)]), ...ids.map((id, k) => [`i${k}`, id])])
         );
         const found3 = [...codes.flatMap((_, k) => data[`c${k}`]?.scenes ?? []), ...ids.flatMap((_, k) => data[`s${k}`] ?? [])];
@@ -5411,7 +5439,7 @@ ${id.toLowerCase()}<`);
       async scenesById(ids) {
         const list = ids.slice(0, SCENES_BY_ID);
         if (list.length === 0) return [];
-        const q = `query ScenesById(${list.map((_, i) => `$i${i}: ID!`).join(", ")}) { ${list.map((_, i) => `s${i}: findScene(id: $i${i}) { ...FoundScene }`).join(" ")} } fragment FoundScene on Scene { ${SCENE_FIELDS} studio { images { url width } } }`;
+        const q = `query ScenesById(${list.map((_, i) => `$i${i}: ID!`).join(", ")}) { ${list.map((_, i) => `s${i}: findScene(id: $i${i}) { ...FoundScene }`).join(" ")} } fragment FoundScene on Scene { ${scene} studio { images { url width } } }`;
         const data = await call2(q, Object.fromEntries(list.map((id, i) => [`i${i}`, id])));
         return asAnswered(list.map((_, i) => data[`s${i}`] ?? null));
       },
@@ -5419,7 +5447,7 @@ ${id.toLowerCase()}<`);
         const out = [];
         for (let i = 0; i < files2.length; i += FINGERPRINT_FILES_PER_CALL) {
           const chunk = files2.slice(i, i + FINGERPRINT_FILES_PER_CALL);
-          const data = await call2(FINGERPRINT_SCENES, { fingerprints: chunk });
+          const data = await call2(fingerprintScenes(sceneFields2(options.inFull, "hash algorithm ")), { fingerprints: chunk });
           for (let k = 0; k < chunk.length; k++) out.push(await asAnswered((data.findScenesBySceneFingerprints[k] ?? []).filter((s) => !!s)));
         }
         return out;
@@ -5431,7 +5459,7 @@ ${id.toLowerCase()}<`);
         return data.queryEdits;
       },
       async scene(id) {
-        const data = await call2(FIND_SCENE, { id });
+        const data = await call2(findScene(scene), { id });
         return (await asAnswered([data.findScene]))[0] ?? null;
       },
       async studioImages(ids) {
@@ -5514,7 +5542,7 @@ ${id.toLowerCase()}<`);
       }
     };
   }
-  var STASHDB_URL, namedAfterParent, StashDBError, SCENE_HEAD, SCENE_REST, SCENE_FIELDS, FINGERPRINT_SCENE_FIELDS, FINGERPRINT_FILES_PER_CALL, FINGERPRINT_SCENES, QUERY_SCENES, queryRows, LENGTHS_AT_ONCE, DAY_SCENES, SEARCH_SCENES, SEARCHED_SCENES, CODE_SCENES, SCENES_BY_ID, FIND_SCENE, QUERY_EDITS, PERFORMER_FIELDS, STUDIO_FIELDS, WORD_STUDIO_FIELDS, NAMED_PERFORMER_FIELDS, NAMED_PERFORMERS2, PERFORMERS_BY_ID, TAG_FIELDS, ME, EDIT_FILTERS, SCENES_ON_A_DATE, PHRASE_PERFORMERS, PHRASE_STUDIOS, oneWord, siteUrls, byUrlFields, LIKE_STUDIOS, LIKE_PAGES, LETTERS_APART_FROM, FIND_BY_KIND;
+  var STASHDB_URL, namedAfterParent, StashDBError, SCENE_HEAD, sceneFields2, FINGERPRINT_FILES_PER_CALL, fingerprintScenes, queryScenes, queryRows, LENGTHS_AT_ONCE, DAY_SCENES, searchScenes, SEARCHED_SCENES, CODE_SCENES, SCENES_BY_ID, findScene, QUERY_EDITS, PERFORMER_FIELDS, STUDIO_FIELDS, WORD_STUDIO_FIELDS, NAMED_PERFORMER_FIELDS, NAMED_PERFORMERS2, PERFORMERS_BY_ID, TAG_FIELDS, ME, EDIT_FILTERS, SCENES_ON_A_DATE, PHRASE_PERFORMERS, PHRASE_STUDIOS, oneWord, siteUrls, byUrlFields, LIKE_STUDIOS, LIKE_PAGES, LETTERS_APART_FROM, FIND_BY_KIND;
   var init_client2 = __esm({
     "src/stashdb/client.ts"() {
       "use strict";
@@ -5535,24 +5563,20 @@ ${id.toLowerCase()}<`);
         }
       };
       SCENE_HEAD = `id title details release_date production_date duration code director deleted created updated`;
-      SCENE_REST = `urls { url site { name } }
+      sceneFields2 = (inFull = false, hashes = "") => `${SCENE_HEAD}
+  fingerprints { ${hashes}duration submissions reports }
+  urls { url site { name } }
   studio { id name aliases parent { id name aliases } }
   performers { as performer { id name disambiguation gender deleted merged_into_id aliases images { url }
-    birth_date ethnicity country hair_color eye_color height cup_size breast_type career_start_year } }
+    birth_date ethnicity country hair_color eye_color height cup_size breast_type career_start_year${inFull ? " urls { url }" : ""} } }
   tags { id name }
   images { url width height }`;
-      SCENE_FIELDS = `${SCENE_HEAD}
-  fingerprints { duration submissions reports }
-  ${SCENE_REST}`;
-      FINGERPRINT_SCENE_FIELDS = `${SCENE_HEAD}
-  fingerprints { hash algorithm duration submissions reports }
-  ${SCENE_REST}`;
       FINGERPRINT_FILES_PER_CALL = 40;
-      FINGERPRINT_SCENES = `query FingerprintScenes($fingerprints: [[FingerprintQueryInput!]!]!) {
-  findScenesBySceneFingerprints(fingerprints: $fingerprints) { ${FINGERPRINT_SCENE_FIELDS} }
+      fingerprintScenes = (fields) => `query FingerprintScenes($fingerprints: [[FingerprintQueryInput!]!]!) {
+  findScenesBySceneFingerprints(fingerprints: $fingerprints) { ${fields} }
 }`;
-      QUERY_SCENES = `query QueryScenes($input: SceneQueryInput!) {
-  queryScenes(input: $input) { count scenes { ${SCENE_FIELDS} } }
+      queryScenes = (fields) => `query QueryScenes($input: SceneQueryInput!) {
+  queryScenes(input: $input) { count scenes { ${fields} } }
 }`;
       queryRows = (inFull = false) => `query QueryRows($input: SceneQueryInput!) {
   queryScenes(input: $input) { count scenes { id title code release_date production_date duration created${inFull ? " fingerprints { duration submissions reports }" : ""}
@@ -5562,15 +5586,15 @@ ${id.toLowerCase()}<`);
 }`;
       LENGTHS_AT_ONCE = 300;
       DAY_SCENES = 25;
-      SEARCH_SCENES = `query SearchScenes($term: String!, $perPage: Int!) {
-  searchScenes(term: $term, page: 1, per_page: $perPage) { scenes { ${SCENE_FIELDS} } }
+      searchScenes = (fields) => `query SearchScenes($term: String!, $perPage: Int!) {
+  searchScenes(term: $term, page: 1, per_page: $perPage) { scenes { ${fields} } }
 }`;
       SEARCHED_SCENES = `query SearchedScenes($term: String!, $page: Int!, $perPage: Int!) {
   searchScenes(term: $term, page: $page, per_page: $perPage) { count scenes { id title code release_date duration deleted studio { id name parent { id name } } performers { as performer { id name aliases } } tags { id name } } }
 }`;
       CODE_SCENES = 5;
       SCENES_BY_ID = 40;
-      FIND_SCENE = `query FindScene($id: ID!) { findScene(id: $id) { ${SCENE_FIELDS} } }`;
+      findScene = (fields) => `query FindScene($id: ID!) { findScene(id: $id) { ${fields} } }`;
       QUERY_EDITS = `query QueryEdits($input: EditQueryInput!) {
   queryEdits(input: $input) { count edits {
     id operation closed
@@ -9335,6 +9359,7 @@ ${id.toLowerCase()}<`);
       name: p.name,
       words: words6,
       ...p.aliases && (whole3 || p.aliases.length > 0) ? { also: p.aliases } : {},
+      ...p.urls && p.aliases && sourceOfId(p.id) === "javstash" ? { latin: latinIn({ id: p.id, name: p.name, aliases: p.aliases, urls: p.urls }).latin ?? null } : {},
       ...whole3 ? { whole: true } : {},
       ...p.disambiguation ? { note: p.disambiguation } : {},
       ...p.birth_date ? { born: p.birth_date } : {},
@@ -9378,20 +9403,21 @@ ${id.toLowerCase()}<`);
     return { performer: [...found3.performer.values()], studio: [...found3.studio.values()], tag: [...found3.tag.values()] };
   }
   function ownNames({ name, also, values }) {
-    if (!values.own || values.own === LATIN_NEXT) return { name, also };
-    return { name: also[0], also: [...also.slice(1), ...values.own === SHOWN ? [name] : []] };
+    if (values.own === LATIN_NEXT) return { name, also, latin: also[0] };
+    if (values.own === SHOWN) return { name: also[0], also: [...also.slice(1), name], latin: name };
+    return values.own ? { name: also[0], also: also.slice(1) } : { name, also };
   }
-  function named(draft, by, lent) {
+  function named(draft, by, lent, latin = ownNames(draft).latin) {
     const { name, also } = ownNames(draft);
     const { own: _, ...values } = draft.values;
-    const { latin } = latinIn({ id: draft.id, name, aliases: also });
     const shown2 = lent ?? nameShown({ name, ...latin ? { latin } : {} }, by);
     if (shown2 === name && latin) return { ...draft, name, also: [latin, ...also.filter((n2) => n2 !== latin)], values: { ...values, own: LATIN_NEXT } };
     return shown2 === name ? { ...draft, name, also, values } : { ...draft, name: shown2, also: [name, ...also.filter((n2) => n2 !== shown2)], values: { ...values, own: lent === void 0 ? SHOWN : LENT } };
   }
   function draftedWith(kind, had, told3, by, isNew, aboveNow) {
     const { own: _, ...own } = had.values;
-    const draft = { ...had, ...ownNames(had), values: own };
+    const { latin: hadLatin, ...hadNames } = ownNames(had);
+    const draft = { ...had, ...hadNames, values: own };
     const others = told3.whole ? told3.also ?? [] : [...draft.also, ...told3.also ?? [], ...draft.name === told3.name ? [] : [draft.name]];
     const also = [...new Set(others.map((n2) => n2.trim()))].filter((n2) => n2 !== "" && n2 !== told3.name);
     const values = { ...draft.values };
@@ -9404,8 +9430,11 @@ ${id.toLowerCase()}<`);
     const links = told3.links ? numbersOf2(told3.links.map(kind === "studio" ? siteOf : linkOf)) : draft.links;
     const above2 = told3.above && told3.above !== (draft.above ?? aboveNow()) ? told3.above : draft.above;
     const next2 = { id: told3.id, name: told3.name, also, note: told3.note ?? draft.note, values, words: words6, names: numbersOf2([told3.name, ...also].map(comparedName[kind])), links, ...above2 ? { above: above2 } : {}, ...told3.is ?? draft.is ? { is: told3.is ?? draft.is } : {} };
-    if (!isNew && same(draft, next2)) return null;
-    return kind === "performer" ? named(next2, by, had.values.own === LENT ? had.name : void 0) : next2;
+    if (kind !== "performer") return !isNew && same(draft, next2) ? null : next2;
+    const kept10 = hadLatin && draft.name === told3.name && also.includes(hadLatin) ? hadLatin : latinIn({ id: told3.id, name: told3.name, aliases: also }).latin;
+    const latin = told3.latin === void 0 ? kept10 : told3.latin ?? void 0;
+    if (!isNew && latin === hadLatin && same(draft, next2)) return null;
+    return named(next2, by, had.values.own === LENT ? had.name : void 0, latin);
   }
   function same(a, b) {
     return a.name === b.name && a.above === b.above && a.note === b.note && isAll(a.also, b.also) && isAll(a.links, b.links) && isEach(a.values, b.values) && isEach(a.words, b.words);
@@ -9985,9 +10014,9 @@ ${id.toLowerCase()}<`);
     if (!had || had.table !== next2.table || had.last !== last || (had.but ?? []).length !== but.length || now - had.used >= SCROLL_NOTED_MS) await noteScroll(host, scrolls, key, next2);
     return { rows: await rowsOf(host, kind, on, notes.filter((k) => k <= last)), but };
   }
-  async function keepBeside(host, kind, small, notes, asks) {
+  async function keepBeside(host, kind, small2, notes, asks) {
     const { now } = await readTables(host, kind);
-    await kept4(host, kind, small, (head) => ({ ...now, asks, beside: { head, notes } }));
+    await kept4(host, kind, small2, (head) => ({ ...now, asks, beside: { head, notes } }));
   }
   async function kept4(host, kind, table2, madeOf) {
     const had = await readTables(host, kind);
@@ -10068,10 +10097,11 @@ ${id.toLowerCase()}<`);
     heldOf(host).delete(kind);
     return true;
   }
-  var KINDS2, DIRECTORY_PREFIX, NOTES_PREFIX, SCROLLS_KEY, WRITING_KEY, ROWS_A_NOTE, IN_USE_MS, MOST_SCROLLS, SCROLL_NOTED_MS, atOf, notesIn, blobsIn, keyOf4, tables2, readTables, notesOf, rowsIn, notedSince, TIME_LETTERS, NOTES_BESIDE, heldOf, TOLD_MS, NoteGone, isPrefix, rowsStored, MOST_LEFT_OUT, readScrolls, isScrolled, inUse, lastRead2, scrollKey, rowsFor, rowsWith, rowsScrolled, keepTable, Unfit;
+  var KINDS2, DIRECTORY_PREFIX, NOTES_PREFIX, SCROLLS_KEY, WRITING_KEY, ROWS_A_NOTE, IN_USE_MS, MOST_SCROLLS, SCROLL_NOTED_MS, atOf, notesIn, blobsIn, keyOf4, tables2, readTables, notesOf, rowsIn, notedSince, TIME_LETTERS, NOTES_BESIDE, heldOf, TOLD_MS, NoteGone, isPrefix, rowsStored, MOST_LEFT_OUT, readScrolls, isScrolled, inUse, lastRead2, scrollKey, rowsFor, rowsWith, rowsScrolled, keepTable, Unfit, latinNamesListed;
   var init_state = __esm({
     "src/directory/state.ts"() {
       "use strict";
+      init_scene_id();
       init_bytes2();
       init_instance_memory();
       init_kv_records();
@@ -10126,6 +10156,16 @@ ${id.toLowerCase()}<`);
           this.kind = kind;
         }
       };
+      latinNamesListed = (host, ids) => overTables(host, async () => {
+        const some = [...new Set(ids)].filter((id) => sourceOfId(id) === "javstash");
+        if (some.length === 0) return /* @__PURE__ */ new Map();
+        const { table: table2, added } = await rowsFor(host, "performer");
+        const drafts = [table2, added].flatMap((part) => [...part.rowsOf(some).values()].map((row2) => part.draftOf(row2)));
+        return new Map(drafts.flatMap((draft) => {
+          const { latin } = ownNames(draft);
+          return latin === void 0 ? [] : [[draft.id, latin]];
+        }));
+      });
     }
   });
 
@@ -10392,11 +10432,11 @@ ${id.toLowerCase()}<`);
       return { rows: out2, count: n2 - less.length };
     }
     const lists = must.filter(isList).sort((a, b) => a.length - b.length);
-    let small = lists[0];
-    if (small) {
-      for (const s of must) if (s !== small && s !== lists[0]) small = isList(s) ? s.length > 1024 ? kept5(small, toBits(s, n2), 1) : merged(small, s, true) : kept5(small, s, 1);
-      for (const s of not) small = isList(s) ? s.length > 1024 ? kept5(small, toBits(s, n2), 0) : merged(small, s, false) : kept5(small, s, 0);
-      return { rows: small, count: small.length };
+    let small2 = lists[0];
+    if (small2) {
+      for (const s of must) if (s !== small2 && s !== lists[0]) small2 = isList(s) ? s.length > 1024 ? kept5(small2, toBits(s, n2), 1) : merged(small2, s, true) : kept5(small2, s, 1);
+      for (const s of not) small2 = isList(s) ? s.length > 1024 ? kept5(small2, toBits(s, n2), 0) : merged(small2, s, false) : kept5(small2, s, 0);
+      return { rows: small2, count: small2.length };
     }
     const ands = must;
     const nots = not.filter((s) => !isList(s)).slice();
@@ -16793,7 +16833,7 @@ ${id.toLowerCase()}<`);
       }
       return ids.map((id) => answers.get(id));
     }
-    return { ...createStashDB({ ...asked3, agesHeard, rowsInFull: true, ...rowsAlone ? { withoutSisters: true } : {}, fetch: sendNamed }), check, pictures };
+    return { ...createStashDB({ ...asked3, agesHeard, inFull: true, ...rowsAlone ? { withoutSisters: true } : {}, fetch: sendNamed }), check, pictures };
   }
   var JAVSTASH_URL, PICTURES_URL, JAVSTASH_GAP_MS, JAVSTASH_PACE_KEY, JAVSTASH_USER_KEY, PACE2, BARRED, userAgent, TURN_WAITS_MS, untilJavStashTurn, PICTURE_TIMEOUT_MS, MAX_PICTURE_BYTES, PICTURE_SIZE, asRefusal;
   var init_client3 = __esm({
@@ -23381,7 +23421,7 @@ ${id.toLowerCase()}<`);
           const [table2, at] = this.at(row2);
           return table2.named(at);
         }
-        /** What its source calls it, and its other names there. */
+        /** What its source calls it, its other names there, and which of them is its name in Latin letters (`facts.ts`). */
         ownNames(row2) {
           const { name, also } = this.named(row2);
           return ownNames({ name, also, values: { own: this.number("own", row2) } });
@@ -27312,7 +27352,7 @@ Answer with the JSON object only.` }
     }
     return withoutLeftOut(host, ids.flatMap((id) => byId.get(id) ?? []));
   }
-  var MAX_FACET_VALUES, findScene;
+  var MAX_FACET_VALUES, findScene2;
   var init_scene_browse = __esm({
     "src/stash/scene-browse.ts"() {
       "use strict";
@@ -27320,7 +27360,7 @@ Answer with the JSON object only.` }
       init_kind();
       init_http_many();
       MAX_FACET_VALUES = 256;
-      findScene = async (host, id) => (await heldScenes(host, [id]))[0] ?? null;
+      findScene2 = async (host, id) => (await heldScenes(host, [id]))[0] ?? null;
     }
   });
 
@@ -27742,7 +27782,7 @@ Answer with the JSON object only.` }
   function known3(listed2, row2, by) {
     const { kind } = listed2;
     const { note } = listed2.named(row2);
-    const { name, also } = listed2.ownNames(row2);
+    const { name, also, latin } = listed2.ownNames(row2);
     const added = listed2.number("added", row2);
     const created = added === 0 ? KEPT_AT : new Date(added * 864e5).toISOString();
     const told3 = { ...NAMED4[kind](listed2.idOf(row2), name), aliases: also, created, updated: created };
@@ -27753,7 +27793,7 @@ Answer with the JSON object only.` }
     }
     const gender = listed2.word("gender", row2);
     const career = listed2.number("career", row2);
-    const performer = rowNamedIn({ ...told3, ...latinIn(told3) }, by);
+    const performer = rowNamedIn({ ...told3, ...latin ? { latin } : {} }, by);
     return {
       ...performer,
       disambiguation: note || null,
@@ -31969,6 +32009,7 @@ Answer with the JSON object only.` }
   init_scene_id();
   init_scene_writes();
   init_settings();
+  init_state();
   init_scene_index();
   init_by_id();
   init_numbers();
@@ -32002,11 +32043,12 @@ Answer with the JSON object only.` }
     const late = await behind(host, ours);
     const held2 = new Map([...late].flatMap(([id, records]) => records ? [[id, records]] : []));
     const { english } = held2.size > 0 ? await fetchToKeep(host, [], Date.now() + FETCH_MS2, { held: held2 }) : { english: /* @__PURE__ */ new Map() };
+    const latin = await latinNamesListed(host, ours.flatMap((i) => peopleIn(i).map((p) => p.id)));
     const changed2 = ours.flatMap((item) => {
       const { unavailable: _, ...before } = item;
       const known4 = late.has(item.id) && (!held2.has(item.id) || english.has(item.id));
-      const next2 = itemNamedIn(known4 ? withEnglish(before, english.get(item.id)) : before, to);
-      const said = ({ title, fields, ...i }) => JSON.stringify([title, fields, englishIn(i)?.mark]);
+      const next2 = itemNamedIn(itemWithLatin(known4 ? withEnglish(before, english.get(item.id)) : before, latin), to);
+      const said = ({ title, fields, ...i }) => JSON.stringify([title, fields, englishIn(i)?.mark, peopleIn(i).map((p) => p.latin)]);
       return said(next2) === said(before) ? [] : [next2];
     });
     if (changed2.length > 0) await upsertScenes(host, changed2);
@@ -41206,7 +41248,7 @@ ${phrase}`);
       if (update && isLocalSceneId(String(update.id ?? "")) && editsDetails(update)) {
         const id = String(update.id);
         if (!await mayEditLocalScenes(host, options.viewer)) return error(OWNER_EDITS, "READ_ONLY");
-        if (!await findScene(host, id)) return error(`Nothing was saved. No Local Scene has the id ${id}.`, "NOT_FOUND");
+        if (!await findScene2(host, id)) return error(`Nothing was saved. No Local Scene has the id ${id}.`, "NOT_FOUND");
         const out = await localSceneUpdate(host, id, update, options.names ?? nameLookup(host, options.stashdb));
         if (!out.ok) return error(out.reason, out.code);
         if (update.rating100 !== void 0 && state) await rate(update.rating100)(state, id);
@@ -41342,7 +41384,7 @@ ${phrase}`);
         }
         case "FindScene": {
           const id = String(vars.id ?? "");
-          const item = await findScene(host, id) ?? (await holdAgain(host, id, options.answerBy, options.stashdb) ? await findScene(host, id) : null);
+          const item = await findScene2(host, id) ?? (await holdAgain(host, id, options.answerBy, options.stashdb) ? await findScene2(host, id) : null);
           if (!item) return { data: { findScene: null } };
           await noteLookedUp(host, [item.id]);
           if (options.kodi) await playAsked(host, item.id);
@@ -41366,7 +41408,7 @@ ${phrase}`);
         case "SceneStreams":
         case "SceneStreamsForPlayer": {
           const id = String(vars.id ?? "");
-          const item = await findScene(host, id);
+          const item = await findScene2(host, id);
           const chosen3 = item && !options.kodi ? await chosenVersion(host, options.viewer, id) : void 0;
           const streams = item ? sceneStreams(id, await directTicket(host, id, chosen3, options), await storedReleases(host, id), options.kodi ? [] : await localFileSources(host, id), !options.kodi) : [];
           const findScene_ = item ? { __typename: "Scene", id, sceneStreams: streams } : null;
@@ -41501,7 +41543,7 @@ ${phrase}`);
   init_scene_browse();
   init_away();
   init_vr_play();
-  async function playReply(host, id, { origin, source, opening = true, lookUp: lookUp2 = () => findScene(host, id) }) {
+  async function playReply(host, id, { origin, source, opening = true, lookUp: lookUp2 = () => findScene2(host, id) }) {
     if (opening) await noteLookedUp(host, [id]);
     let looked;
     const visibleScene = () => looked ??= lookUp2();
@@ -41564,7 +41606,7 @@ ${phrase}`);
   async function localPictureReply(host, id) {
     const picture2 = await localPicture(host, id);
     if (picture2) return { status: 200, body: "", media: { itemRef: `pk:${PLUGIN_ID}:scene:${id}`, source: picture2.id } };
-    const item = await findScene(host, id).catch(() => null);
+    const item = await findScene2(host, id).catch(() => null);
     if (!item) return notFound("scene");
     const frame = await localFrame(host, id);
     if (frame) return blobReply(frame);
@@ -41648,13 +41690,13 @@ ${phrase}`);
         if (isLocalSceneId(id)) return localPictureReply(host, id);
         if (queryValue(request.query, "c") !== void 0) {
           const until2 = pictureBy(headerOf(request.headers, "x-ether-deadline"));
-          const item = await findScene(host, id).catch(() => null);
+          const item = await findScene2(host, id).catch(() => null);
           return item ? coverReply(host, item, until2) : notFound("scene");
         }
         return artReply(id) ?? image(host, queryValue(request.query, "i"));
       }
       if (scene[2] !== "stream.m3u8" && !isLocalSceneId(id) && isNextSceneWarmUp(request.headers)) {
-        const item = await findScene(host, id).catch(() => null);
+        const item = await findScene2(host, id).catch(() => null);
         if (item && await preparesAhead(host).catch(() => false)) await queueItemsForPrewarm(host.kv, [item], Date.now(), 1);
         return { status: 200, headers: { "Content-Type": "video/mp4" }, body: "" };
       }
@@ -42131,7 +42173,7 @@ ${phrase}`);
   // src/vr/scene.ts
   var MOST_VERSIONS = 5;
   async function findVrScene(host, id) {
-    const item = isSceneId(id) ? await findScene(host, id) : null;
+    const item = isSceneId(id) ? await findScene2(host, id) : null;
     return item && await isVrScene(host, item) ? item : null;
   }
   async function vrTiles(host, items, links, reading2) {
