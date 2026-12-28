@@ -11,7 +11,8 @@
 //   passes over it, while the page it came on keeps its length and the walks theirs.
 // - **What writes an item refuses one** (`write-scenes.ts`, `job.ts`), marked or not.
 // - **Its row stays in the Scene index**, in no list, search or count (`IndexState.absent`): it keeps
-//   every other row of its title, perhaps without the birth date, out too (`index/titles.ts`).
+//   every other row of its title, perhaps without the birth date, out too (`index/titles.ts`). One its source has deleted
+//   says nothing of the others and has no row: a stash-box says of no Scene which one it was merged into.
 // - **An item written before the rule** is refused by what it says itself (`itemLeftOutByAge`) and what
 //   the index says of it (`IndexView.leftOutByAge`), and removed (`rolling-window/removal.ts`).
 
@@ -36,7 +37,8 @@ export function minorsIn<P extends Born>(scene: Judged<P>): P[] {
 export const leftOutByAge = (scene: Judged<Born>): boolean => scene.underAge === true || minorsIn(scene).length > 0;
 
 /** The Scene as it is, or marked as one left out. */
-export const marked = (scene: StashScene): StashScene => (leftOutByAge(scene) ? { ...scene, deleted: true, underAge: true } : scene);
+export const marked = (scene: StashScene): StashScene =>
+  leftOutByAge(scene) ? { ...scene, deleted: true, underAge: true, ...(scene.deleted && !scene.underAge ? { deletedThere: true } : {}) } : scene;
 
 /** Whether its source has deleted the Scene, rather than this rule leaving it out: a Local file of one left out stays that Scene's, and is shown nowhere. */
 export const goneAtSource = (scene: StashScene): boolean => scene.deleted && !leftOutByAge(scene);

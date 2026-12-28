@@ -24,7 +24,7 @@
 import { hasWaited, isBackgroundWork, noteWaited } from "../call-kind.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { HELD, marksFrom, marksOf } from "../index/marks.ts";
-import { sceneIndex, TurnTaken, type SceneIndex, type SceneToIndex } from "../index/scene-index.ts";
+import { sceneIndex, TurnTaken, type IndexView, type SceneIndex, type SceneToIndex, type TitleKeys } from "../index/scene-index.ts";
 import { isHiddenFromLists } from "../local/file-marks.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { ReleaseStore } from "../playback/store.ts";
@@ -86,7 +86,7 @@ export const indexWritten = (host: Host, items: KindItemInput[], from: ReadonlyM
 export const indexRemoved = (host: Host, ids: string[]): Promise<void> => orNote(host, ids, (index) => takeOut(index, ids));
 
 /** A source's Scenes as it gives them now, held or not, as its walk's. Throws when the index is not changed: the caller reads its page again. */
-export async function indexWalked(host: Host, source: CatalogueSourceName, scenes: RowScene[], index: SceneIndex = sceneIndex(host)): Promise<void> {
+export async function indexWalked(host: Host, source: CatalogueSourceName, scenes: RowScene[], index: SceneIndex = sceneIndex(host), titleKeys?: ReadonlyMap<string, TitleKeys>): Promise<void> {
   if (scenes.length === 0) return;
   const ids = scenes.map((s) => s.id);
   // From here to the put is most of a minute for a page of the walk: a Scene played or held meanwhile has newer marks in its row.
@@ -94,40 +94,43 @@ export async function indexWalked(host: Host, source: CatalogueSourceName, scene
   const local = await new LocalFileStore(host.kv).scenesWithFiles(ids);
   const available = await new ReleaseStore(host).availability(ids);
   const held = await markedHeld(host, ids);
-  await index.put(source, scenes.map((scene) => ({ scene, fields: marksFrom({ held: held.has(scene.id), available: available.has(scene.id), localFile: local.has(scene.id) }) })), mark);
+  await index.put(source, scenes.map((scene) => {
+    const keys = titleKeys?.get(scene.id);
+    return { scene, fields: marksFrom({ held: held.has(scene.id), available: available.has(scene.id), localFile: local.has(scene.id) }), ...(keys ? { titleKeys: keys } : {}) };
+  }), mark);
 }
 export const indexStashDbScenes = (host: Host, scenes: RowScene[]): Promise<void> => indexWalked(host, "stashdb", scenes);
 
-/** These Scenes, those of ThePornDB's that were Merged into StashDB's as StashDB names them: surely one title, whatever alias either source credits, so their rows must share a key (`index/twins.ts`). */
-async function asMergedInto(host: Host, scenes: StashScene[]): Promise<StashScene[]> {
+/**
+ * What the row of a StashDB Scene is told apart by, for each of these of ThePornDB's that was Merged into it, by ThePornDB's id: they are surely one
+ * title, whatever name either source credits a Performer by, so their rows must share a key (`index/twins.ts`). One whose StashDB Scene has no row, or none with a key, is absent.
+ */
+async function keysOfMerged(host: Host, view: IndexView, scenes: StashScene[]): Promise<Map<string, TitleKeys>> {
   const merged = await mergedInto(host.kv, scenes.map((s) => s.id));
-  const out: StashScene[] = [];
-  for (const scene of scenes) {
-    const into = merged.get(scene.id.toLowerCase());
-    const { title, released, fields = {} } = (into && (await heldSceneItem(host, into))) || {};
-    const names = Array.isArray(fields.performers) ? fields.performers.map((p) => (typeof p === "string" ? p : String((p as { name?: unknown }).name))) : [];
-    out.push(!title || released === undefined || names.length === 0 ? scene : {
-      ...scene, underAge: true, title, release_date: new Date(released * 1000).toISOString().slice(0, 10), studio: { id: scene.id, parent: null, ...scene.studio, name: String(fields.studio ?? "") },
-      performers: names.map((name) => ({ as: null, performer: { id: scene.id, name, disambiguation: null, gender: null, deleted: false, merged_into_id: null, aliases: [], birth_date: null } })),
-    });
-  }
-  return out;
+  if (merged.size === 0) return new Map();
+  const keys = await view.titleKeys([...merged.values()]);
+  return new Map(scenes.flatMap(({ id }): [string, TitleKeys][] => {
+    const of = keys.get(merged.get(id.toLowerCase()) ?? "");
+    return of ? [[id, of]] : [];
+  }));
 }
 
 /**
  * These Scenes are left out for a Performer's age (`leave-by-age.ts`): the row of each says so from now on, one no walk has come to, or
- * comes to (a ThePornDB JAV title), among them: it keeps the same title of another source out.
+ * comes to (a ThePornDB JAV title), among them: it keeps the same title of another source out. The row of one its source has deleted goes.
  * Background work throws when the index is not changed; while somebody waits it is noted, and the next look at the Scene does it.
  */
 export async function indexLeftOut(host: Host, scenes: StashScene[]): Promise<void> {
   const ids = scenes.map((s) => s.id);
+  const [gone, there] = [scenes.filter((s) => s.deletedThere).map((s) => s.id), scenes.filter((s) => !s.deletedThere)];
   const say = async (index: SceneIndex) => {
+    if (gone.length > 0) await index.remove(gone);
     const view = await index.at();
     const said = await view.leftOutByAge(ids);
-    const unsaid = scenes.filter((s) => !said.get(s.id)?.own);
-    if (unsaid.length === 0) return;
-    const named = await asMergedInto(host, unsaid);
-    for (const source of CATALOGUE_SOURCES) await indexWalked(host, source, named.filter((s) => sourceOfId(s.id) === source), index);
+    const merged = await keysOfMerged(host, view, there);
+    // One Merged is put again each time: StashDB's row may have come, or changed, since.
+    const unsaid = there.filter((s) => !said.get(s.id)?.own || merged.has(s.id));
+    for (const source of CATALOGUE_SOURCES) await indexWalked(host, source, unsaid.filter((s) => sourceOfId(s.id) === source), index, merged);
   };
   await (isBackgroundWork(host) ? say(sceneIndex(host)) : orNote(host, ids, say));
 }

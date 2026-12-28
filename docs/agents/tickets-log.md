@@ -2471,12 +2471,16 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **A code in the name of a file that StashDB's Scene has** gives it to that Scene, as for any file; what JAVStash alone knows of it counts once its row is in the index.
 - **What a source says of an age is noted as its answer comes** (`hearsAges`), whatever becomes of the Scene after: Merged, a creator's own, a JAV title, Matched to nothing. The header of `catalogue/leave-by-age.ts` lists the ways in,
   and `test/adults-only.test.ts` has a test of each ("each way a source's answer comes"). A new way in goes through `asAnswered`, `scenesAnswered` or `indexThePornDBScenes`, or calls `hearsAges`. A ThePornDB Scene that gets no row
-  otherwise has one while it is left out, under StashDB's names where it was Merged, and loses it when ThePornDB says otherwise (`indexNoLongerLeftOut`).
+  otherwise has one while it is left out, and loses it when ThePornDB says otherwise (`indexNoLongerLeftOut`).
 - **A birthday corrected at ThePornDB** is held against every row, one hidden behind another source's copy too, and for a Performer not paired with StashDB's against the StashDB Scenes of their name that a ThePornDB Scene was Merged into.
-- **Within one source** two Scenes of one code and different Studios are two titles (`Titles.besideUnderAge`): a western Studio numbers its own (`EP-10`). Between sources a code alone goes on being enough.
+- **Within one source** two Scenes of one code and different Studios are two titles (`Titles.besideUnderAge`): a western Studio numbers its own (`EP-10`). Between sources, and within JAVStash, a code alone goes on being enough.
+- **A Scene its source has deleted** (`deletedThere`, set by `marked`) says nothing of the live ones of its code: its item and its row go, and it bars no other. A stash-box's Scene does not
+  name the one it was merged into (`docs/research/stashbox-schema.graphql`), and a live one with no date shares no key with any row, so there is no exception for one merged by id.
+- **A ThePornDB Scene Merged into StashDB's** has the keys of StashDB's row while it is left out (`IndexView.titleKeys`), held or in the index alone. Each answer puts it again, as StashDB's row may have come or changed since.
+- **A remembered birth date** that leaves the Scene out is asked for again at each opening (`stash/births.ts`): a corrected one is listed at once.
 - **While Ether still holds one** `heldScenes` (a page of a scroll begun before), the stream and screenshot routes and a VR player's five minutes ask the index (`withoutLeftOut`, `isIdLeftOut`). A link of Ether's own (`.ether-media`) comes to `resolve`, which refuses it.
 - **A Local Scene whose file is named by the code of such a title of JAVStash's** is in no list either, whatever its length (`IndexState.localLeftOut`). It is not deleted: Ether keeps its item hidden (`hideLeftOut`, as it is written and in each
-  removal pass), and lists it again once JAVStash says otherwise. New item hint `fileCodes` (no kind item field), which a Local Scene has once it is written again.
+  removal pass), and lists it again once JAVStash says otherwise. New item hint `fileCodes` (no kind item field), which a Local Scene written before gets at the end of the next scan (`LOCAL_SCENE_SHAPE` 3).
 - **`catalogue/left-out-names.ts`** came out of `filters.ts`, which may import no source's key: a key's client now notes ages.
 - **`codeKey` mixes its two hashes better:** of 338,000 made-up codes 674 pairs had one key, and by chance it is 13; it is 14 now. Two codes with one key would leave out, or list as one, two titles.
 - **Measured** with 1,150,000 made-up Scenes of StashDB's, 402,000 of JAVStash's and 300,000 of ThePornDB's (Node on a Mac), none left out and then 2% of each: an instance's first list 5 to 8 ms and 8 to 11 ms,

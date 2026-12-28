@@ -227,6 +227,19 @@ describe("what a source gives", () => {
     assert.deepEqual(await listed(w), ["Harbour One"]);
   }));
 
+  it("opens one again as soon as it is listed, once a birth date is corrected there", withClock(T0, async () => {
+    const [early, later] = [ours(1, "Pier One", [SEVENTEEN]), ours(2, "Pier Two", [SEVENTEEN], { release_date: "2026-12-25" })];
+    later.performers = early.performers;
+    const w = await install({ stashdb: [early, later], indexed: [early], held: [later] });
+    let birth_date = SEVENTEEN;
+    w.db.details.performer = () => ({ birth_date });
+    assert.deepEqual([await listed(w), (await opened(w, later.id))?.title], [["Pier Two"], "Pier Two"]);
+    birth_date = "1990-01-01";
+    w.db.scenes = [early, later].map((s) => born(s, birth_date, T0));
+    await indexWalked(w.h, "stashdb", w.db.scenes);
+    assert.deepEqual([await listed(w), (await opened(w, early.id))?.title], [["Pier One", "Pier Two"], "Pier One"]);
+  }));
+
   it("does not show one whose Performer's birth date StashDB has changed, before the sync comes to that", withClock(T0, async () => {
     const w = await install({ stashdb: [good], held: [good] });
     const asked = "query FindScene($id: ID) { findScene(id: $id) { id title performers { id birthdate } } }";
@@ -493,6 +506,43 @@ describe("each way a source's answer comes, whatever becomes of its Scene after"
     const [found] = await javStashNow(w.h, FakeJavStash.KEY).scenesByCode!(["PIER-201"], []);
     assert.equal(found!.id, `javs-${uuid(201)}`);
     await gone(w, copy.id, "Pier Night");
+  }));
+
+  it("ThePornDB's Merged into StashDB's under other names, StashDB's in the index alone, whichever comes first", withClock(T0, async () => {
+    const becomes: Becomes = BECOMES["Merged into StashDB's, its Performer under another name"];
+    for (const first of [true, false]) {
+      const copy = ours(2, "Pier Night", [null], { studio: { id: uuid(9002), name: site.name, parent: null } });
+      const w = await install({ stashdb: [copy], indexed: first ? [copy] : [], theporndb: [theirs(21, "Pier Evening", guest, becomes.more)], people: [guest] });
+      await noteMergedInto(w.h, tpdbId(21), copy.id);
+      await walked(w);
+      if (!first) {
+        await indexWalked(w.h, "stashdb", [copy]);
+        await walked(w);
+      }
+      await gone(w, copy.id, "Pier Night");
+    }
+  }));
+
+  it("not from a Scene its source has deleted, which leaves the lists itself", withClock(T0, async () => {
+    for (const code of ["PIER-201", null]) {
+      const who = person(1, null).name;
+      const [live, twin] = [2, 1].map((n) => {
+        const scene = ours(n, "Pier Night", [n === 2 ? null : SEVENTEEN], { code });
+        scene.performers[0]!.performer.name = who;
+        return scene;
+      }) as [StashScene, StashScene];
+      const deleted = { ...twin, deleted: true };
+      const w = await install({ stashdb: [live, deleted], indexed: [{ ...twin, performers: [] }], held: [live] });
+      const client = stashdbFor(w.h, "key");
+      for (const ask of [() => client.scenesById!([live.id, deleted.id]), () => client.scene(deleted.id)]) {
+        const answer = (await ask())!;
+        assert.ok([answer].flat().some((s) => s!.underAge), "never shown itself");
+        assert.deepEqual([await listed(w), await isBarred(w, live.id)], [["Pier Night"], false]);
+      }
+      await writeScenes(w.h, (await client.scenesById!([live.id, deleted.id])).flatMap((s) => s ?? []), { filters: NO_FILTERS });
+      await runBackgroundWork(w);
+      assert.deepEqual([await listed(w), w.held()], [["Pier Night"], ["Pier Night"]]);
+    }
   }));
 
   it("brings the title back once the source says otherwise", withClock(T0, async () => {

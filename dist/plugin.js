@@ -331,7 +331,7 @@
       "use strict";
       init_ages();
       leftOutByAge = (scene) => scene.underAge === true || minorsIn(scene).length > 0;
-      marked = (scene) => leftOutByAge(scene) ? { ...scene, deleted: true, underAge: true } : scene;
+      marked = (scene) => leftOutByAge(scene) ? { ...scene, deleted: true, underAge: true, ...scene.deleted && !scene.underAge ? { deletedThere: true } : {} } : scene;
       goneAtSource = (scene) => scene.deleted && !leftOutByAge(scene);
     }
   });
@@ -3963,7 +3963,8 @@
     return [...out].sort((a, b) => a - b);
   }
   function draftOf(given2, known3 = new PutValues()) {
-    const row2 = rowOf(given2);
+    const as = "titleKeys" in given2 ? given2.titleKeys : void 0;
+    const row2 = as ? { ...rowOf(given2), released: as.released } : rowOf(given2);
     const { fields } = row2;
     const terms = /* @__PURE__ */ new Set();
     const numbers2 = /* @__PURE__ */ new Map([["added", row2.added], ["index", row2.length]]);
@@ -4012,11 +4013,11 @@
       terms: own,
       marks: markTerms(fields, known3),
       numbers: numbers2,
-      twins: twinKeys(row2, known3.plain).map((key) => twinKeyOf(key, row2.released)),
+      twins: as?.keys ?? twinKeys(row2, known3.plain).map((key) => twinKeyOf(key, row2.released)),
       codes: codes.map((key) => key * 65536),
       names: known3.names,
       underAge: UNDER_AGE_TERMS.some((t) => terms.has(t)) || Object.values(ALL_AGE_FIELDS).some(({ youngest }) => (numbers2.get(youngest) ?? MIN_AGE) < MIN_AGE),
-      sign: signOf(row2, own, numbers2, codes)
+      sign: signOf(row2, own, numbers2, [...codes, ...as?.keys ?? []])
     };
   }
   function signOf(row2, terms, numbers2, codes) {
@@ -4395,7 +4396,7 @@
         besideUnderAge(row2) {
           const isOther = (i, r) => !(row2.at[0] === i && row2.at[1] === r) && !this.state.isGone(i, r) && !this.leaving.get(i)?.has(r);
           const isBeside = (side, key, near) => {
-            const isAnothers = (other) => side === CODES[row2.rank] && this.ofOtherStudio(row2, other);
+            const isAnothers = (other) => row2.rank !== JAVSTASH2 && side === CODES[row2.rank] && this.ofOtherStudio(row2, other);
             if (this.fresh[side].get(key)?.some((other) => other.underAge && other !== row2 && near(other.day * 86400) && !isAnothers(other))) return true;
             let parts = this.partsUnderAge.get(side);
             if (!parts) {
@@ -8104,6 +8105,15 @@
         settleTitles(state, asIfPut);
         return new Set(drafts.filter((d) => d.marks.includes(TWIN_UNDER_AGE)).map((d) => d.id));
       }),
+      titleKeys: (ids) => ask3(() => {
+        const out = /* @__PURE__ */ new Map();
+        const asked3 = [...new Set(ids)];
+        state.find(asked3, (at, i, row2) => {
+          const keys = state.parts[i].twinKeysOf("stashdb", [row2]).get(row2);
+          if (keys) out.set(asked3[at], { released: state.parts[i].releasedAt(row2), keys });
+        });
+        return out;
+      }),
       stashDbTwins: (ids) => ask3(() => {
         const theirs = [];
         const asked3 = [...new Set(ids)];
@@ -11695,7 +11705,7 @@
       init_index_filling();
       init_late_scenes();
       isIdLeftOut = (host, id) => sceneIndex(host).at().then((view) => view.leftOutByAge([id])).then((leftOut4) => leftOut4.size > 0, () => false);
-      leftOutAsTwins = async (host, scenes3) => scenes3.length === 0 ? /* @__PURE__ */ new Set() : sceneIndex(host).at().then((view) => view.leftOutBeside(scenes3)).catch(() => /* @__PURE__ */ new Set());
+      leftOutAsTwins = async (host, scenes3) => scenes3.length === 0 ? /* @__PURE__ */ new Set() : sceneIndex(host).at().then((view) => view.leftOutBeside(scenes3.filter((s) => !s.deletedThere))).catch(() => /* @__PURE__ */ new Set());
       isSceneLeftOut = async (host, scene) => leftOutByAge(scene) || (await leftOutAsTwins(host, [scene])).size > 0;
       HAS_SOMETHING = [{ facets: HELD_ONLY }, ...Object.entries(PLAYABLE).map(([field, value]) => ({ facets: { [field]: [value] } }))];
     }
@@ -11741,42 +11751,37 @@
     await index.remove(ids, "held");
     await index.mark(new Map(ids.map((id) => [id, marksFrom({})])));
   }
-  async function indexWalked(host, source, scenes3, index = sceneIndex(host)) {
+  async function indexWalked(host, source, scenes3, index = sceneIndex(host), titleKeys) {
     if (scenes3.length === 0) return;
     const ids = scenes3.map((s) => s.id);
     const { mark } = await index.at();
     const local2 = await new LocalFileStore(host.kv).scenesWithFiles(ids);
     const available = await new ReleaseStore(host).availability(ids);
     const held2 = await markedHeld(host, ids);
-    await index.put(source, scenes3.map((scene) => ({ scene, fields: marksFrom({ held: held2.has(scene.id), available: available.has(scene.id), localFile: local2.has(scene.id) }) })), mark);
+    await index.put(source, scenes3.map((scene) => {
+      const keys = titleKeys?.get(scene.id);
+      return { scene, fields: marksFrom({ held: held2.has(scene.id), available: available.has(scene.id), localFile: local2.has(scene.id) }), ...keys ? { titleKeys: keys } : {} };
+    }), mark);
   }
-  async function asMergedInto(host, scenes3) {
+  async function keysOfMerged(host, view, scenes3) {
     const merged3 = await mergedInto(host.kv, scenes3.map((s) => s.id));
-    const out = [];
-    for (const scene of scenes3) {
-      const into = merged3.get(scene.id.toLowerCase());
-      const { title, released, fields = {} } = into && await heldSceneItem(host, into) || {};
-      const names4 = Array.isArray(fields.performers) ? fields.performers.map((p) => typeof p === "string" ? p : String(p.name)) : [];
-      out.push(!title || released === void 0 || names4.length === 0 ? scene : {
-        ...scene,
-        underAge: true,
-        title,
-        release_date: new Date(released * 1e3).toISOString().slice(0, 10),
-        studio: { id: scene.id, parent: null, ...scene.studio, name: String(fields.studio ?? "") },
-        performers: names4.map((name) => ({ as: null, performer: { id: scene.id, name, disambiguation: null, gender: null, deleted: false, merged_into_id: null, aliases: [], birth_date: null } }))
-      });
-    }
-    return out;
+    if (merged3.size === 0) return /* @__PURE__ */ new Map();
+    const keys = await view.titleKeys([...merged3.values()]);
+    return new Map(scenes3.flatMap(({ id }) => {
+      const of = keys.get(merged3.get(id.toLowerCase()) ?? "");
+      return of ? [[id, of]] : [];
+    }));
   }
   async function indexLeftOut(host, scenes3) {
     const ids = scenes3.map((s) => s.id);
+    const [gone, there] = [scenes3.filter((s) => s.deletedThere).map((s) => s.id), scenes3.filter((s) => !s.deletedThere)];
     const say = async (index) => {
+      if (gone.length > 0) await index.remove(gone);
       const view = await index.at();
       const said = await view.leftOutByAge(ids);
-      const unsaid = scenes3.filter((s) => !said.get(s.id)?.own);
-      if (unsaid.length === 0) return;
-      const named5 = await asMergedInto(host, unsaid);
-      for (const source of CATALOGUE_SOURCES) await indexWalked(host, source, named5.filter((s) => sourceOfId(s.id) === source), index);
+      const merged3 = await keysOfMerged(host, view, there);
+      const unsaid = there.filter((s) => !said.get(s.id)?.own || merged3.has(s.id));
+      for (const source of CATALOGUE_SOURCES) await indexWalked(host, source, unsaid.filter((s) => sourceOfId(s.id) === source), index, merged3);
     };
     await (isBackgroundWork(host) ? say(sceneIndex(host)) : orNote(host, ids, say));
   }
@@ -29446,7 +29451,7 @@ Answer with the JSON object only.` }
     if (w.reason === "not-picked") return `${w.root} could not be read: Ether says it is not a folder picked for this plugin`;
     return `${w.root} could not be read`;
   }
-  var LOCAL_SCENE_SHAPE = 2;
+  var LOCAL_SCENE_SHAPE = 3;
   var LOCAL_SCENE_SHAPE_KEY = "local/scene-shape";
   var PARTS_SPLIT_KEY = "local/parts-split";
   var MAX_PROBE_RATE_WAITS = 3;
@@ -38580,10 +38585,17 @@ ${phrase}`);
     const known3 = knownOf2(host);
     const out = /* @__PURE__ */ new Map();
     const ask3 = [];
+    const leavesOut = (births) => leftOutByAge({ release_date: date, production_date: null, performers: [...births].map((birth_date) => ({ performer: { birth_date } })) });
+    const doubted = /* @__PURE__ */ new Map();
     for (const id of ids) {
       const kept11 = known3.get(id);
-      if (kept11 && now - kept11.at < BIRTH_TTL_MS) out.set(id, kept11.birth);
-      else ask3.push(id);
+      const isKept = kept11 !== void 0 && now - kept11.at < BIRTH_TTL_MS;
+      if (isKept && !leavesOut([kept11.birth])) {
+        out.set(id, kept11.birth);
+        continue;
+      }
+      ask3.push(id);
+      if (isKept) doubted.set(id, kept11.birth);
     }
     const remember2 = (id, birth) => {
       known3.set(id, { at: now, birth });
@@ -38608,8 +38620,8 @@ ${phrase}`);
       }
     }
     if (known3.size > 5e3) known3.clear();
-    const performers = [...out.values()].map((birth_date) => ({ performer: { birth_date } }));
-    return leftOutByAge({ release_date: date, production_date: null, performers }) ? "left out" : out;
+    for (const [id, birth] of doubted) if (!out.has(id)) out.set(id, birth);
+    return leavesOut(out.values()) ? "left out" : out;
   }
   async function thePornDBSceneNow(host, sceneId) {
     try {

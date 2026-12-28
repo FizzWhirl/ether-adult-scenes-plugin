@@ -21,10 +21,11 @@ so such a Scene could say 18.
 **The same title on any other source is out too,** whichever of them has the birth date, and so are its items: of StashDB's, JAVStash's and
 ThePornDB's rows of a title one is enough, also where two of them are one only through the third. To share a day, title,
 Studio and Performer with such a Scene is enough here, or its product code within the dates in which that is one title; not to list a title twice takes that it can be told which
-Scenes are one. Two Scenes of one source with the same code and different Studios are different titles: a western Studio numbers its own.
+Scenes are one. Two Scenes of one source with the same code and different Studios are different titles: a western Studio numbers its own. Not so JAVStash's, whose codes are one title's each.
 
 **What any source says counts from the moment it says it,** whatever the plugin then does with that Scene: one that is Merged into
-another, or is not kept at all, still says it of the title.
+another, or is not kept at all, still says it of the title. Not one its source has deleted: that record may have been the wrong one, nothing would
+correct it, and a stash-box says of no Scene which one it was merged into.
 
 **A Local Scene whose file is named by such a title's code** is in no list either, when the code is JAVStash's, where each is one title's.
 Its length is not asked. It stays in Ether, hidden, as the file is still the Owner's.

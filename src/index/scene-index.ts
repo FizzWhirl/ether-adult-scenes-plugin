@@ -45,7 +45,13 @@ export const INDEX_SOURCES: readonly IndexSource[] = ["stashdb", "theporndb", "h
  * An item says what its Featured Performers look like for the genders listed as it was written, so
  * give the Scene itself wherever there is one.
  */
-export type SceneToIndex = RowScene | KindItemInput | { scene: RowScene; fields: Record<string, unknown> };
+export type SceneToIndex = RowScene | KindItemInput | { scene: RowScene; fields: Record<string, unknown>; titleKeys?: TitleKeys };
+
+/** What a StashDB row is told apart by (`twinKeys`, as a part takes them), and its date, which is part of that: for a row that is surely the same title, however its own source names it. */
+export interface TitleKeys {
+  released: number;
+  keys: number[];
+}
 
 export interface IndexAsk {
   /** What the list asks: filters, text and `sort` as Ether takes them. `cursor`, `limit` and `total` are not read. */
@@ -114,6 +120,8 @@ export interface IndexView {
   listedAs(ids: string[], ask?: Omit<IndexAsk, "query" | "everyRow">): Promise<Map<string, string>>;
   /** The StashDB Scene that each of these of ThePornDB's surely is (`twins.ts`), by ThePornDB's id: one not in the index, or with no such Scene or several, is absent. */
   stashDbTwins(ids: string[]): Promise<Map<string, string>>;
+  /** `TitleKeys` of these of StashDB's, by id: one not in the index, or with none, is absent. */
+  titleKeys(ids: string[]): Promise<Map<string, TitleKeys>>;
   /** Those of these ids the plugin leaves out for a Performer's age (`catalogue/adults-only.ts`), as the rows say: in no list, search or count. */
   leftOutByAge(ids: string[]): Promise<Map<string, LeftOutRow>>;
   /** The ids of all that are left out so and held in Ether. */

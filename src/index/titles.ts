@@ -162,7 +162,7 @@ class Titles {
     const isOther = (i: number, r: number): boolean => !(row.at[0] === i && row.at[1] === r) && !this.state.isGone(i, r) && !this.leaving.get(i)?.has(r);
     const isBeside = (side: KeySide, key: number, near: (released: number) => boolean): boolean => {
       // Of one source, with one product code (`twins.ts`).
-      const isAnothers = (other: Pick<TitleRow, "at" | "draft">): boolean => side === CODES[row.rank] && this.ofOtherStudio(row, other);
+      const isAnothers = (other: Pick<TitleRow, "at" | "draft">): boolean => row.rank !== JAVSTASH && side === CODES[row.rank] && this.ofOtherStudio(row, other);
       if (this.fresh[side].get(key)?.some((other) => other.underAge && other !== row && near(other.day * 86_400) && !isAnothers(other))) return true;
       let parts = this.partsUnderAge.get(side);
       if (!parts) {

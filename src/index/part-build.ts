@@ -49,7 +49,8 @@ export function markTerms(fields: Record<string, unknown>, values = new PutValue
 
 /** `known`: what is worked out already, of the Scenes put with it and before it. */
 export function draftOf(given: SceneToIndex, known = new PutValues()): Draft {
-  const row = rowOf(given);
+  const as = "titleKeys" in given ? given.titleKeys : undefined;
+  const row = as ? { ...rowOf(given), released: as.released } : rowOf(given);
   const { fields } = row;
   const terms = new Set<Term>();
   const numbers = new Map<string, number>([["added", row.added], ["index", row.length]]);
@@ -97,13 +98,13 @@ export function draftOf(given: SceneToIndex, known = new PutValues()): Draft {
   const codes = [...(code === null ? [] : [code]), ...(row.fileCodes ?? []).map(keyOfCode)];
   return {
     id: row.id, released: row.released, title: sortTitle(row.title), words: { inTitle, elsewhere, count }, terms: own, marks: markTerms(fields, known),
-    numbers, twins: twinKeys(row, known.plain).map((key) => twinKeyOf(key, row.released)), codes: codes.map((key) => key * 65_536), names: known.names,
-    underAge: UNDER_AGE_TERMS.some((t) => terms.has(t)) || Object.values(ALL_AGE_FIELDS).some(({ youngest }) => (numbers.get(youngest) ?? MIN_AGE) < MIN_AGE), sign: signOf(row, own, numbers, codes),
+    numbers, twins: as?.keys ?? twinKeys(row, known.plain).map((key) => twinKeyOf(key, row.released)), codes: codes.map((key) => key * 65_536), names: known.names,
+    underAge: UNDER_AGE_TERMS.some((t) => terms.has(t)) || Object.values(ALL_AGE_FIELDS).some(({ youngest }) => (numbers.get(youngest) ?? MIN_AGE) < MIN_AGE), sign: signOf(row, own, numbers, [...codes, ...(as?.keys ?? [])]),
   };
 }
 const listOf = (value: unknown): string[] => (value === undefined || value === null ? [] : Array.isArray(value) ? (value.every((v) => typeof v === "string") ? value : value.map(valueText)) : [valueText(value)]);
 
-/** The order its terms and numbers come in does not count. */
+/** The order its terms and numbers come in does not count. `codes`: keys its terms do not say. */
 function signOf(row: Pick<IndexRow, "title" | "released" | "also">, terms: Term[], numbers: Draft["numbers"], codes: number[]): number {
   let sign = termOf("title", row.title) | 0;
   if (row.also) sign = (sign + termOf("also", [...row.also].sort().join("\n"))) | 0;

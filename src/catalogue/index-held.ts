@@ -46,7 +46,7 @@ export const isIdLeftOut = (host: Host, id: string): Promise<boolean> => sceneIn
  * under 18 in it: their own answer does not say it. None while the index cannot be read, as no write fails for it.
  */
 export const leftOutAsTwins = async (host: Host, scenes: StashScene[]): Promise<Set<string>> =>
-  scenes.length === 0 ? new Set() : sceneIndex(host).at().then((view) => view.leftOutBeside(scenes)).catch(() => new Set<string>());
+  scenes.length === 0 ? new Set() : sceneIndex(host).at().then((view) => view.leftOutBeside(scenes.filter((s) => !s.deletedThere))).catch(() => new Set<string>());
 
 /** Whether the plugin leaves this Scene out for a Performer's age: by its own answer, or by any source's of the same title. */
 export const isSceneLeftOut = async (host: Host, scene: StashScene): Promise<boolean> => leftOutByAge(scene) || (await leftOutAsTwins(host, [scene])).size > 0;

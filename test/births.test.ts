@@ -32,4 +32,20 @@ describe("birth dates for a Scene's Performers", () => {
     await birthDates(host, t.db, { id: "s-1", date: null }, ["a"], BIRTH_TTL_MS + 1);
     assert.equal(t.asked.at(-1), "a", "after a week");
   });
+
+  it("are asked for again where the one remembered leaves the Scene out, and hold while that fails", async () => {
+    const host = new MemoryHost();
+    const births: Record<string, string | null> = { a: "2008-12-21" };
+    const failing: string[] = [];
+    const t = db(births, failing);
+    const at = (date: string, now: number) => birthDates(host, t.db, { id: "s-1", date }, ["a"], now);
+    assert.deepEqual(await at("2026-12-25", 0), new Map([["a", "2008-12-21"]]));
+    failing.push("a");
+    assert.equal(await at("2026-12-20", 1000), "left out");
+    failing.pop();
+    births.a = "1990-01-01";
+    assert.deepEqual(await at("2026-12-20", 2000), new Map([["a", "1990-01-01"]]));
+    assert.deepEqual(await at("2026-12-20", 3000), new Map([["a", "1990-01-01"]]));
+    assert.deepEqual(t.asked, ["a", "a", "a"], "the corrected one is remembered");
+  });
 });
