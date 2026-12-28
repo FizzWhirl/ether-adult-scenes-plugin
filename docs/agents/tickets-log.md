@@ -2543,5 +2543,7 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **What, why and how well:** `docs/javstash/spec.md`, "The language". `latinNameOf(name, aliases, urls)` counts the addresses that have each alias; `latinIn` takes a Performer as a client answers them, `urls` and all.
 - **`StashDBOptions.inFull`** (was `rowsInFull`) asks the web addresses of every Scene's Performers too, for JAVStash alone. `sceneFields` and the queries made of it are built once a client.
 - **`Facts.latin`** is the name an answer with addresses told, `ownNames(...).latin` the one the table has, and `latinNamesListed` that of these ids. `names-task.ts` puts it in the items (`itemWithLatin`).
-- **Not covered:** a pass over the items begins only when the index changed, as before. `Alice` and `アリス` are not read as one. No migration: a table and items an earlier build wrote have the new name once JAVStash tells of the Performer again.
+- **A row that shows another's name (`LENT`)** has its own name first of the others and the Latin one next. Whether a row is news is asked of the row as it would be kept, so what a row cannot keep is told once.
+- **Not covered:** a pass over the items begins only when the index changed, as before, and never where only Local Scenes credit JAVStash's Performers: those keep a former name. An item's `performerNames`, which Matching reads, follow
+  when its Scene is read again. A short name may stand in a longer one's address (`Yu A` in `mikami-yua`). `Alice` and `アリス` are not read as one. No migration: a table and items an earlier build wrote have the new name once JAVStash tells of the Performer again.
 - No KV key, kind item field or manifest permission added.

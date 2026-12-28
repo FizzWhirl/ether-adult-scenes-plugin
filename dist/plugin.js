@@ -398,12 +398,15 @@
       }
     });
     const words6 = small(text4.map((line) => line.replace(/\n/g, " ")).join("\n")).replace(/[/?&=#]+/g, "/").replace(/\p{M}+/gu, "").replace(/[^a-z/\n]+/g, " ");
-    return levelled(levelled(words6).replace(/ /g, "")).split("\n").map((line) => `/${line}/`);
+    const joined5 = levelled(words6).replace(/ /g, "");
+    const asOne = levelled(joined5).split("\n");
+    return joined5.split("\n").map((line, i) => `/${line}/${asOne[i]}/`);
   }
   function addressesWith(words6, lines) {
-    const [name, turned2] = [levelled(words6.join("")), levelled([...words6].reverse().join(""))];
-    if (name === "") return 0;
-    return lines.filter((line) => words6.length > 1 ? line.includes(name) || line.includes(turned2) : line.includes(`/${name}/`)).length;
+    if (words6.length === 0) return 0;
+    const either = [words6.join(""), [...words6].reverse().join("")];
+    const names4 = [.../* @__PURE__ */ new Set([...either, ...either.map(levelled)])].map((name) => words6.length > 1 ? name : `/${name}/`);
+    return lines.filter((line) => names4.some((name) => line.includes(name))).length;
   }
   function runsOf(name) {
     const text4 = hiragana(name).replace(/[\s・･=＝]+/gu, " ").trim();
@@ -455,7 +458,7 @@
       const own = fit(words6, runs2);
       return {
         alias,
-        by: [own, addressesWith(words6, addresses), own < 1 && others.some((o) => fit(words6, o) === 1) ? 0 : 1, asName(alias) ? 1 : 0, -Math.abs(words6.length - wordsMeant), words6.reduce((sum, w) => sum + times(w), 0) / words6.length, givenFirst(words6, runs2), runs2.length > 0 ? 0 : words6.at(-1).length - words6[0].length, -alias.length]
+        by: [own, asName(alias) ? 1 : 0, words6.length < wordsMeant ? 0 : addressesWith(words6, addresses), own < 1 && others.some((o) => fit(words6, o) === 1) ? 0 : 1, -Math.abs(words6.length - wordsMeant), words6.reduce((sum, w) => sum + times(w), 0) / words6.length, givenFirst(words6, runs2), runs2.length > 0 ? 0 : words6.at(-1).length - words6[0].length, -alias.length]
       };
     });
     ranked3.sort((a, b) => {
@@ -9402,17 +9405,21 @@ ${id.toLowerCase()}<`);
     }
     return { performer: [...found3.performer.values()], studio: [...found3.studio.values()], tag: [...found3.tag.values()] };
   }
-  function ownNames({ name, also, values }) {
+  function ownNames({ id, name, also, values }) {
     if (values.own === LATIN_NEXT) return { name, also, latin: also[0] };
     if (values.own === SHOWN) return { name: also[0], also: [...also.slice(1), name], latin: name };
-    return values.own ? { name: also[0], also: also.slice(1) } : { name, also };
+    if (!values.own) return { name, also };
+    const [own, ...others] = also;
+    const latin = id && sourceOfId(id) === "javstash" && !isLatin(own) ? others[0] : void 0;
+    return { name: own, also: others, ...latin && isLatin(latin) ? { latin } : {} };
   }
   function named(draft, by, lent, latin = ownNames(draft).latin) {
     const { name, also } = ownNames(draft);
     const { own: _, ...values } = draft.values;
     const shown2 = lent ?? nameShown({ name, ...latin ? { latin } : {} }, by);
-    if (shown2 === name && latin) return { ...draft, name, also: [latin, ...also.filter((n2) => n2 !== latin)], values: { ...values, own: LATIN_NEXT } };
-    return shown2 === name ? { ...draft, name, also, values } : { ...draft, name: shown2, also: [name, ...also.filter((n2) => n2 !== shown2)], values: { ...values, own: lent === void 0 ? SHOWN : LENT } };
+    const latinFirst = latin ? [latin, ...also.filter((n2) => n2 !== latin)] : also;
+    if (shown2 === name && latin) return { ...draft, name, also: latinFirst, values: { ...values, own: LATIN_NEXT } };
+    return shown2 === name ? { ...draft, name, also, values } : { ...draft, name: shown2, also: [name, ...latinFirst.filter((n2) => n2 !== shown2)], values: { ...values, own: lent === void 0 ? SHOWN : LENT } };
   }
   function draftedWith(kind, had, told3, by, isNew, aboveNow) {
     const { own: _, ...own } = had.values;
@@ -9431,10 +9438,10 @@ ${id.toLowerCase()}<`);
     const above2 = told3.above && told3.above !== (draft.above ?? aboveNow()) ? told3.above : draft.above;
     const next2 = { id: told3.id, name: told3.name, also, note: told3.note ?? draft.note, values, words: words6, names: numbersOf2([told3.name, ...also].map(comparedName[kind])), links, ...above2 ? { above: above2 } : {}, ...told3.is ?? draft.is ? { is: told3.is ?? draft.is } : {} };
     if (kind !== "performer") return !isNew && same(draft, next2) ? null : next2;
-    const kept10 = hadLatin && draft.name === told3.name && also.includes(hadLatin) ? hadLatin : latinIn({ id: told3.id, name: told3.name, aliases: also }).latin;
-    const latin = told3.latin === void 0 ? kept10 : told3.latin ?? void 0;
-    if (!isNew && latin === hadLatin && same(draft, next2)) return null;
-    return named(next2, by, had.values.own === LENT ? had.name : void 0, latin);
+    const isSameName = draft.name === told3.name;
+    const kept10 = hadLatin && isSameName && also.includes(hadLatin) ? hadLatin : latinIn({ id: told3.id, name: told3.name, aliases: isSameName && !hadLatin ? also.filter((n2) => !draft.also.includes(n2)) : also }).latin;
+    const row2 = named(next2, by, had.values.own === LENT ? had.name : void 0, told3.latin === void 0 ? kept10 : told3.latin ?? void 0);
+    return !isNew && same(draft, next2) && ownNames(row2).latin === hadLatin ? null : row2;
   }
   function same(a, b) {
     return a.name === b.name && a.above === b.above && a.note === b.note && isAll(a.also, b.also) && isAll(a.links, b.links) && isEach(a.values, b.values) && isEach(a.words, b.words);
@@ -9488,6 +9495,7 @@ ${id.toLowerCase()}<`);
       "use strict";
       init_scene_id();
       init_fnv();
+      init_latin_name();
       init_names();
       init_fold_name();
       init_studio_pairs();
@@ -10160,11 +10168,12 @@ ${id.toLowerCase()}<`);
         const some = [...new Set(ids)].filter((id) => sourceOfId(id) === "javstash");
         if (some.length === 0) return /* @__PURE__ */ new Map();
         const { table: table2, added } = await rowsFor(host, "performer");
-        const drafts = [table2, added].flatMap((part) => [...part.rowsOf(some).values()].map((row2) => part.draftOf(row2)));
-        return new Map(drafts.flatMap((draft) => {
-          const { latin } = ownNames(draft);
-          return latin === void 0 ? [] : [[draft.id, latin]];
+        const latin = new Map([table2, added].flatMap((part) => {
+          const rows = [...part.rowsOf(some)];
+          const own = rows.length > 0 ? part.column("own") : [];
+          return rows.map(([id, row2]) => [id, ownNames({ id, ...part.named(row2), values: { own: own[row2] } }).latin]);
         }));
+        return new Map([...latin].flatMap(([id, name]) => name === void 0 ? [] : [[id, name]]));
       });
     }
   });
@@ -23424,7 +23433,7 @@ ${id.toLowerCase()}<`);
         /** What its source calls it, its other names there, and which of them is its name in Latin letters (`facts.ts`). */
         ownNames(row2) {
           const { name, also } = this.named(row2);
-          return ownNames({ name, also, values: { own: this.number("own", row2) } });
+          return ownNames({ id: this.idOf(row2), name, also, values: { own: this.number("own", row2) } });
         }
         ownName(row2) {
           return this.ownNames(row2).name;

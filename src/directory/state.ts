@@ -388,12 +388,13 @@ export const latinNamesListed = (host: Host, ids: string[]): Promise<Map<string,
     const some = [...new Set(ids)].filter((id) => sourceOfId(id) === "javstash");
     if (some.length === 0) return new Map();
     const { table, added } = await rowsFor(host, "performer");
-    // What came since goes before the table's.
-    const drafts = [table, added].flatMap((part) => [...part.rowsOf(some).values()].map((row) => part.draftOf(row)));
-    return new Map(drafts.flatMap((draft) => {
-      const { latin } = ownNames(draft);
-      return latin === undefined ? [] : [[draft.id, latin] as const];
+    // What came since goes before the table's, one that has none now too.
+    const latin = new Map([table, added].flatMap((part) => {
+      const rows = [...part.rowsOf(some)];
+      const own = rows.length > 0 ? part.column("own") : [];
+      return rows.map(([id, row]) => [id, ownNames({ id, ...part.named(row), values: { own: own[row]! } }).latin] as const);
     }));
+    return new Map([...latin].flatMap(([id, name]) => (name === undefined ? [] : [[id, name] as const])));
   });
 
 /**

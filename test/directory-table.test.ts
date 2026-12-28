@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { besideOf } from "../src/directory/beside.ts";
-import { changesTo, type Facts, ownNames, performerFacts } from "../src/directory/facts.ts";
+import { changesTo, type Facts, named, ownNames, performerFacts } from "../src/directory/facts.ts";
 import { Listed, type Ask } from "../src/directory/find.ts";
 import { startOf, Table } from "../src/directory/table.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
@@ -73,6 +73,32 @@ describe("the table of the lists", () => {
       assert.equal(latinIn(put(table, [told({ name: "北森愛", aliases: ["Ai Kitamori"] })])), "Ai Kitamori", "one they took since");
       assert.equal(latinIn(put(table, [told({ urls: [] })])), "Ai Kitamori", "their addresses were taken off");
     }
+  });
+
+  it("takes nothing told again for news of one that shows another's name, and has its Latin name again after", () => {
+    const h = new MemoryHost({ sources: {} });
+    const id = `javs-${uuid(1)}`;
+    const told = performerFacts({ id, name: "鈴原澪", aliases: ["Ai Kitamori", "Mio Suzuhara"], urls: [{ url: "https://names.example/suzuhara-mio" }] });
+    const table = put(new Table(h, startOf(new Table(h).head, "javstash")), [told]);
+    const lent = table.with([{ draft: named(table.draftOf(0), "javstash", "海"), row: 0 }], table.head.at + 1);
+    assert.deepEqual(namesOf(lent), ["海"]);
+    assert.deepEqual(changesTo("performer", lent, [told]), []);
+    assert.deepEqual(changesTo("performer", lent, [{ id, name: "鈴原澪" }]), []);
+    assert.equal(named(lent.draftOf(0), "latin").name, "Mio Suzuhara");
+    assert.deepEqual(named(lent.draftOf(0), "javstash").name, "鈴原澪");
+  });
+
+  it("settles on one name where JAVStash took the only Latin one away", () => {
+    const h = new MemoryHost({ sources: {} });
+    const id = `javs-${uuid(1)}`;
+    const urls = [{ url: "https://names.example/suzuhara-mio" }];
+    const table = put(new Table(h), [performerFacts({ id, name: "鈴原澪", aliases: ["Mio Suzuhara"], urls })]);
+    const without = performerFacts({ id, name: "鈴原澪", aliases: [], urls });
+    const after = put(table, [without]);
+    assert.deepEqual([namesOf(after), after.named(0).also], [["鈴原澪"], ["Mio Suzuhara"]], "found by it still");
+    for (const facts of [{ id, name: "鈴原澪", seen: true as const }, performerFacts({ id, name: "鈴原澪", aliases: ["Mio Suzuhara"] }), without]) assert.deepEqual(changesTo("performer", after, [{ ...facts }]).filter((c) => c.draft.name !== "鈴原澪"), []);
+    assert.deepEqual(changesTo("performer", after, [{ id, name: "鈴原澪" }, without]), []);
+    assert.deepEqual(namesOf(put(after, [performerFacts({ id, name: "鈴原澪", aliases: ["Mio Suzuhara"], urls })])), ["Mio Suzuhara"], "given back");
   });
 
   it("shares the files of columns that are not anew", async () => {
