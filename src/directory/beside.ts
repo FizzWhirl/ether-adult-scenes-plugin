@@ -64,7 +64,10 @@ export function besideOf(kind: NameKind, rows: Rows, told: readonly Facts[]): Ch
     }
     return null;
   };
-  const shownFor = (spot: Spot): Spot => (spot.lead === 0 ? spot : (numbered(spot.lead) ?? spot));
+  const shownFor = (no: number): Spot => {
+    const spot = numbered(no)!;
+    return spot.lead === 0 ? spot : (numbered(spot.lead) ?? spot);
+  };
   /** A row as one that came now, to be changed. */
   const changeOf = ({ change, part, row, no }: Spot): Change => {
     if (change) return change;
@@ -75,8 +78,8 @@ export function besideOf(kind: NameKind, rows: Rows, told: readonly Facts[]): Ch
     if (made.draft.values.lead) lead(made, made.draft.values.lead);
     return made;
   };
-  /** Shows the one for the other, whoever it is shown for too: as told, unless the other's source goes first. */
-  const join = (one: Spot, other: Spot): void => {
+  /** Shows the one for the other, whoever it is shown for too: as told, unless the other's source goes first. By their `no`: each join may change where any of them is. */
+  const join = (one: number, other: number): void => {
     let [from, to] = [shownFor(one), shownFor(other)];
     if (from.no === to.no) return;
     if (to.rank > from.rank) [from, to] = [to, from];
@@ -104,10 +107,10 @@ export function besideOf(kind: NameKind, rows: Rows, told: readonly Facts[]): Ch
     }
     const is = draft.is && !draft.values.lead ? spotOfId(draft.is) : null;
     // One without a name is in no list, and would take the other out of it.
-    if (is && draft.name !== "" && !isUnnamed(is)) join(spotOf(change), is);
+    if (is && draft.name !== "" && !isUnnamed(is)) join(draft.values.no!, is.no);
     if (kind === "performer" || !fresh.has(change) || draft.name === "") continue;
-    const named = [table, added].flatMap((part) => part.rowsNamed(draft.name).filter((row) => part === added || !replaced.has(row)).map((row) => spotAt(part, row)));
-    for (const other of [...named, ...byName.get(draft.name)!.map(spotOf)]) if (other.no !== draft.values.no) join(spotOf(change), other);
+    const named = [table, added].flatMap((part) => part.rowsNamed(draft.name).filter((row) => part === added || !replaced.has(row)).map((row) => part.column("no")[row]!));
+    for (const no of [...named, ...byName.get(draft.name)!.map((other) => other.draft.values.no!)]) if (no !== draft.values.no) join(draft.values.no!, no);
   }
   for (const { draft, row } of changes) if (row !== -1) draft.values.over = row + 1;
   table.place(changes.map(({ draft }) => draft));

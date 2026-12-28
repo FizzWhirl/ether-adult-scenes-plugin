@@ -412,14 +412,17 @@ export async function namesListed(host: Host, kind: "studio" | "tag"): Promise<s
 // ---------------------------------------------------------------------------------------------
 // One of them, as its page is opened
 
+/** Does this with all the rows of a kind. */
+const overListed = <T>(host: Host, kind: NameKind, work: (listed: Listed) => Promise<T>): Promise<T> => overTables(host, async () => work(new Listed(host, kind, await rowsFor(host, kind))));
 const sceneCount = async (indexed: IndexCounts, kind: NameKind, row: { id: string; name: string }): Promise<number> => (await indexed.of(kind, [row]))[0]!;
 /** The Scenes of one that is opened, with those of whoever the lists show it for since their table was made: their page lists them from now on. */
-async function scenesOfOpened(host: Host, kind: NameKind, row: { id: string; name: string }, mine: Mine): Promise<number> {
-  const listed = new Listed(host, kind, await rowsFor(host, kind));
-  const at = listed.shownBy(row.id);
-  if (at === -1 || listed.idOf(at) !== row.id) return sceneCount(mine.indexed, kind, row);
-  await notePairsBeside(host, listed, [at]);
-  return (await mine.indexed.of(kind, [[row, ...membersOf(listed, [at])[0]!.slice(1)]]))[0]!;
+function scenesOfOpened(host: Host, kind: NameKind, row: { id: string; name: string }, mine: Mine): Promise<number> {
+  return overListed(host, kind, async (listed) => {
+    const at = listed.shownBy(row.id);
+    if (at === -1 || listed.idOf(at) !== row.id) return sceneCount(mine.indexed, kind, row);
+    await notePairsBeside(host, listed, [at]);
+    return (await mine.indexed.of(kind, [[row, ...membersOf(listed, [at])[0]!.slice(1)]]))[0]!;
+  });
 }
 /** Whether a stash-box's page of the id can be read: StashDB's or JAVStash's, each from its own `db`. */
 const ofStashBox = (id: string) => sourceOfId(id) === "stashdb" || sourceOfId(id) === "javstash";
@@ -459,39 +462,42 @@ export async function findTag(host: Host, db: StashDB, id: string, mine: Mine) {
 }
 
 /** One of StashDB's or JAVStash's while its source cannot be asked, as the lists know it, or by its kept name alone; null when neither has it. */
-export async function keptRow(host: Host, kind: NameKind, id: string, mine: Mine): Promise<StashRow | null> {
-  const listed = new Listed(host, kind, await rowsFor(host, kind));
-  const row = listed.shownBy(id);
-  if (row !== -1 && listed.named(row).name !== "") return (await drawnRows(host, listed, [row], await scenesOf(listed, [row], mine), mine, NONE_ASKED))[0]!;
-  const name = (await keptNames(host, kind, [id])).get(id);
-  if (!name) return null;
-  const scenes = await sceneCount(mine.indexed, kind, { id, name });
-  const [isStarred, rating] = [mine.starred.includes(id), mine.ratings?.[id] ?? null];
-  if (kind === "tag") return toStashTag(tagOf(id, name), scenes, isStarred);
-  return kind === "studio" ? toStashStudio(NAMED.studio(id, name), scenes, isStarred, rating) : toStashPerformer(rowNamedIn({ ...NAMED.performer(id, name), ...keptLatin(host, id) }, await namesShown(host)), scenes, isStarred, rating);
+export function keptRow(host: Host, kind: NameKind, id: string, mine: Mine): Promise<StashRow | null> {
+  return overListed(host, kind, async (listed) => {
+    const row = listed.shownBy(id);
+    if (row !== -1 && listed.named(row).name !== "") return (await drawnRows(host, listed, [row], await scenesOf(listed, [row], mine), mine, NONE_ASKED))[0]!;
+    const name = (await keptNames(host, kind, [id])).get(id);
+    if (!name) return null;
+    const scenes = await sceneCount(mine.indexed, kind, { id, name });
+    const [isStarred, rating] = [mine.starred.includes(id), mine.ratings?.[id] ?? null];
+    if (kind === "tag") return toStashTag(tagOf(id, name), scenes, isStarred);
+    return kind === "studio" ? toStashStudio(NAMED.studio(id, name), scenes, isStarred, rating) : toStashPerformer(rowNamedIn({ ...NAMED.performer(id, name), ...keptLatin(host, id) }, await namesShown(host)), scenes, isStarred, rating);
+  });
 }
 const NONE_ASKED: ListSources = { stashdb: null, javstash: null, theporndb: false, answerBy: undefined };
 
 /** Every id of what the lists show as one with this, that of the row shown first: its own alone where they do not have it. A Tag of ThePornDB's they have by its name. */
-export async function idsOfRow(host: Host, kind: NameKind, id: string): Promise<string[]> {
-  const listed = new Listed(host, kind, await rowsFor(host, kind));
-  let row = listed.shownBy(id);
-  if (row === -1 && kind === "tag") {
-    const name = (await thePornDBNames(host, kind, [id])).get(id);
-    row = name ? listed.shownNamed(name) : -1;
-  }
-  const ids = row === -1 ? [] : listed.allOf(row).map((one) => listed.idOf(one)).filter(isSourceId);
-  return ids.includes(id) ? ids : [...ids, id];
+export function idsOfRow(host: Host, kind: NameKind, id: string): Promise<string[]> {
+  return overListed(host, kind, async (listed) => {
+    let row = listed.shownBy(id);
+    if (row === -1 && kind === "tag") {
+      const name = (await thePornDBNames(host, kind, [id])).get(id);
+      row = name ? listed.shownNamed(name) : -1;
+    }
+    const ids = row === -1 ? [] : listed.allOf(row).map((one) => listed.idOf(one)).filter(isSourceId);
+    return ids.includes(id) ? ids : [...ids, id];
+  });
 }
 
 /** A row opened, with the picture of another source that has them too where its own has none. */
 export async function withPicture<T extends { id: string; image_path: string | null }>(host: Host, kind: "performer" | "studio", opened: T | null, mine: Mine, sources: ListSources): Promise<T | null> {
   if (!opened || opened.image_path) return opened;
-  const listed = new Listed(host, kind, await rowsFor(host, kind));
-  const row = listed.shownBy(opened.id);
-  if (row === -1 || listed.allOf(row).length === 1) return opened;
-  const [other] = await drawnRows(host, listed, [row], [0], mine, { ...sources, stashdb: null }).catch(() => []);
-  return { ...opened, image_path: other?.image_path ?? null };
+  return overListed(host, kind, async (listed) => {
+    const row = listed.shownBy(opened.id);
+    if (row === -1 || listed.allOf(row).length === 1) return opened;
+    const [other] = await drawnRows(host, listed, [row], [0], mine, { ...sources, stashdb: null }).catch(() => []);
+    return { ...opened, image_path: other?.image_path ?? null };
+  });
 }
 
 /**

@@ -4,9 +4,12 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
+import type { HostFetchRequest, HostFetchResponse } from "../src/host.ts";
+import { sourceOfId } from "../src/catalogue/scene-id.ts";
 import { tell } from "../src/directory/collect.ts";
 import { Listed } from "../src/directory/find.ts";
-import { keepNotes, readTables, rowsFor } from "../src/directory/state.ts";
+import { keepBeside, keepNotes, notesOf, readTables, rowsFor } from "../src/directory/state.ts";
+import { blobsOf } from "../src/directory/table.ts";
 import { directoryTask } from "../src/directory/task.ts";
 import type { Facts } from "../src/directory/facts.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
@@ -40,17 +43,18 @@ interface Sources {
   javstash?: Parameters<typeof javStashInstall>[0];
   theporndb?: Pick<FakeThePornDB, "performers" | "sites" | "scenes">;
 }
-type Install = JavStashInstall & { stashdb: FakeStashDB };
+type Install = JavStashInstall & { stashdb: FakeStashDB; theporndb: FakeThePornDB };
 /** An install whose lists are made and counted. */
 async function installed({ stashdb: scenes, javstash, theporndb }: Sources): Promise<Install> {
   const stashdb = new FakeStashDB();
   stashdb.scenes = scenes ?? [];
-  const w = javStashInstall(javstash ?? [], { ...(scenes ? { stashdb } : {}), ...(theporndb ? { theporndb: Object.assign(new FakeThePornDB(() => Date.now()), theporndb) } : {}) });
+  const theirs = Object.assign(new FakeThePornDB(() => Date.now()), theporndb);
+  const w = javStashInstall(javstash ?? [], { ...(scenes ? { stashdb } : {}), ...(theporndb ? { theporndb: theirs } : {}) });
   if (!javstash) w.h.secrets.delete(JAVSTASH_KEY_SECRET);
   await w.work();
   mock.timers.setTime(Date.now() + 2 * 60_000);
   restartInstanceForTest(w.h);
-  return Object.assign(w, { stashdb });
+  return Object.assign(w, { stashdb, theporndb: theirs });
 }
 const after = async (w: Install, ms: number) => {
   mock.timers.setTime(Date.now() + ms);
@@ -164,6 +168,126 @@ describe("who came to the lists since their table was made", () => {
   }));
 });
 
+/** All orders of these. */
+const orders = <T>(all: T[]): T[][] => (all.length < 2 ? [all] : all.flatMap((one) => orders(all.filter((other) => other !== one)).map((rest) => [one, ...rest])));
+/** Numbers below `n`, the same for the same seed. */
+const randomBy = (seed: number) => (n: number) => {
+  seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0;
+  return (seed >>> 8) % n;
+};
+
+describe("one that three sources have, whichever tells of it first", () => {
+  const SOURCES = ["stashdb", "javstash", "theporndb"] as const;
+  const idAt = { stashdb: id, javstash: javs, theporndb: (n: number) => `tpdb-${id(n)}` };
+
+  for (const kind of ["studio", "tag", "performer"] as const) {
+    it(`is one ${kind}, and each source's in the tables once`, withClock(T0, async () => {
+      for (let seed = 1; seed <= 120; seed++) {
+        const random = randomBy(seed);
+        const h = new MemoryHost({ sources: {} });
+        const left = [1, 2, 3].flatMap((n) => SOURCES.map((source) => ({ n, source })));
+        const told: typeof left = [];
+        while (left.length > 0) {
+          const some = Array.from({ length: Math.min(left.length, 1 + random(3)) }, () => left.splice(random(left.length), 1)[0]!);
+          // Another that is told of again.
+          if (told.length > 0 && random(3) === 0) some.push(told[random(told.length)]!);
+          told.push(...some);
+          await keepNotes(h, kind, some.map(({ n, source }): Facts => ({ id: idAt[source](n), name: `Name ${n}`, seen: true, ...(kind === "performer" && source !== "stashdb" ? { is: id(n) } : {}) })));
+          if (random(3) === 0) restartInstanceForTest(h);
+          if (random(4) === 0) {
+            for (let step = 0; (await directoryTask.wanted(h, Date.now())) !== null; step++) {
+              const { failed, progress } = await directoryTask.step(h, Date.now(), null);
+              assert.ok(!failed && step < 20, `seed ${seed}: ${progress}`);
+            }
+          }
+          const rows = await rowsFor(h, kind);
+          const its = [...Array.from({ length: rows.table.rows }, (_, row) => row).filter((row) => !rows.replaced.has(row)).map((row) => rows.table.idOf(row)), ...Array.from({ length: rows.added.rows }, (_, row) => rows.added.idOf(row))];
+          assert.deepEqual(its.sort(), [...new Set(told.map(({ n, source }) => idAt[source](n)))].sort(), `seed ${seed}`);
+          const listed = new Listed(h, kind, rows);
+          const shown = listed.find("all", { sort: "name", ascending: true }).rows(0, 40).map((row) => listed.idOf(row));
+          const wanted = [1, 2, 3].flatMap((n) => SOURCES.filter((source) => told.some((one) => one.n === n && one.source === source)).slice(0, 1).map((source) => idAt[source](n)));
+          // Performers are linked by who is told of last, not by their name.
+          if (kind !== "performer") assert.deepEqual(shown.sort(), wanted.sort(), `seed ${seed}`);
+          else assert.ok(wanted.every((one) => sourceOfId(one) !== "stashdb" || shown.includes(one)) && new Set(shown).size === shown.length, `seed ${seed}`);
+        }
+      }
+    }));
+  }
+
+  for (const together of [false, true]) {
+    it(`counts the Scenes of all three, told of ${together ? "together" : "one after another"}`, withClock(T0, async () => {
+      const others = many(90).map((scene, i) => ({ ...scene, studio: { id: id(700 + i), name: `Studio ${i}`, parent: null }, tags: [{ id: id(800 + i), name: `Label ${i}` }] }));
+      const theo = theirPerson(3, "Theo");
+      const w = await installed({ stashdb: others, javstash: [theirs(1, { performers: [credit(1, "桜")], studio: maker(60, "Kaze"), tags: [tag(70, "Wind")] })], theporndb: { performers: [theo], sites: [site(30, "Mole")], scenes: [from(1, theo, site(30, "Mole"))] } });
+      const all = orders([...SOURCES]);
+      for (let turn = 0; turn < 3; turn++) {
+        const at = new Date().toISOString();
+        for (const [i, order] of all.entries()) {
+          const [studio, tagged, n] = [`Pier ${"ABCDEF"[i]}`, `Quay ${"ABCDEF"[i]}`, 40 + i];
+          for (const source of together ? order : [order[turn]!]) {
+            if (together && turn > 0) continue;
+            if (source === "stashdb") w.stashdb.scenes.push({ ...onStashDb(n, [by(n, `Mara ${n}`)]), studio: { id: id(500 + i), name: studio, parent: null }, tags: [{ id: id(600 + i), name: tagged }], created: at, updated: at });
+            else if (source === "javstash") w.db.scenes.push(theirs(n, { created: at, updated: at, performers: [credit(1, "桜")], studio: maker(500 + i, studio), tags: [tag(600 + i, tagged)] }));
+            else w.theporndb.scenes.push({ ...from(n, theo, site(n, studio)), tags: [{ id: 600 + i, uuid: tpdbUuid(600 + i, 4), name: tagged }], created: at, last_updated: at } as never);
+          }
+        }
+        await after(w, HOUR);
+        if (turn === 2) for (let day = 0; day < 3; day++) await after(w, 25 * HOUR);
+      }
+      for (const [kind, q] of [["studio", "Pier"], ["tag", "Quay"]] as const) {
+        const { rows } = await listPage(w, kind, { q });
+        assert.deepEqual(rows.map((r) => [r.name, r.scene_count]).sort(), [..."ABCDEF"].map((letter) => [`${q} ${letter}`, 3]));
+      }
+    }));
+  }
+});
+
+describe("rows that cannot be put in the lists", () => {
+  it("are given up beside the table, and whom the index has is found anew", withClock(T0, async () => {
+    const w = await installed({ stashdb: many(90) });
+    const at = new Date().toISOString();
+    w.stashdb.scenes.push({ ...onStashDb(40, [by(2, "Bea")]), created: at, updated: at });
+    await after(w, 2 * HOUR);
+    assert.ok((await rowsFor(w.h, "performer")).added.rows > 0);
+    // One of the large table's rows twice in the small one.
+    const { table, added } = await rowsFor(w.h, "performer");
+    const twice = () => {
+      const draft = table.draftOf(7);
+      draft.values.over = 8;
+      return { draft, row: -1 };
+    };
+    await keepBeside(w.h, "performer", added.with([twice(), twice()], Date.now()), await notesOf(w.h, "performer"), 0);
+    restartInstanceForTest(w.h);
+    for (let day = 0; day < 3; day++) await after(w, 25 * HOUR);
+    assert.equal(await directoryTask.wanted(w.h, Date.now()), null);
+    const rows = await rowsFor(w.h, "performer");
+    assert.deepEqual([rows.table.rows, rows.added.rows, table.rows], [91, 0, 90]);
+    assert.deepEqual([(await listPage(w, "performer")).count, await rowsOf(w, "Bea")], [91, [["Bea", 1]]]);
+  }));
+
+  it("do not take the lists from an app that reads them", withClock(T0, async () => {
+    const w = await installed({ stashdb: many(30) });
+    await w.h.kv.put(`directory/new/performer/${Date.now().toString(36)}000-1-bad`, JSON.stringify([{ id: 5, name: "Bea" }]));
+    assert.equal((await listPage(w, "performer")).count, 30);
+    await after(w, HOUR);
+    assert.deepEqual([(await listPage(w, "performer")).count, await directoryTask.wanted(w.h, Date.now())], [30, null]);
+  }));
+});
+
+describe("a table Ether lost a file of", () => {
+  it("does not keep the page of a Performer, a Studio or a Tag from opening", withClock(T0, async () => {
+    for (const [kind, one] of [["Performer", id(301)], ["Studio", id(100_007)], ["Tag", id(200_004)]] as const) {
+      const w = await installed({ stashdb: many(40) });
+      const { now } = await readTables(w.h, kind.toLowerCase() as "performer");
+      for (const ref of blobsOf(now!.head)) await w.h.cache.delete(ref);
+      restartInstanceForTest(w.h);
+      const field = `find${kind}`;
+      const opened = (await stashGraphQL(w, `Find${kind}`, `query Find${kind}($id: ID!) { ${field}(id: $id) { id scene_count } }`, { id: one }))[field] as { scene_count: number };
+      assert.equal(opened.scene_count, kind === "Performer" ? 1 : 40);
+    }
+  }));
+});
+
 describe("the lists of an install whose index was there before them", () => {
   it("have everybody the index has, with their names and as they open", withClock(T0, async () => {
     const [theo, mole] = [theirPerson(3, "Theo Mole"), site(31, "Mole Films")];
@@ -179,6 +303,34 @@ describe("the lists of an install whose index was there before them", () => {
     const opened = (await stashGraphQL(w, "FindStudio", "query FindStudio($id: ID!) { findStudio(id: $id) { id name scene_count } }", { id: studio!.id })).findStudio as { scene_count: number } | null;
     assert.equal(opened?.scene_count, 1);
   }));
+
+  for (const failing of [null, "stashdb.org", "javstash.org", "theporndb.net"]) {
+    it(`have within minutes whom ${failing ? `the other sources have while ${failing} fails` : "all three sources have"}, each asked of once`, withClock(T0, async () => {
+      const [people, mole] = [Array.from({ length: 120 }, (_, i) => theirPerson(10 + i, `Theo ${i}`)), site(31, "Mole Films")];
+      const w = await installed({
+        stashdb: many(120), javstash: Array.from({ length: 120 }, (_, i) => theirs(i + 1, { performers: [credit(1000 + i, `Person ${i}`, { birth_date: null })] })),
+        theporndb: { performers: people, sites: [mole], scenes: people.map((person, i) => from(10 + i, person, mole)) },
+      });
+      for (const key of [...(await w.h.kv.list("directory/")), ...(await w.h.kv.list("theporndb/names/"))]) await w.h.kv.delete(key);
+      restartInstanceForTest(w.h);
+      const http = (w.h as unknown as { http: { fetch(request: HostFetchRequest): Promise<HostFetchResponse> } }).http;
+      const real = http.fetch.bind(http);
+      const asked: Record<string, number> = {};
+      http.fetch = async (request) => {
+        const site = new URL(request.url).host;
+        if (String(request.body).includes("PerformersById")) asked[site] = (asked[site] ?? 0) + 1;
+        return failing && site.endsWith(failing) ? { status: 500, headers: {}, body: "{}" } : real(request);
+      };
+      const until = Date.now() + 5 * 60_000;
+      await w.workUntil(() => Date.now() >= until);
+      const listed: Record<string, number> = { "Filler": 0, "Person": 0, "Theo": 0 };
+      for (const name of Object.keys(listed)) listed[name] = (await listPage(w, "performer", { q: name })).count;
+      assert.deepEqual(listed, { Filler: failing === "stashdb.org" ? 0 : 120, Person: failing === "javstash.org" ? 0 : 120, Theo: failing === "theporndb.net" ? 0 : 120 });
+      const [studio] = (await listPage(w, "studio", { q: "Mole" })).rows;
+      assert.equal(studio!.id, failing === "theporndb.net" ? "Mole Films" : `tpdb-${mole.uuid}`);
+      for (const [site, times] of Object.entries(asked)) assert.ok(times <= 3, `${site} asked ${times} times for 120 of 50 a request`);
+    }));
+  }
 });
 
 describe("what the lists cost", () => {

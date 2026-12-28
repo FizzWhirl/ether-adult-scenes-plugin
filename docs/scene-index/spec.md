@@ -285,7 +285,10 @@ three, and for every app:
 - **When Ether loses a blob** of the tables, those before them and the notes have everybody.
 - **Lists that are not there though the index is filled** (an index from before them, or both tables lost) mend themselves (`task.ts`), with no walk: a count lists whom the index has, Studios and Tags by name at once, and the sources are asked who
   the ids are, each Performer listed once named. StashDB and JAVStash name 50 ids a request: some 2,400 and 530 requests. ThePornDB names nobody by id, so it is asked for a hundred Scenes of Performers not named yet, and tells of all in them: with 200,000 to
-  400,000 reckoned at 2 to 6 hours of its pace of a request each 3 seconds, where its walk takes some four days. An error of its puts the rest off to the next hour.
+  400,000 reckoned at 2 to 6 hours of its pace of a request each 3 seconds, where its walk takes some four days. What one source answers is kept whatever another does: one that
+  refuses or fails rests (its own pace, 5 minutes when silent, else an hour) while the others go on, and the rows only it can tell of wait.
+- **Rows that cannot be put in** (a fault of the plugin's own) never stop the work, nor a list being read: what came since the large table was made is given up, and a count finds whom the index has of those anew. The large table itself is never given up
+  for it: a fault that comes with nothing beside the table ends the run each hour, saying why, and the lists stay as they were.
 
 **Measured** (2026-12-28; Ether v0.4.2-beta.10's own plugin engine on an M-series Mac with a host in memory, one instance of 256 MiB; made-up Performers: StashDB's 121,574, JAVStash's 26,222, and of
 ThePornDB, whose number is not known, two guesses). The time of the plugin alone: a page's numbers and its sources' answers come besides. These are fast cores; there a million turns of a loop take 0.5 s.
