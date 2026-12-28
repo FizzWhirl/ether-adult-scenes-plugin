@@ -262,8 +262,10 @@ three, and for every app:
   looks as far as told, number of Scenes, and whom it is shown for. It is columns in durable blobs beside the index, read whole into memory: a list looks at every row.
 - **It is filled by what is read anyway** (`collect.ts`): whatever is put in the index tells of its Performers, Studio and Tags first, so whoever has a Scene there is in the lists, and no
   request is made for it. A page that is opened tells more: ThePornDB's other names of a Performer come only so, as its walk does not have them.
-- **What is new waits beside the table** as notes in storage, and every reader has both, so a Performer is found as soon as a Scene of theirs is read. Background work puts the notes in the table at a
-  sixteenth of its rows, at 2,000, or after a day: a quiet hour writes only its few notes.
+- **What is new waits beside the table,** and every reader has it all, so a Performer is found as soon as a Scene of theirs is read: first as notes in storage, and from 1,000 rows on in a **small table**, whose rows say where they
+  come in the large one, so nothing is sorted anew for a page. Background work puts the small one in the large one at an eighth of its rows, at 20,000, or after a day: a quiet hour writes only its few notes.
+- **Who is new is one with those there are at once** (`beside.ts`) where that takes no look at everybody: a Performer their source links to another, or whom StashDB or JAVStash Merged into another; and a Studio or Tag of a name,
+  letter for letter, that another source has. The number is of all their Scenes, and the page of any of them lists the same. After StashDB's Merge every pairing goes to the Performer that is left, whichever other sources are on.
 - **Nobody vanishes between two tables:** the new one names the notes that are in it, and those stay with the table before it until the next. A list being scrolled stays with the
   table and notes its first page was of, for 10 minutes after its last page, but for a change of the Owner's, which the next page shows. With Ether's quota full the table there is stays, and the notes go on beside it.
 - **One person, Studio or Tag is one row** (`pairs.ts`), joined as the table is made, by the rules there were: a source's own link; a name or other name in common and the same whole birthday, or a web address in
@@ -274,10 +276,16 @@ three, and for every app:
 - **Order, search and total are of the whole.** A search is for parts of any name in any letters: whole names first, then names that begin with the words, then the rest, each by number of Scenes.
   A sort puts those it knows nothing of last, and a criterion leaves them out.
 - **What only StashDB or JAVStash can judge** (a sort by date changed, last Scene, first Scene or death date; a Performer's Studio) is asked of StashDB, or of JAVStash without it. The others come after, or are left out.
-- **Nobody is listed with no Scene.** Between a change and the next count a row whose number comes out 0 is taken out as it is met, and the page is cut again; the total is right once it is counted.
+- **Nobody is listed with no Scene.** Between a change and the next count a row whose number comes out 0 is left out of that list while it is scrolled and while the index stands still, and the page is cut again; the total is right once it is counted.
+  No row is marked for it: the lists are told of a Scene just before it is in the index, so a read in between finds 0, and a count then leaves alone whoever was told of in the last 10 minutes.
+- **When a source is asked no more** (its card off, its key gone or rejected) those it alone has stay while Ether holds a Scene of theirs. Each is looked at until 200 were left out of a list; then all of that source's go at once, by a test of the
+  table, until the count that is due at once, which has those with a held Scene again.
+- **A page of Scenes** reads the tables' heads alone, never the notes (`rowsStored`).
 - **Before anybody is known,** while the first page of a walk comes in, StashDB's or ThePornDB's own list answers.
-- **When Ether loses a blob** of the table, the one before it and the notes have everybody. With both lost it begins again from the notes and from whom the index has, whose names StashDB and JAVStash are asked
-  for; ThePornDB's Performers come back as a Scene of theirs is read.
+- **When Ether loses a blob** of the tables, those before them and the notes have everybody.
+- **Lists that are not there though the index is filled** (an index from before them, or both tables lost) mend themselves (`task.ts`), with no walk: a count lists whom the index has, Studios and Tags by name at once, and the sources are asked who
+  the ids are, each Performer listed once named. StashDB and JAVStash name 50 ids a request: some 2,400 and 530 requests. ThePornDB names nobody by id, so it is asked for a hundred Scenes of Performers not named yet, and tells of all in them: with 200,000 to
+  400,000 reckoned at 2 to 6 hours of its pace of a request each 3 seconds, where its walk takes some four days. An error of its puts the rest off to the next hour.
 
 **Measured** (2026-12-28; Ether v0.4.2-beta.10's own plugin engine on an M-series Mac with a host in memory, one instance of 256 MiB; made-up Performers: StashDB's 121,574, JAVStash's 26,222, and of
 ThePornDB, whose number is not known, two guesses). The time of the plugin alone: a page's numbers and its sources' answers come besides. These are fast cores; there a million turns of a loop take 0.5 s.
@@ -285,21 +293,25 @@ ThePornDB, whose number is not known, two guesses). The time of the plugin alone
 | | ThePornDB 200,000 | ThePornDB 400,000 |
 |---|---|---|
 | Rows | 347,796 | 547,796 |
-| The table | 29.8 MB | 43.4 MB |
-| First page by number of Scenes, nothing in memory; by name; any next page | 0.07 s; 0.01 s; 0.01 s | the same |
-| By birthday with a gender, or random: the first page | 2.4 s | 3.3 s |
-| First search, nothing in memory; the next ones | 1.6 s; 0.5 to 0.7 s | 2.0 s; 0.7 to 0.9 s |
-| A search of one letter | 3.0 s | 3.7 s |
-| First page with 2,000 rows beside the table, nothing in memory; another order | 3.3 s; 0.8 to 3.3 s | 3.6 s; 0.7 to 4.3 s |
-| 3,000 Performers told of by a walk's page | 3.7 s | 4.2 s |
-| A table made with 2,100 more, joined | 25 s, 28.5 MB written | 35 s, 41 MB written |
+| The table | 31.2 MB | 45.6 MB |
+| First page by number of Scenes, nothing in memory; by name; any next page | 0.05 s; 0.16 s; 0.01 s | 0.08 s; 0.26 s; 0.01 s |
+| By birthday, nothing in memory; with a gender | 0.3 s; 0.4 s | 0.4 s; 0.6 s |
+| Random, nothing in memory; with a gender | 0.6 s; 0.7 s | 0.8 s; 1.0 s |
+| First search, nothing in memory; the next ones | 1.9 s; 0.6 to 0.7 s | 2.3 s; 0.7 to 0.9 s |
+| A search of one letter, nothing in memory | 0.3 s | 0.4 s |
+| First page with 2,000 rows in the small table, nothing in memory; another order | 0.2 s; 0.3 to 0.4 s | 0.2 s; 0.4 to 0.5 s |
+| The same with 19,000 there and 900 in notes; another order | 3.0 s; 0.4 to 1.0 s | 3.4 s; 0.6 to 1.1 s |
+| A list without one source's own, at its first page | 1.5 s | 2.2 s |
+| 3,000 Performers told of by a walk's page | 3.7 s | 4.3 s |
+| 4,250 more put in the small table | 6 to 7 s, 0.4 to 1.3 MB written | 7 s, the same |
+| 20,100 put in the large table and joined | 37 s, 34 MB written | 50 s, 49 MB written |
 
-- **On a Mac a job runs on the slow cores,** three to five times slower ("The index as built"): a table made is then some 2 minutes, 3 at worst of the larger guess, reckoned and not measured, of the 5 a step may take. More
-  than half is encoding the bytes for Ether; the names go as text, which costs nothing.
-- **At most 2,000 rows wait beside the table,** as each instance puts them together first: with 6,000 a first page took 7.5 s.
-- **Writes:** a day in which something is new writes the table once and the numbers once, 33 MB; an hour writes only notes, 140 bytes a new row. A first walk writes the table at each 2,000 new rows, reckoned at 0.3 GB for StashDB alone and
-  2.5 GB for all three with 200,000 of ThePornDB's.
-- **Its room:** with Studios (120,000 at most, reckoned 10 MB) and Tags (under 1 MB) the tables are 41 MB, or 54, and twice that while the one before is kept: 82, or 108, of the 134 MB that are
+- **On a Mac a job runs on the slow cores,** three to five times slower ("The index as built"): the large table made is then some 2 to 3 minutes, 4 at worst of the larger guess, reckoned and not measured, of the 5 a step may take. So
+  at most 20,000 rows wait for it. About half is encoding the bytes for Ether; the names go as text, which costs nothing.
+- **Notes are what a cold instance takes longest over:** 2,000 of them make a first page 3.0 s, or 3.3. So 1,000 go in the small table.
+- **Writes:** a day in which something is new writes the large table once and the numbers once, 36 MB; an hour writes only notes, 140 bytes a new row. A first import, reckoned from these sizes: 0.1 GB for StashDB alone, 0.5 GB for all
+  three with 200,000 of ThePornDB's (51 large tables, 314 small), 1.0 GB with 400,000.
+- **Its room:** with Studios (120,000 at most, reckoned 10 MB), Tags (under 1 MB) and the small tables (1.4 MB) all are 44 MB, or 58, and twice that while the ones before are kept: 87, or 116, of the 134 MB that are
   not the index's.
 - **Not measured:** the lists with the whole index in a running Ether, and finding pictures of a page's ThePornDB rows there, which looks up five Scenes of each in the index and then asks ThePornDB once.
 

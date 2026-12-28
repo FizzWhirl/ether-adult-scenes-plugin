@@ -3,9 +3,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { besideOf } from "../src/directory/beside.ts";
 import { changesTo, type Facts } from "../src/directory/facts.ts";
 import { Listed, type Ask } from "../src/directory/find.ts";
-import { Table } from "../src/directory/table.ts";
+import { startOf, Table } from "../src/directory/table.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 
 const uuid = (n: number) => `5b0c2b1e-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -95,6 +96,7 @@ describe("a list of the table", () => {
     assert.deepEqual(found(h, table, { words: "ZOË" }), ["Zoë"]);
     assert.deepEqual(found(h, table, { named: [{ words: "mia", first: true }] }), ["Anna Mia", "Miami Joe", "Mia Lane", "Mia"], "its first name alone");
     assert.deepEqual(found(h, table, { words: "hidden" }), [], "with no Scene listed");
+    assert.deepEqual([found(h, table, { words: "m" }), found(h, table, { words: "z" }), found(h, table, { words: "x" })], [["Miami Joe", "Mia Lane", "Mia"], ["Zoë"], []], "a letter: the names shown that begin with it");
   });
 
   it("puts what is not known last in every sort, either way", () => {
@@ -127,8 +129,9 @@ describe("a list of the table", () => {
     // Some known before and told again with more; the others new.
     for (const known of [0, 1, 100, 239]) {
       const base = scenesOf(put(new Table(h), all.slice(0, known).map((f, i) => (i % 6 ? f : fact(i, f.name)))));
-      const changes = changesTo("performer", base, all.filter((_, i) => i >= known || i % 6 === 0));
-      const added = scenesOf(new Table(h, { ...new Table(h).head, next: base.head.next }).with(changes.map(({ draft }) => ({ draft, row: -1 })), 0));
+      const none = { key: "none", table: base, added: new Table(h, startOf(base.head, "latin")), replaced: new Set<number>() };
+      const changes = besideOf("performer", none, all.filter((_, i) => i >= known || i % 6 === 0));
+      const added = scenesOf(none.added.with(changes.map(({ draft }) => ({ draft, row: -1 })), 0));
       const replaced = new Set(changes.flatMap(({ row }) => (row === -1 ? [] : [row])));
       assert.ok(added.rows > 0 && (known < 7 || replaced.size > 0));
       const split = new Listed(h, "performer", { key: `split ${known}`, table: base, added, replaced });
@@ -139,6 +142,10 @@ describe("a list of the table", () => {
         assert.deepEqual(idsOf(split, ask), wanted, `${known} known: ${JSON.stringify(ask)}`);
       }
       assert.deepEqual(idsOf(split, { sort: "random", seed: 3 }).sort(), idsOf(entire, { sort: "name" }).sort());
+      const scrolled = split.find("paged", { sort: "random", seed: 3 });
+      assert.deepEqual(Array.from({ length: Math.ceil(scrolled.count / 7) }, (_, page) => scrolled.rows(page * 7, 7)).flat(), scrolled.rows(0, scrolled.count), "a page at a time");
+      const merged = listed(h, scenesOf(base.merged(added, 9)));
+      for (const ask of asks) assert.deepEqual(idsOf(merged, ask), idsOf(entire, ask), `${known} known, put in the table: ${JSON.stringify(ask)}`);
     }
   });
 
@@ -147,5 +154,9 @@ describe("a list of the table", () => {
     assert.deepEqual(one, again);
     assert.notDeepEqual(one, other);
     assert.deepEqual([...one!].sort(), [...other!].sort());
+    // One left out moves nobody else.
+    const no = table.column("no")[table.rowOf(uuid(1))]!;
+    assert.deepEqual(found(h, table, { sort: "random", seed: 7, but: [no] }), one!.filter((name) => name !== "Mia Lane"));
+    assert.deepEqual(found(h, table, { but: [no] }), ["Anna Mia", "Rosa", "Miami Joe", "Mia", "Zoë"]);
   });
 });

@@ -32,15 +32,13 @@ export interface Facts {
   words?: Partial<Record<Worded, string>>;
   /** The Studio above, by id. */
   above?: string;
-  /** Who it is on another source, by its source's own link. */
+  /** Who it is: on another source by its source's own link, or whom its source merged it into. */
   is?: string;
   links?: string[];
   /** A Scene an app lists has it. */
   seen?: true;
   /** Told by what was kept of it once: of one that is known it says only that it is `seen`. */
   asItWas?: true;
-  /** No Scene an app lists has it, as a page of a list found: it is in none until they are counted again. */
-  unseen?: true;
   /** Its source was asked of it, or StashDB of who it is, or told its web addresses unasked: whatever it said. */
   asked?: true;
 }
@@ -66,7 +64,7 @@ type Told = Partial<Pick<StashPerformer, "disambiguation" | "aliases" | "gender"
   name: string;
   identity?: { links: string[] };
 };
-export function performerFacts(p: Told, whole = false): Facts {
+export function performerFacts(p: { [K in keyof Told]: Told[K] | null } & Pick<Told, "id" | "name">, whole = false): Facts {
   const links = p.urls?.map((u) => u.url) ?? p.identity?.links ?? [];
   const words: Facts["words"] = {};
   for (const [column, word] of [["gender", p.gender], ["ethnicity", p.ethnicity], ["country", p.country], ["hair", p.hair_color], ["eyes", p.eye_color], ["breasts", p.breast_type]] as const) if (word) words[column] = asWord(word);
@@ -177,7 +175,6 @@ function draftedWith(kind: NameKind, had: Draft, told: Facts, by: Names, isNew: 
   if (told.added) values.added = daysOf(told.added);
   if (told.career && told.career > 1900) values.career = Math.min(255, told.career - 1900);
   if (told.seen && !values.scenes) values.scenes = 1;
-  if (told.unseen) values.scenes = 0;
   if (told.asked && (!values.asked || values.asked === TO_ASK)) values.asked = daysOf(new Date().toISOString());
   const links = told.links ? numbersOf(told.links.map(kind === "studio" ? siteOf : linkOf)) : draft.links;
   const above = told.above && told.above !== (draft.above ?? aboveNow()) ? told.above : draft.above;
@@ -208,9 +205,17 @@ export interface Change {
 export function changesTo(kind: NameKind, table: Table, told: readonly Facts[], since?: { added: Table; replaced: ReadonlySet<number> }): Change[] {
   const by = table.head.by ?? since?.added.head.by ?? "latin";
   const byId = new Map<string, Change & { changed: boolean }>();
-  const ids = told.map((facts) => facts.id);
+  const ids = told.flatMap((facts) => (facts.is ? [facts.id, facts.is] : [facts.id]));
   const [rows, newer] = [table.rowsOf(ids), since?.added.rowsOf(ids)];
   const added = since?.added;
+  /** The `no` of the row an id is shown by, 0 for one there is none of, or without a name; -1 for one told now. */
+  const shownBy = (id: string): number => {
+    const told = byId.get(id);
+    if (told && told.row === -1 && told.added === -1) return -1;
+    const at = newer?.get(id);
+    const [of, row] = at === undefined ? [table, rows.get(id)] : [added!, at];
+    return row === undefined || of.isUnnamed(row) ? 0 : of.column("lead")[row]! || of.column("no")[row]!;
+  };
   const idNumbered = (no: number): string | null => {
     const at = added?.rowNumbered(no) ?? -1;
     if (at !== -1) return added!.idOf(at);
@@ -230,9 +235,11 @@ export function changesTo(kind: NameKind, table: Table, told: readonly Facts[], 
     }
     const { draft } = one;
     const isKnown = facts.asItWas && !(one.changed && one.row === -1 && one.added === -1);
-    const told = isKnown ? { id: facts.id, name: ownNames(draft).name, ...(facts.seen ? { seen: true as const } : {}) } : facts;
+    const told = isKnown ? { id: facts.id, name: ownNames(draft).name, ...(facts.seen ? { seen: true as const } : {}), ...(facts.asked ? { asked: true as const } : {}) } : facts;
     const next = draftedWith(kind, draft, told, by, one.changed && draft.names.length === 0, () => (one!.draft.values.above ? idNumbered(one!.draft.values.above) : null));
     if (next) [one.draft, one.changed] = [next, true];
+    // One shown as itself that is another now.
+    else if (told.is && !draft.values.lead && ![0, draft.values.no].includes(shownBy(told.is))) [one.draft, one.changed] = [{ ...draft, is: told.is }, true];
   }
   return [...byId.values()].filter((one) => one.changed);
 }

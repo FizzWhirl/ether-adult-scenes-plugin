@@ -57,6 +57,7 @@ import { ITEM_SHAPE } from "./item.ts";
 import { isItemRejection, sceneItem, sceneMap } from "./write-scenes.ts";
 import { leftOutAsTwins, maybeStored } from "./index-held.ts";
 import { indexDeleted, indexWalked } from "./index-writes.ts";
+import { performersMerged } from "./performers-merged.ts";
 import { offText, REQUEST_GAP_MS, STASHDB, type StashBox } from "./stash-box.ts";
 import { refreshTrending } from "./trending.ts";
 import { IMPORT_EVENTS, noteKeyAnswer, noteSetup } from "../status/setup.ts";
@@ -570,6 +571,7 @@ export async function syncStep(box: StashBox, given: Host, options: JobOptions =
     // The Scene index has every Scene of the source, whatever Ether holds: what is read of
     // them goes in, and out what the source deleted, before `apply` writes one of those hidden.
     if (step.changes.deletes.length > 0) await indexDeleted(host, step.changes.deletes);
+    if (step.changes.performerMerges.length > 0) await performersMerged(host, source, db, step.changes.performerMerges, Date.parse(now()));
     await indexWalked(host, source, step.changes.upserts);
     applied = await apply({ host, box, run, changes: step.changes, wanted, db, nowMs: Date.parse(now()), upcoming });
   } catch (caught) {

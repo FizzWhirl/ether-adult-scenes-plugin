@@ -18,6 +18,7 @@
 import { FileReader, FileWriter, textOf, type BlobRef } from "../index/bytes.ts";
 import { digitsOf, idOfBytes, ODD, shapeOf, type Shape } from "../index/ids.ts";
 import { folded } from "../index/cut-words.ts";
+import type { CatalogueSourceName } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
 import { utf8Encode } from "../sources/bytes.ts";
 import { fnv1a } from "../fnv.ts";
@@ -41,6 +42,8 @@ const COLUMNS = {
   own: Uint8Array,
   /** The day its source, or StashDB of who it is, was last asked; `TO_ASK` for one to be asked. */
   asked: Uint16Array,
+  /** Of the small table beside a large one (`state.ts`) alone: the large one's row it stands for, and one more; and how many of the large one's rows come before it. */
+  over: Uint32Array, place: Uint32Array,
 } as const;
 export type ColumnName = keyof typeof COLUMNS;
 const COLUMN_NAMES = Object.keys(COLUMNS) as ColumnName[];
@@ -52,10 +55,15 @@ export type Worded = (typeof WORDED)[number];
 const LISTS = ["names", "links"] as const;
 type ListName = (typeof LISTS)[number];
 
+/** What is made of the files as it is wanted, and is none. */
+const [BY_NAME, LATEST, MADE] = ["byName.made", "births.made", /\.(?:made|from)$/];
+
 export const TO_ASK = 1;
 export const SHOWN = 1;
 export const LENT = 2;
 export const LATIN_NEXT = 3;
+/** So many looks at a line cost as much as all the text (a read of a blob is 0.2 ms). */
+const MOST_LOOKS = 500;
 /** From so many ids on, all rows are looked at once: a look for one is some 0.3 ms at 300,000 rows. */
 const LOOKS_ALL = 500;
 /** An id kept as its name: a Tag whose source gave none. */
@@ -79,6 +87,9 @@ export interface Head {
   by?: Names;
 }
 const EMPTY: Head = { at: 0, rows: 0, next: 1, files: {}, words: {}, odd: {} };
+
+/** Of no rows, for a small table beside the one of this head: its words have the places they have there, and it goes on from its numbers. */
+export const startOf = ({ next, words }: Head, by: Names): Head => ({ ...EMPTY, next, words, by });
 
 /** A row as it is given to a table. */
 export interface Draft {
@@ -155,6 +166,9 @@ export class Table {
   private readonly columns = new Map<string, Column>();
   private lines: { plain: Lines; wide: Lines } | undefined;
   private decoded: string | undefined;
+  /** The text of all but `wide`, in small letters, and how many of its lines were read without it. */
+  private lowered: string | undefined;
+  private looks = 0;
   private wideLines: { rows: Uint32Array; lines: string[] } | undefined;
   /** `wideLines` as they are searched. */
   private wideFolded: string[] | undefined;
@@ -181,20 +195,70 @@ export class Table {
       return bytes.length > 0 ? new COLUMNS[name](bytes.buffer as ArrayBuffer, 0, this.rows) : new COLUMNS[name](this.rows);
     });
   }
-  /** The rows shown that have a Scene listed, most Scenes first and then by name. A file of its own, as each instance would take half a second to make it. */
+  /** The rows shown that have a name and a Scene listed, most Scenes first and then by name. A file of its own, as each instance would take half a second to make it. */
   get byScenes(): Uint32Array {
     return this.kept("order", () => {
       if (this.head.files.order) return new Uint32Array(this.bytes("order").buffer as ArrayBuffer);
-      const [lead, scenes] = [this.column("lead"), this.column("scenes")];
+      const [lead, scenes, start] = [this.column("lead"), this.column("scenes"), this.start];
       const keys = new Float64Array(this.rows);
       let n = 0;
-      for (let row = 0; row < keys.length; row++) if (scenes[row] !== 0 && lead[row] === 0) keys[n++] = (2 ** 32 - scenes[row]!) * 2 ** 21 + row;
-      return Uint32Array.from(keys.subarray(0, n).sort(), (key) => key % 2 ** 21);
+      for (let row = 0, { rows } = this; row < rows; row++) {
+        const its = scenes[row]!;
+        if (its === 0 || lead[row] !== 0 || (start[row + 1]! - start[row]! === 1 && this.isUnnamed(row))) continue;
+        keys[n++] = (2 ** 32 - its) * 2 ** 21 + row;
+      }
+      return placesOf(keys.subarray(0, n).sort());
     });
   }
   /** The same rows by name. */
   get byName(): Uint32Array {
-    return this.kept("byName", () => this.byScenes.slice().sort());
+    return this.kept(BY_NAME, () => this.byScenes.slice().sort());
+  }
+  /** The same rows, the earliest born first, then by name; those whose birth is not known last. A file of its own too. */
+  private get births(): Uint32Array {
+    return this.kept("births", () => {
+      if (this.head.files.births) return new Uint32Array(this.bytes("births").buffer as ArrayBuffer);
+      const born = this.column("born");
+      const rows = this.byName;
+      const keys = new Float64Array(rows.length);
+      const unknown = new Uint32Array(rows.length);
+      let [n, u] = [0, 0];
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i]!;
+        const its = born[row]!;
+        if (its === 0) unknown[u++] = row;
+        else keys[n++] = its * 2 ** 21 + row;
+      }
+      const out = new Uint32Array(rows.length);
+      out.set(placesOf(keys.subarray(0, n).sort()));
+      out.set(unknown.subarray(0, u), n);
+      return out;
+    });
+  }
+  /** The same rows by birth, the earliest or the latest first; those of one day by name, and those not known last, either way. */
+  byBirth(up: boolean): Uint32Array {
+    const { births } = this;
+    if (up) return births;
+    return this.kept(LATEST, () => {
+      const born = this.column("born");
+      const out = new Uint32Array(births.length);
+      let [known, step] = [0, births.length];
+      for (; step >= 1; step = step >> 1) while (known + step <= births.length && born[births[known + step - 1]!] !== 0) known += step;
+      out.set(births.subarray(known), known);
+      // Each day's rows as they are, the last day first.
+      for (let [end, to] = [known, 0]; end > 0; ) {
+        const day = born[births[end - 1]!]!;
+        let from = end - 1;
+        while (from > 0 && born[births[from - 1]!] === day) from--;
+        if (end - from === 1) out[to++] = births[from]!;
+        else {
+          out.set(births.subarray(from, end), to);
+          to += end - from;
+        }
+        end = from;
+      }
+      return out;
+    });
   }
   /** The rows with something that tells them from another of their name. */
   noted(): Set<number> {
@@ -244,9 +308,12 @@ export class Table {
       const text = this.wideSearched().join("\n") + "\n";
       const start = new Uint32Array(rows.length + 1);
       for (let i = 0; i < rows.length; i++) start[i + 1] = text.indexOf("\n", start[i]) + 1;
-      this.lines = { plain: { text: textOf(this.textBytes()).toLowerCase(), start: this.start, rows: null }, wide: { text, start, rows } };
+      this.lines = { plain: { text: this.plain, start: this.start, rows: null }, wide: { text, start, rows } };
     }
     return this.lines;
+  }
+  private get plain(): string {
+    return (this.lowered ??= textOf(this.textBytes()).toLowerCase());
   }
   /** The rows of `wide` as they are searched. A file of its own, as each instance would take seconds to fold the letters of so many. */
   private wideSearched(): string[] {
@@ -300,11 +367,24 @@ export class Table {
   /** What a row is in order by. */
   private key(row: number): string {
     const [from, to] = [this.start[row]!, this.start[row + 1]! - 1];
-    return from === to ? folded(this.line(row)) : this.searched.plain.text.slice(from, to);
+    if (from === to) return folded(this.line(row));
+    if (this.lowered === undefined && !this.columns.has("text") && ++this.looks < MOST_LOOKS) return this.line(row).toLowerCase();
+    return this.plain.slice(from, to);
   }
   /** The first row at or after a name, or a line, in the order of names. */
   placeOf(line: string): number {
-    const key = keyOf(line);
+    return this.rows === 0 ? 0 : this.placeOfKey(keyOf(line));
+  }
+  /** Says of each of these where it comes among this table's rows. */
+  place(drafts: Iterable<Draft>): void {
+    for (const draft of drafts) draft.values.place = this.placeOf(lineOf(draft));
+  }
+  /** The rows whose line begins with a letter or digit; `whole`: of them, those named so and no more. */
+  stretch(letter: string): { from: number; to: number; whole: number } {
+    if (this.rows === 0) return { from: 0, to: 0, whole: 0 };
+    return { from: this.placeOfKey(letter), to: this.placeOfKey(String.fromCharCode(letter.charCodeAt(0) + 1)), whole: this.placeOfKey(letter + FOLDED) };
+  }
+  private placeOfKey(key: string): number {
     let [lo, hi] = [0, this.rows];
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
@@ -375,7 +455,7 @@ export class Table {
   private byNumber: Uint32Array | undefined;
   /** The row of a `no`, or -1. */
   rowNumbered(no: number): number {
-    return this.byNumber ? this.byNumber[no]! - 1 : this.column("no").indexOf(no);
+    return this.byNumber ? (this.byNumber[no] ?? 0) - 1 : this.column("no").indexOf(no);
   }
   /** Makes `rowNumbered` cheap: for whoever asks of thousands. */
   numbered(): this {
@@ -406,13 +486,18 @@ export class Table {
   }
   private listed(name: ListName, row: number): number[] {
     if (!this.has(name)) return [];
-    const { counts, values } = this.list(name);
-    const from = this.kept(`${name}.from`, () => {
-      const out = new Uint32Array(counts.length);
-      for (let i = 1; i < out.length; i++) out[i] = out[i - 1]! + counts[i - 1]!;
+    const from = this.listFrom(name);
+    return [...this.list(name).values.subarray(from[row]!, from[row + 1]!)];
+  }
+  /** Where each row's numbers of a list begin, and the last's end. */
+  private listFrom(name: ListName): Uint32Array {
+    return this.kept(`${name}.from`, () => {
+      const { counts } = this.list(name);
+      const out = new Uint32Array(counts.length + 1);
+      let sum = 0;
+      for (let i = 0; i < counts.length; i++) out[i + 1] = sum += counts[i]!;
       return out;
-    })[row]!;
-    return [...values.subarray(from, from + counts[row]!)];
+    });
   }
   /** Its names as compared across sources, and its web addresses, as numbers. */
   namesOf(row: number): number[] {
@@ -437,137 +522,147 @@ export class Table {
 
   /** A table in memory alone: this one with some rows in place of its own (`row`), and others new (-1). */
   with(changes: { draft: Draft; row: number }[], at: number): Table {
-    const added = changes.map(({ draft, row }) => {
+    const given = changes.map(({ draft, row }) => {
       const line = lineOf(draft);
       return { draft, line, key: keyOf(line), row };
     });
-    added.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-    const gone = changes.flatMap(({ row }) => (row === -1 ? [] : [row])).sort((a, b) => a - b);
-    // What the new table is made of: stretches of this one's rows, and new rows between them.
-    const pieces: ([from: number, to: number] | (typeof added)[number])[] = [];
+    given.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    const next = given.reduce((most, { draft }) => Math.max(most, (draft.values.no ?? 0) + 1), this.head.next);
+    const some = tableOfDrafts(this.host, given, { ...EMPTY, next, words: { ...this.head.words }, odd: {}, ...(this.head.by ? { by: this.head.by } : {}) });
+    const table = this.joined(some, Uint32Array.from(given, ({ row }) => row + 1), Uint32Array.from(given, ({ line }) => this.placeOf(line)), at);
+    const above = given.flatMap(({ draft }) => (draft.above ? [[draft.id, draft.above] as const] : []));
+    const rows = above.length > 0 ? table.rowsOf(above.flat()) : null;
+    for (const [id, over] of above) {
+      const to = rows!.get(over);
+      if (to !== undefined) table.column("above")[rows!.get(id)!] = table.column("no")[to]!;
+    }
+    return table;
+  }
+  /** A table in memory alone: this one with the rows of the small one beside it (`over`, `place`). */
+  merged(beside: Table, at: number): Table {
+    const table = this.joined(beside, beside.column("over") as Uint32Array, beside.column("place") as Uint32Array, at);
+    for (const name of ["over", "place"]) table.columns.delete(name);
+    return table;
+  }
+
+  /**
+   * This table's rows with those of another put among them: each before the row at its `place`, and in place of the one before `over` where that is not 0.
+   * The other has this one's words in their places, and goes on from its numbers. Each column is put together of stretches of both, copied natively.
+   */
+  private joined(some: Table, over: Uint32Array, place: Uint32Array, at: number): Table {
+    const gone = over.filter((row) => row !== 0).sort();
+    type Piece = [of: Table, from: number, to: number];
+    const pieces: Piece[] = [];
     let [from, g] = [0, 0];
-    const upTo = (place: number) => {
-      while (g < gone.length && gone[g]! < place) {
-        if (gone[g]! > from) pieces.push([from, gone[g]!]);
-        from = gone[g++]! + 1;
+    const upTo = (end: number) => {
+      while (g < gone.length && gone[g]! <= end) {
+        const row = gone[g++]! - 1;
+        if (row > from) pieces.push([this, from, row]);
+        from = row + 1;
       }
-      if (place > from) pieces.push([from, place]);
-      from = Math.max(from, place);
+      if (end > from) pieces.push([this, from, end]);
+      from = Math.max(from, end);
     };
-    for (const one of added) {
-      if (this.rows > 0) upTo(this.placeOf(one.line));
-      pieces.push(one);
+    for (let row = 0; row < some.rows; row++) {
+      upTo(place[row]!);
+      const last = pieces.at(-1);
+      if (last?.[0] === some) last[2] = row + 1;
+      else pieces.push([some, row, row + 1]);
     }
     upTo(this.rows);
 
-    const rows = this.rows + added.length - gone.length;
-    const head: Head = { at, rows, next: this.head.next, files: {}, words: { ...this.head.words }, odd: { ...this.head.odd }, ...(this.head.by ? { by: this.head.by } : {}) };
-    const table = new Table(this.host, head);
-    const ids = added.map(({ draft }) => idBytes(draft.id, clean(draft.name)));
-    const numbers = added.map(({ draft }) => draft.values.no ?? head.next++);
-    ids.forEach(({ shape }, i) => {
-      if (shape === ODD) head.odd[numbers[i]!] = added[i]!.draft.id;
-    });
-    /** A column of this table's with the new rows' values between: `put` writes the i-th of those at its place. */
-    const spliced = <C extends Column>(name: string, had: C, out: C, width: number, put: (i: number, to: number) => void): void => {
-      let [to, i] = [0, 0];
-      for (const piece of pieces) {
-        if (!Array.isArray(piece)) put(i++, to++);
+    const rows = this.rows + some.rows - gone.length;
+    const table = new Table(this.host, { ...EMPTY, at, rows, next: Math.max(this.head.next, some.head.next), words: some.head.words, odd: { ...this.head.odd, ...some.head.odd }, ...(some.head.by ? { by: some.head.by } : {}) });
+    // As numbers, for the loops below: there may be tens of thousands of pieces, for each of twenty columns.
+    const isMine = Uint8Array.from(pieces, ([of]) => Number(of === this));
+    const ends = [1, 2].map((i) => Uint32Array.from(pieces, (piece) => piece[i] as number)) as [Uint32Array, Uint32Array];
+    /** Where each of this table's pieces goes, and each row of the other. */
+    const kept: [from: number, end: number, to: number][] = [];
+    const placed = new Uint32Array(some.rows);
+    let begin = 0;
+    for (const [of, from, end] of pieces) {
+      if (of === this) kept.push([from, end, begin]);
+      else for (let row = from; row < end; row++) placed[row] = begin + row - from;
+      begin += end - from;
+    }
+    /** What both have of a column with a number a row. */
+    const putEach = <C extends Column>(name: string, out: C, mine: Column, theirs: Column): void => {
+      for (const [from, end, to] of kept) {
+        if (end - from === 1) out[to] = mine[from]!;
+        else out.set(mine.subarray(from, end), to);
+      }
+      for (let row = 0; row < placed.length; row++) out[placed[row]!] = theirs[row]!;
+      table.columns.set(name, out);
+    };
+    /** What both have of a column, by the pieces: `width` numbers a row, or from where `begins` says. */
+    const put = <C extends Column>(name: string, out: C, [mine, theirs]: Column[], width: number, begins?: [Uint32Array, Uint32Array]): void => {
+      const [froms, tos] = ends;
+      let to = 0;
+      for (let i = 0; i < froms.length; i++) {
+        const own = isMine[i] === 1;
+        let [a, b] = [froms[i]! * width, tos[i]! * width];
+        if (begins) {
+          const starts = own ? begins[0] : begins[1];
+          a = starts[a]!;
+          b = starts[b]!;
+        }
+        const part = own ? mine! : theirs!;
+        if (b - a < 4) while (a < b) out[to++] = part[a++]!;
         else {
-          out.set(had.subarray(piece[0] * width, piece[1] * width), to * width);
-          to += piece[1] - piece[0];
+          out.set(part.subarray(a, b), to);
+          to += b - a;
         }
       }
       table.columns.set(name, out);
     };
-    for (const name of COLUMN_NAMES) {
-      const given = added.map(({ draft }, i): number => {
-        if (name === "shape" || name === "high") return ids[i]![name];
-        if (name === "no") return numbers[i]!;
-        return isWorded(name) ? wordAt(head, name, draft.words[name]) : (draft.values[name] ?? 0);
-      });
-      if (!this.has(name) && given.every((v) => v === 0)) continue;
-      const out = new COLUMNS[name](rows);
-      spliced(name, this.column(name), out, 1, (i, to) => void (out[to] = given[i]!));
+    for (const name of COLUMN_NAMES) if (this.has(name) || some.has(name)) putEach(name, new COLUMNS[name](rows), this.column(name), some.column(name));
+    put("low", new Uint8Array(rows * 12), [this.low, some.low], 12);
+    for (const name of LISTS) {
+      if (!this.has(name) && !some.has(name)) continue;
+      const [mine, theirs] = [this.list(name), some.list(name)];
+      putEach(`${name}.n`, new Uint8Array(rows), mine.counts, theirs.counts);
+      const begins: [Uint32Array, Uint32Array] = [this.listFrom(name), some.listFrom(name)];
+      const size = pieces.reduce((n, [of, from, to]) => n + begins[of === this ? 0 : 1][to]! - begins[of === this ? 0 : 1][from]!, 0);
+      put(name, new Uint32Array(size), [mine.values, theirs.values], 1, begins);
     }
-    const low = new Uint8Array(rows * 12);
-    spliced("low", this.low, low, 12, (i, to) => low.set(ids[i]!.low, to * 12));
-    for (const name of LISTS) if (this.has(name) || added.some(({ draft }) => draft[name].length > 0)) this.spliceList(table, name, pieces, spliced, added.map(({ draft }) => draft[name].slice(0, 255)));
-    this.spliceText(table, pieces, added.map(({ line }) => line));
-    for (const { draft } of added) {
-      const above = draft.above ? table.rowOf(draft.above) : -1;
-      if (above !== -1) table.column("above")[table.rowOf(draft.id)] = table.column("no")[above]!;
-    }
+    const size = this.joinText(table, pieces);
+    put("text", new Uint8Array(size), [this.textBytes(), some.textBytes()], 1, [this.start, some.start]);
     return table;
   }
-
-  private spliceList(table: Table, name: ListName, pieces: unknown[], spliced: <C extends Column>(name: string, had: C, out: C, width: number, put: (i: number, to: number) => void) => void, given: number[][]): void {
-    const had = this.list(name);
-    const counts = new Uint8Array(table.rows);
-    spliced(`${name}.n`, had.counts, counts, 1, (i, to) => void (counts[to] = given[i]!.length));
-    // Where the values of each stretch are.
-    const ends = (pieces as unknown[]).filter((p): p is [number, number] => Array.isArray(p));
-    const at: [number, number][] = [];
-    let [row, sum] = [0, 0];
-    for (const [from, to] of ends) {
-      for (; row < from; row++) sum += had.counts[row]!;
-      const begins = sum;
-      for (; row < to; row++) sum += had.counts[row]!;
-      at.push([begins, sum]);
-    }
-    const out = new Uint32Array(at.reduce((n, [a, b]) => n + b - a, 0) + given.reduce((n, g) => n + g.length, 0));
-    let [to, i, k] = [0, 0, 0];
-    for (const piece of pieces) {
-      const some = Array.isArray(piece) ? had.values.subarray(...at[k++]!) : given[i++]!;
-      out.set(some, to);
-      to += some.length;
-    }
-    table.columns.set(name, out);
-  }
-
-  private spliceText(table: Table, pieces: unknown[], lines: string[]): void {
-    const [had, from] = [this.textBytes(), this.start];
-    const given = lines.map((line) => (PLAIN.test(line.replace(/[\x01\x02]/g, "")) ? line : "") + "\n");
-    // In one go: in Ether's engine the encoder is the host's, a call each.
-    const bytes = utf8Encode(given.join(""));
-    let next = 0;
+  /** Where each line of the new table starts, and those of letters past ASCII; how long the text is. */
+  private joinText(table: Table, pieces: [of: Table, from: number, to: number][]): number {
     const start = new Uint32Array(table.rows + 1);
-    const stretches = pieces.filter((p): p is [number, number] => Array.isArray(p));
-    const text = new Uint8Array(stretches.reduce((n, [a, b]) => n + from[b]! - from[a]!, 0) + given.reduce((n, g) => n + g.length, 0));
     const wide: { rows: number[]; lines: string[]; folded: string[] } = { rows: [], lines: [], folded: [] };
-    const theirs = this.wide;
-    const folded = this.wideSearched();
-    let [to, i, size] = [0, 0, 0];
-    for (const piece of pieces) {
-      if (Array.isArray(piece)) {
-        const [a, b] = piece as [number, number];
-        text.set(had.subarray(from[a]!, from[b]!), size);
-        const shift = size - from[a]!;
-        for (let w = atOrAfter(theirs.rows, a); w < theirs.rows.length && theirs.rows[w]! < b; w++) {
-          wide.rows.push(theirs.rows[w]! - a + to);
-          wide.lines.push(theirs.lines[w]!);
-          wide.folded.push(folded[w]!);
+    let [to, size] = [0, 0];
+    for (const [of, from, end] of pieces) {
+      const starts = of.start;
+      const shift = size - starts[from]!;
+      const { rows, lines } = of.wide;
+      const [first, last] = [atOrAfter(rows, from), atOrAfter(rows, end)];
+      if (last > first) {
+        const searched = of.wideSearched();
+        for (let w = first; w < last; w++) {
+          wide.rows.push(rows[w]! - from + to);
+          wide.lines.push(lines[w]!);
+          wide.folded.push(searched[w]!);
         }
-        for (let row = a; row < b; row++) start[to++] = from[row]! + shift;
-        size += from[b]! - from[a]!;
-      } else {
-        const line = given[i]!;
-        if (line.length === 1) {
-          wide.rows.push(to);
-          wide.lines.push(lines[i]!);
-          wide.folded.push(searched(lines[i]!));
-        }
-        text.set(bytes.subarray(next, (next += line.length)), size);
-        start[to++] = size;
-        size += line.length;
-        i++;
       }
+      if (shift === 0) start.set(starts.subarray(from, end), to);
+      else for (let row = from, at = to; row < end; row++) start[at++] = starts[row]! + shift;
+      to += end - from;
+      size += starts[end]! - starts[from]!;
     }
     start[to] = size;
     table.columns.set("start", start);
-    table.columns.set("text", text);
     table.wideLines = { rows: Uint32Array.from(wide.rows), lines: wide.lines };
     table.wideFolded = wide.folded;
+    return size;
+  }
+  /** Takes what a new table is made of (`tableOfDrafts`). */
+  filled(columns: Map<string, Column>, wide: { rows: Uint32Array; lines: string[] }): this {
+    for (const [name, column] of columns) this.columns.set(name, column);
+    this.wideLines = wide;
+    return this;
   }
 
   /** This table with some columns anew, the files of the others shared. */
@@ -577,11 +672,12 @@ export class Table {
     const table = new Table(this.host, { ...this.head, at, files });
     for (const [name, column] of this.columns) table.columns.set(name, column);
     for (const [name, column] of Object.entries(columns)) table.columns.set(name, column);
-    if (columns.scenes || columns.lead) {
-      delete files.order;
-      for (const name of ["order", "byName"]) table.columns.delete(name);
+    if (columns.scenes || columns.lead || columns.born) {
+      for (const name of ["order", "births"]) delete files[name];
+      for (const name of ["order", BY_NAME, "births", LATEST]) table.columns.delete(name);
     }
     table.lines = this.lines;
+    table.lowered = this.lowered;
     table.wideLines = this.wideLines;
     table.wideFolded = this.wideFolded;
     return table;
@@ -591,6 +687,7 @@ export class Table {
   async stored(made: (ref: BlobRef) => Promise<void>): Promise<Head> {
     // For whoever reads it.
     if (this.rows > 0) void this.byScenes;
+    if (this.rows > 0 && this.has("born")) void this.births;
     const files = { ...this.head.files };
     const write = async (name: string, data: Column) => {
       // No file reads as noughts, but for a list of rows.
@@ -599,7 +696,7 @@ export class Table {
       await file.write(data);
       files[name] = await file.end();
     };
-    for (const [name, column] of this.columns) if (!name.endsWith(".from")) await write(name, column);
+    for (const [name, column] of this.columns) if (!MADE.test(name)) await write(name, column);
     if (this.wideLines && this.wideLines.rows.length > 0) {
       await write("wide.rows", this.wideLines.rows);
       await write("wide", utf8Encode(this.wideLines.lines.join("\n")));
@@ -609,8 +706,59 @@ export class Table {
   }
 }
 
-/** The `shape` of JAVStash's rows (`index/ids.ts`). */
-export const JAVSTASH_SHAPE = 4 satisfies Shape;
+/** The rows of numbers that end in one, of 21 bits. */
+function placesOf(keys: Float64Array): Uint32Array {
+  const out = new Uint32Array(keys.length);
+  for (let i = 0; i < keys.length; i++) out[i] = keys[i]! % 2 ** 21;
+  return out;
+}
+
+/** A table in memory alone of these, in the order given. */
+function tableOfDrafts(host: Host, given: { draft: Draft; line: string }[], start: Head): Table {
+  const head: Head = { ...start, rows: given.length };
+  const ids = given.map(({ draft }) => idBytes(draft.id, clean(draft.name)));
+  const numbers = given.map(({ draft }) => draft.values.no ?? head.next++);
+  ids.forEach(({ shape }, i) => {
+    if (shape === ODD) head.odd[numbers[i]!] = given[i]!.draft.id;
+  });
+  const columns = new Map<string, Column>();
+  for (const name of COLUMN_NAMES) {
+    const values = given.map(({ draft }, i): number => {
+      if (name === "shape" || name === "high") return ids[i]![name];
+      if (name === "no") return numbers[i]!;
+      return isWorded(name) ? wordAt(head, name, draft.words[name]) : (draft.values[name] ?? 0);
+    });
+    if (values.some((v) => v !== 0)) columns.set(name, COLUMNS[name].from(values));
+  }
+  const low = new Uint8Array(given.length * 12);
+  ids.forEach((id, i) => low.set(id.low, i * 12));
+  columns.set("low", low);
+  for (const name of LISTS) {
+    const lists = given.map(({ draft }) => draft[name].slice(0, 255));
+    if (lists.every((list) => list.length === 0)) continue;
+    columns.set(`${name}.n`, Uint8Array.from(lists, (list) => list.length));
+    columns.set(name, Uint32Array.from(lists.flat()));
+  }
+  const starts = new Uint32Array(given.length + 1);
+  const wide: { rows: number[]; lines: string[] } = { rows: [], lines: [] };
+  const plain = given.map(({ line }, row) => {
+    const isPlain = PLAIN.test(line.replace(/[\x01\x02]/g, ""));
+    if (!isPlain) {
+      wide.rows.push(row);
+      wide.lines.push(line);
+    }
+    const its = (isPlain ? line : "") + "\n";
+    starts[row + 1] = starts[row]! + its.length;
+    return its;
+  });
+  columns.set("start", starts);
+  // In one go: in Ether's engine the encoder is the host's, a call each.
+  columns.set("text", utf8Encode(plain.join("")));
+  return new Table(host, head).filled(columns, { rows: Uint32Array.from(wide.rows), lines: wide.lines });
+}
+
+/** The `shape` of a source's rows (`index/ids.ts`). */
+export const SHAPE_OF = { stashdb: 0, theporndb: 2, javstash: 4 } as const satisfies Record<CatalogueSourceName, Shape>;
 
 const isWorded = (name: ColumnName): name is Worded => (WORDED as readonly string[]).includes(name);
 /** A word's place in the head's, put there when it is new; 0 for none, or one past what a column holds. */

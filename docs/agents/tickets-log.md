@@ -2523,12 +2523,13 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - No KV key, kind item field or manifest permission added.
 ## #326 Performers, Studios and Tags of every Catalogue source are one list (2026-12-28)
 
-- **What and why:** `docs/scene-index/spec.md`, "The lists". `src/directory/` is the table (`table.ts`), what tells it (`facts.ts`, `collect.ts`), where it is kept with what came since (`state.ts`), the lists
+- **What and why:** `docs/scene-index/spec.md`, "The lists". `src/directory/` is the table (`table.ts`), what tells it (`facts.ts`, `collect.ts`), where it is kept with what came since (`state.ts`; `beside.ts` says who of those is one with whom), the lists
   read from it (`find.ts`), the pairing (`pairs.ts`), the counts (`count.ts`) and its Background work (`task.ts`). `stash/directory.ts` answers an app, `directory-details.ts` fetches the rows of a page.
 - **Whoever puts a Scene in the index tells the lists,** as `SceneIndex.put` calls `tellOfScenes` itself. An item Ether holds tells only that somebody has a Scene (`asItWas`): its names are as they were when it was written.
 - **Read the table with `rowsFor`, inside `overTables`,** which reads once more when another instance let go of the table, and begins the kind again when Ether lost a blob of it.
 - **Chosen among three:** a storage key a name bucket (some 350,000 Performers are over what 10,000 keys of 50 MiB hold with their aliases), rows in the Scene index's own parts (a merge each hour, and every search a read of all parts), and one table read
-  whole. The last is the least code and the fastest page; its price is that all of it is written when some thousands are new, so what is new waits beside it.
+  whole. The last is the least code and the fastest page; its price is that all of it is written when tens of thousands are new, so what is new waits beside it, in a small table and in notes.
+- **Never mark a row as having no Scene from what a page counted:** the lists are told before the index has the Scene. A scroll keeps whom it left out (`leaveOut`).
 - **Removed:** `javstash-extras`, `held-lists`, `scene-orders`, `kept-order`, `named-performers`, `javstash/performer-pairs`, the sizes kept for the home counts, and ThePornDB's extras in a search.
 - **A Studio's found pairs and a Performer's** are in `theporndb/found-pairs.ts`, read wherever pairs were read before: a star, a history, a page's Scenes.
 - **`listPage` and `rowsListed`** (`testing/lists.ts`) ask for a list as StashFlow does, with and without a request around it.

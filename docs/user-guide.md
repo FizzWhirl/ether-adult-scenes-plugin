@@ -507,7 +507,7 @@ Each is one list of every Catalogue source you connected, in every app. A Perfor
 Scenes of both, and shows StashDB's details, else JAVStash's, else ThePornDB's.
 
 - **Who is one person:** two sources' Performers are one when a source links them, or when a name and the birthday or a web address agree.
-  If only the name agrees, both are listed. Background work finds this out, so someone new can be there twice for some hours.
+  If only the name agrees, both are listed. A link counts at once; Background work finds out the rest, so someone new can be there twice for up to a day.
 - **The lists fill with the [Scene index](#the-scene-index):** someone is listed once it has a Scene of theirs, and the total grows while it fills.
   One with no Scene to list is left out.
 - **They need no source to answer.** The details and pictures of the rows you look at come from the sources; while one does not answer, its rows

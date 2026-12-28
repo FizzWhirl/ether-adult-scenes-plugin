@@ -2,11 +2,14 @@
 // in which order, and how many. No source is asked.
 //
 // **Every row that passes is found and put in order, for the first page as for the last,** so a count is exact and each page cut from one order. The table has
-// its rows by name and by number of Scenes; for another sort each row that passes is one number, what it is sorted by and its place, and the numbers are sorted,
-// natively. What a list found is kept in memory for its next page.
+// its rows by name, by number of Scenes and by birth; for another sort each row that passes is one number, what it is sorted by and its place, and the numbers are
+// sorted, natively. The rows beside the table are sorted by themselves and put among them. What a list found is kept in memory for its next page.
+//
+// **At random** nothing is sorted: a page's places are numbers that go through all there are in an order of their own (`placeAtRandom`).
 //
 // **A search** is for the parts of the names in any letters (`Table.searched`): one name of a row must have every word. With no sort asked, whole
-// names come first, then those that begin with the words, then the rest, each by number of Scenes.
+// names come first, then those that begin with the words, then the rest, each by number of Scenes. One Latin letter or digit is for the names shown
+// that begin with it, a stretch of the rows (`Table.stretch`).
 
 import type { NameKind } from "../catalogue/kind.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
@@ -15,7 +18,7 @@ import type { Host } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { ownNames } from "./facts.ts";
 import type { Rows } from "./state.ts";
-import { foldedWords, type Column, type ColumnName, type Lines, type Table, type Worded } from "./table.ts";
+import { foldedWords, SHAPE_OF, type Column, type ColumnName, type Lines, type Table, type Worded } from "./table.ts";
 
 type Sorted = "scenes" | "name" | "born" | "added" | "career" | "random";
 export interface Ask {
@@ -37,6 +40,10 @@ export interface Ask {
   among?: string[];
   /** Not those shown as this source's. */
   notOf?: CatalogueSourceName;
+  /** Not those that these sources alone have: they are asked no more. */
+  notOnlyOf?: readonly CatalogueSourceName[];
+  /** Not these, by `no`: a page found them to have no Scene listed. */
+  but?: readonly number[];
   /** These before all others, in their order: a Viewer's rated. */
   first?: string[];
   /** Absent: best first in a search, else by number of Scenes. */
@@ -58,24 +65,41 @@ const MOST = 2 ** 32 - 1;
 /** More than any number there is to sort by. */
 const LEAST = 2 ** 30;
 
-/** A list cut to what a loop left at its start. */
-const compacted = (list: Uint32Array, keep: (list: Uint32Array) => number): Uint32Array => list.subarray(0, keep(list));
+/** Those of some rows that pass. */
+function passed(rows: Uint32Array, test: (row: number) => boolean): Uint32Array {
+  const out = new Uint32Array(rows.length);
+  let n = 0;
+  for (let i = 0; i < rows.length; i++) if (test(rows[i]!)) out[n++] = rows[i]!;
+  return out.subarray(0, n);
+}
+/** Those of some rows not marked. */
+function unmarked(rows: Uint32Array, marks: Uint8Array | null): Uint32Array {
+  if (!marks) return rows;
+  const out = new Uint32Array(rows.length);
+  let n = 0;
+  for (let i = 0; i < rows.length; i++) n += 1 - marks[(out[n] = rows[i]!)]!;
+  return out.subarray(0, n);
+}
 /** A list with these at its start, in their order, those it has. */
 function firstOf(rows: Uint32Array, first: number[]): Uint32Array {
   const wanted = new Set(first);
   const has = new Set<number>();
-  const rest = compacted(rows.slice(), (list) => {
-    let n = 0;
-    for (let i = 0; i < list.length; i++) {
-      if (wanted.has(list[i]!)) has.add(list[i]!);
-      else list[n++] = list[i]!;
-    }
-    return n;
+  const rest = passed(rows, (row) => {
+    if (!wanted.has(row)) return true;
+    has.add(row);
+    return false;
   });
   const out = new Uint32Array(rows.length);
   out.set([...wanted].filter((row) => has.has(row)));
   out.set(rest, has.size);
   return out;
+}
+
+type Stretch = ReturnType<Table["stretch"]>;
+/** Rows to be put among the table's, in order of name, and the place of each. */
+interface Others {
+  rows: Uint32Array;
+  places: Uint32Array;
 }
 
 const foundBy = instanceMemory(() => new Map<string, Found>());
@@ -99,6 +123,10 @@ export class Listed {
   private at(row: number): [Table, number] {
     const { table, added } = this.rows;
     return row < table.rows ? [table, row] : [added, row - table.rows];
+  }
+  /** Whether it came, or is anew, since the table was made. */
+  isSince(row: number): boolean {
+    return row >= this.rows.table.rows;
   }
   idOf(row: number): string {
     const [table, at] = this.at(row);
@@ -206,22 +234,58 @@ export class Listed {
   private look(ask: Ask): Found {
     const { table, added } = this.rows;
     const base = table.rows;
-    const best = ask.words ? this.searched(ask.words, false) : null;
     const within = [...[ask.of, ask.among].flatMap((ids) => (ids ? [new Set(this.shownByAll(ids))] : [])), ...(ask.named ?? []).map(({ words, first }) => this.searched(words, first))];
+    // Tens of thousands begin with a letter: those are gone through where they are.
+    const stretches = within.length === 0 ? this.stretches(ask.words) : null;
+    const best = ask.words && !stretches ? this.searched(ask.words, false) : null;
     const some = best || within.length > 0 ? [...(best ?? within[0]!).keys()].filter((row) => within.every((rows) => rows.has(row))) : null;
     const sort = ask.sort ?? "scenes";
     const up = ask.ascending === true;
-    // The table has all of two orders at hand.
-    const isInOrder = some === null && ((sort === "scenes" && !up) || (sort === "name" && up));
     const lifted = this.lifted();
-    const isListed = (row: number): boolean => ask.of !== undefined || (this.number("lead", row) === 0 && (this.number("scenes", row) !== 0 || lifted.has(row)));
-    const extra = some ? some.filter((row) => row >= base && isListed(row)) : [...lifted, ...Array.from({ length: added.rows }, (_, i) => base + i).filter((row) => !lifted.has(row) && isListed(row))];
-    const rows = this.passing(ask, table, 0, some ? Uint32Array.from(some.filter((row) => row < base && isListed(row))) : this.without(sort === "scenes" && !up ? table.byScenes : table.byName, lifted));
-    const others = [...this.passing(ask, table, 0, Uint32Array.from(extra.filter((row) => row < base))), ...Array.from(this.passing(ask, added, base, Uint32Array.from(extra.filter((row) => row >= base), (row) => row - base)), (at) => at + base)];
-    const found = this.merged(isInOrder ? rows : this.sorted(rows, ask, best), others, this.valued(ask, best, lifted));
-    if (sort === "name" && !up) found.reverse();
-    const all = ask.first ? firstOf(found, ask.first.map((id) => this.shownBy(id))) : found;
+    const isListed = (row: number): boolean => ask.of !== undefined || (this.number("lead", row) === 0 && (this.number("scenes", row) !== 0 || lifted.has(row)) && !this.isUnnamed(row));
+    // At random they are passed over as a page is cut, or all others would move.
+    const [marks, newer] = this.leftOut(ask.notOnlyOf ?? [], sort === "random" ? [] : (ask.but ?? []));
+
+    // The table has all of three orders at hand.
+    const isInOrder = some === null && !stretches && ((sort === "scenes" && !up) || sort === "name" || sort === "born");
+    const all = some ? Uint32Array.from(some.filter((row) => row < base && !lifted.has(row) && isListed(row))) : stretches ? this.listedIn(table, stretches[0]) : sort === "scenes" && !up ? table.byScenes : sort === "born" ? table.byBirth(up) : table.byName;
+    const rows = this.passing(ask, table, 0, unmarked(all, marks));
+    const among = some && new Set(some);
+    const shown = Uint32Array.from([...lifted].filter((row) => row < base && (among ? among.has(row) : !stretches || (row >= stretches[0].from && row < stretches[0].to)))).sort();
+    const beside = among ? Uint32Array.from([...among].flatMap((row) => (row >= base && isListed(row) ? [row - base] : []))).sort() : this.listedIn(added, stretches?.[1], lifted);
+    const others = this.byPlace(this.passing(ask, table, 0, unmarked(shown, marks)), this.passing(ask, added, base, unmarked(beside, newer)));
+    if (sort === "random") return this.atRandom(rows, others, ask);
+
+    const valueOf = this.valued(ask, best, lifted, stretches);
+    const found = this.merged(isInOrder ? rows : this.sorted(rows, valueOf), others, valueOf);
+    // Those the table has at hand are no list's own.
+    if (sort === "name" && !up) return this.listOf(found.slice().reverse(), ask);
+    return this.listOf(found, ask);
+  }
+  /** The rows of a table that are listed, or of a stretch of it: there may be tens of thousands. */
+  private listedIn(of: Table, { from, to }: { from: number; to: number } = { from: 0, to: of.rows }, lifted?: ReadonlySet<number>): Uint32Array {
+    const [lead, scenes, start, base] = [of.column("lead"), of.column("scenes"), of.start, this.rows.table.rows];
+    const out = new Uint32Array(to - from);
+    let n = 0;
+    for (let at = from; at < to; at++) {
+      if (lead[at] !== 0 || (scenes[at] === 0 && !lifted?.has(base + at))) continue;
+      if (start[at + 1]! - start[at]! === 1 && of.isUnnamed(at)) continue;
+      out[n++] = at;
+    }
+    return out.subarray(0, n);
+  }
+  /** The rows of the table, and of those that came since, whose names begin with what is searched for, where that is one Latin letter or digit. */
+  private stretches(text = ""): [Stretch, Stretch] | null {
+    const letter = foldedWords(text).trim();
+    return /^[a-z0-9]$/.test(letter) ? [this.rows.table.stretch(letter), this.rows.added.stretch(letter)] : null;
+  }
+  private listOf(found: Uint32Array, { first }: Ask): Found {
+    const all = first ? firstOf(found, first.map((id) => this.shownBy(id))) : found;
     return { count: all.length, rows: (from, many) => Array.from(all.subarray(from, from + many)) };
+  }
+  private isUnnamed(row: number): boolean {
+    const [table, at] = this.at(row);
+    return table.isUnnamed(at);
   }
 
   /** Rows with no Scene that are shown for one that came since with one. */
@@ -237,17 +301,35 @@ export class Listed {
     return out;
   }
 
-  /** The table's rows in one of its orders, less those there is a newer one of. */
-  private without(rows: Uint32Array, lifted: ReadonlySet<number>): Uint32Array {
-    const { replaced } = this.rows;
-    if (replaced.size === 0 && lifted.size === 0) return rows.slice();
-    const gone = new Uint8Array(this.rows.table.rows);
-    for (const row of replaced) gone[row] = 1;
-    return compacted(rows.slice(), (list) => {
-      let n = 0;
-      for (let i = 0; i < list.length; i++) if (gone[list[i]!] === 0) list[n++] = list[i]!;
-      return n;
-    });
+  /** Which rows of the table, and of those that came since, are in no list: each table's marked, null for none. `sources`: whom they alone have is in none. */
+  private leftOut(sources: readonly CatalogueSourceName[], but: readonly number[]): [Uint8Array | null, Uint8Array | null] {
+    const { table, added, replaced } = this.rows;
+    const marks: [Uint8Array, Uint8Array] = [new Uint8Array(table.rows), new Uint8Array(added.rows)];
+    const mark = (row: number, as: 0 | 1): void => void (row < table.rows ? (marks[0][row] = as) : (marks[1][row - table.rows] = as));
+    // Tags and Studios known by their names any source's Scenes may have.
+    const isOff = sources.length > 0 && this.kind !== "tag";
+    if (isOff) {
+      const shapes = Uint8Array.from({ length: 256 }, (_, shape) => Number(sources.some((source) => SHAPE_OF[source] === shape)));
+      const others: number[] = [];
+      [table, added].forEach((part, i) => {
+        const [shape, lead, its] = [part.column("shape"), part.column("lead"), marks[i as 0 | 1]];
+        for (let row = 0; row < its.length; row++) {
+          const is = shapes[shape[row]!]!;
+          its[row] = is;
+          if (is === 0 && lead[row] !== 0) others.push(lead[row]!);
+        }
+      });
+      table.numbered();
+      added.numbered();
+      for (const no of others) mark(this.numbered(no), 0);
+    }
+    for (const row of replaced) mark(row, 1);
+    if (but.length > 100) table.numbered();
+    for (const no of but) {
+      const row = this.numbered(no);
+      if (row !== -1) mark(row, 1);
+    }
+    return [isOff || replaced.size > 0 || but.length > 0 ? marks[0] : null, isOff || but.length > 0 ? marks[1] : null];
   }
 
   /** Those of these rows of a table that pass every test, in the order given: a loop a test, each as short as can be, as Ether's engine takes half a microsecond a turn. */
@@ -256,26 +338,22 @@ export class Listed {
     const keep = (column: Column, passes: (value: number) => boolean) => {
       // Few values, or many rows of one: each is judged once.
       const judged = new Map<number, boolean>();
-      out = compacted(out, (list) => {
-        let n = 0;
-        for (let i = 0; i < list.length; i++) {
-          const row = list[i]!;
-          const value = column[row]!;
-          let is = judged.get(value);
-          if (is === undefined) judged.set(value, (is = passes(value)));
-          if (is) list[n++] = row;
-        }
-        return n;
+      out = passed(out, (row) => {
+        const value = column[row]!;
+        let is = judged.get(value);
+        if (is === undefined) judged.set(value, (is = passes(value)));
+        return is;
       });
     };
     for (const [name, test] of Object.entries(ask.worded ?? {}) as [Worded, (word: string | null) => boolean][]) {
       const codes = of.column(name);
       const passes = Uint8Array.from([null, ...(of.head.words[name] ?? [])], (word) => Number(test(word)));
-      out = compacted(out, (list) => {
-        let n = 0;
-        for (let i = 0; i < list.length; i++) if (passes[codes[list[i]!]!] === 1) list[n++] = list[i]!;
-        return n;
-      });
+      if (passes.every((is) => is === 1)) continue;
+      const list = new Uint32Array(out.length);
+      let n = 0;
+      // Each is put down, and the next over it unless it passes.
+      for (let i = 0, { length } = out; i < length; i++) n += passes[codes[(list[n] = out[i]!)]!]!;
+      out = list.subarray(0, n);
     }
     for (const name of ["scenes", "born", "career"] as const) if (ask.numbers?.[name]) keep(of.column(name), ask.numbers[name]!);
     if (ask.above) {
@@ -283,83 +361,138 @@ export class Listed {
       keep(of.column("above"), (no) => above.has(no));
     }
     const { notOf, note } = ask;
-    if (notOf) out = out.filter((at) => sourceOfId(of.idOf(at)) !== notOf);
+    if (notOf) out = passed(out, (at) => sourceOfId(of.idOf(at)) !== notOf);
     if (note) {
       const isWithout = note("");
       const noted = of.noted();
-      out = out.filter((at) => (noted.has(at) ? note(this.named(base + at).note) : isWithout));
+      out = passed(out, (at) => (noted.has(at) ? note(this.named(base + at).note) : isWithout));
     }
     return out;
   }
 
-  /** The table's rows in the order asked: each is one number, what it is sorted by and its place, and the numbers are sorted. By name they are in order of rows, whichever way is asked. */
-  private sorted(rows: Uint32Array, ask: Ask, best: ReadonlyMap<number, number> | null): Uint32Array {
-    const { table } = this.rows;
-    const sort = ask.sort ?? "scenes";
-    if (sort === "name") return rows.sort();
-    const isRandom = sort === "random";
-    const [up, seed] = [ask.ascending === true, (ask.seed ?? 0) >>> 0];
-    const keys = new Float64Array(rows.length);
-    const by = table.column(isRandom ? "no" : sort);
+  /** The table's rows, in order of name, in the order asked: each is one number, what it is sorted by and its place, and the numbers are sorted. */
+  private sorted(rows: Uint32Array, valueOf: (row: number) => number): Uint32Array {
+    const [keys, unknown] = [new Float64Array(rows.length), new Uint32Array(rows.length)];
+    let [n, u] = [0, 0];
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i]!;
-      const value = by[row]!;
-      keys[i] = (isRandom ? shuffled(value, seed) : up ? value || MOST : LEAST - value) * PLACES + row;
+      const value = valueOf(row);
+      if (value === MOST) unknown[u++] = row;
+      else keys[n++] = value * PLACES + row;
     }
-    if (best && ask.sort === undefined) for (let i = 0; i < keys.length; i++) keys[i]! += (2 - best.get(rows[i]!)!) * LEAST * PLACES;
-    keys.sort();
-    for (let i = 0; i < rows.length; i++) rows[i] = keys[i]! % PLACES;
-    return rows;
+    const out = new Uint32Array(rows.length);
+    keys.subarray(0, n).sort();
+    for (let i = 0; i < n; i++) out[i] = keys[i]! % PLACES;
+    out.set(unknown.subarray(0, u).sort(), n);
+    return out;
   }
-  /** What a row is sorted by, the lowest first, as `sorted` has it: of a search with no sort, whole names, then beginnings, then parts. */
-  private valued(ask: Ask, best: ReadonlyMap<number, number> | null, lifted: ReadonlySet<number>): (row: number) => number {
+  /** What a row is sorted by, the lowest first, `MOST` where it is not known: of a search with no sort, whole names, then beginnings, then parts. */
+  private valued(ask: Ask, best: ReadonlyMap<number, number> | null, lifted: ReadonlySet<number>, stretches: [Stretch, Stretch] | null): (row: number) => number {
     const sort = ask.sort ?? "scenes";
-    if (sort === "name") return () => 0;
-    if (sort === "random") return (row) => shuffled(this.number("no", row), (ask.seed ?? 0) >>> 0);
-    return (row) => {
-      const value = this.number(sort, row) || (sort === "scenes" && lifted.has(row) ? 1 : 0);
-      return (ask.ascending ? value || MOST : LEAST - value) + (best && ask.sort === undefined ? (2 - best.get(row)!) * LEAST : 0);
+    if (sort === "name" || sort === "random") return () => 0;
+    const { table, added } = this.rows;
+    const base = table.rows;
+    const [mine, newer] = [table.column(sort), added.column(sort)];
+    const up = ask.ascending === true;
+    const plain = (row: number): number => {
+      const value = (row < base ? mine[row] : newer[row - base]) || (sort === "scenes" && lifted.has(row) ? 1 : 0);
+      return value === 0 ? MOST : up ? value : LEAST - value;
     };
+    if (stretches && ask.sort === undefined) {
+      const [{ whole }, { whole: newerWhole }] = stretches;
+      return (row) => LEAST - ((row < base ? mine[row]! : newer[row - base]!) || 1) + ((row < base ? row < whole : row - base < newerWhole) ? 0 : LEAST);
+    }
+    return best && ask.sort === undefined ? (row) => (this.number("scenes", row) === 0 && !lifted.has(row) ? LEAST : LEAST - Math.max(1, this.number("scenes", row))) + (2 - best.get(row)!) * LEAST : plain;
   }
-  /** Some rows put among the table's, which are in order: by what they are sorted by, then by name. */
-  private merged(rows: Uint32Array, others: number[], valueOf: (row: number) => number): Uint32Array {
-    if (others.length === 0) return rows;
-    const keyed = others.map((row): [row: number, value: number, place: number] => [row, valueOf(row), this.placeOf(row)]);
-    keyed.sort((a, b) => a[1] - b[1] || a[2] - b[2] || a[0] - b[0]);
-    const out = new Uint32Array(rows.length + others.length);
+  /** Rows of the table (`shown`) and those that came since, each in order of name, as one in that order: with twice its place, and one more for the table's, as those since come before the row they have the place of. */
+  private byPlace(shown: Uint32Array, since: Uint32Array): Others {
+    const { table, added } = this.rows;
+    const place = since.length > 0 ? added.column("place") : [];
+    const [rows, places] = [new Uint32Array(shown.length + since.length), new Uint32Array(shown.length + since.length)];
+    let s = 0;
+    for (let i = 0; i < since.length; i++) {
+      const its = 2 * place[since[i]!]!;
+      for (; s < shown.length && 2 * shown[s]! + 1 < its; s++) [rows[s + i], places[s + i]] = [shown[s]!, 2 * shown[s]! + 1];
+      rows[s + i] = since[i]! + table.rows;
+      places[s + i] = its;
+    }
+    for (; s < shown.length; s++) [rows[s + since.length], places[s + since.length]] = [shown[s]!, 2 * shown[s]! + 1];
+    return { rows, places };
+  }
+  /** Some rows put among the table's, which are in the order asked: by what they are sorted by, then by name. */
+  private merged(rows: Uint32Array, others: Others, valueOf: (row: number) => number): Uint32Array {
+    const { length } = others.rows;
+    if (length === 0) return rows;
+    const keys = new Float64Array(length);
+    for (let i = 0; i < length; i++) keys[i] = valueOf(others.rows[i]!) * PLACES + i;
+    keys.sort();
+    const out = new Uint32Array(rows.length + length);
     let [from, to] = [0, 0];
-    for (const [row, value, place] of keyed) {
-      let [lo, hi] = [from, rows.length];
+    for (let k = 0; k < length; k++) {
+      const i = keys[k]! % PLACES;
+      // Before it come the rows of less than this, or of as much and an earlier place.
+      const [value, place] = [Math.floor(keys[k]! / PLACES), others.places[i]!];
+      // It is near the one before, mostly, where there are many: steps that double, then halve.
+      let [lo, hi, step] = [from, rows.length, 1];
       while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        const its = valueOf(rows[mid]!);
-        if (its < value || (its === value && rows[mid]! < place)) lo = mid + 1;
-        else hi = mid;
+        const mid = step > 0 ? Math.min(hi - 1, from + step - 1) : (lo + hi) >> 1;
+        const row = rows[mid]!;
+        const its = valueOf(row);
+        if (its < value || (its === value && 2 * row + 1 < place)) {
+          lo = mid + 1;
+          step *= 2;
+        } else {
+          hi = mid;
+          step = 0;
+        }
       }
-      out.set(rows.subarray(from, lo), to);
-      to += lo - from;
-      out[to++] = row;
+      if (lo - from === 1) out[to++] = rows[from]!;
+      else if (lo > from) {
+        out.set(rows.subarray(from, lo), to);
+        to += lo - from;
+      }
+      out[to++] = others.rows[i]!;
       from = lo;
     }
     out.set(rows.subarray(from), to);
     return out;
   }
-  /** A row's place among all by name: one that came since has the place of the table's row after it, less a half. */
-  private placeOf(row: number): number {
-    const { table, added } = this.rows;
-    if (row < table.rows) return row;
-    return table.rows === 0 ? row : table.placeOf(added.line(row - table.rows)) - 0.5;
+  /** These in an order of no kind, the same for the same number. */
+  private atRandom(rows: Uint32Array, others: Others, ask: Ask): Found {
+    const all = new Uint32Array(rows.length + others.rows.length);
+    all.set(rows);
+    all.set(others.rows, rows.length);
+    const but = new Set((ask.but ?? []).map((no) => this.numbered(no)));
+    const at = (i: number) => all[placeAtRandom(i, all.length, (ask.seed ?? 0) >>> 0)]!;
+    const cut = (from: number, many: number): number[] => {
+      if (but.size === 0) return Array.from({ length: Math.max(0, Math.min(many, all.length - from)) }, (_, i) => at(from + i));
+      const out: number[] = [];
+      for (let [i, passed] = [0, 0]; i < all.length && out.length < many; i++) {
+        const row = at(i);
+        if (!but.has(row) && passed++ >= from) out.push(row);
+      }
+      return out;
+    };
+    const count = all.length - all.reduce((n, row) => n + Number(but.has(row)), 0);
+    return ask.first ? this.listOf(Uint32Array.from(cut(0, count)), ask) : { count, rows: cut };
   }
 
-  /** The rows shown for those one of whose names has all these words: 2 for a whole name, 1 for one that begins so, 0 for a part. One Latin letter or digit is of names that begin with it. */
+  /** The rows shown for those one of whose names has all these words: 2 for a whole name, 1 for one that begins so, 0 for a part. One Latin letter or digit: for the names shown that begin with it. */
   private searched(text: string, firstName: boolean): Map<number, number> {
     const phrase = foldedWords(text).trim().replace(/\s+/g, " ");
     const words = phrase.split(" ");
     const longest = words.reduce((a, b) => (b.length > a.length ? b : a));
     const out = new Map<number, number>();
     if (longest === "") return out;
-    const isLetter = /^[a-z0-9]$/.test(phrase);
     const { table, added, replaced } = this.rows;
+    const stretches = this.stretches(phrase);
+    if (stretches) {
+      for (const [{ from, to, whole }, of, base] of [[stretches[0], table, 0], [stretches[1], added, table.rows]] as const) {
+        const lead = of.column("lead");
+        for (let row = from; row < to; row++) if (lead[row] === 0 && !(base === 0 && replaced.has(row))) out.set(base + row, row < whole ? 2 : 1);
+      }
+      return out;
+    }
     for (const [of, base] of [[table, 0], [added, table.rows]] as const) {
       if (of.rows === 0) continue;
       const { plain, wide } = of.searched;
@@ -371,29 +504,23 @@ export class Listed {
         const names = own ? line.split("\x03").map((half) => half.split(/[\x01\x02]/).slice(0, own[row] === 0 ? 1 : 2).join("\x01")).join("\x01") : line;
         const parts = "\x01" + (isWide || names.includes("\x02") ? names.replace(/[\x02\x03]/g, "\x01") : names) + "\x01";
         const begins = parts.includes("\x01" + phrase);
-        if (!begins && (isLetter || (words.length === 1 ? !parts.includes(phrase) : !parts.split("\x01").some((name) => words.every((word) => name.includes(word)))))) return;
+        if (!begins && (words.length === 1 ? !parts.includes(phrase) : !parts.split("\x01").some((name) => words.every((word) => name.includes(word))))) return;
         const rank = !begins ? 0 : parts.includes("\x01" + phrase + "\x01") ? 2 : 1;
         const shown = lead[row] === 0 ? base + row : this.shownFor(base + row);
         if ((out.get(shown) ?? -1) < rank) out.set(shown, rank);
       };
-      if (!isLetter) eachLine(plain, longest, (row, line) => tell(row, line, false));
-      else {
-        eachLine(plain, "\n" + phrase, (row, line) => tell(row, line, false), 1);
-        eachLine(plain, "\x01" + phrase, (row, line) => tell(row, line, false));
-        if (plain.text.startsWith(phrase)) tell(0, plain.text.slice(0, plain.start[1]! - 1), false);
-      }
+      eachLine(plain, longest, (row, line) => tell(row, line, false));
       eachLine(wide, longest, (row, line) => tell(row, line, true));
     }
     return out;
   }
 }
 
-/** Each line that has the text, with its row. `off`: the line is the one this much after the place the text is at. */
-function eachLine({ text, start, rows }: Lines, wanted: string, tell: (row: number, line: string) => void, off = 0): void {
+/** Each line that has the text, with its row. */
+function eachLine({ text, start, rows }: Lines, wanted: string, tell: (row: number, line: string) => void): void {
   const last = start.length - 2;
   let line = 0;
-  for (let found = text.indexOf(wanted); found !== -1; found = text.indexOf(wanted, start[line]! - off)) {
-    const at = found + off;
+  for (let at = text.indexOf(wanted); at !== -1; at = text.indexOf(wanted, start[line]!)) {
     // The line is near the one before, mostly: steps that double, then halve.
     let step = 1;
     while (line + step <= last && start[line + step]! <= at) {
@@ -407,9 +534,18 @@ function eachLine({ text, start, rows }: Lines, wanted: string, tell: (row: numb
   }
 }
 
-/** A number no nearer to the one it is made of than any other. */
-function shuffled(no: number, seed: number): number {
-  const x = Math.imul(no ^ seed, 0x9e3779b1);
-  const y = Math.imul(x ^ (x >>> 15), 0x85ebca77);
-  return (y ^ (y >>> 13)) >>> 0;
+/** The `i`-th of so many places in an order of no kind: each place once. Numbers of as few bits as there are places are mixed among themselves, again where one is past the last. */
+function placeAtRandom(i: number, many: number, seed: number): number {
+  const bits = Math.max(2, 32 - Math.clz32(many - 1));
+  const [mask, half] = [2 ** bits - 1, bits >> 1];
+  let x = i;
+  do {
+    // Each is undone by another, so no two numbers become one.
+    for (const by of MIXED_BY) {
+      x = (Math.imul(x, by) + seed) & mask;
+      x ^= x >>> half;
+    }
+  } while (x >= many);
+  return x;
 }
+const MIXED_BY = [0x9e3779b1, 0x85ebca77, 0xc2b2ae3d];
