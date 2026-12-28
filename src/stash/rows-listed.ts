@@ -18,6 +18,7 @@ import { SHOW_UPCOMING_SETTING, isoDay } from "../catalogue/upcoming.ts";
 import type { Host, KindBrowseQuery } from "../host.ts";
 import { INDEX_SOURCES, type IndexAsk, type IndexSource, type IndexView } from "../index/scene-index.ts";
 import { whatToImport } from "../index/what-to-import.ts";
+import { namesShown } from "../javstash/names.ts";
 import { LOCAL_FILE_FIELD } from "../local/file-marks.ts";
 import { typesLeftOut } from "../theporndb/jav-movies.ts";
 import { writeRange } from "../browse/number-range.ts";
@@ -30,10 +31,12 @@ export interface RowsAsked {
   heldOnly: IndexSource[];
   /** The genders the Performers screens list. */
   listed: CatalogueFilters["list"];
+  /** JAVStash's titles are shown as it has them, so a list by title goes by those. */
+  ownTitles?: true;
 }
 
 /** The same as the index takes it: rows of every source that pass any of `any`. */
-export const askOfRows = ({ any, heldOnly, listed }: RowsAsked): Omit<IndexAsk, "query"> => ({ sources: Object.fromEntries(INDEX_SOURCES.map((source) => [source, any])), heldOnly, listed });
+export const askOfRows = ({ any, heldOnly, listed, ownTitles }: RowsAsked): Omit<IndexAsk, "query"> => ({ sources: Object.fromEntries(INDEX_SOURCES.map((source) => [source, any])), heldOnly, listed, ...(ownTitles ? { ownTitles } : {}) });
 
 /** The rows of a Viewer's lists. `touched`: the Scenes the Viewer touched, read only when What to import leaves any out. `given`: a source whose client was handed in, so it is asked. */
 export async function rowsAsked(host: Host, view: IndexView, touched: () => Promise<string[]>, given: CatalogueSourceName[] = []): Promise<RowsAsked> {
@@ -41,7 +44,7 @@ export async function rowsAsked(host: Host, view: IndexView, touched: () => Prom
   const heldOnly: IndexSource[] = [];
   // One that cannot be told is asked.
   for (const source of CATALOGUE_SOURCES) if (!given.includes(source) && !(await sourceAsked(host, source).catch(() => true))) heldOnly.push(source);
-  return { any: await rowsListed(host, view, filters, touched), heldOnly, listed: filters.list };
+  return { any: await rowsListed(host, view, filters, touched), heldOnly, listed: filters.list, ...((await namesShown(host)) === "javstash" ? { ownTitles: true as const } : {}) };
 }
 
 /** Whether the index has a Scene of one of these values: few installs have, and one that has none reads no Viewer's history for them. */

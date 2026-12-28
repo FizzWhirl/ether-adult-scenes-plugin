@@ -43,7 +43,9 @@ import { inGroups } from "../http-many.ts";
 import { sceneIndex, type IndexView } from "../index/scene-index.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { LOCAL_SCENE_FIELD } from "../local/scenes.ts";
-import { fetchById, keepFetched } from "../lookups/by-id.ts";
+import { behind } from "../javstash/english.ts";
+import { type English, titlesOf } from "../javstash/names.ts";
+import { fetchToKeep, keepEnglish, keepFetched } from "../lookups/by-id.ts";
 import { fetchAhead } from "../lookups/fetch-ahead.ts";
 import { besideIndex, type BesideIndex } from "../lookups/found-scenes.ts";
 import type { Known, SearchWords } from "../lookups/lookups.ts";
@@ -68,7 +70,7 @@ import { isTitleOf, mayBeTitle, MAX_TITLE_FIRST, type AnsweredBy } from "./title
 const MAX_PER_PAGE = 1000;
 const PREFIX = "stash/index-list/";
 /** Raise it with any change to how a list is ordered: a scroll begun before, whose places are of the order it had, is then not gone on with. */
-const ORDERED = 2;
+const ORDERED = 3;
 /** When each list was last begun: the longest ago go first. */
 const LISTS = "stash/index-lists";
 const MOST_LISTS = 64;
@@ -343,7 +345,7 @@ async function noteNarrow(host: Host, viewer: string | null): Promise<void> {
 const readingOf = (list: IndexedList, view: IndexView): Reading => new Reading(list, view, (list.answerBy ?? viewerAnswerBy(undefined, Date.now())) - REST_MS);
 
 /** A question alone, of a scroll or not. */
-const bare = ({ parts, listed, count, answeredBy, heldOnly, asTyped, heldRest }: Question): Question => ({ parts, listed, count, answeredBy, heldOnly, ...(asTyped ? { asTyped } : {}), ...(heldRest ? { heldRest } : {}) });
+const bare = ({ parts, listed, count, answeredBy, heldOnly, ownTitles, asTyped, heldRest }: Question): Question => ({ parts, listed, count, answeredBy, heldOnly, ...(ownTitles ? { ownTitles } : {}), ...(asTyped ? { asTyped } : {}), ...(heldRest ? { heldRest } : {}) });
 
 type Filled = Awaited<ReturnType<Reading["fill"]>>;
 /** Which page: where it starts, the Scenes `owed` before it, and the `run` they end with. */
@@ -515,9 +517,9 @@ class Reading {
   }
 
   /** A query as a part, with its count; its first `size` ids are read with it. */
-  async part(query: KindBrowseQuery, any: KindBrowseQuery[], { listed, heldOnly }: Rows, size: number, random?: number): Promise<Part & { count: number }> {
+  async part(query: KindBrowseQuery, any: KindBrowseQuery[], { listed, heldOnly, ownTitles }: Rows, size: number, random?: number): Promise<Part & { count: number }> {
     const asked = { query, any, count: 0, ...(random === undefined ? {} : { random }) };
-    const { ids, count } = await this.ask(asked, { listed, heldOnly }, 0, size);
+    const { ids, count } = await this.ask(asked, { listed, heldOnly, ownTitles }, 0, size);
     const part = { ...asked, count };
     this.stretch = { part, from: 0, ids };
     return part;
@@ -555,15 +557,18 @@ class Reading {
     const unknown = [...new Set(ids)].filter((id) => !known(id));
     if (unknown.length === 0) return;
     const { host } = this.list;
-    for (const item of await heldScenes(host, unknown)) this.seen.set(item.id, item);
+    const held = await heldScenes(host, unknown);
+    for (const item of held) this.seen.set(item.id, item);
+    const late = await behind(host, held);
     const missing = unknown.filter((id) => !this.seen.has(id));
-    if (missing.length === 0) return;
     const askable = this.awake(missing);
-    if (askable.length === 0) return;
+    if (askable.length === 0) return this.fetch([], late);
     // Held, yet not shown to this Viewer: a Rule hides it. Ether is asked of each the index has as held, or it could be lost.
     for (const id of await heldSceneIds(host, [...(await markedHeld(host, askable))])) this.passed.add(id);
     const wanted = askable.filter((id) => !this.passed.has(id));
-    for (const some of inGroups(wanted, MOST_AT_ONCE)) await this.fetch(this.awake(some));
+    const [first = [], ...others] = inGroups(wanted, MOST_AT_ONCE);
+    await this.fetch(first, late);
+    for (const some of others) await this.fetch(this.awake(some));
   }
 
   /** Those of these whose source is still asked; the others are not answered. */
@@ -572,12 +577,16 @@ class Reading {
     return ids.filter((id) => !this.unanswered.has(id));
   }
 
-  /** Asks their sources for these, sent side by side. */
-  private async fetch(wanted: string[]): Promise<void> {
+  /** Asks their sources for these, sent side by side. `late`: Scenes seen whose English is of earlier records, with those there are now (`behind`), whose words are asked for along with them. */
+  private async fetch(wanted: string[], late: Awaited<ReturnType<typeof behind>> = new Map()): Promise<void> {
+    if (wanted.length + late.size === 0) return;
     // No more than there is time to keep, after a request of a second.
     const room = Math.max(0, Math.floor((this.until - Date.now() - 1_000) / WRITE_MS) - this.fetched.size);
     const asked = wanted.slice(0, room);
-    const got = asked.length > 0 ? await fetchById(this.list.host, asked, this.until - (this.fetched.size + asked.length) * WRITE_MS, this.list.stashdb) : new Map<string, StashScene | null>();
+    const held = new Map([...late].flatMap(([id, records]) => (records ? [[id, records] as const] : [])));
+    const until = this.until - (this.fetched.size + asked.length + late.size) * WRITE_MS;
+    const { scenes: got, english } = asked.length + held.size > 0 ? await fetchToKeep(this.list.host, asked, until, { given: this.list.stashdb, held }) : { scenes: new Map<string, StashScene | null>(), english: new Map() };
+    await this.reword(new Map([...late.keys()].flatMap((id) => (!held.has(id) || english.has(id) ? [[id, english.get(id)] as const] : []))));
     for (const [id, scene] of got) {
       this.answered.add(id);
       if (scene) this.fetched.set(id, scene);
@@ -595,11 +604,26 @@ class Reading {
     }
   }
 
+  /** Keeps the English of Scenes seen, and reads them again. Left as they are when Ether writes nothing now. */
+  private async reword(english: ReadonlyMap<string, English | undefined>): Promise<void> {
+    if (english.size === 0) return;
+    const { host } = this.list;
+    try {
+      await keepEnglish(host, english);
+      for (const item of await heldScenes(host, [...english.keys()])) this.seen.set(item.id, item);
+    } catch {
+      // The next page they are on looks for it again.
+    }
+  }
+
   /** The Scenes fetched for this answer that the Viewer may see. */
   brought = (): string[] => [...this.answered].filter((id) => this.seen.has(id));
 
-  /** The title of a Scene looked at, as its item has it. */
-  titleOf = (id: string): string => this.seen.get(id)?.title ?? this.fetched.get(id)?.title ?? "";
+  /** The titles of a Scene looked at: of JAVStash's its own and the one shown for it. */
+  titlesOf(id: string): string[] {
+    const [seen, fetched] = [this.seen.get(id), this.fetched.get(id)];
+    return seen ? titlesOf(seen) : [fetched?.title, fetched?.english?.title].flatMap((title) => title ?? []);
+  }
 
   /** Keeps those of these Scenes that were fetched, and reads them back as the Viewer. */
   private async keep(ids: string[]): Promise<void> {
@@ -770,7 +794,7 @@ async function firstOf({ host }: IndexedList, reading: Reading, plan: ScenePlan,
     const ids = await best(query, TITLES_READ);
     // The page's own Scenes are asked for in the same round.
     await reading.look([...ids, ...(await page())]);
-    titled.push(...ids.filter((id) => isTitleOf(typed, reading.titleOf(id))));
+    titled.push(...ids.filter((id) => reading.titlesOf(id).some((title) => isTitleOf(typed, title))));
   }
   const local = (await hasLocalScenes(host).catch(() => false)) ? await best(bothOf(query, { facets: { [LOCAL_SCENE_FIELD]: ["yes"] } }), MAX_TITLE_FIRST) : [];
   return [...new Set([...titled, ...local])].slice(0, MAX_TITLE_FIRST);

@@ -67,6 +67,8 @@ export interface IndexAsk {
   heldOnly?: IndexSource[];
   /** With those not listed for another of their title (`twins.ts`): for a caller that asks of the rows, not for a list. */
   everyRow?: boolean;
+  /** In the order of titles, JAVStash's Scenes by their own though another title is shown of them (`shown-titles.ts`). */
+  ownTitles?: boolean;
   /** The genders the Performers screens list (`CatalogueFilters.list`), for `featured`, `ages` and the looks; empty or absent: every Performer. */
   listed?: CatalogueFilters["list"];
 }
@@ -93,6 +95,14 @@ export interface KnownScene {
   released: number;
   /** Seconds; 0 when not known. */
   duration: number;
+}
+
+/** Whose English title and Tags a JAVStash Scene is shown with (`shown-titles.ts`): `key`, the title as `sortTitle` has it, and `count`, how many Tags, tell a record held from an earlier one. */
+export interface EnglishRecords {
+  /** These records as they are now: another once either changes. */
+  mark: string;
+  title?: { id: string; key: string };
+  tags?: { id: string; count: number };
 }
 
 /** One state of the index. Reading it again later gives the same, whatever was put meanwhile. */
@@ -128,6 +138,8 @@ export interface IndexView {
   heldLeftOut(): Promise<string[]>;
   /** Those of these Scenes, as their source gives them now and in the index or not, that another of their title leaves out so (`titles.ts`). */
   leftOutBeside(scenes: StashScene[]): Promise<Set<string>>;
+  /** Of these ids, JAVStash's Scenes shown with the English title or Tags of another record of theirs. `asPut`: and of these of JAVStash's, about to be put, as they will be. */
+  english(ids: string[], asPut?: StashScene[]): Promise<Map<string, EnglishRecords>>;
 }
 
 export interface LeftOutRow {

@@ -53,7 +53,7 @@ const hidden = (stored: Record<string, unknown>, keys: string[]) => {
 const STASHDB = "stashdbApiKey";
 const THEPORNDB = "theporndbApiKey";
 const JAVSTASH = "javstashApiKey";
-const JAVSTASHS = ["javstashRecentDays", "javstashNames"];
+const JAVSTASHS = ["javstashRecentDays", "javstashLanguage"];
 const THEPORNDBS = ["theporndbRecentDays", "creatorSites", "jav", "movies"];
 /** The Local editor's Viewer, while its switch is off. */
 const OFF_AS_INSTALLED = ["localEditViewer"];

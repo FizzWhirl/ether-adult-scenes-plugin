@@ -14,7 +14,7 @@ search. A Release or Local file named by a product code is often a title neither
 2. JAVStash has the options StashDB has: how many recent days Ether holds ahead, and What to import. ThePornDB's JAV switch stays its own.
 3. Lists, searches, filters and sorts cover every JAVStash title, by title, code, Performer, maker or Tag, in Japanese or Latin letters.
 4. A title several sources hold is listed once, as JAVStash has it.
-5. The Owner chooses which names show: Latin letters where there are any, or as JAVStash has them. A search finds either.
+5. The Owner chooses the language: English titles and Tags where StashDB or ThePornDB has them and names in Latin letters, or all as JAVStash has it. A search finds either.
 6. A Release or Local file named by a product code is Matched to JAVStash's title.
 7. What is trending on JAVStash is in the Trending Group, beside StashDB's.
 8. Status says how far JAVStash's index and import are, and what to do when its key is refused.
@@ -173,7 +173,7 @@ rows themselves, with its own sorts and filters, by `queryPerformers`, `queryStu
 - **While JAVStash is asked nothing** (it rejected the key, or its card is off), and from the answer on that tells of the rejection, the lists with JAVStash alone are of the Scenes Ether holds
   (`stash/held-lists.ts`): the index says who is in them and how often, and the names are those kept. Performers are then in order of their Scenes whatever the sort, found by the name JAVStash lists
   or the Latin one, and no other alias, and a filter by what only JAVStash knows finds none. The Owner is told of the key where they are told of any (above); no list says it.
-- **By which name a Performer shows** is told below ("Names").
+- **By which name a Performer shows** is told below ("The language").
 
 What it asks JAVStash, by the tests with its fake, for lists of 25 rows a page:
 
@@ -280,10 +280,26 @@ As built (#304): the index settles it from its own rows as they are put, taken a
 - **Of real titles:** StashDB's 280 measured and 5,000 of JAVStash's have 8 titles in common, and all 8 pair. All 5,000 codes of JAVStash's could be read, and 257 of StashDB's.
 - **An index filled by an earlier build** has no codes for StashDB's and ThePornDB's rows: they get them as each is put again. The key is kept with no JAVStash key too, so one added later pairs at once.
 
-### Names
+### The language
 
-A setting, **JAVStash's names**: Latin letters where there are any (as installed), or as JAVStash has them. A search finds either.
-It changes Performers (96% of appearances have a Latin form). Titles and Tags are Japanese either way: JAVStash has no others. As built (#306):
+A setting, **JAVStash's language**: English or Latin letters, where known (as installed), or as JAVStash has it. A search finds either.
+It changes Performers (96% of appearances have a Latin form), and the title and Tags of a title that StashDB or ThePornDB has too.
+
+**Titles and Tags,** as built (#330). JAVStash has them in Japanese alone, so the English ones are another source's:
+
+- **Whose:** of a title's other rows (above, "One title, once") StashDB's goes first, then ThePornDB's, for the title and for the Tags each by itself. The title must be in Latin letters and more
+  than a product code (`isEnglish`): of StashDB's 12 JAV titles among the recorded answers 9 are the code alone. Letters do not tell English from romanised Japanese, which is taken too:
+  2 of the other 3 are that. A title nobody has so stays as it is.
+- **The Scene index says whose, and no more** (`index/shown-titles.ts`): it has a title only as the key it is sorted by. The words are the other source's record's, read from its item where Ether holds
+  that one, else asked for by id with the Scenes of the page (`fetchToKeep`): one request a source. They are kept in the item's hints (`stash.english`), JAVStash's own beside them, with a mark of the record they are of.
+- **One function gives what shows** (`wordsShown`, `src/javstash/names.ts`): to an app as its answer is made, to Ether as an item is written. The index, Matching, pairing, What to import and whether
+  it is a VR Scene go by JAVStash's own, so no Release's Match changes. The number of Tags a list can ask for is JAVStash's too.
+- **A list by title goes by the title shown.** The index puts a JAVStash row where the other row's title stands, with no second key kept: some 15 ms for a page of 400,000 Scenes with 18,000 such titles, where it took 3 (Node on a Mac).
+- **As a title is imported** it is written with its English words at once where it pairs already and Ether holds the other record, for no request. A title that the under-18 rule leaves out lends none and shows none.
+- **When the other record or the pairing changes,** a list that has the Scene sees that its mark is another and has the new words in the same round. For the rest the task below goes through the held
+  Scenes once an hour if the index changed, asks for those records alone, and writes those alone whose words change. Where a source does not answer, what shows stays, and the next hour tries again.
+
+**Performers,** as built (#306):
 
 - **Everything inside goes by JAVStash's own name,** whatever the setting: the Scene index, Matching, pairing, filters, counts and the names kept. The choice is
   made as a name goes out (`src/javstash/names.ts`): to an app as its answer is made, so a change shows at once; to Ether as an item is written (`upsertScenes`), as
@@ -295,7 +311,7 @@ It changes Performers (96% of appearances have a Latin form). Titles and Tags ar
   the Latin aliases, up to some 30 of them. It took StashDB's for 48. Of the other 10, one is the name turned round, three are another spelling or form, one is no name at all, and five are a former or other name
   of the same person: of a name all in kanji, or where two names share the given name in kana. The rule was made with these at hand, so others may do less well. With a single Latin alias there is nothing to choose.
 - **Matching tries both names,** a Latin one of a single word too.
-- **A change is written into Ether's items** by a task of Background work of its own (`names-task.ts`): JAVStash's Scenes and Local Scenes, a hundred a step, those alone whose names change. JAVStash is asked
+- **A change is written into Ether's items** by a task of Background work of its own (`names-task.ts`): JAVStash's Scenes and Local Scenes, a hundred a step, those alone that change. JAVStash is asked
   nothing, and the index is not walked again. A month of titles, some 4,500, is 45 steps: 2 to 3 minutes at the 30 ms an item Ether took of others, not measured with these.
 - **Sorted by name,** a Viewer's Favourites and a search go by what shows. The whole list with JAVStash alone is in JAVStash's own order, by the Japanese name.
 - **A Performer's page in Vela** is asked for by the name in Ether's items. The index finds held Scenes with it, whose hints say whose it is (`vela/expand.ts`).

@@ -404,6 +404,10 @@ export class Part {
     const k = place % TITLE_BLOCK;
     return { key: own.keys[k]!, row: own.rows[k]! };
   }
+  /** The key of a row's title. */
+  titleOf(row: number): string {
+    return this.titleAt(this.shorts(this.head.titles.place + row * 2, 1)[0]!).key;
+  }
 
   // ---- twins and names ----
 

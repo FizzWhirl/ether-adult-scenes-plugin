@@ -12,17 +12,15 @@
 // JAVStash has one, VR専用 (VR only): on 245 of 5,000 titles sampled 2026-12-28, 243 of them with VR in the title too.
 
 import type { Host, KindItemInput } from "../host.ts";
+import { ownTags } from "../javstash/names.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { isLocalSceneId } from "./scene-id.ts";
 import { hasPlayersMark } from "./vr-marks.ts";
 
 export const VR_TAGS: ReadonlySet<string> = new Set(["Virtual Reality", "180°", "190°", "200°", "220°", "360°", "Fisheye", "3D Available", "Augmented Reality", "VR専用"]);
 
-/** Whether a Scene item's Tags (its `tags` field, as the Catalogue stores them) alone make it a VR Scene. */
-export function hasVrTag(item: { fields?: Record<string, unknown> | null }): boolean {
-  const tags = item.fields?.tags;
-  return Array.isArray(tags) && tags.some((t) => typeof t === "string" && VR_TAGS.has(t));
-}
+/** Whether a Scene item's Tags, its own source's whichever are shown, alone make it a VR Scene. */
+export const hasVrTag = (item: Pick<KindItemInput, "fields" | "hints">): boolean => ownTags(item).some((t) => VR_TAGS.has(t));
 
 /** Whether a Scene is a VR Scene. */
 export async function isVrScene(host: Host, item: KindItemInput): Promise<boolean> {

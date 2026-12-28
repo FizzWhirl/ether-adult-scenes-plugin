@@ -65,7 +65,7 @@ import { isLocalSourceId, localFileSources } from "../local/sources.ts";
 import { chosenVersion } from "./versions.ts";
 import { defaultRelease } from "../playback/resolve.ts";
 import { birthDates } from "./births.ts";
-import { namesShown } from "../javstash/names.ts";
+import { namesShown, titlesOf } from "../javstash/names.ts";
 import { notePortraits } from "../javstash/people-pictures.ts";
 import { portraitsOnPage, withKeptPortraits } from "./scene-portraits.ts";
 import { favouriteHistoryChanged } from "../theporndb/favourites.ts";
@@ -566,7 +566,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         const poor = (found: IndexedPage) => {
           const h = heard as { q: string; meant: Understood | null } | null;
           if (!h || page > 1) return null;
-          if (found.count > 0 && (found.answeredBy !== "read" || found.items.some((i) => isTitleOf(h.q, i.title)))) return null;
+          if (found.count > 0 && (found.answeredBy !== "read" || found.items.some((i) => titlesOf(i).some((title) => isTitleOf(h.q, title))))) return null;
           return { q: h.q, left: leftoverWords(h.q, h.meant) };
         };
         const find = () => finder.find(filter, sceneFilter, { words: reading.words, heard: hear });

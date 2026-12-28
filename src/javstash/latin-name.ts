@@ -1,4 +1,4 @@
-// Which of a JAVStash Performer's aliases is their name in Latin letters (docs/javstash/spec.md, "Names"). JAVStash has the Japanese name as
+// Which of a JAVStash Performer's aliases is their name in Latin letters (docs/javstash/spec.md, "The language"). JAVStash has the Japanese name as
 // the name and the Latin one among the aliases, in no order that tells, beside former names, other spellings and the name turned round.
 //
 // It goes by how names are built, never by whose they are:
@@ -18,7 +18,7 @@ const LATIN = /\p{Script=Latin}/u;
 const OTHER_LETTER = /(?!\p{Script=Latin})\p{L}/u;
 
 /** Written in Latin letters alone. */
-const isLatin = (name: string): boolean => LATIN.test(name) && !OTHER_LETTER.test(name);
+export const isLatin = (name: string): boolean => LATIN.test(name) && !OTHER_LETTER.test(name);
 
 /** Hiragana, a row of the table a line, and how each is written in `folded` letters. */
 const MORAE: Record<string, string> = Object.fromEntries(

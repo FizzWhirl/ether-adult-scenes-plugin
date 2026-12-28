@@ -150,13 +150,13 @@
           }
         },
         {
-          "key": "javstashNames",
+          "key": "javstashLanguage",
           "kind": "select",
-          "label": "JAVStash's names",
-          "description": "How JAVStash's Performers are named; a search finds either name, and titles and Tags stay in Japanese.",
+          "label": "JAVStash's language",
+          "description": "English titles and Tags where StashDB or ThePornDB has them, and Performers in Latin letters; or all as JAVStash has it. A search finds either.",
           "options": [
-            { "value": "latin", "label": "In Latin letters where there are any" },
-            { "value": "javstash", "label": "As JAVStash has them" }
+            { "value": "latin", "label": "English or Latin letters, where known" },
+            { "value": "javstash", "label": "As JAVStash has it, mostly Japanese" }
           ],
           "default": "latin",
           "visibleWhen": { "key": "javstashApiKey", "equals": true }

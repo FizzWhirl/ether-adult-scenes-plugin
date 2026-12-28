@@ -103,7 +103,10 @@ export const TWIN_BY_CODE = termOf("twin", "code");
 export const TWIN_CODED = termOf("twin", "coded");
 /** Of a row that is out of every list for another row of its title, which has a Performer under 18 (`titles.ts`); none for one that has such a Performer itself. Not one of those `chosen.ts` or an id brings a row back from. */
 export const TWIN_UNDER_AGE = termOf("twin", "underAge");
-export const TWIN_TERMS: readonly Term[] = [TWIN, TWIN_JAVSTASH, TWIN_HELD, TWIN_BY_CODE, TWIN_CODED, TWIN_UNDER_AGE];
+/** For a JAVStash row whose title another row of it has in English, and for that other (`shown-titles.ts`). */
+export const TWIN_ENGLISH = termOf("twin", "english");
+export const GIVES_ENGLISH = termOf("twin", "gives english");
+export const TWIN_TERMS: readonly Term[] = [TWIN, TWIN_JAVSTASH, TWIN_HELD, TWIN_BY_CODE, TWIN_CODED, TWIN_UNDER_AGE, TWIN_ENGLISH, GIVES_ENGLISH];
 /** Marks as terms (`marks.ts`). */
 const termsOf = (marks: Readonly<Record<string, string>>): Term[] => Object.entries(marks).map(([field, value]) => termOf(field, value));
 export const HELD_TERM = termsOf(HELD)[0]!;

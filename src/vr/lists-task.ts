@@ -8,7 +8,7 @@ import { markedHeld } from "../catalogue/index-held.ts";
 import { markedScenes } from "../catalogue/vr.ts";
 import type { Host } from "../host.ts";
 import { LocalFileStore } from "../local/store.ts";
-import { fetchById, keepFetched } from "../lookups/by-id.ts";
+import { fetchToKeep, keepFetched } from "../lookups/by-id.ts";
 import { count } from "../numbers.ts";
 import { preparesAhead, queueItemsForPrewarm } from "../playback/prewarm-queue.ts";
 import { UPKEEP } from "../work/chooser.ts";
@@ -64,8 +64,8 @@ async function step(host: Host, now: number, carried: Run | undefined): Promise<
     return goesOn("Chose the day's VR Scenes and Studios", run);
   }
   if (run.ids.length > 0) {
-    const got = await fetchById(host, run.ids.slice(0, MOST_FETCHED), Date.now() + FETCH_MS);
-    const scenes = [...got.values()].filter((s) => s !== null);
+    const got = await fetchToKeep(host, run.ids.slice(0, MOST_FETCHED), Date.now() + FETCH_MS);
+    const scenes = [...got.scenes.values()].filter((s) => s !== null);
     // As looked up, or the next removal would take them. One its source did not answer is asked for by the next run.
     await keepFetched(host, scenes, now);
     const fetched = run.fetched + scenes.length;
