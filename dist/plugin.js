@@ -3290,7 +3290,7 @@
     if (!isLocalSceneId(item.id)) return false;
     return (await new LocalFileStore(host.kv).forScene(item.id).catch(() => [])).some((r) => hasPlayersMark(r.path));
   }
-  var VR_ONLY_SETTING, VR_TAGS, hasVrTag, MOST_MARKED, markedScenes;
+  var VR_ONLY_SETTING, isVrLeftOut, VR_TAGS, hasVrTag, MOST_MARKED, markedScenes;
   var init_vr = __esm({
     "src/catalogue/vr.ts"() {
       "use strict";
@@ -3299,6 +3299,7 @@
       init_scene_id();
       init_vr_marks();
       VR_ONLY_SETTING = "vrOnly";
+      isVrLeftOut = (settings) => settings?.[VR_ONLY_SETTING] !== false;
       VR_TAGS = /* @__PURE__ */ new Set(["Virtual Reality", "180\xB0", "190\xB0", "200\xB0", "220\xB0", "360\xB0", "Fisheye", "3D Available", "Augmented Reality", "VR\u5C02\u7528"]);
       hasVrTag = (item) => ownTags(item).some((t) => VR_TAGS.has(t));
       MOST_MARKED = 256;
@@ -10485,7 +10486,7 @@ ${id.toLowerCase()}<`);
     const settings = await settingsForViewer(host);
     const types = settings ? typesLeftOut(settings) : [];
     const today = settings?.[SHOW_UPCOMING_SETTING] === true ? "9999" : isoDay(Date.now());
-    const vrOnly = settings?.[VR_ONLY_SETTING] === true;
+    const vrOnly = isVrLeftOut(settings);
     return (scene) => {
       if (vrOnly && scene.tags.some((t) => VR_TAGS.has(t.name))) return false;
       const { sceneType, underAge } = scene;
@@ -19431,7 +19432,7 @@ ${id.toLowerCase()}<`);
       init_number_range();
       init_query_both();
       askOfRows = ({ any, heldOnly, listed: listed2, ownTitles }) => ({ sources: Object.fromEntries(INDEX_SOURCES.map((source) => [source, any])), heldOnly, listed: listed2, ...ownTitles ? { ownTitles } : {} });
-      leavesVrOut = async (host) => (await settingsForViewer(host))?.[VR_ONLY_SETTING] === true;
+      leavesVrOut = async (host) => isVrLeftOut(await settingsForViewer(host));
       anyOfThese = async (view, facets, { list }) => (await view.counts([Object.entries(facets).map(([field, values]) => ({ field, values }))], { query: {}, listed: list }))[0] > 0;
     }
   });

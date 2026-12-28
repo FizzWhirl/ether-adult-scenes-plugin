@@ -322,6 +322,9 @@ own, which the plugin does not have.
 
 ### What you see
 
+StashFlow and Kodi leave VR Scenes out. To see them there too, turn off **Show VR Scenes in VR players only** in the plugin's
+settings, under **VR players**.
+
 You get up to 25 lists of VR Scenes: those with a VR Tag, such as Virtual Reality, 180° or JAVStash's VR専用, and Local Scenes whose file's name says so (below).
 A list with nothing in it is left out:
 
@@ -708,7 +711,7 @@ Changing these shows in lists at once. What that does to the Scenes Ether holds 
 
 | Setting | As installed | What it does |
 |---|---|---|
-| **Show VR Scenes in VR players only** | Off | On: StashFlow's and Kodi's lists, searches and Scene counts leave VR Scenes out, also those you played or have a file of. DeoVR and HereSphere show them as before. One an app has a link to, such as in its own history, still opens. Vela goes on showing those Ether holds: to hide them there, give the Viewer a [Rule](#rules) on their Tags, and pick another Viewer for the headset. |
+| **Show VR Scenes in VR players only** | On | StashFlow's and Kodi's lists, searches and Scene counts leave VR Scenes out, also those you played or have a file of. DeoVR and HereSphere show them as before. One an app has a link to, such as in its own history, still opens. Vela goes on showing those Ether holds: to hide them there, give the Viewer a [Rule](#rules) on their Tags, and pick another Viewer for the headset. |
 | **Name**, **Password** | Empty: no sign-in | What a VR player asks for before it shows anything. See [A name and password](#a-name-and-password). |
 
 ## Untouched Scenes leave

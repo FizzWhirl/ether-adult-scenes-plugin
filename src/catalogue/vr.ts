@@ -19,7 +19,9 @@ import { isLocalSceneId } from "./scene-id.ts";
 import { hasPlayersMark } from "./vr-marks.ts";
 
 /** The setting that leaves VR Scenes to VR players: no other app lists them (`stash/rows-listed.ts`). */
-export const VR_ONLY_SETTING = "vrOnly";
+const VR_ONLY_SETTING = "vrOnly";
+/** On as installed. */
+export const isVrLeftOut = (settings: Record<string, unknown> | null): boolean => settings?.[VR_ONLY_SETTING] !== false;
 
 export const VR_TAGS: ReadonlySet<string> = new Set(["Virtual Reality", "180°", "190°", "200°", "220°", "360°", "Fisheye", "3D Available", "Augmented Reality", "VR専用"]);
 

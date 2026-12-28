@@ -4,7 +4,7 @@
 import type { NameKind } from "../catalogue/kind.ts";
 import { filtersForViewer, keepScene } from "../catalogue/filters.ts";
 import { settingsForViewer } from "../catalogue/settings.ts";
-import { VR_ONLY_SETTING, VR_TAGS } from "../catalogue/vr.ts";
+import { isVrLeftOut, VR_TAGS } from "../catalogue/vr.ts";
 import { isoDay, isUpcoming, SHOW_UPCOMING_SETTING } from "../catalogue/upcoming.ts";
 import type { StashHints } from "../catalogue/item.ts";
 import type { Host, KindItemInput } from "../host.ts";
@@ -47,7 +47,7 @@ async function listing(host: Host): Promise<(scene: RowScene) => boolean> {
   const settings = await settingsForViewer(host);
   const types = settings ? typesLeftOut(settings) : [];
   const today = settings?.[SHOW_UPCOMING_SETTING] === true ? "9999" : isoDay(Date.now());
-  const vrOnly = settings?.[VR_ONLY_SETTING] === true;
+  const vrOnly = isVrLeftOut(settings);
   return (scene) => {
     if (vrOnly && scene.tags.some((t) => VR_TAGS.has(t.name))) return false;
     const { sceneType, underAge } = scene as StashScene;

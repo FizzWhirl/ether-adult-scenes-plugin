@@ -548,8 +548,8 @@
           "key": "vrOnly",
           "kind": "bool",
           "label": "Show VR Scenes in VR players only",
-          "description": "On: StashFlow and Kodi leave VR Scenes out. Vela still shows those that Ether holds.",
-          "default": false
+          "description": "StashFlow and Kodi leave VR Scenes out; turn this off to see them there too. Vela still shows those that Ether holds.",
+          "default": true
         },
         {
           "key": "vrName",
