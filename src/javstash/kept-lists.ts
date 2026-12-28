@@ -15,9 +15,10 @@ import { picturesLacking } from "./people-pictures.ts";
 type Pictured = Pick<StashPerformer, "images" | "picture">;
 type Change = <P extends Pictured>(row: P) => P;
 
-/** The first picture an app can draw, by its id alone. */
+/** The first picture an app can draw, by its id. */
+export const pictureOf = ({ images }: Pick<StashPerformer, "images">): string | undefined => images.flatMap(({ url, width }) => (width === -1 ? [] : (coverIdOf(url) ?? [])))[0];
 const named: Change = (row) => {
-  const picture = row.images.flatMap(({ url, width }) => (width === -1 ? [] : (coverIdOf(url) ?? [])))[0];
+  const picture = pictureOf(row);
   return { ...row, images: [], ...(picture ? { picture } : {}) };
 };
 const ofPerformers = <R extends StashPerformer | null>(rows: R[], change: Change): R[] => rows.map((row) => row && change(row));

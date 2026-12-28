@@ -845,8 +845,9 @@ from **Diagnostics**. Please leave out titles and names.
 
 - **When StashDB is down,** Scenes still browse and play, and imports wait. Its Performers, Studios and Tags are
   listed without their pictures.
-- **Some of JAVStash's pictures come late.** JAVStash allows few requests a minute, so past the first 45 new pictures of
-  Performers or Studios in a minute a card stays blank until you look again a minute later. On the cards of Scenes, their
+- **Some of JAVStash's pictures come late.** The plugin fetches ahead those of your Favourites, and of the 2,000 Performers and 500 Studios
+  with most Scenes: about two hours of Background work once the Scene index is full. JAVStash allows few requests a minute, so of other
+  new pictures 45 come in a minute, or some 18 while Background work is asking JAVStash too. Past those a card stays blank until you look again a minute later. On the cards of Scenes, other
   Performers have a picture only once you have opened one of their pages.
 - **Some debrid services cannot say what they have cached,** such as Real-Debrid, AllDebrid and Debrid-Link. A Play then
   tries up to five torrents, a few seconds each, and plays the one that is there. If none is, Ether says "No copy is ready to play."

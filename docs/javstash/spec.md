@@ -103,15 +103,35 @@ The item holds no address of it, as Ether would fetch that itself, under its own
 - **Where the copy is** is kept with those of StashDB's images (`images/<hex>`), as no item of Ether's is a Performer or Studio. The copy stays while Ether's cache keeps it.
 - **A list's pictures stop at 45 in a minute,** so that the page one of its rows is opened on has its own at once: that link says it is for the page. The rest of a list are 504s until there is room.
 - **On a Scene's page** its Performers have theirs as on their own pages (`stash/scene-portraits.ts`): one request reads them all, with their birthdays. StashFlow 1.48.0 draws no Studio logo on a Scene.
-- **On a card of a list of Scenes** StashFlow draws three (`ScenePerformerAvatarRow`), 120 for a page of 40, which the covers would pay for. So a card has only those whose copy is kept and whose own or
-  Scene's page was opened before; they ask JAVStash nothing.
-- **None is fetched ahead,** as nobody can tell which of 60,000 will be looked at.
+- **On a card of a list of Scenes** StashFlow draws three (`ScenePerformerAvatarRow`), 120 for a page of 40, which the covers would pay for. So a card has only those whose copy is kept: of a Performer whose
+  own or Scene's page was opened before, or whose picture was fetched ahead. They ask JAVStash nothing. Where the copy is stands beside whose it is (`javstash/portraits/<hex>`), so a list reads 16 keys at most for them.
+- **Those most looked at are fetched ahead,** below.
 - **A row without a picture says so,** and one with an SVG alone too, which the plugin does not convert. One JAVStash had not, or that cannot be shown, is noted for a week (`javstash/pictures-lacking`), and its rows say it has none.
 - **A person surely StashDB's too** has StashDB's picture, when it has one.
 - **Kodi's list** fetches those it lacks, six at once, in what is left of the 3 s it gives pictures.
 
 **Background work fetches the covers ahead** for the Scenes Ether holds (`picturesTask`), one a turn of its pace, so that they are seldom waited for, and so that Ether's own pages
 and Vela have them: those read only the item, and show the poster Ether draws until then. Never for the titles of the index. It goes through the items once after any was written without a copy. A later write of the Scene keeps its copy (`upsertScenes`).
+
+**It fetches ahead the pictures of the Performers and Studios most looked at too** (`people-task.ts`, #342), one a turn of the same pace. An app that opens a second new list within the minute is past
+the 45, and without this every card of it would be blank.
+
+- **Who they are** the lists' own table says, once a day, from when JAVStash's walk is over and the lists are counted: the Viewers' Favourites, up to 300 of a kind, then the 2,000 Performers and 500 Studios
+  with most Scenes, a hundred of each in turn. One StashDB has too is passed over, as its row shows StashDB's picture; where StashDB has none, JAVStash's comes at the first look.
+- **How many:** the 500 Performers with most Scenes are 36% of all appearances on JAVStash's Scenes (2026-12-28, by their counts); from how the counts fall, 2,000 are about 60%, and 1,000 more would add 7%.
+  In the sample of 5,000 Scenes 250 Studios have 98%.
+- **Which picture is whose** is asked for a hundred at once, and each person once (`javstash/people/asked`): the table has no pictures, and the task that fills it is not touched.
+- **At first** 25 requests and up to 2,500 pictures, about 1 h 45 min at 25 a minute. **Then** each day those new among them: a request or two and their pictures, and none when nobody is new.
+- **Their limit is 192 MB,** beside the covers' 512 MB: 2,500 of 60 KB, by estimate, are 150 MB. A picture Ether's cache has dropped is never fetched ahead again, only when somebody looks.
+- **The covers of Scenes go first:** while one is to be fetched, no person's is. A refusal rests this task as it does the covers'.
+- **Nobody is lost to an outage:** a picture that did not come (a 403, a 5xx, no answer) is put behind the others and tried again after six hours, until it comes. While the site rests (429) it keeps its place.
+- **A list has the minute while it is scrolled:** for two minutes after a page with a new picture was opened, only that list's are fetched. Before the first such page this task may have had its 27 of the minute, so of that page as few as
+  18 new pictures come at once, not 45.
+- **Where nothing is lacking** a page of a list writes nothing: whose picture was fetched ahead is one read an instance a minute.
+- **A list somebody opens goes before the rest of these** (`noteLooked`): the pictures of the page and of the others in the same hundred rows, and, once the last of those pages is opened, the next hundred rows: one request,
+  whose answer the next page is then given from. So it is at most some 100 pictures ahead. The 27 a minute of Background work count what the apps were sent, so in the minute of a page of 40 new pictures it fetches none.
+- **Who scrolls fast past what is kept** sees blank cards from the 46th new picture in a minute on. StashFlow 1.48.0 (`stash_image.dart`) asks for a refused one three times within half a second, shows its placeholder, and asks again
+  only when it draws the card again, 30 s later at the soonest: after scrolling away and back, or opening the list anew. Nothing on a card that stays on screen asks by itself.
 
 **What is kept has a limit.** Ether's cache gives a library 2 GiB, or less when the disk is small, and drops what was opened longest ago first; the covers of
 Scenes that left go that way. Fetching ahead stops at 512 MB of copies, and never fetches again what Ether has dropped, so it cannot go round in circles. A cover
@@ -177,7 +197,8 @@ What it asks JAVStash, by the tests with its fake, for lists of 25 rows a page:
 | Sorts by what only JAVStash can tell, with no StashDB key | 1 more for each hundred gone through |
 | Opens one Performer, Studio or Tag | 1, and none for the numbers |
 | Looks at 25 rows of Performers or Studios for the first time | 25 more, one a picture |
-| Looks at them again | 0 |
+| Looks at them again, or at those fetched ahead | 0 |
+| Opens the last page of a hundred rows | 1 more, by Background work, for the next hundred: opening those pages then asks none |
 
 ### In the Scene index (`src/javstash/index-task.ts`)
 

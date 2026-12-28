@@ -16,6 +16,7 @@ import { LENT } from "../directory/table.ts";
 import type { Host } from "../host.ts";
 import { inGroups } from "../http-many.ts";
 import { type Names, namesShown, rowNamedIn } from "../javstash/names.ts";
+import { noteLooked } from "../javstash/people-task.ts";
 import { boundedBy } from "../lookups/answer-time.ts";
 import type { StashDB, StashPerformer, StashStudio, StashTag } from "../stashdb/client.ts";
 import { stashdbFor } from "../stashdb/key.ts";
@@ -120,8 +121,24 @@ export async function notePairsBeside(host: Host, listed: Listed, rows: number[]
   await notePairs(host, listed.kind, since).catch(() => undefined);
 }
 
-/** These rows of the list, in their order, with their numbers of Scenes. `about`: the hundred they are among. */
-export async function drawnRows(host: Host, listed: Listed, rows: number[], scenes: number[], mine: Mine, sources: ListSources, about: number[] = rows): Promise<StashRow[]> {
+type Members = ReturnType<typeof membersOf>;
+/** JAVStash's own of these rows, those it has. */
+const javStashAmong = (all: Members) => all.flatMap((ids) => ids.find(({ id }) => sourceOfId(id) === "javstash") ?? []);
+
+/** Leaves the pictures of a page and of those after it to Background work. One that StashDB has too shows StashDB's. */
+async function noteAhead(host: Host, kind: "performer" | "studio", about: Members, found: ReadonlyMap<string, { picture?: string }>, ahead: Members): Promise<void> {
+  const shown = new Set(ahead.map((ids) => ids[0]!.id));
+  await noteLooked(host, kind, {
+    page: about.flatMap(([{ id } = { id: "" }]) => {
+      const picture = found.get(id)?.picture;
+      return picture ? [{ id, picture }] : [];
+    }),
+    next: javStashAmong(ahead).map(({ id, name }) => ({ id, name, drawn: shown.has(id) })),
+  });
+}
+
+/** These rows of the list, in their order, with their numbers of Scenes. `about`: the hundred they are among, for a page of a list. `ahead`: the hundred after, once the last of those are shown. */
+export async function drawnRows(host: Host, listed: Listed, rows: number[], scenes: number[], mine: Mine, sources: ListSources, about?: number[], ahead: number[] = []): Promise<StashRow[]> {
   const { kind } = listed;
   const idsOf = (some: number[]) => membersOf(listed, some);
   const all = idsOf(rows);
@@ -141,7 +158,9 @@ export async function drawnRows(host: Host, listed: Listed, rows: number[], scen
   for (const [source, db] of [["stashdb", sources.stashdb], ["javstash", sources.javstash]] as const) {
     const wanted = db ? asked(source) : [];
     if (wanted.length === 0) continue;
-    const found = await boxRows(db!, kind, source === "javstash" ? idsOf(about).flatMap((ids) => ids.find(({ id }) => sourceOfId(id) === source) ?? []) : wanted);
+    const near = source === "javstash" ? idsOf(about ?? rows) : [];
+    const found = await boxRows(db!, kind, source === "javstash" ? javStashAmong(near) : wanted);
+    if (about && source === "javstash" && kind !== "tag") await noteAhead(host, kind, near.slice(Math.max(0, about.indexOf(rows[0]!))), found as Map<string, StashPerformer | StashStudio>, idsOf(ahead));
     await noteNames(host, kind, found.values());
     const choice = kind === "studio" ? await chooseLogos(host, withRelatives([...found.values()] as StashStudio[])) : () => false;
     for (const { id, row, as } of wanted) {

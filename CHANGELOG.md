@@ -40,7 +40,7 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
   titles. A neighbour's code, one part of a title, or several codes in one name is no Match.
 - **Performers, Studios and Tags are one list of every source,** in StashFlow, Kodi and every other app. One that several sources have is there once, with the
   Scenes of all, and a star brings the history of all. Search by any part of a name, or another name, in Latin or Japanese letters, and sort or filter the whole list. It is
-  the plugin's own, so it opens with no source answering. JAVStash's pictures come through the plugin, which fetches each when you first look at it.
+  the plugin's own, so it opens with no source answering. JAVStash's pictures come through the plugin, which fetches those of Favourites and of whoever has most Scenes ahead, and any other when you first look at it.
 - **JAVStash's language** is a setting: English or Latin letters, where known, as installed, or as JAVStash has it, mostly Japanese. With the
   first, a title that StashDB or ThePornDB has too shows their English title and Tags, and Performers show in Latin letters. A search finds either.
 - **JAVStash's trending titles** are in the Trending Group, the built-in saved filter and a search for `trending`. With a StashDB key

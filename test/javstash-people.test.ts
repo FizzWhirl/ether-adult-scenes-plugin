@@ -55,11 +55,11 @@ const withPictures = (w: JavStashInstall) => {
   w.db.details.studio = (s) => ({ images: [{ url: `https://javstash.org/images/${s.id}`, width: 300 }], created: "2026-01-01T00:00:00Z", updated: "2026-01-02T00:00:00Z" });
 };
 
-/** An install whose Scene index and orders by number of Scenes are made, with nothing of JAVStash's asked yet but for them. */
+/** An install whose Scene index and orders by number of Scenes are made, with nothing of JAVStash's asked yet but for them. Nobody had a picture then, so none is kept. */
 async function ready(scenes: StashScene[], over: Parameters<typeof javStashInstall>[1] = {}) {
   const w = javStashInstall(scenes, over);
-  withPictures(w);
   await w.work();
+  withPictures(w);
   // The minute's requests of the walk are over, and another instance answers.
   mock.timers.setTime(Date.now() + 2 * 60_000);
   restartInstanceForTest(w.h);
