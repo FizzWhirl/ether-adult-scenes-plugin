@@ -124,7 +124,7 @@ describe("a JAVStash title that another source has in English", () => {
 
   it("shows them on Vela's page of a Performer and in a VR player", withClock(T0, async () => {
     const vr = [tag(700, "夜"), tag(701, "Virtual Reality")];
-    const w = await install([japanese(1, { tags: vr }), japanese(400, { tags: vr })], [english(1), english(400)], { days: 30 });
+    const w = await install([japanese(1, { tags: vr }), japanese(400, { tags: vr })], [english(1), english(400)], { days: 30, settings: { vrOnly: false } });
     const reply = await handle({ method: "POST", path: "/ether/v1/kinds/scene/expand", headers: {}, body: JSON.stringify({ facet: "performers", value: "Hikari Morino" }) }, asJobHost(w.h));
     const opened = onlyOf((reply.body as unknown as { items: KindItemInput[] }).items);
     assert.deepEqual([opened.id, opened.title, opened.fields!.tags], [javs(400), "Night at Pier 400", ["Night", "Harbour"]]);

@@ -60,7 +60,7 @@ function install({ javstash = [theirs(1), theirs(2)], stashdb = null, theporndb 
   h.secrets.set(JAVSTASH_KEY_SECRET, FakeJavStash.KEY);
   if (stashdb) h.secrets.set(API_KEY_SECRET, "key");
   if (theporndb) h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
-  const own: Record<string, unknown> = { hintProviders: false, recentDays: 0, theporndbRecentDays: 0, ...settings };
+  const own: Record<string, unknown> = { hintProviders: false, recentDays: 0, theporndbRecentDays: 0, vrOnly: false, ...settings };
   (h as unknown as { settings: unknown }).settings = { get: () => own };
   const wire = stashdbFetch(db);
   const others: string[] = [];

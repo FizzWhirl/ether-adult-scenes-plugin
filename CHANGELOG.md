@@ -86,7 +86,7 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
 - **VR players:** DeoVR Classic and HereSphere can show and play VR Scenes on your home network, some with a preview, in lists of their own and one for
   each filter you save in StashFlow. Not tried with the real apps yet. There is no sign-in unless you set a name and password, and it is off until you turn it on and pick a Viewer, in set-up or in Apps: see
   [Watching in a VR player](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#watching-in-a-vr-player).
-  Diagnostics lists what a VR player asked for and what it was answered. **Show VR Scenes in VR players only**, off as installed, leaves them out of StashFlow and Kodi.
+  Diagnostics lists what a VR player asked for and what it was answered. StashFlow and Kodi leave VR Scenes out, unless you turn off **Show VR Scenes in VR players only** in the settings.
 - **A search read as Tags** goes on with the Scenes that have the words as typed, once the Tags' own run out.
 - **Local files are looked up on ThePornDB** too, when StashDB does not know them.
 - **Search finds a Studio's Scenes** by any plain word of the Studio's name, in Kodi too.

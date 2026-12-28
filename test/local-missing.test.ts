@@ -73,7 +73,7 @@ const others = (n: number, folder = "more") => Object.fromEntries(Array.from({ l
 function setup(files: Record<string, FakeFile>, settings: Record<string, unknown> = {}) {
   const host = new MemoryHost({ folders: { [ROOT]: files } });
   const h = host as unknown as Record<string, unknown>;
-  h.settings = { get: () => ({ excludeTags: ["Virtual Reality"], ...settings }) };
+  h.settings = { get: () => ({ excludeTags: ["Virtual Reality"], vrOnly: false, ...settings }) };
   h.frontend = { streamURL: (ref: string) => ({ url: `/stash/.ether-media/ticket-for-${ref.split(":").at(-1)}` }) };
   const db = new FakeStashDB();
   db.scenes = [stashScene()];

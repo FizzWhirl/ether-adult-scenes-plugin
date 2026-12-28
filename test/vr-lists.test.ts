@@ -405,15 +405,16 @@ describe("VR Scenes in VR players only", () => {
     return t;
   };
 
-  it("are in every app's lists as installed", withClock(T0, async () => {
-    assert.deepEqual(await flat(await world()), [1, 2, 3, 4, 5, 6, "local"]);
+  it("are in every app's lists once the Owner says so", withClock(T0, async () => {
+    const t = await world();
+    t.settings.vrOnly = false;
+    assert.deepEqual(await flat(t), [1, 2, 3, 4, 5, 6, "local"]);
   }));
 
-  it("leave a Stash app's lists, searches, Groups and counts, played or a file's own too, and stay in a VR player's", withClock(T0, async () => {
+  it("leave, as installed, a Stash app's lists, searches, Groups and counts, played or a file's own too, and stay in a VR player's", withClock(T0, async () => {
     const t = await world();
     await save(t, "Favourites' newest", { groups: ids(["fav-newest"]) });
     const before = await library(t);
-    t.settings.vrOnly = true;
     assert.deepEqual(await flat(t), [2, 4, 6]);
     assert.deepEqual(await flat(t, { tags: { value: [OUTDOORS.id], modifier: "INCLUDES", depth: 0 } }), [2, 4, 6]);
     assert.deepEqual(await flat(t, {}, { q: "Scene 3" }), []);

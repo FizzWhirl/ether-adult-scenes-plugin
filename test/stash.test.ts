@@ -57,6 +57,8 @@ const facetValues = (item: KindItemInput, field: string): string[] => {
 /** A host that holds these Scenes, in Ether and in the Scene index. */
 async function hostWithLibrary(all: KindItemInput[] = items, from: StashScene[] = all === items ? realScenes : []) {
   const host = new MemoryHost();
+  // One of these real Scenes is a VR Scene.
+  (host as { settings: { get(): Record<string, unknown> } }).settings = { get: () => ({ vrOnly: false }) };
   if (from.length > 0) await indexWalked(host, "stashdb", from);
   await indexItems(host, all);
   await listsMade(host);
@@ -1003,7 +1005,7 @@ describe("filters", () => {
   });
 
   describe("the Performers screens list", () => {
-    const set = (host: unknown, settings: Record<string, unknown>) => ((host as { settings: { get(): unknown } }).settings = { get: () => settings });
+    const set = (host: unknown, settings: Record<string, unknown>) => ((host as { settings: { get(): unknown } }).settings = { get: () => ({ vrOnly: false, ...settings }) });
     const genders = new Map(realScenes.flatMap((sc) => sc.performers.map((p) => [p.performer.id, p.performer.gender] as const)));
     const listed = async (host: Parameters<typeof run>[0]) =>
       (await run(host, "7", "FindPerformers", { filter: { per_page: 50 } })).data!.findPerformers.performers.map((p: { id: string }) => genders.get(p.id) ?? "");
@@ -1709,7 +1711,7 @@ describe("sorting Scenes by Performer age (Stash's performer_age)", () => {
 // must not sort them.
 describe("sorting Scenes by Performer age when the Featured Performers are one gender", () => {
   const genders = Object.keys(AGE_FIELDS);
-  const setList = (host: unknown, list: string[]) => ((host as { settings: { get(): unknown } }).settings = { get: () => ({ listGenders: list }) });
+  const setList = (host: unknown, list: string[]) => ((host as { settings: { get(): unknown } }).settings = { get: () => ({ vrOnly: false, listGenders: list }) });
   const otherOf = (g: string) => genders[(genders.indexOf(g) + 1) % genders.length]!;
   const library = (g: string) =>
     items.map((item, n) => {

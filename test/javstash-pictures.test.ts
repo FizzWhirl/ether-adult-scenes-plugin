@@ -45,7 +45,7 @@ function install() {
   const h = new MemoryHost({ sources: {} });
   h.origin = "https://ether.example";
   h.secrets.set(JAVSTASH_KEY_SECRET, FakeJavStash.KEY);
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, theporndbRecentDays: 0 }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, theporndbRecentDays: 0, vrOnly: false }) };
   (h as unknown as { http: unknown }).http = httpOf(async (request: HostFetchRequest) => {
     if (site.owns(request)) return site.fetch(request);
     assert.fail(`asked ${request.url}`);

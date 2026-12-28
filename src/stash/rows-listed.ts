@@ -16,7 +16,7 @@ import { settingsForViewer } from "../catalogue/settings.ts";
 import { CATALOGUE_SOURCES, type CatalogueSourceName } from "../catalogue/source.ts";
 import { sourceAsked } from "../catalogue/source-asked.ts";
 import { SHOW_UPCOMING_SETTING, isoDay } from "../catalogue/upcoming.ts";
-import { markedScenes, VR_ONLY_SETTING, VR_TAGS } from "../catalogue/vr.ts";
+import { isVrLeftOut, markedScenes, VR_TAGS } from "../catalogue/vr.ts";
 import type { Host, KindBrowseQuery } from "../host.ts";
 import { INDEX_SOURCES, type IndexAsk, type IndexSource, type IndexView } from "../index/scene-index.ts";
 import { whatToImport } from "../index/what-to-import.ts";
@@ -41,7 +41,7 @@ export interface RowsAsked {
 export const askOfRows = ({ any, heldOnly, listed, ownTitles }: RowsAsked): Omit<IndexAsk, "query"> => ({ sources: Object.fromEntries(INDEX_SOURCES.map((source) => [source, any])), heldOnly, listed, ...(ownTitles ? { ownTitles } : {}) });
 
 /** VR Scenes are for VR players alone. */
-export const leavesVrOut = async (host: Host): Promise<boolean> => (await settingsForViewer(host))?.[VR_ONLY_SETTING] === true;
+export const leavesVrOut = async (host: Host): Promise<boolean> => isVrLeftOut(await settingsForViewer(host));
 
 /** The rows of a Viewer's lists in an app that is no VR player: as `rowsWithVr` has them, less the VR Scenes while those are for VR players alone. */
 export async function rowsAsked(...asked: Parameters<typeof rowsWithVr>): Promise<RowsAsked> {

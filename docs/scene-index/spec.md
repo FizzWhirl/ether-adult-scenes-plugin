@@ -473,6 +473,8 @@ Nothing in the plugin can ask otherwise, so the work itself was cut.
 | For each 1,000 Scenes brought in | 41 s, and each row merged twice | 18 s, and each row merged once |
 | All of StashDB | about 16 h (78 pages in 5,264 s, merges among them) | about 7.5 h by these pages and one merge; not walked to its end so |
 
+- **On that Mac again, 2026-12-29:** a page of some 2,800 took 71 s, StashDB's answer 4 of them. So which source answers quickest does not decide
+  how long the walks take together, and the shortest walk goes first (`javStashWalking`).
 - **A page of 1,500 would still take about 25 s there, not 15.** What is left is spread thin: of a put the terms, words and twin keys are half, writing
   the part a third, looking up what the index has a tenth. At a request's priority such a page should take
   about 10 s, StashDB's 4 to 5 s among them. On Linux a job is only less preferred (nice 10), so it should take about that; that is not measured.
