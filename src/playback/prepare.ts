@@ -442,9 +442,12 @@ async function writeVerdicts(host: Host, item: KindItemInput & { unavailable?: u
 
 /**
  * The torrents nobody is known to hold, as many as are kept after the Releases that play now: `MAX_DOWNLOADABLE`,
- * but `MAX_RELEASES` where they are only tried and nothing plays now (`beside` false). Ether tries
- * two at once and four after two were not there (`OpenSources`, `internal/kindstream/kindstream.go:655`
- * at v0.4.2), a few seconds each, so five fit in a Play, and any may be the one that is there.
+ * but `MAX_RELEASES` where they are only tried and nothing plays now (`beside` false): any may be the
+ * one that is there. Ether tries two at once and four after two were not there (`OpenSources`,
+ * `internal/kindstream/kindstream.go:655` at v0.4.2), each for 30 s at most
+ * (`defaultKindCandidateOpenTimeout`, `internal/plugins/adapters/kindresolver.go:155`). A service it
+ * keeps 20 s between adds to (`defaultRDAddSpacing`, `internal/debrid/pacing.go:23`) then answers for
+ * the first two or three (33 to 48 s on a test Ether, 2026-12-28); the rest end with no add. Others get through all.
  */
 function notHeldLast(releases: Candidate[], beside: boolean): Candidate[] {
   const notHeld = releases.filter((c) => waitsForDownload(c) || triedAtPlay(c));

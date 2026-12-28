@@ -104,6 +104,30 @@ describe("a Play with a debrid service that cannot say what it holds", () => {
     assert.doesNotMatch(host.logs.at(-1)!, /not cached|could download/);
   });
 
+  it("offers the best seeded first, then the best scored, each with an Ether tier of its own, and keeps those five", async () => {
+    // As on the test Ether, 2026-12-28: those with a score had no seeders (issue 348).
+    const of = (n: number, more: Partial<Candidate>): Candidate => ({ title: `${NAME}-T${n}`, infoHash: hashOf(n), indexer: "Indexer 1", ...more });
+    const { host, store } = ether([
+      of(1, { score: 900, seeders: 0 }), of(2, { score: 800, seeders: 0 }), of(3, { score: 700 }), of(4, { score: 600, seeders: 0 }),
+      of(5, { score: 100, seeders: 3 }), of(6, { seeders: 40 }), of(7, { score: 50, seeders: 3 }),
+    ], { cannotSay: [] });
+    const { answer } = await press(host, T);
+    assert.deepEqual(handed(answer), [6, 5, 7, 1, 2].map(hashOf));
+    // Ether reorders only sources that share a tier (`routeTieredSources`).
+    assert.deepEqual(answer.sources!.map((s) => s.tier), [300, 301, 302, 303, 304]);
+    assert.deepEqual((await store.get(item.id))!.releases.map((c) => c.infoHash), [6, 5, 7, 1, 2].map(hashOf));
+  });
+
+  it("gives an Ether tier of its own to each number of seeders, though the quality is the same", async () => {
+    const { answer } = await press(ether(torrents(3), { cannotSay: [] }).host, T);
+    assert.deepEqual(answer.sources!.map((s) => s.tier), [300, 301, 302]);
+  });
+
+  it("keeps the order of the scores where the indexer gives no seeders", async () => {
+    const list = [500, 900, 700].map((score, i): Candidate => ({ title: `${NAME}-T${i + 1}`, infoHash: hashOf(i + 1), score, indexer: "Indexer 1" }));
+    assert.deepEqual(handed((await press(ether(list, { cannotSay: [] }).host, T)).answer), [2, 3, 1].map(hashOf));
+  });
+
   it("says in the job's last line that a Play tries them, not that nothing was found", async () => {
     const { host } = ether(torrents(1), { cannotSay: [] });
     let step = await prepare(host, { item }, T, ticking());

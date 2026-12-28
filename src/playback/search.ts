@@ -8,7 +8,7 @@ import { ownNamed } from "../javstash/names.ts";
 import { releaseVerdict, type SceneFacts, type WhyCounts } from "../matching/rule-f.ts";
 import { packSearch } from "./pack-search-cache.ts";
 import { NOTHING_ASIDE, type Aside } from "./put-aside.ts";
-import { startsAtOnce } from "./readiness.ts";
+import { startsAtOnce, triedAtPlay } from "./readiness.ts";
 import { noteIndexerAnswer } from "../status/setup.ts";
 import { SCENE_TYPE_FIELD } from "../catalogue/item.ts";
 import { isJav } from "../matching/facts.ts";
@@ -337,15 +337,21 @@ export const sameFile = (a: Candidate, b: Candidate) => keptKeyOf(a) === keptKey
 /**
  * Best first: the owner's quality-profile score; then, for ties and unscored names, debrid-cached
  * torrent → Usenet → other torrent, then seeders (plan §5.3).
+ *
+ * Torrents to try (`triedAtPlay`) go by seeders first, in the places they have among the others: one
+ * that nobody seeds is the least likely to be cached, and a Play gets through few (issue 348). One
+ * whose indexer gives no seeders counts as having none.
  */
 export function rank(candidates: Candidate[]): Candidate[] {
   const tier = (c: Candidate) => (debridTorrent(c) && c.cached ? 0 : c.nzbRef ? 1 : 2);
-  return [...candidates].sort(
+  const ranked = [...candidates].sort(
     (a, b) =>
       (b.score ?? -Infinity) - (a.score ?? -Infinity) ||
       tier(a) - tier(b) ||
       (b.seeders ?? 0) - (a.seeders ?? 0),
   );
+  const toTry = ranked.filter(triedAtPlay).sort((a, b) => (b.seeders ?? 0) - (a.seeders ?? 0));
+  return ranked.map((c) => (triedAtPlay(c) ? toTry.shift()! : c));
 }
 
 /**

@@ -150,6 +150,8 @@ interface PackFileRef {
   c?: 1;
   /** A torrent only to be tried (`Candidate.downloadRefused`). */
   t?: 1;
+  /** Its seeders, which torrents to try are ordered by (`rank`). */
+  e?: number;
   /** A good NZB, and when it was found so (`Candidate.usenetOk`, `usenetCheckedAt`). */
   ok?: boolean;
   at?: number;
@@ -192,7 +194,10 @@ function refOf(c: Candidate, pack: ReadPack | null): PackFileRef | null {
   const ref: PackFileRef = { p: keptKeyOf(c), i: file.index };
   if (file.insideArchive) ref.h = hashText(file.path);
   if (debridTorrent(c) && c.cached === true) ref.c = 1;
-  if (c.downloadRefused) ref.t = 1;
+  if (c.downloadRefused) {
+    ref.t = 1;
+    if (c.seeders) ref.e = c.seeders;
+  }
   if (c.usenetOk !== undefined && c.usenetCheckedAt !== undefined) Object.assign(ref, { ok: c.usenetOk, at: c.usenetCheckedAt });
   if (c.usenetMissedAt !== undefined) ref.u = c.usenetMissedAt;
   if (c.score !== undefined) ref.s = c.score;
@@ -209,6 +214,7 @@ function opened(ref: PackFileRef, pack: ReadPack | null): Candidate | null {
   if (file.insideArchive) c.insideArchive = true;
   if (debridTorrent(c)) c.cached = ref.c === 1;
   if (ref.t) c.downloadRefused = true;
+  if (ref.e !== undefined) c.seeders = ref.e;
   Object.assign(c, usenetStateOf(ref));
   if (ref.s !== undefined) c.score = ref.s;
   if (ref.r !== undefined) c.resolution = ref.r;

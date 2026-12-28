@@ -246,7 +246,7 @@ to Ether in three groups, each in the order of your quality profile:
 2. Usenet Releases not checked yet;
 3. torrents no debrid service is known to hold. Ether may download one if you allow it. If you allow cached torrents only,
    it tries them, as some services cannot say what they have cached. None is tried beside a Release known to play, and
-   two at most beside other Usenet Releases.
+   two at most beside other Usenet Releases. Those with the most seeders are tried first, then by your quality profile.
 
 Play waits only when nothing is stored for the Scene, and then only until something can be handed over. If you allow
 cached torrents only, a Scene with none known is searched again an hour after its last search. A torrent Ether
