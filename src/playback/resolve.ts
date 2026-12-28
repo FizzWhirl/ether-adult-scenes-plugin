@@ -55,7 +55,7 @@ import { isVrScene } from "../catalogue/vr.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { tpbAddonBase, tpbHints } from "../hints/tpb.ts";
 import { releaseDescription, releaseToken, sourceIdOf, tokenOfSource } from "./choice.ts";
-import { PackRunStore } from "./prepare.ts";
+import { PackRunStore, triedLately } from "./prepare.ts";
 import { writeReleases } from "./availability.ts";
 import { PutAside } from "./put-aside.ts";
 import { factsFromItem, markCached, rank, refreshCached, releaseKey, sceneSeconds, type Candidate } from "./search.ts";
@@ -437,12 +437,13 @@ function onlyToTry(record: SceneReleases, now: number): boolean {
  * when the Scene is to be searched first. The debrid service is asked again once Ether may have
  * played one: a torrent it played it answers as held for 12 hours, whichever service it is
  * (`knownAvailability`, `internal/debrid/service.go` at v0.4.2), and that one then plays alone. Otherwise
- * they are tried as found in the last hour, when a search would find the same. Later the search comes
+ * they are tried as found in the last hour, when a search would find the same, but for one that left
+ * packs unread (`packsLeft`), once a Play was handed these and none played. Later the search comes
  * first, not beside them: that would end the press on "preparing" when none is there (`tryPendingFallback`,
  * `internal/plugins/adapters/kindresolver.go:3850`), for a service that can say as well.
  */
 async function toTry(host: Host, item: KindItemInput, record: SceneReleases, now: number): Promise<SceneReleases | null> {
-  const lately = record.searchedAt !== undefined && now - record.searchedAt < NOTHING_FOUND_TTL_MS;
+  const lately = record.searchedAt !== undefined && now - record.searchedAt < NOTHING_FOUND_TTL_MS && !(record.packsLeft && triedLately(record, now));
   if (!lately && (await new PackRunStore(host).active(item.id, now))) return null;
   const said = now - Math.max(record.cacheCheckedAt ?? 0, record.checkedAt) < RESOLUTION_MEMORY_MS ? record : await askedAgain(host, item, record, now);
   return lately || notPutAside(said, now).some(playsNow) ? said : null;

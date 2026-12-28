@@ -48,6 +48,7 @@ import { LOCAL_LIBRARY_PAGE, localLibraryPage } from "./local/page.ts";
 import { LOCAL_CONFIRM_ACTION, LOCAL_EDIT_ACTION, LOCAL_EDIT_CLOSE_ACTION, LOCAL_EDIT_PICK_ACTION, localConfirmAction, localEditAction, localEditCloseAction, localEditPickAction } from "./local/edit.ts";
 import { LOCAL_FILE_ACTION, localFileAction } from "./local/ignored.ts";
 import { confirmLossAction, LOCAL_CONFIRM_LOSS_ACTION, LOCAL_REMOVE_MISSING_ACTION, removeMissingAction } from "./local/missing.ts";
+import { askWhetherDebridSays } from "./playback/cannot-say.ts";
 import { WORK_JOB, WORK_SCHEDULE, workSchedule, workStep, type WorkStep } from "./work/job.ts";
 import { runNowStep } from "./work/run-now.ts";
 import { RUN_NOW_JOB } from "./work/routes.ts";
@@ -215,7 +216,11 @@ async function route(
   // Background work (`work/job.ts`): one job stepping the tasks in `work/tasks.ts` (the catalogue,
   // New releases, recheck, the folder scan, Prepared ahead, Favourites'
   // Packs and Learned words), started by one schedule while any task is wanted. A failure starts nothing, quietly (a failed job counts against the plugin).
-  if (path === WORK_SCHEDULE) return json(200, await workSchedule(host()).catch(() => ({})));
+  if (path === WORK_SCHEDULE) {
+    // Asked here, as Ether never runs a schedule's own call in the foreground (`playback/cannot-say.ts`).
+    await askWhetherDebridSays(host()).catch(() => undefined);
+    return json(200, await workSchedule(host()).catch(() => ({})));
+  }
   if (path === WORK_JOB && method === "POST") return json(200, await jobCall("Background work", workStep(host(), bodyOf(body))));
   // The Run now job (`work/run-now.ts`): the tasks the Owner pressed, through playback (every
   // button that starts work answers it, never Background work's job, which yields).

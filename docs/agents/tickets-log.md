@@ -2559,7 +2559,7 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
   within 15 minutes opens the list it kept, and the plugin is not asked. Put aside (`notThere`) is for an app that names what failed, or an ask within those minutes. So a sixth torrent is seldom reached.
 - **Rare edges left:** Ether's "not cached" is remembered for 30 minutes only, so a Play later than that asks TorBox again for each torrent tried. For a torrent of 100 files or more (`likelyZipOnly`) Ether
   does not believe TorBox's "not cached" until TorBox has refused to add it, so it is added once more. A VR player's Play is handed one torrent an ask, so five that are not there take five presses.
-- **Not covered:** nothing was run on a real Real-Debrid account. Packs stay unread with such a service, as listing one needs an add to the account.
+- **Not covered:** nothing was run on a real Real-Debrid account. Packs with such a service: #345.
 - No KV key, kind item field or manifest permission added.
 ## #342 The pictures of JAVStash's Performers and Studios most looked at are fetched ahead (2026-12-28)
 
@@ -2576,3 +2576,22 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
   once 192 MB are reached none is fetched ahead again until people are forgotten (`MOST_ASKED`).
 - **Not covered:** the size of a picture is an estimate, and going through the table once a day was not timed on Ether's engine. A picture changed at JAVStash comes at the next look.
 - KV: `javstash/people/`. No kind item field or manifest permission added.
+
+## #345 Torrent Packs with a debrid service that cannot say what it has cached (2026-12-28)
+
+- **What and why:** ADR 0007 as amended; `upstream/contract.md` has which calls are foreground, and what `release_files` does in each.
+- **`playback/cannot-say.ts`** learns that a service cannot say: `release_files` of a made-up info hash, in the schedule's own call
+  alone, as a foreground call would add it. Two failures running, 30 minutes apart, and `debridCannotSay` is true; one answer and it is
+  false. Its `unknown: true` replaces this once Ether has it (ether#2120).
+- **`PackSearchState.toAdd`** holds those Packs, apart from `leads`, filled only when `mayAdd`. So nothing changes where every service can say.
+- **`addToRead`** reads them once `leads` and `queries` are empty and `worthAdding`. `listFiles` leaves `cached` undefined when the listing
+  failed: only `false` is remembered (`packs/not-there`, a week).
+- **`packsLeft`** on a Scene's record: Packs were left for torrents to try. `toTry` searches again for them once `triedLately`. When all
+  the NZBs found fail their check, the same job goes back to the Packs.
+- **Chosen:** three Packs a Play, but the second and third only in the Packs' first 20 seconds: Ether spaces adds to Real-Debrid 20 s apart, so two fit there.
+- **Doubles:** `fakeSources` fails a background listing with the words a plugin sees, and answers a torrent it listed as cached from then on.
+- **Not covered:** nothing was run on a real account or a running Ether. A service that fails for half an hour is taken for one that
+  cannot say until its next answer, at most 45 minutes later; Ether still asks it before any add. A service with 100 files or more in a
+  Pack (`likelyZipOnly`) may then get it added. Favourites' Packs and Prepared ahead add no
+  Pack, by a Run now neither (its calls are foreground, so a torrent known by descriptor alone was added there before).
+- KV: `debrid/says`, `packs/not-there`; `packsLeft` in a Scene's record. No kind item field or manifest permission added.

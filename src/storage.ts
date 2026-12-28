@@ -10,6 +10,8 @@
 // | `releases/<2 hex>` (256) | Releases per Scene | 32 MiB: at most `RELEASE_BUCKET_BYTES` each, oldest Scenes dropped first |
 // | `images/<2 hex>` (256) | Image refs in the blob cache, JAVStash's Performers' and Studios' among them (`javstash/people-pictures.ts`) | 8 MiB: at most `IMAGE_BUCKET_BYTES` each, oldest dropped first |
 // | `packs/tpb-catalogue` | The TPB addon's curated packs, read a day (`playback/pack-leads.ts`) | ~50 KB |
+// | `packs/not-there` | Torrent packs added to the debrid account to be read and found not cached (`playback/cannot-say.ts`) | at most 1,000, a week each: ~65 KB |
+// | `debrid/says` | Whether a debrid service cannot say what it has cached (`playback/cannot-say.ts`) | under 100 bytes |
 // | `pack-index/<hex>` (16) | Each listed pack in brief: title, videos, the days its files name, and its durable blob (`playback/pack-index.ts`) | 4 MiB: at most `PACK_INDEX_BUCKET_BYTES` each, the Packs used longest ago dropped first, with their blobs |
 // | `pack-fav/state` | The favourites' pack job: when each favourite was last looked at, today's NZB listings (`playback/pack-favourites.ts`) | a few KB, at most 400 favourites |
 // | `pack-fav/scenes/<n>` | The favourite being Matched: its Scenes as the in-pack rule reads them, a StashDB page a key (`playback/pack-matching.ts`) | ~15 KB a key, a key per 100 Scenes, deleted when the pass ends |

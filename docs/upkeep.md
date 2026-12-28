@@ -277,7 +277,10 @@ Hint provider's, then those of its Performers and Studio. It reads the Pack's li
 file that Matches. For one Scene it makes at most 12 searches and reads 16 Packs. The Play's note says how many were
 found, and why any were not read.
 
-- **Torrent Packs** are read only if your debrid service says that it holds them.
+- **Torrent Packs** are read only if your debrid service says that it holds them. A service that cannot say is asked by
+  adding the Pack to your account, by a Play alone and last of all: at most three Packs a Play, and a second or third only
+  within 20 seconds. One found not to be there is not added again for a week. If the Scene has torrents of its own to try, they go first,
+  and its Packs are read when you press Play again a quarter of an hour later or more.
 - **RAR archives** are matched by the videos stored in them. Compressed archives cannot be.
 - **When a file's name is unclear,** and Ether has a language model, the model picks. Its pick must pass the same
   checks as a name, and is remembered.
@@ -328,6 +331,8 @@ Nothing is downloaded but the NZBs whose lists are read.
   made after three tries, the file is offered as it is.
 - **A Usenet Pack of RAR sets** is checked only when its Scenes are played.
 - **A parent Studio's Packs** are matched to its sub-studios' Scenes too.
+- **Torrent Packs your debrid service cannot say it holds** are not read here, nor by a Run now: that would add them to your
+  account with nobody watching. A Play reads them.
 - **A file two Scenes match equally** is left for Play to decide.
 
 Each Favourite is looked at again every 7 days, for at most 60 Packs at a time.

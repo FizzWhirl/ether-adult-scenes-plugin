@@ -79,6 +79,11 @@ export interface SceneReleases {
   /** Why the last search kept nothing (`MissNote`); absent when something was kept. */
   miss?: MissNote;
   /**
+   * The search left torrent packs unread that only adding them to the debrid account reads, as there
+   * were torrents to try first (`worthAdding`, `prepare.ts`): once those did not play, a Play reads them.
+   */
+  packsLeft?: boolean;
+  /**
    * Handed over while the prepare job was still going (2026-11-26): the first Releases known to
    * play (a debrid-cached torrent, an NZB Ether checked), so Play starts at once. The job replaces
    * it with the full ranked record when it ends.
@@ -289,7 +294,7 @@ type Change = (latest: SceneReleases | null) => SceneReleases | null | Promise<S
  * What a search, or a rebuild that stands in for one, puts in place of a record's search part
  * (`ReleaseStore.searched`): its Releases and when they were refreshed (`checkedAt`), when a search
  * ran (`searchedAt`: only a search sets it), whether it failed, why it kept nothing (`miss`), whether
- * it is a hand-over before the prepare job ends (`provisional`) and when it was handed over
+ * it is a hand-over before the prepare job ends (`provisional`), whether it left packs unread (`packsLeft`) and when it was handed over
  * (`servedAt`). What the record knew of the Releases it replaces goes with them (`recheckedAt`,
  * `lengthChecked`, `cacheCheckedAt`). The rest is kept from the latest record unless given here:
  * what is put aside, the Hint provider's names, when it was asked (`hintedAt`) and its torrents
@@ -302,6 +307,7 @@ interface Searched {
   failed?: boolean;
   miss?: MissNote;
   provisional?: boolean;
+  packsLeft?: boolean;
   servedAt?: number;
   /** The search ranked the Hint provider's torrents with what it found: they are not kept. */
   hintsRanked?: boolean;
@@ -321,6 +327,7 @@ function afterSearch(latest: SceneReleases | null, s: Searched): SceneReleases {
   set("failed", s.failed);
   set("miss", s.miss);
   set("provisional", s.provisional);
+  set("packsLeft", s.packsLeft);
   set("servedAt", s.servedAt);
   set("putAside", s.putAside ?? latest?.putAside);
   set("hintedAt", s.hintedAt ?? latest?.hintedAt);

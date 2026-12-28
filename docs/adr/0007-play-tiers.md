@@ -22,6 +22,11 @@ Release known to play, because Ether opens two sources at once and would add one
 nothing. StashFlow's menu and file details leave them out. Only a Play's search stores them, and wherever a Scene's
 Releases are cut to five, one that plays or may goes before them whatever the score (`bestKept`). One that was not there is put aside for 30 minutes.
 
+*Amended 2026-12-28 (issue 345):* with such a service a torrent Pack is read by adding it to the account (`addToRead`),
+last of all in a Play's Pack search and only while nothing else can be handed over, tier 3 included: trying a whole
+torrent takes seconds, reading Packs up to a minute. When those did not play, the next search reads the Packs. A Pack
+Ether listed is cached, tier 1; one listed before that nobody is known to hold now is in tier 3.
+
 Each Release's `tier` is set, so Ether's ranked window reorders only within a tier
 (`kindstream.go:408, :473`). A whole-Scene Play, a retry after Ether names failed Releases, and a
 part request all hand over the same tiers. Play waits only when the Scene has nothing stored and
