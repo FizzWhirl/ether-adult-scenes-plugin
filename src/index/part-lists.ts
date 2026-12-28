@@ -1,8 +1,9 @@
-// The lists of rows of a part's terms and words, gone through in order: for a count over many terms, and for a merge.
+// The lists of rows of a part's terms and words, gone through in order: for a search, a count over many terms, and a merge.
 
 import { Texts } from "./letters.ts";
 import { isDense, wordsFor } from "./rows.ts";
 import type { Part } from "./part.ts";
+import type { WordRows } from "./part-format.ts";
 
 /** Rows read together, those asked for among them. */
 const WINDOW = 65_536;
@@ -90,9 +91,6 @@ export class WordBlock extends Texts {
     }
     return true;
   }
-  count(which: 0 | 1): number {
-    return this.counts[which]!;
-  }
   /** The place of a list of more than two rows among the lists, and its size there. */
   placed(which: 0 | 1): { at: number; size: number; bits: boolean } | null {
     const count = this.counts[which]!;
@@ -107,4 +105,17 @@ export class WordBlock extends Texts {
     for (let i = 0; i < count; i++) out[i] = this.data[at + i * 2]! | (this.data[at + i * 2 + 1]! << 8);
     return out;
   }
+}
+
+/** The words two sources give, each its own in order and none of them both. The rows of one are good until the next is asked. */
+export function inOrder(a: () => WordRows | null, b: () => WordRows | null): () => WordRows | null {
+  let nextOfA: WordRows | null = null;
+  let nextOfB: WordRows | null = null;
+  let given: WordRows | null = null;
+  return () => {
+    // At first neither has one, and none is given yet.
+    if (given === nextOfA) nextOfA = a();
+    if (given === nextOfB || given === null) nextOfB = b();
+    return (given = nextOfA && (!nextOfB || nextOfA.word < nextOfB.word) ? nextOfA : nextOfB);
+  };
 }

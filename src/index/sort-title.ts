@@ -7,6 +7,11 @@
 // differ only for a character above U+FFFF beside one from U+E000 on.
 
 const PLAIN = /^[\x20-\x7e]*$/;
+/**
+ * What a title may have that is folded or dropped, or what lies near it: a format character, a mark, a Latin letter that is not ASCII. Japanese, its punctuation
+ * and signs are not among them, so most Japanese titles have none.
+ */
+const TO_FOLD = /[\p{Cf}\p{M}\u0080-\u1fff\u2070-\u209f\u2100-\u218f\u2c00-\u2fff\ua000-\uff00\uff21-\uff3a\uff41-\uff5a\u{10000}-\u{10ffff}]/u;
 const ARTICLE = /^(?:the|an|a)\s/;
 const FOLDS: Record<string, string> = { æ: "ae", œ: "oe", ß: "ss", ø: "o", ł: "l", đ: "d", ð: "d", þ: "th", ı: "i" };
 
@@ -15,14 +20,15 @@ const padded = (s: string): string => (/\d/.test(s) ? s.replace(/\d+/g, (run) =>
 export function sortTitle(title: string): string {
   // Most titles; the rest of the work is by letter, which is dear in Ether's engine.
   const plain = PLAIN.test(title);
-  const lower = (plain ? title : title.replace(/\p{Cf}/gu, "")).trim().toLowerCase();
+  const asIs = plain || !TO_FOLD.test(title);
+  const lower = (asIs ? title : title.replace(/\p{Cf}/gu, "")).trim().toLowerCase();
   const unled = (s: string) => s.replace(plain ? /^[^a-z0-9]+/ : /^[^\p{L}\p{N}]+/u, "");
   let key = unled(lower) || lower;
   if (ARTICLE.test(key)) {
     const rest = key.replace(/^\S+\s/, "").trim();
     if (rest !== "") key = unled(rest) || rest;
   }
-  return padded(plain ? key.trim() : folded(key.replace(/\p{Cf}/gu, "").trim().toLowerCase()));
+  return padded(asIs ? key.trim() : folded(key.replace(/\p{Cf}/gu, "").trim().toLowerCase()));
 }
 
 /** Latin letters without their marks; a mark after any other letter stays. */

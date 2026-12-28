@@ -1,19 +1,18 @@
 // Parts of the Scene index written as one, from what they hold themselves: the rows gone are left
-// out, and marks changed since are put in. Lists of rows are copied through, a window at a time, so
-// memory holds the columns and titles of one part's rows and no more.
+// out, and marks changed since are put in. Lists of rows are gone through some at a time (`part-gather.ts`), so
+// memory holds the columns and titles of one part's rows and little more.
 
 import { ODD, SPAN, ZONES } from "./ids.ts";
 import { dateOrder, MarkSets, renumbered, twinRows } from "./part-build.ts";
 import { lowerBound, sortedById } from "./in-order.ts";
-import { BITMAP, bySide, COUNT_BITS, EVERY, LONG, TERM_WORDS, type RowChanges, type MarkedRow, type PartContent, type TermRows, type TwinRows, type KeySide, type WordRows } from "./part-format.ts";
+import { bySide, TITLE_BLOCK, type RowChanges, type MarkedRow, type PartContent, type TwinRows, type KeySide } from "./part-format.ts";
 import { textsOf } from "./letters.ts";
 import type { Part } from "./part.ts";
-import { RowWindow, WordBlock } from "./part-lists.ts";
-import { wordsFor } from "./rows.ts";
+import { termsOf, wordsOf } from "./part-gather.ts";
 import { LISTED_FIELDS } from "./row.ts";
 import type { IndexSource } from "./scene-index.ts";
 import type { TagWords } from "./tag-words.ts";
-import { HIGH, type Term } from "./terms.ts";
+import type { Term } from "./terms.ts";
 
 /** A part to be written again: which rows are gone (bits), and the marks later parts gave some. */
 export interface MergeInput {
@@ -24,55 +23,6 @@ export interface MergeInput {
 
 /** The new row of each old one, by input; -1 for one left out. */
 type RowMaps = Int32Array[];
-
-/** Rows of the new part gathered from several, each list in order. */
-class Gathered {
-  private readonly rows: Uint16Array;
-  private count = 0;
-  private lists = 0;
-  constructor(n: number) {
-    this.rows = new Uint16Array(n);
-  }
-  add(list: Uint16Array, map: Int32Array): void {
-    const { rows } = this;
-    let c = this.count;
-    for (let i = 0; i < list.length; i++) {
-      const r = map[list[i]!]!;
-      if (r >= 0) rows[c++] = r;
-    }
-    if (c > this.count) this.lists++;
-    this.count = c;
-  }
-  addBits(halves: Uint16Array, map: Int32Array): void {
-    const { rows } = this;
-    let c = this.count;
-    for (let i = 0; i < halves.length; i++) {
-      let w = halves[i]!;
-      while (w) {
-        const low = w & -w;
-        const r = map[i * 16 + 31 - Math.clz32(low)]!;
-        if (r >= 0) rows[c++] = r;
-        w ^= low;
-      }
-    }
-    if (c > this.count) this.lists++;
-    this.count = c;
-  }
-  addAll(map: Int32Array): void {
-    let c = this.count;
-    for (let i = 0; i < map.length; i++) if (map[i]! >= 0) this.rows[c++] = map[i]!;
-    if (c > this.count) this.lists++;
-    this.count = c;
-  }
-  /** What was gathered, in order; the next starts empty. */
-  take(): Uint16Array {
-    const own = this.rows.subarray(0, this.count);
-    if (this.lists > 1) own.sort();
-    this.count = 0;
-    this.lists = 0;
-    return own;
-  }
-}
 
 /** What later marks and rows gone say, together: the newest marks of a row, and none of a row gone. */
 export function changesOf(all: RowChanges[], still: (part: number) => boolean): RowChanges {
@@ -171,7 +121,7 @@ export function mergedContent(source: IndexSource, inputs: MergeInput[], named: 
     for (const [r, terms] of marked ?? []) if (map[r]! >= 0) marks[map[r]!] = sets.of(terms);
   });
   const { byTitle, titles } = titlesOf(inputs, maps, byId, n);
-  const rows = new Gathered(n);
+  const mapped = inputs.map(({ part }, i) => ({ part, map: maps[i]! }));
   return {
     maps,
     content: {
@@ -180,8 +130,8 @@ export function mergedContent(source: IndexSource, inputs: MergeInput[], named: 
       twins: bySide((side) => twinsOf(inputs, maps, side)),
       names: namesOf(named),
       titleAt: (at) => titles[at]!,
-      nextTerm: termsOf(inputs, maps, rows),
-      nextWord: wordsOf(inputs, maps, rows, new Gathered(n)),
+      nextTerm: termsOf(mapped),
+      nextWord: wordsOf(mapped),
     },
   };
 }
@@ -258,156 +208,42 @@ export function withoutKnown(names: PartContent["names"], others: Part[]): PartC
   }));
 }
 
+/** The titles of the rows kept in order, and those rows; of one title, in the order of their ids. */
 function titlesOf(inputs: MergeInput[], maps: RowMaps, byId: Uint16Array, n: number): { byTitle: Uint16Array; titles: string[] } {
   const place = new Uint16Array(n);
   for (let i = 0; i < n; i++) place[byId[i]!] = i;
-  const readers = inputs.map(({ part }, i) => new TitleReader(part, maps[i]!)).filter((r) => r.next());
+  // Put in order all at once by the engine itself: looking for the least of 24 parts' next titles is 24 comparisons a row.
+  const places = new Map<string, number | number[]>();
+  inputs.forEach(({ part }, i) => {
+    const map = maps[i]!;
+    const { titles } = part.head;
+    const order = part.byTitle(0, part.n);
+    const starts = part.ints(titles.starts, titles.blocks + 1);
+    const data = part.bytes(titles.keys, starts[titles.blocks]!);
+    for (let block = 0; block < titles.blocks; block++) {
+      const keys = textsOf(data.subarray(starts[block]!, starts[block + 1]!));
+      for (let k = 0; k < keys.length; k++) {
+        const row = map[order[block * TITLE_BLOCK + k]!]!;
+        if (row < 0) continue;
+        const own = place[row]!;
+        const have = places.get(keys[k]!);
+        if (have === undefined) places.set(keys[k]!, own);
+        else if (typeof have === "number") places.set(keys[k]!, [have, own]);
+        else have.push(own);
+      }
+    }
+  });
   const byTitle = new Uint16Array(n);
   const titles = new Array<string>(n);
-  for (let at = 0; at < n; at++) {
-    let best = 0;
-    for (let i = 1; i < readers.length; i++) {
-      const [a, b] = [readers[i]!, readers[best]!];
-      if (a.key < b.key || (a.key === b.key && place[a.row]! < place[b.row]!)) best = i;
-    }
-    const from = readers[best]!;
-    byTitle[at] = from.row;
-    titles[at] = from.key;
-    if (!from.next()) readers.splice(best, 1);
+  let at = 0;
+  const add = (title: string, own: number): void => {
+    byTitle[at] = byId[own]!;
+    titles[at++] = title;
+  };
+  for (const title of [...places.keys()].sort()) {
+    const own = places.get(title)!;
+    if (typeof own === "number") add(title, own);
+    else for (const one of own.sort((a, b) => a - b)) add(title, one);
   }
   return { byTitle, titles };
-}
-
-/** A part's titles in order, those of the rows kept. */
-class TitleReader {
-  key = "";
-  row = 0;
-  private at = 0;
-  private block = -1;
-  private keys: string[] = [];
-  private readonly order: Uint16Array;
-  private readonly starts: Uint32Array;
-  private readonly data: Uint8Array;
-  private readonly map: Int32Array;
-  constructor(part: Part, map: Int32Array) {
-    const { titles } = part.head;
-    this.map = map;
-    this.order = part.byTitle(0, part.n);
-    this.starts = part.ints(titles.starts, titles.blocks + 1);
-    this.data = part.bytes(titles.keys, this.starts[titles.blocks]!);
-  }
-  next(): boolean {
-    while (this.at < this.order.length) {
-      const at = this.at++;
-      const row = this.map[this.order[at]!]!;
-      if (row < 0) continue;
-      const block = at >>> 5;
-      if (block !== this.block) {
-        this.block = block;
-        this.keys = textsOf(this.data.subarray(this.starts[block]!, this.starts[block + 1]!));
-      }
-      this.key = this.keys[at & 31]!;
-      this.row = row;
-      return true;
-    }
-    return false;
-  }
-}
-
-function termsOf(inputs: MergeInput[], maps: RowMaps, out: Gathered): () => TermRows | null {
-  const lists = inputs.map(({ part }) => {
-    const { count, list } = part.head.terms;
-    const recs = part.ints(list, count * TERM_WORDS);
-    const terms = new Float64Array(count);
-    for (let i = 0; i < count; i++) terms[i] = recs[i * TERM_WORDS]! * HIGH + Math.floor(recs[i * TERM_WORDS + 1]! / COUNT_BITS);
-    return { recs, terms, at: 0, rows: new RowWindow(part, part.head.terms.rows) };
-  });
-  const all = new Float64Array(lists.reduce((n, l) => n + l.terms.length, 0));
-  let end = 0;
-  for (const { terms } of lists) {
-    all.set(terms, end);
-    end += terms.length;
-  }
-  all.sort();
-  let next = 0;
-  return () => {
-    while (next < all.length) {
-      const term = all[next]!;
-      while (next < all.length && all[next] === term) next++;
-      for (let i = 0; i < lists.length; i++) {
-        const l = lists[i]!;
-        if (l.terms[l.at] !== term) continue;
-        const at = l.at++;
-        const { part } = inputs[i]!;
-        // The marks' rows are made from the marks themselves.
-        if (part.mayBeMarked(term)) continue;
-        const map = maps[i]!;
-        const code = l.recs[at * TERM_WORDS + 1]! % COUNT_BITS;
-        const where = l.recs[at * TERM_WORDS + 2]!;
-        if (code === EVERY) out.addAll(map);
-        else if (code === 1) out.add(Uint16Array.of(where), map);
-        else if (code === 2) out.add(Uint16Array.of(where & 65_535, where >>> 16), map);
-        else if (code === BITMAP) out.addBits(l.rows.get(where, wordsFor(part.n) * 2), map);
-        else out.add(l.rows.get(where, code === LONG ? l.rows.long(where) : code), map);
-      }
-      const rows = out.take();
-      if (rows.length > 0) return { term, rows };
-    }
-    return null;
-  };
-}
-/** The words of a part, block after block. */
-class WordReader {
-  block: WordBlock | null = null;
-  private next = 0;
-  private readonly part: Part;
-  private readonly starts: Uint32Array;
-  private readonly map: Int32Array;
-  private readonly lists: RowWindow;
-  constructor(part: Part, map: Int32Array) {
-    this.part = part;
-    this.map = map;
-    this.lists = new RowWindow(part, part.head.terms.rows);
-    const v = part.head.vocabulary;
-    this.starts = part.ints(v.starts, v.blocks === 0 ? 0 : (v.blocks + 1) * 2);
-    this.advance();
-  }
-  advance(): void {
-    if (this.block?.next()) return;
-    const v = this.part.head.vocabulary;
-    if (this.next === v.blocks) return void (this.block = null);
-    const b = this.next++;
-    this.block = new WordBlock(this.part, this.part.bytes(v.data + this.starts[b * 2]!, this.starts[b * 2 + 2]! - this.starts[b * 2]!), this.starts[b * 2 + 1]!);
-    this.block.next();
-  }
-  give(which: 0 | 1, out: Gathered): void {
-    const block = this.block!;
-    const placed = block.placed(which);
-    if (!placed) return void (block.count(which) > 0 && out.add(block.few(which), this.map));
-    const rows = this.lists.get(placed.at, placed.size);
-    if (placed.bits) out.addBits(rows, this.map);
-    else out.add(rows, this.map);
-  }
-}
-
-function wordsOf(inputs: MergeInput[], maps: RowMaps, inTitle: Gathered, elsewhere: Gathered): () => WordRows | null {
-  let readers: WordReader[] | undefined;
-  return () => {
-    readers ??= inputs.map(({ part }, i) => new WordReader(part, maps[i]!));
-    for (;;) {
-      let word: string | undefined;
-      for (const { block } of readers) if (block && (word === undefined || block.word < word)) word = block.word;
-      if (word === undefined) return null;
-      let full = false;
-      for (const reader of readers) {
-        if (reader.block?.word !== word) continue;
-        full ||= reader.block.full;
-        reader.give(0, inTitle);
-        reader.give(1, elsewhere);
-        reader.advance();
-      }
-      const rows = { word, inTitle: inTitle.take(), elsewhere: elsewhere.take(), full };
-      if (rows.inTitle.length + rows.elsewhere.length > 0) return rows;
-    }
-  };
 }

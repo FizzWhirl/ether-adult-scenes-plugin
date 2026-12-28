@@ -3054,7 +3054,7 @@
     return wordsIn([item.title, ...["tags", "studio", "performers"].flatMap((f) => itemValues(item, f))].join("\n"));
   }
   function wordsIn(given2) {
-    if (/^[\n\x20-\x7e]*$/.test(given2)) return [...new Set(given2.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean))];
+    if (/^[\n\x20-\x7e]*$/.test(given2)) return [...new Set(given2.toLowerCase().match(/[a-z0-9]+/g))];
     const text4 = goLower(given2.normalize("NFC"));
     return [.../* @__PURE__ */ new Set([...runs(text4).map(unmarked), ...runs(unmarked(text4))])];
   }
@@ -3083,7 +3083,7 @@
       kept = (values) => values.map((v) => v.trim()).filter((v) => v !== "");
       goLower = (s) => [...s].map((c) => [...c.toLowerCase()][0]).join("");
       unmarked = (s) => s.normalize("NFD").replace(/\p{Mn}/gu, "");
-      runs = (s) => s.split(/[^\p{L}\p{Nd}]+/u).filter(Boolean);
+      runs = (s) => s.match(/[\p{L}\p{Nd}]+/gu) ?? [];
       searchTokens = (text4) => runs(goLower(text4.normalize("NFC"))).slice(0, 16);
       soughtWords = (text4) => searchTokens(text4).map((t, i, all) => ({ word: unmarked(t), starts: [...t].length >= (i === all.length - 1 ? 3 : 4) }));
       found = ({ word, starts }, words6) => words6.some((w) => w === word || starts && w.startsWith(word));
@@ -3581,7 +3581,7 @@
       BY_GENDER = /* @__PURE__ */ new Set([...LOOKS, DEBUTS]);
       saysByGender = (field) => BY_GENDER.has(field);
       forGender = (field, gender) => `${field}@${gender}`;
-      personKept = (name) => name.toLowerCase().split(/\s+/).filter(Boolean).join(" ");
+      personKept = (name) => (name.toLowerCase().match(/\S+/g) ?? []).join(" ");
       anyOf = (field) => termOf("any", field);
       OWN_STASH_ID_NOT = termOf("odd", "stashId");
       UNDER_AGE_TERMS = [
@@ -3604,11 +3604,76 @@
     }
   });
 
+  // src/index/pairs.ts
+  var pairOf, pairText;
+  var init_pairs = __esm({
+    "src/index/pairs.ts"() {
+      "use strict";
+      pairOf = (first, second) => first * 65536 + second;
+      pairText = (pair2) => String.fromCharCode(pair2 / 65536, pair2 % 65536);
+    }
+  });
+
   // src/index/cut-words.ts
-  function indexedWords(given2) {
-    if (!TO_CUT.test(given2)) return wordsIn(given2);
+  function kindOf(unit) {
+    const letter = String.fromCharCode(unit);
+    const own = folded2(letter);
+    let kind = BY_TEXT;
+    if (!/[\p{M}\p{Cs}Σ]/u.test(letter) && own !== "") {
+      if (own === " ") kind = SPACE;
+      else if (!/[\p{L}\p{Nd} ]/u.test(own)) kind = UNSPACED.test(own) ? BY_TEXT : SEPARATOR;
+      else if (own.length === 1) kind = UNSPACED.test(own) ? UNSPACED_LETTER : SPACED;
+    }
+    KEPT[unit] = own.charCodeAt(0);
+    return KINDS[unit] = kind;
+  }
+  function cutByLetter(text4) {
+    const pairs = [];
+    const words6 = [];
+    const add5 = (word) => {
+      if (!words6.includes(word)) words6.push(word);
+    };
+    const [kinds, kept11] = [KINDS, KEPT];
+    let last = 0;
+    let apart = false;
+    let run = "";
+    for (let i = 0; i < text4.length; i++) {
+      const unit = text4.charCodeAt(i);
+      const kind = kinds[unit] || kindOf(unit);
+      if (kind === UNSPACED_LETTER) {
+        const letter = kept11[unit];
+        if (last > 0) pairs.push(last * 65536 + letter);
+        else if (run !== "") {
+          add5(run);
+          run = "";
+        }
+        last = letter;
+        apart = false;
+        continue;
+      }
+      if (kind === BY_TEXT) return null;
+      if (last > 0 && !apart) add5(String.fromCharCode(last));
+      if (kind === SPACED) {
+        run += String.fromCharCode(kept11[unit]);
+        last = 0;
+        continue;
+      }
+      if (run !== "") {
+        add5(run);
+        run = "";
+      }
+      if (kind === SPACE) apart = true;
+      else last = 0;
+    }
+    if (run !== "") add5(run);
+    else if (last > 0 && !apart) add5(String.fromCharCode(last));
+    return { pairs, words: words6 };
+  }
+  function cutByText(given2) {
     const text4 = folded2(given2);
+    const pairs = [];
     const words6 = /* @__PURE__ */ new Set();
+    const add5 = (first, second) => void (first.length + second.length === 2 ? pairs.push(pairOf(first.charCodeAt(0), second.charCodeAt(0))) : words6.add(first + second));
     for (const word of wordsOf(text4)) {
       if (!UNSPACED.test(word)) words6.add(word);
       else for (const piece of word.match(PIECES)) {
@@ -3616,13 +3681,24 @@
         else {
           const run = lettersOf(piece);
           const last = run.length - 1;
-          for (let i = 0; i < last; i++) words6.add(run[i] + run[i + 1]);
+          for (let i = 0; i < last; i++) add5(run[i], run[i + 1]);
           words6.add(run[last]);
         }
       }
     }
-    if (text4.includes(" ")) for (const [, before, after] of text4.matchAll(ACROSS)) words6.add(before + after);
-    return [...words6];
+    if (text4.includes(" ")) {
+      ACROSS.lastIndex = 0;
+      for (let found3 = ACROSS.exec(text4); found3; found3 = ACROSS.exec(text4)) add5(found3[1], found3[2]);
+    }
+    return { pairs, words: [...words6] };
+  }
+  function cutWords(given2) {
+    if (!TO_CUT.test(given2)) return { pairs: [], words: wordsIn(given2) };
+    return cutByLetter(given2) ?? cutByText(given2);
+  }
+  function indexedWords(given2) {
+    const { pairs, words: words6 } = cutWords(given2);
+    return pairs.length === 0 ? words6 : [...new Set(pairs)].map(pairText).concat(words6);
   }
   function countWords(words6) {
     let count3 = 0;
@@ -3645,11 +3721,12 @@
     const [, letters2, number] = /^([a-z0-9]*[a-z])(\d{2,})$/.exec(word) ?? [];
     return letters2 && number ? [{ word: letters2, starts: false }, { word: number, starts: starts && number.length >= 3 }] : null;
   }
-  var LETTER, UNSPACED, TO_CUT, PIECES, ACROSS, MOST_PAIRS, folded2, wordsOf, lettersOf;
+  var LETTER, UNSPACED, TO_CUT, PIECES, ACROSS, MOST_PAIRS, folded2, wordsOf, lettersOf, SEPARATOR, SPACE, SPACED, UNSPACED_LETTER, BY_TEXT, KINDS, KEPT;
   var init_cut_words = __esm({
     "src/index/cut-words.ts"() {
       "use strict";
       init_browse_match();
+      init_pairs();
       LETTER = "\\u3005-\\u3007\\u3041-\\u3096\\u309d-\\u309f\\u30a1-\\u30fa\\u30fc-\\u30ff\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff\\u{20000}-\\u{323af}";
       UNSPACED = new RegExp(`[${LETTER}]`, "u");
       TO_CUT = new RegExp(`[${LETTER}\\uff01-\\uff9f]`, "u");
@@ -3657,8 +3734,11 @@
       ACROSS = new RegExp(`([${LETTER}]) +(?=([${LETTER}]))`, "gu");
       MOST_PAIRS = 12;
       folded2 = (text4) => text4.normalize("NFKC").toLowerCase().normalize("NFD").replace(/\p{Mn}+/gu, "");
-      wordsOf = (text4) => text4.split(/[^\p{L}\p{Nd}]+/u).filter(Boolean);
+      wordsOf = (text4) => text4.match(/[\p{L}\p{Nd}]+/gu) ?? [];
       lettersOf = (run) => /[\ud800-\udfff]/.test(run) ? [...run] : run;
+      [SEPARATOR, SPACE, SPACED, UNSPACED_LETTER, BY_TEXT] = [1, 2, 3, 4, 5];
+      KINDS = new Uint8Array(65536);
+      KEPT = new Uint16Array(65536);
     }
   });
 
@@ -3686,17 +3766,351 @@
     }
   });
 
+  // src/index/letters.ts
+  function lettersOf2(text4, from) {
+    const { length } = text4;
+    let count3 = 0;
+    let c = text4.charCodeAt(from);
+    for (let i = from; i < length; ) {
+      if (c > 127 || count3 > 4e3) {
+        const rest = utf8Encode(text4.slice(i));
+        const all = new Uint8Array(count3 + 1 + rest.length);
+        all.set(letters.subarray(0, count3));
+        all[count3] = PLAIN;
+        all.set(rest, count3 + 1);
+        return all;
+      }
+      const second = text4.charCodeAt(i + 1);
+      const pieces = second < 128 ? STARTING[c * 128 + second] : void 0;
+      let code = c;
+      let size = 1;
+      if (pieces) {
+        for (const [piece, own] of pieces) {
+          if (piece.length > 2 && !text4.startsWith(piece, i)) continue;
+          code = own;
+          size = piece.length;
+          break;
+        }
+      }
+      letters[count3++] = code;
+      i += size;
+      c = size === 1 ? second : text4.charCodeAt(i);
+    }
+    return letters.subarray(0, count3);
+  }
+  function textsOf(data) {
+    const from = new Texts(data);
+    const out = [];
+    while (!from.done) out.push(from.read());
+    return out;
+  }
+  var PIECES2, FIRST_PIECE, PLAIN, SAYS, STARTING, FEW_LETTERS, Bytes, letters, Texts, PairTexts;
+  var init_letters = __esm({
+    "src/index/letters.ts"() {
+      "use strict";
+      init_bytes();
+      init_bytes2();
+      init_pairs();
+      PIECES2 = " a| and| b| c| d| f| g| h| in | l| m|ver| o| p| r| s| t| the| w|a |ab|ac|al|an|and |ar|as|at|be|bi|bl|ch|all|ck|co|d |de|di|e |ea|ed|ee|el|en|er|es|et|you|fo|fu|g |ge|gh|her |ho|ers|ent|ic|ie|il|in|ing|ing |ion|ir|is|ist|it|ith |jo|k |ke|ki|l |la|le|li|ll|lo|m |ma|me|my |n |na|ne|ng|o |oc|of|om|on|oo|or|ot|ou|r |ra|re|er |ri|ro|ed |s |sa|se|sh|ss|st|ay|t |ta|te|th|the |ti|to|ts|uc|un|ur|us|ut|ve|out|with|y ".split("|");
+      FIRST_PIECE = 128;
+      PLAIN = 255;
+      SAYS = Array.from({ length: PLAIN }, (_, i) => i < FIRST_PIECE ? String.fromCharCode(i) : PIECES2[i - FIRST_PIECE] ?? "");
+      STARTING = new Array(128 * 128);
+      PIECES2.map((p, i) => [p, FIRST_PIECE + i]).sort((a, b) => b[0].length - a[0].length).forEach((p) => {
+        const start = p[0].charCodeAt(0) * 128 + p[0].charCodeAt(1);
+        STARTING[start] = [...STARTING[start] ?? [], p];
+      });
+      FEW_LETTERS = 16;
+      Bytes = class {
+        constructor() {
+          this.data = new Uint8Array(1024);
+          this.size = 0;
+        }
+        room(more) {
+          if (this.size + more <= this.data.length) return;
+          const larger = new Uint8Array(Math.max(this.size + more, this.data.length * 2));
+          larger.set(this.data.subarray(0, this.size));
+          this.data = larger;
+        }
+        add(more) {
+          this.room(more.length);
+          this.data.set(more, this.size);
+          this.size += more.length;
+        }
+        /** `text` for a rest of a few letters of which the first is not ASCII, as nearly all words of a Japanese title are; false, and nothing written, with a letter of two halves. */
+        few(text4, same3) {
+          this.room(3 + 3 * FEW_LETTERS);
+          const { data } = this;
+          const start = this.size + 2;
+          let at = start;
+          data[at++] = PLAIN;
+          for (let i = same3; i < text4.length; i++) {
+            const c = text4.charCodeAt(i);
+            if (c < 128) data[at++] = c;
+            else if (c < 2048) {
+              data[at++] = 192 | c >>> 6;
+              data[at++] = 128 | c & 63;
+            } else {
+              if (c >= 55296 && c < 57344) return false;
+              data[at++] = 224 | c >>> 12;
+              data[at++] = 128 | c >>> 6 & 63;
+              data[at++] = 128 | c & 63;
+            }
+          }
+          data[start - 2] = same3;
+          data[start - 1] = at - start;
+          this.size = at;
+          return true;
+        }
+        /** A word after the one before it, as `text` has it, then how many rows have it in the title and elsewhere, and which, of one or two. */
+        word(word, before, inTitle, elsewhere, full2) {
+          if (!this.pair(word, before)) this.text(word, before);
+          const titles = inTitle.length;
+          const others = elsewhere.length;
+          this.number(titles);
+          this.number(others * 2 + (full2 ? 1 : 0));
+          this.room(8);
+          const { data } = this;
+          let at = this.size;
+          if (titles === 1 || titles === 2) {
+            for (let i = 0; i < titles; i++) {
+              const row2 = inTitle[i];
+              data[at++] = row2;
+              data[at++] = row2 >>> 8;
+            }
+          }
+          if (others === 1 || others === 2) {
+            for (let i = 0; i < others; i++) {
+              const row2 = elsewhere[i];
+              data[at++] = row2;
+              data[at++] = row2 >>> 8;
+            }
+          }
+          this.size = at;
+        }
+        /** `text` for two letters of three bytes each after two others; false, and nothing written, for what is not that. */
+        pair(word, before) {
+          if (word.length !== 2 || before.length !== 2) return false;
+          const first = word.charCodeAt(0);
+          const second = word.charCodeAt(1);
+          if (first < 2048 || second < 2048 || first >= 55296 && first < 57344 || second >= 55296 && second < 57344) return false;
+          this.room(9);
+          const { data } = this;
+          let at = this.size;
+          if (first === before.charCodeAt(0)) {
+            data[at++] = 1;
+            data[at++] = 4;
+            data[at++] = PLAIN;
+          } else {
+            data[at++] = 0;
+            data[at++] = 7;
+            data[at++] = PLAIN;
+            data[at++] = 224 | first >>> 12;
+            data[at++] = 128 | first >>> 6 & 63;
+            data[at++] = 128 | first & 63;
+          }
+          data[at++] = 224 | second >>> 12;
+          data[at++] = 128 | second >>> 6 & 63;
+          data[at++] = 128 | second & 63;
+          this.size = at;
+          return true;
+        }
+        number(v) {
+          if (v < 128 && this.size < this.data.length) return void (this.data[this.size++] = v);
+          this.room(5);
+          let left = v;
+          while (left > 127) {
+            this.data[this.size++] = left & 127 | 128;
+            left >>>= 7;
+          }
+          this.data[this.size++] = left;
+        }
+        /** The part of `text` the one before it does not start with, and how much it does. */
+        text(text4, before) {
+          let same3 = 0;
+          const most = Math.min(text4.length, before.length);
+          while (same3 < most && text4.charCodeAt(same3) === before.charCodeAt(same3)) same3++;
+          if (same3 > 0 && (text4.charCodeAt(same3 - 1) & 64512) === 55296) same3--;
+          if (text4.length - same3 <= FEW_LETTERS && same3 < 128 && text4.charCodeAt(same3) > 127 && this.few(text4, same3)) return;
+          this.number(same3);
+          const own = lettersOf2(text4, same3);
+          this.number(own.length);
+          this.add(own);
+        }
+      };
+      letters = new Uint8Array(4096);
+      Texts = class {
+        constructor(data) {
+          this.at = 0;
+          this.text = "";
+          this.data = data;
+        }
+        get done() {
+          return this.at >= this.data.length;
+        }
+        number() {
+          let v = 0;
+          for (let shift = 0; ; shift += 7) {
+            const b = this.data[this.at++];
+            v |= (b & 127) << shift;
+            if (b < 128) return v;
+          }
+        }
+        read() {
+          const same3 = this.number();
+          const len = this.number();
+          const { data } = this;
+          const end = this.at + len;
+          let rest = "";
+          for (let i = this.at; i < end; i++) {
+            const c = data[i];
+            if (c === PLAIN) {
+              rest += textOf(data.slice(i + 1, end));
+              break;
+            }
+            rest += SAYS[c];
+          }
+          this.at = end;
+          return this.text = same3 === 0 ? rest : this.text.slice(0, same3) + rest;
+        }
+      };
+      PairTexts = class extends Texts {
+        constructor() {
+          super(...arguments);
+          /** The word read last as a number, when it is of two letters, and then `text` need not be it; else -1. */
+          this.pair = -1;
+        }
+        next() {
+          if (this.pair >= 0) this.text = pairText(this.pair);
+          const text4 = this.read();
+          this.pair = text4.length === 2 ? pairOf(text4.charCodeAt(0), text4.charCodeAt(1)) : -1;
+        }
+      };
+    }
+  });
+
+  // src/index/part-lists.ts
+  function inOrder(a, b) {
+    let nextOfA = null;
+    let nextOfB = null;
+    let given2 = null;
+    return () => {
+      if (given2 === nextOfA) nextOfA = a();
+      if (given2 === nextOfB || given2 === null) nextOfB = b();
+      return given2 = nextOfA && (!nextOfB || nextOfA.word < nextOfB.word) ? nextOfA : nextOfB;
+    };
+  }
+  var WINDOW, RowWindow, WordBlock;
+  var init_part_lists = __esm({
+    "src/index/part-lists.ts"() {
+      "use strict";
+      init_letters();
+      init_rows();
+      WINDOW = 65536;
+      RowWindow = class _RowWindow {
+        constructor(part, start) {
+          this.data = new Uint16Array(0);
+          /** The place `data` starts at. */
+          this.from = 0;
+          this.part = part;
+          this.start = start;
+        }
+        read(from, count3) {
+          this.data = this.part.shorts(this.start + from * 2, Math.min(Math.floor((this.part.head.size - this.start) / 2) - from, count3));
+          this.from = from;
+        }
+        has(at, count3) {
+          return at >= this.from && at + count3 <= this.from + this.data.length;
+        }
+        get(at, count3) {
+          if (at < this.from) return this.part.shorts(this.start + at * 2, count3);
+          if (!this.has(at, count3)) this.read(at, Math.max(count3, WINDOW));
+          return this.data.subarray(at - this.from, at - this.from + count3);
+        }
+        /** The window a list is in. One behind is had from a window of its own, with what lies about it: a network's lists are nearly all its Studios'. */
+        around(at, count3) {
+          if (at < this.from) {
+            const shared = this.shared ??= new _RowWindow(this.part, this.start);
+            if (!shared.has(at, count3)) shared.read(Math.max(0, at - WINDOW), count3 + 2 * WINDOW);
+            return shared;
+          }
+          if (!this.has(at, count3)) this.read(at, Math.max(count3, WINDOW));
+          return this;
+        }
+        bits(at, words6) {
+          return new Uint32Array(this.get(at, words6 * 2).slice().buffer);
+        }
+        /** How many rows a long list or a bitmap has: the number before it. */
+        long(at) {
+          const [low, high] = this.get(at - 2, 2);
+          return low + high * 65536;
+        }
+      };
+      WordBlock = class extends Texts {
+        constructor(part, data, place) {
+          super(data);
+          this.word = "";
+          /** The rows that have it elsewhere have those of its Tags among them. */
+          this.full = false;
+          this.counts = [0, 0];
+          /** Where each list is: a place among the lists, or, for one or two rows, in the block. */
+          this.lists = [0, 0];
+          this.part = part;
+          this.place = place;
+        }
+        next() {
+          if (this.done) return false;
+          this.word = this.read();
+          this.counts[0] = this.number();
+          const elsewhere = this.number();
+          this.full = elsewhere % 2 === 1;
+          this.counts[1] = Math.floor(elsewhere / 2);
+          for (let i = 0; i < 2; i++) {
+            const count3 = this.counts[i];
+            if (count3 <= 2) {
+              this.lists[i] = this.at;
+              this.at += count3 * 2;
+            } else if (isDense(count3, this.part.n)) {
+              this.place += this.place % 2;
+              this.lists[i] = this.place;
+              this.place += wordsFor(this.part.n) * 2;
+            } else {
+              this.lists[i] = this.place;
+              this.place += count3;
+            }
+          }
+          return true;
+        }
+        /** The place of a list of more than two rows among the lists, and its size there. */
+        placed(which) {
+          const count3 = this.counts[which];
+          const bits = isDense(count3, this.part.n);
+          return count3 <= 2 ? null : { at: this.lists[which], size: bits ? wordsFor(this.part.n) * 2 : count3, bits };
+        }
+        /** One or two rows, which are in the block. */
+        few(which) {
+          const count3 = this.counts[which];
+          const at = this.lists[which];
+          const out = new Uint16Array(count3);
+          for (let i = 0; i < count3; i++) out[i] = this.data[at + i * 2] | this.data[at + i * 2 + 1] << 8;
+          return out;
+        }
+      };
+    }
+  });
+
   // src/index/sort-title.ts
   function sortTitle(title) {
-    const plain3 = PLAIN.test(title);
-    const lower5 = (plain3 ? title : title.replace(/\p{Cf}/gu, "")).trim().toLowerCase();
+    const plain3 = PLAIN2.test(title);
+    const asIs2 = plain3 || !TO_FOLD.test(title);
+    const lower5 = (asIs2 ? title : title.replace(/\p{Cf}/gu, "")).trim().toLowerCase();
     const unled = (s) => s.replace(plain3 ? /^[^a-z0-9]+/ : /^[^\p{L}\p{N}]+/u, "");
     let key = unled(lower5) || lower5;
     if (ARTICLE.test(key)) {
       const rest = key.replace(/^\S+\s/, "").trim();
       if (rest !== "") key = unled(rest) || rest;
     }
-    return padded(plain3 ? key.trim() : folded3(key.replace(/\p{Cf}/gu, "").trim().toLowerCase()));
+    return padded(asIs2 ? key.trim() : folded3(key.replace(/\p{Cf}/gu, "").trim().toLowerCase()));
   }
   function folded3(s) {
     let out = "";
@@ -3731,11 +4145,12 @@
     }
     return number * 41 ** (9 - at);
   }
-  var PLAIN, ARTICLE, FOLDS, padded, LETTER_A, LETTER_Z;
+  var PLAIN2, TO_FOLD, ARTICLE, FOLDS, padded, LETTER_A, LETTER_Z;
   var init_sort_title = __esm({
     "src/index/sort-title.ts"() {
       "use strict";
-      PLAIN = /^[\x20-\x7e]*$/;
+      PLAIN2 = /^[\x20-\x7e]*$/;
+      TO_FOLD = /[\p{Cf}\p{M}\u0080-\u1fff\u2070-\u209f\u2100-\u218f\u2c00-\u2fff\ua000-\uff00\uff21-\uff3a\uff41-\uff5a\u{10000}-\u{10ffff}]/u;
       ARTICLE = /^(?:the|an|a)\s/;
       FOLDS = { \u00E6: "ae", \u0153: "oe", \u00DF: "ss", \u00F8: "o", \u0142: "l", \u0111: "d", \u00F0: "d", \u00FE: "th", \u0131: "i" };
       padded = (s) => /\d/.test(s) ? s.replace(/\d+/g, (run) => (run.replace(/^0+/, "") || "0").padStart(10, "0")) : s;
@@ -3863,8 +4278,9 @@
     return [a, b];
   }
   function twinKeys({ id, title, released, fields }, folded5 = plain2) {
+    if (released === 0 || ["local", "javstash"].includes(sourceOfId(id))) return [];
     const [name, studio] = [title === UNTITLED_SCENE ? "" : plain2(title), folded5(withoutWebEnding(String(fields.studio ?? "")))];
-    if (released === 0 || name === "" || studio === "" || ["local", "javstash"].includes(sourceOfId(id))) return [];
+    if (name === "" || studio === "") return [];
     const performers = (fields.performers ?? []).map((p) => folded5(typeof p === "string" ? p : p.name)).filter((p) => p !== "");
     if (performers.length === 0) return [];
     const scene = hashed(`${Math.floor(released / 86400)}|${name}|${studio}|`);
@@ -3956,7 +4372,7 @@
         /** The words of a Tag's, Studio's or Performer's name. */
         wordsOf(name) {
           let words6 = this.words.get(name);
-          if (!words6) this.words.set(name, words6 = indexedWords(name));
+          if (!words6) this.words.set(name, words6 = cutWords(name));
           return words6;
         }
         values(field) {
@@ -3994,7 +4410,7 @@
     for (const field in fields) {
       const value = fields[field];
       if (value === void 0 || value === null) continue;
-      const kind = KINDS.get(field);
+      const kind = KINDS2.get(field);
       if (kind === "number") {
         const n2 = Number(value);
         if (Number.isFinite(n2)) numbers2.set(field, n2);
@@ -4010,16 +4426,19 @@
       if (given3 === AS_ITS_ITEM && fields.performers) known3.into(terms, "performers", fields.performers, true);
     }
     if (row2.saysDebuts) terms.add(known3.any(DEBUTS));
-    const inTitle = indexedWords(row2.title);
+    const { words: inTitle, pairs } = cutWords(row2.title);
+    const allPairs = { inTitle: pairs, ofTags: [], elsewhere: [] };
     const had = new Set(inTitle);
     const tags = listOf(fields.tags);
     for (let i = 0; i < tags.length; i++) {
-      const words6 = known3.wordsOf(tags[i]);
+      const { words: words6, pairs: pairs2 } = known3.wordsOf(tags[i]);
       for (let w = 0; w < words6.length; w++) had.add(words6[w]);
+      if (pairs2.length > 0) allPairs.ofTags.push(pairs2);
     }
     const elsewhere = [];
-    const add5 = (words6) => {
+    const add5 = ({ words: words6, pairs: pairs2 }) => {
       for (const w of words6) if (!had.has(w) && !elsewhere.includes(w)) elsewhere.push(w);
+      if (pairs2.length > 0) allPairs.elsewhere.push(pairs2);
     };
     for (const name of [...listOf(fields.studio), ...listOf(fields.performers)]) add5(known3.wordsOf(name));
     const count3 = countWords(had) + countWords(elsewhere);
@@ -4031,7 +4450,7 @@
       id: row2.id,
       released: row2.released,
       title: sortTitle(row2.title),
-      words: { inTitle, elsewhere, count: count3 },
+      words: { inTitle, elsewhere, pairs: allPairs, count: count3 },
       terms: own,
       marks: markTerms(fields, known3),
       numbers: numbers2,
@@ -4114,6 +4533,42 @@
     });
     return out;
   }
+  function pairsOf(drafts) {
+    let most = 0;
+    for (const { words: { pairs } } of drafts) most += pairs.inTitle.length + sizeOf(pairs.ofTags) + sizeOf(pairs.elsewhere);
+    const all = new Float64Array(most);
+    let count3 = 0;
+    const add5 = (pairs, place) => {
+      for (let i2 = 0; i2 < pairs.length; i2++) all[count3++] = pairs[i2] * PLACES2 + place;
+    };
+    drafts.forEach(({ words: { pairs } }, row2) => {
+      add5(pairs.inTitle, row2 * 4);
+      for (const own of pairs.ofTags) add5(own, row2 * 4 + 1);
+      for (const own of pairs.elsewhere) add5(own, row2 * 4 + 2);
+    });
+    all.sort();
+    const [inTitle, elsewhere] = [new Uint16Array(drafts.length), new Uint16Array(drafts.length)];
+    let i = 0;
+    return () => {
+      while (i < most) {
+        const pair2 = Math.floor(all[i] / PLACES2);
+        const from = pair2 * PLACES2;
+        let [titles, others, last] = [0, 0, -1];
+        for (; i < most; i++) {
+          const place = all[i] - from;
+          if (place >= PLACES2) break;
+          const row2 = place >>> 2;
+          if (row2 === last) continue;
+          last = row2;
+          const whose = place & 3;
+          if (whose === 0) inTitle[titles++] = row2;
+          else if (whose === 2) elsewhere[others++] = row2;
+        }
+        if (titles + others > 0) return { word: pairText(pair2), inTitle: inTitle.subarray(0, titles), elsewhere: elsewhere.subarray(0, others), full: false };
+      }
+      return null;
+    };
+  }
   function contentOf(source, given2) {
     const n2 = given2.length;
     const firstKeys = Float64Array.from(given2, (d) => idKey(d.id));
@@ -4142,8 +4597,7 @@
     const inTitle = rowsBy(drafts, (d) => d.words.inTitle);
     const elsewhere = rowsBy(drafts, (d) => d.words.elsewhere);
     const words6 = [.../* @__PURE__ */ new Set([...inTitle.keys(), ...elsewhere.keys()])].sort();
-    let t = 0;
-    let w = 0;
+    let [t, w] = [0, 0];
     return {
       source,
       n: n2,
@@ -4168,14 +4622,16 @@
         const term = termOrder[t++];
         return { term, rows: Uint16Array.from(terms.get(term)) };
       },
-      nextWord: () => {
-        if (w === words6.length) return null;
-        const word = words6[w++];
-        return { word, inTitle: Uint16Array.from(inTitle.get(word) ?? []), elsewhere: Uint16Array.from(elsewhere.get(word) ?? []), full: false };
-      }
+      nextWord: inOrder(
+        () => {
+          const word = words6[w++];
+          return word === void 0 ? null : { word, inTitle: Uint16Array.from(inTitle.get(word) ?? []), elsewhere: Uint16Array.from(elsewhere.get(word) ?? []), full: false };
+        },
+        pairsOf(drafts)
+      )
     };
   }
-  var KINDS, listOf, multipliers, dayBits, twinKeyOf, twinSide, codeSide, EMPTY, MarkSets;
+  var KINDS2, listOf, multipliers, dayBits, twinKeyOf, twinSide, codeSide, EMPTY, MarkSets, PLACES2, sizeOf;
   var init_part_build = __esm({
     "src/index/part-build.ts"() {
       "use strict";
@@ -4183,6 +4639,8 @@
       init_ids();
       init_in_order();
       init_part_format();
+      init_pairs();
+      init_part_lists();
       init_marks();
       init_row();
       init_sort_title();
@@ -4191,7 +4649,7 @@
       init_twins();
       init_put_values();
       init_terms();
-      KINDS = new Map([
+      KINDS2 = new Map([
         ...[...NUMBERS].map((field) => [field, "number"]),
         ...[...TEXTS].filter((field) => !MARKS.includes(field)).map((field) => [field, field === "stashId" ? "id" : "text"])
       ]);
@@ -4217,6 +4675,8 @@
           return at;
         }
       };
+      PLACES2 = 2 ** 18;
+      sizeOf = (lists) => lists.reduce((n2, l) => n2 + l.length, 0);
     }
   });
 
@@ -4232,7 +4692,7 @@
   }
   function givesEnglish(state, title) {
     if (!title.some((row2) => row2.rank === JAVSTASH2)) return void 0;
-    return inOrder(state, title).find(({ rank: rank2, draft, at: [i, row2] }) => rank2 !== JAVSTASH2 && isEnglish(draft?.title ?? state.parts[i].titleOf(row2)));
+    return inOrder2(state, title).find(({ rank: rank2, draft, at: [i, row2] }) => rank2 !== JAVSTASH2 && isEnglish(draft?.title ?? state.parts[i].titleOf(row2)));
   }
   function marksOfTitle(state, title, besideUnderAge) {
     const coded = title.some((row2) => row2.byCode);
@@ -4296,7 +4756,7 @@
     const byPart2 = /* @__PURE__ */ new Map();
     for (const [i, row2] of asked3) push(byPart2, i, row2);
     const from = [...titles.drafts, ...[...byPart2].flatMap(([i, rows2]) => titles.of(i, rows2))];
-    return titlesIn(titles.reached(from)).map((title) => inOrder(state, title).map((row2) => ({
+    return titlesIn(titles.reached(from)).map((title) => inOrder2(state, title).map((row2) => ({
       at: row2.at,
       rank: row2.rank,
       playable: isPlayable(row2.marks),
@@ -4304,7 +4764,7 @@
       ...row2.draft ? { asPut: row2.draft.id } : {}
     })));
   }
-  var RANKS, JAVSTASH2, STASHDB, THEPORNDB2, CODES, KEYS, given, sameMarks, isPlayable, dayOf, isNear, push, Titles, joined, idOf, inOrder;
+  var RANKS, JAVSTASH2, STASHDB, THEPORNDB2, CODES, KEYS, given, sameMarks, isPlayable, dayOf, isNear, push, Titles, joined, idOf, inOrder2;
   var init_titles = __esm({
     "src/index/titles.ts"() {
       "use strict";
@@ -4478,10 +4938,10 @@
         }
         join(rows2, codes) {
           for (const own of codes.values()) {
-            const inOrder3 = own.filter((row2) => rows2.has(row2)).sort((a, b) => a.day - b.day);
-            for (let from = 0, to = 1; from < inOrder3.length; from = to++) {
-              while (to < inOrder3.length && inOrder3[to].day - inOrder3[to - 1].day <= DAYS_APART) to++;
-              const near = inOrder3.slice(from, to);
+            const inOrder4 = own.filter((row2) => rows2.has(row2)).sort((a, b) => a.day - b.day);
+            for (let from = 0, to = 1; from < inOrder4.length; from = to++) {
+              while (to < inOrder4.length && inOrder4[to].day - inOrder4[to - 1].day <= DAYS_APART) to++;
+              const near = inOrder4.slice(from, to);
               if (near.length < 2 || new Set(near.map((row2) => row2.rank)).size < near.length || near.at(-1).day - near[0].day > DAYS_APART) continue;
               const first = Math.min(...near.map((row2) => row2.rank));
               for (const row2 of near) {
@@ -4501,7 +4961,7 @@
         titleOf(a).title = titleOf(b);
       };
       idOf = (state, { draft, at: [i, row2] }) => draft?.id ?? state.parts[i].id(row2);
-      inOrder = (state, title) => title.sort((a, b) => a.rank - b.rank || (idOf(state, a) < idOf(state, b) ? -1 : 1));
+      inOrder2 = (state, title) => title.sort((a, b) => a.rank - b.rank || (idOf(state, a) < idOf(state, b) ? -1 : 1));
     }
   });
 
@@ -4738,11 +5198,11 @@
       init_instance_memory();
       init_rows();
       Kept = class {
-        constructor(most, sizeOf2) {
+        constructor(most, sizeOf3) {
           this.kept = /* @__PURE__ */ new Map();
           this.bytes = 0;
           this.most = most;
-          this.sizeOf = sizeOf2;
+          this.sizeOf = sizeOf3;
         }
         get(key) {
           const value = this.kept.get(key);
@@ -5227,7 +5687,7 @@
     const { offset, random } = ask3;
     const limit = Math.max(0, Math.min(ask3.limit, matches2.count - offset));
     if (limit === 0) return [];
-    const places = random !== void 0 ? shuffled(matches2, random, offset, limit) : inOrder2(state, matches2, ask3, offset, limit);
+    const places = random !== void 0 ? shuffled(matches2, random, offset, limit) : inOrder3(state, matches2, ask3, offset, limit);
     return places.map(([i, row2]) => state.parts[i].id(row2));
   }
   function shuffled(matches2, seed, offset, limit) {
@@ -5242,7 +5702,7 @@
     const lacks2 = limit - first.places.length;
     return lacks2 === 0 ? first.places : [...first.places, ...then(Math.max(0, offset - first.of), lacks2).places];
   }
-  function inOrder2(state, matches2, { query: q, listed: genders = [], ownTitles = false }, offset, limit) {
+  function inOrder3(state, matches2, { query: q, listed: genders = [], ownTitles = false }, offset, limit) {
     if (q.query && !q.sort) return bestFirst(state, matches2, q.query, ownTitles, offset, limit);
     const runs2 = (list, of) => state.parts.flatMap((part, i) => list.parts[i].count === 0 ? [] : of(part, i));
     const without4 = (fields, lo) => narrowed(state, matches2, [], (part) => fields.map((f) => part.range(f, lo, Infinity)));
@@ -5681,238 +6141,6 @@
         /** Waits this long for another request's work (`lookups/lookups.ts`, `waitForFetch`): a spin here; tests let the other request run. */
         async idle(ms) {
           pause.until(Date.now() + ms);
-        }
-      };
-    }
-  });
-
-  // src/index/letters.ts
-  function lettersOf2(text4, from) {
-    const { length } = text4;
-    let count3 = 0;
-    let c = text4.charCodeAt(from);
-    for (let i = from; i < length; ) {
-      if (c > 127 || count3 > 4e3) {
-        const rest = utf8Encode(text4.slice(i));
-        const all = new Uint8Array(count3 + 1 + rest.length);
-        all.set(letters.subarray(0, count3));
-        all[count3] = PLAIN2;
-        all.set(rest, count3 + 1);
-        return all;
-      }
-      const second = text4.charCodeAt(i + 1);
-      const pieces = second < 128 ? STARTING[c * 128 + second] : void 0;
-      let code = c;
-      let size = 1;
-      if (pieces) {
-        for (const [piece, own] of pieces) {
-          if (piece.length > 2 && !text4.startsWith(piece, i)) continue;
-          code = own;
-          size = piece.length;
-          break;
-        }
-      }
-      letters[count3++] = code;
-      i += size;
-      c = size === 1 ? second : text4.charCodeAt(i);
-    }
-    return letters.subarray(0, count3);
-  }
-  function textsOf(data) {
-    const from = new Texts(data);
-    const out = [];
-    while (!from.done) out.push(from.read());
-    return out;
-  }
-  var PIECES2, FIRST_PIECE, PLAIN2, SAYS, STARTING, Bytes, letters, Texts;
-  var init_letters = __esm({
-    "src/index/letters.ts"() {
-      "use strict";
-      init_bytes();
-      init_bytes2();
-      PIECES2 = " a| and| b| c| d| f| g| h| in | l| m|ver| o| p| r| s| t| the| w|a |ab|ac|al|an|and |ar|as|at|be|bi|bl|ch|all|ck|co|d |de|di|e |ea|ed|ee|el|en|er|es|et|you|fo|fu|g |ge|gh|her |ho|ers|ent|ic|ie|il|in|ing|ing |ion|ir|is|ist|it|ith |jo|k |ke|ki|l |la|le|li|ll|lo|m |ma|me|my |n |na|ne|ng|o |oc|of|om|on|oo|or|ot|ou|r |ra|re|er |ri|ro|ed |s |sa|se|sh|ss|st|ay|t |ta|te|th|the |ti|to|ts|uc|un|ur|us|ut|ve|out|with|y ".split("|");
-      FIRST_PIECE = 128;
-      PLAIN2 = 255;
-      SAYS = Array.from({ length: PLAIN2 }, (_, i) => i < FIRST_PIECE ? String.fromCharCode(i) : PIECES2[i - FIRST_PIECE] ?? "");
-      STARTING = new Array(128 * 128);
-      PIECES2.map((p, i) => [p, FIRST_PIECE + i]).sort((a, b) => b[0].length - a[0].length).forEach((p) => {
-        const start = p[0].charCodeAt(0) * 128 + p[0].charCodeAt(1);
-        STARTING[start] = [...STARTING[start] ?? [], p];
-      });
-      Bytes = class {
-        constructor() {
-          this.data = new Uint8Array(1024);
-          this.size = 0;
-        }
-        room(more) {
-          if (this.size + more <= this.data.length) return;
-          const larger = new Uint8Array(Math.max(this.size + more, this.data.length * 2));
-          larger.set(this.data.subarray(0, this.size));
-          this.data = larger;
-        }
-        add(more) {
-          this.room(more.length);
-          this.data.set(more, this.size);
-          this.size += more.length;
-        }
-        number(v) {
-          this.room(5);
-          let left = v;
-          while (left > 127) {
-            this.data[this.size++] = left & 127 | 128;
-            left >>>= 7;
-          }
-          this.data[this.size++] = left;
-        }
-        /** The part of `text` the one before it does not start with, and how much it does. */
-        text(text4, before) {
-          let same3 = 0;
-          const most = Math.min(text4.length, before.length);
-          while (same3 < most && text4.charCodeAt(same3) === before.charCodeAt(same3)) same3++;
-          if (same3 > 0 && (text4.charCodeAt(same3 - 1) & 64512) === 55296) same3--;
-          this.number(same3);
-          const own = lettersOf2(text4, same3);
-          this.number(own.length);
-          this.add(own);
-        }
-      };
-      letters = new Uint8Array(4096);
-      Texts = class {
-        constructor(data) {
-          this.at = 0;
-          this.text = "";
-          this.data = data;
-        }
-        get done() {
-          return this.at >= this.data.length;
-        }
-        number() {
-          let v = 0;
-          for (let shift = 0; ; shift += 7) {
-            const b = this.data[this.at++];
-            v |= (b & 127) << shift;
-            if (b < 128) return v;
-          }
-        }
-        read() {
-          const same3 = this.number();
-          const len = this.number();
-          const { data } = this;
-          const end = this.at + len;
-          let rest = "";
-          for (let i = this.at; i < end; i++) {
-            const c = data[i];
-            if (c === PLAIN2) {
-              rest += textOf(data.slice(i + 1, end));
-              break;
-            }
-            rest += SAYS[c];
-          }
-          this.at = end;
-          return this.text = same3 === 0 ? rest : this.text.slice(0, same3) + rest;
-        }
-      };
-    }
-  });
-
-  // src/index/part-lists.ts
-  var WINDOW, RowWindow, WordBlock;
-  var init_part_lists = __esm({
-    "src/index/part-lists.ts"() {
-      "use strict";
-      init_letters();
-      init_rows();
-      WINDOW = 65536;
-      RowWindow = class _RowWindow {
-        constructor(part, start) {
-          this.data = new Uint16Array(0);
-          /** The place `data` starts at. */
-          this.from = 0;
-          this.part = part;
-          this.start = start;
-        }
-        read(from, count3) {
-          this.data = this.part.shorts(this.start + from * 2, Math.min(Math.floor((this.part.head.size - this.start) / 2) - from, count3));
-          this.from = from;
-        }
-        has(at, count3) {
-          return at >= this.from && at + count3 <= this.from + this.data.length;
-        }
-        get(at, count3) {
-          if (at < this.from) return this.part.shorts(this.start + at * 2, count3);
-          if (!this.has(at, count3)) this.read(at, Math.max(count3, WINDOW));
-          return this.data.subarray(at - this.from, at - this.from + count3);
-        }
-        /** The window a list is in. One behind is had from a window of its own, with what lies about it: a network's lists are nearly all its Studios'. */
-        around(at, count3) {
-          if (at < this.from) {
-            const shared = this.shared ??= new _RowWindow(this.part, this.start);
-            if (!shared.has(at, count3)) shared.read(Math.max(0, at - WINDOW), count3 + 2 * WINDOW);
-            return shared;
-          }
-          if (!this.has(at, count3)) this.read(at, Math.max(count3, WINDOW));
-          return this;
-        }
-        bits(at, words6) {
-          return new Uint32Array(this.get(at, words6 * 2).slice().buffer);
-        }
-        /** How many rows a long list or a bitmap has: the number before it. */
-        long(at) {
-          const [low, high] = this.get(at - 2, 2);
-          return low + high * 65536;
-        }
-      };
-      WordBlock = class extends Texts {
-        constructor(part, data, place) {
-          super(data);
-          this.word = "";
-          /** The rows that have it elsewhere have those of its Tags among them. */
-          this.full = false;
-          this.counts = [0, 0];
-          /** Where each list is: a place among the lists, or, for one or two rows, in the block. */
-          this.lists = [0, 0];
-          this.part = part;
-          this.place = place;
-        }
-        next() {
-          if (this.done) return false;
-          this.word = this.read();
-          this.counts[0] = this.number();
-          const elsewhere = this.number();
-          this.full = elsewhere % 2 === 1;
-          this.counts[1] = Math.floor(elsewhere / 2);
-          for (let i = 0; i < 2; i++) {
-            const count3 = this.counts[i];
-            if (count3 <= 2) {
-              this.lists[i] = this.at;
-              this.at += count3 * 2;
-            } else if (isDense(count3, this.part.n)) {
-              this.place += this.place % 2;
-              this.lists[i] = this.place;
-              this.place += wordsFor(this.part.n) * 2;
-            } else {
-              this.lists[i] = this.place;
-              this.place += count3;
-            }
-          }
-          return true;
-        }
-        count(which) {
-          return this.counts[which];
-        }
-        /** The place of a list of more than two rows among the lists, and its size there. */
-        placed(which) {
-          const count3 = this.counts[which];
-          const bits = isDense(count3, this.part.n);
-          return count3 <= 2 ? null : { at: this.lists[which], size: bits ? wordsFor(this.part.n) * 2 : count3, bits };
-        }
-        /** One or two rows, which are in the block. */
-        few(which) {
-          const count3 = this.counts[which];
-          const at = this.lists[which];
-          const out = new Uint16Array(count3);
-          for (let i = 0; i < count3; i++) out[i] = this.data[at + i * 2] | this.data[at + i * 2 + 1] << 8;
-          return out;
         }
       };
     }
@@ -7267,6 +7495,377 @@
     }
   });
 
+  // src/index/part-gather.ts
+  function termsOf2(inputs) {
+    const lists = inputs.map(({ part, map }) => {
+      const { count: count4, list, rows: rows2 } = part.head.terms;
+      const recs = part.ints(list, count4 * TERM_WORDS);
+      const terms = new Float64Array(count4);
+      for (let i = 0; i < count4; i++) terms[i] = recs[i * TERM_WORDS] * HIGH + Math.floor(recs[i * TERM_WORDS + 1] / COUNT_BITS);
+      return { part, map, recs, terms, at: 0, rows: new RowWindow(part, rows2) };
+    });
+    const all = new Float64Array(lists.reduce((sum, l) => sum + l.terms.length, 0));
+    let end = 0;
+    for (const { terms } of lists) {
+      all.set(terms, end);
+      end += terms.length;
+    }
+    all.sort();
+    const places = /* @__PURE__ */ new Map();
+    let count3 = 0;
+    for (let i = 0; i < end; i++) {
+      const term = all[i];
+      if (count3 > 0 && all[count3 - 1] === term) continue;
+      all[count3] = term;
+      places.set(term, count3++);
+    }
+    const most = new Uint32Array(count3);
+    for (const { terms, recs, map } of lists) {
+      for (let i = 0; i < terms.length; i++) {
+        const code = recs[i * TERM_WORDS + 1] % COUNT_BITS;
+        most[places.get(terms[i])] += code === EVERY || code >= LONG ? map.length : code;
+      }
+    }
+    const found3 = new RowsByKey();
+    let read6 = 0;
+    const more = () => {
+      found3.empty();
+      const from = read6;
+      for (let sum = 0; read6 < count3 && (sum === 0 || sum + most[read6] <= AT_ONCE); read6++) sum += most[read6];
+      const until2 = read6 < count3 ? all[read6] : Infinity;
+      for (const l of lists) {
+        const { part, map, recs, terms } = l;
+        for (; l.at < terms.length && terms[l.at] < until2; l.at++) {
+          const term = terms[l.at];
+          if (part.mayBeMarked(term)) continue;
+          const base2 = (places.get(term) - from) * ROWS;
+          const code = recs[l.at * TERM_WORDS + 1] % COUNT_BITS;
+          const where = recs[l.at * TERM_WORDS + 2];
+          if (code === 1) found3.one(where, map, base2);
+          else if (code === 2) {
+            found3.one(where & 65535, map, base2);
+            found3.one(where >>> 16, map, base2);
+          } else if (code === EVERY) found3.every(map, base2);
+          else if (code === BITMAP) {
+            const bits = l.rows.get(where, wordsFor(part.n) * 2);
+            found3.bits(bits, map, base2);
+          } else {
+            const list = l.rows.get(where, code === LONG ? l.rows.long(where) : code);
+            found3.list(list, map, base2);
+          }
+        }
+      }
+      found3.sort();
+      first = from;
+    };
+    let first = 0;
+    return () => {
+      while (found3.at === found3.count) {
+        if (read6 === count3) return null;
+        more();
+      }
+      const place = Math.floor(found3.all[found3.at] / ROWS);
+      return { term: all[first + place], rows: found3.take((place + 1) * ROWS) };
+    };
+  }
+  function boundsOf(parts) {
+    const blocks = /* @__PURE__ */ new Map();
+    for (const part of parts) part.firsts.forEach((first, block) => blocks.set(first, (blocks.get(first) ?? 0) + part.rowsIn(block)));
+    const bounds = [];
+    let sum = 0;
+    for (const first of [...blocks.keys()].sort()) {
+      if (sum >= AT_ONCE) {
+        bounds.push(first);
+        sum = 0;
+      }
+      sum += blocks.get(first);
+    }
+    return bounds;
+  }
+  function wordsOf3(inputs) {
+    let begun3;
+    const found3 = new RowsByKey();
+    const numbers2 = /* @__PURE__ */ new Map();
+    const full2 = /* @__PURE__ */ new Set();
+    const taken = (word, base2) => {
+      const inTitle = found3.take(base2 + ROWS);
+      return { word, inTitle, elsewhere: found3.take(base2 + PLACES3), full: full2.size > 0 && full2.has(word) };
+    };
+    const more = (bound2) => {
+      found3.empty();
+      numbers2.clear();
+      full2.clear();
+      const least = bound2 === void 0 ? Infinity : pairOf(bound2.charCodeAt(0), bound2.length > 1 ? bound2.charCodeAt(1) : 0) + (bound2.length > 2 ? 1 : 0);
+      for (const part of begun3.parts) part.gather(bound2, least, found3, numbers2, full2);
+      found3.sort();
+      const words6 = [...numbers2.keys()].sort();
+      const pairsEnd = lowerBound(found3.all, OTHERS2 * PLACES3, 0, found3.count);
+      let [at, w] = [0, 0];
+      return inOrder(
+        () => {
+          if (at === pairsEnd) return null;
+          const pair2 = Math.floor(found3.all[at] / PLACES3);
+          found3.at = at;
+          const rows2 = taken(pairText(pair2), pair2 * PLACES3);
+          ({ at } = found3);
+          return rows2;
+        },
+        () => {
+          while (w < words6.length) {
+            const word = words6[w++];
+            const base2 = numbers2.get(word) * PLACES3;
+            found3.at = lowerBound(found3.all, base2, pairsEnd, found3.count);
+            const rows2 = taken(word, base2);
+            if (rows2.inTitle.length + rows2.elsewhere.length > 0) return rows2;
+          }
+          return null;
+        }
+      );
+    };
+    let next2;
+    let bound = 0;
+    return () => {
+      if (!begun3) {
+        const parts = inputs.map((input) => new WordsOf(input));
+        begun3 = { parts, bounds: boundsOf(parts) };
+      }
+      for (; ; ) {
+        const word = next2?.() ?? null;
+        if (word) return word;
+        if (bound > begun3.bounds.length) return null;
+        next2 = more(begun3.bounds[bound++]);
+      }
+    };
+  }
+  var AT_ONCE, ROWS, PLACES3, RowsByKey, WORDS_READ, OTHERS2, WordsOf;
+  var init_part_gather = __esm({
+    "src/index/part-gather.ts"() {
+      "use strict";
+      init_bytes2();
+      init_letters();
+      init_pairs();
+      init_part_format();
+      init_part_lists();
+      init_in_order();
+      init_rows();
+      init_terms();
+      AT_ONCE = 2 ** 18;
+      ROWS = 2 ** 16;
+      PLACES3 = 2 ** 17;
+      RowsByKey = class {
+        constructor() {
+          this.all = new Float64Array(1024);
+          this.rows = new Uint16Array(1024);
+          this.count = 0;
+          this.at = 0;
+        }
+        /** `all`, with room for so many more. */
+        room(more) {
+          if (this.count + more <= this.all.length) return this.all;
+          const larger = new Float64Array(Math.max(this.count + more, this.all.length * 2));
+          larger.set(this.all.subarray(0, this.count));
+          return this.all = larger;
+        }
+        one(row2, map, base2) {
+          const r = map[row2];
+          if (r < 0) return;
+          this.room(1)[this.count++] = base2 + r;
+        }
+        list(rows2, map, base2) {
+          const all = this.room(rows2.length);
+          let c = this.count;
+          for (let i = 0; i < rows2.length; i++) {
+            const r = map[rows2[i]];
+            if (r >= 0) all[c++] = base2 + r;
+          }
+          this.count = c;
+        }
+        /** Of a bitmap, as two bytes a number. */
+        bits(halves, map, base2) {
+          const all = this.room(map.length);
+          let c = this.count;
+          for (let i = 0; i < halves.length; i++) {
+            let w = halves[i];
+            const first = i * 16 + 31;
+            while (w) {
+              const low = w & -w;
+              const r = map[first - Math.clz32(low)];
+              if (r >= 0) all[c++] = base2 + r;
+              w ^= low;
+            }
+          }
+          this.count = c;
+        }
+        every(map, base2) {
+          const all = this.room(map.length);
+          let c = this.count;
+          for (let i = 0; i < map.length; i++) if (map[i] >= 0) all[c++] = base2 + map[i];
+          this.count = c;
+        }
+        empty() {
+          this.count = this.at = 0;
+        }
+        /** In order, and the rows alone beside it: the last two bytes of each number, cut by the engine itself. */
+        sort() {
+          const own = this.all.subarray(0, this.count);
+          own.sort();
+          if (this.rows.length < this.count) this.rows = new Uint16Array(this.all.length);
+          this.rows.set(own);
+        }
+        /** In order: the rows from `at` on whose numbers are less than `end`. Good until the next are gathered. */
+        take(end) {
+          const { all, count: count3, at } = this;
+          if (at === count3 || all[at] >= end) return NONE;
+          let to = at + 1;
+          if (to < count3 && all[to] < end) {
+            let step5 = 1;
+            while (to + step5 < count3 && all[to + step5] < end) {
+              to += step5;
+              step5 *= 2;
+            }
+            to = lowerBound(all, end, to, Math.min(count3, to + step5));
+          }
+          this.at = to;
+          return this.rows.subarray(at, to);
+        }
+      };
+      WORDS_READ = 128 * 1024;
+      OTHERS2 = 2 ** 32;
+      WordsOf = class {
+        constructor({ part, map }) {
+          /** The word it is at has been read, and not its rows. */
+          this.texts = new PairTexts(new Uint8Array(0));
+          this.done = false;
+          this.block = 0;
+          /** Where the next list of more than two rows is. */
+          this.place = 0;
+          this.part = part;
+          this.map = map;
+          this.lists = new RowWindow(part, part.head.terms.rows);
+          const v = part.head.vocabulary;
+          this.firsts = v.blocks === 0 ? [] : textOf(part.bytes(v.firsts, v.firstsSize)).split("\n");
+          this.starts = part.ints(v.starts, v.blocks === 0 ? 0 : (v.blocks + 1) * 2);
+          this.open();
+        }
+        /** About how many rows a block's words have; more, when they are bitmaps. */
+        rowsIn(block) {
+          return 64 + this.starts[block * 2 + 3] - this.starts[block * 2 + 1];
+        }
+        /** Reads the next blocks, and their first word. */
+        open() {
+          const { starts, block } = this;
+          const v = this.part.head.vocabulary;
+          if (block === v.blocks) return void (this.done = true);
+          const from = starts[block * 2];
+          do
+            this.block++;
+          while (this.block < v.blocks && starts[this.block * 2 + 2] - from <= WORDS_READ);
+          this.place = starts[block * 2 + 1];
+          this.texts = new PairTexts(this.part.bytes(v.data + from, starts[this.block * 2] - from));
+          this.texts.next();
+        }
+        /**
+         * Gathers the rows of the words before `bound`, which as a pair is `least`: under a pair's own number, or that of `numbers`. `full`: those whose rows elsewhere have the rows of its Tags among them.
+         * One loop, with the reading of a pair in it: a call takes as long as ten of its steps, and 24 parts of a walk have 1.4 million words.
+         */
+        gather(bound, least, found3, numbers2, full2) {
+          const { map, part: { n: n2 }, lists } = this;
+          const bitmap = wordsFor(n2) * 2;
+          while (!this.done) {
+            const { texts } = this;
+            const { data } = texts;
+            const end = data.length;
+            let { at, pair: pair2 } = texts;
+            let { place } = this;
+            let { all, count: c } = found3;
+            for (; ; ) {
+              let base2;
+              if (pair2 >= 0) {
+                if (pair2 >= least) break;
+                base2 = pair2 * PLACES3;
+              } else {
+                const { text: text4 } = texts;
+                if (bound !== void 0 && text4 >= bound) break;
+                let number = numbers2.get(text4);
+                if (number === void 0) numbers2.set(text4, number = OTHERS2 + numbers2.size);
+                base2 = number * PLACES3;
+              }
+              let many = data[at++];
+              if (many > 127) {
+                texts.at = at - 1;
+                many = texts.number();
+                at = texts.at;
+              }
+              let elsewhere = data[at++];
+              if (elsewhere > 127) {
+                texts.at = at - 1;
+                elsewhere = texts.number();
+                at = texts.at;
+              }
+              if (elsewhere % 2 === 1) full2.add(pair2 >= 0 ? pairText(pair2) : texts.text);
+              for (let which = 0; which < 2; which++) {
+                if (c + many + 2 > all.length) {
+                  found3.count = c;
+                  all = found3.room(many + 2);
+                }
+                if (many <= 2) {
+                  for (; many > 0; many--) {
+                    const r = map[data[at] | data[at + 1] << 8];
+                    at += 2;
+                    if (r >= 0) all[c++] = base2 + r;
+                  }
+                } else if (isDense(many, n2)) {
+                  place += place % 2;
+                  found3.count = c;
+                  found3.bits(lists.get(place, bitmap), map, base2);
+                  ({ all, count: c } = found3);
+                  place += bitmap;
+                } else {
+                  const rows2 = lists.get(place, many);
+                  place += many;
+                  for (let i = 0; i < many; i++) {
+                    const r = map[rows2[i]];
+                    if (r >= 0) all[c++] = base2 + r;
+                  }
+                }
+                many = elsewhere >>> 1;
+                base2 += ROWS;
+              }
+              if (at === end) {
+                pair2 = -1;
+                break;
+              }
+              if (pair2 >= 0 && data[at + 2] === PLAIN && data[at + 3] >>> 4 === 14) {
+                const same3 = data[at];
+                const length = data[at + 1];
+                if (same3 === 1 && length === 4) {
+                  pair2 = pair2 - pair2 % 65536 + ((data[at + 3] & 15) << 12 | (data[at + 4] & 63) << 6 | data[at + 5] & 63);
+                  at += 6;
+                  continue;
+                }
+                if (same3 === 0 && length === 7 && data[at + 6] >>> 4 === 14) {
+                  pair2 = ((data[at + 3] & 15) << 12 | (data[at + 4] & 63) << 6 | data[at + 5] & 63) * 65536 + ((data[at + 6] & 15) << 12 | (data[at + 7] & 63) << 6 | data[at + 8] & 63);
+                  at += 9;
+                  continue;
+                }
+              }
+              texts.at = at;
+              texts.pair = pair2;
+              texts.next();
+              ({ at, pair: pair2 } = texts);
+            }
+            found3.count = c;
+            this.place = place;
+            texts.at = at;
+            texts.pair = pair2;
+            if (at < end) return;
+            this.open();
+          }
+        }
+      };
+    }
+  });
+
   // src/index/part-merge.ts
   function changesOf(all, still) {
     const gone = /* @__PURE__ */ new Map();
@@ -7359,7 +7958,7 @@
       for (const [r, terms] of marked3 ?? []) if (map[r] >= 0) marks[map[r]] = sets.of(terms);
     });
     const { byTitle: byTitle2, titles } = titlesOf2(inputs, maps, byId, n2);
-    const rows2 = new Gathered(n2);
+    const mapped = inputs.map(({ part }, i) => ({ part, map: maps[i] }));
     return {
       maps,
       content: {
@@ -7381,8 +7980,8 @@
         twins: bySide((side) => twinsOf2(inputs, maps, side)),
         names: namesOf2(named5),
         titleAt: (at) => titles[at],
-        nextTerm: termsOf2(inputs, maps, rows2),
-        nextWord: wordsOf3(inputs, maps, rows2, new Gathered(n2))
+        nextTerm: termsOf2(mapped),
+        nextWord: wordsOf3(mapped)
       }
     };
   }
@@ -7451,85 +8050,40 @@
   function titlesOf2(inputs, maps, byId, n2) {
     const place = new Uint16Array(n2);
     for (let i = 0; i < n2; i++) place[byId[i]] = i;
-    const readers = inputs.map(({ part }, i) => new TitleReader(part, maps[i])).filter((r) => r.next());
+    const places = /* @__PURE__ */ new Map();
+    inputs.forEach(({ part }, i) => {
+      const map = maps[i];
+      const { titles: titles2 } = part.head;
+      const order2 = part.byTitle(0, part.n);
+      const starts = part.ints(titles2.starts, titles2.blocks + 1);
+      const data = part.bytes(titles2.keys, starts[titles2.blocks]);
+      for (let block = 0; block < titles2.blocks; block++) {
+        const keys = textsOf(data.subarray(starts[block], starts[block + 1]));
+        for (let k = 0; k < keys.length; k++) {
+          const row2 = map[order2[block * TITLE_BLOCK + k]];
+          if (row2 < 0) continue;
+          const own = place[row2];
+          const have = places.get(keys[k]);
+          if (have === void 0) places.set(keys[k], own);
+          else if (typeof have === "number") places.set(keys[k], [have, own]);
+          else have.push(own);
+        }
+      }
+    });
     const byTitle2 = new Uint16Array(n2);
     const titles = new Array(n2);
-    for (let at = 0; at < n2; at++) {
-      let best = 0;
-      for (let i = 1; i < readers.length; i++) {
-        const [a, b] = [readers[i], readers[best]];
-        if (a.key < b.key || a.key === b.key && place[a.row] < place[b.row]) best = i;
-      }
-      const from = readers[best];
-      byTitle2[at] = from.row;
-      titles[at] = from.key;
-      if (!from.next()) readers.splice(best, 1);
+    let at = 0;
+    const add5 = (title, own) => {
+      byTitle2[at] = byId[own];
+      titles[at++] = title;
+    };
+    for (const title of [...places.keys()].sort()) {
+      const own = places.get(title);
+      if (typeof own === "number") add5(title, own);
+      else for (const one2 of own.sort((a, b) => a - b)) add5(title, one2);
     }
     return { byTitle: byTitle2, titles };
   }
-  function termsOf2(inputs, maps, out) {
-    const lists = inputs.map(({ part }) => {
-      const { count: count3, list } = part.head.terms;
-      const recs = part.ints(list, count3 * TERM_WORDS);
-      const terms = new Float64Array(count3);
-      for (let i = 0; i < count3; i++) terms[i] = recs[i * TERM_WORDS] * HIGH + Math.floor(recs[i * TERM_WORDS + 1] / COUNT_BITS);
-      return { recs, terms, at: 0, rows: new RowWindow(part, part.head.terms.rows) };
-    });
-    const all = new Float64Array(lists.reduce((n2, l) => n2 + l.terms.length, 0));
-    let end = 0;
-    for (const { terms } of lists) {
-      all.set(terms, end);
-      end += terms.length;
-    }
-    all.sort();
-    let next2 = 0;
-    return () => {
-      while (next2 < all.length) {
-        const term = all[next2];
-        while (next2 < all.length && all[next2] === term) next2++;
-        for (let i = 0; i < lists.length; i++) {
-          const l = lists[i];
-          if (l.terms[l.at] !== term) continue;
-          const at = l.at++;
-          const { part } = inputs[i];
-          if (part.mayBeMarked(term)) continue;
-          const map = maps[i];
-          const code = l.recs[at * TERM_WORDS + 1] % COUNT_BITS;
-          const where = l.recs[at * TERM_WORDS + 2];
-          if (code === EVERY) out.addAll(map);
-          else if (code === 1) out.add(Uint16Array.of(where), map);
-          else if (code === 2) out.add(Uint16Array.of(where & 65535, where >>> 16), map);
-          else if (code === BITMAP) out.addBits(l.rows.get(where, wordsFor(part.n) * 2), map);
-          else out.add(l.rows.get(where, code === LONG ? l.rows.long(where) : code), map);
-        }
-        const rows2 = out.take();
-        if (rows2.length > 0) return { term, rows: rows2 };
-      }
-      return null;
-    };
-  }
-  function wordsOf3(inputs, maps, inTitle, elsewhere) {
-    let readers;
-    return () => {
-      readers ??= inputs.map(({ part }, i) => new WordReader(part, maps[i]));
-      for (; ; ) {
-        let word;
-        for (const { block } of readers) if (block && (word === void 0 || block.word < word)) word = block.word;
-        if (word === void 0) return null;
-        let full2 = false;
-        for (const reader of readers) {
-          if (reader.block?.word !== word) continue;
-          full2 ||= reader.block.full;
-          reader.give(0, inTitle);
-          reader.give(1, elsewhere);
-          reader.advance();
-        }
-        const rows2 = { word, inTitle: inTitle.take(), elsewhere: elsewhere.take(), full: full2 };
-        if (rows2.inTitle.length + rows2.elsewhere.length > 0) return rows2;
-      }
-    };
-  }
-  var Gathered, TitleReader, WordReader;
   var init_part_merge = __esm({
     "src/index/part-merge.ts"() {
       "use strict";
@@ -7538,114 +8092,8 @@
       init_in_order();
       init_part_format();
       init_letters();
-      init_part_lists();
-      init_rows();
+      init_part_gather();
       init_row();
-      init_terms();
-      Gathered = class {
-        constructor(n2) {
-          this.count = 0;
-          this.lists = 0;
-          this.rows = new Uint16Array(n2);
-        }
-        add(list, map) {
-          const { rows: rows2 } = this;
-          let c = this.count;
-          for (let i = 0; i < list.length; i++) {
-            const r = map[list[i]];
-            if (r >= 0) rows2[c++] = r;
-          }
-          if (c > this.count) this.lists++;
-          this.count = c;
-        }
-        addBits(halves, map) {
-          const { rows: rows2 } = this;
-          let c = this.count;
-          for (let i = 0; i < halves.length; i++) {
-            let w = halves[i];
-            while (w) {
-              const low = w & -w;
-              const r = map[i * 16 + 31 - Math.clz32(low)];
-              if (r >= 0) rows2[c++] = r;
-              w ^= low;
-            }
-          }
-          if (c > this.count) this.lists++;
-          this.count = c;
-        }
-        addAll(map) {
-          let c = this.count;
-          for (let i = 0; i < map.length; i++) if (map[i] >= 0) this.rows[c++] = map[i];
-          if (c > this.count) this.lists++;
-          this.count = c;
-        }
-        /** What was gathered, in order; the next starts empty. */
-        take() {
-          const own = this.rows.subarray(0, this.count);
-          if (this.lists > 1) own.sort();
-          this.count = 0;
-          this.lists = 0;
-          return own;
-        }
-      };
-      TitleReader = class {
-        constructor(part, map) {
-          this.key = "";
-          this.row = 0;
-          this.at = 0;
-          this.block = -1;
-          this.keys = [];
-          const { titles } = part.head;
-          this.map = map;
-          this.order = part.byTitle(0, part.n);
-          this.starts = part.ints(titles.starts, titles.blocks + 1);
-          this.data = part.bytes(titles.keys, this.starts[titles.blocks]);
-        }
-        next() {
-          while (this.at < this.order.length) {
-            const at = this.at++;
-            const row2 = this.map[this.order[at]];
-            if (row2 < 0) continue;
-            const block = at >>> 5;
-            if (block !== this.block) {
-              this.block = block;
-              this.keys = textsOf(this.data.subarray(this.starts[block], this.starts[block + 1]));
-            }
-            this.key = this.keys[at & 31];
-            this.row = row2;
-            return true;
-          }
-          return false;
-        }
-      };
-      WordReader = class {
-        constructor(part, map) {
-          this.block = null;
-          this.next = 0;
-          this.part = part;
-          this.map = map;
-          this.lists = new RowWindow(part, part.head.terms.rows);
-          const v = part.head.vocabulary;
-          this.starts = part.ints(v.starts, v.blocks === 0 ? 0 : (v.blocks + 1) * 2);
-          this.advance();
-        }
-        advance() {
-          if (this.block?.next()) return;
-          const v = this.part.head.vocabulary;
-          if (this.next === v.blocks) return void (this.block = null);
-          const b = this.next++;
-          this.block = new WordBlock(this.part, this.part.bytes(v.data + this.starts[b * 2], this.starts[b * 2 + 2] - this.starts[b * 2]), this.starts[b * 2 + 1]);
-          this.block.next();
-        }
-        give(which, out) {
-          const block = this.block;
-          const placed = block.placed(which);
-          if (!placed) return void (block.count(which) > 0 && out.add(block.few(which), this.map));
-          const rows2 = this.lists.get(placed.at, placed.size);
-          if (placed.bits) out.addBits(rows2, this.map);
-          else out.add(rows2, this.map);
-        }
-      };
     }
   });
 
@@ -7867,16 +8315,20 @@
       if (many === 0) return;
       let code = many;
       let at = 0;
+      if (many < n2 && many > 2) {
+        const size = isDense(many, n2) ? lists.bitmapSize : many;
+        if (lists.lacks(size)) await lists.make(size);
+      }
       if (many === n2) code = EVERY;
       else if (many === 1) at = rows2[0];
       else if (many === 2) at = rows2[0] + rows2[1] * 65536;
       else if (isDense(many, n2)) {
         code = BITMAP;
-        at = await lists.bitmap(rows2, true);
+        at = lists.bitmap(rows2, true);
       } else if (many >= LONG) {
         code = LONG;
-        at = await lists.list(rows2, true);
-      } else at = await lists.shared(rows2);
+        at = lists.list(rows2, true);
+      } else at = lists.shared(rows2);
       const o = count3 * TERM_WORDS;
       if (o === list.length) {
         const larger = new Uint32Array(list.length * 2);
@@ -7907,33 +8359,34 @@
     let words6 = 0;
     const nextWord = withTagged(c);
     for (let next2 = nextWord(); next2; next2 = nextWord()) {
-      const tags = c.tags?.of(next2.word) ?? [];
-      const full2 = next2.full || n2 >= FEW_ROWS && tags.length > FEW_TAGS;
-      let elsewhere = next2.elsewhere;
-      if (full2) {
-        const all = union([elsewhere, ...tags.map((t) => tagRows.get(t) ?? NONE)], n2);
-        elsewhere = listed(all, countRows(all, n2), n2);
+      const { word, inTitle } = next2;
+      let { elsewhere, full: full2 } = next2;
+      if (c.tags) {
+        const tags = c.tags.of(word);
+        full2 ||= n2 >= FEW_ROWS && tags.length > FEW_TAGS;
+        if (full2) {
+          const all = union([elsewhere, ...tags.map((t) => tagRows.get(t) ?? NONE)], n2);
+          elsewhere = listed(all, countRows(all, n2), n2);
+        }
       }
-      if (next2.inTitle.length + elsewhere.length === 0) continue;
+      if (inTitle.length + elsewhere.length === 0) continue;
       if (words6 % WORD_BLOCK === 0) {
         starts.push(data.size, lists.at);
-        firsts.push(next2.word);
+        firsts.push(word);
         before = "";
       }
       words6++;
-      data.text(next2.word, before);
-      before = next2.word;
-      data.number(next2.inTitle.length);
-      data.number(elsewhere.length * 2 + (full2 ? 1 : 0));
-      for (const rows2 of [next2.inTitle, elsewhere]) {
-        if (rows2.length <= 2) {
-          data.room(4);
-          for (let i = 0; i < rows2.length; i++) {
-            data.data[data.size++] = rows2[i] & 255;
-            data.data[data.size++] = rows2[i] >>> 8;
-          }
-        } else if (isDense(rows2.length, n2)) await lists.bitmap(rows2);
-        else await lists.list(rows2);
+      data.word(word, before, inTitle, elsewhere, full2);
+      before = word;
+      if (inTitle.length <= 2 && elsewhere.length <= 2) continue;
+      for (let rows2 = inTitle, which = 0; which < 2; rows2 = elsewhere, which++) {
+        const many = rows2.length;
+        if (many <= 2) continue;
+        const dense = isDense(many, n2);
+        const size = dense ? lists.bitmapSize : many;
+        if (lists.lacks(size)) await lists.make(size);
+        if (dense) lists.bitmap(rows2);
+        else lists.list(rows2);
       }
     }
     starts.push(data.size, lists.at);
@@ -8026,53 +8479,57 @@
         get at() {
           return this.done + this.used;
         }
-        async room(more) {
-          if (this.used + more <= this.buffer.length) return;
+        /** Whether there is no room for a list or bitmap of so many numbers, with what may stand before it. */
+        lacks(more) {
+          return this.used + more + 3 > this.buffer.length;
+        }
+        async make(more) {
           await this.flush();
-          if (more > this.buffer.length) this.buffer = new Uint16Array(more);
+          if (more + 3 > this.buffer.length) this.buffer = new Uint16Array(more + 3);
         }
         async flush() {
           await this.file.write(this.buffer.subarray(0, this.used));
           this.done += this.used;
           this.used = 0;
         }
-        /** Room for a list this long is a place whose bytes any typed array can start at. */
+        /** A list or bitmap here is at a place whose bytes any typed array can start at. */
         even() {
           if (this.at % 2 === 1) this.buffer[this.used++] = 0;
         }
-        async list(rows2, counted3 = false) {
-          await this.room(rows2.length + 3);
-          if (counted3) {
-            this.even();
-            this.buffer[this.used++] = rows2.length & 65535;
-            this.buffer[this.used++] = rows2.length >>> 16;
-          }
+        count(rows2) {
+          this.even();
+          this.buffer[this.used++] = rows2 & 65535;
+          this.buffer[this.used++] = rows2 >>> 16;
+        }
+        list(rows2, counted3 = false) {
+          if (counted3) this.count(rows2.length);
           const at = this.at;
           this.buffer.set(rows2, this.used);
           this.used += rows2.length;
           return at;
         }
         /** `list`, or the place of the same one before: a Performer's rows are those of its name and of its id. */
-        async shared(rows2) {
+        shared(rows2) {
           let a = rows2.length;
           let b = 2654435761;
+          const { imul } = Math;
           for (let i = 0; i < rows2.length; i++) {
-            a = Math.imul(a ^ rows2[i], 16777619);
-            b = Math.imul(b + rows2[i], 1540483477) ^ b >>> 15;
+            const r = rows2[i];
+            a = imul(a ^ r, 16777619);
+            b = imul(b + r, 1540483477) ^ b >>> 15;
           }
           const key = (a >>> 0) * 2 ** 21 + (b >>> 11);
           let at = this.known.get(key);
-          if (at === void 0) this.known.set(key, at = await this.list(rows2));
+          if (at === void 0) this.known.set(key, at = this.list(rows2));
           return at;
         }
-        async bitmap(rows2, counted3 = false) {
-          const size = wordsFor(this.n) * 2;
-          await this.room(size + 3);
+        get bitmapSize() {
+          return wordsFor(this.n) * 2;
+        }
+        bitmap(rows2, counted3 = false) {
+          const size = this.bitmapSize;
           this.even();
-          if (counted3) {
-            this.buffer[this.used++] = rows2.length & 65535;
-            this.buffer[this.used++] = rows2.length >>> 16;
-          }
+          if (counted3) this.count(rows2.length);
           const at = this.at;
           const from = this.used;
           const b = this.buffer;
@@ -8394,11 +8851,12 @@
     const only = entries2.filter((e) => e.n === 0);
     for (const { from, under, parts } of TIERS) {
       for (const source of INDEX_SOURCES) {
-        const own = entries2.filter((e) => e.source === source && e.n > 0 && e.n >= from && e.n < under);
+        const own = entries2.filter((e) => e.source === source && e.n > 0 && e.n >= from && e.n < under && e.bytes < MERGE_BYTES / 2);
         const more = from === 0 ? only : [];
-        if (own.length + more.length < parts && own.reduce((n2, e) => n2 + e.n, 0) < PART_ROWS) continue;
-        let left = PART_ROWS;
-        return [...more, ...own.filter((e) => e.n <= left && (left -= e.n) >= 0)];
+        const sum = (of) => own.reduce((n2, e) => n2 + of(e), 0);
+        if (own.length + more.length < parts && sum((e) => e.n) < PART_ROWS && sum((e) => e.bytes) < MERGE_BYTES) continue;
+        let [rows2, bytes] = [PART_ROWS, MERGE_BYTES];
+        return [...more, ...own.filter((e) => e.n <= rows2 && e.bytes <= bytes && (rows2 -= e.n) >= 0 && (bytes -= e.bytes) >= 0)];
       }
     }
     return null;
@@ -8452,7 +8910,7 @@
     });
     return changesOf(own, () => true);
   }
-  var READER_WAITS_MS, noPlan, isNothing, marking, TIERS, LARGE, isTiny, CROWDED, MOST_TINY, NotTidied, GONE_SHARE, MOST_CHANGES, DELETE_AT_ONCE, DELETE_AFTER_MS;
+  var READER_WAITS_MS, noPlan, isNothing, marking, TIERS, MERGE_BYTES, LARGE, isTiny, CROWDED, MOST_TINY, NotTidied, GONE_SHARE, MOST_CHANGES, DELETE_AT_ONCE, DELETE_AFTER_MS;
   var init_durable_index = __esm({
     "src/index/durable-index.ts"() {
       "use strict";
@@ -8484,6 +8942,7 @@
         return plan;
       };
       TIERS = [{ from: 0, under: 512, parts: 32 }, { from: 512, under: 2048, parts: 8 }, { from: 2048, under: 32768, parts: 24 }];
+      MERGE_BYTES = 24 << 20;
       LARGE = 4096;
       isTiny = (e) => e.n < TIERS[0].under;
       CROWDED = 80;
@@ -16126,7 +16585,7 @@
   async function stashDbPerformersOf(host, stashdb, scenes3, held2, now) {
     const out = /* @__PURE__ */ new Map();
     const decided = /* @__PURE__ */ new Map();
-    const pairOf = async (id) => {
+    const pairOf2 = async (id) => {
       if (!decided.has(id)) decided.set(id, await readPair(host.kv, id).catch(() => null));
       return decided.get(id);
     };
@@ -16138,7 +16597,7 @@
       const ours = scenes3.find((s) => s.id === sceneId);
       const theirs = twin.performers.map(({ as, performer }) => ({ ...performer, birth_date: performer.birth_date ?? null, aliases: [...performer.aliases ?? [], ...as ? [as] : []] }));
       for (const { performer } of ours?.performers ?? []) {
-        if (sourceOfId(performer.id) !== "theporndb" || performer.identity?.stashdb || (await pairOf(performer.id))?.stashdb) continue;
+        if (sourceOfId(performer.id) !== "theporndb" || performer.identity?.stashdb || (await pairOf2(performer.id))?.stashdb) continue;
         const same3 = samePerformerAcrossSources(factsOf(performer), theirs, true);
         if (same3) await pair2(performer.id, refOf2(same3));
       }
@@ -16149,7 +16608,7 @@
       for (const { performer } of s.performers) {
         if (sourceOfId(performer.id) !== "theporndb" || asked3.has(performer.id)) continue;
         asked3.add(performer.id);
-        const earlier3 = await pairOf(performer.id);
+        const earlier3 = await pairOf2(performer.id);
         if (earlier3?.stashdb) {
           out.set(performer.id, earlier3.stashdb);
           await ensureTwin(host.kv, earlier3.stashdb.id, performer.id).catch(() => void 0);
@@ -18443,9 +18902,9 @@
       if (dated !== void 0 || settled.size === 0) {
         const byDate = await (ahead ?? lists.scenes(newest, 1, PER_PAGE));
         const days = byDate.scenes.flatMap((s) => s.release_date ?? []);
-        const inOrder3 = days.length > 0 && days.every((day, i) => i === 0 || day <= days[i - 1]);
+        const inOrder4 = days.length > 0 && days.every((day, i) => i === 0 || day <= days[i - 1]);
         const first2 = await readOf(byDate, settled);
-        if (inOrder3 && first2.passed * 2 <= byDate.scenes.length) {
+        if (inOrder4 && first2.passed * 2 <= byDate.scenes.length) {
           dated = true;
           return { ...await byDay(newest, 1, settled, lacks2, first2), dated: true };
         }
@@ -21526,7 +21985,7 @@
     const whose = await ordersFrom(host);
     const { mark, size } = counts.view;
     const walking = await isWalking(host);
-    for (const kind of KINDS2) {
+    for (const kind of KINDS3) {
       const { of, key, asked: asked3 } = keysOf2(kind, whose, counts);
       const orders = await ordersOf(host, of, key);
       if (!isDue(orders, { mark, size, walking }, now) || (await counts.view.page({ ...counts.ask, offset: 0, limit: 0 })).count === 0) continue;
@@ -21583,7 +22042,7 @@
     const progress = `Put the ${WORDS[kind]} in order of their Scenes`;
     return left ? { done: false, progress, continueInMs: 0 } : { done: true, progress: `${progress}.` };
   }
-  var KINDS2, WORDS, HOUR, DAY2, LATELY_MS, GROWN, STEP_MS, VALUES_A_BLOB, NEXT_KEY, ALL2, isOwn, isWhose, NOT_LISTED, keysOf2, ordersFrom, forAll, readMaking, notKept, sceneOrdersTask;
+  var KINDS3, WORDS, HOUR, DAY2, LATELY_MS, GROWN, STEP_MS, VALUES_A_BLOB, NEXT_KEY, ALL2, isOwn, isWhose, NOT_LISTED, keysOf2, ordersFrom, forAll, readMaking, notKept, sceneOrdersTask;
   var init_scene_orders = __esm({
     "src/stash/scene-orders.ts"() {
       "use strict";
@@ -21606,7 +22065,7 @@
       init_kept_order();
       init_known_names();
       init_tag_ids();
-      KINDS2 = ["studio", "tag", "performer"];
+      KINDS3 = ["studio", "tag", "performer"];
       WORDS = { studio: "Studios", tag: "Tags", performer: "Performers" };
       HOUR = 36e5;
       DAY2 = 24 * HOUR;
@@ -25994,15 +26453,15 @@ Answer with the JSON object only.` }
     const seed = listSeed(filter, pageAsked(filter, MAX_PER_PAGE));
     const asked3 = (query, rows3 = any) => reading2.part(query, rows3, whose, size, seed ?? void 0);
     const question = (parts, answeredBy, asTyped2 = false) => ({ parts, ...whose, ...asTyped2 ? { asTyped: asTyped2 } : {}, answeredBy, count: countOf2(parts) });
-    const inOrder3 = async ({ query, order: order2 = [], rest, empty: empty2 }, by) => {
+    const inOrder4 = async ({ query, order: order2 = [], rest, empty: empty2 }, by) => {
       if (empty2) return question([], by);
       const { ids } = await reading2.view.page({ query, ...rowsOfAll, offset: 0, limit: order2.length });
       const found4 = new Set(ids);
       return question([{ ids: order2.filter((id) => found4.has(id)) }, ...rest ? [await asked3(rest)] : []], by);
     };
     if (plan.order) {
-      const read6 = await inOrder3(plan, "read");
-      return read6.count === 0 && plan.plain?.order ? inOrder3(plan.plain, "typed") : read6;
+      const read6 = await inOrder4(plan, "read");
+      return read6.count === 0 && plan.plain?.order ? inOrder4(plan.plain, "typed") : read6;
     }
     const { plain: plain3 } = plan;
     if (!plain3) {
@@ -35026,12 +35485,12 @@ Answer with the JSON object only.` }
     const unlisted = new Set(all ? (await view.page({ query: {}, ...askOfRows(rows2), everyRow: true, offset: 0, limit: MOST_HELD })).ids.filter((id) => !listed2.has(id)) : []);
     const tellsAll = (ids) => all !== null && !ids.some((id) => unlisted.has(id));
     const cut = (ids) => async (offset, limit) => ({ ids: ids.slice(offset, offset + limit), count: ids.length });
-    const inOrder3 = (ids) => async (offset, limit) => {
+    const inOrder4 = (ids) => async (offset, limit) => {
       if (ids.length === 0) return NONE3;
       const found3 = tellsAll(ids) ? listed2 : new Set((await view.page({ query: { facets: { stashId: ids } }, ...askOfRows(rows2), offset: 0, limit: ids.length })).ids);
       return cut(ids.filter((id) => found3.has(id)))(offset, limit);
     };
-    const theirs = (value, by) => inOrder3(Object.entries(history).filter(([, w]) => value(w)).sort(([a, v], [b, w]) => (by(w) ?? 0) - (by(v) ?? 0) || (a < b ? -1 : 1)).map(([id]) => id));
+    const theirs = (value, by) => inOrder4(Object.entries(history).filter(([, w]) => value(w)).sort(([a, v], [b, w]) => (by(w) ?? 0) - (by(v) ?? 0) || (a < b ? -1 : 1)).map(([id]) => id));
     const names4 = held2 ? namesKept2(host) : namesAsked(host);
     const favourite = await anyFavourite(host, favourites, names4);
     const played = Object.entries(history).flatMap(([id, w]) => w.plays ? [id] : []);
@@ -35068,10 +35527,10 @@ Answer with the JSON object only.` }
       { name: "Continue watching", ids: theirs((w) => w.resume, (w) => w.playedAt) },
       { name: "Recent", ids: without4([]), prepared: true },
       ...favourite ? [{ name: "Your Favourites", ids: newest({ anyOf: [favourite] }), prepared: true }] : [],
-      { name: "Trending", ids: inOrder3(await trendingIds(host)), prepared: true },
+      { name: "Trending", ids: inOrder4(await trendingIds(host)), prepared: true },
       { name: "Top rated by you", ids: theirs((w) => w.rating, (w) => w.rating) },
       { name: "Not watched yet", ids: without4(played) },
-      { name: "Random", ids: inOrder3(day?.random ?? []) },
+      { name: "Random", ids: inOrder4(day?.random ?? []) },
       ...(await state?.presets() ?? []).filter((p) => p.mode === "SCENES").slice(0, MOST_LISTS2).map(saved),
       ...(day?.studios ?? []).map((name) => ({ name, ids: newest({ facets: { studio: [name] } }) }))
     ];
@@ -37947,11 +38406,11 @@ ${phrase}`);
       const ids2 = typeof words6 === "string" ? await performersNamed3(host, lists.db, mine.indexed, words6) : null;
       if (ids2) {
         const { names: _, ...others } = { ...directoryCriteria(kind, criteria), ...fixed };
-        const inOrder3 = async (list) => {
+        const inOrder4 = async (list) => {
           if (LOCAL_SORTS.has(filter.sort ?? "")) return sortRows(host, lists.source, kind, list, filter, mine);
           return (filter.sort ?? "").startsWith("random") ? randomBatch(randomSeed(filter.sort), 1, 1).shuffle(list) : list;
         };
-        return ownPage(host, kind, ids2, { ...filter, q: null }, read6, localMatch(others), inOrder3, { ...fill2, asked: fill2.batch });
+        return ownPage(host, kind, ids2, { ...filter, q: null }, read6, localMatch(others), inOrder4, { ...fill2, asked: fill2.batch });
       }
     }
     if (!own && filter.sort === "scenes_count") {
@@ -39847,16 +40306,16 @@ ${phrase}`);
     if (old && !old.name !== !old.password) return {};
     return name ? { [PASSWORD_SETTING]: "Set a password too, or clear the name" } : { [NAME_SETTING]: "Set a name too, or clear the password" };
   }
-  var AT_ONCE = 10;
+  var AT_ONCE2 = 10;
   var EACH_MS = 5e3;
   var MOST_KEPT2 = 500;
-  var guessesOf = instanceMemory(() => ({ against: "", wrong: /* @__PURE__ */ new Set(), left: AT_ONCE, at: 0 }));
+  var guessesOf = instanceMemory(() => ({ against: "", wrong: /* @__PURE__ */ new Set(), left: AT_ONCE2, at: 0 }));
   function signInRefusal(host, kept11, key, signIn, now) {
     const guesses = guessesOf(host);
-    if (guesses.against !== key) Object.assign(guesses, { against: key, wrong: /* @__PURE__ */ new Set(), left: AT_ONCE, at: now });
+    if (guesses.against !== key) Object.assign(guesses, { against: key, wrong: /* @__PURE__ */ new Set(), left: AT_ONCE2, at: now });
     const given2 = hmac(host, kept11, pair(signIn));
     if (guesses.wrong.has(given2)) return "wrong";
-    guesses.left = Math.min(AT_ONCE, guesses.left + (now - guesses.at) / EACH_MS);
+    guesses.left = Math.min(AT_ONCE2, guesses.left + (now - guesses.at) / EACH_MS);
     guesses.at = now;
     if (guesses.left < 1) return "wait";
     if (isHmac(host, kept11, pair(signIn), key)) return null;
@@ -40091,10 +40550,10 @@ ${phrase}`);
       const { ids, count: count3 } = await list.ids(0, LIST_SIZE);
       if (count3 > 0) lists.push({ name: list.name, scenes: [], list, count: count3, first: ids, at: 0 });
     }
-    await fill(host, lists, new Set(marked3), sizeOf(lists.map((l) => l.count)), answerBy);
+    await fill(host, lists, new Set(marked3), sizeOf2(lists.map((l) => l.count)), answerBy);
     return lists.flatMap(({ name, scenes: scenes3 }) => scenes3.length > 0 ? [{ name, scenes: scenes3 }] : []);
   }
-  function sizeOf(counts) {
+  function sizeOf2(counts) {
     let size = LIST_SIZE;
     while (counts.reduce((sum, n2) => sum + Math.min(n2, size), 0) > MOST_TILES) size--;
     return size;

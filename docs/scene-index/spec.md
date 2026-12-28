@@ -422,6 +422,31 @@ Nothing in the plugin can ask otherwise, so the work itself was cut.
 - **Memory** of the instance: 23 MB for a put of 1,419, 49 MB for a merge of 41,000 rows.
 - **Size:** the bytes written for that page are the same as before.
 
+**JAVStash's walk** (#336, 2026-12-28; made-up Scenes with titles of some 48 Japanese letters, Ether's engine outside an Ether, on the same Mac at a request's
+priority). In the first real one each fifth step, the put of 2,200 Scenes, took 63 to 77 s at a job's priority, and one, a merge, 522 s. Such a Scene has some 93 words,
+nearly all of them pairs of letters: a put has 58,000 different ones, 24 puts 290,000.
+
+| Scenes in the index | A page alone | Put, before | Put, now | Merge, before (24 puts) | Merge, now (13 puts) |
+|---|---|---|---|---|---|
+| 50,000 | 0.25 s | 21.4 s | 12.1 s | 207 s | 57 s |
+| 200,000 | 0.25 s | 21.5 s | 12.2 s | 219 s | 57 s |
+| 380,000 | 0.25 s | 25.0 s, the instance's first | 13.6 s, the instance's first | 207 s | 57 s |
+
+By these a walk of 400,000 is 93 minutes of work before and 53 now, besides JAVStash's own time and the slow cores a job has.
+
+- **What took the time:** `split` and `matchAll`, which make their regular expression anew at each call (0.4 ms there), for each title and name; an `await` and a call of Ether's
+  encoder for each word; and in a merge a read for every 32 words of every part (45,000 in all), and a look through all 24 parts for each next word.
+  Neither the size of the index nor the pairing of titles did, with the marks of #309 and #330 that it settles: that is 0.4 s of a put.
+- **What was done:** a title is cut in one loop, letter by letter; a pair of letters is a number, and numbers are put in order by the engine itself (`index/pairs.ts`); a merge
+  gathers the rows of all parts so, some 260,000 at a time (`index/part-gather.ts`). A merge of the same 24 puts took 94 s so, in 1,100 reads.
+- **A merge takes at most 24 MB of parts** (`MERGE_BYTES`), whatever their rows. JAVStash's parts are then of some 29,000 rows, about 15 in all and not 8: the newest Scenes and a search
+  of an index of 400,000 took 0.12 and 0.42 s, the first in an instance, and take 0.14 and 0.48 s; 1 to 4 ms more after that. Each row is still merged once.
+- **A put and a merge of the same parts write the same as before,** byte for byte, and an index already built stays as it is. A walk of 400,000 writes 539 MB and not 528, as smaller parts share fewer words.
+- **An hour's changes** do not pay that price: a put of 25 Scenes into an index of 400,000 took 0.39 s and takes 0.24 s; each 32nd is followed by a merge of the small parts, 11.0 s before and 3.9 s now.
+- **StashDB's and ThePornDB's Scenes** take a put as long as before (made-up ones: 2,600 in 10.0 s, 1,000 in 5.6 s), and a merge no longer.
+- **At a job's priority**, beside another Ether's walk on the same two slow cores: a put, the instance's first, 101 s before and 68 s now; a merge 270 s now; one of 24 puts, even in the new way, took 510 s.
+- **Memory** of the instance: 60 MB for such a merge, 73 MB before.
+
 **The whole real index** (2026-12-27; all 1,147,573 of StashDB's Scenes, 200 MB of blobs and 0.9 MB of KV; an Ether v0.4.2-beta.10 on the same Mac, at a load of
 8 to 10). The walk took 13 h on the Mac busy with other work, with an older build for its first two thirds. A page of 40, as the client sees it:
 

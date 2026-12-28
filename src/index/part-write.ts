@@ -12,7 +12,10 @@ import { utf8Encode } from "../sources/bytes.ts";
 import { type NumberAt, type HeadRef, type RowChanges, type PartContent, type PartHead, KEY_SIDES, NAME_BLOCK, ID_BYTES, yearOf, TITLE_BLOCK, TERM_WORDS, type TermRows, EVERY, BITMAP, LONG, TERM_STEP, COUNT_BITS, WORD_BLOCK, type WordRows, type Steps } from "./part-format.ts";
 import { sortedBy } from "./in-order.ts";
 
-/** The rows of terms and words, one after another. Places are counted in rows (two bytes). */
+/**
+ * The rows of terms and words, one after another. Places are counted in rows (two bytes). Whoever adds a list sees to its room first (`lacks`, `make`):
+ * an `await` for each of a hundred thousand lists is most of a second in Ether's engine, and nearly all have room.
+ */
 class RowLists {
   private readonly file: FileWriter;
   private buffer = new Uint16Array(32_768);
@@ -26,27 +29,30 @@ class RowLists {
   get at(): number {
     return this.done + this.used;
   }
-  private async room(more: number): Promise<void> {
-    if (this.used + more <= this.buffer.length) return;
+  /** Whether there is no room for a list or bitmap of so many numbers, with what may stand before it. */
+  lacks(more: number): boolean {
+    return this.used + more + 3 > this.buffer.length;
+  }
+  async make(more: number): Promise<void> {
     await this.flush();
-    if (more > this.buffer.length) this.buffer = new Uint16Array(more);
+    if (more + 3 > this.buffer.length) this.buffer = new Uint16Array(more + 3);
   }
   async flush(): Promise<void> {
     await this.file.write(this.buffer.subarray(0, this.used));
     this.done += this.used;
     this.used = 0;
   }
-  /** Room for a list this long is a place whose bytes any typed array can start at. */
+  /** A list or bitmap here is at a place whose bytes any typed array can start at. */
   private even(): void {
     if (this.at % 2 === 1) this.buffer[this.used++] = 0;
   }
-  async list(rows: Uint16Array, counted = false): Promise<number> {
-    await this.room(rows.length + 3);
-    if (counted) {
-      this.even();
-      this.buffer[this.used++] = rows.length & 65_535;
-      this.buffer[this.used++] = rows.length >>> 16;
-    }
+  private count(rows: number): void {
+    this.even();
+    this.buffer[this.used++] = rows & 65_535;
+    this.buffer[this.used++] = rows >>> 16;
+  }
+  list(rows: Uint16Array, counted = false): number {
+    if (counted) this.count(rows.length);
     const at = this.at;
     this.buffer.set(rows, this.used);
     this.used += rows.length;
@@ -54,26 +60,27 @@ class RowLists {
   }
   private readonly known = new Map<number, number>();
   /** `list`, or the place of the same one before: a Performer's rows are those of its name and of its id. */
-  async shared(rows: Uint16Array): Promise<number> {
+  shared(rows: Uint16Array): number {
     let a = rows.length;
     let b = 0x9e3779b1;
+    const { imul } = Math;
     for (let i = 0; i < rows.length; i++) {
-      a = Math.imul(a ^ rows[i]!, 16777619);
-      b = Math.imul(b + rows[i]!, 0x5bd1e995) ^ (b >>> 15);
+      const r = rows[i]!;
+      a = imul(a ^ r, 16777619);
+      b = imul(b + r, 0x5bd1e995) ^ (b >>> 15);
     }
     const key = (a >>> 0) * 2 ** 21 + (b >>> 11);
     let at = this.known.get(key);
-    if (at === undefined) this.known.set(key, (at = await this.list(rows)));
+    if (at === undefined) this.known.set(key, (at = this.list(rows)));
     return at;
   }
-  async bitmap(rows: Uint16Array, counted = false): Promise<number> {
-    const size = wordsFor(this.n) * 2;
-    await this.room(size + 3);
+  get bitmapSize(): number {
+    return wordsFor(this.n) * 2;
+  }
+  bitmap(rows: Uint16Array, counted = false): number {
+    const size = this.bitmapSize;
     this.even();
-    if (counted) {
-      this.buffer[this.used++] = rows.length & 65_535;
-      this.buffer[this.used++] = rows.length >>> 16;
-    }
+    if (counted) this.count(rows.length);
     const at = this.at;
     const from = this.used;
     const b = this.buffer;
@@ -338,16 +345,20 @@ async function writeTerms(file: FileWriter, c: PartContent, head: PartHead, put:
     if (many === 0) return;
     let code = many;
     let at = 0;
+    if (many < n && many > 2) {
+      const size = isDense(many, n) ? lists.bitmapSize : many;
+      if (lists.lacks(size)) await lists.make(size);
+    }
     if (many === n) code = EVERY;
     else if (many === 1) at = rows[0]!;
     else if (many === 2) at = rows[0]! + rows[1]! * 65_536;
     else if (isDense(many, n)) {
       code = BITMAP;
-      at = await lists.bitmap(rows, true);
+      at = lists.bitmap(rows, true);
     } else if (many >= LONG) {
       code = LONG;
-      at = await lists.list(rows, true);
-    } else at = await lists.shared(rows);
+      at = lists.list(rows, true);
+    } else at = lists.shared(rows);
     const o = count * TERM_WORDS;
     if (o === list.length) {
       const larger = new Uint32Array(list.length * 2);
@@ -380,33 +391,34 @@ async function writeTerms(file: FileWriter, c: PartContent, head: PartHead, put:
   let words = 0;
   const nextWord = withTagged(c);
   for (let next = nextWord(); next; next = nextWord()) {
-    const tags = c.tags?.of(next.word) ?? [];
-    const full = next.full || (n >= FEW_ROWS && tags.length > FEW_TAGS);
-    let elsewhere = next.elsewhere;
-    if (full) {
-      const all = union([elsewhere, ...tags.map((t) => tagRows.get(t) ?? NONE)], n);
-      elsewhere = listed(all, countRows(all, n), n);
+    const { word, inTitle } = next;
+    let { elsewhere, full } = next;
+    if (c.tags) {
+      const tags = c.tags.of(word);
+      full ||= n >= FEW_ROWS && tags.length > FEW_TAGS;
+      if (full) {
+        const all = union([elsewhere, ...tags.map((t) => tagRows.get(t) ?? NONE)], n);
+        elsewhere = listed(all, countRows(all, n), n);
+      }
     }
-    if (next.inTitle.length + elsewhere.length === 0) continue;
+    if (inTitle.length + elsewhere.length === 0) continue;
     if (words % WORD_BLOCK === 0) {
       starts.push(data.size, lists.at);
-      firsts.push(next.word);
+      firsts.push(word);
       before = "";
     }
     words++;
-    data.text(next.word, before);
-    before = next.word;
-    data.number(next.inTitle.length);
-    data.number(elsewhere.length * 2 + (full ? 1 : 0));
-    for (const rows of [next.inTitle, elsewhere]) {
-      if (rows.length <= 2) {
-        data.room(4);
-        for (let i = 0; i < rows.length; i++) {
-          data.data[data.size++] = rows[i]! & 255;
-          data.data[data.size++] = rows[i]! >>> 8;
-        }
-      } else if (isDense(rows.length, n)) await lists.bitmap(rows);
-      else await lists.list(rows);
+    data.word(word, before, inTitle, elsewhere, full);
+    before = word;
+    if (inTitle.length <= 2 && elsewhere.length <= 2) continue;
+    for (let rows = inTitle, which = 0; which < 2; rows = elsewhere, which++) {
+      const many = rows.length;
+      if (many <= 2) continue;
+      const dense = isDense(many, n);
+      const size = dense ? lists.bitmapSize : many;
+      if (lists.lacks(size)) await lists.make(size);
+      if (dense) lists.bitmap(rows);
+      else lists.list(rows);
     }
   }
   starts.push(data.size, lists.at);

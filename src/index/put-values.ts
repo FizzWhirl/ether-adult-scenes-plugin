@@ -4,7 +4,7 @@
 import type { Host } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { plain } from "../matching/fold-name.ts";
-import { indexedWords } from "./cut-words.ts";
+import { cutWords, type CutWords } from "./cut-words.ts";
 import { LISTED_FIELDS, type ListedField } from "./row.ts";
 import { personKept, termOf, type Term } from "./terms.ts";
 
@@ -19,7 +19,7 @@ export class PutValues {
   /** Of all fields. */
   size = 0;
   private readonly known = new Map<string, Map<string, Term>>();
-  private readonly words = new Map<string, string[]>();
+  private readonly words = new Map<string, CutWords>();
   private readonly folded = new Map<string, string>();
   /** The values of the listed fields as they are written, by their terms. */
   readonly names = new Map<Term, [ListedField, string]>();
@@ -48,9 +48,9 @@ export class PutValues {
     if (any) row.add(this.any(field));
   }
   /** The words of a Tag's, Studio's or Performer's name. */
-  wordsOf(name: string): string[] {
+  wordsOf(name: string): CutWords {
     let words = this.words.get(name);
-    if (!words) this.words.set(name, (words = indexedWords(name)));
+    if (!words) this.words.set(name, (words = cutWords(name)));
     return words;
   }
   /** `plain`, of such a name. */

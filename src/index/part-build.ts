@@ -1,10 +1,12 @@
 // Scenes as a new part of the Scene index: each as its terms, numbers and words (`Draft`), then all
 // of them in the part's order.
 
-import { countWords, indexedWords } from "./cut-words.ts";
+import { countWords, cutWords, type CutWords } from "./cut-words.ts";
 import { digitsOf, idKey, ODD, shapeOf, type Shape } from "./ids.ts";
 import { sortedBy, sortedById } from "./in-order.ts";
-import { bySide, type CodeSide, type KeySide, type PartContent, type TwinRows, type TwinSide } from "./part-format.ts";
+import { bySide, type CodeSide, type KeySide, type PartContent, type TwinRows, type TwinSide, type WordRows } from "./part-format.ts";
+import { pairText } from "./pairs.ts";
+import { inOrder } from "./part-lists.ts";
 import { MARKS } from "./marks.ts";
 import { ALL_AGE_FIELDS, AS_ITS_ITEM, DEBUTS, LISTED_FIELDS, LOOKS, rowOf, type IndexRow, type ListedField } from "./row.ts";
 import type { IndexSource, SceneToIndex } from "./scene-index.ts";
@@ -19,7 +21,8 @@ export interface Draft {
   id: string;
   released: number;
   title: string;
-  words: { inTitle: string[]; elsewhere: string[]; count: number };
+  /** `inTitle`, and those only `elsewhere`, but for the pairs of Japanese letters (`CutWords`): of these all there are, those of its Tags too, to be told apart by `contentOf`. */
+  words: { inTitle: string[]; elsewhere: string[]; pairs: { inTitle: number[]; ofTags: number[][]; elsewhere: number[][] }; count: number };
   terms: Term[];
   /** In order. */
   marks: Term[];
@@ -77,19 +80,23 @@ export function draftOf(given: SceneToIndex, known = new PutValues()): Draft {
   }
   if (row.saysDebuts) terms.add(known.any(DEBUTS));
   // The words of `searchedWords`, name by name, as the index keeps them.
-  const inTitle = indexedWords(row.title);
+  const { words: inTitle, pairs } = cutWords(row.title);
+  const allPairs: Draft["words"]["pairs"] = { inTitle: pairs, ofTags: [], elsewhere: [] };
   const had = new Set(inTitle);
   const tags = listOf(fields.tags);
   for (let i = 0; i < tags.length; i++) {
-    const words = known.wordsOf(tags[i]!);
+    const { words, pairs } = known.wordsOf(tags[i]!);
     for (let w = 0; w < words.length; w++) had.add(words[w]!);
+    if (pairs.length > 0) allPairs.ofTags.push(pairs);
   }
   // A word of a Tag is had from the Tag (`tag-words.ts`).
   const elsewhere: string[] = [];
-  const add = (words: string[]) => {
+  const add = ({ words, pairs }: CutWords) => {
     for (const w of words) if (!had.has(w) && !elsewhere.includes(w)) elsewhere.push(w);
+    if (pairs.length > 0) allPairs.elsewhere.push(pairs);
   };
   for (const name of [...listOf(fields.studio), ...listOf(fields.performers)]) add(known.wordsOf(name));
+  // A run counts by its last letter, so no pair does.
   const count = countWords(had) + countWords(elsewhere);
   // Not counted: such a Scene would stand after those of the other sources.
   for (const name of row.also ?? []) add(known.wordsOf(name));
@@ -97,7 +104,7 @@ export function draftOf(given: SceneToIndex, known = new PutValues()): Draft {
   const code = codeKey(row);
   const codes = [...(code === null ? [] : [code]), ...(row.fileCodes ?? []).map(keyOfCode)];
   return {
-    id: row.id, released: row.released, title: sortTitle(row.title), words: { inTitle, elsewhere, count }, terms: own, marks: markTerms(fields, known),
+    id: row.id, released: row.released, title: sortTitle(row.title), words: { inTitle, elsewhere, pairs: allPairs, count }, terms: own, marks: markTerms(fields, known),
     numbers, twins: as?.keys ?? twinKeys(row, known.plain).map((key) => twinKeyOf(key, row.released)), codes: codes.map((key) => key * 65_536), names: known.names,
     underAge: UNDER_AGE_TERMS.some((t) => terms.has(t)) || Object.values(ALL_AGE_FIELDS).some(({ youngest }) => (numbers.get(youngest) ?? MIN_AGE) < MIN_AGE), sign: signOf(row, own, numbers, [...codes, ...(as?.keys ?? [])]),
   };
@@ -215,6 +222,47 @@ function rowsBy<K>(drafts: Draft[], of: (d: Draft) => K[]): Map<K, number[]> {
   return out;
 }
 
+/** Of each pair of letters the rows that have it, in order. A pair is a word of a row once: of its title, else of a Tag, where it is left to the Tag, else of another name. */
+function pairsOf(drafts: Draft[]): () => WordRows | null {
+  let most = 0;
+  for (const { words: { pairs } } of drafts) most += pairs.inTitle.length + sizeOf(pairs.ofTags) + sizeOf(pairs.elsewhere);
+  const all = new Float64Array(most);
+  let count = 0;
+  const add = (pairs: number[], place: number): void => {
+    for (let i = 0; i < pairs.length; i++) all[count++] = pairs[i]! * PLACES + place;
+  };
+  drafts.forEach(({ words: { pairs } }, row) => {
+    add(pairs.inTitle, row * 4);
+    for (const own of pairs.ofTags) add(own, row * 4 + 1);
+    for (const own of pairs.elsewhere) add(own, row * 4 + 2);
+  });
+  all.sort();
+  const [inTitle, elsewhere] = [new Uint16Array(drafts.length), new Uint16Array(drafts.length)];
+  let i = 0;
+  return () => {
+    while (i < most) {
+      const pair = Math.floor(all[i]! / PLACES);
+      const from = pair * PLACES;
+      let [titles, others, last] = [0, 0, -1];
+      for (; i < most; i++) {
+        const place = all[i]! - from;
+        if (place >= PLACES) break;
+        const row = place >>> 2;
+        if (row === last) continue;
+        last = row;
+        const whose = place & 3;
+        if (whose === 0) inTitle[titles++] = row;
+        else if (whose === 2) elsewhere[others++] = row;
+      }
+      if (titles + others > 0) return { word: pairText(pair), inTitle: inTitle.subarray(0, titles), elsewhere: elsewhere.subarray(0, others), full: false };
+    }
+    return null;
+  };
+}
+/** A row, and in which of its names. */
+const PLACES = 2 ** 18;
+const sizeOf = (lists: number[][]): number => lists.reduce((n, l) => n + l.length, 0);
+
 /** What a part of these Scenes holds, each id once, and which of them each row is. */
 export function contentOf(source: IndexSource, given: Draft[]): PartContent & { drafts: Draft[] } {
   const n = given.length;
@@ -245,8 +293,7 @@ export function contentOf(source: IndexSource, given: Draft[]): PartContent & { 
   const inTitle = rowsBy(drafts, (d) => d.words.inTitle);
   const elsewhere = rowsBy(drafts, (d) => d.words.elsewhere);
   const words = [...new Set([...inTitle.keys(), ...elsewhere.keys()])].sort();
-  let t = 0;
-  let w = 0;
+  let [t, w] = [0, 0];
   return {
     source, n, shapes, low, odd, byId, numbers, byTitle, marks, drafts,
     keys: Float64Array.from(order, (r) => firstKeys[r]!),
@@ -262,10 +309,12 @@ export function contentOf(source: IndexSource, given: Draft[]): PartContent & { 
       const term = termOrder[t++]!;
       return { term, rows: Uint16Array.from(terms.get(term)!) };
     },
-    nextWord: () => {
-      if (w === words.length) return null;
-      const word = words[w++]!;
-      return { word, inTitle: Uint16Array.from(inTitle.get(word) ?? []), elsewhere: Uint16Array.from(elsewhere.get(word) ?? []), full: false };
-    },
+    nextWord: inOrder(
+      () => {
+        const word = words[w++];
+        return word === undefined ? null : { word, inTitle: Uint16Array.from(inTitle.get(word) ?? []), elsewhere: Uint16Array.from(elsewhere.get(word) ?? []), full: false };
+      },
+      pairsOf(drafts),
+    ),
   };
 }

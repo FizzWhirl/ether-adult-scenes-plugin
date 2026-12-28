@@ -50,8 +50,9 @@ const hexOf = (hash: [number, number]): string => hash.map((h) => (h >>> 0).toSt
  * bytes); none for a row that lacks one of the four, a Local Scene's, or a JAVStash one's, whose titles are told apart by product code (docs/javstash/spec.md, "One title, once"). `folded`: `plain`, of a Studio's or Performer's name.
  */
 export function twinKeys({ id, title, released, fields }: Pick<IndexRow, "id" | "title" | "released" | "fields">, folded: (name: string) => string = plain): string[] {
+  if (released === 0 || ["local", "javstash"].includes(sourceOfId(id))) return [];
   const [name, studio] = [title === UNTITLED_SCENE ? "" : plain(title), folded(withoutWebEnding(String(fields.studio ?? "")))];
-  if (released === 0 || name === "" || studio === "" || ["local", "javstash"].includes(sourceOfId(id))) return [];
+  if (name === "" || studio === "") return [];
   const performers = ((fields.performers as (string | { name: string })[] | undefined) ?? []).map((p) => folded(typeof p === "string" ? p : p.name)).filter((p) => p !== "");
   if (performers.length === 0) return [];
   const scene = hashed(`${Math.floor(released / 86_400)}|${name}|${studio}|`);

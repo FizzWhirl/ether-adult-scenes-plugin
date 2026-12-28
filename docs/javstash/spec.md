@@ -197,8 +197,7 @@ As built (#302): the walk is StashDB's (`catalogue/index-walk.ts` has what both 
 
 - **A page is 500 Scenes,** and one that is late or too large is asked for in halves, down to 100. Each begins a little before the end of the one before, so all
   402,203 take some 900 requests. At one each 2.4 s, that is some 40 minutes, and what putting them in the index takes besides:
-  3,000 made-up Scenes with Japanese titles took 4.3 s in Ether's engine where Latin ones took 1.6 s, so perhaps 40 s for each 1,000 on the slow cores of a busy
-  Mac (StashDB's real ones: 15 s). Not measured on an Ether.
+  5.5 s for each 1,000 at a request's priority and 1.9 s for their merge, three to five times that on the slow cores of a Mac (#336; `docs/scene-index/spec.md`, "JAVStash's walk").
 - **Five pages are gathered in memory for one put,** so that a Scene is written to disk twice, as StashDB's is. A restart, or another instance taking the
   next step, reads again only what came since the last put; an instance that finds a gathering begun by another gathers half as much.
 - **After the walk** the hourly sync keeps it in step ("Kept in step", above).

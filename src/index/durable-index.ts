@@ -368,11 +368,16 @@ async function change(host: Host, until: number, plan: Planner): Promise<number>
 // ---- upkeep ----
 
 /**
- * How many parts of about one size are made into one, or as many as fill a part: many of the smallest, as each is
+ * How many parts of about one size are made into one, or as many as fill a part or a merge (`MERGE_BYTES`): many of the smallest, as each is
  * only the few Scenes a walk brought. The pages of StashDB's walk (`ROWS_PAGE_SIZE`) are of the last, so each row
  * of it is written twice, and not three times: a merge is a third of the work of its put.
  */
 const TIERS = [{ from: 0, under: 512, parts: 32 }, { from: 512, under: 2048, parts: 8 }, { from: 2048, under: 32_768, parts: 24 }] as const;
+/**
+ * And no more than so many bytes of them at once, by which a merge's time goes and not by its rows: a minute of Ether's engine on a Mac at a request's priority, three to
+ * five times that at a job's. A JAVStash row takes some 800 bytes in a put, for its Japanese words, and an English one half that: its parts are of some 29,000 rows.
+ */
+const MERGE_BYTES = 24 << 20;
 /** From this many rows, a part's names are left out that another so large has, and it is written again for the rows gone. */
 const LARGE = 4096;
 const isTiny = (e: PartEntry): boolean => e.n < TIERS[0].under;
@@ -420,11 +425,13 @@ function fullTier(entries: PartEntry[]): PartEntry[] | null {
   const only = entries.filter((e) => e.n === 0);
   for (const { from, under, parts } of TIERS) {
     for (const source of INDEX_SOURCES) {
-      const own = entries.filter((e) => e.source === source && e.n > 0 && e.n >= from && e.n < under);
+      // One of half a merge's bytes has been merged, or need not be.
+      const own = entries.filter((e) => e.source === source && e.n > 0 && e.n >= from && e.n < under && e.bytes < MERGE_BYTES / 2);
       const more = from === 0 ? only : [];
-      if (own.length + more.length < parts && own.reduce((n, e) => n + e.n, 0) < PART_ROWS) continue;
-      let left = PART_ROWS;
-      return [...more, ...own.filter((e) => e.n <= left && (left -= e.n) >= 0)];
+      const sum = (of: (e: PartEntry) => number) => own.reduce((n, e) => n + of(e), 0);
+      if (own.length + more.length < parts && sum((e) => e.n) < PART_ROWS && sum((e) => e.bytes) < MERGE_BYTES) continue;
+      let [rows, bytes] = [PART_ROWS, MERGE_BYTES];
+      return [...more, ...own.filter((e) => e.n <= rows && e.bytes <= bytes && (rows -= e.n) >= 0 && (bytes -= e.bytes) >= 0)];
     }
   }
   return null;
