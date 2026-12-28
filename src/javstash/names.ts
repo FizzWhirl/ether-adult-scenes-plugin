@@ -39,9 +39,15 @@ interface Named {
 
 /** The Latin name of a source's Performer, as `Person` has it: none for another source's than JAVStash's. Whatever JAVStash is asked for the aliases of tells the addresses too. */
 export function latinIn({ id, name, aliases, urls }: Named): Pick<Person, "latin"> {
-  const latin = sourceOfId(id) === "javstash" ? latinNameOf(name, aliases ?? [], urls?.map((u) => u.url)) : null;
-  return latin === null ? {} : { latin };
+  if (!aliases || aliases.length === 0 || sourceOfId(id) !== "javstash") return {};
+  let had = foundLatin.get(aliases);
+  if (!had) foundLatin.set(aliases, (had = []));
+  let one = had.find((h) => h.name === name && h.urls === urls);
+  if (!one) had.push((one = { name, urls, latin: latinNameOf(name, aliases, urls?.map((u) => u.url)) }));
+  return one.latin === null ? {} : { latin: one.latin };
 }
+/** By the aliases as an answer has them, with all else a name was chosen by: a Performer is asked of some four times on a page's way to Ether, now with their addresses and now without. */
+const foundLatin = new WeakMap<readonly string[], (Pick<Named, "name" | "urls"> & { latin: string | null })[]>();
 
 export const nameShown = ({ name, latin }: Omit<Person, "id">, by: Names): string => (by === "latin" ? (latin ?? name) : name);
 

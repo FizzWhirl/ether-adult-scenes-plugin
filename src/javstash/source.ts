@@ -15,15 +15,27 @@ import { stashBoxSource } from "../stashdb/source.ts";
 
 /** The keys an id stands under in what a stash-box answers. */
 const ID_KEYS = new Set(["id", "merged_into_id"]);
+/** What has none in it, and is most of a Scene. */
+const NO_IDS = new Set(["fingerprints", "urls"]);
 
 /** What JAVStash answers, with the plugin's ids. */
-export const withPluginIds = <T>(answer: T): T => comingIn(answer) as T;
+export const withPluginIds = <T>(answer: T): T => comingIn(answer, new Map()) as T;
 
-function comingIn(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(comingIn);
-  if (value instanceof Map) return new Map([...value].map(([k, v]) => [k, comingIn(v)]));
+/** `people`: the Performers credited so far in this answer, by all that is said of them: two that differ in anything, a birth date say, stay two. One of many Scenes is one object: what is found out of them, as their Latin name (`names.ts`), is found out once. */
+function comingIn(value: unknown, people: Map<string, unknown>): unknown {
   if (typeof value !== "object" || value === null) return value;
-  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, ID_KEYS.has(k) && typeof v === "string" && isStashDbId(v) ? javStashId(v) : comingIn(v)]));
+  if (Array.isArray(value)) return typeof value[0] === "string" ? value : value.map((v) => comingIn(v, people));
+  if (value instanceof Map) return new Map([...value].map(([k, v]) => [k, comingIn(v, people)]));
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (k === "performer" && typeof v?.id === "string") {
+      const said = JSON.stringify(v);
+      if (!people.has(said)) people.set(said, comingIn(v, people));
+      out[k] = people.get(said);
+    } else if (NO_IDS.has(k)) out[k] = v;
+    else out[k] = ID_KEYS.has(k) && typeof v === "string" && isStashDbId(v) ? javStashId(v) : comingIn(v, people);
+  }
+  return out;
 }
 
 function goingOut(value: unknown): unknown {
@@ -35,7 +47,7 @@ function goingOut(value: unknown): unknown {
 
 /** JAVStash's client with the plugin's ids: `javs-` on every id it answers, and off every one it is asked. */
 export const withJavStashIds = (db: StashDB): StashDB =>
-  Object.fromEntries(Object.entries(db).map(([name, ask]: [string, (...asked: unknown[]) => Promise<unknown>]) => [name, async (...asked: unknown[]) => comingIn(await ask(...asked.map(goingOut)))])) as unknown as StashDB;
+  Object.fromEntries(Object.entries(db).map(([name, ask]: [string, (...asked: unknown[]) => Promise<unknown>]) => [name, async (...asked: unknown[]) => withPluginIds(await ask(...asked.map(goingOut)))])) as unknown as StashDB;
 
 /** Performers read for one name: `names` finds those whose name or disambiguation holds it, and reads no alias. */
 const NAMED_PERFORMERS = 25;

@@ -2635,3 +2635,19 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **The 20 s between adds** is waived where the session broker marks a Viewer's Play (`core.WithExplicitPlay`), so in Vela, Plex and Jellyfin. A plugin's own app goes to the kind resolver without the mark: ether#2122.
 - **Tried on the test Ether (#348's order, spacing set to 3 s):** two Scenes played in some 15 s each. This order was not run there.
 - No KV key, kind item field or manifest permission added.
+
+## #341 The first look at a page of JAVStash's Scenes (2026-12-28)
+
+- **What and why, with JAVStash's times:** `docs/javstash/spec.md`, "What a page asks". `stretchOf` (`javstash/stretch.ts`) says from the index whether a page's Scenes lie together in a list, `javStashLists`
+  (`stash/source-lists.ts`) which lists the app's is of, and `scenesInStretch` (`stashdb/client.ts`) asks for one, with others by id in the same request.
+- **`mayAskStretch` and `noteStretchFailed`** (`javstash/stretch.ts`) keep a list that hangs from costing the page: at half the time left, a page of 40 was lost where by id alone it had opened.
+- **Ask the index for a count before a page** (`limit: 0`), and give a page a sort: without one it is put in order by title, which took 1.4 s of a first page.
+- **The plugin's own part** of a first page was 1 to 2 s in Ether's engine, a third of it the same thing done again. Now once each: a Scene's draft for the index (`drafted`, `index/part-build.ts`) and a Performer's
+  ids (`comingIn`, `javstash/source.ts`), both remembered by the source's own objects, so never change one of those in place. A Performer is one object only where all that is said of them is the same: by id alone, one of
+  two birth dates in an answer was lost to the under-18 rule.
+- **Latin names are dear there:** a first telling by #340's rule took some 3 ms a Performer, not the 90 µs of Node, and each of some four askings after it 0.2 to 0.8. `latinIn` remembers by the list of aliases, the name and the addresses,
+  so an answer with addresses never has the name of one without. `bestOf` asks one sign after another and the addresses only where the ones before them do not tell; `levelled` runs an expression only on a text with its letter. The names are
+  the same: 151,000 made of 500 recorded Performers, but for an alias with no letter of a to z (`Ø`), which could throw. A page of 25 Scenes with 250 cast entries, nearly all different, spent 1.5 s on them and spends 0.4; an instance's first 3.2 and 1.2.
+- **A put of a Scene whose row is as it was** sets its marks (`putting`, `index/durable-index.ts`), for every source.
+- **Not covered:** a Tag opened as StashDB's has no stretch of its own, as no JAVStash id of a Tag is kept beside its name. A random page and a search have only the plugin's own part shorter, as their Scenes lie far apart. The page fetched ahead by Background work goes by id too: it does not know its list. The first request of an instance costs some 2 s to start it. No real JAVStash was asked by the plugin.
+- KV: `javstash/lists-rest`. No kind item field or manifest permission added.

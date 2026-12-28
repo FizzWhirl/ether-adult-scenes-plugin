@@ -13,6 +13,7 @@ import type { IndexSource, SceneToIndex } from "./scene-index.ts";
 import { sortTitle } from "./sort-title.ts";
 import { MIN_AGE } from "../catalogue/ages.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
+import type { RowScene } from "../stashdb/client.ts";
 import { codeKey, keyOfCode, twinKeys } from "./twins.ts";
 import { PutValues, valueText } from "./put-values.ts";
 import { forGender, genderKept, HIGH, LISTED_SPAN, NUMBERS, OWN_STASH_ID_NOT, termOf, TEXTS, UNDER_AGE_TERMS, type Term } from "./terms.ts";
@@ -50,8 +51,20 @@ export function markTerms(fields: Record<string, unknown>, values = new PutValue
   return [...out].sort((a, b) => a - b);
 }
 
+/** Of Scenes as their source gives them, all but the marks: one is asked of again and again on its way in, and a letter of text is dear in Ether's engine. */
+const drafted = new WeakMap<RowScene, Omit<Draft, "marks">>();
+
 /** `known`: what is worked out already, of the Scenes put with it and before it. */
 export function draftOf(given: SceneToIndex, known = new PutValues()): Draft {
+  // Those a caller gives beside a Scene are its marks and nothing else.
+  const marks = markTerms(("level" in given || "scene" in given ? given.fields : undefined) ?? {}, known);
+  if (!("scene" in given) || given.titleKeys) return { ...contentOfRow(given, known), marks };
+  let own = drafted.get(given.scene);
+  if (!own) drafted.set(given.scene, (own = contentOfRow(given, known)));
+  return { ...own, marks };
+}
+
+function contentOfRow(given: SceneToIndex, known: PutValues): Omit<Draft, "marks"> {
   const as = "titleKeys" in given ? given.titleKeys : undefined;
   const row = as ? { ...rowOf(given), released: as.released } : rowOf(given);
   const { fields } = row;
@@ -104,7 +117,7 @@ export function draftOf(given: SceneToIndex, known = new PutValues()): Draft {
   const code = codeKey(row);
   const codes = [...(code === null ? [] : [code]), ...(row.fileCodes ?? []).map(keyOfCode)];
   return {
-    id: row.id, released: row.released, title: sortTitle(row.title), words: { inTitle, elsewhere, pairs: allPairs, count }, terms: own, marks: markTerms(fields, known),
+    id: row.id, released: row.released, title: sortTitle(row.title), words: { inTitle, elsewhere, pairs: allPairs, count }, terms: own,
     numbers, twins: as?.keys ?? twinKeys(row, known.plain).map((key) => twinKeyOf(key, row.released)), codes: codes.map((key) => key * 65_536), names: known.names,
     underAge: UNDER_AGE_TERMS.some((t) => terms.has(t)) || Object.values(ALL_AGE_FIELDS).some(({ youngest }) => (numbers.get(youngest) ?? MIN_AGE) < MIN_AGE), sign: signOf(row, own, numbers, [...codes, ...(as?.keys ?? [])]),
   };

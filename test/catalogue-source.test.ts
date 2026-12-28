@@ -103,6 +103,18 @@ it("gives every id of a JAVStash record its prefix, and asks for none of its sea
   assert.equal(source.performersByName, undefined, "StashDB's is a search");
 });
 
+it("has a Performer of several Scenes of one answer once, and each Scene's credit its own", async () => {
+  const [one, other, person] = ["7a000000-0000-4000-8000-0000000000e1", "7a000000-0000-4000-8000-0000000000e2", "7a000000-0000-4000-8000-0000000000e3"] as const;
+  const performer = { id: person, name: "A Name", disambiguation: null, gender: "FEMALE", aliases: ["Another Name"], images: [{ url: "https://javstash.org/images/1" }] };
+  const fake = new FakeJavStash([one, other].map((id, i) => ({ ...FakeStashDB.scene(i, WORLD_T0), id, performers: [{ as: i === 0 ? "Credited So" : null, performer }] }) as unknown as StashScene));
+  const clock = { t: WORLD_T0 };
+  const db = withJavStashIds(createJavStash({ http: httpOf(fake.fetch), kv: new MemoryHost().kv, apiKey: FakeJavStash.KEY, now: () => (clock.t += JAVSTASH_GAP_MS) }));
+  const [a, b] = (await db.scenesById!([one, other].map(javStashId))).map((s) => s!.performers[0]!) as [StashScene["performers"][number], StashScene["performers"][number]];
+  assert.deepEqual([a.as, b.as], ["Credited So", null]);
+  assert.deepEqual(a.performer, { ...performer, id: javStashId(person) });
+  assert.equal(a.performer, b.performer, "what is found out of them is found out once");
+});
+
 it("asks ThePornDB for a gender only by a word it is known to take, and for none when one of those wanted has none", () => {
   assert.deepEqual(TPDB_QUERY.genders(["FEMALE", "MALE"]), { "performer_genders[Female]": 1, "performer_genders[Male]": 1 });
   assert.deepEqual(TPDB_QUERY.genders(["FEMALE", "NON_BINARY"]), {});

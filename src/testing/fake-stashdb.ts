@@ -161,6 +161,13 @@ export class FakeStashDB implements StashDB {
       .sort((a, b) => (a.release_date ?? "").localeCompare(b.release_date ?? ""))
       .slice(0, perPage);
   }
+  /** As a stash-box's `queryScenes` before a day, of a filter or none, newest first, ties by id: an undated Scene is before no day. */
+  stretch({ date, parentStudio, performers, tags, per_page }: { date: { value: string; modifier: string }; parentStudio?: string; performers?: { value: string[] }; tags?: { value: string[] }; per_page: number }): StashScene[] {
+    if (date.modifier !== "LESS_THAN") throw new Error(`a date ${date.modifier}`);
+    const filter: SceneFilter | undefined = parentStudio ? { by: "parentStudio", id: parentStudio } : performers ? { by: "performers", ids: performers.value } : tags ? { by: "tags", ids: tags.value } : undefined;
+    const all = this.scenes.filter((s) => this.matches(s, filter) && s.release_date !== null && s.release_date < date.value);
+    return all.sort((a, b) => b.release_date!.localeCompare(a.release_date!) || a.id.localeCompare(b.id)).slice(0, per_page);
+  }
   /** As StashDB's `queryScenes` for these Studios dated `date` exactly, ties by id. */
   studiosDay(date: string, studioIds: string[], page: number, perPage: number): StashScene[] {
     const all = this.scenes.filter((s) => !s.deleted && !!s.studio && studioIds.includes(s.studio.id) && s.release_date === date).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -560,6 +567,10 @@ export function stashdbFetch(db: FakeStashDB): HttpService["fetch"] {
     } else if (query.startsWith("query ScenesById(")) {
       // s0: findScene(id: $i0) …, one id each.
       data = Object.fromEntries(await Promise.all(Object.entries(variables).map(async ([k, id]) => [`s${k.slice(1)}`, await db.scene(String(id))])));
+    } else if (query.startsWith("query ScenesInStretch(")) {
+      // list: queryScenes(input: $list), s0: findScene(id: $i0) …, one id each.
+      const { list, ...ids } = variables;
+      data = { list: { scenes: db.stretch(list) }, ...Object.fromEntries(await Promise.all(Object.entries(ids).map(async ([k, id]) => [`s${k.slice(1)}`, await db.scene(String(id))]))) };
     } else if (query.startsWith("query SearchScenes(")) {
       data = { searchScenes: { scenes: await db.searchScenes(String(variables.term), Number(variables.perPage)) } };
     } else if (query.startsWith("query SearchedScenes(")) {
