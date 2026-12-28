@@ -2549,11 +2549,15 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 ## #343 A debrid service that cannot say what it has cached (2026-12-28)
 
 - **What and why:** ADR 0007, tier 3 as amended. `triedAtPlay` (`readiness.ts`) is a torrent with `downloadRefused`; the field's name stays, as records hold it.
-- **`inTiers` leaves them out beside a Release `knownToPlay`,** for Play, the menu and a VR player alike; a Local file does the same in `resolve` and `vrOrder`.
+- **`inTiers` leaves them out beside a Release `knownToPlay`,** and hands two beside an NZB, for Play and a VR player alike; a Local file leaves them out in `resolve` and `vrOrder`.
+- **`shownOrder`** (`resolve.ts`) is what StashFlow's menu and file details show: `handOrder` without them. `vrStoredOf` keeps them, as a VR player's Projection is read from their names.
+- **Cut a Scene's Releases with `bestKept`** (`readiness.ts`), never `rank(...).slice`: five uncached 2160p torrents pushed a 1080p NZB or a held Pack's file out of the record, and ten pushed them out of a search.
 - **`toTry`** (`resolve.ts`) is what a Scene with nothing else hands over. It asks the debrid service again after 15 minutes: Ether answers a torrent it played as cached for 12 hours, with Real-Debrid too.
 - **Chosen:** no rule names a service, as Ether does not say which kind it has. `pending` is not set beside them: `tryPendingFallback` ends the press on "preparing".
 - **Doubles:** `cannotSay` and `added` in `fakeSources`; its `debrid_check` leaves `cached: false` out, as Ether does.
 - **Ether seldom says that one was not there:** "not cached" is no refusal (`IsPluginRefusal`, `kindstream.go:101`), so a press again
   within 15 minutes opens the list it kept, and the plugin is not asked. Put aside (`notThere`) is for an app that names what failed, or an ask within those minutes. So a sixth torrent is seldom reached.
+- **Rare edges left:** Ether's "not cached" is remembered for 30 minutes only, so a Play later than that asks TorBox again for each torrent tried. For a torrent of 100 files or more (`likelyZipOnly`) Ether
+  does not believe TorBox's "not cached" until TorBox has refused to add it, so it is added once more. A VR player's Play is handed one torrent an ask, so five that are not there take five presses.
 - **Not covered:** nothing was run on a real Real-Debrid account. Packs stay unread with such a service, as listing one needs an add to the account.
 - No KV key, kind item field or manifest permission added.

@@ -13,9 +13,10 @@ import { LocalFileStore } from "../src/local/store.ts";
 import { prepare, prepareCall } from "../src/playback/prepare.ts";
 import { prewarmStep } from "../src/playback/prewarm.ts";
 import { queueItemsForPrewarm } from "../src/playback/prewarm-queue.ts";
-import { PREPARE_JOB, resolve } from "../src/playback/resolve.ts";
+import { defaultRelease, PREPARE_JOB, resolve } from "../src/playback/resolve.ts";
 import type { Candidate } from "../src/playback/search.ts";
 import { NOTHING_FOUND_TTL_MS, ReleaseStore } from "../src/playback/store.ts";
+import { vrStoredOf } from "../src/playback/vr-files.ts";
 import { storedReleases } from "../src/stash/stash-scene.ts";
 import { etherPlay } from "../src/testing/ether-play.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
@@ -141,6 +142,15 @@ describe("a Play with something known to play", () => {
     }
   });
 
+  it("finds one that plays among any number of better torrents to try", async () => {
+    const better = Array.from({ length: 12 }, (_, i) => ({ ...torrent(i + 20), score: 2000 }));
+    for (const [plays, sources, tried] of [[{ ...torrent(1), score: 1000 }, { cached: [hashOf(1)] }, 0], [{ ...NZB, score: 1000 }, {}, 2]] as Array<[Candidate, FakeSourcesOptions, number]>) {
+      const { host } = ether([...better, plays], { cannotSay: [], ...sources });
+      const { answer } = await press(host, T);
+      assert.deepEqual(handed(answer), [plays.nzbRef ?? plays.infoHash, ...better.slice(0, tried).map((c) => c.infoHash)]);
+    }
+  });
+
   it("offers a Usenet Release found complete alone, and the torrents once that one failed", async () => {
     const { host } = ether([...torrents(3), NZB], { cannotSay: [hashOf(2)], usenet: {} });
     const { answer, at } = await press(host, T);
@@ -174,6 +184,18 @@ describe("a Play with something known to play", () => {
     debridNow({ cached: [], cannotSay: [hashOf(2)] });
     assert.deepEqual(await ask(host, at + MIN), PENDING);
     assert.deepEqual(handed(await ask(host, await search(host, at + MIN))), [hashOf(2)]);
+  });
+});
+
+describe("the versions shown of a Scene with torrents to try", () => {
+  it("are those that play or may, without the torrents: a debrid service may just have said that it lacks them", async () => {
+    const alone = ether(torrents(3), { cannotSay: [hashOf(1)] });
+    const at = await search(alone.host, T);
+    assert.deepEqual([await storedReleases(alone.host, item.id, at), await defaultRelease(alone.host, item.id, false, at)], [[], null]);
+    const beside = ether([...torrents(3), NZB], { cannotSay: [hashOf(1)] });
+    await search(beside.host, T);
+    assert.deepEqual((await storedReleases(beside.host, item.id, at)).map((c) => c.nzbRef ?? c.infoHash), [NZB.nzbRef]);
+    assert.deepEqual((await vrStoredOf(beside.host, [item], { away: false, now: at })).get(item.id)!.files.length, 3, "a VR player's keep them: their names say its Projection");
   });
 });
 

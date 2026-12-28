@@ -22,11 +22,11 @@
 //
 // [1] A torrent Ether may download (`waitsForDownload`), one known only by its descriptor too, or
 // one it only tries (`triedAtPlay`), which is handed over only while nothing beside it is known to
-// play (`inTiers`).
+// play, and no more than two of them beside an NZB (`inTiers`).
 //
 // `handTier` answers both what Play hands Ether and what StashFlow's menu offers, in the same
-// order (`inTiers`): every Release in a tier and not put aside, but for a torrent to try beside one
-// known to play.
+// order (`inTiers`): every Release in a tier and not put aside. The menu lists no torrent to try
+// (`shownOrder`, `resolve.ts`).
 //
 // `needsCheck` (checked within a pass): never checked, couldn't be checked, or good and older
 // than the pass's limit.
@@ -43,7 +43,7 @@
 // worse one, and a cached torrent and a good NZB of one quality are Ether's to order.
 
 import { capFirst } from "./away.ts";
-import { debridTorrent, type Candidate } from "./search.ts";
+import { debridTorrent, MAX_DOWNLOADABLE, MAX_RELEASES, rank, type Candidate } from "./search.ts";
 
 /** One Release's state. `neither`: no debrid torrent and no NZB (a bare magnet link), which never plays. */
 type ReleaseState =
@@ -144,7 +144,8 @@ export interface Tiered<C extends Candidate> {
  *
  * A torrent to try is left out beside a Release known to play: Ether opens two sources at once
  * (`OpenSources`, `internal/kindstream/kindstream.go:655` at v0.4.2), so it would be added to the
- * Viewer's debrid account, and taken away again, at Plays that never needed it.
+ * Viewer's debrid account, and taken away again, at Plays that never needed it. Beside an NZB that
+ * may not play, `MAX_DOWNLOADABLE` are handed over, however many were stored before the NZB was.
  */
 export function inTiers<C extends Candidate>(releases: readonly C[], cap = 0): Tiered<C>[] {
   const out: Tiered<C>[] = [];
@@ -152,7 +153,9 @@ export function inTiers<C extends Candidate>(releases: readonly C[], cap = 0): T
   for (const tier of [1, 2, 3] as const) {
     let last: string | undefined;
     let step = -1;
+    let tries = releases.some(playsNow) ? MAX_DOWNLOADABLE : Infinity;
     for (const release of capFirst(handed.filter((c) => handTier(c) === tier), cap)) {
+      if (triedAtPlay(release) && tries-- <= 0) continue;
       const quality = `${release.score ?? ""}|${release.resolution ?? ""}`;
       if (quality !== last) step = Math.min(step + 1, 99);
       last = quality;
@@ -160,6 +163,16 @@ export function inTiers<C extends Candidate>(releases: readonly C[], cap = 0): T
     }
   }
   return out;
+}
+
+/**
+ * The Releases of a Scene to keep, `most` of them, best first (`rank`): those that play now, or may as
+ * an NZB does, before any torrent nobody is known to hold, whatever its score. Whatever cuts a
+ * Scene's Releases cuts them here: five uncached torrents of a better quality would otherwise push out the one that plays.
+ */
+export function bestKept(releases: Candidate[], most = MAX_RELEASES): Candidate[] {
+  const ranked = rank(releases);
+  return [...ranked.filter(playsNow), ...ranked.filter((c) => !playsNow(c))].slice(0, most);
 }
 
 /** The Release less its state, for Ether: the state is the plugin's own. */

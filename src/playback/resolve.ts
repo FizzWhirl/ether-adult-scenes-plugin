@@ -247,22 +247,28 @@ const sourcesOf = (order: Tiered<Candidate>[], sceneSec?: number) => order.map((
 /**
  * The stored Releases a Play hands Ether, in the order it hands them: every one not put aside, in
  * Play's tiers, the owner's away-from-home cap first inside each (`inTiers`). Empty when none can be
- * handed over. The Scene's file details show the first (`withReleaseFile`), so they name what Play
+ * handed over. The Scene's file details show the first (`withReleaseFile`, `shownOrder`), so they name what Play
  * tries first.
  */
-export function handOrder(record: SceneReleases, now: number, cap = 0): Tiered<Candidate>[] {
+function handOrder(record: SceneReleases, now: number, cap = 0): Tiered<Candidate>[] {
   return inTiers(notPutAside(record, now), cap);
 }
 
 /**
- * The Release a Play of the Scene would try first now (`handOrder`), for its file details; null
- * when nothing stored can be handed over. `away`: the app asked from away from home.
+ * `handOrder` less the torrents to try (`triedAtPlay`): what a Viewer is shown of a Scene's Releases, since a
+ * debrid service may just have said that it lacks those, and what goes after a Local file, which plays.
+ */
+export const shownOrder = (record: SceneReleases, now: number, cap = 0): Tiered<Candidate>[] => handOrder(record, now, cap).filter((t) => !triedAtPlay(t.release));
+
+/**
+ * The Release a Play of the Scene would try first now (`shownOrder`), for its file details; null
+ * when there is none to name. `away`: the app asked from away from home.
  */
 export async function defaultRelease(host: Host, sceneId: string, away: boolean, now = Date.now()): Promise<Candidate | null> {
   const record = await new ReleaseStore(host).get(sceneId).catch(() => null);
   if (!record) return null;
   const cap = away ? await ownerAwayCap(host).catch(() => 0) : 0;
-  return handOrder(record, now, cap)[0]?.release ?? null;
+  return shownOrder(record, now, cap)[0]?.release ?? null;
 }
 
 /**
@@ -298,7 +304,7 @@ async function answer(host: Host, request: ResolveRequest, item: KindItemInput &
       const chosen = request.source ? local.filter((l) => l.id === request.source) : local;
       if (request.source) return chosen.length > 0 ? { sources: chosen } : { sources: [], reasons: [CHOSEN_GONE] };
       // Not a torrent to try: Ether opens two sources at once, and the Local file plays (`inTiers`).
-      const releases = record ? sourcesOf(handOrder(record, now).filter((t) => !triedAtPlay(t.release)), sceneSeconds(item)) : [];
+      const releases = record ? sourcesOf(shownOrder(record, now), sceneSeconds(item)) : [];
       return { sources: [...local, ...releases] };
     }
   }

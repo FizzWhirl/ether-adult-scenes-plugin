@@ -277,9 +277,6 @@ export async function listFiles(host: Host, pack: Candidate): Promise<ReleaseFil
  */
 export const listingCost = (c: Candidate) => (c.infoHash ? 0 : descriptorOnly(c) ? 1 : 2);
 
-/** At most this many matched torrents nobody holds are kept, after the ones that play now. */
-export const MAX_DOWNLOADABLE = 2;
-
 /** What the pack search did, for the job's message: the owner's only view of it. */
 export interface PackStats {
   /** Pack-like results seen (named after the Scene's performer or Studio, with a pack word). */

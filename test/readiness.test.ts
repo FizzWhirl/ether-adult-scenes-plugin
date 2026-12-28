@@ -90,6 +90,9 @@ describe("a Release's readiness", () => {
     const order = (...beside: Candidate[]) => inTiers([toTry, ...beside]).map((t) => t.release);
     for (const known of [STATES.cached!, STATES.good!]) assert.deepEqual(order(known), [known]);
     for (const unsure of [STATES.neverChecked!, STATES.couldNotCheck!]) assert.deepEqual(order(unsure), [unsure, toTry]);
+    const more = [1, 2, 3].map((n) => ({ ...toTry, infoHash: `${n}`.repeat(40) }));
+    assert.equal(inTiers([toTry, ...more]).length, 4, "all of them alone");
+    assert.deepEqual(order(...more, STATES.neverChecked!), [STATES.neverChecked, toTry, more[0]], "two at most beside an NZB");
   });
 
   it("hands a bare magnet in no tier", () => {

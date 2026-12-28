@@ -570,9 +570,10 @@ menu, for example "2160p · 4.2 GB · Debrid".
 - **Direct** picks for you, and tries the next Release if one fails.
 - **A Release you pick** plays alone. If it fails, you are told.
 - The words say where it comes from: your debrid service (by name), **Usenet**, **pack** (a file inside a Pack)
-  or **torrent** (one no debrid service is known to hold: Ether tries it, or downloads it if you allow that).
+  or **torrent** (one no debrid service is known to hold, which Ether may download).
 
-A Usenet Release found broken leaves the menu. Ether's own apps list the same versions.
+A Usenet Release found broken leaves the menu. A torrent that Play only tries, because Ether may not download it, is not
+listed. Ether's own apps list the same versions, and also those torrents, as **torrent**.
 
 ## Your own files
 
@@ -848,7 +849,7 @@ from **Diagnostics**. Please leave out titles and names.
   Performers or Studios in a minute a card stays blank until you look again a minute later. On the cards of Scenes, their
   Performers have a picture only once you have opened one of their pages.
 - **Some debrid services cannot say what they have cached,** such as Real-Debrid, AllDebrid and Debrid-Link. A Play then
-  tries up to five torrents, a few seconds each, and plays the one that is there. If none is, Ether says that none is cached.
+  tries up to five torrents, a few seconds each, and plays the one that is there. If none is, Ether says "No copy is ready to play."
   With such a service alone, a Scene is not marked Available when its torrents are found, and torrent Packs are not read.
 - **Pictures** of StashDB's Scenes load straight from stashdb.org, so the device must reach it. A ThePornDB
   Scene's picture comes through Ether, except in Kodi, and so does a JAVStash title's.
