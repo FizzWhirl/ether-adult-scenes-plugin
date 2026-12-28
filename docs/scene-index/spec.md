@@ -292,7 +292,9 @@ three, and for every app:
   another the walk is stepped. Reckoned with the job's own rules (`work/chooser.ts`), a page of 5 s and a put of 45 s after each five: 1,800 Scenes a minute without asking, 1,680 beside the source's own, 1,730 beside another's; 820 with the 19 s a request
   took before (#339); and next to none with cheap steps that take every turn there is.
 - **An asking costs about what its request does:** the rows to ask for are read off two columns of the tables (who is to be asked for, and whose they are), and the notes since say who was asked. No row is made of a note for it, and ids are made
-  of those asked for alone. A source that answered rests until its pace has a turn, so no step is spent on being refused one.
+  of those asked for alone. A source that answered rests until its pace has a turn, so no step is spent on being refused one. A name alone
+  that several sources may have is asked of StashDB, then of JAVStash, then for a Studio of ThePornDB, and what one tells ends the asking. So while the next in that order only waits for its turn the name waits too; one that refused or failed is passed over.
+  Until when a source whose Scenes come in is left alone is in storage: Ether gives a job's calls to whichever of the plugin's four instances is free.
 - **Rows that cannot be put in** (a fault of the plugin's own) never stop the work, nor a list being read: what came since the large table was made is given up, and a count finds whom the index has of those anew. The large table itself is never given up
   for it: a fault that comes with nothing beside the table ends the run each hour, saying why, and the lists stay as they were.
 

@@ -347,19 +347,31 @@ describe("asking the sources of whom the lists have", () => {
       if (String(request.body).includes("PerformersById")) asked.push({ site: new URL(request.url).host, at: Date.now() });
       return real(request);
     };
-    /** Steps the lists' work alone, so many times at most, until this. */
-    const stepUntil = async (until: () => boolean) => {
-      for (let i = 0; i < 300 && !until(); i++) mock.timers.setTime(Date.now() + Math.max(100, (await directoryTask.step(w.h, Date.now(), null)).continueInMs ?? 0));
-    };
-    return Object.assign(w, { asked, stepUntil });
+    return Object.assign(w, { asked, stepUntil: (until: () => boolean) => stepsUntil(w.h, until) });
+  };
+  /** Steps the lists' work alone, so many times at most, until this; how many times it was. `between`: before each. */
+  const stepsUntil = async (h: MemoryHost, until: () => boolean, between: (i: number) => void = () => undefined): Promise<number> => {
+    let i = 0;
+    for (; i < 400 && !until(); i++) {
+      between(i);
+      mock.timers.setTime(Date.now() + Math.max(100, (await directoryTask.step(h, Date.now(), null)).continueInMs ?? 60_000));
+    }
+    return i;
+  };
+  /** As a source's record is while its walk goes on. */
+  const walksOn = async (h: MemoryHost, source: "stashdb" | "javstash") => {
+    const key = source === "stashdb" ? "scene-index/filled" : "javstash/index/state";
+    const whole = (await h.kv.get(key))!;
+    const state = JSON.parse(whole) as Record<string, object>;
+    const { caughtUp, ...walking } = (source === "stashdb" ? state.stashdb! : state) as { caughtUp?: true };
+    assert.ok(caughtUp);
+    await h.kv.put(key, JSON.stringify(source === "stashdb" ? { ...state, stashdb: walking } : walking));
+    return () => h.kv.put(key, whole);
   };
 
   it("asks a source whose walk goes on now and then, another at once with time for the walk between, and all at their pace once it is over", withClock(T0, async () => {
     const w = await unnamed(400);
-    const state = "javstash/index/state";
-    const whole = (await w.h.kv.get(state))!;
-    const { caughtUp: _, ...walking } = JSON.parse(whole);
-    await w.h.kv.put(state, JSON.stringify(walking));
+    const itIsOver = await walksOn(w.h, "javstash");
     const begun = Date.now();
     await w.stepUntil(() => Date.now() >= begun + 60_000);
     const at = (site: string) => w.asked.filter((one) => one.site === site).map((one) => one.at);
@@ -367,11 +379,59 @@ describe("asking the sources of whom the lists have", () => {
     const [own, others] = [at("javstash.org"), at("stashdb.org")];
     assert.ok(own.length >= 3 && between(own) >= 10_000, `JAVStash asked ${own.length} times in a minute, ${between(own)} ms apart`);
     assert.ok(others.length === 8 && others.at(-1)! - begun < 30_000 && between(others) >= 1_000, `StashDB asked ${others.length} times in ${others.at(-1)! - begun} ms, ${between(others)} ms apart`);
-    await w.h.kv.put(state, whole);
+    await itIsOver();
     const over = Date.now();
     await w.stepUntil(() => at("javstash.org").length === 8);
     assert.ok(Date.now() - over < 30_000, `${Date.now() - over} ms for the rest`);
     assert.equal((await listPage(w, "performer", { q: "Person" })).count, 400);
+  }));
+
+  it("asks a source whose walk goes on no more often where each call is on another instance", withClock(T0, async () => {
+    const w = await unnamed(400);
+    await walksOn(w.h, "javstash");
+    const begun = Date.now();
+    await stepsUntil(w.h, () => Date.now() >= begun + 60_000, () => restartInstanceForTest(w.h));
+    const own = w.asked.filter((one) => one.site === "javstash.org");
+    assert.ok(own.length >= 3 && own.length <= 6, `asked ${own.length} times in a minute`);
+  }));
+
+  // A name that several sources have is asked of the first of them, whichever has a turn at the moment: what the others say of it ends the asking.
+  const NAMES = 350;
+  const each = <T,>(of: (i: number) => T): T[] => Array.from({ length: NAMES }, (_, i) => of(i));
+  for (const [kind, first, walks] of [["tag", "stashdb", true], ["studio", "stashdb", true], ["tag", "stashdb", false], ["studio", "javstash", false], ["studio", "javstash", true]] as const) {
+    it(`has the other names of every ${kind} ${first} has too${walks ? ", while its Scenes come in" : ""}`, withClock(T0, async () => {
+      const named = (i: number) => `${kind === "tag" ? "Lantern" : "Pier House"} ${i}`;
+      const w = await installed({
+        stashdb: first === "stashdb" ? each((i) => ({ ...onStashDb(i + 1, []), ...(kind === "tag" ? { tags: [{ id: id(5000 + i), name: named(i) }] } : { studio: { id: id(5000 + i), name: named(i), parent: null } as never }) })) : many(3),
+        javstash: each((i) => theirs(i + 1, kind === "tag" ? { tags: [tag(5000 + i, named(i))] } : { studio: maker(5000 + i, named(i)) })),
+        ...(first === "javstash" ? { theporndb: { performers: [theirPerson(1, "Theo")], sites: each((i) => site(100 + i, named(i))), scenes: each((i) => from(100 + i, theirPerson(1, "Theo"), site(100 + i, named(i)))) } } : {}),
+      });
+      for (const key of await w.h.kv.list("directory/")) await w.h.kv.delete(key);
+      restartInstanceForTest(w.h);
+      const db = first === "stashdb" ? w.stashdb : w.db;
+      for (const method of ["tagsNamed", "studiosNamed"] as const) {
+        const real = db[method].bind(db);
+        db[method] = (async (names: string[]) => (await real(names)).map((one) => one && { ...one, aliases: [`Also ${one.name}`] })) as never;
+      }
+      if (walks) await walksOn(w.h, first);
+      const begun = Date.now();
+      const steps = await stepsUntil(w.h, () => Date.now() >= begun + 10 * 60_000);
+      assert.equal((await listPage(w, kind, { q: "Also" })).count, NAMES);
+      assert.ok(steps < 200, `${steps} steps in ten minutes`);
+    }));
+  }
+
+  it("reads each note once", withClock(T0, async () => {
+    const w = await unnamed(400);
+    const get = w.h.kv.get.bind(w.h.kv);
+    const reads = new Map<string, number>();
+    w.h.kv.get = async (key) => {
+      if (key.startsWith("directory/new/performer/")) reads.set(key, (reads.get(key) ?? 0) + 1);
+      return get(key);
+    };
+    await w.stepUntil(() => w.asked.length === 4);
+    assert.ok(reads.size > 0);
+    assert.equal(Math.max(...reads.values()), 1);
   }));
 
   it("reads each file of the tables once however many steps it takes, and notes each answer once", withClock(T0, async () => {

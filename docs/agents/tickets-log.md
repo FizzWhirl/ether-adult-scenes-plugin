@@ -2620,5 +2620,7 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **`rowsToAsk`** (`directory/state.ts`) is for whoever is to ask the sources: which rows of the tables as stored, looked up once for a table, and the ids the notes say were asked. `rowsFor` makes rows of the notes, which takes a look at everybody.
 - **`resting`** (`directory/task.ts`) holds a source's next turn too, not a refusal alone, so no step is spent on being refused.
 - **Never let short steps of the lists come back at once beside a walk:** in the job's own rules they then take every turn of a shared pace, and the walk has none. Hence `WALK_FIRST_MS` and `WALK_NEXT_MS`.
-- **Not covered:** the rest is in an instance's memory, so another instance may ask a source once more within the 10 seconds; its pace holds all the same.
-- No KV key, kind item field or manifest permission added.
+- **`Rest.isTurn`** tells a source that waits for its turn from one that refused or failed: `nextOf` has a name alone wait for the first and go past the second. Without it JAVStash's answer ended the asking of Tags StashDB has other names of.
+- **`directory/walked`** has the 10 seconds for every instance. A pool of 3 or more has no instance of its own for jobs (`CallDetailed` in Ether's `internal/plugins/wasm/wasm.go`): a job's call takes the one last given back, by a job or an app.
+- **Not covered:** the names a source said it has none of are in an instance's memory, so another instance asks it of those once more.
+- KV: `directory/walked`. No kind item field or manifest permission added.
