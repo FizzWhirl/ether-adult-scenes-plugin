@@ -9949,7 +9949,7 @@ ${id.toLowerCase()}<`);
       return [name, ...also].map(compared).filter(Boolean);
     };
     for (const [row2, to] of linkedBefore(table2, rows)) {
-      if (table2.isUnnamed(row2) || table2.isUnnamed(to) || shown2(row2) === shown2(to) || sourceOfId(table2.idOf(shown2(row2))) === sourceOfId(table2.idOf(to))) continue;
+      if (table2.isUnnamed(row2) || table2.isUnnamed(to) || shown2(row2) === shown2(to) || sourceOfId(table2.idOf(shown2(row2))) === sourceOfId(table2.idOf(shown2(to)))) continue;
       const names4 = new Set(namesOf5(row2));
       if (namesOf5(to).some((name) => names4.has(name))) join2(row2, to, true);
       else if (asked3[row2] !== TO_ASK) {
