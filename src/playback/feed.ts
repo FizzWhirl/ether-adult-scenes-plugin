@@ -63,8 +63,8 @@ import { writeReleases } from "./availability.ts";
 import { type QueuedRelease, sceneName, askIndex, javTitleNamed, namedByCode, type InIndex, progressOf, sceneOfQueued, forgetFound } from "./feed-scenes.ts";
 import { notePrepared } from "./prepared.ts";
 import { PutAside } from "./put-aside.ts";
-import { candidatesOf, checkDescriptors, noIndexerAnswered, NO_INDEXER_ANSWERED, debridTorrent, factsFromItem, markCached, MAX_RELEASES, rank, releaseKey, sameFile, sceneSeconds, type Candidate } from "./search.ts";
-import { isUsenet, playsNow, startsAtOnce, waitsForDownload } from "./readiness.ts";
+import { candidatesOf, checkDescriptors, noIndexerAnswered, NO_INDEXER_ANSWERED, debridTorrent, factsFromItem, markCached, releaseKey, sameFile, sceneSeconds, type Candidate } from "./search.ts";
+import { bestKept, isUsenet, playsNow, startsAtOnce, waitsForDownload } from "./readiness.ts";
 import { ReleaseStore } from "./store.ts";
 import { checkForScene } from "./usenet.ts";
 import { noteIndexerAnswer } from "../status/setup.ts";
@@ -587,7 +587,7 @@ async function keep(host: Host, store: ReleaseStore, stashScene: StashScene, c: 
     break;
   }
   // A cached torrent, or an NZB Ether found complete, starts now: the Scene is Available when the
-  // record kept it (play-tiers decision 30: five stored Releases that score higher can rank it out).
+  // record kept it (play-tiers decision 30: five stored that play too and score higher can rank it out).
   const starts = (debridTorrent(candidate) && playsNow(candidate)) || nzbGood;
   const found = candidate;
   const settling = starts && !notYetKept ? ({ cause: "feed", scene: { stash: stashScene, filters, shown: false }, onceStarting: true } as const) : null;
@@ -595,7 +595,7 @@ async function keep(host: Host, store: ReleaseStore, stashScene: StashScene, c: 
     store.update(scene.id, (latest) => ({
       ...latest,
       putAside,
-      releases: rank([found, ...latest.releases.filter((r) => !sameFile(r, found))]).slice(0, MAX_RELEASES),
+      releases: bestKept([found, ...latest.releases.filter((r) => !sameFile(r, found))]),
       // As a search that found it now, so a Play uses it and does not search first.
       checkedAt: now,
       failed: undefined,

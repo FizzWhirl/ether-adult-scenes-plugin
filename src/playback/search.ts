@@ -106,6 +106,8 @@ export const SEARCH_WAVE = 6;
 export const FIRST_WAVE = 2;
 /** The best matches kept per Scene. */
 export const MAX_RELEASES = 5;
+/** At most this many torrents nobody is known to hold go after Releases that play now, or may. */
+export const MAX_DOWNLOADABLE = 2;
 
 /** A Studio name as release names write it: `Brazzers Exxtra` → `BrazzersExxtra`. */
 export const studioWord = (name: string) => name.replace(/[^A-Za-z0-9]/g, "");

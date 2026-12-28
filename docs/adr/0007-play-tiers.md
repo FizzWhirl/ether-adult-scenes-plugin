@@ -19,7 +19,8 @@ taken to refuse it. But `debrid_check` answers alike for "not cached" and "this 
 AllDebrid, Debrid-Link), so with such a service alone nothing was ever offered. Those torrents are now *tried*
 (`triedAtPlay`), whatever the service: five when nothing plays now, two after NZBs that may not, and none beside a
 Release known to play, because Ether opens two sources at once and would add one to the Viewer's account for
-nothing. Only a Play's search stores them. One that was not there is put aside for 30 minutes.
+nothing. StashFlow's menu and file details leave them out. Only a Play's search stores them, and wherever a Scene's
+Releases are cut to five, one that plays or may goes before them whatever the score (`bestKept`). One that was not there is put aside for 30 minutes.
 
 Each Release's `tier` is set, so Ether's ranked window reorders only within a tier
 (`kindstream.go:408, :473`). A whole-Scene Play, a retry after Ether names failed Releases, and a

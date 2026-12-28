@@ -19,7 +19,7 @@ import { PLUGIN_ID } from "../plugin-id.ts";
 import { isLocalSceneId, sourceOfId } from "../catalogue/scene-id.ts";
 import { SVG_CLEANER_VERSION } from "./svg-clean.ts";
 import { ReleaseStore } from "../playback/store.ts";
-import { handOrder } from "../playback/resolve.ts";
+import { shownOrder } from "../playback/resolve.ts";
 
 /** Where the adapter is mounted (`frontendAdapters[].pathPrefix`); media links are built on it. */
 const MOUNT = "/stash";
@@ -305,7 +305,7 @@ export function toStashScene(item: Item, state: SceneState = NO_STATE, stream?: 
  * which the player reads as the MP4 it is (by its bytes; checked with ffmpeg) and seeks by range.
  */
 /**
- * The Scene's file as the Release Direct play tries first (2026-11-23; `handOrder`, the same
+ * The Scene's file as the Release Direct play tries first (2026-11-23; `shownOrder`, the same
  * order Play hands Ether, since 2026-11-27): its name, height, size, container and average bit
  * rate, so StashFlow's file details (its Metadata section, v1.44) say what plays. Ether fails over
  * to the next Release when one does not open, so it is the likely one, not a promise. Unchanged
@@ -377,7 +377,7 @@ export function sceneStreams(id: string, stream?: string, releases: Candidate[] 
 
 /**
  * The Releases StashFlow's menu offers for a Scene: every one not put aside, in Play's tiers, the
- * order Play hands them (`handOrder`, ADR 0007), so a Viewer can pick another version when one
+ * order Play hands them (ADR 0007), but for a torrent it only tries (`shownOrder`), so a Viewer can pick another version when one
  * fails; none when no search has found any. Read from storage only, so the menu answers at once
  * (2026-11-22: checking NZBs here held `SceneStreams` 6–17 s live). A Release Ether reported failed
  * or found bad is never offered.
@@ -386,7 +386,7 @@ export async function storedReleases(host: Host, id: string, now = Date.now()): 
   try {
     const record = await new ReleaseStore(host).get(id);
     if (!record) return [];
-    return handOrder(record, now).map((t) => t.release);
+    return shownOrder(record, now).map((t) => t.release);
   } catch {
     return [];
   }

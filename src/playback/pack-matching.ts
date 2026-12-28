@@ -65,7 +65,8 @@ import { packFileId, type PackFileMatch } from "./pack-match-record.ts";
 import { catalogueScene, queuePackChecks, type PackCheck } from "./pack-checks.ts";
 import { settle, writeReleases } from "./availability.ts";
 import { utcDay } from "./prewarm-queue.ts";
-import { debridTorrent, hashText, MAX_RELEASES, rank, sameFile } from "./search.ts";
+import { bestKept } from "./readiness.ts";
+import { debridTorrent, hashText, sameFile } from "./search.ts";
 import { ReleaseStore, startsNow } from "./store.ts";
 
 /** Scenes asked of the Favourite's source a page (a call); ThePornDB answers 25 of them. */
@@ -310,7 +311,7 @@ export async function writeAssigned(host: Host, sources: CatalogueSources, queue
     if (before?.putAside?.has(candidate, now)) continue;
     const others = before?.releases ?? [];
     if (others.some((r) => sameFile(r, candidate))) continue;
-    const releases = rank([candidate, ...others]).slice(0, MAX_RELEASES);
+    const releases = bestKept([candidate, ...others]);
     if (!releases.some((r) => sameFile(r, candidate))) continue;
     let scene: Awaited<ReturnType<typeof catalogueScene>>;
     try {

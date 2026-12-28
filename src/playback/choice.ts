@@ -85,7 +85,8 @@ function debridName(c: Candidate): string {
 /**
  * How a Release is described: `2160p · 4.2 GB · Debrid`. The last part names where it streams
  * from: the debrid service for a torrent it holds (`DEBRID_NAME`); "Usenet" for an NZB; "torrent"
- * for one that must be fetched first; "pack" a file inside a multi-Scene release. The label of its
+ * for one no debrid service is known to hold: Ether downloads it, or only tries it (`triedAtPlay`,
+ * listed by Ether's own apps alone); "pack" a file inside a multi-Scene release. The label of its
  * `PlayableSource`, so Ether's own version lists read the same.
  */
 export function releaseDescription(c: Candidate): string {

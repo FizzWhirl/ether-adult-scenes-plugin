@@ -97,6 +97,7 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
 - **Torrents play with a debrid service that cannot say what it has cached,** such as Real-Debrid, AllDebrid or Debrid-Link. With
   Ether's **Cached torrents only** on, as installed, a Play used to offer none of them. Now Ether tries the five best that
   Match, and plays the one that is there. Anything known to play still goes first, and such a Scene is not marked Available.
+  StashFlow's stream menu does not list the torrents it only tries.
 - **Performers are no longer imported into a library of their own.** StashFlow's Performers screen can no longer filter all Performers by
   measurements, height, the end of a career, tattoos or piercings, nor sort them by height. Those filters still work on
   your own Favourites and rated Performers. Rules on the Performers library go with it.

@@ -36,11 +36,11 @@ import { exactNameQuery, tpbAddonBase } from "../hints/tpb.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { plural } from "../actions.ts";
 import { endJobRun, titleInLine } from "../job-reply.ts";
-import { emptyStats, knownPacks, listPacks, MAX_LEADS, MAX_PACK_LISTINGS, PACK_WINDOW_MS, packQueries, MAX_DOWNLOADABLE, searchPacks, startPackSearch, type ListingBudget, type PackSearchState, type PackStats } from "./pack-leads.ts";
+import { emptyStats, knownPacks, listPacks, MAX_LEADS, MAX_PACK_LISTINGS, PACK_WINDOW_MS, packQueries, searchPacks, startPackSearch, type ListingBudget, type PackSearchState, type PackStats } from "./pack-leads.ts";
 import { maySlowStep, tookSlowStep } from "./call-clock.ts";
 import { PutAside } from "./put-aside.ts";
-import { factsFromItem, MAX_RELEASES, rank, releaseKey, sameFile, sceneSeconds, searchDone, searchWave, startSearch, type Candidate, type SearchState } from "./search.ts";
-import { afterPass, checkedGood, playsNow, startsAtOnce, stateOf, triedAtPlay, waitsForDownload } from "./readiness.ts";
+import { factsFromItem, MAX_DOWNLOADABLE, MAX_RELEASES, rank, releaseKey, sameFile, sceneSeconds, searchDone, searchWave, startSearch, type Candidate, type SearchState } from "./search.ts";
+import { afterPass, bestKept, checkedGood, playsNow, startsAtOnce, stateOf, triedAtPlay, waitsForDownload } from "./readiness.ts";
 import { ReleaseStore, type SceneReleases } from "./store.ts";
 import { withoutTheDaysOtherScenes } from "./days-scenes.ts";
 import { withoutOtherScenes, type WhyCounts } from "../matching/rule-f.ts";
@@ -229,7 +229,7 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
     const own = await withoutTheDaysOtherScenes(host, item, withoutOtherScenes(facts, found));
     const hintReleases = (before?.hintReleases ?? []).filter((c) => !aside.has(c));
     const seen = new Set(own.map(releaseKey));
-    return { own, releases: rank([...own, ...hintReleases.filter((c) => !seen.has(releaseKey(c)))]).slice(0, MAX_CANDIDATES) };
+    return { own, releases: bestKept([...own, ...hintReleases.filter((c) => !seen.has(releaseKey(c)))], MAX_CANDIDATES) };
   };
 
   if (current.phase === "known") {

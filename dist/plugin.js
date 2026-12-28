@@ -6452,7 +6452,9 @@ ${id.toLowerCase()}<`);
     for (const tier of [1, 2, 3]) {
       let last;
       let step5 = -1;
+      let tries2 = releases.some(playsNow) ? MAX_DOWNLOADABLE : Infinity;
       for (const release of capFirst(handed.filter((c) => handTier(c) === tier), cap)) {
+        if (triedAtPlay(release) && tries2-- <= 0) continue;
         const quality = `${release.score ?? ""}|${release.resolution ?? ""}`;
         if (quality !== last) step5 = Math.min(step5 + 1, 99);
         last = quality;
@@ -6460,6 +6462,10 @@ ${id.toLowerCase()}<`);
       }
     }
     return out;
+  }
+  function bestKept(releases, most = MAX_RELEASES) {
+    const ranked3 = rank(releases);
+    return [...ranked3.filter(playsNow), ...ranked3.filter((c) => !playsNow(c))].slice(0, most);
   }
   function withoutState(c) {
     const { usenetOk: _ok, usenetCheckedAt: _at, usenetMissedAt: _missed, ...rest } = c;
@@ -6888,7 +6894,7 @@ ${id.toLowerCase()}<`);
       ...Array.isArray(hints.creditedAs) ? { creditedAs: hints.creditedAs.filter((p) => Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "string") } : {}
     };
   }
-  var MAX_SEARCHES, SEARCH_WAVE, FIRST_WAVE, MAX_RELEASES, studioWord, searchKey, escapeRegExp, NO_INDEXER_ANSWERED, releaseKey, descriptorOnly, debridTorrent, KEY_PARAM, keptKeyOf, sameFile, NEAR_MAX, NEAR_CHARS, looksClose, searchDone, FIRST_RESULTS, ONE_WAVE_RESULTS, cachedOnlyOf, MAX_DESCRIPTOR_CHECKS;
+  var MAX_SEARCHES, SEARCH_WAVE, FIRST_WAVE, MAX_RELEASES, MAX_DOWNLOADABLE, studioWord, searchKey, escapeRegExp, NO_INDEXER_ANSWERED, releaseKey, descriptorOnly, debridTorrent, KEY_PARAM, keptKeyOf, sameFile, NEAR_MAX, NEAR_CHARS, looksClose, searchDone, FIRST_RESULTS, ONE_WAVE_RESULTS, cachedOnlyOf, MAX_DESCRIPTOR_CHECKS;
   var init_search = __esm({
     "src/playback/search.ts"() {
       "use strict";
@@ -6909,6 +6915,7 @@ ${id.toLowerCase()}<`);
       SEARCH_WAVE = 6;
       FIRST_WAVE = 2;
       MAX_RELEASES = 5;
+      MAX_DOWNLOADABLE = 2;
       studioWord = (name) => name.replace(/[^A-Za-z0-9]/g, "");
       searchKey = (query) => query.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1 || /\d/.test(w)).join(" ");
       escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -25151,7 +25158,7 @@ ${id.toLowerCase()}<`);
     }
     return null;
   }
-  var MAX_PACK_SEARCHES, MAX_PACK_LISTINGS, MAX_LISTINGS_PER_CALL, MAX_LEADS, MIDDLE_FIRST_PARTS, PACK_CALL_BUDGET_MS, PACK_WINDOW_MS, TPB_INDEXER, MAX_TPB_PACKS, TPB_CATALOGUE_TTL_MS, TPB_PACK_TIMEOUT_MS, MEGAPACKS_CATALOGUE, TPB_CATALOGUE_KEY, packRequest, listingCost, MAX_DOWNLOADABLE, emptyStats, likelyArchived, withFile, filesLeft, ARCHIVE_PART, withCacheOf, packLeadsOf, MAX_KNOWN_OPENED;
+  var MAX_PACK_SEARCHES, MAX_PACK_LISTINGS, MAX_LISTINGS_PER_CALL, MAX_LEADS, MIDDLE_FIRST_PARTS, PACK_CALL_BUDGET_MS, PACK_WINDOW_MS, TPB_INDEXER, MAX_TPB_PACKS, TPB_CATALOGUE_TTL_MS, TPB_PACK_TIMEOUT_MS, MEGAPACKS_CATALOGUE, TPB_CATALOGUE_KEY, packRequest, listingCost, emptyStats, likelyArchived, withFile, filesLeft, ARCHIVE_PART, withCacheOf, packLeadsOf, MAX_KNOWN_OPENED;
   var init_pack_leads = __esm({
     "src/playback/pack-leads.ts"() {
       "use strict";
@@ -25182,7 +25189,6 @@ ${id.toLowerCase()}<`);
       TPB_CATALOGUE_KEY = "packs/tpb-catalogue";
       packRequest = (url) => ({ url, headers: { Accept: "application/json" }, timeoutMs: TPB_PACK_TIMEOUT_MS });
       listingCost = (c) => c.infoHash ? 0 : descriptorOnly(c) ? 1 : 2;
-      MAX_DOWNLOADABLE = 2;
       emptyStats = () => ({ seen: 0, packs: 0, noLink: 0, uncached: 0, unchecked: 0, putAside: 0, beyondLeads: 0, listings: 0, videos: 0, archives: 0, known: 0, skipped: 0, unread: 0 });
       likelyArchived = (name) => !/\s/.test(name.trim()) && /-[A-Za-z0-9]{2,12}$/.test(name.trim());
       withFile = (lead, file) => ({ ...lead.candidate, fileIndex: file.index, file: file.path, fileSize: file.size, ...file.insideArchive ? { insideArchive: true } : {} });
@@ -26081,7 +26087,7 @@ Answer with the JSON object only.` }
       const own = await withoutTheDaysOtherScenes(host, item, withoutOtherScenes(facts, found3));
       const hintReleases = (before?.hintReleases ?? []).filter((c) => !aside.has(c));
       const seen = new Set(own.map(releaseKey));
-      return { own, releases: rank([...own, ...hintReleases.filter((c) => !seen.has(releaseKey(c)))]).slice(0, MAX_CANDIDATES) };
+      return { own, releases: bestKept([...own, ...hintReleases.filter((c) => !seen.has(releaseKey(c)))], MAX_CANDIDATES) };
     };
     if (current2.phase === "known") {
       try {
@@ -26615,7 +26621,7 @@ Answer with the JSON object only.` }
     const record = await new ReleaseStore(host).get(sceneId).catch(() => null);
     if (!record) return null;
     const cap = away ? await ownerAwayCap(host).catch(() => 0) : 0;
-    return handOrder(record, now, cap)[0]?.release ?? null;
+    return shownOrder(record, now, cap)[0]?.release ?? null;
   }
   async function resolve(host, given2, now = Date.now()) {
     if (!given2.item?.id) return { sources: [], reasons: ["No Scene in the request."] };
@@ -26637,7 +26643,7 @@ Answer with the JSON object only.` }
       if (local2.length > 0) {
         const chosen4 = request.source ? local2.filter((l) => l.id === request.source) : local2;
         if (request.source) return chosen4.length > 0 ? { sources: chosen4 } : { sources: [], reasons: [CHOSEN_GONE] };
-        const releases = record ? sourcesOf(handOrder(record, now).filter((t) => !triedAtPlay(t.release)), sceneSeconds(item)) : [];
+        const releases = record ? sourcesOf(shownOrder(record, now), sceneSeconds(item)) : [];
         return { sources: [...local2, ...releases] };
       }
     }
@@ -26822,7 +26828,7 @@ Answer with the JSON object only.` }
     const cap = await awayCap(host, item.id, now).catch(() => 0);
     return { sources: capFirst(releases, cap).map((c) => toSource(c, sceneSeconds(item))) };
   }
-  var PREPARE_JOB, RESOLUTION_MEMORY_MS, REVISIT_CHECK_MS, SEARCH_FAILED_TTL_MS, HINT_RECHECK_MS, CHOSEN_FAILED, CHOSEN_GONE, LOCAL_FILE_MISSING, PICTURE_MISSING, NZB_MIRROR, putAsideWhenFailed, newlyFailed, lengthTolerance, sourcesOf;
+  var PREPARE_JOB, RESOLUTION_MEMORY_MS, REVISIT_CHECK_MS, SEARCH_FAILED_TTL_MS, HINT_RECHECK_MS, CHOSEN_FAILED, CHOSEN_GONE, LOCAL_FILE_MISSING, PICTURE_MISSING, NZB_MIRROR, putAsideWhenFailed, newlyFailed, lengthTolerance, sourcesOf, shownOrder;
   var init_resolve = __esm({
     "src/playback/resolve.ts"() {
       "use strict";
@@ -26859,6 +26865,7 @@ Answer with the JSON object only.` }
       newlyFailed = (aside, now) => (c) => putAsideWhenFailed(c) && !aside.hasForAWhile(c, now);
       lengthTolerance = (sceneSec) => Math.max(30, Math.round(sceneSec * 0.02));
       sourcesOf = (order2, sceneSec) => order2.map(({ release, tier }) => ({ ...toSource(release, sceneSec), tier }));
+      shownOrder = (record, now, cap = 0) => handOrder(record, now, cap).filter((t) => !triedAtPlay(t.release));
     }
   });
 
@@ -27046,7 +27053,7 @@ Answer with the JSON object only.` }
     try {
       const record = await new ReleaseStore(host).get(id);
       if (!record) return [];
-      return handOrder(record, now).map((t) => t.release);
+      return shownOrder(record, now).map((t) => t.release);
     } catch {
       return [];
     }
@@ -34767,7 +34774,7 @@ Answer with the JSON object only.` }
       () => store.update(scene.id, (latest) => ({
         ...latest,
         putAside,
-        releases: rank([found3, ...latest.releases.filter((r) => !sameFile(r, found3))]).slice(0, MAX_RELEASES),
+        releases: bestKept([found3, ...latest.releases.filter((r) => !sameFile(r, found3))]),
         // As a search that found it now, so a Play uses it and does not search first.
         checkedAt: now,
         failed: void 0
@@ -34968,6 +34975,7 @@ Answer with the JSON object only.` }
   // src/playback/pack-matching.ts
   init_availability();
   init_prewarm_queue();
+  init_readiness();
   init_search();
   init_store2();
   var SCENES_PER_PAGE = 100;
@@ -35085,7 +35093,7 @@ Answer with the JSON object only.` }
       if (before?.putAside?.has(candidate, now)) continue;
       const others = before?.releases ?? [];
       if (others.some((r) => sameFile(r, candidate))) continue;
-      const releases = rank([candidate, ...others]).slice(0, MAX_RELEASES);
+      const releases = bestKept([candidate, ...others]);
       if (!releases.some((r) => sameFile(r, candidate))) continue;
       let scene;
       try {
