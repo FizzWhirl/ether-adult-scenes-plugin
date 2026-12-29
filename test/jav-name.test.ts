@@ -6,7 +6,9 @@ import { describe, it } from "node:test";
 
 import { codesNamed, surelyCoded } from "../src/matching/jav-name.ts";
 import { codeMatches, releaseMatchesScene, releaseVerdict, type SceneFacts } from "../src/matching/rule-f.ts";
+import { checkPick } from "../src/matching/tiebreak.ts";
 import { packQueries } from "../src/playback/pack-leads.ts";
+import { ruleChoice } from "../src/playback/pack-rule.ts";
 import { searchQueries } from "../src/playback/search.ts";
 
 /** A title as JAVStash has it: in Japanese, its Performer with a Latin alias. */
@@ -55,6 +57,34 @@ describe("what a Play searches for, for a JAV title", () => {
     for (const code of ["4017-238", null]) assert.deepEqual(searchQueries(latin(code)), searchQueries({ ...latin(code), jav: undefined }));
     const western = { ...latin("QXZV-718"), jav: undefined };
     assert.deepEqual(searchQueries(western).slice(0, 3), ["QXZV-718", "Harbour 26 07 19", "Akari Todai 26 07 19"]);
+  });
+});
+
+describe("a JAV title's file in a Pack", () => {
+  const pack = (...paths: string[]) => paths.map((path, index) => ({ index, path, size: 1_000 }));
+  const chosen = (facts: SceneFacts, paths: string[], name?: string, pointed?: number) => ruleChoice(facts, pack(...paths), pointed, name).best?.path ?? null;
+  const named = theirs("QXZV-718", { title: "港の灯り Cosplay Maniac", studio: "Harbour", studioAliases: [] });
+
+  it("has its code, and is never another title's, whatever day, Studio and words that has", () => {
+    const OTHERS = ["x/2026.07.19 QXZV-719 Harbour.mp4", "x/ABCD-400 Cosplay Maniac.mp4", "x/QXZV-719 Harbour Lights After Dark.mp4"];
+    for (const facts of [named, latin("QXZV-718")]) {
+      for (const other of OTHERS) assert.equal(chosen(facts, [other, "x/ABCD-111.mp4"]), null, other);
+      assert.equal(chosen(facts, [...OTHERS, "x/qxzv00718.mp4"]), "x/qxzv00718.mp4");
+    }
+  });
+
+  it("is not another's as the only file of the day in its Studio's Pack, as the one its indexer points at, or as a language model's pick", () => {
+    const paths = ["x/2026.07.19 QXZV-719.mp4", "x/2026.07.01 ABCD-111.mp4"];
+    assert.equal(chosen(latin("QXZV-718"), paths, "Harbour MegaPACK"), null);
+    assert.equal(chosen(latin("QXZV-718"), ["x/ABCD-400 Harbour Lights After Dark.mp4"], undefined, 0), null);
+    const files = pack("x/2026.07.19 QXZV-719 Harbour Lights.mp4");
+    assert.equal(checkPick(latin("QXZV-718"), files[0]!, files).ok, false);
+  });
+
+  it("may be named by its title without a code, when that is in Latin letters", () => {
+    const bare = "x/Harbour.26.07.19.Harbour Lights After Dark.mp4";
+    assert.equal(chosen(latin("QXZV-718"), [bare, "x/ABCD-111.mp4"]), bare);
+    assert.equal(chosen(named, ["x/Harbour.26.07.19.mp4", "x/ABCD-111.mp4"]), null);
   });
 });
 

@@ -292,7 +292,8 @@ Known limits in Ether's own code:
 
 ### The Scenes page
 
-A page in Vela to browse every Scene, also those Ether does not hold. It is off as installed.
+A page in Vela to browse every Scene, also those Ether does not hold. It is off as installed. It shows a VR Scene
+only when Ether holds it, unless you turn off **Show VR Scenes in VR players only**.
 
 1. Show the library in Vela first, as above.
 2. In Ether, open the plugin on the **Plugins** page. On its **Overview** tab, under **Placements**, turn on **Vela › Scenes**.
