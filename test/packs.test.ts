@@ -24,7 +24,7 @@ import { factsFromItem } from "../src/playback/search.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { MemoryHost, type FakeSourcesOptions } from "../src/testing/memory-host.ts";
-import { addressesOf, manifestAt, providerOfAddon, SCENES_ADDON } from "../src/testing/stremio-addons.ts";
+import { enter, manifestAt, providerOfAddon, SCENES_ADDON } from "../src/testing/stremio-addons.ts";
 
 const json = async (path: string) => JSON.parse(await readFile(new URL(`./fixtures/${path}`, import.meta.url), "utf8"));
 const files = (await json("packs-2026-11-21.json")) as Record<"torrent" | "nzb" | "unrelated", ReleaseFile[]>;
@@ -61,7 +61,7 @@ function setup(options: Omit<FakeSourcesOptions, "calls"> & { addon?: boolean } 
   const fetches: string[] = [];
   if (options.addon) {
     const h = host as unknown as Record<string, unknown>;
-    h.settings = { get: () => addressesOf(SCENES_ADDON) };
+    enter(host, SCENES_ADDON);
     h.http = {
       fetch: (request: HostFetchRequest) => {
         const manifest = manifestAt(request.url);

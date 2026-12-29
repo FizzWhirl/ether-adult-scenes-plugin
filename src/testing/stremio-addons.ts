@@ -2,7 +2,9 @@
 // adult-stremio-addon.md), at made-up addresses: their manifests as read on 2026-12-29, cut to what
 // `hints/providers.ts` goes by. Tests answer the rest of their URLs themselves.
 
-import { ADDRESSES_SETTING, providerOf, type HintProvider } from "../hints/providers.ts";
+import { ENTERED_KEY } from "../hints/entered.ts";
+import { providerOf, type HintProvider } from "../hints/providers.ts";
+import type { Host } from "../host.ts";
 
 interface FakeAddon {
   base: string;
@@ -42,8 +44,8 @@ export const NAMES_ADDON: FakeAddon = {
 
 export const ADDONS = [SCENES_ADDON, NUMBERS_ADDON, NAMES_ADDON];
 
-/** The setting with these addons' addresses, as an Owner copies them. */
-export const addressesOf = (...addons: FakeAddon[]): Record<string, unknown> => ({ [ADDRESSES_SETTING]: addons.map(({ base }) => ({ address: `${base}/manifest.json` })) });
+/** The Owner has added these addons. */
+export const enter = (host: Host, ...addons: Pick<FakeAddon, "base">[]) => void host.kv.put(ENTERED_KEY, JSON.stringify({ v: 1, bases: addons.map(({ base }) => base) }));
 
 /** The body of an addon's manifest, when the URL is one's. */
 export function manifestAt(url: string): string | undefined {

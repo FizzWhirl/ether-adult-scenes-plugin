@@ -54,11 +54,12 @@ async function oneReason(h: MemoryHost): Promise<{ row: { key: string; label: st
 }
 
 describe("the Status page", () => {
-  it("is one of three pages the manifest contributes, with no commands", () => {
+  it("is one of four pages the manifest contributes, with no commands", () => {
     const pages = manifest.ether.contributes.pages as { key: string; label: string; route: string }[];
     assert.deepEqual(pages, [
       { key: "status", label: "$t:statusTitle", route: "/ether/view/status" },
       { key: "local-library", label: "$t:localTitle", route: "/ether/view/local-library" },
+      { key: "stremio-addons", label: "$t:addonsTitle", route: "/ether/view/stremio-addons" },
       { key: "diagnostics", label: "$t:diagnosticsTitle", route: "/ether/view/diagnostics" },
     ]);
     for (const p of pages) assert.ok(en[p.label.slice(3)], p.label);

@@ -292,7 +292,7 @@ found, and why any were not read.
 
 ## Hint providers
 
-These are the Stremio addons you entered under [Stremio addons](user-guide.md#adding-a-stremio-addon); the plugin has none of its
+These are the Stremio addons you added on the [Stremio addons page](user-guide.md#adding-a-stremio-addon); the plugin has none of its
 own. They suggest torrents. Each torrent must still Match the Scene, and plays through your own debrid service. An addon that
 fails is skipped for 5 minutes, then 15, then an hour.
 

@@ -58,7 +58,7 @@ const THEPORNDBS = ["theporndbRecentDays", "creatorSites", "jav", "movies"];
 /** The Local editor's Viewer, while its switch is off. */
 const OFF_AS_INSTALLED = ["localEditViewer"];
 /** What every install needs to read or change, whatever its keys. */
-const ALWAYS = ["keepUntouchedDays", "genderFemale", "showUpcoming", "excludeTags", "excludeStudios", "minMinutes", "minAge", "maxAge", "addonAddresses", "packFavourites"];
+const ALWAYS = ["keepUntouchedDays", "genderFemale", "showUpcoming", "excludeTags", "excludeStudios", "minMinutes", "minAge", "maxAge", "addonsWhere", "packFavourites"];
 
 const KEYS: [string, string[], string[]][] = [
   ["no key", [], ["recentDays", ...THEPORNDBS, ...JAVSTASHS]],

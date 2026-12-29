@@ -10,7 +10,7 @@ import type { HostFetchRequest } from "../src/host.ts";
 import { handle } from "../src/plugin.ts";
 import { STATUS_PAGE, type StatusPage } from "../src/status/page.ts";
 import { httpOf, MemoryHost, notApproved } from "../src/testing/memory-host.ts";
-import { ADDONS, addressesOf, manifestAt } from "../src/testing/stremio-addons.ts";
+import { ADDONS, enter, manifestAt } from "../src/testing/stremio-addons.ts";
 import { MIN, put } from "./status-helpers.ts";
 
 interface World {
@@ -24,13 +24,16 @@ interface World {
   unapproved?: string[];
   /** No addon is at the addresses entered. */
   mistyped?: boolean;
+  /** The addons the Owner added. */
+  added?: { base: string }[];
   settings?: Record<string, unknown>;
 }
 
 /** An install with a key saved, StashDB and the Hint providers answering over the host's HTTP. */
-function install({ stashdb = "accepts", known = [], hintsDown = [], unapproved = [], mistyped = false, settings = {} }: World = {}): MemoryHost {
+function install({ stashdb = "accepts", known = [], hintsDown = [], unapproved = [], mistyped = false, added = [], settings = {} }: World = {}): MemoryHost {
   const h = new MemoryHost();
   h.secrets.set("stashdbApiKey", "key");
+  enter(h, ...added);
   (h as unknown as { settings: unknown }).settings = { get: () => ({ ...settings }) };
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => {
     if (request.url.endsWith("/manifest.json")) {
@@ -133,19 +136,18 @@ describe("the Test button", () => {
   });
 
   it("says which Stremio addons cannot be asked, and stays ok", async () => {
-    const three = addressesOf(...ADDONS);
-    assert.deepEqual(await test(setUp({ settings: three })), { ok: true, message: WORKING });
-    assert.deepEqual(await test(setUp({ hintsDown: ["numbers"], settings: three })), { ok: true, message: `${WORKING} 1 of 3 Stremio addons did not answer.` });
-    assert.equal((await test(setUp({ hintsDown: ["/"], settings: addressesOf(ADDONS[0]!) }))).message, `${WORKING} 1 of 1 Stremio addon did not answer.`);
+    assert.deepEqual(await test(setUp({ added: ADDONS })), { ok: true, message: WORKING });
+    assert.deepEqual(await test(setUp({ hintsDown: ["numbers"], added: ADDONS })), { ok: true, message: `${WORKING} 1 of 3 Stremio addons did not answer.` });
+    assert.equal((await test(setUp({ hintsDown: ["/"], added: [ADDONS[0]!] }))).message, `${WORKING} 1 of 1 Stremio addon did not answer.`);
     assert.equal((await test(setUp({ hintsDown: ["/"] }))).message, WORKING, "none entered: none is asked");
   });
 
   it("names the sites of Stremio addons the Owner has still to approve, and an addon it can read nothing of", async () => {
-    const waiting = await test(setUp({ unapproved: ["scenes", "names"], settings: addressesOf(...ADDONS) }));
+    const waiting = await test(setUp({ unapproved: ["scenes", "names"], added: ADDONS }));
     assert.deepEqual(waiting, { ok: true, message: `${WORKING} Stremio addons wait for your approval on this plugin's Overview or Settings tab: scenes.example, names.example.` });
-    const plain = await test(setUp({ settings: { addonAddresses: [{ address: "https://plain.example/a-secret/manifest.json" }] } }));
+    const plain = await test(setUp({ added: [{ base: "https://plain.example/a-secret" }] }));
     assert.equal(plain.message, `${WORKING} Plain Addon has nothing this plugin can read.`);
-    const mistyped = await test(setUp({ mistyped: true, settings: addressesOf(ADDONS[0]!) }));
+    const mistyped = await test(setUp({ mistyped: true, added: [ADDONS[0]!] }));
     assert.equal(mistyped.message, `${WORKING} No Stremio addon was found at the address on scenes.example.`);
   });
 
