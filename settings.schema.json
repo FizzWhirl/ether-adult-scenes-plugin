@@ -399,11 +399,113 @@
       "description": "How Scenes are found and made ready to play.",
       "fields": [
         {
-          "key": "addonsWhere",
-          "kind": "readonly",
+          "key": "addonCount",
+          "kind": "select",
           "label": "Stremio addons",
-          "description": "Add them on the Stremio addons page, linked on the plugin's Overview tab.",
-          "default": "On their own page"
+          "description": "How many to ask for Scenes' torrents. Each gets a box for its address.",
+          "options": [
+            {
+              "value": "0",
+              "label": "None"
+            },
+            {
+              "value": "1",
+              "label": "1"
+            },
+            {
+              "value": "2",
+              "label": "2"
+            },
+            {
+              "value": "3",
+              "label": "3"
+            },
+            {
+              "value": "4",
+              "label": "4"
+            },
+            {
+              "value": "5",
+              "label": "5"
+            }
+          ],
+          "default": "0"
+        },
+        {
+          "key": "addonAddress1",
+          "kind": "text",
+          "label": "Addon 1",
+          "description": "The address Stremio installs it from, without your debrid details. Once saved, approve its site further down this tab.",
+          "placeholder": "https://addon.example",
+          "default": "",
+          "visibleWhen": {
+            "key": "addonCount",
+            "in": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5"
+            ]
+          }
+        },
+        {
+          "key": "addonAddress2",
+          "kind": "text",
+          "label": "Addon 2",
+          "placeholder": "https://addon.example",
+          "default": "",
+          "visibleWhen": {
+            "key": "addonCount",
+            "in": [
+              "2",
+              "3",
+              "4",
+              "5"
+            ]
+          }
+        },
+        {
+          "key": "addonAddress3",
+          "kind": "text",
+          "label": "Addon 3",
+          "placeholder": "https://addon.example",
+          "default": "",
+          "visibleWhen": {
+            "key": "addonCount",
+            "in": [
+              "3",
+              "4",
+              "5"
+            ]
+          }
+        },
+        {
+          "key": "addonAddress4",
+          "kind": "text",
+          "label": "Addon 4",
+          "placeholder": "https://addon.example",
+          "default": "",
+          "visibleWhen": {
+            "key": "addonCount",
+            "in": [
+              "4",
+              "5"
+            ]
+          }
+        },
+        {
+          "key": "addonAddress5",
+          "kind": "text",
+          "label": "Addon 5",
+          "placeholder": "https://addon.example",
+          "default": "",
+          "visibleWhen": {
+            "key": "addonCount",
+            "in": [
+              "5"
+            ]
+          }
         },
         {
           "key": "skipIndexers",

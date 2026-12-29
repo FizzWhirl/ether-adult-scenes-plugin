@@ -18,7 +18,7 @@ import { ReleaseStore } from "../src/playback/store.ts";
 import type { StashDB, StashScene } from "../src/stashdb/client.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
-import { enter, manifestAt, SCENES_ADDON } from "../src/testing/stremio-addons.ts";
+import { addressesOf, manifestAt, SCENES_ADDON } from "../src/testing/stremio-addons.ts";
 
 const NOW = Date.parse("2026-11-24T12:00:00Z");
 const DAY = 86_400_000;
@@ -54,10 +54,7 @@ function feedHost(feed: Candidate[], cached: string[], fetch?: (r: HostFetchRequ
   host.kinds!.upsert(KIND, [sceneToItem(SCENE, false)]);
   host.secrets.set("stashdbApiKey", "k");
   const h = host as unknown as Record<string, unknown>;
-  if (fetch) {
-    h.http = { fetch };
-    enter(host, SCENES_ADDON);
-  }
+  if (fetch) Object.assign(h, { http: { fetch }, settings: { get: () => addressesOf(SCENES_ADDON) } });
   h.sources = {
     resolve: (q: { kind: string; query?: string; infoHashes?: string[] }) => {
       if (q.kind === "debrid_check") return { candidates: (q.infoHashes ?? []).map((x) => ({ infoHash: x, cached: cached.includes(x) })) };

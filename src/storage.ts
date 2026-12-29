@@ -10,7 +10,6 @@
 // | `releases/<2 hex>` (256) | Releases per Scene | 32 MiB: at most `RELEASE_BUCKET_BYTES` each, oldest Scenes dropped first |
 // | `images/<2 hex>` (256) | Image refs in the blob cache, JAVStash's Performers' and Studios' among them (`javstash/people-pictures.ts`) | 8 MiB: at most `IMAGE_BUCKET_BYTES` each, oldest dropped first |
 // | `packs/curated` | The Hint providers' curated Packs, read a day (`playback/pack-leads.ts`) | ~50 KB each |
-// | `hints/entered` | The Stremio addons the Owner added, by address (`hints/entered.ts`) | under 1 KB, for good |
 // | `hints/addons`, `hints/health` | What each Hint provider's manifest says, and which are set aside (`hints/providers.ts`) | ~1 KB each |
 // | `packs/not-there` | Torrent packs added to the debrid account to be read and found not cached (`playback/cannot-say.ts`) | at most 1,000, a week each: ~65 KB |
 // | `debrid/says` | Whether a debrid service cannot say what it has cached (`playback/cannot-say.ts`) | under 100 bytes |

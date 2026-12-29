@@ -15,7 +15,7 @@ import { ReleaseStore } from "../src/playback/store.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { prepare } from "../src/testing/job-clock.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
-import { enter, manifestAt, SCENES_ADDON } from "../src/testing/stremio-addons.ts";
+import { addressesOf, manifestAt, SCENES_ADDON } from "../src/testing/stremio-addons.ts";
 
 const realScene = (JSON.parse(
   await readFile(new URL("./fixtures/stashdb-2026-11-19/query-scenes-page.json", import.meta.url), "utf8"),
@@ -51,7 +51,7 @@ const NZB: Candidate = { title: "EvilAngel 26 11 19 Simon Kitty XXX 1080p MP4-WR
 function setup() {
   const host = new MemoryHost();
   const h = host as unknown as Record<string, unknown>;
-  enter(host, SCENES_ADDON);
+  h.settings = { get: () => addressesOf(SCENES_ADDON) };
   h.http = {
     fetch: (request: HostFetchRequest) => ({ status: 200, headers: {}, body: manifestAt(request.url) ?? ADDON }),
   };

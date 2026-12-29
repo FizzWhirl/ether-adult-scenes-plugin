@@ -21,7 +21,6 @@ const PAGES = "/ether/p/community.fizzwhirl.adult-scenes";
 const PLACES = {
   status: { link: "Status", href: `${PAGES}/status` },
   local: { link: "Local library", href: `${PAGES}/local-library` },
-  addons: { link: "Stremio addons", href: `${PAGES}/stremio-addons` },
   diagnostics: { link: "Diagnostics", href: `${PAGES}/diagnostics` },
   integrations: { link: "Integrations", href: "/ether/services" },
   setup: { link: "Plugin setup", href: "/ether/plugins/installed?plugin=community.fizzwhirl.adult-scenes" },
@@ -39,18 +38,18 @@ export const linked = (r: Row, place: Place | null): LinkedRow => ({ ...r, ...(p
 const linkCell = { kind: "link", field: { $: "link" }, href: { $: "href" } } as const;
 
 /** `table`, with each row's place as a link in a third column. */
-export const linkedTable = (rows: string) => ({ ...table(rows), columns: rowColumns("$t:statusWhat", true) });
-
-
+export const linkedTable = (rows: string) => {
+  const plain = table(rows);
+  return { ...plain, columns: [...plain.columns, { header: "$t:statusWhere", cell: linkCell }] };
+};
 
 const OTHERS = {
   status: "What the plugin is doing, and anything that needs you",
   local: "Scans of your own folders, and what they found",
-  addons: "Addons asked for Scenes' torrents",
   diagnostics: "Numbers for tracking down a problem",
 } as const;
 
-/** The panel at the foot of each page that opens the others, bound to `data.pages` (`otherPages`). */
+/** The panel at the foot of each page that opens the other two, bound to `data.pages` (`otherPages`). */
 export const PAGES_PANEL: { readonly kind: "panel"; readonly title: string; readonly blocks: readonly unknown[] } = {
   kind: "panel",
   title: "$t:pagesPanel",
@@ -84,15 +83,11 @@ export const table = (rows: string) => ({
   variant: "app",
   rows: { $: rows },
   rowKey: { $: "key" },
-  columns: rowColumns("$t:statusWhat"),
+  columns: [
+    { header: "$t:statusWhat", cell: { kind: "text", field: { $: "label" } } },
+    { header: "$t:statusNow", cell: { kind: "text", field: { $: "value" }, tone: { $: "tone" } } },
+  ],
 });
-
-/** A row's columns, the first headed by what the rows are, and with a link where a row has one. */
-export const rowColumns = (what: string, links = false) => [
-  { header: what, cell: { kind: "text", field: { $: "label" } } },
-  { header: "$t:statusNow", cell: { kind: "text", field: { $: "value" }, tone: { $: "tone" } } },
-  ...(links ? [{ header: "$t:statusWhere", cell: linkCell }] : []),
-];
 
 export const button = (label: string, action: string) => ({ kind: "widget", widget: "ether.actionButton", props: { label, action, variant: "outline" } });
 
