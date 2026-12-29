@@ -13,7 +13,7 @@ import { INDEX_FILLING_KEY, noteMissed, readIndexFilling } from "../src/catalogu
 import { stashDbToAsk } from "../src/catalogue/source-asked.ts";
 import { ENABLED_SETTING } from "../src/catalogue/integration.ts";
 import { indexStep, sceneIndexTask } from "../src/catalogue/index-task.ts";
-import { KEPT_FOR_OTHERS } from "../src/catalogue/index-keeping.ts";
+import { DISK_FULL, KEPT_FOR_OTHERS, NO_ROOM, whyNotSaved } from "../src/catalogue/index-keeping.ts";
 import { askForImport, syncWanted } from "../src/catalogue/job.ts";
 import { catalogueStep } from "../src/testing/catalogue-step.ts";
 import { keepStashDbScenes } from "../src/catalogue/keep-stashdb.ts";
@@ -270,6 +270,21 @@ describe("StashDB's walk into the Scene index", () => {
     assert.equal(await sceneIndexTask.wanted(t.h, t.now()), QUEUE);
     await t.fill();
     assert.equal((await t.list()).length, 10);
+  });
+
+  it("tells a disk that is nearly full from storage that is used up, and goes on from where it was", async () => {
+    const t = install([]);
+    t.h.diskFull = true;
+    await upsertScenes(t.h, [localSceneItem({ sceneId: localId, path: "/v/a.mp4", seenAt: T0 } as unknown as LocalFileRecord)]);
+    assert.match((await sceneIndexTask.step(t.h, t.now(), undefined)).progress, /carries on from here: The disk Ether keeps its data on is nearly full/);
+    assert.equal(await whyNotSaved(t.h, new Error("plugins: storage quota exceeded")), DISK_FULL);
+    assert.equal(await whyNotSaved(t.h, new Error("host call timed out")), null);
+    assert.equal(await t.statusSays(), `StashDB: not started. ${DISK_FULL}`);
+    t.h.diskFull = false;
+    await t.step();
+    assert.doesNotMatch((await t.statusSays())!, /disk/);
+    t.h.durableQuotaBytes = 0;
+    assert.equal(await whyNotSaved(t.h, new Error("plugins: storage quota exceeded")), NO_ROOM);
   });
 
   it("goes after everything that is due, and tidies the index once an hour when done", async () => {

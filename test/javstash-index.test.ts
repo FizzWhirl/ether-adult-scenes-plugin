@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
-import { KEPT_FOR_OTHERS } from "../src/catalogue/index-keeping.ts";
+import { DISK_FULL, KEPT_FOR_OTHERS } from "../src/catalogue/index-keeping.ts";
 import { indexStep } from "../src/catalogue/index-task.ts";
 import type { Host } from "../src/host.ts";
 import { sceneIndex } from "../src/index/scene-index.ts";
@@ -156,6 +156,21 @@ describe("JAVStash's walk into the Scene index", () => {
     assert.match((await w.statusSays())!, /^JAVStash: not started\. Ether's storage for the plugin has no room for more/);
     w.h.durableQuotaBytes = quota;
     await w.workUntil(async () => (await w.statusSays()) === "All 300 JAVStash Scenes");
+  }));
+
+  it("says the disk is nearly full when Ether saves nothing more, once for every source, and goes on when there is space", withClock(T0, async () => {
+    const stashdb = new FakeStashDB();
+    stashdb.scenes = Array.from({ length: 50 }, (_, i) => FakeStashDB.scene(i + 1, T0 - (i + 1) * DAY));
+    const w = javStashInstall(many(300), { stashdb });
+    w.h.diskFull = true;
+    for (let i = 0; i < 4; i++) {
+      await w.work();
+      mock.timers.setTime(Date.now() + HOUR);
+    }
+    assert.equal(await w.statusSays(), `StashDB: not started. JAVStash: not started. ${DISK_FULL}`);
+    assert.equal(w.db.askedByDate.length, 1, "what was read is kept for the next try");
+    w.h.diskFull = false;
+    await w.workUntil(async () => /^All 50 StashDB Scenes.*All 300 JAVStash Scenes/.test((await w.statusSays()) ?? ""));
   }));
 
   it("goes before StashDB's walk, which goes on from where it was once this one is over", withClock(T0, async () => {

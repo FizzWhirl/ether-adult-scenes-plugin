@@ -51,7 +51,8 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
   answers lists, searches, filters, sorts and counts from it. Any page of any list, in any order, has its Scenes, each
   once, and a count that stays the same as you scroll. It fills by itself once a key is saved, newest Scenes first: a
   few hours for StashDB, about four days for ThePornDB. Meanwhile lists and their counts grow, and a search, or a
-  Studio's, Performer's or Tag's page, also asks the source for the Scenes not in it yet.
+  Studio's, Performer's or Tag's page, also asks the source for the Scenes not in it yet. When it stops because the disk is
+  nearly full, **Status** says so.
 - **Ether holds only the newest Scenes ahead,** not all of StashDB: the last 30 days, or the days you set. Set-up is
   done in minutes, and Ether's database stays small. Any other Scene is fetched when a list first shows it, the next page
   ahead of you. A Favourite Studio or Performer brings their whole history.

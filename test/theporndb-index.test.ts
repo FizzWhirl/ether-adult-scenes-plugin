@@ -7,7 +7,7 @@ import { describe, it, mock } from "node:test";
 
 import { markedHeld } from "../src/catalogue/index-held.ts";
 import { INDEX_FILLING_KEY } from "../src/catalogue/index-filling.ts";
-import { KEPT_FOR_OTHERS } from "../src/catalogue/index-keeping.ts";
+import { DISK_FULL, KEPT_FOR_OTHERS } from "../src/catalogue/index-keeping.ts";
 import { upsertScenes } from "../src/catalogue/scene-writes.ts";
 import { sceneIndex } from "../src/index/scene-index.ts";
 import { statusPage } from "../src/status/page.ts";
@@ -250,6 +250,24 @@ describe("ThePornDB's walk into the Scene index", () => {
     assert.equal(await thePornDBIndexTask.wanted(w.h, Date.now()), QUEUE);
     await w.run();
     assert.equal((await w.listed()).length, kept.length);
+  }));
+
+  it("says the disk is nearly full when Ether saves nothing more, and goes on from where it was", withClock(T0, async () => {
+    const { some: kept } = all();
+    const w = world([network, north, south, lone], kept);
+    await w.run(() => w.asked().length === 1);
+    w.h.diskFull = true;
+    for (let i = 0, failed = false; !failed; i++) {
+      assert.ok(i < 20, "a step fails");
+      failed = (await thePornDBIndexTask.step(w.h, Date.now(), undefined)).failed === true;
+      w.later(5_000);
+    }
+    const said = (await w.says())!;
+    assert.deepEqual([said.tone, said.value.split(". ").slice(1).join(". ")], ["warning", DISK_FULL]);
+    w.h.diskFull = false;
+    await w.run();
+    assert.equal((await w.listed()).length, kept.length);
+    assert.doesNotMatch((await w.says())!.value, /disk/);
   }));
 
   it("reads the list of sites beside StashDB's walk and the Scenes after it, and is not wanted without a token or with its card off", withClock(T0, async () => {

@@ -888,6 +888,7 @@ fix.
 | A sync failed | Nothing: it is tried again within the hour. The whole error is on **Diagnostics**. |
 | "StashDB's answers arrive slowly" | Nothing: the import goes on, a smaller page at a time, and asks for more again once the connection is quicker. |
 | A folder scan is held back | If a disk is not connected, connect it. If you removed the files, press **Mark these files Missing** on the **Local library** page. |
+| "The disk Ether keeps its data on is nearly full" | Free some space on that disk. Ether saves nothing more for the plugin with less than about 11 GB free. The Scene index goes on by itself once there is more. |
 | Background work "has been due for 2 hours" | Press its **Run now** on the **Status** page. |
 | Storage is nearly full | Nothing: the oldest Releases are dropped, and are found again when played. |
 

@@ -31874,6 +31874,7 @@ Answer with the JSON object only.` }
 
   // src/catalogue/index-keeping.ts
   init_scene_index();
+  init_storage();
   init_index_state();
   init_index_filling();
   init_source_asked();
@@ -31884,6 +31885,20 @@ Answer with the JSON object only.` }
     const { quotaBytes } = await host.cache.usage({ durable: true });
     return (await sceneIndex(host).status()).bytes < quotaBytes - KEPT_FOR_OTHERS;
   }
+  var DISK_FULL = "The disk Ether keeps its data on is nearly full, so the index cannot be saved. Keep more than 11 GB free, and it goes on by itself";
+  var A_PUT = 16 * 1024 * 1024;
+  async function whyNotSaved(host, caught) {
+    if (!host.cache || !isQuotaError(caught)) return null;
+    const [kept10, kv] = [await host.cache.usage({ durable: true }), await host.kv.usage()];
+    if (kept10.bytes > kept10.quotaBytes - A_PUT || kept10.files >= kept10.quotaFiles) return NO_ROOM;
+    return kv.bytes >= kv.quotaBytes * NEAR_FULL || kv.keys >= kv.quotaKeys * NEAR_FULL ? null : DISK_FULL;
+  }
+  var notSaved = (host, doing, stand4) => async (caught) => {
+    const why = await whyNotSaved(host, caught).catch(() => null);
+    if (why === null) throw caught;
+    await stand4(why);
+    return { done: true, failed: true, progress: `${doing} stopped, and carries on from here: ${why}` };
+  };
   async function houseStep(host, again2) {
     const index = sceneIndex(host);
     if (await index.upkeep()) return { done: false, progress: "Tidying the Scene index", continueInMs: 0 };
@@ -31970,7 +31985,7 @@ Answer with the JSON object only.` }
     const missing = page.items.filter((i) => (i.level ?? SCENE_LEVEL) === SCENE_LEVEL && !marked3.has(i.id));
     if (missing.length > 0) await indexHeld(host, missing);
     const last = page.items.at(-1)?.id;
-    await change3(host, of, (state) => ({ ...state, held: page.nextCursor && last !== void 0 ? { after: last } : "in" }));
+    await change3(host, of, ({ waits: _, ...state }) => ({ ...state, held: page.nextCursor && last !== void 0 ? { after: last } : "in" }));
     return { done: false, progress: "Putting the Catalogue's Scenes in the Scene index", continueInMs: 0 };
   }
   async function walkPage(host, db, of, walk2) {
@@ -32039,7 +32054,10 @@ Answer with the JSON object only.` }
       const state = await readIndexFilling(host);
       return state.upkept && hadRows(state) ? state.upkept.at + UPKEEP_EVERY_MS : null;
     },
-    step: (host, now) => indexStep(host, now).catch(stopped("Filling the Scene index")),
+    step: (host, now) => indexStep(host, now).catch(notSaved(host, "Filling the Scene index", async (why) => {
+      const state = await readIndexFilling(host);
+      if (state.stashdb?.cursor !== null) await stand(host, state, why);
+    })).catch(stopped("Filling the Scene index")),
     runNow: async (host, now) => {
       if (!host.kinds) return false;
       await changeIndexFilling(host, ({ upkept: _, ...state }) => state);
@@ -33473,8 +33491,9 @@ Answer with the JSON object only.` }
     if (trending) return trendingStep(host, javStashForRows(host, key), now);
     const into = await goOn(host, stored3, now);
     const doing = "Reading JAVStash into the Scene index";
+    const isFull = async () => into.read >= ((await readJavStashIndex(host)).atOnce ?? SCENES_A_PUT);
     try {
-      await walkPage2(javStashForRows(host, key), into);
+      if (!isWalked(into.state) && !await isFull()) await walkPage2(javStashForRows(host, key), into);
     } catch (caught) {
       if (!(caught instanceof StashDBError)) throw caught;
       const step7 = javStashRefused(caught, doing);
@@ -33482,7 +33501,7 @@ Answer with the JSON object only.` }
       return step7 ?? { done: true, failed: true, progress: `${doing} stopped, and carries on from here: ${reasonOf(caught)}` };
     }
     const over = isWalked(into.state);
-    const full2 = into.read >= ((await readJavStashIndex(host)).atOnce ?? SCENES_A_PUT);
+    const full2 = await isFull();
     if (over || full2) await put3(host, into, full2);
     else if (stored3.waits) await changeJavStashIndex(host, ({ waits: _, ...state }) => state);
     if (over) return { done: true, progress: `Read all ${n(into.state.walk.walked)} JAVStash Scenes into the Scene index; the next sync brings in what changed meanwhile.` };
@@ -33492,8 +33511,11 @@ Answer with the JSON object only.` }
     try {
       return await indexStep2(host, now);
     } catch (caught) {
-      if (!isWalked(await readJavStashIndex(host))) await stand2(host, "JAVStash's Scenes could not be read; tried again later", true);
-      throw caught;
+      const standsStill = async (why) => void (isWalked(await readJavStashIndex(host)) || await stand2(host, why, true));
+      return await notSaved(host, "Reading JAVStash into the Scene index", standsStill)(caught).catch(async () => {
+        await standsStill("JAVStash's Scenes could not be read; tried again later");
+        throw caught;
+      });
     }
   }
   var javStashIndexTask = {
@@ -39601,7 +39623,7 @@ Answer with the JSON object only.` }
       const { changedFrom } = await readThePornDBIndex(host);
       return changedFrom === void 0 ? null : changedFrom + CHANGES_EVERY_MS;
     },
-    step: (host, now) => thePornDBIndexStep(host, now).catch(stopped("Reading ThePornDB into the Scene index")),
+    step: (host, now) => thePornDBIndexStep(host, now).catch(notSaved(host, "Reading ThePornDB into the Scene index", (why) => stand3(host, why, true))).catch(stopped("Reading ThePornDB into the Scene index")),
     runNow: async (host, now) => {
       if (!await asksThePornDB(host)) return false;
       const state = await readThePornDBIndex(host);
@@ -44243,7 +44265,9 @@ ${phrase}`);
       readsJavStash.then(({ saved, on, rejected }) => javStashIndexProgress(host, saved, waitsForOwner(saved, on, { source: "JAVStash", key: "JAVStash API key", place: JAVSTASH_KEY_PLACE }), rejected))
     ]);
     const parts = [stashdb, thePornDB, javStash].filter((p) => p !== null);
-    return parts.length === 0 ? null : { text: `${parts.map((p) => p.text).join(". ")}${parts.some((p) => p.grows) ? ". Lists and their counts grow as it fills" : ""}`, stands: parts.some((p) => p.stands) };
+    const says = parts.map((p) => p.text.replace(`. ${DISK_FULL}`, ""));
+    if (parts.some((p) => p.text.includes(DISK_FULL))) says.push(DISK_FULL);
+    return parts.length === 0 ? null : { text: `${says.join(". ")}${parts.some((p) => p.grows) ? ". Lists and their counts grow as it fills" : ""}`, stands: parts.some((p) => p.stands) };
   }
   async function thePornDBProgress(host, saved, on, record) {
     if (!saved && (await record).thePornDB === void 0) return null;
