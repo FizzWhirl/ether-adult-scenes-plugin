@@ -343,7 +343,7 @@ Each Favourite is looked at again every 7 days, for at most 60 Packs at a time.
 
 JAVStash's titles, and those from ThePornDB's JAV list, are found by product code. A Play searches your indexers for the code,
 twice at most as a rule: `259LUXU-1234` is searched as `LUXU-1234` too. When nothing found so starts at once, it looks for Packs
-of the title's first three Performers, by their names in Latin letters: six searches at most, their answers kept a day. A file in a
+of the title's first three Performers, by their names in Latin letters: six searches at most, their answers kept a day. A name of one word is not searched for, as others have it too. A file in a
 Pack must have the title's code.
 
 - **Read as the same code:** `SONE-718`, `sone718`, `sone00718`, and `SONE-718-C` or `SONE-718ch`, which have subtitles.

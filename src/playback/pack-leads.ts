@@ -115,8 +115,9 @@ const TPB_CATALOGUE_KEY = "packs/tpb-catalogue";
 export function packQueries(facts: SceneFacts): string[] {
   if (facts.movie) return []; // Packs are named after Performers and Studios for their Scenes, not films.
   // Nor for a JAV title's Studio, a maker of thousands, or by a name in Japanese letters: its Packs have the name in Latin ones.
+  // One word alone ("Julia") is many others' name too, whose Packs would be read, and added to the debrid account, for nothing.
   if (hasJavCode(facts)) {
-    const names = leadPerformers(facts).map((name) => facts.latin?.[name] ?? name).filter((name) => /[A-Za-z]/.test(name));
+    const names = leadPerformers(facts).map((name) => facts.latin?.[name] ?? name).filter((name) => /[A-Za-z]\S*\s+\S*[A-Za-z]/.test(name));
     return [...new Set(names)].slice(0, MAX_JAV_PERFORMERS).flatMap((name) => [`${name} megapack`, `${name} pack`]);
   }
   const [main, ...restLead] = leadPerformers(facts);

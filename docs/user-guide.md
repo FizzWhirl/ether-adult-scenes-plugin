@@ -687,6 +687,7 @@ If What to import leaves out JAVStash's Scene of a title, or it is still to come
 Studio you leave out leaves out the title, whichever source gives it.
 
 A title's Releases are found [by its product code](upkeep.md#jav-titles), and so are new Releases and your own files named by one.
+When there is none, a Play looks in Packs of its Performers, by their names in Latin letters.
 
 A title's cover comes from the shop that sells it (DMM), so Ether contacts that shop's picture server, and so do Kodi and
 VR players. Where the plugin knows no shop's picture, it fetches JAVStash's own and keeps it in Ether. It does the same with pictures of

@@ -48,6 +48,7 @@ describe("what a Play searches for, for a JAV title", () => {
 
   it("is a Performer's Packs by their Latin name, and three Performers' of a compilation", () => {
     assert.deepEqual(packQueries(theirs("QXZV-718", { latin: { 灯台あかり: "Akari Todai" } })), ["Akari Todai megapack", "Akari Todai pack"]);
+    assert.deepEqual(packQueries(theirs("QXZV-718", { latin: { 灯台あかり: "Akari" } })), [], "one word is others' name too");
     const many = ["一", "二", "Mio Quay", "四", "五"];
     const compilation = theirs("QXZV-718", { credited: many, featured: many, latin: { 一: "Ada Pier", 四: "Noa Dock", 五: "Rin Buoy" } });
     assert.deepEqual(packQueries(compilation), ["Ada Pier", "Mio Quay", "Noa Dock"].flatMap((name) => [`${name} megapack`, `${name} pack`]));
