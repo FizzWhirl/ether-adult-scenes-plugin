@@ -61,7 +61,7 @@ export async function rowsAsked(...asked: Parameters<typeof rowsWithVr>): Promis
   return flat ? amongThese(rows, [flat]) : rows;
 }
 
-/** The rows of the plugin's screen in Vela (`vela/screen.ts`): the same, with the VR Scenes Ether holds, as the library's page beside it is Ether's and shows them. */
+/** The rows of the plugin's screen in Vela (`vela/screen.ts`): the same, with the VR Scenes Ether holds, as Ether's own page of the library shows them. */
 export async function rowsInVela(...asked: Parameters<typeof rowsWithVr>): Promise<RowsAsked> {
   const [rows, flat] = [await rowsWithVr(...asked), await flatAlone(asked[0])];
   return flat ? amongThese(rows, [flat, { facets: HELD_ONLY }]) : rows;

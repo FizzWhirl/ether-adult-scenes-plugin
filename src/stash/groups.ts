@@ -42,13 +42,13 @@ import { instanceMemory } from "../instance-memory.ts";
 
 type Item = KindItemInput & { unavailable?: unknown };
 
-const TRENDING_GROUP = "trending";
-const PREPARED_GROUP = "prepared";
-const FAVOURITES_GROUP = "fav-newest";
+export const TRENDING_GROUP = "trending";
+export const PREPARED_GROUP = "prepared";
+export const FAVOURITES_GROUP = "fav-newest";
 /** Every Local Scene (local library, ticket 05; grilling decision 20). */
 export const UNMATCHED_GROUP = "unmatched";
 /** Every Scene of a Catalogue source with a Local file (#123): the plugin's `local_matched` criterion. */
-const MATCHED_GROUP = "matched";
+export const MATCHED_GROUP = "matched";
 /** A listed Group holds at most this many Scenes. */
 const GROUP_SCENES_MAX = 200;
 /** The favourites' Group's Scene ids are kept this long, so its pages stay put while browsed. */

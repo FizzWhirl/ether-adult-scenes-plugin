@@ -1,114 +1,17 @@
-// All Scenes, the plugin's own screen in Vela (`src/vela/screen.ts`, `screens/scenes.json`): its two sources as Ether asks
-// them, a POST for a Viewer with 4 s to answer, and an install whose Scene index has every Scene and Ether none.
+// The lists of Scenes of the plugin's own screen in Vela (`src/vela/scene-lists.ts`): a grid of them, a page at a time. Its other pages: `test/vela-pages.test.ts`.
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { describe, it, mock } from "node:test";
 
-import { INDEX_FILLING_KEY } from "../src/catalogue/index-filling.ts";
 import { KIND } from "../src/catalogue/kind.ts";
-import type { HostFetchRequest, KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { sceneIndex } from "../src/index/scene-index.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
-import { JAVSTASH_KEY_SECRET } from "../src/javstash/key.ts";
 import { MOST_A_MINUTE } from "../src/javstash/minute.ts";
-import { handle } from "../src/plugin.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
-import { API_KEY_SECRET } from "../src/stashdb/key.ts";
-import { etherBrowse } from "../src/testing/ether-browse.ts";
-import { FakeJavStash } from "../src/testing/fake-javstash.ts";
-import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
-import { sentTogether } from "../src/testing/javstash-install.ts";
-import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { runBackgroundWork, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
-import { javStashIndexFilled, listsMade, thePornDBIndexFilled } from "../src/testing/work.ts";
+import { ask, credit, DAY, dayOf, first, HARBOUR, type Install, install, many, n3, QUAY, scene, T0, tag, titles, titlesOf, uuid, type Value } from "../src/testing/vela-install.ts";
+import { listsMade } from "../src/testing/work.ts";
 
-const T0 = Date.parse("2026-12-26T10:00:00Z");
-const DAY = 86_400_000;
-const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-/** Told apart by their ends, as StashDB's are. */
-const uuid = (n: number) => `5b0c2b1e-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const n3 = (n: number) => String(n).padStart(3, "0");
-const many = <T>(count: number, make: (n: number) => T, from = 1): T[] => Array.from({ length: count }, (_, i) => make(from + i));
-const titles = (count: number, from = 1) => many(count, (n) => `Harbour ${n3(n)}`, from);
-
-const tag = (n: number, name: string) => ({ id: uuid(n), name });
-const credit = (n: number, name: string, birth_date = "1990-01-01") => ({ as: null, performer: { id: uuid(n), name, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [], birth_date } }) as unknown as StashScene["performers"][number];
-const HARBOUR = { id: uuid(9001), name: "Harbour Pictures", parent: null } as unknown as StashScene["studio"];
-const QUAY = { id: uuid(9002), name: "Quay Films", parent: null } as unknown as StashScene["studio"];
-/** StashDB's Scene `n`, released 100 + n days ago. */
-const scene = (n: number, over: Partial<StashScene> = {}): StashScene => ({
-  ...FakeStashDB.scene(n, T0 - (100 + n) * DAY), id: uuid(n), title: `Harbour ${n3(n)}`, release_date: dayOf(T0 - (100 + n) * DAY), duration: 600 + n, tags: [], performers: [], studio: HARBOUR, ...over,
-});
-
-interface Value {
-  items: { $item: { kind: string; id: string } }[];
-  shows?: { $item: { kind: string; id: string } }[];
-  count?: string;
-  next?: string;
-}
-interface Choices {
-  sorts: { id: string }[];
-  kinds: { id: string }[];
-  rows: { id: string; name: string; count: string }[];
-}
-
-/** `filled`: how many of the Scenes StashDB's walk has put in the index, when it goes on. `javstash`: Scenes of JAVStash's, in the index too. */
-async function install(scenes: StashScene[], settings: Record<string, unknown> = {}, { filled, javstash }: { filled?: number; javstash?: StashScene[] } = {}) {
-  const db = new FakeStashDB();
-  db.scenes = scenes;
-  const h = new MemoryHost({ sources: {} });
-  h.secrets.set(API_KEY_SECRET, "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, theporndbRecentDays: 0, ...settings }) };
-  const w = {
-    h, db, down: false, sent: 0,
-    jav: new FakeJavStash(javstash),
-    /** StashDB answers no request that asks for this Scene. */
-    failing: undefined as string | undefined,
-    /** Milliseconds each Scene of an answer takes to come. */
-    slow: 0,
-    /** The Viewer's Rules, or their having no access to the library: what Ether leaves them. */
-    rule: undefined as ((item: KindItemInput) => boolean) | undefined,
-    held: () => h.storedItems(KIND).map((i) => i.title).sort(),
-  };
-  h.kinds.browse = (kind, q) => Object.assign(etherBrowse(h.storedItems(kind)), { rule: w.rule }).browse(kind, q as KindBrowseQuery);
-  const wire = stashdbFetch(db);
-  (h as unknown as { http: unknown }).http = sentTogether(httpOf(async (request: HostFetchRequest) => {
-    w.sent += 1;
-    if (w.jav.owns(request)) return w.jav.fetch(request);
-    if (w.down || (w.failing && String(request.body).includes(w.failing))) throw new Error("connection refused");
-    const reply = await wire(request);
-    const ms = w.slow * Object.keys((JSON.parse(reply.body) as { data?: object }).data ?? {}).length;
-    mock.timers.setTime(Date.now() + Math.min(ms, request.timeoutMs ?? Infinity));
-    if (ms > (request.timeoutMs ?? Infinity)) throw new Error("context deadline exceeded");
-    return reply;
-  }));
-  await sceneIndex(h).put("stashdb", scenes.slice(0, filled));
-  const walk = filled === undefined ? { cursor: null, walked: 1, total: 1, caughtUp: true } : { cursor: "c", walked: filled, total: scenes.length };
-  await h.kv.put(INDEX_FILLING_KEY, JSON.stringify({ v: 1, held: "in", stashdb: { since: new Date(T0).toISOString(), tail: [], ...walk } }));
-  await thePornDBIndexFilled(h);
-  if (javstash) {
-    h.secrets.set(JAVSTASH_KEY_SECRET, FakeJavStash.KEY);
-    await sceneIndex(h).put("javstash", javstash.map((s) => ({ ...s, id: `javs-${s.id}` })));
-    await javStashIndexFilled(h);
-  }
-  return w;
-}
-type Install = Awaited<ReturnType<typeof install>>;
-
-/** A source asked as Ether does (`CallScreen`, internal/app/plugin_screens.go, v0.4.2). */
-async function ask<T>(w: Install, route: string, args: Record<string, string> = {}, headers: Record<string, string> = { "X-Ether-Viewer": "12" }) {
-  const began = Date.now();
-  const reply = await handle({ method: "POST", path: `/ether/v1/screens/scenes/sources/${route}`, headers: { ...headers, "X-Ether-Deadline": new Date(began + 4_000).toISOString() }, body: JSON.stringify({ args }) }, w.h);
-  const body = reply.body as unknown as { value: T; maxAgeSec: number; error?: { code: string } };
-  return { status: reply.status, body, value: body.value, took: Date.now() - began };
-}
-const titlesOf = (w: Install, value: Value) => value.items.map(({ $item }) => w.h.storedItems(KIND).find((i) => i.id === $item.id)?.title ?? `${$item.id}, not held`);
-const first = async (w: Install, args: Record<string, string> = {}) => {
-  const { value, status } = await ask<Value>(w, "scenes", args);
-  assert.equal(status, 200);
-  return { value, titles: titlesOf(w, value) };
-};
 /** The list as someone who scrolls to its end sees it: every page until there is no cursor, none of which comes twice. */
 async function whole(w: Install, args: Record<string, string> = {}, { most = 60, between }: { most?: number; between?: (asks: number) => unknown } = {}) {
   const shown: string[] = [];
@@ -126,11 +29,11 @@ async function whole(w: Install, args: Record<string, string> = {}, { most = 60,
   }
 }
 
-describe("All Scenes in Vela", () => {
+describe("Scenes in Vela", () => {
   it("lists every Scene of the index, those Ether does not hold too, a page at a time", withClock(T0, async () => {
     const w = await install(many(30, (n) => scene(n)));
     const { value, titles: page } = await first(w);
-    assert.deepEqual([page, value.count, value.shows], [titles(12), "30", [value.items[0]]]);
+    assert.deepEqual([page, value.count, value.shows], [titles(12), "30 Scenes", [value.items[0]]]);
     const { value: second } = await ask<Value>(w, "scenes", { after: value.next! });
     assert.deepEqual([second.count, second.shows], [undefined, undefined], "Vela keeps the first answer's");
     assert.deepEqual((await whole(w)).shown, titles(30));
@@ -158,22 +61,10 @@ describe("All Scenes in Vela", () => {
     assert.deepEqual([none.value.items, none.value.count, none.value.next], [[], undefined, undefined]);
   }));
 
-  it("offers the names with most Scenes, those looked for, and the one chosen always", withClock(T0, async () => {
-    const w = await install([scene(1), scene(2), scene(3, { studio: QUAY, performers: [credit(5001, "Wren Alder")], tags: [tag(7001, "Outdoor")] })]);
-    await listsMade(w.h);
-    await first(w);
-    const rows = async (args: Record<string, string>) => (await ask<Choices>(w, "choices", args)).value.rows.map(({ name, count }) => `${name} ${count}`);
-    assert.deepEqual(await rows({}), ["Harbour Pictures 2", "Quay Films 1"]);
-    assert.deepEqual(await rows({ kind: "performer" }), ["Wren Alder 1"]);
-    assert.deepEqual(await rows({ kind: "tag" }), ["Outdoor 1"]);
-    assert.deepEqual(await rows({ find: "quay" }), ["Quay Films 1"]);
-    assert.deepEqual(await rows({ kind: "tag", by: `studio:${uuid(9001)}` }), ["Harbour Pictures 2", "Outdoor 1"]);
-  }));
-
   it("keeps to What to import, and leaves out a Scene with a Performer under 18", withClock(T0, async () => {
     const w = await install([scene(1), scene(2, { duration: 60 }), scene(3, { performers: [credit(5001, "Wren Alder", "2012-01-01")] })], { minMinutes: 5 });
     const { value, titles: page } = await first(w);
-    assert.deepEqual([page, value.count], [["Harbour 001"], "1"]);
+    assert.deepEqual([page, value.count], [["Harbour 001"], "1 Scene"]);
     assert.deepEqual(w.held(), ["Harbour 001"]);
   }));
 
@@ -191,7 +82,7 @@ describe("All Scenes in Vela", () => {
   }));
 });
 
-describe("All Scenes, scrolled to its end", () => {
+describe("A list of Scenes in Vela, scrolled to its end", () => {
   const add = async (w: Install, scenes: StashScene[]) => {
     (w.db.scenes as StashScene[]).push(...scenes);
     await sceneIndex(w.h).put("stashdb", scenes);
@@ -246,7 +137,7 @@ describe("All Scenes, scrolled to its end", () => {
   }));
 });
 
-describe("All Scenes while a source is slow", () => {
+describe("A list of Scenes in Vela while a source is slow", () => {
   it("answers in time with the Scenes that came, and goes on with the rest of the page", withClock(T0, async () => {
     const w = await install(many(15, (n) => scene(n)));
     await first(w, { q: "015" });
@@ -274,7 +165,7 @@ describe("All Scenes while a source is slow", () => {
   it("shows what is held while the source is down, and fails when that is nothing", withClock(T0, async () => {
     const w = await install(many(30, (n) => scene(n)));
     const { value } = await first(w);
-    assert.equal(value.count, "30");
+    assert.equal(value.count, "30 Scenes");
     w.down = true;
     assert.deepEqual((await first(w)).titles, titles(12));
     let last = await ask<Value>(w, "scenes", { after: value.next! });
@@ -345,30 +236,12 @@ describe("All Scenes while a source is slow", () => {
       restartInstanceForTest(w.h);
       const { took, status } = await ask<Value>(w, "scenes", { by });
       assert.ok(took < 4_000 && (status === 200 || status === 502), `${by}: ${status} after ${took} ms`);
-      const choices = await ask<Choices>(w, "choices", { by });
-      assert.ok(choices.took < 4_000 && choices.status === 200, `${by}: choices ${choices.status} after ${choices.took} ms`);
     }
   }));
 
-  it("offers the sorts and what names it has when a source refuses, or none can be asked", withClock(T0, async () => {
-    const w = await install([scene(1), scene(2, { studio: QUAY })]);
-    await first(w);
-    const offered = async () => {
-      restartInstanceForTest(w.h);
-      const { status, value } = await ask<Choices>(w, "choices", { by: `studio:${uuid(9999)}` });
-      return [status, value.sorts?.length, value.kinds?.length];
-    };
-    w.down = true;
-    assert.deepEqual(await offered(), [200, 4, 3]);
-    await listsMade(w.h);
-    assert.deepEqual(await offered(), [200, 4, 3]);
-    w.h.secrets.delete(API_KEY_SECRET);
-    assert.deepEqual(await offered(), [200, 4, 3]);
-    assert.deepEqual((await ask<Choices>(w, "choices", { by: `studio:${uuid(9999)}` })).value.rows.map(({ name }) => name), ["Harbour Pictures", "Quay Films"]);
-  }));
 });
 
-describe("All Scenes and who asks", () => {
+describe("Scenes in Vela and who asks", () => {
   it("gives nothing away to a Viewer whom Ether shows no Scene, whatever they look for", withClock(T0, async () => {
     const w = await install([scene(1), scene(2, { studio: QUAY })]);
     await listsMade(w.h);
@@ -376,7 +249,6 @@ describe("All Scenes and who asks", () => {
     w.rule = () => false;
     const { sent } = w;
     for (const args of [{}, { q: "harbour" }, { q: "nobody at all" }, { by: `studio:${uuid(9002)}` }, { after: "2" }] as Record<string, string>[]) assert.deepEqual((await ask<Value>(w, "scenes", args)).value, { items: [], shows: [] });
-    for (const args of [{}, { find: "quay" }, { by: `studio:${uuid(9002)}` }] as Record<string, string>[]) assert.deepEqual((await ask<Choices>(w, "choices", args)).value, { sorts: [], kinds: [], rows: [] });
     assert.equal(w.sent, sent, "nothing is asked for them");
   }));
 
@@ -410,14 +282,6 @@ describe("All Scenes and who asks", () => {
     }
   }));
 
-  it("names nobody whom the list has no Scene of", withClock(T0, async () => {
-    const w = await install([scene(1), scene(2, { performers: [credit(5001, "Wren Alder", "2012-01-01")] })]);
-    await listsMade(w.h);
-    await first(w);
-    const { value } = await ask<Choices>(w, "choices", { by: `performer:${uuid(5001)}` });
-    assert.deepEqual(value.rows.map(({ name }) => name), ["Harbour Pictures"]);
-  }));
-
   it("names a Scene the Viewer may see with a list that finds none, by which Vela tells whether it shows the library", withClock(T0, async () => {
     const w = await install([scene(1)]);
     await first(w);
@@ -431,14 +295,9 @@ describe("All Scenes and who asks", () => {
     assert.equal((await ask(w, "other")).status, 404);
   }));
 
-  it("is off until the Owner turns it on", () => {
-    const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")) as { ether: { contributes: { screens: { id: string; default?: boolean; contentRating: string; libraryKind?: string }[] } } };
-    const [screen] = manifest.ether.contributes.screens;
-    assert.deepEqual([screen!.default, screen!.contentRating, screen!.libraryKind], [false, "XXX", undefined]);
-  });
 });
 
-describe("Scenes All Scenes brought", () => {
+describe("Scenes the screen in Vela brought", () => {
   it("leave by the Rolling window, unless a Viewer touched them", withClock(T0, async () => {
     const w = await install(many(5, (n) => scene(n)), { keepUntouchedDays: 10 });
     await first(w);

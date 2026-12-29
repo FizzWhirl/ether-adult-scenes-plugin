@@ -375,10 +375,27 @@ Ether's own app shows the Scenes Ether holds, and asks the plugin for more in tw
 - **With no source answering** what is held is the answer, and nothing held an error (502), as Ether keeps an answer ten minutes and an error two.
 - **With no source asked** (no key, or its card off) both answer nothing.
 
-#### All Scenes
+#### The Scenes page
 
-A screen of the plugin's own in Vela's navigation, beside the library's page and not in its place (`src/vela/screen.ts`, `screens/scenes.json`): the whole
-index, with a search, four orders, and one Studio, Performer or Tag to narrow by.
+The plugin's own screen in Vela (`src/vela/`, `screens/`): the whole index to browse, whether Ether holds a Scene or not. It takes the place of Ether's page for the library in
+Vela's navigation (`libraryKind`), under the library's name, once the Owner turns it on; off as installed, Ether's page is there. Ether's page still opens by its address and from a Scene's page.
+
+| Page | Has | Source |
+|---|---|---|
+| Home | a search, and rows: Latest Scenes; the Groups Trending (by its own name), New from your favourites and Ready to play; Your files, Your files without a match | `row`, one for each; `browse` once words are typed |
+| Scenes | every Scene: search, Newest, Trending, Title, Longest | `browse` |
+| Performers, Studios, Tags | name, picture and number of Scenes: search, Most Scenes, Name, Favourites first (with any) | `browse` |
+| A list opened | all of a row, or the Scenes of a Performer, Studio or Tag: name and picture, search, the same orders but for a Group with its own | `scenes`, `head` |
+
+- **The first five are one page of the screen**, told apart by a param (`view`): Vela opens any other page of a screen over the one before, without its navigation bar, so tabs from
+  page to page would pile up. A list opened is such a page, and going back finds the one beneath as it was.
+- **A row is a list's first 16 Scenes** (`PageAsked.alone`), as Vela does not page a row. It has 2.5 s, answers with what is there, leaves the rest of the 16 to Background work, and is asked for
+  again after 10 s until it is full. One whose Scenes are all held asks no source. A row without a Scene is not drawn, name and all.
+- **Performers, Studios and Tags** are the lists of a Stash app (`stash/directory.ts`), 48 a page. A search has the best first.
+- **Pictures** are fetched by Ether from their source, which it does only for hosts of the manifest: StashDB's and ThePornDB's, SVG logos drawn by Ether. JAVStash's are not shown: its rules ask for
+  the plugin's own name with each request and allow few a minute, and the plugin's copies have no address Ether would take. So JAVStash is asked nothing for these pages. A row without a picture shows its initials, or its name.
+
+A list of Scenes:
 
 - **It is a list as a Stash app's** ("A list" above): cut from the index as it was at the first page, with the same rules for a source that is down, a Scene that
   always fails, a Rule that hides most, and an index not filled. Its scrolls are its own.
@@ -390,21 +407,21 @@ index, with a search, four orders, and one Studio, Performer or Tag to narrow by
 - **It fails (502), and Vela offers "Try again",** after eight asks in a row that got no further: with Scenes left whose source is down, or JAVStash's minute is full. It never
   ends there as if it were whole. It does end when all that is left are Scenes that fail when asked for alone.
 - **To whom** (ADR-0004). Off as installed (`default: false`). Once on, Ether shows its name to every Viewer whose rating limit allows XXX and asks nothing else.
-  - A Viewer whom Ether shows no Scene (no access to the library, or Rules that hide all it holds) is answered the same empty screen whatever they ask,
+  - A Viewer whom Ether shows no Scene (no access to the library, or Rules that hide all it holds) is answered the same empty page whatever they ask,
     without names or counts, and nothing is fetched for them.
   - With the library not shown in Vela, Ether drops every Scene from the answer, and does not tell the plugin. The screen then draws neither names nor
-    a count, and says to ask the Owner. They are in the answer Vela gets all the same.
-- **VR Scenes** are as on the library's page while they are for VR players alone: those Ether holds are listed, and no others are brought in (`rowsInVela`).
+    a count, and says that the Owner decides. They are in the answer Vela gets all the same.
+- **VR Scenes** are as on Ether's page for the library while they are for VR players alone: those Ether holds are listed, and no others are brought in (`rowsInVela`).
 - **The count** is of the first page's answer, and is left out when a Rule hid a Scene of that page, or the page did not come whole. A Rule that hides only later ones is
   still counted, and so are the Scenes beside each name, as in StashFlow.
-- **The names to narrow by** are those with a Scene in the list; the one chosen too, so nobody left out for their age is named. A source that refuses or is late takes away
-  its names alone, not the sorts.
+- **Nobody is named** whom the lists have no Scene of, in the head of a list opened by an old link either, so nobody left out for their age is. A source that refuses or is late takes away its
+  pictures alone.
 - **They are kept as any Scene looked up,** noted when shown, and the Rolling window removes them. Nothing is pinned.
 
 ## Out of scope
 
 "More like this"; filtering every Performer by looks; a shared ready-made index; JAVStash; Vela's Library tab, filters and Tags over
-Scenes Ether does not hold (Ether browses only what it holds; All Scenes is beside them).
+Scenes Ether does not hold (Ether browses only what it holds; the plugin's own Scenes page has them).
 
 ## Measured (2026-12-26)
 

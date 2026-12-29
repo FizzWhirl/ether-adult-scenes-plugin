@@ -162,7 +162,7 @@
     },
     "contributes": {
       "screens": [
-        { "id": "scenes", "title": "All Scenes", "placement": "navigation", "default": false, "contentRating": "XXX", "pages": { "index": "screens/scenes.json" } }
+        { "id": "scenes", "title": "Scenes", "placement": "navigation", "libraryKind": "scene", "default": false, "contentRating": "XXX", "pages": { "index": "screens/index.json", "scenes": "screens/scenes.json" } }
       ],
       "events": {
         "subscribe": [

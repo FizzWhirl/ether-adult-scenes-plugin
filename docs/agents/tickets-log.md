@@ -2679,3 +2679,13 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **After review, the same day:** the screen had its own way through the index, and missed or repeated Scenes when that changed. It is now a list of `stash/index-list.ts` in parts (`InParts`).
 - **Left as they are:** a source that is down for good leaves "Try again" at the end of the list, as nothing tells it from one that is busy. JAVStash is asked again for a Scene that always fails
   with up to nine others, so those may be passed over with it for a while.
+
+**The Scenes page, the same day** (the Owner: "a more suitable browsing experience"):
+
+- **Built:** Home with rows, Performers, Studios and Tags, and lists opened from them, in the library's place in Vela (`libraryKind`). `src/vela/screen.ts` has who asks and which source, `scene-lists.ts` the Scenes and rows, `name-lists.ts`
+  the others, `asking.ts` what they share; `screens/index.json` and `screens/scenes.json` draw them. The source `choices` is gone.
+- **One page, not five:** tabs that `navigate` would each open a page over the last, without Vela's navigation bar. They set a param. A search typed on Home shows what it finds in place of the rows, as a field cannot navigate.
+- **Of the shared lists:** `IndexedPage.waits`, `FAVOURITES_FIRST` (a sort of the plugin's own), `ListSources.newLogos`, and `keptRow` with sources. What a Stash app is answered is as before.
+- **Not covered:** the documents passed `plugin:check` and Vela's own reading of them, run outside Vela at four widths; they were not seen in a theme. An SVG logo Ether refuses to draw leaves the Studio's name in its place: `svg-clean.ts` mends some for StashFlow, and Ether fetches the
+  original here. Ether's page for the library has filters and collections this one has not.
+- No KV key, kind item field or permission added.
