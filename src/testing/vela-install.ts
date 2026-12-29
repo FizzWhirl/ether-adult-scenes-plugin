@@ -87,7 +87,7 @@ export async function install(scenes: StashScene[], settings: Record<string, unk
 export type Install = Awaited<ReturnType<typeof install>>;
 
 /** A source asked as Ether does (`CallScreen`, internal/app/plugin_screens.go, v0.4.2). */
-export async function ask<T>(w: Install, route: string, args: Record<string, string> = {}, headers: Record<string, string> = { "X-Ether-Viewer": "12" }) {
+export async function ask<T>(w: Pick<Install, "h">, route: string, args: Record<string, string> = {}, headers: Record<string, string> = { "X-Ether-Viewer": "12" }) {
   const began = Date.now();
   const reply = await handle({ method: "POST", path: `/ether/v1/screens/scenes/sources/${route}`, headers: { ...headers, "X-Ether-Deadline": new Date(began + 4_000).toISOString() }, body: JSON.stringify({ args }) }, w.h);
   const body = reply.body as unknown as { value: T; maxAgeSec: number; error?: { code: string } };

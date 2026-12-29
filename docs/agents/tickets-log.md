@@ -2686,6 +2686,8 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
   the others, `asking.ts` what they share; `screens/index.json` and `screens/scenes.json` draw them. The source `choices` is gone.
 - **One page, not five:** tabs that `navigate` would each open a page over the last, without Vela's navigation bar. They set a param. A search typed on Home shows what it finds in place of the rows, as a field cannot navigate.
 - **Of the shared lists:** `IndexedPage.waits`, `FAVOURITES_FIRST` (a sort of the plugin's own), `ListSources.newLogos`, and `keptRow` with sources. What a Stash app is answered is as before.
-- **Not covered:** the documents passed `plugin:check` and Vela's own reading of them, run outside Vela at four widths; they were not seen in a theme. An SVG logo Ether refuses to draw leaves the Studio's name in its place: `svg-clean.ts` mends some for StashFlow, and Ether fetches the
+- **Not covered:** the documents passed `plugin:check` and Vela's own reading of them, run outside Vela at four widths; the first build was tried in Vela 0.3.28 in five themes. An SVG logo Ether refuses to draw leaves the Studio's name in its place: `svg-clean.ts` mends some for StashFlow, and Ether fetches the
   original here. Ether's page for the library has filters and collections this one has not.
 - No KV key, kind item field or permission added.
+- **After the first look in a real Vela:** Home stayed blank, as `param.view` is empty there without an address that has it; every margin was double, as Vela pads the page itself; Mochi cut the tabs' labels, so they have a template of their own (`chip`).
+  The headings of the five went. The strip above a list opened, some 80 px, is Vela's frame with its button to go back, and stays.
