@@ -419,6 +419,14 @@ describe("the documents of the screen in Vela", () => {
     }
   });
 
+  it("keep the chosen tab's colour under the pointer, where its words can be read", () => {
+    for (const { path, document } of pages) {
+      const chip = (document as unknown as { templates: { chip: { states: { when: { test: string }[]; hover?: Record<string, string> }[] } } }).templates.chip;
+      const chosen = chip.states.filter(({ when }) => when.some(({ test }) => test === "arg.on"));
+      assert.ok(chosen.length === 2 && chosen.every(({ hover }) => hover?.["background-color"] === "$ui.accent"), path);
+    }
+  });
+
   it("keep the sheet within the window: Vela's Index theme sets a sheet side by side, as wide as its widest list", () => {
     const { document } = pages.find(({ path }) => path.endsWith("scenes.json"))!;
     const grids = ((document.tree as { children: Node[] }).children).filter(({ type }) => type === "grid");
