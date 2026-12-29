@@ -726,7 +726,7 @@ Changing these shows in lists at once. What that does to the Scenes Ether holds 
 
 | Setting | As installed | What it does |
 |---|---|---|
-| **Stremio addons** | None | How many to ask for Scenes' torrents, up to five, and the address of each. See [Adding a Stremio addon](#adding-a-stremio-addon). |
+| **Stremio addons** | None | The addresses of up to five Stremio addons to ask for Scenes' torrents. See [Adding a Stremio addon](#adding-a-stremio-addon). |
 | **Leave out these indexers** | None | This plugin's searches skip them. Ether's own searches still use them. |
 | **Away from home, play first** | Up to 1080p | Outside your home network, tries Releases up to this resolution first. |
 | **Prepare new Scenes ahead** | On | Looks for new Scenes' Releases before anyone plays them, for at most 40 Scenes a day. See [Prepared ahead](upkeep.md#prepared-ahead). |
@@ -737,14 +737,14 @@ Changing these shows in lists at once. What that does to the Scenes Ether holds 
 
 Some Stremio addons already know a Scene's torrents, so Play can start sooner. The plugin comes with none, and works without.
 
-1. Under **Stremio addons**, choose how many you have. Each gets a box: enter its address, the one Stremio installs it
-   from, and save.
+1. Under **Stremio addons**, enter the addon's address: the one Stremio installs it from, ending in `/manifest.json`. **Add
+   an addon** gives another its own box.
 2. Further down the same tab, under **Approved addresses**, press **Approve** beside the addon's site. It is asked nothing
    before you do. An address of your own network has no **Approve**: type it there.
 3. Press **Test**. It says when an addon does not answer, or has nothing the plugin can read.
 
 Not every addon can be read: [Hint providers](upkeep.md#hint-providers) says what one needs. Torrents play through the debrid service set up in Ether, so use the
-address without your own debrid details. To stop asking an addon, empty its box.
+address without your own debrid details. To stop asking an addon, remove its address.
 
 ### Local files
 

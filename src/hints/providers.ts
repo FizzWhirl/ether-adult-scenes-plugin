@@ -1,5 +1,5 @@
 // The Hint providers: Stremio addons whose torrents carry release names a Scene can be Matched to by
-// rule (f). The plugin names none: the Owner enters their addresses (`addressSetting`), and approves
+// rule (f). The plugin names none: the Owner enters their addresses (`addonAddresses`), and approves
 // each host in Ether, as `operator` in the manifest's network permissions has them do.
 //
 // **What an addon is asked goes by its manifest,** read once a day (`HintProvider`). Three have been
@@ -24,15 +24,10 @@ import { fetchAll, type Fetched } from "../http-many.ts";
 import { isKeyed } from "../kv-records.ts";
 import { readJSON } from "../storage.ts";
 
+/** The addons the Owner entered: rows of an `address` each. */
+export const ADDRESSES_SETTING = "addonAddresses";
 /** Each is asked on a Play that has nothing stored. */
 export const MOST_ADDONS = 5;
-/**
- * How many addresses the Owner enters, and the box of each, from 1: Ether draws a box only while the
- * number reaches it. Its own fields for several values are a line with commas (`list`) and a folding
- * card each (`rows`).
- */
-export const COUNT_SETTING = "addonCount";
-export const addressSetting = (nth: number) => `addonAddress${nth}`;
 
 /** The lists read for new Releases, by the name an addon gives them, each with the ids of its entries that are read (`catalogues.ts`). */
 export const LISTS = {
@@ -93,26 +88,27 @@ export function baseOf(entered: string): string | null {
   return `${m[1]?.toLowerCase() === "http" ? "http" : "https"}://${m[2]!.toLowerCase()}${m[3] ?? ""}${path}`;
 }
 
-/** What is in each box shown, by its setting: "" for one left empty. A box no longer shown keeps its text, and is not read. */
-const boxesIn = (settings: Record<string, unknown>): [string, string][] =>
-  Array.from({ length: Math.min(Number(settings[COUNT_SETTING]) || 0, MOST_ADDONS) }, (_, i) => {
-    const text = settings[addressSetting(i + 1)];
-    return [addressSetting(i + 1), typeof text === "string" ? text.trim() : ""];
-  });
-const basesIn = (settings: Record<string, unknown>): string[] => [...new Set(boxesIn(settings).flatMap(([, text]) => baseOf(text) ?? []))];
+/** The address in each row, in order: "" for one left empty. */
+const rowsIn = (settings: Record<string, unknown>): string[] =>
+  listOf(settings[ADDRESSES_SETTING]).map((row) => (isObject(row) && typeof row.address === "string" ? row.address.trim() : ""));
+const basesIn = (settings: Record<string, unknown>): string[] => [...new Set(rowsIn(settings).flatMap((one) => baseOf(one) ?? []))].slice(0, MOST_ADDONS);
 
 /** The addresses of the Hint providers entered, once each; none when the settings cannot be read: a hint is only a help. */
 export async function providerBases(host: Host): Promise<string[]> {
   return basesIn(await readSettings(host).catch(() => ({})));
 }
 
-/** Why the addresses cannot be saved, each by its own box (`/ether/configure`). Never quotes one: it may hold the Owner's debrid details. */
-export const addressErrors = (settings: Record<string, unknown>): Record<string, string> =>
-  Object.fromEntries(boxesIn(settings).flatMap(([key, text]) => (text !== "" && baseOf(text) === null ? [[key, "This is not a web address"]] : [])));
+/** Why the addresses cannot be saved, each by its own input (`/ether/configure`; `errorForPath`, `SchemaForm.tsx`). Never quotes one: it may hold the Owner's debrid details. */
+export function addressErrors(settings: Record<string, unknown>): Record<string, string> {
+  const rows = rowsIn(settings);
+  const wrong = rows.flatMap((one, i) => (one !== "" && baseOf(one) === null ? [[`${ADDRESSES_SETTING}.${i}.address`, "This is not a web address"]] : []));
+  if (wrong.length > 0) return Object.fromEntries(wrong) as Record<string, string>;
+  return rows.filter((one) => one !== "").length > MOST_ADDONS ? { [ADDRESSES_SETTING]: `Enter at most ${MOST_ADDONS} addons` } : {};
+}
 
 /**
  * Asks the addons being saved that are not known yet, so that Ether offers their hosts for approval at
- * once: it reads `http` addresses from the settings, and a `stremio://` one only once a request to it was refused.
+ * once: it reads none from a `rows` setting, and lists a host only when a request to it was refused.
  * Takes the settings handed over, as those stored are still the old ones. Never throws.
  */
 export async function askForApproval(host: Host, settings: Record<string, unknown>, now: number): Promise<void> {
