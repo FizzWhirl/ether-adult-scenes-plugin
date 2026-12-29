@@ -7049,6 +7049,7 @@ ${id.toLowerCase()}<`);
     const strings = (v) => Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
     const performerNames3 = strings(hints.performerNames);
     const credited2 = peopleNames(fields.performers);
+    const latin = peopleIn(item).flatMap((p) => p.latin === void 0 ? [] : [[p.name, p.latin]]);
     return {
       title: item.title,
       studio: typeof fields.studio === "string" ? fields.studio : null,
@@ -7058,6 +7059,7 @@ ${id.toLowerCase()}<`);
       code: typeof hints.code === "string" ? hints.code : null,
       featured: peopleNames(fields.featured),
       ...credited2.length > 0 ? { credited: credited2 } : {},
+      ...latin.length > 0 ? { latin: Object.fromEntries(latin) } : {},
       ...isJav(item.id, fields[SCENE_TYPE_FIELD]) ? { jav: true } : {},
       ...fields[SCENE_TYPE_FIELD] === "Movie" ? { movie: { timed: sceneSeconds(item) !== void 0 } } : {},
       ...Array.isArray(hints.creditedAs) ? { creditedAs: hints.creditedAs.filter((p) => Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "string") } : {}
@@ -25638,7 +25640,10 @@ ${id.toLowerCase()}<`);
   // src/playback/pack-leads.ts
   function packQueries(facts) {
     if (facts.movie) return [];
-    if (hasJavCode(facts)) return leadPerformers(facts).filter((name) => /[A-Za-z]/.test(name)).flatMap((name) => [`${name} megapack`, `${name} pack`]).slice(0, MAX_PACK_SEARCHES);
+    if (hasJavCode(facts)) {
+      const names4 = leadPerformers(facts).map((name) => facts.latin?.[name] ?? name).filter((name) => /[A-Za-z]/.test(name));
+      return [...new Set(names4)].slice(0, MAX_JAV_PERFORMERS).flatMap((name) => [`${name} megapack`, `${name} pack`]);
+    }
     const [main, ...restLead] = leadPerformers(facts);
     const out = [];
     const packsOf = (name) => out.push(`${name} megapack`, `${name} pack`);
@@ -26087,7 +26092,7 @@ ${id.toLowerCase()}<`);
     }
     return null;
   }
-  var MAX_PACK_SEARCHES, MAX_PACK_LISTINGS, MAX_LISTINGS_PER_CALL, MAX_ADDED_PACKS, PACK_ADD_WINDOW_MS, MAX_LEADS, MIDDLE_FIRST_PARTS, PACK_CALL_BUDGET_MS, PACK_WINDOW_MS, TPB_INDEXER, MAX_TPB_PACKS, TPB_CATALOGUE_TTL_MS, TPB_PACK_TIMEOUT_MS, MEGAPACKS_CATALOGUE, TPB_CATALOGUE_KEY, packRequest, listingCost, emptyStats, likelyArchived, withFile, filesLeft, ARCHIVE_PART, withCacheOf, packLeadsOf, MAX_KNOWN_OPENED;
+  var MAX_PACK_SEARCHES, MAX_JAV_PERFORMERS, MAX_PACK_LISTINGS, MAX_LISTINGS_PER_CALL, MAX_ADDED_PACKS, PACK_ADD_WINDOW_MS, MAX_LEADS, MIDDLE_FIRST_PARTS, PACK_CALL_BUDGET_MS, PACK_WINDOW_MS, TPB_INDEXER, MAX_TPB_PACKS, TPB_CATALOGUE_TTL_MS, TPB_PACK_TIMEOUT_MS, MEGAPACKS_CATALOGUE, TPB_CATALOGUE_KEY, packRequest, listingCost, emptyStats, likelyArchived, withFile, filesLeft, ARCHIVE_PART, withCacheOf, packLeadsOf, MAX_KNOWN_OPENED;
   var init_pack_leads = __esm({
     "src/playback/pack-leads.ts"() {
       "use strict";
@@ -26105,6 +26110,7 @@ ${id.toLowerCase()}<`);
       init_pack_store();
       init_cannot_say();
       MAX_PACK_SEARCHES = 12;
+      MAX_JAV_PERFORMERS = 3;
       MAX_PACK_LISTINGS = 16;
       MAX_LISTINGS_PER_CALL = 2;
       MAX_ADDED_PACKS = 3;

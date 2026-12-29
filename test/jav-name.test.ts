@@ -44,6 +44,13 @@ describe("what a Play searches for, for a JAV title", () => {
     assert.deepEqual(packQueries(latin("QXZV-718")), ["Akari Todai megapack", "Akari Todai pack"]);
   });
 
+  it("is a Performer's Packs by their Latin name, and three Performers' of a compilation", () => {
+    assert.deepEqual(packQueries(theirs("QXZV-718", { latin: { 灯台あかり: "Akari Todai" } })), ["Akari Todai megapack", "Akari Todai pack"]);
+    const many = ["一", "二", "Mio Quay", "四", "五"];
+    const compilation = theirs("QXZV-718", { credited: many, featured: many, latin: { 一: "Ada Pier", 四: "Noa Dock", 五: "Rin Buoy" } });
+    assert.deepEqual(packQueries(compilation), ["Ada Pier", "Mio Quay", "Noa Dock"].flatMap((name) => [`${name} megapack`, `${name} pack`]));
+  });
+
   it("is what any Scene's is when its code is not read, or it is not known to be JAV", () => {
     for (const code of ["4017-238", null]) assert.deepEqual(searchQueries(latin(code)), searchQueries({ ...latin(code), jav: undefined }));
     const western = { ...latin("QXZV-718"), jav: undefined };

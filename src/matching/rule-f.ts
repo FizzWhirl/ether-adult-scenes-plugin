@@ -55,6 +55,8 @@ export interface SceneFacts {
    * Not used by rule (f) itself.
    */
   credited?: string[];
+  /** JAVStash's alone: those names in Latin letters, by the name as `credited` has it, where that is in Japanese and there is one. Packs are searched for by them. */
+  latin?: Record<string, string>;
   /**
    * A movie (Scene type Movie): its releases are named by title, volume and Studio, and read by
    * `movie.ts`, not rule (f). `timed`: its running time is known, so Play tells another film by it.

@@ -52,6 +52,8 @@ export interface PackTieBreaker {
 
 /** Pack searches per Scene, on top of its own `MAX_SEARCHES`. */
 export const MAX_PACK_SEARCHES = 12;
+/** The Performers of a JAV title whose Packs are searched for: one wave (`SEARCH_WAVE`), where a compilation has dozens. */
+const MAX_JAV_PERFORMERS = 3;
 /**
  * `release_files` calls per Scene, across job calls: each queries debrid or fetches an NZB
  * through its indexer (one grab). Packs listed before are free and not counted.
@@ -112,8 +114,11 @@ const TPB_CATALOGUE_KEY = "packs/tpb-catalogue";
  */
 export function packQueries(facts: SceneFacts): string[] {
   if (facts.movie) return []; // Packs are named after Performers and Studios for their Scenes, not films.
-  // Nor for a JAV title's Studio, a maker of thousands, or by a name in Japanese letters.
-  if (hasJavCode(facts)) return leadPerformers(facts).filter((name) => /[A-Za-z]/.test(name)).flatMap((name) => [`${name} megapack`, `${name} pack`]).slice(0, MAX_PACK_SEARCHES);
+  // Nor for a JAV title's Studio, a maker of thousands, or by a name in Japanese letters: its Packs have the name in Latin ones.
+  if (hasJavCode(facts)) {
+    const names = leadPerformers(facts).map((name) => facts.latin?.[name] ?? name).filter((name) => /[A-Za-z]/.test(name));
+    return [...new Set(names)].slice(0, MAX_JAV_PERFORMERS).flatMap((name) => [`${name} megapack`, `${name} pack`]);
+  }
   const [main, ...restLead] = leadPerformers(facts);
   const out: string[] = [];
   const packsOf = (name: string) => out.push(`${name} megapack`, `${name} pack`);
