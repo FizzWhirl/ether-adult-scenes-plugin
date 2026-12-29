@@ -70,7 +70,7 @@ const V1_SETTINGS: Record<string, Record<string, unknown>> = {
   localEditViewer: { kind: "viewer" },
 };
 const ADDED_SINCE_V1: Record<string, Record<string, unknown>> = {
-  addonAddresses: { kind: "list", default: [] },
+  addonAddresses: { kind: "rows", default: [] },
   recentDays: { kind: "number", default: 30, min: 0, max: 365 },
   theporndbRecentDays: { kind: "number", default: 30, min: 0, max: 365 },
   keepUntouchedDays: { kind: "number", default: 30, min: 1, max: 365 },
@@ -228,8 +228,8 @@ describe("the settings an Owner sees", () => {
 
   it("offer an empty list of Stremio addons, and name or reach none of their own", () => {
     const addons = field("addonAddresses");
-    assert.deepEqual([addons.kind, addons.default], ["list", []]);
-    assert.match(addons.description!, /separated by commas.*approve each site/);
+    assert.deepEqual([addons.kind, addons.default], ["rows", []]);
+    assert.match(addons.description!, /approve each one's site/);
     // Ether then has the Owner approve each host the plugin asks (`internal/plugins/operator_hosts.go`).
     assert.ok(network.includes("operator"));
     assert.deepEqual(network.filter((host) => !/^(operator|stashdb\.org|javstash\.org|([a-z]+\.)?theporndb\.net)$/.test(host)), []);

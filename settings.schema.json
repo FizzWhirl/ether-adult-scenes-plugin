@@ -400,10 +400,18 @@
       "fields": [
         {
           "key": "addonAddresses",
-          "kind": "list",
+          "kind": "rows",
           "label": "Stremio addons",
-          "placeholder": "https://addon.example",
-          "description": "Their addresses, separated by commas, without your debrid details. They are asked for Scenes' torrents once you approve each site on the Overview tab.",
+          "description": "Asked for Scenes' torrents once you approve each one's site on the Overview tab. Leave your debrid details out of the address.",
+          "addLabel": "Add an addon",
+          "columns": [
+            {
+              "key": "address",
+              "kind": "text",
+              "label": "Address",
+              "placeholder": "https://addon.example"
+            }
+          ],
           "default": []
         },
         {

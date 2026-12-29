@@ -90,11 +90,25 @@ describe("a Stremio addon's address", () => {
     assert.deepEqual(addressErrors(addressesOf(...ADDONS)), {});
     assert.deepEqual(addressErrors({}), {});
     const { host, asked } = hostWith();
-    const save = async (addonAddresses: string[]) => (await handle({ method: "POST", path: "/ether/configure", body: { addonAddresses } }, host)).body;
-    assert.deepEqual(await save(["https://a.example", "https//a.example/debrid=SECRET/manifest.json"]), { errors: { addonAddresses: "Address 2 is not a web address. Commas separate addresses" } });
+    const save = async (addresses: string[]) => (await handle({ method: "POST", path: "/ether/configure", body: { addonAddresses: addresses.map((address) => ({ address })) } }, host)).body;
+    assert.deepEqual(await save(["https://a.example", "", "https//a.example/debrid=SECRET/manifest.json", "two.example, three.example"]), {
+      errors: { "addonAddresses.2.address": "This is not a web address", "addonAddresses.3.address": "This is not a web address" },
+    });
     assert.deepEqual(await save(Array.from({ length: MOST_ADDONS + 1 }, (_, i) => `https://a${i}.example`)), { errors: { addonAddresses: `Enter at most ${MOST_ADDONS} addons` } });
-    assert.deepEqual(await save(["https://a.example"]), { errors: {} });
     assert.deepEqual(asked, []);
+    assert.deepEqual(await save(["https://a.example", ""]), { errors: {} });
+  });
+
+  it("is asked as it is saved, so that Ether offers its host for approval at once, and not again once known", async () => {
+    const { host, asked } = hostWith([], {});
+    const save = () => handle({ method: "POST", path: "/ether/configure", body: addressesOf(SCENES_ADDON) }, host);
+    await save();
+    assert.deepEqual(asked, [`${SCENES_ADDON.base}/manifest.json`]);
+    const known = hostWith();
+    await readyProviders(known.host, NOW);
+    known.asked.length = 0;
+    await handle({ method: "POST", path: "/ether/configure", body: addressesOf(...ADDONS) }, known.host);
+    assert.deepEqual(known.asked, []);
   });
 });
 
@@ -167,7 +181,7 @@ describe("a Hint provider's health", () => {
   });
 
   it("never says an addon's whole address, which may hold the Owner's own details", async () => {
-    const { host } = hostWith([], { addonAddresses: ["https://scenes.example/debrid=SECRET/manifest.json"] });
+    const { host } = hostWith([], { addonAddresses: [{ address: "https://scenes.example/debrid=SECRET/manifest.json" }] });
     (host as unknown as { http: unknown }).http = {
       fetch: (r: HostFetchRequest) => {
         if (r.url.endsWith("/manifest.json")) return { status: 200, headers: {}, body: JSON.stringify(SCENES_ADDON.manifest) };

@@ -26,7 +26,7 @@ import { stashRoute } from "./stash/routes.ts";
 import { expandFacet } from "./vela/expand.ts";
 import { liveSearch } from "./vela/live-search.ts";
 import { SCREEN_SOURCES, screenSource } from "./vela/screen.ts";
-import { addressErrors } from "./hints/providers.ts";
+import { addressErrors, askForApproval } from "./hints/providers.ts";
 import { lockSettingsErrors } from "./vr/lock.ts";
 import { vrRoute } from "./vr/routes.ts";
 import { CLEAR_WORDS_ACTION, clearWordsAction } from "./words/learned.ts";
@@ -146,7 +146,10 @@ async function route(
   if (path === "/ether/configure" && (method === "POST" || method === "GET")) {
     // Ether stores the values only after this answer, so the settings still read the old ones.
     const errors = method === "POST" ? { ...addressErrors(bodyOf(body)), ...(await lockSettingsErrors(host(), bodyOf(body))) } : {};
-    if (method === "POST" && Object.keys(errors).length === 0) await noteNamesLeftOut(host(), bodyOf(body));
+    if (method === "POST" && Object.keys(errors).length === 0) {
+      await noteNamesLeftOut(host(), bodyOf(body));
+      await askForApproval(host(), bodyOf(body), Date.now());
+    }
     return json(200, { errors });
   }
   if (path === "/ether/test") return json(200, await carryOnOnceAccepted(host(), () => testVerdict(host())).catch(testFailed(host())));

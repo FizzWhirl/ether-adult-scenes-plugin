@@ -737,8 +737,8 @@ Changing these shows in lists at once. What that does to the Scenes Ether holds 
 
 Some Stremio addons already know a Scene's torrents, so Play can start sooner. The plugin comes with none, and works without.
 
-1. Under **Stremio addons**, enter the addon's address: the one Stremio installs it from, ending in `/manifest.json`. Separate
-   addresses with commas.
+1. Under **Stremio addons**, enter the addon's address: the one Stremio installs it from, ending in `/manifest.json`. **Add
+   an addon** gives another its own box.
 2. Press **Approve** beside the addon's site, on the plugin's **Overview** tab. It is asked nothing before you do.
    An address of your own network has no **Approve** there: type it under **Approved addresses** on the **Settings** tab.
 3. Press **Test**. It says when an addon does not answer, or has nothing the plugin can read.
