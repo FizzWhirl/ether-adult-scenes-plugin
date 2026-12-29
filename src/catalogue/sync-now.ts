@@ -1,16 +1,15 @@
 // The Catalogue button on the Status page (Start importing, then Sync now): it asks for the
 // import from each stash-box connected, StashDB and JAVStash, and is then Run now for their syncs (background-work spec,
 // "Run now"): it answers the Run now job, which Ether starts, or hands back when it runs. While a stash-box is not wholly in the
-// Scene index the same press has its walk run there too, behind the syncs and at a request's priority (`Task.toItsEnd`). On a ThePornDB-only
+// Scene index the same press has its walk run there too, behind the syncs and at a request's priority (`Task.walkLeft`). On a ThePornDB-only
 // install it is Run now on ThePornDB's days to import (`theporndb/widening.ts`): Run now's job walks
 // them at once (level 1 until they are walked), the newest first, so the first Scenes are kept within a minute.
 
 import type { Host } from "../host.ts";
 import { IMPORT_EVENTS, noteSetup } from "../status/setup.ts";
-import { pressRunNow, RUN_NOW_JOB } from "../work/routes.ts";
-import { runTaskAnswer, type RunNowAnswer } from "../work/status.ts";
-import { readIndexFilling } from "./index-filling.ts";
-import { javStashWalkLeft, stashDbWalkLeft } from "./index-keeping.ts";
+import { pressRunNow } from "../work/routes.ts";
+import type { Task } from "../work/task.ts";
+import { runsNext, runTaskAnswer, type RunNowAnswer } from "../work/status.ts";
 import { sceneIndexTask } from "./index-task.ts";
 import { ADD_A_KEY, KEY_PLACE } from "./integration.ts";
 import { askForImport } from "./job.ts";
@@ -34,10 +33,10 @@ async function newScenesAction(host: Host, now = Date.now()): Promise<RunNowAnsw
 
 /** Has the walks into the Scene index that are not over run in the Run now job: JAVStash's first, as StashDB's waits for it. */
 async function pressWalks(host: Host, now: number): Promise<RunNowAnswer[]> {
-  if (host.kinds === undefined) return [];
-  const left = [...((await javStashWalkLeft(host)) ? [javStashIndexTask] : []), ...((await stashDbWalkLeft(host, await readIndexFilling(host))) ? [sceneIndexTask] : [])];
+  const left: Task[] = [];
+  for (const task of [javStashIndexTask, sceneIndexTask]) if (await task.walkLeft!(host)) left.push(task);
   for (const [i, task] of left.entries()) await pressRunNow(host, task.id, now + i);
-  return left.map((task) => ({ job: RUN_NOW_JOB, toast: { text: `${task.name} runs next`, kind: "info" }, refresh: true }));
+  return left.map(runsNext);
 }
 
 export async function syncNowAction(host: Host, now = Date.now()): Promise<RunNowAnswer> {

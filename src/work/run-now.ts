@@ -10,7 +10,8 @@
 // - **A long queue** (a level-3 want: Favourites' histories, their searches) gets one slice
 //   (`SLICE_MS`) from when the job takes it, its pauses included, then is left to Background work at
 //   its level: else a press would run hours of work through playback.
-// - **A walk into the Scene index** (`Task.toItsEnd`) goes on to its end, behind every other press. Ether steps a job an action
+// - **A walk into the Scene index** (`Task.walkLeft`) goes on to its end, or for `WORK_MAX_RUN_MS` of the run, behind every other press. One that
+//   stands still keeps its place and is tried again, and lets another walk go first meanwhile. Ether steps a job an action
 //   started at a request's priority, and the schedule's at a lower one (`LowerWorkerPriority`, `internal/plugins/action_jobs.go:879`,
 //   v0.4.2), which on macOS leaves it the slow cores alone: there a walk takes three to five times as long.
 // - **The claim** with Background work, and what each job writes: `claim.ts`.
@@ -22,7 +23,7 @@
 import type { Host } from "../host.ts";
 import { QUEUE, SLICE_MS, UPKEEP } from "./chooser.ts";
 import { holdClaim, readRunNowState, readStepping, STEP_STALE_MS, writeRunNowState, type Queued, type RunNowState } from "./claim.ts";
-import { absorbRunNow, carriedOf, progressLine, readWorkState, wantOf, WORK_MAX_RUN_MS, type Carried, type WorkState, type WorkStep } from "./job.ts";
+import { absorbRunNow, carriedOf, FAILED_PAUSE_MS, progressLine, RAN_PAUSE_MS, readWorkState, wantOf, WORK_MAX_RUN_MS, type Carried, type WorkState, type WorkStep } from "./job.ts";
 import { readPress } from "./routes.ts";
 import type { Task } from "./task.ts";
 import { TASKS } from "./tasks.ts";
@@ -32,7 +33,16 @@ const CLAIM_WAIT_MS = 5_000;
 /** The longest a call may ask to wait: Ether fails a job that asks for more. A longer pause (a source's `Retry-After`) is several. */
 const LONGEST_CALL_WAIT_MS = 5 * 60_000;
 
-/** The presses not yet taken by either job, joined to the queue in press order, those of tasks run to their end behind the others. */
+/** The longest wait of a call for a walk alone, so that another press is soon taken. */
+const WALK_CALL_WAIT_MS = 30_000;
+
+/** The queue in press order, the walks behind the others, and of those one that waits longer than a call behind one that does not. */
+function inOrder(rn: RunNowState, tasks: readonly Task[], now: number): void {
+  const place = (q: Queued): number => (tasks.find((t) => t.id === q.id)?.walkLeft === undefined ? 0 : (q.notBefore ?? now) - now < WALK_CALL_WAIT_MS ? 1 : 2);
+  rn.queue.sort((a, b) => place(a) - place(b) || a.at - b.at);
+}
+
+/** The presses not yet taken by either job, joined to the queue. */
 async function queuePresses(host: Host, rn: RunNowState, background: WorkState, tasks: readonly Task[]): Promise<void> {
   for (const task of tasks) {
     const at = await readPress(host, task.id);
@@ -42,8 +52,6 @@ async function queuePresses(host: Host, rn: RunNowState, background: WorkState, 
     if (queued) queued.at = at;
     else rn.queue.push({ id: task.id, at });
   }
-  const isLast = ({ id }: Queued): boolean => tasks.find((t) => t.id === id)?.toItsEnd === true;
-  rn.queue.sort((a, b) => Number(isLast(a)) - Number(isLast(b)) || a.at - b.at);
 }
 
 /** Done with the head's press: run, given its slice, or dropped. */
@@ -54,7 +62,7 @@ function dropHead(rn: RunNowState): void {
 
 /**
  * The queue's first task, taken in hand: its want read once, when it reaches the head. A task with
- * no want is dropped, unless its run is under way in either job (`facts`: Background work's record
+ * no want is dropped, unless it is a walk there is more of, or its run is under way in either job (`facts`: Background work's record
  * with this job's steps taken in), since its want can go before its last step.
  */
 async function headOf(host: Host, rn: RunNowState, facts: WorkState, tasks: readonly Task[], now: number): Promise<{ q: Queued; task: Task } | undefined> {
@@ -64,7 +72,7 @@ async function headOf(host: Host, rn: RunNowState, facts: WorkState, tasks: read
     const task = tasks.find((t) => t.id === q.id);
     if (task && q.since !== undefined) return { q, task };
     const rec = facts.tasks[q.id];
-    const level = task ? ((await wantOf(host, task, now)) ?? (rec?.underWay ? (rec.level ?? UPKEEP) : null)) : null;
+    const level = task ? ((await wantOf(host, task, now)) ?? (rec?.underWay ? (rec.level ?? UPKEEP) : (await walkLeft(host, task)) ? QUEUE : null)) : null;
     if (!task || level === null) {
       dropHead(rn);
       continue;
@@ -74,6 +82,9 @@ async function headOf(host: Host, rn: RunNowState, facts: WorkState, tasks: read
     return { q, task };
   }
 }
+
+/** There is more of a walk; one that cannot tell is left to Background work. */
+const walkLeft = async (host: Host, task: Task): Promise<boolean> => (await task.walkLeft?.(host).catch(() => false)) ?? false;
 
 const nameIn = (tasks: readonly Task[], id: string) => tasks.find((t) => t.id === id)?.name ?? id;
 
@@ -89,10 +100,17 @@ export async function runNowStep(host: Host, body: unknown, clock: () => number 
   const now = clock();
   const carried = carriedOf(body);
   const run: Carried = carried ?? { tallies: {} };
+  const startedAt = (run.startedAt ??= now);
   const [rn, background] = await Promise.all([readRunNowState(host), readWorkState(host)]);
   // A new run takes up what a dropped one left, less what Background work has taken since, afresh.
   if (carried === null) rn.queue = rn.queue.filter((q) => q.at > (background.tasks[q.id]?.pressedAt ?? -Infinity)).map(({ id, at }) => ({ id, at }));
   await queuePresses(host, rn, background, tasks);
+  // Near the 12 h Ether gives a job, the walks are left to Background work.
+  if (now - startedAt >= WORK_MAX_RUN_MS) {
+    for (const q of rn.queue) if (tasks.find((t) => t.id === q.id)?.walkLeft) rn.handled[q.id] = q.at;
+    rn.queue = rn.queue.filter((q) => rn.handled[q.id] !== q.at);
+  }
+  inOrder(rn, tasks, now);
   const facts: WorkState = JSON.parse(JSON.stringify(background));
   absorbRunNow(facts, rn);
   const head = await headOf(host, rn, facts, tasks, now);
@@ -102,7 +120,8 @@ export async function runNowStep(host: Host, body: unknown, clock: () => number 
     const other = rn.queue.find((x) => x.id !== task.id);
     return other ? nameIn(tasks, other.id) : undefined;
   };
-  const waitMs = Math.min(LONGEST_CALL_WAIT_MS, Math.max(0, (q.notBefore ?? now) - now));
+  const longestWait = (t: Task | undefined) => (t?.walkLeft ? WALK_CALL_WAIT_MS : LONGEST_CALL_WAIT_MS);
+  const waitMs = Math.min(longestWait(task), Math.max(0, (q.notBefore ?? now) - now));
   if (waitMs > 0) {
     await holdClaim(host, rn, now + waitMs);
     return { done: false, progress: progressLine(task.name, "waiting", nextName()), continueInMs: waitMs, continuation: run };
@@ -125,23 +144,25 @@ export async function runNowStep(host: Host, body: unknown, clock: () => number 
     delete rec.underWay;
     delete run.tallies[task.id];
     run.last = line;
-    dropHead(rn);
+    if (await walkLeft(host, task)) q.notBefore = later + (step.failed ? FAILED_PAUSE_MS : RAN_PAUSE_MS);
+    else dropHead(rn);
   } else {
     rec.underWay = true;
     q.notBefore = later + Math.max(0, step.continueInMs ?? 0);
     if (step.carry !== undefined) run.tallies[task.id] = step.carry;
     else delete run.tallies[task.id];
     // A long queue's slice is spent: Background work carries it on at its level.
-    if (q.level === QUEUE && later - q.since! >= (task.toItsEnd ? WORK_MAX_RUN_MS : SLICE_MS)) {
+    if (q.level === QUEUE && !task.walkLeft && later - q.since! >= SLICE_MS) {
       delete run.tallies[task.id];
       dropHead(rn);
     }
   }
   // A press landing as the run ends is still taken.
   if (rn.queue.length === 0) await queuePresses(host, rn, background, tasks);
+  inOrder(rn, tasks, later);
   const next = rn.queue[0];
   if (!next) return endRun(host, rn, run.last ?? line);
-  const continueInMs = next.id === task.id ? Math.min(LONGEST_CALL_WAIT_MS, Math.max(0, (next.notBefore ?? later) - later)) : 0;
+  const continueInMs = next.id === task.id ? Math.min(longestWait(task), Math.max(0, (next.notBefore ?? later) - later)) : 0;
   await holdClaim(host, rn, later + continueInMs);
   return { done: false, progress: progressLine(task.name, step.progress, next.id === task.id ? nextName() : nameIn(tasks, next.id)), continueInMs, continuation: run };
 }

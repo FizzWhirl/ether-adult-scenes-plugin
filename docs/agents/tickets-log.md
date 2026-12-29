@@ -2698,7 +2698,7 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 
 - **Tidying that never ended:** the most changes there may be was held against what the parts say (`PartEntry.says`), which goes on being said after the part it
   speaks of is written again. Past 100,000 every step wrote one more whole part (live, 7:24 on, 4 to 5 minutes each). Now the rows gone or marked are counted (`toWriteAgain`).
-- **`Task.toItsEnd`:** Run now carries such a task to its end, behind other presses (`run-now.ts`). `sceneIndexTask` and `javStashIndexTask` have it.
+- **`Task.walkLeft`:** Run now carries a task that has it to its end, behind other presses, through failures, for 10 hours of a run at most (`run-now.ts`). `sceneIndexTask` and `javStashIndexTask` have it.
 - **The catalogue button presses the walks that are not over** (`pressWalks`, `sync-now.ts`), JAVStash's first. `javStashWalkLeft` beside `stashDbWalkLeft`.
 - After Ether restarts, a walk goes on in Background work, at its own speed, until the next press.
 - No KV key, kind item field or permission added.
