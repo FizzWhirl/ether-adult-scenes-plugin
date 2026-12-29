@@ -31,7 +31,7 @@ import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task
 import { changeIndexFilling, readIndexFilling, type IndexFilling, type StashDbWalk } from "./index-filling.ts";
 import { noteHeldCounts } from "./count-held.ts";
 import { markedHeld } from "./index-held.ts";
-import { hasRoom, houseStep, javStashWalking, NO_ROOM, stashDbWalkLeft } from "./index-keeping.ts";
+import { hasRoom, houseStep, javStashWalking, NO_ROOM, notSaved, stashDbWalkLeft } from "./index-keeping.ts";
 import { anyMissed, indexHeld, indexStashDbScenes, takeMissed } from "./index-writes.ts";
 import { nextPage, walkFrom } from "./index-walk.ts";
 import { SCENE_LEVEL } from "./item.ts";
@@ -72,7 +72,7 @@ async function heldStep(host: Host, of: IndexFilling, after: string): Promise<Ta
   const missing = page.items.filter((i) => (i.level ?? SCENE_LEVEL) === SCENE_LEVEL && !marked.has(i.id));
   if (missing.length > 0) await indexHeld(host, missing);
   const last = page.items.at(-1)?.id;
-  await change(host, of, (state) => ({ ...state, held: page.nextCursor && last !== undefined ? { after: last } : "in" }));
+  await change(host, of, ({ waits: _, ...state }) => ({ ...state, held: page.nextCursor && last !== undefined ? { after: last } : "in" }));
   return { done: false, progress: "Putting the Catalogue's Scenes in the Scene index", continueInMs: 0 };
 }
 
@@ -149,7 +149,13 @@ export const sceneIndexTask: Task = {
     const state = await readIndexFilling(host);
     return state.upkept && hadRows(state) ? state.upkept.at + UPKEEP_EVERY_MS : null;
   },
-  step: (host, now) => indexStep(host, now).catch(stopped("Filling the Scene index")),
+  step: (host, now) =>
+    indexStep(host, now)
+      .catch(notSaved(host, "Filling the Scene index", async (why) => {
+        const state = await readIndexFilling(host);
+        if (state.stashdb?.cursor !== null) await stand(host, state, why);
+      }))
+      .catch(stopped("Filling the Scene index")),
   runNow: async (host, now) => {
     if (!host.kinds) return false;
     await changeIndexFilling(host, ({ upkept: _, ...state }) => state);

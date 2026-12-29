@@ -17,7 +17,7 @@
 //   oldest. The changes go on. With room again, so does the walk.
 // - **Off while ThePornDB's card is off or its token gone:** what was read stays, and the walk goes on from there.
 
-import { hasRoom, houseStep, NO_ROOM, stashDbWalking } from "../catalogue/index-keeping.ts";
+import { hasRoom, houseStep, NO_ROOM, notSaved, stashDbWalking } from "../catalogue/index-keeping.ts";
 import { sourceAsked } from "../catalogue/source-asked.ts";
 import { reasonOf } from "../ether-error.ts";
 import type { Host } from "../host.ts";
@@ -137,7 +137,10 @@ export const thePornDBIndexTask: Task = {
     const { changedFrom } = await readThePornDBIndex(host);
     return changedFrom === undefined ? null : changedFrom + CHANGES_EVERY_MS;
   },
-  step: (host, now) => thePornDBIndexStep(host, now).catch(stopped("Reading ThePornDB into the Scene index")),
+  step: (host, now) =>
+    thePornDBIndexStep(host, now)
+      .catch(notSaved(host, "Reading ThePornDB into the Scene index", (why) => stand(host, why, true)))
+      .catch(stopped("Reading ThePornDB into the Scene index")),
   runNow: async (host, now) => {
     if (!(await asksThePornDB(host))) return false;
     const state = await readThePornDBIndex(host);

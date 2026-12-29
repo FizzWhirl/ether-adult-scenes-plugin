@@ -3,6 +3,7 @@
 
 import type { Host } from "../host.ts";
 import { sceneIndex, type IndexStatus } from "../index/scene-index.ts";
+import { isQuotaError, NEAR_FULL } from "../storage.ts";
 import type { TaskStep } from "../work/task.ts";
 import { readJavStashIndex } from "../javstash/index-state.ts";
 import { readIndexFilling, type IndexFilling } from "./index-filling.ts";
@@ -18,6 +19,33 @@ export async function hasRoom(host: Host): Promise<boolean> {
   const { quotaBytes } = await host.cache.usage({ durable: true });
   return (await sceneIndex(host).status()).bytes < quotaBytes - KEPT_FOR_OTHERS;
 }
+
+/** What Ether's floor of free space, 10 GiB or 5% of a smaller disk, comes to as an Owner reads it (`MinFreeBytes`, `internal/segcache/floor.go`, v0.4.2). */
+export const DISK_FULL = "The disk Ether keeps its data on is nearly full, so the index cannot be saved. Keep more than 11 GB free, and it goes on by itself";
+/** More than one put is, so that a put refused with this much of the quota left was not refused for it. */
+const A_PUT = 16 * 1024 * 1024;
+
+/**
+ * Why Ether refused to save a part of the index, as the Status page says it; null for any other failure. Ether has one answer for a
+ * quota that is used up and for a disk with too little free space (`BeginUpload`, `internal/blobcache/durable.go`, v0.4.2), and tells
+ * the plugin nothing of the disk: with room left in the quotas, it is the disk.
+ */
+export async function whyNotSaved(host: Host, caught: unknown): Promise<string | null> {
+  if (!host.cache || !isQuotaError(caught)) return null;
+  const [kept, kv] = [await host.cache.usage({ durable: true }), await host.kv.usage()];
+  if (kept.bytes > kept.quotaBytes - A_PUT || kept.files >= kept.quotaFiles) return NO_ROOM;
+  return kv.bytes >= kv.quotaBytes * NEAR_FULL || kv.keys >= kv.quotaKeys * NEAR_FULL ? null : DISK_FULL;
+}
+
+/** For a step that threw: when Ether would not save the index, `stand` has the Status page say why, and the step ends as failed. Anything else is thrown on. */
+export const notSaved =
+  (host: Host, doing: string, stand: (why: string) => Promise<void>) =>
+  async (caught: unknown): Promise<TaskStep> => {
+    const why = await whyNotSaved(host, caught).catch(() => null);
+    if (why === null) throw caught;
+    await stand(why);
+    return { done: true, failed: true, progress: `${doing} stopped, and carries on from here: ${why}` };
+  };
 
 /**
  * One step of the index's upkeep, or its filling begun again when its rows are gone from Ether's storage; null when neither

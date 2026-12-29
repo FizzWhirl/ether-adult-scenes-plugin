@@ -541,6 +541,8 @@ export class MemoryHost implements Host {
   /** The plugin's durable quota; Ether's default is 1 GiB and 10,000 blobs (`internal/blobcache/durable.go`). */
   durableQuotaBytes = 1 << 30;
   durableQuotaFiles = 10_000;
+  /** The disk has too little free space: Ether refuses every durable put, in the words of a quota (`BeginUpload`, `internal/blobcache/durable.go`, v0.4.2). */
+  diskFull = false;
 
   private durableBytes(): number {
     let bytes = 0;
@@ -550,6 +552,7 @@ export class MemoryHost implements Host {
 
   /** A durable blob: identical bytes share a ref; a new one past either quota is refused, as Ether does. */
   private putDurable(data: Uint8Array): string {
+    if (this.diskFull) throw new Error("plugins: storage quota exceeded");
     const ref = `durable:${sha256(data)}`;
     if (this.durable.has(ref)) return ref;
     if (this.durable.size + 1 > this.durableQuotaFiles || this.durableBytes() + data.length > this.durableQuotaBytes) {

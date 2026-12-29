@@ -14,7 +14,7 @@
 //   without room for the walk too: they are few.
 // - **Off while JAVStash's card is off, or its key gone or rejected:** what was read stays, and it goes on from there.
 
-import { NO_ROOM, hasRoom, houseStep } from "../catalogue/index-keeping.ts";
+import { NO_ROOM, hasRoom, houseStep, notSaved } from "../catalogue/index-keeping.ts";
 import { indexWalked } from "../catalogue/index-writes.ts";
 import { nextPage, walkFrom } from "../catalogue/index-walk.ts";
 import { keyWhileAsked, sourceAsked } from "../catalogue/source-asked.ts";
@@ -130,8 +130,10 @@ async function indexStep(host: Host, now: number): Promise<TaskStep> {
   if (trending) return trendingStep(host, javStashForRows(host, key), now);
   const into = await goOn(host, stored, now);
   const doing = "Reading JAVStash into the Scene index";
+  const isFull = async () => into.read >= ((await readJavStashIndex(host)).atOnce ?? SCENES_A_PUT);
   try {
-    await walkPage(javStashForRows(host, key), into);
+    // With enough gathered already, Ether refused their put: they are put again before more is asked for.
+    if (!isWalked(into.state) && !(await isFull())) await walkPage(javStashForRows(host, key), into);
   } catch (caught) {
     if (!(caught instanceof StashDBError)) throw caught;
     const step = javStashRefused(caught, doing);
@@ -140,7 +142,7 @@ async function indexStep(host: Host, now: number): Promise<TaskStep> {
     return step ?? { done: true, failed: true, progress: `${doing} stopped, and carries on from here: ${reasonOf(caught)}` };
   }
   const over = isWalked(into.state);
-  const full = into.read >= ((await readJavStashIndex(host)).atOnce ?? SCENES_A_PUT);
+  const full = await isFull();
   if (over || full) await put(host, into, full);
   else if (stored.waits) await changeJavStashIndex(host, ({ waits: _, ...state }) => state);
   if (over) return { done: true, progress: `Read all ${n(into.state.walk!.walked)} JAVStash Scenes into the Scene index; the next sync brings in what changed meanwhile.` };
@@ -152,8 +154,11 @@ async function step(host: Host, now: number): Promise<TaskStep> {
   try {
     return await indexStep(host, now);
   } catch (caught) {
-    if (!isWalked(await readJavStashIndex(host))) await stand(host, "JAVStash's Scenes could not be read; tried again later", true);
-    throw caught;
+    const standsStill = async (why: string) => void (isWalked(await readJavStashIndex(host)) || (await stand(host, why, true)));
+    return await notSaved(host, "Reading JAVStash into the Scene index", standsStill)(caught).catch(async () => {
+      await standsStill("JAVStash's Scenes could not be read; tried again later");
+      throw caught;
+    });
   }
 }
 

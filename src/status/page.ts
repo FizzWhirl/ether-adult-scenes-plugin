@@ -34,7 +34,7 @@ import { removalRows } from "../rolling-window/status.ts";
 import type { Host } from "../host.ts";
 import { SYNC_DUE_MS } from "../catalogue/job.ts";
 import { indexProgress, SLOW, waitsForOwner, type IndexProgress } from "../catalogue/index-filling.ts";
-import { javStashWalking, stashDbWalking } from "../catalogue/index-keeping.ts";
+import { DISK_FULL, javStashWalking, stashDbWalking } from "../catalogue/index-keeping.ts";
 import { emptyState, readState, type CatalogueState } from "../catalogue/state.ts";
 import { isSaved } from "../secret.ts";
 import { readApiKey } from "../stashdb/key.ts";
@@ -263,7 +263,10 @@ async function indexLine(host: Host, record: Promise<SetupRecord>, readsJavStash
     readsJavStash.then(({ saved, on, rejected }) => javStashIndexProgress(host, saved, waitsForOwner(saved, on, { source: "JAVStash", key: "JAVStash API key", place: JAVSTASH_KEY_PLACE }), rejected)),
   ]);
   const parts = [stashdb, thePornDB, javStash].filter((p) => p !== null);
-  return parts.length === 0 ? null : { text: `${parts.map((p) => p.text).join(". ")}${parts.some((p) => p.grows) ? ". Lists and their counts grow as it fills" : ""}`, stands: parts.some((p) => p.stands) };
+  // It keeps every source's part from being saved: said once, after them.
+  const says = parts.map((p) => p.text.replace(`. ${DISK_FULL}`, ""));
+  if (parts.some((p) => p.text.includes(DISK_FULL))) says.push(DISK_FULL);
+  return parts.length === 0 ? null : { text: `${says.join(". ")}${parts.some((p) => p.grows) ? ". Lists and their counts grow as it fills" : ""}`, stands: parts.some((p) => p.stands) };
 }
 
 /** ThePornDB's part, as `indexProgress` says StashDB's. */
