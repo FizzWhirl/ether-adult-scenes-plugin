@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import type { KindBrowseQuery } from "../src/host.ts";
 import { leftOutByAge } from "../src/catalogue/adults-only.ts";
 import { base64Of } from "../src/index/bytes.ts";
+import { toWriteAgain } from "../src/index/durable-index.ts";
 import { rowOf } from "../src/index/row.ts";
 import { MARK_KEPT_MS, sceneIndex, type IndexSource, type SceneIndex } from "../src/index/scene-index.ts";
 import { DATES, NUMBERS, PEOPLE, TEXTS } from "../src/index/terms.ts";
@@ -325,5 +326,27 @@ describe("the Scene index's parts", () => {
     };
     const [javstash, theporndb] = [await bytes("javs-"), await bytes("tpdb-")];
     assert.ok(javstash <= theporndb, `${javstash} beside ${theporndb}`);
+  });
+});
+
+describe("the large parts written again for the changes to their rows", () => {
+  /** What is written again, one after another: the changes to a part's rows are done with once it is. */
+  const written = (parts: { n: number; gone: number; marked: number }[]): number => {
+    for (let times = 0; ; times++) {
+      const next = toWriteAgain(parts);
+      if (!next) return times;
+      assert.ok(times < 100, "it comes to an end");
+      Object.assign(next, { n: next.n - next.gone, gone: 0, marked: 0 });
+    }
+  };
+
+  it("are no more than it takes, though what said those changes is still there", () => {
+    // Live, 2026-12-30: 2,900 of the rows of each of 35 parts, which was over the most there may be.
+    assert.equal(written(Array.from({ length: 35 }, () => ({ n: 40_000, gone: 2_000, marked: 900 }))), 1);
+  });
+
+  it("are the one with a quarter of its rows gone, and one with none left, however few the changes", () => {
+    const [crowded, empty, fine] = [{ n: 8_000, gone: 2_001, marked: 0 }, { n: 300, gone: 300, marked: 0 }, { n: 8_000, gone: 1_900, marked: 5_000 }];
+    assert.deepEqual([toWriteAgain([fine, crowded]), toWriteAgain([fine, empty]), toWriteAgain([fine])], [crowded, empty, null]);
   });
 });

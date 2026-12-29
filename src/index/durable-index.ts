@@ -478,12 +478,20 @@ function toMerge(state: IndexState): PartEntry[] | null {
   const { entries } = state;
   const full = fullTier(entries);
   if (full) return full;
-  const changed = entries.map((e, i) => ({ e, gone: state.goneCount(i), all: state.goneCount(i) + (state.marked(i)?.rows.length ?? 0) }));
-  const old = changed.find(({ e, gone }) => e.n > 0 && (gone === e.n || (e.n >= LARGE && gone > e.n * GONE_SHARE)));
-  if (old) return [old.e];
-  if (entries.reduce((n, e) => n + e.says, 0) <= MOST_CHANGES) return null;
-  const most = changed.reduce((a, b) => (b.all > a.all ? b : a));
-  return most.all > 0 ? [most.e] : null;
+  const again = toWriteAgain(entries.map((e, i) => ({ e, n: e.n, gone: state.goneCount(i), marked: state.marked(i)?.rows.length ?? 0 })));
+  return again && [again.e];
+}
+
+/**
+ * The part to write again for the changes to its rows; null when none is. Its changes are done with once it is, though the small parts that
+ * say them go on doing so until they are merged themselves (`PartEntry.says`): counted by those, each step would write one more large part.
+ */
+export function toWriteAgain<P extends { n: number; gone: number; marked: number }>(parts: readonly P[]): P | null {
+  const old = parts.find(({ n, gone }) => n > 0 && (gone === n || (n >= LARGE && gone > n * GONE_SHARE)));
+  if (old) return old;
+  const changes = ({ gone, marked }: P): number => gone + marked;
+  if (parts.reduce((sum, p) => sum + changes(p), 0) <= MOST_CHANGES) return null;
+  return parts.reduce((a, b) => (changes(b) > changes(a) ? b : a));
 }
 
 /** Write some parts as one, without the rows gone and with the marks they have now. */

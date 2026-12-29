@@ -15984,12 +15984,15 @@ ${id.toLowerCase()}<`);
     const { entries: entries2 } = state;
     const full2 = fullTier(entries2);
     if (full2) return full2;
-    const changed2 = entries2.map((e, i) => ({ e, gone: state.goneCount(i), all: state.goneCount(i) + (state.marked(i)?.rows.length ?? 0) }));
-    const old = changed2.find(({ e, gone }) => e.n > 0 && (gone === e.n || e.n >= LARGE && gone > e.n * GONE_SHARE));
-    if (old) return [old.e];
-    if (entries2.reduce((n2, e) => n2 + e.says, 0) <= MOST_CHANGES) return null;
-    const most = changed2.reduce((a, b) => b.all > a.all ? b : a);
-    return most.all > 0 ? [most.e] : null;
+    const again2 = toWriteAgain(entries2.map((e, i) => ({ e, n: e.n, gone: state.goneCount(i), marked: state.marked(i)?.rows.length ?? 0 })));
+    return again2 && [again2.e];
+  }
+  function toWriteAgain(parts) {
+    const old = parts.find(({ n: n2, gone }) => n2 > 0 && (gone === n2 || n2 >= LARGE && gone > n2 * GONE_SHARE));
+    if (old) return old;
+    const changes = ({ gone, marked: marked3 }) => gone + marked3;
+    if (parts.reduce((sum, p) => sum + changes(p), 0) <= MOST_CHANGES) return null;
+    return parts.reduce((a, b) => changes(b) > changes(a) ? b : a);
   }
   async function merge(host, until2, turn) {
     const built = stateAt(host, await readList(host));
@@ -31250,6 +31253,7 @@ Answer with the JSON object only.` }
 
   // src/catalogue/sync-now.ts
   init_setup();
+  init_routes();
 
   // src/work/status.ts
   init_chooser();
@@ -31913,6 +31917,7 @@ Answer with the JSON object only.` }
       return false;
     }
   }
+  var javStashWalkLeft = async (host) => (await readJavStashIndex(host)).walk?.cursor !== null && await sourceAsked(host, "javstash");
   var stashDbWalkLeft = async (host, { stashdb }) => stashdb?.cursor !== null && await sourceAsked(host, "stashdb");
   async function stashDbWalking(host) {
     const state = await readIndexFilling(host);
@@ -32049,6 +32054,7 @@ Answer with the JSON object only.` }
     name: "Scene index",
     does: "Keeps the record of every Scene that lists and searches are answered from",
     periodMs: QUEUE_PERIOD_MS,
+    toItsEnd: true,
     wanted: indexWanted,
     nextDueAt: async (host) => {
       const state = await readIndexFilling(host);
@@ -33524,6 +33530,7 @@ Answer with the JSON object only.` }
     does: "Reads JAVStash's Scenes for lists and searches",
     periodMs: PERIOD_MS,
     sources: ["javstash"],
+    toItsEnd: true,
     wanted: wanted4,
     step: (host, now) => step5(host, now).catch(stopped("Reading JAVStash into the Scene index")),
     runNow: async (host, now) => await wanted4(host, now) !== null
@@ -40883,6 +40890,7 @@ ${phrase}`);
   }
 
   // src/catalogue/sync-now.ts
+  init_index_filling();
   init_integration();
   init_key3();
   init_key2();
@@ -40892,6 +40900,12 @@ ${phrase}`);
     if (await readThePornDBRecentDays(host) === 0) return { toast: { text: NO_THEPORNDB_DAYS, kind: "info" } };
     await noteSetup(host, "newScenesAsked", now);
     return runTaskAnswer(host, thePornDBWideningTask, now);
+  }
+  async function pressWalks(host, now) {
+    if (host.kinds === void 0) return [];
+    const left = [...await javStashWalkLeft(host) ? [javStashIndexTask] : [], ...await stashDbWalkLeft(host, await readIndexFilling(host)) ? [sceneIndexTask] : []];
+    for (const [i, task] of left.entries()) await pressRunNow(host, task.id, now + i);
+    return left.map((task) => ({ job: RUN_NOW_JOB, toast: { text: `${task.name} runs next`, kind: "info" }, refresh: true }));
   }
   async function syncNowAction(host, now = Date.now()) {
     if (await thePornDBOnlyInstall(host)) return newScenesAction(host, now);
@@ -40907,6 +40921,7 @@ ${phrase}`);
       await noteSetup(host, IMPORT_EVENTS[box.source].started);
       answers.push(await runTaskAnswer(host, SYNC_TASKS[box.source], now));
     }
+    answers.push(...await pressWalks(host, now));
     return answers.find((a) => "job" in a && a.job) ?? answers[0] ?? { toast: { text: offText(saved[0]), kind: "info" } };
   }
 
@@ -45453,7 +45468,8 @@ ${phrase}`);
       if (queued) queued.at = at;
       else rn.queue.push({ id: task.id, at });
     }
-    rn.queue.sort((a, b) => a.at - b.at);
+    const isLast = ({ id }) => tasks.find((t) => t.id === id)?.toItsEnd === true;
+    rn.queue.sort((a, b) => Number(isLast(a)) - Number(isLast(b)) || a.at - b.at);
   }
   function dropHead(rn) {
     const head2 = rn.queue.shift();
@@ -45525,7 +45541,7 @@ ${phrase}`);
       q.notBefore = later + Math.max(0, step7.continueInMs ?? 0);
       if (step7.carry !== void 0) run.tallies[task.id] = step7.carry;
       else delete run.tallies[task.id];
-      if (q.level === QUEUE && later - q.since >= SLICE_MS) {
+      if (q.level === QUEUE && later - q.since >= (task.toItsEnd ? WORK_MAX_RUN_MS : SLICE_MS)) {
         delete run.tallies[task.id];
         dropHead(rn);
       }

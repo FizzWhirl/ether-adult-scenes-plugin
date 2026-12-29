@@ -104,7 +104,7 @@ Press **Start importing**.
 - **From ThePornDB,** 30 days take 2 to 4 hours, because ThePornDB is asked only once every 3 seconds. On a new install with
   StashDB's key too they take a day or more, as the [Scene index](#the-scene-index) fills beside them. They start with the token, before you press.
 
-It carries on when you close the drawer, so go on with the next steps. After the import, the plugin syncs
+It carries on when you close the drawer, so go on with the next steps. The same press [fills the Scene index](#the-scene-index) at full speed. After the import, the plugin syncs
 every hour.
 
 ### 4. Set up sources
@@ -177,6 +177,10 @@ grow. A search, or a Studio's, Performer's or Tag's page, also asks the source f
 seconds, and what it finds stays.
 
 The **Status** page says how far each source is from the moment its key is saved, and when one waits for its key or its card. After that, what changed on each source is read every hour.
+
+**To fill it faster,** press **Start importing**, or **Sync now** on the **Status** page. JAVStash's and StashDB's Scenes are then read at full speed until they
+are all in. This uses more of the computer, and does not pause while someone watches. By itself, the index fills with what the computer has to spare, which on a
+Mac is much less. ThePornDB's goes no faster, as it is asked only once every 3 seconds. After Ether restarts, press it again.
 
 **With all three sources** the index is about 900 MB, nearly all the plugin may store as Ether is installed (1 GiB). If it is ever full,
 the oldest Scenes are left out and **Status** says so. To make room, open the plugin in Ether, and raise **Saved data** under **Limits**.

@@ -211,7 +211,10 @@ and the Status page shows no job's last run except the catalogue sync's.
     while it runs joins its queue: "<task> runs next", or "<task> is running" once in hand. A task
     with no want when it reaches the head is dropped. A level-3 want gets one slice from when it is
     taken in hand, then is left to Background work at its level (else a press ran hours of a
-    rewrite through playback). Its own pause between steps is kept; Background work's pause after
+    rewrite through playback). *As built (2026-12-30):* StashDB's and JAVStash's walks into the Scene index (`Task.toItsEnd`)
+    are carried to their end, up to the 10 hours of a run, behind any other press. Ether steps the schedule's job at a lower
+    priority than an action's, which on macOS is the efficiency cores alone, and a page of a walk is mostly the plugin's own work. The
+    catalogue button presses them too while they are not over. ThePornDB's walk has no use for it: it waits for ThePornDB's pace. Its own pause between steps is kept; Background work's pause after
     a run is not (the Owner pressed).
   - While it runs it holds Ether's second job place, so story 15's free place is taken while the
     Owner's press runs.

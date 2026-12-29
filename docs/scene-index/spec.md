@@ -43,7 +43,8 @@ field's values, and one step of its own upkeep.
   overlap in date (this said each a range of dates): a list is asked of every part and put together, so a Scene is
   put without rewriting what lies around its date. What is put is a small part of its own, which also says which rows
   of older parts are gone or have other marks. Upkeep makes one part of 32 of the smallest or 8 larger ones, or of as many of the walk's pages as fill one, from
-  their own lists, and writes a part anew once a quarter of it is gone. A part is never changed: the list of parts
+  their own lists, and writes a part anew once a quarter of it is gone, or
+  the one with most rows gone or marked once those of all parts are over 100,000. A part is never changed: the list of parts
   is switched in one KV write, and the old blobs are deleted half an hour later. To stay small, a part leaves out what
   can be told: a word that rows have by a Tag's name alone is found through the Tag (`index/tag-words.ts`); a title's
   common letters are written as one byte (`index/letters.ts`); a name is kept by one large part, not by each.
