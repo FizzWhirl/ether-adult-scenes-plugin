@@ -8,8 +8,12 @@ name: ci
 # Owner's own pull requests, where scripts/land-branch.sh runs the same checks on the Owner's
 # machine (scripts/local-ci.sh) and reports them as the `check (24)` status, and not on a push to
 # main. It still runs on bot pull requests (Dependabot, adoptions, started by the workflows that
-# open them), weekly and by hand. One job, so a run is billed once (each job is rounded up to a
-# minute).
+# open them), weekly and by hand.
+#
+# Three kinds of job, so nothing waits for what it does not use: `gate`, everything but the tests;
+# `tests`, on runners side by side, each with the files that take a like share of the time
+# (scripts/test.mjs); and `check (24)`, which passes only when all of those did. Each job is billed
+# as a whole minute or more, so a private repository runs the tests on one runner.
 on:
   pull_request:
   push:
@@ -27,11 +31,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  check:
-    # The name main's ruleset requires.
-    name: check (24)
-    # Public: always. Private: as the header says. A skipped job counts as a passed required check,
-    # which is why a public repository never skips.
+  gate:
+    # Public: always. Private: as the header says.
     if: >-
       ${{ !github.event.repository.private ||
       (github.event_name != 'push' &&
@@ -115,22 +116,59 @@ jobs:
         env:
           TAG: ${{ steps.latest.outputs.tag }}
         run: scripts/ether-check.sh "$TAG" .tmp/adult-scenes.etherpkg
-      - name: Gate — files, types, bundle staleness, Ether's install check, tests
-        run: npm run check
-      # The tests again on the other Node versions: 22, the engines floor (22.18, the first 22 to
-      # strip types by default), and 26, the newest LTS. Not on a pull request: neither has failed
-      # alone, and the gate stays the one job on Node 24.
-      - if: github.event_name != 'pull_request'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Gate — files, types, bundle staleness, Ether's install check
+        run: npm run check:code
+
+  tests:
+    # On a pull request, Node 24 alone. Else also 22, the engines floor (22.18, the first 22 to strip
+    # types by default), and 26, the newest LTS: neither has failed alone.
+    name: tests (${{ matrix.node }}, ${{ matrix.part }})
+    if: >-
+      ${{ !github.event.repository.private ||
+      (github.event_name != 'push' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.user.login != github.repository_owner)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false # every failure is shown, not the first part's
+      matrix:
+        node: ${{ fromJSON(github.event_name == 'pull_request' && '["24"]' || '["24", "22", "26"]') }}
+        # test/test-parts.test.ts holds these to every part of so many.
+        part: ${{ fromJSON(github.event.repository.private && '["1/1"]' || '["1/3", "2/3", "3/3"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: "22"
-      - name: Tests on Node 22
-        if: github.event_name != 'pull_request'
-        run: node --version && npm test
-      - if: github.event_name != 'pull_request'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+          fetch-depth: 0 # a test reads main's manifest
+          persist-credentials: false # the steps below run the dependencies' code
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "26"
-      - name: Tests on Node 26
-        if: github.event_name != 'pull_request'
-        run: node --version && npm test
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - name: Install the toolchain
+        run: npm ci
+      - name: Tests, part ${{ matrix.part }}
+        # A process for each processor: nothing else runs here.
+        env:
+          PART: ${{ matrix.part }}
+        run: node --version && node scripts/test.mjs --part "$PART" --processes "$(nproc)"
+
+  check:
+    # The name main's ruleset requires, for all of the above.
+    name: check (24)
+    needs: [gate, tests]
+    # Also when one of them failed or was cancelled: a skipped job counts as a passed required check.
+    if: >-
+      ${{ always() && (!github.event.repository.private ||
+      (github.event_name != 'push' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.user.login != github.repository_owner))) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every job above passed
+        env:
+          GATE: ${{ needs.gate.result }}
+          TESTS: ${{ needs.tests.result }}
+        run: |
+          echo "gate: $GATE; tests: $TESTS"
+          [ "$GATE" = success ] && [ "$TESTS" = success ]

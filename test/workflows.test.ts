@@ -4,6 +4,7 @@
 // which stopped compat. This keeps the rule for what this repository names itself.
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
@@ -52,6 +53,24 @@ describe("workflows", () => {
     const checkouts = steps.filter((step) => has(step, /^\s*(?:-\s+)?uses:\s*["']?actions\/checkout@/));
     assert.ok(checkouts.length > 5, "the steps are found");
     assert.deepEqual(checkouts.filter((step) => !has(step, /^\s+persist-credentials:\s*false\b/)).map((step) => step.at), []);
+  });
+
+  // A skipped job counts as a passed required check, so this one runs whatever became of the others.
+  it("pass the check main requires only when every other job of ci passed", () => {
+    const text = readFileSync(new URL("ci.yml", dir), "utf8");
+    const jobs = [...text.slice(text.indexOf("\njobs:\n")).matchAll(/^  ([\w-]+):\n((?:(?:    .*)?\n)*)/gm)].map(([, name, body]) => ({ name: name!, body: body! }));
+    const required = jobs.filter(({ body }) => /^    name: check \(24\)$/m.test(body));
+    assert.equal(required.length, 1);
+    const { name, body } = required[0]!;
+    const others = jobs.map((job) => job.name).filter((job) => job !== name);
+    assert.deepEqual(others, ["gate", "tests"]);
+    assert.match(body, new RegExp(`^    needs: \\[${others.join(", ")}\\]$`, "m"));
+    assert.match(body, /^    if: >-\n      \$\{\{ always\(\) && /m);
+    const script = /^        run: \|\n([^]*)$/m.exec(body)![1]!;
+    const exit = (gate: string, tests: string) => spawnSync("bash", ["-e", "-c", script], { env: { ...process.env, GATE: gate, TESTS: tests }, stdio: "ignore" }).status;
+    assert.equal(exit("success", "success"), 0);
+    for (const not of ["failure", "cancelled", "skipped", ""]) assert.deepEqual([exit(not, "success"), exit("success", not)], [1, 1], not);
+    for (const job of others) assert.ok(body.includes(`${job.toUpperCase()}: \${{ needs.${job}.result }}`), job);
   });
 
   it("give the token to each step that pushes", () => {

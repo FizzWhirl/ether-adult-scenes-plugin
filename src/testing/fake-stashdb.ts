@@ -67,7 +67,8 @@ export class FakeStashDB implements StashDB {
   }
 
   private sorted() {
-    return [...this.scenes].sort((a, b) => isoMs(b.updated) - isoMs(a.updated) || (a.id < b.id ? 1 : -1));
+    const updated = new Map(this.scenes.map((s) => [s, isoMs(s.updated)]));
+    return [...this.scenes].sort((a, b) => updated.get(b)! - updated.get(a)! || (a.id < b.id ? 1 : -1));
   }
   private slice<T>(all: T[], page: number, perPage: number): T[] {
     this.asked.push([page, perPage]);

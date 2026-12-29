@@ -106,7 +106,9 @@ export class FakeThePornDB {
     this.received.push(request);
     this.receivedAt.push(at);
     if (request.timeoutMs !== undefined && this.slowMs > request.timeoutMs) throw new Error("context deadline exceeded");
-    const recent = this.receivedAt.filter((t) => t > at - BURST_WINDOW_MS).length;
+    // From the last back: a test may have sent tens of thousands before.
+    let recent = 0;
+    while (recent < this.receivedAt.length && this.receivedAt.at(-1 - recent)! > at - BURST_WINDOW_MS) recent++;
     if (this.refuseAll || recent > BURST) {
       this.tooMany++;
       return { status: 429, headers: { "Content-Type": "text/html", ...(this.retryAfter === null ? {} : { "Retry-After": this.retryAfter }) }, body: "<html>Too Many Requests</html>" };
@@ -216,8 +218,11 @@ export class FakeThePornDB {
     const asked = [...(JSON.parse(String(request.body)) as { query: string }).query.matchAll(/(\w+): findScene\(id: "([^"]+)"\)/g)];
     if (asked.length > this.graphqlMost) return answer(500, { message: "Server Error" });
     const fails = (id: string) => this.graphqlFailsOn.has(id) || !!this.broken?.(new URL(`https://api.theporndb.net/scenes/${id}`));
+    const ids = new Set(asked.map(([, , id]) => id!));
+    const found = new Map<string, TpdbScene>();
+    for (const s of [...this.scenes, ...this.jav, ...this.movies]) if (ids.has(s.id) && !found.has(s.id)) found.set(s.id, s);
     const errors = asked.filter(([, , id]) => fails(id!)).map(([, alias]) => ({ message: "Internal server error", path: [alias] }));
-    const data = Object.fromEntries(asked.map(([, alias, id]) => [alias, fails(id!) ? null : (this.graphqlSays.get(id!) ?? graphScene([...this.scenes, ...this.jav, ...this.movies].find((s) => s.id === id)))]));
+    const data = Object.fromEntries(asked.map(([, alias, id]) => [alias, fails(id!) ? null : (this.graphqlSays.get(id!) ?? graphScene(found.get(id!)))]));
     return answer(200, { ...(errors.length > 0 ? { errors } : {}), data });
   }
 

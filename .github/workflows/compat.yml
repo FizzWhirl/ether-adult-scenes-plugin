@@ -12,15 +12,26 @@ name: compat
 # then works on its branch: fixing what fails, or looking for new fields worth answering. Without
 # the CLAUDE_CODE_OAUTH_TOKEN secret the pull request waits for a person.
 #
-# Minutes: seeding a real Stash takes most of a run, so Stash's recorded replies are kept in the
+# Time: seeding a real Stash takes most of a run, so Stash's recorded replies are kept in the
 # Actions cache, keyed by both pins, the files that make them and the seeding action's pin, and
-# Stash is seeded only for a new key; ether-watch.yml starts a run on main when main's cache has no
-# recording for the pins, for every pull request after it. compat/local.sh takes the recording from
-# a run's artifact.
+# Stash is seeded only for a new key. A pull request reads its own caches, main's and those of the
+# branch it goes to, never another pull request's: so a push to main or a feature branch that
+# changes what makes the recording runs this too, and the pull requests to it find the recording
+# and Flutter's packages there. ether-watch.yml starts a run on main when main's cache has lost it.
+# compat/local.sh takes the recording from a run's artifact.
 
 on:
   pull_request:
     paths: ["src/**", "compat/**", "test/fixtures/stash*", ".github/stash*-release", ".github/workflows/compat.yml"]
+  # What the caches are keyed by, on the branches pull requests go to.
+  push:
+    branches: [main, "feature/**"]
+    paths:
+      - ".github/stash*-release"
+      - "compat/stashflow/**"
+      - "compat/record.*"
+      - "compat/run-stashflow.sh"
+      - ".github/workflows/compat.yml"
   # ether-watch.yml starts it daily when there is something new: a client release (latest), or no
   # recording on main for the pins.
   workflow_dispatch:
@@ -41,8 +52,12 @@ jobs:
   refs:
     # While the repository is private, not on the Owner's own pull requests: scripts/land-branch.sh
     # runs this check on the Owner's machine (compat/local.sh) and reports it as the `stashflow`
-    # status, spending no minutes. A public repository runs it on every pull request the paths name.
-    if: github.event_name != 'pull_request' || !github.event.repository.private || github.event.pull_request.user.login != github.repository_owner
+    # status, spending no minutes; nor on a push. A public repository runs it on every pull request
+    # and push the paths name.
+    if: >-
+      ${{ !github.event.repository.private ||
+      (github.event_name != 'push' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.user.login != github.repository_owner)) }}
     runs-on: ubuntu-latest
     outputs:
       stashflow: ${{ steps.refs.outputs.stashflow }}
@@ -114,8 +129,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
-      - run: npm ci
 
+      # The adapter, the recorder and the diff import nothing but Node's own modules: no `npm ci`.
       - name: Stash's replies, recorded before
         id: reference
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -123,55 +138,67 @@ jobs:
           path: compat/stash.jsonl
           key: ${{ needs.refs.outputs.reference }}
 
-      - name: Start a real Stash ${{ needs.refs.outputs.stash }}, seeded
-        id: stash
-        if: steps.reference.outputs.cache-hit != 'true'
-        uses: Alchemist-Aloha/stash-test-server@da9009388a9a74ec58f89d3ed2daa04b627f7080 # v2
-        with:
-          stash-version: ${{ needs.refs.outputs.stash }}
-
       - name: Which Flutter
         id: flutter
         # The oldest StashFlow builds with (its pubspec's `flutter: ">=x"`), as its own CI pins.
         run: |
           echo "version=$(grep -oE '^  flutter: ">=[0-9.]+"' .clients/stashflow/pubspec.yaml | grep -oE '[0-9.]+')" >> "$GITHUB_OUTPUT"
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+      # `parallel:` steps run side by side, and the job goes on once all are done.
+      - parallel:
+          - name: Flutter ${{ steps.flutter.outputs.version }}
+            uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+            with:
+              channel: stable
+              flutter-version: ${{ steps.flutter.outputs.version }}
+              cache: true
+          - name: Linux libraries StashFlow's tests build against
+            # As StashFlow's own e2e workflow installs them (native-asset build hooks, libmpv). Not
+            # beside the seeding below, which installs ffmpeg: one apt at a time.
+            run: |
+              sudo apt-get update -q
+              sudo apt-get install -y -q clang cmake ninja-build pkg-config \
+                libgtk-3-dev libx11-dev libxi-dev liblzma-dev libstdc++-12-dev \
+                libsecret-1-dev libva-drm2 libva-x11-2 libva-wayland2 libvdpau1 \
+                libpulse0 libxss1 libxv1 libegl1 libgbm1 libwayland-egl1
+      - name: StashFlow's generated models, built before
+        # The same for one release and Flutter. Only this job reads them: they come of StashFlow's code.
+        id: models
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          channel: stable
-          flutter-version: ${{ steps.flutter.outputs.version }}
-          cache: true
-      - name: Linux libraries StashFlow's tests build against
-        # As StashFlow's own e2e workflow installs them (native-asset build hooks, libmpv).
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q clang cmake ninja-build pkg-config \
-            libgtk-3-dev libx11-dev libxi-dev liblzma-dev libstdc++-12-dev \
-            libsecret-1-dev libva-drm2 libva-x11-2 libva-wayland2 libvdpau1 \
-            libpulse0 libxss1 libxv1 libegl1 libgbm1 libwayland-egl1
-      - name: Build StashFlow ${{ needs.refs.outputs.stashflow }} (its generated models)
-        working-directory: .clients/stashflow
-        run: |
-          flutter pub get
-          dart run build_runner build
-
-      - name: Serve the adapter, and record both servers
+          path: |
+            .clients/stashflow/lib/**/*.g.dart
+            .clients/stashflow/lib/**/*.freezed.dart
+            .clients/stashflow/lib/**/*.graphql.dart
+          key: stashflow-models-${{ needs.refs.outputs.stashflow }}-flutter-${{ steps.flutter.outputs.version }}
+      - name: What this recording is of
         env:
-          CACHE_HIT: ${{ steps.reference.outputs.cache-hit }}
-          STASH_URL: ${{ steps.stash.outputs.url }}
-        run: |
-          echo "${{ needs.refs.outputs.reference }}" > compat/reference-key.txt
-          compat/serve.sh 8790
-          compat/record.sh 8795 http://127.0.0.1:8790/stash "$PWD/compat/adapter.jsonl"
-          if [ "$CACHE_HIT" != true ]; then
-            compat/record.sh 8796 "$STASH_URL" "$PWD/compat/stash.jsonl"
-          fi
+          REFERENCE: ${{ needs.refs.outputs.reference }}
+        run: echo "$REFERENCE" > compat/reference-key.txt
 
-      - name: StashFlow against the adapter
-        id: adapter
-        continue-on-error: true
-        env:
-          STASH_SECRET: compat
-        run: compat/run-stashflow.sh .clients/stashflow http://127.0.0.1:8795 bearer
+      - parallel:
+          - name: StashFlow ${{ needs.refs.outputs.stashflow }} built, and run against the adapter
+            id: adapter
+            continue-on-error: true
+            env:
+              MODELS_KEPT: ${{ steps.models.outputs.cache-hit }}
+            run: compat/against-adapter.sh .clients/stashflow
+          - name: Start a real Stash ${{ needs.refs.outputs.stash }}, seeded
+            id: stash
+            if: steps.reference.outputs.cache-hit != 'true'
+            uses: Alchemist-Aloha/stash-test-server@da9009388a9a74ec58f89d3ed2daa04b627f7080 # v2
+            with:
+              stash-version: ${{ needs.refs.outputs.stash }}
+
+      - name: Keep StashFlow's generated models for the next runs
+        # Not on a pull request, whose caches no other run reads.
+        if: github.event_name != 'pull_request' && steps.models.outputs.cache-hit != 'true' && steps.adapter.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .clients/stashflow/lib/**/*.g.dart
+            .clients/stashflow/lib/**/*.freezed.dart
+            .clients/stashflow/lib/**/*.graphql.dart
+          key: ${{ steps.models.outputs.cache-primary-key }}
 
       - name: StashFlow against Stash ${{ needs.refs.outputs.stash }}
         id: real
@@ -179,7 +206,10 @@ jobs:
         continue-on-error: true
         env:
           STASH_SECRET: ${{ steps.stash.outputs.api-key }}
-        run: compat/run-stashflow.sh .clients/stashflow http://127.0.0.1:8796 apiKey
+          STASH_URL: ${{ steps.stash.outputs.url }}
+        run: |
+          compat/record.sh 8796 "$STASH_URL" "$PWD/compat/stash.jsonl"
+          compat/run-stashflow.sh .clients/stashflow http://127.0.0.1:8796 apiKey
 
       - name: Keep Stash's replies for the next runs
         if: steps.reference.outputs.cache-hit != 'true' && steps.real.outcome == 'success'

@@ -14,7 +14,8 @@ export async function noteHeldCounts(host: Host, now: number): Promise<void> {
   try {
     if ((await readIndexFilling(host)).held !== "in") return;
     const view = await sceneIndex(host).at();
-    const count = async (ask: Omit<Parameters<typeof view.page>[0], "offset" | "limit">) => (await view.page({ ...ask, everyRow: true, offset: 0, limit: 1 })).count;
+    // No row is asked for: finding the first of a list puts the whole of it in order.
+    const count = async (ask: Omit<Parameters<typeof view.page>[0], "offset" | "limit">) => (await view.page({ ...ask, everyRow: true, offset: 0, limit: 0 })).count;
     const counts: HeldCounts = {
       v: 1,
       at: now,

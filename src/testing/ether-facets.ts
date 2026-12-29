@@ -191,7 +191,8 @@ function anyOf(field: string, values: string[], have: Values): Test | null {
     const wanted = new Set(values.map(person));
     return (item) => have(item, field).some((name) => wanted.has(person(name)));
   }
-  return (item) => have(item, field).some((text) => values.includes(text));
+  const wanted = new Set(values);
+  return (item) => have(item, field).some((text) => wanted.has(text));
 }
 
 /** An any-of group's alternatives with something to ask (`Alternatives`, `activeAnyGroupAlts`). */

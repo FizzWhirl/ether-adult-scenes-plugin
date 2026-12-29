@@ -502,11 +502,11 @@ export class MemoryHost implements Host {
       // order, at most 1,000, the next cursor the last id when more follow, the kind's total.
       items: (kind, cursor, limit) => {
         this.calls.items += 1;
-        const all = [...(this.itemsByKind.get(kind)?.values() ?? [])].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+        const store = this.itemsByKind.get(kind) ?? new Map<string, KindItemInput>();
         const n = Math.min(limit > 0 ? limit : 200, 1000);
-        const after = all.filter((i) => i.id > (cursor ?? ""));
-        const items = after.slice(0, n);
-        return { items, ...(after.length > n ? { nextCursor: items.at(-1)!.id } : {}), total: all.length };
+        const after = [...store.keys()].filter((id) => id > (cursor ?? "")).sort();
+        const items = after.slice(0, n).map((id) => store.get(id)!);
+        return { items, ...(after.length > n ? { nextCursor: items.at(-1)!.id } : {}), total: store.size };
       },
       browse: (kind, q) => etherBrowse(this.storedItems(kind)).browse(kind, q),
     };
@@ -521,8 +521,13 @@ export class MemoryHost implements Host {
     this.secret = {
       get: (name: string) => {
         const value = this.secrets.get(name);
-        if (value === undefined) throw new Error(`secret ${name} is not saved`);
-        return value;
+        if (value !== undefined) return value;
+        // Without a stack trace, which costs more than the rest: Background work asks for each key many times a call.
+        const { stackTraceLimit } = Error;
+        Error.stackTraceLimit = 0;
+        const unsaved = new Error(`secret ${name} is not saved`);
+        Error.stackTraceLimit = stackTraceLimit;
+        throw unsaved;
       },
     };
   }
@@ -598,6 +603,11 @@ export class MemoryHost implements Host {
   /** What the item store holds for one kind, as Ether would have it. */
   storedItems(kind: string): KindItemInput[] {
     return [...(this.itemsByKind.get(kind)?.values() ?? [])];
+  }
+
+  /** Whether the item store holds this one. */
+  stores(kind: string, id: string): boolean {
+    return this.itemsByKind.get(kind)?.has(id) ?? false;
   }
 
   private fetchOnce(request: HostFetchRequest): HostFetchResponse {

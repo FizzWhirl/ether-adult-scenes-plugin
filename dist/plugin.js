@@ -31864,7 +31864,7 @@ Answer with the JSON object only.` }
     try {
       if ((await readIndexFilling(host)).held !== "in") return;
       const view = await sceneIndex(host).at();
-      const count3 = async (ask4) => (await view.page({ ...ask4, everyRow: true, offset: 0, limit: 1 })).count;
+      const count3 = async (ask4) => (await view.page({ ...ask4, everyRow: true, offset: 0, limit: 0 })).count;
       const counts = {
         v: 1,
         at: now,
