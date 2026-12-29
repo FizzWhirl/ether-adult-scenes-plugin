@@ -399,20 +399,11 @@
       "description": "How Scenes are found and made ready to play.",
       "fields": [
         {
-          "key": "addonAddresses",
-          "kind": "rows",
+          "key": "addonsWhere",
+          "kind": "readonly",
           "label": "Stremio addons",
-          "description": "Asked for Scenes' torrents once you approve each one's site on the Overview tab. Leave your debrid details out of the address.",
-          "addLabel": "Add an addon",
-          "columns": [
-            {
-              "key": "address",
-              "kind": "text",
-              "label": "Address",
-              "placeholder": "https://addon.example"
-            }
-          ],
-          "default": []
+          "description": "Add them on the Stremio addons page, linked on the plugin's Overview tab.",
+          "default": "On their own page"
         },
         {
           "key": "skipIndexers",

@@ -26,7 +26,8 @@ import { stashRoute } from "./stash/routes.ts";
 import { expandFacet } from "./vela/expand.ts";
 import { liveSearch } from "./vela/live-search.ts";
 import { SCREEN_SOURCES, screenSource } from "./vela/screen.ts";
-import { addressErrors, askForApproval } from "./hints/providers.ts";
+import { ADDON_ADD_ACTION, ADDON_REMOVE_ACTION, addAddonAction, ADDONS_PAGE, addonsPage, removeAddonAction } from "./hints/page.ts";
+import { askForApproval } from "./hints/providers.ts";
 import { lockSettingsErrors } from "./vr/lock.ts";
 import { vrRoute } from "./vr/routes.ts";
 import { CLEAR_WORDS_ACTION, clearWordsAction } from "./words/learned.ts";
@@ -145,10 +146,10 @@ async function route(
   if (path === "/ether/health") return json(200, await health(host()));
   if (path === "/ether/configure" && (method === "POST" || method === "GET")) {
     // Ether stores the values only after this answer, so the settings still read the old ones.
-    const errors = method === "POST" ? { ...addressErrors(bodyOf(body)), ...(await lockSettingsErrors(host(), bodyOf(body))) } : {};
+    const errors = method === "POST" ? await lockSettingsErrors(host(), bodyOf(body)) : {};
     if (method === "POST" && Object.keys(errors).length === 0) {
       await noteNamesLeftOut(host(), bodyOf(body));
-      await askForApproval(host(), bodyOf(body), Date.now());
+      await askForApproval(host(), Date.now());
     }
     return json(200, { errors });
   }
@@ -207,6 +208,10 @@ async function route(
   if (path === `/ether/v1/kinds/${KIND_KEY}/expand` && method === "POST") return expandFacet(host(), bodyOf(body));
   // Scenes, the plugin's own screen there (`vela/screen.ts`).
   if (path.startsWith(SCREEN_SOURCES) && method === "POST") return screenSource(host(), path.slice(SCREEN_SOURCES.length), bodyOf(body), headers);
+  // The Stremio addons page, its form and each row's Remove (`hints/page.ts`).
+  if (path === ADDONS_PAGE) return json(200, await addonsPage(host()));
+  if (path === `/ether/action/${ADDON_ADD_ACTION}` && method === "POST") return acted(host(), path, (h) => addAddonAction(h, bodyOf(body)));
+  if (path === `/ether/action/${ADDON_REMOVE_ACTION}` && method === "POST") return acted(host(), path, (h) => removeAddonAction(h, bodyOf(body)));
   // The Local library page, and its Scan now: Run now for the folder scan (`local/scan-now.ts`).
   if (path === LOCAL_LIBRARY_PAGE) return json(200, await localLibraryPage(host(), query));
   if (path === `/ether/action/${LOCAL_SCAN_ACTION}` && method === "POST") return acted(host(), path, (h) => scanNowAction(h));

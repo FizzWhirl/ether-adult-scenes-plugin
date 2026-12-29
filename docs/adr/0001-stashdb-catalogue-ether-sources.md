@@ -46,8 +46,8 @@ the plugin's searches use whatever is installed.
 
 ## Amended 2026-12-29: the Owner enters each Hint provider
 
-From 2026-11-24 three Stremio addons were built in, on as installed. Now the plugin has none: the Owner enters
-the addresses, up to five, and Ether has them approve each site (`operator` in the manifest's network
+From 2026-11-24 three Stremio addons were built in, on as installed. Now the plugin has none: the Owner adds
+each by its address, up to five, on the plugin's own page, and Ether has them approve each site (`operator` in the manifest's network
 permissions). What an addon is asked goes by its manifest, not by which addon it is.
 
 Why: the package then names and reaches no source of torrents, as Ether's Marketplace asks, without losing what
