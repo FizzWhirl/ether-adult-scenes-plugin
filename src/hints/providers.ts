@@ -24,7 +24,7 @@ import { fetchAll, type Fetched } from "../http-many.ts";
 import { isKeyed } from "../kv-records.ts";
 import { readJSON } from "../storage.ts";
 
-/** The addresses the Owner entered. Ether asks them to approve each host found in it (`SettingsCandidateHosts`). */
+/** The addons the Owner entered: rows of an `address` each. */
 export const ADDRESSES_SETTING = "addonAddresses";
 /** Each is asked on a Play that has nothing stored. */
 export const MOST_ADDONS = 5;
@@ -61,6 +61,7 @@ const KNOWN_FOR_MS = 24 * 60 * 60_000;
 const MANIFEST_TIMEOUT_MS = 1500;
 const TEST_TIMEOUT_MS = 4000;
 type Known = Record<string, HintProvider & { at: number }>;
+const manifestRequest = (base: string) => ({ url: `${base}/manifest.json`, headers: { Accept: "application/json" }, timeoutMs: MANIFEST_TIMEOUT_MS });
 
 const HEALTH_KEY = "hints/health";
 /** How long a provider is set aside after 1, 2, 3 or more failures in a row. */
@@ -87,23 +88,35 @@ export function baseOf(entered: string): string | null {
   return `${m[1]?.toLowerCase() === "http" ? "http" : "https"}://${m[2]!.toLowerCase()}${m[3] ?? ""}${path}`;
 }
 
-const enteredIn = (settings: Record<string, unknown>): string[] => {
-  const raw = settings[ADDRESSES_SETTING];
-  return Array.isArray(raw) ? raw.filter((one): one is string => typeof one === "string" && one.trim() !== "") : [];
-};
+/** The address in each row, in order: "" for one left empty. */
+const rowsIn = (settings: Record<string, unknown>): string[] =>
+  listOf(settings[ADDRESSES_SETTING]).map((row) => (isObject(row) && typeof row.address === "string" ? row.address.trim() : ""));
+const basesIn = (settings: Record<string, unknown>): string[] => [...new Set(rowsIn(settings).flatMap((one) => baseOf(one) ?? []))].slice(0, MOST_ADDONS);
 
 /** The addresses of the Hint providers entered, once each; none when the settings cannot be read: a hint is only a help. */
 export async function providerBases(host: Host): Promise<string[]> {
-  const settings = await readSettings(host).catch(() => ({}));
-  return [...new Set(enteredIn(settings).flatMap((one) => baseOf(one) ?? []))].slice(0, MOST_ADDONS);
+  return basesIn(await readSettings(host).catch(() => ({})));
 }
 
-/** Why the addresses cannot be saved, by setting (`/ether/configure`). Says which one, never its text: it may hold the Owner's debrid details. */
+/** Why the addresses cannot be saved, each by its own input (`/ether/configure`; `errorForPath`, `SchemaForm.tsx`). Never quotes one: it may hold the Owner's debrid details. */
 export function addressErrors(settings: Record<string, unknown>): Record<string, string> {
-  const entered = enteredIn(settings);
-  const wrong = entered.findIndex((one) => baseOf(one) === null);
-  if (wrong >= 0) return { [ADDRESSES_SETTING]: `Address ${wrong + 1} is not a web address. Commas separate addresses` };
-  return entered.length > MOST_ADDONS ? { [ADDRESSES_SETTING]: `Enter at most ${MOST_ADDONS} addons` } : {};
+  const rows = rowsIn(settings);
+  const wrong = rows.flatMap((one, i) => (one !== "" && baseOf(one) === null ? [[`${ADDRESSES_SETTING}.${i}.address`, "This is not a web address"]] : []));
+  if (wrong.length > 0) return Object.fromEntries(wrong) as Record<string, string>;
+  return rows.filter((one) => one !== "").length > MOST_ADDONS ? { [ADDRESSES_SETTING]: `Enter at most ${MOST_ADDONS} addons` } : {};
+}
+
+/**
+ * Asks the addons being saved that are not known yet, so that Ether offers their hosts for approval at
+ * once: it reads none from a `rows` setting, and lists a host only when a request to it was refused.
+ * Takes the settings handed over, as those stored are still the old ones. Never throws.
+ */
+export async function askForApproval(host: Host, settings: Record<string, unknown>, now: number): Promise<void> {
+  const entered = basesIn(settings);
+  if (entered.length === 0) return;
+  const [health, known] = [await readHealth(host), await readMap<Known[string]>(host, KNOWN_KEY)];
+  const unknown = entered.filter((base) => !known[base] && now >= (health[base]?.until ?? 0));
+  if (unknown.length > 0) await fetchAll(host.http, unknown.map(manifestRequest)).catch(() => undefined);
 }
 
 const readMap = async <T>(host: Host, key: string): Promise<Record<string, T>> => (await readJSON<Record<string, T>>(host.kv, key, isKeyed).catch(() => null)) ?? {};
@@ -176,7 +189,7 @@ const NO_ADDON = "it is no Stremio addon";
 type Asked = { base: string; provider: HintProvider } | { base: string; error: string };
 /** Reads these addons' manifests, in one round, and notes how each went. */
 async function askManifests(host: Host, bases: string[], now: number, timeoutMs = MANIFEST_TIMEOUT_MS): Promise<Asked[]> {
-  const answers = await fetchAll(host.http, bases.map((base) => ({ url: `${base}/manifest.json`, headers: { Accept: "application/json" }, timeoutMs })));
+  const answers = await fetchAll(host.http, bases.map((base) => ({ ...manifestRequest(base), timeoutMs })));
   const asked = bases.map((base, i): Asked => {
     const error = failureOf(base, answers[i]);
     if (error !== null) return { base, error };

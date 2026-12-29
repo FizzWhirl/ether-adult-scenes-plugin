@@ -143,7 +143,7 @@ describe("the Test button", () => {
   it("names the sites of Stremio addons the Owner has still to approve, and an addon it can read nothing of", async () => {
     const waiting = await test(setUp({ unapproved: ["scenes", "names"], settings: addressesOf(...ADDONS) }));
     assert.deepEqual(waiting, { ok: true, message: `${WORKING} Stremio addons wait for your approval on this plugin's Overview or Settings tab: scenes.example, names.example.` });
-    const plain = await test(setUp({ settings: { addonAddresses: ["https://plain.example/a-secret/manifest.json"] } }));
+    const plain = await test(setUp({ settings: { addonAddresses: [{ address: "https://plain.example/a-secret/manifest.json" }] } }));
     assert.equal(plain.message, `${WORKING} Plain Addon has nothing this plugin can read.`);
     const mistyped = await test(setUp({ mistyped: true, settings: addressesOf(ADDONS[0]!) }));
     assert.equal(mistyped.message, `${WORKING} No Stremio addon was found at the address on scenes.example.`);

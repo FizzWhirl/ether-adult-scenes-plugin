@@ -43,7 +43,7 @@ export const NAMES_ADDON: FakeAddon = {
 export const ADDONS = [SCENES_ADDON, NUMBERS_ADDON, NAMES_ADDON];
 
 /** The setting with these addons' addresses, as an Owner copies them. */
-export const addressesOf = (...addons: FakeAddon[]): Record<string, unknown> => ({ [ADDRESSES_SETTING]: addons.map(({ base }) => `${base}/manifest.json`) });
+export const addressesOf = (...addons: FakeAddon[]): Record<string, unknown> => ({ [ADDRESSES_SETTING]: addons.map(({ base }) => ({ address: `${base}/manifest.json` })) });
 
 /** The body of an addon's manifest, when the URL is one's. */
 export function manifestAt(url: string): string | undefined {

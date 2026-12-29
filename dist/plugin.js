@@ -25424,14 +25424,20 @@ ${id.toLowerCase()}<`);
     return `${m[1]?.toLowerCase() === "http" ? "http" : "https"}://${m[2].toLowerCase()}${m[3] ?? ""}${path}`;
   }
   async function providerBases(host) {
-    const settings = await readSettings(host).catch(() => ({}));
-    return [...new Set(enteredIn(settings).flatMap((one2) => baseOf(one2) ?? []))].slice(0, MOST_ADDONS);
+    return basesIn(await readSettings(host).catch(() => ({})));
   }
   function addressErrors(settings) {
-    const entered = enteredIn(settings);
-    const wrong = entered.findIndex((one2) => baseOf(one2) === null);
-    if (wrong >= 0) return { [ADDRESSES_SETTING]: `Address ${wrong + 1} is not a web address. Commas separate addresses` };
-    return entered.length > MOST_ADDONS ? { [ADDRESSES_SETTING]: `Enter at most ${MOST_ADDONS} addons` } : {};
+    const rows = rowsIn3(settings);
+    const wrong = rows.flatMap((one2, i) => one2 !== "" && baseOf(one2) === null ? [[`${ADDRESSES_SETTING}.${i}.address`, "This is not a web address"]] : []);
+    if (wrong.length > 0) return Object.fromEntries(wrong);
+    return rows.filter((one2) => one2 !== "").length > MOST_ADDONS ? { [ADDRESSES_SETTING]: `Enter at most ${MOST_ADDONS} addons` } : {};
+  }
+  async function askForApproval(host, settings, now) {
+    const entered = basesIn(settings);
+    if (entered.length === 0) return;
+    const [health2, known4] = [await readHealth(host), await readMap(host, KNOWN_KEY)];
+    const unknown3 = entered.filter((base2) => !known4[base2] && now >= (health2[base2]?.until ?? 0));
+    if (unknown3.length > 0) await fetchAll(host.http, unknown3.map(manifestRequest)).catch(() => void 0);
   }
   async function noteOutcome(host, base2, ok, now, error2) {
     if (!ok && awaitsApproval(error2)) return;
@@ -25479,7 +25485,7 @@ ${id.toLowerCase()}<`);
     return f.response.status === 200 ? null : `HTTP ${f.response.status}`;
   }
   async function askManifests(host, bases, now, timeoutMs = MANIFEST_TIMEOUT_MS) {
-    const answers = await fetchAll(host.http, bases.map((base2) => ({ url: `${base2}/manifest.json`, headers: { Accept: "application/json" }, timeoutMs })));
+    const answers = await fetchAll(host.http, bases.map((base2) => ({ ...manifestRequest(base2), timeoutMs })));
     const asked3 = bases.map((base2, i) => {
       const error2 = failureOf(base2, answers[i]);
       if (error2 !== null) return { base: base2, error: error2 };
@@ -25528,7 +25534,7 @@ ${id.toLowerCase()}<`);
     ];
     return said.length > 0 ? said.join(" ") : null;
   }
-  var ADDRESSES_SETTING, MOST_ADDONS, LISTS3, KNOWN_KEY, KNOWN_FOR_MS, MANIFEST_TIMEOUT_MS, TEST_TIMEOUT_MS, HEALTH_KEY, BACKOFF_MS, enteredIn, readMap, readHealth, awaitsApproval, listOf2, textsOf2, isObject, hostOf2, NO_ADDON;
+  var ADDRESSES_SETTING, MOST_ADDONS, LISTS3, KNOWN_KEY, KNOWN_FOR_MS, MANIFEST_TIMEOUT_MS, TEST_TIMEOUT_MS, manifestRequest, HEALTH_KEY, BACKOFF_MS, rowsIn3, basesIn, readMap, readHealth, awaitsApproval, listOf2, textsOf2, isObject, hostOf2, NO_ADDON;
   var init_providers = __esm({
     "src/hints/providers.ts"() {
       "use strict";
@@ -25550,12 +25556,11 @@ ${id.toLowerCase()}<`);
       KNOWN_FOR_MS = 24 * 60 * 6e4;
       MANIFEST_TIMEOUT_MS = 1500;
       TEST_TIMEOUT_MS = 4e3;
+      manifestRequest = (base2) => ({ url: `${base2}/manifest.json`, headers: { Accept: "application/json" }, timeoutMs: MANIFEST_TIMEOUT_MS });
       HEALTH_KEY = "hints/health";
       BACKOFF_MS = [5 * 6e4, 15 * 6e4, 60 * 6e4];
-      enteredIn = (settings) => {
-        const raw = settings[ADDRESSES_SETTING];
-        return Array.isArray(raw) ? raw.filter((one2) => typeof one2 === "string" && one2.trim() !== "") : [];
-      };
+      rowsIn3 = (settings) => listOf2(settings[ADDRESSES_SETTING]).map((row3) => isObject(row3) && typeof row3.address === "string" ? row3.address.trim() : "");
+      basesIn = (settings) => [...new Set(rowsIn3(settings).flatMap((one2) => baseOf(one2) ?? []))].slice(0, MOST_ADDONS);
       readMap = async (host, key) => await readJSON(host.kv, key, isKeyed).catch(() => null) ?? {};
       readHealth = (host) => readMap(host, HEALTH_KEY);
       awaitsApproval = (error2) => /needs owner approval|the owner can allow it/.test(error2 ?? "");
@@ -45557,7 +45562,10 @@ ${phrase}`);
     if (path === "/ether/health") return json(200, await health(host()));
     if (path === "/ether/configure" && (method === "POST" || method === "GET")) {
       const errors = method === "POST" ? { ...addressErrors(bodyOf(body)), ...await lockSettingsErrors(host(), bodyOf(body)) } : {};
-      if (method === "POST" && Object.keys(errors).length === 0) await noteNamesLeftOut(host(), bodyOf(body));
+      if (method === "POST" && Object.keys(errors).length === 0) {
+        await noteNamesLeftOut(host(), bodyOf(body));
+        await askForApproval(host(), bodyOf(body), Date.now());
+      }
       return json(200, { errors });
     }
     if (path === "/ether/test") return json(200, await carryOnOnceAccepted(host(), () => testVerdict(host())).catch(testFailed(host())));
