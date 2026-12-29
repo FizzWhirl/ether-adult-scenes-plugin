@@ -22,7 +22,8 @@ and both recordings (CONTRIBUTING.md, "Stash and StashFlow versions").
 
 Stash's recorded replies are kept in the Actions cache, keyed by both pins and the files that make
 them (`stashflow/`, `record.*`, `run-stashflow.sh`, the stash-test-server pin), so a real Stash is seeded (most
-of a run's minutes) only for a new key. `ether-watch.yml` starts a run once a day only when a
+of a run's minutes) only for a new key. A pull request can read the caches of main and of the branch it goes to, not
+another pull request's, so a push to either that changes the key makes the recording there. `ether-watch.yml` starts a run once a day only when a
 release is new and no `client/` pull request adopts it yet, or main has no recording for the pins.
 
 `record.ts` keeps each request's query, so a fix can be checked without Flutter: `replay.ts` sends

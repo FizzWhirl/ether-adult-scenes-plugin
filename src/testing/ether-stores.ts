@@ -44,7 +44,7 @@ export class EtherStores {
     if (!m) this.byViewer.set(viewer, (m = new Map()));
     return m;
   }
-  private exists = (id: string) => this.host.storedItems("scene").some((i) => i.id === id);
+  private exists = (id: string) => this.host.stores("scene", id);
   private one = (id: string): KindItemState => this.of(this.viewer).get(id) ?? { id, playCount: 0, favorite: false };
   /** What a Viewer did in Ether's own apps. */
   set(viewer: string, id: string, st: Partial<KindItemState>) {

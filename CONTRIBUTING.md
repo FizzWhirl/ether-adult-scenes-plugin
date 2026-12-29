@@ -40,10 +40,12 @@ that runs the check.
   the maintainer's machine
   (`scripts/local-ci.sh`: Ether's conformance kit and gate with Ether's macOS build, actionlint,
   and StashFlow against the adapter with a local Flutter) and reports them as the `check (24)` and
-  `stashflow` statuses. On GitHub, each workflow is one job where it can be (Actions bills each job
-  by the minute): ci on bot pull requests (Dependabot, monthly; adoptions), weekly and by hand;
-  ether-watch once a day for Ether, Stash and StashFlow releases, starting compat only when one is
-  new; releases.
+  `stashflow` statuses. GitHub still runs ci on bot pull requests (Dependabot, monthly; adoptions),
+  weekly and by hand; ether-watch once a day for Ether, Stash and StashFlow releases, starting
+  compat only when one is new; releases.
+- On a public repository ci runs the tests on three runners side by side, each with the files that
+  take a third of the time (`test/seconds.json`), and `check (24)` passes when they and the `gate`
+  job all did. When the parts end far apart, `npm test -- --time` measures the files again.
 
 ## Design notes
 

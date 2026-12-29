@@ -119,7 +119,16 @@ fi
 [ "$private" != true ] || scripts/local-ci.sh --report "$B"
 # GitHub needs a moment to register the run before there are checks to watch.
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do gh pr checks "$B" >/dev/null 2>&1 && break; [ $? = 8 ] && break; sleep 5; done
-gh pr checks "$B" --watch --fail-fast --interval 15 || { echo "CI failed on $B: fix it in its worktree, commit, and land again" >&2; exit 1; }
+# A job that needs others is listed only once they are done, so all that is listed can have passed with
+# `check (24)`, ci.yml's last job, still to come: watched again until it is there.
+passed=""
+for _ in $(seq 60); do
+  gh pr checks "$B" --watch --fail-fast --interval 5 || { echo "CI failed on $B: fix it in its worktree, commit, and land again" >&2; exit 1; }
+  passed=$(gh pr checks "$B" --json name,bucket --jq '.[] | select(.name == "check (24)" and .bucket == "pass") | .name' || true)
+  [ -z "$passed" ] || break
+  sleep 5
+done
+[ -n "$passed" ] || { echo "check (24) did not come on $B: look at its pull request, then land again" >&2; exit 1; }
 gh pr merge "$B" --rebase
 git pull --quiet --ff-only origin "$TARGET"
 [ "$(git rev-parse 'HEAD^{tree}')" = "$tree" ] || { echo "after the merge $TARGET does not hold exactly $B's files: look before going on" >&2; exit 1; }
