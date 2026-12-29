@@ -274,20 +274,6 @@ whether it is a JAV title or a movie, in Vela 0.3.0 and later.
 They keep to What to import, and [leave again](#untouched-scenes-leave) as others do. Nothing is brought while no
 source has a key, or while a source's card is off.
 
-### All Scenes
-
-A screen in Vela beside the library, with every Scene, also those Ether does not hold. You can search, sort by newest, trending,
-title or longest, and narrow the list to a Studio, Performer or Tag. It is off as installed.
-
-1. Show the library in Vela first, as above.
-2. In Ether, open the plugin on the **Plugins** page. On its **Overview** tab, under **Placements**, turn on **Vela › All Scenes**.
-
-**Vela then shows its name to every Viewer** whose content rating limit allows XXX, also to one who may not see the Scenes library.
-That Viewer finds it empty. To keep the name from someone, set a limit for them in Ether.
-
-A page with Scenes nobody opened before takes a few seconds, and they [leave again](#untouched-scenes-leave) as others do.
-Scenes your Rules hide are not shown. The numbers can still count them, as in StashFlow.
-
 What StashFlow does and Vela does not:
 
 - **The Library tab, filters and Tags show only the Scenes Ether holds:** the newest days, and what a search, a page or
@@ -303,6 +289,26 @@ Known limits in Ether's own code:
 - A Scene that cannot play does not say why.
 - For a Viewer with limits of their own in Ether, the numbers beside filters can be too low, and a rare one can
   be missing.
+
+### All Scenes
+
+A screen in Vela beside the library, with every Scene, also those Ether does not hold. You can search it, sort it by newest,
+trending, title or longest, and narrow it to one Studio, Performer or Tag. It is off as installed.
+
+1. Show the library in Vela first, as above.
+2. In Ether, open the plugin on the **Plugins** page. On its **Overview** tab, under **Placements**, turn on **Vela › All Scenes**.
+
+**Vela then shows the screen's name to every Viewer** whose content rating limit allows XXX, also to one who may not see the
+Scenes library. To keep the name from someone, set a limit for them in Ether.
+
+- **A page can take a few seconds** when it has Scenes Ether does not hold yet. Ether then holds them, and those nobody touches
+  [leave Ether again](#untouched-scenes-leave). They stay on this screen.
+- **"No Scenes to show"** has three causes: the library is not shown in Vela, the Viewer may not see it, or their Rules hide
+  every Scene Ether holds.
+- **Scenes a Viewer's Rules hide are not shown.** The numbers can still count them, as in StashFlow. When they
+  hide the first 100 Scenes the list fetches, it goes on with those Ether holds.
+- **"Try again" at the end of the list** means that a source did not answer for some Scenes. JAVStash allows few requests a
+  minute, so wait a minute first.
 
 ### Other Ether apps
 

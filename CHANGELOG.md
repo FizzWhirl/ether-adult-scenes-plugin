@@ -83,7 +83,8 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
   [Watching in Vela](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#watching-in-vela).
 - **Vela finds Scenes Ether does not hold:** a search brings the newest it finds, and a Studio's or Performer's page fills with
   their newest Scenes when you open it.
-- **All Scenes in Vela,** a screen that lists every Scene, those Ether does not hold too. It is off until you turn it on.
+- **All Scenes in Vela,** a screen that lists every Scene, those Ether does not hold too. It is off until you turn it on: in Ether,
+  open the plugin on the **Plugins** page, and on its **Overview** tab, under **Placements**, turn on **Vela › All Scenes**.
 - **Paste a Scene's link** from StashDB, ThePornDB or JAVStash into the search, or its id, or a file's OSHASH or PHASH, and you
   get that one Scene, whether Ether holds it or not.
 - **VR players:** DeoVR Classic and HereSphere can show and play VR Scenes on your home network, some with a preview, in lists of their own and one for

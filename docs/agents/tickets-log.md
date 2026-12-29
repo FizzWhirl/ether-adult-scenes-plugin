@@ -2676,3 +2676,6 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **`shows`** is one Scene the Viewer may see: Ether drops it where the library is not shown in Vela, and the document goes by that. With nothing held and none come in time there is none to give, so the source fails (502) and Vela offers "Try again".
 - **Not covered:** the document was checked by `plugin:check`, and its new conditions were not seen in a real Vela. The names and the count are in the wire answer while the library is not shown in Vela, as Ether does not tell the plugin.
 - No KV key, kind item field or permission added. A new manifest capability, `screens`.
+- **After review, the same day:** the screen had its own way through the index, and missed or repeated Scenes when that changed. It is now a list of `stash/index-list.ts` in parts (`InParts`).
+- **Left as they are:** a source that is down for good leaves "Try again" at the end of the list, as nothing tells it from one that is busy. JAVStash is asked again for a Scene that always fails
+  with up to nine others, so those may be passed over with it for a while.

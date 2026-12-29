@@ -28,9 +28,10 @@
     "search": "Search every Scene",
     "find": "Find a name",
     "all": "All",
+    "one": "1 Scene",
     "count": "{arg.n} Scenes",
     "none": "No Scene matches.",
-    "closed": "Vela shows you no Scenes. The Owner can turn them on in Ether: open the Scenes library's settings, find Show in apps, and turn on Vela.",
+    "closed": "No Scenes to show. Ask the Owner.",
     "watched": "Watched"
   },
   "templates": {
@@ -60,7 +61,8 @@
           ]
         },
         { "type": "text", "text": "{t.name}", "style": { "font-size": "15px", "font-weight": "650", "line-clamp": "1" } },
-        { "type": "text", "text": "{t.airDate} · {t.presentation.detailFacts.0.value}", "style": { "font-size": "12.5px", "color": "$ui.inkQuiet", "line-clamp": "1" } }
+        { "type": "text", "when": [{ "test": "t.presentation.detailFacts.0.value" }], "text": "{t.airDate} · {t.presentation.detailFacts.0.value}", "style": { "font-size": "12.5px", "color": "$ui.inkQuiet", "line-clamp": "1" } },
+        { "type": "text", "when": [{ "test": "t.presentation.detailFacts.0.value", "not": true }], "text": "{t.airDate}", "style": { "font-size": "12.5px", "color": "$ui.inkQuiet", "line-clamp": "1" } }
       ]
     }
   },
@@ -75,7 +77,8 @@
         "children": [
           { "type": "paramInput", "param": "q", "placeholder": "{s:search}", "style": { "width": "320px" } },
           { "type": "tabs", "over": "src.choices.sorts", "as": "o", "value": "{o.id}", "label": "{o.label}", "bind": { "param": "sort", "clear": ["after"] } },
-          { "type": "text", "when": [{ "test": "src.list.shows" }, { "test": "src.list.count" }], "text": "{s:count|with:n=src.list.count}", "style": { "font-size": "14px", "color": "$ui.inkQuiet" } }
+          { "type": "text", "when": [{ "test": "src.list.shows" }, { "test": "src.list.count", "is": "eq", "value": "1" }], "text": "{s:one}", "style": { "font-size": "14px", "color": "$ui.inkQuiet" } },
+          { "type": "text", "when": [{ "test": "src.list.shows" }, { "test": "src.list.count" }, { "test": "src.list.count", "is": "ne", "value": "1" }], "text": "{s:count|with:n=src.list.count}", "style": { "font-size": "14px", "color": "$ui.inkQuiet" } }
         ]
       },
       {

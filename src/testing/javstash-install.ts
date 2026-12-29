@@ -41,6 +41,23 @@ export const many = (n: number, from = 1) => Array.from({ length: n }, (_, i) =>
 /** The plugin's ids of Scenes `from` to `n`. */
 export const upTo = (n: number, from = 1) => Array.from({ length: n }, (_, i) => javs(from + i));
 
+/** This HTTP on the mocked clock, where the requests of one call are on their way together: it takes as long as the slowest. */
+export function sentTogether(http: ReturnType<typeof httpOf>): ReturnType<typeof httpOf> {
+  const fetchMany: typeof http.fetchMany = async (requests) => {
+    const began = Date.now();
+    let last = began;
+    const answers: Awaited<ReturnType<typeof http.fetchMany>> = [];
+    for (const request of requests) {
+      if (Date.now() !== began) mock.timers.setTime(began);
+      answers.push(...(await http.fetchMany([request])));
+      last = Math.max(last, Date.now());
+    }
+    if (last !== began) mock.timers.setTime(last);
+    return answers;
+  };
+  return { ...http, fetchMany };
+}
+
 /** An install with a JAVStash key, and StashDB's or ThePornDB's with the fake given. `settings`: over no days to import from any. */
 export function javStashInstall(scenes: StashScene[], { stashdb, theporndb, settings: given = {} }: { stashdb?: FakeStashDB; theporndb?: FakeThePornDB; settings?: Record<string, unknown> } = {}) {
   const site = new FakeJavStash(scenes);
@@ -61,20 +78,7 @@ export function javStashInstall(scenes: StashScene[], { stashdb, theporndb, sett
     at.push(Date.now());
     return instead.answer?.(request) ?? site.fetch(request);
   });
-  /** Those of one call are on their way together: it takes as long as the slowest. */
-  const fetchMany: typeof http.fetchMany = async (requests) => {
-    const began = Date.now();
-    let last = began;
-    const answers: Awaited<ReturnType<typeof http.fetchMany>> = [];
-    for (const request of requests) {
-      if (Date.now() !== began) mock.timers.setTime(began);
-      answers.push(...(await http.fetchMany([request])));
-      last = Math.max(last, Date.now());
-    }
-    if (last !== began) mock.timers.setTime(last);
-    return answers;
-  };
-  (h as unknown as { http: unknown }).http = { ...http, fetchMany };
+  (h as unknown as { http: unknown }).http = sentTogether(http);
   const status = async () => (await statusPage(h, Date.now())).data;
   const w = {
     h, site, at, settings, instead,
