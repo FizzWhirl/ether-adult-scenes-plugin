@@ -20,9 +20,9 @@ import { preparesAhead, queueItemsForPrewarm } from "../playback/prewarm-queue.t
 import type { StashDB } from "../stashdb/client.ts";
 import { queryMatches } from "../browse/browse-match.ts";
 import { groupById, groupMembers, groupsAsked, listGroups, withinGroups, type GroupContext } from "./groups.ts";
-import { firstPage, indexedPage, listedIds, type IndexedPage } from "./index-list.ts";
+import { firstPage, indexedPage, listedIds, type IndexedPage, type InParts } from "./index-list.ts";
 import { PageNotFoundYet } from "./list-places.ts";
-import type { rowsAsked, RowsAsked } from "./rows-listed.ts";
+import type { RowsAsked } from "./rows-listed.ts";
 import { namesListed } from "./directory.ts";
 import { featuredGenders, pageAsked, sceneQuery, type FindFilter, type NameLookup, type SceneContext, type ScenePlan } from "./scenes.ts";
 import { isTitleOf } from "./title-search.ts";
@@ -48,8 +48,8 @@ interface FinderViewer {
   stashdb?: StashDB;
   /** The app takes a page that is not full for what it is, not the list's end (Kodi). */
   shortPages?: boolean;
-  /** The rows its pages are of, where the app is shown others than a Stash app (`rowsInVela`). */
-  rows?: typeof rowsAsked;
+  /** Its lists come in parts, of rows of their own, to an app told whether there is more (the plugin's screen in Vela). */
+  inParts?: InParts;
 }
 
 /** What the caller knows already (the catalogue job, mid-write): else read from storage. */
@@ -150,7 +150,7 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
     ...(viewer.answerBy !== undefined ? { answerBy: viewer.answerBy } : {}),
     ...(viewer.stashdb ? { stashdb: viewer.stashdb } : {}),
     ...(viewer.shortPages ? { shortPages: true } : {}),
-    ...(viewer.rows ? { rows: viewer.rows } : {}),
+    ...(viewer.inParts ? { inParts: viewer.inParts } : {}),
   };
 
   return {

@@ -5,13 +5,19 @@ import assert from "node:assert/strict";
 
 import { sceneToItem } from "../catalogue/item.ts";
 import { TRENDING_KEY } from "../catalogue/trending.ts";
-import type { KindItemInput } from "../host.ts";
+import type { KindBrowseQuery, KindItemInput } from "../host.ts";
+import { sceneIndex } from "../index/scene-index.ts";
 import { localSceneItem, withLocalFile } from "../local/scenes.ts";
 import { answer } from "../stash/graphql.ts";
+import { nameLookup } from "../stash/known-names.ts";
+import type { rowsAsked } from "../stash/rows-listed.ts";
+import { sceneFinder } from "../stash/scene-finder.ts";
+import { readingOf } from "../stash/search-words.ts";
 import type { StashScene } from "../stashdb/client.ts";
+import { API_KEY_SECRET } from "../stashdb/key.ts";
 import { etherBrowse } from "./ether-browse.ts";
-import { FakeStashDB, T0 } from "./fake-stashdb.ts";
-import { MemoryHost } from "./memory-host.ts";
+import { FakeStashDB, stashdbFetch, T0 } from "./fake-stashdb.ts";
+import { httpOf, MemoryHost } from "./memory-host.ts";
 import { indexItems } from "./work.ts";
 
 type Result = { data?: Record<string, any>; errors?: { message: string }[] };
@@ -68,6 +74,12 @@ function localItem({ title, performers = [], tags = [], studio, md5 = (++files).
   );
 }
 
+/** The lists of an app that is shown other rows than a Stash app, and the StashDB Scenes (by title) that Ether does not hold. */
+interface OtherRows {
+  rows: typeof rowsAsked;
+  notHeld: string[];
+}
+
 /** The Viewer a library with a history is asked as. */
 const VIEWER = "7";
 
@@ -76,21 +88,23 @@ const VIEWER = "7";
  * With `local`, its Local Scenes are in it too, and the StashDB Scenes named have a Local file.
  * With `trending`, StashDB's trending list kept is those Scenes (by title), most trending first:
  * the Trending Group and the "trending" search and sort.
+ * With `other`, it is asked for that app's lists, and not over GraphQL.
  */
-export async function sceneLibrary(list: string[], scenes: StashScene[], history?: ViewerHistory, local: LocalFiles = {}, trending?: string[]) {
+export async function sceneLibrary(list: string[], scenes: StashScene[], history?: ViewerHistory, local: LocalFiles = {}, trending?: string[], other?: OtherRows) {
   const matched = new Set(local.matched ?? []);
   const items = [
-    ...scenes.map((s) => sceneToItem(s, true, { keep: [], drop: [], list })).map((item) => (matched.has(item.title) ? withLocalFile(item) : item)),
+    ...scenes.filter((s) => !other?.notHeld.includes(s.title!)).map((s) => sceneToItem(s, true, { keep: [], drop: [], list })).map((item) => (matched.has(item.title) ? withLocalFile(item) : item)),
     ...(local.scenes ?? []).map(localItem),
   ];
   const host = new MemoryHost();
   (host as unknown as { settings: unknown }).settings = { get: () => ({ listGenders: list }) };
   await indexItems(host, items);
+  if (other) await sceneIndex(host).put("stashdb", scenes.filter((s) => other.notHeld.includes(s.title!)));
   if (trending) {
     const ids = trending.map((title) => scenes.find((s) => s.title === title)?.id ?? assert.fail(`no Scene ${title}`));
     await host.kv.put(TRENDING_KEY, JSON.stringify({ at: 1, tried: 1, ids }));
   }
-  (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: etherBrowse(items).browse };
+  (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: (kind: string, query: KindBrowseQuery) => etherBrowse(other ? [...items, ...host.storedItems(kind)] : items).browse(kind, query) };
   const db = new FakeStashDB();
   db.scenes = scenes;
   const options = { stashdb: db, ...(history ? { viewer: VIEWER } : {}) };
@@ -101,7 +115,16 @@ export async function sceneLibrary(list: string[], scenes: StashScene[], history
   };
   for (const [id, rating] of Object.entries(history?.rated ?? {})) await did("UpdateSceneRating", { id, rating });
   for (const id of history?.played ?? []) await did("SceneAddPlay", { id });
+  if (other) {
+    host.secrets.set(API_KEY_SECRET, "key");
+    (host as unknown as { http: unknown }).http = httpOf(stashdbFetch(db));
+  }
+  const finder = other && sceneFinder(host, { names: nameLookup(host), inParts: { of: "test", rows: other.rows, atOnce: 40 } });
   const find = async (scene_filter: Record<string, unknown>, filter: Record<string, unknown> = {}) => {
+    if (finder) {
+      const { count, items } = await finder.find({ per_page: 50, ...filter }, scene_filter, { words: readingOf(host, String(filter.q ?? ""), undefined, false).words });
+      return { count, titles: items.map((i) => i.title) };
+    }
     const r = (await answer(host, { operationName: "FindScenes", variables: { filter: { per_page: 50, ...filter }, scene_filter } }, options)) as Result;
     assert.equal(r.errors, undefined, r.errors?.[0]?.message);
     return { count: r.data!.findScenes.count as number, titles: (r.data!.findScenes.scenes as { title: string }[]).map((s) => s.title) };
@@ -137,6 +160,8 @@ interface InEveryOrder {
   every?: "tag" | "studio";
   /** The titles the filter lists. */
   want: string[];
+  /** Listed for an app that is shown other rows (`sceneLibrary`). */
+  other?: OtherRows;
   /**
    * StashFlow sorts to list in instead of newest first, oldest first and two random orders: a new
    * sort calls this with its own. Each lists `want` in the same order each way.
@@ -152,7 +177,7 @@ const SCROLL_PAGE = 3;
  * beside a Tag every Scene has (`every`: or a Studio), on one page and a few Scenes a page. A new filter, or a
  * new thing a query can carry, calls this once. Returns the order each of `sorts` lists in.
  */
-export async function listedInEveryOrder({ list, scenes, filter = {}, q, history, local = {}, trending, every = "tag", want, sorts }: InEveryOrder): Promise<string[][]> {
+export async function listedInEveryOrder({ list, scenes, filter = {}, q, history, local = {}, trending, every = "tag", want, other, sorts }: InEveryOrder): Promise<string[][]> {
   assert.ok(want.length > 0 && want.length <= 40, "list a few Scenes: one page of 50 holds them");
   const byStudio = every === "studio";
   const all = byStudio ? scenes.map((s) => ({ ...s, studio: EVERY_STUDIO }) as StashScene) : scenes.map((s) => tagged(s, ...(s.tags ?? []).map((t) => t.name), EVERY));
@@ -161,7 +186,7 @@ export async function listedInEveryOrder({ list, scenes, filter = {}, q, history
   const everyScene = byStudio ? { studios: { modifier: "INCLUDES", value: [EVERY_STUDIO.id] } } : { tags: { modifier: "INCLUDES_ALL", value: [`t-${EVERY}`] } };
   const beside = (byStudio ? filter.studios : filter.tags) === undefined ? [filter, { ...filter, ...everyScene }] : [filter];
   const search = q === undefined ? {} : { q };
-  const { find } = await sceneLibrary(list, all, history, files, trending);
+  const { find } = await sceneLibrary(list, all, history, files, trending, other);
   const orders: string[][] = [];
   for (const order of sorts ?? [{}, { sort: "date", direction: "ASC" }, { sort: "random_1" }, { sort: "random_7" }]) {
     let first: string[] | undefined;

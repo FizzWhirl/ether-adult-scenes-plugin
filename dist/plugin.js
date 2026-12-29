@@ -22375,20 +22375,19 @@ ${id.toLowerCase()}<`);
     return found3;
   }
   async function askedById(host, ids, until2, how) {
-    const { given: given2 } = how;
     const javs = ids.filter((id) => sourceOfId(id) === "javstash");
     if (javs.length > 0) {
       const others = ids.filter((id) => sourceOfId(id) !== "javstash");
-      const [found4, rest] = await Promise.all([fromJavStash(host, javs, until2, how), others.length > 0 ? askedById(host, others, until2, { given: given2 }) : /* @__PURE__ */ new Map()]);
+      const [found4, rest] = await Promise.all([fromJavStash(host, javs, until2, how), others.length > 0 ? askedById(host, others, until2, how) : /* @__PURE__ */ new Map()]);
       return new Map([...found4, ...rest]);
     }
     const [ours, theirs] = [ids.filter((id) => sourceOfId(id) === "stashdb"), ids.filter((id) => sourceOfId(id) === "theporndb")];
-    if (theirs.length === 0) return fromStashDB(host, ours, until2, given2);
+    if (theirs.length === 0) return fromStashDB(host, ours, until2, how);
     if (ours.length === 0) return fromThePornDB(host, theirs, until2);
     const along = takingAlong(host.http);
     const asked3 = fromThePornDB(withHttp(host, { ...host.http, fetch: along.fetch }), theirs, until2);
     await Promise.race([along.given, asked3]);
-    const found3 = await fromStashDB(withHttp(host, along.http), ours, until2, given2);
+    const found3 = await fromStashDB(withHttp(host, along.http), ours, until2, how);
     await along.send();
     return new Map([...found3, ...await asked3]);
   }
@@ -22458,7 +22457,7 @@ ${id.toLowerCase()}<`);
     const found3 = waits2 === null ? null : await stretchOf(await sceneIndex(host).at(), ids, await lists?.());
     return found3 && { ...found3, waits: waits2 };
   }
-  async function fromStashDB(host, asked3, until2, given2) {
+  async function fromStashDB(host, asked3, until2, { given: given2, atOnce, apart }) {
     const out = /* @__PURE__ */ new Map();
     if (asked3.length === 0) return out;
     try {
@@ -22466,7 +22465,9 @@ ${id.toLowerCase()}<`);
       const db = given2 ?? (key ? stashdbFor(boundedBy(host, until2), key) : null);
       if (!db) return none2(asked3);
       if (!db.scenesById) return out;
-      await askTogether(inGroups(asked3, SCENES_BY_ID), (group) => db.scenesById(group), (group, scenes4) => answered(out, group, scenes4));
+      const alone2 = asked3.filter((id) => atOnce !== void 0 && apart?.has(id));
+      const groups = [...inGroups(asked3.filter((id) => !alone2.includes(id)), atOnce ?? SCENES_BY_ID), ...inGroups(alone2, 1)];
+      await askTogether(groups, (group) => db.scenesById(group), (group, scenes4) => answered(out, group, scenes4));
     } catch {
     }
     return out;
@@ -28398,9 +28399,10 @@ Answer with the JSON object only.` }
       PLACES_KEEP_MS = 24 * 36e5;
       PLACES_AGAIN_MS = 10 * 6e4;
       PageNotFoundYet = class extends Error {
-        constructor() {
+        constructor(got) {
           super("This page took too long to find. Try again: the search goes on from where it stopped.");
           this.name = "PageNotFoundYet";
+          this.got = got;
         }
       };
       keyOf9 = (list) => sha256Hex(list).slice(0, 32);
@@ -30364,23 +30366,26 @@ Answer with the JSON object only.` }
     const { items, end, owed, unfinished, question: shown2, mark, run } = live4 ?? cut;
     const expects = live4 ? live4.more && (live4.more.found ?? 0) : scroll.expects;
     const passedOver = end - start - items.length;
-    await noteShown(host, [cut.reading, ...live4 ? [live4.reading] : []], passedOver > 0 || start > (page - 1) * size ? items : []);
+    await noteShown(host, [cut.reading, ...live4 ? [live4.reading] : []], passedOver > 0 || start > (page - 1) * size || list.inParts ? items : []);
     const after2 = (need) => (live4 ?? cut).reading.ids(shown2, end, Math.max(need, Math.min(MOST_AHEAD2, Math.ceil(need * (end - start) / Math.max(1, items.length)))));
     const { stopped: stopped2, resume, atGap, failed: failed2 } = live4 ?? cut;
+    const { inParts } = list;
+    const hides = end - (page - 1) * size - owed.length > items.length;
     const leave = async (need, goesOn3) => {
       const apart = new Set(failed2);
       const due = owed.filter((id) => !apart.has(id)).slice(0, need);
       const next2 = goesOn3 && due.length < need ? (await after2(need + failed2.length)).filter((id) => !apart.has(id)) : [];
-      await fetchAhead(host, key, [.../* @__PURE__ */ new Set([...due, ...next2, ...failed2])], { hides: end - (page - 1) * size - owed.length > items.length, apart: failed2 });
+      await fetchAhead(host, key, [.../* @__PURE__ */ new Set([...due, ...next2, ...failed2])], { hides: hides || inParts !== void 0, apart: failed2 });
     };
-    if (unfinished && size > 1 && !list.shortPages && (page > 1 || items.length === 0 || stopped2 && size > ANY_SCENE)) {
+    const isOver = inParts?.atOnce === 1 && unfinished && !atGap && end >= shown2.count && owed.every((id) => failed2.includes(id)) && !await hasNoRoom(host, owed);
+    if (unfinished && size > 1 && !list.shortPages && (inParts ? items.length === 0 && !isOver : page > 1 || items.length === 0 || stopped2 && size > ANY_SCENE)) {
       const further = resume.end > (part?.end ?? start) || resume.shown.length > (part?.shown.length ?? 0) || resume.owed.length < (part?.owed ?? place.owed).length;
       const before = part?.stalls ?? 0;
-      const stalls = before >= MOST_STALLS ? before : atGap ? further ? 0 : before + 1 : void 0;
+      const stalls = before >= MOST_STALLS ? before : atGap ? further ? 0 : before + (inParts && await hasNoRoom(host, failed2) ? 0 : 1) : void 0;
       const so = stalls === void 0 ? resume : { ...resume, stalls, failed: failed2 };
       if ((further || atGap) && page > (begun3?.last ?? 0)) await keepScroll(host, key, { ...scroll, ...bare(shown2), mark, last: page - 1, expects, part: so }, begun3);
-      await leave(size - resume.shown.length, stopped2 && !shown2.heldRest);
-      throw new PageNotFoundYet();
+      await leave(size - resume.shown.length, (stopped2 || inParts !== void 0) && !shown2.heldRest);
+      throw new PageNotFoundYet(further ? "further" : atGap ? "gap" : void 0);
     }
     if (live4?.stalled && begun3 && page > begun3.last && (begun3.stalls ?? 0) < MOST_STALLS) {
       await keepScroll(host, key, { ...begun3, stalls: (begun3.stalls ?? 0) + 1 }, begun3);
@@ -30389,18 +30394,24 @@ Answer with the JSON object only.` }
     const isRandom = shown2.parts.some((p) => !("ids" in p) && p.random !== void 0);
     const [part1] = shown2.parts;
     const isGiven = first.length > 0 && isRandom && part1 !== void 0 && "ids" in part1 && end <= part1.ids.length;
-    const goesOnAhead = items.length === size && !shown2.heldRest && (page > 1 || passedOver >= size || isGiven);
+    const goesOnAhead = inParts ? !shown2.heldRest : items.length === size && !shown2.heldRest && (page > 1 || passedOver >= size || isGiven);
     const ahead = goesOnAhead ? await after2(size) : [];
     if (!begun3 || page > begun3.last) {
       const shift = end - page * size;
       const shifts = scroll.shifts.filter(([from]) => from <= page);
       if (shift !== (shifts.at(-1)?.[1] ?? 0)) shifts.push([page + 1, shift]);
       const ofRandom = !isRandom ? {} : { ahead, ...page === 1 ? { opened: { at: same6?.at ?? Date.now(), ids: items.map((i) => i.id) } } : {} };
-      if (size > 1) await keepScroll(host, key, { ...scroll, ...bare(shown2), mark, last: page, shifts, owed, expects, run, ...ofRandom }, begun3);
+      const waits2 = inParts && atGap ? { part: { shown: [], end, owed, ...run, stalls: 0, failed: failed2 } } : {};
+      const again2 = inParts && page === 1 ? scrolls.find((s) => s.last === 1) : void 0;
+      if (size > 1) await keepScroll(host, key, { ...scroll, ...bare(shown2), mark, last: page, shifts, owed, expects, run, ...waits2, ...ofRandom }, begun3 ?? again2);
     }
-    await leave(size, goesOnAhead || (atGap || failed2.length > 0) && !shown2.heldRest);
+    await leave(inParts ? PARTS_AHEAD * size : size, goesOnAhead || (atGap || failed2.length > 0) && !shown2.heldRest);
     const { count: count3, answeredBy } = shown2;
-    return { count: expects === void 0 ? count3 : countWhileAdding(count3, items.length, expects, page, size), items, answeredBy };
+    const found3 = { count: expects === void 0 ? count3 : countWhileAdding(count3, items.length, expects, page, size), items, answeredBy };
+    if (!inParts) return found3;
+    const sourceHasMore = live4 ? live4.more !== void 0 && !live4.stalled : scroll.grows === true && !shown2.heldRest;
+    const more = unfinished && !isOver || end < count3 || owed.length > 0 && !isOver || (items.length === size || live4 !== null) && sourceHasMore;
+    return { ...found3, more, hides };
   }
   async function firstPage(list) {
     const { perPage: size } = pageAsked(list.filter, MAX_PER_PAGE);
@@ -30422,7 +30433,7 @@ Answer with the JSON object only.` }
     const { question, reading: reading2 } = from;
     const filled = await reading2.fill(question, place, part);
     if (!filled.narrow) return { ...from, ...filled };
-    await noteNarrow(list.host, list.viewer);
+    if (!list.inParts) await noteNarrow(list.host, list.viewer);
     const rest = await heldRest(list, reading2, question, filled.reached.end, place.size);
     return { ...from, question: rest, ...await reading2.fill(rest, place, filled.reached) };
   }
@@ -30485,7 +30496,7 @@ Answer with the JSON object only.` }
       }
     }
     if (more && out.items.length < size && !list.shortPages && (grows() || asked3?.unreached)) {
-      if (more.moved && (page > 1 || asked3?.narrowed && await mayWaitForFirst(list, out))) throw new PageNotFoundYet();
+      if (more.moved && (page > 1 || asked3?.narrowed && await mayWaitForFirst(list, out))) throw new PageNotFoundYet("further");
       out.stalled = page > 1 && !more.moved;
     }
     return out;
@@ -30541,7 +30552,7 @@ Answer with the JSON object only.` }
   async function plannedBy(list, reading2, size, { titled = true, heldAlone = false, rows }) {
     const plan = await list.plan(reading2.view, list.filter);
     const { host, filter } = list;
-    const asks = rows ?? await (list.rows ?? rowsAsked)(host, reading2.view, list.touched, list.stashdb ? ["stashdb"] : []);
+    const asks = rows ?? await (list.inParts?.rows ?? rowsAsked)(host, reading2.view, list.touched, list.stashdb ? ["stashdb"] : []);
     const listed2 = heldAlone ? { ...asks, heldOnly: [...CATALOGUE_SOURCES] } : asks;
     const rowsOfAll = askOfRows(listed2);
     const { any, ...whose } = listed2;
@@ -30598,7 +30609,7 @@ Answer with the JSON object only.` }
     const local2 = await hasLocalScenes(host).catch(() => false) ? await best(bothOf(query, { facets: { [LOCAL_SCENE_FIELD]: ["yes"] } }), MAX_TITLE_FIRST) : [];
     return [.../* @__PURE__ */ new Set([...titled, ...local2])].slice(0, MAX_TITLE_FIRST);
   }
-  var MAX_PER_PAGE, PREFIX5, ORDERED, LISTS3, MOST_LISTS, SWEEP_MS2, swept, MOST_SCROLLS2, MOST_SEEDS, SAME_PAGE_MS, REST_MS, LOOK_ON, MOST_SHOWN, MOST_STALLS, MOST_AT_ONCE, ANY_SCENE, MOST_HIDDEN, FEW_HIDDEN, NARROW, FAILING, FAILING_MS, MOST_FAILING, NARROW_MS, MOST_AHEAD2, TITLES_READ, countOf3, isNewestFirst, noteShown, narrowViewers, isNarrow, failingScenes, readingOf2, bare, randomSort, keyOf10, scrollsOf, Reading;
+  var MAX_PER_PAGE, PREFIX5, ORDERED, LISTS3, MOST_LISTS, SWEEP_MS2, swept, MOST_SCROLLS2, MOST_SEEDS, SAME_PAGE_MS, REST_MS, PART_REST_MS, PARTS_AHEAD, LOOK_ON, MOST_SHOWN, MOST_STALLS, MOST_AT_ONCE, ANY_SCENE, MOST_HIDDEN, FEW_HIDDEN, NARROW, FAILING, FAILING_MS, MOST_FAILING, NARROW_MS, MOST_AHEAD2, TITLES_READ, countOf3, isNewestFirst, hasNoRoom, noteShown, narrowViewers, isNarrow, failingScenes, readingOf2, bare, randomSort, keyOf10, scrollsOf, Reading;
   var init_index_list = __esm({
     "src/stash/index-list.ts"() {
       "use strict";
@@ -30611,6 +30622,7 @@ Answer with the JSON object only.` }
       init_instance_memory();
       init_scenes();
       init_english();
+      init_minute();
       init_names();
       init_by_id();
       init_fetch_ahead();
@@ -30642,6 +30654,8 @@ Answer with the JSON object only.` }
       MOST_SEEDS = 8;
       SAME_PAGE_MS = 36e5;
       REST_MS = 1500;
+      PART_REST_MS = 500;
+      PARTS_AHEAD = 3;
       LOOK_ON = 1e3;
       MOST_SHOWN = 5e3;
       MOST_STALLS = 2;
@@ -30658,17 +30672,18 @@ Answer with the JSON object only.` }
       TITLES_READ = 10;
       countOf3 = (parts) => parts.reduce((n2, p) => n2 + ("ids" in p ? p.ids.length : p.count), 0);
       isNewestFirst = ({ q, sort, direction }, { groups, movies }) => direction !== "ASC" && (sort === "date" || !sort) && !trendingWord(q ?? "").trending && !groups && !movies;
+      hasNoRoom = async (host, ids) => ids.some((id) => sourceOfId(id) === "javstash") && await roomInMinute(host.kv, Date.now()) === 0;
       noteShown = (host, readings, shown2) => noteLookedUp(host, [...readings.flatMap((r) => r.brought()), ...shown2.map((i) => i.id)]);
       narrowViewers = async (host) => await readJSON(host.kv, NARROW, (v) => typeof v === "object" && !Array.isArray(v)).catch(() => null) ?? {};
       isNarrow = async (host, viewer) => Date.now() - ((await narrowViewers(host))[viewer ?? ""] ?? -Infinity) < NARROW_MS;
       failingScenes = async (kv) => Object.fromEntries(Object.entries(await readJSON(kv, FAILING, (v) => typeof v === "object" && !Array.isArray(v)).catch(() => null) ?? {}).filter(([, at]) => Date.now() - at < FAILING_MS));
-      readingOf2 = (list, view) => new Reading(list, view, (list.answerBy ?? viewerAnswerBy(void 0, Date.now())) - REST_MS);
+      readingOf2 = (list, view) => new Reading(list, view, (list.answerBy ?? viewerAnswerBy(void 0, Date.now())) - (list.inParts ? PART_REST_MS : REST_MS));
       bare = ({ parts, listed: listed2, count: count3, answeredBy, heldOnly, ownTitles, asTyped, heldRest: heldRest2 }) => ({ parts, listed: listed2, count: count3, answeredBy, heldOnly, ...ownTitles ? { ownTitles } : {}, ...asTyped ? { asTyped } : {}, ...heldRest2 ? { heldRest: heldRest2 } : {} });
       randomSort = ({ sort }) => sort && /^random(_\d+)?$/.test(sort) ? sort : void 0;
-      keyOf10 = ({ viewer, filter, criteria }) => {
+      keyOf10 = ({ viewer, filter, criteria, inParts }) => {
         const { page: _page, ...unpaged } = filter;
         const asked3 = randomSort(filter) ? { ...unpaged, sort: "random" } : unpaged;
-        return `${PREFIX5}${sha256Hex(JSON.stringify([ORDERED, viewer, asked3, criteria])).slice(0, 32)}`;
+        return `${PREFIX5}${sha256Hex(JSON.stringify([ORDERED, viewer, asked3, criteria, ...inParts ? [inParts.of] : []])).slice(0, 32)}`;
       };
       scrollsOf = async (host, key) => await readJSON(host.kv, key, (v) => Array.isArray(v)).catch(() => null) ?? [];
       Reading = class {
@@ -30760,7 +30775,7 @@ Answer with the JSON object only.` }
           const asked3 = wanted8.slice(0, room);
           const held2 = new Map([...late2].flatMap(([id, records]) => records ? [[id, records]] : []));
           const until2 = this.until - (this.fetched.size + asked3.length + late2.size) * WRITE_MS;
-          const { scenes: got, english } = asked3.length + held2.size > 0 ? await fetchToKeep(this.list.host, asked3, until2, { given: this.list.stashdb, lists: this.lists, sisters: this.sisters, apart: this.apart, held: held2 }) : { scenes: /* @__PURE__ */ new Map(), english: /* @__PURE__ */ new Map() };
+          const { scenes: got, english } = asked3.length + held2.size > 0 ? await fetchToKeep(this.list.host, asked3, until2, { given: this.list.stashdb, lists: this.lists, sisters: this.sisters, apart: this.apart, held: held2, atOnce: this.list.inParts?.atOnce }) : { scenes: /* @__PURE__ */ new Map(), english: /* @__PURE__ */ new Map() };
           await this.reword(new Map([...late2.keys()].flatMap((id) => !held2.has(id) || english.has(id) ? [[id, english.get(id)]] : [])));
           for (const [id, scene] of got) {
             this.answered.add(id);
@@ -30890,7 +30905,7 @@ Answer with the JSON object only.` }
         }
         /** How many may be fetched in vain, one after another. */
         async mostHidden(shows) {
-          return !shows && await isNarrow(this.list.host, this.list.viewer) ? FEW_HIDDEN : MOST_HIDDEN;
+          return !shows && (this.list.inParts || await isNarrow(this.list.host, this.list.viewer)) ? FEW_HIDDEN : MOST_HIDDEN;
         }
       };
     }
@@ -30952,7 +30967,7 @@ Answer with the JSON object only.` }
       ...viewer.answerBy !== void 0 ? { answerBy: viewer.answerBy } : {},
       ...viewer.stashdb ? { stashdb: viewer.stashdb } : {},
       ...viewer.shortPages ? { shortPages: true } : {},
-      ...viewer.rows ? { rows: viewer.rows } : {}
+      ...viewer.inParts ? { inParts: viewer.inParts } : {}
     };
     return {
       async find(filter, asked3, { words: words6, heard, newest, alone: alone2 }) {
@@ -43026,12 +43041,8 @@ ${phrase}`);
   init_index_held();
   init_kind();
   init_http();
-  init_scene_index();
   init_answer_time();
-  init_by_id();
-  init_fetch_ahead();
   init_request_headers();
-  init_seen();
   init_directory_details();
   init_directory();
   init_index_counts();
@@ -43039,19 +43050,16 @@ ${phrase}`);
   init_list_places();
   init_name_reader();
   init_rows_listed();
-  init_scene_browse();
   init_scene_finder();
   init_search_words();
   init_viewer_state();
+  init_client2();
   var SCREEN_SOURCES = "/ether/v1/screens/scenes/sources/";
   var ANSWER_MS2 = 3600;
-  var AFTER_MS = 500;
   var READ_MS2 = 1500;
   var NAMES_MS = 2e3;
   var PAGE4 = 12;
-  var PAGES_AHEAD = 3;
-  var MOST_TRIES = 8;
-  var MOST_EMPTY = 10;
+  var MOST_IN_VAIN = 8;
   var CHOICES = 20;
   var LOOKED_AT2 = 5;
   var [KEPT_SEC, SOON_SEC] = [60, 5];
@@ -43067,11 +43075,10 @@ ${phrase}`);
     { id: "tag", label: "Tags", criterion: "tags" }
   ];
   var placeOf3 = (cursor) => {
-    const [page, tries2, shown2 = "", empty2, atOnce] = cursor.split(".");
-    return { page: Number(page) || 1, tries: Number(tries2) || 0, shown: shown2.match(/.{6}/g) ?? [], empty: Number(empty2) || 0, atOnce: Number(atOnce) || PAGE4 };
+    const [page, tries2, inVain, atOnce] = cursor.split(".").map((n2) => Math.max(0, Math.floor(Number(n2)) || 0));
+    return { page: page || 1, tries: tries2 ?? 0, inVain: inVain ?? 0, atOnce: Math.min(PAGE4, atOnce || PAGE4) };
   };
-  var cursorTo = ({ page, tries: tries2 = 0, shown: shown2 = [], empty: empty2 = 0, atOnce = PAGE4 }) => [page, tries2, shown2.join(""), empty2, atOnce].join(".");
-  var markOf2 = (id) => id.slice(-6);
+  var cursorTo = ({ page, tries: tries2 = 0, inVain = 0, atOnce }) => [page, tries2, inVain, atOnce].join(".");
   var roughly = (count3) => count3 < 1e3 ? String(count3) : `${String(Math.floor(count3 / 100) * 100).replace(/\B(?=(\d{3})+$)/g, ",")}+`;
   var cards = (items) => items.map(({ id }) => ({ $item: { kind: KIND, id } }));
   var answer4 = (value, maxAgeSec) => json(200, { maxAgeSec, value });
@@ -43095,87 +43102,74 @@ ${phrase}`);
     const kind = KINDS4.find(({ id }) => id === by.slice(0, at));
     return kind ? { kind, id: by.slice(at + 1) } : null;
   }
-  async function scenes2(host, { viewer, state, seen, now, answerBy }, said) {
+  var namesUntil = (host, until2) => {
+    const names4 = nameLookup(boundedBy(host, until2));
+    return (kind, ids) => names4(kind, ids).catch((caught) => {
+      if (caught instanceof NoCatalogueSource) return [];
+      throw caught instanceof StashDBError ? new PageNotFoundYet() : caught;
+    });
+  };
+  async function scenes2(given2, { viewer, state, seen, now, answerBy }, said) {
     const [q, cursor, by] = [said("q"), said("after"), narrowedBy(said("by"))];
     const at = placeOf3(cursor);
-    const { page, shown: shown2 } = at;
-    const history = () => state.history();
+    const host = boundedBy(given2, answerBy);
     const { reader, words: words6 } = readingOf(boundedBy(host, now + READ_MS2), q, void 0, true);
-    const finder = sceneFinder(host, { id: viewer, names: nameLookup(host), history, understand: searchReader(host, void 0, reader), answerBy, rows: rowsInVela });
+    const finder = sceneFinder(host, {
+      id: viewer,
+      names: namesUntil(host, now + READ_MS2),
+      history: () => state.history(),
+      understand: searchReader(host, void 0, reader),
+      answerBy,
+      inParts: { of: "vela", rows: rowsInVela, atOnce: at.atOnce }
+    });
     const sort = SORTS.find(({ id }) => id === said("sort")) ?? SORTS[0];
-    const filter = { ...q ? { q } : {}, sort: sort.id, direction: sort.direction };
+    const filter = { ...q ? { q } : {}, sort: sort.id, direction: sort.direction, page: at.page, per_page: PAGE4 };
     const criteria = by ? { [by.kind.criterion]: { value: [by.id], modifier: "INCLUDES" } } : {};
-    const isNew = ({ id }) => !shown2.includes(markOf2(id));
-    const show = (items, { count: count4, hid: hid2, next: next2 }) => {
+    const show = (items, next2, count3) => {
       const shows = items[0] ?? seen;
       if (cursor === "" && !shows && next2) return late();
-      const first = cursor === "" && shows ? { shows: cards([shows]), ...count4 > 0 && !hid2 ? { count: roughly(count4) } : {} } : {};
-      const inParts = shown2.length > 0 || next2 !== void 0 && placeOf3(next2).page === page;
-      return answer4({ items: cards(items), ...first, ...next2 ? { next: next2 } : {} }, inParts ? SOON_SEC : KEPT_SEC);
+      const first = cursor === "" && shows ? { shows: cards([shows]), ...count3 ? { count: roughly(count3) } : {} } : {};
+      return answer4({ items: cards(items), ...first, ...next2 ? { next: next2 } : {} }, next2 && items.length < PAGE4 ? SOON_SEC : KEPT_SEC);
     };
-    const rows = await rowsInVela(host, await sceneIndex(host).at(), async () => Object.keys(await history()));
-    const { ids, count: count3 } = await finder.ids(filter, criteria, rows, (page - 1) * PAGE4, (1 + PAGES_AHEAD) * PAGE4);
-    const held2 = await markedHeld(host, ids);
-    const own = ids.slice(0, PAGE4);
-    const wanted8 = own.filter((id) => !held2.has(id));
-    const { missing, atOnce } = await fetchSome(host, wanted8, at.atOnce, answerBy);
-    await fetchAhead(host, `vela ${viewer}`, [...missing, ...ids.slice(PAGE4).filter((id) => !held2.has(id))], { hides: true });
-    const came = own.filter((id) => !missing.includes(id));
-    const visible = await heldScenes(host, came);
-    const hid = visible.length < came.length;
-    const there = visible.filter(isNew);
-    await noteLookedUp(host, there.map(({ id }) => id));
-    if (missing.length > 0) {
-      if (missing.length === wanted8.length && at.atOnce === 1) return late();
-      return show(there, { count: count3, hid, next: cursorTo({ ...at, tries: at.tries + 1, shown: [...shown2, ...there.map(({ id }) => markOf2(id))], atOnce }) });
-    }
-    if (own.length === PAGE4) {
-      const empty2 = shown2.length + there.length === 0 ? at.empty + 1 : 0;
-      return show(there, { count: count3, hid, ...page * PAGE4 < count3 && empty2 < MOST_EMPTY ? { next: cursorTo({ page: page + 1, empty: empty2, atOnce }) } : {} });
-    }
     try {
-      const found3 = await finder.find({ ...filter, page, per_page: PAGE4 }, criteria, { words: words6 });
-      const more = page * PAGE4 < found3.count;
-      return show(found3.items.filter(isNew), { count: found3.count, hid: hid || found3.items.length < Math.min(PAGE4, found3.count - (page - 1) * PAGE4), ...more ? { next: cursorTo({ page: page + 1 }) } : {} });
+      const { items, count: count3, more, hides } = await finder.find(filter, criteria, { words: words6 });
+      const isQuick = (Date.now() - now) * 2 < answerBy - now;
+      const next2 = more ? cursorTo({ page: at.page + 1, atOnce: isQuick ? Math.min(PAGE4, 2 * at.atOnce) : at.atOnce }) : void 0;
+      return show(items, next2, hides || more && items.length < PAGE4 ? void 0 : count3);
     } catch (caught) {
       if (!(caught instanceof PageNotFoundYet)) throw caught;
-      if (at.tries >= MOST_TRIES) return late();
-      return show([], { count: count3, hid, next: cursorTo({ ...at, tries: at.tries + 1 }) });
+      const inVain = caught.got === "further" ? 0 : at.inVain + 1;
+      if (inVain >= MOST_IN_VAIN) return late();
+      return show([], cursorTo({ page: at.page, tries: at.tries + 1, inVain, atOnce: caught.got === "further" ? at.atOnce : Math.max(1, Math.floor(at.atOnce / 2)) }));
     }
   }
-  async function fetchSome(host, wanted8, atOnce, answerBy) {
-    const some = wanted8.slice(0, atOnce);
-    if (some.length === 0) return { missing: [], atOnce };
-    const from = Date.now();
-    const until2 = answerBy - AFTER_MS - some.length * WRITE_MS;
-    const { scenes: scenes4 } = await fetchToKeep(host, some, until2);
-    if (scenes4.size === 0) return { missing: wanted8, atOnce: Math.max(1, Math.floor(some.length / 2)) };
-    const quick = (Date.now() - from) * 2 < until2 - from;
-    const kept10 = await keepFetched2(host, [...scenes4.values()].filter((scene) => scene !== null), Date.now(), { lookedUp: false }).then(() => true, () => false);
-    return { missing: kept10 ? wanted8.filter((id) => !scenes4.has(id)) : wanted8, atOnce: quick ? Math.min(PAGE4, 2 * atOnce) : atOnce };
-  }
-  async function choices(host, { state, seen, now, answerBy }, said) {
+  async function choices(given2, { state, seen, now, answerBy }, said) {
     const labels = (list) => list.map(({ id, label }) => ({ id, label }));
     const show = (rows, maxAgeSec) => answer4({ sorts: labels(SORTS), kinds: labels(KINDS4), rows }, maxAgeSec);
     if (!seen) return show([], SOON_SEC);
+    const host = boundedBy(given2, answerBy);
     const { id: kind } = KINDS4.find(({ id }) => id === said("kind")) ?? KINDS4[0];
-    const names4 = nameLookup(host);
+    const names4 = namesUntil(host, now + NAMES_MS);
     const indexed = await indexCounts(host, names4, async () => Object.keys(await state.history()), rowsInVela);
     const row2 = (of, { id, name }, count3) => ({ id: `${of}:${id}`, name, count: String(count3) });
+    let isWhole = true;
+    const orNone = (asked3) => asked3.catch(() => (isWhole = false, []));
     const q = said("find");
     const filter = { ...q ? { q } : {}, per_page: CHOICES, page: 1, sort: "scenes_count", direction: "DESC" };
-    const asked3 = { filter, criteria: {}, mine: { starred: (await state.favourites())[kind], indexed }, shown: kind === "performer" ? await listedForViewer(host) : [] };
-    const found3 = await listSources(host, Math.min(now + NAMES_MS, answerBy), answerBy).then((sources) => findRows(host, kind, asked3, sources)).catch((caught) => {
-      if (caught instanceof PageNotFoundYet) return null;
-      throw caught;
-    });
-    const listed2 = (found3?.rows ?? []).map((r) => row2(kind, r, r.scene_count ?? 0));
+    const find = async () => {
+      const asked3 = { filter, criteria: {}, mine: { starred: (await state.favourites())[kind], indexed }, shown: kind === "performer" ? await listedForViewer(host) : [] };
+      const { rows } = await findRows(host, kind, asked3, await listSources(host, Math.min(now + NAMES_MS, answerBy), answerBy));
+      return rows.map((r) => row2(kind, r, r.scene_count ?? 0));
+    };
+    const listed2 = await orNone(find());
     const by = narrowedBy(said("by"));
-    if (by && !listed2.some(({ id }) => id === said("by"))) {
-      const [name] = await names4(by.kind.id, [by.id]);
-      if (name) listed2.unshift(row2(by.kind.id, { id: by.id, name }, (await indexed.of(by.kind.id, [{ id: by.id, name }]))[0] ?? 0));
-    }
-    return show(listed2, found3 ? KEPT_SEC : SOON_SEC);
+    const chosen3 = async () => {
+      const [name] = by ? await names4(by.kind.id, [by.id]) : [];
+      const count3 = by && name ? (await indexed.of(by.kind.id, [{ id: by.id, name }]))[0] : 0;
+      return by && name && count3 ? [row2(by.kind.id, { id: by.id, name }, count3)] : [];
+    };
+    if (by && !listed2.some(({ id }) => id === said("by"))) listed2.unshift(...await orNone(chosen3()));
+    return show(listed2, isWhole ? KEPT_SEC : SOON_SEC);
   }
 
   // src/vr/lock.ts
@@ -43530,9 +43524,9 @@ ${phrase}`);
     const known4 = versions.filter((p) => p !== "unusual");
     if (known4.length < versions.length) return null;
     const [first, ...others] = known4.some((p) => p !== null && isUsual(p)) ? known4.map((p) => p ?? USUAL) : known4;
-    return first && others.every((p) => p !== null && markOf3(p) === markOf3(first)) ? first : null;
+    return first && others.every((p) => p !== null && markOf2(p) === markOf2(first)) ? first : null;
   }
-  function markOf3(p) {
+  function markOf2(p) {
     if ("lens" in p) return p.lens;
     return isUsual(p) ? "" : `${p.angle} ${p.layout}`;
   }
@@ -43564,9 +43558,9 @@ ${phrase}`);
   }
   function markFor(item, { nothingFound }, projection) {
     if (item.fields?.availability !== "yes") return nothingFound ? " (nothing found)" : " (not Available yet)";
-    const mark = projection ? markOf3(projection) : "";
+    const mark = projection ? markOf2(projection) : "";
     const said = projectionOf({ names: [item.title] }, true);
-    return mark && !(said && said !== "unusual" && markOf3(said) === mark) ? ` [${mark}]` : "";
+    return mark && !(said && said !== "unusual" && markOf2(said) === mark) ? ` [${mark}]` : "";
   }
   function vrTile(item, mark, links) {
     const title = item.title.trim();

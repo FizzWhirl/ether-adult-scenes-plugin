@@ -380,17 +380,25 @@ Ether's own app shows the Scenes Ether holds, and asks the plugin for more in tw
 A screen of the plugin's own in Vela's navigation, beside the library's page and not in its place (`src/vela/screen.ts`, `screens/scenes.json`): the whole
 index, with a search, four orders, and one Studio, Performer or Tag to narrow by.
 
-- **A page is 12 Scenes in parts.** Ether gives a source 4 s, and draws a card only for a Scene it holds, so those not held are fetched by id and kept
-  first. What is there is answered with a cursor for the rest of the page. A source from which none came in time is asked for half as many. Background work
-  has what did not come and the three pages after.
+- **It is a list as a Stash app's** ("A list" above): cut from the index as it was at the first page, with the same rules for a source that is down, a Scene that
+  always fails, a Rule that hides most, and an index not filled. Its scrolls are its own.
+- **In parts of 12 Scenes at most** (`InParts`, `src/stash/index-list.ts`). Ether gives a source 4 s, and draws a card only for a Scene it holds, so those not held
+  are fetched by id and kept first. Unlike StashFlow, Vela goes on for as long as it is given a new cursor. So what is there is shown, few or none, and the next part begins
+  where it ended. When some did not come, StashDB is asked for half as many a request, down to one, which finds the one that fails. Background work has what did not
+  come and the three pages after.
+- **A list goes on with the Scenes held alone** once a Rule hid the first 100 it fetched: a Stash app's does after 1,000, which would take many answers of 4 s.
+- **It fails (502), and Vela offers "Try again",** after eight asks in a row that got no further: with Scenes left whose source is down, or JAVStash's minute is full. It never
+  ends there as if it were whole. It does end when all that is left are Scenes that fail when asked for alone.
 - **To whom** (ADR-0004). Off as installed (`default: false`). Once on, Ether shows its name to every Viewer whose rating limit allows XXX and asks nothing else.
   - A Viewer whom Ether shows no Scene (no access to the library, or Rules that hide all it holds) is answered the same empty screen whatever they ask,
     without names or counts, and nothing is fetched for them.
   - With the library not shown in Vela, Ether drops every Scene from the answer, and does not tell the plugin. The screen then draws neither names nor
-    a count, and says where to turn the library on. They are in the answer Vela gets all the same.
+    a count, and says to ask the Owner. They are in the answer Vela gets all the same.
 - **VR Scenes** are as on the library's page while they are for VR players alone: those Ether holds are listed, and no others are brought in (`rowsInVela`).
-- **The count** is of the first page's answer, and is left out when a Rule hid a Scene of that page. A Rule that hides only later ones is
+- **The count** is of the first page's answer, and is left out when a Rule hid a Scene of that page, or the page did not come whole. A Rule that hides only later ones is
   still counted, and so are the Scenes beside each name, as in StashFlow.
+- **The names to narrow by** are those with a Scene in the list; the one chosen too, so nobody left out for their age is named. A source that refuses or is late takes away
+  its names alone, not the sorts.
 - **They are kept as any Scene looked up,** noted when shown, and the Rolling window removes them. Nothing is pinned.
 
 ## Out of scope

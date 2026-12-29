@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { rowsInVela } from "../src/stash/rows-listed.ts";
 import { castScene, listedInEveryOrder, sceneLibrary, tagged, type LocalFiles } from "../src/testing/scene-library.ts";
 import { STASHDB_URL, type StashScene } from "../src/stashdb/client.ts";
 
@@ -491,6 +492,14 @@ describe("the Matched files Group lists the same Scenes in every order (#123)", 
 
   it("those of a Tag of many Scenes", async () => {
     await listedInEveryOrder({ list: [], scenes: tenths, local: LOCAL, filter: { local_matched: true, ...tenthTag }, want: ["Tenth 100"] });
+  });
+});
+
+describe("the plugin's screen in Vela lists the same Scenes in every order", () => {
+  it("those of a Stash app's lists, and the VR Scenes Ether holds", async () => {
+    const vr = (title: string) => tagged(castScene(title, ["FEMALE", 30]), "Virtual Reality", "Outdoor");
+    const some = [vr("VR held"), vr("VR not held"), ...["Flat held", "Flat not held"].map((title) => tagged(castScene(title, ["FEMALE", 30]), "Outdoor")), ...Array.from({ length: 6 }, (_, i) => castScene(`Usual ${i}`, ["FEMALE", 44]))];
+    await listedInEveryOrder({ list: ["FEMALE"], scenes: some, other: { rows: rowsInVela, notHeld: ["VR not held", "Flat not held"] }, filter: age("LESS_THAN", 40), want: ["VR held", "Flat held", "Flat not held"] });
   });
 });
 

@@ -70,9 +70,12 @@ interface ListPage<T> {
 
 /** A page that was not found in one answer's time, said to the Viewer; asked again, it goes on. */
 export class PageNotFoundYet extends Error {
-  constructor() {
+  /** It is further than at the ask before, or stopped at a row that did not come while its source answered for others. Absent when nothing came, or that is not known. */
+  readonly got: "further" | "gap" | undefined;
+  constructor(got?: "further" | "gap") {
     super("This page took too long to find. Try again: the search goes on from where it stopped.");
     this.name = "PageNotFoundYet";
+    this.got = got;
   }
 }
 

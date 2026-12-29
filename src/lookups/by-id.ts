@@ -52,6 +52,8 @@ interface Asked {
   sisters?: SistersAsked;
   /** Of JAVStash's, those that failed before: asked for in requests of their own, as one that always fails takes with it all that is asked for in its request. */
   apart?: ReadonlySet<string>;
+  /** The most of StashDB's to ask for in one request, for an answer with little time; those `apart` go each alone then. */
+  atOnce?: number;
 }
 
 type ById = Map<string, StashScene | null>;
@@ -70,20 +72,19 @@ export async function fetchById(host: Host, ids: string[], until: number, how: A
 }
 
 async function askedById(host: Host, ids: string[], until: number, how: Asked): Promise<ById> {
-  const { given } = how;
   const javs = ids.filter((id) => sourceOfId(id) === "javstash");
   if (javs.length > 0) {
     const others = ids.filter((id) => sourceOfId(id) !== "javstash");
-    const [found, rest] = await Promise.all([fromJavStash(host, javs, until, how), others.length > 0 ? askedById(host, others, until, { given }) : new Map()]);
+    const [found, rest] = await Promise.all([fromJavStash(host, javs, until, how), others.length > 0 ? askedById(host, others, until, how) : new Map()]);
     return new Map([...found, ...rest]);
   }
   const [ours, theirs] = [ids.filter((id) => sourceOfId(id) === "stashdb"), ids.filter((id) => sourceOfId(id) === "theporndb")];
-  if (theirs.length === 0) return fromStashDB(host, ours, until, given);
+  if (theirs.length === 0) return fromStashDB(host, ours, until, how);
   if (ours.length === 0) return fromThePornDB(host, theirs, until);
   const along = takingAlong(host.http);
   const asked = fromThePornDB(withHttp(host, { ...host.http, fetch: along.fetch }), theirs, until);
   await Promise.race([along.given, asked]);
-  const found = await fromStashDB(withHttp(host, along.http), ours, until, given);
+  const found = await fromStashDB(withHttp(host, along.http), ours, until, how);
   await along.send();
   return new Map([...found, ...(await asked)]);
 }
@@ -179,7 +180,7 @@ async function stretchFor(host: Host, ids: string[], until: number, lists: Asked
   return found && { ...found, waits: waits! };
 }
 
-async function fromStashDB(host: Host, asked: string[], until: number, given?: StashDB): Promise<ById> {
+async function fromStashDB(host: Host, asked: string[], until: number, { given, atOnce, apart }: Asked): Promise<ById> {
   const out: ById = new Map();
   if (asked.length === 0) return out;
   try {
@@ -187,7 +188,9 @@ async function fromStashDB(host: Host, asked: string[], until: number, given?: S
     const db = given ?? (key ? stashdbFor(boundedBy(host, until), key) : null);
     if (!db) return none(asked);
     if (!db.scenesById) return out;
-    await askTogether(inGroups(asked, SCENES_BY_ID), (group) => db.scenesById!(group), (group, scenes) => answered(out, group, scenes));
+    const alone = asked.filter((id) => atOnce !== undefined && apart?.has(id));
+    const groups = [...inGroups(asked.filter((id) => !alone.includes(id)), atOnce ?? SCENES_BY_ID), ...inGroups(alone, 1)];
+    await askTogether(groups, (group) => db.scenesById!(group), (group, scenes) => answered(out, group, scenes));
   } catch {
     // Its key cannot be read now: as if it did not answer.
   }

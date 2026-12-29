@@ -1,58 +1,47 @@
 // The plugin's own screen in Vela, Ether's own app: **All Scenes** (`screens/scenes.json`), every Scene of the Scene index beside the library's page,
 // which has the Scenes Ether holds. What a Stash app's list is found with finds these too (`stash/scene-finder.ts`).
 //
-// - **`scenes`** is a page of the list. Ether draws a card only for a Scene it holds, and only where the Viewer may see it, so those of the page that
-//   are not held are fetched and kept first, as for any list (`lookups/by-id.ts`).
+// - **`scenes`** is a page of the list, as a Stash app's lists have it (`stash/index-list.ts`): Ether draws a card only for a Scene it holds, and only
+//   where the Viewer may see it, so those of the page that are not held are fetched and kept first.
 // - **In time:** Ether gives a source 4 s (`pluginSourceBudget`, internal/screens/data.go, v0.4.2), and Vela does not ask again by itself for a further
-//   page that failed. So a page comes in parts: an answer has the Scenes that are there and a cursor for the rest of the page (`Place`). What did
-//   not come and the pages after are left to Background work (`lookups/fetch-ahead.ts`), which has longer.
+//   page that failed. So the list comes in parts (`InParts`): an answer has the Scenes that are there, few or none, and a cursor for those after (`Place`).
 // - **`choices`** are the Studios, Performers or Tags to narrow by (`stash/directory.ts`).
 // - **To whom:** Ether shows a screen to every Viewer its rating allows, whatever they may see of the library (`Screens`, internal/screens/documents.go).
 //   So a Viewer whom Ether shows no Scene is told nothing (`closed`). Whether Vela shows the library Ether does not say, but it drops from an answer the
 //   Scenes that Vela does not show: `shows` holds one, and without it the screen draws neither count, name nor list.
 
 import { listedForViewer } from "../catalogue/filters.ts";
-import { markedHeld, withoutLeftOut } from "../catalogue/index-held.ts";
+import { withoutLeftOut } from "../catalogue/index-held.ts";
 import { KIND, type NameKind } from "../catalogue/kind.ts";
 import type { Host } from "../host.ts";
 import { json, pluginError, type Response } from "../http.ts";
-import { sceneIndex } from "../index/scene-index.ts";
-import { boundedBy, WRITE_MS } from "../lookups/answer-time.ts";
-import { fetchToKeep, keepFetched } from "../lookups/by-id.ts";
-import { fetchAhead } from "../lookups/fetch-ahead.ts";
+import { boundedBy } from "../lookups/answer-time.ts";
 import { headerOf } from "../request-headers.ts";
-import { noteLookedUp } from "../rolling-window/seen.ts";
 import { listSources } from "../stash/directory-details.ts";
 import { findRows } from "../stash/directory.ts";
 import { indexCounts } from "../stash/index-counts.ts";
-import { nameLookup } from "../stash/known-names.ts";
+import { nameLookup, NoCatalogueSource } from "../stash/known-names.ts";
 import { PageNotFoundYet } from "../stash/list-places.ts";
 import { searchReader } from "../stash/name-reader.ts";
 import { rowsInVela } from "../stash/rows-listed.ts";
-import { heldScenes } from "../stash/scene-browse.ts";
 import { sceneFinder } from "../stash/scene-finder.ts";
-import type { FindFilter } from "../stash/scenes.ts";
+import type { FindFilter, NameLookup } from "../stash/scenes.ts";
 import { readingOf } from "../stash/search-words.ts";
 import { etherStateOf, viewerOf, ViewerState } from "../stash/viewer-state.ts";
+import { StashDBError } from "../stashdb/client.ts";
 
 export const SCREEN_SOURCES = "/ether/v1/screens/scenes/sources/";
 
 /** When the answer has to be on its way, of Ether's 4 s. */
 const ANSWER_MS = 3_600;
-/** Kept back from the answer's end, past the writing of what came. */
-const AFTER_MS = 500;
-/** What StashDB has to say what the words name. */
+/** What the sources have to say what the words name, and an id. */
 const READ_MS = 1_500;
 /** What the sources have for the names to narrow by. */
 const NAMES_MS = 2_000;
 /** Scenes a page: three rows of a wide window. A source asked by id takes as long as there are Scenes. */
 const PAGE = 12;
-/** Pages after this one left to Background work. */
-const PAGES_AHEAD = 3;
-/** Asks for the last page of a list, before Vela is told it failed and offers its "Try again". */
-const MOST_TRIES = 8;
-/** Pages one after another that a Viewer's Rules hide whole, before the list ends. */
-const MOST_EMPTY = 10;
+/** Asks for a page in a row that got no further, before Vela is told it failed and offers its "Try again". */
+const MOST_IN_VAIN = 8;
 /** Names offered to narrow by. */
 const CHOICES = 20;
 /** Held Scenes looked at for one the Viewer may see: more than one, as the plugin may leave the first out. */
@@ -72,25 +61,20 @@ const KINDS: { id: NameKind; label: string; criterion: string }[] = [
   { id: "tag", label: "Tags", criterion: "tags" },
 ];
 
-/** Where a list is, as its cursor says. Each ask for the rest of a page has a cursor of its own, as Vela stops at one it had. */
+/** Where a list is, as its cursor says. Each ask for a page not found yet has a cursor of its own, as Vela stops at one it had. */
 interface Place {
   page: number;
-  /** How often the page was asked for. */
+  /** How often the page was asked for, and how many of the last of those got no further. */
   tries: number;
-  /** The Scenes of it shown (`markOf`). */
-  shown: string[];
-  /** The pages before it with none. */
-  empty: number;
-  /** Scenes to ask of their source at once: halved when none came in time, doubled when they came with as much to spare. */
+  inVain: number;
+  /** Scenes a request to StashDB asks for: half as many when some did not come, as one that is late or fails has none of its Scenes; twice when a page was quick. */
   atOnce: number;
 }
 const placeOf = (cursor: string): Place => {
-  const [page, tries, shown = "", empty, atOnce] = cursor.split(".");
-  return { page: Number(page) || 1, tries: Number(tries) || 0, shown: shown.match(/.{6}/g) ?? [], empty: Number(empty) || 0, atOnce: Number(atOnce) || PAGE };
+  const [page, tries, inVain, atOnce] = cursor.split(".").map((n) => Math.max(0, Math.floor(Number(n)) || 0));
+  return { page: page || 1, tries: tries ?? 0, inVain: inVain ?? 0, atOnce: Math.min(PAGE, atOnce || PAGE) };
 };
-const cursorTo = ({ page, tries = 0, shown = [], empty = 0, atOnce = PAGE }: Partial<Place> & { page: number }): string => [page, tries, shown.join(""), empty, atOnce].join(".");
-/** An id's end, which tells the Scenes of a page apart: StashDB's ids begin with the time they were made. */
-const markOf = (id: string): string => id.slice(-6);
+const cursorTo = ({ page, tries = 0, inVain = 0, atOnce }: Partial<Place> & Pick<Place, "page" | "atOnce">): string => [page, tries, inVain, atOnce].join(".");
 
 /** A large count without its end: Vela keeps the pages it added, and the Viewer's place, only while the first page's answer stays as it was, and the index grows by the hour. */
 const roughly = (count: number): string => (count < 1_000 ? String(count) : `${String(Math.floor(count / 100) * 100).replace(/\B(?=(\d{3})+$)/g, ",")}+`);
@@ -134,97 +118,81 @@ function narrowedBy(by: string): { kind: (typeof KINDS)[number]; id: string } | 
   return kind ? { kind, id: by.slice(at + 1) } : null;
 }
 
-async function scenes(host: Host, { viewer, state, seen, now, answerBy }: Asking, said: (name: string) => string): Promise<Response> {
+/** Names by id, asked of their source until then. Without a source to ask one is not known; one that does not answer is asked again. */
+const namesUntil = (host: Host, until: number): NameLookup => {
+  const names = nameLookup(boundedBy(host, until));
+  return (kind, ids) =>
+    names(kind, ids).catch((caught: unknown) => {
+      if (caught instanceof NoCatalogueSource) return [];
+      throw caught instanceof StashDBError ? new PageNotFoundYet() : caught;
+    });
+};
+
+async function scenes(given: Host, { viewer, state, seen, now, answerBy }: Asking, said: (name: string) => string): Promise<Response> {
   const [q, cursor, by] = [said("q"), said("after"), narrowedBy(said("by"))];
   const at = placeOf(cursor);
-  const { page, shown } = at;
-  const history = () => state.history();
+  const host = boundedBy(given, answerBy);
   const { reader, words } = readingOf(boundedBy(host, now + READ_MS), q, undefined, true);
-  const finder = sceneFinder(host, { id: viewer, names: nameLookup(host), history, understand: searchReader(host, undefined, reader), answerBy, rows: rowsInVela });
+  const finder = sceneFinder(host, {
+    id: viewer, names: namesUntil(host, now + READ_MS), history: () => state.history(), understand: searchReader(host, undefined, reader), answerBy,
+    inParts: { of: "vela", rows: rowsInVela, atOnce: at.atOnce },
+  });
   const sort = SORTS.find(({ id }) => id === said("sort")) ?? SORTS[0];
-  const filter: FindFilter = { ...(q ? { q } : {}), sort: sort.id, direction: sort.direction };
+  const filter: FindFilter = { ...(q ? { q } : {}), sort: sort.id, direction: sort.direction, page: at.page, per_page: PAGE };
   const criteria = by ? { [by.kind.criterion]: { value: [by.id], modifier: "INCLUDES" } } : {};
-  const isNew = ({ id }: { id: string }) => !shown.includes(markOf(id));
 
-  /** `hid`: a Rule hid some of these; a count, which has them too, would say so. Vela keeps the first answer's `count` and `shows` for the pages after. */
-  const show = (items: { id: string }[], { count, hid, next }: { count: number; hid: boolean; next?: string }): Response => {
+  /** Vela keeps the first answer's `count` and `shows` for the pages after. */
+  const show = (items: { id: string }[], next?: string, count?: number): Response => {
     const shows = items[0] ?? seen;
     // Vela would go on asking for a list it may not show.
     if (cursor === "" && !shows && next) return late();
-    const first = cursor === "" && shows ? { shows: cards([shows]), ...(count > 0 && !hid ? { count: roughly(count) } : {}) } : {};
-    const inParts = shown.length > 0 || (next !== undefined && placeOf(next).page === page);
-    return answer({ items: cards(items), ...first, ...(next ? { next } : {}) }, inParts ? SOON_SEC : KEPT_SEC);
+    const first = cursor === "" && shows ? { shows: cards([shows]), ...(count ? { count: roughly(count) } : {}) } : {};
+    return answer({ items: cards(items), ...first, ...(next ? { next } : {}) }, next && items.length < PAGE ? SOON_SEC : KEPT_SEC);
   };
 
-  const rows = await rowsInVela(host, await sceneIndex(host).at(), async () => Object.keys(await history()));
-  const { ids, count } = await finder.ids(filter, criteria, rows, (page - 1) * PAGE, (1 + PAGES_AHEAD) * PAGE);
-  const held = await markedHeld(host, ids);
-  const own = ids.slice(0, PAGE);
-  const wanted = own.filter((id) => !held.has(id));
-  const { missing, atOnce } = await fetchSome(host, wanted, at.atOnce, answerBy);
-  await fetchAhead(host, `vela ${viewer}`, [...missing, ...ids.slice(PAGE).filter((id) => !held.has(id))], { hides: true });
-  const came = own.filter((id) => !missing.includes(id));
-  const visible = await heldScenes(host, came);
-  const hid = visible.length < came.length;
-  const there = visible.filter(isNew);
-  await noteLookedUp(host, there.map(({ id }) => id));
-  if (missing.length > 0) {
-    if (missing.length === wanted.length && at.atOnce === 1) return late();
-    return show(there, { count, hid, next: cursorTo({ ...at, tries: at.tries + 1, shown: [...shown, ...there.map(({ id }) => markOf(id))], atOnce }) });
-  }
-  if (own.length === PAGE) {
-    // Not filled up with later Scenes where a Rule hides some, as the finder's page is: a grid takes a short page, and 4 s are too few to look far.
-    const empty = shown.length + there.length === 0 ? at.empty + 1 : 0;
-    return show(there, { count, hid, ...(page * PAGE < count && empty < MOST_EMPTY ? { next: cursorTo({ page: page + 1, empty, atOnce }) } : {}) });
-  }
-  // The list's last page, or a search that finds few: its sources are asked beside the index.
   try {
-    const found = await finder.find({ ...filter, page, per_page: PAGE }, criteria, { words });
-    const more = page * PAGE < found.count;
-    return show(found.items.filter(isNew), { count: found.count, hid: hid || found.items.length < Math.min(PAGE, found.count - (page - 1) * PAGE), ...(more ? { next: cursorTo({ page: page + 1 }) } : {}) });
+    const { items, count, more, hides } = await finder.find(filter, criteria, { words });
+    const isQuick = (Date.now() - now) * 2 < answerBy - now;
+    const next = more ? cursorTo({ page: at.page + 1, atOnce: isQuick ? Math.min(PAGE, 2 * at.atOnce) : at.atOnce }) : undefined;
+    // A Rule may hide some of these, or of the rest of a page that is not full: a count, which has them too, would say so.
+    return show(items, next, hides || (more && items.length < PAGE) ? undefined : count);
   } catch (caught) {
     if (!(caught instanceof PageNotFoundYet)) throw caught;
-    if (at.tries >= MOST_TRIES) return late();
-    return show([], { count, hid, next: cursorTo({ ...at, tries: at.tries + 1 }) });
+    const inVain = caught.got === "further" ? 0 : at.inVain + 1;
+    if (inVain >= MOST_IN_VAIN) return late();
+    return show([], cursorTo({ page: at.page, tries: at.tries + 1, inVain, atOnce: caught.got === "further" ? at.atOnce : Math.max(1, Math.floor(at.atOnce / 2)) }));
   }
 }
 
-/** Fetches and keeps so many of these, if they come in time: those still missing, and how many to ask at once the next time. */
-async function fetchSome(host: Host, wanted: string[], atOnce: number, answerBy: number): Promise<{ missing: string[]; atOnce: number }> {
-  const some = wanted.slice(0, atOnce);
-  if (some.length === 0) return { missing: [], atOnce };
-  const from = Date.now();
-  const until = answerBy - AFTER_MS - some.length * WRITE_MS;
-  const { scenes } = await fetchToKeep(host, some, until);
-  if (scenes.size === 0) return { missing: wanted, atOnce: Math.max(1, Math.floor(some.length / 2)) };
-  const quick = (Date.now() - from) * 2 < until - from;
-  // A Rule may hide them: those shown are noted as looked up. When Ether writes nothing now, it is as if they had not come.
-  const kept = await keepFetched(host, [...scenes.values()].filter((scene) => scene !== null), Date.now(), { lookedUp: false }).then(() => true, () => false);
-  return { missing: kept ? wanted.filter((id) => !scenes.has(id)) : wanted, atOnce: quick ? Math.min(PAGE, 2 * atOnce) : atOnce };
-}
-
-async function choices(host: Host, { state, seen, now, answerBy }: Asking, said: (name: string) => string): Promise<Response> {
+async function choices(given: Host, { state, seen, now, answerBy }: Asking, said: (name: string) => string): Promise<Response> {
   const labels = (list: readonly { id: string; label: string }[]) => list.map(({ id, label }) => ({ id, label }));
   const show = (rows: object[], maxAgeSec: number) => answer({ sorts: labels(SORTS), kinds: labels(KINDS), rows }, maxAgeSec);
   // Ether holds none yet, so whether the Viewer may see any is not known.
   if (!seen) return show([], SOON_SEC);
+  const host = boundedBy(given, answerBy);
   const { id: kind } = KINDS.find(({ id }) => id === said("kind")) ?? KINDS[0]!;
-  const names = nameLookup(host);
+  const names = namesUntil(host, now + NAMES_MS);
   const indexed = await indexCounts(host, names, async () => Object.keys(await state.history()), rowsInVela);
   const row = (of: NameKind, { id, name }: { id: string; name: string }, count: number) => ({ id: `${of}:${id}`, name, count: String(count) });
+  // A source that refuses or is late takes only its own names away: the sorts and kinds need none.
+  let isWhole = true;
+  const orNone = <T>(asked: Promise<T[]>): Promise<T[]> => asked.catch(() => ((isWhole = false), []));
   const q = said("find");
   const filter: FindFilter = { ...(q ? { q } : {}), per_page: CHOICES, page: 1, sort: "scenes_count", direction: "DESC" };
-  const asked = { filter, criteria: {}, mine: { starred: (await state.favourites())[kind], indexed }, shown: kind === "performer" ? await listedForViewer(host) : [] };
-  const found = await listSources(host, Math.min(now + NAMES_MS, answerBy), answerBy).then((sources) => findRows(host, kind, asked, sources)).catch((caught) => {
-    if (caught instanceof PageNotFoundYet) return null;
-    throw caught;
-  });
-  const listed = ((found?.rows ?? []) as { id: string; name: string; scene_count?: number }[]).map((r) => row(kind, r, r.scene_count ?? 0));
+  const find = async () => {
+    const asked = { filter, criteria: {}, mine: { starred: (await state.favourites())[kind], indexed }, shown: kind === "performer" ? await listedForViewer(host) : [] };
+    const { rows } = await findRows(host, kind, asked, await listSources(host, Math.min(now + NAMES_MS, answerBy), answerBy));
+    return (rows as { id: string; name: string; scene_count?: number }[]).map((r) => row(kind, r, r.scene_count ?? 0));
+  };
+  const listed = await orNone(find());
   // The one the list is narrowed by stays among them, whatever else is looked for: it is how the Viewer sees it, and lets it go.
   const by = narrowedBy(said("by"));
-  if (by && !listed.some(({ id }) => id === said("by"))) {
-    const [name] = await names(by.kind.id, [by.id]);
-    if (name) listed.unshift(row(by.kind.id, { id: by.id, name }, (await indexed.of(by.kind.id, [{ id: by.id, name }]))[0] ?? 0));
-  }
-  return show(listed, found ? KEPT_SEC : SOON_SEC);
+  const chosen = async () => {
+    const [name] = by ? await names(by.kind.id, [by.id]) : [];
+    const count = by && name ? (await indexed.of(by.kind.id, [{ id: by.id, name }]))[0] : 0;
+    // Nobody is named whom the list shows no Scene of: a Performer may be left out for their age.
+    return by && name && count ? [row(by.kind.id, { id: by.id, name }, count)] : [];
+  };
+  if (by && !listed.some(({ id }) => id === said("by"))) listed.unshift(...(await orNone(chosen())));
+  return show(listed, isWhole ? KEPT_SEC : SOON_SEC);
 }
