@@ -14,12 +14,14 @@ import { JAVSTASH_GAP_MS } from "../src/javstash/client.ts";
 import { javStashIndexTask } from "../src/javstash/index-task.ts";
 import { JAVSTASH_KEY_SECRET } from "../src/javstash/key.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
+import { START_PATH } from "../src/plugin.ts";
 import { statusPage } from "../src/status/page.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { FakeJavStash } from "../src/testing/fake-javstash.ts";
 import { FakeStashDB, iso } from "../src/testing/fake-stashdb.ts";
 import { credit, DAY, HOUR, ids, javs, javStashInstall, list, maker, many, T0, tag, theirs, upTo, uuid } from "../src/testing/javstash-install.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
+import { RUN_NOW_JOB } from "../src/work/routes.ts";
 import { stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 
 describe("JAVStash's walk into the Scene index", () => {
@@ -183,6 +185,20 @@ describe("JAVStash's walk into the Scene index", () => {
     await w.work();
     assert.deepEqual([(await w.rows()).javstash, (await w.rows()).stashdb], [7_000, 50]);
     assert.match((await w.statusSays())!, /^All 50 StashDB Scenes.*All 7,000 JAVStash Scenes/);
+  }));
+
+  it("runs with StashDB's walk in the job Start importing starts, to the end of both, until there is nothing left to walk", withClock(T0, async () => {
+    const stashdb = new FakeStashDB();
+    stashdb.scenes = Array.from({ length: 50 }, (_, i) => FakeStashDB.scene(i + 1, T0 - (i + 1) * DAY));
+    const w = javStashInstall(many(7_000), { stashdb });
+    assert.equal((await w.post(START_PATH)).job, RUN_NOW_JOB);
+    await w.runNow();
+    assert.deepEqual([(await w.rows()).javstash, (await w.rows()).stashdb], [7_000, 50]);
+    await w.work();
+    const pages = w.db.askedByDate.length;
+    await w.post(START_PATH);
+    await w.runNow();
+    assert.equal(w.db.askedByDate.length, pages, "Sync now walks nothing again");
   }));
 
   it("is not waited for by StashDB's while it stands still, whatever the reason", withClock(T0, async () => {

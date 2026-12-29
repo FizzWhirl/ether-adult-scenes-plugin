@@ -44,7 +44,7 @@ export const RAN_PAUSE_MS = 60_000;
 /** A task's step failed: not stepped again before the schedule's next call would have tried it. */
 export const FAILED_PAUSE_MS = 15 * 60_000;
 /** End a Background work run cleanly before Ether's 12 h ActionJobTotal limit so the schedule starts a fresh run. */
-const WORK_MAX_RUN_MS = 10 * 60 * 60_000;
+export const WORK_MAX_RUN_MS = 10 * 60 * 60_000;
 
 /** What the job keeps of one task. */
 export interface TaskRecord {

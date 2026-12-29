@@ -168,6 +168,7 @@ export const javStashIndexTask: Task = {
   does: "Reads JAVStash's Scenes for lists and searches",
   periodMs: PERIOD_MS,
   sources: ["javstash"],
+  toItsEnd: true,
   wanted,
   step: (host, now) => step(host, now).catch(stopped("Reading JAVStash into the Scene index")),
   runNow: async (host, now) => (await wanted(host, now)) !== null,

@@ -121,6 +121,34 @@ describe("Run now's own job", () => {
     await workStep(h, {}, Date.now, tasks);
     assert.equal(stepped.length, count + 1);
   }));
+
+  it("carries a walk into the Scene index to its end, and steps what is pressed meanwhile first", withClock(async () => {
+    const h = new MemoryHost();
+    const stepped: string[] = [];
+    const walk = { ...counted("walk", QUEUE, 60, stepped, 20 * S), toItsEnd: true as const };
+    const tasks = [walk, counted("b", UPKEEP, 2, stepped)];
+    await runTaskNow(h, "walk", Date.now(), tasks);
+    let calls = 0;
+    await run(async (body) => {
+      if (++calls === 10) await runTaskNow(h, "b", Date.now(), tasks);
+      return runNowStep(h, body, Date.now, tasks);
+    }, 1000);
+    assert.ok(Date.now() - T0 > SLICE_MS);
+    assert.equal(stepped.filter((id) => id === "walk").length, 60);
+    const at10 = stepped.indexOf("b");
+    assert.ok(at10 < 12, `the other press waited ${at10} steps`);
+    assert.equal(stepped[at10 + 1], "b", "it runs to its end, then the walk goes on");
+  }));
+
+  it("leaves a walk to Background work before Ether would end the job for its length", withClock(async () => {
+    const h = new MemoryHost();
+    const stepped: string[] = [];
+    const tasks = [{ ...counted("walk", QUEUE, 10_000, stepped, 5 * MIN), toItsEnd: true as const }];
+    await runTaskNow(h, "walk", Date.now(), tasks);
+    await run((body) => runNowStep(h, body, Date.now, tasks), 1000);
+    const took = Date.now() - T0;
+    assert.ok(took >= 10 * 60 * MIN && took < 12 * 60 * MIN, `${took / MIN} minutes`);
+  }));
 });
 
 describe("one claim between the two jobs", () => {

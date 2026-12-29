@@ -144,6 +144,7 @@ export const sceneIndexTask: Task = {
   name: "Scene index",
   does: "Keeps the record of every Scene that lists and searches are answered from",
   periodMs: QUEUE_PERIOD_MS,
+  toItsEnd: true,
   wanted: indexWanted,
   nextDueAt: async (host) => {
     const state = await readIndexFilling(host);

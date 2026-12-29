@@ -10,6 +10,9 @@
 // - **A long queue** (a level-3 want: Favourites' histories, their searches) gets one slice
 //   (`SLICE_MS`) from when the job takes it, its pauses included, then is left to Background work at
 //   its level: else a press would run hours of work through playback.
+// - **A walk into the Scene index** (`Task.toItsEnd`) goes on to its end, behind every other press. Ether steps a job an action
+//   started at a request's priority, and the schedule's at a lower one (`LowerWorkerPriority`, `internal/plugins/action_jobs.go:879`,
+//   v0.4.2), which on macOS leaves it the slow cores alone: there a walk takes three to five times as long.
 // - **The claim** with Background work, and what each job writes: `claim.ts`.
 // - **A task's closing line** is its step's, written when its step answers done, by whichever job
 //   stepped it: one job steps a task at a time, and Background work takes in the Run now job's steps
@@ -19,7 +22,7 @@
 import type { Host } from "../host.ts";
 import { QUEUE, SLICE_MS, UPKEEP } from "./chooser.ts";
 import { holdClaim, readRunNowState, readStepping, STEP_STALE_MS, writeRunNowState, type Queued, type RunNowState } from "./claim.ts";
-import { absorbRunNow, carriedOf, progressLine, readWorkState, wantOf, type Carried, type WorkState, type WorkStep } from "./job.ts";
+import { absorbRunNow, carriedOf, progressLine, readWorkState, wantOf, WORK_MAX_RUN_MS, type Carried, type WorkState, type WorkStep } from "./job.ts";
 import { readPress } from "./routes.ts";
 import type { Task } from "./task.ts";
 import { TASKS } from "./tasks.ts";
@@ -29,7 +32,7 @@ const CLAIM_WAIT_MS = 5_000;
 /** The longest a call may ask to wait: Ether fails a job that asks for more. A longer pause (a source's `Retry-After`) is several. */
 const LONGEST_CALL_WAIT_MS = 5 * 60_000;
 
-/** The presses not yet taken by either job, joined to the queue in press order. */
+/** The presses not yet taken by either job, joined to the queue in press order, those of tasks run to their end behind the others. */
 async function queuePresses(host: Host, rn: RunNowState, background: WorkState, tasks: readonly Task[]): Promise<void> {
   for (const task of tasks) {
     const at = await readPress(host, task.id);
@@ -39,7 +42,8 @@ async function queuePresses(host: Host, rn: RunNowState, background: WorkState, 
     if (queued) queued.at = at;
     else rn.queue.push({ id: task.id, at });
   }
-  rn.queue.sort((a, b) => a.at - b.at);
+  const isLast = ({ id }: Queued): boolean => tasks.find((t) => t.id === id)?.toItsEnd === true;
+  rn.queue.sort((a, b) => Number(isLast(a)) - Number(isLast(b)) || a.at - b.at);
 }
 
 /** Done with the head's press: run, given its slice, or dropped. */
@@ -128,7 +132,7 @@ export async function runNowStep(host: Host, body: unknown, clock: () => number 
     if (step.carry !== undefined) run.tallies[task.id] = step.carry;
     else delete run.tallies[task.id];
     // A long queue's slice is spent: Background work carries it on at its level.
-    if (q.level === QUEUE && later - q.since! >= SLICE_MS) {
+    if (q.level === QUEUE && later - q.since! >= (task.toItsEnd ? WORK_MAX_RUN_MS : SLICE_MS)) {
       delete run.tallies[task.id];
       dropHead(rn);
     }

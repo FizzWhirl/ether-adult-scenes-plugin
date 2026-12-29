@@ -2693,3 +2693,12 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
   The headings of the five went. The strip above a list opened, some 80 px, is Vela's frame with its button to go back, and stays.
 - **After the review:** the favourites' newest are cut from the rows of who asks (`GroupContext.vr`), so Vela's have the VR Scenes Ether holds; `atOnce` grows again after an ask that got further; a first answer that fails is said, with the tabs left (source `views`).
   Names whose every Scene a Rule hides are listed, as in StashFlow. Seen in five themes in Vela 0.3.28; what came with the review was drawn outside Vela alone.
+
+## The index built at full speed, and tidied once (2026-12-30)
+
+- **Tidying that never ended:** the most changes there may be was held against what the parts say (`PartEntry.says`), which goes on being said after the part it
+  speaks of is written again. Past 100,000 every step wrote one more whole part (live, 7:24 on, 4 to 5 minutes each). Now the rows gone or marked are counted (`toWriteAgain`).
+- **`Task.toItsEnd`:** Run now carries such a task to its end, behind other presses (`run-now.ts`). `sceneIndexTask` and `javStashIndexTask` have it.
+- **The catalogue button presses the walks that are not over** (`pressWalks`, `sync-now.ts`), JAVStash's first. `javStashWalkLeft` beside `stashDbWalkLeft`.
+- After Ether restarts, a walk goes on in Background work, at its own speed, until the next press.
+- No KV key, kind item field or permission added.

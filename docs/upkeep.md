@@ -429,7 +429,8 @@ Ether's **Background jobs** shows two jobs of the plugin. One is named after the
 | **Prepared ahead**, **Favourites' Packs**, **Learned words** | As above. |
 
 Work for a source with no key is not listed until it has run once. **Run now** puts a kind of work first. A long one,
-such as the first import, gets about 2 minutes and then takes its turn again.
+such as Favourites' Scenes, gets about 2 minutes and then takes its turn again. Reading StashDB or JAVStash into the Scene index goes on to its
+end, at full speed, and lets anything else you press go first.
 
 ## Needs attention
 

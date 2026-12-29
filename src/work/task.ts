@@ -47,6 +47,11 @@ export interface Task {
    * know. A run with nothing to step waits for it, when it is within 15 minutes, instead of ending.
    */
   nextDueAt?(host: Host, now: number): Promise<number | null>;
+  /**
+   * A long queue that Run now carries to its end, not for one slice alone (`run-now.ts`): its steps are mostly the plugin's own work, and few
+   * enough for an Owner to wait for.
+   */
+  toItsEnd?: true;
   /** Its level when it has work to do now, else null. May queue work, so read at most once a minute. */
   wanted(host: Host, now: number): Promise<Level | null>;
   /** One call's work. `carried` is what its last step answered as `carry` this run, if anything. */
