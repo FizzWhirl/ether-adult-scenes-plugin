@@ -43,7 +43,7 @@ function world(settings: Record<string, unknown> = {}) {
   tpdb.scenes = [...harbours, ...meadows, ...creators];
   tpdb.sites = [network, harbour, meadow, clips, creatorA, creatorB, ...others];
   const w = thePornDBInstall(tpdb, { newIndex: true });
-  let saved: Record<string, unknown> = { hintProviders: false, theporndbRecentDays: 0, ...settings };
+  let saved: Record<string, unknown> = { theporndbRecentDays: 0, ...settings };
   (w.h as unknown as { settings: unknown }).settings = { get: () => saved };
   const set = (more: Record<string, unknown>) => void (saved = { ...saved, ...more });
   return { w, set, harbours, meadows, creators };

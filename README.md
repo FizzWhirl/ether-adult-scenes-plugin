@@ -70,10 +70,9 @@ The plugin asks stashdb.org only when you save a StashDB key, theporndb.net only
 ThePornDB token, and javstash.org only when you save a JAVStash key, with your JAVStash username in each request. A JAVStash title's cover is loaded from the shop that sells it (pics.dmm.co.jp). Your app loads StashDB's pictures, and some of ThePornDB's, straight from those sites. A VR
 player also loads a Scene's trailer, where it has one, from the Studio's own server.
 
-It also asks three **Hint providers**, third-party Stremio addons that suggest torrents. They are on
-unless you turn them off, under **Playing Scenes** in the settings. One of them, TPB 4K Porn, is sent
-the StashDB id of a Scene being played or Prepared ahead. The other two are asked only for their lists
-of newest releases. [What each is sent](docs/upkeep.md#hint-providers).
+It asks a Stremio addon for torrents only when you enter the addon's address, under **Playing Scenes** in the
+settings, and approve its site in Ether. None is entered for you. An addon that knows StashDB's ids is sent the
+id of a Scene being played or Prepared ahead. [What an addon is sent](docs/upkeep.md#hint-providers).
 
 You are responsible for what you access through your sources, and for the law where you live.
 
@@ -86,7 +85,7 @@ Ether shows these when you install.
 | Network: `stashdb.org` | StashDB: the Catalogue, images and lists. |
 | Network: `api.theporndb.net`, `cdn.theporndb.net`, `thumb.theporndb.net`, `theporndb.net` | ThePornDB, when you give it a token. |
 | Network: `javstash.org` | JAVStash, when you give it a key. |
-| Network: `tpb-adult-addon.click`, `ptube.ers.pw`, `asa.00696900.xyz` | The three Hint providers. |
+| Network: sites you approve (`operator`) | The Stremio addons you enter, each once you approve it. None as installed. |
 | Secrets: `stashdbApiKey`, `theporndbApiKey`, `vrPassword` | Your key and token, each sent only to its own source, and the password you may set for VR players, which is sent nowhere. Ether keeps them. |
 | Sources: search and check | Searching Ether's indexers, and checking Usenet and debrid. |
 | Media: probe | Reading a Release's length and resolution, to tell the Scene from a trailer. |

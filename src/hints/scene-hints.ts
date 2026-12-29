@@ -1,30 +1,22 @@
-// The TPB 4K Porn addon as a Hint provider (plan D6, §5.1).
+// The torrents Hint providers have for one Scene (plan D6, §5.1).
 //
-// The addon has already matched torrents to StashDB Scenes on its own server, and answers a
-// Stremio stream request for `stash:<StashDB id>` in about 0.1 s (measured 2026-11-20) with the
-// release name and info hash. That is fast enough to ask while Ether waits on `resolve`, so a
-// hinted torrent can be the first thing Ether tries. It only knows Scenes it has matched,
-// mostly recent ones; anything else answers with no streams.
+// An addon with ids that begin `stash:` has matched torrents to StashDB Scenes on its own server. It
+// answers a Stremio stream request for `stash:<StashDB id>` (the one tried in about 0.1 s, 2026-11-20)
+// with the release name and info hash. That is fast enough to ask while Ether waits on `resolve`, so a
+// hinted torrent can be the first thing Ether tries. It only knows Scenes it has matched, mostly
+// recent ones; anything else answers with no streams.
 //
-// On unless the owner turns it off; its address is built in (`hints/providers.ts`, which also sets
-// a failing provider aside for a while). Until 2026-11-24 the address was a setting.
-// Every name still has to Match the Scene by rule (f); the addon's own labels are wrong about
-// 5% of the time (research/release-matching.md).
+// Every name still has to Match the Scene by rule (f): the labels of the one tried are wrong about 5%
+// of the time (research/release-matching.md).
 
 import type { Host } from "../host.ts";
-import { noteOutcome, PROVIDERS, providerReady } from "./providers.ts";
+import { fetchAll } from "../http-many.ts";
+import { failureOf, noteOutcome, parseAddonJson, type HintProvider } from "./providers.ts";
 import { releaseMatchesScene, type SceneFacts } from "../matching/rule-f.ts";
 import type { Candidate } from "../playback/search.ts";
 
-/** The addon's address. */
-export const TPB_ADDRESS = PROVIDERS.tpb.base;
-/** How long `resolve` waits for the addon, out of the ~5 s Ether gives it. */
+/** How long `resolve` waits for the addons, asked at once, out of the ~5 s Ether gives it. */
 export const HINT_TIMEOUT_MS = 2000;
-
-/** The addon's address while it is on and not set aside after failing; null otherwise. */
-export async function tpbAddonBase(host: Host, now = Date.now()): Promise<string | null> {
-  return (await providerReady(host, "tpb", now)) ? TPB_ADDRESS : null;
-}
 
 /** One Stremio stream, as far as a hint needs it. */
 interface Stream {
@@ -48,40 +40,40 @@ function namesOf(stream: Stream): string[] {
 interface HintAnswer {
   /** Torrents whose name Matches the Scene, as Releases. */
   releases: Candidate[];
-  /** Every release name the addon gave, matched or not, for exact-name searches later. */
+  /** Every release name the addons gave, matched or not, for exact-name searches later. */
   names: string[];
-  /** Why there is no answer, when the request itself failed. */
-  error?: string;
 }
 
 /**
- * Ask the addon for one Scene's torrents and keep those whose name Matches it by rule (f).
- * Never throws: an unreachable or unapproved addon is "no hint", with the reason in `error`.
+ * Asks the addons that answer by StashDB id for one Scene's torrents, in one round, and keeps those
+ * whose name Matches it by rule (f). Never throws: one that cannot be reached, or is not approved, has
+ * no hint.
  */
-export async function tpbHints(host: Host, base: string, sceneId: string, facts: SceneFacts): Promise<HintAnswer> {
-  const url = `${base}/stream/Porn/stash:${encodeURIComponent(sceneId)}.json`;
-  let streams: Stream[];
-  try {
-    const response = await host.http.fetch({ url, headers: { Accept: "application/json" }, timeoutMs: HINT_TIMEOUT_MS });
-    if (response.status !== 200) {
-      const error = `the addon answered HTTP ${response.status}`;
-      // A 404 is an answer about this Scene; anything else is the addon not working.
-      if (response.status !== 404) await noteOutcome(host, "tpb", false, Date.now(), error);
-      return { releases: [], names: [], error };
+export async function sceneHints(host: Host, providers: HintProvider[], sceneId: string, facts: SceneFacts, now: number): Promise<HintAnswer> {
+  const asked = providers.filter((p) => p.byScene);
+  const answers = await fetchAll(
+    host.http,
+    asked.map((p) => ({ url: `${p.base}/stream/${encodeURIComponent(p.streams)}/stash:${encodeURIComponent(sceneId)}.json`, headers: { Accept: "application/json" }, timeoutMs: HINT_TIMEOUT_MS })),
+  );
+  const found: { stream: Stream; label: string }[] = [];
+  for (const [i, { base, label }] of asked.entries()) {
+    let failure = failureOf(base, answers[i]);
+    if (failure === null) {
+      try {
+        const { streams } = parseAddonJson(answers[i]!.response!.body) as { streams?: unknown };
+        if (Array.isArray(streams)) found.push(...(streams as Stream[]).map((stream) => ({ stream, label })));
+      } catch {
+        failure = "its answer could not be read";
+      }
     }
-    const parsed = JSON.parse(response.body) as { streams?: unknown };
-    streams = Array.isArray(parsed.streams) ? (parsed.streams as Stream[]) : [];
-    await noteOutcome(host, "tpb", true, Date.now());
-  } catch (caught) {
-    const error = errorMessage(caught);
-    await noteOutcome(host, "tpb", false, Date.now(), error);
-    return { releases: [], names: [], error };
+    // A 404 is an answer about this Scene; anything else is the addon not working.
+    if (answers[i]?.response?.status !== 404) await noteOutcome(host, base, failure === null, now, failure ?? undefined);
   }
 
   const releases: Candidate[] = [];
   const names: string[] = [];
   const seen = new Set<string>();
-  for (const stream of streams) {
+  for (const { stream, label } of found) {
     const raw = namesOf(stream);
     const lines = raw.map(uncut);
     names.push(...lines.filter((l) => /\d/.test(l) && l.length >= 10));
@@ -101,7 +93,7 @@ export async function tpbHints(host: Host, base: string, sceneId: string, facts:
     releases.push({
       infoHash: hash,
       title,
-      indexer: "TPB 4K Porn",
+      indexer: label,
       ...(typeof stream.fileIdx === "number" ? { fileIndex: stream.fileIdx } : {}),
       ...(size !== undefined ? { size } : {}),
       ...(resolution !== undefined ? { resolution } : {}),
@@ -111,7 +103,7 @@ export async function tpbHints(host: Host, base: string, sceneId: string, facts:
 }
 
 /**
- * The addon cuts release names at 63 characters, sometimes inside the last word (`… Needs BBC XXX
+ * The addon tried cuts release names at 63 characters, sometimes inside the last word (`… Needs BBC XXX
  * 108` for `1080p`, `… XXX 4`; seen live 2026-11-21). Names this long lose a last word that is
  * only the start of a quality or format word, so neither a label nor an exact-name search shows
  * a cut word.
@@ -154,23 +146,6 @@ function sizeIn(text: string): number | undefined {
   const power = unit === "TB" ? 4 : unit === "GB" ? 3 : 2;
   const bytes = Number(m[1]!.replace(",", ".")) * 1024 ** power;
   return Number.isFinite(bytes) && bytes > 0 ? Math.round(bytes) : undefined;
-}
-
-/**
- * A host error as a sentence. Ether wraps faults as `__ETHER_FAULT__{"code","message"}`
- * (measured on Ether main, 2026-11-20), e.g. the "needs owner approval" message.
- */
-export function errorMessage(caught: unknown): string {
-  const text = caught instanceof Error ? caught.message : String(caught);
-  const at = text.indexOf("__ETHER_FAULT__");
-  if (at < 0) return text;
-  try {
-    const fault = JSON.parse(text.slice(at + "__ETHER_FAULT__".length)) as { message?: unknown };
-    if (typeof fault.message === "string") return fault.message;
-  } catch {
-    // Not the shape we know: show it as it came.
-  }
-  return text;
 }
 
 /** A release name as an indexer search term: without the uploader tag (`[XC]`). */

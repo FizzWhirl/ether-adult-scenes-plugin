@@ -62,7 +62,7 @@ async function install(scenes: StashScene[], { settings = {}, filled = true, not
   db.scenes = [...scenes, ...notIndexed];
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(API_KEY_SECRET, "key");
-  const set: Record<string, unknown> = { hintProviders: false, recentDays: 3, ...settings };
+  const set: Record<string, unknown> = { recentDays: 3, ...settings };
   (h as unknown as { settings: unknown }).settings = { get: () => set };
   const wire = stashdbFetch(db);
   const tpdb = new FakeThePornDB(() => Date.now());

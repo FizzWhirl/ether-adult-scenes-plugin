@@ -40,7 +40,7 @@ async function install(c: HeldCatalogue, { unnoted = false } = {}) {
   db.details.studio = (s) => (c.addresses.has(s.id) ? { urls: [{ url: c.addresses.get(s.id)! }] } : {});
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, creatorSites: "true", recentDays: 0, theporndbRecentDays: 0 }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ creatorSites: "true", recentDays: 0, theporndbRecentDays: 0 }) };
   const stashdb = stashdbFetch(db);
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => (isThePornDB(request.url) ? tpdb.fetch(request) : stashdb(request)));
   await keepThePornDBScenes(h, c.held.map(sceneFromThePornDB), Date.now());

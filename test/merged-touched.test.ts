@@ -63,7 +63,7 @@ async function install(settings: Record<string, unknown> = {}) {
   db.details.studio = (s) => (s.id === STUDIO ? { urls: [{ url: "https://www.onlytests.com/" }] } : {});
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 30, theporndbRecentDays: 0, ...settings }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ recentDays: 30, theporndbRecentDays: 0, ...settings }) };
   const stashdb = stashdbFetch(db);
   (h as unknown as { http: unknown }).http = httpOf((r: HostFetchRequest) => (isThePornDB(r.url) ? tpdb.fetch(r) : stashdb(r)));
   const ether = new EtherStores(h);

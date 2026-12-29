@@ -60,7 +60,7 @@ async function bothKeys(scenes: TpdbScene[], twins: StashScene[]) {
   db.details.studio = (s) => (s.id === HARBOUR ? { urls: [{ url: "https://harbour.example/" }] } : {});
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 0 }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ theporndbRecentDays: 0 }) };
   const stashdb = stashdbFetch(db);
   (h as unknown as { http: unknown }).http = httpOf((r: HostFetchRequest) => (isThePornDB(r.url) ? tpdb.fetch(r) : stashdb(r)));
   const { state, played, rate, favorite, playlists, playlist, playlistUpdate } = new EtherStores(h);
@@ -158,7 +158,7 @@ describe("A Scene ThePornDB fails on every time, in the Merge's run", () => {
   it("holds back nothing once it has failed for 30 days", withClock(T0, async () => {
     const [moved, other] = [scene(2, "Late Checkout", "2026-12-10"), scene(3, "Late Checkout", "2026-12-14")];
     const w = await bothKeys([moved, other], [twinOf(other, 62)]);
-    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 0, keepUntouchedDays: 365 }) };
+    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ theporndbRecentDays: 0, keepUntouchedDays: 365 }) };
     w.tpdb.broken = failsOn(moved);
     await work(w, 2 * HOUR);
     const daysOn = async (k: number) => {
@@ -258,7 +258,7 @@ describe("What ThePornDB fails on every time, among its changes", () => {
 
   it("fetches the held Scenes of the days to import again after a page of the changes it could not read", withClock(T0, async () => {
     const w = await holding([first, second]);
-    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 30 }) };
+    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ theporndbRecentDays: 30 }) };
     await work(w, HOUR);
     w.edit(first, "Behind The Pier (new)");
     const askedPage = (url: URL) => url.pathname === "/changes/scenes" && url.searchParams.get("page") === "1";
@@ -304,7 +304,7 @@ describe("A list of changes longer than ThePornDB lists (10,000)", () => {
   /** 10,050 changed a minute apart, listed the newest first: a held one of the days to import is among the oldest, not listed. */
   async function changedMany(list: "scenes" | "jav" = "scenes") {
     const w = list === "jav" ? await holdingJav() : await holding([first]);
-    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 30, jav: list === "jav" }) };
+    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ theporndbRecentDays: 30, jav: list === "jav" }) };
     await work(w, HOUR);
     const many = Array.from({ length: 10_050 }, (_, i) => ({ ...tpdbScene(100 + i, "2026-01-01"), last_updated: stamp(T0 + 2 * HOUR + i * 60_000) }));
     many[20] = { ...first, ...(list === "jav" ? { type: "JAV" } : {}), title: "Behind The Pier (new)", last_updated: many[20]!.last_updated };
@@ -346,7 +346,7 @@ describe("A list of changes longer than ThePornDB lists (10,000)", () => {
 /** An install holding `first` as a JAV title. */
 async function holdingJav() {
   const w = await holding([]);
-  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 0, jav: true }) };
+  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ theporndbRecentDays: 0, jav: true }) };
   const title = { ...first, type: "JAV" };
   w.tpdb.jav = [title];
   await keepThePornDBScenes(w.h, [sceneFromThePornDB(title)], Date.now());
@@ -393,7 +393,7 @@ function twoStudios(settings: Record<string, unknown> = {}) {
   const short = Array.from({ length: 5 }, (_, i) => ({ ...scene(100 + i, `Meadow ${i}`, dayOf(T0 - (i + 40) * DAY)), site: other }));
   const w = thePornDBInstall();
   Object.assign(w.tpdb, { scenes: [...long, ...short], sites: [only, other], performers: [ada] });
-  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 0, packFavourites: false, ...settings }) };
+  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ theporndbRecentDays: 0, packFavourites: false, ...settings }) };
   const favourite = (s: TpdbSite) => stashGraphQL(w, "UpdateStudioFavorite", "mutation UpdateStudioFavorite($id: ID!, $favorite: Boolean!) { studioUpdate(input: { id: $id, favorite: $favorite }) { id } }", { id: `tpdb-${s.uuid}`, favorite: true });
   const held = (of: TpdbScene[]) => of.filter((s) => w.kept().some((i) => i.id === idOf(s))).length;
   return { ...w, other, long, short, favourite, held };
@@ -453,7 +453,7 @@ describe("What ThePornDB fails on every time, in the Recent days", () => {
       return { ...s, performers: [{ ...s.performers[0]!, name: who.name, parent: who }] };
     }));
     Object.assign(w.tpdb, { scenes: days.flat(), sites: [only], performers: [ada] });
-    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 3 }) };
+    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ theporndbRecentDays: 3 }) };
     const held = () => days.map((d) => d.filter((s) => w.kept().some((i) => i.id === idOf(s))).length);
     return { ...w, held };
   }
@@ -512,7 +512,7 @@ describe("A Studio's day StashDB fails on every time, as ThePornDB's Scenes are 
     const w = await bothKeys([], [twinOf(second, 62)]);
     w.tpdb.scenes = [second, { ...scene(5, "Hay Day", "2026-12-14"), site: meadow }, { ...scene(6, "Barn Dance", "2026-12-12"), site: meadow }];
     w.tpdb.sites = [only, meadow];
-    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 7, creatorSites: "true" }) };
+    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ theporndbRecentDays: 7, creatorSites: "true" }) };
     return { ...w, fails: failing(w, "2026-12-14") };
   }
 

@@ -41,7 +41,7 @@ function install(keys: { stashdb?: string; tpdb?: string }) {
   const h = new MemoryHost();
   if (keys.stashdb) h.secrets.set("stashdbApiKey", keys.stashdb);
   if (keys.tpdb) h.secrets.set(THEPORNDB_KEY_SECRET, keys.tpdb);
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({}) };
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => {
     if (isThePornDB(request.url)) return tpdb.fetch(request);
     if (request.headers?.ApiKey !== "key") return { status: 401, headers: {}, body: "" };
@@ -210,7 +210,7 @@ describe("the Status page's Catalogue panel names each source's sync (#19)", () 
 describe("Start importing with StashDB's days to import at 0", () => {
   it("says that none is imported, not that the first Scenes show within a minute", async () => {
     const { h } = install({ stashdb: "key" });
-    (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0 }) };
+    (h as unknown as { settings: unknown }).settings = { get: () => ({ recentDays: 0 }) };
     const none = "StashDB's days to import is 0, so its newest Scenes are not imported into Ether. Lists show them all the same.";
     assert.deepEqual(await wizard(h, "/ether/v1/setup/start"), { ok: false, detail: "Press Start importing." });
     const pressed = await wizard(h, manifest.ether.contributes.setup.steps.find((s: { key: string }) => s.key === "start").action);

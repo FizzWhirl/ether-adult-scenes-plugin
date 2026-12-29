@@ -1,19 +1,22 @@
-// The Hint providers (`src/hints/providers.ts`, `catalogues.ts`, 2026-11-24): on by default, each
-// set aside for a while after failing, and their catalogues walked by the feed job. The answers
+// The Hint providers (`src/hints/providers.ts`, `catalogues.ts`): the Stremio addons whose addresses the
+// Owner enters, asked by what their manifests say they have, each set aside for a while after
+// failing, and their lists walked by the feed job. The answers
 // below are shaped as the addons answered on 2026-11-24.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
-import { fromBase64, jstrmRelease, pollHintCatalogues, releaseLine, slugName, TPB_PAGE } from "../src/hints/catalogues.ts";
-import { BACKOFF_MS, noteOutcome, PROVIDERS, providerReady, readHealth, readyProviders } from "../src/hints/providers.ts";
-import { tpbAddonBase, tpbHints } from "../src/hints/tpb.ts";
+import { fromBase64, jstrmRelease, pollHintCatalogues, releaseLine, slugName, DEEPER_BY } from "../src/hints/catalogues.ts";
+import { addressErrors, BACKOFF_MS, baseOf, MOST_ADDONS, noteOutcome, providerOf, readyProviders } from "../src/hints/providers.ts";
+import { sceneHints } from "../src/hints/scene-hints.ts";
 import type { HostFetchRequest } from "../src/host.ts";
 import { feedStep } from "../src/playback/feed.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 import type { StashDB, StashScene } from "../src/stashdb/client.ts";
-import { MemoryHost } from "../src/testing/memory-host.ts";
+import { handle } from "../src/plugin.ts";
+import { MemoryHost, notApproved } from "../src/testing/memory-host.ts";
+import { ADDONS, addressesOf, manifestAt, NAMES_ADDON, NUMBERS_ADDON, providerOfAddon, SCENES_ADDON } from "../src/testing/stremio-addons.ts";
 
 const NOW = Date.parse("2026-11-24T12:00:00Z");
 const H1 = "99b5c52463200e0e70e06e74553cbd3e5ec63537";
@@ -23,40 +26,40 @@ const H4 = "4ad54948a21b56e514aaa32b06a79b1c5edd3378";
 const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
 const jstrm = `jstrm:${b64(JSON.stringify({ h: H3, t: "MilfsLikeItBig 16 04 09 India Summer The Cougar And The Virgin", w: "piratebay" }))}`;
 
-/** The three addons, by URL; `down` names providers whose every request fails. */
+/** The three addons, by URL; `down` names those whose every request fails. */
 function addons(down: string[] = []) {
   const asked: string[] = [];
   const bodies: Record<string, string> = {
-    // A raw newline inside a string, as TPB's catalogue sends.
-    [`${PROVIDERS.tpb.base}/catalog/Porn/stashdb_cat.json`]: `{"metas":[{"id":"stash:s-1","name":"One\nline"},{"id":"stash:s-2","name":"Two"}]}`,
-    [`${PROVIDERS.tpb.base}/catalog/Porn/stashdb_cat/skip=${TPB_PAGE}.json`]: `{"metas":[{"id":"stash:s-3","name":"Three"}]}`,
-    [`${PROVIDERS.tpb.base}/catalog/Porn/stashdb_cat/skip=${TPB_PAGE * 2}.json`]: `{"metas":[]}`,
-    [`${PROVIDERS.tpb.base}/catalog/Porn/xxx_recent.json`]: JSON.stringify({ metas: [{ id: jstrm }, { id: "jstrm:bm90IGpzb24=" }] }),
-    [`${PROVIDERS.tpb.base}/catalog/Porn/xxx_fhd_recent.json`]: `{"metas":[]}`,
-    [`${PROVIDERS.porntube.base}/catalog/movie/tpdb_catalog.json`]: `{"metas":[{"id":"porndb:11876860","name":"Hairy 2"}]}`,
-    [`${PROVIDERS.porntube.base}/stream/movie/porndb%3A11876860.json`]: JSON.stringify({
+    // A raw newline inside a string, as one addon sends.
+    [`${SCENES_ADDON.base}/catalog/Porn/stashdb_cat.json`]: `{"metas":[{"id":"stash:s-1","name":"One\nline"},{"id":"stash:s-2","name":"Two"}]}`,
+    [`${SCENES_ADDON.base}/catalog/Porn/stashdb_cat/skip=${DEEPER_BY}.json`]: `{"metas":[{"id":"stash:s-3","name":"Three"}]}`,
+    [`${SCENES_ADDON.base}/catalog/Porn/stashdb_cat/skip=${DEEPER_BY * 2}.json`]: `{"metas":[]}`,
+    [`${SCENES_ADDON.base}/catalog/Porn/xxx_recent.json`]: JSON.stringify({ metas: [{ id: jstrm }, { id: "jstrm:bm90IGpzb24=" }] }),
+    [`${SCENES_ADDON.base}/catalog/Porn/xxx_fhd_recent.json`]: `{"metas":[]}`,
+    [`${NUMBERS_ADDON.base}/catalog/movie/tpdb_catalog.json`]: `{"metas":[{"id":"porndb:11876860","name":"Hairy 2"}]}`,
+    [`${NUMBERS_ADDON.base}/stream/movie/porndb%3A11876860.json`]: JSON.stringify({
       streams: [{ name: "Torrent", title: "📁  117 MB  🖥️  720p \r\nTheLifeErotic.26.11.22.Hitomi.Hairy.2.XXX.720p.HEVC.x265.PRT", infoHash: H2 }],
     }),
-    [`${PROVIDERS.asa.base}/catalog/porn/recent.json`]: JSON.stringify({
+    [`${NAMES_ADDON.base}/catalog/porn/recent.json`]: JSON.stringify({
       metas: [{ id: "knaben:c853417bbe0d1ab98af4fbf7a4b798f49f2b8646" }, { id: "pornrips:evilangel-26-11-23-lacey-jayne-xxx-1080p-hevc-x265-prt" }],
     }),
-    [`${PROVIDERS.asa.base}/stream/movie/pornrips%3Aevilangel-26-11-23-lacey-jayne-xxx-1080p-hevc-x265-prt.json`]: JSON.stringify({
+    [`${NAMES_ADDON.base}/stream/movie/pornrips%3Aevilangel-26-11-23-lacey-jayne-xxx-1080p-hevc-x265-prt.json`]: JSON.stringify({
       streams: [{ name: "Torrent · 1080P", title: "1080P · 1080 MB\nDirect torrent (P2P)", infoHash: H1 }],
     }),
-    [`${PROVIDERS.tpb.base}/stream/Porn/stash:s-1.json`]: JSON.stringify({
+    [`${SCENES_ADDON.base}/stream/Porn/stash:s-1.json`]: JSON.stringify({
       streams: [{ name: "🧲 Torrent 1080p", title: "SalsaXXX 26 11 23 Becky California German XXX 1080p", infoHash: H4 }],
     }),
   };
   const fetch = (r: HostFetchRequest) => {
     asked.push(r.url);
     if (down.some((d) => r.url.startsWith(d))) throw new Error(`${r.url.split("/")[2]} did not answer in time`);
-    const body = bodies[r.url];
+    const body = bodies[r.url] ?? manifestAt(r.url);
     return { status: body === undefined ? 404 : 200, headers: {}, body: body ?? "" };
   };
   return { fetch, asked };
 }
 
-function hostWith(down: string[] = [], settings: Record<string, unknown> = {}) {
+function hostWith(down: string[] = [], settings: Record<string, unknown> = addressesOf(...ADDONS)) {
   const host = new MemoryHost();
   const a = addons(down);
   const h = host as unknown as Record<string, unknown>;
@@ -65,46 +68,122 @@ function hostWith(down: string[] = [], settings: Record<string, unknown> = {}) {
   return { host, asked: a.asked };
 }
 
-describe("a Hint provider's health", () => {
-  it("is on by default, and set aside after failing: 5, 15, then 60 minutes; one answer clears it", async () => {
-    const { host } = hostWith();
-    assert.equal(await providerReady(host, "porntube", NOW), true);
-    await noteOutcome(host, "porntube", false, NOW, "down");
-    assert.equal(await providerReady(host, "porntube", NOW + BACKOFF_MS[0]! - 1), false);
-    assert.equal(await providerReady(host, "porntube", NOW + BACKOFF_MS[0]!), true);
-    await noteOutcome(host, "porntube", false, NOW, "down");
-    assert.equal((await readHealth(host)).porntube!.until, NOW + BACKOFF_MS[1]!);
-    await noteOutcome(host, "porntube", false, NOW, "down");
-    await noteOutcome(host, "porntube", false, NOW, "down");
-    assert.equal((await readHealth(host)).porntube!.until, NOW + BACKOFF_MS[2]!);
-    await noteOutcome(host, "porntube", true, NOW);
-    assert.equal(await providerReady(host, "porntube", NOW), true);
-    assert.equal(await providerReady(host, "tpb", NOW), true, "one provider's failures leave the others alone");
+const basesOf = async (host: MemoryHost, now = NOW) => (await readyProviders(host, now)).map((p) => p.base);
+const facts = { title: "x", studio: "x", date: "2026-11-23", performers: [] } as never;
+
+describe("a Stremio addon's address", () => {
+  it("is taken as an Owner may copy it", () => {
+    for (const [entered, base] of [
+      ["https://a.example/manifest.json", "https://a.example"],
+      [" stremio://a.example/manifest.json ", "https://a.example"],
+      ["https://A.example/x/Y=1|2/manifest.json", "https://a.example/x/Y=1|2"],
+      ["https://a.example/configure", "https://a.example"],
+      ["https://a.example/x/", "https://a.example/x"],
+      ["a.example", "https://a.example"],
+      ["http://192.168.1.5:7000/manifest.json", "http://192.168.1.5:7000"],
+      ["http://addon:7000", "http://addon:7000"],
+    ]) assert.equal(baseOf(entered!), base, entered);
+    for (const wrong of ["", "addon", "ftp://a.example", "https://user:pass@a.example", "https://a example", "two.example, three.example"]) assert.equal(baseOf(wrong), null, wrong);
   });
 
-  it("is off when the owner turns it off", async () => {
-    const { host } = hostWith([], { asaHints: false });
-    assert.equal(await providerReady(host, "asa", NOW), false);
-  });
-
-  it("keeps Play from asking TPB while it is set aside, and a 404 is not a failure", async () => {
-    const { host } = hostWith([PROVIDERS.tpb.base]);
-    const facts = { title: "x", studio: "x", date: "2026-11-23", performers: [] } as never;
-    const answer = await tpbHints(host, PROVIDERS.tpb.base, "s-9", facts);
-    assert.match(answer.error ?? "", /did not answer in time/);
-    assert.equal(await tpbAddonBase(host), null, "Play skips it until the wait is over");
-
-    const fine = hostWith();
-    await tpbHints(fine.host, PROVIDERS.tpb.base, "unknown", facts);
-    assert.equal(await tpbAddonBase(fine.host), PROVIDERS.tpb.base);
+  it("is refused when it is none, and more than a few are, before Ether saves them", async () => {
+    assert.deepEqual(addressErrors(addressesOf(...ADDONS)), {});
+    assert.deepEqual(addressErrors({}), {});
+    const { host, asked } = hostWith();
+    const save = async (addonAddresses: string[]) => (await handle({ method: "POST", path: "/ether/configure", body: { addonAddresses } }, host)).body;
+    assert.deepEqual(await save(["https://a.example", "https//a.example/debrid=SECRET/manifest.json"]), { errors: { addonAddresses: "Address 2 is not a web address. Commas separate addresses" } });
+    assert.deepEqual(await save(Array.from({ length: MOST_ADDONS + 1 }, (_, i) => `https://a${i}.example`)), { errors: { addonAddresses: `Enter at most ${MOST_ADDONS} addons` } });
+    assert.deepEqual(await save(["https://a.example"]), { errors: {} });
+    assert.deepEqual(asked, []);
   });
 });
 
-describe("reading the providers' catalogues", () => {
+describe("what an addon is asked", () => {
+  it("goes by its manifest", () => {
+    const of = (addon: (typeof ADDONS)[number]) => {
+      const { label, streams, byScene, packs, lists } = providerOfAddon(addon);
+      return [label, streams, byScene, packs, lists.map((l) => `${l.type}/${l.name}`)];
+    };
+    assert.deepEqual(of(SCENES_ADDON), ["Scenes Addon", "Porn", true, "Porn", ["Porn/stashdb_cat", "Porn/xxx_recent", "Porn/xxx_fhd_recent"]]);
+    assert.deepEqual(of(NUMBERS_ADDON), ["Numbers Addon", "movie", false, undefined, ["movie/tpdb_catalog"]]);
+    assert.deepEqual(of(NAMES_ADDON), ["Names Addon", "movie", false, undefined, ["porn/recent"]]);
+    for (const odd of [null, [], "x", {}, { id: 1 }]) assert.equal(providerOf("https://a.example", odd), null);
+    assert.deepEqual(providerOf("https://a.example/secret", { id: "a", types: 3, catalogs: "x", resources: [null] }), { base: "https://a.example/secret", label: "a.example", streams: "movie", byScene: false, lists: [] });
+  });
+
+  it("is read from it once a day, and nothing is asked while no address is entered", async () => {
+    const none = hostWith([], {});
+    assert.deepEqual(await readyProviders(none.host, NOW, { refresh: true }), []);
+    assert.deepEqual(none.asked, []);
+
+    const { host, asked } = hostWith();
+    assert.deepEqual(await basesOf(host), ADDONS.map((a) => a.base));
+    assert.equal(asked.length, 3);
+    await readyProviders(host, NOW + 23 * 3600_000, { refresh: true });
+    await readyProviders(host, NOW + 25 * 3600_000);
+    assert.equal(asked.length, 3, "a Play waits for no manifest it has");
+    await readyProviders(host, NOW + 25 * 3600_000, { refresh: true });
+    assert.equal(asked.length, 6);
+  });
+});
+
+describe("a Hint provider's health", () => {
+  it("sets it aside after failing: 5, 15, then 60 minutes; one answer clears it", async () => {
+    const { host } = hostWith();
+    const { base } = NUMBERS_ADDON;
+    const isReady = async (now: number) => (await basesOf(host, now)).includes(base);
+    assert.equal(await isReady(NOW), true);
+    for (const wait of [...BACKOFF_MS, BACKOFF_MS.at(-1)!]) {
+      await noteOutcome(host, base, false, NOW, "down");
+      assert.equal(await isReady(NOW + wait - 1), false);
+      assert.equal(await isReady(NOW + wait), true);
+    }
+    assert.equal((await basesOf(host)).length, 2, "one provider's failures leave the others alone");
+    await noteOutcome(host, base, true, NOW);
+    assert.equal(await isReady(NOW), true);
+  });
+
+  it("keeps Play from asking one set aside, and a 404 is not a failure", async () => {
+    const { host } = hostWith([SCENES_ADDON.base]);
+    assert.deepEqual(await sceneHints(host, [providerOfAddon(SCENES_ADDON)], "s-9", facts, NOW), { releases: [], names: [] });
+    assert.equal((await basesOf(host)).includes(SCENES_ADDON.base), false, "Play skips it until the wait is over");
+
+    const fine = hostWith();
+    await sceneHints(fine.host, [providerOfAddon(SCENES_ADDON)], "unknown", facts, NOW);
+    assert.equal((await basesOf(fine.host)).includes(SCENES_ADDON.base), true);
+  });
+
+  it("asks one the Owner has just approved at once: waiting for approval is no failure", async () => {
+    const { host, asked } = hostWith();
+    const http = (host as unknown as { http: { fetch: (r: HostFetchRequest) => unknown } }).http;
+    const { fetch } = http;
+    http.fetch = (r) => {
+      throw notApproved(r.url);
+    };
+    assert.deepEqual(await basesOf(host), []);
+    http.fetch = fetch;
+    assert.equal((await basesOf(host)).length, 3);
+    assert.equal(asked.length, 3);
+  });
+
+  it("never says an addon's whole address, which may hold the Owner's own details", async () => {
+    const { host } = hostWith([], { addonAddresses: ["https://scenes.example/debrid=SECRET/manifest.json"] });
+    (host as unknown as { http: unknown }).http = {
+      fetch: (r: HostFetchRequest) => {
+        if (r.url.endsWith("/manifest.json")) return { status: 200, headers: {}, body: JSON.stringify(SCENES_ADDON.manifest) };
+        throw new Error(`Get "${r.url}": connection refused`);
+      },
+    };
+    const poll = await pollHintCatalogues(host, NOW, new Set());
+    assert.deepEqual(poll.errors, ['Scenes Addon: Get "scenes.example": connection refused']);
+  });
+});
+
+describe("reading the providers' lists", () => {
   it("reads the names they carry", () => {
     assert.equal(fromBase64(b64("Café ✓")), "Café ✓");
-    assert.deepEqual(jstrmRelease(jstrm), { infoHash: H3, title: "MilfsLikeItBig 16 04 09 India Summer The Cougar And The Virgin", indexer: "TPB 4K Porn" });
-    assert.equal(jstrmRelease("jstrm:bm90IGpzb24="), null);
+    assert.deepEqual(jstrmRelease(jstrm, "An Addon"), { infoHash: H3, title: "MilfsLikeItBig 16 04 09 India Summer The Cougar And The Virgin", indexer: "An Addon" });
+    assert.equal(jstrmRelease("jstrm:bm90IGpzb24=", "An Addon"), null);
     assert.equal(slugName("evilangel-26-11-23-lacey-jayne-xxx-1080p-hevc-x265-prt"), "evilangel 26 11 23 lacey jayne xxx 1080p hevc x265 prt");
     assert.equal(releaseLine({ title: "📁  117 MB  🖥️  720p \r\nTheLifeErotic.26.11.22.Hitomi.Hairy.2.XXX.720p" }), "TheLifeErotic.26.11.22.Hitomi.Hairy.2.XXX.720p");
   });
@@ -116,56 +195,52 @@ describe("reading the providers' catalogues", () => {
     assert.deepEqual(
       poll.candidates.map((c) => [c.indexer, c.infoHash, c.title]),
       [
-        ["TPB 4K Porn", H3, "MilfsLikeItBig 16 04 09 India Summer The Cougar And The Virgin"],
-        ["Porn Tube", H2, "TheLifeErotic.26.11.22.Hitomi.Hairy.2.XXX.720p.HEVC.x265.PRT"],
-        ["Adult Stremio Addon", H1, "evilangel 26 11 23 lacey jayne xxx 1080p hevc x265 prt"],
+        ["Scenes Addon", H3, "MilfsLikeItBig 16 04 09 India Summer The Cougar And The Virgin"],
+        ["Numbers Addon", H2, "TheLifeErotic.26.11.22.Hitomi.Hairy.2.XXX.720p.HEVC.x265.PRT"],
+        ["Names Addon", H1, "evilangel 26 11 23 lacey jayne xxx 1080p hevc x265 prt"],
       ],
     );
-    assert.equal(poll.tpbSkip, TPB_PAGE, "the next poll reads one page deeper too");
+    assert.deepEqual(poll.skips, { "scenes.example": DEEPER_BY }, "the next poll reads one page deeper too");
     assert.deepEqual(poll.errors, []);
 
-    const again = await pollHintCatalogues(host, NOW, new Set(poll.seen), poll.tpbSkip);
+    const again = await pollHintCatalogues(host, NOW, new Set(poll.seen), poll.skips);
     assert.deepEqual(again.stashIds, ["s-3"], "only the deeper page is new");
     assert.deepEqual(again.candidates, []);
-    assert.equal(again.tpbSkip, TPB_PAGE * 2);
-    const end = await pollHintCatalogues(host, NOW, new Set([...poll.seen, ...again.seen]), again.tpbSkip);
-    assert.equal(end.tpbSkip, 0, "after the last page the deep walk starts again from the top");
+    assert.deepEqual(again.skips, { "scenes.example": DEEPER_BY * 2 });
+    const end = await pollHintCatalogues(host, NOW, new Set([...poll.seen, ...again.seen]), again.skips);
+    assert.deepEqual(end.skips, { "scenes.example": 0 }, "after the last page the deep walk starts again from the top");
   });
 
   it("carries on without a provider that is down, and sets it aside", async () => {
-    const { host, asked } = hostWith([PROVIDERS.porntube.base]);
+    const { host, asked } = hostWith([`${NUMBERS_ADDON.base}/catalog`]);
     const poll = await pollHintCatalogues(host, NOW, new Set());
-    assert.deepEqual(poll.candidates.map((c) => c.indexer), ["TPB 4K Porn", "Adult Stremio Addon"]);
-    assert.match(poll.errors.join(), /Porn Tube: ptube\.ers\.pw did not answer in time/);
+    assert.deepEqual(poll.candidates.map((c) => c.indexer), ["Scenes Addon", "Names Addon"]);
+    assert.match(poll.errors.join(), /Numbers Addon: numbers\.example did not answer in time/);
     const before = asked.length;
-    await pollHintCatalogues(host, NOW + 60_000, new Set(poll.seen), poll.tpbSkip);
-    assert.equal(asked.slice(before).some((u) => u.startsWith(PROVIDERS.porntube.base)), false, "not asked while set aside");
+    await pollHintCatalogues(host, NOW + 60_000, new Set(poll.seen), poll.skips);
+    assert.equal(asked.slice(before).some((u) => u.startsWith(NUMBERS_ADDON.base)), false, "not asked while set aside");
   });
 
-  it("asks no provider when Ask Hint providers is off, even one whose own switch is on", async () => {
-    const { host, asked } = hostWith([], { hintProviders: false, tpbHints: true, porntubeHints: true, asaHints: true });
-    const poll = await pollHintCatalogues(host, NOW, new Set());
-    assert.deepEqual([poll.candidates, poll.stashIds, asked], [[], [], []]);
-    assert.equal(await tpbAddonBase(host), null, "Play does not ask TPB 4K Porn either");
-    assert.deepEqual(await readyProviders(host, NOW), []);
+  it("goes on where it was in a list once an addon set aside is asked again", async () => {
+    const { host } = hostWith();
+    const { skips } = await pollHintCatalogues(host, NOW, new Set());
+    await noteOutcome(host, SCENES_ADDON.base, false, NOW, "down");
+    assert.deepEqual((await pollHintCatalogues(host, NOW + 60_000, new Set(), skips)).skips, skips);
+    assert.deepEqual((await pollHintCatalogues(host, NOW + BACKOFF_MS[0]!, new Set(), skips)).skips, { "scenes.example": DEEPER_BY * 2 });
   });
 
-  it("has each provider follow its own switch when Ask Hint providers is on", async () => {
-    const { host, asked } = hostWith([], { hintProviders: true, porntubeHints: false });
+  it("asks only the addons entered", async () => {
+    const { host, asked } = hostWith([], addressesOf(SCENES_ADDON, NAMES_ADDON));
     const poll = await pollHintCatalogues(host, NOW, new Set());
-    assert.deepEqual([...new Set(poll.candidates.map((c) => c.indexer))], ["TPB 4K Porn", "Adult Stremio Addon"]);
-    assert.equal(asked.some((u) => u.startsWith(PROVIDERS.porntube.base)), false);
-    assert.equal(await tpbAddonBase(host), PROVIDERS.tpb.base);
-  });
-
-  it("reads nothing from providers the owner turned off", async () => {
-    const { host, asked } = hostWith([], { tpbHints: false, porntubeHints: false, asaHints: false });
-    const poll = await pollHintCatalogues(host, NOW, new Set());
-    assert.deepEqual([poll.candidates, poll.stashIds, asked], [[], [], []]);
+    assert.deepEqual([...new Set(poll.candidates.map((c) => c.indexer))], ["Scenes Addon", "Names Addon"]);
+    assert.equal(asked.some((u) => u.startsWith(NUMBERS_ADDON.base)), false);
+    const none = hostWith([], {});
+    const nothing = await pollHintCatalogues(none.host, NOW, new Set());
+    assert.deepEqual([nothing.candidates, nothing.stashIds, none.asked], [[], [], []]);
   });
 });
 
-describe("the feed job with the providers' catalogues", () => {
+describe("the feed job with the providers' lists", () => {
   const scene = (id: string, date: string, performer: string, studio: string): StashScene =>
     ({
       id,
@@ -186,7 +261,7 @@ describe("the feed job with the providers' catalogues", () => {
       images: [],
     }) as unknown as StashScene;
 
-  it("stores a hinted release for the Scene it names, and asks TPB about the Scenes it lists", async () => {
+  it("stores a hinted release for the Scene it names, and asks about the Scenes listed by StashDB id", async () => {
     const scenes = [scene("s-1", "2026-11-23", "Becky California", "SalsaXXX"), scene("lj", "2026-11-23", "Lacey Jayne", "Evil Angel")];
     const { host } = hostWith();
     host.kinds!.upsert("scene", scenes.map((s) => sceneToItem(s, false)));
@@ -210,8 +285,8 @@ describe("the feed job with the providers' catalogues", () => {
     }
     assert.equal(step!.done, true);
     const store = new ReleaseStore(host);
-    assert.equal((await store.get("lj"))!.releases[0]!.infoHash, H1, "the Adult Stremio Addon's PornRips release, matched by name");
-    assert.equal((await store.get("s-1"))!.releases[0]!.infoHash, H4, "TPB's torrent for a Scene its catalogue lists");
-    assert.match(host.logs.at(-1)!, /from Hint providers/);
+    assert.equal((await store.get("lj"))!.releases[0]!.infoHash, H1, "one addon's release, matched by name");
+    assert.equal((await store.get("s-1"))!.releases[0]!.infoHash, H4, "another's torrent for a Scene its list has");
+    assert.match(host.logs.at(-1)!, /from Stremio addons/);
   });
 });

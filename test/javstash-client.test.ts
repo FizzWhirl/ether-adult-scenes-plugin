@@ -173,7 +173,7 @@ describe("the JAVStash key", () => {
     const h = new MemoryHost();
     if (key) h.secrets.set(JAVSTASH_KEY_SECRET, key);
     h.secrets.set("stashdbApiKey", "key");
-    (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false }) };
+    (h as unknown as { settings: unknown }).settings = { get: () => ({}) };
     const answer = { data: { version: { version: "v0.10.3" }, me: { name: USER, roles: ["READ"] } } };
     (h as unknown as { http: unknown }).http = httpOf((r: HostFetchRequest) => ({ status: r.url === JAVSTASH_URL ? status : 200, headers: {}, body: JSON.stringify(answer) }));
     return h;

@@ -50,7 +50,7 @@ function install(): ThePornDBInstall {
   w.tpdb.performers = [sisi];
   void walksStandStill(w.h);
   // Creator sites Off, so the creator site's Scene a search finds is left out (#83: by default a search keeps it).
-  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 0, creatorSites: "false" }) };
+  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ theporndbRecentDays: 0, creatorSites: "false" }) };
   return w;
 }
 

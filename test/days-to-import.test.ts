@@ -38,7 +38,7 @@ async function install(set: Record<string, unknown> = { recentDays: 365 }) {
   db.scenes = [stashScene(1, 2), stashScene(2, 7), stashScene(3, 12), stashScene(4, 100), stashScene(5, 120), stashScene(6, 200), stashScene(7, 300)];
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(API_KEY_SECRET, "key");
-  let settings: Record<string, unknown> = { hintProviders: false, ...set };
+  let settings: Record<string, unknown> = { ...set };
   (h as unknown as { settings: unknown }).settings = { get: () => settings };
   (h as unknown as { http: unknown }).http = httpOf(stashdbFetch(db));
   await askForImport(h);
@@ -109,7 +109,7 @@ describe("StashDB's days to import, changed while the import runs", () => {
     const h = new MemoryHost({ sources: {} });
     h.secrets.set(API_KEY_SECRET, "key");
     let recentDays = 365;
-    (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays }) };
+    (h as unknown as { settings: unknown }).settings = { get: () => ({ recentDays }) };
     await askForImport(h);
     let t = Date.now();
     const run = async () => {
@@ -253,7 +253,7 @@ describe("A Tag or Studio left out (#167)", () => {
     const t = await lookedUp();
     /** As Ether saves: the new settings to the plugin first, then stored. */
     const save = async (excludeTags: string[]) => {
-      await handle({ method: "POST", path: "/ether/configure", body: { hintProviders: false, excludeTags } }, t.w.h);
+      await handle({ method: "POST", path: "/ether/configure", body: { excludeTags } }, t.w.h);
       t.save({ excludeTags });
     };
     await save(["Left Out"]);

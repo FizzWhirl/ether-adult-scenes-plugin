@@ -49,7 +49,7 @@ export async function install(scenes: StashScene[], settings: Record<string, unk
   db.scenes = scenes;
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(API_KEY_SECRET, "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, theporndbRecentDays: 0, ...settings }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ recentDays: 0, theporndbRecentDays: 0, ...settings }) };
   const w = {
     h, db, down: false, sent: 0,
     jav: new FakeJavStash(javstash),

@@ -51,7 +51,7 @@ function world(scenes: TpdbScene[], settings: Record<string, unknown> = {}, site
   const tpdb = new FakeThePornDB(() => Date.now());
   Object.assign(tpdb, { scenes, sites: [...sites], performers: people });
   const w = thePornDBInstall(tpdb, { newIndex: true });
-  const saved: Record<string, unknown> = { hintProviders: false, recentDays: 0, theporndbRecentDays: 3, ...settings };
+  const saved: Record<string, unknown> = { recentDays: 0, theporndbRecentDays: 3, ...settings };
   (w.h as unknown as { settings: unknown }).settings = { get: () => saved };
   const urls = () => tpdb.received.map((r) => new URL(r.url));
   return {

@@ -65,7 +65,7 @@ export function javStashInstall(scenes: StashScene[], { stashdb, theporndb, sett
   h.secrets.set(JAVSTASH_KEY_SECRET, FakeJavStash.KEY);
   if (stashdb) h.secrets.set(API_KEY_SECRET, "key");
   if (theporndb) h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
-  const settings: Record<string, unknown> = { hintProviders: false, recentDays: 0, javstashRecentDays: 0, theporndbRecentDays: 0, ...given };
+  const settings: Record<string, unknown> = { recentDays: 0, javstashRecentDays: 0, theporndbRecentDays: 0, ...given };
   (h as unknown as { settings: unknown }).settings = { get: () => settings };
   /** When each request reached JAVStash. */
   const at: number[] = [];

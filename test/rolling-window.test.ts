@@ -45,7 +45,7 @@ const days = (k: number) => mock.timers.setTime(Date.now() + k * DAY);
 
 async function install(settings: Record<string, unknown> = {}, scenes: TpdbScene[] = [scene(1, "2026-12-10"), scene(2, "2019-05-01")]) {
   const w = thePornDBInstall();
-  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 0, ...settings }) };
+  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ theporndbRecentDays: 0, ...settings }) };
   const ether = new EtherStores(w.h);
   Object.assign(w.h.kinds as unknown as Record<string, unknown>, { state: ether.state, played: ether.played, rate: ether.rate, favorite: ether.favorite, favorites: ether.favorites, playlists: ether.playlists, playlist: ether.playlist, playlistUpdate: ether.playlistUpdate });
   await keepThePornDBScenes(w.h, scenes.map(sceneFromThePornDB), Date.now());
@@ -521,7 +521,7 @@ async function stashInstall(settings: Record<string, unknown>) {
   db.scenes = stashWorld();
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(API_KEY_SECRET, "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, ...settings }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ ...settings }) };
   (h as unknown as { http: unknown }).http = httpOf(stashdbFetch(db));
   await askForImport(h);
   let t = Date.now();

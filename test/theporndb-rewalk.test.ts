@@ -43,7 +43,7 @@ function world(settings: Record<string, unknown> = {}) {
   tpdb.jav = Array.from({ length: 40 }, (_, i) => scene(meadow, dayOf(T0 - (i + 1) * DAY)));
   tpdb.sites = [meadow];
   const w = thePornDBInstall(tpdb, { newIndex: true });
-  const saved: Record<string, unknown> = { hintProviders: false, theporndbRecentDays: 7, jav: true, ...settings };
+  const saved: Record<string, unknown> = { theporndbRecentDays: 7, jav: true, ...settings };
   (w.h as unknown as { settings: unknown }).settings = { get: () => saved };
   const written: string[] = [];
   const upsert = w.h.kinds!.upsert.bind(w.h.kinds);

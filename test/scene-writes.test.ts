@@ -89,7 +89,7 @@ function install(sources: Parameters<typeof fakeSources>[0] = {}, settings: Reco
   const h = new MemoryHost({ folders: { [ROOT]: {} }, sources });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
   h.secrets.set(API_KEY_SECRET, "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 0, ...settings }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ theporndbRecentDays: 0, ...settings }) };
   const stashdb = stashdbFetch(db);
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => (isThePornDB(request.url) ? tpdb.fetch(request) : stashdb(request)));
   const item = (s: TpdbScene) => h.storedItems(KIND).find((i) => i.id === idOf(s));
@@ -250,7 +250,7 @@ describe("with both keys, a ThePornDB Scene written again keeps StashDB's Perfor
   it("and a Local file gone still removes it when a Tag it shows is left out", withClock(T0, async () => {
     const settings: Record<string, unknown> = {};
     const w = install({}, settings);
-    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 0, ...settings }) };
+    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ theporndbRecentDays: 0, ...settings }) };
     w.h.fakeFolders.tree[ROOT] = { "clip.mp4": video };
     await scan(w);
     settings.excludeTags = ["Big Tits"];

@@ -53,7 +53,7 @@ async function install({ stashdb = [], theporndb = [], jav = [], indexed = [], s
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(API_KEY_SECRET, "key");
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, theporndbRecentDays: 0, ...settings }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ recentDays: 0, theporndbRecentDays: 0, ...settings }) };
   const wire = stashdbFetch(db);
   const w = { h, db, tpdb, stashdbDown: false, sent: 0, held: () => h.storedItems(KIND).map((i) => i.id) };
   (h as unknown as { http: unknown }).http = httpOf(async (request: HostFetchRequest) => {

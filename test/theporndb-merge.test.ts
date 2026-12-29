@@ -94,7 +94,7 @@ async function install(scenes: TpdbScene[]) {
   // A picked folder, empty: a test puts a file in it to be scanned.
   const h = new MemoryHost({ sources: {}, folders: { [ROOT]: {} } });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({}) };
   const stashdb = stashdbFetch(db);
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => (isThePornDB(request.url) ? tpdb.fetch(request) : stashdb(request)));
   const ether = new EtherStores(h);
@@ -772,7 +772,7 @@ describe("a Merge that cannot be made", () => {
     it(`is made by the try after 30 days, its Studio's pairing ${paired}`, withClock(T0, async () => {
       const old = { ...booty, date: "2026-10-10" };
       const w = await install([old]);
-      (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, keepUntouchedDays: 365 }) };
+      (w.h as unknown as { settings: unknown }).settings = { get: () => ({ keepUntouchedDays: 365 }) };
       w.db.scenes = [{ ...stashBooty(), release_date: "2026-10-10" }];
       let tries = 0;
       const upsert = w.h.kinds!.upsert.bind(w.h.kinds);
@@ -877,7 +877,7 @@ describe("a StashDB twin the Owner's What to import leaves out", () => {
   it("is not Merged into: the ThePornDB Scene stays as it is, with its history", withClock(T0, async () => {
     const w = await install([booty]);
     w.db.scenes = [{ ...stashBooty(), tags: [{ id: "t-out", name: "Left Out", aliases: [] }] }];
-    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, excludeTags: ["Left Out"] }) };
+    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ excludeTags: ["Left Out"] }) };
     await watch(w, BOOTY);
     w.addStashDB();
     await runBackgroundWork(w);

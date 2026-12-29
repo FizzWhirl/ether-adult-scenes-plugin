@@ -50,7 +50,7 @@ async function install(settings: Record<string, unknown>) {
   db.scenes = world();
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(API_KEY_SECRET, "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, ...settings }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ ...settings }) };
   const wire = stashdbFetch(db);
   const asked: string[] = [];
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => {

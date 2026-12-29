@@ -35,3 +35,20 @@ export function isTimeout(caught: unknown): boolean {
 
 /** Whether Ether took too long, whichever of its limits was met: for what the Owner and a Viewer read. */
 export const tookTooLong = (caught: unknown): boolean => isTimeout(caught) || WHOLE_CALL_LATE.test(reasonOf(caught)) || WRITER_HELD.test(reasonOf(caught));
+
+/**
+ * A host error as a sentence. Ether wraps faults as `__ETHER_FAULT__{"code","message"}`
+ * (measured on Ether main, 2026-11-20), e.g. the "needs owner approval" message.
+ */
+export function errorMessage(caught: unknown): string {
+  const text = caught instanceof Error ? caught.message : String(caught);
+  const at = text.indexOf("__ETHER_FAULT__");
+  if (at < 0) return text;
+  try {
+    const fault = JSON.parse(text.slice(at + "__ETHER_FAULT__".length)) as { message?: unknown };
+    if (typeof fault.message === "string") return fault.message;
+  } catch {
+    // Not the shape we know: show it as it came.
+  }
+  return text;
+}

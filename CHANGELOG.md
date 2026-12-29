@@ -99,6 +99,9 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
 
 ### Changed
 
+- **The plugin comes with no Hint provider.** 1.0 asked three Stremio addons unless you turned them off. Now you enter the addresses of up to five
+  under **Stremio addons**, and approve each site in Ether. See
+  [Adding a Stremio addon](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#adding-a-stremio-addon).
 - **Torrents play with a debrid service that cannot say what it has cached,** such as Real-Debrid, AllDebrid or Debrid-Link. With
   Ether's **Cached torrents only** on, as installed, a Play used to offer none of them. Now Ether is given five that
   Match, best seeded first, and plays the one that is there. With Real-Debrid a Play in StashFlow, Kodi or a VR player may get through only two or three. Anything known to play still goes first, and such a Scene is not marked Available.

@@ -81,7 +81,7 @@ compilation.
   before either path. It is checked against every caller (2026-12-03):
   - Through `releaseMatchesScene`, all refuse alike: a Play's searches (`search.ts`), the
     recent-release feed (`feed.ts`), TPB Pack leads' video lines (`pack-leads.ts`), TPB hints
-    (`hints/tpb.ts`) and Local files by name (`local/identify.ts`).
+    (`hints/scene-hints.ts`) and Local files by name (`local/identify.ts`).
   - `codeMatches` stays a yes-or-no on carrying the code. That keeps unchanged what its other
     callers do:
     - `mayBeAnothers`, `namesAnother` and `withoutOtherScenes` exempt a Release that carries the

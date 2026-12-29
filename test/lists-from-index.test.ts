@@ -62,7 +62,7 @@ async function install(scenes: StashScene[], { settings = {}, held = [], walked 
   db.scenes = scenes;
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(API_KEY_SECRET, "key");
-  const set: Record<string, unknown> = { hintProviders: false, recentDays: 0, ...settings };
+  const set: Record<string, unknown> = { recentDays: 0, ...settings };
   (h as unknown as { settings: unknown }).settings = { get: () => set };
   const wire = stashdbFetch(db);
   const world = {

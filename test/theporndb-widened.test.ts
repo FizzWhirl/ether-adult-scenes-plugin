@@ -34,7 +34,7 @@ function world(settings: Record<string, unknown>) {
   const tpdb = new FakeThePornDB(() => Date.now());
   tpdb.sites = [harbour, meadow];
   const w = thePornDBInstall(tpdb, { newIndex: true });
-  let saved: Record<string, unknown> = { hintProviders: false, theporndbRecentDays: 0, packFavourites: false, ...settings };
+  let saved: Record<string, unknown> = { theporndbRecentDays: 0, packFavourites: false, ...settings };
   (w.h as unknown as { settings: unknown }).settings = { get: () => saved };
   return {
     ...w,

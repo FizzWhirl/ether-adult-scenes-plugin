@@ -80,7 +80,7 @@ async function bothKeys(who: TpdbPerformer, shared = false) {
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
   h.secrets.set(API_KEY_SECRET, "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({}) };
   const stashdb = stashdbFetch(db);
   /** The queries StashDB was sent, by operation name. */
   const asked: string[] = [];

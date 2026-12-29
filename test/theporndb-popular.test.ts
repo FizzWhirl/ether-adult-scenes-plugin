@@ -58,7 +58,7 @@ async function install(scenes: TpdbScene[], { keys = ["theporndb"], settings = {
   for (const [of, list] of [[db, [501, 502, 503]], [jav.db, [601, 602, 603]]] as const) Object.assign(of, { trending: async () => list.flatMap((n) => of.scenes.find((s) => s.id === stashId(n)) ?? []) });
   const h = new MemoryHost({ sources: {} });
   const KEYS: Record<string, [string, string]> = { theporndb: [THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN], stashdb: [API_KEY_SECRET, "key"], javstash: [JAVSTASH_KEY_SECRET, FakeJavStash.KEY] };
-  const set: Record<string, unknown> = { hintProviders: false, recentDays: 0, theporndbRecentDays: 0, prepareAhead: false, ...settings };
+  const set: Record<string, unknown> = { recentDays: 0, theporndbRecentDays: 0, prepareAhead: false, ...settings };
   (h as unknown as { settings: unknown }).settings = { get: () => set };
   const wire = stashdbFetch(db);
   (h as unknown as { http: unknown }).http = httpOf((r: HostFetchRequest) => (isThePornDB(r.url) ? tpdb.fetch(r) : jav.owns(r) ? jav.fetch(r) : wire(r)));

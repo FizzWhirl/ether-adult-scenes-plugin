@@ -77,7 +77,7 @@ lookupCases("StashDB", (world) => {
   db.scenes = world.map(stashOf);
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(API_KEY_SECRET, "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0 }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ recentDays: 0 }) };
   const wire = stashdbFetch(db);
   const scenesAsked: HostFetchRequest[] = [];
   let slowMs = 0;
@@ -121,7 +121,7 @@ describe("A list in another order than its source's, scrolled while its Scenes a
     db.scenes = roofs.filter((_, i) => sources === "StashDB alone" || i % 3 === 0).map(stashOf);
     if (sources === "StashDB alone") w.h.secrets.delete(THEPORNDB_KEY_SECRET);
     w.h.secrets.set(API_KEY_SECRET, "key");
-    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, theporndbRecentDays: 0 }) };
+    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ recentDays: 0, theporndbRecentDays: 0 }) };
     return w;
   };
 
@@ -326,7 +326,7 @@ describe("What to import changed after a search", () => {
     w.tpdb.sites = [harbour, dawn];
     w.tpdb.performers = [performer];
     w.tpdb.tags = [rooftop];
-    let settings: Record<string, unknown> = { hintProviders: false, theporndbRecentDays: 0 };
+    let settings: Record<string, unknown> = { theporndbRecentDays: 0 };
     (w.h as unknown as { settings: unknown }).settings = { get: () => settings };
     const save = async (change: Record<string, unknown>) => {
       const next = { ...settings, ...change };

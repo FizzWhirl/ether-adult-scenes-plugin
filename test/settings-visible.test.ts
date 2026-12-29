@@ -58,7 +58,7 @@ const THEPORNDBS = ["theporndbRecentDays", "creatorSites", "jav", "movies"];
 /** The Local editor's Viewer, while its switch is off. */
 const OFF_AS_INSTALLED = ["localEditViewer"];
 /** What every install needs to read or change, whatever its keys. */
-const ALWAYS = ["keepUntouchedDays", "genderFemale", "showUpcoming", "excludeTags", "excludeStudios", "minMinutes", "minAge", "maxAge", "hintProviders", "packFavourites"];
+const ALWAYS = ["keepUntouchedDays", "genderFemale", "showUpcoming", "excludeTags", "excludeStudios", "minMinutes", "minAge", "maxAge", "addonAddresses", "packFavourites"];
 
 const KEYS: [string, string[], string[]][] = [
   ["no key", [], ["recentDays", ...THEPORNDBS, ...JAVSTASHS]],
@@ -96,9 +96,9 @@ describe("settings shown only when they apply", () => {
     for (const [, keys] of KEYS) for (const key of ALWAYS) assert.equal(hidden({}, keys).includes(key), false, key);
   });
 
-  it("hide the Hint providers' and Packs' children while their switch is off", () => {
-    const off = hidden({ hintProviders: false, packFavourites: false }, [STASHDB]);
-    for (const key of ["tpbHints", "porntubeHints", "asaHints", "packFavouritesNzbPerDay"]) assert.ok(off.includes(key), key);
+  it("hide the Packs' child while its switch is off", () => {
+    const off = hidden({ packFavourites: false }, [STASHDB]);
+    assert.ok(off.includes("packFavouritesNzbPerDay"));
   });
 
   it("use a single condition per field, and test a key only for being saved", () => {

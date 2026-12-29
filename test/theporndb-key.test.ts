@@ -22,7 +22,7 @@ function install(token: string | null = FakeThePornDB.TOKEN, stashdbKey = true) 
   const h = new MemoryHost();
   if (token) h.secrets.set(THEPORNDB_KEY_SECRET, token);
   if (stashdbKey) h.secrets.set("stashdbApiKey", "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({}) };
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => {
     if (isThePornDB(request.url)) return tpdb.fetch(request);
     return { status: 200, headers: {}, body: JSON.stringify({ data: { version: { version: "v0.10.3" }, me: { name: "x", roles: ["READ"] } } }) };

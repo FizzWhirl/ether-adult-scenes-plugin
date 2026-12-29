@@ -10,7 +10,7 @@ import { syncWanted } from "../src/catalogue/job.ts";
 import { catalogueStep } from "../src/testing/catalogue-step.ts";
 import { splitUpcoming, UPCOMING_KEYS } from "../src/catalogue/upcoming.ts";
 import type { Host, KvService } from "../src/host.ts";
-import { providerOn } from "../src/hints/providers.ts";
+import { readyProviders } from "../src/hints/providers.ts";
 import { addPendingMerge } from "../src/local/fold-merges.ts";
 import { foldLocalScene } from "../src/local/fold.ts";
 import { openAsks } from "../src/lookups/lookups.ts";
@@ -257,7 +257,7 @@ describe("settings and keys that cannot be read", () => {
     db.scenes = [{ ...FakeStashDB.scene(1, T0), id: STASH(1), release_date: "2026-12-10", tags: [{ id: "t", name: "Left Out" }] } as StashScene];
     const h = new MemoryHost({ sources: {} });
     h.secrets.set(API_KEY_SECRET, "key");
-    settingsOf(h, () => ({ hintProviders: false, recentDays: 30, excludeTags: ["Left Out"] }));
+    settingsOf(h, () => ({ recentDays: 30, excludeTags: ["Left Out"] }));
     return { h, db };
   };
 
@@ -326,7 +326,7 @@ describe("settings and keys that cannot be read", () => {
   it("ask no Hint provider", async () => {
     const h = new MemoryHost();
     settingsOf(h, busy);
-    assert.equal(await providerOn(h, "tpb"), false);
+    assert.deepEqual(await readyProviders(h, Date.now()), []);
   });
 });
 

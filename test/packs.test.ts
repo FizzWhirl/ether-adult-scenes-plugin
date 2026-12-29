@@ -10,11 +10,10 @@ import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
 import type { HostFetchManyResult, HostFetchRequest, HttpService, ReleaseFile } from "../src/host.ts";
-import { PROVIDERS } from "../src/hints/providers.ts";
 import { dayGap, packMatcher, squashedNameMatches } from "../src/matching/in-pack.ts";
 import { titleMatches, type SceneFacts } from "../src/matching/rule-f.ts";
 import { isPackFor, isVideoFile, matchFile } from "../src/playback/pack-rule.ts";
-import { likelyArchived, MAX_LISTINGS_PER_CALL, MAX_PACK_LISTINGS, MAX_PACK_SEARCHES, orderLeads, PACK_CALL_BUDGET_MS, PACK_WINDOW_MS, packPart, packQueries, startPackSearch, packVideoName, tpbPackLeads, type PackLead } from "../src/playback/pack-leads.ts";
+import { likelyArchived, MAX_LISTINGS_PER_CALL, MAX_PACK_LISTINGS, MAX_PACK_SEARCHES, orderLeads, PACK_CALL_BUDGET_MS, PACK_WINDOW_MS, packPart, packQueries, startPackSearch, packVideoName, curatedLeads, type PackLead } from "../src/playback/pack-leads.ts";
 import { PACK_RUN_STALE_MS, PackRunStore, type PrepareStep } from "../src/playback/prepare.ts";
 import { PackStore } from "../src/playback/pack-store.ts";
 import { SLOW_STEP_BEFORE_MS } from "../src/playback/call-clock.ts";
@@ -25,6 +24,7 @@ import { factsFromItem } from "../src/playback/search.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { MemoryHost, type FakeSourcesOptions } from "../src/testing/memory-host.ts";
+import { addressesOf, manifestAt, providerOfAddon, SCENES_ADDON } from "../src/testing/stremio-addons.ts";
 
 const json = async (path: string) => JSON.parse(await readFile(new URL(`./fixtures/${path}`, import.meta.url), "utf8"));
 const files = (await json("packs-2026-11-21.json")) as Record<"torrent" | "nzb" | "unrelated", ReleaseFile[]>;
@@ -61,9 +61,11 @@ function setup(options: Omit<FakeSourcesOptions, "calls"> & { addon?: boolean } 
   const fetches: string[] = [];
   if (options.addon) {
     const h = host as unknown as Record<string, unknown>;
-    h.settings = { get: () => ({ [PROVIDERS.tpb.setting]: true }) };
+    h.settings = { get: () => addressesOf(SCENES_ADDON) };
     h.http = {
       fetch: (request: HostFetchRequest) => {
+        const manifest = manifestAt(request.url);
+        if (manifest) return { status: 200, headers: {}, body: manifest };
         fetches.push(request.url);
         const body =
           request.url.endsWith("/catalog/Porn/megapacks_all.json") ? tpbCatalogue
@@ -716,7 +718,7 @@ describe("pack searches made with the Scene's own", () => {
   it("are not made again: their packs are taken as found, and the next wave starts after them", async () => {
     const { host, calls } = setup({ search: () => [] });
     const answered = new Map<string, unknown>([["Riley Reid megapack", { candidates: [packResult("Riley Reid PART 1 MegaPACK", { nzbRef: "https://nzb/p1", size: 9 })] }]]);
-    const { found, state } = await startPackSearch(host, scene, new Set(), T, null, answered);
+    const { found, state } = await startPackSearch(host, scene, new Set(), T, [], answered);
     assert.equal(found, null);
     assert.deepEqual(state.leads.map((l) => l.candidate.title), ["Riley Reid PART 1 MegaPACK"]);
     assert.equal(calls.filter((c) => c.kind === "indexer_search").length, 0, "the pack to list comes before more searches");
@@ -729,7 +731,7 @@ describe("pack searches made with the Scene's own", () => {
   it("keep a torrent found by its descriptor alone to list, counted as such", async () => {
     const { host } = setup({ search: () => [] });
     const answered = new Map<string, unknown>([["Riley Reid megapack", { candidates: [packResult("MegaPACK - Riley Reid 41 videos 2012", { torrentRef: "r1:0123456789abcdef", size: 9e10 })] }]]);
-    const { state } = await startPackSearch(host, scene, new Set(), T, null, answered);
+    const { state } = await startPackSearch(host, scene, new Set(), T, [], answered);
     assert.equal(state.stats.seen, 1, "the torrent is a pack found");
     assert.equal(state.stats.unchecked, 1, "whose debrid cache is asked when it is listed");
     assert.deepEqual(state.leads.map((l) => l.candidate.title), ["MegaPACK - Riley Reid 41 videos 2012"]);
@@ -740,14 +742,14 @@ describe("pack searches made with the Scene's own", () => {
     const linkless = () => packResult("Riley Reid PART 2 MegaPACK", { size: 9 });
     const { host } = setup({ search: (q) => (q === "Riley Reid pack" ? [linkless()] : []) });
     const answered = new Map<string, unknown>([["Riley Reid megapack", { candidates: [linkless()] }]]);
-    const { state } = await startPackSearch(host, scene, new Set(), T, null, answered);
+    const { state } = await startPackSearch(host, scene, new Set(), T, [], answered);
     assert.equal(state.stats.seen, 1);
     assert.equal(state.stats.noLink, 1);
   });
 
   it("are made a wave at a time", async () => {
     const { host, calls } = setup({ search: () => [] });
-    const { found, state } = await startPackSearch(host, scene, new Set(), T, null);
+    const { found, state } = await startPackSearch(host, scene, new Set(), T, []);
     assert.equal(found, null);
     assert.equal(state.searches, packQueries(scene).length);
     assert.deepEqual(calls.filter((c) => c.kind === "indexer_search").map((c) => c.query), packQueries(scene));
@@ -936,7 +938,7 @@ describe("a prepare job's time looking inside packs", () => {
   });
 });
 
-describe("reading the TPB addon's MegaPacks", () => {
+describe("reading a Hint provider's curated Packs", () => {
   // A second curated pack, named after the Scene's Studio, whose video list holds the Scene too
   // (the same video as Kate Kennedy's pack, so both point at one stream).
   const catalogue = { metas: [...tpbCatalogue.metas, { id: "mp-analized", name: "Analized Mega Pack" }] };
@@ -979,7 +981,7 @@ describe("reading the TPB addon's MegaPacks", () => {
 
   it("reads both packs' video lists in one host call and both streams in another", async () => {
     const many = addonHost(true);
-    const a = await tpbPackLeads(many.host, "https://tpb.example", facts, T);
+    const a = await curatedLeads(many.host, [providerOfAddon(SCENES_ADDON)], facts, T);
     assert.deepEqual(a.map((l) => l.candidate.title), ["Kate Kennedy Mega Pack", "Analized Mega Pack"]);
     // The catalogue, then per pack its list and its video's stream: 3 round trips.
     assert.deepEqual(many.calls, ["fetch", "fetchMany×2", "fetchMany×2"]);
@@ -987,7 +989,7 @@ describe("reading the TPB addon's MegaPacks", () => {
 
   it("still takes the pack the addon answered for when another pack's list fails", async () => {
     const many = addonHost(true, "mp-analized");
-    const a = await tpbPackLeads(many.host, "https://tpb.example", facts, T);
+    const a = await curatedLeads(many.host, [providerOfAddon(SCENES_ADDON)], facts, T);
     assert.deepEqual(a.map((l) => l.candidate.title), ["Kate Kennedy Mega Pack"]);
     assert.deepEqual(many.calls, ["fetch", "fetchMany×2", "fetch"]);
   });

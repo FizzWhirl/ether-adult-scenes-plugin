@@ -726,13 +726,25 @@ Changing these shows in lists at once. What that does to the Scenes Ether holds 
 
 | Setting | As installed | What it does |
 |---|---|---|
-| **Ask Hint providers** | On | Asks three Stremio addons for a Scene's torrents. See [Hint providers](upkeep.md#hint-providers). |
-| **TPB 4K Porn hints**, **Porn Tube hints**, **Adult Stremio addon hints** | On | Turns one of them off. |
+| **Stremio addons** | None | The addresses of up to five Stremio addons to ask for Scenes' torrents. See [Adding a Stremio addon](#adding-a-stremio-addon). |
 | **Leave out these indexers** | None | This plugin's searches skip them. Ether's own searches still use them. |
 | **Away from home, play first** | Up to 1080p | Outside your home network, tries Releases up to this resolution first. |
 | **Prepare new Scenes ahead** | On | Looks for new Scenes' Releases before anyone plays them, for at most 40 Scenes a day. See [Prepared ahead](upkeep.md#prepared-ahead). |
 | **Read Favourites' Packs ahead of Play** | On | Finds your Favourites' Packs and reads their file lists. See [Favourites' Packs](upkeep.md#favourites-packs). |
 | **Usenet Packs read a day** | 40 | Each downloads an NZB, which counts against your indexer's daily limit. 0 reads torrent Packs only. |
+
+#### Adding a Stremio addon
+
+Some Stremio addons already know a Scene's torrents, so Play can start sooner. The plugin comes with none, and works without.
+
+1. Under **Stremio addons**, enter the addon's address: the one Stremio installs it from, ending in `/manifest.json`. Separate
+   addresses with commas.
+2. Press **Approve** beside the addon's site, on the plugin's **Overview** tab. It is asked nothing before you do.
+   An address of your own network has no **Approve** there: type it under **Approved addresses** on the **Settings** tab.
+3. Press **Test**. It says when an addon does not answer, or has nothing the plugin can read.
+
+Not every addon can be read: [Hint providers](upkeep.md#hint-providers) says what one needs. Torrents play through the debrid service set up in Ether, so use the
+address without your own debrid details. To stop asking an addon, remove its address.
 
 ### Local files
 
@@ -860,7 +872,7 @@ under [Diagnostics](upkeep.md#diagnostics).
 ## When something is wrong
 
 Look at **Needs attention** on the **Status** page first, or press **Test** in the plugin's settings. Test
-checks your keys, the Tags and Studios you left out, and the Hint providers. It names the one problem and its
+checks your keys, the Tags and Studios you left out, and the Stremio addons you entered. It names the one problem and its
 fix.
 
 | What you see | What to do |

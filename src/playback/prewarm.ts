@@ -339,7 +339,7 @@ export async function prewarmStep(given: Host, now = Date.now(), clock: () => nu
     // A quick call (about 0.1 s); the search below is the call's one slow step.
     if (!(await runs.get(id))) {
       const hinted = await fromHint(host, item, record, now, false).catch(() => null);
-      if (hinted) return finish("prewarmed", `${title}: the Hint provider's torrent is held by a debrid service${onRetry}.`);
+      if (hinted) return finish("prewarmed", `${title}: a Stremio addon's torrent is held by a debrid service${onRetry}.`);
     }
   }
   if (now - state.current!.startedAt > PREWARM_SCENE_MAX_MS) {
