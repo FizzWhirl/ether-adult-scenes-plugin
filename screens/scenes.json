@@ -142,7 +142,8 @@
             "background-color": "$ui.accent",
             "border": "1px solid transparent"
           },
-          "focus": { "scale": "1.04" }
+          "focus": { "scale": "1.04" },
+          "hover": { "background-color": "$ui.accent" }
         },
         {
           "when": [{"test": "arg.on"}],
@@ -157,7 +158,8 @@
             "background-color": "$ui.accent",
             "border": "1px solid transparent"
           },
-          "focus": { "scale": "1.04" }
+          "focus": { "scale": "1.04" },
+          "hover": { "background-color": "$ui.accent" }
         },
         {
           "when": [{"test": "arg.small"}],
