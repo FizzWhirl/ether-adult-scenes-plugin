@@ -11,6 +11,7 @@
     "after": { "type": "string", "max": 100 }
   },
   "sources": {
+    "views": { "from": "plugin", "route": "views", "scope": "viewer", "args": {} },
     "browse": {
       "from": "plugin",
       "route": "browse",
@@ -29,13 +30,14 @@
     "title": "Scenes",
     "seeAll": "See all",
     "watched": "Watched",
-    "closed": "There are no Scenes here for you. The Owner decides what you can see.",
+    "closed": "There are no Scenes here for you. The Owner can show this library in Vela, and choose who sees it.",
     "words": "Nothing matches “{arg.q}”. Try fewer words, or other ones.",
+    "none": "There are no Scenes here yet.",
     "unavailable": "This page could not be loaded.",
     "retry": "Try again",
     "loading": "Loading",
     "soon": "The first Scenes are on their way. This page fills in by itself.",
-    "nothing": "There are no Scenes yet. The Owner can add a StashDB, ThePornDB or JAVStash key in the plugin's settings.",
+    "noKey": "There are no Scenes yet. The Owner can add a StashDB, ThePornDB or JAVStash key in the plugin's settings.",
     "noNames": "There is nothing here yet. It fills in as Scenes come in."
   },
   "tokens": { "gutter": "max(28px, 4vw)" },
@@ -398,7 +400,7 @@
             "chip": "chip",
             "style": { "padding": "3px $gutter" },
             "small": { "padding": "3px 18px" },
-            "over": "src.browse.views",
+            "over": "src.views.views",
             "as": "v",
             "value": "{v.id}",
             "label": "{v.label}",
@@ -406,24 +408,30 @@
             "bind": { "param": "view", "clear": ["q", "sort", "after"] }
           },
           {
-            "type": "use",
-            "template": "gutter",
+            "type": "box",
+            "when": [{"test": "src.browse.find"}],
             "children": [
               {
-                "type": "box",
-                "style": { "flex-direction": "row", "flex-wrap": "wrap", "align-items": "center", "gap": "8px 16px" },
+                "type": "use",
+                "template": "gutter",
                 "children": [
                   {
                     "type": "box",
-                    "style": { "width": "440px", "max-width": "100%" },
-                    "small": { "width": "100%" },
-                    "children": [{"type": "paramInput", "param": "q", "placeholder": "{src.browse.find}"}]
-                  },
-                  {
-                    "type": "text",
-                    "when": [{"test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}"}, {"test": "src.browse.shows"}, {"test": "src.browse.count"}],
-                    "text": "{src.browse.count}",
-                    "style": { "font-size": "13px", "line-height": "1.3", "color": "$ui.inkQuiet", "line-clamp": "1" }
+                    "style": { "flex-direction": "row", "flex-wrap": "wrap", "align-items": "center", "gap": "8px 16px" },
+                    "children": [
+                      {
+                        "type": "box",
+                        "style": { "width": "440px", "max-width": "100%" },
+                        "small": { "width": "100%" },
+                        "children": [{"type": "paramInput", "param": "q", "placeholder": "{src.browse.find}"}]
+                      },
+                      {
+                        "type": "text",
+                        "when": [{"test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}"}, {"test": "src.browse.shows"}, {"test": "src.browse.count"}],
+                        "text": "{src.browse.count}",
+                        "style": { "font-size": "13px", "line-height": "1.3", "color": "$ui.inkQuiet", "line-clamp": "1" }
+                      }
+                    ]
                   }
                 ]
               }
@@ -578,7 +586,20 @@
       {
         "type": "use",
         "template": "says",
-        "with": { "text": "{s:nothing}" },
+        "with": { "text": "{s:noKey}" },
+        "when": [
+          { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
+          { "test": "src.browse.view", "is": "eq", "value": "home" },
+          { "test": "param.q", "not": true },
+          { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
+          { "test": "src.latest.empty", "is": "eq", "value": "key" }
+        ],
+        "id": "rows-no-key"
+      },
+      {
+        "type": "use",
+        "template": "says",
+        "with": { "text": "{s:none}" },
         "when": [
           { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
           { "test": "src.browse.view", "is": "eq", "value": "home" },
@@ -590,23 +611,97 @@
       },
       {
         "type": "use",
-        "id": "changing",
-        "template": "gutter",
-        "when": [{"test": "src.browse.shows.length", "is": "ne", "value": "0"}, {"test": "src.browse.view", "is": "ne", "value": "{param.view|or:home}"}],
-        "children": [{"type": "use", "template": "skeletonRow"}]
+        "template": "says",
+        "with": { "text": "{s:closed}" },
+        "when": [
+          { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
+          { "test": "src.browse.view", "is": "eq", "value": "home" },
+          { "test": "param.q", "not": true },
+          { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
+          { "test": "src.latest.name" },
+          { "test": "src.latest.empty", "not": true },
+          { "test": "src.latest.items.0", "not": true }
+        ],
+        "id": "rows-closed"
       },
       {
         "type": "use",
-        "id": "finding",
         "template": "gutter",
+        "children": [{"type": "use", "template": "skeletonRow"}],
+        "id": "changing",
+        "when": [
+          { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
+          { "test": "src.browse.view", "is": "ne", "value": "{param.view|or:home}" },
+          { "test": "src.browse.$error", "not": true }
+        ]
+      },
+      {
+        "type": "use",
+        "template": "gutter",
+        "children": [{"type": "use", "template": "skeletonRow"}],
+        "id": "changing-again",
+        "when": [
+          { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
+          { "test": "src.browse.view", "is": "ne", "value": "{param.view|or:home}" },
+          { "test": "src.browse.$error" },
+          { "test": "src.browse.$pending" }
+        ]
+      },
+      {
+        "type": "use",
+        "template": "vela:failure",
+        "with": { "text": "{s:unavailable}", "retry": "{s:retry}" },
+        "id": "changing-failed",
+        "when": [
+          { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
+          { "test": "src.browse.view", "is": "ne", "value": "{param.view|or:home}" },
+          { "test": "src.browse.$error" },
+          { "test": "src.browse.$pending", "not": true }
+        ]
+      },
+      {
+        "type": "use",
+        "template": "gutter",
+        "children": [{"type": "use", "template": "skeletonRow"}],
+        "id": "finding",
         "when": [
           { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
           { "test": "src.browse.view", "is": "eq", "value": "home" },
           { "test": "param.q" },
           { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
-          { "test": "src.browse.of", "not": true }
-        ],
-        "children": [{"type": "use", "template": "skeletonRow"}]
+          { "test": "src.browse.of", "not": true },
+          { "test": "src.browse.$error", "not": true }
+        ]
+      },
+      {
+        "type": "use",
+        "template": "gutter",
+        "children": [{"type": "use", "template": "skeletonRow"}],
+        "id": "finding-again",
+        "when": [
+          { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
+          { "test": "src.browse.view", "is": "eq", "value": "home" },
+          { "test": "param.q" },
+          { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
+          { "test": "src.browse.of", "not": true },
+          { "test": "src.browse.$error" },
+          { "test": "src.browse.$pending" }
+        ]
+      },
+      {
+        "type": "use",
+        "template": "vela:failure",
+        "with": { "text": "{s:unavailable}", "retry": "{s:retry}" },
+        "id": "finding-failed",
+        "when": [
+          { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
+          { "test": "src.browse.view", "is": "eq", "value": "home" },
+          { "test": "param.q" },
+          { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
+          { "test": "src.browse.of", "not": true },
+          { "test": "src.browse.$error" },
+          { "test": "src.browse.$pending", "not": true }
+        ]
       },
       { "type": "use", "template": "says", "with": {"text": "{s:closed}"}, "when": [{"test": "src.browse.shows.length", "is": "eq", "value": "0"}], "id": "closed" },
       {
@@ -634,7 +729,18 @@
       {
         "type": "use",
         "template": "says",
-        "with": { "text": "{s:nothing}" },
+        "with": { "text": "{s:noKey}" },
+        "when": [
+          { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
+          { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
+          { "test": "src.browse.empty", "is": "eq", "value": "key" }
+        ],
+        "id": "no-key"
+      },
+      {
+        "type": "use",
+        "template": "says",
+        "with": { "text": "{s:none}" },
         "when": [
           { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
           { "test": "src.browse.shows.length", "is": "ne", "value": "0" },

@@ -302,7 +302,7 @@ not: turn the switch off to have it back. Links on a Scene's page still open Eth
 
 The tabs at the top are:
 
-- **Home:** rows of the latest Scenes, the trending ones, the newest of [your favourites](#favourites-saved-filters-and-groups), those ready to play, and your own files. A row
+- **Home:** rows of the latest Scenes, the trending ones, the newest of [your favourites](#favourites-saved-filters-and-groups), those ready to play, and your own files, with and without a match. A row
   shows only when it has Scenes for you. Choose its name to see them all. Words typed in the search find Scenes.
 - **Scenes:** every Scene, by newest, trending, title or longest.
 - **Performers**, **Studios** and **Tags:** those with most Scenes first, or by name, or your favourites first. Choose one for their Scenes.
@@ -315,10 +315,12 @@ Good to know:
   [leave Ether again](#untouched-scenes-leave). They stay on this page. A row of Home that is not full fills by itself.
 - **Performers and Studios only JAVStash knows have no picture here,** though StashFlow shows one: Ether cannot fetch JAVStash's pictures of them for Vela. Some Studios' logos do not show
   either, and their names stand in for them.
-- **"There are no Scenes here for you"** has three causes: the library is not shown in Vela, the Viewer may not see it, or their Rules hide
+- **"There are no Scenes here for you"** has three causes: the library is not shown in Vela (step 1), the Viewer may not see it, or their Rules hide
   every Scene Ether holds.
+- **Rules hide Scenes, not names.** A Performer, Studio or Tag is listed even when a Rule hides all their Scenes, as in StashFlow and Kodi. Choosing one then shows no Scenes.
 - **Scenes a Viewer's Rules hide are not shown.** The numbers can still count them, as in StashFlow. When they
   hide the first 100 Scenes the list fetches, it goes on with those Ether holds.
+- **"This page could not be loaded"** means that no answer came in time. Press **Try again**, or choose another tab.
 - **"Try again" at the end of a list** means that a source did not answer for some Scenes. JAVStash allows few requests a
   minute, so wait a minute first.
 

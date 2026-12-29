@@ -119,7 +119,7 @@ export async function sceneLibrary(list: string[], scenes: StashScene[], history
     host.secrets.set(API_KEY_SECRET, "key");
     (host as unknown as { http: unknown }).http = httpOf(stashdbFetch(db));
   }
-  const finder = other && sceneFinder(host, { names: nameLookup(host), inParts: { of: "test", rows: other.rows, atOnce: 40 } });
+  const finder = other && sceneFinder(host, { names: nameLookup(host), piecemeal: { of: "test", rows: other.rows, atOnce: 40 } });
   const find = async (scene_filter: Record<string, unknown>, filter: Record<string, unknown> = {}) => {
     if (finder) {
       const { count, items } = await finder.find({ per_page: 50, ...filter }, scene_filter, { words: readingOf(host, String(filter.q ?? ""), undefined, false).words });

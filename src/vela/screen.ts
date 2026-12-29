@@ -2,7 +2,7 @@
 // Scene of the Scene index, whether Ether holds it or not. Two documents draw it, each from sources asked here:
 //
 // - **`screens/index.json`**, the page the entry opens: Home, Scenes, Performers, Studios and Tags. They are one page with a param (`view`), as Vela opens any other page
-//   of a screen over the one before, without its navigation bar. `browse` is what the view has, a page at a time; `row` is a row of Home (`scene-lists.ts`).
+//   of a screen over the one before, without its navigation bar. `browse` is what the view has, a page at a time; `views` are its tabs; `row` is a row of Home (`scene-lists.ts`).
 // - **`screens/scenes.json`**, a list opened from it: "See all" of a row, a Performer, a Studio or a Tag. `scenes` are its Scenes, `head` its name and picture.
 //
 // - **In time:** Ether gives a source 4 s (`pluginSourceBudget`, internal/screens/data.go, v0.4.2).
@@ -41,6 +41,8 @@ const SOURCES: Record<string, (host: Host, asking: Asking) => Promise<Response>>
   row,
   scenes: (host, asking) => scenes(host, asking, asking.said("by"), {}),
   head,
+  // By itself, so that a view that fails leaves its tabs to choose another.
+  views: async () => answer({ views: VIEWS.map(({ id, label }) => ({ id, label })) }, KEPT_SEC),
 };
 
 export async function screenSource(host: Host, route: string, body: Record<string, unknown>, headers: Record<string, string | string[]> | undefined, now = Date.now()): Promise<Response> {
@@ -65,7 +67,7 @@ export async function screenSource(host: Host, route: string, body: Record<strin
 async function browse(host: Host, asking: Asking): Promise<Response> {
   const { seen, said } = asking;
   const view = VIEWS.find(({ id }) => id === said("view")) ?? VIEWS[0]!;
-  const head = { view: view.id, find: view.find, views: VIEWS.map(({ id, label }) => ({ id, label })) };
+  const head = { view: view.id, find: view.find };
   if (view.names) return namePage(host, asking, view.names, head);
   if (view.id === "home" && said("q") === "") return answer({ ...head, items: [], ...(seen ? { shows: cards([seen]) } : {}) }, seen ? KEPT_SEC : SOON_SEC);
   return scenes(host, asking, "", head);

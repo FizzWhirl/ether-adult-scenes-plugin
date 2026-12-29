@@ -269,6 +269,22 @@ describe("Scenes in Vela and who asks", () => {
     assert.deepEqual((await whole(w)).shown, many(20, (n) => `Quay ${n3(n)}`, 131));
   }));
 
+  it("asks for more Scenes a request again once an ask got further, though a Rule hides all it brought", withClock(T0, async () => {
+    const w = await install(many(300, (n) => scene(n)));
+    w.rule = (item) => item.title === "Harbour 300";
+    await first(w, { q: "300" });
+    w.slow = 300;
+    const requests: number[] = [];
+    for (let asks = 0, after = "2.0.0.1"; asks < 3; asks++) {
+      const { sent } = w;
+      const { value } = await ask<Value>(w, "scenes", { after });
+      assert.deepEqual(value.items, []);
+      requests.push(w.sent - sent);
+      after = value.next!;
+    }
+    assert.ok(requests[2]! * 3 < requests[0]!, `${requests.join(", ")} requests`);
+  }));
+
   it("gives no count with a part of a page, as a Rule may hide one of the rest", withClock(T0, async () => {
     const w = await install(many(15, (n) => scene(n)));
     await first(w, { q: "001" });

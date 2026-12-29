@@ -20,7 +20,7 @@ import { rowsInVela } from "../stash/rows-listed.ts";
 import type { FindFilter } from "../stash/scenes.ts";
 import { logoOf } from "../stash/stash-scene.ts";
 import { StashDBError } from "../stashdb/client.ts";
-import { AGAIN_SEC, againAt, answer, type Asking, cards, counted, cursorTo, KEPT_SEC, late, namesUntil, PAGE, placeOf, roughly, SOON_SEC } from "./asking.ts";
+import { AGAIN_SEC, answer, askAgain, type Asking, cards, counted, cursorTo, KEPT_SEC, namesUntil, PAGE, placeOf, roughly, SOON_SEC, whyNone } from "./asking.ts";
 
 /** What the sources have for the details of a page. */
 const DETAILS_MS = 2_000;
@@ -55,7 +55,7 @@ async function askedFor(host: Host, { state, now, answerBy }: Asking, kind: Name
 export async function namePage(given: Host, asking: Asking, kind: NameKind, head: object): Promise<Response> {
   const { seen, answerBy, said } = asking;
   // Ether holds no Scene yet, so whether the Viewer may see any is not known.
-  if (!seen) return answer({ ...head, items: [], empty: "soon" }, SOON_SEC, AGAIN_SEC);
+  if (!seen) return answer({ ...head, items: [], empty: (await whyNone(given, seen)) === "key" ? "key" : "soon" }, SOON_SEC, AGAIN_SEC);
   const [q, cursor] = [said("q"), said("after")];
   const at = placeOf(cursor);
   const host = boundedBy(given, answerBy);
@@ -81,9 +81,7 @@ export async function namePage(given: Host, asking: Asking, kind: NameKind, head
     return show(items, isBare ? SOON_SEC : KEPT_SEC, items.length > 0 && at.page * NAMES < count ? cursorTo({ page: at.page + 1, atOnce: PAGE }) : undefined, count);
   } catch (caught) {
     if (caught instanceof NoCatalogueSource) return show([], SOON_SEC);
-    if (!(caught instanceof PageNotFoundYet || caught instanceof StashDBError)) throw caught;
-    const next = againAt(at, caught instanceof PageNotFoundYet && caught.got === "further");
-    return next === null ? late() : show([], SOON_SEC, next);
+    return askAgain(at, caught instanceof StashDBError ? new PageNotFoundYet() : caught, (next) => show([], SOON_SEC, next));
   }
 }
 
