@@ -188,6 +188,7 @@ describe("JAVStash's names", () => {
     const facts = factsFromItem(w.item(javs(1))!);
     for (const name of ["森野ひかり", "Hikari Morino", "澪", "Mio"]) assert.ok(facts.performers.includes(name), name);
     assert.deepEqual(facts.performers, sceneFacts(theirsAs(javs(1), [hikari, mio, nobody])).performers);
+    assert.deepEqual(facts.latin, { 森野ひかり: "Hikari Morino", 澪: "Mio" }, "the names Packs are searched for by");
     w.settings.javstashLanguage = "javstash";
     await w.work();
     assert.deepEqual(factsFromItem(w.item(javs(1))!), facts);

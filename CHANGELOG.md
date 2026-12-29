@@ -36,7 +36,7 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
 - **JAVStash's recent days are imported into Ether** once you press **Start importing**, and kept up to date every hour: new titles, changes,
   Merges and deletions. How many days is a setting, 30 as installed. A Favourite maker or Performer brings their whole history. JAVStash works alone, or beside StashDB and ThePornDB.
 - **JAV titles are found by product code:** a Play searches your indexers for the code alone, one or two searches where there were
-  about four, and never takes a Release with another code. New Releases and your own files named by a code are Matched to JAVStash's
+  about four, and never takes a Release with another code. Where nothing found starts at once, it looks inside the Packs of up to three of the title's Performers. New Releases and your own files named by a code are Matched to JAVStash's
   titles. A neighbour's code, one part of a title, or several codes in one name is no Match.
 - **Performers, Studios and Tags are one list of every source,** in StashFlow, Kodi and every other app. One that several sources have is there once, with the
   Scenes of all, and a star brings the history of all. Search by any part of a name, or another name, in Latin or Japanese letters, and sort or filter the whole list. It is

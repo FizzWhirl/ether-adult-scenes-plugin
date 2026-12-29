@@ -4,7 +4,7 @@
 import { debridCannotSay } from "./cannot-say.ts";
 import { skippedIndexers } from "./indexers.ts";
 import type { Host, KindItemInput } from "../host.ts";
-import { ownNamed } from "../javstash/names.ts";
+import { ownNamed, peopleIn } from "../javstash/names.ts";
 import { releaseVerdict, type SceneFacts, type WhyCounts } from "../matching/rule-f.ts";
 import { packSearch } from "./pack-search-cache.ts";
 import { NOTHING_ASIDE, type Aside } from "./put-aside.ts";
@@ -651,6 +651,7 @@ export function factsFromItem(given: KindItemInput): SceneFacts {
   const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
   const performerNames = strings(hints.performerNames);
   const credited = peopleNames(fields.performers);
+  const latin = peopleIn(item).flatMap((p): [string, string][] => (p.latin === undefined ? [] : [[p.name, p.latin]]));
   return {
     title: item.title,
     studio: typeof fields.studio === "string" ? fields.studio : null,
@@ -660,6 +661,7 @@ export function factsFromItem(given: KindItemInput): SceneFacts {
     code: typeof hints.code === "string" ? hints.code : null,
     featured: peopleNames(fields.featured),
     ...(credited.length > 0 ? { credited } : {}),
+    ...(latin.length > 0 ? { latin: Object.fromEntries(latin) } : {}),
     ...(isJav(item.id, fields[SCENE_TYPE_FIELD]) ? { jav: true as const } : {}),
     ...(fields[SCENE_TYPE_FIELD] === "Movie" ? { movie: { timed: sceneSeconds(item) !== undefined } } : {}),
     ...(Array.isArray(hints.creditedAs) ? { creditedAs: hints.creditedAs.filter((p): p is [string, string] => Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "string") } : {}),

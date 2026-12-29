@@ -287,7 +287,9 @@ that number Scenes their own way have it too. Of 5,000 of JAVStash's codes 4,999
 
 - **A Play searches for the code,** and for a second spelling where that is other words to an indexer: without a shop's three digits
   (`259LUXU-1234`), without zeros beyond three digits, `FC2PPV-` for `FC2-PPV-`. A date and number go without the site's ending. Over the 5,000 titles that is 1.01 searches
-  each where it was 3.94, and 0.05 for Packs where it was 4.32; no title takes more than it did. A Pack is searched for only by a Performer's name in Latin letters.
+  each where it was 3.94. A Pack is searched for only by a Performer's name in Latin letters,
+  JAVStash's own or the one chosen of their aliases, of the title's first three: six searches at most, after the code found nothing that starts at once, their answers kept a day. Played from a real Pack with
+  Real-Debrid (2026-12-29): 15 s to find, add and read it, 6 s for the next titles in it. A title whose Pack has it as two files is refused for its length, as nothing plays the two as one.
 - **A name is the title's when it has the code** and no other: any case, padding or joining, with a subtitle ending (`-C`, `ch`). Not a neighbour's, a part's (`-A`, `-2`, `CD1`),
   a range's, nor one with a second code. `LUXU-1234` is `259LUXU-1234`'s; `259LUXU-1234` is not that of a title written `LUXU-1234`.
 - **A date and number** need the site beside them, by the code's own ending or a word it begins (`10musume` for `10mu`), or the Studio's Japanese name. With another site named, or none, it is no Match.
