@@ -27,13 +27,13 @@ const ANSWER_MS = 3_600;
 /** Held Scenes looked at for one the Viewer may see: more than one, as the plugin may leave the first out. */
 const LOOKED_AT = 5;
 
-/** The views of the first page: as its tabs name them, and as its head does. */
-const VIEWS: { id: string; label: string; title: string; names?: NameKind }[] = [
-  { id: "home", label: "Home", title: "Scenes" },
-  { id: "scenes", label: "Scenes", title: "All Scenes" },
-  { id: "performers", label: "Performers", title: "Performers", names: "performer" },
-  { id: "studios", label: "Studios", title: "Studios", names: "studio" },
-  { id: "tags", label: "Tags", title: "Tags", names: "tag" },
+/** The views of the first page: as its tabs name them, and what its search field looks for. */
+const VIEWS: { id: string; label: string; find: string; names?: NameKind }[] = [
+  { id: "home", label: "Home", find: "Search Scenes" },
+  { id: "scenes", label: "Scenes", find: "Search Scenes" },
+  { id: "performers", label: "Performers", find: "Search Performers", names: "performer" },
+  { id: "studios", label: "Studios", find: "Search Studios", names: "studio" },
+  { id: "tags", label: "Tags", find: "Search Tags", names: "tag" },
 ];
 
 const SOURCES: Record<string, (host: Host, asking: Asking) => Promise<Response>> = {
@@ -61,11 +61,11 @@ export async function screenSource(host: Host, route: string, body: Record<strin
   return source(host, { viewer, state: new ViewerState(host.kv, viewer, etherStateOf(host)), ...(seen ? { seen } : {}), now, answerBy, said });
 }
 
-/** What a view of the first page has; Home has its rows' sources for that, until words are typed. */
+/** What a view of the first page has, and which it is: Vela knows no param nobody chose yet. Home has its rows' sources for that, until words are typed. */
 async function browse(host: Host, asking: Asking): Promise<Response> {
   const { seen, said } = asking;
   const view = VIEWS.find(({ id }) => id === said("view")) ?? VIEWS[0]!;
-  const head = { view: view.id, title: view.title, views: VIEWS.map(({ id, label }) => ({ id, label })) };
+  const head = { view: view.id, find: view.find, views: VIEWS.map(({ id, label }) => ({ id, label })) };
   if (view.names) return namePage(host, asking, view.names, head);
   if (view.id === "home" && said("q") === "") return answer({ ...head, items: [], ...(seen ? { shows: cards([seen]) } : {}) }, seen ? KEPT_SEC : SOON_SEC);
   return scenes(host, asking, "", head);

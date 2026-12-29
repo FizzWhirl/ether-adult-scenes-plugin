@@ -27,10 +27,6 @@
   },
   "strings": {
     "title": "Scenes",
-    "findScenes": "Search Scenes",
-    "findPerformers": "Search Performers",
-    "findStudios": "Search Studios",
-    "findTags": "Search Tags",
     "seeAll": "See all",
     "watched": "Watched",
     "closed": "There are no Scenes here for you. The Owner decides what you can see.",
@@ -44,7 +40,7 @@
   },
   "tokens": { "gutter": "max(28px, 4vw)" },
   "templates": {
-    "gutter": { "type": "box", "style": {"padding": "0 $gutter"}, "small": {"padding": "0 18px"}, "children": [{"type": "slot", "slot": "children"}] },
+    "gutter": { "type": "box", "style": {"padding": "0px $gutter"}, "small": {"padding": "0px 18px"}, "children": [{"type": "slot", "slot": "children"}] },
     "says": {
       "type": "use",
       "template": "gutter",
@@ -82,14 +78,20 @@
         { "type": "text", "text": "{t.name}", "style": {"font-size": "15px", "line-height": "1.3", "font-weight": "650", "color": "$ui.ink", "line-clamp": "1"} },
         {
           "type": "text",
-          "when": [{"test": "t.presentation.detailFacts.0.value"}],
-          "text": "{t.airDate} · {t.presentation.detailFacts.0.value}",
+          "when": [{"test": "t.presentation.detailFacts.0.value"}, {"test": "t.airDate"}],
+          "text": "{t.presentation.detailFacts.0.value} · {t.airDate|fullDate}",
+          "style": { "font-size": "13px", "line-height": "1.3", "color": "$ui.inkQuiet", "line-clamp": "1" }
+        },
+        {
+          "type": "text",
+          "when": [{"test": "t.presentation.detailFacts.0.value"}, {"test": "t.airDate", "not": true}],
+          "text": "{t.presentation.detailFacts.0.value}",
           "style": { "font-size": "13px", "line-height": "1.3", "color": "$ui.inkQuiet", "line-clamp": "1" }
         },
         {
           "type": "text",
           "when": [{"test": "t.presentation.detailFacts.0.value", "not": true}],
-          "text": "{t.airDate}",
+          "text": "{t.airDate|fullDate}",
           "style": { "font-size": "13px", "line-height": "1.3", "color": "$ui.inkQuiet", "line-clamp": "1" }
         }
       ]
@@ -242,6 +244,90 @@
         { "type": "text", "text": "{p.count}", "style": {"font-size": "13px", "line-height": "1.3", "color": "$ui.inkQuiet", "line-clamp": "1"} }
       ]
     },
+    "chip": {
+      "type": "box",
+      "role": "button",
+      "label": "{arg.label}",
+      "a11y": { "selected": [{"test": "arg.on"}] },
+      "style": {
+        "flex-direction": "row",
+        "align-items": "center",
+        "justify-content": "center",
+        "flex-shrink": "0",
+        "min-height": "40px",
+        "padding": "5px 16px",
+        "border-radius": "20px",
+        "background-color": "$ui.control",
+        "border": "1px solid $ui.glassEdge"
+      },
+      "focus": { "scale": "1.04", "background-color": "$ui.controlHover" },
+      "hover": { "background-color": "$ui.controlHover" },
+      "states": [
+        {
+          "when": [{"test": "arg.on"}, {"test": "arg.small"}],
+          "style": {
+            "flex-direction": "row",
+            "align-items": "center",
+            "justify-content": "center",
+            "flex-shrink": "0",
+            "min-height": "32px",
+            "padding": "5px 13px",
+            "border-radius": "16px",
+            "background-color": "$ui.accent",
+            "border": "1px solid transparent"
+          },
+          "focus": { "scale": "1.04" }
+        },
+        {
+          "when": [{"test": "arg.on"}],
+          "style": {
+            "flex-direction": "row",
+            "align-items": "center",
+            "justify-content": "center",
+            "flex-shrink": "0",
+            "min-height": "40px",
+            "padding": "5px 16px",
+            "border-radius": "20px",
+            "background-color": "$ui.accent",
+            "border": "1px solid transparent"
+          },
+          "focus": { "scale": "1.04" }
+        },
+        {
+          "when": [{"test": "arg.small"}],
+          "style": {
+            "flex-direction": "row",
+            "align-items": "center",
+            "justify-content": "center",
+            "flex-shrink": "0",
+            "min-height": "32px",
+            "padding": "5px 13px",
+            "border-radius": "16px",
+            "background-color": "$ui.control",
+            "border": "1px solid $ui.glassEdge"
+          },
+          "focus": { "scale": "1.04", "background-color": "$ui.controlHover" }
+        }
+      ],
+      "children": [
+        {
+          "type": "text",
+          "text": "{arg.label}",
+          "style": { "flex-shrink": "0", "font-size": "14px", "line-height": "1.25", "font-weight": "500", "color": "$ui.ink" },
+          "states": [
+            {
+              "when": [{"test": "arg.on"}, {"test": "arg.small"}],
+              "style": { "flex-shrink": "0", "font-size": "12.5px", "line-height": "1.25", "font-weight": "700", "color": "$ui.onAccent" }
+            },
+            { "when": [{"test": "arg.on"}], "style": {"flex-shrink": "0", "font-size": "14px", "line-height": "1.25", "font-weight": "700", "color": "$ui.onAccent"} },
+            {
+              "when": [{"test": "arg.small"}],
+              "style": { "flex-shrink": "0", "font-size": "12.5px", "line-height": "1.25", "font-weight": "500", "color": "$ui.inkSecondary" }
+            }
+          ]
+        }
+      ]
+    },
     "row": {
       "type": "box",
       "children": [
@@ -298,6 +384,7 @@
   "tree": {
     "type": "sections",
     "gap": "24px",
+    "style": { "padding-left": "0px", "padding-right": "0px" },
     "children": [
       {
         "type": "box",
@@ -306,87 +393,53 @@
         "style": { "gap": "14px" },
         "children": [
           {
-            "type": "use",
-            "template": "gutter",
-            "style": { "flex-direction": "row", "align-items": "baseline", "gap": "12px" },
-            "children": [
-              {
-                "type": "text",
-                "role": "heading",
-                "level": 1,
-                "text": "{src.browse.title}",
-                "style": { "font-size": "26px", "line-height": "1.25", "font-weight": "750", "color": "$ui.ink" }
-              },
-              {
-                "type": "text",
-                "when": [{"test": "src.browse.shows"}, {"test": "src.browse.count"}],
-                "text": "{src.browse.count}",
-                "style": { "font-size": "13px", "line-height": "1.3", "color": "$ui.inkQuiet", "line-clamp": "1" }
-              }
-            ]
-          },
-          {
             "type": "tabs",
             "id": "views",
+            "chip": "chip",
+            "style": { "padding": "3px $gutter" },
+            "small": { "padding": "3px 18px" },
             "over": "src.browse.views",
             "as": "v",
             "value": "{v.id}",
             "label": "{v.label}",
             "default": "home",
             "bind": { "param": "view", "clear": ["q", "sort", "after"] }
-          }
-        ]
-      },
-      {
-        "type": "box",
-        "id": "find",
-        "when": [{"test": "src.browse.shows.length", "is": "ne", "value": "0"}],
-        "style": { "gap": "12px" },
-        "children": [
+          },
           {
-            "type": "box",
-            "when": [{"test": "param.view", "is": "eq", "value": "home"}],
-            "style": { "width": "440px", "max-width": "100%" },
-            "small": { "width": "100%" },
-            "children": [{"type": "paramInput", "param": "q", "placeholder": "{s:findScenes}"}]
+            "type": "use",
+            "template": "gutter",
+            "children": [
+              {
+                "type": "box",
+                "style": { "flex-direction": "row", "flex-wrap": "wrap", "align-items": "center", "gap": "8px 16px" },
+                "children": [
+                  {
+                    "type": "box",
+                    "style": { "width": "440px", "max-width": "100%" },
+                    "small": { "width": "100%" },
+                    "children": [{"type": "paramInput", "param": "q", "placeholder": "{src.browse.find}"}]
+                  },
+                  {
+                    "type": "text",
+                    "when": [{"test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}"}, {"test": "src.browse.shows"}, {"test": "src.browse.count"}],
+                    "text": "{src.browse.count}",
+                    "style": { "font-size": "13px", "line-height": "1.3", "color": "$ui.inkQuiet", "line-clamp": "1" }
+                  }
+                ]
+              }
+            ]
           },
           {
             "type": "box",
-            "when": [{"test": "param.view", "is": "eq", "value": "scenes"}],
-            "style": { "width": "440px", "max-width": "100%" },
-            "small": { "width": "100%" },
-            "children": [{"type": "paramInput", "param": "q", "placeholder": "{s:findScenes}"}]
-          },
-          {
-            "type": "box",
-            "when": [{"test": "param.view", "is": "eq", "value": "performers"}],
-            "style": { "width": "440px", "max-width": "100%" },
-            "small": { "width": "100%" },
-            "children": [{"type": "paramInput", "param": "q", "placeholder": "{s:findPerformers}"}]
-          },
-          {
-            "type": "box",
-            "when": [{"test": "param.view", "is": "eq", "value": "studios"}],
-            "style": { "width": "440px", "max-width": "100%" },
-            "small": { "width": "100%" },
-            "children": [{"type": "paramInput", "param": "q", "placeholder": "{s:findStudios}"}]
-          },
-          {
-            "type": "box",
-            "when": [{"test": "param.view", "is": "eq", "value": "tags"}],
-            "style": { "width": "440px", "max-width": "100%" },
-            "small": { "width": "100%" },
-            "children": [{"type": "paramInput", "param": "q", "placeholder": "{s:findTags}"}]
-          },
-          {
-            "type": "box",
-            "when": [{"test": "src.browse.view", "is": "eq", "value": "{param.view}"}],
+            "when": [{"test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}"}],
             "children": [
               {
                 "type": "tabs",
                 "when": [{"test": "src.browse.sorts.0"}],
                 "size": "small",
-                "chip": "vela:chip",
+                "chip": "chip",
+                "style": { "padding": "3px $gutter" },
+                "small": { "padding": "3px 18px" },
                 "over": "src.browse.sorts",
                 "as": "o",
                 "value": "{o.id}",
@@ -403,7 +456,8 @@
         "template": "row",
         "needs": ["latest"],
         "when": [
-          { "test": "param.view", "is": "eq", "value": "home" },
+          { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
+          { "test": "src.browse.view", "is": "eq", "value": "home" },
           { "test": "param.q", "not": true },
           { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
           { "test": "src.latest.items.0" }
@@ -416,7 +470,8 @@
         "template": "row",
         "needs": ["trending"],
         "when": [
-          { "test": "param.view", "is": "eq", "value": "home" },
+          { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
+          { "test": "src.browse.view", "is": "eq", "value": "home" },
           { "test": "param.q", "not": true },
           { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
           { "test": "src.trending.items.0" }
@@ -429,7 +484,8 @@
         "template": "row",
         "needs": ["favourites"],
         "when": [
-          { "test": "param.view", "is": "eq", "value": "home" },
+          { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
+          { "test": "src.browse.view", "is": "eq", "value": "home" },
           { "test": "param.q", "not": true },
           { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
           { "test": "src.favourites.items.0" }
@@ -442,7 +498,8 @@
         "template": "row",
         "needs": ["ready"],
         "when": [
-          { "test": "param.view", "is": "eq", "value": "home" },
+          { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
+          { "test": "src.browse.view", "is": "eq", "value": "home" },
           { "test": "param.q", "not": true },
           { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
           { "test": "src.ready.items.0" }
@@ -455,7 +512,8 @@
         "template": "row",
         "needs": ["files"],
         "when": [
-          { "test": "param.view", "is": "eq", "value": "home" },
+          { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
+          { "test": "src.browse.view", "is": "eq", "value": "home" },
           { "test": "param.q", "not": true },
           { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
           { "test": "src.files.items.0" }
@@ -468,7 +526,8 @@
         "template": "row",
         "needs": ["unmatched"],
         "when": [
-          { "test": "param.view", "is": "eq", "value": "home" },
+          { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
+          { "test": "src.browse.view", "is": "eq", "value": "home" },
           { "test": "param.q", "not": true },
           { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
           { "test": "src.unmatched.items.0" }
@@ -480,7 +539,8 @@
         "id": "rows-loading",
         "template": "gutter",
         "when": [
-          { "test": "param.view", "is": "eq", "value": "home" },
+          { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
+          { "test": "src.browse.view", "is": "eq", "value": "home" },
           { "test": "param.q", "not": true },
           { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
           { "test": "src.latest", "not": true },
@@ -490,23 +550,25 @@
       },
       {
         "type": "use",
-        "id": "rows-failed",
         "template": "vela:failure",
+        "with": { "text": "{s:unavailable}", "retry": "{s:retry}" },
+        "id": "rows-failed",
         "when": [
-          { "test": "param.view", "is": "eq", "value": "home" },
+          { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
+          { "test": "src.browse.view", "is": "eq", "value": "home" },
           { "test": "param.q", "not": true },
           { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
           { "test": "src.latest.$error" },
           { "test": "src.latest.items.0", "not": true }
-        ],
-        "with": { "text": "{s:unavailable}", "retry": "{s:retry}" }
+        ]
       },
       {
         "type": "use",
         "template": "says",
         "with": { "text": "{s:soon}" },
         "when": [
-          { "test": "param.view", "is": "eq", "value": "home" },
+          { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
+          { "test": "src.browse.view", "is": "eq", "value": "home" },
           { "test": "param.q", "not": true },
           { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
           { "test": "src.latest.empty", "is": "eq", "value": "soon" }
@@ -518,7 +580,8 @@
         "template": "says",
         "with": { "text": "{s:nothing}" },
         "when": [
-          { "test": "param.view", "is": "eq", "value": "home" },
+          { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
+          { "test": "src.browse.view", "is": "eq", "value": "home" },
           { "test": "param.q", "not": true },
           { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
           { "test": "src.latest.empty", "is": "eq", "value": "none" }
@@ -529,11 +592,7 @@
         "type": "use",
         "id": "changing",
         "template": "gutter",
-        "when": [
-          { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
-          { "test": "src.browse.view", "is": "ne", "value": "{param.view}" },
-          { "test": "param.view", "is": "ne", "value": "home" }
-        ],
+        "when": [{"test": "src.browse.shows.length", "is": "ne", "value": "0"}, {"test": "src.browse.view", "is": "ne", "value": "{param.view|or:home}"}],
         "children": [{"type": "use", "template": "skeletonRow"}]
       },
       {
@@ -541,7 +600,8 @@
         "id": "finding",
         "template": "gutter",
         "when": [
-          { "test": "param.view", "is": "eq", "value": "home" },
+          { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
+          { "test": "src.browse.view", "is": "eq", "value": "home" },
           { "test": "param.q" },
           { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
           { "test": "src.browse.of", "not": true }
@@ -554,7 +614,7 @@
         "template": "says",
         "with": { "text": "{s:words|with:q=param.q}" },
         "when": [
-          { "test": "src.browse.view", "is": "eq", "value": "{param.view}" },
+          { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
           { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
           { "test": "src.browse.empty", "is": "eq", "value": "words" }
         ],
@@ -565,7 +625,7 @@
         "template": "says",
         "with": { "text": "{s:soon}" },
         "when": [
-          { "test": "src.browse.view", "is": "eq", "value": "{param.view}" },
+          { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
           { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
           { "test": "src.browse.empty", "is": "eq", "value": "soon" }
         ],
@@ -576,7 +636,7 @@
         "template": "says",
         "with": { "text": "{s:nothing}" },
         "when": [
-          { "test": "src.browse.view", "is": "eq", "value": "{param.view}" },
+          { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
           { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
           { "test": "src.browse.of", "is": "eq", "value": "scene" },
           { "test": "src.browse.empty", "is": "eq", "value": "none" }
@@ -588,7 +648,7 @@
         "template": "says",
         "with": { "text": "{s:noNames}" },
         "when": [
-          { "test": "src.browse.view", "is": "eq", "value": "{param.view}" },
+          { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
           { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
           { "test": "src.browse.of", "is": "ne", "value": "scene" },
           { "test": "src.browse.empty", "is": "eq", "value": "none" }
@@ -598,22 +658,25 @@
       {
         "type": "grid",
         "when": [
-          { "test": "src.browse.view", "is": "eq", "value": "{param.view}" },
+          { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
           { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
-          { "test": "param.view", "is": "eq", "value": "scenes" }
+          { "test": "src.browse.view", "is": "eq", "value": "scenes" }
         ],
         "over": "src.browse.items",
         "as": "t",
         "key": "{t.$key}",
         "columns": { "default": 4, "small": 2, "wide": 6, "tv": 5 },
         "gap": "20px",
+        "style": { "padding": "0px $gutter" },
+        "small": { "padding": "0px 18px" },
         "item": { "type": "use", "template": "scene" },
         "id": "scenes"
       },
       {
         "type": "grid",
         "when": [
-          { "test": "param.view", "is": "eq", "value": "home" },
+          { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
+          { "test": "src.browse.view", "is": "eq", "value": "home" },
           { "test": "param.q" },
           { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
           { "test": "src.browse.of", "is": "eq", "value": "scene" }
@@ -623,40 +686,51 @@
         "key": "{t.$key}",
         "columns": { "default": 4, "small": 2, "wide": 6, "tv": 5 },
         "gap": "20px",
+        "style": { "padding": "0px $gutter" },
+        "small": { "padding": "0px 18px" },
         "item": { "type": "use", "template": "scene" },
         "id": "found"
       },
       {
         "type": "grid",
-        "when": [{"test": "src.browse.view", "is": "eq", "value": "{param.view}"}, {"test": "src.browse.shows"}, {"test": "src.browse.of", "is": "eq", "value": "performer"}],
+        "when": [
+          { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
+          { "test": "src.browse.shows" },
+          { "test": "src.browse.of", "is": "eq", "value": "performer" }
+        ],
         "over": "src.browse.items",
         "as": "p",
         "key": "{p.id}",
         "columns": { "default": 6, "small": 3, "wide": 8, "tv": 8 },
         "gap": "20px",
+        "style": { "padding": "0px $gutter" },
+        "small": { "padding": "0px 18px" },
         "item": { "type": "use", "template": "portrait" },
-        "id": "performers",
-        "small": { "padding": "0 18px" }
+        "id": "performers"
       },
       {
         "type": "grid",
-        "when": [{"test": "src.browse.view", "is": "eq", "value": "{param.view}"}, {"test": "src.browse.shows"}, {"test": "src.browse.of", "is": "eq", "value": "studio"}],
+        "when": [{"test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}"}, {"test": "src.browse.shows"}, {"test": "src.browse.of", "is": "eq", "value": "studio"}],
         "over": "src.browse.items",
         "as": "p",
         "key": "{p.id}",
         "columns": { "default": 4, "small": 2, "wide": 6, "tv": 5 },
         "gap": "20px",
+        "style": { "padding": "0px $gutter" },
+        "small": { "padding": "0px 18px" },
         "item": { "type": "use", "template": "studio" },
         "id": "studios"
       },
       {
         "type": "grid",
-        "when": [{"test": "src.browse.view", "is": "eq", "value": "{param.view}"}, {"test": "src.browse.shows"}, {"test": "src.browse.of", "is": "eq", "value": "tag"}],
+        "when": [{"test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}"}, {"test": "src.browse.shows"}, {"test": "src.browse.of", "is": "eq", "value": "tag"}],
         "over": "src.browse.items",
         "as": "p",
         "key": "{p.id}",
         "columns": { "default": 4, "small": 2, "wide": 6, "tv": 5 },
         "gap": "14px",
+        "style": { "padding": "0px $gutter" },
+        "small": { "padding": "0px 18px" },
         "item": { "type": "use", "template": "tag" },
         "id": "tags"
       }

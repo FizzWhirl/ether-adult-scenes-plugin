@@ -43258,11 +43258,11 @@ ${phrase}`);
   var ANSWER_MS2 = 3600;
   var LOOKED_AT2 = 5;
   var VIEWS = [
-    { id: "home", label: "Home", title: "Scenes" },
-    { id: "scenes", label: "Scenes", title: "All Scenes" },
-    { id: "performers", label: "Performers", title: "Performers", names: "performer" },
-    { id: "studios", label: "Studios", title: "Studios", names: "studio" },
-    { id: "tags", label: "Tags", title: "Tags", names: "tag" }
+    { id: "home", label: "Home", find: "Search Scenes" },
+    { id: "scenes", label: "Scenes", find: "Search Scenes" },
+    { id: "performers", label: "Performers", find: "Search Performers", names: "performer" },
+    { id: "studios", label: "Studios", find: "Search Studios", names: "studio" },
+    { id: "tags", label: "Tags", find: "Search Tags", names: "tag" }
   ];
   var SOURCES2 = {
     browse,
@@ -43288,7 +43288,7 @@ ${phrase}`);
   async function browse(host, asking2) {
     const { seen, said } = asking2;
     const view = VIEWS.find(({ id }) => id === said("view")) ?? VIEWS[0];
-    const head2 = { view: view.id, title: view.title, views: VIEWS.map(({ id, label }) => ({ id, label })) };
+    const head2 = { view: view.id, find: view.find, views: VIEWS.map(({ id, label }) => ({ id, label })) };
     if (view.names) return namePage(host, asking2, view.names, head2);
     if (view.id === "home" && said("q") === "") return answer4({ ...head2, items: [], ...seen ? { shows: cards([seen]) } : {} }, seen ? KEPT_SEC : SOON_SEC);
     return scenes2(host, asking2, "", head2);

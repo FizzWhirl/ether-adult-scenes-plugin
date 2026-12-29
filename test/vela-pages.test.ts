@@ -15,6 +15,10 @@ import { PREPARED_KEY } from "../src/playback/prepared.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { ViewerState } from "../src/stash/viewer-state.ts";
 import type { NameKind } from "../src/catalogue/kind.ts";
+import { javStashInstall } from "../src/testing/javstash-install.ts";
+import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
+import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import type { TpdbPerformer, TpdbScene } from "../src/theporndb/client.ts";
 import { runBackgroundWork, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 import { ask, credit, first, HARBOUR, type Install, install, many, QUAY, scene, T0, tag, titles, titlesOf, uuid, type Value } from "../src/testing/vela-install.ts";
 import { listsMade } from "../src/testing/work.ts";
@@ -22,7 +26,7 @@ import { listsMade } from "../src/testing/work.ts";
 type Named = { id: string; name: string; count: string; image: { $image: string } | null; favourite?: true };
 interface Browse extends Omit<Value, "items"> {
   view: string;
-  title: string;
+  find: string;
   views: { id: string; label: string }[];
   of?: string;
   sorts?: { id: string; label: string }[];
@@ -63,8 +67,8 @@ describe("Home in Vela", () => {
   it("has the views to choose from, and leaves its rows to their own sources", withClock(T0, async () => {
     const w = await installed([scene(1)]);
     const { sent } = w;
-    const { view, title, views, items, shows } = await browse(w, {});
-    assert.deepEqual([view, title, views.map((v) => v.label), items, shows?.length], ["home", "Scenes", ["Home", "Scenes", "Performers", "Studios", "Tags"], [], 1]);
+    const { view, find, views, items, shows } = await browse(w, {});
+    assert.deepEqual([view, find, views.map((v) => v.label), items, shows?.length], ["home", "Search Scenes", ["Home", "Scenes", "Performers", "Studios", "Tags"], [], 1]);
     assert.equal(w.sent, sent);
   }));
 
@@ -155,7 +159,7 @@ describe("Performers, Studios and Tags in Vela", () => {
   it("list those with most Scenes first, or by name, or the Viewer's favourites first when there are any", withClock(T0, async () => {
     const w = await installed(scenes);
     const performers = await browse(w, { view: "performers" });
-    assert.deepEqual([performers.title, performers.of, performers.count, listed(performers)], ["Performers", "performer", "2 Performers", ["Wren Alder, 3 Scenes", "Rook Alder, 2 Scenes"]]);
+    assert.deepEqual([performers.find, performers.of, performers.count, listed(performers)], ["Search Performers", "performer", "2 Performers", ["Wren Alder, 3 Scenes", "Rook Alder, 2 Scenes"]]);
     assert.deepEqual(performers.sorts!.map((s) => s.label), ["Most Scenes", "Name"]);
     assert.deepEqual(listed(await browse(w, { view: "performers", sort: "name" })), ["Rook Alder, 2 Scenes", "Wren Alder, 3 Scenes"]);
     assert.deepEqual(listed(await browse(w, { view: "studios" })), ["Harbour Pictures, 3 Scenes", "Quay Films, 1 Scene"]);
@@ -215,6 +219,33 @@ describe("Performers, Studios and Tags in Vela", () => {
     assert.equal(asked.length, before);
     await runBackgroundWork(w, 20);
     assert.deepEqual([asked.slice(before).filter(({ query }) => /(find|query)Performer/i.test(query)), pictured.length], [[], drawn], "nor is it for the pages after, or their pictures");
+  }));
+
+  it("have another source's picture for one JAVStash has too, whichever's row is shown", withClock(T0, async () => {
+    const drawn = async (w: Pick<Install, "h">) => {
+      await ask(w, "scenes");
+      return (await ask<Browse>(w, "browse", { view: "performers" })).value.items.map(({ id, image }) => [id, image?.$image]);
+    };
+    const theirs = () => [scene(2, { performers: [credit(5005, "Kaede Mori")] })];
+    const born = { birth_date: "1990-01-01" };
+    const stashdb = new FakeStashDB();
+    stashdb.scenes = [scene(1, { performers: [credit(5001, "Kaede Mori")] })];
+    stashdb.details.performer = () => ({ ...born, images: [{ url: `https://stashdb.org/images/${uuid(1)}`, width: 300 }] });
+    const beside = javStashInstall(theirs(), { stashdb });
+    beside.db.details.performer = () => ({ ...born, images: [{ url: `https://javstash.org/images/${uuid(2)}`, width: 300 }] });
+    await beside.work();
+    assert.deepEqual(await drawn(beside), [[`performer:${uuid(5001)}`, `https://stashdb.org/images/${uuid(1)}?size=600`]]);
+
+    const kaede: TpdbPerformer = { id: tpdbUuid(7, 2), _id: 7, name: "Kaede Mori", disambiguation: null, aliases: [], image: "https://cdn.theporndb.net/performer/7.jpg", extras: { gender: "Female", birthday: "1990-01-01", birthday_type: null, links: {} } } as TpdbPerformer;
+    const theporndb = new FakeThePornDB(() => Date.now());
+    theporndb.performers = [kaede];
+    const site = { uuid: tpdbUuid(30, 1), id: 30, parent_id: null, network_id: null, name: "Pier Lounge", url: "https://lounge.example" };
+    theporndb.sites = [site];
+    theporndb.scenes = [{ ...tpdbScene(1, "2026-12-10"), site, performers: [{ id: tpdbUuid(1001, 3), _id: 1001, name: kaede.name, image: kaede.image, parent: kaede }] } as TpdbScene];
+    const alone = javStashInstall(theirs(), { theporndb });
+    alone.db.details.performer = beside.db.details.performer;
+    await alone.work();
+    assert.deepEqual(await drawn(alone), [[`performer:javs-${uuid(5005)}`, kaede.image]], "JAVStash's own row");
   }));
 
   it("are listed in time with StashDB down or hanging, without its pictures", withClock(T0, async () => {
@@ -309,6 +340,24 @@ describe("the documents of the screen in Vela", () => {
     const rows = Object.entries(document.sources).filter(([, { route }]) => route === "row");
     assert.deepEqual(rows.map(([name, { args }]) => [name, args.of]), ROWS.map((of) => [of, of]));
     for (const [name, { lazy }] of rows) assert.ok(lazy && text(path).includes(`"needs": ["${name}"]`), name);
+  });
+
+  it("know a view by the answer, not by a param nobody chose", () => {
+    for (const { document, path } of pages) {
+      for (const [, tested] of text(path).matchAll(/"test": "param\.(\w+)"/g)) assert.equal(document.params[tested!]!.type === "string", true, `${path}: a param with a default, ${tested}`);
+      for (const [, param, after] of text(path).matchAll(/"value": "\{param\.(\w+)([^}]*)\}"/g)) assert.equal(after, `|or:${(document.params[param!] as { default?: string }).default}`, `${path}: ${param}`);
+    }
+  });
+
+  it("have one left edge, their own, and let a shelf run to the window's", () => {
+    for (const { path, document } of pages) {
+      const { style, children } = document.tree as { style: Record<string, string>; children: Node[] };
+      assert.deepEqual([style["padding-left"], style["padding-right"]], ["0px", "0px"], path);
+      const padded = (node: Node) => / \$gutter$/.test(String((node.style as Record<string, string> | undefined)?.padding));
+      const strips = [...children, ...children.flatMap((c) => (c.children ?? []) as Node[]), ...children.flatMap((c) => (c.children ?? []) as Node[]).flatMap((c) => (c.children ?? []) as Node[])];
+      const lists = strips.filter(({ type }) => type === "grid" || type === "tabs");
+      assert.ok(lists.length > 1 && lists.every(padded), path);
+    }
   });
 
   it("have no colour of their own, and never the words that are not a Viewer's", () => {

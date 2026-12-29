@@ -389,11 +389,13 @@ Vela's navigation (`libraryKind`), under the library's name, once the Owner turn
 
 - **The first five are one page of the screen**, told apart by a param (`view`): Vela opens any other page of a screen over the one before, without its navigation bar, so tabs from
   page to page would pile up. A list opened is such a page, and going back finds the one beneath as it was.
+- **The answer says which view it is of,** and the page goes by that: Vela knows no param nobody has chosen, whatever its default. While the view asked for is not there yet, a skeleton is.
+- **The five have no heading:** the tabs stand under Vela's own "Scenes". A list opened has one, with the Performer's or Studio's picture beside it. A card has the title, then the Studio and the date; Ether's card gives no Performers' names.
 - **A row is a list's first 16 Scenes** (`PageAsked.alone`), as Vela does not page a row. It has 2.5 s, answers with what is there, leaves the rest of the 16 to Background work, and is asked for
   again after 10 s until it is full. One whose Scenes are all held asks no source. A row without a Scene is not drawn, name and all.
 - **Performers, Studios and Tags** are the lists of a Stash app (`stash/directory.ts`), 48 a page. A search has the best first.
 - **Pictures** are fetched by Ether from their source, which it does only for hosts of the manifest: StashDB's and ThePornDB's, SVG logos drawn by Ether. JAVStash's are not shown: its rules ask for
-  the plugin's own name with each request and allow few a minute, and the plugin's copies have no address Ether would take. So JAVStash is asked nothing for these pages. A row without a picture shows its initials, or its name.
+  the plugin's own name with each request and allow few a minute, and the plugin's copies have no address Ether would take. So JAVStash is asked nothing for these pages. One that StashDB or ThePornDB has too shows theirs. A row without a picture shows its initials, or its name.
 
 A list of Scenes:
 
