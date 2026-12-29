@@ -55,11 +55,10 @@ const THEPORNDB = "theporndbApiKey";
 const JAVSTASH = "javstashApiKey";
 const JAVSTASHS = ["javstashRecentDays", "javstashLanguage"];
 const THEPORNDBS = ["theporndbRecentDays", "creatorSites", "jav", "movies"];
-const ADDON_BOXES = [1, 2, 3, 4, 5].map((nth) => `addonAddress${nth}`);
-/** The Stremio addons' boxes, while there are none, and the Local editor's Viewer, while its switch is off. */
-const OFF_AS_INSTALLED = [...ADDON_BOXES, "localEditViewer"];
+/** The Local editor's Viewer, while its switch is off. */
+const OFF_AS_INSTALLED = ["localEditViewer"];
 /** What every install needs to read or change, whatever its keys. */
-const ALWAYS = ["keepUntouchedDays", "genderFemale", "showUpcoming", "excludeTags", "excludeStudios", "minMinutes", "minAge", "maxAge", "addonCount", "packFavourites"];
+const ALWAYS = ["keepUntouchedDays", "genderFemale", "showUpcoming", "excludeTags", "excludeStudios", "minMinutes", "minAge", "maxAge", "addonAddresses", "packFavourites"];
 
 const KEYS: [string, string[], string[]][] = [
   ["no key", [], ["recentDays", ...THEPORNDBS, ...JAVSTASHS]],
@@ -100,10 +99,6 @@ describe("settings shown only when they apply", () => {
   it("hide the Packs' child while its switch is off", () => {
     const off = hidden({ packFavourites: false }, [STASHDB]);
     assert.ok(off.includes("packFavouritesNzbPerDay"));
-  });
-
-  it("show a box for each Stremio addon, as many as chosen", () => {
-    for (let count = 0; count <= 5; count++) assert.deepEqual(hidden({ addonCount: `${count}` }, []).filter((key) => key.startsWith("addon")), ADDON_BOXES.slice(count), `${count}`);
   });
 
   it("use a single condition per field, and test a key only for being saved", () => {

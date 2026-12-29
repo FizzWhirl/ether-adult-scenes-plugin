@@ -25426,6 +25426,12 @@ ${id.toLowerCase()}<`);
   async function providerBases(host) {
     return basesIn(await readSettings(host).catch(() => ({})));
   }
+  function addressErrors(settings) {
+    const rows = rowsIn3(settings);
+    const wrong = rows.flatMap((one2, i) => one2 !== "" && baseOf(one2) === null ? [[`${ADDRESSES_SETTING}.${i}.address`, "This is not a web address"]] : []);
+    if (wrong.length > 0) return Object.fromEntries(wrong);
+    return rows.filter((one2) => one2 !== "").length > MOST_ADDONS ? { [ADDRESSES_SETTING]: `Enter at most ${MOST_ADDONS} addons` } : {};
+  }
   async function askForApproval(host, settings, now) {
     const entered = basesIn(settings);
     if (entered.length === 0) return;
@@ -25528,7 +25534,7 @@ ${id.toLowerCase()}<`);
     ];
     return said.length > 0 ? said.join(" ") : null;
   }
-  var MOST_ADDONS, COUNT_SETTING, addressSetting, LISTS3, KNOWN_KEY, KNOWN_FOR_MS, MANIFEST_TIMEOUT_MS, TEST_TIMEOUT_MS, manifestRequest, HEALTH_KEY, BACKOFF_MS, boxesIn, basesIn, addressErrors, readMap, readHealth, awaitsApproval, listOf2, textsOf2, isObject, hostOf2, NO_ADDON;
+  var ADDRESSES_SETTING, MOST_ADDONS, LISTS3, KNOWN_KEY, KNOWN_FOR_MS, MANIFEST_TIMEOUT_MS, TEST_TIMEOUT_MS, manifestRequest, HEALTH_KEY, BACKOFF_MS, rowsIn3, basesIn, readMap, readHealth, awaitsApproval, listOf2, textsOf2, isObject, hostOf2, NO_ADDON;
   var init_providers = __esm({
     "src/hints/providers.ts"() {
       "use strict";
@@ -25537,9 +25543,8 @@ ${id.toLowerCase()}<`);
       init_http_many();
       init_kv_records();
       init_storage();
+      ADDRESSES_SETTING = "addonAddresses";
       MOST_ADDONS = 5;
-      COUNT_SETTING = "addonCount";
-      addressSetting = (nth) => `addonAddress${nth}`;
       LISTS3 = {
         stashdb_cat: "stash:",
         xxx_recent: "jstrm:",
@@ -25554,12 +25559,8 @@ ${id.toLowerCase()}<`);
       manifestRequest = (base2) => ({ url: `${base2}/manifest.json`, headers: { Accept: "application/json" }, timeoutMs: MANIFEST_TIMEOUT_MS });
       HEALTH_KEY = "hints/health";
       BACKOFF_MS = [5 * 6e4, 15 * 6e4, 60 * 6e4];
-      boxesIn = (settings) => Array.from({ length: Math.min(Number(settings[COUNT_SETTING]) || 0, MOST_ADDONS) }, (_, i) => {
-        const text4 = settings[addressSetting(i + 1)];
-        return [addressSetting(i + 1), typeof text4 === "string" ? text4.trim() : ""];
-      });
-      basesIn = (settings) => [...new Set(boxesIn(settings).flatMap(([, text4]) => baseOf(text4) ?? []))];
-      addressErrors = (settings) => Object.fromEntries(boxesIn(settings).flatMap(([key, text4]) => text4 !== "" && baseOf(text4) === null ? [[key, "This is not a web address"]] : []));
+      rowsIn3 = (settings) => listOf2(settings[ADDRESSES_SETTING]).map((row3) => isObject(row3) && typeof row3.address === "string" ? row3.address.trim() : "");
+      basesIn = (settings) => [...new Set(rowsIn3(settings).flatMap((one2) => baseOf(one2) ?? []))].slice(0, MOST_ADDONS);
       readMap = async (host, key) => await readJSON(host.kv, key, isKeyed).catch(() => null) ?? {};
       readHealth = (host) => readMap(host, HEALTH_KEY);
       awaitsApproval = (error2) => /needs owner approval|the owner can allow it/.test(error2 ?? "");
