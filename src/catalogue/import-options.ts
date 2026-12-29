@@ -11,6 +11,7 @@
 // nothing (names already chosen stay as chips).
 
 import type { Host } from "../host.ts";
+import { isBarredTag } from "./adults-only.ts";
 import { IMPORT_SETTINGS } from "./filters.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import type { StashDB } from "../stashdb/client.ts";
@@ -51,6 +52,8 @@ export async function importOptions(host: Host, key: string, q: string, stashdb?
   const javKey = await readJavStashKey(host).catch(() => null);
   const found = new Map<string, Found>();
   const add = (name: string, source: SourceName, detail?: string) => {
+    // Its Scenes are left out as it is.
+    if (kind === "tag" && isBarredTag(name)) return;
     const known = found.get(name.toLowerCase());
     if (known) known.sources.add(source);
     else found.set(name.toLowerCase(), { name, sources: new Set([source]), ...(detail ? { detail } : {}) });

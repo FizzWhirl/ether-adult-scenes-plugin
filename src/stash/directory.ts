@@ -12,6 +12,7 @@
 //
 // What no source has is answered empty: ratings, Tag images, Performer Tags, galleries and groups.
 
+import { isBarredTag } from "../catalogue/adults-only.ts";
 import type { NameKind } from "../catalogue/kind.ts";
 import { thePornDBNames } from "../theporndb/names.ts";
 import { isSourceId, sourceOfId } from "../catalogue/scene-id.ts";
@@ -374,7 +375,7 @@ async function listNow(host: Host, kind: NameKind, { filter, criteria, mine, sho
     const source: ListSource<RowOf[NameKind], RowOf[NameKind]> = {
       size: BATCH,
       read: async (n) => boxPage(db, kind, { ...input, page: n, per_page: BATCH }).then(({ count, rows }) => ({ rows, total: count })),
-      keep: (rows) => (kind === "performer" ? (rows as StashPerformer[]).filter((p) => p.scene_count !== 0 && (genders.length <= 1 || (p.gender && genders.includes(p.gender)))) : rows),
+      keep: (rows) => (kind === "performer" ? (rows as StashPerformer[]).filter((p) => p.scene_count !== 0 && (genders.length <= 1 || (p.gender && genders.includes(p.gender)))) : kind === "tag" ? rows.filter(({ name }) => !isBarredTag(name)) : rows),
       most: 10,
       deadlineMs: Date.now() + FILL_BUDGET_MS,
     };

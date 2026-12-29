@@ -10,6 +10,7 @@
 //
 // The route has Ether's 2 s for a view: one StashDB search.
 
+import { isBarredTag } from "../catalogue/adults-only.ts";
 import type { NameKind } from "../catalogue/kind.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { MAX_OPTIONS, ranked, type Option } from "../catalogue/import-options.ts";
@@ -61,7 +62,7 @@ async function catalogueOptions(db: StashDB, kind: NameKind, text: string): Prom
   }
   if (kind === "tag") {
     const tags = await withExact(db.tags(input).then((r) => r.tags), db.tagsNamed([text]));
-    return top(tags.map((t) => ({ value: pickerValue(t), label: t.name, ...(t.description ? { hint: t.description.slice(0, 120) } : {}) })));
+    return top(tags.filter((t) => !isBarredTag(t.name)).map((t) => ({ value: pickerValue(t), label: t.name, ...(t.description ? { hint: t.description.slice(0, 120) } : {}) })));
   }
   const studios = await withExact(db.studios(input).then((r) => r.studios), db.studiosNamed([text]));
   return top(studios.map((s) => ({ value: pickerValue(s), label: s.name, ...(s.parent ? { hint: `Part of ${s.parent.name}` } : {}) })));

@@ -1,7 +1,7 @@
 // A Local file of a Scene the plugin leaves out for a Performer's age (ADR-0013) stays that Scene's file,
 // and is shown nowhere: not as the Scene, and not as a Local Scene. Through each step by which the
 // folder scan may claim a file (`src/local/claim.ts`), and by what the Owner does with one, driven as Ether
-// runs the scan. Each once with the birth date on the Scene itself, and once with only ThePornDB or JAVStash having it.
+// runs the scan. Each once with the birth date or the Tag on the Scene itself, and once with only another source having it.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -34,12 +34,16 @@ const harbour = (birth_date: string | null, id = SCENE): StashScene => ({
 });
 const NAMED = "HarbourPictures.24.03.15.Ada.Quay.Harbour.Lights.XXX.1080p.mp4";
 
-/** StashDB's Scene, and what else says that its Performer was under 18. */
+const tagged = (name: string) => [{ id: "t-1", name }];
+
+/** StashDB's Scene, and what else says that it is left out. */
 const WORLDS: Record<string, { scene: StashScene; beside: { source: IndexSource; scene: StashScene } | null }> = {
   "by its own birth date": { scene: harbour("2008-01-01"), beside: null },
   "by ThePornDB's alone": { scene: harbour(null), beside: { source: "theporndb", scene: { ...harbour("2008-01-01", "tpdb-00000000-0000-4000-8000-000000000001"), code: null } } },
   // The same title by its product code alone.
   "by JAVStash's alone": { scene: harbour(null), beside: { source: "javstash", scene: { ...harbour("2008-01-01", "javs-00000000-0000-4000-8000-000000000001"), title: "Lights of the Harbour", studio: null, code: "harb00024" } } },
+  "by its own Tag": { scene: { ...harbour(null), tags: tagged("Loli") }, beside: null },
+  "by a Tag of JAVStash's alone": { scene: harbour(null), beside: { source: "javstash", scene: { ...harbour(null, "javs-00000000-0000-4000-8000-000000000001"), title: "Lights of the Harbour", studio: null, code: "harb00024", tags: tagged("ロリ") } } },
 };
 
 for (const [by, { scene, beside }] of Object.entries(WORLDS)) {

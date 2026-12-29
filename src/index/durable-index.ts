@@ -27,6 +27,8 @@ import { given, sameMarks, settleTitles } from "./titles.ts";
 
 /** What a reader waits at most for the turn, to begin an index again that lost a blob. */
 const READER_WAITS_MS = 2_000;
+/** Rows whose titles are settled again in one change (`SceneIndex.settleTagged`): a third of a page of StashDB's walk. */
+const SETTLED_AT_ONCE = 1_000;
 
 /** `until`: when a change gives up waiting for the turn (ms). */
 export function durableIndex(host: Host, until = Infinity): SceneIndex {
@@ -55,6 +57,18 @@ export function durableIndex(host: Host, until = Infinity): SceneIndex {
         state.find(ids, (_, i, row) => (!only || state.entries[i]!.source === only) && addRow(plan.gone, i, row));
         return plan;
       })),
+    settleTagged: async (after) => {
+      let last: string | null = null;
+      await changed(({ state }) => {
+        const all = state.taggedOut().filter(([id]) => id > after).sort(([a], [b]) => (a < b ? -1 : 1));
+        const some = all.slice(0, SETTLED_AT_ONCE);
+        last = some.length < all.length ? some.at(-1)![0] : null;
+        const again = new Map<number, number[]>();
+        for (const [, i, row] of some) addRow(again, i, row);
+        return { ...noPlan(), again };
+      });
+      return last;
+    },
     at: (mark) => sound(host, Date.now() + READER_WAITS_MS, async () => viewOf(host, stateAt(host, await readList(host), mark === undefined ? undefined : Number(mark)))),
     upkeep: () => sound(host, until, () => upkeep(host, until)),
     crowded: () => sound(host, Date.now() + READER_WAITS_MS, async () => {
@@ -179,6 +193,8 @@ interface Plan {
   fresh: { source: IndexSource; draft: Draft }[];
   gone: Map<number, number[]>;
   marks: Map<number, Map<number, Term[]>>;
+  /** As `Changed.again`. */
+  again?: Map<number, number[]> | undefined;
 }
 const noPlan = (): Plan => ({ fresh: [], gone: new Map(), marks: new Map() });
 /** These Scenes as if they were put, for a question alone. */
@@ -188,7 +204,12 @@ function planOf(host: Host, state: IndexState, scenes: StashScene[]): Plan {
   state.find(plan.fresh.map(({ draft }) => draft.id), (_, i, row) => addRow(plan.gone, i, row));
   return plan;
 }
-const isNothing = (p: Plan): boolean => p.fresh.length === 0 && p.gone.size === 0 && p.marks.size === 0;
+const isNothing = (p: Plan): boolean => p.fresh.length === 0 && p.gone.size === 0 && p.marks.size === 0 && !p.again?.size;
+/** Settles a plan's titles. Whether there is something to write: of titles only looked at again there may be nothing. */
+function settled(state: IndexState, plan: Plan): boolean {
+  settleTitles(state, plan);
+  return !isNothing({ ...plan, again: undefined });
+}
 function addRow(rows: Map<number, number[]>, i: number, row: number): void {
   const have = rows.get(i);
   if (have) have.push(row);
@@ -293,8 +314,7 @@ async function partsOf(host: Host, fresh: Plan["fresh"], stored: Unnamed): Promi
 async function readied(host: Host, read: Read, planner: Planner, stored: Unnamed): Promise<Ready | null> {
   const state = stateAt(host, read);
   const plan = planner({ state, read });
-  if (isNothing(plan)) return null;
-  settleTitles(state, plan);
+  if (isNothing(plan) || !settled(state, plan)) return null;
   return { read, plan, parts: await partsOf(host, plan.fresh, stored) };
 }
 
@@ -308,8 +328,7 @@ async function readiedAgain(host: Host, { parts }: Ready, read: Read, planner: P
     await stored.drop(host);
     return readied(host, read, planner, stored);
   }
-  if (isNothing(plan)) return null;
-  settleTitles(state, plan);
+  if (isNothing(plan) || !settled(state, plan)) return null;
   return { read, plan, parts: [...parts, ...(await partsOf(host, plan.fresh.filter((f) => !sources.has(f.draft)), stored))] };
 }
 

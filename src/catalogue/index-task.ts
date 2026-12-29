@@ -10,7 +10,8 @@
 // 3. **What changed on StashDB while it ran** is brought in by the sync, by its own streams from the walk's
 //    start on (`job.ts`, `Run.indexSince`), which then keeps the index in step.
 // 4. **Upkeep** (`SceneIndex.upkeep`): before each page of the walk, once an hour after, and as
-//    soon as Viewers' requests have left many small parts (`SceneIndex.crowded`), which do none of it themselves.
+//    soon as Viewers' requests have left many small parts (`SceneIndex.crowded`), which do none of it themselves. With the first,
+//    the titles of rows put before a Tag left a Scene out are settled (`SceneIndex.settleTagged`).
 //
 // The walk's pages, and how none is missed as StashDB's list moves under them, are `index-walk.ts`'s.
 //
@@ -109,6 +110,11 @@ export async function indexStep(host: Host, now: number, options: { stashdb?: St
   });
   if (kept) return kept;
   if (await upkeepDue(host, state, now)) {
+    if (state.tagged !== "settled") {
+      const after = await sceneIndex(host).settleTagged(state.tagged?.after ?? "");
+      await change(host, state, (had) => ({ ...had, tagged: after === null ? "settled" : { after } }));
+      if (after !== null) return { done: false, progress: "Leaving out the same titles on other sources", continueInMs: 0 };
+    }
     const rows = rowsOf((await sceneIndex(host).status()).rows);
     await change(host, state, (had) => ({ ...had, upkept: { at: now, rows } }));
     await noteHeldCounts(host, now);

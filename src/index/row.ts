@@ -4,7 +4,7 @@
 // asked (`match.ts`). Read by the functions the item itself is built with (`catalogue/item.ts`), so
 // the two cannot disagree.
 
-import { leftOutByAge } from "../catalogue/adults-only.ts";
+import { isBarredTag, leftOutByAge } from "../catalogue/adults-only.ts";
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { AGE_FIELDS, ageAt } from "../catalogue/ages.ts";
 import { itemTitle, Looks, plainFields, releasedAt, rowWithoutControls, sceneDate, sceneDuration } from "../catalogue/item.ts";
@@ -34,7 +34,7 @@ const NO_GENDER_AGES = { youngest: "youngestNoGender", oldest: "oldestNoGender" 
 export const BORN_AFTER = "bornAfter";
 /**
  * A text field of the index's own: "yes" for a Scene left out for a Performer's age
- * (`catalogue/adults-only.ts`), which the ages in its row need not say. A row made from an item has the ages alone (`Part.underAge`).
+ * or a Tag (`catalogue/adults-only.ts`), which the ages in its row need not say. Of a row made from an item it says a Tag alone: the ages are there (`Part.underAge`).
  */
 export const UNDER_AGE = "underAge";
 /** Each gender's youngest and oldest age fields, a Performer's without one among them. */
@@ -98,7 +98,9 @@ function alsoOf(code: unknown, otherNames: string[]): Pick<IndexRow, "also"> {
 
 export function rowOf(given: SceneToIndex): IndexRow {
   if ("level" in given) {
-    const { title, fields = {} } = ownNamed(given);
+    const { title, fields: named = {} } = ownNamed(given);
+    // By its own Tags: of an English one of another record, that record's row speaks for the title.
+    const fields = names(named.tags).some(isBarredTag) ? { ...named, [UNDER_AGE]: "yes" } : named;
     const hints = given.hints as { code?: unknown; fileCodes?: unknown; performerNames?: string[]; stash?: { performers?: Person[] } } | undefined;
     const latin = (hints?.stash?.performers ?? []).flatMap((p) => p.latin ?? []);
     return {

@@ -14,7 +14,7 @@ import { ALL, among, both, has, isDense, listed, NONE, span, union, wordsFor, ty
 import type { ListedField } from "./scene-index.ts";
 import { MIN_AGE } from "../catalogue/ages.ts";
 import { ALL_AGE_FIELDS } from "./row.ts";
-import { type Term, UNDER_AGE_TERMS } from "./terms.ts";
+import { BARRED_TAG_TERMS, type Term, UNDER_AGE_TERMS } from "./terms.ts";
 import { lowerBound, firstNot, lowerBoundOfSpread } from "./in-order.ts";
 import { WordBlock } from "./part-lists.ts";
 
@@ -207,10 +207,10 @@ export class Part {
     return b === at.count ? over : among([over], [this.fromPlace(at, b)], n);
   }
   private ofUnderAge?: Rows;
-  /** The rows with a Performer under 18, a birth after the Scene among them: in no list, search or count (`catalogue/adults-only.ts`). Worked out once in an instance, as every question asks for them. */
+  /** The rows with a Performer under 18, a birth after the Scene among them, or a barred Tag: in no list, search or count (`catalogue/adults-only.ts`). Worked out once in an instance, as every question asks for them. */
   underAge(): Rows {
     if (this.ofUnderAge) return this.ofUnderAge;
-    const sets = [...Object.values(ALL_AGE_FIELDS).map(({ youngest }) => this.range(youngest, -Infinity, MIN_AGE - 1)), ...this.terms.rowsOf([...UNDER_AGE_TERMS]).values()];
+    const sets = [...Object.values(ALL_AGE_FIELDS).map(({ youngest }) => this.range(youngest, -Infinity, MIN_AGE - 1)), ...this.terms.rowsOf([...UNDER_AGE_TERMS, ...BARRED_TAG_TERMS]).values()];
     const rows = union(sets, this.n);
     // A copy: a set may be a view of a larger buffer.
     return (this.ofUnderAge = rows === ALL ? ALL : rows.slice());

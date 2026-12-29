@@ -14,6 +14,7 @@
 // (`viewer-state.ts`), saved filters, and the plugin's own Groups (`groups.ts`).
 
 import { trendingTexts } from "../catalogue/trending.ts";
+import { isBarredTag } from "../catalogue/adults-only.ts";
 import type { NameKind } from "../catalogue/kind.ts";
 import { viewerWords } from "../plain-failure.ts";
 import { playAsked, noteSetup } from "../status/setup.ts";
@@ -518,6 +519,10 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       if (rated !== undefined) given[id] ??= given[rated]!;
     };
     const tagById = async (given: string) => {
+      const shown = await tagOpened(given);
+      return shown && isBarredTag(shown.name) ? null : shown;
+    };
+    const tagOpened = async (given: string) => {
       const tag = isTagName(given) ? await namedTag(host, given, options) : { id: given };
       if (tag.id === null) return heldTag(given, tag.why, await counted());
       await asListed("tag", tag.id);

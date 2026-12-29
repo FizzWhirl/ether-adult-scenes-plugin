@@ -1,8 +1,8 @@
 // A Scene whose source's answer, or whose Performer's pairing, shows only now that the plugin leaves it out for a
-// Performer's age (`adults-only.ts`): out of Ether, whatever held it there, and out of every list, as its row in the
+// Performer's age or a Tag (`adults-only.ts`): out of Ether, whatever held it there, and out of every list, as its row in the
 // index says so from now on.
 //
-// **What a source says of an age is noted as its answer comes** (`hearsAges`), whatever becomes of the Scene after (Merged into
+// **What a source says of an age, or by a Tag, is noted as its answer comes** (`hearsAges`), whatever becomes of the Scene after (Merged into
 // StashDB's, a creator's own, of a kind that is not kept, Matched to nothing), as the same title is another source's too. A Scene comes in by:
 // - **a stash-box's client** (`stashdb/client.ts`, `asAnswered`), every answer with whole Scenes;
 // - **ThePornDB's REST** (`theporndb/source.ts`, `scenesAnswered`), every answer but the pages of the walk of its sites;

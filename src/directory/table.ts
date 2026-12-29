@@ -18,6 +18,7 @@
 import { FileReader, FileWriter, textOf, type BlobRef } from "../index/bytes.ts";
 import { digitsOf, idOfBytes, ODD, shapeOf, type Shape } from "../index/ids.ts";
 import { folded } from "../index/cut-words.ts";
+import { BARRED_TAGS, isBarredTag } from "../catalogue/adults-only.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { CatalogueSourceName } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
@@ -397,12 +398,20 @@ export class Table {
   /** The rows of exactly this name. */
   rowsNamed(name: string): number[] {
     const wanted = clean(name);
+    return this.namedLike(wanted, (its) => its === wanted);
+  }
+  /** The Tags that leave a Scene out (`catalogue/adults-only.ts`). */
+  rowsBarred(): number[] {
+    return BARRED_TAGS.flatMap((name) => this.namedLike(name, isBarredTag));
+  }
+  /** The rows whose name is this one but for its case, and passes. */
+  private namedLike(wanted: string, passes: (name: string) => boolean): number[] {
     const key = keyOf(wanted);
     const out: number[] = [];
     for (let row = this.placeOf(wanted); row < this.rows; row++) {
       const its = this.key(row);
       if (!its.startsWith(key) || (its.length > key.length && its.charCodeAt(key.length) > 2)) break;
-      if (this.named(row).name === wanted) out.push(row);
+      if (passes(this.named(row).name)) out.push(row);
     }
     return out;
   }

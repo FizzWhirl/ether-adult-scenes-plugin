@@ -33,6 +33,7 @@ untouched Scene. A new Release brings the Scene it is Matched to, whatever its d
 What to import applies to all of it, except the index: that has every Scene, and lists leave out what you do.
 
 A Scene with a Performer recorded as under 18 on its date is never imported, listed, counted or played, whatever its source.
+Nor is one with a Tag named exactly Loli, Shota, ロリ or ショタ.
 
 ## What is imported from ThePornDB
 
@@ -207,7 +208,7 @@ The user guide lists [what always stays](user-guide.md#untouched-scenes-leave). 
 - A Scene fetched for a list that one of the Viewer's Rules hides is not counted as looked up: it goes with the next removals.
 - An imported recent Scene is counted from its date, by the longer of **Keep untouched Scenes for (days)** and its
   source's days to import. Any other Scene is counted from when it was last looked up or opened in StashFlow or Kodi.
-- A Scene with a Performer recorded as under 18 on its date leaves at the next run, whatever Viewers did with it. A video file
+- A Scene with a Performer recorded as under 18 on its date, or with one of the four Tags that are always left out, leaves at the next run, whatever Viewers did with it. A video file
   of it stays on your disk, and the plugin shows it nowhere.
 - A Missing file that is still waiting keeps its Scene. So does what Viewers did with a ThePornDB Scene that was
   Merged into it.

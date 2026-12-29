@@ -4,11 +4,11 @@
 // for their Scenes again, and so gives back those that were left out for a wrong one.
 //
 // - **Noted as their Scenes come** (`noteMinors`), with no birthday where only the site's own record of them has
-//   one (`source.ts`): ThePornDB's shared record of them may get one later.
+//   one (`source.ts`): ThePornDB's shared record of them may get one later. Nobody is for a Scene left out by a Tag alone: ThePornDB says that it changed once the Tag is taken off.
 // - **A birthday their Scenes were asked for again by** (`noteAskedAgain`) is noted too, so that they never are twice
 //   for the same one.
 
-import { leftOutByAge, minorsIn } from "../catalogue/adults-only.ts";
+import { leftOutByAge, leftOutByTagAlone, minorsIn } from "../catalogue/adults-only.ts";
 import { sourceOfId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
@@ -24,7 +24,7 @@ const kept = kvRecords<Minors>(isKeyed, () => ({}));
 export async function noteMinors(host: Host, scenes: StashScene[]): Promise<void> {
   const found = new Map<string, string>();
   for (const scene of scenes) {
-    if (sourceOfId(scene.id) !== "theporndb" || !leftOutByAge(scene)) continue;
+    if (sourceOfId(scene.id) !== "theporndb" || !leftOutByAge(scene) || leftOutByTagAlone(scene)) continue;
     const minors = minorsIn(scene);
     const whom = minors.length > 0 ? minors : scene.performers.map((p) => p.performer).filter((p) => !p.birth_date);
     for (const { id, birth_date } of whom) if (sourceOfId(id) === "theporndb") found.set(id.toLowerCase(), birth_date ?? "");
