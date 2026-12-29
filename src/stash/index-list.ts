@@ -227,6 +227,8 @@ export interface IndexedPage {
   more?: boolean;
   /** Some before the page's end are not shown to this Viewer, though the count has them. */
   hides?: boolean;
+  /** Of a first page asked for alone: Scenes that belong in it did not come yet. */
+  waits?: boolean;
 }
 
 /** Newest first; not "trending" or a Group, lists in their own order whatever is asked. */
@@ -348,7 +350,7 @@ export async function indexedPage(asked: ScrolledList): Promise<IndexedPage> {
 const hasNoRoom = async (host: Host, ids: string[]): Promise<boolean> => ids.some((id) => sourceOfId(id) === "javstash") && (await roomInMinute(host.kv, Date.now())) === 0;
 
 /**
- * The first Scenes of the list, for what asks for no page after: one Scene pasted, and Vela's search. As the index has them now: no source
+ * The first Scenes of the list, for what asks for no page after: one Scene pasted, Vela's search, and a row of the plugin's screen there. As the index has them now: no source
  * is asked for more of the list, no scroll is begun and nothing after them is fetched ahead. Its `count` is the index's, those a Rule hides among them.
  */
 export async function firstPage(list: IndexedList): Promise<IndexedPage> {
@@ -356,12 +358,14 @@ export async function firstPage(list: IndexedList): Promise<IndexedPage> {
   const view = await sceneIndex(list.host).at();
   const reading = readingOf(list, view);
   const question = await questionOf(list, reading, size);
-  const { items, unfinished, owed, failed, question: shown } = await cutPage(list, { question, reading, mark: view.mark }, { page: 1, size, start: 0, owed: [], run: { hidden: 0 }, gaps: true });
+  const { items, end, unfinished, owed, failed, question: shown } = await cutPage(list, { question, reading, mark: view.mark }, { page: 1, size, start: 0, owed: [], run: { hidden: 0 }, gaps: true });
   await noteShown(list.host, [reading], items);
   // Those that did not come: the next ask finds them, and notes those it shows.
   await fetchAhead(list.host, keyOf(list), owed.slice(0, size), { hides: true, apart: failed });
   if (unfinished && items.length === 0 && !list.shortPages) throw new PageNotFoundYet();
-  return { count: shown.count, items, answeredBy: shown.answeredBy };
+  // Not one given up on: whoever waits for the rest would wait on.
+  const waits = owed.some((id) => !failed.includes(id)) || (items.length < size && end < shown.count);
+  return { count: shown.count, items, answeredBy: shown.answeredBy, ...(waits ? { waits } : {}) };
 }
 
 /**

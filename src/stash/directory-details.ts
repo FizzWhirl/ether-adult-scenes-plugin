@@ -33,6 +33,8 @@ export interface ListSources {
   javstash: StashDB | null;
   theporndb: boolean;
   answerBy: number | undefined;
+  /** SVG logos not converted yet that an answer may link, for an app whose pictures the plugin does not serve. */
+  newLogos?: number;
 }
 /** `until`: when a source has to have answered. `given`: the StashDB a test hands in. */
 export async function listSources(host: Host, until: number, answerBy: number | undefined, given?: StashDB): Promise<ListSources> {
@@ -165,7 +167,7 @@ export async function drawnRows(host: Host, listed: Listed, rows: number[], scen
     const found = await boxRows(db!, kind, source === "javstash" ? javStashAmong(all) : wanted);
     if (later && source === "javstash") await noteAhead(host, kind, all, found as Map<string, { picture?: string }>, later.map(idsOf));
     await noteNames(host, kind, found.values());
-    const choice = kind === "studio" ? await chooseLogos(host, withRelatives([...found.values()] as StashStudio[])) : () => false;
+    const choice = kind === "studio" ? await chooseLogos(host, withRelatives([...found.values()] as StashStudio[]), sources.newLogos) : () => false;
     for (const { id, row, as } of wanted) {
       const told = found.get(id);
       if (!told) continue;

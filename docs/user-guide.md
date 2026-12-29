@@ -277,10 +277,10 @@ source has a key, or while a source's card is off.
 What StashFlow does and Vela does not:
 
 - **The Library tab, filters and Tags show only the Scenes Ether holds:** the newest days, and what a search, a page or
-  another app has brought. [All Scenes](#all-scenes) shows the rest.
+  another app has brought. [The Scenes page](#the-scenes-page) shows the rest.
 - **A search in Vela goes by the index alone.** Until it has filled, and for creators' own Scenes on ThePornDB, StashFlow finds
   more. Vela also puts the results in its own order, by title.
-- **It has no Groups, saved filters or O-count.**
+- **It has no saved filters or O-count,** and Groups only as rows of [the Scenes page](#the-scenes-page).
 - **A star, rating or playlist made only in Vela does not keep a Scene.** One from before the days to import can
   leave, and lose them. A Scene you play is kept. See [Untouched Scenes leave](#untouched-scenes-leave).
 
@@ -290,24 +290,36 @@ Known limits in Ether's own code:
 - For a Viewer with limits of their own in Ether, the numbers beside filters can be too low, and a rare one can
   be missing.
 
-### All Scenes
+### The Scenes page
 
-A screen in Vela beside the library, with every Scene, also those Ether does not hold. You can search it, sort it by newest,
-trending, title or longest, and narrow it to one Studio, Performer or Tag. It is off as installed.
+A page in Vela to browse every Scene, also those Ether does not hold. It is off as installed.
 
 1. Show the library in Vela first, as above.
-2. In Ether, open the plugin on the **Plugins** page. On its **Overview** tab, under **Placements**, turn on **Vela › All Scenes**.
+2. In Ether, open the plugin on the **Plugins** page. On its **Overview** tab, under **Placements**, turn on **Vela › Scenes**.
 
-**Vela then shows the screen's name to every Viewer** whose content rating limit allows XXX, also to one who may not see the
-Scenes library. To keep the name from someone, set a limit for them in Ether.
+**Scenes** in Vela then opens this page, in place of Ether's own page for the library. Ether's page has filters and collections that this one has
+not: turn the switch off to have it back. Links on a Scene's page still open Ether's. An older Vela app keeps Ether's page.
 
+The tabs at the top are:
+
+- **Home:** rows of the latest Scenes, the trending ones, the newest of [your favourites](#favourites-saved-filters-and-groups), those ready to play, and your own files. A row
+  shows only when it has Scenes for you. Choose its name to see them all. Words typed in the search find Scenes.
+- **Scenes:** every Scene, by newest, trending, title or longest.
+- **Performers**, **Studios** and **Tags:** those with most Scenes first, or by name, or your favourites first. Choose one for their Scenes.
+
+Good to know:
+
+- **Vela shows the page's name to every Viewer** whose content rating limit allows XXX, also to one who may not see the
+  Scenes library. To keep the name from someone, set a limit for them in Ether.
 - **A page can take a few seconds** when it has Scenes Ether does not hold yet. Ether then holds them, and those nobody touches
-  [leave Ether again](#untouched-scenes-leave). They stay on this screen.
-- **"No Scenes to show"** has three causes: the library is not shown in Vela, the Viewer may not see it, or their Rules hide
+  [leave Ether again](#untouched-scenes-leave). They stay on this page. A row of Home that is not full fills by itself.
+- **Performers and Studios only JAVStash knows have no picture here,** though StashFlow shows one: Ether cannot fetch JAVStash's pictures of them for Vela. Some Studios' logos do not show
+  either, and their names stand in for them.
+- **"There are no Scenes here for you"** has three causes: the library is not shown in Vela, the Viewer may not see it, or their Rules hide
   every Scene Ether holds.
 - **Scenes a Viewer's Rules hide are not shown.** The numbers can still count them, as in StashFlow. When they
   hide the first 100 Scenes the list fetches, it goes on with those Ether holds.
-- **"Try again" at the end of the list** means that a source did not answer for some Scenes. JAVStash allows few requests a
+- **"Try again" at the end of a list** means that a source did not answer for some Scenes. JAVStash allows few requests a
   minute, so wait a minute first.
 
 ### Other Ether apps

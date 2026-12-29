@@ -2,44 +2,43 @@
   "schema": 1,
   "kind": "screen",
   "renderer": 28,
-  "requires": ["grid", "tabs"],
+  "requires": ["sections", "grid", "tabs"],
   "title": "{s:title}",
-  "params": {
-    "q": { "type": "string", "max": 100 },
-    "sort": { "type": "enum", "enum": ["date", "trending", "title", "duration"], "default": "date" },
-    "kind": { "type": "enum", "enum": ["studio", "performer", "tag"], "default": "studio" },
-    "find": { "type": "string", "max": 60 },
-    "by": { "type": "string", "max": 80 },
-    "after": { "type": "string", "max": 100 }
-  },
+  "params": { "by": {"type": "string", "max": 200}, "q": {"type": "string", "max": 100}, "sort": {"type": "string", "max": 20}, "after": {"type": "string", "max": 100} },
   "sources": {
+    "head": { "from": "plugin", "route": "head", "scope": "viewer", "args": {"by": "{param.by}"} },
     "list": {
-      "from": "plugin", "route": "scenes", "scope": "viewer",
-      "args": { "q": "{param.q}", "sort": "{param.sort}", "by": "{param.by}", "after": "{param.after}" },
+      "from": "plugin",
+      "route": "scenes",
+      "scope": "viewer",
+      "args": { "by": "{param.by}", "q": "{param.q}", "sort": "{param.sort}", "after": "{param.after}" },
       "paging": { "cursorParam": "after", "itemsKey": "items", "nextKey": "next" }
-    },
-    "choices": {
-      "from": "plugin", "route": "choices", "scope": "viewer",
-      "args": { "kind": "{param.kind}", "find": "{param.find}", "by": "{param.by}" }
     }
   },
   "strings": {
-    "title": "All Scenes",
-    "search": "Search every Scene",
-    "find": "Find a name",
-    "all": "All",
-    "one": "1 Scene",
-    "count": "{arg.n} Scenes",
-    "none": "No Scene matches.",
-    "closed": "No Scenes to show. Ask the Owner.",
-    "watched": "Watched"
+    "title": "Scenes",
+    "find": "Search these Scenes",
+    "watched": "Watched",
+    "closed": "There are no Scenes here for you. The Owner decides what you can see.",
+    "words": "Nothing matches “{arg.q}”. Try fewer words, or other ones.",
+    "none": "There are no Scenes here yet.",
+    "unavailable": "This page could not be loaded.",
+    "retry": "Try again",
+    "loading": "Loading"
   },
+  "tokens": { "gutter": "max(28px, 4vw)" },
   "templates": {
+    "gutter": { "type": "box", "style": {"padding": "0 $gutter"}, "small": {"padding": "0 18px"}, "children": [{"type": "slot", "slot": "children"}] },
+    "says": {
+      "type": "use",
+      "template": "gutter",
+      "children": [{"type": "text", "text": "{arg.text}", "style": {"font-size": "15px", "line-height": "1.45", "color": "$ui.inkSecondary", "max-width": "560px"}}]
+    },
     "scene": {
       "type": "box",
       "role": "button",
       "label": "{t.name}",
-      "press": { "action": "navigate", "args": { "route": "title", "id": "{t.id}" } },
+      "press": { "action": "navigate", "args": {"route": "title", "id": "{t.id}"} },
       "style": { "gap": "8px", "border-radius": "$ui.radiusCard" },
       "focus": { "scale": "1.03" },
       "hover": { "scale": "1.02" },
@@ -49,79 +48,193 @@
           "style": { "position": "relative" },
           "children": [
             {
-              "type": "image", "src": "{t.artwork.0.sizes.0.url}", "alt": "", "fade": true,
+              "type": "image",
+              "src": "{t.artwork.0.sizes.0.url}",
+              "alt": "",
+              "fade": true,
               "style": { "width": "100%", "aspect-ratio": "16 / 9", "border-radius": "$ui.radiusCard", "object-fit": "cover" },
-              "fallback": { "type": "box", "style": { "width": "100%", "aspect-ratio": "16 / 9", "border-radius": "$ui.radiusCard", "background-color": "$ui.raised" } }
+              "fallback": { "type": "box", "style": {"width": "100%", "aspect-ratio": "16 / 9", "border-radius": "$ui.radiusCard", "background-color": "$ui.raised"} }
             },
             {
-              "type": "box", "when": [{ "test": "t.watch.played" }],
+              "type": "box",
+              "when": [{"test": "t.watch.played"}],
               "style": { "position": "absolute", "top": "8px", "right": "8px", "padding": "2px 8px", "border-radius": "10px", "background-color": "$ui.accent" },
-              "children": [{ "type": "text", "text": "{s:watched}", "style": { "font-size": "11px", "font-weight": "700", "color": "$ui.onAccent" } }]
+              "children": [{"type": "text", "text": "{s:watched}", "style": {"font-size": "11px", "font-weight": "700", "color": "$ui.onAccent"}}]
             }
           ]
         },
-        { "type": "text", "text": "{t.name}", "style": { "font-size": "15px", "font-weight": "650", "line-clamp": "1" } },
-        { "type": "text", "when": [{ "test": "t.presentation.detailFacts.0.value" }], "text": "{t.airDate} · {t.presentation.detailFacts.0.value}", "style": { "font-size": "12.5px", "color": "$ui.inkQuiet", "line-clamp": "1" } },
-        { "type": "text", "when": [{ "test": "t.presentation.detailFacts.0.value", "not": true }], "text": "{t.airDate}", "style": { "font-size": "12.5px", "color": "$ui.inkQuiet", "line-clamp": "1" } }
+        { "type": "text", "text": "{t.name}", "style": {"font-size": "15px", "line-height": "1.3", "font-weight": "650", "color": "$ui.ink", "line-clamp": "1"} },
+        {
+          "type": "text",
+          "when": [{"test": "t.presentation.detailFacts.0.value"}],
+          "text": "{t.airDate} · {t.presentation.detailFacts.0.value}",
+          "style": { "font-size": "13px", "line-height": "1.3", "color": "$ui.inkQuiet", "line-clamp": "1" }
+        },
+        {
+          "type": "text",
+          "when": [{"test": "t.presentation.detailFacts.0.value", "not": true}],
+          "text": "{t.airDate}",
+          "style": { "font-size": "13px", "line-height": "1.3", "color": "$ui.inkQuiet", "line-clamp": "1" }
+        }
+      ]
+    },
+    "logoTile": {
+      "type": "box",
+      "style": {
+        "width": "100%",
+        "aspect-ratio": "16 / 9",
+        "border-radius": "$ui.radiusCard",
+        "background-color": "$ui.raised",
+        "align-items": "center",
+        "justify-content": "center",
+        "padding": "14px"
+      },
+      "children": [
+        {
+          "type": "image",
+          "src": "{arg.logo}",
+          "alt": "",
+          "fade": true,
+          "style": { "width": "100%", "height": "100%", "object-fit": "contain" },
+          "fallback": {
+            "type": "text",
+            "text": "{arg.name}",
+            "style": { "font-size": "17px", "line-height": "1.25", "font-weight": "700", "color": "$ui.ink", "text-align": "center", "line-clamp": "3" }
+          }
+        }
       ]
     }
   },
   "tree": {
     "type": "sections",
-    "gap": "16px",
+    "gap": "24px",
     "children": [
       {
-        "type": "box",
-        "when": [{ "test": "src.list.shows.length", "is": "ne", "value": "0" }],
-        "style": { "flex-direction": "row", "align-items": "center", "gap": "16px", "padding": "16px 28px 0", "flex-wrap": "wrap" },
+        "type": "use",
+        "id": "head",
+        "template": "gutter",
+        "when": [{"test": "src.list.shows.length", "is": "ne", "value": "0"}],
+        "style": { "flex-direction": "row", "align-items": "center", "gap": "20px" },
         "children": [
-          { "type": "paramInput", "param": "q", "placeholder": "{s:search}", "style": { "width": "320px" } },
-          { "type": "tabs", "over": "src.choices.sorts", "as": "o", "value": "{o.id}", "label": "{o.label}", "bind": { "param": "sort", "clear": ["after"] } },
-          { "type": "text", "when": [{ "test": "src.list.shows" }, { "test": "src.list.count", "is": "eq", "value": "1" }], "text": "{s:one}", "style": { "font-size": "14px", "color": "$ui.inkQuiet" } },
-          { "type": "text", "when": [{ "test": "src.list.shows" }, { "test": "src.list.count" }, { "test": "src.list.count", "is": "ne", "value": "1" }], "text": "{s:count|with:n=src.list.count}", "style": { "font-size": "14px", "color": "$ui.inkQuiet" } }
+          {
+            "type": "box",
+            "when": [{"test": "src.list.shows"}, {"test": "src.head.of", "is": "eq", "value": "performer"}, {"test": "src.head.image"}],
+            "style": { "width": "112px", "flex-shrink": "0" },
+            "small": { "width": "84px" },
+            "children": [
+              {
+                "type": "image",
+                "src": "{src.head.image}",
+                "alt": "",
+                "fade": true,
+                "style": { "width": "100%", "aspect-ratio": "2 / 3", "object-fit": "cover", "border-radius": "$ui.radiusCard" },
+                "fallback": { "type": "box", "style": {"width": "100%", "aspect-ratio": "2 / 3", "border-radius": "$ui.radiusCard", "background-color": "$ui.raised"} }
+              }
+            ]
+          },
+          {
+            "type": "box",
+            "when": [{"test": "src.list.shows"}, {"test": "src.head.of", "is": "eq", "value": "studio"}, {"test": "src.head.image"}],
+            "style": { "width": "200px", "flex-shrink": "0" },
+            "small": { "width": "120px" },
+            "children": [{"type": "use", "template": "logoTile", "with": {"logo": "{src.head.image}", "name": "{src.head.name}"}}]
+          },
+          {
+            "type": "box",
+            "style": { "gap": "4px", "flex": "1" },
+            "children": [
+              {
+                "type": "text",
+                "when": [{"test": "src.list.shows"}],
+                "role": "heading",
+                "level": 1,
+                "text": "{src.head.name|or:Scenes}",
+                "style": { "font-size": "26px", "line-height": "1.25", "font-weight": "750", "color": "$ui.ink", "line-clamp": "2" }
+              },
+              {
+                "type": "text",
+                "when": [{"test": "src.list.shows"}, {"test": "src.list.count"}],
+                "text": "{src.list.count}",
+                "style": { "font-size": "14px", "line-height": "1.3", "color": "$ui.inkQuiet", "line-clamp": "1" }
+              }
+            ]
+          }
         ]
       },
       {
         "type": "box",
-        "when": [{ "test": "src.list.shows" }],
-        "style": { "flex-direction": "row", "align-items": "center", "gap": "16px", "padding": "0 28px", "flex-wrap": "wrap" },
+        "id": "find",
+        "when": [{"test": "src.list.shows.length", "is": "ne", "value": "0"}],
+        "style": { "gap": "12px" },
         "children": [
-          { "type": "tabs", "size": "small", "over": "src.choices.kinds", "as": "k", "value": "{k.id}", "label": "{k.label}", "bind": { "param": "kind", "clear": ["find"] } },
-          { "type": "paramInput", "param": "find", "placeholder": "{s:find}", "style": { "width": "180px" } }
+          {
+            "type": "box",
+            "when": [],
+            "style": { "width": "440px", "max-width": "100%" },
+            "small": { "width": "100%" },
+            "children": [{"type": "paramInput", "param": "q", "placeholder": "{s:find}"}]
+          },
+          {
+            "type": "tabs",
+            "when": [{"test": "src.list.sorts.0"}],
+            "size": "small",
+            "chip": "vela:chip",
+            "over": "src.list.sorts",
+            "as": "o",
+            "value": "{o.id}",
+            "label": "{o.label}",
+            "bind": { "param": "sort" }
+          }
         ]
       },
+      { "type": "use", "template": "says", "with": {"text": "{s:closed}"}, "when": [{"test": "src.list.shows.length", "is": "eq", "value": "0"}], "id": "closed" },
       {
-        "type": "box",
-        "when": [{ "test": "src.list.shows" }],
-        "style": { "padding": "0 28px" },
-        "children": [
-          { "type": "tabs", "size": "small", "over": "src.choices.rows", "as": "c", "value": "{c.id}", "label": "{c.name}", "count": "{c.count}", "all": "{s:all}", "bind": { "param": "by", "clear": ["after"] } }
-        ]
+        "type": "use",
+        "template": "says",
+        "with": { "text": "{s:words|with:q=param.q}" },
+        "when": [{"test": "src.list.empty", "is": "eq", "value": "words"}, {"test": "src.list.shows.length", "is": "ne", "value": "0"}],
+        "id": "no-match"
       },
       {
-        "type": "text",
-        "when": [{ "test": "src.list" }, { "test": "src.list.shows.length", "is": "ne", "value": "0" }, { "test": "src.list.items", "not": true }, { "test": "src.list.next", "not": true }],
-        "text": "{s:none}",
-        "style": { "padding": "0 28px", "color": "$ui.inkQuiet" }
-      },
-      {
-        "type": "text",
-        "when": [{ "test": "src.list.shows.length", "is": "eq", "value": "0" }],
-        "text": "{s:closed}",
-        "style": { "padding": "28px", "color": "$ui.inkQuiet" }
+        "type": "use",
+        "template": "says",
+        "with": { "text": "{s:none}" },
+        "when": [{"test": "src.list.empty", "is": "eq", "value": "none"}, {"test": "src.list.shows.length", "is": "ne", "value": "0"}],
+        "id": "none"
       },
       {
         "type": "grid",
-        "when": [{ "test": "src.list.shows.length", "is": "ne", "value": "0" }],
+        "when": [{"test": "src.list.shows.length", "is": "ne", "value": "0"}],
         "over": "src.list.items",
         "as": "t",
         "key": "{t.$key}",
         "columns": { "default": 4, "small": 2, "wide": 6, "tv": 5 },
         "gap": "20px",
-        "style": { "padding": "0 28px 28px" },
-        "small": { "padding": "0 18px 18px" },
-        "item": { "type": "use", "template": "scene" }
+        "item": { "type": "use", "template": "scene" },
+        "id": "scenes"
       }
     ]
-  }
+  },
+  "loading": {
+    "type": "box",
+    "label": "{s:loading}",
+    "style": { "padding": "24px $gutter 0", "gap": "26px" },
+    "small": { "padding": "18px 18px 0" },
+    "children": [
+      { "type": "use", "template": "vela:placeholder", "with": {"width": "260px", "height": "30px", "radius": "8px"} },
+      {
+        "type": "box",
+        "style": { "flex-direction": "row", "gap": "14px", "overflow": "hidden" },
+        "children": [
+          {
+            "type": "repeat",
+            "over": "env.range6",
+            "as": "n",
+            "item": { "type": "use", "template": "vela:placeholder", "with": {"width": "264px", "height": "150px", "radius": "$ui.radiusCard"} }
+          }
+        ]
+      }
+    ]
+  },
+  "failure": { "type": "use", "template": "vela:failure", "with": {"text": "{s:unavailable}", "retry": "{s:retry}"} }
 }

@@ -280,7 +280,7 @@ Three more came up in reading: whether DeoVR posts its sign-in as the two server
 
 The plugin's settings are the name and password ("The lock") and **Show VR Scenes in VR players only** (the Owner, 2026-12-29; on as installed): `stash/rows-listed.ts` then leaves out of every
 list, search and count of any other app each title with a VR Tag in any of its records, and the Local Scenes whose files' names say VR, whatever else would list them; the VR lists ask for their rows without it.
-Vela's own library is Ether's, which has no way to keep an item from one app, so held VR Scenes stay there; its searches and pages bring in no more of them, and All Scenes there does the same (`docs/scene-index/spec.md`, "Vela"). Ether's Apps has the switch and the Viewer; its card also says to sign in with a viewer account, which is wrong here and Ether's own text. The setup wizard has an optional step for it (#291):
+Vela's own library is Ether's, which has no way to keep an item from one app, so held VR Scenes stay there; its searches and pages bring in no more of them, and the plugin's own Scenes page there does the same (`docs/scene-index/spec.md`, "Vela"). Ether's Apps has the switch and the Viewer; its card also says to sign in with a viewer account, which is wrong here and Ether's own text. The setup wizard has an optional step for it (#291):
 the way to the switch, what to type, and the name and password. A library a player is let in to does the step Connect an app, and a file
 it asks for does Play a Scene once Ether is handed sources for it, as for Kodi. The user guide has a page's worth:
 switching it on, who can reach it, what to type, Microsoft's HEVC extension with "Direct Show" off for 8K, and the titles' marks.

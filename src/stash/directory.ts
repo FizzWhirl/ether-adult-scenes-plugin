@@ -69,6 +69,9 @@ const NOT_FILTERED: [string, string][] = [["height", "height"], ["career_end_yea
 /** Others StashDB ignores, which the lists' own table goes by. */
 const NOT_FILTERED_YET: [string, string][] = [["hair_color", "hair colour"], ["eye_color", "eye colour"], ["breast_type", "breast type"], ["career_start_year", "career start"]];
 
+/** The plugin's own sort, for its screen in Vela: the Viewer's favourites, the newest star first, then the rest with most Scenes first. */
+export const FAVOURITES_FIRST = "favourites_first";
+
 /** Stash's sorts the table has not, as a stash-box's. */
 const BOX_SORTS: Record<string, string> = { updated_at: "UPDATED_AT", death_date: "DEATHDATE", latest_scene: "LAST_SCENE", debut: "DEBUT" };
 /** Those of them the plugin can put a Viewer's own rows in order by: what a row says of itself. */
@@ -85,6 +88,8 @@ function sortOf(kind: NameKind, filter: FindFilter): { sort?: Ask["sort"]; ascen
   if (asked.startsWith("random")) return { sort: "random" };
   if (BOX_SORTS[asked] && (kind === "performer" || asked === "updated_at")) return { sort: kind === "performer" ? "scenes" : "name", ascending: kind !== "performer", box: BOX_SORTS[asked] };
   switch (asked) {
+    case FAVOURITES_FIRST:
+      return { sort: "scenes" };
     case "name":
       return { sort: "name", ascending: up };
     case "scenes_count":
@@ -166,10 +171,11 @@ async function pageOf(host: Host, kind: NameKind, { filter, criteria, mine, show
   const sign = filter.direction === "ASC" ? 1 : -1;
   const ratings = mine.ratings ?? {};
   const rated = byRating ? Object.keys(ratings).sort((a, b) => sign * (ratings[a]! - ratings[b]!) || (a < b ? -1 : 1)) : [];
+  const first = filter.sort === FAVOURITES_FIRST ? [...mine.starred].reverse() : rated;
   const { page: _, ...unpaged } = filter;
   const words = filter.q?.trim();
   const seed = sort === "random" ? randomSeed(filter.sort!) : undefined;
-  const question = [unpaged, criteria, shown, own, rated, seed ?? null];
+  const question = [unpaged, criteria, shown, own, first, seed ?? null];
   if (own) await knownHere(host, kind, own, sources);
   // What a row is counted of: the state of the index, and which of its Scenes are listed.
   const asked: Question = { asked: question, first: page === 1, mark: `${mine.indexed.view.mark} ${sha256Hex(JSON.stringify(mine.indexed.ask)).slice(0, 12)}` };
@@ -184,7 +190,7 @@ async function pageOf(host: Host, kind: NameKind, { filter, criteria, mine, show
     // One whose gender no source gives is listed.
     ...(kind === "performer" && shown.length > 0 && !own && !("gender" in query) ? { worded: { ...ofTable.worded, gender: (word) => word === null || shown.includes(word) } } : {}),
     ...(own ? { of: own } : {}),
-    ...(rated.length > 0 ? { first: rated } : {}),
+    ...(first.length > 0 ? { first } : {}),
     ...(sort ? { sort } : {}),
     ...(ascending ? { ascending } : {}),
     ...(seed === undefined ? {} : { seed }),
@@ -381,7 +387,7 @@ async function listNow(host: Host, kind: NameKind, { filter, criteria, mine, sho
     };
     const { count, list } = answeredPage(await rowsFrom(host, JSON.stringify(["now", kind, input, genders]), source, (page - 1) * perPage, perPage));
     await noteNames(host, kind, list);
-    const logos = kind === "studio" ? await chooseLogos(host, withRelatives(list as StashStudio[])) : undefined;
+    const logos = kind === "studio" ? await chooseLogos(host, withRelatives(list as StashStudio[]), sources.newLogos) : undefined;
     const isStarred = (id: string) => mine.starred.includes(id);
     return {
       count,
@@ -465,11 +471,11 @@ export async function findTag(host: Host, db: StashDB, id: string, mine: Mine) {
   return toStashTag(t, scenes, mine.starred.includes(t.id));
 }
 
-/** One of StashDB's or JAVStash's while its source cannot be asked, as the lists know it, or by its kept name alone; null when neither has it. */
-export function keptRow(host: Host, kind: NameKind, id: string, mine: Mine): Promise<StashRow | null> {
+/** One of a list as the lists know it, or by its kept name alone, with what `sources` add: none, while its own cannot be asked. Null when neither has it. */
+export function keptRow(host: Host, kind: NameKind, id: string, mine: Mine, sources = NONE_ASKED): Promise<StashRow | null> {
   return overListed(host, kind, async (listed) => {
     const row = listed.shownBy(id);
-    if (row !== -1 && listed.named(row).name !== "") return (await drawnRows(host, listed, [row], await scenesOf(listed, [row], mine), mine, NONE_ASKED))[0]!;
+    if (row !== -1 && listed.named(row).name !== "") return (await drawnRows(host, listed, [row], await scenesOf(listed, [row], mine), mine, sources))[0]!;
     const name = (await keptNames(host, kind, [id])).get(id);
     if (!name) return null;
     const scenes = await sceneCount(mine.indexed, kind, { id, name });

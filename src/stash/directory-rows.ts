@@ -30,14 +30,14 @@ export const NEW_LOGOS_PER_ANSWER = 6;
 /** Which Studios' SVG logos this answer links: converted ones, and a few new ones (see above). */
 type LogoChoice = (s: StudioImages) => boolean;
 
-export async function chooseLogos(host: Host, studios: StudioImages[]): Promise<LogoChoice> {
+export async function chooseLogos(host: Host, studios: StudioImages[], most = NEW_LOGOS_PER_ANSWER): Promise<LogoChoice> {
   const linked = new Set<string>();
   let fresh = 0;
   for (const s of studios) {
     const svg = svgOnly(s);
     if (!svg || linked.has(svg)) continue;
     const state = await logoState(host, svg);
-    if (state === "ready" || (state === "unknown" && fresh++ < NEW_LOGOS_PER_ANSWER)) linked.add(svg);
+    if (state === "ready" || (state === "unknown" && fresh++ < most)) linked.add(svg);
   }
   return (s) => linked.has(svgOnly(s) ?? "");
 }
