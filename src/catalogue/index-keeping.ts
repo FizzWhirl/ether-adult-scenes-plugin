@@ -73,7 +73,7 @@ export async function javStashWalking(host: Host): Promise<boolean> {
 }
 
 /** JAVStash can be walked, and is not walked yet. */
-export const javStashWalkLeft = async (host: Host): Promise<boolean> => (await readJavStashIndex(host)).walk?.cursor !== null && (await sourceAsked(host, "javstash"));
+export const javStashWalkLeft = async (host: Host): Promise<boolean> => host.kinds !== undefined && (await readJavStashIndex(host)).walk?.cursor !== null && (await sourceAsked(host, "javstash"));
 
 /** StashDB can be walked, and is not walked yet. */
 export const stashDbWalkLeft = async (host: Host, { stashdb }: IndexFilling): Promise<boolean> => stashdb?.cursor !== null && (await sourceAsked(host, "stashdb"));

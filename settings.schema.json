@@ -402,7 +402,7 @@
           "key": "addonAddresses",
           "kind": "rows",
           "label": "Stremio addons",
-          "description": "Asked for Scenes' torrents once you approve each one's site, further down this tab. Leave your debrid details out of the address.",
+          "description": "Asked for Scenes' torrents once you approve each one's site further down this tab; leave your debrid details out of the address.",
           "addLabel": "Add an addon",
           "columns": [
             {

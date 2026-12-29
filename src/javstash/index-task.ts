@@ -14,7 +14,7 @@
 //   without room for the walk too: they are few.
 // - **Off while JAVStash's card is off, or its key gone or rejected:** what was read stays, and it goes on from there.
 
-import { NO_ROOM, hasRoom, houseStep, notSaved } from "../catalogue/index-keeping.ts";
+import { NO_ROOM, hasRoom, houseStep, javStashWalkLeft, notSaved } from "../catalogue/index-keeping.ts";
 import { indexWalked } from "../catalogue/index-writes.ts";
 import { nextPage, walkFrom } from "../catalogue/index-walk.ts";
 import { keyWhileAsked, sourceAsked } from "../catalogue/source-asked.ts";
@@ -168,7 +168,7 @@ export const javStashIndexTask: Task = {
   does: "Reads JAVStash's Scenes for lists and searches",
   periodMs: PERIOD_MS,
   sources: ["javstash"],
-  toItsEnd: true,
+  walkLeft: javStashWalkLeft,
   wanted,
   step: (host, now) => step(host, now).catch(stopped("Reading JAVStash into the Scene index")),
   runNow: async (host, now) => (await wanted(host, now)) !== null,

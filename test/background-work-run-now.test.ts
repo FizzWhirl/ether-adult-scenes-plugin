@@ -54,6 +54,9 @@ function counted(id: string, level: typeof UPKEEP | typeof QUEUE, steps: number,
   return task as Task & { runs: number };
 }
 
+/** The task as a walk into the Scene index: there is more of it until its run is over. */
+const walking = <T extends Task & { runs: number }>(task: T): T => Object.assign(task, { walkLeft: async () => task.runs === 0 });
+
 /** A job's run, call after call, each after the wait it answered, until done or `limit` calls. */
 async function run(step: (body: unknown) => Promise<{ done: boolean; continueInMs?: number; continuation?: unknown }>, limit = 100): Promise<number> {
   let continuation: unknown;
@@ -125,7 +128,7 @@ describe("Run now's own job", () => {
   it("carries a walk into the Scene index to its end, and steps what is pressed meanwhile first", withClock(async () => {
     const h = new MemoryHost();
     const stepped: string[] = [];
-    const walk = { ...counted("walk", QUEUE, 60, stepped, 20 * S), toItsEnd: true as const };
+    const walk = walking(counted("walk", QUEUE, 60, stepped, 20 * S));
     const tasks = [walk, counted("b", UPKEEP, 2, stepped)];
     await runTaskNow(h, "walk", Date.now(), tasks);
     let calls = 0;
@@ -140,12 +143,12 @@ describe("Run now's own job", () => {
     assert.equal(stepped[at10 + 1], "b", "it runs to its end, then the walk goes on");
   }));
 
-  it("leaves a walk to Background work before Ether would end the job for its length", withClock(async () => {
+  it("leaves its walks to Background work before Ether would end the job for its length, whatever level they were taken at", withClock(async () => {
     const h = new MemoryHost();
     const stepped: string[] = [];
-    const tasks = [{ ...counted("walk", QUEUE, 10_000, stepped, 5 * MIN), toItsEnd: true as const }];
-    await runTaskNow(h, "walk", Date.now(), tasks);
-    await run((body) => runNowStep(h, body, Date.now, tasks), 1000);
+    const tasks = [walking(counted("first", UPKEEP, 100, stepped, 5 * MIN)), walking(counted("second", UPKEEP, 10_000, stepped, 5 * MIN))];
+    for (const { id } of tasks) await runTaskNow(h, id, Date.now(), tasks);
+    await run((body) => runNowStep(h, body, Date.now, tasks), 10_000);
     const took = Date.now() - T0;
     assert.ok(took >= 10 * 60 * MIN && took < 12 * 60 * MIN, `${took / MIN} minutes`);
   }));

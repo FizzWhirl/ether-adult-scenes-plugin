@@ -12045,10 +12045,10 @@ ${id.toLowerCase()}<`);
         }
         join(rows, codes) {
           for (const own of codes.values()) {
-            const inOrder4 = own.filter((row3) => rows.has(row3)).sort((a, b) => a.day - b.day);
-            for (let from = 0, to = 1; from < inOrder4.length; from = to++) {
-              while (to < inOrder4.length && inOrder4[to].day - inOrder4[to - 1].day <= DAYS_APART) to++;
-              const near = inOrder4.slice(from, to);
+            const inOrder5 = own.filter((row3) => rows.has(row3)).sort((a, b) => a.day - b.day);
+            for (let from = 0, to = 1; from < inOrder5.length; from = to++) {
+              while (to < inOrder5.length && inOrder5[to].day - inOrder5[to - 1].day <= DAYS_APART) to++;
+              const near = inOrder5.slice(from, to);
               if (near.length < 2 || new Set(near.map((row3) => row3.rank)).size < near.length || near.at(-1).day - near[0].day > DAYS_APART) continue;
               const first = Math.min(...near.map((row3) => row3.rank));
               for (const row3 of near) {
@@ -21983,9 +21983,9 @@ ${id.toLowerCase()}<`);
       if (dated !== void 0 || settled2.size === 0) {
         const byDate = await (ahead ?? lists.scenes(newest, 1, PER_PAGE));
         const days = byDate.scenes.flatMap((s) => s.release_date ?? []);
-        const inOrder4 = days.length > 0 && days.every((day2, i) => i === 0 || day2 <= days[i - 1]);
+        const inOrder5 = days.length > 0 && days.every((day2, i) => i === 0 || day2 <= days[i - 1]);
         const first2 = await readOf(byDate, settled2);
-        if (inOrder4 && first2.passed * 2 <= byDate.scenes.length) {
+        if (inOrder5 && first2.passed * 2 <= byDate.scenes.length) {
           dated = true;
           return { ...await byDay(newest, 1, settled2, lacks2, first2), dated: true };
         }
@@ -26078,9 +26078,9 @@ ${id.toLowerCase()}<`);
       state.toAdd = [...state.toAdd ?? [], lead];
     }
     if ((state.toAdd?.length ?? 0) > MAX_LEADS) {
-      const inOrder4 = orderLeads(state.toAdd, await leadContext(host, facts, state.tried));
-      state.stats.beyondLeads += inOrder4.length - MAX_LEADS;
-      state.toAdd = inOrder4.slice(0, MAX_LEADS);
+      const inOrder5 = orderLeads(state.toAdd, await leadContext(host, facts, state.tried));
+      state.stats.beyondLeads += inOrder5.length - MAX_LEADS;
+      state.toAdd = inOrder5.slice(0, MAX_LEADS);
     }
   }
   async function addToRead(host, facts, state, now, budget, elapsed, asker, aside = NOTHING_ASIDE) {
@@ -30673,15 +30673,15 @@ Answer with the JSON object only.` }
     const seed = listSeed(filter, pageAsked(filter, MAX_PER_PAGE));
     const asked3 = (query, rows2 = any) => reading2.part(query, rows2, whose, size, seed ?? void 0);
     const question = (parts, answeredBy, asTyped2 = false) => ({ parts, ...whose, ...asTyped2 ? { asTyped: asTyped2 } : {}, answeredBy, count: countOf3(parts) });
-    const inOrder4 = async ({ query, order: order2 = [], rest, empty: empty2 }, by) => {
+    const inOrder5 = async ({ query, order: order2 = [], rest, empty: empty2 }, by) => {
       if (empty2) return question([], by);
       const { ids } = await reading2.view.page({ query, ...rowsOfAll, offset: 0, limit: order2.length });
       const found4 = new Set(ids);
       return question([{ ids: order2.filter((id) => found4.has(id)) }, ...rest ? [await asked3(rest)] : []], by);
     };
     if (plan.order) {
-      const read6 = await inOrder4(plan, "read");
-      return read6.count === 0 && plan.plain?.order ? inOrder4(plan.plain, "typed") : read6;
+      const read6 = await inOrder5(plan, "read");
+      return read6.count === 0 && plan.plain?.order ? inOrder5(plan.plain, "typed") : read6;
     }
     const { plain: plain3 } = plan;
     if (!plain3) {
@@ -31917,7 +31917,7 @@ Answer with the JSON object only.` }
       return false;
     }
   }
-  var javStashWalkLeft = async (host) => (await readJavStashIndex(host)).walk?.cursor !== null && await sourceAsked(host, "javstash");
+  var javStashWalkLeft = async (host) => host.kinds !== void 0 && (await readJavStashIndex(host)).walk?.cursor !== null && await sourceAsked(host, "javstash");
   var stashDbWalkLeft = async (host, { stashdb }) => stashdb?.cursor !== null && await sourceAsked(host, "stashdb");
   async function stashDbWalking(host) {
     const state = await readIndexFilling(host);
@@ -32054,7 +32054,7 @@ Answer with the JSON object only.` }
     name: "Scene index",
     does: "Keeps the record of every Scene that lists and searches are answered from",
     periodMs: QUEUE_PERIOD_MS,
-    toItsEnd: true,
+    walkLeft: async (host) => host.kinds !== void 0 && await stashDbWalkLeft(host, await readIndexFilling(host)),
     wanted: indexWanted,
     nextDueAt: async (host) => {
       const state = await readIndexFilling(host);
@@ -33530,7 +33530,7 @@ Answer with the JSON object only.` }
     does: "Reads JAVStash's Scenes for lists and searches",
     periodMs: PERIOD_MS,
     sources: ["javstash"],
-    toItsEnd: true,
+    walkLeft: javStashWalkLeft,
     wanted: wanted4,
     step: (host, now) => step5(host, now).catch(stopped("Reading JAVStash into the Scene index")),
     runNow: async (host, now) => await wanted4(host, now) !== null
@@ -40211,12 +40211,12 @@ Answer with the JSON object only.` }
     const unlisted = new Set(all ? (await view.page({ query: {}, ...askOfRows(rows), everyRow: true, offset: 0, limit: MOST_HELD })).ids.filter((id) => !listed2.has(id)) : []);
     const tellsAll = (ids) => all !== null && !ids.some((id) => unlisted.has(id));
     const cut = (ids) => async (offset, limit) => ({ ids: ids.slice(offset, offset + limit), count: ids.length });
-    const inOrder4 = (ids) => async (offset, limit) => {
+    const inOrder5 = (ids) => async (offset, limit) => {
       if (ids.length === 0) return NONE3;
       const found3 = tellsAll(ids) ? listed2 : new Set((await view.page({ query: { facets: { stashId: ids } }, ...askOfRows(rows), offset: 0, limit: ids.length })).ids);
       return cut(ids.filter((id) => found3.has(id)))(offset, limit);
     };
-    const theirs = (value, by) => inOrder4(Object.entries(history).filter(([, w]) => value(w)).sort(([a, v], [b, w]) => (by(w) ?? 0) - (by(v) ?? 0) || (a < b ? -1 : 1)).map(([id]) => id));
+    const theirs = (value, by) => inOrder5(Object.entries(history).filter(([, w]) => value(w)).sort(([a, v], [b, w]) => (by(w) ?? 0) - (by(v) ?? 0) || (a < b ? -1 : 1)).map(([id]) => id));
     const names4 = held2 ? namesKept2(host) : namesAsked(host);
     const favourite = await anyFavourite(host, favourites, names4);
     const played = Object.entries(history).flatMap(([id, w]) => w.plays ? [id] : []);
@@ -40253,10 +40253,10 @@ Answer with the JSON object only.` }
       { name: "Continue watching", ids: theirs((w) => w.resume, (w) => w.playedAt) },
       { name: "Recent", ids: without4([]), prepared: true },
       ...favourite ? [{ name: "Your Favourites", ids: newest({ anyOf: [favourite] }), prepared: true }] : [],
-      { name: "Trending", ids: inOrder4(await trendingIds(host)), prepared: true },
+      { name: "Trending", ids: inOrder5(await trendingIds(host)), prepared: true },
       { name: "Top rated by you", ids: theirs((w) => w.rating, (w) => w.rating) },
       { name: "Not watched yet", ids: without4(played) },
-      { name: "Random", ids: inOrder4(day2?.random ?? []) },
+      { name: "Random", ids: inOrder5(day2?.random ?? []) },
       ...(await state?.presets() ?? []).filter((p) => p.mode === "SCENES").slice(0, MOST_LISTS2).map(saved),
       ...(day2?.studios ?? []).map((name) => ({ name, ids: newest({ facets: { studio: [name] } }) }))
     ];
@@ -40869,9 +40869,10 @@ ${phrase}`);
     });
   }
   var taskUnderWay = async (host, id) => (await readWorkFacts(host)).tasks[id]?.underWay === true;
+  var runsNext = (task) => ({ job: RUN_NOW_JOB, toast: { text: `${task.name} runs next`, kind: "info" }, refresh: true });
   async function runTaskAnswer(host, task, now = Date.now(), tasks = TASKS) {
     const running = { job: RUN_NOW_JOB, toast: { text: `${task.name} is already running`, kind: "info" } };
-    const next2 = { job: RUN_NOW_JOB, toast: { text: `${task.name} runs next`, kind: "info" }, refresh: true };
+    const next2 = runsNext(task);
     const rn = await readRunNowState(host);
     const queued = runNowAlive(rn, now) ? rn.queue.find((q) => q.id === task.id) : void 0;
     if (queued) return queued.since === void 0 ? next2 : running;
@@ -40890,7 +40891,6 @@ ${phrase}`);
   }
 
   // src/catalogue/sync-now.ts
-  init_index_filling();
   init_integration();
   init_key3();
   init_key2();
@@ -40902,10 +40902,10 @@ ${phrase}`);
     return runTaskAnswer(host, thePornDBWideningTask, now);
   }
   async function pressWalks(host, now) {
-    if (host.kinds === void 0) return [];
-    const left = [...await javStashWalkLeft(host) ? [javStashIndexTask] : [], ...await stashDbWalkLeft(host, await readIndexFilling(host)) ? [sceneIndexTask] : []];
+    const left = [];
+    for (const task of [javStashIndexTask, sceneIndexTask]) if (await task.walkLeft(host)) left.push(task);
     for (const [i, task] of left.entries()) await pressRunNow(host, task.id, now + i);
-    return left.map((task) => ({ job: RUN_NOW_JOB, toast: { text: `${task.name} runs next`, kind: "info" }, refresh: true }));
+    return left.map(runsNext);
   }
   async function syncNowAction(host, now = Date.now()) {
     if (await thePornDBOnlyInstall(host)) return newScenesAction(host, now);
@@ -45460,6 +45460,11 @@ ${phrase}`);
   init_routes();
   var CLAIM_WAIT_MS = 5e3;
   var LONGEST_CALL_WAIT_MS = 5 * 6e4;
+  var WALK_CALL_WAIT_MS = 3e4;
+  function inOrder4(rn, tasks, now) {
+    const place = (q) => tasks.find((t) => t.id === q.id)?.walkLeft === void 0 ? 0 : (q.notBefore ?? now) - now < WALK_CALL_WAIT_MS ? 1 : 2;
+    rn.queue.sort((a, b) => place(a) - place(b) || a.at - b.at);
+  }
   async function queuePresses(host, rn, background, tasks) {
     for (const task of tasks) {
       const at = await readPress(host, task.id);
@@ -45468,8 +45473,6 @@ ${phrase}`);
       if (queued) queued.at = at;
       else rn.queue.push({ id: task.id, at });
     }
-    const isLast = ({ id }) => tasks.find((t) => t.id === id)?.toItsEnd === true;
-    rn.queue.sort((a, b) => Number(isLast(a)) - Number(isLast(b)) || a.at - b.at);
   }
   function dropHead(rn) {
     const head2 = rn.queue.shift();
@@ -45482,7 +45485,7 @@ ${phrase}`);
       const task = tasks.find((t) => t.id === q.id);
       if (task && q.since !== void 0) return { q, task };
       const rec = facts.tasks[q.id];
-      const level = task ? await wantOf(host, task, now) ?? (rec?.underWay ? rec.level ?? UPKEEP : null) : null;
+      const level = task ? await wantOf(host, task, now) ?? (rec?.underWay ? rec.level ?? UPKEEP : await walkLeft(host, task) ? QUEUE : null) : null;
       if (!task || level === null) {
         dropHead(rn);
         continue;
@@ -45492,6 +45495,7 @@ ${phrase}`);
       return { q, task };
     }
   }
+  var walkLeft = async (host, task) => await task.walkLeft?.(host).catch(() => false) ?? false;
   var nameIn3 = (tasks, id) => tasks.find((t) => t.id === id)?.name ?? id;
   async function endRun(host, rn, progress) {
     delete rn.aliveUntil;
@@ -45502,9 +45506,15 @@ ${phrase}`);
     const now = clock();
     const carried2 = carriedOf(body);
     const run = carried2 ?? { tallies: {} };
+    const startedAt = run.startedAt ??= now;
     const [rn, background] = await Promise.all([readRunNowState(host), readWorkState(host)]);
     if (carried2 === null) rn.queue = rn.queue.filter((q2) => q2.at > (background.tasks[q2.id]?.pressedAt ?? -Infinity)).map(({ id, at }) => ({ id, at }));
     await queuePresses(host, rn, background, tasks);
+    if (now - startedAt >= WORK_MAX_RUN_MS) {
+      for (const q2 of rn.queue) if (tasks.find((t) => t.id === q2.id)?.walkLeft) rn.handled[q2.id] = q2.at;
+      rn.queue = rn.queue.filter((q2) => rn.handled[q2.id] !== q2.at);
+    }
+    inOrder4(rn, tasks, now);
     const facts = JSON.parse(JSON.stringify(background));
     absorbRunNow(facts, rn);
     const head2 = await headOf(host, rn, facts, tasks, now);
@@ -45514,7 +45524,8 @@ ${phrase}`);
       const other = rn.queue.find((x) => x.id !== task.id);
       return other ? nameIn3(tasks, other.id) : void 0;
     };
-    const waitMs = Math.min(LONGEST_CALL_WAIT_MS, Math.max(0, (q.notBefore ?? now) - now));
+    const longestWait = (t) => t?.walkLeft ? WALK_CALL_WAIT_MS : LONGEST_CALL_WAIT_MS;
+    const waitMs = Math.min(longestWait(task), Math.max(0, (q.notBefore ?? now) - now));
     if (waitMs > 0) {
       await holdClaim(host, rn, now + waitMs);
       return { done: false, progress: progressLine(task.name, "waiting", nextName()), continueInMs: waitMs, continuation: run };
@@ -45535,21 +45546,23 @@ ${phrase}`);
       delete rec.underWay;
       delete run.tallies[task.id];
       run.last = line;
-      dropHead(rn);
+      if (await walkLeft(host, task)) q.notBefore = later + (step7.failed ? FAILED_PAUSE_MS : RAN_PAUSE_MS);
+      else dropHead(rn);
     } else {
       rec.underWay = true;
       q.notBefore = later + Math.max(0, step7.continueInMs ?? 0);
       if (step7.carry !== void 0) run.tallies[task.id] = step7.carry;
       else delete run.tallies[task.id];
-      if (q.level === QUEUE && later - q.since >= (task.toItsEnd ? WORK_MAX_RUN_MS : SLICE_MS)) {
+      if (q.level === QUEUE && !task.walkLeft && later - q.since >= SLICE_MS) {
         delete run.tallies[task.id];
         dropHead(rn);
       }
     }
     if (rn.queue.length === 0) await queuePresses(host, rn, background, tasks);
+    inOrder4(rn, tasks, later);
     const next2 = rn.queue[0];
     if (!next2) return endRun(host, rn, run.last ?? line);
-    const continueInMs = next2.id === task.id ? Math.min(LONGEST_CALL_WAIT_MS, Math.max(0, (next2.notBefore ?? later) - later)) : 0;
+    const continueInMs = next2.id === task.id ? Math.min(longestWait(task), Math.max(0, (next2.notBefore ?? later) - later)) : 0;
     await holdClaim(host, rn, later + continueInMs);
     return { done: false, progress: progressLine(task.name, step7.progress, next2.id === task.id ? nextName() : nameIn3(tasks, next2.id)), continueInMs, continuation: run };
   }

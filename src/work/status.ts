@@ -88,6 +88,9 @@ export interface RunNowAnswer {
   refresh?: true;
 }
 
+/** The answer that starts the Run now job for a press of this task. */
+export const runsNext = (task: Task): RunNowAnswer => ({ job: RUN_NOW_JOB, toast: { text: `${task.name} runs next`, kind: "info" }, refresh: true });
+
 /**
  * Run now on a task, answering the Run now job (`run-now.ts`; Ether starts it, or hands back the
  * one running, which takes the press at its next call: `startResolverJob`,
@@ -99,7 +102,7 @@ export interface RunNowAnswer {
  */
 export async function runTaskAnswer(host: Host, task: Task, now = Date.now(), tasks: readonly Task[] = TASKS): Promise<RunNowAnswer> {
   const running = { job: RUN_NOW_JOB, toast: { text: `${task.name} is already running`, kind: "info" as const } };
-  const next = { job: RUN_NOW_JOB, toast: { text: `${task.name} runs next`, kind: "info" as const }, refresh: true as const };
+  const next = runsNext(task);
   const rn = await readRunNowState(host);
   const queued = runNowAlive(rn, now) ? rn.queue.find((q) => q.id === task.id) : undefined;
   if (queued) return queued.since === undefined ? next : running;

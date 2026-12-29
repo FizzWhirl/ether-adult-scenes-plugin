@@ -201,6 +201,39 @@ describe("JAVStash's walk into the Scene index", () => {
     assert.equal(w.db.askedByDate.length, pages, "Sync now walks nothing again");
   }));
 
+  it("keeps nobody waiting in that job while JAVStash does not answer, and goes on there when it does", withClock(T0, async () => {
+    const stashdb = new FakeStashDB();
+    stashdb.scenes = Array.from({ length: 50 }, (_, i) => FakeStashDB.scene(i + 1, T0 - (i + 1) * DAY));
+    const w = javStashInstall(many(1_420), { stashdb });
+    let stashDbIn = 0;
+    w.instead.answer = () => {
+      if (stashDbIn === 0 || Date.now() < T0 + HOUR) return { status: 502, headers: {}, body: "" };
+    };
+    const put = w.h.cache.put.bind(w.h.cache);
+    w.h.cache.put = async (...args: Parameters<typeof put>) => {
+      const done = await put(...args);
+      stashDbIn ||= Date.now();
+      return done;
+    };
+    await w.post(START_PATH);
+    await w.runNow();
+    assert.ok(stashDbIn > 0 && stashDbIn < T0 + 10 * 60_000, `StashDB's Scenes came in after ${(stashDbIn - T0) / 60_000} minutes`);
+    assert.deepEqual([(await w.rows()).javstash, (await w.rows()).stashdb], [1_420, 50], "both to their end, with no Background work");
+  }));
+
+  it("carries StashDB's walk through a failure", withClock(T0, async () => {
+    const stashdb = new FakeStashDB();
+    stashdb.scenes = Array.from({ length: 7_000 }, (_, i) => FakeStashDB.scene(i + 1, T0 - (i + 1) * DAY));
+    const w = javStashInstall(many(10), { stashdb });
+    await w.post(START_PATH);
+    const fetch = w.h.http!.fetch.bind(w.h.http);
+    let failed = 0;
+    w.h.http!.fetch = async (request: Parameters<typeof fetch>[0]) => (!w.site.owns(request) && (await w.rows()).stashdb > 0 && failed++ < 3 ? { status: 502, headers: {}, body: "" } : fetch(request)) as Awaited<ReturnType<typeof fetch>>;
+    await w.runNow();
+    assert.ok(failed > 0);
+    assert.equal((await w.rows()).stashdb, 7_000);
+  }));
+
   it("is not waited for by StashDB's while it stands still, whatever the reason", withClock(T0, async () => {
     const stateKey = "javstash/index/state";
     const reasons: Record<string, (w: ReturnType<typeof javStashInstall>) => void> = {

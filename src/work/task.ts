@@ -48,10 +48,10 @@ export interface Task {
    */
   nextDueAt?(host: Host, now: number): Promise<number | null>;
   /**
-   * A long queue that Run now carries to its end, not for one slice alone (`run-now.ts`): its steps are mostly the plugin's own work, and few
-   * enough for an Owner to wait for.
+   * A walk that Run now carries to its end, not for one slice alone (`run-now.ts`), as its steps are mostly the plugin's own work: whether
+   * there is more of it, though it stands still now (no answer, no room, behind another walk) and is not wanted.
    */
-  toItsEnd?: true;
+  walkLeft?(host: Host): Promise<boolean>;
   /** Its level when it has work to do now, else null. May queue work, so read at most once a minute. */
   wanted(host: Host, now: number): Promise<Level | null>;
   /** One call's work. `carried` is what its last step answered as `carry` this run, if anything. */

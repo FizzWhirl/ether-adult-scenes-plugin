@@ -68,6 +68,8 @@ field's values, and one step of its own upkeep.
   As built (#274, `stashdb/sync.ts`, the sync's walks too): a page that does not arrive within Ether's 30 s is asked again a second later at half the size, down to 100, and
   only then is StashDB taken for one that does not answer. A page within 12 s doubles the next, up to the size before. Status says that
   StashDB's answers arrive slowly. What was slow is the way from StashDB (below, "Measured"), so a smaller page is no quicker by the Scene; it is one that arrives.
+  As built (2026-12-30): the walk, and JAVStash's before it, also runs in the job **Start importing** and **Sync now** start, to its end and at a
+  request's priority (`background-work/spec.md`, "Run now"): of a page's 87 s on live StashDB's answer took 5, and on macOS the schedule's job has the slow cores alone.
 - **ThePornDB:** the list of sites is read (100 a page). A site is a creator's when the rules in `theporndb/keep.ts`
   and `single-creator.ts` say so; with every site known, a platform is a parent most of whose many sites carry
   `<its name>: `, not one with two such (Dorcel's series are not creators' pages). Sites under one studio network are
