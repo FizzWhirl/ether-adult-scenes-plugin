@@ -35,6 +35,8 @@
 // A folder every file of the Pack sits in (a torrent's `Pack Name/`) names the Pack, not a file,
 // and is not read: its Studio or a word of it would make every file of a day the Scene's.
 //
+// A JAV title's file has its code, or it is none of the title's, whatever its date and words say (`jav-name.ts`).
+//
 // A site rip's squashed name is the Scene's too: a performer's whole name, then the title's own
 // words run together with nothing left over (`nadiawhite_slaveorders3.mp4`, 2026-11-22). A part
 // written as a word is a number (`Part Four` is not the file's `2`).
@@ -45,6 +47,7 @@
 // plan §5.4 has the numbers).
 
 import { codeMatches, dateNear, datesIn, studioMatches, studioNamedWhole, titleMatches, type SceneFacts } from "./rule-f.ts";
+import { isOthersFile } from "./jav-name.ts";
 import { movieVerdict } from "./movie.ts";
 import { titleCode } from "./product-code.ts";
 
@@ -288,7 +291,7 @@ function onlyFileOfTheDay(facts: SceneFacts, pack: PackSeen | undefined): string
  */
 function dayAloneScore(facts: SceneFacts, path: string): number | null {
   const agree = numbersAgree(facts, path);
-  if (agree < 0) return null;
+  if (agree < 0 || isOthersFile(facts, path)) return null;
   if (EXTRA.test(basename(path).replace(/[._]/g, " ")) && !EXTRA.test(facts.title)) return null;
   return 8 + agree;
 }
@@ -389,6 +392,7 @@ function namesOtherPerformer(facts: SceneFacts, path: string): boolean {
  */
 export function packFileScore(facts: SceneFacts, path: string): number | null {
   if (codeMatches(facts, path, true)) return 16;
+  if (isOthersFile(facts, path)) return null;
   // A title naming its Performer, matched only on the rest of the title in a file named for
   // someone else: refused (`namesOtherPerformer`).
   if (namesOtherPerformer(facts, path) && !studioMatches(facts, path) && !dateNear(facts.date, path, 1)) return null;

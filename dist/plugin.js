@@ -3671,6 +3671,10 @@
     if (codesIn(last).length > 0 || last.search(DATED_IN) >= 0) return "another";
     return JAPANESE2.test(scene.title) ? "no code" : null;
   }
+  function isOthersFile(scene, path) {
+    const said = javSays(scene, path, true);
+    return said === "another" || said === "no code";
+  }
   function namedCode(before, digits) {
     const label = before.toUpperCase().replace(/^([A-Z]{1,3}\d)([A-Z]{2,4}-)$/, "$1-$2");
     const key = pairingCode(`${label}${digits}`);
@@ -6227,7 +6231,7 @@ ${id.toLowerCase()}<`);
   }
   function dayAloneScore(facts, path) {
     const agree = numbersAgree2(facts, path);
-    if (agree < 0) return null;
+    if (agree < 0 || isOthersFile(facts, path)) return null;
     if (EXTRA.test(basename(path).replace(/[._]/g, " ")) && !EXTRA.test(facts.title)) return null;
     return 8 + agree;
   }
@@ -6291,6 +6295,7 @@ ${id.toLowerCase()}<`);
   }
   function packFileScore(facts, path) {
     if (codeMatches(facts, path, true)) return 16;
+    if (isOthersFile(facts, path)) return null;
     if (namesOtherPerformer(facts, path) && !studioMatches(facts, path) && !dateNear(facts.date, path, 1)) return null;
     const agree = numbersAgree2(facts, path);
     if (agree < 0) return null;
@@ -6322,6 +6327,7 @@ ${id.toLowerCase()}<`);
     "src/matching/in-pack.ts"() {
       "use strict";
       init_rule_f();
+      init_jav_name();
       init_movie();
       init_product_code();
       words2 = (s) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w !== "");
@@ -7281,7 +7287,7 @@ ${id.toLowerCase()}<`);
     }
     if (pointed === void 0) return { best: null, tied: [], ranked: [] };
     const hinted = videos.find((f) => f.index === pointed);
-    const best = hinted && titleMatches(facts, hinted.path) ? hinted : null;
+    const best = hinted && !isOthersFile(facts, hinted.path) && titleMatches(facts, hinted.path) ? hinted : null;
     return { best, tied: [], ranked: best ? [best] : [] };
   }
   var PACK_NAME, VIDEO_FILE2, SAMPLE, basename2, isVideoFile, isPackName, byScoreThenSize;
@@ -7289,6 +7295,7 @@ ${id.toLowerCase()}<`);
     "src/playback/pack-rule.ts"() {
       "use strict";
       init_in_pack();
+      init_jav_name();
       init_rule_f();
       PACK_NAME = /\b(?:mega\s*packs?|packs?|site\s*rips?|collections?|complete|compilations?)\b/i;
       VIDEO_FILE2 = /\.(?:mp4|m4v|mkv|avi|wmv|mov|webm|flv|mpe?g|ts)$/i;
@@ -26738,6 +26745,7 @@ Answer with the JSON object only.` }
     if (!isVideoFile(file)) return { ok: false, why: "not a video file" };
     const name = basename3(file.path);
     const code = codeMatches(facts, file.path, true);
+    if (isOthersFile(facts, file.path)) return { ok: false, why: "another title's product code, or none" };
     const agree = numbersAgree2(facts, file.path);
     if (!code && agree < 0) return { ok: false, why: "a scene or part number disagrees" };
     if (!code && squashedNumberAgrees(facts, file.path) < 0) return { ok: false, why: "the number in a squashed name disagrees" };
@@ -26768,6 +26776,7 @@ Answer with the JSON object only.` }
       init_model_json();
       init_pack_rule();
       init_rule_f();
+      init_jav_name();
       init_in_pack();
       TIEBREAK_MAX_FILES = 120;
       TIEBREAK_MAX_LIST_BYTES = 2e4;

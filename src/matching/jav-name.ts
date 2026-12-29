@@ -1,5 +1,5 @@
 // JAV titles by their product code: what the indexers are searched for (`javSearches`), which names are a title's
-// (`javSays`, asked by rule (f)), and which codes a name may carry (`codesNamed`), for finding its title in a Catalogue source.
+// (`javSays`, asked by rule (f)) and which files of a Pack are not (`isOthersFile`), and which codes a name may carry (`codesNamed`), for finding its title in a Catalogue source.
 //
 // Only of a Scene known to be JAV (`SceneFacts.jav`): on StashDB most codes of that shape are western Studios' own numbers.
 // A code is taken apart as `pairingCode` reads it. Everything here goes by the shape of names, never by a list of labels or sites:
@@ -181,6 +181,12 @@ export function javSays(scene: SceneFacts, given: string, file = false): "its co
   } else if (!namesAnother(code, last) && (code.is === "dated" ? carriesDated(code, scene, name) : carriesLabel(code, last, file) || (file && carriesLabel(code, name, file)))) return "its code";
   if (codesIn(last).length > 0 || last.search(DATED_IN) >= 0) return "another";
   return JAPANESE.test(scene.title) ? "no code" : null;
+}
+
+/** Whether a Pack's file is not this JAV title's, by its path: it has another code, or none and nothing else to tell the title by. */
+export function isOthersFile(scene: SceneFacts, path: string): boolean {
+  const said = javSays(scene, path, true);
+  return said === "another" || said === "no code";
 }
 
 /** The product code of a JAV title in its shape read here: a name's code is its own (`javSays`), and `codeMatches` asks nothing else. */

@@ -7,6 +7,7 @@
 
 import type { ReleaseFile } from "../host.ts";
 import { packMatcher } from "../matching/in-pack.ts";
+import { isOthersFile } from "../matching/jav-name.ts";
 import { isImageSet, performerMatches, studioMatches, titleMatches, type SceneFacts } from "../matching/rule-f.ts";
 
 /** A release name that says it holds many Scenes. */
@@ -87,6 +88,6 @@ export function ruleChoice(facts: SceneFacts, files: ReleaseFile[], pointed?: nu
   }
   if (pointed === undefined) return { best: null, tied: [], ranked: [] };
   const hinted = videos.find((f) => f.index === pointed);
-  const best = hinted && titleMatches(facts, hinted.path) ? hinted : null;
+  const best = hinted && !isOthersFile(facts, hinted.path) && titleMatches(facts, hinted.path) ? hinted : null;
   return { best, tied: [], ranked: best ? [best] : [] };
 }

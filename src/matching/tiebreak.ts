@@ -15,6 +15,7 @@ import type { AIService, ReleaseFile } from "../host.ts";
 import { firstJsonObject } from "../model-json.ts";
 import { isVideoFile } from "../playback/pack-rule.ts";
 import { codeMatches, datesIn, performerMatches, studioMatches, type SceneFacts } from "./rule-f.ts";
+import { isOthersFile } from "./jav-name.ts";
 import { dayGap, DVD_GAP_DAYS, EXTRA, numbersAgree, packMatcher, squashedNumberAgrees, titleFound, yearIn } from "./in-pack.ts";
 
 /** The most files one question shows the model. */
@@ -320,6 +321,7 @@ export function checkPick(facts: SceneFacts, file: ReleaseFile, pack: ReleaseFil
   const name = basename(file.path);
   // A Scene code settles it for the rule (`packFileScore`), numbers and dates included.
   const code = codeMatches(facts, file.path, true);
+  if (isOthersFile(facts, file.path)) return { ok: false, why: "another title's product code, or none" };
   const agree = numbersAgree(facts, file.path);
   if (!code && agree < 0) return { ok: false, why: "a scene or part number disagrees" };
   // A number run into a squashed name, as the rule reads it: `jessicaryan_slaveorders2` is not
