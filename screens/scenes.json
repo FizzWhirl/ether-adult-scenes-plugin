@@ -330,7 +330,7 @@
         "key": "{t.$key}",
         "columns": { "default": 4, "small": 2, "wide": 6, "tv": 5 },
         "gap": "20px",
-        "style": { "padding": "0px $gutter" },
+        "style": { "padding": "0px $gutter", "max-width": "100vw" },
         "small": { "padding": "0px 18px" },
         "item": { "type": "use", "template": "scene" },
         "id": "scenes"

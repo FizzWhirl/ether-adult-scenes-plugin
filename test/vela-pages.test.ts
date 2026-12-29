@@ -360,6 +360,12 @@ describe("the documents of the screen in Vela", () => {
     }
   });
 
+  it("keep the sheet within the window: Vela's Index theme sets a sheet side by side, as wide as its widest list", () => {
+    const { document } = pages.find(({ path }) => path.endsWith("scenes.json"))!;
+    const grids = ((document.tree as { children: Node[] }).children).filter(({ type }) => type === "grid");
+    assert.ok(grids.length > 0 && grids.every(({ style }) => (style as Record<string, string>)["max-width"] === "100vw"));
+  });
+
   it("have no colour of their own, and never the words that are not a Viewer's", () => {
     for (const { path, document } of pages) {
       assert.doesNotMatch(text(path), /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i, path);
