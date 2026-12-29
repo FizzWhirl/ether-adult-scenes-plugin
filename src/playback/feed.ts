@@ -31,7 +31,7 @@
 //
 // The Hint providers' catalogues are read on the same poll (`hints/catalogues.ts`, 2026-11-24):
 // their release names join the queue (any date: an addon's catalogue is not only this month's), and
-// the StashDB ids TPB holds torrents for are asked about one by one (`stashIds`), as Play does. A
+// the StashDB ids one holds torrents for are asked about one by one (`stashIds`), as Play does. A
 // provider or indexer that fails costs only its own part of the poll.
 //
 // One page per indexer per run is what Ether's own feed costs. Until then, Matching costs two small
@@ -54,8 +54,10 @@ import { sourceOfId } from "../catalogue/scene-id.ts";
 import { catalogueSources } from "../catalogue/sources.ts";
 import { isUpcoming, readShowUpcoming, isoDay } from "../catalogue/upcoming.ts";
 import { writeScenes } from "../catalogue/write-scenes.ts";
-import { pollHintCatalogues } from "../hints/catalogues.ts";
-import { errorMessage, tpbAddonBase, tpbHints } from "../hints/tpb.ts";
+import { errorMessage } from "../ether-error.ts";
+import { pollHintCatalogues, type Skips } from "../hints/catalogues.ts";
+import { readyProviders } from "../hints/providers.ts";
+import { sceneHints } from "../hints/scene-hints.ts";
 import { MAX_PACK_FILES_TRIED, applyVerdict } from "./verdict.ts";
 import { withSkipped } from "./indexers.ts";
 import { heldSceneItem } from "../catalogue/held-item.ts";
@@ -92,7 +94,7 @@ export const FEED_RETRY_MS = 5 * 60 * 1000;
 const MAX_SEEN = 3000;
 /** Hint catalogue entries already read (`hints/catalogues.ts`). */
 const MAX_HINT_SEEN = 6000;
-/** StashDB ids from TPB's catalogue waiting to be asked about. */
+/** StashDB ids from the Hint providers' lists waiting to be asked about. */
 const MAX_STASH_IDS = 500;
 const MAX_QUEUE = 300;
 const MAX_PER_CALL = 8;
@@ -124,7 +126,7 @@ export interface FeedState {
   v: 1;
   /** Release keys already read, newest last. */
   seen: string[];
-  /** Releases waiting to be matched (a Porn Tube one with its ThePornDB Scene's number). */
+  /** Releases waiting to be matched (a hinted one may have its ThePornDB Scene's number). */
   queue: QueuedRelease[];
   /** When the feed was last read (ms). */
   polledAt?: number;
@@ -134,10 +136,10 @@ export interface FeedState {
   performerIds?: Record<string, string[]>;
   /** Hint catalogue entries already read, newest last. */
   hintSeen?: string[];
-  /** StashDB ids TPB holds torrents for, waiting to be asked about. */
+  /** StashDB ids a Hint provider holds torrents for, waiting to be asked about. */
   stashIds?: string[];
-  /** The next deeper page of TPB's `stashdb_cat`. */
-  tpbSkip?: number;
+  /** The next deeper pages of the Hint providers' `stashdb_cat`. */
+  hintSkips?: Skips;
   /** Releases waiting for their `retryAt`, apart from the queue so that neither it nor the run waits for them. */
   putBack?: QueuedRelease[];
   /**
@@ -271,9 +273,9 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
       if (!full(s)) s.queue.push(c);
     }
     if (s.seen.length > MAX_SEEN) s.seen = s.seen.slice(-MAX_SEEN);
-    const hints = await pollHintCatalogues(host, now, new Set(s.hintSeen ?? []), s.tpbSkip ?? 0);
+    const hints = await pollHintCatalogues(host, now, new Set(s.hintSeen ?? []), s.hintSkips);
     s.hintSeen = [...(s.hintSeen ?? []), ...hints.seen].slice(-MAX_HINT_SEEN);
-    s.tpbSkip = hints.tpbSkip;
+    s.hintSkips = hints.skips;
     s.errors.push(...hints.errors);
     run.hints = (run.hints ?? 0) + hints.candidates.length + hints.stashIds.length;
     for (const c of hints.candidates) {
@@ -281,7 +283,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
       run.named++;
       if (!full(s)) s.queue.push(c);
     }
-    // TPB's StashDB ids are asked about only with a StashDB key.
+    // The StashDB ids are asked about only with a StashDB key.
     if (sources.stashdb) s.stashIds = [...(s.stashIds ?? []), ...hints.stashIds].slice(0, MAX_STASH_IDS);
   }
   takeWaiting(s, javsRest, noJavStash, now);
@@ -304,7 +306,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   let wait: Pick<FeedStep, "continueInMs" | "refused"> | null = null;
   while (sources.list.some((source) => source.scenesOn) && s.queue.length > 0 && isNext(s.queue[0]!) && clock() - started < CALL_BUDGET_MS) {
     const queued = s.queue.shift()!;
-    const { tpdbNumber: _number, progress: _progress, ...c } = queued;
+    const { tpdbNumber: _number, hinted: _hinted, progress: _progress, ...c } = queued;
     const progress = progressOf(queued);
     const inIndex = found.get(queued);
     const toAsk = inIndex ? [inIndex.source] : sources.list.filter((source) => !(source.name === "stashdb" ? progress.notOnStashDB : progress.again || (source.name === "javstash" && (noJavStash || progress.notOnJavStash || !namedByCode(c.title ?? "", now)))));
@@ -420,19 +422,19 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
     if (stored) run.stored++;
     if (stored === "ready") run.ready++;
   }
-  // StashDB ids TPB holds torrents for: ask it about each, as Play does, and keep what Matches.
-  const tpbBase = (s.stashIds?.length ?? 0) > 0 ? await tpbAddonBase(host, now) : null;
-  if ((s.stashIds?.length ?? 0) > 0 && !tpbBase) s.stashIds = [];
-  while (sources.stashdb && tpbBase && (s.stashIds?.length ?? 0) > 0 && looked < MAX_PER_CALL && clock() - started < CALL_BUDGET_MS) {
+  // StashDB ids a Hint provider holds torrents for: each is asked about, as Play does, and what Matches is kept.
+  const byScene = (s.stashIds?.length ?? 0) > 0 ? (await readyProviders(host, now)).filter((p) => p.byScene) : [];
+  if (byScene.length === 0) s.stashIds = [];
+  while (sources.stashdb && (s.stashIds?.length ?? 0) > 0 && looked < MAX_PER_CALL && clock() - started < CALL_BUDGET_MS) {
     const id = s.stashIds!.shift()!;
     looked++;
     // Only a Scene with a tier-1 Release is skipped (play-tiers decision 16): one holding only
     // never-checked NZBs or torrents nobody holds may gain one that starts at once.
     if ((await store.get(id))?.releases.some(startsAtOnce)) continue;
     const scene = await sources.stashdb.scene(id).catch(() => null);
-    // Only a Scene the library holds, before asking TPB about it.
+    // Only a Scene the library holds, before asking about it.
     if (!scene || scene.deleted || !keepScene(scene, filters)) continue;
-    const hint = await tpbHints(host, tpbBase, id, sceneFacts(scene));
+    const hint = await sceneHints(host, byScene, id, sceneFacts(scene), now);
     if (hint.releases.length > 0) run.matched++;
     for (const c of hint.releases) {
       const stored = await keep(host, store, scene, c, now, checks, filters);
@@ -616,7 +618,7 @@ function sentenceOf(run: FeedRun): string {
 
 /** A run so far, in detail: a running job's line, and the finished run's line in the plugin's log. */
 function runLine(run: FeedRun, left: number): string {
-  const hints = run.hints ? `, ${run.hints} from Hint providers` : "";
+  const hints = run.hints ? `, ${run.hints} from Stremio addons` : "";
   const head = `Read ${run.read} recent release${run.read === 1 ? "" : "s"}, ${run.fresh} new${hints}, ${run.named} named after a Scene's date`;
   const tail = `; ${run.matched} matched a Scene, ${run.stored} stored for Play, ${run.ready} ready now`;
   return `${head}${tail}${left > 0 ? `; ${left} left to match` : ""}.`;

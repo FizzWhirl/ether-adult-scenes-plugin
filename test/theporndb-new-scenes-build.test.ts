@@ -65,7 +65,7 @@ function world(settings: Record<string, unknown> = {}) {
   tpdb.sites = [network, harbour, meadow, clips, creatorA, creatorB, ...others];
   const w = thePornDBInstall(tpdb, { newIndex: true });
   // A week, so each test walks few days; left empty it is 30 (the test that says so).
-  let saved: Record<string, unknown> = { hintProviders: false, theporndbRecentDays: 7, ...settings };
+  let saved: Record<string, unknown> = { theporndbRecentDays: 7, ...settings };
   (w.h as unknown as { settings: unknown }).settings = { get: () => saved };
   const set = (change: Record<string, unknown>) => void (saved = { ...saved, ...change });
   return { w, meadows, harbours, creators, set };

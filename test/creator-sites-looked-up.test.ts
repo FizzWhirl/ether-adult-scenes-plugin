@@ -85,7 +85,7 @@ function world(settings: Record<string, unknown> = {}) {
   tpdb.sites = [manyvids, sisisPage, adultPrime, hardcoreHoliday, reflectiveDesire, leluLove, vna, vnaGirls, saraJaySite, grandeRicardo, princessNikki, mdh, schnuggiesPage, ...otherPages];
   tpdb.performers = [sisi, jasonLove, vespa, chuck, lelu, saraJay, ricardo, nikky, schnuggie, ...partners];
   const w = thePornDBInstall(tpdb, settings.theporndbRecentDays ? { newIndex: true } : { platforms: [manyvids, mdh] });
-  let saved: Record<string, unknown> = { hintProviders: false, theporndbRecentDays: 0, ...settings };
+  let saved: Record<string, unknown> = { theporndbRecentDays: 0, ...settings };
   (w.h as unknown as { settings: unknown }).settings = { get: () => saved };
   return { w, tpdb, set: (s: Record<string, unknown>) => void (saved = { ...saved, ...s }) };
 }

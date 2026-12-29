@@ -59,7 +59,7 @@ export function bothSources(scenes: Both[], more: StashScene[] = []) {
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
   h.secrets.set(API_KEY_SECRET, "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, theporndbRecentDays: 0 }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ recentDays: 0, theporndbRecentDays: 0 }) };
   const wire = stashdbFetch(db);
   const w = {
     h, tpdb, db,

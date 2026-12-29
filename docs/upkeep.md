@@ -275,7 +275,7 @@ Release of that time under another title.
 ## Packs
 
 When nothing that starts at once is found for the Scene itself, the plugin looks for a Pack that holds it: first the
-Hint provider's, then those of its Performers and Studio. It reads the Pack's list of files, and Ether plays the one
+Hint providers', then those of its Performers and Studio. It reads the Pack's list of files, and Ether plays the one
 file that Matches. For one Scene it makes at most 12 searches and reads 16 Packs. The Play's note says how many were
 found, and why any were not read.
 
@@ -292,16 +292,19 @@ found, and why any were not read.
 
 ## Hint providers
 
-These third-party Stremio addons suggest torrents. Each torrent must still Match the Scene, and plays through your own
-debrid service. One that fails is skipped for 5 minutes, then 15, then an hour.
+These are the Stremio addons you entered under [Stremio addons](user-guide.md#adding-a-stremio-addon); the plugin has none of its
+own. They suggest torrents. Each torrent must still Match the Scene, and plays through your own debrid service. An addon that
+fails is skipped for 5 minutes, then 15, then an hour.
 
-| Provider | What it is asked, and sent |
+Once a day the plugin reads what an addon says it has, and asks for nothing else:
+
+| What it has | What it is asked, and sent |
 |---|---|
-| **TPB 4K Porn** (`tpb-adult-addon.click`) | The StashDB id of a Scene with nothing ready to play, when it is played or Prepared ahead, at most once an hour for one Scene. So it can tell which Scenes your Ether looks for. It is also asked for its list of Scenes, and for its Packs named after the Scene's Performers or Studio. It is never asked about a ThePornDB Scene or a Local Scene. |
-| **Porn Tube** (`ptube.ers.pw`) | Its list of newest releases, and the torrents of entries on it. It is never sent a Scene. |
-| **Adult Stremio Addon** (`asa.00696900.xyz`) | The same as Porn Tube. |
+| Scenes by StashDB id (`stash:`) | The StashDB id of a Scene with nothing ready to play, when it is played or Prepared ahead, at most once an hour for one Scene. So it can tell which Scenes your Ether looks for. It is never asked about a Scene of ThePornDB or JAVStash alone, or a Local Scene. |
+| Packs with a list of their videos (`mp-`) | Its list of Packs once a day, and those named after a Scene's Performers or Studio. |
+| A list of new releases (`stashdb_cat`, `xxx_recent`, `xxx_fhd_recent`, `tpdb_catalog` or `recent`) | The list, and the torrents of entries on it. It is sent nothing of yours. |
 
-Their lists are read every 30 minutes, or 5 minutes later when no indexer could answer. None is sent a Viewer, a key or
+Lists are read every 30 minutes, or 5 minutes later when no indexer could answer. No addon is sent a Viewer, a key or
 a Scene's name. Each sees the internet address your Ether asks from, as any server does.
 
 ## Prepared ahead

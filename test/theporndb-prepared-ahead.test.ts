@@ -44,7 +44,7 @@ function install(settings: Record<string, unknown> = {}, newIndex = false) {
   const w = thePornDBInstall(tpdb, { newIndex });
   const calls: Record<string, unknown>[] = [];
   w.h.sources = fakeSources({ calls });
-  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, ...settings }) };
+  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ ...settings }) };
   /** Whether a Scene's Releases were looked for. */
   const searched = (title: string) => JSON.stringify(calls).includes(title);
   return { w, tpdb, searched };

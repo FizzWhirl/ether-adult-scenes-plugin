@@ -46,7 +46,7 @@ async function install(keys: "ThePornDB alone" | "both keys") {
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
   if (keys === "both keys") h.secrets.set(API_KEY_SECRET, "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, theporndbRecentDays: 0 }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ recentDays: 0, theporndbRecentDays: 0 }) };
   const stashdb = stashdbFetch(db);
   /** Tag ids StashDB was asked for that are none of its own; StashDB answers such a one with an error. */
   const stash = { down: false, notIds: [] as string[] };

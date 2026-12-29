@@ -22,6 +22,7 @@ import { kvIds } from "../src/theporndb/source.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { FakeThePornDB, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
+import { addressesOf, manifestAt, SCENES_ADDON } from "../src/testing/stremio-addons.ts";
 import { prepare } from "../src/testing/job-clock.ts";
 import { stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
@@ -242,10 +243,10 @@ describe("Vela fixes", () => {
     (host as unknown as { sources: unknown }).sources = {
       resolve: () => ({ candidates: [{ kind: "torrent", infoHash, cached: true }] }),
     };
-    (host as unknown as { http: unknown }).http = httpOf(() => ({
+    (host as unknown as { http: unknown }).http = httpOf(({ url }) => ({
       status: 200,
       headers: {},
-      body: JSON.stringify({
+      body: manifestAt(url) ?? JSON.stringify({
         streams: [
           {
             infoHash,
@@ -254,6 +255,7 @@ describe("Vela fixes", () => {
         ],
       }),
     }));
+    (host as unknown as { settings: unknown }).settings = { get: () => addressesOf(SCENES_ADDON) };
     const res = (await fromHint(host, scene, null, T0, true)) as { sources: { durationSec?: number; durationToleranceSec?: number }[] } | null;
     assert.ok(res && res.sources.length === 1);
     assert.equal(res.sources[0]!.durationSec, 1800);

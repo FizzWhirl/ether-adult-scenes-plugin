@@ -37,7 +37,7 @@ async function install() {
   db.scenes = [stashScene(1, 2), stashScene(2, 7), stashScene(3, 12)];
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(API_KEY_SECRET, "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({}) };
   (h as unknown as { http: unknown }).http = httpOf(stashdbFetch(db));
   await askForImport(h);
   let t = Date.now();

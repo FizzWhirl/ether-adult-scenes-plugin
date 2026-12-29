@@ -54,7 +54,7 @@ function install(settings: Record<string, unknown>, scenes = SCENES): ThePornDBI
   w.tpdb.sites = [solo];
   w.tpdb.tags = [rooftop];
   w.tpdb.performers = [cal, ...scenes.flatMap((s) => s.performers.flatMap((p) => (p.parent && p.parent !== cal ? [p.parent] : [])))];
-  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, theporndbRecentDays: 0, creatorSites: "true", ...settings }) };
+  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ recentDays: 0, theporndbRecentDays: 0, creatorSites: "true", ...settings }) };
   return w;
 }
 const titles = (w: ThePornDBInstall) => w.kept().map((i) => i.title).sort();

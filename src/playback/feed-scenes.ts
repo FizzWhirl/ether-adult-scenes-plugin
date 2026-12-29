@@ -2,7 +2,7 @@
 //
 // **On a Catalogue source** (`sceneOfQueued`): the Performer the name starts with (two or three words, by name or
 // alias), then that Performer's Scenes on the name's date, kept when the Release Matches by rule (f). Ether's own
-// library search (`kinds.browse`) is refused in a job. A Porn Tube entry names its ThePornDB Scene
+// library search (`kinds.browse`) is refused in a job. A `tpdb_catalog` entry (`hints/catalogues.ts`) names its ThePornDB Scene
 // (`porndb:<number>`), which is read by that number first and held to the same rule; a JAV title is found by its
 // product code, on JAVStash (`javTitleNamed`), then on ThePornDB's JAV list.
 //
@@ -27,7 +27,6 @@ import { sourceAsked, indexHasAllOf } from "../catalogue/source-asked.ts";
 import type { CatalogueSourceName, CatalogueSource } from "../catalogue/source.ts";
 import type { CatalogueSources } from "../catalogue/sources.ts";
 import type { HintCandidate } from "../hints/catalogues.ts";
-import { PROVIDERS } from "../hints/providers.ts";
 import type { Host } from "../host.ts";
 import { sceneIndex } from "../index/scene-index.ts";
 import { personKept } from "../index/terms.ts";
@@ -182,10 +181,9 @@ export const leadNames = (words: string[]) => [words.slice(0, 2).join(" "), ...(
 /** A release's Scene as the index led to it, and the source it is of. */
 export type InIndex = { scene: StashScene; source: CatalogueSource };
 
-const HINT_PROVIDERS = new Set(Object.values(PROVIDERS).map((p) => p.label));
 /** A name dated longer ago is an old Release posted again; a Hint provider's catalogue is of any date. */
 const MAX_AGE_DAYS = 60;
-const maxAgeOf = (q: QueuedRelease): number => (HINT_PROVIDERS.has(q.indexer ?? "") ? Infinity : MAX_AGE_DAYS);
+const maxAgeOf = (q: QueuedRelease): number => (q.hinted ? Infinity : MAX_AGE_DAYS);
 
 /** How long the Scenes one ask found are used without fetching them again. */
 const FOUND_KEPT_MS = 10 * 60 * 1000;
@@ -236,7 +234,7 @@ export async function askIndex(host: Host, queue: QueuedRelease[], sources: Cata
     for (const q of asked) if (!theirs.some((r) => r.q === q)) progressOf(q).notOnStashDB = true;
   }
   if (sources.theporndb && !thePornDBRests && (await sourceAsked(host, "theporndb")) && (await indexHasAllOf(host, "theporndb"))) {
-    // A Porn Tube entry names its Scene by number, which the index does not have.
+    // A `tpdb_catalog` entry (`hints/catalogues.ts`) names its Scene by number, which the index does not have.
     await ask(sources.theporndb, named(waiting.filter((q) => !found.has(q) && !q.progress?.again && q.tpdbNumber === undefined && (q.progress?.notOnStashDB || !sources.stashdb))));
   }
   for (const q of waiting) if (!found.has(q)) progressOf(q).indexAsked = true;
@@ -307,7 +305,7 @@ export async function javTitleNamed(host: Host, javstash: CatalogueSource, title
 }
 
 /**
- * The Scene a queued release Matches. A Porn Tube entry's ThePornDB number is read first
+ * The Scene a queued release Matches. A hinted entry's ThePornDB number is read first
  * (`numbered`, kept on the queued release so a call thrown back by ThePornDB's pace does not read
  * it again): the numbered Scene and that day's Scenes of its Performers are tried together, as
  * `sceneOfRelease` tries the day's Scenes, so a sister Scene the release names wins over the

@@ -35,8 +35,8 @@
 // fetched. Torrents to try, found lately, are handed over alone; older ones are searched again first
 // (`toTry`).
 //
-// The Hint provider comes first (plan D6): when no Releases are stored, `resolve` asks the TPB
-// addon for the Scene (about 0.1 s) and hands Ether a matching hinted torrent a debrid service
+// The Hint providers come first (plan D6): when no Releases are stored, `resolve` asks those that
+// know StashDB's ids for the Scene (about 0.1 s) and hands Ether a matching hinted torrent a debrid service
 // holds straight away, with no search. If it fails to play, the 15-minute rule drops it and the
 // search runs, trying the hint's exact release name on the owner's indexers first.
 //
@@ -53,7 +53,8 @@ import { awayCap, capFirst, ownerAwayCap } from "./away.ts";
 import { isLocalSceneId, sourceOfId } from "../catalogue/scene-id.ts";
 import { isVrScene } from "../catalogue/vr.ts";
 import type { Host, KindItemInput } from "../host.ts";
-import { tpbAddonBase, tpbHints } from "../hints/tpb.ts";
+import { readyProviders } from "../hints/providers.ts";
+import { sceneHints } from "../hints/scene-hints.ts";
 import { releaseDescription, releaseToken, sourceIdOf, tokenOfSource } from "./choice.ts";
 import { PackRunStore, triedLately } from "./prepare.ts";
 import { writeReleases } from "./availability.ts";
@@ -522,20 +523,20 @@ async function forVrPlayer(host: Host, source: string, item: KindItemInput, now:
 }
 
 /**
- * Ask the Hint provider, when the owner has set one up and it was not asked lately. Answers
+ * Asks the Hint providers, when the Owner entered any and they were not asked lately. Answers
  * Ether's sources when a hinted torrent Matches the Scene and a debrid service holds it; null
  * otherwise. `whole` (a Play of the whole Scene) records the hand-over in `servedAt`; the prewarm
- * job (`prewarm.ts`) hands nothing over and passes false. The addon knows StashDB ids only, so a
- * ThePornDB or Local Scene's id is never sent to it.
+ * job (`prewarm.ts`) hands nothing over and passes false. They know StashDB ids only, so a
+ * ThePornDB or Local Scene's id is never sent to them.
  */
 export async function fromHint(host: Host, item: KindItemInput, record: SceneReleases | null, now: number, whole: boolean): Promise<object | null> {
   if (sourceOfId(item.id) !== "stashdb") return null;
-  const base = await tpbAddonBase(host);
-  if (!base) return null;
   if (record?.hintedAt !== undefined && now - record.hintedAt < HINT_RECHECK_MS) return null;
+  const providers = (await readyProviders(host, now)).filter((p) => p.byScene);
+  if (providers.length === 0) return null;
   const store = new ReleaseStore(host);
   const aside = (record?.putAside ?? PutAside.none).at(now);
-  const hint = await tpbHints(host, base, item.id, factsFromItem(item));
+  const hint = await sceneHints(host, providers, item.id, factsFromItem(item), now);
   const fresh = hint.releases.filter((c) => !aside.has(c));
   // Names that Matched first: they are the ones worth an exact-name search later.
   const matched = hint.releases.flatMap((c) => (c.title ? [c.title] : []));

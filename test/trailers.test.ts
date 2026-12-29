@@ -41,7 +41,7 @@ function install(scenes: TpdbScene[], settings: Record<string, unknown> = {}, mo
   const tpdb = new FakeThePornDB(() => Date.now());
   Object.assign(tpdb, { scenes, sites: [pier], performers: [ada] });
   const w = thePornDBInstall(tpdb, more);
-  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, theporndbRecentDays: 0, ...settings }) };
+  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ recentDays: 0, theporndbRecentDays: 0, ...settings }) };
   return w;
 }
 const itemOf = (w: ThePornDBInstall, id: string) => w.h.storedItems(KIND).find((i) => i.id === id);

@@ -37,7 +37,7 @@ async function install(after: (w: { h: MemoryHost; stash: { down: boolean } }) =
   db.scenes = [sceneOf(1), sceneOf(2)];
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(API_KEY_SECRET, "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0 }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ recentDays: 0 }) };
   const wire = stashdbFetch(db);
   const stash = { down: false };
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => {

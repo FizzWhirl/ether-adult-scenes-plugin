@@ -89,7 +89,7 @@ describe("ThePornDB's birthdays as birth dates", () => {
     tpdb.performers = [ada, dee, bea];
     tpdb.scenes = [scene("Morning Light", "2026-12-11", solo, ada), scene("Noon Light", "2026-12-13", solo, dee), scene("Evening Light", "2026-12-15", solo, bea)];
     const w = thePornDBInstall(tpdb);
-    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, minAge: 21 }) };
+    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ minAge: 21 }) };
     await favouriteAndWalk(w, solo);
     assert.deepEqual(w.kept().map((i) => i.title).sort(), ["Evening Light", "Morning Light"], "Dee was 20; Bea's age is not known, so not judged");
   }));
@@ -130,7 +130,7 @@ async function bothKeys(...cast: TpdbPerformer[]) {
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
   h.secrets.set(API_KEY_SECRET, "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({}) };
   const stashdb = stashdbFetch(db);
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => (isThePornDB(request.url) ? tpdb.fetch(request) : stashdb(request)));
   (h as unknown as { sources: unknown }).sources = { resolve: () => ({ candidates: [] }) };

@@ -39,7 +39,7 @@ async function install(scenes: StashScene[], shows: (item: KindItemInput) => boo
   db.scenes = scenes;
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(API_KEY_SECRET, "key");
-  const set: Record<string, unknown> = { hintProviders: false, recentDays: 0 };
+  const set: Record<string, unknown> = { recentDays: 0 };
   (h as unknown as { settings: unknown }).settings = { get: () => set };
   const wire = stashdbFetch(db);
   const passes = (ms: number) => mock.timers.setTime(Date.now() + ms);

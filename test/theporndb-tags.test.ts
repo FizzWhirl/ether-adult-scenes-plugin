@@ -51,7 +51,7 @@ async function bothKeys(tpdbKeyOnly = false) {
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
   if (!tpdbKeyOnly) h.secrets.set(API_KEY_SECRET, "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({}) };
   const stashdb = stashdbFetch(db);
   /** StashDB not answering its Tag list, and how many times that was asked. */
   const stash = { tagsDown: false, tagPages: 0 };

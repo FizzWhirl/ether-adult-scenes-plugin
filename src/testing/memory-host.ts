@@ -938,6 +938,9 @@ export function manyFrom(fetch: (request: HostFetchRequest) => HostFetchResponse
     );
 }
 
+/** What `http.fetch` throws for a host under the manifest's `operator` that the Owner has not approved (`BlockedOperatorHostError`; seen on v0.4.2, 2026-12-29). */
+export const notApproved = (url: string): Error => new Error(`${url.split("/")[2]} needs owner approval; the owner can approve it in this plugin's settings`);
+
 /** A test's own `http`: its `fetch`, and `fetchMany` made of it. */
 export function httpOf(fetch: (request: HostFetchRequest) => HostFetchResponse | Promise<HostFetchResponse>) {
   return { fetch, fetchMany: manyFrom(fetch) };

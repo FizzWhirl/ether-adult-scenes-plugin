@@ -54,7 +54,7 @@ function world(settings: Record<string, unknown>) {
   db.scenes = [...harbours, ...meadows];
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(API_KEY_SECRET, "key");
-  let saved: Record<string, unknown> = { hintProviders: false, packFavourites: false, recentDays: 0, ...settings };
+  let saved: Record<string, unknown> = { packFavourites: false, recentDays: 0, ...settings };
   (h as unknown as { settings: unknown }).settings = { get: () => saved };
   const stashdb = stashdbFetch(db);
   /** The history walks' requests: a Studio's or Performer's Scenes, oldest created first. */

@@ -399,44 +399,12 @@
       "description": "How Scenes are found and made ready to play.",
       "fields": [
         {
-          "key": "hintProviders",
-          "kind": "bool",
-          "label": "Ask Hint providers",
-          "description": "Ask three Stremio addons (TPB 4K Porn, Porn Tube, Adult Stremio Addon) for a Scene's torrents, so Play can start sooner.",
-          "default": true
-        },
-        {
-          "key": "tpbHints",
-          "kind": "bool",
-          "label": "TPB 4K Porn hints",
-          "description": "Ask TPB 4K Porn for a StashDB Scene's torrents. Sent to tpb-adult-addon.click.",
-          "default": true,
-          "visibleWhen": {
-            "key": "hintProviders",
-            "equals": true
-          }
-        },
-        {
-          "key": "porntubeHints",
-          "kind": "bool",
-          "label": "Porn Tube hints",
-          "default": true,
-          "description": "Match Porn Tube's newest releases to Scenes. Sent to ptube.ers.pw.",
-          "visibleWhen": {
-            "key": "hintProviders",
-            "equals": true
-          }
-        },
-        {
-          "key": "asaHints",
-          "kind": "bool",
-          "label": "Adult Stremio addon hints",
-          "default": true,
-          "description": "Match the Adult Stremio Addon's newest releases to Scenes. Sent to asa.00696900.xyz.",
-          "visibleWhen": {
-            "key": "hintProviders",
-            "equals": true
-          }
+          "key": "addonAddresses",
+          "kind": "list",
+          "label": "Stremio addons",
+          "placeholder": "https://addon.example",
+          "description": "Their addresses, separated by commas, without your debrid details. They are asked for Scenes' torrents once you approve each site on the Overview tab.",
+          "default": []
         },
         {
           "key": "skipIndexers",

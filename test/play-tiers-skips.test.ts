@@ -9,7 +9,6 @@ import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { KIND } from "../src/catalogue/kind.ts";
-import { PROVIDERS } from "../src/hints/providers.ts";
 import type { HostFetchRequest } from "../src/host.ts";
 import { feedStep } from "../src/playback/feed.ts";
 import { prewarmStep, queueTrending } from "../src/playback/prewarm.ts";
@@ -19,6 +18,7 @@ import { ReleaseStore } from "../src/playback/store.ts";
 import type { StashDB, StashScene } from "../src/stashdb/client.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
+import { addressesOf, manifestAt, SCENES_ADDON } from "../src/testing/stremio-addons.ts";
 
 const NOW = Date.parse("2026-11-24T12:00:00Z");
 const DAY = 86_400_000;
@@ -54,8 +54,7 @@ function feedHost(feed: Candidate[], cached: string[], fetch?: (r: HostFetchRequ
   host.kinds!.upsert(KIND, [sceneToItem(SCENE, false)]);
   host.secrets.set("stashdbApiKey", "k");
   const h = host as unknown as Record<string, unknown>;
-  if (fetch) h.http = { fetch };
-  else h.settings = { get: () => ({ hintProviders: false }) };
+  if (fetch) Object.assign(h, { http: { fetch }, settings: { get: () => addressesOf(SCENES_ADDON) } });
   h.sources = {
     resolve: (q: { kind: string; query?: string; infoHashes?: string[] }) => {
       if (q.kind === "debrid_check") return { candidates: (q.infoHashes ?? []).map((x) => ({ infoHash: x, cached: cached.includes(x) })) };
@@ -92,23 +91,23 @@ describe("a Scene holding only a never-checked NZB", () => {
     assert.equal(availability(host, SCENE.id), "yes");
   });
 
-  it("is asked of the Hint provider (TPB's catalogue lists it)", async () => {
+  it("is asked of the Hint provider (its list has it)", async () => {
     const asked: string[] = [];
     const bodies: Record<string, string> = {
-      [`${PROVIDERS.tpb.base}/catalog/Porn/stashdb_cat.json`]: `{"metas":[{"id":"stash:${SCENE.id}","name":"One"}]}`,
-      [`${PROVIDERS.tpb.base}/stream/Porn/stash:${SCENE.id}.json`]: JSON.stringify({
+      [`${SCENES_ADDON.base}/catalog/Porn/stashdb_cat.json`]: `{"metas":[{"id":"stash:${SCENE.id}","name":"One"}]}`,
+      [`${SCENES_ADDON.base}/stream/Porn/stash:${SCENE.id}.json`]: JSON.stringify({
         streams: [{ name: "Torrent 2160p", title: "BrazzersExxtra 26 11 17 Nomi Carter Corrupting Abstinence XXX 2160p", infoHash: HASH }],
       }),
     };
     const fetch = (r: HostFetchRequest) => {
       asked.push(r.url);
-      const body = bodies[r.url];
+      const body = bodies[r.url] ?? manifestAt(r.url);
       return { status: body === undefined ? 404 : 200, headers: {}, body: body ?? "" };
     };
     const { host, db } = feedHost([], [HASH], fetch);
     await storeNever(host, SCENE.id);
     await runFeed(host, db);
-    assert.ok(asked.includes(`${PROVIDERS.tpb.base}/stream/Porn/stash:${SCENE.id}.json`), "asked of TPB");
+    assert.ok(asked.includes(`${SCENES_ADDON.base}/stream/Porn/stash:${SCENE.id}.json`), "asked by its StashDB id");
     assert.equal((await new ReleaseStore(host).get(SCENE.id))!.releases[0]!.infoHash, HASH);
     assert.equal(availability(host, SCENE.id), "yes");
   });

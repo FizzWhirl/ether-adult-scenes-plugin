@@ -26,10 +26,8 @@
 import { readState } from "../catalogue/state.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { leftOutNamesNote } from "../catalogue/left-out-names.ts";
-import { parseAddonJson, PROVIDERS, providerOn, type HintProvider } from "../hints/providers.ts";
-import { HINT_TIMEOUT_MS } from "../hints/tpb.ts";
+import { providersNote } from "../hints/providers.ts";
 import type { Host } from "../host.ts";
-import { fetchAll } from "../http-many.ts";
 import { scanStateForPage } from "../local/scan.ts";
 import { StashDBError } from "../stashdb/client.ts";
 import { kvUsage } from "../storage.ts";
@@ -144,30 +142,11 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
     parts.push(names);
     ok = false;
   }
-  const hints = await hintProvidersNote(host).catch(() => null);
+  const hints = await providersNote(host, now).catch(() => null);
   if (hints) parts.push(hints);
   for (const note of notes) {
     parts.push(note.text);
     ok &&= note.ok;
   }
   return { ok, message: parts.join(" ") };
-}
-
-/**
- * "1 of 3 Hint providers did not answer.", of the providers that are on, each asked for its
- * manifest in one parallel round. Null when all answered, or none is on.
- */
-async function hintProvidersNote(host: Host): Promise<string | null> {
-  const on: HintProvider[] = [];
-  for (const p of Object.values(PROVIDERS)) if (await providerOn(host, p.id)) on.push(p);
-  if (on.length === 0) return null;
-  const answers = await fetchAll(host.http, on.map((p) => ({ url: `${p.base}/manifest.json`, timeoutMs: HINT_TIMEOUT_MS * 2 })));
-  const down = answers.filter((a) => {
-    try {
-      return a.response?.status !== 200 || typeof (parseAddonJson(a.response.body) as { id?: unknown }).id !== "string";
-    } catch {
-      return true;
-    }
-  }).length;
-  return down > 0 ? `${down} of ${on.length} Hint ${on.length === 1 ? "provider" : "providers"} did not answer.` : null;
 }

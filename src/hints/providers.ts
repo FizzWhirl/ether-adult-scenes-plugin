@@ -1,39 +1,66 @@
-// The Hint providers (2026-11-24): Stremio addons whose torrents carry release names a Scene can
-// be Matched to by rule (f). Each is a setting, on by default, with its address built in and
-// declared in the manifest's network permissions; one more setting, Ask Hint providers, turns all
-// of them off.
+// The Hint providers: Stremio addons whose torrents carry release names a Scene can be Matched to by
+// rule (f). The plugin names none: the Owner enters their addresses (`addonAddresses`), and approves
+// each host in Ether, as `operator` in the manifest's network permissions has them do.
 //
-// | Provider | Asked on Play | Walked in the background (`hints/catalogues.ts`) |
-// |---|---|---|
-// | TPB 4K Porn | yes: `stash:<id>`, ~0.1 s | `stashdb_cat` (StashDB ids), `xxx_recent`, `xxx_fhd_recent` |
-// | Porn Tube | no: no per-Scene lookup | `tpdb_catalog`, newest first |
-// | Adult Stremio Addon | no: search takes 12–15 s | `recent` (PornRips releases) |
+// **What an addon is asked goes by its manifest,** read once a day (`HintProvider`). Three have been
+// tried, each different (docs/research/tpb-addon.md, porn-tube-addon.md, adult-stremio-addon.md), so any
+// other is read as far as it has the same ids and lists:
+//
+// | Its manifest has | It is asked |
+// |---|---|
+// | ids that begin `stash:` | on a Play, for a Scene's torrents by its StashDB id (`scene-hints.ts`) |
+// | ids that begin `mp-` | for its curated Packs (`playback/pack-leads.ts`) |
+// | a list of `LISTS` | for that list, in the background (`catalogues.ts`) |
 //
 // **Nothing waits on a provider that is down or slow.** Every request has a short timeout, and a
 // failure sets the provider aside for a while (`HEALTH_KEY`), longer each time it fails in a row,
-// so neither Play nor a job spends time on it until then. One success clears it.
-//
-// Research: docs/research/tpb-addon.md, porn-tube-addon.md, adult-stremio-addon.md.
+// so neither Play nor a job spends time on it until then. One success clears it. One whose host the
+// Owner has not approved yet is not set aside: Ether refuses at once, and it is asked as soon as it is.
 
 import { readSettings } from "../catalogue/settings.ts";
+import { errorMessage } from "../ether-error.ts";
 import type { Host } from "../host.ts";
+import { fetchAll, type Fetched } from "../http-many.ts";
+import { isKeyed } from "../kv-records.ts";
+import { readJSON } from "../storage.ts";
 
-export type ProviderId = "tpb" | "porntube" | "asa";
+/** The addresses the Owner entered. Ether asks them to approve each host found in it (`SettingsCandidateHosts`). */
+export const ADDRESSES_SETTING = "addonAddresses";
+/** Each is asked on a Play that has nothing stored. */
+export const MOST_ADDONS = 5;
 
+/** The lists read for new Releases, by the name an addon gives them, each with the ids of its entries that are read (`catalogues.ts`). */
+export const LISTS = {
+  stashdb_cat: "stash:",
+  xxx_recent: "jstrm:",
+  xxx_fhd_recent: "jstrm:",
+  tpdb_catalog: "porndb:",
+  recent: "pornrips:",
+} as const;
+export type ListName = keyof typeof LISTS;
+
+/** What an addon's manifest says of it. */
 export interface HintProvider {
-  id: ProviderId;
-  label: string;
-  /** The bool setting that turns it on (on when unset). */
-  setting: string;
-  /** Its address, without a trailing slash. */
+  /** Its address, without `/manifest.json`: what its requests begin with, and what it is known by. */
   base: string;
+  /** Its own name, shown with its torrents. */
+  label: string;
+  /** The type its streams are asked under. */
+  streams: string;
+  /** Whether it answers for a Scene by its StashDB id. */
+  byScene: boolean;
+  /** The type its curated Packs are listed under, when it has any. */
+  packs?: string;
+  /** Those of its lists that are read, with the type each is asked under. */
+  lists: { name: ListName; type: string }[];
 }
 
-export const PROVIDERS: Readonly<Record<ProviderId, HintProvider>> = {
-  tpb: { id: "tpb", label: "TPB 4K Porn", setting: "tpbHints", base: "https://tpb-adult-addon.click" },
-  porntube: { id: "porntube", label: "Porn Tube", setting: "porntubeHints", base: "https://ptube.ers.pw" },
-  asa: { id: "asa", label: "Adult Stremio Addon", setting: "asaHints", base: "https://asa.00696900.xyz" },
-};
+const KNOWN_KEY = "hints/addons";
+const KNOWN_FOR_MS = 24 * 60 * 60_000;
+/** On a Play too, before the Scene is asked about. */
+const MANIFEST_TIMEOUT_MS = 1500;
+const TEST_TIMEOUT_MS = 4000;
+type Known = Record<string, HintProvider & { at: number }>;
 
 const HEALTH_KEY = "hints/health";
 /** How long a provider is set aside after 1, 2, 3 or more failures in a row. */
@@ -48,57 +75,59 @@ interface ProviderHealth {
   okAt?: number;
 }
 
-type HealthMap = Partial<Record<ProviderId, ProviderHealth>>;
+/** By address. */
+type HealthMap = Record<string, ProviderHealth>;
 
-/** The switch over all three: off, no provider is asked, whatever its own switch says. */
-const HINT_PROVIDERS_SETTING = "hintProviders";
-
-/** Whether the Owner left Ask Hint providers and the provider's own switch on (both on when unset). Settings that cannot be read ask nobody: a hint is only a help, and the Owner may have turned them off. */
-export async function providerOn(host: Host, id: ProviderId): Promise<boolean> {
-  const settings = await readSettings(host).catch(() => null);
-  if (!settings) return false;
-  const on = (raw: unknown) => raw !== false && raw !== "false";
-  return on(settings[HINT_PROVIDERS_SETTING]) && on(settings[PROVIDERS[id].setting]);
+/** An address as entered, as its requests begin: with or without `/manifest.json`, `stremio://` as the addons' own pages link it. Null when it is none. */
+export function baseOf(entered: string): string | null {
+  const m = /^(?:(https?|stremio):\/\/)?([a-z0-9][a-z0-9._-]*|\[[0-9a-f:]+\])(:\d{1,5})?(\/[^\s?#]*)?(?:[?#]\S*)?$/i.exec(entered.trim());
+  // Without `https://`, a word alone is no address.
+  if (!m || (!m[1] && !m[2]!.includes("."))) return null;
+  const path = (m[4] ?? "").replace(/\/(?:manifest\.json|configure)?\/?$/i, "").replace(/\/+$/, "");
+  return `${m[1]?.toLowerCase() === "http" ? "http" : "https"}://${m[2]!.toLowerCase()}${m[3] ?? ""}${path}`;
 }
 
-export async function readHealth(host: Host): Promise<HealthMap> {
-  try {
-    const raw = await host.kv.get(HEALTH_KEY);
-    return raw ? (JSON.parse(raw) as HealthMap) : {};
-  } catch {
-    return {};
-  }
+const enteredIn = (settings: Record<string, unknown>): string[] => {
+  const raw = settings[ADDRESSES_SETTING];
+  return Array.isArray(raw) ? raw.filter((one): one is string => typeof one === "string" && one.trim() !== "") : [];
+};
+
+/** The addresses of the Hint providers entered, once each; none when the settings cannot be read: a hint is only a help. */
+export async function providerBases(host: Host): Promise<string[]> {
+  const settings = await readSettings(host).catch(() => ({}));
+  return [...new Set(enteredIn(settings).flatMap((one) => baseOf(one) ?? []))].slice(0, MOST_ADDONS);
 }
 
-/** Whether the provider is on and not set aside just now. */
-export async function providerReady(host: Host, id: ProviderId, now: number, health?: HealthMap): Promise<boolean> {
-  if (!(await providerOn(host, id))) return false;
-  const h = (health ?? (await readHealth(host)))[id];
-  return !h?.until || now >= h.until;
+/** Why the addresses cannot be saved, by setting (`/ether/configure`). Says which one, never its text: it may hold the Owner's debrid details. */
+export function addressErrors(settings: Record<string, unknown>): Record<string, string> {
+  const entered = enteredIn(settings);
+  const wrong = entered.findIndex((one) => baseOf(one) === null);
+  if (wrong >= 0) return { [ADDRESSES_SETTING]: `Address ${wrong + 1} is not a web address. Commas separate addresses` };
+  return entered.length > MOST_ADDONS ? { [ADDRESSES_SETTING]: `Enter at most ${MOST_ADDONS} addons` } : {};
 }
 
-/** The providers on and not set aside, in table order. */
-export async function readyProviders(host: Host, now: number): Promise<HintProvider[]> {
-  const health = await readHealth(host);
-  const out: HintProvider[] = [];
-  for (const p of Object.values(PROVIDERS)) if (await providerReady(host, p.id, now, health)) out.push(p);
-  return out;
-}
+const readMap = async <T>(host: Host, key: string): Promise<Record<string, T>> => (await readJSON<Record<string, T>>(host.kv, key, isKeyed).catch(() => null)) ?? {};
+const readHealth = (host: Host): Promise<HealthMap> => readMap<ProviderHealth>(host, HEALTH_KEY);
+
+/** Whether Ether refused the request, as the Owner has not approved the host yet (`BlockedOperatorHostError`), or not one of the home network (`BlockedLocalHostError`). */
+const awaitsApproval = (error: string | undefined): boolean => /needs owner approval|the owner can allow it/.test(error ?? "");
 
 /** Record how a request to the provider went. Never throws. */
-export async function noteOutcome(host: Host, id: ProviderId, ok: boolean, now: number, error?: string): Promise<void> {
+export async function noteOutcome(host: Host, base: string, ok: boolean, now: number, error?: string): Promise<void> {
+  if (!ok && awaitsApproval(error)) return;
   try {
     const health = await readHealth(host);
-    const before = health[id];
+    const before = health[base];
     if (ok) {
       if (before && before.failures === 0 && before.okAt !== undefined && now - before.okAt < 60 * 60_000) return;
-      health[id] = { failures: 0, okAt: now };
+      health[base] = { failures: 0, okAt: now };
     } else {
       const failures = (before?.failures ?? 0) + 1;
       const wait = BACKOFF_MS[Math.min(failures, BACKOFF_MS.length) - 1]!;
-      health[id] = { failures, until: now + wait, error: error?.slice(0, 200), okAt: before?.okAt };
+      health[base] = { failures, until: now + wait, error: error?.slice(0, 200), okAt: before?.okAt };
     }
-    await host.kv.put(HEALTH_KEY, JSON.stringify(health));
+    const entered = new Set(await providerBases(host));
+    await host.kv.put(HEALTH_KEY, JSON.stringify(Object.fromEntries(Object.entries(health).filter(([one]) => entered.has(one)))));
   } catch {
     // Health is a convenience: a failed write only means the provider is asked again sooner.
   }
@@ -107,4 +136,101 @@ export async function noteOutcome(host: Host, id: ProviderId, ok: boolean, now: 
 /** An addon's JSON answer. Some addons send raw control characters inside strings, which JSON refuses. */
 export function parseAddonJson(body: string): unknown {
   return JSON.parse(body.replace(/[\u0000-\u001f]/g, " "));
+}
+
+const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const textsOf = (v: unknown): string[] => listOf(v).filter((one): one is string => typeof one === "string");
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+
+/** What the manifest says of the addon; null when it is no addon's. */
+export function providerOf(base: string, manifest: unknown): HintProvider | null {
+  if (!isObject(manifest) || typeof manifest.id !== "string") return null;
+  const resources = listOf(manifest.resources).filter(isObject);
+  const types = textsOf(manifest.types);
+  const stream = resources.find((one) => one.name === "stream");
+  const ids = [...textsOf(manifest.idPrefixes), ...textsOf(stream?.idPrefixes)];
+  const catalogs = listOf(manifest.catalogs).filter(isObject);
+  return {
+    base,
+    label: typeof manifest.name === "string" && manifest.name.trim() !== "" ? manifest.name.trim().slice(0, 60) : hostOf(base),
+    streams: textsOf(stream?.types)[0] ?? types[0] ?? "movie",
+    byScene: ids.some((id) => id === "stash:" || id === "stash"),
+    ...(ids.includes("mp-") ? { packs: types[0] ?? "movie" } : {}),
+    lists: (Object.keys(LISTS) as ListName[]).flatMap((name) => {
+      const type = catalogs.find((one) => one.id === name)?.type;
+      return typeof type === "string" ? [{ name, type }] : [];
+    }),
+  };
+}
+
+export const hostOf = (base: string): string => base.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+
+/** What an addon's answer failed with; null when it has a body to read. Without its address, whose path may hold the Owner's own details. */
+export function failureOf(base: string, f: Fetched | undefined): string | null {
+  if (f?.error) return errorMessage(f.error).replace(/https?:\/\/[^\s"]+/g, hostOf(base));
+  if (!f?.response) return "no answer";
+  return f.response.status === 200 ? null : `HTTP ${f.response.status}`;
+}
+
+const NO_ADDON = "it is no Stremio addon";
+type Asked = { base: string; provider: HintProvider } | { base: string; error: string };
+/** Reads these addons' manifests, in one round, and notes how each went. */
+async function askManifests(host: Host, bases: string[], now: number, timeoutMs = MANIFEST_TIMEOUT_MS): Promise<Asked[]> {
+  const answers = await fetchAll(host.http, bases.map((base) => ({ url: `${base}/manifest.json`, headers: { Accept: "application/json" }, timeoutMs })));
+  const asked = bases.map((base, i): Asked => {
+    const error = failureOf(base, answers[i]);
+    if (error !== null) return { base, error };
+    try {
+      const provider = providerOf(base, parseAddonJson(answers[i]!.response!.body));
+      if (provider) return { base, provider };
+    } catch {
+      // Not JSON.
+    }
+    return { base, error: NO_ADDON };
+  });
+  for (const one of asked) await noteOutcome(host, one.base, "provider" in one, now, "error" in one ? one.error : undefined);
+  return asked;
+}
+async function keepKnown(host: Host, known: Known, asked: Asked[], entered: string[], now: number): Promise<Known> {
+  const kept: Known = Object.fromEntries(Object.entries(known).filter(([base]) => entered.includes(base)));
+  for (const one of asked) if ("provider" in one) kept[one.base] = { ...one.provider, at: now };
+  // Without room it is read again next time.
+  await Promise.resolve(host.kv.put(KNOWN_KEY, JSON.stringify(kept))).catch(() => undefined);
+  return kept;
+}
+
+/**
+ * The Owner's addons that are not set aside, in the order entered. One not known yet has its manifest
+ * read here; `refresh`: one read over a day ago too, which a Play does not wait for.
+ */
+export async function readyProviders(host: Host, now: number, { refresh = false } = {}): Promise<HintProvider[]> {
+  const entered = await providerBases(host);
+  if (entered.length === 0) return [];
+  const [health, read] = [await readHealth(host), await readMap<Known[string]>(host, KNOWN_KEY)];
+  const ready = entered.filter((base) => now >= (health[base]?.until ?? 0));
+  const unread = ready.filter((base) => !read[base] || (refresh && now - read[base].at >= KNOWN_FOR_MS));
+  if (unread.length === 0) return ready.map((base) => read[base]!);
+  const asked = await askManifests(host, unread, now);
+  const known = await keepKnown(host, read, asked, entered, now);
+  return ready.flatMap((base) => known[base] ?? []);
+}
+
+/** What Test says of the addons: null when each answered and has something to read, or none is entered. */
+export async function providersNote(host: Host, now: number): Promise<string | null> {
+  const entered = await providerBases(host);
+  if (entered.length === 0) return null;
+  const asked = await askManifests(host, entered, now, TEST_TIMEOUT_MS);
+  await keepKnown(host, await readMap<Known[string]>(host, KNOWN_KEY), asked, entered, now);
+  const failed = asked.flatMap((one) => ("error" in one ? [one] : []));
+  const waiting = failed.filter(({ error }) => awaitsApproval(error)).map(({ base }) => hostOf(base));
+  const none = failed.filter(({ error }) => error === NO_ADDON || error === "HTTP 404").map(({ base }) => hostOf(base));
+  const down = failed.length - waiting.length - none.length;
+  const useless = asked.flatMap((one) => ("provider" in one && !one.provider.byScene && !one.provider.packs && one.provider.lists.length === 0 ? [one.provider.label] : []));
+  const said = [
+    ...(waiting.length > 0 ? [`Stremio addons wait for your approval on this plugin's Overview or Settings tab: ${waiting.join(", ")}.`] : []),
+    ...none.map((host) => `No Stremio addon was found at the address on ${host}.`),
+    ...(down > 0 ? [`${down} of ${entered.length} Stremio ${entered.length === 1 ? "addon" : "addons"} did not answer.`] : []),
+    ...useless.map((label) => `${label} has nothing this plugin can read.`),
+  ];
+  return said.length > 0 ? said.join(" ") : null;
 }

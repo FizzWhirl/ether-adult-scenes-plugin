@@ -27,7 +27,7 @@ const dated = (n: number, daysAgo: number): StashScene => ({ ...FakeStashDB.scen
 function install(settings: Record<string, unknown>, db: FakeStashDB) {
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(API_KEY_SECRET, "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, ...settings }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ ...settings }) };
   void askForImport(h);
   const run = async (at: number) => {
     let t = at;

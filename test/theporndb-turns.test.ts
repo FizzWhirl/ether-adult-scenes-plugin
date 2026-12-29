@@ -77,7 +77,7 @@ const shares = (answered: Map<string, number>) => JSON.stringify(Object.fromEntr
 describe("a walk alone with ThePornDB's pace", () => {
   it("asks at every turn it is allowed, 20 a minute and never more, however long its requests take", withClock(T0, async () => {
     const w = slowInstall({ newIndex: true });
-    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, theporndbRecentDays: 2 }) };
+    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ recentDays: 0, theporndbRecentDays: 2 }) };
     const on: TpdbSite = { uuid: tpdbUuid(1, 1), id: 1, name: "Harbour Studio", url: null, parent_id: null, network_id: null };
     w.tpdb.sites = [on];
     w.tpdb.scenes = [1, 2].flatMap((back) => Array.from({ length: 1000 }, (_, i) => tpdbScene(back * 10_000 + i, new Date(T0 - back * 86_400_000).toISOString().slice(0, 10)))).map((s) => ({ ...s, site: on }));

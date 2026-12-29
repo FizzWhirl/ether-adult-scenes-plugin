@@ -68,7 +68,7 @@ async function install({ stashdb = [1, 2, 3, 4], javstash = [101, 102, 103], wal
   h.mount = "/deovr";
   h.secrets.set(API_KEY_SECRET, "key");
   h.secrets.set(JAVSTASH_KEY_SECRET, FakeJavStash.KEY);
-  const settings: Record<string, unknown> = { hintProviders: false, recentDays: 0, theporndbRecentDays: 0, prepareAhead: false, vrOnly: false };
+  const settings: Record<string, unknown> = { recentDays: 0, theporndbRecentDays: 0, prepareAhead: false, vrOnly: false };
   (h as unknown as { settings: unknown }).settings = { get: () => settings };
   /** Every request to JAVStash, and when. */
   const sent: { at: number; request: HostFetchRequest }[] = [];

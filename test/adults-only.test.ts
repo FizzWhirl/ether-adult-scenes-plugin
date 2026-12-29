@@ -97,7 +97,7 @@ async function install({ stashdb = [], theporndb = [], people = [], javstash, in
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(API_KEY_SECRET, "key");
   if (theporndb.length > 0) h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, packFavourites: false, recentDays: 0, theporndbRecentDays: 0, ...settings }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ packFavourites: false, recentDays: 0, theporndbRecentDays: 0, ...settings }) };
   const wire = stashdbFetch(db);
   const javs = new FakeJavStash(javstash ?? []);
   if (javstash) h.secrets.set(JAVSTASH_KEY_SECRET, FakeJavStash.KEY);

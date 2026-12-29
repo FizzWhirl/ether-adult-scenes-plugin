@@ -47,7 +47,7 @@ function install() {
   const indexed: Candidate[] = [];
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
-  let settings: Record<string, unknown> = { hintProviders: false, theporndbRecentDays: 0 };
+  let settings: Record<string, unknown> = { theporndbRecentDays: 0 };
   (h as unknown as { settings: unknown }).settings = { get: () => settings };
   (h as unknown as { http: unknown }).http = httpOf((request) => (isThePornDB(request.url) ? tpdb.fetch(request) : { status: 404, headers: {}, body: "" }));
   void thePornDBIndexFilled(h, { changedFrom: Date.now() });

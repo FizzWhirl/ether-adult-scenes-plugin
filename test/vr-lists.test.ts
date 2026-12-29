@@ -57,7 +57,7 @@ async function install(all: StashScene[], { held = all, available = [], trending
   h.origin = "http://192.168.1.20:32720";
   h.mount = "/deovr";
   h.secrets.set(API_KEY_SECRET, "key");
-  const settings: Record<string, unknown> = { hintProviders: false, recentDays: 0 };
+  const settings: Record<string, unknown> = { recentDays: 0 };
   (h as unknown as { settings: unknown }).settings = { get: () => settings };
   const t = { w: { h }, h, db, settings, asked: [] as string[], rule: (_item: KindItemInput) => true };
   const wire = stashdbFetch(db);

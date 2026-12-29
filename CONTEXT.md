@@ -193,7 +193,8 @@ indexers are asked to do. It is not itself a Release.
 _Avoid_: known release, mapping, source
 
 **Hint provider**:
-An optional, owner-enabled outside source of Release hints. The plugin works with none.
+An outside source of Release hints: a Stremio addon whose address the Owner entered, and whose site they approved.
+The plugin names none, and works with none. In settings and messages it is called a Stremio addon.
 _Avoid_: addon (as a role), plugin
 
 **Match**:

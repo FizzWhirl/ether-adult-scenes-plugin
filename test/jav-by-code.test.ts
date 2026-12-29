@@ -58,7 +58,7 @@ async function install(titles: StashScene[], { newer = [], stashdb, files = {} }
   const site = new FakeJavStash([...titles, ...newer]);
   const h = new MemoryHost({ sources: {}, folders: { [ROOT]: files } });
   h.secrets.set(JAVSTASH_KEY_SECRET, FakeJavStash.KEY);
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0 }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ recentDays: 0 }) };
   const theirs = new FakeStashDB();
   if (stashdb) {
     theirs.scenes = stashdb;

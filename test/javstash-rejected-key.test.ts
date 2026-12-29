@@ -49,7 +49,7 @@ function install() {
   const files: Record<string, FakeFile> = {};
   const h = new MemoryHost({ sources: {}, folders: { [ROOT]: files } });
   h.secrets.set(JAVSTASH_KEY_SECRET, FakeJavStash.KEY);
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, theporndbRecentDays: 0 }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ recentDays: 0, theporndbRecentDays: 0 }) };
   const w = {
     h, site, files,
     /** The key JAVStash takes; null: none. */

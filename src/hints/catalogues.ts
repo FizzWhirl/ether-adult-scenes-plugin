@@ -1,48 +1,49 @@
-// The Hint providers' catalogues, walked by the recent-release feed (`playback/feed.ts`) every time
-// it reads the indexers (2026-11-24). Each poll reads, from every provider that is on and not set
-// aside (`providers.ts`):
+// The Hint providers' lists, walked by the recent-release feed (`playback/feed.ts`) every time it reads
+// the indexers (2026-11-24). Each poll reads, from every provider not set aside, those of `LISTS` its
+// manifest has (`providers.ts`):
 //
-// - **TPB 4K Porn**: `stashdb_cat`, the StashDB Scenes it holds torrents for, newest first, plus
-//   one deeper page each poll (`tpbSkip`, starting again from the top after the last page), so
-//   over time every Scene it knows is looked at; and `xxx_recent` / `xxx_fhd_recent`, whose ids
-//   (`jstrm:<base64 JSON>`) carry the release name (`t`) and info hash (`h`) themselves.
-// - **Porn Tube**: `tpdb_catalog`, newest first; each new entry's `/stream` gives its torrents with
-//   full release names (`TheLifeErotic.26.11.22.Hitomi.Hairy.2.XXX.720p.HEVC.x265.PRT`). The entry's
-//   id is its ThePornDB Scene's number (`porndb:11876860`), handed on with each release
-//   (`tpdbNumber`), so a ThePornDB Catalogue reads that Scene first.
-// - **Adult Stremio Addon**: `recent`; a `pornrips:` id is the release name as a slug
-//   (`evilangel-26-11-23-lacey-jayne-xxx-1080p-hevc-x265-prt`) and its `/stream` the info hash.
-//   Its `knaben:` entries carry no release name and are skipped.
+// - `stashdb_cat`: the StashDB Scenes it holds torrents for (`stash:<id>`), newest first, plus one
+//   deeper page each poll (`skips`, starting again from the top after the last page), so over time every
+//   Scene it knows is looked at.
+// - `xxx_recent`, `xxx_fhd_recent`: ids (`jstrm:<base64 JSON>`) that carry the release name (`t`) and
+//   info hash (`h`) themselves.
+// - `tpdb_catalog`, newest first: each new entry's `/stream` gives its torrents with full release names
+//   (`TheLifeErotic.26.11.22.Hitomi.Hairy.2.XXX.720p.HEVC.x265.PRT`). The entry's id is its ThePornDB
+//   Scene's number (`porndb:11876860`), handed on with each release (`tpdbNumber`), so a ThePornDB
+//   Catalogue reads that Scene first.
+// - `recent`: a `pornrips:` id is the release name as a slug
+//   (`evilangel-26-11-23-lacey-jayne-xxx-1080p-hevc-x265-prt`) and its `/stream` the info hash. Entries
+//   of its other sites carry no release name and are skipped.
 //
 // Release names go into the feed's queue and are matched to StashDB Scenes as the indexers' are.
-// StashDB ids from `stashdb_cat` go into their own queue and are asked about one by one, as Play
-// does. Every request has `CATALOGUE_TIMEOUT_MS`; a provider whose requests all fail is set aside
-// and the others carry on.
+// StashDB ids go into their own queue and are asked about one by one, as Play does. Every request has
+// `CATALOGUE_TIMEOUT_MS`; a provider whose requests all fail is set aside and the others carry on.
 
 import type { Host, HostFetchRequest } from "../host.ts";
 import { fetchAll, type Fetched } from "../http-many.ts";
 import type { Candidate } from "../playback/search.ts";
-import { errorMessage } from "./tpb.ts";
-import { noteOutcome, parseAddonJson, PROVIDERS, readyProviders, type ProviderId } from "./providers.ts";
+import { failureOf, hostOf, LISTS, noteOutcome, parseAddonJson, readyProviders, type HintProvider, type ListName } from "./providers.ts";
 
 const CATALOGUE_TIMEOUT_MS = 5000;
 /** At most this many new entries' streams are read per provider per poll. */
 const STREAMS_PER_POLL = 24;
-/** TPB's `stashdb_cat` page size. */
-export const TPB_PAGE = 20;
+/** The page size of `stashdb_cat` on the addon tried. */
+export const DEEPER_BY = 20;
 
-/** A Hint provider's release, with its ThePornDB Scene's number when the provider names one. */
-export type HintCandidate = Candidate & { tpdbNumber?: number };
+/** A Hint provider's release, with its ThePornDB Scene's number when the provider names one. `hinted`: its list is of any date. */
+export type HintCandidate = Candidate & { tpdbNumber?: number; hinted?: true };
+/** Where each provider's walk of `stashdb_cat` is, by host. */
+export type Skips = Record<string, number>;
 
 interface HintPoll {
   /** Release names with info hashes, for the feed's queue. */
   candidates: HintCandidate[];
-  /** StashDB Scene ids TPB holds torrents for. */
+  /** StashDB Scene ids a provider holds torrents for. */
   stashIds: string[];
   /** Keys read for the first time this poll, to remember as seen. */
   seen: string[];
-  /** The next deeper `stashdb_cat` page. */
-  tpbSkip: number;
+  /** The next deeper `stashdb_cat` pages. */
+  skips: Skips;
   /** Providers that failed this poll, with why. */
   errors: string[];
 }
@@ -80,8 +81,6 @@ function streamsOf(f: Fetched | undefined): Stream[] | null {
   }
 }
 
-const whyFailed = (f: Fetched | undefined) => (f?.error ? errorMessage(f.error) : f?.response ? `HTTP ${f.response.status}` : "no answer");
-
 const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 
 /** Base64 or base64url text as UTF-8 (QuickJS may lack `atob` and `TextDecoder`). */
@@ -106,13 +105,13 @@ export function fromBase64(s: string): string {
   }
 }
 
-/** A TPB `jstrm:` id's release, when it names one. */
-export function jstrmRelease(id: string): Candidate | null {
+/** A `jstrm:` id's release, when it names one. */
+export function jstrmRelease(id: string, indexer: string): Candidate | null {
   if (!id.startsWith("jstrm:")) return null;
   try {
     const o = JSON.parse(fromBase64(id.slice("jstrm:".length))) as { h?: unknown; t?: unknown };
     if (typeof o.h !== "string" || !HASH.test(o.h) || typeof o.t !== "string" || !o.t.trim()) return null;
-    return { infoHash: o.h.toLowerCase(), title: o.t.trim(), indexer: PROVIDERS.tpb.label };
+    return { infoHash: o.h.toLowerCase(), title: o.t.trim(), indexer };
   } catch {
     return null;
   }
@@ -121,7 +120,7 @@ export function jstrmRelease(id: string): Candidate | null {
 /** A PornRips slug as a release name: `evilangel-26-11-23-lacey-jayne-xxx-1080p` → `evilangel 26 11 23 lacey jayne xxx 1080p`. */
 export const slugName = (slug: string) => slug.replace(/[-_.]+/g, " ").trim();
 
-/** The line of a Porn Tube stream's text that is its release name (the one with a `YY.MM.DD` date). */
+/** The line of a stream's text that is its release name (the one with a `YY.MM.DD` date). */
 export function releaseLine(stream: Stream): string | null {
   const texts = [stream.title, stream.description, stream.behaviorHints?.filename].filter((t): t is string => typeof t === "string");
   const lines = texts.flatMap((t) => t.split(/\r?\n/)).map((l) => l.trim()).filter(Boolean);
@@ -131,101 +130,96 @@ export function releaseLine(stream: Stream): string | null {
 const get = (url: string): HostFetchRequest => ({ url, headers: { Accept: "application/json" }, timeoutMs: CATALOGUE_TIMEOUT_MS });
 
 /**
- * One poll of every ready provider's catalogues. `seen` holds keys already read (never re-read);
- * nothing here throws, and a provider that fails costs only its own requests.
+ * One poll of every ready provider's lists. `seen` holds keys already read (never re-read); nothing
+ * here throws, and a provider that fails costs only its own requests.
  */
-export async function pollHintCatalogues(host: Host, now: number, seen: ReadonlySet<string>, tpbSkip = 0): Promise<HintPoll> {
-  const out: HintPoll = { candidates: [], stashIds: [], seen: [], tpbSkip, errors: [] };
-  const ready = new Set((await readyProviders(host, now)).map((p) => p.id));
-  if (ready.size === 0) return out;
-  const fresh = (key: string) => !seen.has(key) && !out.seen.includes(key);
+export async function pollHintCatalogues(host: Host, now: number, seen: ReadonlySet<string>, skips: Skips = {}): Promise<HintPoll> {
+  const out: HintPoll = { candidates: [], stashIds: [], seen: [], skips: { ...skips }, errors: [] };
+  const ready = (await readyProviders(host, now, { refresh: true })).filter((p) => p.lists.length > 0);
+  const readBefore = new Set(seen);
+  /** Whether the entry is new; it is remembered as read from now on. */
+  const isNew = (key: string) => {
+    if (readBefore.has(key)) return false;
+    readBefore.add(key);
+    out.seen.push(key);
+    return true;
+  };
 
-  // Round 1: the catalogue pages.
-  const pages: { provider: ProviderId; name: string; request: HostFetchRequest }[] = [];
-  const tpb = PROVIDERS.tpb.base;
-  if (ready.has("tpb")) {
-    pages.push({ provider: "tpb", name: "stashdb", request: get(`${tpb}/catalog/Porn/stashdb_cat.json`) });
-    if (tpbSkip > 0) pages.push({ provider: "tpb", name: "stashdb-deep", request: get(`${tpb}/catalog/Porn/stashdb_cat/skip=${tpbSkip}.json`) });
-    pages.push({ provider: "tpb", name: "recent", request: get(`${tpb}/catalog/Porn/xxx_recent.json`) });
-    pages.push({ provider: "tpb", name: "recent", request: get(`${tpb}/catalog/Porn/xxx_fhd_recent.json`) });
-  }
-  if (ready.has("porntube")) pages.push({ provider: "porntube", name: "new", request: get(`${PROVIDERS.porntube.base}/catalog/movie/tpdb_catalog.json`) });
-  if (ready.has("asa")) pages.push({ provider: "asa", name: "recent", request: get(`${PROVIDERS.asa.base}/catalog/porn/recent.json`) });
+  // Round 1: the lists' pages.
+  const pages = ready.flatMap((provider) =>
+    provider.lists.flatMap(({ name, type }) => {
+      const url = `${provider.base}/catalog/${encodeURIComponent(type)}/${name}`;
+      const skip = name === "stashdb_cat" ? (skips[hostOf(provider.base)] ?? 0) : 0;
+      return [
+        { provider, name, deeper: false, request: get(`${url}.json`) },
+        ...(skip > 0 ? [{ provider, name, deeper: true, request: get(`${url}/skip=${skip}.json`) }] : []),
+      ];
+    }),
+  );
   const answers = await fetchAll(host.http, pages.map((p) => p.request));
 
-  const worked = new Map<ProviderId, boolean>();
-  const why = new Map<ProviderId, string>();
-  const toStream: { provider: ProviderId; id: string }[] = [];
-  pages.forEach((page, i) => {
+  const worked = new Set<HintProvider>();
+  const why = new Map<HintProvider, string>();
+  const toStream: { provider: HintProvider; name: ListName; id: string }[] = [];
+  for (const [i, { provider, name, deeper }] of pages.entries()) {
+    const at = hostOf(provider.base);
     const metas = metasOf(answers[i]);
     if (metas === null) {
-      if (!worked.get(page.provider)) why.set(page.provider, whyFailed(answers[i]));
-      return;
+      why.set(provider, failureOf(provider.base, answers[i]) ?? "its answer could not be read");
+      continue;
     }
-    worked.set(page.provider, true);
-    if (page.name === "stashdb" || page.name === "stashdb-deep") {
-      if (page.name === "stashdb-deep") out.tpbSkip = metas.length === 0 ? 0 : tpbSkip + TPB_PAGE;
-      for (const m of metas) {
-        const id = typeof m.id === "string" && m.id.startsWith("stash:") ? m.id.slice("stash:".length) : null;
-        if (!id || !fresh(`tpb:stash:${id}`)) continue;
-        out.seen.push(`tpb:stash:${id}`);
-        out.stashIds.push(id);
-      }
-    } else if (page.provider === "tpb") {
-      for (const m of metas) {
-        const c = typeof m.id === "string" ? jstrmRelease(m.id) : null;
-        if (!c || !fresh(`tpb:${c.infoHash}`)) continue;
-        out.seen.push(`tpb:${c.infoHash}`);
-        out.candidates.push(c);
-      }
-    } else {
-      const prefix = page.provider === "porntube" ? "porndb:" : "pornrips:";
-      for (const m of metas) {
-        if (typeof m.id !== "string" || !m.id.startsWith(prefix) || !fresh(`${page.provider}:${m.id}`)) continue;
-        if (toStream.filter((t) => t.provider === page.provider).length >= STREAMS_PER_POLL) break;
-        toStream.push({ provider: page.provider, id: m.id });
+    worked.add(provider);
+    // The first page starts the deeper walk one page down; an empty page ends it.
+    if (name === "stashdb_cat") out.skips[at] = deeper ? (metas.length === 0 ? 0 : skips[at]! + DEEPER_BY) : skips[at] || DEEPER_BY;
+    for (const { id } of metas) {
+      if (typeof id !== "string" || !id.startsWith(LISTS[name])) continue;
+      if (name === "stashdb_cat") {
+        if (isNew(`${at}:${id}`)) out.stashIds.push(id.slice(LISTS[name].length));
+      } else if (LISTS[name] === "jstrm:") {
+        const release = jstrmRelease(id, provider.label);
+        if (release && isNew(`${at}:${release.infoHash}`)) out.candidates.push({ ...release, hinted: true });
+      } else if (!readBefore.has(`${at}:${id}`) && toStream.filter((t) => t.provider === provider).length < STREAMS_PER_POLL) {
+        toStream.push({ provider, name, id });
       }
     }
-  });
-  // The first page of `stashdb_cat` starts the deep walk one page down.
-  if (worked.get("tpb") && tpbSkip === 0) out.tpbSkip = TPB_PAGE;
+  }
 
   // Round 2: the new entries' torrents.
   const streams = await fetchAll(
     host.http,
-    toStream.map((t) => get(`${PROVIDERS[t.provider].base}/stream/movie/${encodeURIComponent(t.id)}.json`)),
+    toStream.map(({ provider, id }) => get(`${provider.base}/stream/${encodeURIComponent(provider.streams)}/${encodeURIComponent(id)}.json`)),
   );
-  toStream.forEach((t, i) => {
+  for (const [i, { provider, name, id }] of toStream.entries()) {
     const list = streamsOf(streams[i]);
-    if (list === null) {
-      if (!worked.get(t.provider)) why.set(t.provider, whyFailed(streams[i]));
-      return;
-    }
+    if (list === null) continue;
     // Read: not asked again, whatever it held.
-    out.seen.push(`${t.provider}:${t.id}`);
+    if (!isNew(`${hostOf(provider.base)}:${id}`)) continue;
+    const rest = id.slice(LISTS[name].length);
+    const slug = name === "recent" ? slugName(rest) : null;
+    // Digits only: `Number` would read `0x1F` as 31.
+    const tpdbNumber = name === "tpdb_catalog" && /^[0-9]{1,15}$/.test(rest) ? Number(rest) : 0;
     for (const s of list) {
       if (typeof s.infoHash !== "string" || !HASH.test(s.infoHash)) continue;
-      const title = t.provider === "asa" ? slugName(t.id.slice("pornrips:".length)) : releaseLine(s);
+      const title = slug ?? releaseLine(s);
       if (!title) continue;
       const size = Number(s.behaviorHints?.videoSize);
-      // Digits only: `Number` would read `0x1F` as 31.
-      const digits = t.provider === "porntube" ? t.id.slice("porndb:".length) : "";
-      const tpdbNumber = /^[0-9]{1,15}$/.test(digits) ? Number(digits) : 0;
       out.candidates.push({
         ...(tpdbNumber > 0 ? { tpdbNumber } : {}),
+        hinted: true,
         infoHash: s.infoHash.toLowerCase(),
         title,
-        indexer: PROVIDERS[t.provider].label,
+        indexer: provider.label,
         ...(Number.isFinite(size) && size > 0 ? { size } : {}),
       });
-      if (t.provider === "asa") break;
+      // The slug is the name of one torrent.
+      if (slug !== null) break;
     }
-  });
+  }
 
-  for (const id of ready) {
-    const ok = worked.get(id) === true;
-    await noteOutcome(host, id, ok, now, ok ? undefined : why.get(id));
-    if (!ok) out.errors.push(`${PROVIDERS[id].label}: ${why.get(id) ?? "no answer"}`);
+  for (const provider of ready) {
+    const error = worked.has(provider) ? undefined : (why.get(provider) ?? "no answer");
+    await noteOutcome(host, provider.base, error === undefined, now, error);
+    if (error !== undefined) out.errors.push(`${provider.label}: ${error}`);
   }
   return out;
 }

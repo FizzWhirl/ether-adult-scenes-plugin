@@ -43,3 +43,14 @@ Torrent sites themselves (The Pirate Bay, 1337x, XXXClub, PornRips, Sukebei) are
 into the plugin. Ether runs Cardigann site definitions itself (`internal/cardigann`); a plugin
 cannot contribute indexers, and Ether ships no definitions. The owner adds them in Ether, and
 the plugin's searches use whatever is installed.
+
+## Amended 2026-12-29: the Owner enters each Hint provider
+
+From 2026-11-24 three Stremio addons were built in, on as installed. Now the plugin has none: the Owner enters
+the addresses, up to five, and Ether has them approve each site (`operator` in the manifest's network
+permissions). What an addon is asked goes by its manifest, not by which addon it is.
+
+Why: the package then names and reaches no source of torrents, as Ether's Marketplace asks, without losing what
+a source plugin of its own would: a source answers Ether with a release alone, while an addon asked directly also
+gives the StashDB or ThePornDB id, and which file of a Pack is the Scene. Stremio addons added to Ether itself are
+asked for films and series only (`ErrCategoryUnsupported`, v0.4.2).

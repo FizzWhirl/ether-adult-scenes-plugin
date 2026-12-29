@@ -24,8 +24,9 @@ interface Group {
 
 const schema = JSON.parse(await readFile(new URL("../settings.schema.json", import.meta.url), "utf8")) as { groups: Group[] };
 const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8")) as {
-  ether: { strings: { en: Record<string, string> }; contributes: { setup: { intro: string; closing: string; steps: { key: string; body: string; fieldHelp?: Record<string, string> }[] } } };
+  ether: { permissions: { network: string[] }; strings: { en: Record<string, string> }; contributes: { setup: { intro: string; closing: string; steps: { key: string; body: string; fieldHelp?: Record<string, string> }[] } } };
 };
+const { network } = manifest.ether.permissions;
 const group = (title: string) => schema.groups.find((g) => g.title === title)!;
 const fields = schema.groups.flatMap((g) => g.fields);
 const field = (key: string) => fields.find((f) => f.key === key)!;
@@ -38,7 +39,7 @@ const shown = [
 
 /**
  * Every setting as v1.0.0 declared it (`git show v1.0.0:settings.schema.json`), then those added
- * since: key, kind, default (absent: none declared), option values, bounds. An install keeps each
+ * since, without those a later version took out: key, kind, default (absent: none declared), option values, bounds. An install keeps each
  * saved value only while these hold (#92: the layout moves fields, never these).
  */
 const ALLOWED = ["required", "allowed", "excluded"];
@@ -56,16 +57,12 @@ const V1_SETTINGS: Record<string, Record<string, unknown>> = {
   minAge: { kind: "number", default: 0 },
   maxAge: { kind: "number", default: 0 },
   stashdbApiKey: { kind: "secret" },
-  hintProviders: { kind: "bool", default: true },
   skipIndexers: { kind: "multiSelect", default: [] },
   awayMaxResolution: { kind: "select", default: "1080", options: ["1080", "720", "0"] },
   prepareAhead: { kind: "bool", default: true },
   packFavourites: { kind: "bool", default: true },
   packFavouritesNzbPerDay: { kind: "number", default: 40 },
   listGenders: { kind: "multiSelect", default: [], options: ["FEMALE", "MALE", "TRANSGENDER_FEMALE", "TRANSGENDER_MALE", "INTERSEX", "NON_BINARY"] },
-  tpbHints: { kind: "bool", default: true },
-  porntubeHints: { kind: "bool", default: true },
-  asaHints: { kind: "bool", default: true },
   localScanMinutes: { kind: "number", default: 60 },
   localLossPercent: { kind: "number", default: 10 },
   localMissingDays: { kind: "number", default: 7 },
@@ -73,6 +70,7 @@ const V1_SETTINGS: Record<string, Record<string, unknown>> = {
   localEditViewer: { kind: "viewer" },
 };
 const ADDED_SINCE_V1: Record<string, Record<string, unknown>> = {
+  addonAddresses: { kind: "list", default: [] },
   recentDays: { kind: "number", default: 30, min: 0, max: 365 },
   theporndbRecentDays: { kind: "number", default: 30, min: 0, max: 365 },
   keepUntouchedDays: { kind: "number", default: 30, min: 1, max: 365 },
@@ -172,10 +170,7 @@ describe("the settings an Owner sees", () => {
       "ThePornDB API token",
     ]);
     assert.deepEqual(labels("Playing Scenes"), [
-      "Ask Hint providers",
-      "TPB 4K Porn hints",
-      "Porn Tube hints",
-      "Adult Stremio addon hints",
+      "Stremio addons",
       "Leave out these indexers",
       "Away from home, play first",
       "Prepare new Scenes ahead",
@@ -231,11 +226,13 @@ describe("the settings an Owner sees", () => {
     assert.deepEqual(fields.filter((f) => /^list(?!Genders$)/.test(f.key)), []);
   });
 
-  it("offer one switch over the three Hint providers, on unless turned off, naming them", () => {
-    const all = field("hintProviders");
-    assert.deepEqual([all.kind, all.default], ["bool", true]);
-    for (const name of ["TPB 4K Porn", "Porn Tube", "Adult Stremio"]) assert.match(all.description!, new RegExp(name));
-    for (const key of ["tpbHints", "porntubeHints", "asaHints"]) assert.deepEqual([field(key).kind, field(key).default], ["bool", true]);
+  it("offer an empty list of Stremio addons, and name or reach none of their own", () => {
+    const addons = field("addonAddresses");
+    assert.deepEqual([addons.kind, addons.default], ["list", []]);
+    assert.match(addons.description!, /separated by commas.*approve each site/);
+    // Ether then has the Owner approve each host the plugin asks (`internal/plugins/operator_hosts.go`).
+    assert.ok(network.includes("operator"));
+    assert.deepEqual(network.filter((host) => !/^(operator|stashdb\.org|javstash\.org|([a-z]+\.)?theporndb\.net)$/.test(host)), []);
   });
 
   it("say what each source's days to import brings in", () => {
@@ -252,7 +249,7 @@ describe("the settings an Owner sees", () => {
     for (const key of ["stashdbNotConnected", "theporndbNotConnected", "javstashNotConnected"]) assert.match(field(key).description!, /on its card on Ether's Integrations page\. Its settings then show here\.$/, key);
     for (const key of ["theporndbRecentDays", "creatorSites", "jav", "movies"]) assert.doesNotMatch(field(key).description!, /API token/, key);
     for (const key of ["showUpcoming", "excludeTags", "excludeStudios", "minMinutes"]) assert.doesNotMatch(field(key).description!, /StashDB/, key);
-    for (const key of ["prepareAhead", "packFavourites", "tpbHints"]) assert.match(field(key).description!, /StashDB/, `${key} works on StashDB's Scenes or Favourites alone`);
+    for (const key of ["prepareAhead", "packFavourites"]) assert.match(field(key).description!, /StashDB/, `${key} works on StashDB's Scenes or Favourites alone`);
   });
 
   // #83: a third choice, the default; a switch saved before it (true, false) shows and reads as On or Off.

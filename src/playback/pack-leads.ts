@@ -6,7 +6,7 @@
 // file choice (`release.file` / `release.fileIndex`) on Usenet as on debrid. So when the Scene's
 // own searches found nothing that plays now, the prepare job:
 //
-// 1. asks the TPB addon's curated MegaPacks (`megapacks_all`, when the owner set the addon up):
+// 1. asks the Hint providers that have curated Packs (`megapacks_all`):
 //    packs named after one of the Scene's performers or its Studio; a pack video whose Studio,
 //    release date and title Match the Scene by rule (f) gives the pack's info hash;
 // 2. otherwise searches the owner's indexers for packs (`<performer> pack`, `<Studio> siterip`);
@@ -27,7 +27,9 @@ import type { Host, ReleaseFile } from "../host.ts";
 import { fetchAll, type Fetched } from "../http-many.ts";
 import { hasJavCode } from "../matching/jav-name.ts";
 import { performerMatches, releaseMatchesScene, studioMatches, type SceneFacts } from "../matching/rule-f.ts";
-import { isQuotaError } from "../storage.ts";
+import { failureOf, noteOutcome, parseAddonJson, providerBases, type HintProvider } from "../hints/providers.ts";
+import { isKeyed } from "../kv-records.ts";
+import { readJSON } from "../storage.ts";
 import { packSearch } from "./pack-search-cache.ts";
 import { coverOf, PackIndex, titleYear, type PackSpan } from "./pack-index.ts";
 import { NOTHING_ASIDE, type Aside } from "./put-aside.ts";
@@ -93,17 +95,17 @@ export const PACK_CALL_BUDGET_MS = 10_000;
  * so a later Play (after `NOTHING_FOUND_TTL_MS`) lists the next ones.
  */
 export const PACK_WINDOW_MS = 30_000;
-/** The TPB addon's name as an indexer, on the leads its MegaPacks give. */
-const TPB_INDEXER = "TPB 4K Porn";
-/** TPB MegaPacks whose video list is read per job. */
-const MAX_TPB_PACKS = 2;
-/** The TPB addon's catalogue is read again after this long. */
-const TPB_CATALOGUE_TTL_MS = 24 * 60 * 60 * 1000;
-/** How long one request to the TPB addon may take inside the job. */
-const TPB_PACK_TIMEOUT_MS = 5000;
-/** The TPB addon's catalogue of curated packs (`mp-*` series). */
-const MEGAPACKS_CATALOGUE = "megapacks_all";
-const TPB_CATALOGUE_KEY = "packs/tpb-catalogue";
+/** Curated Packs whose video list is read per job, of each Hint provider. */
+const MAX_CURATED_PACKS = 2;
+/** A Hint provider's list of curated Packs is read again after this long. */
+const CURATED_LIST_TTL_MS = 24 * 60 * 60 * 1000;
+/** How long one request to a Hint provider may take inside the job. */
+const CURATED_TIMEOUT_MS = 5000;
+/** The list of curated Packs (`mp-*` series), which the addon tried has without its manifest saying so. */
+const CURATED_LIST = "megapacks_all";
+/** Those lists, by the provider's address. */
+const CURATED_KEY = "packs/curated";
+type CuratedList = { at: number; packs: [string, string][] };
 
 /**
  * The pack searches for a Scene: the main performer's packs (the first featured one: a Scene often
@@ -135,57 +137,53 @@ export function packQueries(facts: SceneFacts): string[] {
   return studio ? [...list, `${studio} megapack`] : list;
 }
 
-// ---- The TPB addon's MegaPacks ------------------------------------------------------------------
+// ---- The Hint providers' curated Packs ----------------------------------------------------------
 
 /** A pack worth listing, and the file a curated hint pointed at (its own index order). */
 export interface PackLead {
   candidate: Candidate;
   pointed?: number;
+  /** From a Hint provider's list of the Pack's videos, which has the Scene. */
+  curated?: true;
 }
 
-const packRequest = (url: string) => ({ url, headers: { Accept: "application/json" }, timeoutMs: TPB_PACK_TIMEOUT_MS });
+const packRequest = (url: string) => ({ url, headers: { Accept: "application/json" }, timeoutMs: CURATED_TIMEOUT_MS });
 
 /** An addon answer's JSON; throws on a failed request, another status or a body that is not JSON. */
 function jsonOf(fetched: Fetched): unknown {
   if (fetched.error) throw fetched.error;
   if (fetched.response.status !== 200) throw new Error(`the addon answered HTTP ${fetched.response.status}`);
-  return JSON.parse(fetched.response.body) as unknown;
+  return parseAddonJson(fetched.response.body);
 }
 
-async function fetchJson(host: Host, url: string): Promise<unknown> {
-  return jsonOf((await fetchAll(host.http, [packRequest(url)]))[0]!);
-}
-
-/** The addon's curated packs as `[id, name]`, from storage when read in the last day. */
-async function tpbPackList(host: Host, base: string, now: number): Promise<[string, string][]> {
-  let stale: [string, string][] = [];
-  try {
-    const raw = await host.kv.get(TPB_CATALOGUE_KEY);
-    const kept = raw ? (JSON.parse(raw) as { at?: number; packs?: [string, string][] }) : null;
-    if (kept && Array.isArray(kept.packs)) {
-      if (typeof kept.at === "number" && now - kept.at < TPB_CATALOGUE_TTL_MS) return kept.packs;
-      stale = kept.packs;
-    }
-  } catch {
-    // Unreadable: read it again.
-  }
-  try {
-    const answer = (await fetchJson(host, `${base}/catalog/Porn/${MEGAPACKS_CATALOGUE}.json`)) as { metas?: unknown };
-    const metas = Array.isArray(answer.metas) ? (answer.metas as { id?: unknown; name?: unknown }[]) : [];
-    const packs = metas.flatMap((m): [string, string][] =>
-      typeof m.id === "string" && typeof m.name === "string" ? [[m.id, m.name]] : []);
+/** Each provider's curated Packs as `[id, name]`, from storage when read in the last day; an older one when it cannot be read now. */
+async function curatedLists(host: Host, providers: HintProvider[], now: number): Promise<Record<string, CuratedList>> {
+  const kept = (await readJSON<Record<string, CuratedList>>(host.kv, CURATED_KEY, isKeyed).catch(() => null)) ?? {};
+  const old = providers.filter(({ base }) => !kept[base] || now - kept[base].at >= CURATED_LIST_TTL_MS);
+  const answers = await fetchAll(host.http, old.map(({ base, packs: type }) => packRequest(`${base}/catalog/${encodeURIComponent(type!)}/${CURATED_LIST}.json`)));
+  let read = false;
+  for (const [i, { base }] of old.entries()) {
+    const failure = failureOf(base, answers[i]);
+    if (failure !== null) await noteOutcome(host, base, false, now, failure);
     try {
-      await host.kv.put(TPB_CATALOGUE_KEY, JSON.stringify({ at: now, packs }));
-    } catch (caught) {
-      if (!isQuotaError(caught)) throw caught;
+      const { metas } = jsonOf(answers[i]!) as { metas?: unknown };
+      const packs = (Array.isArray(metas) ? (metas as { id?: unknown; name?: unknown }[]) : []).flatMap((m): [string, string][] =>
+        typeof m.id === "string" && typeof m.name === "string" ? [[m.id, m.name]] : []);
+      kept[base] = { at: now, packs };
+      read = true;
+    } catch {
+      // Not now: the one kept, if any, is used.
     }
-    return packs;
-  } catch {
-    return stale;
   }
+  if (read) {
+    const entered = new Set(await providerBases(host));
+    // Without room they are read again next time.
+    await Promise.resolve(host.kv.put(CURATED_KEY, JSON.stringify(Object.fromEntries(Object.entries(kept).filter(([base]) => entered.has(base)))))).catch(() => undefined);
+  }
+  return kept;
 }
 
-/** One video in a MegaPack's meta: `Studio: …\nReleased: YYYY-MM-DD` opens its overview. */
+/** One video in a curated Pack's meta: `Studio: …\nReleased: YYYY-MM-DD` opens its overview. */
 interface PackVideo {
   id?: unknown;
   title?: unknown;
@@ -202,18 +200,17 @@ export function packVideoName(video: PackVideo): string | null {
 }
 
 /**
- * The TPB addon's MegaPacks that hold this Scene by their own video list: packs named after one of
- * its performers or its Studio (at most `MAX_TPB_PACKS`), a video Matching by rule (f), and that
+ * One provider's curated Packs that hold this Scene by their own video list: packs named after one of
+ * its performers or its Studio (at most `MAX_CURATED_PACKS`), a video Matching by rule (f), and that
  * video's stream (pack info hash and file index). Never throws.
  */
-export async function tpbPackLeads(host: Host, base: string, facts: SceneFacts, now: number): Promise<PackLead[]> {
-  if (facts.movie) return [];
-  const packs = (await tpbPackList(host, base, now))
+async function curatedLeadsOf(host: Host, { base, label, packs: type }: HintProvider, list: [string, string][], facts: SceneFacts): Promise<PackLead[]> {
+  const packs = list
     .filter(([, name]) => performerMatches(facts, name) || studioMatches(facts, name))
-    .slice(0, MAX_TPB_PACKS);
+    .slice(0, MAX_CURATED_PACKS);
   // Every pack's video list in one host call, then every matched video's stream in another
   // (`http.fetchMany`).
-  const metas = await fetchAll(host.http, packs.map(([id]) => packRequest(`${base}/meta/Porn/${encodeURIComponent(id)}.json`)));
+  const metas = await fetchAll(host.http, packs.map(([id]) => packRequest(`${base}/meta/${encodeURIComponent(type!)}/${encodeURIComponent(id)}.json`)));
   const found: { name: string; videoId: string }[] = [];
   packs.forEach(([, name], i) => {
     try {
@@ -228,7 +225,7 @@ export async function tpbPackLeads(host: Host, base: string, facts: SceneFacts, 
       // One pack the addon could not answer for: the others still count.
     }
   });
-  const answers = await fetchAll(host.http, found.map(({ videoId }) => packRequest(`${base}/stream/Porn/${videoId}.json`)));
+  const answers = await fetchAll(host.http, found.map(({ videoId }) => packRequest(`${base}/stream/${encodeURIComponent(type!)}/${videoId}.json`)));
   const leads: PackLead[] = [];
   found.forEach(({ name }, i) => {
     try {
@@ -237,13 +234,24 @@ export async function tpbPackLeads(host: Host, base: string, facts: SceneFacts, 
       const stream = streams.find((s) => typeof s.infoHash === "string" && /^[0-9a-f]{40}$/i.test(s.infoHash));
       if (!stream) return;
       leads.push({
-        candidate: { infoHash: (stream.infoHash as string).toLowerCase(), title: name, indexer: TPB_INDEXER },
+        candidate: { infoHash: (stream.infoHash as string).toLowerCase(), title: name, indexer: label },
+        curated: true,
         ...(typeof stream.fileIdx === "number" ? { pointed: stream.fileIdx } : {}),
       });
     } catch {
       // The addon could not give this video's stream: the other packs still count.
     }
   });
+  return leads;
+}
+
+/** The Hint providers' curated Packs that hold this Scene. Never throws. */
+export async function curatedLeads(host: Host, providers: HintProvider[], facts: SceneFacts, now: number): Promise<PackLead[]> {
+  const having = providers.filter((p) => p.packs);
+  if (facts.movie || having.length === 0) return [];
+  const lists = await curatedLists(host, having, now);
+  const leads: PackLead[] = [];
+  for (const provider of having) leads.push(...(await curatedLeadsOf(host, provider, lists[provider.base]?.packs ?? [], facts)));
   return leads;
 }
 
@@ -414,7 +422,7 @@ export function seriesTarget(series: string, day: number | null, spans: Iterable
 }
 
 /**
- * The order packs are listed in, likeliest and cheapest first: the TPB addon's curated MegaPacks
+ * The order packs are listed in, likeliest and cheapest first: the Hint providers' curated Packs
  * (their video already Matched); then packs whose listed days cover the Scene's date, those not
  * listed yet, and last those whose days are all elsewhere (`pack-index.ts`); plain videos before
  * scene groups' RAR sets; packs named with the Scene's year before others, and those named with
@@ -445,7 +453,7 @@ export function orderLeads(leads: PackLead[], ctx?: LeadContext): PackLead[] {
     const cover = coverOf(spans.get(keptKeyOf(l.candidate)), ctx?.day ?? null);
     const year = titleYear(name);
     return {
-      tpb: l.candidate.indexer === TPB_INDEXER ? 0 : 1,
+      curated: l.curated ? 0 : 1,
       cover: cover === "in" ? 0 : cover === "unknown" ? 1 : 2,
       archived: likelyArchived(name) ? 1 : 0,
       year: !ctx?.year || year === null ? 1 : year === ctx.year ? 0 : 2,
@@ -461,7 +469,7 @@ export function orderLeads(leads: PackLead[], ctx?: LeadContext): PackLead[] {
   return leads
     .map((l) => ({ l, r: rankOf(l) }))
     .sort((a, b) =>
-      a.r.tpb - b.r.tpb ||
+      a.r.curated - b.r.curated ||
       a.r.cover - b.r.cover ||
       a.r.archived - b.r.archived ||
       a.r.year - b.r.year ||
@@ -698,7 +706,7 @@ async function keepListed(host: Host, lead: PackLead, files: ReleaseFile[], stat
 }
 
 /**
- * Start a Scene's pack search: the TPB addon's MegaPacks first (`base`, when set up). When one of
+ * Start a Scene's pack search: the Hint providers' curated Packs first. When one of
  * them is to be listed, the indexer searches wait for a later step (a curated pack whose video
  * Matched likely holds the Scene); otherwise they run now. Search errors propagate.
  */
@@ -707,7 +715,8 @@ export async function startPackSearch(
   facts: SceneFacts,
   aside: Aside,
   now: number,
-  base: string | null,
+  /** The Hint providers not set aside: those with curated Packs are asked first. */
+  providers: HintProvider[],
   /** Pack searches already made alongside the Scene's own (`findReleases`), by query. */
   answered: ReadonlyMap<string, unknown> = new Map(),
   /** The job call's clock: the indexers' pack searches wait for a later call once it has run long. */
@@ -718,8 +727,9 @@ export async function startPackSearch(
   savedOnly = false,
 ): Promise<{ found: Candidate | null; state: PackSearchState }> {
   const state: PackSearchState = { leads: [], queries: host.sources ? packQueries(facts) : [], tried: [], searches: 0, stats: emptyStats(), ...(savedOnly ? { savedOnly } : {}), ...((await debridCannotSay(host)) ? { mayAdd: !savedOnly } : {}) };
-  if (base && host.sources) {
-    const found = await take(host, facts, aside, state, await tpbPackLeads(host, base, facts, now), asker);
+  const curated = host.sources ? await curatedLeads(host, providers, facts, now) : [];
+  if (curated.length > 0) {
+    const found = await take(host, facts, aside, state, curated, asker);
     if (found) return { found, state };
     if (state.leads.length > 0 || asker?.state.pending) {
       // The answers in hand are kept as leads, after the curated packs.

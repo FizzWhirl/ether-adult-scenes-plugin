@@ -32,7 +32,8 @@
 
 import { isLeftOut, NOT_HERE, onSceneItIsNow } from "./now-of.ts";
 import { writeReleases } from "./availability.ts";
-import { exactNameQuery, tpbAddonBase } from "../hints/tpb.ts";
+import { readyProviders } from "../hints/providers.ts";
+import { exactNameQuery } from "../hints/scene-hints.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { plural } from "../actions.ts";
 import { endJobRun, titleInLine } from "../job-reply.ts";
@@ -327,7 +328,7 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
       toCheck(releases, searches, "", false);
     } else {
       try {
-        const start = await startPackSearch(host, facts, aside, now, await tpbAddonBase(host), alongside, budget, asker, savedOnly);
+        const start = await startPackSearch(host, facts, aside, now, await readyProviders(host, now), alongside, budget, asker, savedOnly);
         if (start.found) {
           toCheck([start.found, ...releases, ...(start.state.found ?? [])], searches + start.state.searches, packNoteOf(start.state.stats, 0) + askNoteOf(current.ai), true);
         } else {
