@@ -1,0 +1,124 @@
+{
+  "schema": 1,
+  "kind": "screen",
+  "renderer": 28,
+  "requires": ["grid", "tabs"],
+  "title": "{s:title}",
+  "params": {
+    "q": { "type": "string", "max": 100 },
+    "sort": { "type": "enum", "enum": ["date", "trending", "title", "duration"], "default": "date" },
+    "kind": { "type": "enum", "enum": ["studio", "performer", "tag"], "default": "studio" },
+    "find": { "type": "string", "max": 60 },
+    "by": { "type": "string", "max": 80 },
+    "after": { "type": "string", "max": 100 }
+  },
+  "sources": {
+    "list": {
+      "from": "plugin", "route": "scenes", "scope": "viewer",
+      "args": { "q": "{param.q}", "sort": "{param.sort}", "by": "{param.by}", "after": "{param.after}" },
+      "paging": { "cursorParam": "after", "itemsKey": "items", "nextKey": "next" }
+    },
+    "choices": {
+      "from": "plugin", "route": "choices", "scope": "viewer",
+      "args": { "kind": "{param.kind}", "find": "{param.find}", "by": "{param.by}" }
+    }
+  },
+  "strings": {
+    "title": "All Scenes",
+    "search": "Search every Scene",
+    "find": "Find a name",
+    "all": "All",
+    "count": "{arg.n} Scenes",
+    "none": "No Scene matches.",
+    "closed": "Vela shows you no Scenes. The Owner can turn them on in Ether: open the Scenes library's settings, find Show in apps, and turn on Vela.",
+    "watched": "Watched"
+  },
+  "templates": {
+    "scene": {
+      "type": "box",
+      "role": "button",
+      "label": "{t.name}",
+      "press": { "action": "navigate", "args": { "route": "title", "id": "{t.id}" } },
+      "style": { "gap": "8px", "border-radius": "$ui.radiusCard" },
+      "focus": { "scale": "1.03" },
+      "hover": { "scale": "1.02" },
+      "children": [
+        {
+          "type": "box",
+          "style": { "position": "relative" },
+          "children": [
+            {
+              "type": "image", "src": "{t.artwork.0.sizes.0.url}", "alt": "", "fade": true,
+              "style": { "width": "100%", "aspect-ratio": "16 / 9", "border-radius": "$ui.radiusCard", "object-fit": "cover" },
+              "fallback": { "type": "box", "style": { "width": "100%", "aspect-ratio": "16 / 9", "border-radius": "$ui.radiusCard", "background-color": "$ui.raised" } }
+            },
+            {
+              "type": "box", "when": [{ "test": "t.watch.played" }],
+              "style": { "position": "absolute", "top": "8px", "right": "8px", "padding": "2px 8px", "border-radius": "10px", "background-color": "$ui.accent" },
+              "children": [{ "type": "text", "text": "{s:watched}", "style": { "font-size": "11px", "font-weight": "700", "color": "$ui.onAccent" } }]
+            }
+          ]
+        },
+        { "type": "text", "text": "{t.name}", "style": { "font-size": "15px", "font-weight": "650", "line-clamp": "1" } },
+        { "type": "text", "text": "{t.airDate} · {t.presentation.detailFacts.0.value}", "style": { "font-size": "12.5px", "color": "$ui.inkQuiet", "line-clamp": "1" } }
+      ]
+    }
+  },
+  "tree": {
+    "type": "sections",
+    "gap": "16px",
+    "children": [
+      {
+        "type": "box",
+        "when": [{ "test": "src.list.shows.length", "is": "ne", "value": "0" }],
+        "style": { "flex-direction": "row", "align-items": "center", "gap": "16px", "padding": "16px 28px 0", "flex-wrap": "wrap" },
+        "children": [
+          { "type": "paramInput", "param": "q", "placeholder": "{s:search}", "style": { "width": "320px" } },
+          { "type": "tabs", "over": "src.choices.sorts", "as": "o", "value": "{o.id}", "label": "{o.label}", "bind": { "param": "sort", "clear": ["after"] } },
+          { "type": "text", "when": [{ "test": "src.list.shows" }, { "test": "src.list.count" }], "text": "{s:count|with:n=src.list.count}", "style": { "font-size": "14px", "color": "$ui.inkQuiet" } }
+        ]
+      },
+      {
+        "type": "box",
+        "when": [{ "test": "src.list.shows" }],
+        "style": { "flex-direction": "row", "align-items": "center", "gap": "16px", "padding": "0 28px", "flex-wrap": "wrap" },
+        "children": [
+          { "type": "tabs", "size": "small", "over": "src.choices.kinds", "as": "k", "value": "{k.id}", "label": "{k.label}", "bind": { "param": "kind", "clear": ["find"] } },
+          { "type": "paramInput", "param": "find", "placeholder": "{s:find}", "style": { "width": "180px" } }
+        ]
+      },
+      {
+        "type": "box",
+        "when": [{ "test": "src.list.shows" }],
+        "style": { "padding": "0 28px" },
+        "children": [
+          { "type": "tabs", "size": "small", "over": "src.choices.rows", "as": "c", "value": "{c.id}", "label": "{c.name}", "count": "{c.count}", "all": "{s:all}", "bind": { "param": "by", "clear": ["after"] } }
+        ]
+      },
+      {
+        "type": "text",
+        "when": [{ "test": "src.list" }, { "test": "src.list.shows.length", "is": "ne", "value": "0" }, { "test": "src.list.items", "not": true }, { "test": "src.list.next", "not": true }],
+        "text": "{s:none}",
+        "style": { "padding": "0 28px", "color": "$ui.inkQuiet" }
+      },
+      {
+        "type": "text",
+        "when": [{ "test": "src.list.shows.length", "is": "eq", "value": "0" }],
+        "text": "{s:closed}",
+        "style": { "padding": "28px", "color": "$ui.inkQuiet" }
+      },
+      {
+        "type": "grid",
+        "when": [{ "test": "src.list.shows.length", "is": "ne", "value": "0" }],
+        "over": "src.list.items",
+        "as": "t",
+        "key": "{t.$key}",
+        "columns": { "default": 4, "small": 2, "wide": 6, "tv": 5 },
+        "gap": "20px",
+        "style": { "padding": "0 28px 28px" },
+        "small": { "padding": "0 18px 18px" },
+        "item": { "type": "use", "template": "scene" }
+      }
+    ]
+  }
+}

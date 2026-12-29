@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** Every file the installed plugin needs, relative to the repo root. */
-export const PACKAGE_FILES = ["manifest.json", "settings.schema.json", "dist/plugin.js", "assets/stash.png", "assets/stash.svg", "NOTICE"];
+export const PACKAGE_FILES = ["manifest.json", "settings.schema.json", "dist/plugin.js", "screens/scenes.json", "assets/stash.png", "assets/stash.svg", "NOTICE"];
 
 function run(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, { stdio: "inherit", ...opts });

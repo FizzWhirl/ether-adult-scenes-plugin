@@ -193,6 +193,8 @@ interface IndexedList {
   shortPages?: boolean;
   /** Scenes a random list begins with, those of them it lists. */
   first?: string[];
+  /** Which rows it is of, for an app that is shown others (`rowsInVela`). */
+  rows?: typeof rowsAsked;
 }
 
 /** A list an app scrolls through. */
@@ -801,7 +803,7 @@ async function questionOf(list: IndexedList, reading: Reading, size: number, how
 async function plannedBy(list: IndexedList, reading: Reading, size: number, { titled = true, heldAlone = false, rows }: PlanAsk): Promise<Question> {
   const plan = await list.plan(reading.view, list.filter);
   const { host, filter } = list;
-  const asks = rows ?? await rowsAsked(host, reading.view, list.touched, list.stashdb ? ["stashdb"] : []);
+  const asks = rows ?? await (list.rows ?? rowsAsked)(host, reading.view, list.touched, list.stashdb ? ["stashdb"] : []);
   const listed: RowsAsked = heldAlone ? { ...asks, heldOnly: [...CATALOGUE_SOURCES] } : asks;
   const rowsOfAll = askOfRows(listed);
   const { any, ...whose } = listed;
