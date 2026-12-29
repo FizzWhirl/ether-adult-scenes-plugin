@@ -183,7 +183,7 @@ the oldest Scenes are left out and **Status** says so. To make room, open the pl
 
 ## The plugin's pages
 
-The plugin has four pages in Ether. They are in no menu. To open one, either:
+The plugin has three pages in Ether. They are in no menu. To open one, either:
 
 - open the plugin on Ether's **Plugins** page, and on its **Overview** tab press the page's name beside
   **Appears in**; or
@@ -193,10 +193,9 @@ The plugin has four pages in Ether. They are in no menu. To open one, either:
 |---|---|
 | **Status** | What the plugin is doing, and anything that needs you. |
 | **Local library** | Your own files: scans, Local Scenes and their details. |
-| **Stremio addons** | The addons asked for Scenes' torrents. See [Adding a Stremio addon](#adding-a-stremio-addon). |
 | **Diagnostics** | Numbers for tracking down a problem. |
 
-Each page ends with links to the others. What the first two and the last show is under
+Each page ends with links to the other two. What they show is under
 [Status, Local library and Diagnostics](#status-local-library-and-diagnostics).
 
 ## Connecting StashFlow
@@ -727,7 +726,7 @@ Changing these shows in lists at once. What that does to the Scenes Ether holds 
 
 | Setting | As installed | What it does |
 |---|---|---|
-| **Stremio addons** | On their own page | Says where you add them. See [Adding a Stremio addon](#adding-a-stremio-addon). |
+| **Stremio addons** | None | How many to ask for Scenes' torrents, up to five, and the address of each. See [Adding a Stremio addon](#adding-a-stremio-addon). |
 | **Leave out these indexers** | None | This plugin's searches skip them. Ether's own searches still use them. |
 | **Away from home, play first** | Up to 1080p | Outside your home network, tries Releases up to this resolution first. |
 | **Prepare new Scenes ahead** | On | Looks for new Scenes' Releases before anyone plays them, for at most 40 Scenes a day. See [Prepared ahead](upkeep.md#prepared-ahead). |
@@ -738,15 +737,14 @@ Changing these shows in lists at once. What that does to the Scenes Ether holds 
 
 Some Stremio addons already know a Scene's torrents, so Play can start sooner. The plugin comes with none, and works without.
 
-1. Open the plugin's **Stremio addons** page, linked on its **Overview** tab beside **Appears in**.
-2. Paste the addon's address, the one Stremio installs it from, and press **Add**. Do the same for another, up to five.
-3. Press **Approve** beside the addon's site, on the plugin's **Overview** tab. It is asked nothing before you do.
-   An address of your own network has no **Approve** there: type it under **Approved addresses** on the **Settings** tab.
-
-The page then says what each addon has, or that it is not answering.
+1. Under **Stremio addons**, choose how many you have. Each gets a box: enter its address, the one Stremio installs it
+   from, and save.
+2. Further down the same tab, under **Approved addresses**, press **Approve** beside the addon's site. It is asked nothing
+   before you do. An address of your own network has no **Approve**: type it there.
+3. Press **Test**. It says when an addon does not answer, or has nothing the plugin can read.
 
 Not every addon can be read: [Hint providers](upkeep.md#hint-providers) says what one needs. Torrents play through the debrid service set up in Ether, so use the
-address without your own debrid details. To stop asking an addon, press **Remove** beside it.
+address without your own debrid details. To stop asking an addon, empty its box.
 
 ### Local files
 
@@ -874,7 +872,7 @@ under [Diagnostics](upkeep.md#diagnostics).
 ## When something is wrong
 
 Look at **Needs attention** on the **Status** page first, or press **Test** in the plugin's settings. Test
-checks your keys, the Tags and Studios you left out, and the Stremio addons you added. It names the one problem and its
+checks your keys, the Tags and Studios you left out, and the Stremio addons you entered. It names the one problem and its
 fix.
 
 | What you see | What to do |

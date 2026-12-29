@@ -8,8 +8,7 @@ import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { fromBase64, jstrmRelease, pollHintCatalogues, releaseLine, slugName, DEEPER_BY } from "../src/hints/catalogues.ts";
-import { baseOf } from "../src/hints/entered.ts";
-import { BACKOFF_MS, noteOutcome, providerOf, readyProviders } from "../src/hints/providers.ts";
+import { addressErrors, BACKOFF_MS, baseOf, noteOutcome, providerOf, readyProviders } from "../src/hints/providers.ts";
 import { sceneHints } from "../src/hints/scene-hints.ts";
 import type { HostFetchRequest } from "../src/host.ts";
 import { feedStep } from "../src/playback/feed.ts";
@@ -17,7 +16,7 @@ import { ReleaseStore } from "../src/playback/store.ts";
 import type { StashDB, StashScene } from "../src/stashdb/client.ts";
 import { handle } from "../src/plugin.ts";
 import { MemoryHost, notApproved } from "../src/testing/memory-host.ts";
-import { ADDONS, enter, manifestAt, NAMES_ADDON, NUMBERS_ADDON, providerOfAddon, SCENES_ADDON } from "../src/testing/stremio-addons.ts";
+import { ADDONS, addressesOf, manifestAt, NAMES_ADDON, NUMBERS_ADDON, providerOfAddon, SCENES_ADDON } from "../src/testing/stremio-addons.ts";
 
 const NOW = Date.parse("2026-11-24T12:00:00Z");
 const H1 = "99b5c52463200e0e70e06e74553cbd3e5ec63537";
@@ -60,12 +59,12 @@ function addons(down: string[] = []) {
   return { fetch, asked };
 }
 
-function hostWith(down: string[] = [], added: { base: string }[] = ADDONS) {
+function hostWith(down: string[] = [], settings: Record<string, unknown> = addressesOf(...ADDONS)) {
   const host = new MemoryHost();
   const a = addons(down);
   const h = host as unknown as Record<string, unknown>;
   h.http = { fetch: a.fetch };
-  enter(host, ...added);
+  h.settings = { get: () => settings };
   return { host, asked: a.asked };
 }
 
@@ -86,6 +85,38 @@ describe("a Stremio addon's address", () => {
     ]) assert.equal(baseOf(entered!), base, entered);
     for (const wrong of ["", "addon", "ftp://a.example", "https://user:pass@a.example", "https://a example", "two.example, three.example"]) assert.equal(baseOf(wrong), null, wrong);
   });
+
+  it("is refused by its own box when it is none, before Ether saves them", async () => {
+    assert.deepEqual(addressErrors(addressesOf(...ADDONS)), {});
+    assert.deepEqual(addressErrors({}), {});
+    const { host, asked } = hostWith();
+    const save = async (addresses: string[]) => (await handle({ method: "POST", path: "/ether/configure", body: { addonCount: `${addresses.length}`, ...Object.fromEntries(addresses.map((address, i) => [`addonAddress${i + 1}`, address])) } }, host)).body;
+    assert.deepEqual(await save(["https://a.example", "", "https//a.example/debrid=SECRET/manifest.json", "two.example, three.example"]), {
+      errors: { addonAddress3: "This is not a web address", addonAddress4: "This is not a web address" },
+    });
+    assert.deepEqual(asked, []);
+    assert.deepEqual(await save(["https://a.example", ""]), { errors: {} });
+  });
+
+  it("is not read once its box is no longer shown", async () => {
+    const lowered = { ...addressesOf(SCENES_ADDON, NAMES_ADDON), addonCount: "1" };
+    assert.deepEqual(await basesOf(hostWith([], lowered).host), [SCENES_ADDON.base]);
+    assert.deepEqual(await basesOf(hostWith([], { ...lowered, addonCount: "0" }).host), []);
+    assert.deepEqual(addressErrors({ addonCount: "1", addonAddress1: "a.example", addonAddress2: "no address" }), {});
+    assert.deepEqual(await basesOf(hostWith([], { ...addressesOf(SCENES_ADDON, NAMES_ADDON), addonAddress1: "" }).host), [NAMES_ADDON.base], "one emptied leaves the others");
+  });
+
+  it("is asked as it is saved, so that Ether offers its host for approval at once, and not again once known", async () => {
+    const { host, asked } = hostWith([], {});
+    const save = () => handle({ method: "POST", path: "/ether/configure", body: addressesOf(SCENES_ADDON) }, host);
+    await save();
+    assert.deepEqual(asked, [`${SCENES_ADDON.base}/manifest.json`]);
+    const known = hostWith();
+    await readyProviders(known.host, NOW);
+    known.asked.length = 0;
+    await handle({ method: "POST", path: "/ether/configure", body: addressesOf(...ADDONS) }, known.host);
+    assert.deepEqual(known.asked, []);
+  });
 });
 
 describe("what an addon is asked", () => {
@@ -102,7 +133,7 @@ describe("what an addon is asked", () => {
   });
 
   it("is read from it once a day, and nothing is asked while no address is entered", async () => {
-    const none = hostWith([], []);
+    const none = hostWith([], {});
     assert.deepEqual(await readyProviders(none.host, NOW, { refresh: true }), []);
     assert.deepEqual(none.asked, []);
 
@@ -157,7 +188,7 @@ describe("a Hint provider's health", () => {
   });
 
   it("never says an addon's whole address, which may hold the Owner's own details", async () => {
-    const { host } = hostWith([], [{ base: "https://scenes.example/debrid=SECRET" }]);
+    const { host } = hostWith([], addressesOf({ base: "https://scenes.example/debrid=SECRET" }));
     (host as unknown as { http: unknown }).http = {
       fetch: (r: HostFetchRequest) => {
         if (r.url.endsWith("/manifest.json")) return { status: 200, headers: {}, body: JSON.stringify(SCENES_ADDON.manifest) };
@@ -220,11 +251,11 @@ describe("reading the providers' lists", () => {
   });
 
   it("asks only the addons entered", async () => {
-    const { host, asked } = hostWith([], [SCENES_ADDON, NAMES_ADDON]);
+    const { host, asked } = hostWith([], addressesOf(SCENES_ADDON, NAMES_ADDON));
     const poll = await pollHintCatalogues(host, NOW, new Set());
     assert.deepEqual([...new Set(poll.candidates.map((c) => c.indexer))], ["Scenes Addon", "Names Addon"]);
     assert.equal(asked.some((u) => u.startsWith(NUMBERS_ADDON.base)), false);
-    const none = hostWith([], []);
+    const none = hostWith([], {});
     const nothing = await pollHintCatalogues(none.host, NOW, new Set());
     assert.deepEqual([nothing.candidates, nothing.stashIds, none.asked], [[], [], []]);
   });

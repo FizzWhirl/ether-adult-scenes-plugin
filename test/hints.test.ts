@@ -15,7 +15,7 @@ import { prepare } from "../src/testing/job-clock.ts";
 import { factsFromItem, type Candidate } from "../src/playback/search.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { MemoryHost, notApproved } from "../src/testing/memory-host.ts";
-import { enter, manifestAt, providerOfAddon, SCENES_ADDON } from "../src/testing/stremio-addons.ts";
+import { addressesOf, manifestAt, providerOfAddon, SCENES_ADDON } from "../src/testing/stremio-addons.ts";
 
 const fixture = (name: string) => readFile(new URL(`./fixtures/tpb-addon-2026-11-20/${name}`, import.meta.url), "utf8");
 const KNOWN = await fixture("stream-stash-01a1f270.json");
@@ -44,18 +44,17 @@ const { base: BASE } = SCENES_ADDON;
 interface Setup {
   /** The addon's answer body, or an Error for an unreachable addon. */
   addon?: string | Error;
-  /** No addon is added. */
-  none?: boolean;
+  settings?: Record<string, unknown>;
   indexer?: (query: string) => Candidate[];
   cached?: string[];
 }
 
-function setup({ addon = KNOWN, none = false, indexer = () => [], cached = [] }: Setup = {}) {
+function setup({ addon = KNOWN, settings = addressesOf(SCENES_ADDON), indexer = () => [], cached = [] }: Setup = {}) {
   const host = new MemoryHost();
   const fetches: HostFetchRequest[] = [];
   const searches: string[] = [];
   const h = host as unknown as Record<string, unknown>;
-  if (!none) enter(host, SCENES_ADDON);
+  h.settings = { get: () => settings };
   h.http = {
     fetch: (request: HostFetchRequest) => {
       const manifest = manifestAt(request.url);
@@ -174,7 +173,7 @@ describe("pressing Play with a Hint provider", () => {
   });
 
   it("asks nothing when no address is entered", async () => {
-    const { host, fetches } = setup({ none: true });
+    const { host, fetches } = setup({ settings: {} });
     assert.deepEqual(await resolve(host, { item }, T), { pending: true, retryInMs: 1000, job: PREPARE_JOB });
     assert.equal(fetches.length, 0);
   });

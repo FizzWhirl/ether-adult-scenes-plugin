@@ -19,7 +19,7 @@ import { lookedUpOn } from "../src/testing/rolling-window.ts";
 import { statusPage } from "../src/status/page.ts";
 import { FakeThePornDB, tpdbScene, tpdbUuid, isThePornDB } from "../src/testing/fake-theporndb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
-import { enter, manifestAt, NUMBERS_ADDON } from "../src/testing/stremio-addons.ts";
+import { addressesOf, manifestAt, NUMBERS_ADDON } from "../src/testing/stremio-addons.ts";
 import { thePornDBIndexFilled, workIdle } from "../src/testing/work.ts";
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
@@ -76,7 +76,7 @@ const release = (studio: string, s: TpdbScene, k: number): Candidate => {
 };
 
 /** A ThePornDB-only install: the token saved, no StashDB key, the indexers' recent releases as given. */
-function install(settings: Record<string, unknown> = {}, hintPages?: Record<string, string>) {
+function install(settings: Record<string, unknown> = {}, hintPages: Record<string, string> = {}) {
   const tpdb = new FakeThePornDB(() => Date.now());
   tpdb.scenes = [...bbc, ...bbcHistory, ...soloScenes, ...creatorScenes, ...creator2Scenes, ...plainScenes, ...lensScenes, ...gardenScenes];
   tpdb.sites = [pervyPass, onlyBBC, solo, manyvids, creator, creator2, plainCreator, lens, lensSeries, lensStudio, garden];
@@ -84,11 +84,10 @@ function install(settings: Record<string, unknown> = {}, hintPages?: Record<stri
   const indexed: Candidate[] = [];
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
-  if (hintPages) enter(h, NUMBERS_ADDON);
   (h as unknown as { settings: unknown }).settings = { get: () => ({ theporndbRecentDays: 0, ...settings }) };
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => {
     if (isThePornDB(request.url)) return tpdb.fetch(request);
-    const body = hintPages?.[request.url] ?? manifestAt(request.url);
+    const body = hintPages[request.url] ?? manifestAt(request.url);
     return { status: body === undefined ? 404 : 200, headers: {}, body: body ?? "" };
   });
   (h as unknown as { sources: unknown }).sources = {
@@ -284,7 +283,7 @@ describe("the feed on a ThePornDB-only install", () => {
     const tube = NUMBERS_ADDON.base;
     const both = { ...bbc[0]!, performers: [...bbc[0]!.performers, { id: tpdbUuid(901, 3), _id: 901, name: "Tessa Lane", parent: { ...sisi, id: tpdbUuid(9, 2), _id: 9, name: "Tessa Lane", aliases: [] } }] };
     const r = release("OnlyBBC", both, 1);
-    const w = install({}, {
+    const w = install(addressesOf(NUMBERS_ADDON), {
       [`${tube}/catalog/movie/tpdb_catalog.json`]: JSON.stringify({ metas: [{ id: `porndb:${both._id}` }] }),
       [`${tube}/stream/movie/porndb%3A${both._id}.json`]: JSON.stringify({ streams: [{ title: `720p\n${r.title}`, infoHash: r.infoHash }] }),
     });
@@ -302,7 +301,7 @@ describe("the feed on a ThePornDB-only install", () => {
       const r = release("OnlyBBC", s, k + 1);
       pages[`${tube}/stream/movie/porndb%3A${s._id}.json`] = JSON.stringify({ streams: [{ title: `720p\n${r.title}`, infoHash: r.infoHash }] });
     });
-    const on = install({}, pages);
+    const on = install(addressesOf(NUMBERS_ADDON), pages);
     await backgroundWork(on);
     assert.deepEqual(on.kept(), ["Behind The Booty", "Late Checkout", "Pool Party"], "its Scenes, and not their Studio's history");
     assert.ok(on.tpdb.received.some((r) => new URL(r.url).pathname === `/scenes/${bbc[0]!._id}`), "the entry's Scene read by its number");
@@ -321,26 +320,26 @@ describe("a Hint provider's entry's ThePornDB number", () => {
 
   it("Matches the day's Scene the release names, not the numbered one beside it", withClock(async () => {
     const [unique, more] = gardenScenes;
-    const w = install({}, entry(`porndb:${unique!._id}`, release("GardenGirls", more!, 1).title!));
+    const w = install(addressesOf(NUMBERS_ADDON), entry(`porndb:${unique!._id}`, release("GardenGirls", more!, 1).title!));
     await backgroundWork(w);
     assert.deepEqual(w.kept(), ["More Please"]);
   }));
 
   it("falls back to the release's name when the numbered Scene is not the one it names", withClock(async () => {
-    const w = install({}, entry(`porndb:${bbc[0]!._id}`, release("SoloLounge", soloScenes[0]!, 1).title!));
+    const w = install(addressesOf(NUMBERS_ADDON), entry(`porndb:${bbc[0]!._id}`, release("SoloLounge", soloScenes[0]!, 1).title!));
     await backgroundWork(w);
     assert.deepEqual(w.kept(), ["Morning Light"]);
   }));
 
   it("falls back to the release's name when ThePornDB no longer has the numbered Scene", withClock(async () => {
-    const w = install({}, entry("porndb:999999", release("OnlyBBC", bbc[0]!, 1).title!));
+    const w = install(addressesOf(NUMBERS_ADDON), entry("porndb:999999", release("OnlyBBC", bbc[0]!, 1).title!));
     await backgroundWork(w);
     assert.ok(asked(w, "/scenes/999999"));
     assert.deepEqual(w.kept(), ["Behind The Booty"]);
   }));
 
   it("reads only a number of digits", withClock(async () => {
-    const w = install({}, entry("porndb:0x1", release("OnlyBBC", bbc[0]!, 1).title!));
+    const w = install(addressesOf(NUMBERS_ADDON), entry("porndb:0x1", release("OnlyBBC", bbc[0]!, 1).title!));
     await backgroundWork(w);
     assert.ok(!asked(w, "/scenes/1"), "0x1 is not ThePornDB's Scene 1");
     assert.deepEqual(w.kept(), ["Behind The Booty"], "found by its name");

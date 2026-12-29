@@ -107,15 +107,6 @@
         "diagnosticsVrAnswer": "Answer",
         "diagnosticsVrTook": "Took",
         "diagnosticsVrPlayer": "Player",
-        "addonsTitle": "Stremio addons",
-        "addonsDescription": "More places to find torrents",
-        "addonsListPanel": "Added",
-        "addonsName": "Addon",
-        "addonsRemove": "Remove",
-        "addonsAddPanel": "Add an addon",
-        "addonsAddress": "Address",
-        "addonsAddressHint": "The one Stremio installs it from",
-        "addonsAdd": "Add",
         "localTitle": "Local library",
         "localDescription": "Scans of your own folders",
         "localScanPanel": "Scans",
@@ -188,11 +179,6 @@
           "key": "local-library",
           "label": "$t:localTitle",
           "route": "/ether/view/local-library"
-        },
-        {
-          "key": "stremio-addons",
-          "label": "$t:addonsTitle",
-          "route": "/ether/view/stremio-addons"
         },
         {
           "key": "diagnostics",

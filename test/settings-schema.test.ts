@@ -3,6 +3,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
+
+import { addressSetting, MOST_ADDONS } from "../src/hints/providers.ts";
 import { nothingYet, setupProgress, type SetupFacts } from "../src/status/setup.ts";
 
 interface Field {
@@ -57,7 +59,6 @@ const V1_SETTINGS: Record<string, Record<string, unknown>> = {
   minAge: { kind: "number", default: 0 },
   maxAge: { kind: "number", default: 0 },
   stashdbApiKey: { kind: "secret" },
-  addonsWhere: { kind: "readonly", default: "On their own page" },
   skipIndexers: { kind: "multiSelect", default: [] },
   awayMaxResolution: { kind: "select", default: "1080", options: ["1080", "720", "0"] },
   prepareAhead: { kind: "bool", default: true },
@@ -71,6 +72,12 @@ const V1_SETTINGS: Record<string, Record<string, unknown>> = {
   localEditViewer: { kind: "viewer" },
 };
 const ADDED_SINCE_V1: Record<string, Record<string, unknown>> = {
+  addonCount: { kind: "select", default: "0", options: ["0", "1", "2", "3", "4", "5"] },
+  addonAddress1: { kind: "text", default: "" },
+  addonAddress2: { kind: "text", default: "" },
+  addonAddress3: { kind: "text", default: "" },
+  addonAddress4: { kind: "text", default: "" },
+  addonAddress5: { kind: "text", default: "" },
   recentDays: { kind: "number", default: 30, min: 0, max: 365 },
   theporndbRecentDays: { kind: "number", default: 30, min: 0, max: 365 },
   keepUntouchedDays: { kind: "number", default: 30, min: 1, max: 365 },
@@ -171,6 +178,11 @@ describe("the settings an Owner sees", () => {
     ]);
     assert.deepEqual(labels("Playing Scenes"), [
       "Stremio addons",
+      "Addon 1",
+      "Addon 2",
+      "Addon 3",
+      "Addon 4",
+      "Addon 5",
       "Leave out these indexers",
       "Away from home, play first",
       "Prepare new Scenes ahead",
@@ -226,7 +238,10 @@ describe("the settings an Owner sees", () => {
     assert.deepEqual(fields.filter((f) => /^list(?!Genders$)/.test(f.key)), []);
   });
 
-  it("name or reach no Stremio addon", () => {
+  it("offer no Stremio addon as installed, and name or reach none of their own", () => {
+    assert.equal(field("addonCount").options!.length, MOST_ADDONS + 1);
+    for (let nth = 1; nth <= MOST_ADDONS; nth++) assert.deepEqual([field(addressSetting(nth)).kind, field(addressSetting(nth)).default], ["text", ""]);
+    assert.match(field(addressSetting(1)).description!, /approve its site/);
     // Ether then has the Owner approve each host the plugin asks (`internal/plugins/operator_hosts.go`).
     assert.ok(network.includes("operator"));
     assert.deepEqual(network.filter((host) => !/^(operator|stashdb\.org|javstash\.org|([a-z]+\.)?theporndb\.net)$/.test(host)), []);

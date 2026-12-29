@@ -6,7 +6,6 @@ import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
 import { HELD_COUNTS_KEY } from "../src/catalogue/held-counts.ts";
-import { ADDONS_PAGE } from "../src/hints/page.ts";
 import { LOCAL_LIBRARY_PAGE } from "../src/local/page.ts";
 import { handle } from "../src/plugin.ts";
 import { DIAGNOSTICS_PAGE } from "../src/status/diagnostics.ts";
@@ -41,9 +40,9 @@ function setUp(): MemoryHost {
 const at = (key: string) => `/ether/p/community.fizzwhirl.adult-scenes/${key}`;
 
 describe("the plugin's pages", () => {
-  it("each open the others, at the addresses Ether gives them", async () => {
+  it("each open the other two, at the addresses Ether gives them", async () => {
     const contributed = (manifest.ether.contributes.pages as { key: string }[]).map((p) => p.key).sort();
-    for (const [path, key] of [[STATUS_PAGE, "status"], [LOCAL_LIBRARY_PAGE, "local-library"], [ADDONS_PAGE, "stremio-addons"], [DIAGNOSTICS_PAGE, "diagnostics"]] as const) {
+    for (const [path, key] of [[STATUS_PAGE, "status"], [LOCAL_LIBRARY_PAGE, "local-library"], [DIAGNOSTICS_PAGE, "diagnostics"]] as const) {
       const page = await open(setUp(), path);
       assert.equal(page.spec.body.at(-1)!.title, "$t:pagesPanel", `${key}: at its foot`);
       assert.deepEqual(page.data.pages!.map((r) => r.href).sort(), contributed.filter((k) => k !== key).map(at), key);

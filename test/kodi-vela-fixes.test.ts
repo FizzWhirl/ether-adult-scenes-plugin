@@ -22,7 +22,7 @@ import { kvIds } from "../src/theporndb/source.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { FakeThePornDB, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
-import { enter, manifestAt, SCENES_ADDON } from "../src/testing/stremio-addons.ts";
+import { addressesOf, manifestAt, SCENES_ADDON } from "../src/testing/stremio-addons.ts";
 import { prepare } from "../src/testing/job-clock.ts";
 import { stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
@@ -255,7 +255,7 @@ describe("Vela fixes", () => {
         ],
       }),
     }));
-    enter(host, SCENES_ADDON);
+    (host as unknown as { settings: unknown }).settings = { get: () => addressesOf(SCENES_ADDON) };
     const res = (await fromHint(host, scene, null, T0, true)) as { sources: { durationSec?: number; durationToleranceSec?: number }[] } | null;
     assert.ok(res && res.sources.length === 1);
     assert.equal(res.sources[0]!.durationSec, 1800);
