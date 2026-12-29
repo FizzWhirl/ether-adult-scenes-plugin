@@ -2668,3 +2668,11 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **Not covered:** a list page is JAVStash's 1 to 2.4 s at least, unless Background work was there first. Keeping all Studios and Tags ahead (some 50 requests) would take that away for them; it is not built. A page of collections with hundreds of Performers each spends
   5 s of its own, 3.4 of them in Ether's engine. By id, a page of 40 at JAVStash's slowest may still be shown in two asks. Vela's own screens were tried with the fake alone.
 - KV: `javstash/rest/`, `theporndb/rest/`, `scene-index/failing`. No kind item field or manifest permission added. `javstash/people/looked` and the two paces have another shape, which only unreleased builds wrote.
+
+## #252 All Scenes, the plugin's own screen in Vela (2026-12-29)
+
+- **Built:** `src/vela/screen.ts` (sources `scenes` and `choices`), `screens/scenes.json`, and the manifest's `screens` capability and contribution, off as installed. What and why: `docs/scene-index/spec.md`, "Vela"; what of Ether: `upstream/contract.md`.
+- **`rowsInVela`** (`stash/rows-listed.ts`) is `rowsAsked` with the VR Scenes Ether holds. A finder is given it as `rows` (`FinderViewer`), as `indexCounts` already was.
+- **`shows`** is one Scene the Viewer may see: Ether drops it where the library is not shown in Vela, and the document goes by that. With nothing held and none come in time there is none to give, so the source fails (502) and Vela offers "Try again".
+- **Not covered:** the document was checked by `plugin:check`, and its new conditions were not seen in a real Vela. The names and the count are in the wire answer while the library is not shown in Vela, as Ether does not tell the plugin.
+- No KV key, kind item field or permission added. A new manifest capability, `screens`.

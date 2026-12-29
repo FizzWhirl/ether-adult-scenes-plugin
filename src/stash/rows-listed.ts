@@ -8,7 +8,8 @@
 //   could not be shown. They are listed again once it is back, as its rows stay.
 // - **A Local file**, or the Viewer's touch: listed whatever What to import says.
 // - **Hidden** (`local/file-marks.ts`): never listed.
-// - **VR Scenes** are left to VR players while the Owner says so, whatever else would list them; a VR player's own lists always have them (`rowsWithVr`).
+// - **VR Scenes** are left to VR players while the Owner says so, whatever else would list them; a VR player's own lists always have them (`rowsWithVr`),
+//   and the plugin's screen in Vela those Ether holds (`rowsInVela`).
 
 import { filtersForViewer, type CatalogueFilters } from "../catalogue/filters.ts";
 import { releasedAt, SCENE_TYPE_FIELD } from "../catalogue/item.ts";
@@ -18,6 +19,7 @@ import { sourceAsked } from "../catalogue/source-asked.ts";
 import { SHOW_UPCOMING_SETTING, isoDay } from "../catalogue/upcoming.ts";
 import { isVrLeftOut, markedScenes, VR_TAGS } from "../catalogue/vr.ts";
 import type { Host, KindBrowseQuery } from "../host.ts";
+import { HELD_ONLY } from "../index/marks.ts";
 import { INDEX_SOURCES, type IndexAsk, type IndexSource, type IndexView } from "../index/scene-index.ts";
 import { whatToImport } from "../index/what-to-import.ts";
 import { namesShown } from "../javstash/names.ts";
@@ -43,14 +45,26 @@ export const askOfRows = ({ any, heldOnly, listed, ownTitles }: RowsAsked): Omit
 /** VR Scenes are for VR players alone. */
 export const leavesVrOut = async (host: Host): Promise<boolean> => isVrLeftOut(await settingsForViewer(host));
 
+/** Every Scene but the VR Scenes; null while those are not for VR players alone. */
+async function flatAlone(host: Host): Promise<KindBrowseQuery | null> {
+  if (!(await leavesVrOut(host))) return null;
+  const marked = await markedScenes(host, Infinity, Infinity);
+  return { excludeFacets: { tags: [...VR_TAGS], ...(marked.length > 0 ? { stashId: marked } : {}) } };
+}
+
+/** `rows`, of them those that pass one of `among`. */
+const amongThese = (rows: RowsAsked, among: KindBrowseQuery[]): RowsAsked => ({ ...rows, any: among.flatMap((one) => rows.any.map((q) => bothOf(q, one))) });
+
 /** The rows of a Viewer's lists in an app that is no VR player: as `rowsWithVr` has them, less the VR Scenes while those are for VR players alone. */
 export async function rowsAsked(...asked: Parameters<typeof rowsWithVr>): Promise<RowsAsked> {
-  const [host] = asked;
-  const rows = await rowsWithVr(...asked);
-  if (!(await leavesVrOut(host))) return rows;
-  const marked = await markedScenes(host, Infinity, Infinity);
-  const flat: KindBrowseQuery = { excludeFacets: { tags: [...VR_TAGS], ...(marked.length > 0 ? { stashId: marked } : {}) } };
-  return { ...rows, any: rows.any.map((q) => bothOf(q, flat)) };
+  const [rows, flat] = [await rowsWithVr(...asked), await flatAlone(asked[0])];
+  return flat ? amongThese(rows, [flat]) : rows;
+}
+
+/** The rows of the plugin's screen in Vela (`vela/screen.ts`): the same, with the VR Scenes Ether holds, as the library's page beside it is Ether's and shows them. */
+export async function rowsInVela(...asked: Parameters<typeof rowsWithVr>): Promise<RowsAsked> {
+  const [rows, flat] = [await rowsWithVr(...asked), await flatAlone(asked[0])];
+  return flat ? amongThese(rows, [flat, { facets: HELD_ONLY }]) : rows;
 }
 
 /** The rows of a Viewer's lists, VR Scenes among them. `touched`: the Scenes the Viewer touched, read only when What to import leaves any out. `given`: a source whose client was handed in, so it is asked. */

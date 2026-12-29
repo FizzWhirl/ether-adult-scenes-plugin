@@ -50,6 +50,10 @@ now judged by Vela's screens too: each Scene page's facts (Studio, Scene type), 
 sort by a rating no Scene has, and one Performer filter (`featured` feeds the Performers tab and is
 hidden from filters and new Rules).
 
+The plugin's own screen there, All Scenes, is a second switch for the owner, off as installed (#252, 2026-12-29). Ether does not
+tie a screen to its library's Show in apps: once on, its name shows to every Viewer whose rating limit allows XXX, and
+the plugin gives nothing away to one Ether shows no Scene (`docs/scene-index/spec.md`, "Vela").
+
 ## Rules and StashFlow
 
 Ether's library Rules filter what Ether's console and other apps show. Up to v0.3.15 they do not

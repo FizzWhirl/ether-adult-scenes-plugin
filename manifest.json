@@ -13,7 +13,8 @@
       "kind_resolver",
       "frontend_adapter",
       "ui",
-      "events"
+      "events",
+      "screens"
     ],
     "summary": "Adult Scenes for Stash apps, Vela and VR players",
     "author": {
@@ -160,6 +161,9 @@
       }
     },
     "contributes": {
+      "screens": [
+        { "id": "scenes", "title": "All Scenes", "placement": "navigation", "default": false, "contentRating": "XXX", "pages": { "index": "screens/scenes.json" } }
+      ],
       "events": {
         "subscribe": [
           "plugin.folders.changed",

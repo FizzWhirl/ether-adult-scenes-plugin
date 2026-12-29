@@ -375,10 +375,28 @@ Ether's own app shows the Scenes Ether holds, and asks the plugin for more in tw
 - **With no source answering** what is held is the answer, and nothing held an error (502), as Ether keeps an answer ten minutes and an error two.
 - **With no source asked** (no key, or its card off) both answer nothing.
 
+#### All Scenes
+
+A screen of the plugin's own in Vela's navigation, beside the library's page and not in its place (`src/vela/screen.ts`, `screens/scenes.json`): the whole
+index, with a search, four orders, and one Studio, Performer or Tag to narrow by.
+
+- **A page is 12 Scenes in parts.** Ether gives a source 4 s, and draws a card only for a Scene it holds, so those not held are fetched by id and kept
+  first. What is there is answered with a cursor for the rest of the page. A source from which none came in time is asked for half as many. Background work
+  has what did not come and the three pages after.
+- **To whom** (ADR-0004). Off as installed (`default: false`). Once on, Ether shows its name to every Viewer whose rating limit allows XXX and asks nothing else.
+  - A Viewer whom Ether shows no Scene (no access to the library, or Rules that hide all it holds) is answered the same empty screen whatever they ask,
+    without names or counts, and nothing is fetched for them.
+  - With the library not shown in Vela, Ether drops every Scene from the answer, and does not tell the plugin. The screen then draws neither names nor
+    a count, and says where to turn the library on. They are in the answer Vela gets all the same.
+- **VR Scenes** are as on the library's page while they are for VR players alone: those Ether holds are listed, and no others are brought in (`rowsInVela`).
+- **The count** is of the first page's answer, and is left out when a Rule hid a Scene of that page. A Rule that hides only later ones is
+  still counted, and so are the Scenes beside each name, as in StashFlow.
+- **They are kept as any Scene looked up,** noted when shown, and the Rolling window removes them. Nothing is pinned.
+
 ## Out of scope
 
 "More like this"; filtering every Performer by looks; a shared ready-made index; JAVStash; Vela's Library tab, filters and Tags over
-Scenes Ether does not hold (Ether browses only what it holds).
+Scenes Ether does not hold (Ether browses only what it holds; All Scenes is beside them).
 
 ## Measured (2026-12-26)
 

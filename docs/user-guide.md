@@ -274,10 +274,24 @@ whether it is a JAV title or a movie, in Vela 0.3.0 and later.
 They keep to What to import, and [leave again](#untouched-scenes-leave) as others do. Nothing is brought while no
 source has a key, or while a source's card is off.
 
+### All Scenes
+
+A screen in Vela beside the library, with every Scene, also those Ether does not hold. You can search, sort by newest, trending,
+title or longest, and narrow the list to a Studio, Performer or Tag. It is off as installed.
+
+1. Show the library in Vela first, as above.
+2. In Ether, open the plugin on the **Plugins** page. On its **Overview** tab, under **Placements**, turn on **Vela › All Scenes**.
+
+**Vela then shows its name to every Viewer** whose content rating limit allows XXX, also to one who may not see the Scenes library.
+That Viewer finds it empty. To keep the name from someone, set a limit for them in Ether.
+
+A page with Scenes nobody opened before takes a few seconds, and they [leave again](#untouched-scenes-leave) as others do.
+Scenes your Rules hide are not shown. The numbers can still count them, as in StashFlow.
+
 What StashFlow does and Vela does not:
 
 - **The Library tab, filters and Tags show only the Scenes Ether holds:** the newest days, and what a search, a page or
-  another app has brought.
+  another app has brought. [All Scenes](#all-scenes) shows the rest.
 - **A search in Vela goes by the index alone.** Until it has filled, and for creators' own Scenes on ThePornDB, StashFlow finds
   more. Vela also puts the results in its own order, by title.
 - **It has no Groups, saved filters or O-count.**
