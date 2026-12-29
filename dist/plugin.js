@@ -25710,7 +25710,7 @@ ${id.toLowerCase()}<`);
   function packQueries(facts) {
     if (facts.movie) return [];
     if (hasJavCode(facts)) {
-      const names4 = leadPerformers(facts).map((name) => facts.latin?.[name] ?? name).filter((name) => /[A-Za-z]/.test(name));
+      const names4 = leadPerformers(facts).map((name) => facts.latin?.[name] ?? name).filter((name) => /[A-Za-z]\S*\s+\S*[A-Za-z]/.test(name));
       return [...new Set(names4)].slice(0, MAX_JAV_PERFORMERS).flatMap((name) => [`${name} megapack`, `${name} pack`]);
     }
     const [main, ...restLead] = leadPerformers(facts);
