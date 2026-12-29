@@ -11,6 +11,7 @@
 // names come first, then those that begin with the words, then the rest, each by number of Scenes. One Latin letter or digit is for the names shown
 // that begin with it, a stretch of the rows (`Table.stretch`).
 
+import { isBarredTag } from "../catalogue/adults-only.ts";
 import type { NameKind } from "../catalogue/kind.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { CatalogueSourceName } from "../catalogue/source.ts";
@@ -202,7 +203,7 @@ export class Listed {
       const [scenes, lead] = [part.column("scenes"), part.column("lead")];
       part.names().forEach((name, row) => {
         if (scenes[row] === 0 && (lead[row] === 0 || this.number("scenes", this.numbered(lead[row]!)) === 0)) return;
-        if (name !== "" && !(part === table && replaced.has(row))) out.add(name);
+        if (name !== "" && !(this.kind === "tag" && isBarredTag(name)) && !(part === table && replaced.has(row))) out.add(name);
       });
     }
     return [...out];
@@ -301,7 +302,7 @@ export class Listed {
     return out;
   }
 
-  /** Which rows of the table, and of those that came since, are in no list: each table's marked, null for none. `sources`: whom they alone have is in none. */
+  /** Which rows of the table, and of those that came since, are in no list, a barred Tag among them (`adults-only.ts`): each table's marked, null for none. `sources`: whom they alone have is in none. */
   private leftOut(sources: readonly CatalogueSourceName[], but: readonly number[]): [Uint8Array | null, Uint8Array | null] {
     const { table, added, replaced } = this.rows;
     const marks: [Uint8Array, Uint8Array] = [new Uint8Array(table.rows), new Uint8Array(added.rows)];
@@ -329,7 +330,10 @@ export class Listed {
       const row = this.numbered(no);
       if (row !== -1) mark(row, 1);
     }
-    return [isOff || replaced.size > 0 || but.length > 0 ? marks[0] : null, isOff || but.length > 0 ? marks[1] : null];
+    const barred = this.kind === "tag" ? [table, added].map((part) => part.rowsBarred()) : [[], []];
+    barred.forEach((rows, i) => rows.forEach((row) => (marks[i as 0 | 1][row] = 1)));
+    const isAny = isOff || but.length > 0;
+    return [isAny || replaced.size > 0 || barred[0]!.length > 0 ? marks[0] : null, isAny || barred[1]!.length > 0 ? marks[1] : null];
   }
 
   /** Those of these rows of a table that pass every test, in the order given: a loop a test, each as short as can be, as Ether's engine takes half a microsecond a turn. */

@@ -2,6 +2,7 @@
 // values are listed, 52 for the others). Two values of one number could not be told apart: among
 // 300,000 Performers that two are is one chance in 25,000.
 
+import { BARRED_TAG_WRITINGS } from "../catalogue/adults-only.ts";
 import { MIN_AGE } from "../catalogue/ages.ts";
 import { GENDERS, LENGTH_MINUTES_FIELD } from "../catalogue/item.ts";
 import { ALL_AGE_FIELDS, AS_ITS_ITEM, BORN_AFTER, DEBUTS, LISTED_FIELDS, LOOKS, NO_GENDER, UNDER_AGE, type ListedField } from "./row.ts";
@@ -85,7 +86,9 @@ export const personKept = (name: string): string => (name.toLowerCase().match(/\
 export const anyOf = (field: string): Term => termOf("any", field);
 /** The rows whose `stashId` is not their own id: none, of what the plugin writes. */
 export const OWN_STASH_ID_NOT = termOf("odd", "stashId");
-/** What says of a row that a Performer in it is under 18, besides the youngest ages of `ALL_AGE_FIELDS`: a birth after the Scene, its source's answer, and the ages of the genders that have no such field. */
+/** The same of a row by its Tags, which one written before they left a Scene out says no other way. They lie together among a part's terms, so its rows of them are a few reads. */
+export const BARRED_TAG_TERMS: readonly Term[] = BARRED_TAG_WRITINGS.map((name) => termOf("tags", name));
+/** What says of a row that a Performer in it is under 18, besides the youngest ages of `ALL_AGE_FIELDS`: a birth after the Scene, its source's answer, and the ages of the genders that have no such field. A barred Tag is among its source's answer. */
 export const UNDER_AGE_TERMS: readonly Term[] = [
   anyOf(BORN_AFTER),
   termOf(UNDER_AGE, "yes"),

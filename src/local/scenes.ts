@@ -15,6 +15,7 @@
 // every field on a write, so each write of a Scene puts the mark on again (`withLocalFile`, by
 // `catalogue/write-scenes.ts` for a Catalogue Scene).
 
+import { itemLeftOutByAge } from "../catalogue/adults-only.ts";
 import { upsertScenes } from "../catalogue/scene-writes.ts";
 import { fitSummary, LENGTH_MINUTES_FIELD, releasedAt, SCENE_LEVEL } from "../catalogue/item.ts";
 import { isLocalSceneId, localSceneId } from "../catalogue/scene-id.ts";
@@ -132,11 +133,11 @@ export async function writeLocalScene(host: Host, file: LocalFileRecord, options
 const fileCodesOf = (item: KindItemInput): unknown[] | undefined => (item.hints as { fileCodes?: unknown[] } | undefined)?.fileCodes;
 
 /**
- * Hides those of these Local Scenes whose file is of a title the plugin leaves out for a Performer's age (`index/twins.ts`), and lists again those that were hidden
+ * Hides those of these Local Scenes whose file is of a title the plugin leaves out for a Performer's age (`index/twins.ts`), or that have a barred Tag, and lists again those that were hidden
  * for it. No app gets one from the index meanwhile; this is for Ether's own library, as a Scene is written and once a day (`rolling-window/removal.ts`).
  */
 export async function hideLeftOut(host: Host, items: KindItemInput[]): Promise<void> {
-  const coded = items.filter((i) => isLocalSceneId(i.id) && (fileCodesOf(i)?.length ?? 0) > 0);
+  const coded = items.filter((i) => isLocalSceneId(i.id) && ((fileCodesOf(i)?.length ?? 0) > 0 || itemLeftOutByAge(i)));
   if (coded.length === 0) return;
   const leftOut = await (await sceneIndex(host).at()).leftOutByAge(coded.map((i) => i.id));
   const [listed, hidden] = [coded.filter((i) => !isHiddenFromLists(i)), coded.filter(isHiddenFromLists)];

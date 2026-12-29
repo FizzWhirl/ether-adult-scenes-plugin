@@ -320,17 +320,29 @@
       return under ? [performer] : [];
     });
   }
+  function tagsOfItem({ fields, hints }) {
+    const english = hints?.stash?.english;
+    return [fields?.tags, english?.tags, english?.own?.tags].flatMap((tags) => Array.isArray(tags) ? tags.map(String) : []);
+  }
   function itemLeftOutByAge(item) {
+    if (tagsOfItem(item).some(isBarredTag)) return true;
     const fields = item.fields ?? {};
     const under = (age) => age !== void 0 && age !== null && age !== "" && Number(age) < MIN_AGE;
     return Object.values(AGE_FIELDS).some(({ youngest }) => under(fields[youngest])) || Array.isArray(fields.ages) && fields.ages.some(under);
   }
-  var leftOutByAge, marked, goneAtSource;
+  var BARRED_TAGS, isBarredTag, BARRED_TAG_WRITINGS, hasBarredTag, leftOutByAge, leftOutByTagAlone, marked, goneAtSource;
   var init_adults_only = __esm({
     "src/catalogue/adults-only.ts"() {
       "use strict";
       init_ages();
-      leftOutByAge = (scene) => scene.underAge === true || minorsIn(scene).length > 0;
+      BARRED_TAGS = ["loli", "shota", "\u30ED\u30EA", "\u30B7\u30E7\u30BF"];
+      isBarredTag = (name) => BARRED_TAGS.includes(name.trim().toLowerCase());
+      BARRED_TAG_WRITINGS = BARRED_TAGS.flatMap(
+        (name) => [...name].reduce((starts, letter) => starts.flatMap((start) => [.../* @__PURE__ */ new Set([letter, letter.toUpperCase()])].map((either) => start + either)), [""])
+      );
+      hasBarredTag = ({ tags }) => tags?.some(({ name }) => isBarredTag(name)) === true;
+      leftOutByAge = (scene) => scene.underAge === true || minorsIn(scene).length > 0 || hasBarredTag(scene);
+      leftOutByTagAlone = (scene) => minorsIn(scene).length === 0 && hasBarredTag(scene);
       marked = (scene) => leftOutByAge(scene) ? { ...scene, deleted: true, underAge: true, ...scene.deleted && !scene.underAge ? { deletedThere: true } : {} } : scene;
       goneAtSource = (scene) => scene.deleted && !leftOutByAge(scene);
     }
@@ -2922,7 +2934,8 @@
   }
   function rowOf(given2) {
     if ("level" in given2) {
-      const { title, fields: fields2 = {} } = ownNamed(given2);
+      const { title, fields: named6 = {} } = ownNamed(given2);
+      const fields2 = names2(named6.tags).some(isBarredTag) ? { ...named6, [UNDER_AGE]: "yes" } : named6;
       const hints = given2.hints;
       const latin = (hints?.stash?.performers ?? []).flatMap((p) => p.latin ?? []);
       return {
@@ -4300,9 +4313,9 @@
   }
   async function askTogether(items, ask4, use) {
     for (const group of inGroups(items, FETCH_PER_ORIGIN)) {
-      const settled = await Promise.allSettled(group.map(ask4));
-      for (const [k, s] of settled.entries()) if (s.status === "fulfilled") await use(group[k], s.value);
-      const failure = settled.find((s) => s.status === "rejected");
+      const settled2 = await Promise.allSettled(group.map(ask4));
+      for (const [k, s] of settled2.entries()) if (s.status === "fulfilled") await use(group[k], s.value);
+      const failure = settled2.find((s) => s.status === "rejected");
       if (failure) return { failed: { reason: failure.reason } };
     }
     return {};
@@ -6024,7 +6037,7 @@ ${id.toLowerCase()}<`);
   async function noteMinors(host, scenes3) {
     const found3 = /* @__PURE__ */ new Map();
     for (const scene of scenes3) {
-      if (sourceOfId(scene.id) !== "theporndb" || !leftOutByAge(scene)) continue;
+      if (sourceOfId(scene.id) !== "theporndb" || !leftOutByAge(scene) || leftOutByTagAlone(scene)) continue;
       const minors = minorsIn(scene);
       const whom = minors.length > 0 ? minors : scene.performers.map((p) => p.performer).filter((p) => !p.birth_date);
       for (const { id, birth_date } of whom) if (sourceOfId(id) === "theporndb") found3.set(id.toLowerCase(), birth_date ?? "");
@@ -8954,6 +8967,7 @@ ${id.toLowerCase()}<`);
       init_bytes2();
       init_ids();
       init_cut_words();
+      init_adults_only();
       init_scene_id();
       init_bytes();
       init_fnv();
@@ -9245,12 +9259,20 @@ ${id.toLowerCase()}<`);
         /** The rows of exactly this name. */
         rowsNamed(name) {
           const wanted8 = clean(name);
+          return this.namedLike(wanted8, (its) => its === wanted8);
+        }
+        /** The Tags that leave a Scene out (`catalogue/adults-only.ts`). */
+        rowsBarred() {
+          return BARRED_TAGS.flatMap((name) => this.namedLike(name, isBarredTag));
+        }
+        /** The rows whose name is this one but for its case, and passes. */
+        namedLike(wanted8, passes5) {
           const key = keyOf3(wanted8);
           const out = [];
           for (let row2 = this.placeOf(wanted8); row2 < this.rows; row2++) {
             const its = this.key(row2);
             if (!its.startsWith(key) || its.length > key.length && its.charCodeAt(key.length) > 2) break;
-            if (this.named(row2).name === wanted8) out.push(row2);
+            if (passes5(this.named(row2).name)) out.push(row2);
           }
           return out;
         }
@@ -9876,7 +9898,7 @@ ${id.toLowerCase()}<`);
       asked3[row2] = TO_ASK;
       asks = true;
     };
-    const settled = () => {
+    const settled2 = () => {
       if (asks) columns.asked = asked3;
       if (joined5 === 0) return { columns, found: found3 };
       columns.lead = lead;
@@ -9934,7 +9956,7 @@ ${id.toLowerCase()}<`);
     }
     if (kind === "tag") {
       for (const row2 of rows) if (table2.isNamedOnly(row2) && lead[row2] === 0) ask4(row2);
-      return settled();
+      return settled2();
     }
     const compared = kind === "performer" ? personName : (name) => plain2(withoutWebEnding(name));
     const namesOf5 = (row2) => {
@@ -9982,7 +10004,7 @@ ${id.toLowerCase()}<`);
       if (best.length > 0 && (best.length === 1 || rank2(best[0]) !== rank2(best[1]))) join2(row2, best[0], true);
       else if (best.length === 0) maybe.forEach(ask4);
     }
-    return settled();
+    return settled2();
   }
   function* linkedBefore(table2, rows) {
     if (!table2.has("links")) return;
@@ -10895,10 +10917,11 @@ ${id.toLowerCase()}<`);
     const high = (a ^ a >>> 13) >>> 0;
     return (start[2] + (high >>> start[3])) * HIGH + ((b ^ b >>> 16) >>> 11);
   }
-  var HIGH, begun, LISTED_SPAN, isStudio, DATES, NUMBERS, TEXTS, ALSO_NAMED, PEOPLE2, OTHER, LOOK_GENDERS, genderKept, BY_GENDER, saysByGender, forGender, personKept, anyOf, OWN_STASH_ID_NOT, UNDER_AGE_TERMS, TWIN, TWIN_JAVSTASH, TWIN_HELD, TWIN_BY_CODE, TWIN_CODED, TWIN_UNDER_AGE, TWIN_ENGLISH, GIVES_ENGLISH, TWIN_TERMS, termsOf, HELD_TERM, PLAYABLE_TERMS;
+  var HIGH, begun, LISTED_SPAN, isStudio, DATES, NUMBERS, TEXTS, ALSO_NAMED, PEOPLE2, OTHER, LOOK_GENDERS, genderKept, BY_GENDER, saysByGender, forGender, personKept, anyOf, OWN_STASH_ID_NOT, BARRED_TAG_TERMS, UNDER_AGE_TERMS, TWIN, TWIN_JAVSTASH, TWIN_HELD, TWIN_BY_CODE, TWIN_CODED, TWIN_UNDER_AGE, TWIN_ENGLISH, GIVES_ENGLISH, TWIN_TERMS, termsOf, HELD_TERM, PLAYABLE_TERMS;
   var init_terms = __esm({
     "src/index/terms.ts"() {
       "use strict";
+      init_adults_only();
       init_ages();
       init_item();
       init_row();
@@ -10947,6 +10970,7 @@ ${id.toLowerCase()}<`);
       personKept = (name) => (name.toLowerCase().match(/\S+/g) ?? []).join(" ");
       anyOf = (field) => termOf("any", field);
       OWN_STASH_ID_NOT = termOf("odd", "stashId");
+      BARRED_TAG_TERMS = BARRED_TAG_WRITINGS.map((name) => termOf("tags", name));
       UNDER_AGE_TERMS = [
         anyOf(BORN_AFTER),
         termOf(UNDER_AGE, "yes"),
@@ -11800,6 +11824,7 @@ ${id.toLowerCase()}<`);
       });
       from.push(...titles.of(i, turned2));
     }
+    for (const [i, rows] of change4.again ?? []) from.push(...titles.of(i, rows), ...titles.sharing(keysOf(state.parts[i], rows)));
     for (const title of titlesIn(titles.reached(from))) {
       for (const [{ draft, at: [i, row2] }, marks] of marksOfTitle(state, title, (row3) => titles.besideUnderAge(row3))) {
         if (draft) draft.marks = marks;
@@ -11945,7 +11970,7 @@ ${id.toLowerCase()}<`);
         isOfStudio({ at: [i, row2], draft }, studio) {
           return draft ? draft.terms.includes(studio) : has(this.state.parts[i].terms.rows(studio), row2);
         }
-        /** Whether a row shares a key with another that says a Performer in it was under 18. */
+        /** Whether a row shares a key with another that says so itself (`TitleRow.underAge`). */
         besideUnderAge(row2) {
           const isOther = (i, r) => !(row2.at[0] === i && row2.at[1] === r) && !this.state.isGone(i, r) && !this.leaving.get(i)?.has(r);
           const isBeside = (side, key, near) => {
@@ -13547,10 +13572,10 @@ ${id.toLowerCase()}<`);
           const over = this.fromPlace(at, a);
           return b === at.count ? over : among([over], [this.fromPlace(at, b)], n2);
         }
-        /** The rows with a Performer under 18, a birth after the Scene among them: in no list, search or count (`catalogue/adults-only.ts`). Worked out once in an instance, as every question asks for them. */
+        /** The rows with a Performer under 18, a birth after the Scene among them, or a barred Tag: in no list, search or count (`catalogue/adults-only.ts`). Worked out once in an instance, as every question asks for them. */
         underAge() {
           if (this.ofUnderAge) return this.ofUnderAge;
-          const sets = [...Object.values(ALL_AGE_FIELDS).map(({ youngest }) => this.range(youngest, -Infinity, MIN_AGE - 1)), ...this.terms.rowsOf([...UNDER_AGE_TERMS]).values()];
+          const sets = [...Object.values(ALL_AGE_FIELDS).map(({ youngest }) => this.range(youngest, -Infinity, MIN_AGE - 1)), ...this.terms.rowsOf([...UNDER_AGE_TERMS, ...BARRED_TAG_TERMS]).values()];
           const rows = union(sets, this.n);
           return this.ofUnderAge = rows === ALL ? ALL : rows.slice();
         }
@@ -13942,6 +13967,7 @@ ${id.toLowerCase()}<`);
       init_part();
       init_rows();
       init_tag_words();
+      init_scene_id();
       init_cut_words();
       init_terms();
       Marked = class {
@@ -14096,11 +14122,11 @@ ${id.toLowerCase()}<`);
           const gone = this.gone(i);
           return gone !== null && (gone.bits[row2 >>> 5] >>> (row2 & 31) & 1) === 1;
         }
-        /** The rows of a part no list has, whatever it asks: those gone, and those of a title with a Performer under 18 (`catalogue/adults-only.ts`), a Local Scene of one among them. */
+        /** The rows of a part no list has, whatever it asks: those gone, and those of a title with a Performer under 18 or a barred Tag (`catalogue/adults-only.ts`), a Local Scene of one among them. */
         absent(i) {
           return this.once(`absent/${i}`, () => union([this.gone(i)?.bits ?? NONE, this.parts[i].underAge(), this.withMark(i, TWIN_UNDER_AGE), this.localLeftOut(i)], this.entries[i].n));
         }
-        /** The product codes, as a part has them, of JAVStash's titles with a Performer under 18. */
+        /** The product codes, as a part has them, of JAVStash's titles left out so. */
         codesLeftOut() {
           return this.once("codesLeftOut", () => new Set(this.parts.flatMap((part, i) => {
             if (!part.hasKeys("javstashCodes")) return [];
@@ -14120,15 +14146,23 @@ ${id.toLowerCase()}<`);
             return Uint16Array.from(new Set(rows.filter((_, at) => codes.has(hashes[at] * 65536)))).sort();
           });
         }
+        /** The rows with a barred Tag (`catalogue/adults-only.ts`), by id. */
+        taggedOut() {
+          return this.parts.flatMap((part, i) => {
+            const { n: n2 } = this.entries[i];
+            const { rows, count: count3 } = both([union([...part.terms.rowsOf([...BARRED_TAG_TERMS]).values()], n2)], [this.gone(i)?.bits ?? NONE], n2);
+            return [...listed(rows, count3, n2)].map((row2) => [part.id(row2), i, row2]);
+          });
+        }
         /** The ids of the rows left out for a Performer's age whose Scenes Ether holds, Local Scenes apart: those stay there, hidden. */
         heldLeftOut() {
           return this.once("heldLeftOut", () => this.parts.flatMap((part, i) => {
             const { n: n2 } = this.entries[i];
             const { rows, count: count3 } = both([union([part.underAge(), this.withMark(i, TWIN_UNDER_AGE)], n2), this.term(i, HELD_TERM)], [this.gone(i)?.bits ?? NONE], n2);
-            return [...listed(rows, count3, n2)].map((row2) => part.id(row2));
+            return [...listed(rows, count3, n2)].map((row2) => part.id(row2)).filter((id) => sourceOfId(id) !== "local");
           }));
         }
-        /** Whether a row says itself that a Performer in it was under 18. */
+        /** Whether a row says itself that a Performer in it was under 18, or has a barred Tag. */
         isUnderAge(i, row2) {
           return has(this.parts[i].underAge(), row2);
         }
@@ -15628,6 +15662,18 @@ ${id.toLowerCase()}<`);
         state.find(ids, (_, i, row2) => (!only || state.entries[i].source === only) && addRow(plan.gone, i, row2));
         return plan;
       }),
+      settleTagged: async (after2) => {
+        let last = null;
+        await changed2(({ state }) => {
+          const all = state.taggedOut().filter(([id]) => id > after2).sort(([a], [b]) => a < b ? -1 : 1);
+          const some = all.slice(0, SETTLED_AT_ONCE);
+          last = some.length < all.length ? some.at(-1)[0] : null;
+          const again2 = /* @__PURE__ */ new Map();
+          for (const [, i, row2] of some) addRow(again2, i, row2);
+          return { ...noPlan(), again: again2 };
+        });
+        return last;
+      },
       at: (mark) => sound(host, Date.now() + READER_WAITS_MS, async () => viewOf2(host, stateAt(host, await readList(host), mark === void 0 ? void 0 : Number(mark)))),
       upkeep: () => sound(host, until2, () => upkeep(host, until2)),
       crowded: () => sound(host, Date.now() + READER_WAITS_MS, async () => {
@@ -15746,6 +15792,10 @@ ${id.toLowerCase()}<`);
     state.find(plan.fresh.map(({ draft }) => draft.id), (_, i, row2) => addRow(plan.gone, i, row2));
     return plan;
   }
+  function settled(state, plan) {
+    settleTitles(state, plan);
+    return !isNothing({ ...plan, again: void 0 });
+  }
   function addRow(rows, i, row2) {
     const have = rows.get(i);
     if (have) have.push(row2);
@@ -15809,8 +15859,7 @@ ${id.toLowerCase()}<`);
   async function readied(host, read6, planner, stored3) {
     const state = stateAt(host, read6);
     const plan = planner({ state, read: read6 });
-    if (isNothing(plan)) return null;
-    settleTitles(state, plan);
+    if (isNothing(plan) || !settled(state, plan)) return null;
     return { read: read6, plan, parts: await partsOf(host, plan.fresh, stored3) };
   }
   async function readiedAgain(host, { parts }, read6, planner, stored3) {
@@ -15821,8 +15870,7 @@ ${id.toLowerCase()}<`);
       await stored3.drop(host);
       return readied(host, read6, planner, stored3);
     }
-    if (isNothing(plan)) return null;
-    settleTitles(state, plan);
+    if (isNothing(plan) || !settled(state, plan)) return null;
     return { read: read6, plan, parts: [...parts, ...await partsOf(host, plan.fresh.filter((f) => !sources.has(f.draft)), stored3)] };
   }
   function saidBy({ read: read6, plan, parts }, state) {
@@ -15963,7 +16011,7 @@ ${id.toLowerCase()}<`);
     });
     return changesOf(own, () => true);
   }
-  var READER_WAITS_MS, noPlan, isNothing, marking, TIERS, MERGE_BYTES, LARGE, isTiny, CROWDED, MOST_TINY, NotTidied, GONE_SHARE, MOST_CHANGES, DELETE_AT_ONCE, DELETE_AFTER_MS;
+  var READER_WAITS_MS, SETTLED_AT_ONCE, noPlan, isNothing, marking, TIERS, MERGE_BYTES, LARGE, isTiny, CROWDED, MOST_TINY, NotTidied, GONE_SHARE, MOST_CHANGES, DELETE_AT_ONCE, DELETE_AFTER_MS;
   var init_durable_index = __esm({
     "src/index/durable-index.ts"() {
       "use strict";
@@ -15984,8 +16032,9 @@ ${id.toLowerCase()}<`);
       init_terms();
       init_titles();
       READER_WAITS_MS = 2e3;
+      SETTLED_AT_ONCE = 1e3;
       noPlan = () => ({ fresh: [], gone: /* @__PURE__ */ new Map(), marks: /* @__PURE__ */ new Map() });
-      isNothing = (p) => p.fresh.length === 0 && p.gone.size === 0 && p.marks.size === 0;
+      isNothing = (p) => p.fresh.length === 0 && p.gone.size === 0 && p.marks.size === 0 && !p.again?.size;
       marking = (marks) => ({ state }) => {
         const plan = noPlan();
         const ids = [...marks.keys()];
@@ -21353,8 +21402,8 @@ ${id.toLowerCase()}<`);
     if (left === 0) return { done: true, progress: `${said}.` };
     return { done: false, progress: `${said}; ${count(left, "lookup")} left.`, ...continueInMs !== void 0 ? { continueInMs } : {} };
   }
-  function frontierOn(scenes3, settled) {
-    const open = settled ? scenes3.findIndex((s) => !settled.has(s.id)) : -1;
+  function frontierOn(scenes3, settled2) {
+    const open = settled2 ? scenes3.findIndex((s) => !settled2.has(s.id)) : -1;
     const through = (open >= 0 ? scenes3.slice(0, open + 1) : scenes3).flatMap((s) => s.release_date ?? []).at(-1);
     return through ? { through } : {};
   }
@@ -21599,8 +21648,8 @@ ${id.toLowerCase()}<`);
       };
       const answered2 = (record) => {
         const { fetched: fetched2, covered: covered3 } = fetchedOf(adapter, record);
-        const { settled, shown: shown2 } = settledOf(record, fetched2 + 1);
-        const [read7, kept10] = [fetched2 * adapter.perPage + settled.length, covered3 + shown2.length];
+        const { settled: settled2, shown: shown2 } = settledOf(record, fetched2 + 1);
+        const [read7, kept10] = [fetched2 * adapter.perPage + settled2.length, covered3 + shown2.length];
         const counted2 = record.total !== void 0 && (list ? !beside2 : adapter.countsSearch === true) && (ask4.kind !== "search" || ask4.within?.longerThan === void 0 || record.dated === true || endedOf(adapter, record));
         const toCome = () => list ? record.total - (read7 - kept10) : record.total * kept10 / Math.max(1, read7);
         const found3 = counted2 ? Math.round(endedOf(adapter, record) ? covered3 : read7 > 0 ? Math.max(kept10, toCome()) : record.total) : list && beside2 ? record.kept ?? 0 : void 0;
@@ -21901,15 +21950,15 @@ ${id.toLowerCase()}<`);
       const scenes3 = got.scenes.filter(fits);
       return scenes3.length < got.scenes.length ? { ...got, count: (page - 1) * PER_PAGE + scenes3.length, scenes: scenes3 } : got;
     };
-    const readOf = async (got, settled) => {
+    const readOf = async (got, settled2) => {
       numbers2.push(...got.numbers);
       const answering = words6 ? await words6.answers(got.scenes, true) : null;
       const listed2 = got.scenes.filter((s) => fits(s) && (!answering || answering.has(s.id)));
-      const fresh2 = listed2.filter((s) => !settled.has(s.id));
+      const fresh2 = listed2.filter((s) => !settled2.has(s.id));
       const filters = await readFilters(host);
       return { count: got.count, scenes: got.scenes, fresh: fresh2, likely: fresh2.filter((s) => keepScene(s, filters)).length, passed: got.scenes.length - listed2.length };
     };
-    const pagesFrom = async (asked3, page, settled, first, goesOn2) => {
+    const pagesFrom = async (asked3, page, settled2, first, goesOn2) => {
       const read6 = first ? [first] : [];
       while (read6.length === 0 || read6.at(-1).scenes.length === PER_PAGE && (page + read6.length - 1) * PER_PAGE < read6.at(-1).count && await goesOn2(read6)) {
         const got = await pageAt(asked3, page + read6.length).catch((caught) => {
@@ -21917,7 +21966,7 @@ ${id.toLowerCase()}<`);
           return null;
         });
         if (!got) break;
-        read6.push(await readOf(got, settled));
+        read6.push(await readOf(got, settled2));
       }
       return read6;
     };
@@ -21948,10 +21997,10 @@ ${id.toLowerCase()}<`);
       return { ...pages[0], ...pages.length > 1 ? { next: pages.slice(1) } : {} };
     };
     let readOn = false;
-    const byDay = async (asked3, page, settled, lacks2, first = null) => {
+    const byDay = async (asked3, page, settled2, lacks2, first = null) => {
       const again2 = readOn && ask4.kind === "search";
       readOn = true;
-      const read6 = await pagesFrom(asked3, page, settled, first, async (read7) => {
+      const read6 = await pagesFrom(asked3, page, settled2, first, async (read7) => {
         if (again2 && read7.length < PAGES_TOGETHER) return true;
         if (read7.length >= (ask4.kind === "search" ? SEARCH_PAGES_TOGETHER : PAGES_TOGETHER) || read7.length >= PAGES_TOGETHER && Date.now() > answerBy - KEEP_MS - CHECK_MS) return false;
         const { through } = frontierOn(read7.at(-1).scenes);
@@ -21960,45 +22009,45 @@ ${id.toLowerCase()}<`);
       return keptTogether(read6, true);
     };
     const bestOn = (most) => async (read6) => read6.length < SEARCH_PAGES && read6.reduce((n2, r) => n2 + r.fresh.length, 0) < most;
-    const searched2 = async (asked3, page, settled, lacks2) => {
+    const searched2 = async (asked3, page, settled2, lacks2) => {
       const newest = { ...asked3, ...TPDB_QUERY.newestReleased };
-      if (dated && (page > 1 || settled.size > 0)) return byDay(newest, page, settled, lacks2);
-      if (page > 1) return keptTogether(await pagesFrom(asked3, page, settled, null, bestOn(PAGES_TOGETHER * PER_PAGE)), false);
-      if (dated !== void 0 || settled.size === 0) {
+      if (dated && (page > 1 || settled2.size > 0)) return byDay(newest, page, settled2, lacks2);
+      if (page > 1) return keptTogether(await pagesFrom(asked3, page, settled2, null, bestOn(PAGES_TOGETHER * PER_PAGE)), false);
+      if (dated !== void 0 || settled2.size === 0) {
         const byDate = await (ahead ?? lists.scenes(newest, 1, PER_PAGE));
         const days = byDate.scenes.flatMap((s) => s.release_date ?? []);
         const inOrder4 = days.length > 0 && days.every((day2, i) => i === 0 || day2 <= days[i - 1]);
-        const first2 = await readOf(byDate, settled);
+        const first2 = await readOf(byDate, settled2);
         if (inOrder4 && first2.passed * 2 <= byDate.scenes.length) {
           dated = true;
-          return { ...await byDay(newest, 1, settled, lacks2, first2), dated: true };
+          return { ...await byDay(newest, 1, settled2, lacks2, first2), dated: true };
         }
         dated = void 0;
         if (byDate.count === 0) return { count: 0, scenes: 0, written: [], shown: [], whole: true };
       }
       const got = await pageAt(asked3, 1);
-      const first = await readOf(got, settled);
-      return { ...await keptTogether(await pagesFrom(asked3, 1, settled, first, bestOn(FEW_TO_CHECK)), false), dated: false };
+      const first = await readOf(got, settled2);
+      return { ...await keptTogether(await pagesFrom(asked3, 1, settled2, first, bestOn(FEW_TO_CHECK)), false), dated: false };
     };
     return {
-      async page(page, settled = /* @__PURE__ */ new Set(), _viewers, lacks2) {
+      async page(page, settled2 = /* @__PURE__ */ new Set(), _viewers, lacks2) {
         const asked3 = await (query ??= queryOf2());
         if (asked3 === null) return { count: 0, scenes: 0, written: [], shown: [], whole: true };
         if (lacks2) {
-          if (ask4.kind !== "search") return byDay(asked3, page, settled, lacks2);
-          const kept11 = await searched2(asked3, page, settled, lacks2);
+          if (ask4.kind !== "search") return byDay(asked3, page, settled2, lacks2);
+          const kept11 = await searched2(asked3, page, settled2, lacks2);
           return page === 1 ? { ...kept11, written: [...kept11.written, ...await otherLists(kept11.shown.length)] } : kept11;
         }
         const got = await pageAt(dated ? { ...asked3, ...TPDB_QUERY.newestReleased } : asked3, page, page === 1 ? ahead : void 0);
         numbers2.push(...got.numbers);
-        const fresh2 = got.scenes.filter((s) => !settled.has(s.id));
+        const fresh2 = got.scenes.filter((s) => !settled2.has(s.id));
         const answering = words6 ? await words6.answers(got.scenes) : null;
         const later = answering && await stashDbBeside(host) ? fresh2.filter((s) => !answering.has(s.id)).map((s) => s.id) : [];
         const kept10 = await keepInRequest(checking, fresh2.filter((s) => !later.includes(s.id)), now, answerBy);
         if (answering && later.length === 0) kept10.shown = kept10.shown.filter((id) => !isThePornDbId(id) || answering.has(id));
         if (later.length > 0) Object.assign(kept10, { later, settled: [...kept10.settled, ...later] });
         const more = page === 1 ? await otherLists(kept10.shown.length) : [];
-        const { through } = frontierOn(got.scenes, kept10.whole ? void 0 : /* @__PURE__ */ new Set([...settled, ...kept10.settled]));
+        const { through } = frontierOn(got.scenes, kept10.whole ? void 0 : /* @__PURE__ */ new Set([...settled2, ...kept10.settled]));
         return { count: got.count, scenes: got.scenes.length, ...through && ask4.kind !== "search" ? { through } : {}, ...answering ? { passed: got.scenes.length - answering.size } : {}, ...answering?.size === 0 && got.scenes.length > 0 ? { dry: true } : {}, ...kept10, written: [...kept10.written, ...more] };
       },
       /** These Scenes of the page kept once more, and which are no longer on it. */
@@ -22385,9 +22434,9 @@ ${id.toLowerCase()}<`);
         });
         const asks = [...ofList ? [ofList] : [], ...await byId(group.filter((id) => !found3?.inIt.includes(id)))];
         const again2 = n2 === groups.length - 1 ? await byId(failedBefore) : [];
-        const settled = (await sideBySide(host.http, [...asks, ...again2])).slice(0, asks.length);
+        const settled2 = (await sideBySide(host.http, [...asks, ...again2])).slice(0, asks.length);
         const isRefused = (some) => some.some(({ status }) => status === "rejected");
-        const [ofStretch, others] = found3 ? [settled[0], settled.slice(1)] : [null, settled];
+        const [ofStretch, others] = found3 ? [settled2[0], settled2.slice(1)] : [null, settled2];
         if (isRefused(others)) break;
         const left = found3 ? found3.inIt.filter((id) => !out.has(id)) : [];
         if (left.length > 0 && isRefused(await sideBySide(host.http, await byId(left)))) break;
@@ -22965,7 +23014,7 @@ ${id.toLowerCase()}<`);
     if (!options.hidden) await hideLeftOut(host, [item]);
   }
   async function hideLeftOut(host, items) {
-    const coded = items.filter((i) => isLocalSceneId(i.id) && (fileCodesOf(i)?.length ?? 0) > 0);
+    const coded = items.filter((i) => isLocalSceneId(i.id) && ((fileCodesOf(i)?.length ?? 0) > 0 || itemLeftOutByAge(i)));
     if (coded.length === 0) return;
     const leftOut4 = await (await sceneIndex(host).at()).leftOutByAge(coded.map((i) => i.id));
     const [listed2, hidden] = [coded.filter((i) => !isHiddenFromLists(i)), coded.filter(isHiddenFromLists)];
@@ -22977,6 +23026,7 @@ ${id.toLowerCase()}<`);
   var init_scenes = __esm({
     "src/local/scenes.ts"() {
       "use strict";
+      init_adults_only();
       init_scene_writes();
       init_item();
       init_scene_id();
@@ -23907,6 +23957,7 @@ ${id.toLowerCase()}<`);
   var init_find = __esm({
     "src/directory/find.ts"() {
       "use strict";
+      init_adults_only();
       init_scene_id();
       init_instance_memory();
       init_facts2();
@@ -24008,7 +24059,7 @@ ${id.toLowerCase()}<`);
             const [scenes3, lead] = [part.column("scenes"), part.column("lead")];
             part.names().forEach((name, row2) => {
               if (scenes3[row2] === 0 && (lead[row2] === 0 || this.number("scenes", this.numbered(lead[row2])) === 0)) return;
-              if (name !== "" && !(part === table2 && replaced.has(row2))) out.add(name);
+              if (name !== "" && !(this.kind === "tag" && isBarredTag(name)) && !(part === table2 && replaced.has(row2))) out.add(name);
             });
           }
           return [...out];
@@ -24097,7 +24148,7 @@ ${id.toLowerCase()}<`);
           }
           return out;
         }
-        /** Which rows of the table, and of those that came since, are in no list: each table's marked, null for none. `sources`: whom they alone have is in none. */
+        /** Which rows of the table, and of those that came since, are in no list, a barred Tag among them (`adults-only.ts`): each table's marked, null for none. `sources`: whom they alone have is in none. */
         leftOut(sources, but) {
           const { table: table2, added, replaced } = this.rows;
           const marks = [new Uint8Array(table2.rows), new Uint8Array(added.rows)];
@@ -24124,7 +24175,10 @@ ${id.toLowerCase()}<`);
             const row2 = this.numbered(no);
             if (row2 !== -1) mark(row2, 1);
           }
-          return [isOff || replaced.size > 0 || but.length > 0 ? marks[0] : null, isOff || but.length > 0 ? marks[1] : null];
+          const barred = this.kind === "tag" ? [table2, added].map((part) => part.rowsBarred()) : [[], []];
+          barred.forEach((rows, i) => rows.forEach((row2) => marks[i][row2] = 1));
+          const isAny = isOff || but.length > 0;
+          return [isAny || replaced.size > 0 || barred[0].length > 0 ? marks[0] : null, isAny || barred[1].length > 0 ? marks[1] : null];
         }
         /** Those of these rows of a table that pass every test, in the order given: a loop a test, each as short as can be, as Ether's engine takes half a microsecond a turn. */
         passing(ask4, of, base2, rows) {
@@ -24530,13 +24584,13 @@ ${id.toLowerCase()}<`);
     const filter = ask4.kind === "studio" ? { by: "parentStudio", id: ask4.id } : { by: ask4.kind === "tag" ? "tags" : "performers", ids: [ask4.id] };
     return db.scenesByDate(page, STASHDB_LOOKUP_PAGE, void 0, filter);
   }
-  async function searchPage({ host, db, keep: keep5, inTime, now }, search2, words6, page, settled = /* @__PURE__ */ new Set(), viewers2, lacks2) {
+  async function searchPage({ host, db, keep: keep5, inTime, now }, search2, words6, page, settled2 = /* @__PURE__ */ new Set(), viewers2, lacks2) {
     const found3 = await foundFor(host, db, search2, words6);
     const scenes3 = found3.scenes.slice((page - 1) * STASHDB_LOOKUP_PAGE, page * STASHDB_LOOKUP_PAGE).map(([id, date]) => ({ id, release_date: date || null }));
-    const todo = scenes3.filter((s) => !settled.has(s.id));
+    const todo = scenes3.filter((s) => !settled2.has(s.id));
     const written = [];
     let done = 0;
-    const through = (upTo) => found3.whole ? frontierOn(scenes3, /* @__PURE__ */ new Set([...settled, ...todo.slice(0, upTo).map((s) => s.id)])).through : NO_DAY_YET;
+    const through = (upTo) => found3.whole ? frontierOn(scenes3, /* @__PURE__ */ new Set([...settled2, ...todo.slice(0, upTo).map((s) => s.id)])).through : NO_DAY_YET;
     const wanted8 = async (again2) => {
       if (!lacks2) return !viewers2 ? Infinity : !again2 && viewers2.need > 0 ? viewers2.need : viewers2.short(written.length).catch(() => Infinity);
       let more = 0;
@@ -24673,13 +24727,13 @@ ${id.toLowerCase()}<`);
               const inTime = () => Math.floor((answerBy - Date.now()) / WRITE_MS);
               if (ask4.kind === "search") {
                 const search2 = { key: askKey, term: ask4.term, within: ask4.within, askedAt };
-                return { page: (page, settled, viewers2, lacks2) => searchPage({ host, db, keep: keep5, inTime, now }, search2, words6 ?? wordsOf7(host, ask4.term, db), page, settled, viewers2, lacks2), finish: async () => void 0 };
+                return { page: (page, settled2, viewers2, lacks2) => searchPage({ host, db, keep: keep5, inTime, now }, search2, words6 ?? wordsOf7(host, ask4.term, db), page, settled2, viewers2, lacks2), finish: async () => void 0 };
               }
               return {
-                async page(page, settled = /* @__PURE__ */ new Set(), viewers2) {
+                async page(page, settled2 = /* @__PURE__ */ new Set(), viewers2) {
                   const got = await pageOf4(db, ask4, page);
                   await noteNamesOf(host, got.scenes, now);
-                  const todo = got.scenes.filter((s) => !settled.has(s.id));
+                  const todo = got.scenes.filter((s) => !settled2.has(s.id));
                   const written = [];
                   const done = [];
                   const short2 = () => viewers2.short(written.length).catch(() => Infinity);
@@ -24691,7 +24745,7 @@ ${id.toLowerCase()}<`);
                     if (viewers2 && todo.length > done.length) most = await short2();
                   }
                   const kept10 = { count: got.count, scenes: got.scenes.length, written, shown: written };
-                  if (todo.length > done.length) return { ...kept10, whole: false, settled: done, ...frontierOn(got.scenes, /* @__PURE__ */ new Set([...settled, ...done])), ...most > 0 ? {} : { fullTo: viewers2.to } };
+                  if (todo.length > done.length) return { ...kept10, whole: false, settled: done, ...frontierOn(got.scenes, /* @__PURE__ */ new Set([...settled2, ...done])), ...most > 0 ? {} : { fullTo: viewers2.to } };
                   return { ...kept10, whole: true, ...frontierOn(got.scenes) };
                 },
                 finish: async () => void 0
@@ -28661,7 +28715,7 @@ Answer with the JSON object only.` }
     const words6 = searchOf2(filter, criteria);
     const order2 = kind === "performer" ? PERFORMER_ORDERS[filter.sort ?? ""]?.[filter.direction === "DESC" ? 1 : 0] : void 0;
     const { page, perPage } = pageOf5(filter);
-    const keep5 = (rows) => kind === "performer" && shown2.length > 0 ? rows.filter((p) => !p.gender || shown2.includes(p.gender)) : rows;
+    const keep5 = (rows) => kind === "performer" && shown2.length > 0 ? rows.filter((p) => !p.gender || shown2.includes(p.gender)) : kind === "tag" ? rows.filter(({ name }) => !isBarredTag(name)) : rows;
     const source = tpdbBatches(kind, live2(host, answerBy), { ...words6 ? { q: words6 } : {}, ...order2 ? { orderBy: order2 } : {} }, keep5);
     const { count: count3, list } = await rowsFrom2(host, JSON.stringify(["theporndb now", kind, words6, order2 ?? null, shown2]), source, (page - 1) * perPage, perPage);
     await rememberDirectoryRows(host, kind, list);
@@ -28734,6 +28788,7 @@ Answer with the JSON object only.` }
       init_scene_id();
       init_key2();
       init_names2();
+      init_adults_only();
       init_answer_time();
       init_on_demand();
       init_scenes_by_id();
@@ -29233,7 +29288,7 @@ Answer with the JSON object only.` }
       const source = {
         size: BATCH,
         read: async (n2) => boxPage(db, kind, { ...input, page: n2, per_page: BATCH }).then(({ count: count4, rows }) => ({ rows, total: count4 })),
-        keep: (rows) => kind === "performer" ? rows.filter((p) => p.scene_count !== 0 && (genders.length <= 1 || p.gender && genders.includes(p.gender))) : rows,
+        keep: (rows) => kind === "performer" ? rows.filter((p) => p.scene_count !== 0 && (genders.length <= 1 || p.gender && genders.includes(p.gender))) : kind === "tag" ? rows.filter(({ name }) => !isBarredTag(name)) : rows,
         most: 10,
         deadlineMs: Date.now() + FILL_BUDGET_MS
       };
@@ -29345,6 +29400,7 @@ Answer with the JSON object only.` }
   var init_directory = __esm({
     "src/stash/directory.ts"() {
       "use strict";
+      init_adults_only();
       init_names2();
       init_scene_id();
       init_source2();
@@ -31812,6 +31868,11 @@ Answer with the JSON object only.` }
     });
     if (kept10) return kept10;
     if (await upkeepDue(host, state, now)) {
+      if (state.tagged !== "settled") {
+        const after2 = await sceneIndex(host).settleTagged(state.tagged?.after ?? "");
+        await change3(host, state, (had) => ({ ...had, tagged: after2 === null ? "settled" : { after: after2 } }));
+        if (after2 !== null) return { done: false, progress: "Leaving out the same titles on other sources", continueInMs: 0 };
+      }
       const rows = rowsOf4((await sceneIndex(host).status()).rows);
       await change3(host, state, (had) => ({ ...had, upkept: { at: now, rows } }));
       await noteHeldCounts(host, now);
@@ -37072,13 +37133,13 @@ Answer with the JSON object only.` }
     }
     const waiting3 = [];
     const failed2 = [];
-    let settled = 0;
+    let settled2 = 0;
     for (const id of unmark) {
-      if (settled >= UNMARK_PER_CALL) {
+      if (settled2 >= UNMARK_PER_CALL) {
         waiting3.push(id);
         continue;
       }
-      settled++;
+      settled2++;
       try {
         const item = await heldSceneItem(host, id);
         if (item && await settle(host, id, "recheck", { item }) === "no") counts.unmarked++;
@@ -40737,6 +40798,7 @@ ${phrase}`);
   init_http();
 
   // src/catalogue/import-options.ts
+  init_adults_only();
   init_filters();
   init_key();
   init_names2();
@@ -40756,6 +40818,7 @@ ${phrase}`);
     const javKey = await readJavStashKey(host).catch(() => null);
     const found3 = /* @__PURE__ */ new Map();
     const add4 = (name, source, detail) => {
+      if (kind === "tag" && isBarredTag(name)) return;
       const known4 = found3.get(name.toLowerCase());
       if (known4) known4.sources.add(source);
       else found3.set(name.toLowerCase(), { name, sources: /* @__PURE__ */ new Set([source]), ...detail ? { detail } : {} });
@@ -40814,6 +40877,7 @@ ${phrase}`);
   }
 
   // src/local/pickers.ts
+  init_adults_only();
   init_key();
 
   // src/local/edit.ts
@@ -41093,7 +41157,7 @@ ${phrase}`);
     }
     if (kind === "tag") {
       const tags = await withExact(db.tags(input).then((r) => r.tags), db.tagsNamed([text4]));
-      return top(tags.map((t) => ({ value: pickerValue(t), label: t.name, ...t.description ? { hint: t.description.slice(0, 120) } : {} })));
+      return top(tags.filter((t) => !isBarredTag(t.name)).map((t) => ({ value: pickerValue(t), label: t.name, ...t.description ? { hint: t.description.slice(0, 120) } : {} })));
     }
     const studios = await withExact(db.studios(input).then((r) => r.studios), db.studiosNamed([text4]));
     return top(studios.map((s) => ({ value: pickerValue(s), label: s.name, ...s.parent ? { hint: `Part of ${s.parent.name}` } : {} })));
@@ -41110,6 +41174,7 @@ ${phrase}`);
 
   // src/stash/graphql.ts
   init_trending();
+  init_adults_only();
   init_plain_failure();
   init_setup();
   init_client2();
@@ -42454,6 +42519,10 @@ ${phrase}`);
         if (rated !== void 0) given3[id] ??= given3[rated];
       };
       const tagById = async (given3) => {
+        const shown2 = await tagOpened(given3);
+        return shown2 && isBarredTag(shown2.name) ? null : shown2;
+      };
+      const tagOpened = async (given3) => {
         const tag = isTagName(given3) ? await namedTag(host, given3, options) : { id: given3 };
         if (tag.id === null) return heldTag(given3, tag.why, await counted2());
         await asListed("tag", tag.id);

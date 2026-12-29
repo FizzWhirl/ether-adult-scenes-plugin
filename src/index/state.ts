@@ -10,10 +10,11 @@ import { lowerBound } from "./in-order.ts";
 import { inKeyOrder, Part } from "./part.ts";
 import { ALL, both, countBits, has, isList, listed, NONE, setBits, union, wordsFor, type Counted, type Rows } from "./rows.ts";
 import { tagWords, type TagWords } from "./tag-words.ts";
+import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { SoughtWord } from "../browse/browse-match.ts";
 import { codeOf, piecesOf } from "./cut-words.ts";
 import type { IndexSource } from "./scene-index.ts";
-import { HELD_TERM, TWIN, TWIN_HELD, TWIN_JAVSTASH, TWIN_UNDER_AGE, type Term } from "./terms.ts";
+import { BARRED_TAG_TERMS, HELD_TERM, TWIN, TWIN_HELD, TWIN_JAVSTASH, TWIN_UNDER_AGE, type Term } from "./terms.ts";
 
 /** A part as the list of parts names it. */
 export interface PartEntry {
@@ -253,11 +254,11 @@ export class IndexState {
     const gone = this.gone(i);
     return gone !== null && ((gone.bits[row >>> 5]! >>> (row & 31)) & 1) === 1;
   }
-  /** The rows of a part no list has, whatever it asks: those gone, and those of a title with a Performer under 18 (`catalogue/adults-only.ts`), a Local Scene of one among them. */
+  /** The rows of a part no list has, whatever it asks: those gone, and those of a title with a Performer under 18 or a barred Tag (`catalogue/adults-only.ts`), a Local Scene of one among them. */
   absent(i: number): Rows {
     return this.once(`absent/${i}`, () => union([this.gone(i)?.bits ?? NONE, this.parts[i]!.underAge(), this.withMark(i, TWIN_UNDER_AGE), this.localLeftOut(i)], this.entries[i]!.n));
   }
-  /** The product codes, as a part has them, of JAVStash's titles with a Performer under 18. */
+  /** The product codes, as a part has them, of JAVStash's titles left out so. */
   private codesLeftOut(): ReadonlySet<number> {
     return this.once("codesLeftOut", () => new Set(this.parts.flatMap((part, i) => {
       if (!part.hasKeys("javstashCodes")) return [];
@@ -277,15 +278,24 @@ export class IndexState {
       return Uint16Array.from(new Set(rows.filter((_, at) => codes.has(hashes[at]! * 65_536)))).sort();
     });
   }
+  /** The rows with a barred Tag (`catalogue/adults-only.ts`), by id. */
+  taggedOut(): [id: string, i: number, row: number][] {
+    return this.parts.flatMap((part, i) => {
+      const { n } = this.entries[i]!;
+      const { rows, count } = both([union([...part.terms.rowsOf([...BARRED_TAG_TERMS]).values()], n)], [this.gone(i)?.bits ?? NONE], n);
+      return [...listed(rows, count, n)].map((row): [string, number, number] => [part.id(row), i, row]);
+    });
+  }
   /** The ids of the rows left out for a Performer's age whose Scenes Ether holds, Local Scenes apart: those stay there, hidden. */
   heldLeftOut(): string[] {
     return this.once("heldLeftOut", () => this.parts.flatMap((part, i) => {
       const { n } = this.entries[i]!;
       const { rows, count } = both([union([part.underAge(), this.withMark(i, TWIN_UNDER_AGE)], n), this.term(i, HELD_TERM)], [this.gone(i)?.bits ?? NONE], n);
-      return [...listed(rows, count, n)].map((row) => part.id(row));
+      // A Local Scene's own Tag leaves it out too.
+      return [...listed(rows, count, n)].map((row) => part.id(row)).filter((id) => sourceOfId(id) !== "local");
     }));
   }
-  /** Whether a row says itself that a Performer in it was under 18. */
+  /** Whether a row says itself that a Performer in it was under 18, or has a barred Tag. */
   isUnderAge(i: number, row: number): boolean {
     return has(this.parts[i]!.underAge(), row);
   }

@@ -176,7 +176,7 @@ export function keepsAllOf(before: CatalogueFilters, now: CatalogueFilters): boo
 export const mayKeepMore = (before: CatalogueFilters, now: CatalogueFilters): boolean => !keepsAllOf(now, before);
 
 /**
- * Whether a Scene belongs in the catalogue. One the plugin leaves out for a Performer's age never
+ * Whether a Scene belongs in the catalogue. One the plugin leaves out for a Performer's age or a Tag never
  * does, whatever is chosen (`adults-only.ts`). With any gender rule set, a Scene whose Performers
  * have no gender on StashDB (or that lists none) is skipped: nothing shows that it matches.
  */

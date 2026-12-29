@@ -20,7 +20,7 @@
 // A question that names a Scene by its id is of that Scene: it is listed though another of its product code would be in its place, unless
 // that one is named too; and one that leaves a Scene out by its id leaves the title out.
 //
-// **A title with a Performer under 18 in any of its rows** (`catalogue/adults-only.ts`) is in no answer to a question, whatever it names, `everyRow` too:
+// **A title with a Performer under 18, or a barred Tag, in any of its rows** (`catalogue/adults-only.ts`) is in no answer to a question, whatever it names, `everyRow` too:
 // `known` and `status` have its rows, and `leftOutByAge` says which they are.
 
 import type { CatalogueFilters } from "../catalogue/filters.ts";
@@ -132,7 +132,7 @@ export interface IndexView {
   stashDbTwins(ids: string[]): Promise<Map<string, string>>;
   /** `TitleKeys` of these of StashDB's, by id: one not in the index, or with none, is absent. */
   titleKeys(ids: string[]): Promise<Map<string, TitleKeys>>;
-  /** Those of these ids the plugin leaves out for a Performer's age (`catalogue/adults-only.ts`), as the rows say: in no list, search or count. */
+  /** Those of these ids the plugin leaves out for a Performer's age or a Tag (`catalogue/adults-only.ts`), as the rows say: in no list, search or count. */
   leftOutByAge(ids: string[]): Promise<Map<string, LeftOutRow>>;
   /** The ids of all that are left out so and held in Ether. */
   heldLeftOut(): Promise<string[]>;
@@ -170,6 +170,11 @@ export interface SceneIndex {
   mark(marks: Map<string, Record<string, unknown>>): Promise<void>;
   /** Take Scenes out; an id it does not hold is passed over. With "held", those only held: a walk's rows stay. */
   remove(ids: string[], only?: "held"): Promise<void>;
+  /**
+   * Settle again (`titles.ts`) the titles of the Scenes left out by a Tag, as putting them does: for rows put before a Tag left one out. Some of them a time, by
+   * id from `after` on ("": the first); answers where the next go on from, null after the last. It changes nothing where they are settled.
+   */
+  settleTagged(after: string): Promise<string | null>;
   /** The index as it stands, or as `mark` names it; as it stands when that state is no longer kept (its `mark` then differs). */
   at(mark?: string): Promise<IndexView>;
   /** One step of housekeeping (small parts made into large ones, replaced blobs deleted), most a few seconds, a large part made anew up to a minute or so; lists are asked meanwhile. True: there is more to do now. */

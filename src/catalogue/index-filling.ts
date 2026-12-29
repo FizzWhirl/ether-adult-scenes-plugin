@@ -26,6 +26,8 @@ export interface IndexFilling {
   waits?: string;
   /** The last upkeep, and the Scenes the index had then. */
   upkept?: { at: number; rows: number };
+  /** The titles of the Scenes left out by a Tag, settled again once (`SceneIndex.settleTagged`): the last id done, or all. */
+  tagged?: { after: string } | "settled";
   /** The filling of the index this is of (`IndexStatus.begun`); absent: the first. */
   begun?: string;
 }

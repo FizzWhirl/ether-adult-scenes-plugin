@@ -3,7 +3,7 @@
 //
 // What a change can turn is found by going from row to row that share a key: a title is few rows, and most share none.
 //
-// **A Performer under 18 in one row leaves every row of the title out** (`catalogue/adults-only.ts`), told here of the rows together (`marksOfTitle`), with a mark of its own
+// **A Performer under 18, or a barred Tag, in one row leaves every row of the title out** (`catalogue/adults-only.ts`), told here of the rows together (`marksOfTitle`), with a mark of its own
 // that nothing brings a row back from. "Of the title" is wider for this, as in doubt a Scene is out: also each row that shares a key with that one,
 // of its own source too unless its Studio is another, whether or not they are told to be one (`besideUnderAge`). The rows with one are few, so a row put is compared with those alone.
 
@@ -20,6 +20,8 @@ export interface Changed {
   fresh: { draft: Draft }[];
   gone: Map<number, number[]>;
   marks: Map<number, Map<number, Term[]>>;
+  /** Rows that stay as they are, whose titles are settled again. */
+  again?: Map<number, number[]> | undefined;
 }
 
 /** Whose row it is, the one listed first of all first. */
@@ -43,9 +45,9 @@ interface TitleRow {
   title: TitleRow;
   /** One of a source before its own has its product code. */
   byCode: boolean;
-  /** It says itself that a Performer in it was under 18. */
+  /** It says itself that a Performer in it was under 18, or has a barred Tag. */
   underAge: boolean;
-  /** It is left out for another row's Performer, by the marks it has: then so is what that one is found through. */
+  /** It is left out for another row of its title, by the marks it has: then so is what that one is found through. */
   wasLeftOut: boolean;
 }
 
@@ -157,7 +159,7 @@ class Titles {
     return draft ? draft.terms.includes(studio) : has(this.state.parts[i]!.terms.rows(studio), row);
   }
   private readonly partsUnderAge = new Map<KeySide, readonly (readonly [i: number, byKey: ReadonlyMap<number, number[]>])[]>();
-  /** Whether a row shares a key with another that says a Performer in it was under 18. */
+  /** Whether a row shares a key with another that says so itself (`TitleRow.underAge`). */
   besideUnderAge(row: TitleRow): boolean {
     const isOther = (i: number, r: number): boolean => !(row.at[0] === i && row.at[1] === r) && !this.state.isGone(i, r) && !this.leaving.get(i)?.has(r);
     const isBeside = (side: KeySide, key: number, near: (released: number) => boolean): boolean => {
@@ -311,6 +313,7 @@ export function settleTitles(state: IndexState, change: Changed): void {
     });
     from.push(...titles.of(i, turned));
   }
+  for (const [i, rows] of change.again ?? []) from.push(...titles.of(i, rows), ...titles.sharing(keysOf(state.parts[i]!, rows)));
   for (const title of titlesIn(titles.reached(from))) {
     for (const [{ draft, at: [i, row] }, marks] of marksOfTitle(state, title, (row) => titles.besideUnderAge(row))) {
       if (draft) draft.marks = marks;

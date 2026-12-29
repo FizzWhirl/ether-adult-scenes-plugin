@@ -1,10 +1,12 @@
 // A Scene with a Performer recorded as under 18 on its date is in no list, search or count, whatever its
-// source and whatever brings it, and leaves Ether (`catalogue/adults-only.ts`, ADR-0013). Driven as an app
+// source and whatever brings it, and leaves Ether, and so does one with a Tag that says so (`catalogue/adults-only.ts`, ADR-0013). Driven as an app
 // and Ether do: a Viewer's requests, Background work, both sources answering over the host's HTTP.
 
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
+import { itemLeftOutByAge } from "../src/catalogue/adults-only.ts";
+import { importOptions } from "../src/catalogue/import-options.ts";
 import { INDEX_FILLING_KEY } from "../src/catalogue/index-filling.ts";
 import { indexStep } from "../src/catalogue/index-task.ts";
 import { indexWalked } from "../src/catalogue/index-writes.ts";
@@ -18,7 +20,9 @@ import { writeScenes } from "../src/catalogue/write-scenes.ts";
 import type { HostFetchRequest, KindItemInput } from "../src/host.ts";
 import { sceneIndex } from "../src/index/scene-index.ts";
 import { JAVSTASH_KEY_SECRET, javStashNow } from "../src/javstash/key.ts";
+import { CATALOGUE_KINDS } from "../src/local/edit.ts";
 import { localLibraryPage } from "../src/local/page.ts";
+import { editorOptions } from "../src/local/pickers.ts";
 import { localSceneItem } from "../src/local/scenes.ts";
 import { localScanStep } from "../src/local/scan.ts";
 import { prepare } from "../src/playback/prepare.ts";
@@ -884,4 +888,178 @@ describe("a Local file of one", () => {
     const page = await localLibraryPage(h, {});
     assert.deepEqual(page.data.matched, []);
   });
+});
+
+describe("a Tag that leaves its Scene out", () => {
+  const BARRED = ["Loli", "SHOTA", " shota ", "ロリ", "ショタ"];
+  const NEAR = ["Lolita", "Lolicon", "Loli Pop", "ロリ系", "ゴスロリ", "Shotacon"];
+  const ALL = [...BARRED, ...NEAR, "LoLi", "Outdoor"];
+  const tagId = (name: string) => uuid(8000 + ALL.indexOf(name));
+  const tags = (...names: string[]) => names.map((name) => ({ id: tagId(name), name }));
+  /** Of adults, for the Tag alone to say it. */
+  const tagged = (n: number, title: string, ...names: string[]) => ours(n, title, ["1990-01-01"], { tags: tags(...names) });
+  const guest = person(1, null);
+  const theirTags = (...names: string[]) => names.map((name, i) => ({ id: 70 + i, uuid: tpdbUuid(70 + i, 4), name })) as TpdbScene["tags"];
+  /** A row as it was written before a Tag left a Scene out: it holds the Tag, and no mark for it. */
+  const asBefore = ({ tags: own, ...scene }: StashScene, more: Record<string, unknown> = {}) => ({ scene: { ...scene, tags: [] }, fields: { tags: own.map((t) => t.name), ...more } });
+  const later = async (w: Install, ms = 2 * HOUR) => {
+    mock.timers.setTime(Date.now() + ms);
+    await runBackgroundWork(w);
+  };
+  const tagList = async (w: Install, filter: Record<string, unknown> = {}, tag_filter: Record<string, unknown> = {}) =>
+    ((await stashGraphQL(w, "FindTags", "query FindTags($filter: FindFilterType, $tag_filter: TagFilterType) { findTags(filter: $filter, tag_filter: $tag_filter) { count tags { id name } } }", { filter: { page: 1, per_page: 40, sort: "name", ...filter }, tag_filter })).findTags as { tags: { name: string }[] }).tags.map((t) => t.name).sort();
+  const tagOpened = async (w: Install, id: string) => (await stashGraphQL(w, "FindTag", "query FindTag($id: ID!) { findTag(id: $id) { id name } }", { id })).findTag;
+
+  it("does so by its whole name alone, in every order, and no other name does", async () => {
+    const barred = BARRED.map((name, i) => tagged(100 + i, `Barred ${i}`, "Outdoor", name));
+    const kept = NEAR.map((name, i) => tagged(200 + i, `Near ${i}`, "Outdoor", name));
+    const [named, studio] = [tagged(300, "Loli"), { ...tagged(301, "Shota at sea"), studio: { ...HARBOUR, name: "Loli" }, details: "Loli, shota" }];
+    named.performers = ["Loli", "Shota", "Loli Pop", "Lolita"].map((name, i) => ({ as: null, performer: { ...named.performers[0]!.performer, id: uuid(6000 + i), name } }));
+    const want = [...kept, named, studio];
+    await listedInEveryOrder({ list: [], scenes: [...barred, ...want], want: want.map((s) => s.title!) });
+    await listedInEveryOrder({ list: [], scenes: [...barred, ...want], want: kept.map((s) => s.title!), filter: { tags: { value: ["Outdoor"], modifier: "INCLUDES" } } });
+  });
+
+  it("does so from each source's import and walk, and by id", withClock(T0, async () => {
+    const w = await install({
+      stashdb: [tagged(1, "Harbour One", "Lolita"), tagged(2, "Harbour Two", "Loli")],
+      javstash: [ours(101, "Pier One", [null], { code: "PIER-101", tags: tags("ロリ系") }), ours(102, "Pier Two", [null], { code: "PIER-102", tags: tags("ロリ") })],
+      theporndb: [theirs(21, "Quay One", guest, { tags: theirTags("Lolita") }), theirs(22, "Quay Two", guest, { tags: theirTags("shota") })],
+      people: [guest], settings: { recentDays: 30, theporndbRecentDays: 30, javstashRecentDays: 30 },
+    });
+    await askForImport(w.h);
+    await later(w);
+    await walked(w);
+    const want = ["Harbour One", "Pier One", "Quay One"];
+    assert.deepEqual([await listed(w), w.held()], [want, want]);
+    for (const [id, link] of [[uuid(2), "stashdb.org"], [`javs-${uuid(102)}`, "javstash.org"], [tpdbId(22), "api.theporndb.net"]] as const) {
+      for (const q of [id, `https://${link}/scenes/${id.replace(/^(javs|tpdb)-/, "")}`]) assert.deepEqual(await listed(w, { q }), [], q);
+      assert.equal(await opened(w, id), null, id);
+    }
+    assert.deepEqual(w.held(), want);
+    assert.equal((await w.h.kv.list("theporndb/minors/")).length, 0, "and no Performer is taken for the reason");
+  }));
+
+  it("does so for the same title on another source", withClock(T0, async () => {
+    const on = { id: uuid(9002), name: "Pier Films", parent: null };
+    const says = { stashdb: "Loli", javstash: "ショタ", theporndb: "shota" };
+    for (const source of ["stashdb", "javstash", "theporndb"] as const) {
+      const by = (own: string) => (own === source ? tags(says[source]) : []);
+      const ofStashDb = ours(2, "Pier Night", [null], { studio: on, code: "PIER-201", tags: by("stashdb") });
+      ofStashDb.performers[0]!.performer.name = guest.name;
+      const w = await install({
+        stashdb: [ofStashDb], indexed: [ofStashDb], people: [guest],
+        javstash: [ours(201, "Pier Night in Japan", [null], { code: "PIER-201", release_date: "2026-12-01", tags: by("javstash") })],
+        theporndb: [theirs(21, "Pier Night", guest, { tags: source === "theporndb" ? theirTags(says.theporndb) : [] })],
+      });
+      await later(w, 0);
+      await walked(w);
+      assert.deepEqual(await listed(w), [], source);
+      for (const id of [uuid(2), `javs-${uuid(201)}`, tpdbId(21)]) assert.equal(await opened(w, id), null, `${source}: ${id}`);
+      await later(w);
+      assert.deepEqual([w.held(), await listed(w)], [[], []], source);
+    }
+  }));
+
+  it("does so in rows and items written before it did, the same title's on another source too", withClock(T0, async () => {
+    const [good, bad, copied] = [tagged(1, "Harbour One", "Outdoor"), tagged(2, "Harbour Two", "Outdoor", "LoLi"), tagged(3, "Harbour Three", "ロリ")];
+    copied.code = "PIER-203";
+    const copy = ours(203, "Pier Three", [null], { code: "PIER-203" });
+    const w = await install({ stashdb: [good, bad, copied], javstash: [copy] });
+    await w.h.kinds.upsert(KIND, [good, bad].map((s) => sceneToItem(s, true)));
+    await sceneIndex(w.h).put("stashdb", [good, bad].map((s) => asBefore(s, { availability: "yes", held: "yes" })));
+    await sceneIndex(w.h).put("javstash", [{ ...copy, id: `javs-${copy.id}` }]);
+    await sceneIndex(w.h).put("stashdb", [asBefore(copied)]);
+    const ids = [good, bad, copied].map((s) => s.id);
+    const copyId = `javs-${copy.id}`;
+    const leftOut = async () => [...(await (await sceneIndex(w.h).at()).leftOutByAge([...ids, copyId])).keys()].sort();
+    assert.deepEqual(await leftOut(), [bad.id, copied.id], "its copy's row says nothing until the titles are settled");
+    assert.equal(await opened(w, bad.id), null);
+    const item = w.h.storedItems(KIND).find((i) => i.id === bad.id) as KindItemInput;
+    assert.deepEqual(await resolve(w.h, { item }), { sources: [], reasons: ["The plugin does not have this Scene."] });
+    assert.deepEqual((await heldItems(w.h, [good.id, bad.id])).map((i) => i.title), ["Harbour One"]);
+    await indexStep(w.h, Date.now());
+    assert.deepEqual(await leftOut(), [bad.id, copied.id, copyId]);
+    await later(w);
+    assert.deepEqual([await listed(w), w.held()], [["Harbour One"], ["Harbour One"]]);
+  }));
+
+  it("does so for the titles of more rows than are settled at once", withClock(T0, async () => {
+    const many = Array.from({ length: 1_100 }, (_, i) => ({ ...tagged(1000 + i, `Harbour ${i}`, "Loli"), code: `HARB-${1000 + i}` }));
+    const w = await install({ stashdb: [] });
+    const copyId = (n: number) => `javs-${uuid(n)}`;
+    const index = sceneIndex(w.h);
+    await index.put("javstash", many.map((s, i) => ({ ...s, id: copyId(5000 + i), tags: [] })));
+    await index.put("stashdb", many.map((s) => asBefore(s)));
+    const leftOut = async () => (await (await index.at()).leftOutByAge(many.map((_, i) => copyId(5000 + i)))).size;
+    const next = await index.settleTagged("");
+    assert.deepEqual([next, await leftOut()], [many[999]!.id, 1_000]);
+    assert.deepEqual([await index.settleTagged(next!), await leftOut()], [null, 1_100]);
+    const { mark } = await index.at();
+    await index.settleTagged("");
+    assert.equal((await index.at()).mark, mark, "nothing is written where they are settled");
+  }));
+
+  it("does so in an item whose English Tags are another record's, whichever are shown", () => {
+    const item = (shown: string[], english: Record<string, unknown>) => ({ fields: { tags: shown }, hints: { stash: { english } } });
+    assert.ok(itemLeftOutByAge(item(["屋外"], { tags: ["Loli"], own: { title: "", tags: ["屋外"] } })));
+    assert.ok(itemLeftOutByAge(item(["Outdoor"], { tags: ["Outdoor"], own: { title: "", tags: ["ロリ"] } })));
+    assert.ok(!itemLeftOutByAge(item(["Outdoor"], { tags: ["Lolita"], own: { title: "", tags: ["ロリ系"] } })));
+  });
+
+  it("no longer does once its source takes it off, whatever is known of its Performers", withClock(T0, async () => {
+    const stashdb = [ours(1, "Harbour One", [null], { tags: tags("Loli") })];
+    const javstash = [ours(101, "Pier One", [null], { code: "PIER-101", tags: tags("ロリ") })];
+    const w = await install({ stashdb, javstash, theporndb: [theirs(21, "Quay One", guest, { tags: theirTags("Loli") }), theirs(22, "Quay Two", guest)], people: [guest] });
+    await sceneIndex(w.h).put("stashdb", stashdb);
+    await walked(w);
+    await later(w);
+    assert.deepEqual(await listed(w), ["Quay Two"]);
+    const now = Date.now() + HOUR;
+    w.db.scenes = stashdb.map((s) => ({ ...s, tags: tags("Outdoor"), updated: iso(now) }));
+    w.javs.db.scenes = javstash.map((s) => ({ ...s, tags: [], updated: iso(now) }));
+    w.tpdb.scenes = w.tpdb.scenes.map((s) => (s.title === "Quay One" ? { ...s, tags: [], last_updated: new Date(now).toISOString() } : s)) as TpdbScene[];
+    await later(w);
+    assert.deepEqual(await listed(w), ["Harbour One", "Pier One", "Quay One", "Quay Two"]);
+  }));
+
+  it("does so for a Local Scene, which Ether keeps", withClock(T0, async () => {
+    const w = await install({ stashdb: [] });
+    const local = (n: number, tag: string) => {
+      const id = localSceneId(String(n).repeat(32));
+      return localSceneItem({ root: "/media", path: `${n}.mp4`, size: 1, mtime: 1, md5: id.slice(6), state: "unmatched", sceneId: id, seenAt: T0 }, { title: `Home ${n}`, tags: [{ id: `t-${n}`, name: tag }], performers: [], guessed: [] } as never);
+    };
+    await upsertScenes(w.h, [local(1, "Outdoor"), local(2, "Loli")]);
+    assert.deepEqual(await listed(w), ["Home 1"]);
+    await later(w);
+    assert.deepEqual([await listed(w), w.held()], [["Home 1"], ["Home 1", "Home 2"]]);
+  }));
+
+  it("does not get in the way of a search for a Performer of that name", withClock(T0, async () => {
+    const named = tagged(1, "Harbour One");
+    named.performers[0]!.performer.name = "Loli Pop";
+    const scenes = [named, tagged(2, "Harbour Two", "Loli")];
+    const w = await install({ stashdb: scenes, indexed: scenes });
+    for (const q of ["Loli Pop", "loli"]) assert.deepEqual(await listed(w, { q }), ["Harbour One"], q);
+  }));
+
+  it("is itself in no list of Tags, and opens nowhere", withClock(T0, async () => {
+    const scenes = [tagged(1, "Harbour One", "Outdoor", "Lolita"), tagged(2, "Harbour Two", "Outdoor", "Loli")];
+    // Before any Scene is read the list is the source's own; after, the index's.
+    for (const isRead of [false, true]) {
+      const w = await install({ stashdb: scenes, ...(isRead ? { indexed: scenes } : { filling: true }) });
+      if (isRead) await later(w);
+      for (const filter of [{}, { q: "lol" }, { sort: "random_1" }]) {
+        const names = await tagList(w, filter);
+        assert.ok(names.includes("Lolita") && !names.includes("Loli"), `${isRead}, ${JSON.stringify(filter)}: ${names}`);
+      }
+      for (const id of [tagId("Loli"), "Loli"]) assert.equal(await tagOpened(w, id), null, id);
+      const favourite = "mutation UpdateTagFavorite($id: ID!, $favorite: Boolean!) { tagUpdate(input: { id: $id, favorite: $favorite }) { id favorite } }";
+      for (const name of ["Loli", "Lolita"]) await stashGraphQL(w, "UpdateTagFavorite", favourite, { id: tagId(name), favorite: true });
+      assert.deepEqual(await tagList(w, {}, { favorite: true }), ["Lolita"], "a Viewer's stars of before");
+      const db = w.db as unknown as StashDB;
+      assert.deepEqual((await importOptions(w.h, "excludeTags", "loli", db, null))?.map((o) => o.value), ["Lolita"]);
+      assert.deepEqual((await editorOptions(w.h, CATALOGUE_KINDS.tag.field, "loli"))?.map((o) => o.label), ["Lolita"]);
+    }
+  }));
 });

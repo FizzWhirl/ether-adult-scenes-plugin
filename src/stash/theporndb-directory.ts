@@ -27,6 +27,7 @@ import type { Host } from "../host.ts";
 import type { ThePornDB, TpdbSite } from "../theporndb/client.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
 import { rememberThePornDBNames, rememberThePornDBTagId, thePornDBNames } from "../theporndb/names.ts";
+import { isBarredTag } from "../catalogue/adults-only.ts";
 import type { NameKind } from "../catalogue/kind.ts";
 import { viewerAnswerBy } from "../lookups/answer-time.ts";
 import { askThePornDB, viewerThePornDB } from "../theporndb/on-demand.ts";
@@ -470,12 +471,12 @@ const PERFORMER_ORDERS: Record<string, [string, string]> = {
   created_at: ["reverse_created", "recently_created"],
   updated_at: ["reverse_updated", "recently_updated"],
 };
-/** ThePornDB's own list of a kind, less the Performers of genders not shown; one ThePornDB gives no gender is kept. */
+/** ThePornDB's own list of a kind, less the barred Tags (`adults-only.ts`) and the Performers of genders not shown; one ThePornDB gives no gender is kept. */
 export async function thePornDBList(host: Host, kind: NameKind, filter: FindFilter, criteria: Record<string, unknown>, shown: string[], answerBy: number | undefined): Promise<{ count: number; rows: ReturnType<typeof toRow>[] }> {
   const words = searchOf(filter, criteria);
   const order = kind === "performer" ? PERFORMER_ORDERS[filter.sort ?? ""]?.[filter.direction === "DESC" ? 1 : 0] : undefined;
   const { page, perPage } = pageOf(filter);
-  const keep = (rows: Row[]) => (kind === "performer" && shown.length > 0 ? (rows as PerformerRow[]).filter((p) => !p.gender || shown.includes(p.gender)) : rows);
+  const keep = (rows: Row[]) => (kind === "performer" && shown.length > 0 ? (rows as PerformerRow[]).filter((p) => !p.gender || shown.includes(p.gender)) : kind === "tag" ? rows.filter(({ name }) => !isBarredTag(name)) : rows);
   const source = tpdbBatches<Row>(kind, live(host, answerBy), { ...(words ? { q: words } : {}), ...(order ? { orderBy: order } : {}) }, keep);
   const { count, list } = await rowsFrom(host, JSON.stringify(["theporndb now", kind, words, order ?? null, shown]), source, (page - 1) * perPage, perPage);
   await rememberDirectoryRows(host, kind, list);
