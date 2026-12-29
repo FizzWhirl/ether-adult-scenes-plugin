@@ -30,7 +30,8 @@ correct it, and a stash-box says of no Scene which one it was merged into.
 **A Local Scene whose file is named by such a title's code** is in no list either, when the code is JAVStash's, where each is one title's.
 Its length is not asked. It stays in Ether, hidden, as the file is still the Owner's.
 
-**Four Tags leave their Scene out as well** (the Owner, 2026-12-29): Loli, Shota, ロリ and ショタ. All of the above goes for them too. Only a Tag's whole name
+**Four Tags leave their Scene out as well** (2026-12-29): Loli and Shota, which the Owner named, and ロリ and ショタ, the same two as JAVStash
+writes them, as it has no Latin ones. All of the above goes for them too. Only a Tag's whole name
 counts, in any case and with spaces around it ignored, as the source gives it, before the language setting changes what is shown; an English Tag shown of another record counts too.
 "Lolita", "ロリ系" and "ゴスロリ" leave nothing out, nor does a title, a description, or a Studio's or Performer's name: many of those are of
 legitimate releases. The four are in no list of Tags and no picker.
