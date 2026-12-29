@@ -17,7 +17,7 @@ The plugin makes Ether answer as a [Stash](https://github.com/stashapp/stash) se
 [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash), and browse, search and filter
 as you would your own Stash library. Press Play, and the plugin finds a Release of that Scene through
 the sources you set up in Ether. Vela, Ether's own app, can show the Scenes too, and so can two VR players,
-DeoVR Classic and HereSphere.
+DeoVR Classic and HereSphere. The plugin has a page of its own in Vela to browse every Scene, once you turn it on.
 
 It hosts and ships no content.
 
@@ -40,7 +40,7 @@ It hosts and ships no content.
 | Ether | **v0.4.2** or later. |
 | A Catalogue source | A [StashDB](https://stashdb.org) API key (an invite key can be found in [its guide](https://guidelines.stashdb.org/docs/faq_getting-started/stashdb/accessing-stashdb/)), a [ThePornDB](https://theporndb.net) API token (a free account), a [JAVStash](https://javstash.org) API key (an invite key can be found on [its Discord](https://discord.gg/jq2anJbxDb)), or more than one. |
 | Sources in Ether | An indexer that covers adult releases, and a debrid service or a Usenet provider. Without them Scenes browse but only your own files play. |
-| An app | [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) for Android, iOS or desktop (tested with 1.48.0), [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash) (tested with 0.0.10 in Kodi 21), or Vela (tested with 0.2.25). For VR Scenes, DeoVR Classic or HereSphere: new, and not tried with the real apps yet. |
+| An app | [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) for Android, iOS or desktop (tested with 1.48.0), [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash) (tested with 0.0.10 in Kodi 21), or Vela (tested with 0.3.28). For VR Scenes, DeoVR Classic or HereSphere: new, and not tried with the real apps yet. |
 | Disk space | About 1 GB for the index of both sources, and some 30 MB for each 1,000 Scenes Ether holds. |
 
 ## Install

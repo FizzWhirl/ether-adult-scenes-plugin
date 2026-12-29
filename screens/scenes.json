@@ -19,7 +19,7 @@
     "title": "Scenes",
     "find": "Search these Scenes",
     "watched": "Watched",
-    "closed": "There are no Scenes here for you. The Owner decides what you can see.",
+    "closed": "There are no Scenes here for you. The Owner can show this library in Vela, and choose who sees it.",
     "words": "Nothing matches “{arg.q}”. Try fewer words, or other ones.",
     "none": "There are no Scenes here yet.",
     "unavailable": "This page could not be loaded.",
@@ -321,6 +321,13 @@
         "with": { "text": "{s:none}" },
         "when": [{"test": "src.list.empty", "is": "eq", "value": "none"}, {"test": "src.list.shows.length", "is": "ne", "value": "0"}],
         "id": "none"
+      },
+      {
+        "type": "use",
+        "template": "vela:failure",
+        "with": { "text": "{s:unavailable}", "retry": "{s:retry}" },
+        "id": "listing-failed",
+        "when": [{"test": "src.list", "not": true}, {"test": "src.list.$error"}]
       },
       {
         "type": "grid",

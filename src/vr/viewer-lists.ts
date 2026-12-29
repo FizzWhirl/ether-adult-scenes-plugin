@@ -121,7 +121,7 @@ export async function listsOf(host: Host, viewer: string | null, { held, marked 
     ...(state ? { history: async () => history } : {}),
     // Words that name a Studio, Performer or Tag are read as Background work last asked them; else the search is as typed.
     understand: held ? searchReader(host, undefined, nameReader(host, undefined, async () => failed("no source is asked"))) : searchReader(host),
-    groups: { host, viewer, favourites, names, withVr: true },
+    groups: { host, viewer, favourites, names, vr: "every" },
   });
   const saved = ({ name, find_filter, object_filter }: Preset): ViewerList => ({
     name,

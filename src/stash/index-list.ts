@@ -27,7 +27,7 @@
 //
 // The Scenes of the page after are left for Background work to fetch ahead (`lookups/fetch-ahead.ts`).
 //
-// **A list in parts** (`IndexedList.inParts`, the plugin's screen in Vela) has 4 s an answer, and an app that goes on for as long as it is told there is
+// **A piecemeal list** (`IndexedList.piecemeal`, the plugin's screen in Vela) has 4 s an answer, and an app that goes on for as long as it is told there is
 // more. So a page that is not full is shown as it is and the next begins where it ended; only one with nothing to show is not found yet.
 //
 // **A random list** keeps its scrolls under one key whatever its seed (`Scroll.sort`), as StashFlow asks with another each time it
@@ -91,10 +91,10 @@ const MOST_SEEDS = 8;
 const SAME_PAGE_MS = 3_600_000;
 /** Kept back from the answer's end for the Scenes' details and the record. */
 const REST_MS = 1_500;
-/** The same of a list in parts, whose answer has ids alone. */
-const PART_REST_MS = 500;
-/** Pages after this one that a list in parts leaves to Background work. */
-const PARTS_AHEAD = 3;
+/** The same of a piecemeal list, whose answer has ids alone. */
+const PIECE_REST_MS = 500;
+/** Pages after this one that a piecemeal list leaves to Background work. */
+const PIECES_AHEAD = 3;
 /** Places a page looks on for Scenes held while a source does not answer. */
 const LOOK_ON = 1_000;
 /** Scenes shown at most of a list that is cut anew as a source gives more of it: they are named in the question. Past them the list goes on as it was. */
@@ -107,7 +107,7 @@ const MOST_AT_ONCE = 200;
 const ANY_SCENE = 2;
 /** Scenes fetched one after another and none shown, after which a list goes on with the Scenes held alone (`heldRest`). */
 const MOST_HIDDEN = 1_000;
-/** The same for a Viewer another list ended so for lately, until a list shows them one it fetched; and of a list in parts, whose answers have time for few. */
+/** The same for a Viewer another list ended so for lately, until a list shows them one it fetched; and of a piecemeal list, whose answers have time for few. */
 const FEW_HIDDEN = 100;
 /** The Viewers a list went on so for, and when. */
 const NARROW = "stash/narrow-viewers";
@@ -202,10 +202,10 @@ interface IndexedList {
   /** Scenes a random list begins with, those of them it lists. */
   first?: string[];
   /** The app is told whether there is more (`IndexedPage.more`), and takes a page that is not full. */
-  inParts?: InParts;
+  piecemeal?: Piecemeal;
 }
 
-export interface InParts {
+export interface Piecemeal {
   /** Which rows it is of, others than a Stash app's lists (`rowsInVela`), and their name: its scrolls are its own. */
   of: string;
   rows: typeof rowsAsked;
@@ -223,7 +223,7 @@ export interface IndexedPage {
   count: number;
   items: Item[];
   answeredBy: AnsweredBy;
-  /** Of a list in parts: another page may have Scenes. */
+  /** Of a piecemeal list: another page may have Scenes. */
   more?: boolean;
   /** Some before the page's end are not shown to this Viewer, though the count has them. */
   hides?: boolean;
@@ -289,29 +289,29 @@ export async function indexedPage(asked: ScrolledList): Promise<IndexedPage> {
   const { items, end, owed, unfinished, question: shown, mark, run } = live ?? cut;
   const expects = live ? live.more && (live.more.found ?? 0) : scroll.expects;
   const passedOver = end - start - items.length;
-  await noteShown(host, [cut.reading, ...(live ? [live.reading] : [])], passedOver > 0 || start > (page - 1) * size || list.inParts ? items : []);
+  await noteShown(host, [cut.reading, ...(live ? [live.reading] : [])], passedOver > 0 || start > (page - 1) * size || list.piecemeal ? items : []);
   /** The Scenes after this page's: a list that shows few of what it goes through needs as many more. */
   const after = (need: number) => (live ?? cut).reading.ids(shown, end, Math.max(need, Math.min(MOST_AHEAD, Math.ceil((need * (end - start)) / Math.max(1, items.length)))));
   const { stopped, resume, atGap, failed } = live ?? cut;
-  const { inParts } = list;
+  const { piecemeal } = list;
   const hides = end - (page - 1) * size - owed.length > items.length;
   /** Leaves to Background work the `need` Scenes the next answer begins with, those that did not come and then the ones after; and those that failed, by themselves. When some are hidden the page that shows them notes them (`noteShown`). */
   const leave = async (need: number, goesOn: boolean) => {
     const apart = new Set(failed);
     const due = owed.filter((id) => !apart.has(id)).slice(0, need);
     const next = goesOn && due.length < need ? (await after(need + failed.length)).filter((id) => !apart.has(id)) : [];
-    await fetchAhead(host, key, [...new Set([...due, ...next, ...failed])], { hides: hides || inParts !== undefined, apart: failed });
+    await fetchAhead(host, key, [...new Set([...due, ...next, ...failed])], { hides: hides || piecemeal !== undefined, apart: failed });
   };
   /** The list is through, but for Scenes that did not come when each was asked for alone. That is not said of one whose source has no room now. */
-  const isOver = inParts?.atOnce === 1 && unfinished && !atGap && end >= shown.count && owed.every((id) => failed.includes(id)) && !(await hasNoRoom(host, owed));
-  if (unfinished && size > 1 && !list.shortPages && (inParts ? items.length === 0 && !isOver : page > 1 || items.length === 0 || (stopped && size > ANY_SCENE))) {
+  const isOver = piecemeal?.atOnce === 1 && unfinished && !atGap && end >= shown.count && owed.every((id) => failed.includes(id)) && !(await hasNoRoom(host, owed));
+  if (unfinished && size > 1 && !list.shortPages && (piecemeal ? items.length === 0 && !isOver : page > 1 || items.length === 0 || (stopped && size > ANY_SCENE))) {
     const further = resume.end > (part?.end ?? start) || resume.shown.length > (part?.shown.length ?? 0) || resume.owed.length < (part?.owed ?? place.owed).length;
     const before = part?.stalls ?? 0;
     // Once some were given up on, the page waits for no others.
-    const stalls = before >= MOST_STALLS ? before : atGap ? (further ? 0 : before + (inParts && (await hasNoRoom(host, failed)) ? 0 : 1)) : undefined;
+    const stalls = before >= MOST_STALLS ? before : atGap ? (further ? 0 : before + (piecemeal && (await hasNoRoom(host, failed)) ? 0 : 1)) : undefined;
     const so = stalls === undefined ? resume : { ...resume, stalls, failed };
     if ((further || atGap) && page > (begun?.last ?? 0)) await keepScroll(host, key, { ...scroll, ...bare(shown), mark, last: page - 1, expects, part: so }, begun);
-    await leave(size - resume.shown.length, (stopped || inParts !== undefined) && !shown.heldRest);
+    await leave(size - resume.shown.length, (stopped || piecemeal !== undefined) && !shown.heldRest);
     throw new PageNotFoundYet(further ? "further" : atGap ? "gap" : undefined);
   }
   if (live?.stalled && begun && page > begun.last && (begun.stalls ?? 0) < MOST_STALLS) {
@@ -322,7 +322,7 @@ export async function indexedPage(asked: ScrolledList): Promise<IndexedPage> {
   const [part1] = shown.parts;
   // Not after page 1, which few go past: but for one shown from what was fetched ahead, which asked for nothing itself.
   const isGiven = first.length > 0 && isRandom && part1 !== undefined && "ids" in part1 && end <= part1.ids.length;
-  const goesOnAhead = inParts ? !shown.heldRest : items.length === size && !shown.heldRest && (page > 1 || passedOver >= size || isGiven);
+  const goesOnAhead = piecemeal ? !shown.heldRest : items.length === size && !shown.heldRest && (page > 1 || passedOver >= size || isGiven);
   const ahead = goesOnAhead ? await after(size) : [];
   // A page asked again changes nothing for those after it.
   if (!begun || page > begun.last) {
@@ -330,16 +330,16 @@ export async function indexedPage(asked: ScrolledList): Promise<IndexedPage> {
     const shifts = scroll.shifts.filter(([from]) => from <= page);
     if (shift !== (shifts.at(-1)?.[1] ?? 0)) shifts.push([page + 1, shift]);
     const ofRandom = !isRandom ? {} : { ahead, ...(page === 1 ? { opened: { at: same?.at ?? Date.now(), ids: items.map((i) => i.id) } } : {}) };
-    // The next page of a list in parts begins at the Scene that did not come, and waits for it no longer than this one would have.
-    const waits = inParts && atGap ? { part: { shown: [], end, owed, ...run, stalls: 0, failed } } : {};
+    // The next page of a piecemeal list begins at the Scene that did not come, and waits for it no longer than this one would have.
+    const waits = piecemeal && atGap ? { part: { shown: [], end, owed, ...run, stalls: 0, failed } } : {};
     // Vela asks for the first page again each time its screen is opened: the pages it goes on from are of the scroll before.
-    const again = inParts && page === 1 ? scrolls.find((s) => s.last === 1) : undefined;
+    const again = piecemeal && page === 1 ? scrolls.find((s) => s.last === 1) : undefined;
     if (size > 1) await keepScroll(host, key, { ...scroll, ...bare(shown), mark, last: page, shifts, owed, expects, run, ...waits, ...ofRandom }, begun ?? again);
   }
-  await leave(inParts ? PARTS_AHEAD * size : size, goesOnAhead || ((atGap || failed.length > 0) && !shown.heldRest));
+  await leave(piecemeal ? PIECES_AHEAD * size : size, goesOnAhead || ((atGap || failed.length > 0) && !shown.heldRest));
   const { count, answeredBy } = shown;
   const found = { count: expects === undefined ? count : countWhileAdding(count, items.length, expects, page, size), items, answeredBy };
-  if (!inParts) return found;
+  if (!piecemeal) return found;
   // A source asked beside the index may have more past its last Scene.
   const sourceHasMore = live ? live.more !== undefined && !live.stalled : scroll.grows === true && !shown.heldRest;
   const more = (unfinished && !isOver) || end < count || (owed.length > 0 && !isOver) || ((items.length === size || live !== null) && sourceHasMore);
@@ -383,7 +383,7 @@ async function cutPage(list: IndexedList, from: Pick<Cut, "question" | "reading"
   const { question, reading } = from;
   const filled = await reading.fill(question, place, part);
   if (!filled.narrow) return { ...from, ...filled };
-  if (!list.inParts) await noteNarrow(list.host, list.viewer);
+  if (!list.piecemeal) await noteNarrow(list.host, list.viewer);
   const rest = await heldRest(list, reading, question, filled.reached.end, place.size);
   return { ...from, question: rest, ...(await reading.fill(rest, place, filled.reached)) };
 }
@@ -416,7 +416,7 @@ async function noteFailing(kv: Host["kv"], known: Record<string, number>, ids: s
   await Promise.resolve(kv.put(FAILING, JSON.stringify(Object.fromEntries(newest.slice(0, MOST_FAILING))))).catch(() => undefined);
 }
 
-const readingOf = (list: IndexedList, view: IndexView): Reading => new Reading(list, view, (list.answerBy ?? viewerAnswerBy(undefined, Date.now())) - (list.inParts ? PART_REST_MS : REST_MS));
+const readingOf = (list: IndexedList, view: IndexView): Reading => new Reading(list, view, (list.answerBy ?? viewerAnswerBy(undefined, Date.now())) - (list.piecemeal ? PIECE_REST_MS : REST_MS));
 
 /** A question alone, of a scroll or not. */
 const bare = ({ parts, listed, count, answeredBy, heldOnly, ownTitles, asTyped, heldRest }: Question): Question => ({ parts, listed, count, answeredBy, heldOnly, ...(ownTitles ? { ownTitles } : {}), ...(asTyped ? { asTyped } : {}), ...(heldRest ? { heldRest } : {}) });
@@ -534,10 +534,10 @@ async function withoutShown(reading: Reading, question: Question, shown: string[
 const randomSort = ({ sort }: FindFilter): string | undefined => (sort && /^random(_\d+)?$/.test(sort) ? sort : undefined);
 
 /** Where a list's scrolls are kept: a random one's together, whatever the seed. */
-const keyOf = ({ viewer, filter, criteria, inParts }: IndexedList): string => {
+const keyOf = ({ viewer, filter, criteria, piecemeal }: IndexedList): string => {
   const { page: _page, ...unpaged } = filter;
   const asked = randomSort(filter) ? { ...unpaged, sort: "random" } : unpaged;
-  return `${PREFIX}${sha256Hex(JSON.stringify([ORDERED, viewer, asked, criteria, ...(inParts ? [inParts.of] : [])])).slice(0, 32)}`;
+  return `${PREFIX}${sha256Hex(JSON.stringify([ORDERED, viewer, asked, criteria, ...(piecemeal ? [piecemeal.of] : [])])).slice(0, 32)}`;
 };
 
 const scrollsOf = async (host: Host, key: string): Promise<Scroll[]> => (await readJSON<Scroll[]>(host.kv, key, (v) => Array.isArray(v)).catch(() => null)) ?? [];
@@ -670,7 +670,7 @@ class Reading {
     const asked = wanted.slice(0, room);
     const held = new Map([...late].flatMap(([id, records]) => (records ? [[id, records] as const] : [])));
     const until = this.until - (this.fetched.size + asked.length + late.size) * WRITE_MS;
-    const { scenes: got, english } = asked.length + held.size > 0 ? await fetchToKeep(this.list.host, asked, until, { given: this.list.stashdb, lists: this.lists, sisters: this.sisters, apart: this.apart, held, atOnce: this.list.inParts?.atOnce }) : { scenes: new Map<string, StashScene | null>(), english: new Map() };
+    const { scenes: got, english } = asked.length + held.size > 0 ? await fetchToKeep(this.list.host, asked, until, { given: this.list.stashdb, lists: this.lists, sisters: this.sisters, apart: this.apart, held, atOnce: this.list.piecemeal?.atOnce }) : { scenes: new Map<string, StashScene | null>(), english: new Map() };
     await this.reword(new Map([...late.keys()].flatMap((id) => (!held.has(id) || english.has(id) ? [[id, english.get(id)] as const] : []))));
     for (const [id, scene] of got) {
       this.answered.add(id);
@@ -820,7 +820,7 @@ class Reading {
 
   /** How many may be fetched in vain, one after another. */
   private async mostHidden(shows?: true): Promise<number> {
-    return !shows && (this.list.inParts || (await isNarrow(this.list.host, this.list.viewer))) ? FEW_HIDDEN : MOST_HIDDEN;
+    return !shows && (this.list.piecemeal || (await isNarrow(this.list.host, this.list.viewer))) ? FEW_HIDDEN : MOST_HIDDEN;
   }
 }
 
@@ -843,7 +843,7 @@ async function questionOf(list: IndexedList, reading: Reading, size: number, how
 async function plannedBy(list: IndexedList, reading: Reading, size: number, { titled = true, heldAlone = false, rows }: PlanAsk): Promise<Question> {
   const plan = await list.plan(reading.view, list.filter);
   const { host, filter } = list;
-  const asks = rows ?? await (list.inParts?.rows ?? rowsAsked)(host, reading.view, list.touched, list.stashdb ? ["stashdb"] : []);
+  const asks = rows ?? await (list.piecemeal?.rows ?? rowsAsked)(host, reading.view, list.touched, list.stashdb ? ["stashdb"] : []);
   const listed: RowsAsked = heldAlone ? { ...asks, heldOnly: [...CATALOGUE_SOURCES] } : asks;
   const rowsOfAll = askOfRows(listed);
   const { any, ...whose } = listed;

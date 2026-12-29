@@ -21,8 +21,8 @@ imported from its Releases alone (the Owner's decision, 2026-12-19).
 _Avoid_: provider, backend, metadata source
 
 **Held**:
-A Scene that is an item in Ether, in full. Ether's own apps show held Scenes alone; a list in a Stash app
-shows any Scene of the Scene index, which is held from the moment a page shows it.
+A Scene that is an item in Ether, in full. Ether's own pages show held Scenes alone; a list in a Stash app,
+and on the plugin's Scenes page in Vela, shows any Scene of the Scene index, which is held from the moment a page shows it.
 _Avoid_: stored, cached, imported (as a state)
 
 **Scene index**:

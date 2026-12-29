@@ -2676,7 +2676,7 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **`shows`** is one Scene the Viewer may see: Ether drops it where the library is not shown in Vela, and the document goes by that. With nothing held and none come in time there is none to give, so the source fails (502) and Vela offers "Try again".
 - **Not covered:** the document was checked by `plugin:check`, and its new conditions were not seen in a real Vela. The names and the count are in the wire answer while the library is not shown in Vela, as Ether does not tell the plugin.
 - No KV key, kind item field or permission added. A new manifest capability, `screens`.
-- **After review, the same day:** the screen had its own way through the index, and missed or repeated Scenes when that changed. It is now a list of `stash/index-list.ts` in parts (`InParts`).
+- **After review, the same day:** the screen had its own way through the index, and missed or repeated Scenes when that changed. It is now a list of `stash/index-list.ts` that comes piecemeal (`Piecemeal`).
 - **Left as they are:** a source that is down for good leaves "Try again" at the end of the list, as nothing tells it from one that is busy. JAVStash is asked again for a Scene that always fails
   with up to nine others, so those may be passed over with it for a while.
 
@@ -2691,3 +2691,5 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - No KV key, kind item field or permission added.
 - **After the first look in a real Vela:** Home stayed blank, as `param.view` is empty there without an address that has it; every margin was double, as Vela pads the page itself; Mochi cut the tabs' labels, so they have a template of their own (`chip`).
   The headings of the five went. The strip above a list opened, some 80 px, is Vela's frame with its button to go back, and stays.
+- **After the review:** the favourites' newest are cut from the rows of who asks (`GroupContext.vr`), so Vela's have the VR Scenes Ether holds; `atOnce` grows again after an ask that got further; a first answer that fails is said, with the tabs left (source `views`).
+  Names whose every Scene a Rule hides are listed, as in StashFlow. Seen in five themes in Vela 0.3.28; what came with the review was drawn outside Vela alone.

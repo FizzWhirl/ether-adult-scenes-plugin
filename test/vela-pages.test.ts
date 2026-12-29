@@ -27,7 +27,6 @@ type Named = { id: string; name: string; count: string; image: { $image: string 
 interface Browse extends Omit<Value, "items"> {
   view: string;
   find: string;
-  views: { id: string; label: string }[];
   of?: string;
   sorts?: { id: string; label: string }[];
   empty?: string;
@@ -67,7 +66,8 @@ describe("Home in Vela", () => {
   it("has the views to choose from, and leaves its rows to their own sources", withClock(T0, async () => {
     const w = await installed([scene(1)]);
     const { sent } = w;
-    const { view, find, views, items, shows } = await browse(w, {});
+    const { view, find, items, shows } = await browse(w, {});
+    const { views } = (await ask<{ views: { id: string; label: string }[] }>(w, "views")).value;
     assert.deepEqual([view, find, views.map((v) => v.label), items, shows?.length], ["home", "Search Scenes", ["Home", "Scenes", "Performers", "Studios", "Tags"], [], 1]);
     assert.equal(w.sent, sent);
   }));
@@ -100,6 +100,18 @@ describe("Home in Vela", () => {
       "Latest Scenes: Harbour 001, Harbour 002, Harbour 003", "Trending on StashDB: Harbour 020, Harbour 003, Harbour 011", "New from your favourites: Harbour 025", "Ready to play: Harbour 009, Harbour 004",
       "Your files without a match: Pier walk",
     ]);
+  }));
+
+  it("has the VR Scenes Ether holds among the favourites' newest too, whatever a Stash app's list of them has", withClock(T0, async () => {
+    const settings: Record<string, unknown> = { vrOnly: false };
+    const w = await installed([scene(1, { performers: [WREN] }), scene(2, { performers: [WREN], tags: [tag(7002, "Virtual Reality")] })], settings);
+    await star(w, "performer", uuid(5001));
+    settings.vrOnly = true;
+    const inStash = await stashGraphQL(w, "FindScenes", "query FindScenes($scene_filter: SceneFilterType) { findScenes(scene_filter: $scene_filter) { scenes { title } } }", { scene_filter: { groups: { value: ["fav-newest"], modifier: "INCLUDES" } } });
+    assert.deepEqual((inStash as { findScenes: { scenes: { title: string }[] } }).findScenes.scenes.map((s) => s.title), titles(1));
+    assert.deepEqual((await row(w, "latest")).titles, titles(2));
+    assert.deepEqual((await row(w, "favourites")).titles, titles(2));
+    assert.deepEqual(titlesOf(w, (await ask<Value>(w, "scenes", { by: "favourites" })).value), titles(2), "nor does its \"See all\" leave them out");
   }));
 
   it("shows what is there while a source is slow, asks again soon, and is full once Background work brought the rest", withClock(T0, async () => {
@@ -146,9 +158,17 @@ describe("Home in Vela", () => {
     assert.equal(w.sent, sent, "no source is asked for them");
   }));
 
-  it("has nothing to show without a key, and says so", withClock(T0, async () => {
-    const w = await install([]);
+  it("says why there is nothing yet: no key, or Scenes still to come", withClock(T0, async () => {
+    const w = await install([], {}, { filled: 0 });
+    const why = async () => [(await row(w, "latest")).empty, ...(await Promise.all(["scenes", "performers", "studios", "tags"].map(async (view) => (await browse(w, { view })).empty)))];
+    assert.deepEqual(await why(), ["soon", "soon", "soon", "soon", "soon"]);
     w.h.secrets.delete(API_KEY_SECRET);
+    assert.deepEqual(await why(), ["key", "key", "key", "key", "key"]);
+  }));
+
+  it("does not ask for a key while What to import leaves out all there is", withClock(T0, async () => {
+    const w = await install([scene(1)], { excludeStudios: "Harbour Pictures" });
+    assert.equal((await browse(w, { view: "scenes" })).empty, "none");
     assert.equal((await row(w, "latest")).empty, "none");
   }));
 });
@@ -183,8 +203,8 @@ describe("Performers, Studios and Tags in Vela", () => {
     const w = await installed(many(100, (n) => scene(n, { performers: [credit(5000 + n, `Wren ${String(n).padStart(3, "0")}`)] })));
     const names: string[] = [];
     for (let after = "", asks = 0; asks < 9; asks++) {
-      const { items, next, count, views } = await browse(w, { view: "performers", sort: "name", after });
-      assert.deepEqual([count, views === undefined], after === "" ? ["100 Performers", false] : [undefined, true], "the first answer alone has the head");
+      const { items, next, count, find } = await browse(w, { view: "performers", sort: "name", after });
+      assert.deepEqual([count, find === undefined], after === "" ? ["100 Performers", false] : [undefined, true], "the first answer alone has the head");
       names.push(...items.map((i) => i.name));
       if (!next) break;
       after = next;
@@ -255,6 +275,24 @@ describe("Performers, Studios and Tags in Vela", () => {
       for (const view of ["performers", "studios", "tags"]) assert.ok((await browse(w, { view, q: "" })).items.length > 0, view);
       assert.ok((await ask<{ name: string }>(w, "head", { by: `performer:${uuid(5001)}` })).value.name, "Wren Alder");
     }
+  }));
+
+  it("are the ones a Stash app lists for the Viewer, those with every Scene hidden by a Rule too", withClock(T0, async () => {
+    const w = await installed(scenes);
+    w.rule = (item) => item.title === "Harbour 003";
+    for (const [view, list] of [["performers", "findPerformers"], ["studios", "findStudios"], ["tags", "findTags"]] as const) {
+      const data = await stashGraphQL(w, `F${list.slice(1)}`, `query F${list.slice(1)}($filter: FindFilterType) { ${list}(filter: $filter) { ${view} { name } } }`, { filter: { sort: "scenes_count", direction: "DESC", page: 1, per_page: 40 } });
+      const inStash = (data[list] as Record<string, { name: string }[]>)[view]!.map((r) => r.name);
+      assert.deepEqual((await browse(w, { view })).items.map((i) => i.name), inStash);
+      assert.ok(inStash.length > 0, view);
+    }
+    assert.ok(listed(await browse(w, { view: "performers" })).includes("Wren Alder, 3 Scenes"));
+  }));
+
+  it("never have a barred Tag, nor who is only in its Scenes", withClock(T0, async () => {
+    const w = await installed([scene(1), scene(2, { studio: QUAY, performers: [WREN], tags: [tag(7003, "Loli")] })]);
+    assert.deepEqual([(await browse(w, { view: "performers" })).items, (await browse(w, { view: "tags" })).items, listed(await browse(w, { view: "studios" }))], [[], [], ["Harbour Pictures, 1 Scene"]]);
+    assert.deepEqual((await ask<object>(w, "head", { by: `tag:${uuid(7003)}` })).value, { of: "tag" });
   }));
 
   it("have nobody whose Scenes are left out for an age", withClock(T0, async () => {
@@ -349,6 +387,27 @@ describe("the documents of the screen in Vela", () => {
     }
   });
 
+  it("say that a first answer failed, and leave the tabs to choose another view", () => {
+    const shownWhen = (node: Node, found: Node[] = []): Node[] => {
+      if (node.template === "vela:failure") found.push(node);
+      for (const child of (node.children ?? []) as Node[]) shownWhen(child, found);
+      return found;
+    };
+    for (const [n, source] of [[0, "browse"], [1, "list"]] as const) {
+      const { document } = pages[n]!;
+      const failures = shownWhen(document.tree).filter(({ when }) => (when as { test: string }[]).some(({ test }) => test === `src.${source}.$error`));
+      assert.ok(failures.length > 0, source);
+      for (const { with: said } of failures) assert.deepEqual(said, { text: "{s:unavailable}", retry: "{s:retry}" });
+    }
+    assert.match(text(pages[0]!.path), /"over": "src\.views\.views"/, "the tabs are of a source of their own");
+  });
+
+  it("say so where Ether drops every Scene of Home's first row, as it does while Vela does not show the library", () => {
+    const { document, path } = pages[0]!;
+    assert.match(text(path), /"with": \{ "text": "\{s:closed\}" \},\s+"when": \[[^\]]*"src\.latest\.name" \},\s+\{ "test": "src\.latest\.empty", "not": true \},\s+\{ "test": "src\.latest\.items\.0", "not": true \}/);
+    assert.match(document.strings.closed!, /The Owner can show this library in Vela/);
+  });
+
   it("have one left edge, their own, and let a shelf run to the window's", () => {
     for (const { path, document } of pages) {
       const { style, children } = document.tree as { style: Record<string, string>; children: Node[] };
@@ -369,7 +428,7 @@ describe("the documents of the screen in Vela", () => {
   it("have no colour of their own, and never the words that are not a Viewer's", () => {
     for (const { path, document } of pages) {
       assert.doesNotMatch(text(path), /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i, path);
-      for (const said of Object.values(document.strings)) assert.doesNotMatch(said, /\b(index|catalogue|held|source|add-on|library)\b/i);
+      for (const said of Object.values(document.strings)) assert.doesNotMatch(said, /\b(index|catalogue|held|source|add-on)\b/i);
     }
   });
 });

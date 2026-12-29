@@ -2,7 +2,7 @@
 //
 // - **What a Stash app's list is found with finds these too** (`stash/scene-finder.ts`): Ether draws a card only for a Scene it holds, and only where the
 //   Viewer may see it, so those that are not held are fetched and kept first.
-// - **A grid** comes in parts (`InParts`): Vela does not ask again by itself for a further page that failed, so an answer has the Scenes that are there, few
+// - **A grid** comes piecemeal (`Piecemeal`): Vela does not ask again by itself for a further page that failed, so an answer has the Scenes that are there, few
 //   or none, and a cursor for those after (`Place`).
 // - **A row** is not paged by Vela, and Home is opened often. So it is the list's first Scenes alone (`PageAsked.alone`), those that come in `ROW_MS`: Background
 //   work is left the others, and Ether asks for the row again soon until it has them.
@@ -18,7 +18,7 @@ import { rowsInVela } from "../stash/rows-listed.ts";
 import { sceneFinder } from "../stash/scene-finder.ts";
 import type { FindFilter } from "../stash/scenes.ts";
 import { readingOf } from "../stash/search-words.ts";
-import { AGAIN_SEC, againAt, answer, type Asking, cards, cursorTo, KEPT_SEC, late, namesUntil, PAGE, placeOf, READ_MS, roughly, SOON_SEC } from "./asking.ts";
+import { AGAIN_SEC, answer, askAgain, type Asking, cards, cursorTo, KEPT_SEC, late, moreAtOnce, namesUntil, PAGE, placeOf, READ_MS, roughly, SOON_SEC, whyNone } from "./asking.ts";
 
 /** Scenes a row of Home has at most: about three widths of a wide window. */
 const ROW = 16;
@@ -43,12 +43,12 @@ const HOME_LISTS: Record<string, HomeList> = {
   trending: { group: TRENDING_GROUP, isOrdered: true },
   favourites: { name: "New from your favourites", group: FAVOURITES_GROUP, isOrdered: true },
   ready: { name: "Ready to play", group: PREPARED_GROUP, isOrdered: true },
-  files: { name: "Your files", group: MATCHED_GROUP },
+  files: { name: "Your files with a match", group: MATCHED_GROUP },
   unmatched: { name: "Your files without a match", group: UNMATCHED_GROUP },
 };
 const homeList = (id: string): HomeList | undefined => (Object.hasOwn(HOME_LISTS, id) ? HOME_LISTS[id] : undefined);
 
-const groupsOf = async (host: Host, { viewer, state, now }: Asking): Promise<GroupContext> => ({ host, viewer, favourites: await state.favourites(), names: namesUntil(host, now + READ_MS) });
+const groupsOf = async (host: Host, { viewer, state, now }: Asking): Promise<GroupContext> => ({ host, viewer, favourites: await state.favourites(), names: namesUntil(host, now + READ_MS), vr: "held" });
 
 /** The name of a list Home has a row of; null when the Viewer has no such list. */
 export async function homeListName(host: Host, asking: Asking, id: string): Promise<string | null> {
@@ -76,7 +76,7 @@ async function finderOf(host: Host, asking: Asking, q: string, answerBy: number,
   const { reader, words } = readingOf(boundedBy(host, now + READ_MS), q, undefined, true);
   const finder = sceneFinder(host, {
     id: viewer, names: namesUntil(host, now + READ_MS), history: () => state.history(), understand: searchReader(host, undefined, reader), answerBy,
-    groups: await groupsOf(host, asking), inParts: { of: "vela", rows: rowsInVela, atOnce },
+    groups: await groupsOf(host, asking), piecemeal: { of: "vela", rows: rowsInVela, atOnce },
   });
   return { finder, words };
 }
@@ -93,24 +93,24 @@ export async function scenes(given: Host, asking: Asking, by: string, head: obje
   const sorts = homeList(by)?.isOrdered ? [] : SORTS.map(({ id, label }) => ({ id, label }));
 
   /** Vela keeps what the first answer says for the pages after. */
-  const show = (items: { id: string }[], next?: string, count?: number): Response => {
+  const show = async (items: { id: string }[], next?: string, count?: number): Promise<Response> => {
     const shows = items[0] ?? seen;
     // Vela would go on asking for a list it may not show.
     if (cursor === "" && !shows && next) return late();
-    const first = cursor !== "" ? {} : { ...head, of: "scene", sorts, ...(shows ? { shows: cards([shows]), ...(count ? { count: roughly(count, "Scene") } : {}) } : {}), ...(items.length === 0 && !next ? { empty: q ? "words" : "none" } : {}) };
-    return answer({ items: cards(items), ...first, ...(next ? { next } : {}) }, next && items.length < PAGE ? SOON_SEC : KEPT_SEC);
+    const empty = cursor !== "" || items.length > 0 || next ? undefined : q ? "words" : by === "" ? await whyNone(host, seen) : "none";
+    const first = cursor !== "" ? {} : { ...head, of: "scene", sorts, ...(shows ? { shows: cards([shows]), ...(count ? { count: roughly(count, "Scene") } : {}) } : {}), ...(empty ? { empty } : {}) };
+    const isSoon = empty === "soon";
+    return answer({ items: cards(items), ...first, ...(next ? { next } : {}) }, isSoon || (next && items.length < PAGE) ? SOON_SEC : KEPT_SEC, isSoon ? AGAIN_SEC : undefined);
   };
 
   try {
     const { items, count, more, hides } = await finder.find(filter, criteriaOf(by), { words });
     const isQuick = (Date.now() - now) * 2 < answerBy - now;
-    const next = more ? cursorTo({ page: at.page + 1, atOnce: isQuick ? Math.min(PAGE, 2 * at.atOnce) : at.atOnce }) : undefined;
+    const next = more ? cursorTo({ page: at.page + 1, atOnce: isQuick ? moreAtOnce(at) : at.atOnce }) : undefined;
     // A Rule may hide some of these, or of the rest of a page that is not full: a count, which has them too, would say so.
-    return show(items, next, hides || (more && items.length < PAGE) ? undefined : count);
+    return await show(items, next, hides || (more && items.length < PAGE) ? undefined : count);
   } catch (caught) {
-    if (!(caught instanceof PageNotFoundYet)) throw caught;
-    const next = againAt(at, caught.got === "further");
-    return next === null ? late() : show([], next);
+    return askAgain(at, caught, (next) => show([], next));
   }
 }
 
@@ -126,6 +126,8 @@ export async function row(given: Host, asking: Asking): Promise<Response> {
     if (caught instanceof PageNotFoundYet) return { items: [], waits: true };
     throw caught;
   });
-  const { items, waits } = page;
-  return answer({ name, items: cards(items), ...(items.length > 0 ? {} : { empty: waits ? "soon" : "none" }) }, waits ? SOON_SEC : KEPT_SEC, waits ? AGAIN_SEC : undefined);
+  const { items } = page;
+  const empty = items.length > 0 ? undefined : page.waits ? "soon" : await whyNone(host, asking.seen);
+  const waits = page.waits || empty === "soon";
+  return answer({ name, items: cards(items), ...(empty ? { empty } : {}) }, waits ? SOON_SEC : KEPT_SEC, waits ? AGAIN_SEC : undefined);
 }
