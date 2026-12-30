@@ -981,12 +981,13 @@ describe("filters", () => {
   it("answers a random Performer from anywhere in the list, not always the most popular", async () => {
     const { host } = await hostWithLibrary();
     const seen = new Set<string>();
-    for (let i = 0; i < 12; i++) {
+    // As many tries as it takes: a fixed few can draw the same two by chance.
+    for (let i = 0; i < 200 && seen.size < 3; i++) {
       const r = (await run(host, "7", "FindPerformers", { filter: { sort: "random", direction: "DESC", per_page: 1, page: 1 } })).data!.findPerformers;
       assert.equal(r.performers.length, 1);
       seen.add(r.performers[0].id);
     }
-    assert.ok(seen.size > 2, `${seen.size} different Performers in 12 tries`);
+    assert.ok(seen.size > 2, `${seen.size} different Performers in 200 tries`);
     // A seeded list gives the same page again.
     const page = async () => (await run(host, "7", "FindPerformers", { filter: { sort: "random_12345", per_page: 3, page: 2 } })).data!.findPerformers.performers.map((p: { id: string }) => p.id);
     assert.deepEqual(await page(), await page());

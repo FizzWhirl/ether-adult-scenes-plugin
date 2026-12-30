@@ -45765,7 +45765,7 @@ ${phrase}`);
     const typed = waiting3.filter((host2) => /^(?:\[|\d+(?:\.\d+){3}(?::|$))/.test(host2));
     const said = [
       ...waiting3.length > 0 ? [`Waiting for your approval: ${waiting3.join(", ")}.`] : [],
-      ...waiting3.length > typed.length ? ["If there is no Approve button here, approve it on this plugin's Settings tab."] : [],
+      ...waiting3.length > typed.length ? ["Approve it on this plugin's Settings tab."] : [],
       ...typed.length > 0 ? [`Ether does not list ${typed.join(", ")}: type it on the Settings tab, under Approved addresses.`] : [],
       ...problems,
       ...unanswered,

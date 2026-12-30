@@ -230,7 +230,7 @@ describe("the settings an Owner sees", () => {
   it("offer an empty list of Stremio addons, and name or reach none of their own", () => {
     const addons = field("addonAddresses");
     assert.deepEqual([addons.kind, addons.default], ["rows", []]);
-    assert.match(addons.description!, /addon's manifest link, then approve its site.*without your debrid API key/);
+    assert.match(addons.description!, /addon's manifest link\..*without your debrid API key.*approve its site/);
     // Ether then has the Owner approve each host the plugin asks (`internal/plugins/operator_hosts.go`).
     assert.ok(network.includes("operator"));
     assert.deepEqual(network.filter((host) => !/^(operator|stashdb\.org|javstash\.org|([a-z]+\.)?theporndb\.net)$/.test(host)), []);

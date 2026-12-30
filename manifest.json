@@ -702,7 +702,7 @@
             "body": "Add an indexer that covers adult releases, and a debrid or Usenet service, in Ether's Sources. Stremio addons can help too: see [known working addons](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#known-working-stremio-addons).",
             "fields": ["addonAddresses"],
             "fieldHelp": {
-              "addonAddresses": "Optional. Paste an addon's manifest link, press Check the sources, then approve its site."
+              "addonAddresses": "Optional. Paste an addon's manifest link, then press Check the sources."
             },
             "link": "/sources/indexers",
             "linkLabel": "Open Sources",
