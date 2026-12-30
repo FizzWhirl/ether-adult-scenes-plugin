@@ -5,7 +5,7 @@
 // install whose Catalogue holds StashDB's Scenes while ThePornDB's token stays, a StashDB,
 // JAVStash or ThePornDB sync that failed (with its key saved and not rejected, ThePornDB's card on), storage nearly full, a scan of their
 // folders held back, a saved key or the settings Ether cannot read, a Background work task wanted for more than twice its period without a
-// step. A number the Owner cannot act on (a daily limit reached) is a row
+// step, a Stremio addon's link with no addon behind it or nothing to read. A number the Owner cannot act on (a daily limit reached) is a row
 // on a page, never a reason.
 //
 // The keys' reasons are set-up step 1 not being done (`sourceKeys`, `setup.ts`). While the
@@ -19,7 +19,7 @@
 // Ether calls health often with a 5 s limit (`kit/check.go`), and gives a view 2 s, so the facts
 // are small reads and no network: three secrets, whether JAVStash rejected its key, the set-up record, StashDB's and JAVStash's sync state (each with its key saved),
 // ThePornDB's sync state and its card's switch (with its token saved), the scan's state, Background
-// work's state and `kv.usage()`. A sync's trouble comes from its last error, which its next
+// work's state, `kv.usage()` and, with an addon entered, how the addons answered (`addonsToPutRight`; health asks a new one first). A sync's trouble comes from its last error, which its next
 // finished run clears; ThePornDB's only while its sync would run (`thePornDBSyncFailure`).
 
 import { ADD_A_KEY, JAVSTASH_KEY_PLACE, KEY_PLACE, stashdbOn } from "../catalogue/integration.ts";

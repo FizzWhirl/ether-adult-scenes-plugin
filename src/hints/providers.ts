@@ -61,8 +61,8 @@ const KNOWN_FOR_MS = 24 * 60 * 60_000;
 const MANIFEST_TIMEOUT_MS = 1500;
 /** Where no Play waits: one of those tried took 1.3 s (2026-12-30). */
 const UNHURRIED_TIMEOUT_MS = 4000;
-/** While a save waits: Ether gives it 5 s in all. */
-const SAVE_TIMEOUT_MS = 3000;
+/** Where Ether waits: it gives a save and the health check 5 s in all (`DeadlineFor`, `plugins/wasm/background.go`, v0.4.2). */
+export const ETHER_WAITS_TIMEOUT_MS = 3000;
 type Known = Record<string, HintProvider & { at: number }>;
 const manifestRequest = (base: string) => ({ url: `${base}/manifest.json`, headers: { Accept: "application/json" }, timeoutMs: MANIFEST_TIMEOUT_MS });
 
@@ -107,12 +107,19 @@ export async function providerBases(host: Host): Promise<string[]> {
   return basesIn(await readSettings(host).catch(() => ({})));
 }
 
-/** Why the addresses cannot be saved, each by its own input (`/ether/configure`; `errorForPath`, `SchemaForm.tsx`). Never quotes one: it may hold the Owner's debrid API key. */
-export function addressErrors(settings: Record<string, unknown>): Record<string, string> {
+const NOT_A_LINK = "This is not a link to a manifest, such as https://example.com/manifest.json";
+/**
+ * Why the addresses cannot be saved, each by its own input (`/ether/configure`; `errorForPath`, `SchemaForm.tsx`). Never quotes one: it may
+ * hold the Owner's debrid API key. What is stored already is let be, as in `lockSettingsErrors`: Ether hands it over as
+ * an instance starts too, and gives up an instance that answers with an error (`configureIsolated`, `plugins/wasm/wasm.go`, v0.4.2).
+ */
+export async function addressErrors(host: Host, settings: Record<string, unknown>): Promise<Record<string, string>> {
   const rows = rowsIn(settings);
-  const wrong = rows.flatMap((one, i) => (one !== "" && baseOf(one) === null ? [[`${ADDRESSES_SETTING}.${i}.address`, "This is not a link to a manifest, such as https://example.com/manifest.json"]] : []));
+  const stored = await readSettings(host).then(rowsIn, () => rows);
+  const wrong = rows.flatMap((one, i) => (one !== "" && baseOf(one) === null && !stored.includes(one) ? [[`${ADDRESSES_SETTING}.${i}.address`, NOT_A_LINK]] : []));
   if (wrong.length > 0) return Object.fromEntries(wrong) as Record<string, string>;
-  return rows.filter((one) => one !== "").length > MOST_ADDONS ? { [ADDRESSES_SETTING]: `Enter at most ${MOST_ADDONS} addons` } : {};
+  const count = (all: string[]) => all.filter((one) => one !== "").length;
+  return count(rows) > Math.max(MOST_ADDONS, count(stored)) ? { [ADDRESSES_SETTING]: `Enter at most ${MOST_ADDONS} addons` } : {};
 }
 
 /**
@@ -120,8 +127,7 @@ export function addressErrors(settings: Record<string, unknown>): Record<string,
  * One that only did not answer is saved, and so is one whose site waits for approval, which Ether
  * gives after the save: `addonsToPutRight` says later when it was wrong. Asking is also what has Ether offer
  * a site for approval: it reads none from a `rows` setting, and lists one only when a request to it was refused.
- * The settings stored are still the old ones. Links stored already are never refused: Ether hands those
- * over as an instance starts too, and would leave out settings answered with an error. Never throws.
+ * The settings stored are still the old ones, and links among them are let be (`addressErrors`). Never throws.
  */
 export async function linkErrors(host: Host, settings: Record<string, unknown>, now: number): Promise<Record<string, string>> {
   const entered = basesIn(settings);
@@ -129,7 +135,7 @@ export async function linkErrors(host: Host, settings: Record<string, unknown>, 
   const stored = await readSettings(host).then(basesIn, () => entered);
   const [health, known] = [await readHealth(host), await readMap<Known[string]>(host, KNOWN_KEY)];
   const unknown = entered.filter((base) => !known[base] && (!stored.includes(base) || now >= (health[base]?.until ?? 0)));
-  const asked = await readManifests(host, unknown, SAVE_TIMEOUT_MS).catch((): Asked[] => []);
+  const asked = await readManifests(host, unknown, ETHER_WAITS_TIMEOUT_MS).catch((): Asked[] => []);
   const rows = rowsIn(settings).map(baseOf);
   return Object.fromEntries(
     asked.flatMap((one) => {
@@ -211,8 +217,8 @@ const NO_ADDON = "it is no Stremio addon";
 const isNoAddon = (error: string): boolean => error === NO_ADDON || error === "HTTP 404";
 const readable = (p: HintProvider): boolean => p.byScene || p.packs !== undefined || p.lists.length > 0;
 const nothingToRead = (p: HintProvider): string => `${p.label} has nothing this plugin can read.`;
-/** Of an addon whose manifest was never read. */
-const neverRead = (base: string, error: string): string =>
+/** Of a link that gave no manifest. */
+const noManifest = (base: string, error: string): string =>
   isNoAddon(error) ? `No Stremio manifest was found at the link on ${hostOf(base)}.` : `The Stremio addon on ${hostOf(base)} has not answered: check its link.`;
 type Asked = { base: string; provider: HintProvider } | { base: string; error: string };
 /** Reads these addons' manifests, in one round. */
@@ -249,32 +255,36 @@ async function keepKnown(host: Host, known: Known, asked: Asked[], entered: stri
  * The Owner's addons that are not set aside, in the order entered. One not known yet has its manifest
  * read here; `refresh`: one read over a day ago too, which a Play does not wait for.
  */
-export async function readyProviders(host: Host, now: number, { refresh = false } = {}): Promise<HintProvider[]> {
+export async function readyProviders(host: Host, now: number, { refresh, timeoutMs = refresh ? UNHURRIED_TIMEOUT_MS : MANIFEST_TIMEOUT_MS }: { refresh?: boolean; timeoutMs?: number } = {}): Promise<HintProvider[]> {
   const entered = await providerBases(host);
   if (entered.length === 0) return [];
   const [health, read] = [await readHealth(host), await readMap<Known[string]>(host, KNOWN_KEY)];
   const ready = entered.filter((base) => now >= (health[base]?.until ?? 0));
   const unread = ready.filter((base) => !read[base] || (refresh && now - read[base].at >= KNOWN_FOR_MS));
   if (unread.length === 0) return ready.map((base) => read[base]!);
-  const asked = await askManifests(host, unread, now, refresh ? UNHURRIED_TIMEOUT_MS : MANIFEST_TIMEOUT_MS);
+  const asked = await askManifests(host, unread, now, timeoutMs);
   const known = await keepKnown(host, read, asked, entered, now);
   return ready.flatMap((base) => known[base] ?? []);
 }
 
 /**
  * A sentence for each link entered that proved wrong since it was saved: no addon answered there, or one
- * with nothing to read. Asks nothing: `readyProviders` does. One read before that is down now is not named.
+ * with nothing to read. Asks nothing: `readyProviders` does. One read before that is down now is not named, nor
+ * one that failed to answer once, which may pass.
  */
 export async function addonsToPutRight(host: Host): Promise<string[]> {
-  const entered = await providerBases(host);
-  if (entered.length === 0) return [];
+  const settings = await readSettings(host).catch(() => ({}));
+  const entered = basesIn(settings);
+  const unusable = rowsIn(settings).some((one) => one !== "" && baseOf(one) === null) ? ["One of the links is not a link to a manifest."] : [];
+  if (entered.length === 0) return unusable;
   const [health, known] = [await readHealth(host), await readMap<Known[string]>(host, KNOWN_KEY)];
-  return entered.flatMap((base) => {
+  const wrong = entered.flatMap((base) => {
     const provider = known[base];
     if (provider) return readable(provider) ? [] : [nothingToRead(provider)];
-    const error = health[base]?.error;
-    return error === undefined ? [] : [neverRead(base, error)];
+    const { error, failures } = health[base] ?? { failures: 0 };
+    return error === undefined || (failures < 2 && !isNoAddon(error)) ? [] : [noManifest(base, error)];
   });
+  return [...unusable, ...wrong];
 }
 
 /** How the addons entered answered. */
@@ -306,7 +316,7 @@ export async function checkAddons(host: Host, now: number): Promise<AddonsChecke
     ready: answered.filter(readable).map((p) => p.label),
     waiting,
     problems: [
-      ...wrong.map(({ base, error }) => neverRead(base, error)),
+      ...wrong.map(({ base, error }) => noManifest(base, error)),
       ...answered.filter((p) => !readable(p)).map(nothingToRead),
     ],
     unanswered: down.map(({ base }) => `${known[base]!.label} did not answer.`),

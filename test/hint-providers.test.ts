@@ -89,8 +89,8 @@ describe("a Stremio addon's address", () => {
   });
 
   it("is refused when it is none, and more than a few are, before Ether saves them", async () => {
-    assert.deepEqual(addressErrors(addressesOf(...ADDONS)), {});
-    assert.deepEqual(addressErrors({}), {});
+    assert.deepEqual(await addressErrors(new MemoryHost(), addressesOf(...ADDONS)), {});
+    assert.deepEqual(await addressErrors(new MemoryHost(), {}), {});
     const { host, asked } = hostWith();
     const save = async (addresses: string[]) => (await handle({ method: "POST", path: "/ether/configure", body: { addonAddresses: addresses.map((address) => ({ address })) } }, host)).body;
     assert.deepEqual(await save(["https://a.example", "", "https//a.example/debrid=SECRET/manifest.json", "two.example, three.example"]), {
@@ -144,6 +144,22 @@ describe("a Stremio addon's address", () => {
       assert.deepEqual(await save(host, wrong), {});
       (host as unknown as { settings: unknown }).settings = { get: () => { throw new Error("unread"); } };
       assert.deepEqual(await save(host, wrong), {}, "nor when they cannot be read");
+    });
+
+    it("is let be when it was stored while the plugin was off, however wrong, and needs attention", async () => {
+      const stored = [...Array.from({ length: MOST_ADDONS }, () => good), "https://scenes.example/cut-short"];
+      const { host } = hostWith([], { addonAddresses: stored.map((address) => ({ address })) });
+      assert.deepEqual(await save(host, ...stored), {});
+      assert.deepEqual(await save(host, ...stored, good), { addonAddresses: `Enter at most ${MOST_ADDONS} addons` });
+      assert.match((await healthOf(host)).reason, /One of the links is not a link to a manifest\./);
+    });
+
+    it("needs attention when it did not answer twice, not after one failure, and is given 3 s", async () => {
+      const { host, waits } = hostWith([SCENES_ADDON.base], addressesOf(SCENES_ADDON));
+      assert.doesNotMatch((await healthOf(host)).reason, /Stremio/);
+      assert.deepEqual(waits, [3000]);
+      await noteOutcome(host, SCENES_ADDON.base, false, Date.now(), "down");
+      assert.match((await healthOf(host)).reason, /The Stremio addon on scenes\.example has not answered: check its link\./);
     });
 
     it("needs attention once its site is approved and has no addon, until it is changed", async () => {
