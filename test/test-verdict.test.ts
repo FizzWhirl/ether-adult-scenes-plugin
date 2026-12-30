@@ -132,11 +132,14 @@ describe("the Test button", () => {
     assert.equal(answer.message, (await page(h)).data.summary);
   });
 
-  it("says which Stremio addons cannot be asked, and stays ok", async () => {
+  it("says which Stremio addons do not answer: ok for one read before, not for one whose link never worked", async () => {
     const three = addressesOf(...ADDONS);
     assert.deepEqual(await test(setUp({ settings: three })), { ok: true, message: WORKING });
-    assert.deepEqual(await test(setUp({ hintsDown: ["numbers"], settings: three })), { ok: true, message: `${WORKING} 1 of 3 Stremio addons did not answer.` });
-    assert.equal((await test(setUp({ hintsDown: ["/"], settings: addressesOf(ADDONS[0]!) }))).message, `${WORKING} 1 of 1 Stremio addon did not answer.`);
+    assert.deepEqual(await test(setUp({ hintsDown: ["numbers"], settings: three })), { ok: false, message: `${WORKING} The Stremio addon on numbers.example has not answered: check its link.` });
+    const read = setUp({ settings: three });
+    await test(read);
+    (read as unknown as { http: unknown }).http = (setUp({ hintsDown: ["numbers"], settings: three }) as unknown as { http: unknown }).http;
+    assert.deepEqual(await test(read), { ok: true, message: `${WORKING} Numbers Addon did not answer.` });
     assert.equal((await test(setUp({ hintsDown: ["/"] }))).message, WORKING, "none entered: none is asked");
   });
 

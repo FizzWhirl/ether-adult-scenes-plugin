@@ -247,10 +247,14 @@ describe("the Stremio addons in 4. Set up sources", () => {
     assert.deepEqual(await call(h, step.test!), { ok: false, detail: `No Stremio manifest was found at the link on other.example.\n\n${INDEXER}\nAddons ready: Scenes Addon` });
   });
 
-  it("passes while an addon is down, and says so", async () => {
+  it("passes while an addon read before is down, and not on one that never answered", async () => {
     const h = withAddons(true, SCENES_ADDON);
+    await call(h, step.test!);
     (h as unknown as { http: unknown }).http = httpOf(() => ({ status: 503, headers: {}, body: "" }));
-    assert.deepEqual(await call(h, step.test!), { ok: true, detail: `1 of 1 Stremio addon did not answer.\n\n${INDEXER}` });
+    assert.deepEqual(await call(h, step.test!), { ok: true, detail: `Scenes Addon did not answer.\n\n${INDEXER}` });
+    const never = withAddons(true, SCENES_ADDON);
+    (never as unknown as { http: unknown }).http = (h as unknown as { http: unknown }).http;
+    assert.deepEqual(await call(never, step.test!), { ok: false, detail: `The Stremio addon on scenes.example has not answered: check its link.\n\n${INDEXER}` });
   });
 
   it("does not pass on an addon alone", async () => {

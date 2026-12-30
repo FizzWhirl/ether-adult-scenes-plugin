@@ -36,6 +36,7 @@ import type { Host, KvUsage } from "../host.ts";
 import { type HeldLoss, type ScanState, scanStateForPage } from "../local/scan.ts";
 import { describeUsage, fullness, kvUsage, NEAR_FULL } from "../storage.ts";
 import { readSetup, sourceKeys, type SetupRecord, type SourceKeys } from "./setup.ts";
+import { addonsToPutRight } from "../hints/providers.ts";
 import { relative, type Place } from "./view.ts";
 import { javStashKeyRejected, javStashOn, readJavStashKey } from "../javstash/key.ts";
 import { readThePornDBKey, THEPORNDB_KEY_PLACE } from "../theporndb/key.ts";
@@ -92,6 +93,8 @@ interface AttentionFacts {
   /** Why ThePornDB's last sync stopped, and when (ms); null when it did not. */
   thePornDBLastError: { message: string; at: number } | null;
   usage: KvUsage | null;
+  /** What is wrong with the Stremio addons' links (`addonsToPutRight`), as sentences. */
+  addons: string[];
   held: HeldLoss | undefined;
   /** The time a page is drawn, for how long ago; absent for health, whose reason Ether stores again whenever it changes. */
   now?: number;
@@ -118,6 +121,7 @@ interface AttentionRead {
   /** ThePornDB's last sync failure while its sync would run (`thePornDBSyncFailure`); null otherwise. */
   thePornDBFailure: { lastError: string; failedAt: number } | null;
   usage: KvUsage | null;
+  addons: string[];
   scan: Pick<ScanState, "held">;
   work: WorkState;
   now: number;
@@ -139,6 +143,7 @@ export const attentionFacts = (read: AttentionRead): AttentionFacts => {
     javStashLastError: javStash.state?.lastError ?? null,
     thePornDBLastError: read.thePornDBFailure ? { message: read.thePornDBFailure.lastError, at: read.thePornDBFailure.failedAt } : null,
     usage: read.usage,
+    addons: read.addons,
     held: read.scan.held,
     overdue: overdueTasks(read.work, read.now),
     now: read.now,
@@ -149,7 +154,7 @@ export const attentionFacts = (read: AttentionRead): AttentionFacts => {
 };
 
 interface AttentionReason {
-  key: "key-unread" | "theporndb-key-unread" | "javstash-key-unread" | "settings-unread" | "key-missing" | "key-rejected" | "theporndb-key-rejected" | "javstash-key-rejected" | "stashdb-key-removed" | "stashdb-not-imported" | "javstash-not-imported" | "sync-failed" | "javstash-sync-failed" | "theporndb-sync-failed" | "storage-full" | "scan-held" | `work-overdue-${string}`;
+  key: "key-unread" | "theporndb-key-unread" | "javstash-key-unread" | "settings-unread" | "key-missing" | "key-rejected" | "theporndb-key-rejected" | "javstash-key-rejected" | "stashdb-key-removed" | "stashdb-not-imported" | "javstash-not-imported" | "sync-failed" | "javstash-sync-failed" | "theporndb-sync-failed" | "stremio-addons" | "storage-full" | "scan-held" | `work-overdue-${string}`;
   /** What it is about, in a few words. */
   label: string;
   /** What is wrong and what to do, as sentences. */
@@ -196,6 +201,9 @@ export function attentionReasons(facts: AttentionFacts): AttentionReason[] {
   if (keys.thePornDB === "ok" && tpdbError && tpdbError.message !== THEPORNDB_KEY_REJECTED) {
     reasons.push({ key: "theporndb-sync-failed", label: "ThePornDB sync failed", text: syncFailed("ThePornDB", tpdbError, tpdbError.at, facts.now), tone: "negative", place: "diagnostics" });
   }
+  if (facts.addons.length > 0) {
+    reasons.push({ key: "stremio-addons", label: "Stremio addons", text: `${facts.addons.join(" ")} Change or remove it on this plugin's Settings tab, under Stremio addons.`, tone: "warning", place: null });
+  }
   if (usage && fullness(usage) >= NEAR_FULL) {
     reasons.push({ key: "storage-full", label: "Storage", text: `This plugin's storage is ${Math.round(fullness(usage) * 100)}% full. Once it is full, its oldest Releases are dropped, and found again when played. ${describeUsage(usage)}`, tone: "warning", place: "diagnostics" });
   }
@@ -222,7 +230,7 @@ export const besideChecklist = (reasons: AttentionReason[], finished: boolean) =
 /** The facts, read for the health route. StashDB's sync's state is not read with neither its key nor ThePornDB's. */
 export async function readAttentionFacts(host: Host, now = Date.now()): Promise<AttentionFacts> {
   const [keySaved, thePornDBKeySaved] = await Promise.all([isSaved(readApiKey(host)), isSaved(readThePornDBKey(host))]);
-  const [state, thePornDBFailure, usage, scan, record, work, stashDbOn, unread, javStash] = await Promise.all([
+  const [state, thePornDBFailure, usage, scan, record, work, stashDbOn, unread, javStash, addons] = await Promise.all([
     keySaved || thePornDBKeySaved ? readState(host) : null,
     thePornDBKeySaved ? thePornDBSyncFailure(host).catch(() => null) : null,
     kvUsage(host.kv),
@@ -232,6 +240,7 @@ export async function readAttentionFacts(host: Host, now = Date.now()): Promise<
     stashdbOn(host).catch(() => true),
     readUnread(host),
     readJavStash(host),
+    addonsToPutRight(host).catch(() => []),
   ]);
-  return attentionFacts({ unread, javStash, keySaved, thePornDBKeySaved, record, state, thePornDBFailure, usage, scan, work, now, stashDbOn });
+  return attentionFacts({ addons, unread, javStash, keySaved, thePornDBKeySaved, record, state, thePornDBFailure, usage, scan, work, now, stashDbOn });
 }

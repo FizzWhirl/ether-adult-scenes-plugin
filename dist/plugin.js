@@ -25648,7 +25648,9 @@ ${id.toLowerCase()}<`);
   function baseOf(entered) {
     const m = /^(?:(https?|stremio):\/\/)?([a-z0-9][a-z0-9._-]*|\[[0-9a-f:]+\])(:\d{1,5})?(\/[^\s?#]*)?(?:[?#]\S*)?$/i.exec(entered.trim());
     if (!m || !m[1] && !m[2].includes(".")) return null;
-    const path = (m[4] ?? "").replace(/\/(?:manifest\.json|configure)?\/?$/i, "").replace(/\/+$/, "");
+    const entire = (m[4] ?? "").replace(/\/+$/, "");
+    const path = entire.replace(/\/(?:manifest\.json|configure)$/i, "").replace(/\/+$/, "");
+    if (path !== "" && path === entire) return null;
     return `${m[1]?.toLowerCase() === "http" ? "http" : "https"}://${m[2].toLowerCase()}${m[3] ?? ""}${path}`;
   }
   async function providerBases(host) {
@@ -25656,16 +25658,25 @@ ${id.toLowerCase()}<`);
   }
   function addressErrors(settings) {
     const rows = rowsIn3(settings);
-    const wrong = rows.flatMap((one2, i) => one2 !== "" && baseOf(one2) === null ? [[`${ADDRESSES_SETTING}.${i}.address`, "This is not a link to a manifest"]] : []);
+    const wrong = rows.flatMap((one2, i) => one2 !== "" && baseOf(one2) === null ? [[`${ADDRESSES_SETTING}.${i}.address`, "This is not a link to a manifest, such as https://example.com/manifest.json"]] : []);
     if (wrong.length > 0) return Object.fromEntries(wrong);
     return rows.filter((one2) => one2 !== "").length > MOST_ADDONS ? { [ADDRESSES_SETTING]: `Enter at most ${MOST_ADDONS} addons` } : {};
   }
-  async function askForApproval(host, settings, now) {
+  async function linkErrors(host, settings, now) {
     const entered = basesIn(settings);
-    if (entered.length === 0) return;
+    if (entered.length === 0) return {};
+    const stored3 = await readSettings(host).then(basesIn, () => entered);
     const [health2, known4] = [await readHealth(host), await readMap(host, KNOWN_KEY)];
-    const unknown3 = entered.filter((base2) => !known4[base2] && now >= (health2[base2]?.until ?? 0));
-    if (unknown3.length > 0) await fetchAll(host.http, unknown3.map(manifestRequest)).catch(() => void 0);
+    const unknown3 = entered.filter((base2) => !known4[base2] && (!stored3.includes(base2) || now >= (health2[base2]?.until ?? 0)));
+    const asked3 = await readManifests(host, unknown3, SAVE_TIMEOUT_MS).catch(() => []);
+    const rows = rowsIn3(settings).map(baseOf);
+    return Object.fromEntries(
+      asked3.flatMap((one2) => {
+        if (stored3.includes(one2.base)) return [];
+        const wrong = "provider" in one2 ? readable2(one2.provider) ? null : "This addon has nothing this plugin can read" : isNoAddon(one2.error) ? "No Stremio addon was found at this link" : null;
+        return wrong === null ? [] : [[`${ADDRESSES_SETTING}.${rows.indexOf(one2.base)}.address`, wrong]];
+      })
+    );
   }
   async function noteOutcome(host, base2, ok, now, error2) {
     if (!ok && awaitsApproval(error2)) return;
@@ -25712,9 +25723,10 @@ ${id.toLowerCase()}<`);
     if (!f?.response) return "no answer";
     return f.response.status === 200 ? null : `HTTP ${f.response.status}`;
   }
-  async function askManifests(host, bases, now, timeoutMs = MANIFEST_TIMEOUT_MS) {
+  async function readManifests(host, bases, timeoutMs) {
+    if (bases.length === 0) return [];
     const answers = await fetchAll(host.http, bases.map((base2) => ({ ...manifestRequest(base2), timeoutMs })));
-    const asked3 = bases.map((base2, i) => {
+    return bases.map((base2, i) => {
       const error2 = failureOf(base2, answers[i]);
       if (error2 !== null) return { base: base2, error: error2 };
       try {
@@ -25724,6 +25736,9 @@ ${id.toLowerCase()}<`);
       }
       return { base: base2, error: NO_ADDON };
     });
+  }
+  async function askManifests(host, bases, now, timeoutMs) {
+    const asked3 = await readManifests(host, bases, timeoutMs);
     for (const one2 of asked3) await noteOutcome(host, one2.base, "provider" in one2, now, "error" in one2 ? one2.error : void 0);
     return asked3;
   }
@@ -25744,25 +25759,37 @@ ${id.toLowerCase()}<`);
     const known4 = await keepKnown(host, read6, asked3, entered, now);
     return ready.flatMap((base2) => known4[base2] ?? []);
   }
+  async function addonsToPutRight(host) {
+    const entered = await providerBases(host);
+    if (entered.length === 0) return [];
+    const [health2, known4] = [await readHealth(host), await readMap(host, KNOWN_KEY)];
+    return entered.flatMap((base2) => {
+      const provider = known4[base2];
+      if (provider) return readable2(provider) ? [] : [nothingToRead(provider)];
+      const error2 = health2[base2]?.error;
+      return error2 === void 0 ? [] : [neverRead(base2, error2)];
+    });
+  }
   async function checkAddons(host, now) {
     const entered = await providerBases(host);
     if (entered.length === 0) return null;
     const asked3 = await askManifests(host, entered, now, UNHURRIED_TIMEOUT_MS);
-    await keepKnown(host, await readMap(host, KNOWN_KEY), asked3, entered, now);
+    const known4 = await readMap(host, KNOWN_KEY);
+    await keepKnown(host, known4, asked3, entered, now);
     const failed2 = asked3.flatMap((one2) => "error" in one2 ? [one2] : []);
     const waiting3 = failed2.filter(({ error: error2 }) => awaitsApproval(error2)).map(({ base: base2 }) => hostOf2(base2));
-    const none3 = failed2.filter(({ error: error2 }) => error2 === NO_ADDON || error2 === "HTTP 404").map(({ base: base2 }) => hostOf2(base2));
-    const down = failed2.length - waiting3.length - none3.length;
+    const refused4 = failed2.filter(({ error: error2 }) => !awaitsApproval(error2));
+    const wrong = refused4.filter(({ base: base2, error: error2 }) => isNoAddon(error2) || !known4[base2]);
+    const down = refused4.filter((one2) => !wrong.includes(one2));
     const answered2 = asked3.flatMap((one2) => "provider" in one2 ? [one2.provider] : []);
-    const readable2 = (p) => p.byScene || p.packs !== void 0 || p.lists.length > 0;
     return {
       ready: answered2.filter(readable2).map((p) => p.label),
       waiting: waiting3,
       problems: [
-        ...none3.map((host2) => `No Stremio manifest was found at the link on ${host2}.`),
-        ...answered2.filter((p) => !readable2(p)).map((p) => `${p.label} has nothing this plugin can read.`)
+        ...wrong.map(({ base: base2, error: error2 }) => neverRead(base2, error2)),
+        ...answered2.filter((p) => !readable2(p)).map(nothingToRead)
       ],
-      unanswered: down > 0 ? [`${down} of ${entered.length} Stremio ${entered.length === 1 ? "addon" : "addons"} did not answer.`] : []
+      unanswered: down.map(({ base: base2 }) => `${known4[base2].label} did not answer.`)
     };
   }
   async function providersNote(host, now) {
@@ -25770,9 +25797,9 @@ ${id.toLowerCase()}<`);
     if (!checked) return null;
     const { waiting: waiting3, problems, unanswered } = checked;
     const said = [...waiting3.length > 0 ? [`Stremio addons wait for your approval on this plugin's Overview or Settings tab: ${waiting3.join(", ")}.`] : [], ...problems, ...unanswered];
-    return said.length > 0 ? said.join(" ") : null;
+    return said.length > 0 ? { ok: problems.length === 0, text: said.join(" ") } : null;
   }
-  var ADDRESSES_SETTING, MOST_ADDONS, LISTS3, KNOWN_KEY, KNOWN_FOR_MS, MANIFEST_TIMEOUT_MS, UNHURRIED_TIMEOUT_MS, manifestRequest, HEALTH_KEY, BACKOFF_MS, rowsIn3, basesIn, readMap, readHealth, awaitsApproval, listOf2, textsOf2, isObject, hostOf2, NO_ADDON;
+  var ADDRESSES_SETTING, MOST_ADDONS, LISTS3, KNOWN_KEY, KNOWN_FOR_MS, MANIFEST_TIMEOUT_MS, UNHURRIED_TIMEOUT_MS, SAVE_TIMEOUT_MS, manifestRequest, HEALTH_KEY, BACKOFF_MS, rowsIn3, basesIn, readMap, readHealth, awaitsApproval, listOf2, textsOf2, isObject, hostOf2, NO_ADDON, isNoAddon, readable2, nothingToRead, neverRead;
   var init_providers = __esm({
     "src/hints/providers.ts"() {
       "use strict";
@@ -25794,6 +25821,7 @@ ${id.toLowerCase()}<`);
       KNOWN_FOR_MS = 24 * 60 * 6e4;
       MANIFEST_TIMEOUT_MS = 1500;
       UNHURRIED_TIMEOUT_MS = 4e3;
+      SAVE_TIMEOUT_MS = 3e3;
       manifestRequest = (base2) => ({ url: `${base2}/manifest.json`, headers: { Accept: "application/json" }, timeoutMs: MANIFEST_TIMEOUT_MS });
       HEALTH_KEY = "hints/health";
       BACKOFF_MS = [5 * 6e4, 15 * 6e4, 60 * 6e4];
@@ -25807,6 +25835,10 @@ ${id.toLowerCase()}<`);
       isObject = (v) => typeof v === "object" && v !== null;
       hostOf2 = (base2) => base2.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
       NO_ADDON = "it is no Stremio addon";
+      isNoAddon = (error2) => error2 === NO_ADDON || error2 === "HTTP 404";
+      readable2 = (p) => p.byScene || p.packs !== void 0 || p.lists.length > 0;
+      nothingToRead = (p) => `${p.label} has nothing this plugin can read.`;
+      neverRead = (base2, error2) => isNoAddon(error2) ? `No Stremio manifest was found at the link on ${hostOf2(base2)}.` : `The Stremio addon on ${hostOf2(base2)} has not answered: check its link.`;
     }
   });
 
@@ -37233,19 +37265,19 @@ Answer with the JSON object only.` }
       return { ...again2(`Favourites' Packs: ${waiting3.words}.`, waiting3.retryInMs), ...waiting3.wait };
     }
   }
-  async function nextPhase({ job, s, keys, readable: readable2, limits, now }) {
+  async function nextPhase({ job, s, keys, readable: readable3, limits, now }) {
     const pass = s.current;
     if (pass && !keys.includes(pass.key)) {
-      if (readable2 && pass.toWithdraw?.length) return "withdraw";
-      if (readable2 && pass.toWrite?.length) return "write";
+      if (readable3 && pass.toWithdraw?.length) return "withdraw";
+      if (readable3 && pass.toWrite?.length) return "write";
       return "stop";
     }
-    if (readable2 && pass?.toWithdraw?.length) return "withdraw";
-    if (readable2 && await packCheckDue(job, now)) return "check";
+    if (readable3 && pass?.toWithdraw?.length) return "withdraw";
+    if (readable3 && await packCheckDue(job, now)) return "check";
     if (!pass) return "start";
     if (pass.queries.length > 0) return "search";
-    if (readable2 && pass.toWrite?.length) return "write";
-    if (readable2 && (pass.matching || pass.toMatch?.length || pass.fresh?.length)) return pass.scenes?.done ? "match" : "hold";
+    if (readable3 && pass.toWrite?.length) return "write";
+    if (readable3 && (pass.matching || pass.toMatch?.length || pass.fresh?.length)) return pass.scenes?.done ? "match" : "hold";
     const lead = pass.leads[0];
     if (!lead || pass.listed >= LISTINGS_PER_FAVOURITE || isUsenet(lead) && s.grabs >= limits.grabsPerDay) return "finish";
     return "list";
@@ -44357,6 +44389,7 @@ ${phrase}`);
   init_plain_failure();
   init_storage();
   init_setup();
+  init_providers();
   init_key3();
   init_key2();
   init_key_removed();
@@ -44383,6 +44416,7 @@ ${phrase}`);
       javStashLastError: javStash.state?.lastError ?? null,
       thePornDBLastError: read6.thePornDBFailure ? { message: read6.thePornDBFailure.lastError, at: read6.thePornDBFailure.failedAt } : null,
       usage: read6.usage,
+      addons: read6.addons,
       held: read6.scan.held,
       overdue: overdueTasks(read6.work, read6.now),
       now: read6.now,
@@ -44422,6 +44456,9 @@ ${phrase}`);
     if (keys.thePornDB === "ok" && tpdbError && tpdbError.message !== THEPORNDB_KEY_REJECTED) {
       reasons.push({ key: "theporndb-sync-failed", label: "ThePornDB sync failed", text: syncFailed("ThePornDB", tpdbError, tpdbError.at, facts.now), tone: "negative", place: "diagnostics" });
     }
+    if (facts.addons.length > 0) {
+      reasons.push({ key: "stremio-addons", label: "Stremio addons", text: `${facts.addons.join(" ")} Change or remove it on this plugin's Settings tab, under Stremio addons.`, tone: "warning", place: null });
+    }
     if (usage && fullness(usage) >= NEAR_FULL) {
       reasons.push({ key: "storage-full", label: "Storage", text: `This plugin's storage is ${Math.round(fullness(usage) * 100)}% full. Once it is full, its oldest Releases are dropped, and found again when played. ${describeUsage(usage)}`, tone: "warning", place: "diagnostics" });
     }
@@ -44439,7 +44476,7 @@ ${phrase}`);
   var besideChecklist = (reasons, finished) => finished ? reasons : reasons.filter((r) => !ownChecklist(r));
   async function readAttentionFacts(host, now = Date.now()) {
     const [keySaved, thePornDBKeySaved] = await Promise.all([isSaved(readApiKey(host)), isSaved(readThePornDBKey(host))]);
-    const [state, thePornDBFailure, usage, scan, record, work, stashDbOn, unread2, javStash] = await Promise.all([
+    const [state, thePornDBFailure, usage, scan, record, work, stashDbOn, unread2, javStash, addons] = await Promise.all([
       keySaved || thePornDBKeySaved ? readState(host) : null,
       thePornDBKeySaved ? thePornDBSyncFailure(host).catch(() => null) : null,
       kvUsage(host.kv),
@@ -44448,9 +44485,10 @@ ${phrase}`);
       readWorkFacts(host),
       stashdbOn(host).catch(() => true),
       readUnread(host),
-      readJavStash(host)
+      readJavStash(host),
+      addonsToPutRight(host).catch(() => [])
     ]);
-    return attentionFacts({ unread: unread2, javStash, keySaved, thePornDBKeySaved, record, state, thePornDBFailure, usage, scan, work, now, stashDbOn });
+    return attentionFacts({ addons, unread: unread2, javStash, keySaved, thePornDBKeySaved, record, state, thePornDBFailure, usage, scan, work, now, stashDbOn });
   }
 
   // src/status/page.ts
@@ -44493,6 +44531,7 @@ ${phrase}`);
   init_client();
   init_index_state2();
   init_key2();
+  init_providers();
   var STATUS_PAGE = "/ether/view/status";
   var SYNC_ACTION = "catalogue";
   var steps = () => ({
@@ -44625,7 +44664,7 @@ ${phrase}`);
     const kv = host.kv;
     const recorded2 = readSetup(kv);
     const readsJavStash = readJavStash(host);
-    const [state, keySaved, thePornDBKeySaved, thePornDBSync, thePornDBFailure, on, queue, prewarm, aheadOn, usage, scan, counts, record, work, thePornDB, index, javStash] = await Promise.all([
+    const [state, keySaved, thePornDBKeySaved, thePornDBSync, thePornDBFailure, on, queue, prewarm, aheadOn, usage, scan, counts, record, work, thePornDB, index, javStash, addons] = await Promise.all([
       readState(host).catch(() => null),
       isSaved(readApiKey(host)),
       isSaved(readThePornDBKey(host)),
@@ -44642,7 +44681,8 @@ ${phrase}`);
       readWorkFacts(host),
       thePornDBSyncRow(host, now).catch(() => null),
       indexLine(host, recorded2, readsJavStash).catch(() => null),
-      readsJavStash
+      readsJavStash,
+      addonsToPutRight(host).catch(() => [])
     ]);
     const [ofThePornDB, thePornDBImport] = thePornDBKeySaved ? await Promise.all([thePornDBRows(host, counts, now).catch(() => []), windowProgress(host, now).catch(() => ({}))]) : [[], {}];
     const { newScenes } = thePornDBImport;
@@ -44654,7 +44694,7 @@ ${phrase}`);
     const setup = progress.steps.map(
       (s) => row(s.key, `${s.number}. ${s.title}`, s.done ? "Done" : s === progress.next ? s.instruction : s.waiting, s.done ? "positive" : s === progress.next ? "default" : "muted")
     );
-    const facts = attentionFacts({ unread: await readUnread(host), keySaved, thePornDBKeySaved, record, state: catalogueState, javStash, thePornDBFailure, usage, scan, work, now, stashDbOn: on });
+    const facts = attentionFacts({ addons, unread: await readUnread(host), keySaved, thePornDBKeySaved, record, state: catalogueState, javStash, thePornDBFailure, usage, scan, work, now, stashDbOn: on });
     const attention = besideChecklist(attentionReasons(facts), progress.finished).map((r) => linked(row(r.key, r.label, r.text, r.tone), r.place));
     const showsStashDb = keySaved || record.importStarted !== void 0 || catalogueState.lastFinished !== null || !(thePornDBKeySaved || javStash.saved);
     const named6 = { named: thePornDB !== null || showsStashDb && javStash.saved, keys: facts.keys };
@@ -45583,7 +45623,7 @@ ${phrase}`);
     const setupFacts = { ...setupFactsOf({ ...saved, stashDbOn, state, javStash, thePornDBImport, record, work }), ...await indexersListed(host, record) };
     const progress = setupProgress(setupFacts);
     await noteFinished(host, record, progress, now);
-    const facts = attentionFacts({ unread: await readUnread(host), ...saved, record, state, javStash, thePornDBFailure, usage, scan, work, now, stashDbOn });
+    const facts = attentionFacts({ addons: [], unread: await readUnread(host), ...saved, record, state, javStash, thePornDBFailure, usage, scan, work, now, stashDbOn });
     const reasons = besideChecklist(attentionReasons(facts), progress.finished);
     const problem = reasons[0];
     const tpdbNote = tpdb?.text && facts.keys.thePornDB !== "rejected" ? { ok: tpdb.ok, text: tpdb.text } : null;
@@ -45604,7 +45644,10 @@ ${phrase}`);
       ok = false;
     }
     const hints = await providersNote(host, now).catch(() => null);
-    if (hints) parts.push(hints);
+    if (hints) {
+      parts.push(hints.text);
+      ok &&= hints.ok;
+    }
     for (const note of notes) {
       parts.push(note.text);
       ok &&= note.ok;
@@ -45970,8 +46013,8 @@ ${phrase}`);
     if (path === "/ether/configure" && (method === "POST" || method === "GET")) {
       const errors = method === "POST" ? { ...addressErrors(bodyOf(body)), ...await lockSettingsErrors(host(), bodyOf(body)) } : {};
       if (method === "POST" && Object.keys(errors).length === 0) {
-        await noteNamesLeftOut(host(), bodyOf(body));
-        await askForApproval(host(), bodyOf(body), Date.now());
+        Object.assign(errors, await linkErrors(host(), bodyOf(body), Date.now()));
+        if (Object.keys(errors).length === 0) await noteNamesLeftOut(host(), bodyOf(body));
       }
       return json(200, { errors });
     }
@@ -46069,6 +46112,7 @@ ${phrase}`);
     }
   }
   async function health(host) {
+    await readyProviders(host, Date.now()).catch(() => []);
     const { now: _now, ...facts } = await readAttentionFacts(host);
     const reasons = attentionReasons(facts);
     return reasons.length ? { status: "attention", reason: reasons.map((r) => r.text).join(" ") } : { status: "ok", reason: "" };
