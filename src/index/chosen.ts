@@ -61,6 +61,8 @@ export interface Kept {
   out: RowsByNumber;
   /** Rows gone into since it was last stored (`kept-chosen.ts`). */
   unsaved: number;
+  /** When the store was last told that it is asked (ms). */
+  noted: number;
 }
 /** By `Question.key`. */
 export const keptOf = instanceMemory(() => new Map<string, Kept>());
@@ -91,7 +93,8 @@ export const goesOnFrom = (state: IndexState, had: Pick<Kept, "rev" | "parts">):
 /** The rows told by product code in the parts that are not among these. */
 export const codedSince = (state: IndexState, parts: { has(p: number): boolean }): number =>
   state.entries.reduce((n, { p }, i) => (parts.has(p) ? n : n + codedIn(state, i).count), 0);
-const codedIn = (state: IndexState, i: number) => both([state.withMark(i, TWIN_CODED)], [state.absent(i)], state.parts[i]!.n);
+/** The rows of a part told by product code, of these alone. */
+const codedIn = (state: IndexState, i: number, of: Rows = ALL): { rows: Rows; count: number } => both([of, state.withMark(i, TWIN_CODED)], [state.absent(i)], state.parts[i]!.n);
 
 /** The titles of these rows that are not listed as the marks say. */
 function turnedOf(state: IndexState, from: Place[], heldOnly: HeldOnly, of: ChoicesOf): Turned[] {
@@ -117,14 +120,14 @@ export function addTurned(kept: Kept, turned: Turned[]): void {
 /** The same as `chosen`, for the titles of these rows alone: for a question that names a few Scenes, which need not wait for the rest. */
 export function chosenOf(state: IndexState, rows: ByPart, heldOnly: HeldOnly, of: ChoicesOf): Chosen {
   const from = [...rows].flatMap(([i, own]) => {
-    const { rows, count } = both([own, state.withMark(i, TWIN_CODED)], [state.absent(i)], state.parts[i]!.n);
+    const { rows, count } = codedIn(state, i, own);
     return [...listed(rows, count, state.parts[i]!.n)].map((row) => [i, row] as const);
   });
   const turned = turnedOf(state, from, heldOnly, of);
   return { back: byPart(placesOf(state, turned.flatMap(({ back }) => back))), out: byPart(placesOf(state, turned.flatMap(({ out }) => out))) };
 }
 
-/** `question` says all that `of` and `heldOnly` go by. */
+/** `key` and `upTo` say all that `of` and `heldOnly` go by. */
 export function chosen(host: Host, state: IndexState, { key, upTo }: Question, heldOnly: HeldOnly, of: ChoicesOf): Chosen {
   const memory = keptOf(host);
   const last = memory.get(key);
@@ -132,7 +135,7 @@ export function chosen(host: Host, state: IndexState, { key, upTo }: Question, h
   const had = last && last.rev <= state.rev ? last : undefined;
   // Taken out while it is changed: a blob found gone meanwhile would leave half of it.
   if (had) memory.delete(key);
-  let kept: Kept = { rev: state.rev, upTo, parts: new Map(state.entries.map(({ p, head: [blob] }) => [p, blob])), titles: new Map(), back: new Map(), out: new Map(), unsaved: 0 };
+  let kept: Kept = { rev: state.rev, upTo, parts: new Map(state.entries.map(({ p, head: [blob] }) => [p, blob])), titles: new Map(), back: new Map(), out: new Map(), unsaved: 0, noted: last?.noted ?? 0 };
   let from = had ? sinceThen(state, had, upTo) : null;
   if (from) kept = { ...kept, titles: had!.titles, back: had!.back, out: had!.out, unsaved: had!.unsaved };
   else from = everyPlace(state, heldOnly, of);
@@ -169,7 +172,7 @@ function sinceThen(state: IndexState, had: Kept, upTo: number | undefined): Plac
       // Those that came out since, as the day has changed.
       if (had.upTo === upTo) return;
       const [a, b] = [had.upTo ?? -Infinity, upTo ?? -Infinity];
-      const { rows, count } = both([part.releasedFrom(Math.min(a, b), Math.max(a, b) - 1), state.withMark(i, TWIN_CODED)], [state.absent(i)], part.n);
+      const { rows, count } = codedIn(state, i, part.releasedFrom(Math.min(a, b), Math.max(a, b) - 1));
       for (const row of listed(rows, count, part.n)) again.add(keyOf(p, row));
       return;
     }

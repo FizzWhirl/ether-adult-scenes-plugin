@@ -110,10 +110,10 @@ function viewOf(host: Host, first: IndexState): IndexView {
     });
   };
   /** Asks it of a list's rows. */
-  const askList = <T>(asked: IndexAsk, of: (matches: Matches) => T): Promise<T> => ask(async () => {
+  const askList = <T>(asked: IndexAsk, of: (matches: Matches) => T, withCodeTwins = false): Promise<T> => ask(async () => {
     const goesByAll = isOfEveryTitle(state, asked);
     if (goesByAll) await recallChosen(host, state, asked);
-    const answer = of(matchesOf(host, state, asked));
+    const answer = of(matchesOf(host, state, asked, withCodeTwins));
     if (goesByAll) await keepChosen(host, asked);
     return answer;
   });
@@ -126,7 +126,7 @@ function viewOf(host: Host, first: IndexState): IndexView {
     },
     page: (asked) => askList(asked, (matches) => ({ ids: pageOf(state, matches, asked), count: matches.count })),
     counts: (groups, asked) => askList(asked, (matches) => countsOf(host, state, matches, groups, asked.listed)),
-    values: (field, asked, from = 0, until = Infinity) => ask(() => valuesOf(state, matchesOf(host, state, asked, true), field, from, until)),
+    values: (field, asked, from = 0, until = Infinity) => askList(asked, (matches) => valuesOf(state, matches, field, from, until), true),
     known: (ids) => ask(() => {
       const asked = [...new Set(ids)];
       const rows = new Map<number, [id: string, row: number][]>();
