@@ -26,7 +26,7 @@ import { stashRoute } from "./stash/routes.ts";
 import { expandFacet } from "./vela/expand.ts";
 import { liveSearch } from "./vela/live-search.ts";
 import { SCREEN_SOURCES, screenSource } from "./vela/screen.ts";
-import { addressErrors, linkErrors, readyProviders } from "./hints/providers.ts";
+import { addressErrors, ETHER_WAITS_TIMEOUT_MS, linkErrors, readyProviders } from "./hints/providers.ts";
 import { lockSettingsErrors } from "./vr/lock.ts";
 import { vrRoute } from "./vr/routes.ts";
 import { CLEAR_WORDS_ACTION, clearWordsAction } from "./words/learned.ts";
@@ -145,7 +145,7 @@ async function route(
   if (path === "/ether/health") return json(200, await health(host()));
   if (path === "/ether/configure" && (method === "POST" || method === "GET")) {
     // Ether stores the values only after this answer, so the settings still read the old ones.
-    const errors = method === "POST" ? { ...addressErrors(bodyOf(body)), ...(await lockSettingsErrors(host(), bodyOf(body))) } : {};
+    const errors = method === "POST" ? { ...(await addressErrors(host(), bodyOf(body))), ...(await lockSettingsErrors(host(), bodyOf(body))) } : {};
     if (method === "POST" && Object.keys(errors).length === 0) {
       Object.assign(errors, await linkErrors(host(), bodyOf(body), Date.now()));
       // Once nothing refuses the save.
@@ -307,11 +307,12 @@ async function acted(host: Host, path: string, action: (host: Host) => Promise<u
  * `/ether/health`: `ok`, or `attention` with a reason (Ether accepts `ok`, `attention` and
  * `error`, `kit/check.go`; it records `attention` without counting a failure, while `error` marks
  * the plugin failing, `plugins/manager.go`, v0.3.16). The reasons are the Status page's Needs
- * attention rows (`status/attention.ts`), which says what it reads.
+ * attention rows (`status/attention.ts`), which says what it reads. A Stremio addon not read yet has its
+ * manifest asked for first, the one request made here.
  */
 export async function health(host: Host): Promise<{ status: "ok" | "attention"; reason: string }> {
   // An addon entered since, or whose site was approved since, is asked here: no save could.
-  await readyProviders(host, Date.now()).catch(() => []);
+  await readyProviders(host, Date.now(), { timeoutMs: ETHER_WAITS_TIMEOUT_MS }).catch(() => []);
   const { now: _now, ...facts } = await readAttentionFacts(host);
   const reasons = attentionReasons(facts);
   return reasons.length ? { status: "attention", reason: reasons.map((r) => r.text).join(" ") } : { status: "ok", reason: "" };

@@ -446,6 +446,7 @@ Ether checks the plugin often, and shows it as needing attention when:
 - Ether cannot read a saved key or the settings;
 - a StashDB or JAVStash key was added later, and its newest Scenes were not imported yet;
 - a source's last sync failed;
+- a Stremio addon's link has no addon behind it, did not answer twice since it was entered, or has nothing the plugin can read;
 - the plugin's storage is 90% full;
 - a folder scan is held back;
 - a kind of Background work has waited more than twice its usual wait.

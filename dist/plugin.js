@@ -25656,11 +25656,13 @@ ${id.toLowerCase()}<`);
   async function providerBases(host) {
     return basesIn(await readSettings(host).catch(() => ({})));
   }
-  function addressErrors(settings) {
+  async function addressErrors(host, settings) {
     const rows = rowsIn3(settings);
-    const wrong = rows.flatMap((one2, i) => one2 !== "" && baseOf(one2) === null ? [[`${ADDRESSES_SETTING}.${i}.address`, "This is not a link to a manifest, such as https://example.com/manifest.json"]] : []);
+    const stored3 = await readSettings(host).then(rowsIn3, () => rows);
+    const wrong = rows.flatMap((one2, i) => one2 !== "" && baseOf(one2) === null && !stored3.includes(one2) ? [[`${ADDRESSES_SETTING}.${i}.address`, NOT_A_LINK]] : []);
     if (wrong.length > 0) return Object.fromEntries(wrong);
-    return rows.filter((one2) => one2 !== "").length > MOST_ADDONS ? { [ADDRESSES_SETTING]: `Enter at most ${MOST_ADDONS} addons` } : {};
+    const count3 = (all) => all.filter((one2) => one2 !== "").length;
+    return count3(rows) > Math.max(MOST_ADDONS, count3(stored3)) ? { [ADDRESSES_SETTING]: `Enter at most ${MOST_ADDONS} addons` } : {};
   }
   async function linkErrors(host, settings, now) {
     const entered = basesIn(settings);
@@ -25668,7 +25670,7 @@ ${id.toLowerCase()}<`);
     const stored3 = await readSettings(host).then(basesIn, () => entered);
     const [health2, known4] = [await readHealth(host), await readMap(host, KNOWN_KEY)];
     const unknown3 = entered.filter((base2) => !known4[base2] && (!stored3.includes(base2) || now >= (health2[base2]?.until ?? 0)));
-    const asked3 = await readManifests(host, unknown3, SAVE_TIMEOUT_MS).catch(() => []);
+    const asked3 = await readManifests(host, unknown3, ETHER_WAITS_TIMEOUT_MS).catch(() => []);
     const rows = rowsIn3(settings).map(baseOf);
     return Object.fromEntries(
       asked3.flatMap((one2) => {
@@ -25748,27 +25750,30 @@ ${id.toLowerCase()}<`);
     await Promise.resolve(host.kv.put(KNOWN_KEY, JSON.stringify(kept11))).catch(() => void 0);
     return kept11;
   }
-  async function readyProviders(host, now, { refresh = false } = {}) {
+  async function readyProviders(host, now, { refresh, timeoutMs = refresh ? UNHURRIED_TIMEOUT_MS : MANIFEST_TIMEOUT_MS } = {}) {
     const entered = await providerBases(host);
     if (entered.length === 0) return [];
     const [health2, read6] = [await readHealth(host), await readMap(host, KNOWN_KEY)];
     const ready = entered.filter((base2) => now >= (health2[base2]?.until ?? 0));
     const unread2 = ready.filter((base2) => !read6[base2] || refresh && now - read6[base2].at >= KNOWN_FOR_MS);
     if (unread2.length === 0) return ready.map((base2) => read6[base2]);
-    const asked3 = await askManifests(host, unread2, now, refresh ? UNHURRIED_TIMEOUT_MS : MANIFEST_TIMEOUT_MS);
+    const asked3 = await askManifests(host, unread2, now, timeoutMs);
     const known4 = await keepKnown(host, read6, asked3, entered, now);
     return ready.flatMap((base2) => known4[base2] ?? []);
   }
   async function addonsToPutRight(host) {
-    const entered = await providerBases(host);
-    if (entered.length === 0) return [];
+    const settings = await readSettings(host).catch(() => ({}));
+    const entered = basesIn(settings);
+    const unusable = rowsIn3(settings).some((one2) => one2 !== "" && baseOf(one2) === null) ? ["One of the links is not a link to a manifest."] : [];
+    if (entered.length === 0) return unusable;
     const [health2, known4] = [await readHealth(host), await readMap(host, KNOWN_KEY)];
-    return entered.flatMap((base2) => {
+    const wrong = entered.flatMap((base2) => {
       const provider = known4[base2];
       if (provider) return readable2(provider) ? [] : [nothingToRead(provider)];
-      const error2 = health2[base2]?.error;
-      return error2 === void 0 ? [] : [neverRead(base2, error2)];
+      const { error: error2, failures } = health2[base2] ?? { failures: 0 };
+      return error2 === void 0 || failures < 2 && !isNoAddon(error2) ? [] : [noManifest(base2, error2)];
     });
+    return [...unusable, ...wrong];
   }
   async function checkAddons(host, now) {
     const entered = await providerBases(host);
@@ -25786,7 +25791,7 @@ ${id.toLowerCase()}<`);
       ready: answered2.filter(readable2).map((p) => p.label),
       waiting: waiting3,
       problems: [
-        ...wrong.map(({ base: base2, error: error2 }) => neverRead(base2, error2)),
+        ...wrong.map(({ base: base2, error: error2 }) => noManifest(base2, error2)),
         ...answered2.filter((p) => !readable2(p)).map(nothingToRead)
       ],
       unanswered: down.map(({ base: base2 }) => `${known4[base2].label} did not answer.`)
@@ -25799,7 +25804,7 @@ ${id.toLowerCase()}<`);
     const said = [...waiting3.length > 0 ? [`Stremio addons wait for your approval on this plugin's Overview or Settings tab: ${waiting3.join(", ")}.`] : [], ...problems, ...unanswered];
     return said.length > 0 ? { ok: problems.length === 0, text: said.join(" ") } : null;
   }
-  var ADDRESSES_SETTING, MOST_ADDONS, LISTS3, KNOWN_KEY, KNOWN_FOR_MS, MANIFEST_TIMEOUT_MS, UNHURRIED_TIMEOUT_MS, SAVE_TIMEOUT_MS, manifestRequest, HEALTH_KEY, BACKOFF_MS, rowsIn3, basesIn, readMap, readHealth, awaitsApproval, listOf2, textsOf2, isObject, hostOf2, NO_ADDON, isNoAddon, readable2, nothingToRead, neverRead;
+  var ADDRESSES_SETTING, MOST_ADDONS, LISTS3, KNOWN_KEY, KNOWN_FOR_MS, MANIFEST_TIMEOUT_MS, UNHURRIED_TIMEOUT_MS, ETHER_WAITS_TIMEOUT_MS, manifestRequest, HEALTH_KEY, BACKOFF_MS, rowsIn3, basesIn, NOT_A_LINK, readMap, readHealth, awaitsApproval, listOf2, textsOf2, isObject, hostOf2, NO_ADDON, isNoAddon, readable2, nothingToRead, noManifest;
   var init_providers = __esm({
     "src/hints/providers.ts"() {
       "use strict";
@@ -25821,12 +25826,13 @@ ${id.toLowerCase()}<`);
       KNOWN_FOR_MS = 24 * 60 * 6e4;
       MANIFEST_TIMEOUT_MS = 1500;
       UNHURRIED_TIMEOUT_MS = 4e3;
-      SAVE_TIMEOUT_MS = 3e3;
+      ETHER_WAITS_TIMEOUT_MS = 3e3;
       manifestRequest = (base2) => ({ url: `${base2}/manifest.json`, headers: { Accept: "application/json" }, timeoutMs: MANIFEST_TIMEOUT_MS });
       HEALTH_KEY = "hints/health";
       BACKOFF_MS = [5 * 6e4, 15 * 6e4, 60 * 6e4];
       rowsIn3 = (settings) => listOf2(settings[ADDRESSES_SETTING]).map((row3) => isObject(row3) && typeof row3.address === "string" ? row3.address.trim() : "");
       basesIn = (settings) => [...new Set(rowsIn3(settings).flatMap((one2) => baseOf(one2) ?? []))].slice(0, MOST_ADDONS);
+      NOT_A_LINK = "This is not a link to a manifest, such as https://example.com/manifest.json";
       readMap = async (host, key) => await readJSON(host.kv, key, isKeyed).catch(() => null) ?? {};
       readHealth = (host) => readMap(host, HEALTH_KEY);
       awaitsApproval = (error2) => /needs owner approval|the owner can allow it/.test(error2 ?? "");
@@ -25838,7 +25844,7 @@ ${id.toLowerCase()}<`);
       isNoAddon = (error2) => error2 === NO_ADDON || error2 === "HTTP 404";
       readable2 = (p) => p.byScene || p.packs !== void 0 || p.lists.length > 0;
       nothingToRead = (p) => `${p.label} has nothing this plugin can read.`;
-      neverRead = (base2, error2) => isNoAddon(error2) ? `No Stremio manifest was found at the link on ${hostOf2(base2)}.` : `The Stremio addon on ${hostOf2(base2)} has not answered: check its link.`;
+      noManifest = (base2, error2) => isNoAddon(error2) ? `No Stremio manifest was found at the link on ${hostOf2(base2)}.` : `The Stremio addon on ${hostOf2(base2)} has not answered: check its link.`;
     }
   });
 
@@ -46011,7 +46017,7 @@ ${phrase}`);
     if (adapter) return stashRoute(host(), { method, path, query, headers, body });
     if (path === "/ether/health") return json(200, await health(host()));
     if (path === "/ether/configure" && (method === "POST" || method === "GET")) {
-      const errors = method === "POST" ? { ...addressErrors(bodyOf(body)), ...await lockSettingsErrors(host(), bodyOf(body)) } : {};
+      const errors = method === "POST" ? { ...await addressErrors(host(), bodyOf(body)), ...await lockSettingsErrors(host(), bodyOf(body)) } : {};
       if (method === "POST" && Object.keys(errors).length === 0) {
         Object.assign(errors, await linkErrors(host(), bodyOf(body), Date.now()));
         if (Object.keys(errors).length === 0) await noteNamesLeftOut(host(), bodyOf(body));
@@ -46112,7 +46118,7 @@ ${phrase}`);
     }
   }
   async function health(host) {
-    await readyProviders(host, Date.now()).catch(() => []);
+    await readyProviders(host, Date.now(), { timeoutMs: ETHER_WAITS_TIMEOUT_MS }).catch(() => []);
     const { now: _now, ...facts } = await readAttentionFacts(host);
     const reasons = attentionReasons(facts);
     return reasons.length ? { status: "attention", reason: reasons.map((r) => r.text).join(" ") } : { status: "ok", reason: "" };
