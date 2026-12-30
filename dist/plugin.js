@@ -45757,10 +45757,12 @@ ${phrase}`);
   }
   async function addonsTest(host, now = Date.now()) {
     const checked = await checkAddons(host, now);
-    if (!checked) return { ok: true, detail: "No addon is entered. The plugin works without one." };
+    if (!checked) return { ok: false, detail: "No addon is entered. The plugin works without one: press Skip for now." };
     const { ready, waiting: waiting3, problems } = checked;
+    const typed = waiting3.filter((host2) => /^(?:\[|\d+(?:\.\d+){3}(?::|$))/.test(host2));
     const said = [
-      ...waiting3.length > 0 ? [`Press Approve the sites, then Approve beside ${waiting3.join(" and ")}. If nothing is listed there, reload the page. Then open this step again.`] : [],
+      ...waiting3.length > 0 ? [`Waiting for your approval: ${waiting3.join(", ")}.`] : [],
+      ...typed.length > 0 ? [`Ether does not list ${typed.join(", ")}: type it under Approved addresses.`] : [],
       ...problems,
       ...ready.length > 0 ? [`Ready: ${ready.join(", ")}.`] : []
     ];

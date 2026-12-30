@@ -213,23 +213,31 @@ describe("Add Stremio addons", () => {
     const h = new MemoryHost();
     (h as unknown as { settings: unknown }).settings = { get: () => addressesOf(...entered) };
     (h as unknown as { http: unknown }).http = httpOf(({ url }) => {
-      if (!approved) throw notApproved(new URL(url).hostname);
+      if (!approved) throw notApproved(url);
       const body = manifestAt(url);
       return { status: body === undefined ? 404 : 200, headers: {}, body: body ?? "" };
     });
     return h;
   };
 
-  it("passes with none entered", async () => {
-    assert.deepEqual(await call(new MemoryHost(), step.test!), { ok: true, detail: "No addon is entered. The plugin works without one." });
+  it("does not pass with none entered, so that no Continue drops a link pasted next", async () => {
+    assert.deepEqual(await call(new MemoryHost(), step.test!), { ok: false, detail: "No addon is entered. The plugin works without one: press Skip for now." });
   });
 
   it("says where to approve each site, then which addons are ready", async () => {
     assert.deepEqual(await call(withAddons(false, SCENES_ADDON, NAMES_ADDON), step.test!), {
       ok: false,
-      detail: `Press ${step.linkLabel}, then Approve beside scenes.example and names.example. If nothing is listed there, reload the page. Then open this step again.`,
+      detail: "Waiting for your approval: scenes.example, names.example.",
     });
     assert.deepEqual(await call(withAddons(true, SCENES_ADDON, NAMES_ADDON), step.test!), { ok: true, detail: "Ready: Scenes Addon, Names Addon." });
+  });
+
+  it("says to type an address of the home network, which Ether does not list", async () => {
+    const h = withAddons(false, { base: "http://192.168.1.5:7000", manifest: {} });
+    assert.deepEqual(await call(h, step.test!), {
+      ok: false,
+      detail: "Waiting for your approval: 192.168.1.5:7000. Ether does not list 192.168.1.5:7000: type it under Approved addresses.",
+    });
   });
 
   it("names a link that is no addon's beside those that are ready", async () => {

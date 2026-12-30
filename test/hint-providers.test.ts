@@ -29,6 +29,7 @@ const jstrm = `jstrm:${b64(JSON.stringify({ h: H3, t: "MilfsLikeItBig 16 04 09 I
 /** The three addons, by URL; `down` names those whose every request fails. */
 function addons(down: string[] = []) {
   const asked: string[] = [];
+  const waits: (number | undefined)[] = [];
   const bodies: Record<string, string> = {
     // A raw newline inside a string, as one addon sends.
     [`${SCENES_ADDON.base}/catalog/Porn/stashdb_cat.json`]: `{"metas":[{"id":"stash:s-1","name":"One\nline"},{"id":"stash:s-2","name":"Two"}]}`,
@@ -52,11 +53,12 @@ function addons(down: string[] = []) {
   };
   const fetch = (r: HostFetchRequest) => {
     asked.push(r.url);
+    waits.push(r.timeoutMs);
     if (down.some((d) => r.url.startsWith(d))) throw new Error(`${r.url.split("/")[2]} did not answer in time`);
     const body = bodies[r.url] ?? manifestAt(r.url);
     return { status: body === undefined ? 404 : 200, headers: {}, body: body ?? "" };
   };
-  return { fetch, asked };
+  return { fetch, asked, waits };
 }
 
 function hostWith(down: string[] = [], settings: Record<string, unknown> = addressesOf(...ADDONS)) {
@@ -65,7 +67,7 @@ function hostWith(down: string[] = [], settings: Record<string, unknown> = addre
   const h = host as unknown as Record<string, unknown>;
   h.http = { fetch: a.fetch };
   h.settings = { get: () => settings };
-  return { host, asked: a.asked };
+  return { host, asked: a.asked, waits: a.waits };
 }
 
 const basesOf = async (host: MemoryHost, now = NOW) => (await readyProviders(host, now)).map((p) => p.base);
@@ -130,14 +132,14 @@ describe("what an addon is asked", () => {
     assert.deepEqual(await readyProviders(none.host, NOW, { refresh: true }), []);
     assert.deepEqual(none.asked, []);
 
-    const { host, asked } = hostWith();
+    const { host, asked, waits } = hostWith();
     assert.deepEqual(await basesOf(host), ADDONS.map((a) => a.base));
-    assert.equal(asked.length, 3);
+    assert.deepEqual(waits, [1500, 1500, 1500], "a Play may wait for it");
     await readyProviders(host, NOW + 23 * 3600_000, { refresh: true });
     await readyProviders(host, NOW + 25 * 3600_000);
     assert.equal(asked.length, 3, "a Play waits for no manifest it has");
     await readyProviders(host, NOW + 25 * 3600_000, { refresh: true });
-    assert.equal(asked.length, 6);
+    assert.deepEqual(waits.slice(3), [4000, 4000, 4000], "no Play waits for the daily read");
   });
 });
 

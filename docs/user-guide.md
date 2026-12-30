@@ -119,8 +119,9 @@ Some debrid services, such as Real-Debrid, AllDebrid and Debrid-Link, cannot say
 
 Some Stremio addons already know a Scene's torrents, so Play can start sooner. Paste the link to each one's manifest: a few are under
 [Known working Stremio addons](#known-working-stremio-addons). Press **Approve the sites**, which saves the links and opens the
-plugin's settings, then **Approve** beside each site, under **Approved addresses**. If no site is listed there, reload the page. Then
-press **Open setup** to go back to the step, and **Check the addons**.
+plugin's settings, then **Approve** beside each site, under **Approved addresses**. If no site is listed there, reload the page. A
+link to your own network has no **Approve**: type it there. Then press **Open setup**, pick this step
+again, and press **Check the addons**. To use no addon, press **Skip for now**.
 
 You can do this later too: see [Adding a Stremio addon](#adding-a-stremio-addon).
 
@@ -767,8 +768,7 @@ stop asking an addon, remove its link.
 
 #### Known working Stremio addons
 
-These three were tried with the plugin on 30 December 2026. With all three entered and approved, it reads the same torrents as when
-they were built in.
+These three were tried with the plugin on 30 December 2026.
 
 | Addon | Manifest link | What the plugin reads |
 |---|---|---|

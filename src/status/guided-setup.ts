@@ -11,7 +11,7 @@
 // | import | the StashDB, ThePornDB, JAVStash and What to import tabs' fields; optional | the Owner continues |
 // | start | **Start importing** (`START_IMPORT_ACTION`), then checks every 4 s | the import is running or done; ThePornDB alone: the button was pressed, or a new Scene kept |
 // | sources | a link to Ether's Sources, then checks every 4 s | Ether lists an enabled indexer |
-// | addons | the Stremio addons' links, then a link to where Ether has the Owner approve their sites; optional | none is entered, or each answered and has something to read |
+// | addons | the Stremio addons' links, then a link to where Ether has the Owner approve their sites; optional | each entered answered and has something to read |
 // | folders | Ether's folder picker; optional | the Owner continues |
 // | stashflow | a link to Ether's Apps, where the Owner turns the adapter on, and an app sign-in for a Viewer; then checks every 4 s | an app's request (StashFlow, Kodi or a VR player) was served |
 // | vr | a link to Ether's Apps, how to reach the library, and the optional name and password; optional | the Owner continues |
@@ -230,16 +230,18 @@ async function debridOn(host: Host): Promise<boolean> {
 }
 
 /**
- * The addons step passes with none entered, or once each entered is approved and has something to read.
- * Ether's panel reads the sites waiting for approval when it opens, before the step saved the links: only a
- * reload lists them (Ether v0.4.2, `InstalledPluginDrawer.tsx`, tried 2026-12-30).
+ * The addons step passes once each addon entered is approved and has something to read. With none it does not:
+ * Ether would offer **Continue**, which drops a link pasted after that (`continueStep`, `SetupWizard.tsx`, v0.4.2).
+ * The step's body says to reload the page: Ether lists a site saved here only then (`upstream/contract.md`).
  */
 export async function addonsTest(host: Host, now = Date.now()): Promise<SetupReply> {
   const checked = await checkAddons(host, now);
-  if (!checked) return { ok: true, detail: "No addon is entered. The plugin works without one." };
+  if (!checked) return { ok: false, detail: "No addon is entered. The plugin works without one: press Skip for now." };
   const { ready, waiting, problems } = checked;
+  const typed = waiting.filter((host) => /^(?:\[|\d+(?:\.\d+){3}(?::|$))/.test(host));
   const said = [
-    ...(waiting.length > 0 ? [`Press Approve the sites, then Approve beside ${waiting.join(" and ")}. If nothing is listed there, reload the page. Then open this step again.`] : []),
+    ...(waiting.length > 0 ? [`Waiting for your approval: ${waiting.join(", ")}.`] : []),
+    ...(typed.length > 0 ? [`Ether does not list ${typed.join(", ")}: type it under Approved addresses.`] : []),
     ...problems,
     ...(ready.length > 0 ? [`Ready: ${ready.join(", ")}.`] : []),
   ];
