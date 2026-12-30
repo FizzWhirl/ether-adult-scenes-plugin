@@ -25589,7 +25589,7 @@ ${id.toLowerCase()}<`);
   }
   function addressErrors(settings) {
     const rows = rowsIn3(settings);
-    const wrong = rows.flatMap((one2, i) => one2 !== "" && baseOf(one2) === null ? [[`${ADDRESSES_SETTING}.${i}.address`, "This is not a web address"]] : []);
+    const wrong = rows.flatMap((one2, i) => one2 !== "" && baseOf(one2) === null ? [[`${ADDRESSES_SETTING}.${i}.address`, "This is not a link to a manifest"]] : []);
     if (wrong.length > 0) return Object.fromEntries(wrong);
     return rows.filter((one2) => one2 !== "").length > MOST_ADDONS ? { [ADDRESSES_SETTING]: `Enter at most ${MOST_ADDONS} addons` } : {};
   }
@@ -25689,7 +25689,7 @@ ${id.toLowerCase()}<`);
     const useless = asked3.flatMap((one2) => "provider" in one2 && !one2.provider.byScene && !one2.provider.packs && one2.provider.lists.length === 0 ? [one2.provider.label] : []);
     const said = [
       ...waiting3.length > 0 ? [`Stremio addons wait for your approval on this plugin's Overview or Settings tab: ${waiting3.join(", ")}.`] : [],
-      ...none3.map((host2) => `No Stremio addon was found at the address on ${host2}.`),
+      ...none3.map((host2) => `No Stremio manifest was found at the link on ${host2}.`),
       ...down > 0 ? [`${down} of ${entered.length} Stremio ${entered.length === 1 ? "addon" : "addons"} did not answer.`] : [],
       ...useless.map((label) => `${label} has nothing this plugin can read.`)
     ];

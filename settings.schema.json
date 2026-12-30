@@ -349,6 +349,13 @@
           "default": false
         },
         {
+          "key": "vrOnly",
+          "kind": "bool",
+          "label": "Hide VR Scenes from non-VR players",
+          "description": "StashFlow and Kodi leave VR Scenes out; DeoVR and HereSphere still list them. Vela still shows those that Ether holds.",
+          "default": true
+        },
+        {
           "key": "listGenders",
           "kind": "multiSelect",
           "label": "Performers screens list",
@@ -402,14 +409,14 @@
           "key": "addonAddresses",
           "kind": "rows",
           "label": "Stremio addons",
-          "description": "Asked for Scenes' torrents once you approve each one's site further down this tab; leave your debrid details out of the address.",
+          "description": "Paste the link to an addon's manifest, without your debrid details, then approve its site further down this tab. It is asked for Scenes' torrents.",
           "addLabel": "Add an addon",
           "columns": [
             {
               "key": "address",
               "kind": "text",
-              "label": "Address",
-              "placeholder": "https://addon.example"
+              "label": "Manifest link",
+              "placeholder": "https://example.com/manifest.json"
             }
           ],
           "default": []
@@ -520,13 +527,6 @@
       "title": "VR players",
       "description": "Set one name and password for DeoVR, HereSphere and the like, which otherwise show your VR Scenes to anyone on your home network.",
       "fields": [
-        {
-          "key": "vrOnly",
-          "kind": "bool",
-          "label": "Show VR Scenes in VR players only",
-          "description": "StashFlow and Kodi leave VR Scenes out; turn this off to see them there too. Vela still shows those that Ether holds.",
-          "default": true
-        },
         {
           "key": "vrName",
           "kind": "text",

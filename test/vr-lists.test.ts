@@ -387,7 +387,7 @@ describe("a saved filter as a VR player's list", () => {
   }));
 });
 
-describe("VR Scenes in VR players only", () => {
+describe("VR Scenes hidden from non-VR players", () => {
   /** What a Stash app lists, newest first, and how many it says there are. */
   const flat = async (t: Install, scene_filter: Record<string, unknown> = {}, filter: Record<string, unknown> = {}) => {
     t.h.mount = "/stash";

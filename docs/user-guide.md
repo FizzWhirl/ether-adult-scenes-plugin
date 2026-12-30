@@ -297,7 +297,7 @@ Known limits in Ether's own code:
 ### The Scenes page
 
 A page in Vela to browse every Scene, also those Ether does not hold. It is off as installed. It shows a VR Scene
-only when Ether holds it, unless you turn off **Show VR Scenes in VR players only**.
+only when Ether holds it, unless you turn off **Hide VR Scenes from non-VR players**.
 
 1. Show the library in Vela first, as above.
 2. In Ether, open the plugin on the **Plugins** page. On its **Overview** tab, under **Placements**, turn on **Vela › Scenes**.
@@ -361,8 +361,8 @@ own, which the plugin does not have.
 
 ### What you see
 
-StashFlow and Kodi leave VR Scenes out. To see them there too, turn off **Show VR Scenes in VR players only** in the plugin's
-settings, under **VR players**.
+StashFlow and Kodi leave VR Scenes out. To see them there too, turn off **Hide VR Scenes from non-VR players** in the plugin's
+settings, under **What to import**.
 
 You get up to 25 lists of VR Scenes: those with a VR Tag, such as Virtual Reality, 180° or JAVStash's VR専用, and Local Scenes whose file's name says so (below).
 A list with nothing in it is left out:
@@ -711,6 +711,7 @@ These apply to every source, in lists and in what is imported.
 | **Leave out these Tags**, **Leave out these Studios** | None | Type to search. A parent Studio takes its sub-studios with it. |
 | **Shortest length (minutes)** | 0, no limit | Leaves out shorter Scenes, when the length is known. |
 | **List Scenes before their release date** | Off | Off, a Scene dated in the future is listed once its date comes. One you have a file of is always listed. |
+| **Hide VR Scenes from non-VR players** | On | StashFlow's and Kodi's lists, searches and Scene counts leave VR Scenes out, also those you played or have a file of. DeoVR and HereSphere still list them. One an app has a link to, such as in its own history, still opens. Vela goes on showing those Ether holds: to hide them there, give the Viewer a [Rule](#rules) on their Tags, and pick another Viewer for the headset. |
 | **Performers screens list** | Automatic | Who the Performers screens list. Automatic is the Required genders, or everyone. It also decides who is a Featured Performer. |
 | **Keep untouched Scenes for (days)** | 30 | From 1 to 365. See [Untouched Scenes leave](#untouched-scenes-leave). |
 
@@ -730,7 +731,7 @@ Changing these shows in lists at once. What that does to the Scenes Ether holds 
 
 | Setting | As installed | What it does |
 |---|---|---|
-| **Stremio addons** | None | The addresses of up to five Stremio addons to ask for Scenes' torrents. See [Adding a Stremio addon](#adding-a-stremio-addon). |
+| **Stremio addons** | None | The manifest links of up to five Stremio addons to ask for Scenes' torrents. See [Adding a Stremio addon](#adding-a-stremio-addon). |
 | **Leave out these indexers** | None | This plugin's searches skip them. Ether's own searches still use them. |
 | **Away from home, play first** | Up to 1080p | Outside your home network, tries Releases up to this resolution first. |
 | **Prepare new Scenes ahead** | On | Looks for new Scenes' Releases before anyone plays them, for at most 40 Scenes a day. See [Prepared ahead](upkeep.md#prepared-ahead). |
@@ -741,14 +742,17 @@ Changing these shows in lists at once. What that does to the Scenes Ether holds 
 
 Some Stremio addons already know a Scene's torrents, so Play can start sooner. The plugin comes with none, and works without.
 
-1. Under **Stremio addons**, enter the addon's address: the one Stremio installs it from, ending in `/manifest.json`. **Add
+1. Under **Stremio addons**, paste the link to the addon's manifest: the one Stremio installs it from, ending in `/manifest.json`. **Add
    an addon** gives another its own box.
 2. Further down the same tab, under **Approved addresses**, press **Approve** beside the addon's site. It is asked nothing
-   before you do. An address of your own network has no **Approve**: type it there.
+   before you do. A link to your own network has no **Approve**: type it there.
 3. Press **Test**. It says when an addon does not answer, or has nothing the plugin can read.
 
-Not every addon can be read: [Hint providers](upkeep.md#hint-providers) says what one needs. Torrents play through the debrid service set up in Ether, so use the
-address without your own debrid details. To stop asking an addon, remove its address.
+Only an addon that lists Scenes in a way the plugin knows can be read: [Hint providers](upkeep.md#hint-providers) says which. One for
+films or TV does no harm: **Test** says that there is nothing to read, and you can remove it.
+
+Torrents play through the debrid service set up in Ether, so use the link without your own debrid details. To stop asking
+an addon, remove its link.
 
 ### Local files
 
@@ -764,7 +768,6 @@ address without your own debrid details. To stop asking an addon, remove its add
 
 | Setting | As installed | What it does |
 |---|---|---|
-| **Show VR Scenes in VR players only** | On | StashFlow's and Kodi's lists, searches and Scene counts leave VR Scenes out, also those you played or have a file of. DeoVR and HereSphere show them as before. One an app has a link to, such as in its own history, still opens. Vela goes on showing those Ether holds: to hide them there, give the Viewer a [Rule](#rules) on their Tags, and pick another Viewer for the headset. |
 | **Name**, **Password** | Empty: no sign-in | What a VR player asks for before it shows anything. See [A name and password](#a-name-and-password). |
 
 ## Untouched Scenes leave

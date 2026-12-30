@@ -101,7 +101,7 @@ export async function providerBases(host: Host): Promise<string[]> {
 /** Why the addresses cannot be saved, each by its own input (`/ether/configure`; `errorForPath`, `SchemaForm.tsx`). Never quotes one: it may hold the Owner's debrid details. */
 export function addressErrors(settings: Record<string, unknown>): Record<string, string> {
   const rows = rowsIn(settings);
-  const wrong = rows.flatMap((one, i) => (one !== "" && baseOf(one) === null ? [[`${ADDRESSES_SETTING}.${i}.address`, "This is not a web address"]] : []));
+  const wrong = rows.flatMap((one, i) => (one !== "" && baseOf(one) === null ? [[`${ADDRESSES_SETTING}.${i}.address`, "This is not a link to a manifest"]] : []));
   if (wrong.length > 0) return Object.fromEntries(wrong) as Record<string, string>;
   return rows.filter((one) => one !== "").length > MOST_ADDONS ? { [ADDRESSES_SETTING]: `Enter at most ${MOST_ADDONS} addons` } : {};
 }
@@ -241,7 +241,7 @@ export async function providersNote(host: Host, now: number): Promise<string | n
   const useless = asked.flatMap((one) => ("provider" in one && !one.provider.byScene && !one.provider.packs && one.provider.lists.length === 0 ? [one.provider.label] : []));
   const said = [
     ...(waiting.length > 0 ? [`Stremio addons wait for your approval on this plugin's Overview or Settings tab: ${waiting.join(", ")}.`] : []),
-    ...none.map((host) => `No Stremio addon was found at the address on ${host}.`),
+    ...none.map((host) => `No Stremio manifest was found at the link on ${host}.`),
     ...(down > 0 ? [`${down} of ${entered.length} Stremio ${entered.length === 1 ? "addon" : "addons"} did not answer.`] : []),
     ...useless.map((label) => `${label} has nothing this plugin can read.`),
   ];
