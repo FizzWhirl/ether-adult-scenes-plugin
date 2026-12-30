@@ -9,8 +9,12 @@ import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
 import { noteHeldCounts } from "../src/catalogue/count-held.ts";
+import { publishStatus, statusKeyOf } from "../src/catalogue/integration.ts";
+import type { CatalogueSourceName } from "../src/catalogue/source.ts";
 import { askForImport, type JobStep } from "../src/catalogue/job.ts";
 import { catalogueStep } from "../src/testing/catalogue-step.ts";
+import { HELD } from "../src/index/marks.ts";
+import { sceneIndex } from "../src/index/scene-index.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { statusPage } from "../src/status/page.ts";
 import type { StashDB } from "../src/stashdb/client.ts";
@@ -47,6 +51,9 @@ const newest = (n: number) => {
 };
 
 const scenesRow = async (host: MemoryHost, now: number) => value((await statusPage(host, now)).data.catalogue, "scenes");
+
+/** The Scenes Ether shows on a source's card. */
+const cardCount = async (host: MemoryHost, source: CatalogueSourceName) => (JSON.parse((await host.kv.get(statusKeyOf(source))) ?? "{}") as { count?: number }).count;
 
 /** A Scene the folder scan wrote between two syncs: a Local Scene, which no sync counts. */
 const localScene = { id: "local-9e107d9d372bb6826bd81d3542a419d6", level: "scene", playable: true, title: "Holiday at the Lake" };
@@ -137,5 +144,25 @@ describe("Scenes in Ether and Scenes Available, on a ThePornDB-only install", ()
     data = await page(w);
     assert.equal(value(data.catalogue, "scenes"), "32");
     assert.equal(value(data.playing, "available"), "1");
+    assert.equal(await cardCount(w.h, "theporndb"), 31, "its card: ThePornDB's own, not the Local Scene");
   }));
+});
+
+// On live 2026-12-31 ThePornDB's card showed no number of Scenes, and StashDB's the Scenes of all three.
+describe("the Scenes on each source's card on the Integrations page", () => {
+  it("are that source's own", async () => {
+    const host = await hostWith();
+    const of = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => ({ id: `${prefix}${tpdbUuid(i + 1, n)}`, level: "scene", playable: true, title: `Scene ${i}`, fields: { availability: "no", ...HELD } }));
+    await indexItems(host, [{ ...localScene, fields: { availability: "yes", localScene: "yes" } }]);
+    await sceneIndex(host).put("stashdb", of("", 5));
+    await sceneIndex(host).put("theporndb", of("tpdb-", 3));
+    await sceneIndex(host).put("javstash", of("javs-", 2));
+    await noteHeldCounts(host, T0);
+    const counts: Record<string, number | undefined> = {};
+    for (const source of ["stashdb", "theporndb", "javstash"] as const) {
+      await publishStatus(host, source, "ok", iso(T0));
+      counts[source] = await cardCount(host, source);
+    }
+    assert.deepEqual(counts, { stashdb: 5, theporndb: 3, javstash: 2 });
+  });
 });
