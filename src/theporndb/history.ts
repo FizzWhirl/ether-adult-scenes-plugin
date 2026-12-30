@@ -40,6 +40,7 @@ import { filterKey, filtersOfKey, mayKeepMore, readFilters } from "../catalogue/
 import { isKeyed, kvRecords } from "../kv-records.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { sourceOfId, THEPORNDB_PREFIX, thePornDBUuidOf } from "../catalogue/scene-id.ts";
+import { keyWhileAsked } from "../catalogue/source-asked.ts";
 import type { Host } from "../host.ts";
 import { count, n } from "../numbers.ts";
 import { noteSetup } from "../status/setup.ts";
@@ -315,7 +316,7 @@ async function toWalk(host: Host, kept: readonly ThePornDBList[], stashdbToo: bo
 
 /** One step: the longest-wanted walk's next page, its Scenes kept. */
 async function historyStep(host: Host, now: number): Promise<TaskStep> {
-  const token = await readThePornDBKey(host);
+  const token = await keyWhileAsked(host, "theporndb");
   const stashKey = await readApiKey(host);
   const kept = await listsKept(host);
   const { again, walks } = await toWalk(host, kept, stashKey !== null, now);
@@ -411,7 +412,7 @@ async function historyStep(host: Host, now: number): Promise<TaskStep> {
 }
 
 async function historyWanted(host: Host, now: number): Promise<boolean> {
-  if (!(await readThePornDBKey(host)) || (await stashDbKeyRemoved(host))) return false;
+  if (!(await keyWhileAsked(host, "theporndb")) || (await stashDbKeyRemoved(host))) return false;
   const { again, walks } = await toWalk(host, await listsKept(host), (await readApiKey(host)) !== null, now);
   return again !== undefined || walks.length > 0;
 }

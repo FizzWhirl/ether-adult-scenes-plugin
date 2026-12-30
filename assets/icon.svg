@@ -1,17 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
   <defs>
     <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#3a1d52"/>
+      <stop offset="0" stop-color="#4a2468"/>
       <stop offset="1" stop-color="#1b1030"/>
     </linearGradient>
-    <linearGradient id="front" x1="0" y1="0" x2="1" y2="1">
+    <linearGradient id="hair" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#ff5c8a"/>
       <stop offset="1" stop-color="#ff9a5a"/>
     </linearGradient>
   </defs>
-  <rect width="128" height="128" rx="28" fill="url(#ground)"/>
-  <rect x="38" y="24" width="52" height="16" rx="7" fill="#7a4a9e"/>
-  <rect x="29" y="33" width="70" height="20" rx="9" fill="#b45a9c"/>
-  <rect x="20" y="43" width="88" height="62" rx="13" fill="url(#front)"/>
-  <path d="M55 60.5v27a3.5 3.5 0 0 0 5.3 3l22-13.5a3.5 3.5 0 0 0 0-6l-22-13.5a3.5 3.5 0 0 0-5.3 3z" fill="#fff"/>
+  <rect width="128" height="128" rx="28" ry="28" fill="url(#ground)"/>
+  <path d="M60 17C37 17 28 34 28 54C28 74 27 88 17 98C27 104 40 103 47 97L75 97C82 103 94 104 103 98C93 88 92 74 92 54C92 34 83 17 60 17Z" fill="url(#hair)"/>
+  <path d="M28 128C28 110 38 104 52 101L52 82L68 82L68 101C82 104 92 110 92 128Z" fill="#f7cfc4"/>
+  <path d="M42 52C42 74 50 87 60 87C70 87 78 74 78 52C78 38 70 32 60 32C50 32 42 38 42 52Z" fill="#ffe6dd"/>
+  <path d="M40 58C38 38 48 28 62 28C74 28 82 38 80 58C76 54 71 47 69 40C62 49 52 55 40 58Z" fill="url(#hair)"/>
+  <circle cx="96" cy="96" r="22" fill="#1b1030"/>
+  <circle cx="96" cy="96" r="18" fill="#ffffff"/>
+  <path d="M91 87.5L91 104.5L105 96Z" fill="#4a2468" stroke="#4a2468" stroke-width="3" stroke-linejoin="round"/>
 </svg>

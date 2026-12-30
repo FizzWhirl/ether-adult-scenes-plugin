@@ -712,7 +712,7 @@
           {
             "key": "folders",
             "title": "Add your own files",
-            "body": "Have files of Scenes? Pick their folders: the plugin only reads them, and plays your copy first.",
+            "body": "Have files of Scenes? Pick their folders: the plugin only reads them, and plays your own file first.",
             "grant": "folders",
             "required": false,
             "optional": true

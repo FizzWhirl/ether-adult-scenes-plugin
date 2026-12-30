@@ -62,6 +62,7 @@
 
 import { isStashDbId, isThePornDbId, sourceOfId, THEPORNDB_PREFIX, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import { keepScene, readFilters } from "../catalogue/filters.ts";
+import { keyWhileAsked } from "../catalogue/source-asked.ts";
 import { plain } from "../matching/fold-name.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { thePornDBNames } from "./names.ts";
@@ -655,7 +656,7 @@ async function judgeBeside(host: Host, tpdb: ThePornDB, head: { key: string; rec
 
 /** One step of ThePornDB's lookups as Background work: one ask's next request, its Scenes kept. */
 export async function thePornDBStep(host: Host, now: number): Promise<TaskStep> {
-  const key = await readThePornDBKey(host);
+  const key = await keyWhileAsked(host, "theporndb");
   const asks = await openAsks(host, thePornDBLookups, now);
   const head = asks[0];
   if (!key || !head) return { done: true, progress: "Nothing asked of ThePornDB." };
@@ -701,7 +702,7 @@ async function failAsk(host: Host, head: { key: string; record: AskRecord }, ope
 }
 
 async function thePornDBWanted(host: Host, now: number) {
-  if (!(await readThePornDBKey(host))) return null;
+  if (!(await keyWhileAsked(host, "theporndb"))) return null;
   return (await openAsks(host, thePornDBLookups, now)).length > 0 ? FIRST : null;
 }
 

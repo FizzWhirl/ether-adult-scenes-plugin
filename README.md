@@ -42,7 +42,7 @@ It hosts and ships no content.
 | A Catalogue source | A [StashDB](https://stashdb.org) API key (an invite key can be found in [its guide](https://guidelines.stashdb.org/docs/faq_getting-started/stashdb/accessing-stashdb/)), a [ThePornDB](https://theporndb.net) API token (a free account), a [JAVStash](https://javstash.org) API key (an invite key can be found on [its Discord](https://discord.gg/jq2anJbxDb)), or more than one. |
 | Sources in Ether | An indexer that covers adult releases, and a debrid service or a Usenet provider. Without them Scenes browse but only your own files play. |
 | An app | [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) for Android, iOS or desktop (tested with 1.48.0), [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash) (tested with 0.0.10 in Kodi 21), or Vela (tested with 0.3.28). For VR Scenes, DeoVR Classic or HereSphere: new, and not tried with the real apps yet. |
-| Disk space | About 1 GB for the index of both sources, and some 30 MB for each 1,000 Scenes Ether holds. |
+| Disk space | Up to 1 GB for the index of all three sources, and some 30 MB for each 1,000 Scenes Ether holds. |
 
 ## Install
 
@@ -88,12 +88,12 @@ Ether shows these when you install.
 | Network: `api.theporndb.net`, `cdn.theporndb.net`, `thumb.theporndb.net`, `theporndb.net` | ThePornDB, when you give it a token. |
 | Network: `javstash.org` | JAVStash, when you give it a key. |
 | Network: sites you approve (`operator`) | The Stremio addons you enter, each once you approve it. None as installed. |
-| Secrets: `stashdbApiKey`, `theporndbApiKey`, `vrPassword` | Your key and token, each sent only to its own source, and the password you may set for VR players, which is sent nowhere. Ether keeps them. |
+| Secrets: `stashdbApiKey`, `theporndbApiKey`, `javstashApiKey`, `vrPassword` | Your keys and token, each sent only to its own source, and the password you may set for VR players, which is sent nowhere. Ether keeps them. |
 | Sources: search and check | Searching Ether's indexers, and checking Usenet and debrid. |
 | Media: probe | Reading a Release's length and resolution, to tell the Scene from a trailer. |
 | Folders: read | Reading the folders you pick. Nothing is written there. |
 | Language model: complete and search | Optional: misspelt search words, and unclear files in Packs. You can revoke the "while a viewer searches" part alone. |
-| Storage: durable | Lists of Releases and of Packs' files, kept between restarts. |
+| Storage: durable | The Scene index, and lists of Packs' files, kept between restarts. |
 
 ## Contributing
 

@@ -332,7 +332,7 @@ normal. A Scene with nothing found is looked for again after 12 hours, 1 day and
 
 ## Favourites' Packs
 
-The Packs of anyone's Favourite Studios and Performers are looked for in the same saved results, newly starred ones
+The Packs of anyone's Favourite Studios and Performers, except JAVStash's, are looked for in the same saved results, newly starred ones
 first. The lists of files are kept, and matched to the Favourite's Scenes, so a Play goes straight to the right Pack.
 Nothing is downloaded but the NZBs whose lists are read.
 
@@ -480,6 +480,6 @@ the last removal pass, and says when that was. Scenes Available is counted as ea
 Ether gives a plugin 50 MiB and 10,000 keys, besides the Catalogue itself, which is in Ether's database. The plugin
 keeps Releases, image references, each Viewer's history and Favourites, and its progress there. Releases have at most 32
 MiB. When they or the image references are full, the oldest are dropped, and are found again when needed. A Viewer's own
-data is never dropped.
+data is never dropped. The Scene index and the lists of Packs' files are kept apart from these, in up to 1 GiB.
 
 In a test with 50,000 Scenes searched, and 10 Viewers with 2,000 watched Scenes each, it used about 42 MiB.
