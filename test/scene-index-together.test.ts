@@ -8,7 +8,7 @@ import type { Host } from "../src/host.ts";
 import { MARK_KEPT_MS, sceneIndex, TurnTaken, type IndexSource, type SceneIndex } from "../src/index/scene-index.ts";
 import { leftOutByAge } from "../src/catalogue/adults-only.ts";
 import { rowOf } from "../src/index/row.ts";
-import { twinsNotListed } from "../src/testing/twins.ts";
+import { leftOutOf, twinsNotListed } from "../src/testing/twins.ts";
 import { pause } from "../src/lookups/wait.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { chance, someMarks, sceneMaker } from "../src/testing/index-cases.ts";
@@ -375,7 +375,7 @@ async function together(seed: number): Promise<void> {
 
   const world = owns.flatMap((own) => [...own.values()]);
   const rows = world.map(({ scene, marks: fields }) => ({ ...rowOf({ scene, fields }), underAge: leftOutByAge(scene) }));
-  const off = new Set([...twinsNotListed(rows), ...rows.filter((r) => r.underAge).map((r) => r.id)]);
+  const off = new Set([...twinsNotListed(rows).keys(), ...leftOutOf(rows)]);
   const want = (shown: (id: string) => boolean) => rows.map((r) => r.id).filter((id) => !off.has(id) && shown(id)).sort();
   const available = new Set(world.filter((r) => r.marks.availability === "yes").map((r) => r.scene.id));
   const check = async (when: string) => {

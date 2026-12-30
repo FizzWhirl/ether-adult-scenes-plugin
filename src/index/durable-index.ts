@@ -71,7 +71,10 @@ export function durableIndex(host: Host, until = Infinity): SceneIndex {
       return last;
     },
     at: (mark) => sound(host, Date.now() + READER_WAITS_MS, async () => viewOf(host, stateAt(host, await readList(host), mark === undefined ? undefined : Number(mark)))),
-    upkeep: () => sound(host, until, async () => (await upkeep(host, until)) || (await chooseAhead(host, await now()))),
+    upkeep: () => sound(host, until, async () => {
+      const did = await upkeep(host, until);
+      return did === "nothing" ? chooseAhead(host, await now()) : did === "some";
+    }),
     crowded: () => sound(host, Date.now() + READER_WAITS_MS, async () => {
       const { parts } = (await readList(host)).list;
       return parts.filter(isTiny).length > CROWDED && fullTier(parts) !== null;
@@ -443,8 +446,9 @@ const MOST_CHANGES = 100_000;
 const DELETE_AT_ONCE = 64;
 const DELETE_AFTER_MS = 5 * 60_000;
 
-async function upkeep(host: Host, until: number): Promise<boolean> {
-  const more = await whileUpkeep(host, async (turn) => {
+/** Whether there was anything to do; null while another does it. */
+async function upkeep(host: Host, until: number): Promise<"some" | "nothing" | null> {
+  return whileUpkeep(host, async (turn) => {
     const { list } = await readList(host);
     const now = Date.now();
     const due = list.left.filter((l) => l.until <= now);
@@ -455,10 +459,10 @@ async function upkeep(host: Host, until: number): Promise<boolean> {
         await deleteOldLists(host, read);
         await switchTo(host, writing, read, { add: [], drop: new Set(due.map((l) => l.p)) });
       });
-    } else await merge(host, until, turn);
-    return toMerge(stateAt(host, await readList(host))) !== null;
+    } else if (toMerge(stateAt(host, await readList(host)))) await merge(host, until, turn);
+    else return "nothing";
+    return "some";
   });
-  return more ?? false;
 }
 
 /** The parts of about one size that are enough to be made into one; null when none are. */

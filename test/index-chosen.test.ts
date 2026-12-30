@@ -8,6 +8,7 @@ import type { Host } from "../src/host.ts";
 import { sceneIndex, type IndexAsk, type IndexSource } from "../src/index/scene-index.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
+import { seeded } from "../src/testing/index-cases.ts";
 import { anotherInstance } from "../src/testing/instances.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 
@@ -125,5 +126,67 @@ describe("the titles What to import lists by another row, in a new instance", ()
     await listed(every.host, ask);
     assert.ok(one.reads() < every.reads(), `${one.reads()} reads, and ${every.reads()} for the whole list`);
     assert.ok(own.length > 0 && own.every((id) => stashDbs.includes(id)));
+  });
+});
+
+describe("what one instance after another goes on from", () => {
+  const J = (n: number) => `javs-${uuid(n)}`, S = uuid, T = (n: number) => `tpdb-${uuid(n)}`;
+  const person = { as: null, performer: { id: "p", name: "Anna Stone", disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [] } } as unknown as StashScene["performers"][number];
+  const FILL = 600;
+  const PLAYED = { held: "yes", availability: "yes" };
+  /** As `listOn`, and all that can be played. */
+  const ASK = ((any) => ({ sources: { stashdb: any, theporndb: any, held: any, javstash: any }, heldOnly: [] }))([...listOn().sources!.stashdb!, { facets: { availability: ["yes"] } }]);
+  /** An index with enough such titles that what is found is stored, all of numbers from 1000 on. */
+  async function stored(): Promise<MemoryHost> {
+    const host = new MemoryHost();
+    const all = Array.from({ length: FILL }, (_, k) => titles(1_000 + k * 3 + 2, {}));
+    await sceneIndex(host).put("javstash", all.map((t) => ({ ...t.javstash, tags: [HARBOUR] })));
+    await sceneIndex(host).put("stashdb", all.map((t) => t.stashdb));
+    return host;
+  }
+  const row = (id: string, more: Partial<StashScene>): StashScene => ({ ...FakeStashDB.scene(1, 0), id, title: "Night at the pier", code: null, studio: { id: "s", name: "Blue Lamp", parent: null }, performers: [person], tags: [], release_date: day(-9), ...more });
+  const agree = async (host: MemoryHost, what: string) => {
+    const found = await listed(instance(host).host, ASK);
+    assert.deepEqual(found, await listed(instance(host, true).host, ASK), what);
+    return found;
+  };
+
+  it("lists a title by its marks once its code pairs nothing any more", async () => {
+    const host = await stored();
+    await sceneIndex(host).put("javstash", [row(J(5), { code: "QUAY-505", tags: [HARBOUR] })]);
+    await sceneIndex(host).put("stashdb", [row(S(5), { code: "QUAY-505" })]);
+    await sceneIndex(host).put("theporndb", [row(T(5), { tags: [HARBOUR] })]);
+    assert.ok(!(await agree(host, "one title")).includes(S(5)));
+    await sceneIndex(host).put("javstash", [row(J(6), { code: "QUAY-505", tags: [HARBOUR], title: "Another" })]);
+    assert.ok((await agree(host, "two with the code")).includes(S(5)));
+  });
+
+  it("lists another row once the one that could be played goes", async () => {
+    const host = await stored();
+    await sceneIndex(host).put("javstash", [row(J(5), { code: "QUAY-505", release_date: day(9) })]);
+    await sceneIndex(host).put("stashdb", [row(S(5), { code: "QUAY-505" })]);
+    await sceneIndex(host).put("held", [{ scene: row(T(5), { code: "QUAY-505", tags: [HARBOUR] }), fields: PLAYED }]);
+    await agree(host, "with it");
+    await sceneIndex(host).remove([T(5)]);
+    assert.ok((await agree(host, "without it")).includes(S(5)));
+  });
+
+  it("is what one that works it all out finds, whatever is put, marked, taken out or merged", async () => {
+    const random = seeded(20_261_230);
+    const pick = <X>(of: readonly X[]): X => of[Math.floor(random() * of.length)]!;
+    const host = await stored();
+    await agree(host, "at first");
+    for (let turn = 0; turn < 150; turn++) {
+      const n = 1 + Math.floor(random() * 6);
+      const [id, source] = pick([[J(n), "javstash"], [S(n), "stashdb"], [T(n), "theporndb"]] as const);
+      const what = pick(["put", "put", "put", "mark", "remove", "merge"] as const);
+      if (what === "put") {
+        const scene = row(id, { code: random() < 0.75 ? `QUAY-${501 + (n % 4)}` : null, title: `Night ${n % 4}`, tags: random() < 0.35 ? [HARBOUR] : [], release_date: day(pick([-9, -9, 9])) });
+        await sceneIndex(host).put(source, [{ scene, fields: random() < 0.3 ? PLAYED : {} }]);
+      } else if (what === "mark") await sceneIndex(host).mark(new Map([[id, random() < 0.5 ? PLAYED : {}]]));
+      else if (what === "remove") await sceneIndex(host).remove([id]);
+      else if (turn % 5 === 0) while (await sceneIndex(instance(host).host).upkeep());
+      await agree(host, `turn ${turn}: ${what} ${id}`);
+    }
   });
 });

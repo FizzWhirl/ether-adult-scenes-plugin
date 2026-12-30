@@ -12203,7 +12203,7 @@ ${id.toLowerCase()}<`);
           if (isHidden) turned2.back.push(turned2.rows[k]);
         } else if ((none3 || !isHidden) && (of(i) ?? []).some((c) => has(c.passing(i), row3))) turned2.out.push(turned2.rows[k]);
       });
-      return turned2.back.length + turned2.out.length > 0 ? [turned2] : [];
+      return turned2.back.length + turned2.out.length > 0 || title.some(({ playable }) => playable) ? [turned2] : [];
     });
   }
   function addTurned(kept10, turned2) {
@@ -12275,7 +12275,7 @@ ${id.toLowerCase()}<`);
       if (turned2) taken.add(turned2);
       else for (const [i, row3] of placesOf2(state, [key])) if (has(state.withMark(i, TWIN_CODED), row3)) from.push([i, row3]);
     }
-    for (const turned2 of taken) from.push(...placesOf2(state, turned2.rows));
+    for (const turned2 of taken) from.push(...placesOf2(state, turned2.rows).filter(([i, row3]) => has(state.withMark(i, TWIN_CODED), row3)));
     for (const { rows } of taken) for (const key of rows) had.titles.delete(key);
     change(had.back, [], [...taken].flatMap(({ back }) => back));
     change(had.out, [], [...taken].flatMap(({ out }) => out));
@@ -12615,7 +12615,7 @@ ${id.toLowerCase()}<`);
       if (!of || part.n === 0) return { rows: NONE, count: 0 };
       const held2 = heldOnly.includes(state.entries[i].source);
       const keys = [keyIn(i, plan, [...others, back, out, titles.back, titles.out]), ...of.map((p) => keyIn(i, p.plan, p.others))];
-      const question = keys.every((k) => k !== void 0) ? [...keys, held2, heldOnly.includes("stashdb"), heldOnly.includes("javstash"), ask4.everyRow ? "every" : withCodeTwins].join("|") : void 0;
+      const question = keys.every((k) => k !== void 0) ? [...keys, held2, [...heldOnly].sort().join(), Object.keys(ask4.sources ?? {}).sort().join(), ask4.everyRow ? "every" : withCodeTwins].join("|") : void 0;
       const found3 = isAll2 && of.length === 0 ? state.shown(i) : keptAnswer(host, state, i, question, () => {
         const sets = setsOf(state, i, plan, places, others);
         if (!sets) return { rows: NONE, count: 0 };
@@ -12813,19 +12813,19 @@ ${id.toLowerCase()}<`);
   async function chooseAhead(host, state) {
     if (!host.cache) return false;
     const now = Date.now();
-    for (const { ref, asked: asked3, parts } of Object.values(await readNoted(host).catch(() => ({})))) {
+    for (const [name, { ref, asked: asked3, parts }] of Object.entries(await readNoted(host).catch(() => ({})))) {
       if (now - asked3 >= ASKED_MS || codedSince(state, new Set(parts)) <= MOST_UNSAVED) continue;
       const ask4 = await readStored(host, ref).then((stored3) => stored3.ask, () => null);
-      if (!ask4) continue;
+      const key = ask4 && questionOf(ask4).key;
+      if (!key || nameOf2(key) !== name) continue;
       await recallChosen(host, state, ask4);
       chooseFor(host, state, ask4);
-      const { key } = questionOf(ask4);
       const kept10 = keptOf(host).get(key);
-      if (kept10 && await store(host, ask4, key, kept10, asked3)) return true;
+      return kept10 !== void 0 && await store(host, ask4, key, kept10, asked3);
     }
     return false;
   }
-  var KEY2, MOST_UNSAVED, ASKED_MS, NOTED_MS, readNoted, readStored, nameOf2;
+  var KEY2, MOST_UNSAVED, ASKED_MS, NOTED_MS, readNoted, readStored, RULES, nameOf2;
   var init_kept_chosen = __esm({
     "src/index/kept-chosen.ts"() {
       "use strict";
@@ -12841,7 +12841,8 @@ ${id.toLowerCase()}<`);
       NOTED_MS = 6 * 60 * 6e4;
       readNoted = async (host) => await readJSON(host.kv, KEY2, (v) => typeof v === "object" && !Array.isArray(v)) ?? {};
       readStored = async (host, ref) => JSON.parse(blobText(await host.cache.open(ref)));
-      nameOf2 = (key) => sha256Hex(key).slice(0, 32);
+      RULES = 1;
+      nameOf2 = (key) => sha256Hex(`${RULES}/${key}`).slice(0, 32);
     }
   });
 
@@ -15842,7 +15843,10 @@ ${id.toLowerCase()}<`);
         return last;
       },
       at: (mark) => sound(host, Date.now() + READER_WAITS_MS, async () => viewOf2(host, stateAt(host, await readList(host), mark === void 0 ? void 0 : Number(mark)))),
-      upkeep: () => sound(host, until2, async () => await upkeep(host, until2) || await chooseAhead(host, await now())),
+      upkeep: () => sound(host, until2, async () => {
+        const did = await upkeep(host, until2);
+        return did === "nothing" ? chooseAhead(host, await now()) : did === "some";
+      }),
       crowded: () => sound(host, Date.now() + READER_WAITS_MS, async () => {
         const { parts } = (await readList(host)).list;
         return parts.filter(isTiny).length > CROWDED && fullTier(parts) !== null;
@@ -16103,7 +16107,7 @@ ${id.toLowerCase()}<`);
     }
   }
   async function upkeep(host, until2) {
-    const more = await whileUpkeep(host, async (turn) => {
+    return whileUpkeep(host, async (turn) => {
       const { list } = await readList(host);
       const now = Date.now();
       const due = list.left.filter((l) => l.until <= now);
@@ -16114,10 +16118,10 @@ ${id.toLowerCase()}<`);
           await deleteOldLists(host, read6);
           await switchTo(host, writing, read6, { add: [], drop: new Set(due.map((l) => l.p)) });
         });
-      } else await merge(host, until2, turn);
-      return toMerge(stateAt(host, await readList(host))) !== null;
+      } else if (toMerge(stateAt(host, await readList(host)))) await merge(host, until2, turn);
+      else return "nothing";
+      return "some";
     });
-    return more ?? false;
   }
   function fullTier(entries2) {
     const only = entries2.filter((e) => e.n === 0);

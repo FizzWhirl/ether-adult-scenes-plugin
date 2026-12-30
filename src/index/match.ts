@@ -356,7 +356,7 @@ export function matchesOf(host: Host, state: IndexState, ask: IndexAsk, withCode
     if (!of || part.n === 0) return { rows: NONE, count: 0 };
     const held = heldOnly.includes(state.entries[i]!.source);
     const keys = [keyIn(i, plan, [...others, back, out, titles.back, titles.out]), ...of.map((p) => keyIn(i, p.plan, p.others))];
-    const question = keys.every((k) => k !== undefined) ? [...keys, held, heldOnly.includes("stashdb"), heldOnly.includes("javstash"), ask.everyRow ? "every" : withCodeTwins].join("|") : undefined;
+    const question = keys.every((k) => k !== undefined) ? [...keys, held, [...heldOnly].sort().join(), Object.keys(ask.sources ?? {}).sort().join(), ask.everyRow ? "every" : withCodeTwins].join("|") : undefined;
     const found = isAll && of.length === 0 ? state.shown(i) : keptAnswer(host, state, i, question, () => {
       const sets = setsOf(state, i, plan, places, others);
       if (!sets) return { rows: NONE, count: 0 };
