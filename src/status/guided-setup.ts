@@ -37,7 +37,7 @@
 
 import type { Host } from "../host.ts";
 import { n } from "../numbers.ts";
-import { syncNowAction, thePornDBOnlyInstall } from "../catalogue/sync-now.ts";
+import { syncNowAction, THEPORNDB_OFF, thePornDBOnlyInstall } from "../catalogue/sync-now.ts";
 import { checkAddons } from "../hints/providers.ts";
 import { plainCaught } from "../plain-failure.ts";
 import { listedIndexers } from "../playback/indexers.ts";
@@ -50,7 +50,7 @@ import { readState, type CatalogueState } from "../catalogue/state.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { StashDBError } from "../stashdb/client.ts";
 import { checkJavStashKey, readJavStashKey } from "../javstash/key.ts";
-import { checkThePornDBKey, readThePornDBKey } from "../theporndb/key.ts";
+import { checkThePornDBKey, readThePornDBKey, thePornDBOn } from "../theporndb/key.ts";
 import { ADD_A_KEY, stashdbOn } from "../catalogue/integration.ts";
 import { windowProgress } from "../theporndb/widening.ts";
 import { importStarts, NEW_SCENES_START, NO_THEPORNDB_DAYS, noDaysOf, readSettings, recentDaysIn } from "../catalogue/settings.ts";
@@ -180,6 +180,7 @@ export async function startImportTest(host: Host): Promise<SetupReply> {
   if (await thePornDBOnlyInstall(host)) {
     const [{ newScenes }, record, work] = await Promise.all([windowProgress(host, Date.now()), readSetup(host.kv), readWorkFacts(host)]);
     const imported = record.newScenesKept !== undefined || record.studioImported !== undefined;
+    if (!imported && !(await thePornDBOn(host))) return { ok: false, detail: THEPORNDB_OFF };
     if (newScenes === null) return { ok: imported, detail: `${NO_THEPORNDB_DAYS}.` };
     if (!imported && newScenesStopped(work, record)) return { ok: false, detail: `${NEW_SCENES_START}.` };
     if (record.newScenesAsked === undefined && !imported) return { ok: false, detail: "Press Start importing." };

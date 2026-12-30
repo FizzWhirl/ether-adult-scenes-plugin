@@ -102,6 +102,19 @@ describe("manifest", () => {
     assert.equal(adapter.searchPaths, undefined);
   });
 
+  // Without one, Ether draws the plugin's own icon on an app's card, and a plain sign on an integration's.
+  it("shows each app's and source's own logo, packed with a NOTICE that names it; its own icon is the plugin's alone", async () => {
+    const { frontendAdapters, integrations } = ether.contributes;
+    const logos = [...frontendAdapters.map((a: { icon?: string }) => a.icon), ...integrations.map((i: { logo?: string }) => i.logo)];
+    assert.deepEqual(logos, ["assets/stash.png", "assets/deovr.png", "assets/stashdb.png", "assets/theporndb.png", "assets/javstash.png"]);
+    const [notice, packed] = await Promise.all(["../NOTICE", "../scripts/package.mjs"].map((file) => readFile(new URL(file, import.meta.url), "utf8")));
+    for (const file of [...logos, ether.icon]) {
+      assert.ok(packed!.includes(`"${file}"`), `${file} is packed`);
+      assert.ok(notice!.includes(file), `NOTICE names ${file}`);
+    }
+    assert.ok(packed!.includes('"NOTICE"'));
+  });
+
   it("only facets on indexed or people fields, or Ether's envelope keys (validateMediaKind, v0.3.16)", () => {
     for (const kind of ether.contributes.mediaKinds) {
     const indexed = new Set(kind.fields.filter((f: { indexed?: boolean; type: string }) => f.indexed || f.type === "people").map((f: { key: string }) => f.key));

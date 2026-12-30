@@ -1,0 +1,25 @@
+Adult Scenes, an Ether plugin
+
+assets/icon.svg, the plugin's icon, was made for it and is under its licence (LICENSE).
+
+The other images in assets/ are the logos of the apps and sites the plugin works with. Each is used only to
+identify that app or site, on its card on Ether's Apps or Integrations page. They belong to their owners and are
+not under this plugin's licence.
+
+assets/stash.png: the Stash logo, from the Stash project's ui/v2.5/public/stash_icon.svg
+(https://github.com/stashapp/stash, commit 46d424fba, 2025-02-24), rendered unchanged at 512 x 512. The project is
+licensed under the GNU Affero General Public License v3.0 (https://github.com/stashapp/stash/blob/develop/LICENSE).
+
+assets/stashdb.png: the StashDB logo, the 48 x 48 image of favicon.ico in https://github.com/stashapp/StashDB-Docs
+(commit 7230d375d, 2023-05-01), saved as PNG. That repository is under the GNU Affero General Public License v3.0.
+
+assets/theporndb.png: the ThePornDB logo, as its site serves it (https://theporndb.net/apple-touch-icon.png,
+2026-12-31), unchanged. No licence is stated.
+
+assets/javstash.png: the JAVStash logo, the icon of its public Discord server (2026-12-31), unchanged. No licence is
+stated.
+
+assets/deovr.png: the DeoVR logo, as its site serves it (https://deovr.com, its apple-touch-icon, 2026-12-31),
+unchanged. No licence is stated.
+
+This plugin is not affiliated with or endorsed by any of them.

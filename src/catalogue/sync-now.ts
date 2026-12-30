@@ -11,21 +11,25 @@ import { pressRunNow } from "../work/routes.ts";
 import type { Task } from "../work/task.ts";
 import { runsNext, runTaskAnswer, type RunNowAnswer } from "../work/status.ts";
 import { sceneIndexTask } from "./index-task.ts";
-import { ADD_A_KEY, KEY_PLACE } from "./integration.ts";
+import { ADD_A_KEY, KEY_PLACE, THEPORNDB_KEY_PLACE } from "./integration.ts";
 import { askForImport } from "./job.ts";
 import { SYNC_TASKS } from "./work-task.ts";
 import { javStashIndexTask } from "../javstash/index-task.ts";
 import { readJavStashKey } from "../javstash/key.ts";
 import { thePornDBAlone, thePornDBWideningTask } from "../theporndb/widening.ts";
-import { readThePornDBKey } from "../theporndb/key.ts";
+import { readThePornDBKey, thePornDBOn } from "../theporndb/key.ts";
 import { NO_THEPORNDB_DAYS, readThePornDBRecentDays } from "./settings.ts";
 import { offText, STASH_BOXES, type StashBox } from "./stash-box.ts";
 
 /** A ThePornDB token saved, and ThePornDB the install's one source (`thePornDBAlone`, and no JAVStash key). */
 export const thePornDBOnlyInstall = async (host: Host): Promise<boolean> => (await readThePornDBKey(host)) !== null && (await readJavStashKey(host)) === null && (await thePornDBAlone(host));
 
+/** Why nothing is imported while ThePornDB's card is off. */
+export const THEPORNDB_OFF = offText({ name: "ThePornDB", keyPlace: THEPORNDB_KEY_PLACE });
+
 /** Start importing on a ThePornDB-only install: Run now on ThePornDB's days to import. */
 async function newScenesAction(host: Host, now = Date.now()): Promise<RunNowAnswer> {
+  if (!(await thePornDBOn(host))) return { toast: { text: THEPORNDB_OFF, kind: "error" } };
   if ((await readThePornDBRecentDays(host)) === 0) return { toast: { text: NO_THEPORNDB_DAYS, kind: "info" } };
   await noteSetup(host, "newScenesAsked", now);
   return runTaskAnswer(host, thePornDBWideningTask, now);
@@ -56,5 +60,5 @@ export async function syncNowAction(host: Host, now = Date.now()): Promise<RunNo
   }
   answers.push(...(await pressWalks(host, now)));
   // One job runs them all: the first that has work answers for it.
-  return answers.find((a) => "job" in a && a.job) ?? answers[0] ?? { toast: { text: offText(saved[0]!), kind: "info" } };
+  return answers.find((a) => "job" in a && a.job) ?? answers[0] ?? { toast: { text: offText(saved[0]!), kind: "error" } };
 }

@@ -26,7 +26,7 @@
 //   long queue). One key per walk (`theporndb/history/<studio|performer>/<uuid>`).
 // - **With a StashDB key too,** a page keeps only the Scenes StashDB holds no Match for
 //   (`gap-fill.ts`, through the keep): ThePornDB fills only what StashDB lacks. With StashDB's key
-//   removed from such an install, no walk steps until it is back (`key-removed.ts`).
+//   removed from such an install, no walk steps until it is back (`key-removed.ts`); nor while ThePornDB's card is off.
 // - **What to import widened** (a Tag, a Studio, a gender, creator sites wanted again): a walk remembers
 //   what it was made with (`Walk.with`) and begins again at the newest page once that may keep a
 //   Scene it left out. A type switched off is forgotten as walked, so it is walked anew when on.
@@ -48,7 +48,7 @@ import { QUEUE } from "../work/chooser.ts";
 import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task.ts";
 import { PER_PAGE, untilNextTurn, RESULT_CAP } from "./client.ts";
 import { readThePornDBKey, thePornDBFor } from "./key.ts";
-import { KEY_REMOVED_TEXT, stashDbKeyRemoved } from "./key-removed.ts";
+import { KEY_REMOVED_TEXT, stashDbKeyRemoved, thePornDBImports } from "./key-removed.ts";
 import { refused } from "./refusals.ts";
 import { thePornDBStudioOf } from "./studio-pairs.ts";
 import { noteStudioTwin } from "./stashdb-lists.ts";
@@ -412,7 +412,7 @@ async function historyStep(host: Host, now: number): Promise<TaskStep> {
 }
 
 async function historyWanted(host: Host, now: number): Promise<boolean> {
-  if (!(await keyWhileAsked(host, "theporndb")) || (await stashDbKeyRemoved(host))) return false;
+  if (!(await thePornDBImports(host))) return false;
   const { again, walks } = await toWalk(host, await listsKept(host), (await readApiKey(host)) !== null, now);
   return again !== undefined || walks.length > 0;
 }

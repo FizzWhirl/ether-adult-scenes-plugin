@@ -25,7 +25,8 @@ import { fnv1a } from "../fnv.ts";
 import { isThePornDbId, thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import type { ThePornDB, TpdbSite } from "../theporndb/client.ts";
-import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
+import { keyWhileAsked } from "../catalogue/source-asked.ts";
+import { thePornDBFor } from "../theporndb/key.ts";
 import { rememberThePornDBNames, rememberThePornDBTagId, thePornDBNames } from "../theporndb/names.ts";
 import { isBarredTag } from "../catalogue/adults-only.ts";
 import type { NameKind } from "../catalogue/kind.ts";
@@ -324,7 +325,7 @@ function live(host: Host, answerBy = viewerAnswerBy(undefined, Date.now())): Liv
       // Storage full or busy: asked again next time.
     }
   }
-  const asked = () => (client ??= readThePornDBKey(host).then((token) => (token ? viewerThePornDB(thePornDBFor(host, token), answerBy) : null), () => null));
+  const asked = () => (client ??= keyWhileAsked(host, "theporndb").then((token) => (token ? viewerThePornDB(thePornDBFor(host, token), answerBy) : null), () => null));
   return {
     async shownIn(kind, scenes) {
       const tpdb = await asked();
@@ -511,9 +512,9 @@ const SCENES_A_ROW = 5;
 // ---------------------------------------------------------------------------------------------
 // One Studio, Performer or Tag a Viewer opens
 
-/** One item for a single read: live while a token is saved, its name remembered; else the name kept Scenes gave. */
+/** One item for a single read: live while ThePornDB is asked, its name remembered; else the name kept Scenes gave. */
 async function openedRow(host: Host, kind: NameKind, id: string, answerBy?: number): Promise<Row | null> {
-  if ((await readThePornDBKey(host).catch(() => null)) === null) {
+  if ((await keyWhileAsked(host, "theporndb").catch(() => null)) === null) {
     const name = (await thePornDBNames(host, kind, [id])).get(id);
     return name ? namedRow(kind, id, name) : null;
   }

@@ -650,8 +650,9 @@ other, and is in the **Unmatched** Group. How a file is matched is under
 Open the plugin on Ether's **Plugins** page, then its **Settings** tab. It has seven parts. A setting shows
 only when it applies, and a source's settings show once its key is saved.
 
-The keys themselves are on each source's card on Ether's **Integrations** page. Turn a card off to stop that
-source's sync and keep its Scenes: lists then show those Ether has, and new Releases are still Matched to its Scenes. **Delete** removes the key.
+The keys themselves are on each source's card on Ether's **Integrations** page. Turn a card off to stop reading
+that source and keep its Scenes. Nothing more is imported, synced or looked up from it, and lists show the Scenes Ether has. Only new
+Releases and your own files are still Matched to its Scenes. **Delete** removes the key.
 
 ### StashDB
 

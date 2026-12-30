@@ -574,7 +574,7 @@
           "searchPaths": [
             "/graphql"
           ],
-          "icon": "assets/icon.svg"
+          "icon": "assets/stash.png"
         },
         {
           "key": "vr",
@@ -588,7 +588,8 @@
           ],
           "libraries": [
             "scene"
-          ]
+          ],
+          "icon": "assets/deovr.png"
         }
       ],
       "integrations": [
@@ -603,6 +604,7 @@
           "requiredFields": [
             "stashdbApiKey"
           ],
+          "logo": "assets/stashdb.png",
           "testRoute": "/ether/v1/setup/stashdb"
         },
         {
@@ -616,6 +618,7 @@
           "requiredFields": [
             "theporndbApiKey"
           ],
+          "logo": "assets/theporndb.png",
           "testRoute": "/ether/v1/setup/theporndb"
         },
         {
@@ -629,6 +632,7 @@
           "requiredFields": [
             "javstashApiKey"
           ],
+          "logo": "assets/javstash.png",
           "testRoute": "/ether/v1/setup/javstash"
         }
       ],

@@ -34,6 +34,7 @@ searches reach far beyond the Scenes Ether holds, and Vela and VR players are su
 - **Ether holds only the newest Scenes,** 30 days as installed, and those your Viewers use. Any other is fetched when
   someone looks at it, and one nobody uses leaves again. Set-up is done in minutes.
 - **One list of Performers, Studios and Tags** from every source. A star brings the whole history of a Performer or Studio.
+- **Each app and source shows its own logo** on Ether's Apps and Integrations pages, and the plugin has an icon of its own.
 - **Trending** takes in JAVStash's trending titles and what is popular on ThePornDB.
 - **A new Release brings its Scene,** however old: your indexers' newest are Matched against the whole index.
 - **Vela, Ether's own app,** can show and play the Scenes, and has a page to browse them all. Both are off until you turn

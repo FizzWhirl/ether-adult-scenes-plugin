@@ -84,4 +84,4 @@ export const JAVSTASH: StashBox = {
 export const STASH_BOXES: readonly StashBox[] = [STASHDB, JAVSTASH];
 
 /** Why a source does not sync while its card is off. */
-export const offText = ({ name, keyPlace }: StashBox): string => `${name} is turned off on ${keyPlace}: the Catalogue does not sync until it is turned on again.`;
+export const offText = ({ name, keyPlace }: { name: string; keyPlace: string }): string => `${name} is turned off on ${keyPlace}: the Catalogue does not sync until it is turned on again.`;
