@@ -3,7 +3,7 @@
   "name": "Adult Scenes",
   "version": "1.0.0",
   "minEther": "0.4.2",
-  "description": "A StashDB or ThePornDB Catalogue in Ether, for Stash apps (StashFlow, Kodi), Vela and VR players (DeoVR Classic, HereSphere). Plays Scenes through Ether's sources and from your own folders. Adults only (18+).",
+  "description": "Browse the Scenes of StashDB, ThePornDB and JAVStash in Stash apps (StashFlow, Kodi), Vela and VR players (DeoVR Classic, HereSphere). Plays them through Ether's sources and from your own folders. Adults only (18+).",
   "adult": true,
   "ether": {
     "protocol": 1,
@@ -574,7 +574,7 @@
           "searchPaths": [
             "/graphql"
           ],
-          "icon": "assets/stash.png"
+          "icon": "assets/icon.svg"
         },
         {
           "key": "vr",
@@ -597,7 +597,6 @@
           "role": "catalog",
           "label": "StashDB",
           "description": "Scenes, Performers and Studios from stashdb.org.",
-          "logo": "assets/stash.svg",
           "mediaKinds": [
             "scene"
           ],
@@ -749,6 +748,6 @@
         ]
       }
     },
-    "icon": "assets/stash.svg"
+    "icon": "assets/icon.svg"
   }
 }

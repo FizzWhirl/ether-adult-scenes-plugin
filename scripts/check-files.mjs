@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DIRS = ["src", "test", "docs", "scripts", "compat", "bench", "assets", ".scratch", ".githooks"];
-const TOP = ["manifest.json", "settings.schema.json", "package.json", "README.md", "CONTEXT.md", "CODING_STANDARDS.md", "CLAUDE.md", "NOTICE"];
+const TOP = ["manifest.json", "settings.schema.json", "package.json", "README.md", "CONTEXT.md", "CODING_STANDARDS.md", "CLAUDE.md"];
 const COPY = /^(.+) \d+(\.[^./]+)?$/;
 
 const found = [];

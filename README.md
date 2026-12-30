@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/stash.svg" alt="Stash logo" width="96"></p>
+<p align="center"><img src="assets/icon.svg" alt="Adult Scenes" width="96"></p>
 
 # Adult Scenes for Ether
 
@@ -9,8 +9,9 @@
 
 > **Adults only (18+, or the age of majority where you live).** This plugin catalogues adult content.
 
-Browse the Scenes of [StashDB](https://stashdb.org), [ThePornDB](https://theporndb.net) or both in a
-Stash app, and play them through your own [Ether](https://github.com/braedonsaunders/ether) server.
+Browse the Scenes of [StashDB](https://stashdb.org), [ThePornDB](https://theporndb.net) and
+[JAVStash](https://javstash.org), or any one of them, in a Stash app, and play them through your own
+[Ether](https://github.com/braedonsaunders/ether) server.
 
 The plugin makes Ether answer as a [Stash](https://github.com/stashapp/stash) server. Connect
 [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) or
@@ -23,7 +24,7 @@ It hosts and ships no content.
 
 ## Features
 
-- **Every Scene, in a small space.** Lists and searches cover all of StashDB and ThePornDB's studios, from a
+- **Every Scene, in a small space.** Lists and searches cover all of StashDB and JAVStash, and ThePornDB's studios, from a
   compact index. Ether holds only the newest Scenes, and those someone looks at.
 - **Search that reads names.** Type a Performer, a Tag, a Studio, an age or a year, in any mix.
 - **The right Scene.** A Release plays only when its name Matches the Scene. If one fails, the next is
@@ -101,6 +102,5 @@ problems privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## Licence
 
-[MIT](LICENSE). The Stash logo in `assets/` belongs to the Stash project (AGPL-3.0); see
-[NOTICE](NOTICE). This plugin is not affiliated with or endorsed by Stash, StashDB, ThePornDB,
+[MIT](LICENSE). This plugin is not affiliated with or endorsed by Stash, StashDB, ThePornDB, JAVStash,
 StashFlow, Kodi or Ether.

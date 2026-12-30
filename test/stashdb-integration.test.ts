@@ -3,7 +3,6 @@
 // the sync held while the card is off.
 
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
@@ -71,7 +70,6 @@ describe("StashDB's card, as declared", () => {
     assert.equal(card.testRoute, TEST_ROUTE);
     assert.match(card.testRoute, /^\/ether\/v1\/setup\/[a-z0-9-]+$/, "one segment after setup/");
     assert.ok(card.label.length <= 40 && card.description.length <= 160);
-    assert.ok(existsSync(new URL(card.logo, root)), "the logo is a file of the package");
     assert.ok(!card.defaultEnabled, "a card with required fields is not on by default");
   });
 
