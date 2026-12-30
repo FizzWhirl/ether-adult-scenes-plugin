@@ -146,26 +146,18 @@ The Server address is the Stash app's published address if you set one (**Apps**
 addresses**). Otherwise it is the address you opened Ether's console from. So open the console by its network
 address, not `localhost`, or a phone cannot reach it. The token works at any of Ether's addresses.
 
-**Vela** needs neither Stash nor a sign-in here.
+**Vela** needs neither Stash nor a sign-in here: see [Watching in Vela](#watching-in-vela).
 
 The step finishes when StashFlow or Kodi first connects. With only Vela or a VR player, press **Skip for now**.
 
-### 7. Show the Scenes in Vela (optional)
-
-Only if you use Vela, Ether's own app. The step links to its two switches in Ether, which a plugin cannot turn on for you. Both are
-explained under [Watching in Vela](#watching-in-vela):
-
-1. **Vela,** in the Scenes library's settings, shows the Scenes there.
-2. **Vela › Scenes,** on the plugin's **Overview** tab, adds a page to browse every Scene. You can leave it off.
-
-### 8. Connect a VR player (optional)
+### 7. Connect a VR player (optional)
 
 Only for VR Scenes in **DeoVR Classic** or **HereSphere**. Press **Turn Adult VR on** in the step, switch it on, pick a Viewer
 under **Browse as**, and save. Then follow [Watching in a VR player](#watching-in-a-vr-player) on the PC or headset.
 
 Without a name and password, anyone on your home network can list and play these Scenes. You can set both here, or later.
 
-### 9. Play a Scene
+### 8. Play a Scene
 
 Open a Scene in your app and press **Play**. The first play of a Scene can take a little longer, while a good
 Release is found. In Vela, the step finishes once you pause the Scene or it ends.
@@ -880,7 +872,7 @@ How to open them is under [The plugin's pages](#the-plugins-pages).
 
 ### Status
 
-Until set-up is finished, it leads with a checklist of six steps (the optional Add your own files, Show the Scenes in Vela and Connect a VR player are not in it). Then it shows:
+Until set-up is finished, it leads with a checklist of six steps (the optional Add your own files and Connect a VR player are not in it). Then it shows:
 
 - **One line,** such as "Working: 4,321 of 12,345 Scenes Available, synced 12 minutes ago."
 - **Needs attention,** only when something needs you, with a link to where you put it right.

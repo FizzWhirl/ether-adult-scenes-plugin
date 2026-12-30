@@ -729,18 +729,11 @@
           {
             "key": "stashflow",
             "title": "Connect an app",
-            "body": "[Turn Stash on](/ether/apps/plugin:community.fizzwhirl.adult-scenes:stash) and create a sign-in. StashFlow: add it as a server. Kodi: [see guide](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#connecting-kodi). For Vela alone, skip this step.",
+            "body": "[Turn Stash on](/ether/apps/plugin:community.fizzwhirl.adult-scenes:stash) and create a sign-in. StashFlow: add it as a server. Kodi: [see guide](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#connecting-kodi). Vela needs only the Scenes library's Show in apps.",
             "appToken": "stash",
             "test": "/ether/v1/setup/connected",
             "waitFor": true,
             "required": false
-          },
-          {
-            "key": "vela",
-            "title": "Show the Scenes in Vela",
-            "body": "Vela is Ether's own app. In [Libraries](/ether/libraries), open Scenes, then turn on Vela in Settings. Everyone who may see that library then sees it there. To browse every Scene, also turn on [Vela › Scenes](/ether/plugins/installed?plugin=community.fizzwhirl.adult-scenes).",
-            "required": false,
-            "optional": true
           },
           {
             "key": "vr",
