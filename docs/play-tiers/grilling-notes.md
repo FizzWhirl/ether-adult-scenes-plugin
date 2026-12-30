@@ -243,6 +243,13 @@ Recorded in the `ether-plugins` skill (sources.md, the `usenet_check` entries).
     skips that file. No other file known, or "not available yet" again: checking stops (decision 33).
     30 minutes still holds: a playback failure or bad verdict on the file is Ether's 30.
     (Owner, 2026-12-04, option A, from ticket 18's review.)
+46. **The last copy that failed has one more try** (`lastFailed`; narrows decisions 36 and 42 for an NZB
+    of one file). On live a post from 2018 stopped at three places, played on between them, and was
+    then put aside for good though the Scene had nothing else. An NZB Ether found complete, that
+    failed when nothing else held plays now, is put aside for 30 minutes; a later search checks it
+    again before it is handed over, and the next failure is for good. Not one Ether refused at open
+    (`client.host_refused`), one never found complete, a torrent, or a Pack's file.
+    (Owner, 2026-12-30: only if broken files are still given up.)
 
 ## Checked against earlier decisions
 

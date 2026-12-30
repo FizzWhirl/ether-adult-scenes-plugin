@@ -124,6 +124,49 @@ describe("a retry after Ether names failed Releases", () => {
   });
 });
 
+describe("the last copy that failed (decision 46)", () => {
+  const failed = (c: Candidate) => ({ exclude: [`kind:${c.nzbRef}`] });
+  const LATER = T + 31 * MIN;
+  /** Whether `c` is still put aside after 30 minutes, once Ether named it as failed for a Scene holding `releases`. */
+  async function goneForGood(releases: Candidate[], c: Candidate, client: object = failed(c)) {
+    const host = await stored(releases);
+    await resolve(host, { item, client }, T);
+    const aside = (await new ReleaseStore(host).get(ID))!.putAside!;
+    assert.equal(aside.has(c, T + MIN), true, "not offered again at once");
+    return aside.has(c, LATER);
+  }
+
+  it("may be tried once more when it was found complete and nothing else plays now", async () => {
+    assert.equal(await goneForGood([good], good), false);
+    assert.equal(await goneForGood([good, notHeld], good), false, "a torrent nobody holds does not play now");
+  });
+
+  it("is given up when another plays, when never found complete, and when Ether would not open it", async () => {
+    assert.equal(await goneForGood([good, never], good), true, "another plays");
+    assert.equal(await goneForGood([never], never), true, "never found complete");
+    assert.equal(await goneForGood([good], good, { ...failed(good), host_refused: [`kind:${good.nzbRef}`] }), true, "refused at open");
+  });
+
+  it("is given up the second time, however often Ether names it in between", async () => {
+    const host = await stored([good]);
+    const store = new ReleaseStore(host);
+    for (let n = 0; n < 5; n++) await resolve(host, { item, client: failed(good) }, T + n * MIN);
+    assert.equal((await store.get(ID))!.putAside!.has(good, T + 40 * MIN), false);
+    await store.update(ID, (latest) => ({ ...latest, releases: [good], checkedAt: T + 90 * MIN }));
+    await resolve(host, { item, client: failed(good) }, T + 91 * MIN);
+    assert.equal((await store.get(ID))!.putAside!.has(good, T + 365 * 24 * 60 * MIN), true);
+  });
+
+  it("may be tried once more when Ether asks again without naming it", async () => {
+    const host = await stored([good]);
+    await resolve(host, { item }, T);
+    await resolve(host, { item }, T + MIN);
+    const aside = (await new ReleaseStore(host).get(ID))!.putAside!;
+    assert.equal(aside.has(good, T + 2 * MIN), true);
+    assert.equal(aside.has(good, T + 32 * MIN), false);
+  });
+});
+
 describe("a part request", () => {
   it("hands every Release not put aside, in tiers", async () => {
     const host = await stored([never, notHeld, cached]);

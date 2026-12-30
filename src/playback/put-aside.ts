@@ -6,6 +6,7 @@
 // |---------------------------|-------------------------------------------------------|---------------------------|
 // | `incomplete`              | that file, for good · inside an archive set, 30 min   | whole Release, for good   |
 // | `failedToPlay`            | NZB: as `incomplete` · torrent: whole, for good       | for good                  |
+// | `lastFailed` [4]          | as `failedToPlay`                                     | NZB: 30 min, once         |
 // | `mayHaveFailed`           | NZB: that file, 30 min · torrent: whole, for good     | for good                  |
 // | `failedNotHeld`           | —                                                     | whole NZB, 30 min [1]     |
 // | `notThere`                | whole Pack, 30 min [3]                                | whole torrent, 30 min [3] |
@@ -20,6 +21,9 @@
 // bad verdict's time, it is searched and checked afresh.
 // [3] A torrent Ether tried (`triedAtPlay`, `readiness.ts`) that no debrid service had. One may have
 // it later, so 30 minutes: Ether's own memory of "not cached".
+// [4] An NZB found complete that failed while it was all the Scene had to play (`resolve.ts`): a few
+// articles gone stop it at one place, and the rest still plays. Lapsed, it is remembered as tried
+// again (`<key>@<until>+`), so whatever fails it next puts it aside for good.
 //
 // **A Pack's NZB file is judged alone** (Ether v0.3.29, #1025, play-tiers decisions 34–37): its
 // check names it (`usenet.ts`) and Ether records a playback failure against the file played, so a
@@ -45,7 +49,7 @@ import { isUsenet } from "./readiness.ts";
 import { hashText, keptKey, keptKeyOf, type Candidate } from "./search.ts";
 
 /** Why a Release is put aside (the table above). */
-export type PutAsideReason = "incomplete" | "failedToPlay" | "mayHaveFailed" | "failedNotHeld" | "notThere" | "wrongLength" | "noFileLeft" | "notFound";
+export type PutAsideReason = "incomplete" | "failedToPlay" | "lastFailed" | "mayHaveFailed" | "failedNotHeld" | "notThere" | "wrongLength" | "noFileLeft" | "notFound";
 
 /**
  * How long Ether keeps a bad verdict, a playback failure included, for every plugin and Scene
@@ -60,21 +64,23 @@ const MAX_PUT_ASIDE = 20;
 interface Entry {
   key: string;
   until?: number;
+  /** Its one more try (`lastFailed`): kept once lapsed, so the next failure is for good. */
+  once?: true;
 }
 
 /** A Release's identity down to its file, as kept: a Pack's file is its Pack's `keptKey` with a hash of its path. */
 const fileKeyOf = (c: Candidate) => (c.file ? `${keptKeyOf(c)}|${hashText(c.file)}` : keptKeyOf(c));
 
 /** An entry as stored. */
-const textOf = (e: Entry) => (e.until === undefined ? e.key : `${e.key}@${e.until}`);
+const textOf = (e: Entry) => (e.until === undefined ? e.key : `${e.key}@${e.until}${e.once ? "+" : ""}`);
 
 /**
  * A stored entry read back, its key through `keptKey`: a raw NZB link carries the indexer's API
  * key, so one is never kept as it is.
  */
 function entryOf(text: string): Entry {
-  const at = /@(\d+)$/.exec(text);
-  return at ? { key: keptKey(text.slice(0, at.index)), until: Number(at[1]) } : { key: keptKey(text) };
+  const at = /@(\d+)(\+?)$/.exec(text);
+  return at ? { key: keptKey(text.slice(0, at.index)), until: Number(at[1]), ...(at[2] ? { once: true as const } : {}) } : { key: keptKey(text) };
 }
 
 const lapsed = (e: Entry, now: number) => e.until !== undefined && e.until <= now;
@@ -136,7 +142,8 @@ export class PutAside {
 
   /** This and `release` put aside at `now` for `reason` (the table above). */
   add(release: Candidate, reason: PutAsideReason, now: number): PutAside {
-    const entry = entryFor(release, reason, now);
+    const hadItsTry = reason === "lastFailed" && this.entries.some((e) => e.once && e.key === keptKeyOf(release));
+    const entry = entryFor(release, hadItsTry ? "failedToPlay" : reason, now);
     if (this.entries.some((e) => textOf(e) === textOf(entry))) return this;
     return new PutAside([...this.entries, entry]).capped(now);
   }
@@ -148,9 +155,9 @@ export class PutAside {
     return more.length === 0 ? this : new PutAside([...this.entries, ...more]);
   }
 
-  /** Less what has lapsed by `now`: what a record keeps when it is written after a Play or a check. */
+  /** Less what has lapsed by `now`, but for a try given once: what a record keeps when it is written after a Play or a check. */
   current(now: number): PutAside {
-    const left = this.entries.filter((e) => !lapsed(e, now));
+    const left = this.entries.filter((e) => e.once || !lapsed(e, now));
     return left.length === this.entries.length ? this : new PutAside(left);
   }
 
@@ -172,12 +179,12 @@ export class PutAside {
   }
 
 
-  /** At most `MAX_PUT_ASIDE`: those lapsed by `now` dropped first, then the oldest. */
+  /** At most `MAX_PUT_ASIDE`: those lapsed by `now` dropped first (not a try given once), then the oldest. */
   private capped(now: number): PutAside {
     if (this.entries.length <= MAX_PUT_ASIDE) return this;
     let entries = this.entries;
     const over = entries.length - MAX_PUT_ASIDE;
-    const gone = entries.filter((e) => lapsed(e, now)).slice(0, over);
+    const gone = entries.filter((e) => !e.once && lapsed(e, now)).slice(0, over);
     if (gone.length > 0) entries = entries.filter((e) => !gone.includes(e));
     return new PutAside(entries.slice(-MAX_PUT_ASIDE));
   }
@@ -203,6 +210,8 @@ function entryFor(c: Candidate, reason: PutAsideReason, now: number): Entry {
       return c.file ? { key: fileKeyOf(c), ...(c.insideArchive ? { until: forAWhile } : {}) } : { key: keptKeyOf(c) };
     case "failedToPlay":
       return usenet ? entryFor(c, "incomplete", now) : { key: keptKeyOf(c) };
+    case "lastFailed":
+      return usenet && !c.file ? { key: keptKeyOf(c), until: forAWhile, once: true } : entryFor(c, "failedToPlay", now);
     case "mayHaveFailed":
       return usenet && c.file ? { key: fileKeyOf(c), until: forAWhile } : entryFor(c, "failedToPlay", now);
     case "failedNotHeld":

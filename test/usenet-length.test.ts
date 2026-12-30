@@ -8,6 +8,7 @@ import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
 import type { PrepareStep } from "../src/playback/prepare.ts";
+import { resolve } from "../src/playback/resolve.ts";
 import type { Candidate } from "../src/playback/search.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 import { CheckLedger, USENET_CHECKS_KEPT_PER_MINUTE } from "../src/playback/usenet.ts";
@@ -92,6 +93,15 @@ describe("a Usenet Release's running time, read with its availability check (#92
     await runJob(host);
     const kept = (await new ReleaseStore(host).get(own.id))!.releases;
     assert.deepEqual(kept.map((c) => [c.nzbRef, c.usenetOk, c.probe]), [[NOFACTS.nzbRef, true, undefined]]);
+  });
+
+  it("finds, checks and hands over a Release for a Scene with no length, holding it to none", async () => {
+    const { duration: _d, ...fields } = own.fields as Record<string, unknown>;
+    const { index: _i, ...unmeasured } = { ...own, fields };
+    const { host } = hostWith([RIGHT], { probe: { [RIGHT.nzbRef!]: RIGHT_FACTS } });
+    const end = await runJob(host, T, unmeasured as typeof own);
+    const answer = (await resolve(host, { item: unmeasured }, end)) as { sources: { release: { nzbRef: string }; durationSec?: number }[] };
+    assert.deepEqual(answer.sources.map((s) => [s.release.nzbRef, s.durationSec]), [[RIGHT.nzbRef, undefined]]);
   });
 
   it("marks a Scene not Available when its only Release that plays now is the wrong length", async () => {

@@ -6697,8 +6697,8 @@ ${id.toLowerCase()}<`);
 
   // src/playback/put-aside.ts
   function entryOf(text4) {
-    const at = /@(\d+)$/.exec(text4);
-    return at ? { key: keptKey(text4.slice(0, at.index)), until: Number(at[1]) } : { key: keptKey(text4) };
+    const at = /@(\d+)(\+?)$/.exec(text4);
+    return at ? { key: keptKey(text4.slice(0, at.index)), until: Number(at[1]), ...at[2] ? { once: true } : {} } : { key: keptKey(text4) };
   }
   function dedupe(entries2) {
     const seen = /* @__PURE__ */ new Set();
@@ -6717,6 +6717,8 @@ ${id.toLowerCase()}<`);
         return c.file ? { key: fileKeyOf(c), ...c.insideArchive ? { until: forAWhile } : {} } : { key: keptKeyOf(c) };
       case "failedToPlay":
         return usenet ? entryFor(c, "incomplete", now) : { key: keptKeyOf(c) };
+      case "lastFailed":
+        return usenet && !c.file ? { key: keptKeyOf(c), until: forAWhile, once: true } : entryFor(c, "failedToPlay", now);
       case "mayHaveFailed":
         return usenet && c.file ? { key: fileKeyOf(c), until: forAWhile } : entryFor(c, "failedToPlay", now);
       case "failedNotHeld":
@@ -6740,7 +6742,7 @@ ${id.toLowerCase()}<`);
       BAD_VERDICT_KEPT_MS = 30 * 60 * 1e3;
       MAX_PUT_ASIDE = 20;
       fileKeyOf = (c) => c.file ? `${keptKeyOf(c)}|${hashText(c.file)}` : keptKeyOf(c);
-      textOf2 = (e) => e.until === void 0 ? e.key : `${e.key}@${e.until}`;
+      textOf2 = (e) => e.until === void 0 ? e.key : `${e.key}@${e.until}${e.once ? "+" : ""}`;
       lapsed = (e, now) => e.until !== void 0 && e.until <= now;
       NOTHING_ASIDE = { has: () => false };
       PutAside = class _PutAside {
@@ -6784,7 +6786,8 @@ ${id.toLowerCase()}<`);
         }
         /** This and `release` put aside at `now` for `reason` (the table above). */
         add(release, reason, now) {
-          const entry = entryFor(release, reason, now);
+          const hadItsTry = reason === "lastFailed" && this.entries.some((e) => e.once && e.key === keptKeyOf(release));
+          const entry = entryFor(release, hadItsTry ? "failedToPlay" : reason, now);
           if (this.entries.some((e) => textOf2(e) === textOf2(entry))) return this;
           return new _PutAside([...this.entries, entry]).capped(now);
         }
@@ -6794,9 +6797,9 @@ ${id.toLowerCase()}<`);
           const more = other.entries.filter((e) => !seen.has(textOf2(e)));
           return more.length === 0 ? this : new _PutAside([...this.entries, ...more]);
         }
-        /** Less what has lapsed by `now`: what a record keeps when it is written after a Play or a check. */
+        /** Less what has lapsed by `now`, but for a try given once: what a record keeps when it is written after a Play or a check. */
         current(now) {
-          const left = this.entries.filter((e) => !lapsed(e, now));
+          const left = this.entries.filter((e) => e.once || !lapsed(e, now));
           return left.length === this.entries.length ? this : new _PutAside(left);
         }
         /** How many entries there are, lapsed ones included. */
@@ -6812,12 +6815,12 @@ ${id.toLowerCase()}<`);
         stored() {
           return this.entries.slice(-MAX_PUT_ASIDE).map(textOf2);
         }
-        /** At most `MAX_PUT_ASIDE`: those lapsed by `now` dropped first, then the oldest. */
+        /** At most `MAX_PUT_ASIDE`: those lapsed by `now` dropped first (not a try given once), then the oldest. */
         capped(now) {
           if (this.entries.length <= MAX_PUT_ASIDE) return this;
           let entries2 = this.entries;
           const over = entries2.length - MAX_PUT_ASIDE;
-          const gone = entries2.filter((e) => lapsed(e, now)).slice(0, over);
+          const gone = entries2.filter((e) => !e.once && lapsed(e, now)).slice(0, over);
           if (gone.length > 0) entries2 = entries2.filter((e) => !gone.includes(e));
           return new _PutAside(entries2.slice(-MAX_PUT_ASIDE));
         }
@@ -27825,8 +27828,7 @@ Answer with the JSON object only.` }
   });
 
   // src/playback/resolve.ts
-  function failedReleases(request, held2 = []) {
-    const ids = request.client?.exclude;
+  function namedIn(ids, held2) {
     if (!Array.isArray(ids)) return [];
     const named6 = [];
     for (const id of new Set(ids)) {
@@ -27844,7 +27846,7 @@ Answer with the JSON object only.` }
     }
     return named6;
   }
-  function putAsideFailed(putAside, failed2, held2, now) {
+  function putAsideFailed(putAside, failed2, held2, now, refused4) {
     const count3 = (list) => {
       const by = /* @__PURE__ */ new Map();
       for (const c of list) by.set(releaseKey(c), (by.get(releaseKey(c)) ?? 0) + 1);
@@ -27853,11 +27855,13 @@ Answer with the JSON object only.` }
     const named6 = count3(failed2);
     const mine = held2.filter((c) => named6.has(releaseKey(c)));
     const heldCount = count3(mine);
+    const notOpened = new Set(refused4.map(releaseKey));
+    const last = nothingElsePlays(held2, named6, putAside, now);
     let out = putAside;
     for (const c of mine.filter(newlyFailed(putAside, now))) {
       const key = releaseKey(c);
       const unsure = heldCount.get(key) > named6.get(key) || putAside.hasOtherFileOf(c, now);
-      out = out.add(c, triedAtPlay(c) ? "notThere" : unsure ? "mayHaveFailed" : "failedToPlay", now);
+      out = out.add(c, triedAtPlay(c) ? "notThere" : unsure ? "mayHaveFailed" : last && checkedGood(c) && !notOpened.has(key) ? "lastFailed" : "failedToPlay", now);
     }
     const known4 = (c) => !c.nzbRef && putAside.hasForAWhile(c, now);
     for (const c of failed2) if (!heldCount.has(releaseKey(c)) && !known4(c)) out = out.add(c, "failedNotHeld", now);
@@ -27944,7 +27948,7 @@ Answer with the JSON object only.` }
     if (chosen3 && !chosenFailed) return { sources: [toSource(chosen3, sceneSeconds(item))] };
     if (failed2.length > 0) {
       const gone = new Set(failed2);
-      const putAsideOf = (latest) => putAsideFailed((latest?.putAside ?? PutAside.none).current(now), failedNamed, latest?.releases ?? [], now);
+      const putAsideOf = (latest) => putAsideFailed((latest?.putAside ?? PutAside.none).current(now), failedNamed, latest?.releases ?? [], now, namedIn(request.client?.host_refused, latest?.releases ?? []));
       let rest = [];
       const played = { cause: "play", scene: { item } };
       const kept10 = record ? (await writeReleases(
@@ -27986,7 +27990,8 @@ Answer with the JSON object only.` }
   async function searchAfresh(host, item, record, now) {
     const before = (record.putAside ?? PutAside.none).current(now);
     const handed = handOrder(record, now).map((t) => t.release);
-    const putAside = handed.filter(newlyFailed(before, now)).reduce((aside, c) => aside.add(c, triedAtPlay(c) ? "notThere" : "mayHaveFailed", now), before);
+    const last = nothingElsePlays(record.releases, new Set(handed.map(releaseKey)), before, now);
+    const putAside = handed.filter(newlyFailed(before, now)).reduce((aside, c) => aside.add(c, triedAtPlay(c) ? "notThere" : last && checkedGood(c) && !c.file ? "lastFailed" : "mayHaveFailed", now), before);
     await writeReleases(host, item.id, { cause: "play", scene: { item } }, () => new ReleaseStore(host).searched(item.id, { releases: [], checkedAt: 0, putAside, hintedAt: now }));
     return { pending: true, retryInMs: 1e3, job: PREPARE_JOB };
   }
@@ -28113,7 +28118,7 @@ Answer with the JSON object only.` }
     const cap = await awayCap(host, item.id, now).catch(() => 0);
     return { sources: capFirst(releases, cap).map((c) => toSource(c, sceneSeconds(item))) };
   }
-  var PREPARE_JOB, RESOLUTION_MEMORY_MS, REVISIT_CHECK_MS, SEARCH_FAILED_TTL_MS, HINT_RECHECK_MS, CHOSEN_FAILED, CHOSEN_GONE, LOCAL_FILE_MISSING, PICTURE_MISSING, NZB_MIRROR, putAsideWhenFailed, newlyFailed, lengthTolerance, sourcesOf, shownOrder;
+  var PREPARE_JOB, RESOLUTION_MEMORY_MS, REVISIT_CHECK_MS, SEARCH_FAILED_TTL_MS, HINT_RECHECK_MS, CHOSEN_FAILED, CHOSEN_GONE, LOCAL_FILE_MISSING, PICTURE_MISSING, NZB_MIRROR, failedReleases, putAsideWhenFailed, newlyFailed, nothingElsePlays, lengthTolerance, sourcesOf, shownOrder;
   var init_resolve = __esm({
     "src/playback/resolve.ts"() {
       "use strict";
@@ -28147,8 +28152,10 @@ Answer with the JSON object only.` }
       LOCAL_FILE_MISSING = "This Scene's file is not in your folders just now.";
       PICTURE_MISSING = "This Scene's picture is not in your folders just now.";
       NZB_MIRROR = "ether-nzb:";
+      failedReleases = (request, held2 = []) => namedIn(request.client?.exclude, held2);
       putAsideWhenFailed = (c) => !waitsForDownload(c);
       newlyFailed = (aside, now) => (c) => putAsideWhenFailed(c) && !aside.hasForAWhile(c, now);
+      nothingElsePlays = (held2, failed2, aside, now) => !held2.some((c) => playsNow(c) && !failed2.has(releaseKey(c)) && !aside.has(c, now));
       lengthTolerance = (sceneSec) => Math.max(30, Math.round(sceneSec * 0.02));
       sourcesOf = (order2, sceneSec) => order2.map(({ release, tier }) => ({ ...toSource(release, sceneSec), tier }));
       shownOrder = (record, now, cap = 0) => handOrder(record, now, cap).filter((t) => !triedAtPlay(t.release));

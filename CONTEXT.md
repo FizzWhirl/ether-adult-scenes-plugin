@@ -183,7 +183,7 @@ Scenes or everything a Studio released. A Scene inside one plays as that single 
 _Avoid_: site rip, MegaPack, bundle, collection
 
 **Put aside**:
-A Release, or one file of a Pack, that a Scene no longer offers because it failed to play, was found incomplete, or is the wrong length. Some lapse after Ether's 30 minutes, when Ether may have forgotten its verdict; the rest are for good. Put aside for one Scene only: another Scene may still Match the same Pack.
+A Release, or one file of a Pack, that a Scene no longer offers because it failed to play, was found incomplete, or is the wrong length. Some lapse after Ether's 30 minutes, when Ether may have forgotten its verdict, among them the last copy that could play, once; the rest are for good. Put aside for one Scene only: another Scene may still Match the same Pack.
 _Avoid_: excluded, blacklisted, banned, failed (as a state)
 
 **Release hint**:

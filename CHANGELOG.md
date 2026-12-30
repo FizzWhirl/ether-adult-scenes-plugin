@@ -129,6 +129,8 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
 - **Scenes in Ether,** on the Status page, is counted as you open the page, not at the last sync.
 - **3D Releases of a VR Scene** play automatically, unless your quality profile in Ether plays 3D only when
   picked.
+- **The only Usenet copy of a Scene gets a second try.** One that passed its check but stopped during Play used to be given up for
+  good. Now a Play an hour or more later may find it once more. If it fails again, it is given up.
 - **StashFlow's Tag, Performer and Studio pages** no longer list every Group.
 - **Sorting Performers by career length** is refused with a message, as Stash refuses it.
 
