@@ -137,7 +137,8 @@ describe("the Status page's ThePornDB figures", () => {
     await runBackgroundWork(w);
     const value = async (key: string) => (await statusPage(w.h)).data.catalogue.find((r) => r.key === key)?.value;
     assert.equal(await value("theporndb-studios"), "2");
-    assert.match(String(await value("theporndb-scenes")), /^3 \(counted /);
+    assert.equal(await value("scenes"), "3");
+    assert.equal(await value("by-source"), undefined, "ThePornDB alone: Scenes in Ether says it");
     assert.equal(await value("theporndb-cooldown"), undefined);
     await w.h.kv.put(`theporndb/rest/${Date.now() + 5 * 60_000}_300000_a`, "1");
     assert.match(String(await value("theporndb-cooldown")), /resume in 5 minutes/);

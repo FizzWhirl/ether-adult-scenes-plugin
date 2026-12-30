@@ -11,6 +11,8 @@ import { describe, it } from "node:test";
 import { handle } from "../src/plugin.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 import { HELD_COUNTS_KEY } from "../src/catalogue/held-counts.ts";
+import { JAVSTASH_KEY_SECRET } from "../src/javstash/key.ts";
+import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { STATUS_PAGE, statusPage, type StatusPage } from "../src/status/page.ts";
 import { localIso, relative } from "../src/status/view.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
@@ -223,6 +225,27 @@ describe("the Status page", () => {
     assert.deepEqual(body.data.attention, []);
     assert.ok(!panelTitles(body.spec).includes("$t:statusAttentionPanel"));
     assert.equal((await health(h)).status, "ok");
+  });
+
+  it("says how many Scenes each source has once two have some, and lists the syncs before the Scene index", async () => {
+    const h = well();
+    h.secrets.set(THEPORNDB_KEY_SECRET, "t");
+    h.secrets.set(JAVSTASH_KEY_SECRET, "j");
+    holding(h, 60);
+    put(h, "catalogue/state", catalogueState());
+    put(h, "theporndb/held", { v: 1, any: true });
+    put(h, HELD_COUNTS_KEY, { v: 1, at: NOW - 5 * MIN, scenes: 60, available: 4, stashDb: 30, thePornDB: 20, javStash: 10, thePornDBStudios: 0 });
+    const { catalogue } = (await statusPage(h, NOW)).data;
+    assert.equal(value(catalogue, "by-source"), "StashDB 30, ThePornDB 20, JAVStash 10 (counted 5 minutes ago)");
+    const keys = catalogue.map((r) => r.key);
+    assert.ok(keys.indexOf("javstash-next") < keys.indexOf("index"), keys.join());
+  });
+
+  it("counts the retries that are due beside the new Scenes that wait", async () => {
+    const h = well();
+    put(h, "prewarm/queue", { version: 1, ids: ["a"] });
+    put(h, "prewarm/state", { version: 1, done: ["a"], prewarmed: 0, nothing: 2, skipped: 0, retries: [{ id: "x", firstAt: NOW - HOUR, retried: 0, dueAt: NOW - MIN }, { id: "y", firstAt: NOW - HOUR, retried: 0, dueAt: NOW + HOUR }] });
+    assert.equal(value((await statusPage(h, NOW)).data.playing, "waiting"), "0 new, 1 to try again");
   });
 
   it("says preparing ahead is switched off", async () => {

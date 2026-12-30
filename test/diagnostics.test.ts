@@ -3,6 +3,7 @@
 // (no network, its own bound on stored reads).
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
@@ -11,6 +12,7 @@ import { MemoryHost } from "../src/testing/memory-host.ts";
 import { FakeAI } from "../src/testing/fake-ai.ts";
 import { COUNT_ACTION, DIAGNOSTICS_PAGE, diagnosticsPage, PLAYBACK_KEY, type DiagnosticsPage } from "../src/status/diagnostics.ts";
 import { STATUS_PAGE, type StatusPage } from "../src/status/page.ts";
+import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { PackIndex } from "../src/playback/pack-index.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 import { checkSpecStrings, validatePluginSpec } from "./viewspec.ts";
@@ -174,6 +176,27 @@ describe("the Diagnostics page", () => {
     assert.equal(value(after.playback, "answers"), "2");
     assert.match(after.prefixes.find((p) => p.key === "releases/")!.size, /^About 1 KiB of 32\.0 MiB$/);
     assert.equal(h.requests.length, 0);
+  });
+
+  it("says how far ThePornDB is synced, what the Scene index takes, and names every kind of key", async () => {
+    const { h } = counted();
+    h.secrets.set(THEPORNDB_KEY_SECRET, "t");
+    put(h, "theporndb/sync", { v: 1, syncedFrom: NOW - HOUR, lastFinished: NOW - HOUR });
+    h.cache.put("", "part", "x".repeat(3 * 1024 * 1024), { durable: true });
+    const d = (await diagnosticsPage(h, NOW)).data;
+    assert.match(value(d.catalogue, "theporndb-since"), /^60 minutes ago \(/);
+    assert.match(value(d.storage, "durable"), /^3\.0 MiB of 1024\.0 MiB \(0%\)$/);
+    assert.deepEqual(d.prefixes.map((p) => [p.key, p.size]), [["theporndb/", "Not measured"]]);
+
+    // The kinds `src/storage.ts` lists, each alone so that the ten rows drawn do not leave it out.
+    const listed = new Set([...readFileSync(new URL("../src/storage.ts", import.meta.url), "utf8").matchAll(/^\/\/ \| (.*?) \|/gm)].flatMap(([, keys]) => [...keys!.matchAll(/`([a-z-]+\/)/g)].map((m) => m[1]!)));
+    assert.ok(listed.size > 20, [...listed].join());
+    for (const prefix of listed) {
+      const { h: alone } = counted();
+      put(alone, `${prefix}0`, {});
+      const shown = (await diagnosticsPage(alone, NOW)).data.prefixes.map((p) => p.label);
+      assert.ok(shown[0]!.startsWith(`${prefix} (`), `${prefix}: ${shown[0]}`);
+    }
   });
 
   it("clears learned words with its button, saying how many", async () => {

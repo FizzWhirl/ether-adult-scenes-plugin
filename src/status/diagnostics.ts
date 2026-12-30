@@ -20,7 +20,7 @@
 
 import { readThePornDBSync, thePornDBSyncFailure } from "../theporndb/sync.ts";
 import { everythingLeftOut, type LeftOut } from "../theporndb/left-out.ts";
-import type { Host, KvUsage } from "../host.ts";
+import type { DurableUsage, Host, KvUsage } from "../host.ts";
 import type { CatalogueSourceName, StashBoxName } from "../catalogue/source.ts";
 import { isSaved } from "../secret.ts";
 import { STASH_BOXES } from "../catalogue/stash-box.ts";
@@ -183,8 +183,8 @@ function leftOutLine(all: LeftOut[]): string {
 
 type ThePornDBError = NonNullable<Awaited<ReturnType<typeof thePornDBSyncFailure>>>;
 
-/** Each connected source's last sync error in full and how far each stash-box has synced. */
-function catalogueRows(states: Record<StashBoxName, CatalogueState>, thePornDB: ThePornDBError | null, connected: Partial<Record<CatalogueSourceName, boolean>>, thePornDBSynced: boolean, now: number): Row[] {
+/** Each connected source's last sync error in full and how far it has synced. */
+function catalogueRows(states: Record<StashBoxName, CatalogueState>, thePornDB: ThePornDBError | null, connected: Partial<Record<CatalogueSourceName, boolean>>, thePornDBSync: Awaited<ReturnType<typeof readThePornDBSync>> | null, now: number): Row[] {
   const rows: Row[] = [];
   const errorRow = (key: string, label: string, error: string | null, synced: boolean) => {
     if (error !== null) rows.push(row(key, label, error, "negative"));
@@ -196,7 +196,7 @@ function catalogueRows(states: Record<StashBoxName, CatalogueState>, thePornDB: 
     const at = whenIso(state.lastError?.at ?? null, now);
     errorRow(key("error"), `Last ${name} sync error`, state.lastError && `${at ? `${at}: ` : ""}${state.lastError.message}`, state.lastFinished !== null);
   }
-  if (connected.theporndb) errorRow("theporndb-error", "Last ThePornDB sync error", thePornDB && `${when(thePornDB.failedAt, now)}: ${thePornDB.lastError}`, thePornDBSynced);
+  if (connected.theporndb) errorRow("theporndb-error", "Last ThePornDB sync error", thePornDB && `${when(thePornDB.failedAt, now)}: ${thePornDB.lastError}`, thePornDBSync?.lastFinished !== undefined);
   for (const { source, name, state, key } of boxes) {
     const named = source === "stashdb" ? "" : ` with ${name}`;
     const since = whenIso(state.scenesSince, now);
@@ -206,6 +206,7 @@ function catalogueRows(states: Record<StashBoxName, CatalogueState>, thePornDB: 
     const call = lastCallTiming(state, name);
     if (call) rows.push(row(key("call"), `Last call of the run under way${named}`, call));
   }
+  if (connected.theporndb && thePornDBSync?.syncedFrom !== undefined) rows.push(row("theporndb-since", "Synced with ThePornDB up to", when(thePornDBSync.syncedFrom, now)));
   return rows;
 }
 
@@ -287,6 +288,15 @@ export interface DiagnosticsPage {
   };
 }
 
+/** What the plugin's durable blobs take of their quota; null where Ether does not say. */
+async function durableUsage(host: Host): Promise<DurableUsage | null> {
+  try {
+    return (await host.cache?.usage({ durable: true })) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** What each prefix holds, for the storage table. */
 const PREFIXES: Record<string, string> = {
   "releases/": "Releases per Scene",
@@ -311,12 +321,27 @@ const PREFIXES: Record<string, string> = {
   "status/": "The Status and Diagnostics pages",
   "ether/": "Ether upgrade notes",
   "vr/": "VR players",
+  "theporndb/": "ThePornDB's names, pairs, trailers and index",
+  "stashdb/": "Favourites' histories on StashDB",
+  "directory/": "Lists of Performers, Studios and Tags",
+  "rolling-window/": "When Scenes were last looked up",
+  "lookups/": "What Viewers looked up",
+  "scene-index/": "The Scene index's list of parts",
+  "feed/": "Recent releases",
+  "pack-fav/": "Favourites' Packs",
+  "recheck/": "Recheck",
+  "prepared/": "Scenes prepared",
+  "local/": "Scans of your folders",
+  "tickets/": "Plays under way",
+  "work/": "Background work",
+  "setup/": "Set-up steps",
+  "damaged/": "Records that could not be read",
 };
 
 /** Design budgets for the capped caches (`storage.ts`). */
 const BUDGETS: Record<string, number> = { "releases/": 32 * 1024 * 1024, "images/": 8 * 1024 * 1024, "pack-index/": 4 * 1024 * 1024 };
 
-function storageRows(usage: KvUsage | null, keys: string[], playback: PlaybackSummary | null) {
+function storageRows(usage: KvUsage | null, durable: DurableUsage | null, keys: string[], playback: PlaybackSummary | null) {
   const rows: Row[] = [];
   if (usage) {
     const full = fullness(usage);
@@ -327,6 +352,8 @@ function storageRows(usage: KvUsage | null, keys: string[], playback: PlaybackSu
     rows.push(row("bytes", "Stored", "Ether did not answer how much is stored", "muted"));
     rows.push(row("keys", "Keys", n(keys.length)));
   }
+  // Kept apart from the keys, with a quota of its own.
+  if (durable) rows.push(row("durable", "Scene index and Packs' files", `${mib(durable.bytes)} of ${mib(durable.quotaBytes)} (${pct(durable.bytes, durable.quotaBytes)})`, durable.bytes >= NEAR_FULL * durable.quotaBytes ? "warning" : "default"));
   const byPrefix = new Map<string, number>();
   for (const key of keys) {
     const at = key.indexOf("/");
@@ -338,7 +365,7 @@ function storageRows(usage: KvUsage | null, keys: string[], playback: PlaybackSu
     const bytes = measured[prefix];
     const budget = BUDGETS[prefix];
     if (bytes !== undefined) return `About ${kib(bytes + keyCount * 256)}${budget ? ` of ${mib(budget)}` : ""}`;
-    return budget ? `Up to ${mib(budget)}` : "Small";
+    return budget ? `Up to ${mib(budget)}` : "Not measured";
   };
   const prefixes = [...byPrefix]
     .sort((a, b) => (measured[b[0]] ?? 0) - (measured[a[0]] ?? 0) || b[1] - a[1])
@@ -350,7 +377,7 @@ function storageRows(usage: KvUsage | null, keys: string[], playback: PlaybackSu
 /** The page: about a dozen small reads, no network. */
 export async function diagnosticsPage(host: Host, now = Date.now()): Promise<DiagnosticsPage> {
   const kv = host.kv;
-  const [state, prewarm, minute, tried, playback, usage, keys, feed, learned, misses, packChecks, thePornDBFailure, stashdb, theporndb, javstash] = await Promise.all([
+  const [state, prewarm, minute, tried, playback, usage, keys, feed, learned, misses, packChecks, thePornDBFailure, stashdb, theporndb, javstash, durable] = await Promise.all([
     readState(host).catch(() => null),
     readPrewarmState(kv),
     new ModelLedger(kv).minute(now).catch(() => ({ byCaller: {} as Record<string, number> }) as Awaited<ReturnType<ModelLedger["minute"]>>),
@@ -366,10 +393,11 @@ export async function diagnosticsPage(host: Host, now = Date.now()): Promise<Dia
     isSaved(readApiKey(host)),
     isSaved(readThePornDBKey(host)),
     isSaved(readJavStashKey(host)),
+    durableUsage(host),
   ]);
 
   const thePornDBSync = await readThePornDBSync(host).catch(() => null);
-  const catalogue = catalogueRows({ stashdb: state ?? emptyState(), javstash: (javstash ? await readState(host, "javstash").catch(() => null) : null) ?? emptyState() }, thePornDBFailure, { stashdb, theporndb, javstash }, thePornDBSync?.lastFinished !== undefined, now);
+  const catalogue = catalogueRows({ stashdb: state ?? emptyState(), javstash: (javstash ? await readState(host, "javstash").catch(() => null) : null) ?? emptyState() }, thePornDBFailure, { stashdb, theporndb, javstash }, thePornDBSync, now);
 
   const without = await everythingLeftOut(kv, keys).catch(() => []);
   if (without.length > 0) catalogue.push(row("left-out", "ThePornDB and StashDB failures", leftOutLine(without), "warning"));
@@ -415,7 +443,7 @@ export async function diagnosticsPage(host: Host, now = Date.now()): Promise<Dia
   modelTable.push(row("words", "Search words", wordsLine(learned.length, misses?.misses.length ?? 0, misses?.last, now)));
 
   // Storage: Ether shows the bytes only, in a tooltip; the quota, keys and kinds of data are here.
-  const storage = storageRows(usage, keys, summary);
+  const storage = storageRows(usage, durable, keys, summary);
 
   // The local scan's counts, of the run in hand or the last one; a line saying so before any scan.
   const counted = await localScanCountRows(host).catch(() => []);
