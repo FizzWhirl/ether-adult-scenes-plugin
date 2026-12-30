@@ -99,7 +99,7 @@ export async function providerBases(host: Host): Promise<string[]> {
   return basesIn(await readSettings(host).catch(() => ({})));
 }
 
-/** Why the addresses cannot be saved, each by its own input (`/ether/configure`; `errorForPath`, `SchemaForm.tsx`). Never quotes one: it may hold the Owner's debrid details. */
+/** Why the addresses cannot be saved, each by its own input (`/ether/configure`; `errorForPath`, `SchemaForm.tsx`). Never quotes one: it may hold the Owner's debrid API key. */
 export function addressErrors(settings: Record<string, unknown>): Record<string, string> {
   const rows = rowsIn(settings);
   const wrong = rows.flatMap((one, i) => (one !== "" && baseOf(one) === null ? [[`${ADDRESSES_SETTING}.${i}.address`, "This is not a link to a manifest"]] : []));

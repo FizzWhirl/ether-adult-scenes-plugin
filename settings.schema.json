@@ -409,7 +409,7 @@
           "key": "addonAddresses",
           "kind": "rows",
           "label": "Stremio addons",
-          "description": "Paste the link to an addon's manifest, without your debrid details, then approve its site further down this tab. It is asked for Scenes' torrents.",
+          "description": "Paste an addon's manifest link, then approve its site further down this tab. Use a link without your debrid API key: Ether's debrid service plays the torrents.",
           "addLabel": "Add an addon",
           "columns": [
             {
