@@ -78,7 +78,14 @@ export interface Candidate {
    * The file as Ether's `media.probe` read it, when its running time was checked
    * (`length-check.ts`, 2026-11-27): shown in the Scene's file details where the name says less.
    */
-  probe?: { width?: number; height?: number; sizeBytes?: number; container?: string };
+  probe?: {
+    width?: number;
+    height?: number;
+    sizeBytes?: number;
+    container?: string;
+    /** Its running time, kept only while the Scene has no length to hold it to (`agreed-length.ts`). */
+    seconds?: number;
+  };
   /**
    * An NZB's state (`readiness.ts`): *good* when Ether found its articles (`usenetOk`, only ever
    * true: a bad NZB is put aside, not kept), at `usenetCheckedAt` (ms); *couldn't be checked* from

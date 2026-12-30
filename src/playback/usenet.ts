@@ -82,9 +82,10 @@ import type { CheckState } from "./prepare.ts";
 import { PutAside } from "./put-aside.ts";
 import { candidatesOf, keptKeyOf, MAX_RELEASES, releaseKey, sameFile, type Candidate } from "./search.ts";
 import type { SceneFacts } from "../matching/rule-f.ts";
+import { agreedLength } from "./agreed-length.ts";
 import { fitsScene, probedFacts } from "./length-check.ts";
 import { knownToPlay, needsCheck, withoutState } from "./readiness.ts";
-import { applyVerdict, type VerdictContext, type VerdictRecord } from "./verdict.ts";
+import { applyVerdict, WRONG_LENGTH, type VerdictContext, type VerdictRecord } from "./verdict.ts";
 import { withFile } from "./pack-leads.ts";
 import { PackStore } from "./pack-store.ts";
 import type { SceneReleases } from "./store.ts";
@@ -294,7 +295,9 @@ export async function checkForScene(host: Host, c: Candidate, sceneSec: number |
   if (!read) return { outcome: answer.outcome, ...(answer.notFound ? { notFound: true as const } : {}) };
   const measured = read.seconds !== undefined && sceneSec !== undefined;
   if (measured && !fitsScene(read.seconds!, sceneSec!)) return { outcome: answer.outcome, wrongLength: true };
-  return { outcome: answer.outcome, probed: { fileIndex: c.fileIndex, facts: read.facts }, ofSceneLength: measured };
+  // With no length to hold it to, the running time is kept: the Scene's copies may agree on one (`agreed-length.ts`).
+  const facts = sceneSec === undefined && read.seconds !== undefined ? { ...read.facts, seconds: read.seconds } : read.facts;
+  return { outcome: answer.outcome, probed: { fileIndex: c.fileIndex, facts }, ofSceneLength: measured };
 }
 
 /**
@@ -306,7 +309,7 @@ export async function checkForScene(host: Host, c: Candidate, sceneSec: number |
 interface CheckRoundOptions {
   /** After each round: the prepare job hands over what it will keep (`handOver`). */
   afterRound?: () => Promise<void>;
-  /** The Scene's length (`sceneSeconds`): a probed running time outside it puts the Release aside. */
+  /** The Scene's length (`lengthFor`): a probed running time outside it puts the Release aside. */
   sceneSec?: number;
   /** The Scene, for a Pack's next Matching file once its file is the wrong length (`applyVerdict`). */
   facts?: SceneFacts;
@@ -351,11 +354,20 @@ async function verdictsOn<R extends VerdictRecord>(host: Host, record: R, result
   return { record: out, incomplete, wrongLength };
 }
 
+/** `record` with the length its copies agree on, and the copies read that do not fit it put aside (`applyVerdict`). */
+async function heldTo<R extends VerdictRecord>(host: Host, record: R, agreedSec: number, context: VerdictContext): Promise<{ record: R & { agreedSec: number }; wrongLength: number }> {
+  let out = record;
+  const misfits = record.releases.filter((c) => c.probe?.seconds !== undefined && !fitsScene(c.probe.seconds, agreedSec));
+  for (const c of misfits) out = (await applyVerdict(host, out, c, WRONG_LENGTH, context)).record;
+  return { record: { ...out, agreedSec }, wrongLength: misfits.length };
+}
+
 export async function checkRound(host: Host, state: CheckState, now: number, budget: CallClock, options: CheckRoundOptions): Promise<{ done: boolean; waitMs?: number }> {
-  const { afterRound, sceneSec, facts, sceneId, write } = options;
+  const { afterRound, facts, sceneId, write } = options;
   const failed = new Set<string>(state.skipped ?? []);
   for (;;) {
     const pending = uniqueChecks(keptOf(state).filter((c) => needsCheck(c, now, USENET_RECHECK_MS) && !failed.has(keptCheckKey(c))));
+    const sceneSec = options.sceneSec ?? state.agreedSec;
     if (pending.length === 0 || state.unavailable || state.rounds >= MAX_CHECK_ROUNDS) return { done: true };
     if (state.waitUntil !== undefined && state.waitUntil > now) return { done: false, waitMs: state.waitUntil - now };
     if (!maySlowStep(budget)) return { done: false };
@@ -384,9 +396,19 @@ export async function checkRound(host: Host, state: CheckState, now: number, bud
     const aside = await write((record) => verdictsOn(host, record, results, context).then((on) => on.record));
     const onList = await verdictsOn(host, { releases: state.releases, putAside: aside }, results, context);
     state.leftOut = { incomplete: state.leftOut.incomplete + onList.incomplete, wrongLength: state.leftOut.wrongLength + onList.wrongLength };
+    let list: VerdictRecord = onList.record;
+    // A Scene with no length: once its copies agree on one, those read before and all still to come are held to it.
+    const agreed = sceneSec === undefined ? agreedLength(list.releases) : undefined;
+    if (agreed !== undefined) {
+      const putAside = await write((record) => heldTo(host, record, agreed, context).then((held) => held.record));
+      const held = await heldTo(host, { releases: list.releases, putAside }, agreed, context);
+      list = held.record;
+      state.leftOut.wrongLength += held.wrongLength;
+      state.agreedSec = agreed;
+    }
     // A Pack put aside whole takes its other files with it.
-    const gone = (onList.record.putAside ?? PutAside.none).at(now);
-    state.releases = onList.record.releases.filter((c) => !gone.has(c));
+    const gone = (list.putAside ?? PutAside.none).at(now);
+    state.releases = list.releases.filter((c) => !gone.has(c));
     for (const [i, c] of batch.entries()) if (outcomes[i] === "failed") failed.add(keptCheckKey(c));
     state.skipped = [...failed];
     if (outcomes.includes("unavailable")) state.unavailable = true;
