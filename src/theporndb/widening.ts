@@ -67,7 +67,7 @@ import { PER_PAGE, untilNextTurn } from "./client.ts";
 import { KEY_REMOVED_TEXT, stashDbKeyRemoved } from "./key-removed.ts";
 import { refused } from "./refusals.ts";
 import { creatorSiteLeftOut, keepThePornDBScenes, keptThePornDBItem, readCreatorSites, type CreatorSites } from "./keep.ts";
-import { readThePornDBKey, thePornDBFor } from "./key.ts";
+import { thePornDBFor } from "./key.ts";
 import { answersList, dueAgain as dueLeftOut, leaveOut, leaveOutPage, leftOut, noLongerLeftOut, resting, type LeftOut } from "./left-out.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
 import { noteOutdated } from "./outdated.ts";
@@ -81,6 +81,7 @@ import { writeRange } from "../browse/number-range.ts";
 import { bothOf } from "../stash/query-both.ts";
 import { indexDropped } from "../catalogue/index-writes.ts";
 import { thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
+import { keyWhileAsked } from "../catalogue/source-asked.ts";
 import { keepChanged } from "./changed-scenes.ts";
 import { askScenes } from "./graph-asked.ts";
 import { begin, changeThePornDBIndex, hasEvery, readThePornDBIndex, type ThePornDBIndex } from "./index-state.ts";
@@ -324,7 +325,7 @@ export const daysLeftToImport = async (host: Host, now: number): Promise<boolean
 
 /** The days to import whose Scenes are still to be paged through; none while that waits. */
 export const daysLeftToPage = async (host: Host, now: number): Promise<Set<string>> =>
-  new Set((await readThePornDBKey(host)) && !(await stashDbKeyRemoved(host)) ? (await daysToWalk(host, now)).due : []);
+  new Set((await keyWhileAsked(host, "theporndb")) && !(await stashDbKeyRemoved(host)) ? (await daysToWalk(host, now)).due : []);
 
 /** Where a day's walk is: the list under way (`/scenes`, then JAV titles and movies while kept) and its page. */
 interface DayPlace {
@@ -518,7 +519,7 @@ function afterPage(had: Window, state: Window, days: string[], { day, first, wid
  * the next page of the newest day to walk again, only the Scenes not held yet kept.
  */
 async function windowStep(host: Host, now: number): Promise<TaskStep> {
-  const token = await readThePornDBKey(host);
+  const token = await keyWhileAsked(host, "theporndb");
   if (token) await takeUp(host, now);
   const { due, widened, dueAgain, days, state, left: leftOutPages, onward } = await daysToWalk(host, now);
   const retries = dueLeftOut(leftOutPages, now);
@@ -599,14 +600,14 @@ export async function windowProgress(host: Host, now: number): Promise<{ newScen
  * with StashDB's key too, whose import comes first there. The walk into the Scene index goes beside them at the same level (`index-task.ts`).
  */
 export async function importLevel(host: Host, now: number): Promise<Level | null> {
-  if (!(await readThePornDBKey(host)) || (await stashDbKeyRemoved(host))) return null;
+  if (!(await keyWhileAsked(host, "theporndb")) || (await stashDbKeyRemoved(host))) return null;
   const { due, days } = await daysToWalk(host, now);
   if (due.length === 0) return null;
   return due.includes(days.at(-1)!) && (await thePornDBAlone(host)) ? FIRST : QUEUE;
 }
 
 async function windowLevel(host: Host, now: number): Promise<Level | null> {
-  if (!(await readThePornDBKey(host)) || (await stashDbKeyRemoved(host))) return null;
+  if (!(await keyWhileAsked(host, "theporndb")) || (await stashDbKeyRemoved(host))) return null;
   await takeUp(host, now);
   const level = await importLevel(host, now);
   if (level !== null) return level;

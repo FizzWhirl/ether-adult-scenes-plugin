@@ -101,7 +101,7 @@ Press **Start importing**.
 
 - **From StashDB,** the first Scenes show within a minute, and 30 days take some minutes.
 - **From JAVStash,** 30 days take some minutes too.
-- **From ThePornDB,** 30 days take 2 to 4 hours, because ThePornDB is asked only once every 3 seconds. On a new install with
+- **From ThePornDB,** 30 days take 4 to 8 hours, because ThePornDB is asked only once every 3 seconds. On a new install with
   StashDB's key too they take a day or more, as the [Scene index](#the-scene-index) fills beside them. They start with the token, before you press.
 
 It carries on when you close the drawer, so go on with the next steps. The same press [fills the Scene index](#the-scene-index) at full speed. After the import, the plugin syncs
@@ -277,7 +277,7 @@ Performer or Tag, also in Scenes Ether does not hold yet (see below). You can fi
 Available and your own files. Rules apply as they do in StashFlow. A Scene's page names its Studio, and
 whether it is a JAV title or a movie, in Vela 0.3.0 and later.
 
-**Scenes Ether does not hold yet** come in two ways, from the plugin's index of StashDB and ThePornDB:
+**Scenes Ether does not hold yet** come in two ways, from the plugin's [Scene index](#the-scene-index):
 
 - **A search** brings the newest 40 Scenes it finds. The words are read as in StashFlow, so a Performer and a year work,
   and so does [a pasted link or id](#searching). What Ether holds shows at once, and the rest within a few
@@ -422,8 +422,8 @@ and digits that are easy to type in a headset, and a password you use nowhere el
 
 - **It is one sign-in for everyone.** All who have it see what the one Viewer sees.
 - **It needs both.** Ether does not save one without the other, and says which is missing. Clear both for no sign-in.
-- **A film goes on without it:** paused at night, it still plays the next day. After two days at most, open the Scene again.
-- **To shut everyone out, change the password.** Every player must sign in again, and a film being watched stops at its next request, at the latest when it ends.
+- **A Scene goes on without it:** paused at night, it still plays the next day. After two days at most, open the Scene again.
+- **To shut everyone out, change the password.** Every player must sign in again, and a Scene being watched stops at its next request, at the latest when it ends.
 - **After ten wrong passwords** the plugin takes one more each five seconds or so, from anyone. If the player says "Too many wrong passwords", wait a minute and
   try again. What is playing goes on.
 - **It does not make it safe to open to the internet.** Over a plain `http` address, someone on your network with the right tools can read the password on
@@ -572,7 +572,7 @@ Scenes of both, and shows StashDB's details, else JAVStash's, else ThePornDB's.
 - **You can sort** by name, number of Scenes, birth date, career start, date added and random. The date changed, first and last Scene and death
   date are what StashDB says, or JAVStash without StashDB: the others come after. Those a sort knows nothing of are last, and a filter leaves them out.
 - **You can filter** by name, other names, gender, birth date, age, number of Scenes, ethnicity, country, hair, eyes, breast type, start of the career and Studio.
-  Measurements, height, the end of a career, tattoos and piercings filter only your Favourites and the Performers you rated, as no source can filter by them.
+  Height, the end of a career, tattoos and piercings filter only your Favourites and the Performers you rated, as no source can filter by them. Measurements filter nobody.
 - **Favourites only,** or a filter by your rating, lists newest star first, or best rated first, unless you sort. When it takes the source to tell, only the first 500 are read.
 - **Your rating** lists those you rated first, then the rest by number of Scenes.
 - **The number of Scenes** on a row is what its page lists: every Scene in the index that What
@@ -584,12 +584,12 @@ Scenes of both, and shows StashDB's details, else JAVStash's, else ThePornDB's.
   answered in time. It is not the end of the list: scroll or try again, and it goes on from there.
 - **A Tag that has been renamed** still opens from a Scene that carries the old name. If no source has the Tag
   any more, its page lists its Scenes and says that it cannot be starred.
-- **Right after an install,** before the index has its first Scenes, the lists are StashDB's own, or ThePornDB's without it.
+- **Right after an install,** before the index has its first Scenes, the lists are StashDB's own, or ThePornDB's without it. With JAVStash alone they are empty until then.
 
 ## Favourites, saved filters and Groups
 
 **Favourites.** Star a Performer or Studio, and their new Scenes are Prepared ahead, and their Packs are read
-ahead. Their whole history is imported too, over the next minutes or hours. A starred parent Studio does not star its sub-studios.
+ahead, except JAVStash's. Their whole history is imported too, over the next minutes or hours. A starred parent Studio does not star its sub-studios.
 
 **Saved filters.** Use StashFlow's own **Save filter**. New Scenes that a saved filter would list are Prepared
 ahead. A Viewer keeps up to 200, each with a name of at most 100 characters and at most 8 KB in size, which is
@@ -745,7 +745,7 @@ Changing these shows in lists at once. What that does to the Scenes Ether holds 
 | **Leave out these indexers** | None | This plugin's searches skip them. Ether's own searches still use them. |
 | **Away from home, play first** | Up to 1080p | Outside your home network, tries Releases up to this resolution first. |
 | **Prepare new Scenes ahead** | On | Looks for new Scenes' Releases before anyone plays them, for at most 40 Scenes a day. See [Prepared ahead](upkeep.md#prepared-ahead). |
-| **Read Favourites' Packs ahead of Play** | On | Finds your Favourites' Packs and reads their file lists. See [Favourites' Packs](upkeep.md#favourites-packs). |
+| **Read Favourites' Packs ahead of Play** | On | Finds your Favourites' Packs, except JAVStash's, and reads their file lists. See [Favourites' Packs](upkeep.md#favourites-packs). |
 | **Usenet Packs read a day** | 40 | Each downloads an NZB, which counts against your indexer's daily limit. 0 reads torrent Packs only. |
 
 #### Adding a Stremio addon
@@ -841,8 +841,8 @@ has no such limit, as lists are asked for it.
 **Conditions you can use,** beside Ether's own year, rating and release date:
 
 - **Studio**, **Network** (a parent Studio, with its sub-studios), **Performers**, **Tags**, **Performer
-  gender**, **Number of performers**, **Number of tags**, **Production date** and **Scene type** (JAV or Movie;
-  other Scenes have none).
+  gender**, **Number of performers**, **Number of tags**, **Production date** and **Scene type** (JAV or Movie,
+  for ThePornDB's Scenes; all others, JAVStash's too, have none).
 - **Youngest woman's age** and **Oldest woman's age**, and the same pair for men, trans women, trans men,
   intersex and non-binary Performers. They count every Performer of that gender whose age is known.
 - **Genders with an unknown age**: each gender with a Performer whose age is not known.
@@ -896,7 +896,7 @@ it or convert it to MP4 or MKV.
 **Editing from StashFlow.** Turn on **Edit a Local Scene in StashFlow** and choose the **Viewer who may edit**.
 That Viewer can then save a Local Scene's title, date, details, Studio, Performers and Tags. The last three are
 picked from the Catalogue. StashFlow cannot empty a title, date, details or Studio. A title has at most 200
-characters, and details at most 5,000. Nobody can edit a Scene from StashDB or ThePornDB.
+characters, and details at most 5,000. Nobody can edit a Scene from StashDB, ThePornDB or JAVStash.
 
 **Performer photos** on a Local Scene come from StashDB, so they need its key.
 
@@ -954,7 +954,7 @@ from **Diagnostics**. Please leave out titles and names.
 - **The Catalogue is read-only.** Scans, scrapers, markers, images and galleries in StashFlow answer empty or
   with an error. Rating a Scene works.
 - **Some lengths are worked out.** About a fifth of StashDB's Scenes have none. The plugin then uses the middle
-  length of the files people matched to the Scene. For a Scene with none in any database, it takes the length two
+  length of the files people matched to the Scene. For a Scene with none in any Catalogue source, it takes the length two
   different Releases of it agree on, once you have played it. Torrents count only where your debrid service can say what
   it has cached.
 - **StashFlow's home counts** of plays, Scenes played and O's cover your whole history, Scenes no longer listed

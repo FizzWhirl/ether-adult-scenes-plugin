@@ -92,6 +92,16 @@ describe("A window of new releases", () => {
     assert.deepEqual(days, [], "no day is read again, nor the new one");
   }));
 
+  it("asks nothing while ThePornDB's card is off, and imports the days once it is on", withClock(T0, async () => {
+    const { w, set } = world({ theporndbRecentDays: 3, "integration.theporndb.enabled": false });
+    await runBackgroundWork(w);
+    assert.equal(keptIds(w).size, 0);
+    assert.equal(w.tpdb.received.length, 0);
+    set({ "integration.theporndb.enabled": true });
+    await runBackgroundWork(w);
+    assert.ok(keptIds(w).size >= 4);
+  }));
+
   it("does nothing while both are off", withClock(T0, async () => {
     const { w } = world();
     await runBackgroundWork(w);

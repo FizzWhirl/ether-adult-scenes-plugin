@@ -16917,300 +16917,6 @@ ${id.toLowerCase()}<`);
     }
   });
 
-  // src/plain-failure.ts
-  function etherWords(text4) {
-    if (/quota exceeded|storage is full/i.test(text4)) return "The plugin's storage is full";
-    if (tookTooLong(text4)) return "Ether took too long to answer";
-    return null;
-  }
-  function plainFailure({ message, failure }) {
-    const text4 = reasonOf(message);
-    if (text4.startsWith("Ether could not read")) return { words: text4, noAnswer: false };
-    const source = failure === "ether" ? null : /^(StashDB|ThePornDB|JAVStash)\b/.exec(text4)?.[1] ?? null;
-    if (!source) return { words: etherWords(text4) ?? "Something went wrong in the plugin", noAnswer: false };
-    if (failure === "key_rejected" || /^\w+ rejected the API/.test(text4)) return { words: text4, noAnswer: false };
-    if (failure === "paced") return { words: `${source} is busy with the plugin's other requests`, noAnswer: true };
-    if (/^\w+ answered HTTP 403$/.test(text4)) return { words: `${source} refused the request`, noAnswer: false };
-    if (failure === "unreachable" || /^\w+ (unreachable\b|answered HTTP (429|5\d\d)$)/.test(text4)) return { words: `${source} did not answer`, noAnswer: true };
-    return { words: `${source} sent an answer the plugin could not read`, noAnswer: false };
-  }
-  function plainCaught(host, doing, caught) {
-    logJobRun(host, doing, reasonOf(caught));
-    const failure = caught instanceof StashDBError || caught instanceof ThePornDBError ? caught.failure : void 0;
-    return plainFailure({ message: reasonOf(caught), ...failure ? { failure } : {} });
-  }
-  function viewerWords(host, doing, caught) {
-    logJobRun(host, doing, reasonOf(caught));
-    if (caught instanceof StorageFull) return caught.message;
-    if (caught instanceof StashDBError || caught instanceof ThePornDBError) {
-      const source = !(caught instanceof StashDBError) ? "ThePornDB" : /\bJAVStash\b/.test(caught.message) ? "JAVStash" : "StashDB";
-      if (caught.failure === "key_rejected") return `${source} refused this server's key. Ask the person who runs it to check it.`;
-      if (caught.failure === "paced" || caught.failure === "cooling_down") return `${source} is busy. Try again in a minute.`;
-      return `${source} is not answering right now, so this cannot be shown. Scenes still browse and play.`;
-    }
-    const ether = etherWords(reasonOf(caught));
-    if (ether?.startsWith("Ether")) return "The server took too long to answer. Try again in a minute.";
-    if (ether) return "This server's storage is full. Ask the person who runs it to check the plugin's Status page.";
-    return "Something went wrong on this server. If it happens again, ask the person who runs it to check the plugin's log.";
-  }
-  var init_plain_failure = __esm({
-    "src/plain-failure.ts"() {
-      "use strict";
-      init_ether_error();
-      init_job_reply();
-      init_client2();
-      init_storage();
-      init_client();
-    }
-  });
-
-  // src/theporndb/refusals.ts
-  function thePornDBWaiting(caught) {
-    if (!(caught instanceof ThePornDBError) || caught.failure !== "paced" && caught.failure !== "cooling_down") return null;
-    const words6 = caught.failure === "cooling_down" ? "ThePornDB refused too many requests; waiting before asking again" : "waiting for ThePornDB, which allows a request every 3 seconds";
-    return { words: words6, retryInMs: caught.retryInMs, wait: { continueInMs: caught.retryInMs, refused: { hadTurn: caught.hadTurn } } };
-  }
-  function thePornDBRefused(caught, doing) {
-    const waiting3 = thePornDBWaiting(caught);
-    if (waiting3) return { done: false, progress: `${doing}: ${waiting3.words}.`, ...waiting3.wait };
-    if (thePornDBKeyRejected(caught)) return { done: true, failed: true, progress: `${doing} stopped: ${THEPORNDB_KEY_REJECTED}.` };
-    return null;
-  }
-  function stashDbRefused(caught, doing) {
-    if (!(caught instanceof StashDBError)) return null;
-    if (caught.failure === "unreachable") {
-      return { done: false, progress: `${doing}: StashDB could not be asked whether it holds these Scenes (${caught.message.slice(0, 200)}); trying again later.`, continueInMs: STASHDB_RETRY_MS };
-    }
-    const why = caught.failure === "key_rejected" ? `StashDB rejected the API key; check it on ${KEY_PLACE}` : caught.message.slice(0, 200);
-    return { done: true, failed: true, progress: `${doing}: nothing kept, since StashDB could not say which of these Scenes it holds. ${why}.` };
-  }
-  var STASHDB_RETRY_MS, thePornDBKeyRejected, THEPORNDB_KEY_REJECTED, refused3;
-  var init_refusals = __esm({
-    "src/theporndb/refusals.ts"() {
-      "use strict";
-      init_integration();
-      init_client2();
-      init_client();
-      STASHDB_RETRY_MS = 5 * 6e4;
-      thePornDBKeyRejected = (caught) => caught instanceof ThePornDBError && caught.failure === "key_rejected";
-      THEPORNDB_KEY_REJECTED = `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}`;
-      refused3 = (caught, doing) => thePornDBRefused(caught, doing) ?? stashDbRefused(caught, doing);
-    }
-  });
-
-  // src/theporndb/key.ts
-  async function thePornDBOn(host) {
-    return (await readSettings(host))[THEPORNDB_ENABLED_SETTING] !== false;
-  }
-  function thePornDBFor(host, apiKey) {
-    const fetch = async (request) => {
-      const response = await host.http.fetch(request);
-      if (response.status === 401) await noteKeyAnswer(host, false, Date.now(), "theporndb");
-      else if (response.status >= 200 && response.status < 300) await noteKeyAnswer(host, true, Date.now(), "theporndb");
-      return response;
-    };
-    return { ...createThePornDB({ fetch, kv: host.kv, apiKey }), agesHeard: hearsAges(host) };
-  }
-  async function checkThePornDBKey(host) {
-    const key = await readThePornDBKey(host);
-    if (!key) return null;
-    try {
-      await thePornDBFor(host, key).check(MOST_BORROWED_MS);
-      return { answer: "accepted", why: "" };
-    } catch (caught) {
-      if (caught instanceof ThePornDBError && caught.failure === "key_rejected") return { answer: "rejected", why: "" };
-      const waiting3 = thePornDBWaiting(caught);
-      if (waiting3) {
-        const refusing = caught instanceof ThePornDBError && caught.failure === "cooling_down";
-        const what = refusing ? "ThePornDB refused too many requests" : "ThePornDB is busy with the plugin's other requests";
-        return { answer: "not checked", ...refusing ? {} : { busy: true }, why: `${what}. The token was not checked; try again in ${span(waiting3.retryInMs)}.` };
-      }
-      return { answer: "not checked", why: `${plainCaught(host, "ThePornDB's Test connection", caught).words}, so the token was not checked. Try again in a few minutes.` };
-    }
-  }
-  async function thePornDBCardTest(host) {
-    const checked = await checkThePornDBKey(host);
-    if (!checked) return { ok: false, message: "No ThePornDB API token is saved." };
-    if (checked.answer === "accepted") return { ok: true, message: "ThePornDB accepted the API token." };
-    if (checked.answer === "rejected") return { ok: false, message: "ThePornDB rejected the API token." };
-    return { ok: false, message: checked.why };
-  }
-  async function thePornDBTestNote(host) {
-    const checked = await checkThePornDBKey(host);
-    if (!checked) return null;
-    if (checked.answer === "accepted") return { ok: true, text: "ThePornDB accepted the API token." };
-    if (checked.answer === "rejected") return { ok: false, text: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.` };
-    return checked.busy ? { ok: true, text: null } : { ok: false, text: checked.why };
-  }
-  var THEPORNDB_KEY_SECRET, THEPORNDB_INTEGRATION_KEY, THEPORNDB_ENABLED_SETTING, THEPORNDB_TEST_ROUTE, readThePornDBKey;
-  var init_key2 = __esm({
-    "src/theporndb/key.ts"() {
-      "use strict";
-      init_plain_failure();
-      init_integration();
-      init_leave_by_age();
-      init_settings();
-      init_numbers();
-      init_secret();
-      init_setup();
-      init_client();
-      init_refusals();
-      THEPORNDB_KEY_SECRET = "theporndbApiKey";
-      THEPORNDB_INTEGRATION_KEY = "theporndb";
-      THEPORNDB_ENABLED_SETTING = `integration.${THEPORNDB_INTEGRATION_KEY}.enabled`;
-      THEPORNDB_TEST_ROUTE = `/ether/v1/setup/${THEPORNDB_INTEGRATION_KEY}`;
-      readThePornDBKey = (host) => readSecret(host, THEPORNDB_KEY_SECRET);
-    }
-  });
-
-  // src/catalogue/state-key.ts
-  async function catalogueHoldsStashDbScenes(kv) {
-    const state = await imports.read(kv, STATE_KEY);
-    return !!state && importedStashDbScenes(state);
-  }
-  var STATE_KEY, STATE_KEYS, imports, importedStashDbScenes;
-  var init_state_key = __esm({
-    "src/catalogue/state-key.ts"() {
-      "use strict";
-      init_kv_records();
-      STATE_KEY = "catalogue/state";
-      STATE_KEYS = { stashdb: STATE_KEY, javstash: "javstash/state" };
-      imports = kvRecords((v) => v?.version === 1, () => null);
-      importedStashDbScenes = (state) => state.fullFinished !== void 0 || state.run?.kind === "import";
-    }
-  });
-
-  // src/theporndb/key-removed.ts
-  async function stashDbKeyRemoved(host) {
-    if (await readApiKey(host)) return false;
-    if (!await catalogueHoldsStashDbScenes(host.kv)) return false;
-    if (await Promise.resolve(host.kv.get(KEY_GONE_KEY)).catch(() => "1") === null) await Promise.resolve(host.kv.put(KEY_GONE_KEY, "1")).catch(() => void 0);
-    return true;
-  }
-  async function mayBeStashDbs(host, scenes4) {
-    const out = /* @__PURE__ */ new Set();
-    const unheld = /* @__PURE__ */ new Map();
-    for (const s of scenes4) {
-      const studio = s.studio?.id;
-      if (!studio || sourceOfId(studio) !== "theporndb") {
-        out.add(s.id);
-        continue;
-      }
-      if (!unheld.has(studio)) unheld.set(studio, (await rememberedStashDbStudios(host, studio).catch(() => null))?.length === 0);
-      if (!unheld.get(studio)) out.add(s.id);
-    }
-    return out;
-  }
-  var KEY_REMOVED_TEXT, KEY_GONE_KEY;
-  var init_key_removed = __esm({
-    "src/theporndb/key-removed.ts"() {
-      "use strict";
-      init_scene_id();
-      init_state_key();
-      init_key();
-      init_studio_pairs();
-      KEY_REMOVED_TEXT = "StashDB's key was removed: ThePornDB adds only what Viewers look up until it is back";
-      KEY_GONE_KEY = "theporndb/merge/key-gone";
-    }
-  });
-
-  // src/javstash/chosen-names.ts
-  async function takeNamesChosen(host, scenes4) {
-    if (isBackgroundWork(host)) return;
-    const people = new Set(scenes4.filter((s) => sourceOfId(s.id) === "javstash").flatMap((s) => s.performers.map((p) => p.performer)).filter((p) => p.urls && (p.aliases?.length ?? 0) > 1));
-    if (people.size === 0) return;
-    const chosen3 = await namesChosen(host, [...people].map((p) => p.id));
-    for (const person2 of people) {
-      const had = chosen3.get(person2.id);
-      const aliases = new Set(person2.aliases.map((a) => a.trim()).filter((a) => a !== "" && a !== person2.name));
-      if (had?.name === person2.name && had.also.length === aliases.size && had.also.every((a) => aliases.has(a))) noteLatin(person2, had.latin);
-    }
-  }
-  var init_chosen_names = __esm({
-    "src/javstash/chosen-names.ts"() {
-      "use strict";
-      init_call_kind();
-      init_scene_id();
-      init_state();
-      init_names();
-    }
-  });
-
-  // src/stash/kept-answers.ts
-  async function keptAt(host, question) {
-    const { id, key } = placeOf2(question);
-    const known4 = (await readBucket(host, key))[id];
-    return known4 && Date.now() - known4.at < KEEP_MS2 ? known4 : void 0;
-  }
-  async function readAnswer(host, question) {
-    const known4 = await keptAt(host, question);
-    if (!known4 || !host.cache) return void 0;
-    try {
-      return JSON.parse(blobText(await host.cache.open(known4.ref))).answer;
-    } catch {
-      return void 0;
-    }
-  }
-  async function keptAnswer2(host, question, ask4) {
-    const kept11 = await readAnswer(host, question);
-    if (kept11 !== void 0) return kept11;
-    const answer6 = await ask4();
-    await keepAnswer(host, question, answer6);
-    return answer6;
-  }
-  async function keepAnswer(host, question, answer6) {
-    if (!host.cache) return;
-    const { id, key } = placeOf2(question);
-    try {
-      const ref = blobRef(await host.cache.put(LIBRARY_KEY, "answer.json", { body: JSON.stringify({ id, answer: answer6 }) }));
-      if (ref) {
-        const now = Date.now();
-        const all = Object.entries({ ...await readBucket(host, key), [id]: { at: now, ref } }).sort(([, a], [, b]) => b.at - a.at);
-        const stays = all.filter(([, a], i) => i < ANSWERS_A_KEY && now - a.at < KEEP_MS2);
-        await host.kv.put(key, JSON.stringify(Object.fromEntries(stays)));
-        const refs = new Set(stays.map(([, a]) => a.ref));
-        for (const [, a] of all) if (!refs.has(a.ref)) await Promise.resolve(host.cache.delete(a.ref)).catch(() => void 0);
-      }
-    } catch {
-    }
-  }
-  var ANSWERS_PREFIX, KEEP_MS2, ANSWERS_A_KEY, readBucket, placeOf2, isAnswerKept;
-  var init_kept_answers = __esm({
-    "src/stash/kept-answers.ts"() {
-      "use strict";
-      init_ascii_json();
-      init_sha256();
-      init_storage();
-      init_images();
-      ANSWERS_PREFIX = "stash/answers/";
-      KEEP_MS2 = 10 * 6e4;
-      ANSWERS_A_KEY = 12;
-      readBucket = async (host, key) => await readJSON(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v)).catch(() => null) ?? {};
-      placeOf2 = (question) => {
-        const id = sha256Hex(JSON.stringify(question)).slice(0, 32);
-        return { id, key: ANSWERS_PREFIX + id[0] };
-      };
-      isAnswerKept = async (host, question) => await keptAt(host, question) !== void 0;
-    }
-  });
-
-  // src/http.ts
-  function json(status, value, headers = {}) {
-    return { status, headers: { ...JSON_HEADERS, ...headers }, body: JSON.stringify(value) };
-  }
-  function pluginError(status, code, message) {
-    return json(status, { error: { code, message } });
-  }
-  var JSON_HEADERS, text, notFound;
-  var init_http = __esm({
-    "src/http.ts"() {
-      "use strict";
-      JSON_HEADERS = { "Content-Type": "application/json" };
-      text = (status, body) => ({ status, headers: { "Content-Type": "text/plain" }, body });
-      notFound = (what) => text(404, `${what} not found`);
-    }
-  });
-
   // src/javstash/index-state.ts
   async function readJavStashIndex(host) {
     const [begun3, state] = [await sceneIndex(host).begun(), await indexes.read(host.kv, JAVSTASH_INDEX_KEY)];
@@ -17261,6 +16967,53 @@ ${id.toLowerCase()}<`);
       nothing = () => ({ v: 1, saved: 0 });
       indexes = kvRecords((v) => v.v === 1, nothing);
       ofFilling2 = (begun3) => (state) => (state.begun ?? "") === begun3 ? state : { ...nothing(), begun: begun3 };
+    }
+  });
+
+  // src/plain-failure.ts
+  function etherWords(text4) {
+    if (/quota exceeded|storage is full/i.test(text4)) return "The plugin's storage is full";
+    if (tookTooLong(text4)) return "Ether took too long to answer";
+    return null;
+  }
+  function plainFailure({ message, failure }) {
+    const text4 = reasonOf(message);
+    if (text4.startsWith("Ether could not read")) return { words: text4, noAnswer: false };
+    const source = failure === "ether" ? null : /^(StashDB|ThePornDB|JAVStash)\b/.exec(text4)?.[1] ?? null;
+    if (!source) return { words: etherWords(text4) ?? "Something went wrong in the plugin", noAnswer: false };
+    if (failure === "key_rejected" || /^\w+ rejected the API/.test(text4)) return { words: text4, noAnswer: false };
+    if (failure === "paced") return { words: `${source} is busy with the plugin's other requests`, noAnswer: true };
+    if (/^\w+ answered HTTP 403$/.test(text4)) return { words: `${source} refused the request`, noAnswer: false };
+    if (failure === "unreachable" || /^\w+ (unreachable\b|answered HTTP (429|5\d\d)$)/.test(text4)) return { words: `${source} did not answer`, noAnswer: true };
+    return { words: `${source} sent an answer the plugin could not read`, noAnswer: false };
+  }
+  function plainCaught(host, doing, caught) {
+    logJobRun(host, doing, reasonOf(caught));
+    const failure = caught instanceof StashDBError || caught instanceof ThePornDBError ? caught.failure : void 0;
+    return plainFailure({ message: reasonOf(caught), ...failure ? { failure } : {} });
+  }
+  function viewerWords(host, doing, caught) {
+    logJobRun(host, doing, reasonOf(caught));
+    if (caught instanceof StorageFull) return caught.message;
+    if (caught instanceof StashDBError || caught instanceof ThePornDBError) {
+      const source = !(caught instanceof StashDBError) ? "ThePornDB" : /\bJAVStash\b/.test(caught.message) ? "JAVStash" : "StashDB";
+      if (caught.failure === "key_rejected") return `${source} refused this server's key. Ask the person who runs it to check it.`;
+      if (caught.failure === "paced" || caught.failure === "cooling_down") return `${source} is busy. Try again in a minute.`;
+      return `${source} is not answering right now, so this cannot be shown. Scenes still browse and play.`;
+    }
+    const ether = etherWords(reasonOf(caught));
+    if (ether?.startsWith("Ether")) return "The server took too long to answer. Try again in a minute.";
+    if (ether) return "This server's storage is full. Ask the person who runs it to check the plugin's Status page.";
+    return "Something went wrong on this server. If it happens again, ask the person who runs it to check the plugin's log.";
+  }
+  var init_plain_failure = __esm({
+    "src/plain-failure.ts"() {
+      "use strict";
+      init_ether_error();
+      init_job_reply();
+      init_client2();
+      init_storage();
+      init_client();
     }
   });
 
@@ -17570,7 +17323,7 @@ ${id.toLowerCase()}<`);
     return checked ? { ok: checked.answer === "accepted", message: checked.text } : { ok: false, message: "No JAVStash API key is saved." };
   }
   var JAVSTASH_KEY_SECRET, JAVSTASH_INTEGRATION_KEY, JAVSTASH_TEST_ROUTE, readJavStashKey, javStashFor, javStashNow, javStashForRows, javStashForSync, javStashPictures, clientFor;
-  var init_key3 = __esm({
+  var init_key2 = __esm({
     "src/javstash/key.ts"() {
       "use strict";
       init_leave_by_age();
@@ -17650,6 +17403,105 @@ ${id.toLowerCase()}<`);
     }
   });
 
+  // src/theporndb/refusals.ts
+  function thePornDBWaiting(caught) {
+    if (!(caught instanceof ThePornDBError) || caught.failure !== "paced" && caught.failure !== "cooling_down") return null;
+    const words6 = caught.failure === "cooling_down" ? "ThePornDB refused too many requests; waiting before asking again" : "waiting for ThePornDB, which allows a request every 3 seconds";
+    return { words: words6, retryInMs: caught.retryInMs, wait: { continueInMs: caught.retryInMs, refused: { hadTurn: caught.hadTurn } } };
+  }
+  function thePornDBRefused(caught, doing) {
+    const waiting3 = thePornDBWaiting(caught);
+    if (waiting3) return { done: false, progress: `${doing}: ${waiting3.words}.`, ...waiting3.wait };
+    if (thePornDBKeyRejected(caught)) return { done: true, failed: true, progress: `${doing} stopped: ${THEPORNDB_KEY_REJECTED}.` };
+    return null;
+  }
+  function stashDbRefused(caught, doing) {
+    if (!(caught instanceof StashDBError)) return null;
+    if (caught.failure === "unreachable") {
+      return { done: false, progress: `${doing}: StashDB could not be asked whether it holds these Scenes (${caught.message.slice(0, 200)}); trying again later.`, continueInMs: STASHDB_RETRY_MS };
+    }
+    const why = caught.failure === "key_rejected" ? `StashDB rejected the API key; check it on ${KEY_PLACE}` : caught.message.slice(0, 200);
+    return { done: true, failed: true, progress: `${doing}: nothing kept, since StashDB could not say which of these Scenes it holds. ${why}.` };
+  }
+  var STASHDB_RETRY_MS, thePornDBKeyRejected, THEPORNDB_KEY_REJECTED, refused3;
+  var init_refusals = __esm({
+    "src/theporndb/refusals.ts"() {
+      "use strict";
+      init_integration();
+      init_client2();
+      init_client();
+      STASHDB_RETRY_MS = 5 * 6e4;
+      thePornDBKeyRejected = (caught) => caught instanceof ThePornDBError && caught.failure === "key_rejected";
+      THEPORNDB_KEY_REJECTED = `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}`;
+      refused3 = (caught, doing) => thePornDBRefused(caught, doing) ?? stashDbRefused(caught, doing);
+    }
+  });
+
+  // src/theporndb/key.ts
+  async function thePornDBOn(host) {
+    return (await readSettings(host))[THEPORNDB_ENABLED_SETTING] !== false;
+  }
+  function thePornDBFor(host, apiKey) {
+    const fetch = async (request) => {
+      const response = await host.http.fetch(request);
+      if (response.status === 401) await noteKeyAnswer(host, false, Date.now(), "theporndb");
+      else if (response.status >= 200 && response.status < 300) await noteKeyAnswer(host, true, Date.now(), "theporndb");
+      return response;
+    };
+    return { ...createThePornDB({ fetch, kv: host.kv, apiKey }), agesHeard: hearsAges(host) };
+  }
+  async function checkThePornDBKey(host) {
+    const key = await readThePornDBKey(host);
+    if (!key) return null;
+    try {
+      await thePornDBFor(host, key).check(MOST_BORROWED_MS);
+      return { answer: "accepted", why: "" };
+    } catch (caught) {
+      if (caught instanceof ThePornDBError && caught.failure === "key_rejected") return { answer: "rejected", why: "" };
+      const waiting3 = thePornDBWaiting(caught);
+      if (waiting3) {
+        const refusing = caught instanceof ThePornDBError && caught.failure === "cooling_down";
+        const what = refusing ? "ThePornDB refused too many requests" : "ThePornDB is busy with the plugin's other requests";
+        return { answer: "not checked", ...refusing ? {} : { busy: true }, why: `${what}. The token was not checked; try again in ${span(waiting3.retryInMs)}.` };
+      }
+      return { answer: "not checked", why: `${plainCaught(host, "ThePornDB's Test connection", caught).words}, so the token was not checked. Try again in a few minutes.` };
+    }
+  }
+  async function thePornDBCardTest(host) {
+    const checked = await checkThePornDBKey(host);
+    if (!checked) return { ok: false, message: "No ThePornDB API token is saved." };
+    if (checked.answer === "accepted") return { ok: true, message: "ThePornDB accepted the API token." };
+    if (checked.answer === "rejected") return { ok: false, message: "ThePornDB rejected the API token." };
+    return { ok: false, message: checked.why };
+  }
+  async function thePornDBTestNote(host) {
+    const checked = await checkThePornDBKey(host);
+    if (!checked) return null;
+    if (checked.answer === "accepted") return { ok: true, text: "ThePornDB accepted the API token." };
+    if (checked.answer === "rejected") return { ok: false, text: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.` };
+    return checked.busy ? { ok: true, text: null } : { ok: false, text: checked.why };
+  }
+  var THEPORNDB_KEY_SECRET, THEPORNDB_INTEGRATION_KEY, THEPORNDB_ENABLED_SETTING, THEPORNDB_TEST_ROUTE, readThePornDBKey;
+  var init_key3 = __esm({
+    "src/theporndb/key.ts"() {
+      "use strict";
+      init_plain_failure();
+      init_integration();
+      init_leave_by_age();
+      init_settings();
+      init_numbers();
+      init_secret();
+      init_setup();
+      init_client();
+      init_refusals();
+      THEPORNDB_KEY_SECRET = "theporndbApiKey";
+      THEPORNDB_INTEGRATION_KEY = "theporndb";
+      THEPORNDB_ENABLED_SETTING = `integration.${THEPORNDB_INTEGRATION_KEY}.enabled`;
+      THEPORNDB_TEST_ROUTE = `/ether/v1/setup/${THEPORNDB_INTEGRATION_KEY}`;
+      readThePornDBKey = (host) => readSecret(host, THEPORNDB_KEY_SECRET);
+    }
+  });
+
   // src/catalogue/source-asked.ts
   async function keyWhileAsked(host, source) {
     const [read6, on] = { stashdb: [readApiKey, stashdbOn], theporndb: [readThePornDBKey, thePornDBOn], javstash: [readJavStashKey, javStashOn] }[source];
@@ -17662,16 +17514,164 @@ ${id.toLowerCase()}<`);
     "src/catalogue/source-asked.ts"() {
       "use strict";
       init_index_state();
-      init_key3();
+      init_key2();
       init_rejected_key();
       init_key();
       init_index_state2();
-      init_key2();
+      init_key3();
       init_index_filling();
       init_integration();
       sourceAsked = async (host, source) => await keyWhileAsked(host, source) !== null;
       indexHasAllOf = async (host, source) => source === "stashdb" ? (await readIndexFilling(host)).stashdb?.caughtUp === true : (source === "theporndb" ? thePornDBWalked : javStashWalked)(host);
       stashDbToAsk = async (host) => !await indexHasAllOf(host, "stashdb") && await sourceAsked(host, "stashdb");
+    }
+  });
+
+  // src/catalogue/state-key.ts
+  async function catalogueHoldsStashDbScenes(kv) {
+    const state = await imports.read(kv, STATE_KEY);
+    return !!state && importedStashDbScenes(state);
+  }
+  var STATE_KEY, STATE_KEYS, imports, importedStashDbScenes;
+  var init_state_key = __esm({
+    "src/catalogue/state-key.ts"() {
+      "use strict";
+      init_kv_records();
+      STATE_KEY = "catalogue/state";
+      STATE_KEYS = { stashdb: STATE_KEY, javstash: "javstash/state" };
+      imports = kvRecords((v) => v?.version === 1, () => null);
+      importedStashDbScenes = (state) => state.fullFinished !== void 0 || state.run?.kind === "import";
+    }
+  });
+
+  // src/theporndb/key-removed.ts
+  async function stashDbKeyRemoved(host) {
+    if (await readApiKey(host)) return false;
+    if (!await catalogueHoldsStashDbScenes(host.kv)) return false;
+    if (await Promise.resolve(host.kv.get(KEY_GONE_KEY)).catch(() => "1") === null) await Promise.resolve(host.kv.put(KEY_GONE_KEY, "1")).catch(() => void 0);
+    return true;
+  }
+  async function mayBeStashDbs(host, scenes4) {
+    const out = /* @__PURE__ */ new Set();
+    const unheld = /* @__PURE__ */ new Map();
+    for (const s of scenes4) {
+      const studio = s.studio?.id;
+      if (!studio || sourceOfId(studio) !== "theporndb") {
+        out.add(s.id);
+        continue;
+      }
+      if (!unheld.has(studio)) unheld.set(studio, (await rememberedStashDbStudios(host, studio).catch(() => null))?.length === 0);
+      if (!unheld.get(studio)) out.add(s.id);
+    }
+    return out;
+  }
+  var KEY_REMOVED_TEXT, KEY_GONE_KEY;
+  var init_key_removed = __esm({
+    "src/theporndb/key-removed.ts"() {
+      "use strict";
+      init_scene_id();
+      init_state_key();
+      init_key();
+      init_studio_pairs();
+      KEY_REMOVED_TEXT = "StashDB's key was removed: ThePornDB adds only what Viewers look up until it is back";
+      KEY_GONE_KEY = "theporndb/merge/key-gone";
+    }
+  });
+
+  // src/javstash/chosen-names.ts
+  async function takeNamesChosen(host, scenes4) {
+    if (isBackgroundWork(host)) return;
+    const people = new Set(scenes4.filter((s) => sourceOfId(s.id) === "javstash").flatMap((s) => s.performers.map((p) => p.performer)).filter((p) => p.urls && (p.aliases?.length ?? 0) > 1));
+    if (people.size === 0) return;
+    const chosen3 = await namesChosen(host, [...people].map((p) => p.id));
+    for (const person2 of people) {
+      const had = chosen3.get(person2.id);
+      const aliases = new Set(person2.aliases.map((a) => a.trim()).filter((a) => a !== "" && a !== person2.name));
+      if (had?.name === person2.name && had.also.length === aliases.size && had.also.every((a) => aliases.has(a))) noteLatin(person2, had.latin);
+    }
+  }
+  var init_chosen_names = __esm({
+    "src/javstash/chosen-names.ts"() {
+      "use strict";
+      init_call_kind();
+      init_scene_id();
+      init_state();
+      init_names();
+    }
+  });
+
+  // src/stash/kept-answers.ts
+  async function keptAt(host, question) {
+    const { id, key } = placeOf2(question);
+    const known4 = (await readBucket(host, key))[id];
+    return known4 && Date.now() - known4.at < KEEP_MS2 ? known4 : void 0;
+  }
+  async function readAnswer(host, question) {
+    const known4 = await keptAt(host, question);
+    if (!known4 || !host.cache) return void 0;
+    try {
+      return JSON.parse(blobText(await host.cache.open(known4.ref))).answer;
+    } catch {
+      return void 0;
+    }
+  }
+  async function keptAnswer2(host, question, ask4) {
+    const kept11 = await readAnswer(host, question);
+    if (kept11 !== void 0) return kept11;
+    const answer6 = await ask4();
+    await keepAnswer(host, question, answer6);
+    return answer6;
+  }
+  async function keepAnswer(host, question, answer6) {
+    if (!host.cache) return;
+    const { id, key } = placeOf2(question);
+    try {
+      const ref = blobRef(await host.cache.put(LIBRARY_KEY, "answer.json", { body: JSON.stringify({ id, answer: answer6 }) }));
+      if (ref) {
+        const now = Date.now();
+        const all = Object.entries({ ...await readBucket(host, key), [id]: { at: now, ref } }).sort(([, a], [, b]) => b.at - a.at);
+        const stays = all.filter(([, a], i) => i < ANSWERS_A_KEY && now - a.at < KEEP_MS2);
+        await host.kv.put(key, JSON.stringify(Object.fromEntries(stays)));
+        const refs = new Set(stays.map(([, a]) => a.ref));
+        for (const [, a] of all) if (!refs.has(a.ref)) await Promise.resolve(host.cache.delete(a.ref)).catch(() => void 0);
+      }
+    } catch {
+    }
+  }
+  var ANSWERS_PREFIX, KEEP_MS2, ANSWERS_A_KEY, readBucket, placeOf2, isAnswerKept;
+  var init_kept_answers = __esm({
+    "src/stash/kept-answers.ts"() {
+      "use strict";
+      init_ascii_json();
+      init_sha256();
+      init_storage();
+      init_images();
+      ANSWERS_PREFIX = "stash/answers/";
+      KEEP_MS2 = 10 * 6e4;
+      ANSWERS_A_KEY = 12;
+      readBucket = async (host, key) => await readJSON(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v)).catch(() => null) ?? {};
+      placeOf2 = (question) => {
+        const id = sha256Hex(JSON.stringify(question)).slice(0, 32);
+        return { id, key: ANSWERS_PREFIX + id[0] };
+      };
+      isAnswerKept = async (host, question) => await keptAt(host, question) !== void 0;
+    }
+  });
+
+  // src/http.ts
+  function json(status, value, headers = {}) {
+    return { status, headers: { ...JSON_HEADERS, ...headers }, body: JSON.stringify(value) };
+  }
+  function pluginError(status, code, message) {
+    return json(status, { error: { code, message } });
+  }
+  var JSON_HEADERS, text, notFound;
+  var init_http = __esm({
+    "src/http.ts"() {
+      "use strict";
+      JSON_HEADERS = { "Content-Type": "application/json" };
+      text = (status, body) => ({ status, headers: { "Content-Type": "text/plain" }, body });
+      notFound = (what) => text(404, `${what} not found`);
     }
   });
 
@@ -17766,7 +17766,7 @@ ${id.toLowerCase()}<`);
       init_images();
       init_client2();
       init_cover();
-      init_key3();
+      init_key2();
       init_minute();
       RESTS_KEY = "javstash/covers/rests";
       RESTS_MS = 6e4;
@@ -17854,7 +17854,7 @@ ${id.toLowerCase()}<`);
       init_storage();
       init_cover();
       init_covers();
-      init_key3();
+      init_key2();
       LACKING_KEY = "javstash/pictures-lacking";
       LACKING_MS = 7 * 864e5;
       MOST_LACKING = 500;
@@ -18216,7 +18216,7 @@ ${id.toLowerCase()}<`);
       "use strict";
       init_scene_id();
       init_storage();
-      init_key2();
+      init_key3();
       init_names2();
       init_instance_memory();
       TAG_IDS_KEY = "stash/tag-ids";
@@ -18352,13 +18352,13 @@ ${id.toLowerCase()}<`);
       init_instance_memory();
       init_names();
       init_kept_lists();
-      init_key3();
+      init_key2();
       init_kv_records();
       init_answer_time();
       init_source_asked();
       init_tag_ids();
       init_key();
-      init_key2();
+      init_key3();
       init_names2();
       MAX_NAMES2 = 2e4;
       namesOf3 = instanceMemory(() => /* @__PURE__ */ new Map());
@@ -22365,7 +22365,7 @@ ${id.toLowerCase()}<`);
     return { done: false, progress: `Looking whether ThePornDB has more of ${askNamed(ask4)}.`, continueInMs: more === null ? Math.max(STASHDB_RETRY_MS, await untilNextTurn2(host.kv)) : await untilNextTurn2(host.kv) };
   }
   async function thePornDBStep(host, now) {
-    const key = await readThePornDBKey(host);
+    const key = await keyWhileAsked(host, "theporndb");
     const asks = await openAsks(host, thePornDBLookups, now);
     const head2 = asks[0];
     if (!key || !head2) return { done: true, progress: "Nothing asked of ThePornDB." };
@@ -22405,7 +22405,7 @@ ${id.toLowerCase()}<`);
     return { done: false, progress: `${said}; ${count(left, "lookup")} left.`, continueInMs: await untilNextTurn2(host.kv) };
   }
   async function thePornDBWanted(host, now) {
-    if (!await readThePornDBKey(host)) return null;
+    if (!await keyWhileAsked(host, "theporndb")) return null;
     return (await openAsks(host, thePornDBLookups, now)).length > 0 ? FIRST : null;
   }
   var VIEWER_FETCH_MS, SEARCH_EARLIER_MS, SHORT_SEARCH_EARLIER_MS, CHECKS_AN_ANSWER, PAGES_TOGETHER, SEARCH_PAGES_TOGETHER, CHECK_MS, SEARCH_PAGES, FEW_TO_CHECK, otherListsKept, thePornDBLookups, askThePornDB, BACKGROUND_PAGES, STEP_KEEP_MS, goesOnFromRequest, fetchingOf, putOff, PAIR_TRIES, thePornDBTask;
@@ -22414,6 +22414,7 @@ ${id.toLowerCase()}<`);
       "use strict";
       init_scene_id();
       init_filters();
+      init_source_asked();
       init_fold_name();
       init_key();
       init_names2();
@@ -22427,7 +22428,7 @@ ${id.toLowerCase()}<`);
       init_task();
       init_client();
       init_wait();
-      init_key2();
+      init_key3();
       init_gap_fill();
       init_key_removed();
       init_refusals();
@@ -22689,7 +22690,7 @@ ${id.toLowerCase()}<`);
       init_http_many();
       init_minute();
       init_english();
-      init_key3();
+      init_key2();
       init_stretch();
       init_seen();
       init_client2();
@@ -22697,7 +22698,7 @@ ${id.toLowerCase()}<`);
       init_tag_ids();
       init_performer_pairs();
       init_keep();
-      init_key2();
+      init_key3();
       init_merged();
       init_on_demand();
       init_scenes_by_id();
@@ -23908,10 +23909,10 @@ ${id.toLowerCase()}<`);
   var init_sources2 = __esm({
     "src/catalogue/sources.ts"() {
       "use strict";
-      init_key3();
+      init_key2();
       init_source4();
       init_source3();
-      init_key2();
+      init_key3();
       init_keep();
       init_source();
       init_key();
@@ -25310,7 +25311,7 @@ ${id.toLowerCase()}<`);
       init_client3();
       init_cover();
       init_covers();
-      init_key3();
+      init_key2();
       init_minute();
       init_refusals2();
       STATE_KEY3 = "javstash/covers/state";
@@ -25524,7 +25525,7 @@ ${id.toLowerCase()}<`);
       init_covers_task();
       init_index_state();
       init_kept_lists();
-      init_key3();
+      init_key2();
       init_minute();
       init_people_pictures();
       init_refusals2();
@@ -29265,7 +29266,7 @@ Answer with the JSON object only.` }
       "use strict";
       init_fnv();
       init_scene_id();
-      init_key2();
+      init_key3();
       init_names2();
       init_adults_only();
       init_answer_time();
@@ -30401,11 +30402,11 @@ Answer with the JSON object only.` }
       init_scene_id();
       init_source_asked();
       init_scene_index();
-      init_key3();
+      init_key2();
       init_key();
       init_jav_movies();
       init_keep();
-      init_key2();
+      init_key3();
       init_merged();
       init_on_demand();
       init_source();
@@ -31881,12 +31882,13 @@ Answer with the JSON object only.` }
   init_kv_records();
   init_key();
   init_scene_id();
+  init_source_asked();
   init_numbers();
   init_setup();
   init_chooser();
   init_task();
   init_client();
-  init_key2();
+  init_key3();
   init_key_removed();
   init_refusals();
   init_studio_pairs();
@@ -32054,7 +32056,7 @@ Answer with the JSON object only.` }
     return { again: dueAgain(left, now).find((e) => e.again), walks: open.filter((w) => !rest.has(restId(w.key))) };
   }
   async function historyStep(host, now) {
-    const token2 = await readThePornDBKey(host);
+    const token2 = await keyWhileAsked(host, "theporndb");
     const stashKey = await readApiKey(host);
     const kept11 = await listsKept(host);
     const { again: again2, walks: walks3 } = await toWalk(host, kept11, stashKey !== null, now);
@@ -32141,7 +32143,7 @@ Answer with the JSON object only.` }
     return { done: false, progress: `${said}; ${n(left)} ${left === 1 ? "history" : "histories"} to walk.`, continueInMs: await untilNextTurn2(host.kv) };
   }
   async function historyWanted(host, now) {
-    if (!await readThePornDBKey(host) || await stashDbKeyRemoved(host)) return false;
+    if (!await keyWhileAsked(host, "theporndb") || await stashDbKeyRemoved(host)) return false;
     const { again: again2, walks: walks3 } = await toWalk(host, await listsKept(host), await readApiKey(host) !== null, now);
     return again2 !== void 0 || walks3.length > 0;
   }
@@ -32440,7 +32442,7 @@ Answer with the JSON object only.` }
   init_source_asked();
   init_instance_memory();
   init_client3();
-  init_key3();
+  init_key2();
   init_refusals2();
   init_client2();
   init_key();
@@ -32449,7 +32451,7 @@ Answer with the JSON object only.` }
   init_ids();
   init_scene_index();
   init_client();
-  init_key2();
+  init_key3();
   init_refusals();
   init_scenes_by_id();
   init_kv_records();
@@ -33176,7 +33178,7 @@ Answer with the JSON object only.` }
   // src/catalogue/stash-box.ts
   init_client3();
   init_index_state();
-  init_key3();
+  init_key2();
   init_rejected_key();
   init_key();
   init_index_filling();
@@ -33783,7 +33785,7 @@ Answer with the JSON object only.` }
   init_task();
   init_client3();
   init_index_state();
-  init_key3();
+  init_key2();
   init_refusals2();
   var SCENES_A_PUT = 2200;
   var PERIOD_MS = 24 * 60 * 6e4;
@@ -34868,7 +34870,7 @@ Answer with the JSON object only.` }
   // src/local/claim.ts
   init_identify();
   init_at_rest();
-  init_key3();
+  init_key2();
   init_roots();
   init_scenes();
   init_store();
@@ -35876,7 +35878,7 @@ Answer with the JSON object only.` }
   init_kv_records();
   init_viewer_state();
   init_scene_id();
-  init_key2();
+  init_key3();
   init_sources2();
   init_names2();
   init_refusals();
@@ -36080,13 +36082,13 @@ Answer with the JSON object only.` }
   init_usenet();
   init_setup();
   init_at_rest();
-  init_key3();
+  init_key2();
   init_rejected_key();
   init_refusals();
   init_seen();
   init_keep();
   init_key_removed();
-  init_key2();
+  init_key3();
   init_jav_movies();
   init_source();
   var FEED_STATE_KEY = "feed/state";
@@ -37521,8 +37523,8 @@ Answer with the JSON object only.` }
   init_job_reply();
   init_kv_records();
   init_key();
-  init_key3();
   init_key2();
+  init_key3();
   init_held_item();
   init_availability();
   init_length_check();
@@ -38270,7 +38272,7 @@ Answer with the JSON object only.` }
   init_left_out();
   init_stashdb_failing();
   init_keep();
-  init_key2();
+  init_key3();
   init_key_removed();
   init_merged();
   init_source();
@@ -38291,7 +38293,7 @@ Answer with the JSON object only.` }
   init_key_removed();
   init_refusals();
   init_keep();
-  init_key2();
+  init_key3();
   init_left_out();
   init_jav_movies();
 
@@ -38367,6 +38369,7 @@ Answer with the JSON object only.` }
   init_query_both();
   init_index_writes();
   init_scene_id();
+  init_source_asked();
 
   // src/theporndb/graph-asked.ts
   init_scene_id();
@@ -38662,7 +38665,7 @@ Answer with the JSON object only.` }
     return { due, widened, dueAgain: dueAgain2, days, state, left, onward };
   }
   var daysLeftToImport = async (host, now) => (await daysToWalk(host, now)).due.length > 0;
-  var daysLeftToPage = async (host, now) => new Set(await readThePornDBKey(host) && !await stashDbKeyRemoved(host) ? (await daysToWalk(host, now)).due : []);
+  var daysLeftToPage = async (host, now) => new Set(await keyWhileAsked(host, "theporndb") && !await stashDbKeyRemoved(host) ? (await daysToWalk(host, now)).due : []);
   async function walkDayPage(host, token2, day2, at, lists, now, doing, failed2, skipHeld = false, creatorSites) {
     const tpdb = thePornDBFor(host, token2);
     let got;
@@ -38805,7 +38808,7 @@ Answer with the JSON object only.` }
     return next2;
   }
   async function windowStep(host, now) {
-    const token2 = await readThePornDBKey(host);
+    const token2 = await keyWhileAsked(host, "theporndb");
     if (token2) await takeUp(host, now);
     const { due, widened, dueAgain: dueAgain2, days, state, left: leftOutPages, onward } = await daysToWalk(host, now);
     const retries = dueAgain(leftOutPages, now);
@@ -38868,13 +38871,13 @@ Answer with the JSON object only.` }
     return { newScenes: again2 > 0 ? `${said}; ${n(again2)} ${again2 === 1 ? "day" : "days"} checked again` : said, newScenesDone: walked2 === days.length };
   }
   async function importLevel(host, now) {
-    if (!await readThePornDBKey(host) || await stashDbKeyRemoved(host)) return null;
+    if (!await keyWhileAsked(host, "theporndb") || await stashDbKeyRemoved(host)) return null;
     const { due, days } = await daysToWalk(host, now);
     if (due.length === 0) return null;
     return due.includes(days.at(-1)) && await thePornDBAlone(host) ? FIRST : QUEUE;
   }
   async function windowLevel(host, now) {
-    if (!await readThePornDBKey(host) || await stashDbKeyRemoved(host)) return null;
+    if (!await keyWhileAsked(host, "theporndb") || await stashDbKeyRemoved(host)) return null;
     await takeUp(host, now);
     const level = await importLevel(host, now);
     if (level !== null) return level;
@@ -39911,7 +39914,7 @@ Answer with the JSON object only.` }
   // src/theporndb/index-task.ts
   init_index_state2();
   init_index_studios();
-  init_key2();
+  init_key3();
   init_refusals();
   var WALK_WAITS_MS = 3e4;
   var atRounds = ({ rounds, studios }) => rounds !== void 0 && !studios;
@@ -40017,7 +40020,7 @@ Answer with the JSON object only.` }
   init_client();
   init_index_state2();
   init_keep();
-  init_key2();
+  init_key3();
   init_left_out();
   init_refusals();
   init_source();
@@ -40128,7 +40131,7 @@ Answer with the JSON object only.` }
   init_keep();
   init_minors();
   init_names2();
-  init_key2();
+  init_key3();
   init_source();
   var SYNC_STATE_KEY = "theporndb/sync";
   var THEPORNDB_SYNC_PERIOD_MS = 60 * 6e4;
@@ -41258,8 +41261,8 @@ ${phrase}`);
 
   // src/catalogue/sync-now.ts
   init_integration();
-  init_key3();
   init_key2();
+  init_key3();
   init_settings();
   var thePornDBOnlyInstall = async (host) => await readThePornDBKey(host) !== null && await readJavStashKey(host) === null && await thePornDBAlone(host);
   async function newScenesAction(host, now = Date.now()) {
@@ -41332,8 +41335,8 @@ ${phrase}`);
   init_filters();
   init_key();
   init_names2();
-  init_key3();
   init_key2();
+  init_key3();
   var OPTIONS_PATH = "/ether/options/";
   var MAX_OPTIONS = 20;
   async function importOptions(host, key, q, stashdb, theporndb) {
@@ -41938,8 +41941,8 @@ ${phrase}`);
   init_index_counts();
   init_directory();
   init_directory_details();
-  init_key3();
   init_key2();
+  init_key3();
 
   // src/stash/stats.ts
   async function stats(asked3, from) {
@@ -42609,7 +42612,7 @@ ${phrase}`);
   init_instance_memory();
   init_known_names();
   init_keep();
-  init_key2();
+  init_key3();
   init_source();
   init_trailers();
   var BIRTH_TTL_MS = 7 * 24 * 60 * 60 * 1e3;
@@ -44379,7 +44382,7 @@ ${phrase}`);
   init_numbers();
   init_integration();
   init_index_state();
-  init_key3();
+  init_key2();
   init_prewarm_queue();
   init_storage();
 
@@ -44396,8 +44399,8 @@ ${phrase}`);
   init_storage();
   init_setup();
   init_providers();
-  init_key3();
   init_key2();
+  init_key3();
   init_key_removed();
   init_refusals();
   async function readUnread(host) {
@@ -44536,7 +44539,7 @@ ${phrase}`);
   // src/status/page.ts
   init_client();
   init_index_state2();
-  init_key2();
+  init_key3();
   init_providers();
   var STATUS_PAGE = "/ether/view/status";
   var SYNC_ACTION = "catalogue";
@@ -44745,9 +44748,9 @@ ${phrase}`);
   // src/status/diagnostics.ts
   init_left_out();
   init_secret();
-  init_key3();
-  init_key();
   init_key2();
+  init_key();
+  init_key3();
   init_numbers();
   init_prewarm_queue();
   init_model_ledger();
@@ -45512,9 +45515,9 @@ ${phrase}`);
   init_key();
 
   // src/catalogue/left-out-names.ts
-  init_key3();
-  init_key();
   init_key2();
+  init_key();
+  init_key3();
   init_filters();
   var THEPORNDB_NAMES_ASKED = 4;
   async function leftOutNamesNote(host, given2) {
@@ -45574,8 +45577,8 @@ ${phrase}`);
   init_storage();
   init_held_counts();
   init_setup();
-  init_key3();
   init_key2();
+  init_key3();
   init_integration();
   init_plain_failure();
   async function integrationTest(host) {
@@ -45662,8 +45665,8 @@ ${phrase}`);
   }
 
   // src/plugin.ts
-  init_key3();
   init_key2();
+  init_key3();
 
   // src/status/guided-setup.ts
   init_numbers();
@@ -45673,8 +45676,8 @@ ${phrase}`);
   init_setup();
   init_key();
   init_client2();
-  init_key3();
   init_key2();
+  init_key3();
   init_integration();
   init_settings();
   var SETUP_SOURCE_TEST = "/ether/v1/setup/catalogue";

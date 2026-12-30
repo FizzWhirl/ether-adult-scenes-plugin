@@ -14,7 +14,8 @@ Only the latest release is supported, on the Ether version its release notes nam
 ## In scope
 
 - The credentials the plugin holds, which Ether keeps as secrets: the StashDB API key, which must
-  reach only stashdb.org, and the ThePornDB API token, which must reach only theporndb.net.
+  reach only stashdb.org, the ThePornDB API token, only theporndb.net, the JAVStash API key, only
+  javstash.org, and the VR players' password, which is sent nowhere.
 - What the Stash server (a frontend adapter) lets someone on the network reach. Viewers reach it
   only through Ether's own authentication (a token from Ether's **Connect apps**).
 - Any request to a host outside `permissions.network` in `manifest.json`, which Ether should refuse.

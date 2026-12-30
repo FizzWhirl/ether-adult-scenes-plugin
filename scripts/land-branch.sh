@@ -22,8 +22,8 @@
 #   5. CI must pass on it. On a public repository that is GitHub's own run on the pull request,
 #      waited for. While the repository is private GitHub's ci and compat skip the Owner's pull
 #      requests, to spend no Actions minutes, so scripts/local-ci.sh runs their checks here before
-#      the push and reports them on GitHub after it. Then GitHub merges it (rebase, so main stays
-#      linear) and this checkout fast-forwards to it; the result must hold exactly the branch's files;
+#      the push and reports them on GitHub after it. Then GitHub merges it (rebase, or one commit for
+#      over 100, so main stays linear) and this checkout fast-forwards to it; the result must hold exactly the branch's files;
 #   6. `dist/plugin.js` is rebuilt and must match what was committed, then `npm run check` runs
 #      (unless the pre-commit hook passed it on the same tree, `.git/checked-trees`), and the commit
 #      is noted as checked (`.git/checked-head`, which `live-install` asks for);
@@ -112,6 +112,8 @@ git push --quiet --force-with-lease -u origin "$B"
 if ! gh pr view "$B" --json number >/dev/null 2>&1; then
   body=$(git log --reverse --format='%s%n%n%b' "HEAD..$B" | grep -v '^Co-Authored-By:')
   n=$(printf '%s' "$B" | sed -nE 's/^([0-9]+)-.*/\1/p')
+  # GitHub takes 65,536 characters: a whole feature gets its commits' titles.
+  [ ${#body} -le 60000 ] || body=$(git log --reverse --format='- %s' "HEAD..$B" | cut -c1-120 | head -c 60000)
   [ -z "$n" ] || body="Closes #$n"$'\n\n'"$body"
   gh pr create --base "$TARGET" --head "$B" --title "$(git log --reverse --format=%s "HEAD..$B" | head -1)" --body "$body" >/dev/null
 fi
@@ -133,7 +135,13 @@ for _ in $(seq 60); do
   sleep 5
 done
 [ -n "$passed" ] || { echo "check (24) did not come on $B: look at its pull request, then land again" >&2; exit 1; }
-gh pr merge "$B" --rebase
+# GitHub rebases at most 100 commits. More than that, a whole feature, land as one named by the pull
+# request, which keeps them all.
+if [ "$(git rev-list --count "HEAD..$B")" -le 100 ]; then
+  gh pr merge "$B" --rebase
+else
+  gh pr merge "$B" --squash --subject "$(gh pr view "$B" --json title,number -q '"\(.title) (#\(.number))"')" --body "Its commits are in the pull request."
+fi
 git pull --quiet --ff-only origin "$TARGET"
 [ "$(git rev-parse 'HEAD^{tree}')" = "$tree" ] || { echo "after the merge $TARGET does not hold exactly $B's files: look before going on" >&2; exit 1; }
 if [ $docs_only = 1 ]; then

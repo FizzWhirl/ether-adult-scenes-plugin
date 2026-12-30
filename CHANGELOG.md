@@ -8,7 +8,7 @@ Ether it needs when that changes.
 ## [Unreleased]
 
 The plugin is now called **Adult Scenes**. ThePornDB and JAVStash join StashDB as sources of Scenes, lists and
-searches cover every Scene they have, and Vela and VR players are supported. **Moving from 1.0 needs a reinstall.**
+searches reach far beyond the Scenes Ether holds, and Vela and VR players are supported. **Moving from 1.0 needs a reinstall.**
 
 ### Before you update
 
@@ -29,8 +29,8 @@ searches cover every Scene they have, and Vela and VR players are supported. **M
 - **JAVStash as a Catalogue source,** some 400,000 Japanese titles. Search by title, product code or Performer, in
   Japanese or Latin letters. A language setting chooses which are shown. Releases and your own files are Matched by
   product code.
-- **Every Scene, in a small space.** Lists, searches, filters and sorts answer from an index the plugin keeps. It fills
-  by itself, newest first: a few hours for StashDB, about four days for ThePornDB.
+- **Every Scene, in a small space.** Lists, searches, filters and sorts answer from an index the plugin keeps of all of
+  StashDB and JAVStash, and of ThePornDB's studios. It fills by itself, newest first: a few hours for StashDB, about four days for ThePornDB.
 - **Ether holds only the newest Scenes,** 30 days as installed, and those your Viewers use. Any other is fetched when
   someone looks at it, and one nobody uses leaves again. Set-up is done in minutes.
 - **One list of Performers, Studios and Tags** from every source. A star brings the whole history of a Performer or Studio.
@@ -42,12 +42,12 @@ searches cover every Scene they have, and Vela and VR players are supported. **M
 - **VR players:** DeoVR Classic and HereSphere, on your home network. Off until you turn it on, and not tried with the
   real apps yet: see
   [Watching in a VR player](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#watching-in-a-vr-player).
-  Other apps leave VR Scenes out, unless you turn off **Hide VR Scenes from non-VR players**.
+  StashFlow and Kodi leave VR Scenes out, unless you turn off **Hide VR Scenes from non-VR players**.
 - **Paste a Scene's link or id** into the search to get that one Scene. A file's OSHASH or PHASH works too.
 - **Left out always:** a Scene with a Performer recorded as under 18 on its date, or with a Tag named exactly Loli,
   Shota, ロリ or ショタ. There is no setting for it.
 - **StashFlow 1.48:** Next and Previous start sooner.
-- **Scene type** (JAV or Movie) is a condition for Rules.
+- **Scene type** (JAV or Movie) is a condition for Rules, for ThePornDB's Scenes. JAVStash's have none.
 
 ### Changed
 
@@ -56,8 +56,11 @@ searches cover every Scene they have, and Vela and VR players are supported. **M
   [Known working Stremio addons](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#known-working-stremio-addons).
 - **Torrents play with Real-Debrid, AllDebrid and Debrid-Link,** which cannot say what they have cached. A Play tries up
   to five. To look inside Packs, it may add up to three to your debrid account, when nothing else is found or plays.
-- **Performers have no library of their own in Ether.** StashFlow can filter all Performers by measurements, height, end of
-  career, tattoos or piercings no longer, only your Favourites and rated ones. Rules on that library go with it.
+- **Performers have no library of their own in Ether.** In StashFlow, height, the end of a career, tattoos
+  and piercings now filter only your Favourites and rated Performers, and measurements nobody. Rules on that library go with it.
+- **Released from (year)** is gone: lists show Scenes of every year, and an app can filter them by date.
+- **Rules that hide most Scenes** make a list slower, as each Scene is fetched before Ether can judge it: see
+  [Rules](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#rules).
 - **Settings are seven tabs,** with fewer numbers to set. **Prepare new Scenes ahead** is a switch, at most 40 a day.
 - **The Status page** says in plain words what went wrong and links to where you put it right.
 - **The only Usenet copy of a Scene** that stopped during Play is tried once more, an hour or more later.
