@@ -761,8 +761,9 @@ Set-up has a step for this too.
 Only an addon that lists Scenes in a way the plugin knows can be read: [Hint providers](upkeep.md#hint-providers) says which. One for
 films or TV does no harm: **Test** says that there is nothing to read, and you can remove it.
 
-Torrents play through the debrid service set up in Ether, so use the link without your own debrid details. To stop asking
-an addon, remove its link.
+Use a link without your debrid API key in it. Some addons put it there when you set them up for Stremio: the addon may then give
+links this plugin cannot read, and the key would show in these settings. The debrid service set up in Ether plays the torrents. To
+stop asking an addon, remove its link.
 
 #### Known working Stremio addons
 
