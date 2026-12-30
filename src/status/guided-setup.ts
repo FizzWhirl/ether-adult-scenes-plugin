@@ -196,29 +196,42 @@ export async function startImportTest(host: Host): Promise<SetupReply> {
   return progress ? { ok: true, detail: `Importing: ${progress} so far.` } : { ok: false, detail: `${importStarts(boxes.filter((b) => !b.finished).map((b) => b.name))}.` };
 }
 
-/** The sources step passes once Ether lists an enabled indexer and no addon entered needs the Owner: one that is down does not. */
-export async function sourcesTest(host: Host, now = Date.now()): Promise<SetupReply> {
-  const [indexers, addons] = [await indexersSaid(host), await addonsSaid(host, now)];
-  return { ok: indexers.ok && addons.ok, detail: [indexers.detail, addons.detail].filter(Boolean).join(" ") };
+/** What one half of the sources step found: a line for each thing set up, and one for each left to do or know. */
+interface Found {
+  ok: boolean;
+  set: string[];
+  left: string[];
 }
 
-async function indexersSaid(host: Host): Promise<SetupReply> {
+/**
+ * The sources step passes once Ether lists an enabled indexer and no addon entered needs the Owner: one that is down does not.
+ * A line for each thing, those left to do first and a blank line under them: the wizard keeps line breaks (`SetupWizard.tsx`, v0.4.2).
+ */
+export async function sourcesTest(host: Host, now = Date.now()): Promise<SetupReply> {
+  const found = [await indexersFound(host), await addonsFound(host, now)];
+  const parts = [found.flatMap((f) => f.left), found.flatMap((f) => f.set)];
+  return { ok: found.every((f) => f.ok), detail: parts.filter((lines) => lines.length > 0).map((lines) => lines.join("\n")).join("\n\n") };
+}
+
+async function indexersFound(host: Host): Promise<Found> {
   const indexers = await listedIndexers(host);
   // Null when Ether's listing failed.
-  if (indexers === null) return { ok: false, detail: "Ether did not list its indexers. Check again in a moment." };
-  if (indexers.length === 0) return { ok: false, detail: "No indexer is set up in Ether yet. Add one in Sources, then come back here." };
+  if (indexers === null) return { ok: false, set: [], left: ["Ether did not list its indexers. Check again in a moment."] };
+  if (indexers.length === 0) return { ok: false, set: [], left: ["No indexer is set up in Ether yet. Add one in Sources, then come back here."] };
   await noteSetup(host, "indexerListed");
   const { indexerSearched, indexerAnswered } = await readSetup(host.kv);
-  const unanswered = indexerSearched !== undefined && indexerAnswered === undefined ? " None has answered a search yet." : "";
   const names = indexers.map((i) => i.indexer ?? i.indexerId ?? "unnamed");
   const shown = names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${n(names.length - 3)} more` : names.join(", ");
-  const listed = `Ether has ${n(indexers.length)} ${indexers.length === 1 ? "indexer" : "indexers"}: ${shown}`;
-  if (await debridOn(host)) return { ok: true, detail: `${listed}, and a debrid service.${unanswered}` };
+  const debrid = await debridOn(host);
   // Ether tells a plugin whether debrid is on, not whether a Usenet provider is set up.
   const usenet = indexers.some((i) => i.kind === "newznab");
   return {
     ok: true,
-    detail: `${listed}. ${usenet ? "Usenet releases play through your Usenet provider; add a debrid service in Sources to play torrents too." : "Add a debrid service in Sources: torrents play through it."}${unanswered}`,
+    set: [`Indexers: ${shown}`, ...(debrid ? ["Debrid service: on"] : [])],
+    left: [
+      ...(debrid ? [] : [usenet ? "Usenet releases play through your Usenet provider. Add a debrid service in Sources to play torrents too." : "Add a debrid service in Sources: torrents play through it."]),
+      ...(indexerSearched !== undefined && indexerAnswered === undefined ? ["No indexer has answered a search yet."] : []),
+    ],
   };
 }
 
@@ -233,20 +246,22 @@ async function debridOn(host: Host): Promise<boolean> {
 }
 
 /** What the sources step says of the addons entered there; nothing when none is. A newer Ether approves a site as its link is saved; v0.4.2 waits for the Owner's press. */
-async function addonsSaid(host: Host, now: number): Promise<SetupReply> {
+async function addonsFound(host: Host, now: number): Promise<Found> {
   const checked = await checkAddons(host, now);
-  if (!checked) return { ok: true, detail: "" };
+  if (!checked) return { ok: true, set: [], left: [] };
   const { ready, waiting, problems, unanswered } = checked;
   const typed = waiting.filter((host) => /^(?:\[|\d+(?:\.\d+){3}(?::|$))/.test(host));
-  const said = [
-    ...(waiting.length > 0 ? [`Waiting for your approval: ${waiting.join(", ")}.`] : []),
-    ...(waiting.length > typed.length ? ["Approve it on this plugin's Settings tab."] : []),
-    ...(typed.length > 0 ? [`Ether does not list ${typed.join(", ")}: type it on the Settings tab, under Approved addresses.`] : []),
-    ...problems,
-    ...unanswered,
-    ...(ready.length > 0 ? [`Addons ready: ${ready.join(", ")}.`] : []),
-  ];
-  return { ok: waiting.length === 0 && problems.length === 0, detail: said.join(" ") };
+  const listed = waiting.filter((host) => !typed.includes(host));
+  return {
+    ok: waiting.length === 0 && problems.length === 0,
+    set: ready.length > 0 ? [`Addons ready: ${ready.join(", ")}`] : [],
+    left: [
+      ...(listed.length > 0 ? [`Press Approve on this plugin's Settings tab for: ${listed.join(", ")}`] : []),
+      ...(typed.length > 0 ? [`Type on the Settings tab, under Approved addresses: ${typed.join(", ")}`] : []),
+      ...problems,
+      ...unanswered,
+    ],
+  };
 }
 
 /**
