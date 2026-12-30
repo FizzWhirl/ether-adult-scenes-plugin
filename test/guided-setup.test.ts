@@ -191,17 +191,17 @@ describe("4. Set up sources", () => {
     const listed = [1, 2, 3, 4, 5].map((i) => ({ indexerId: String(i), indexer: `Indexer ${i}` }));
     const answer = await call(new MemoryHost({ sources: { listed } }), "/ether/v1/setup/sources");
     assert.equal(answer.ok, true);
-    assert.match(answer.detail, /^Ether has 5 indexers: Indexer 1, Indexer 2, Indexer 3 and 2 more/);
+    assert.match(answer.detail, /^Indexers: Indexer 1, Indexer 2, Indexer 3 and 2 more$/m);
   });
 
   it("says nothing more is needed when debrid is on", async () => {
     const listed = [{ indexerId: "1", indexer: "A", kind: "torznab" }];
-    assert.equal((await call(new MemoryHost({ sources: { listed, debridEnabled: true } }), "/ether/v1/setup/sources")).detail, "Ether has 1 indexer: A, and a debrid service.");
+    assert.equal((await call(new MemoryHost({ sources: { listed, debridEnabled: true } }), "/ether/v1/setup/sources")).detail, "Indexers: A\nDebrid service: on");
   });
 
   it("without debrid, points torrents at a debrid service, and Usenet at the provider it cannot see", async () => {
     const torrents = [{ indexerId: "1", indexer: "A", kind: "torznab" }];
-    assert.equal((await call(new MemoryHost({ sources: { listed: torrents } }), "/ether/v1/setup/sources")).detail, "Ether has 1 indexer: A. Add a debrid service in Sources: torrents play through it.");
+    assert.equal((await call(new MemoryHost({ sources: { listed: torrents } }), "/ether/v1/setup/sources")).detail, "Add a debrid service in Sources: torrents play through it.\n\nIndexers: A");
     const usenet = [...torrents, { indexerId: "2", indexer: "B", kind: "newznab" }];
     assert.match((await call(new MemoryHost({ sources: { listed: usenet } }), "/ether/v1/setup/sources")).detail, /Usenet releases play through your Usenet provider/);
   });
@@ -209,7 +209,7 @@ describe("4. Set up sources", () => {
 
 describe("the Stremio addons in 4. Set up sources", () => {
   const step = steps.find((s) => s.key === "sources")!;
-  const INDEXER = "Ether has 1 indexer: A, and a debrid service.";
+  const INDEXER = "Indexers: A\nDebrid service: on";
   const withAddons = (approved: boolean, ...entered: Parameters<typeof addressesOf>) => {
     const h = new MemoryHost({ sources: { listed: [{ indexerId: "1", indexer: "A", kind: "torznab" }], debridEnabled: true } });
     (h as unknown as { settings: unknown }).settings = { get: () => addressesOf(...entered) };
@@ -221,30 +221,30 @@ describe("the Stremio addons in 4. Set up sources", () => {
     return h;
   };
 
-  it("names the sites that wait for approval, then the addons that are ready", async () => {
+  it("says first which sites wait for approval, and gives the addons that are ready a line", async () => {
     assert.deepEqual(await call(withAddons(false, SCENES_ADDON, NAMES_ADDON), step.test!), {
       ok: false,
-      detail: `${INDEXER} Waiting for your approval: scenes.example, names.example. Approve it on this plugin's Settings tab.`,
+      detail: `Press Approve on this plugin's Settings tab for: scenes.example, names.example\n\n${INDEXER}`,
     });
-    assert.deepEqual(await call(withAddons(true, SCENES_ADDON, NAMES_ADDON), step.test!), { ok: true, detail: `${INDEXER} Addons ready: Scenes Addon, Names Addon.` });
+    assert.deepEqual(await call(withAddons(true, SCENES_ADDON, NAMES_ADDON), step.test!), { ok: true, detail: `${INDEXER}\nAddons ready: Scenes Addon, Names Addon` });
   });
 
   it("says to type an address of the home network, which Ether does not list", async () => {
     const answer = await call(withAddons(false, { base: "http://192.168.1.5:7000", manifest: {} }), step.test!);
     assert.equal(answer.ok, false);
-    assert.doesNotMatch(answer.detail, /Approve it/);
-    assert.match(answer.detail, /Ether does not list 192\.168\.1\.5:7000: type it on the Settings tab, under Approved addresses\.$/);
+    assert.doesNotMatch(answer.detail, /Press Approve/);
+    assert.match(answer.detail, /^Type on the Settings tab, under Approved addresses: 192\.168\.1\.5:7000$/m);
   });
 
   it("names a link that is no addon's beside those that are ready", async () => {
     const h = withAddons(true, SCENES_ADDON, { base: "https://other.example", manifest: {} });
-    assert.deepEqual(await call(h, step.test!), { ok: false, detail: `${INDEXER} No Stremio manifest was found at the link on other.example. Addons ready: Scenes Addon.` });
+    assert.deepEqual(await call(h, step.test!), { ok: false, detail: `No Stremio manifest was found at the link on other.example.\n\n${INDEXER}\nAddons ready: Scenes Addon` });
   });
 
   it("passes while an addon is down, and says so", async () => {
     const h = withAddons(true, SCENES_ADDON);
     (h as unknown as { http: unknown }).http = httpOf(() => ({ status: 503, headers: {}, body: "" }));
-    assert.deepEqual(await call(h, step.test!), { ok: true, detail: `${INDEXER} 1 of 1 Stremio addon did not answer.` });
+    assert.deepEqual(await call(h, step.test!), { ok: true, detail: `1 of 1 Stremio addon did not answer.\n\n${INDEXER}` });
   });
 
   it("does not pass on an addon alone", async () => {

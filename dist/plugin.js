@@ -45730,24 +45730,27 @@ ${phrase}`);
     return progress ? { ok: true, detail: `Importing: ${progress} so far.` } : { ok: false, detail: `${importStarts(boxes.filter((b) => !b.finished).map((b) => b.name))}.` };
   }
   async function sourcesTest(host, now = Date.now()) {
-    const [indexers, addons] = [await indexersSaid(host), await addonsSaid(host, now)];
-    return { ok: indexers.ok && addons.ok, detail: [indexers.detail, addons.detail].filter(Boolean).join(" ") };
+    const found3 = [await indexersFound(host), await addonsFound(host, now)];
+    const parts = [found3.flatMap((f) => f.left), found3.flatMap((f) => f.set)];
+    return { ok: found3.every((f) => f.ok), detail: parts.filter((lines) => lines.length > 0).map((lines) => lines.join("\n")).join("\n\n") };
   }
-  async function indexersSaid(host) {
+  async function indexersFound(host) {
     const indexers = await listedIndexers(host);
-    if (indexers === null) return { ok: false, detail: "Ether did not list its indexers. Check again in a moment." };
-    if (indexers.length === 0) return { ok: false, detail: "No indexer is set up in Ether yet. Add one in Sources, then come back here." };
+    if (indexers === null) return { ok: false, set: [], left: ["Ether did not list its indexers. Check again in a moment."] };
+    if (indexers.length === 0) return { ok: false, set: [], left: ["No indexer is set up in Ether yet. Add one in Sources, then come back here."] };
     await noteSetup(host, "indexerListed");
     const { indexerSearched, indexerAnswered } = await readSetup(host.kv);
-    const unanswered = indexerSearched !== void 0 && indexerAnswered === void 0 ? " None has answered a search yet." : "";
     const names4 = indexers.map((i) => i.indexer ?? i.indexerId ?? "unnamed");
     const shown2 = names4.length > 3 ? `${names4.slice(0, 3).join(", ")} and ${n(names4.length - 3)} more` : names4.join(", ");
-    const listed2 = `Ether has ${n(indexers.length)} ${indexers.length === 1 ? "indexer" : "indexers"}: ${shown2}`;
-    if (await debridOn(host)) return { ok: true, detail: `${listed2}, and a debrid service.${unanswered}` };
+    const debrid = await debridOn(host);
     const usenet = indexers.some((i) => i.kind === "newznab");
     return {
       ok: true,
-      detail: `${listed2}. ${usenet ? "Usenet releases play through your Usenet provider; add a debrid service in Sources to play torrents too." : "Add a debrid service in Sources: torrents play through it."}${unanswered}`
+      set: [`Indexers: ${shown2}`, ...debrid ? ["Debrid service: on"] : []],
+      left: [
+        ...debrid ? [] : [usenet ? "Usenet releases play through your Usenet provider. Add a debrid service in Sources to play torrents too." : "Add a debrid service in Sources: torrents play through it."],
+        ...indexerSearched !== void 0 && indexerAnswered === void 0 ? ["No indexer has answered a search yet."] : []
+      ]
     };
   }
   async function debridOn(host) {
@@ -45758,20 +45761,22 @@ ${phrase}`);
       return false;
     }
   }
-  async function addonsSaid(host, now) {
+  async function addonsFound(host, now) {
     const checked = await checkAddons(host, now);
-    if (!checked) return { ok: true, detail: "" };
+    if (!checked) return { ok: true, set: [], left: [] };
     const { ready, waiting: waiting3, problems, unanswered } = checked;
     const typed = waiting3.filter((host2) => /^(?:\[|\d+(?:\.\d+){3}(?::|$))/.test(host2));
-    const said = [
-      ...waiting3.length > 0 ? [`Waiting for your approval: ${waiting3.join(", ")}.`] : [],
-      ...waiting3.length > typed.length ? ["Approve it on this plugin's Settings tab."] : [],
-      ...typed.length > 0 ? [`Ether does not list ${typed.join(", ")}: type it on the Settings tab, under Approved addresses.`] : [],
-      ...problems,
-      ...unanswered,
-      ...ready.length > 0 ? [`Addons ready: ${ready.join(", ")}.`] : []
-    ];
-    return { ok: waiting3.length === 0 && problems.length === 0, detail: said.join(" ") };
+    const listed2 = waiting3.filter((host2) => !typed.includes(host2));
+    return {
+      ok: waiting3.length === 0 && problems.length === 0,
+      set: ready.length > 0 ? [`Addons ready: ${ready.join(", ")}`] : [],
+      left: [
+        ...listed2.length > 0 ? [`Press Approve on this plugin's Settings tab for: ${listed2.join(", ")}`] : [],
+        ...typed.length > 0 ? [`Type on the Settings tab, under Approved addresses: ${typed.join(", ")}`] : [],
+        ...problems,
+        ...unanswered
+      ]
+    };
   }
   async function connectedTest(host) {
     const record = await readSetup(host.kv);
