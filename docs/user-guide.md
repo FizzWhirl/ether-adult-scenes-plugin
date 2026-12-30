@@ -284,8 +284,8 @@ whether it is a JAV title or a movie, in Vela 0.3.0 and later.
 - **A Studio's or Performer's page** fills with their newest 200 Scenes when you open it, the first 20 at once. Ether looks
   for more once a day at most. The **Studios** and **Performers** tabs list only those with a Scene in Ether, so search for any other first.
 
-They keep to What to import, and [leave again](#untouched-scenes-leave) as others do. Nothing is brought while no
-source has a key, or while a source's card is off.
+They keep to What to import, and [leave again](#untouched-scenes-leave) as others do. A source brings
+nothing while it has no key or its card is off.
 
 What StashFlow does and Vela does not:
 

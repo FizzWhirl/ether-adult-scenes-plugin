@@ -237,6 +237,8 @@ describe("the Status page", () => {
     put(h, HELD_COUNTS_KEY, { v: 1, at: NOW - 5 * MIN, scenes: 60, available: 4, stashDb: 30, thePornDB: 20, javStash: 10, thePornDBStudios: 0 });
     const { catalogue } = (await statusPage(h, NOW)).data;
     assert.equal(value(catalogue, "by-source"), "StashDB 30, ThePornDB 20, JAVStash 10 (counted 5 minutes ago)");
+    put(h, HELD_COUNTS_KEY, { v: 1, at: NOW - 5 * MIN, scenes: 60, available: 4, thePornDB: 20, javStash: 10, thePornDBStudios: 0 });
+    assert.equal(value((await statusPage(h, NOW)).data.catalogue, "by-source"), "", "not while StashDB's are still to be counted");
     const keys = catalogue.map((r) => r.key);
     assert.ok(keys.indexOf("javstash-next") < keys.indexOf("index"), keys.join());
   });

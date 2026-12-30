@@ -19,7 +19,7 @@
 import type { Host } from "../host.ts";
 import { readHeldCounts } from "./held-counts.ts";
 import { readSettings } from "./settings.ts";
-import type { CatalogueSourceName, StashBoxName } from "./source.ts";
+import type { CatalogueSourceName } from "./source.ts";
 
 const INTEGRATION_KEY = "stashdb";
 export const ENABLED_SETTING = `integration.${INTEGRATION_KEY}.enabled`;
@@ -68,7 +68,7 @@ export async function publishStatus(host: Host, source: CatalogueSourceName, hea
  * holds, as last synced). Read where the catalogue's want is, at most once a minute; writes only
  * then.
  */
-export async function settleWhileOff(host: Host, source: StashBoxName, lastSync: string | null): Promise<void> {
+export async function settleWhileOff(host: Host, source: CatalogueSourceName, lastSync: string | null): Promise<void> {
   try {
     const raw = await host.kv.get(statusKeyOf(source));
     if (raw && (JSON.parse(raw) as { health?: unknown }).health === "loading") await publishStatus(host, source, "ok", lastSync);

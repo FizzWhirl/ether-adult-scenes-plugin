@@ -91,7 +91,7 @@ import { indexThePornDBScenes } from "./index-walk.ts";
 import { anyMinors, minorsNoted, noteAskedAgain } from "./minors.ts";
 import { thePornDBNames } from "./names.ts";
 import { walkDaysAgain } from "./widening.ts";
-import { publishStatus } from "../catalogue/integration.ts";
+import { publishStatus, settleWhileOff } from "../catalogue/integration.ts";
 import { THEPORNDB_KEY_PLACE, readThePornDBKey, thePornDBFor, thePornDBOn } from "./key.ts";
 import { endTurn, takeTurn, TURN_WAIT_MS } from "./turns.ts";
 import { birthDateOf, thePornDBListsFor, thePornDBSceneIn, thePornDBSourceFor, TPDB_QUERY } from "./source.ts";
@@ -590,9 +590,13 @@ async function syncStep(host: Host, now: number): Promise<TaskStep> {
   return { done: true, progress: `Synced ThePornDB: ${count(run.refreshed, "Scene")} kept again.` };
 }
 
+/** Its run or its hour, while ThePornDB is asked; else it settles a card left at "loading" (`settleWhileOff`), as `syncWanted` (`catalogue/job.ts`). */
 async function thePornDBSyncWanted(host: Host, now: number) {
-  if (!(await sourceAsked(host, "theporndb"))) return null;
   const state = await readThePornDBSync(host);
+  if (!(await sourceAsked(host, "theporndb"))) {
+    await settleWhileOff(host, "theporndb", state.lastFinished === undefined ? null : new Date(state.lastFinished).toISOString());
+    return null;
+  }
   if (state.run !== undefined) return FIRST;
   const due = state.lastFinished === undefined || state.lastFinished + THEPORNDB_SYNC_PERIOD_MS <= now;
   return due && (await syncNeeded(host, state, now)) ? FIRST : null;

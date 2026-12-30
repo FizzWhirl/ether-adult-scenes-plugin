@@ -38,7 +38,7 @@ import { heldInEther, readHeldCounts } from "../catalogue/held-counts.ts";
 import { indexersListed, noteFinished, noteKeyAnswer, nothingYet, readSetup, setupProgress, setupVerdict, sourceConnected } from "./setup.ts";
 import { readThePornDBSync, thePornDBSyncFailure } from "../theporndb/sync.ts";
 import { checkJavStashKey } from "../javstash/key.ts";
-import { thePornDBTestNote } from "../theporndb/key.ts";
+import { thePornDBOn, thePornDBTestNote } from "../theporndb/key.ts";
 import { windowProgress } from "../theporndb/widening.ts";
 import { stashdbOn } from "../catalogue/integration.ts";
 import { plainCaught } from "../plain-failure.ts";
@@ -98,7 +98,7 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
   const tpdb = await thePornDBTestNote(host);
   const javChecked = await checkJavStashKey(host);
 
-  const [state, record, usage, scan, counts, work, thePornDBSync, thePornDBFailure, stashDbOn, javStash] = await Promise.all([
+  const [state, record, usage, scan, counts, work, thePornDBSync, thePornDBFailure, stashDbOn, thePornDBIsOn, javStash] = await Promise.all([
     key || tpdb ? readState(host) : null,
     readSetup(host.kv),
     kvUsage(host.kv),
@@ -108,6 +108,7 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
     readThePornDBSync(host).catch(() => null),
     thePornDBSyncFailure(host).catch(() => null),
     stashdbOn(host).catch(() => true),
+    thePornDBOn(host).catch(() => true),
     readJavStash(host),
   ]);
   const saved = { keySaved: key !== null, thePornDBKeySaved: tpdb !== null };
@@ -132,7 +133,7 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
     return { ok: false, message: [message, ...notes.map((note) => note.text)].join(" ") };
   }
 
-  const { share, synced } = availableAndSynced({ stashdb: state, javstash: javStash.state }, counts, await heldInEther(host).catch(() => undefined), now, thePornDBSync?.lastFinished);
+  const { share, synced } = availableAndSynced({ stashdb: state, javstash: javStash.state }, { stashdb: key !== null && stashDbOn, theporndb: tpdb !== null && thePornDBIsOn, javstash: javStash.saved && javStash.on }, counts, await heldInEther(host).catch(() => undefined), now, thePornDBSync?.lastFinished);
   const parts = [setupVerdict(progress, { problem: problem?.text, available: share, synced, empty: nothingYet(setupFacts) })];
   let ok = problem?.tone !== "negative";
   // Storage nearly full is said whatever else is: it explains Releases going missing.

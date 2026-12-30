@@ -40463,8 +40463,11 @@ Answer with the JSON object only.` }
     return { done: true, progress: `Synced ThePornDB: ${count(run.refreshed, "Scene")} kept again.` };
   }
   async function thePornDBSyncWanted(host, now) {
-    if (!await sourceAsked(host, "theporndb")) return null;
     const state = await readThePornDBSync(host);
+    if (!await sourceAsked(host, "theporndb")) {
+      await settleWhileOff(host, "theporndb", state.lastFinished === void 0 ? null : new Date(state.lastFinished).toISOString());
+      return null;
+    }
     if (state.run !== void 0) return FIRST;
     const due = state.lastFinished === void 0 || state.lastFinished + THEPORNDB_SYNC_PERIOD_MS <= now;
     return due && await syncNeeded(host, state, now) ? FIRST : null;
@@ -44557,7 +44560,7 @@ ${phrase}`);
     ]
   });
   function bySourceRow(counts, now) {
-    if (!counts) return [];
+    if (counts?.stashDb === void 0 || counts.javStash === void 0) return [];
     const own = [["StashDB", counts.stashDb], ["ThePornDB", counts.thePornDB], ["JAVStash", counts.javStash]].flatMap(([name, of]) => of ? [`${name} ${n(of)}`] : []);
     return own.length > 1 ? [row("by-source", "Scenes by source", `${own.join(", ")} (counted ${relative(counts.at, now)})`)] : [];
   }
@@ -44646,10 +44649,12 @@ ${phrase}`);
       stopped: keySaved || javStash.saved ? importStopped(state) || importStopped(javStash.state) : newScenesStopped(work, record)
     };
   }
-  function availableAndSynced(states7, counts, inEther, now, thePornDBSynced) {
-    const { stashdb, javstash } = states7;
+  function availableAndSynced(states7, on, counts, inEther, now, thePornDBSynced) {
+    const speaks = (source) => on[source] || !Object.values(on).includes(true);
+    const stashdb = speaks("stashdb") ? states7.stashdb : null;
+    const javstash = speaks("javstash") ? states7.javstash : null;
     const last = stashdb?.lastFinished ?? javstash?.lastFinished;
-    const finishedAt2 = last ? Date.parse(last) : thePornDBSynced ?? NaN;
+    const finishedAt2 = last ? Date.parse(last) : (speaks("theporndb") ? thePornDBSynced : void 0) ?? NaN;
     const available = counts ? n(counts.available) : null;
     const held2 = inEther ?? counts?.scenes;
     const share = counts && held2 !== void 0 && held2 >= counts.available ? `${available} of ${n(held2)}` : available;
@@ -44680,13 +44685,14 @@ ${phrase}`);
     const kv = host.kv;
     const recorded2 = readSetup(kv);
     const readsJavStash = readJavStash(host);
-    const [state, keySaved, thePornDBKeySaved, thePornDBSync, thePornDBFailure, on, queue, prewarm, aheadOn, usage, scan, counts, record, work, thePornDB, index, javStash, addons] = await Promise.all([
+    const [state, keySaved, thePornDBKeySaved, thePornDBSync, thePornDBFailure, on, thePornDBIsOn, queue, prewarm, aheadOn, usage, scan, counts, record, work, thePornDB, index, javStash, addons] = await Promise.all([
       readState(host).catch(() => null),
       isSaved(readApiKey(host)),
       isSaved(readThePornDBKey(host)),
       readThePornDBSync(host).catch(() => null),
       thePornDBSyncFailure(host).catch(() => null),
       stashdbOn(host).catch(() => true),
+      thePornDBOn(host).catch(() => true),
       readQueue(kv),
       readPrewarmState(kv),
       preparesAhead(host).catch(() => true),
@@ -44730,7 +44736,7 @@ ${phrase}`);
     const today = prewarm.today?.day === utcDay(now) ? prewarm.today.started : 0;
     const again2 = aheadOn ? dueRetries(prewarm, now).length : 0;
     const limit = !aheadOn ? "Preparing new Scenes ahead is switched off" : today >= PREWARM_PER_DAY ? `${n(PREWARM_PER_DAY)} a day, reached; the rest wait for tomorrow` : `${n(PREWARM_PER_DAY)} a day`;
-    const { available, share, synced } = availableAndSynced({ stashdb: catalogueState, javstash: javStash.state }, counts, inEther, now, thePornDBSync?.lastFinished);
+    const { available, share, synced } = availableAndSynced({ stashdb: catalogueState, javstash: javStash.state }, { stashdb: keySaved && on, theporndb: thePornDBKeySaved && thePornDBIsOn, javstash: javStash.saved && javStash.on }, counts, inEther, now, thePornDBSync?.lastFinished);
     const playing = [
       row("available", "Scenes Available", available ?? (inEther ? "Not counted yet" : "None yet"), available !== null ? "default" : "muted"),
       row("waiting", "Waiting to be prepared ahead", `${n(aheadOn ? waiting(queue, prewarm).length : 0)}${again2 > 0 ? ` new, ${n(again2)} to try again` : ""}`),
@@ -44760,6 +44766,7 @@ ${phrase}`);
   init_key2();
   init_key();
   init_key3();
+  init_integration();
   init_numbers();
   init_prewarm_queue();
   init_model_ledger();
@@ -45329,19 +45336,21 @@ ${phrase}`);
     const named6 = all.slice(0, 3).map((e) => `${e.what} (${e.why})`).join("; ");
     return `${n(all.length)} left out, tried again within the hour or the next day: ${named6}${all.length > 3 ? "; and more" : ""}`;
   }
-  function catalogueRows(states7, thePornDB, connected, thePornDBSync, now) {
+  function catalogueRows(states7, thePornDB, connected, on, thePornDBSync, now) {
     const rows = [];
-    const errorRow = (key, label, error2, synced) => {
-      if (error2 !== null) rows.push(row(key, label, error2, "negative"));
+    const errorRow = (key, { source, name, keyPlace }, error2, synced) => {
+      const label = `Last ${name} sync error`;
+      if (!on[source]) rows.push(row(key, label, `Off: ${name} is turned off on ${keyPlace}`, "muted"));
+      else if (error2 !== null) rows.push(row(key, label, error2, "negative"));
       else rows.push(synced ? row(key, label, "None since the last finished sync", "positive") : row(key, label, "None, and no sync has finished yet", "muted"));
     };
-    const boxes = STASH_BOXES.map(({ source, name }) => ({ source, name, state: states7[source], key: (of) => source === "stashdb" ? of : `${source}-${of}` }));
-    for (const { source, name, state, key } of boxes) {
+    const boxes = STASH_BOXES.map(({ source, name, keyPlace }) => ({ source, name, keyPlace, state: states7[source], key: (of) => source === "stashdb" ? of : `${source}-${of}` }));
+    for (const { source, name, keyPlace, state, key } of boxes) {
       if (!connected[source]) continue;
       const at = whenIso(state.lastError?.at ?? null, now);
-      errorRow(key("error"), `Last ${name} sync error`, state.lastError && `${at ? `${at}: ` : ""}${state.lastError.message}`, state.lastFinished !== null);
+      errorRow(key("error"), { source, name, keyPlace }, state.lastError && `${at ? `${at}: ` : ""}${state.lastError.message}`, state.lastFinished !== null);
     }
-    if (connected.theporndb) errorRow("theporndb-error", "Last ThePornDB sync error", thePornDB && `${when(thePornDB.failedAt, now)}: ${thePornDB.lastError}`, thePornDBSync?.lastFinished !== void 0);
+    if (connected.theporndb) errorRow("theporndb-error", { source: "theporndb", name: "ThePornDB", keyPlace: THEPORNDB_KEY_PLACE }, thePornDB && `${when(thePornDB.failedAt, now)}: ${thePornDB.lastError}`, thePornDBSync?.lastFinished !== void 0);
     for (const { source, name, state, key } of boxes) {
       const named6 = source === "stashdb" ? "" : ` with ${name}`;
       const since = whenIso(state.scenesSince, now);
@@ -45419,26 +45428,26 @@ ${phrase}`);
     "watch/": "Viewers' watch state",
     "favourites/": "Viewers' favourites",
     "presets/": "Saved filters",
-    "prewarm/": "Prepared ahead queue",
+    "prewarm/": "Scenes to be Prepared ahead",
     "stash/": "Adapter caches",
     "words/": "Search words",
     "catalogue/": "Catalogue job",
-    "javstash/": "JAVStash's sync and index",
+    "javstash/": "JAVStash's sync and its part of the Scene index",
     "ai/": "Model call count",
     "usenet/": "Usenet checks",
     "status/": "The Status and Diagnostics pages",
     "ether/": "Ether upgrade notes",
     "vr/": "VR players",
-    "theporndb/": "ThePornDB's names, pairs, trailers and index",
+    "theporndb/": "ThePornDB's names, pairs, trailers and part of the Scene index",
     "stashdb/": "Favourites' histories on StashDB",
     "directory/": "Lists of Performers, Studios and Tags",
     "rolling-window/": "When Scenes were last looked up",
     "lookups/": "What Viewers looked up",
     "scene-index/": "The Scene index's list of parts",
-    "feed/": "Recent releases",
+    "feed/": "Recent Releases",
     "pack-fav/": "Favourites' Packs",
     "recheck/": "Recheck",
-    "prepared/": "Scenes prepared",
+    "prepared/": "Scenes lately made Available",
     "local/": "Scans of your folders",
     "tickets/": "Plays under way",
     "work/": "Background work",
@@ -45457,7 +45466,7 @@ ${phrase}`);
       rows.push(row("bytes", "Stored", "Ether did not answer how much is stored", "muted"));
       rows.push(row("keys", "Keys", n(keys.length)));
     }
-    if (durable) rows.push(row("durable", "Scene index and Packs' files", `${mib2(durable.bytes)} of ${mib2(durable.quotaBytes)} (${pct(durable.bytes, durable.quotaBytes)})`, durable.bytes >= NEAR_FULL * durable.quotaBytes ? "warning" : "default"));
+    if (durable) rows.push(row("durable", "Scene index, Packs' files, and lists of Performers, Studios and Tags", `${mib2(durable.bytes)} of ${mib2(durable.quotaBytes)} (${pct(durable.bytes, durable.quotaBytes)})`, durable.bytes >= NEAR_FULL * durable.quotaBytes ? "warning" : "default"));
     const byPrefix = /* @__PURE__ */ new Map();
     for (const key of keys) {
       const at = key.indexOf("/");
@@ -45495,7 +45504,8 @@ ${phrase}`);
       durableUsage(host)
     ]);
     const thePornDBSync = await readThePornDBSync(host).catch(() => null);
-    const catalogue = catalogueRows({ stashdb: state ?? emptyState(), javstash: (javstash ? await readState(host, "javstash").catch(() => null) : null) ?? emptyState() }, thePornDBFailure, { stashdb, theporndb, javstash }, thePornDBSync, now);
+    const on = { stashdb: await stashdbOn(host).catch(() => true), theporndb: await thePornDBOn(host).catch(() => true), javstash: await javStashOn(host).catch(() => true) };
+    const catalogue = catalogueRows({ stashdb: state ?? emptyState(), javstash: (javstash ? await readState(host, "javstash").catch(() => null) : null) ?? emptyState() }, thePornDBFailure, { stashdb, theporndb, javstash }, on, thePornDBSync, now);
     const without4 = await everythingLeftOut(kv, keys).catch(() => []);
     if (without4.length > 0) catalogue.push(row("left-out", "ThePornDB and StashDB failures", leftOutLine(without4), "warning"));
     const passedOver = thePornDBSync?.passedOverAt;
@@ -45516,7 +45526,7 @@ ${phrase}`);
     ];
     const lastFeed = feed?.last;
     prepared.push(
-      lastFeed ? row("feed", "Recent releases", `${when(lastFeed.at, now)}: ${n(lastFeed.fresh)} new, ${n(lastFeed.matched)} matched a Scene, ${n(lastFeed.stored)} stored, ${n(lastFeed.ready)} ready now`) : row("feed", "Recent releases", "Not read yet", "muted")
+      lastFeed ? row("feed", "Recent Releases", `${when(lastFeed.at, now)}: ${n(lastFeed.fresh)} new, ${n(lastFeed.matched)} matched a Scene, ${n(lastFeed.stored)} stored, ${n(lastFeed.ready)} ready now`) : row("feed", "Recent Releases", "Not read yet", "muted")
     );
     const calls = Object.entries(minute.byCaller).sort((a, b) => b[1] - a[1]);
     const totalCalls = calls.reduce((sum, [, c]) => sum + c, 0);
@@ -45653,7 +45663,7 @@ ${phrase}`);
     }
     const tpdb = await thePornDBTestNote(host);
     const javChecked = await checkJavStashKey(host);
-    const [state, record, usage, scan, counts, work, thePornDBSync, thePornDBFailure, stashDbOn, javStash] = await Promise.all([
+    const [state, record, usage, scan, counts, work, thePornDBSync, thePornDBFailure, stashDbOn, thePornDBIsOn, javStash] = await Promise.all([
       key || tpdb ? readState(host) : null,
       readSetup(host.kv),
       kvUsage(host.kv),
@@ -45663,6 +45673,7 @@ ${phrase}`);
       readThePornDBSync(host).catch(() => null),
       thePornDBSyncFailure(host).catch(() => null),
       stashdbOn(host).catch(() => true),
+      thePornDBOn(host).catch(() => true),
       readJavStash(host)
     ]);
     const saved = { keySaved: key !== null, thePornDBKeySaved: tpdb !== null };
@@ -45680,7 +45691,7 @@ ${phrase}`);
       const message = setupVerdict(progress, { problem: problem?.text, available: null, synced: null });
       return { ok: false, message: [message, ...notes.map((note) => note.text)].join(" ") };
     }
-    const { share, synced } = availableAndSynced({ stashdb: state, javstash: javStash.state }, counts, await heldInEther(host).catch(() => void 0), now, thePornDBSync?.lastFinished);
+    const { share, synced } = availableAndSynced({ stashdb: state, javstash: javStash.state }, { stashdb: key !== null && stashDbOn, theporndb: tpdb !== null && thePornDBIsOn, javstash: javStash.saved && javStash.on }, counts, await heldInEther(host).catch(() => void 0), now, thePornDBSync?.lastFinished);
     const parts = [setupVerdict(progress, { problem: problem?.text, available: share, synced, empty: nothingYet(setupFacts) })];
     let ok = problem?.tone !== "negative";
     const storage = reasons.find((r) => r.key === "storage-full");

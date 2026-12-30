@@ -91,6 +91,19 @@ describe("the Diagnostics page", () => {
     }
   });
 
+  it("says of a source whose card is off that it is off, not that its last sync went well", async () => {
+    const { h } = counted();
+    for (const key of ["stashdbApiKey", "theporndbApiKey", "javstashApiKey"]) h.secrets.set(key, "k");
+    const failed = { version: 1, scenesSince: null, editsSince: null, run: null, lastError: { failure: "unreachable", message: "timeout", at: new Date(NOW - 5 * MIN).toISOString() }, lastFinished: new Date(NOW - 12 * MIN).toISOString() };
+    put(h, "catalogue/state", failed);
+    put(h, "javstash/state", failed);
+    put(h, "theporndb/sync", { v: 1, lastFinished: NOW - 12 * MIN, lastError: "timeout", failedAt: NOW - 5 * MIN });
+    const errors = async () => (await page(h)).data.catalogue.filter((r) => /sync error/.test(r.label));
+    assert.ok((await errors()).every((r) => /timeout$/.test(r.value) && r.tone === "negative"));
+    (h as { settings: unknown }).settings = { get: () => Object.fromEntries(["stashdb", "theporndb", "javstash"].map((source) => [`integration.${source}.enabled`, false])) };
+    assert.deepEqual((await errors()).map((r) => [r.label, r.value, r.tone]), ["StashDB", "JAVStash", "ThePornDB"].map((name) => [`Last ${name} sync error`, `Off: ${name} is turned off on ${name}'s card on Ether's Integrations page`, "muted"]));
+  });
+
   it("holds every number that left Status, from small keys only, never the Release buckets", async () => {
     const { h, reads } = counted();
     h.secrets.set("stashdbApiKey", "k");

@@ -55,6 +55,7 @@ import { readWorkFacts, type WorkState } from "../work/job.ts";
 import { thePornDBRestsUntil } from "../theporndb/client.ts";
 import { readThePornDBSync, thePornDBSyncFailure, thePornDBSyncRow } from "../theporndb/sync.ts";
 import { readThePornDBIndex, thePornDBIndexProgress } from "../theporndb/index-state.ts";
+import type { CatalogueSourceName } from "../catalogue/source.ts";
 import { readThePornDBKey, THEPORNDB_KEY_PLACE, thePornDBOn } from "../theporndb/key.ts";
 import { windowProgress } from "../theporndb/widening.ts";
 import { addonsToPutRight } from "../hints/providers.ts";
@@ -78,7 +79,8 @@ const steps = () => ({
 
 /** How the Scenes held divide between the sources, once more than one has any (`held-counts.ts`). */
 function bySourceRow(counts: HeldCounts | null, now: number): Row[] {
-  if (!counts) return [];
+  // Counts of a build before one of them was counted would leave a source out.
+  if (counts?.stashDb === undefined || counts.javStash === undefined) return [];
   const own = ([["StashDB", counts.stashDb], ["ThePornDB", counts.thePornDB], ["JAVStash", counts.javStash]] as const).flatMap(([name, of]) => (of ? [`${name} ${n(of)}`] : []));
   return own.length > 1 ? [row("by-source", "Scenes by source", `${own.join(", ")} (counted ${relative(counts.at, now)})`)] : [];
 }
@@ -249,11 +251,14 @@ export function setupFactsOf(read: { keySaved: boolean; stashDbOn: boolean; stat
  * Test's verdict (`test-button.ts`): null while nothing is counted, and while no sync has finished.
  * `share` is the Scenes Available of the Scenes in Ether, "538 of 16,167", once Ether's own count is known (`inEther`).
  * The sync is StashDB's; with none, JAVStash's; with neither (a ThePornDB-only install), ThePornDB's (`thePornDBSynced`).
+ * Only a source that is on (`on`: its key saved and its card on) counts; with none on, the last sync there was.
  */
-export function availableAndSynced(states: { stashdb: CatalogueState | null; javstash: CatalogueState | null }, counts: HeldCounts | null, inEther: number | undefined, now: number, thePornDBSynced?: number): { available: string | null; share: string | null; synced: string | null } {
-  const { stashdb, javstash } = states;
+export function availableAndSynced(states: { stashdb: CatalogueState | null; javstash: CatalogueState | null }, on: Record<CatalogueSourceName, boolean>, counts: HeldCounts | null, inEther: number | undefined, now: number, thePornDBSynced?: number): { available: string | null; share: string | null; synced: string | null } {
+  const speaks = (source: CatalogueSourceName) => on[source] || !Object.values(on).includes(true);
+  const stashdb = speaks("stashdb") ? states.stashdb : null;
+  const javstash = speaks("javstash") ? states.javstash : null;
   const last = stashdb?.lastFinished ?? javstash?.lastFinished;
-  const finishedAt = last ? Date.parse(last) : (thePornDBSynced ?? NaN);
+  const finishedAt = last ? Date.parse(last) : ((speaks("theporndb") ? thePornDBSynced : undefined) ?? NaN);
   const available = counts ? n(counts.available) : null;
   const held = inEther ?? counts?.scenes;
   const share = counts && held !== undefined && held >= counts.available ? `${available} of ${n(held)}` : available;
@@ -293,13 +298,14 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
   const kv = host.kv;
   const recorded = readSetup(kv);
   const readsJavStash = readJavStash(host);
-  const [state, keySaved, thePornDBKeySaved, thePornDBSync, thePornDBFailure, on, queue, prewarm, aheadOn, usage, scan, counts, record, work, thePornDB, index, javStash, addons] = await Promise.all([
+  const [state, keySaved, thePornDBKeySaved, thePornDBSync, thePornDBFailure, on, thePornDBIsOn, queue, prewarm, aheadOn, usage, scan, counts, record, work, thePornDB, index, javStash, addons] = await Promise.all([
     readState(host).catch(() => null),
     isSaved(readApiKey(host)),
     isSaved(readThePornDBKey(host)),
     readThePornDBSync(host).catch(() => null),
     thePornDBSyncFailure(host).catch(() => null),
     stashdbOn(host).catch(() => true),
+    thePornDBOn(host).catch(() => true),
     readQueue(kv),
     readPrewarmState(kv),
     preparesAhead(host).catch(() => true),
@@ -352,7 +358,7 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
   // A retry is due as a new Scene is, and waits for the same daily limit.
   const again = aheadOn ? dueRetries(prewarm, now).length : 0;
   const limit = !aheadOn ? "Preparing new Scenes ahead is switched off" : today >= PREWARM_PER_DAY ? `${n(PREWARM_PER_DAY)} a day, reached; the rest wait for tomorrow` : `${n(PREWARM_PER_DAY)} a day`;
-  const { available, share, synced } = availableAndSynced({ stashdb: catalogueState, javstash: javStash.state }, counts, inEther, now, thePornDBSync?.lastFinished);
+  const { available, share, synced } = availableAndSynced({ stashdb: catalogueState, javstash: javStash.state }, { stashdb: keySaved && on, theporndb: thePornDBKeySaved && thePornDBIsOn, javstash: javStash.saved && javStash.on }, counts, inEther, now, thePornDBSync?.lastFinished);
   const playing = [
     row("available", "Scenes Available", available ?? (inEther ? "Not counted yet" : "None yet"), available !== null ? "default" : "muted"),
     row("waiting", "Waiting to be prepared ahead", `${n(aheadOn ? waiting(queue, prewarm).length : 0)}${again > 0 ? ` new, ${n(again)} to try again` : ""}`),

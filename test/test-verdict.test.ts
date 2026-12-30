@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { HELD_COUNTS_KEY } from "../src/catalogue/held-counts.ts";
+import { ENABLED_SETTING } from "../src/catalogue/integration.ts";
 import type { HostFetchRequest } from "../src/host.ts";
 import { handle } from "../src/plugin.ts";
 import { STATUS_PAGE, type StatusPage } from "../src/status/page.ts";
@@ -122,6 +123,19 @@ describe("the Test button", () => {
     assert.deepEqual(answer, { ok: true, message: WORKING });
     assert.equal(answer.message, (await page(h)).data.summary);
     assert.doesNotMatch(answer.message, /wait|searched again|learned|Storage|Hint|key works/i);
+  });
+
+  it("says when a source that is on last synced, not one whose card is off, as the Status page does", async () => {
+    const settings: Record<string, unknown> = { [ENABLED_SETTING]: false };
+    const h = setUp({ settings });
+    const state = JSON.parse((await h.kv.get("catalogue/state"))!) as Record<string, unknown>;
+    put(h, "catalogue/state", { ...state, lastFinished: new Date(Date.now() - 21 * 24 * 60 * MIN).toISOString() });
+    const summary = async () => (await page(h)).data.summary;
+    assert.equal(await summary(), "Working: 4,321 Scenes Available, synced 21 days ago.", "no other source has a key");
+    h.secrets.set("theporndbApiKey", "t");
+    put(h, "theporndb/sync", { v: 1, lastFinished: Date.now() - 10 * MIN });
+    assert.equal(await summary(), "Working: 4,321 Scenes Available, synced 10 minutes ago.");
+    assert.ok((await test(h)).message.startsWith(await summary()));
   });
 
   it("set up with nothing imported, says so and how to import, as the Status page does", async () => {
