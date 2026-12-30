@@ -699,7 +699,7 @@
           {
             "key": "sources",
             "title": "Set up sources",
-            "body": "Add an indexer that covers adult releases, and a debrid or Usenet service, in Ether's Sources. Stremio addons can help too: see [known working addons](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#known-working-stremio-addons).",
+            "body": "Add an indexer that covers adult releases, and a debrid or Usenet service, in Ether's Sources. Stremio addons can help too: see [known working addons](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/feature/javstash/docs/user-guide.md#known-working-stremio-addons).",
             "fields": ["addonAddresses"],
             "fieldHelp": {
               "addonAddresses": "Optional. Paste an addon's manifest link, then press Check the sources."
@@ -730,7 +730,7 @@
           {
             "key": "vr",
             "title": "Connect a VR player",
-            "body": "[Turn Adult VR on](/ether/apps/plugin:community.fizzwhirl.adult-scenes:vr), pick a Viewer, then open Ether's address with /deovr after it in DeoVR Classic or HereSphere. [See guide](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#watching-in-a-vr-player).",
+            "body": "[Turn Adult VR on](/ether/apps/plugin:community.fizzwhirl.adult-scenes:vr), pick a Viewer, then open Ether's address with /deovr after it in DeoVR Classic or HereSphere. [Guide](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/feature/javstash/docs/user-guide.md#watching-in-a-vr-player).",
             "fields": ["vrName", "vrPassword"],
             "fieldHelp": {
               "vrName": "Without a name and password, anyone on your home network can browse and play these Scenes."
