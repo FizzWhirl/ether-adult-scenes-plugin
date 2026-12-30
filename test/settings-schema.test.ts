@@ -155,6 +155,7 @@ describe("the settings an Owner sees", () => {
       "Leave out these Studios",
       "Shortest length (minutes)",
       "List Scenes before their release date",
+      "Hide VR Scenes from non-VR players",
       // Who is listed, beside the genders it follows when left empty.
       "Performers screens list",
       // The Rolling window (#67), shared by both sources.
@@ -229,7 +230,7 @@ describe("the settings an Owner sees", () => {
   it("offer an empty list of Stremio addons, and name or reach none of their own", () => {
     const addons = field("addonAddresses");
     assert.deepEqual([addons.kind, addons.default], ["rows", []]);
-    assert.match(addons.description!, /approve each one's site/);
+    assert.match(addons.description!, /link to an addon's manifest.*approve its site/);
     // Ether then has the Owner approve each host the plugin asks (`internal/plugins/operator_hosts.go`).
     assert.ok(network.includes("operator"));
     assert.deepEqual(network.filter((host) => !/^(operator|stashdb\.org|javstash\.org|([a-z]+\.)?theporndb\.net)$/.test(host)), []);

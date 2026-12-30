@@ -92,7 +92,7 @@ describe("a Stremio addon's address", () => {
     const { host, asked } = hostWith();
     const save = async (addresses: string[]) => (await handle({ method: "POST", path: "/ether/configure", body: { addonAddresses: addresses.map((address) => ({ address })) } }, host)).body;
     assert.deepEqual(await save(["https://a.example", "", "https//a.example/debrid=SECRET/manifest.json", "two.example, three.example"]), {
-      errors: { "addonAddresses.2.address": "This is not a web address", "addonAddresses.3.address": "This is not a web address" },
+      errors: { "addonAddresses.2.address": "This is not a link to a manifest", "addonAddresses.3.address": "This is not a link to a manifest" },
     });
     assert.deepEqual(await save(Array.from({ length: MOST_ADDONS + 1 }, (_, i) => `https://a${i}.example`)), { errors: { addonAddresses: `Enter at most ${MOST_ADDONS} addons` } });
     assert.deepEqual(asked, []);
@@ -302,5 +302,24 @@ describe("the feed job with the providers' lists", () => {
     assert.equal((await store.get("lj"))!.releases[0]!.infoHash, H1, "one addon's release, matched by name");
     assert.equal((await store.get("s-1"))!.releases[0]!.infoHash, H4, "another's torrent for a Scene its list has");
     assert.match(host.logs.at(-1)!, /from Stremio addons/);
+  });
+});
+
+describe("a Stremio addon for films and TV", () => {
+  it("is asked nothing about Scenes, and nothing on its lists is taken for a Release", async () => {
+    const base = "https://tv.example";
+    const manifest = { id: "example.tv", name: "TV Addon", types: ["movie", "series"], resources: ["catalog", "meta", { name: "stream", types: ["movie", "series"], idPrefixes: ["tt"] }], idPrefixes: ["tt"], catalogs: [{ type: "series", id: "recent" }, { type: "movie", id: "top" }] };
+    const { host } = hostWith([], { addonAddresses: [{ address: `${base}/manifest.json` }] });
+    const asked: string[] = [];
+    (host as unknown as Record<string, unknown>).http = {
+      fetch: ({ url }: HostFetchRequest) => {
+        asked.push(url);
+        return { status: 200, headers: {}, body: JSON.stringify(url.endsWith("/manifest.json") ? manifest : { metas: [{ id: "tt0903747", name: "A series" }], streams: [{ infoHash: H1, title: "A.Series.S01E01.1080p" }] }) };
+      },
+    };
+    const poll = await pollHintCatalogues(host, NOW, new Set());
+    assert.deepEqual([poll.candidates, poll.stashIds, poll.errors], [[], [], []]);
+    assert.deepEqual(await sceneHints(host, await readyProviders(host, NOW), "s-1", facts, NOW), { releases: [], names: [] });
+    assert.deepEqual(asked, [`${base}/manifest.json`, `${base}/catalog/series/recent.json`]);
   });
 });

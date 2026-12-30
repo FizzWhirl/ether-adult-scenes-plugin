@@ -146,7 +146,7 @@ describe("the Test button", () => {
     const plain = await test(setUp({ settings: { addonAddresses: [{ address: "https://plain.example/a-secret/manifest.json" }] } }));
     assert.equal(plain.message, `${WORKING} Plain Addon has nothing this plugin can read.`);
     const mistyped = await test(setUp({ mistyped: true, settings: addressesOf(ADDONS[0]!) }));
-    assert.equal(mistyped.message, `${WORKING} No Stremio addon was found at the address on scenes.example.`);
+    assert.equal(mistyped.message, `${WORKING} No Stremio manifest was found at the link on scenes.example.`);
   });
 
   it("mentions storage only when it is nearly full, in the Status page's words", async () => {

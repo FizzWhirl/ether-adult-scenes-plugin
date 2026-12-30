@@ -679,6 +679,7 @@
               "excludeStudios",
               "minMinutes",
               "showUpcoming",
+              "vrOnly",
               "listGenders",
               "keepUntouchedDays"
             ],
