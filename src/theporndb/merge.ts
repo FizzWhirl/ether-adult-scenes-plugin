@@ -130,6 +130,7 @@
 // `PER_REQUEST` (one `kinds.state` call, one `kinds.playlists` call). Several instances share the
 // storage: nothing here is kept in memory, and a Merge moved twice is moved once (`mergedFrom`).
 
+import { noteAgreedLength } from "../catalogue/agreed-lengths.ts";
 import { keepScene, readFilters } from "../catalogue/filters.ts";
 import { standInTitle } from "../catalogue/item.ts";
 import { keyWhileAsked } from "../catalogue/source-asked.ts";
@@ -420,6 +421,8 @@ export async function mergeIntoStashDB(host: Host, from: string, to: StashScene,
     if (!keepScene(to, filters)) return false;
     const files = new LocalFileStore(host.kv);
     const releases = new ReleaseStore(host);
+    const moving = await releases.get(from);
+    if (moving?.agreedSec !== undefined) await noteAgreedLength(host.kv, to.id, moving.agreedSec);
     // Both Scenes' files and Releases will be its own.
     const here = async (either: Promise<Set<string>>) => new Set((await either).size > 0 ? [to.id] : []);
     const [local, available] = [await here(files.scenesWithFiles([from, to.id])), await here(releases.availability([from, to.id]))];
@@ -429,7 +432,6 @@ export async function mergeIntoStashDB(host: Host, from: string, to: StashScene,
       if (r.pairedWith) next.pairedWith = movedRecord(r.pairedWith, from, to);
       await files.put(next);
     }
-    const moving = await releases.get(from);
     if (moving && moving.releases.length > 0) {
       await releases.update(to.id, (kept) => (kept.releases.length === 0 ? moving : { ...kept, releases: joined(kept.releases, moving.releases) }));
     }

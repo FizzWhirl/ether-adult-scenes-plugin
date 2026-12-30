@@ -2,10 +2,10 @@
 //
 // More than a quarter of the ThePornDB Scenes on live had no length (1,817 of 6,567). They are searched for and Matched as
 // any other, but nothing held a file to them: a trailer, or another Scene of the same Pack, played.
-// A Usenet Release's check reads its file's running time anyway (`checkForScene`), so when two
-// different copies run as long as each other, that is the Scene's length (`agreedLength`). It is
-// kept on the Scene's record (`agreedSec`) and used wherever the Scene's own would be (`lengthFor`):
-// copies already read that do not fit are put aside, later checks hold theirs to it, and so does
+// The prepare job reads the running times of Usenet Releases and torrents (`scene-length.ts`), so when two
+// different copies run as long as each other, wherever they are from, that is the Scene's length (`agreedLength`).
+// It is kept on the Scene's record (`agreedSec`) and on the Scene itself, and used wherever the Scene's own would
+// be (`lengthFor`): copies already read that do not fit are put aside, later checks hold theirs to it, and so does
 // Ether at Play. A length a Catalogue source gives later goes first.
 //
 // It says nothing, and the Scene plays as before, when:

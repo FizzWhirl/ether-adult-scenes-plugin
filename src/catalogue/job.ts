@@ -28,6 +28,7 @@
 // the rest nor the next sync's Scenes: that one is left to the next sync (`left-for-next.ts`).
 
 import { goneAtSource, leftOutByAge } from "./adults-only.ts";
+import { withAgreedLengths } from "./agreed-lengths.ts";
 import { deleteScenes, upsertScenes } from "./scene-writes.ts";
 import { publishStatus, settleWhileOff } from "./integration.ts";
 import { isTimeout } from "../ether-error.ts";
@@ -368,9 +369,10 @@ async function apply({ host, box, run, changes: given, wanted: { filters, days }
   const available = await new ReleaseStore(host).availability(scenes.map((s) => s.id).filter((id) => mayHave.has(id)));
   spent.availabilityMs = Date.now() - at;
   at = Date.now();
-  const items: KindItemInput[] = scenes.map((s) => sceneItem(s, { available, local }, filters));
+  const measured = await withAgreedLengths(host.kv, scenes);
+  const items: KindItemInput[] = measured.map((s) => sceneItem(s, { available, local }, filters));
   spent.buildMs = Date.now() - at;
-  const byId = sceneMap(scenes);
+  const byId = sceneMap(measured);
   let size = Math.max(1, Math.min(UPSERT_BATCH, run.batch ?? UPSERT_BATCH));
   // The Scenes Ether does not take, for the kept list: one kept back among them stays kept.
   const notTaken: string[] = [];

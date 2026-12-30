@@ -259,8 +259,9 @@ says was not there is left out for 30 minutes.
 - A Usenet Release is checked straight after it is found. One with missing articles, or a running time far from the
   Scene's, is not offered again. One whose running time Ether cannot read stays.
 - A Scene with no length in any Catalogue source is searched for and played the same way, by names, date and title. Its
-  running time goes unchecked until two different Usenet copies run as long as each other, five minutes or more. That is
-  then taken as the Scene's length, and a copy that does not fit is left out. A length from a source goes first.
+  running time goes unchecked until two different copies run as long as each other, five minutes or more. They may be Usenet
+  Releases or torrents your debrid service holds, up to three of which are read. That is then the Scene's length, shown on
+  the Scene and kept through syncs, and a copy that does not fit is left out. A length from a source takes its place.
 - A Release that fails to play is not offered again for that Scene. A Usenet Release that passed its check and was the
   only one that could play gets one more try, found by a Play an hour or more later.
 - The first cached torrent has its running time read too.

@@ -12,8 +12,8 @@
 // Torrents only here: `media.probe` from a job refuses a Usenet Release. A Usenet Release's running
 // time is read with its availability check (`usenet_check` with `probe: true`, Ether v0.3.28,
 // #926, `usenet.ts`) and held to the Scene's length by the same `fitsScene`; its facts are kept
-// by the same `withProbe`. A Scene with no length goes by the one its Usenet copies agree on
-// (`agreed-length.ts`).
+// by the same `withProbe`. A Scene with no length goes by the one its copies agree on
+// (`agreed-length.ts`), which the prepare job reads its torrents for as well (`scene-length.ts`).
 //
 // A Pack's file of the wrong length puts aside that file alone, and the Pack's next file the
 // in-pack rule Matches is probed instead (`applyVerdict`), up to `MAX_PACK_FILES_TRIED` in one
@@ -60,7 +60,7 @@ export const withProbe = <C extends Candidate>(c: C, facts: NonNullable<Candidat
 });
 
 /** What one probe read: the running time, and the file's facts. Undefined when Ether could not read it. */
-async function probeOf(host: Host, c: Candidate): Promise<ReturnType<typeof probedFacts> | undefined> {
+export async function probeOf(host: Host, c: Candidate): Promise<ReturnType<typeof probedFacts> | undefined> {
   try {
     const read = probedFacts(await host.media!.probe.call(host.media, toSource(c)));
     return read.seconds === undefined ? undefined : read;

@@ -16,8 +16,10 @@
 import { isBackgroundWork } from "../call-kind.ts";
 import { readFilters } from "../catalogue/filters.ts";
 import { goneAtSource, leftOutByAge } from "../catalogue/adults-only.ts";
+import { withAgreedLengths } from "../catalogue/agreed-lengths.ts";
 import { heldSceneIds, heldSceneItem } from "../catalogue/held-item.ts";
 import { maybeStored } from "../catalogue/index-held.ts";
+import { indexWritten } from "../catalogue/index-writes.ts";
 import { leaveByAge } from "../catalogue/leave-by-age.ts";
 import { sourceOfId, thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import { keyWhileAsked } from "../catalogue/source-asked.ts";
@@ -236,6 +238,14 @@ export async function keepFetched(host: Host, scenes: StashScene[], now: number,
   const ids = new Set(written.map((i) => i.id));
   if (theirs.some((s) => ids.has(s.id))) await noteThePornDBHeld(host, theirs.filter((s) => ids.has(s.id)));
   if (lookedUp) await noteLookedUp(host, [...ids], now);
+}
+
+/** Puts a Scene Ether holds in the index again, as its source gives it now, by `until`; as it is when its source does not answer. */
+export async function indexFetched(host: Host, id: string, until: number): Promise<void> {
+  const [scene, item] = [(await fetchById(host, [id], until)).get(id), await heldSceneItem(host, id)];
+  if (!scene || !item) return;
+  const [named] = sourceOfId(id) === "theporndb" ? await withKnownPairs(host, await withKnownStashDbTags(host, [scene])) : [scene];
+  await indexWritten(host, [item], new Map([[id, (await withAgreedLengths(host.kv, [named!]))[0]!]]));
 }
 
 /** Fetches and keeps a Scene the index has and Ether does not hold (an app may still have its id), by `answerBy`; whether it did. Never throws. */

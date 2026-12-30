@@ -131,8 +131,8 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
   picked.
 - **The only Usenet copy of a Scene gets a second try.** One that passed its check but stopped during Play used to be given up for
   good. Now a Play an hour or more later may find it once more. If it fails again, it is given up.
-- **A Scene with no length** takes the one its Usenet copies agree on, once two different ones do. Trailers and other videos that do
-  not fit are then left out, as for any Scene.
+- **A Scene with no length** takes the one its copies agree on, torrents and Usenet alike, once two different ones do. Trailers and
+  other videos that do not fit are then left out, as for any Scene. The length is shown on the Scene, and lists sort and filter by it.
 - **StashFlow's Tag, Performer and Studio pages** no longer list every Group.
 - **Sorting Performers by career length** is refused with a message, as Stash refuses it.
 

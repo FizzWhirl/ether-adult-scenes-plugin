@@ -2,15 +2,15 @@
 //
 // Ether replaces the whole item on a write, every field, picture and hint, so a write that leaves
 // something out loses it. Whoever writes a Catalogue Scene therefore comes here, and what must go
-// with it is put on here: whether it is Available, its "has a Local file" mark, and a ThePornDB
-// Scene's Performers and Tags as StashDB's.
+// with it is put on here: whether it is Available, its "has a Local file" mark, the length found for
+// one its source gives none (`agreed-lengths.ts`), and a ThePornDB Scene's Performers and Tags as StashDB's.
 //
 // - **From its Catalogue source's answer** (`writeScenes`, `writeScene`, `writeSceneAs`): a StashDB Scene, whose item
 //   holds nothing that StashDB's answer and the plugin's own stores do not, and a ThePornDB Scene by
 //   its keep alone (`theporndb/keep.ts`), which names StashDB's Performers and Tags in it first: that
 //   takes StashDB's Tag list and a record for each Performer.
 // - **From the item Ether holds** (`rewriteHeld`), read here just before the write: a change of
-//   Available found with only the item in hand, and every write of a ThePornDB Scene but its keep's.
+//   Available found with only the item in hand, a length found (`writeLength`), and every write of a ThePornDB Scene but its keep's.
 //   ThePornDB's own answer, written as it is, would take the Scene off StashDB's Performers' pages and
 //   out of its Tags' lists; an item a job has had in hand may be from before the Scene was paired or
 //   Merged. So the item in hand is written only when Ether holds none and the Scene has become
@@ -27,6 +27,7 @@
 // (`theporndb/merge.ts`, `local/deleted.ts`).
 
 import { itemLeftOutByAge, leftOutByAge } from "./adults-only.ts";
+import { withAgreedLengths } from "./agreed-lengths.ts";
 import { upsertScenes } from "./scene-writes.ts";
 import { isTimeout, reasonOf } from "../ether-error.ts";
 import type { Host, KindItemInput } from "../host.ts";
@@ -42,7 +43,7 @@ import type { CatalogueFilters } from "./filters.ts";
 import { heldSceneItem } from "./held-item.ts";
 import { leftOutAsTwins } from "./index-held.ts";
 import { indexLeftOut } from "./index-writes.ts";
-import { sceneToItem } from "./item.ts";
+import { sceneToItem, withLength } from "./item.ts";
 import { KIND, kindsOf } from "./kind.ts";
 import { ALONE_MS, forgetLate, lateScenes, noteHeld, noteLate, type LateScenes, type ToList } from "./late-scenes.ts";
 
@@ -80,18 +81,18 @@ async function builtItems(host: Host, scenes: StashScene[], { filters, stored, l
 /** Scenes by id, as `upsertScenes` takes them for the Scene index. */
 export const sceneMap = (scenes: StashScene[]): ReadonlyMap<string, StashScene> => new Map(scenes.map((s) => [s.id, s]));
 
-/** These Scenes but those the plugin leaves out for a Performer's age (`adults-only.ts`), by their own answers or by any source's of the same title. Those left out by their own are noted in the index, for the others of their titles. */
-async function allowed(host: Host, scenes: StashScene[]): Promise<StashScene[]> {
+/** These Scenes as they are written, the lengths found for them put on (`agreed-lengths.ts`), but those the plugin leaves out for a Performer's age (`adults-only.ts`), by their own answers or by any source's of the same title. Those left out by their own are noted in the index, for the others of their titles. */
+async function toWrite(host: Host, scenes: StashScene[]): Promise<StashScene[]> {
   const barred = scenes.filter(leftOutByAge);
   if (barred.length > 0) await indexLeftOut(host, barred);
   const twins = await leftOutAsTwins(host, scenes);
-  return scenes.filter((s) => !leftOutByAge(s) && !twins.has(s.id));
+  return withAgreedLengths(host.kv, scenes.filter((s) => !leftOutByAge(s) && !twins.has(s.id)));
 }
 
 /** Write these Scenes from their Catalogue source's answers; answers the items written, those Ether does not take left out (`writeItems`). */
 export async function writeScenes(host: Host, given: StashScene[], options: WriteOptions): Promise<KindItemInput[]> {
   await takeNamesChosen(host, given).catch(() => undefined);
-  const scenes = await allowed(host, given);
+  const scenes = await toWrite(host, given);
   if (scenes.length === 0) return [];
   await noteNamesOf(host, scenes, Date.now()).catch(() => undefined);
   return writeItems(host, await builtItems(host, scenes, options), sceneMap(scenes));
@@ -99,8 +100,9 @@ export async function writeScenes(host: Host, given: StashScene[], options: Writ
 
 /** Write one Scene from its Catalogue source's answer, but for one left out by age (`adults-only.ts`). Throws when Ether refuses it: the caller's next step needs it written. */
 export async function writeScene(host: Host, scene: StashScene, options: WriteOptions): Promise<void> {
-  if ((await allowed(host, [scene])).length === 0) return;
-  await upsertScenes(host, await builtItems(host, [scene], options), sceneMap([scene]));
+  const scenes = await toWrite(host, [scene]);
+  if (scenes.length === 0) return;
+  await upsertScenes(host, await builtItems(host, scenes, options), sceneMap(scenes));
 }
 
 /** Whether a Scene is Available and has a Local file; `local` undefined: not known, its mark is left as it is. */
@@ -111,9 +113,9 @@ export interface SceneState {
 
 /** Write one StashDB Scene from StashDB's answer in this state, its stores read by the caller. Throws when Ether refuses it. */
 export async function writeSceneAs(host: Host, scene: StashScene, { available, local }: SceneState, filters: CatalogueFilters): Promise<void> {
-  if ((await allowed(host, [scene])).length === 0) return;
+  const scenes = await toWrite(host, [scene]);
   const when = (yes: boolean | undefined) => new Set(yes ? [scene.id] : []);
-  await upsertScenes(host, [sceneItem(scene, { available: when(available), local: when(local) }, filters)], sceneMap([scene]));
+  if (scenes.length > 0) await upsertScenes(host, scenes.map((s) => sceneItem(s, { available: when(available), local: when(local) }, filters)), sceneMap(scenes));
 }
 
 /**
@@ -126,6 +128,10 @@ export async function writeSceneAs(host: Host, scene: StashScene, { available, l
 export async function rewriteHeld(host: Host, id: string, state: SceneState, { keeps = () => true, inHand }: { keeps?: (held: KindItemInput) => boolean; inHand?: KindItemInput } = {}): Promise<"written" | "leftOut" | "none"> {
   return writeHeld(host, id, (item) => (keeps(item) ? inState(item, state) : null), state.available ? inHand : undefined);
 }
+
+/** Write the Scene again from the item Ether holds, with this length where it has none. Whether it was written. */
+export const writeLength = async (host: Host, id: string, seconds: number): Promise<boolean> =>
+  (await writeHeld(host, id, (item) => (item.index === undefined ? withLength(item, seconds) : null))) === "written";
 
 /** `rewriteHeld` with the item `to` makes of the one held; null leaves it as it is. */
 async function writeHeld(host: Host, id: string, to: (held: KindItemInput) => KindItemInput | null, inHand?: KindItemInput): Promise<"written" | "leftOut" | "none"> {
