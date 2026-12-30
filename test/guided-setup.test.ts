@@ -48,16 +48,16 @@ const withKey = (record: Record<string, unknown>) => {
 };
 
 describe("the steps the manifest declares", () => {
-  it("walks the checklist's six steps in order, with the folder grant before StashFlow, and Vela and VR players after it", () => {
+  it("walks the checklist's six steps in order, with the folder grant before StashFlow and VR players after it", () => {
     assert.deepEqual(
       steps.map((s) => s.key),
-      ["stashdb", "import", "start", "sources", "folders", "stashflow", "vela", "vr", "play"],
+      ["stashdb", "import", "start", "sources", "folders", "stashflow", "vr", "play"],
     );
   });
 
   it("requires only the key: Ether hides the library until a required step passes or is skipped", () => {
     assert.deepEqual(steps.filter((s) => s.required && !s.optional).map((s) => s.key), ["stashdb"]);
-    assert.deepEqual(steps.filter((s) => s.optional).map((s) => s.key), ["import", "folders", "vela", "vr"]);
+    assert.deepEqual(steps.filter((s) => s.optional).map((s) => s.key), ["import", "folders", "vr"]);
   });
 
   it("collects only settings the schema has, and the sources' and What to import tabs entire, in order", () => {
@@ -111,12 +111,6 @@ describe("the steps the manifest declares", () => {
     const vr = steps.find((s) => s.key === "vr")!;
     assert.ok(vr.body.includes(`(/ether/apps/plugin:${manifest.id}:${key})`), vr.body);
     assert.deepEqual(vr.fields, (schema.groups as Array<{ id: string; fields: Array<{ key: string }> }>).find((g) => g.id === "vr")!.fields.map((f) => f.key), "the sign-in");
-  });
-
-  it("links to both of Vela's switches: the library's, and the plugin's own page there", () => {
-    const { body } = steps.find((s) => s.key === "vela")!;
-    assert.ok(body.includes("(/ether/libraries)"), body);
-    assert.ok(body.includes(`[Vela › ${manifest.ether.contributes.screens[0].title}](/ether/plugins/installed?plugin=${manifest.id})`), body);
   });
 
   // Issue #95: Ether v0.4.1-beta.2 shows these above the steps and after the last one, under

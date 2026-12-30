@@ -1,6 +1,6 @@
 // Ether's setup wizard (Plugin setup, Ether v0.4, ether#1358): the steps the manifest declares in
 // `contributes.setup.steps`, and the routes they call. The wizard walks the same six steps as the
-// Status page's checklist (`setup.ts`), plus the optional folder grant, Vela and VR player, and reads the same record.
+// Status page's checklist (`setup.ts`), plus the optional folder grant and VR player, and reads the same record.
 // Two pass sooner than the checklist calls them done, because the wizard is open only while the
 // Owner works through it: the import once it is running (the checklist waits for it to finish), and
 // sources once Ether lists an indexer (the checklist waits for one to answer a search).
@@ -13,7 +13,6 @@
 // | sources | a link to Ether's Sources, and the Stremio addons' links, whose sites the Owner approves | Ether lists an enabled indexer, and no addon entered waits for approval or has a link to put right |
 // | folders | Ether's folder picker; optional | the Owner continues |
 // | stashflow | a link to Ether's Apps, where the Owner turns the adapter on, and an app sign-in for a Viewer; then checks every 4 s | an app's request (StashFlow, Kodi or a VR player) was served |
-// | vela | links to Ether's Libraries, where the Owner turns Vela on for the Scenes library, and to the switch of the plugin's page in Vela, as Ether lets no plugin turn either on; optional | the Owner continues |
 // | vr | a link to Ether's Apps, how to reach the library, and the optional name and password; optional | the Owner continues |
 // | play | checks every 4 s | a Scene has played, as the checklist has it |
 //

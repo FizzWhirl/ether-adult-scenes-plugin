@@ -38,7 +38,7 @@ searches reach far beyond the Scenes Ether holds, and Vela and VR players are su
 - **Trending** takes in JAVStash's trending titles and what is popular on ThePornDB.
 - **A new Release brings its Scene,** however old: your indexers' newest are Matched against the whole index.
 - **Vela, Ether's own app,** can show and play the Scenes, and has a page to browse them all. Both are off until you turn
-  them on, from an optional set-up step, and Vela's switch turns on no other app: see
+  them on, and Vela's switch turns on no other app: see
   [Watching in Vela](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#watching-in-vela).
 - **VR players:** DeoVR Classic and HereSphere, on your home network. Off until you turn it on, and not tried with the
   real apps yet: see
