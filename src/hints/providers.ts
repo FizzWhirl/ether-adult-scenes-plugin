@@ -235,8 +235,10 @@ interface AddonsChecked {
   ready: string[];
   /** The hosts the Owner has not approved. */
   waiting: string[];
-  /** A sentence for each other thing wrong. */
+  /** A sentence for each thing the Owner has to put right in a link. */
   problems: string[];
+  /** Says how many did not answer, which may pass by itself; empty when all did. */
+  unanswered: string[];
 }
 
 /** Asks every addon entered, set aside or not. Null when none is entered. */
@@ -256,9 +258,9 @@ export async function checkAddons(host: Host, now: number): Promise<AddonsChecke
     waiting,
     problems: [
       ...none.map((host) => `No Stremio manifest was found at the link on ${host}.`),
-      ...(down > 0 ? [`${down} of ${entered.length} Stremio ${entered.length === 1 ? "addon" : "addons"} did not answer.`] : []),
       ...answered.filter((p) => !readable(p)).map((p) => `${p.label} has nothing this plugin can read.`),
     ],
+    unanswered: down > 0 ? [`${down} of ${entered.length} Stremio ${entered.length === 1 ? "addon" : "addons"} did not answer.`] : [],
   };
 }
 
@@ -266,7 +268,7 @@ export async function checkAddons(host: Host, now: number): Promise<AddonsChecke
 export async function providersNote(host: Host, now: number): Promise<string | null> {
   const checked = await checkAddons(host, now);
   if (!checked) return null;
-  const { waiting, problems } = checked;
-  const said = [...(waiting.length > 0 ? [`Stremio addons wait for your approval on this plugin's Overview or Settings tab: ${waiting.join(", ")}.`] : []), ...problems];
+  const { waiting, problems, unanswered } = checked;
+  const said = [...(waiting.length > 0 ? [`Stremio addons wait for your approval on this plugin's Overview or Settings tab: ${waiting.join(", ")}.`] : []), ...problems, ...unanswered];
   return said.length > 0 ? said.join(" ") : null;
 }

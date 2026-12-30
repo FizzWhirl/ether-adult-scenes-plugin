@@ -25760,16 +25760,16 @@ ${id.toLowerCase()}<`);
       waiting: waiting3,
       problems: [
         ...none3.map((host2) => `No Stremio manifest was found at the link on ${host2}.`),
-        ...down > 0 ? [`${down} of ${entered.length} Stremio ${entered.length === 1 ? "addon" : "addons"} did not answer.`] : [],
         ...answered2.filter((p) => !readable2(p)).map((p) => `${p.label} has nothing this plugin can read.`)
-      ]
+      ],
+      unanswered: down > 0 ? [`${down} of ${entered.length} Stremio ${entered.length === 1 ? "addon" : "addons"} did not answer.`] : []
     };
   }
   async function providersNote(host, now) {
     const checked = await checkAddons(host, now);
     if (!checked) return null;
-    const { waiting: waiting3, problems } = checked;
-    const said = [...waiting3.length > 0 ? [`Stremio addons wait for your approval on this plugin's Overview or Settings tab: ${waiting3.join(", ")}.`] : [], ...problems];
+    const { waiting: waiting3, problems, unanswered } = checked;
+    const said = [...waiting3.length > 0 ? [`Stremio addons wait for your approval on this plugin's Overview or Settings tab: ${waiting3.join(", ")}.`] : [], ...problems, ...unanswered];
     return said.length > 0 ? said.join(" ") : null;
   }
   var ADDRESSES_SETTING, MOST_ADDONS, LISTS3, KNOWN_KEY, KNOWN_FOR_MS, MANIFEST_TIMEOUT_MS, UNHURRIED_TIMEOUT_MS, manifestRequest, HEALTH_KEY, BACKOFF_MS, rowsIn3, basesIn, readMap, readHealth, awaitsApproval, listOf2, textsOf2, isObject, hostOf2, NO_ADDON;
@@ -45761,12 +45761,14 @@ ${phrase}`);
   async function addonsSaid(host, now) {
     const checked = await checkAddons(host, now);
     if (!checked) return { ok: true, detail: "" };
-    const { ready, waiting: waiting3, problems } = checked;
+    const { ready, waiting: waiting3, problems, unanswered } = checked;
     const typed = waiting3.filter((host2) => /^(?:\[|\d+(?:\.\d+){3}(?::|$))/.test(host2));
     const said = [
-      ...waiting3.length > 0 ? [`Waiting for your approval, here or on this plugin's Settings tab: ${waiting3.join(", ")}.`] : [],
+      ...waiting3.length > 0 ? [`Waiting for your approval: ${waiting3.join(", ")}.`] : [],
+      ...waiting3.length > typed.length ? ["If there is no Approve button here, approve it on this plugin's Settings tab."] : [],
       ...typed.length > 0 ? [`Ether does not list ${typed.join(", ")}: type it on the Settings tab, under Approved addresses.`] : [],
       ...problems,
+      ...unanswered,
       ...ready.length > 0 ? [`Addons ready: ${ready.join(", ")}.`] : []
     ];
     return { ok: waiting3.length === 0 && problems.length === 0, detail: said.join(" ") };

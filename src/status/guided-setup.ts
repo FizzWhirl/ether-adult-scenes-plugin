@@ -10,7 +10,7 @@
 // | stashdb | Connect a Catalogue source: the key of StashDB, ThePornDB or JAVStash, then **Check the keys** (`SETUP_SOURCE_TEST`) | a key is saved and each saved one is accepted |
 // | import | the StashDB, ThePornDB, JAVStash and What to import tabs' fields; optional | the Owner continues |
 // | start | **Start importing** (`START_IMPORT_ACTION`), then checks every 4 s | the import is running or done; ThePornDB alone: the button was pressed, or a new Scene kept |
-// | sources | a link to Ether's Sources, and the Stremio addons' links, whose sites the Owner approves | Ether lists an enabled indexer, and each addon entered answered and has something to read |
+// | sources | a link to Ether's Sources, and the Stremio addons' links, whose sites the Owner approves | Ether lists an enabled indexer, and no addon entered waits for approval or has a link to put right |
 // | folders | Ether's folder picker; optional | the Owner continues |
 // | stashflow | a link to Ether's Apps, where the Owner turns the adapter on, and an app sign-in for a Viewer; then checks every 4 s | an app's request (StashFlow, Kodi or a VR player) was served |
 // | vr | a link to Ether's Apps, how to reach the library, and the optional name and password; optional | the Owner continues |
@@ -196,7 +196,7 @@ export async function startImportTest(host: Host): Promise<SetupReply> {
   return progress ? { ok: true, detail: `Importing: ${progress} so far.` } : { ok: false, detail: `${importStarts(boxes.filter((b) => !b.finished).map((b) => b.name))}.` };
 }
 
-/** The sources step passes once Ether lists an enabled indexer and no addon entered needs the Owner. */
+/** The sources step passes once Ether lists an enabled indexer and no addon entered needs the Owner: one that is down does not. */
 export async function sourcesTest(host: Host, now = Date.now()): Promise<SetupReply> {
   const [indexers, addons] = [await indexersSaid(host), await addonsSaid(host, now)];
   return { ok: indexers.ok && addons.ok, detail: [indexers.detail, addons.detail].filter(Boolean).join(" ") };
@@ -232,16 +232,18 @@ async function debridOn(host: Host): Promise<boolean> {
   }
 }
 
-/** What the sources step says of the addons entered there; nothing when none is. */
+/** What the sources step says of the addons entered there; nothing when none is. Ether before the change that lists a waiting site in the step shows no Approve there. */
 async function addonsSaid(host: Host, now: number): Promise<SetupReply> {
   const checked = await checkAddons(host, now);
   if (!checked) return { ok: true, detail: "" };
-  const { ready, waiting, problems } = checked;
+  const { ready, waiting, problems, unanswered } = checked;
   const typed = waiting.filter((host) => /^(?:\[|\d+(?:\.\d+){3}(?::|$))/.test(host));
   const said = [
-    ...(waiting.length > 0 ? [`Waiting for your approval, here or on this plugin's Settings tab: ${waiting.join(", ")}.`] : []),
+    ...(waiting.length > 0 ? [`Waiting for your approval: ${waiting.join(", ")}.`] : []),
+    ...(waiting.length > typed.length ? ["If there is no Approve button here, approve it on this plugin's Settings tab."] : []),
     ...(typed.length > 0 ? [`Ether does not list ${typed.join(", ")}: type it on the Settings tab, under Approved addresses.`] : []),
     ...problems,
+    ...unanswered,
     ...(ready.length > 0 ? [`Addons ready: ${ready.join(", ")}.`] : []),
   ];
   return { ok: waiting.length === 0 && problems.length === 0, detail: said.join(" ") };
