@@ -74,6 +74,8 @@ export interface SceneReleases {
   hintReleases?: Candidate[];
   /** The Release whose running time was checked and fitted (`lengthKey`, `length-check.ts`). */
   lengthChecked?: string;
+  /** The Scene's length as two copies or more agree on it, for a Scene with none of its own (`agreed-length.ts`). */
+  agreedSec?: number;
   /** When the recheck last looked at this Available Scene (ms; `recheck.ts`, weekly). */
   recheckedAt?: number;
   /** Why the last search kept nothing (`MissNote`); absent when something was kept. */
@@ -307,7 +309,7 @@ type Change = (latest: SceneReleases | null) => SceneReleases | null | Promise<S
  * it is a hand-over before the prepare job ends (`provisional`), whether it left packs unread (`packsLeft`) and when it was handed over
  * (`servedAt`). What the record knew of the Releases it replaces goes with them (`recheckedAt`,
  * `lengthChecked`, `cacheCheckedAt`). The rest is kept from the latest record unless given here:
- * what is put aside, the Hint provider's names, when it was asked (`hintedAt`) and its torrents
+ * what is put aside, the length its copies agree on, the Hint provider's names, when it was asked (`hintedAt`) and its torrents
  * nobody holds, which are used up only when the search ranked them (`hintsRanked`).
  */
 interface Searched {
@@ -340,6 +342,7 @@ function afterSearch(latest: SceneReleases | null, s: Searched): SceneReleases {
   set("packsLeft", s.packsLeft);
   set("servedAt", s.servedAt);
   set("putAside", s.putAside ?? latest?.putAside);
+  set("agreedSec", latest?.agreedSec);
   set("hintedAt", s.hintedAt ?? latest?.hintedAt);
   set("hintNames", s.hintNames ?? latest?.hintNames);
   set("hintReleases", s.hintReleases ?? (s.hintsRanked ? undefined : latest?.hintReleases));

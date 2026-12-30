@@ -7558,6 +7558,7 @@ ${id.toLowerCase()}<`);
     set("packsLeft", s.packsLeft);
     set("servedAt", s.servedAt);
     set("putAside", s.putAside ?? latest?.putAside);
+    set("agreedSec", latest?.agreedSec);
     set("hintedAt", s.hintedAt ?? latest?.hintedAt);
     set("hintNames", s.hintNames ?? latest?.hintNames);
     set("hintReleases", s.hintReleases ?? (s.hintsRanked ? void 0 : latest?.hintReleases));
@@ -25580,6 +25581,36 @@ ${id.toLowerCase()}<`);
     }
   });
 
+  // src/playback/agreed-length.ts
+  function agreedLength(releases) {
+    const copies = /* @__PURE__ */ new Map();
+    for (const c of releases) {
+      const { seconds: seconds3, sizeBytes } = c.probe ?? {};
+      const key = releaseKey(c);
+      if (seconds3 === void 0 || sizeBytes === void 0 || [...copies.values()].some((o) => o.key === key)) continue;
+      if (!copies.has(sizeBytes)) copies.set(sizeBytes, { key, seconds: seconds3 });
+    }
+    const read6 = [...copies.values()].map((c) => c.seconds).sort((a, b) => a - b);
+    const groups = read6.map((from, i) => read6.slice(i).filter((s) => s - from <= from * APART));
+    const most = Math.max(0, ...groups.map((g) => g.length));
+    if (most < 2) return void 0;
+    const largest = groups.filter((g) => g.length === most);
+    const middles = largest.map((g) => g[Math.floor(g.length / 2)]);
+    if (middles.at(-1) - middles[0] > middles[0] * APART) return void 0;
+    const length = Math.round(middles[Math.floor(middles.length / 2)]);
+    return length < SHORTEST_AGREED_SEC ? void 0 : length;
+  }
+  var SHORTEST_AGREED_SEC, APART, lengthFor;
+  var init_agreed_length = __esm({
+    "src/playback/agreed-length.ts"() {
+      "use strict";
+      init_search();
+      SHORTEST_AGREED_SEC = 5 * 60;
+      APART = 0.02;
+      lengthFor = (item, record) => sceneSeconds(item) ?? record?.agreedSec;
+    }
+  });
+
   // src/hints/providers.ts
   function baseOf(entered) {
     const m = /^(?:(https?|stremio):\/\/)?([a-z0-9][a-z0-9._-]*|\[[0-9a-f:]+\])(:\d{1,5})?(\/[^\s?#]*)?(?:[?#]\S*)?$/i.exec(entered.trim());
@@ -26627,12 +26658,12 @@ ${id.toLowerCase()}<`);
     }
   }
   async function checkLength(host, item, now = Date.now()) {
-    const sceneSec = sceneSeconds(item);
-    if (!sceneSec || !host.media?.probe) return { verdict: "unknown" };
+    if (!host.media?.probe) return { verdict: "unknown" };
     const store2 = new ReleaseStore(host);
     const stored3 = await store2.get(item.id).catch(() => null);
+    const sceneSec = lengthFor(item, stored3);
     let current2 = stored3?.releases.find((r) => playsNow(r) && debridTorrent(r));
-    if (!stored3 || !current2) return { verdict: "unknown" };
+    if (!stored3 || !current2 || !sceneSec) return { verdict: "unknown" };
     if (lengthDone(stored3.lengthChecked, current2)) return { verdict: "fits" };
     let firstSeconds;
     for (let probes = 0; current2 && probes < MAX_PACK_FILES_TRIED; probes++) {
@@ -26669,6 +26700,7 @@ ${id.toLowerCase()}<`);
       "use strict";
       init_verdict();
       init_availability();
+      init_agreed_length();
       init_resolve();
       init_search();
       init_readiness();
@@ -26742,7 +26774,8 @@ ${id.toLowerCase()}<`);
     if (!read6) return { outcome: answer6.outcome, ...answer6.notFound ? { notFound: true } : {} };
     const measured = read6.seconds !== void 0 && sceneSec !== void 0;
     if (measured && !fitsScene(read6.seconds, sceneSec)) return { outcome: answer6.outcome, wrongLength: true };
-    return { outcome: answer6.outcome, probed: { fileIndex: c.fileIndex, facts: read6.facts }, ofSceneLength: measured };
+    const facts = sceneSec === void 0 && read6.seconds !== void 0 ? { ...read6.facts, seconds: read6.seconds } : read6.facts;
+    return { outcome: answer6.outcome, probed: { fileIndex: c.fileIndex, facts }, ofSceneLength: measured };
   }
   async function verdictsOn(host, record, results, context) {
     let out = record;
@@ -26763,11 +26796,18 @@ ${id.toLowerCase()}<`);
     }
     return { record: out, incomplete, wrongLength };
   }
+  async function heldTo(host, record, agreedSec, context) {
+    let out = record;
+    const misfits = record.releases.filter((c) => c.probe?.seconds !== void 0 && !fitsScene(c.probe.seconds, agreedSec));
+    for (const c of misfits) out = (await applyVerdict(host, out, c, WRONG_LENGTH, context)).record;
+    return { record: { ...out, agreedSec }, wrongLength: misfits.length };
+  }
   async function checkRound(host, state, now, budget, options) {
-    const { afterRound, sceneSec, facts, sceneId, write: write6 } = options;
+    const { afterRound, facts, sceneId, write: write6 } = options;
     const failed2 = new Set(state.skipped ?? []);
     for (; ; ) {
       const pending = uniqueChecks(keptOf2(state).filter((c) => needsCheck(c, now, USENET_RECHECK_MS) && !failed2.has(keptCheckKey(c))));
+      const sceneSec = options.sceneSec ?? state.agreedSec;
       if (pending.length === 0 || state.unavailable || state.rounds >= MAX_CHECK_ROUNDS) return { done: true };
       if (state.waitUntil !== void 0 && state.waitUntil > now) return { done: false, waitMs: state.waitUntil - now };
       if (!maySlowStep(budget)) return { done: false };
@@ -26790,8 +26830,17 @@ ${id.toLowerCase()}<`);
       const aside = await write6((record) => verdictsOn(host, record, results, context).then((on) => on.record));
       const onList = await verdictsOn(host, { releases: state.releases, putAside: aside }, results, context);
       state.leftOut = { incomplete: state.leftOut.incomplete + onList.incomplete, wrongLength: state.leftOut.wrongLength + onList.wrongLength };
-      const gone = (onList.record.putAside ?? PutAside.none).at(now);
-      state.releases = onList.record.releases.filter((c) => !gone.has(c));
+      let list = onList.record;
+      const agreed = sceneSec === void 0 ? agreedLength(list.releases) : void 0;
+      if (agreed !== void 0) {
+        const putAside = await write6((record) => heldTo(host, record, agreed, context).then((held3) => held3.record));
+        const held2 = await heldTo(host, { releases: list.releases, putAside }, agreed, context);
+        list = held2.record;
+        state.leftOut.wrongLength += held2.wrongLength;
+        state.agreedSec = agreed;
+      }
+      const gone = (list.putAside ?? PutAside.none).at(now);
+      state.releases = list.releases.filter((c) => !gone.has(c));
       for (const [i, c] of batch.entries()) if (outcomes[i] === "failed") failed2.add(keptCheckKey(c));
       state.skipped = [...failed2];
       if (outcomes.includes("unavailable")) state.unavailable = true;
@@ -26807,6 +26856,7 @@ ${id.toLowerCase()}<`);
       init_call_clock();
       init_put_aside();
       init_search();
+      init_agreed_length();
       init_length_check();
       init_readiness();
       init_verdict();
@@ -27474,7 +27524,7 @@ Answer with the JSON object only.` }
     const early = async () => void await handOver(host, item, store2, check.releases, now, ranked3, savedOnly);
     await early();
     const write6 = (change4) => writeVerdicts(host, item, store2, change4, now);
-    const round = await checkRound(host, check, now, budget, { afterRound: early, sceneSec: sceneSeconds(item), facts, sceneId: item.id, write: write6 });
+    const round = await checkRound(host, check, now, budget, { afterRound: early, sceneSec: lengthFor(item, before), facts, sceneId: item.id, write: write6 });
     if (round.done && current2.beforeSearch && check.releases.length === 0) {
       current2.leftOutBefore = check.leftOut;
       current2.check = void 0;
@@ -27618,6 +27668,7 @@ Answer with the JSON object only.` }
       init_pack_leads();
       init_call_clock();
       init_put_aside();
+      init_agreed_length();
       init_search();
       init_readiness();
       init_store2();
@@ -27932,7 +27983,7 @@ Answer with the JSON object only.` }
       if (local2.length > 0) {
         const chosen4 = request.source ? local2.filter((l) => l.id === request.source) : local2;
         if (request.source) return chosen4.length > 0 ? { sources: chosen4 } : { sources: [], reasons: [CHOSEN_GONE] };
-        const releases = record ? sourcesOf(shownOrder(record, now), sceneSeconds(item)) : [];
+        const releases = record ? sourcesOf(shownOrder(record, now), lengthFor(item, record)) : [];
         return { sources: [...local2, ...releases] };
       }
     }
@@ -27945,7 +27996,7 @@ Answer with the JSON object only.` }
     const chosenAt = token2 && record ? record.releases.findIndex((c) => releaseToken(c) === token2) : -1;
     const chosen3 = chosenAt >= 0 ? record.releases[chosenAt] : null;
     const chosenFailed = chosen3 !== null && failed2.includes(releaseKey(chosen3));
-    if (chosen3 && !chosenFailed) return { sources: [toSource(chosen3, sceneSeconds(item))] };
+    if (chosen3 && !chosenFailed) return { sources: [toSource(chosen3, lengthFor(item, record))] };
     if (failed2.length > 0) {
       const gone = new Set(failed2);
       const putAsideOf = (latest) => putAsideFailed((latest?.putAside ?? PutAside.none).current(now), failedNamed, latest?.releases ?? [], now, namedIn(request.client?.host_refused, latest?.releases ?? []));
@@ -27963,13 +28014,13 @@ Answer with the JSON object only.` }
       )).record : null;
       if (kept10) {
         if (chosenFailed) return { sources: [], reasons: [CHOSEN_FAILED] };
-        return { sources: sourcesOf(rest, sceneSeconds(item)) };
+        return { sources: sourcesOf(rest, lengthFor(item, record)) };
       }
       record = (await writeReleases(host, item.id, played, () => store2.searched(item.id, (latest) => ({ releases: [], checkedAt: 0, putAside: putAsideOf(latest) })))).record;
       if (chosenFailed) return { sources: [], reasons: [CHOSEN_FAILED] };
     } else if (record && record.releases.length > 0 && !whole3) {
       if (request.source) return { sources: [], reasons: [CHOSEN_GONE] };
-      return { sources: sourcesOf(handOrder(record, now, cap), sceneSeconds(item)) };
+      return { sources: sourcesOf(handOrder(record, now, cap), lengthFor(item, record)) };
     } else if (record && record.releases.length > 0) {
       if (record.servedAt !== void 0 && now - record.servedAt < RESOLUTION_MEMORY_MS) {
         return searchAfresh(host, item, record, now);
@@ -27980,8 +28031,8 @@ Answer with the JSON object only.` }
       const order2 = handOrder(record, now, cap);
       if (order2.length > 0) {
         await store2.update(item.id, (latest) => ({ ...latest, servedAt: now }));
-        if (order2.every((t) => waitsForDownload(t.release))) return { sources: sourcesOf(order2, sceneSeconds(item)), pending: true, retryInMs: 1e3, job: PREPARE_JOB };
-        return { sources: sourcesOf(order2, sceneSeconds(item)) };
+        if (order2.every((t) => waitsForDownload(t.release))) return { sources: sourcesOf(order2, lengthFor(item, record)), pending: true, retryInMs: 1e3, job: PREPARE_JOB };
+        return { sources: sourcesOf(order2, lengthFor(item, record)) };
       }
       return { pending: true, retryInMs: 1e3, job: PREPARE_JOB };
     }
@@ -28038,7 +28089,7 @@ Answer with the JSON object only.` }
   async function forVrPlayer(host, source, item, now) {
     const record = await new ReleaseStore(host).get(item.id);
     const play = await vrPlayOf(host, item.id, now);
-    const seconds3 = sceneSeconds(item);
+    const seconds3 = lengthFor(item, record);
     const cap = await awayCap(host, item.id, now).catch(() => 0);
     const orderOf = async (of) => vrOrder(await localFileSources(host, item.id), of, now, cap);
     const handed = ({ local: local2, release }) => ({ sources: [{ ...local2 ?? toSource(release, seconds3), id: source }] });
@@ -28116,13 +28167,14 @@ Answer with the JSON object only.` }
       }))
     );
     const cap = await awayCap(host, item.id, now).catch(() => 0);
-    return { sources: capFirst(releases, cap).map((c) => toSource(c, sceneSeconds(item))) };
+    return { sources: capFirst(releases, cap).map((c) => toSource(c, lengthFor(item, record))) };
   }
   var PREPARE_JOB, RESOLUTION_MEMORY_MS, REVISIT_CHECK_MS, SEARCH_FAILED_TTL_MS, HINT_RECHECK_MS, CHOSEN_FAILED, CHOSEN_GONE, LOCAL_FILE_MISSING, PICTURE_MISSING, NZB_MIRROR, failedReleases, putAsideWhenFailed, newlyFailed, nothingElsePlays, lengthTolerance, sourcesOf, shownOrder;
   var init_resolve = __esm({
     "src/playback/resolve.ts"() {
       "use strict";
       init_now_of();
+      init_agreed_length();
       init_away();
       init_scene_id();
       init_vr();
@@ -35875,6 +35927,7 @@ Answer with the JSON object only.` }
   init_feed_scenes();
   init_prepared();
   init_put_aside();
+  init_agreed_length();
   init_search();
   init_readiness();
   init_store2();
@@ -36196,7 +36249,7 @@ Answer with the JSON object only.` }
     if (!playsNow(candidate) && !waitsForDownload(candidate)) return null;
     let nzbGood = false;
     for (let tried2 = 0; isUsenet(candidate) && !checks.spent && tried2 < MAX_PACK_FILES_TRIED; tried2++) {
-      const result = await checkForScene(host, candidate, sceneSeconds(scene));
+      const result = await checkForScene(host, candidate, lengthFor(scene, before));
       const kept10 = { releases: [candidate, ...(before?.releases ?? []).filter((r) => !sameFile(r, candidate))], putAside };
       const out = await applyVerdict(host, kept10, candidate, result, { facts: factsFromItem(scene), sceneId: scene.id, now });
       putAside = out.record.putAside;

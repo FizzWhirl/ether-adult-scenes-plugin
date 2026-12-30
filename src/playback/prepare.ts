@@ -40,7 +40,8 @@ import { endJobRun, titleInLine } from "../job-reply.ts";
 import { addToRead, emptyStats, knownPacks, listPacks, MAX_LEADS, MAX_PACK_LISTINGS, PACK_WINDOW_MS, packQueries, searchPacks, startPackSearch, type ListingBudget, type PackSearchState, type PackStats } from "./pack-leads.ts";
 import { maySlowStep, tookSlowStep } from "./call-clock.ts";
 import { PutAside } from "./put-aside.ts";
-import { factsFromItem, MAX_DOWNLOADABLE, MAX_RELEASES, rank, releaseKey, sameFile, sceneSeconds, searchDone, searchWave, startSearch, type Candidate, type SearchState } from "./search.ts";
+import { lengthFor } from "./agreed-length.ts";
+import { factsFromItem, MAX_DOWNLOADABLE, MAX_RELEASES, rank, releaseKey, sameFile, searchDone, searchWave, startSearch, type Candidate, type SearchState } from "./search.ts";
 import { afterPass, bestKept, checkedGood, playsNow, startsAtOnce, stateOf, triedAtPlay, waitsForDownload } from "./readiness.ts";
 import { ReleaseStore, type SceneReleases } from "./store.ts";
 import { withoutTheDaysOtherScenes } from "./days-scenes.ts";
@@ -394,7 +395,7 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
   const early = async () => void (await handOver(host, item, store, check.releases, now, ranked, savedOnly));
   await early();
   const write = (change: (record: SceneReleases) => Promise<SceneReleases>) => writeVerdicts(host, item, store, change, now);
-  const round = await checkRound(host, check, now, budget, { afterRound: early, sceneSec: sceneSeconds(item), facts, sceneId: item.id, write });
+  const round = await checkRound(host, check, now, budget, { afterRound: early, sceneSec: lengthFor(item, before), facts, sceneId: item.id, write });
   // A pack read before held the Scene, but its file failed the check: the searches follow, without it.
   if (round.done && current.beforeSearch && check.releases.length === 0) {
     current.leftOutBefore = check.leftOut;
@@ -647,6 +648,8 @@ export interface CheckState {
   inPack: boolean;
   /** Check rounds made (each a few checks at once, `USENET_CHECKS_PER_CALL`). */
   rounds: number;
+  /** The Scene's length as its copies agree on it, found by this check (`agreed-length.ts`). */
+  agreedSec?: number;
   /** Ether's limit of checks a minute was reached: no check before then. */
   waitUntil?: number;
   /** Ether could not check (Usenet not set up, the day's checks spent, a background call): the rest stay as they were (decision 33). */

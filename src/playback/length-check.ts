@@ -12,7 +12,8 @@
 // Torrents only here: `media.probe` from a job refuses a Usenet Release. A Usenet Release's running
 // time is read with its availability check (`usenet_check` with `probe: true`, Ether v0.3.28,
 // #926, `usenet.ts`) and held to the Scene's length by the same `fitsScene`; its facts are kept
-// by the same `withProbe`.
+// by the same `withProbe`. A Scene with no length goes by the one its Usenet copies agree on
+// (`agreed-length.ts`).
 //
 // A Pack's file of the wrong length puts aside that file alone, and the Pack's next file the
 // in-pack rule Matches is probed instead (`applyVerdict`), up to `MAX_PACK_FILES_TRIED` in one
@@ -22,8 +23,9 @@
 import type { Host, KindItemInput } from "../host.ts";
 import { MAX_PACK_FILES_TRIED, applyVerdict, WRONG_LENGTH } from "./verdict.ts";
 import { writeReleases } from "./availability.ts";
+import { lengthFor } from "./agreed-length.ts";
 import { lengthTolerance, toSource } from "./resolve.ts";
-import { debridTorrent, factsFromItem, sameFile, sceneSeconds, type Candidate } from "./search.ts";
+import { debridTorrent, factsFromItem, sameFile, type Candidate } from "./search.ts";
 import { playsNow } from "./readiness.ts";
 import { ReleaseStore, type SceneReleases } from "./store.ts";
 
@@ -73,12 +75,12 @@ async function probeOf(host: Host, c: Candidate): Promise<ReturnType<typeof prob
  * probed in turn (`MAX_PACK_FILES_TRIED`, each up to 10 s). Never throws.
  */
 export async function checkLength(host: Host, item: KindItemInput, now = Date.now()): Promise<{ verdict: LengthVerdict; seconds?: number }> {
-  const sceneSec = sceneSeconds(item);
-  if (!sceneSec || !host.media?.probe) return { verdict: "unknown" };
+  if (!host.media?.probe) return { verdict: "unknown" };
   const store = new ReleaseStore(host);
   const stored = await store.get(item.id).catch(() => null);
+  const sceneSec = lengthFor(item, stored);
   let current = stored?.releases.find((r) => playsNow(r) && debridTorrent(r));
-  if (!stored || !current) return { verdict: "unknown" };
+  if (!stored || !current || !sceneSec) return { verdict: "unknown" };
   // Checked before and the right length: a file's length does not change. One checked before its
   // probe was kept (2026-11-27) is probed once more for it.
   if (lengthDone(stored.lengthChecked, current)) return { verdict: "fits" };

@@ -49,6 +49,7 @@
 // those a PC can decode (`vr-files.ts`): `forVrPlayer`. No other Play sees that order.
 
 import { isLeftOut, NOT_HERE, onSceneItIsNow } from "./now-of.ts";
+import { lengthFor } from "./agreed-length.ts";
 import { awayCap, capFirst, ownerAwayCap } from "./away.ts";
 import { isLocalSceneId, sourceOfId } from "../catalogue/scene-id.ts";
 import { isVrScene } from "../catalogue/vr.ts";
@@ -59,7 +60,7 @@ import { releaseDescription, releaseToken, sourceIdOf, tokenOfSource } from "./c
 import { PackRunStore, triedLately } from "./prepare.ts";
 import { writeReleases } from "./availability.ts";
 import { PutAside } from "./put-aside.ts";
-import { factsFromItem, markCached, rank, refreshCached, releaseKey, sceneSeconds, type Candidate } from "./search.ts";
+import { factsFromItem, markCached, rank, refreshCached, releaseKey, type Candidate } from "./search.ts";
 import { checkedGood, handTier, inTiers, playsNow, type Tiered, triedAtPlay, waitsForDownload, withoutState } from "./readiness.ts";
 import { fileOfPlay, fileToStart, type VrFile, vrOrder, waitsForAService } from "./vr-files.ts";
 import { didNotOpen, fileOfRest, isVrSource, noteVrPlay, stillPlaying, vrPlayOf } from "./vr-play.ts";
@@ -317,7 +318,7 @@ async function answer(host: Host, request: ResolveRequest, item: KindItemInput &
       const chosen = request.source ? local.filter((l) => l.id === request.source) : local;
       if (request.source) return chosen.length > 0 ? { sources: chosen } : { sources: [], reasons: [CHOSEN_GONE] };
       // Not a torrent to try: Ether opens two sources at once, and the Local file plays (`inTiers`).
-      const releases = record ? sourcesOf(shownOrder(record, now), sceneSeconds(item)) : [];
+      const releases = record ? sourcesOf(shownOrder(record, now), lengthFor(item, record)) : [];
       return { sources: [...local, ...releases] };
     }
   }
@@ -340,7 +341,7 @@ async function answer(host: Host, request: ResolveRequest, item: KindItemInput &
   const chosenFailed = chosen !== null && failed.includes(releaseKey(chosen));
   // The person chose this one: hand Ether only it, so a failure is not hidden by another version.
   // Its running time is checked as an automatic Play's is: a pick that is another video fails.
-  if (chosen && !chosenFailed) return { sources: [toSource(chosen, sceneSeconds(item))] };
+  if (chosen && !chosenFailed) return { sources: [toSource(chosen, lengthFor(item, record))] };
 
   if (failed.length > 0) {
     // Ether says which releases failed: drop exactly those, keep the rest. They are put aside
@@ -364,7 +365,7 @@ async function answer(host: Host, request: ResolveRequest, item: KindItemInput &
       : null;
     if (kept) {
       if (chosenFailed) return { sources: [], reasons: [CHOSEN_FAILED] };
-      return { sources: sourcesOf(rest, sceneSeconds(item)) };
+      return { sources: sourcesOf(rest, lengthFor(item, record)) };
     }
     // Nothing left: search again (a new search can reach past the 5 kept). The Hint provider's
     // torrents nobody holds wait for that search to rank them (play-tiers decision 5).
@@ -374,7 +375,7 @@ async function answer(host: Host, request: ResolveRequest, item: KindItemInput &
     // A chosen Release no longer stored (dropped as bad, or searched again since): Ether would find
     // no source with its id in the ranked list, so say why instead.
     if (request.source) return { sources: [], reasons: [CHOSEN_GONE] };
-    return { sources: sourcesOf(handOrder(record, now, cap), sceneSeconds(item)) };
+    return { sources: sourcesOf(handOrder(record, now, cap), lengthFor(item, record)) };
   } else if (record && record.releases.length > 0) {
     if (record.servedAt !== undefined && now - record.servedAt < RESOLUTION_MEMORY_MS) {
       // Ether is asking again within its memory window: the Releases it was given failed.
@@ -393,8 +394,8 @@ async function answer(host: Host, request: ResolveRequest, item: KindItemInput &
       // (`tryPendingFallback`, `internal/plugins/adapters/kindresolver.go:3233` at 9e06f652a); the
       // job then searches afresh. With the setting off, Ether downloads one instead (#708). Not
       // beside a torrent to try: those were found lately, so that search would find the same.
-      if (order.every((t) => waitsForDownload(t.release))) return { sources: sourcesOf(order, sceneSeconds(item)), pending: true, retryInMs: 1000, job: PREPARE_JOB };
-      return { sources: sourcesOf(order, sceneSeconds(item)) };
+      if (order.every((t) => waitsForDownload(t.release))) return { sources: sourcesOf(order, lengthFor(item, record)), pending: true, retryInMs: 1000, job: PREPARE_JOB };
+      return { sources: sourcesOf(order, lengthFor(item, record)) };
     }
     // Nothing stored can be handed over (all of it put aside): search again.
     return { pending: true, retryInMs: 1000, job: PREPARE_JOB };
@@ -489,7 +490,7 @@ async function lookFor(host: Host, item: KindItemInput, record: SceneReleases | 
 async function forVrPlayer(host: Host, source: string, item: KindItemInput, now: number): Promise<object> {
   const record = await new ReleaseStore(host).get(item.id);
   const play = await vrPlayOf(host, item.id, now);
-  const seconds = sceneSeconds(item);
+  const seconds = lengthFor(item, record);
   const cap = await awayCap(host, item.id, now).catch(() => 0);
   const orderOf = async (of: SceneReleases | null) => vrOrder(await localFileSources(host, item.id), of, now, cap);
   const handed = ({ local, release }: VrFile) => ({ sources: [{ ...(local ?? toSource(release!, seconds)), id: source }] });
@@ -586,5 +587,5 @@ export async function fromHint(host: Host, item: KindItemInput, record: SceneRel
     })),
   );
   const cap = await awayCap(host, item.id, now).catch(() => 0);
-  return { sources: capFirst(releases, cap).map((c) => toSource(c, sceneSeconds(item))) };
+  return { sources: capFirst(releases, cap).map((c) => toSource(c, lengthFor(item, record))) };
 }

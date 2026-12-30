@@ -65,7 +65,8 @@ import { writeReleases } from "./availability.ts";
 import { type QueuedRelease, sceneName, askIndex, javTitleNamed, namedByCode, type InIndex, progressOf, sceneOfQueued, forgetFound } from "./feed-scenes.ts";
 import { notePrepared } from "./prepared.ts";
 import { PutAside } from "./put-aside.ts";
-import { candidatesOf, checkDescriptors, noIndexerAnswered, NO_INDEXER_ANSWERED, debridTorrent, factsFromItem, markCached, releaseKey, sameFile, sceneSeconds, type Candidate } from "./search.ts";
+import { lengthFor } from "./agreed-length.ts";
+import { candidatesOf, checkDescriptors, noIndexerAnswered, NO_INDEXER_ANSWERED, debridTorrent, factsFromItem, markCached, releaseKey, sameFile, type Candidate } from "./search.ts";
 import { bestKept, isUsenet, playsNow, startsAtOnce, waitsForDownload } from "./readiness.ts";
 import { ReleaseStore } from "./store.ts";
 import { checkForScene } from "./usenet.ts";
@@ -561,7 +562,7 @@ async function keep(host: Host, store: ReleaseStore, stashScene: StashScene, c: 
   // One check, and one more per next file of a Pack (`applyVerdict`), `MAX_PACK_FILES_TRIED` in
   // all: they come from the day's background allowance. A next file left unchecked waits for Play's.
   for (let tried = 0; isUsenet(candidate) && !checks.spent && tried < MAX_PACK_FILES_TRIED; tried++) {
-    const result = await checkForScene(host, candidate, sceneSeconds(scene));
+    const result = await checkForScene(host, candidate, lengthFor(scene, before));
     // The verdict on what the Scene would keep: the candidate beside its stored Releases.
     const kept = { releases: [candidate, ...(before?.releases ?? []).filter((r) => !sameFile(r, candidate))], putAside };
     const out = await applyVerdict(host, kept, candidate, result, { facts: factsFromItem(scene), sceneId: scene.id, now });
