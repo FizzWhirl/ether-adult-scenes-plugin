@@ -80,12 +80,12 @@ describe("a Stremio addon's address", () => {
       [" stremio://a.example/manifest.json ", "https://a.example"],
       ["https://A.example/x/Y=1|2/manifest.json", "https://a.example/x/Y=1|2"],
       ["https://a.example/configure", "https://a.example"],
-      ["https://a.example/x/", "https://a.example/x"],
+      ["https://a.example/", "https://a.example"],
       ["a.example", "https://a.example"],
       ["http://192.168.1.5:7000/manifest.json", "http://192.168.1.5:7000"],
       ["http://addon:7000", "http://addon:7000"],
     ]) assert.equal(baseOf(entered!), base, entered);
-    for (const wrong of ["", "addon", "ftp://a.example", "https://user:pass@a.example", "https://a example", "two.example, three.example"]) assert.equal(baseOf(wrong), null, wrong);
+    for (const wrong of ["", "addon", "ftp://a.example", "https://user:pass@a.example", "https://a example", "two.example, three.example", "https://a.example/x", "https://a.example/manifest.jso", "https://a.example/x/manifest"]) assert.equal(baseOf(wrong), null, wrong);
   });
 
   it("is refused when it is none, and more than a few are, before Ether saves them", async () => {
@@ -94,11 +94,11 @@ describe("a Stremio addon's address", () => {
     const { host, asked } = hostWith();
     const save = async (addresses: string[]) => (await handle({ method: "POST", path: "/ether/configure", body: { addonAddresses: addresses.map((address) => ({ address })) } }, host)).body;
     assert.deepEqual(await save(["https://a.example", "", "https//a.example/debrid=SECRET/manifest.json", "two.example, three.example"]), {
-      errors: { "addonAddresses.2.address": "This is not a link to a manifest", "addonAddresses.3.address": "This is not a link to a manifest" },
+      errors: { "addonAddresses.2.address": "This is not a link to a manifest, such as https://example.com/manifest.json", "addonAddresses.3.address": "This is not a link to a manifest, such as https://example.com/manifest.json" },
     });
     assert.deepEqual(await save(Array.from({ length: MOST_ADDONS + 1 }, (_, i) => `https://a${i}.example`)), { errors: { addonAddresses: `Enter at most ${MOST_ADDONS} addons` } });
     assert.deepEqual(asked, []);
-    assert.deepEqual(await save(["https://a.example", ""]), { errors: {} });
+    assert.deepEqual(await save([SCENES_ADDON.base, ""]), { errors: {} });
   });
 
   it("is asked as it is saved, so that Ether offers its host for approval at once, and not again once known", async () => {
@@ -111,6 +111,52 @@ describe("a Stremio addon's address", () => {
     known.asked.length = 0;
     await handle({ method: "POST", path: "/ether/configure", body: addressesOf(...ADDONS) }, known.host);
     assert.deepEqual(known.asked, []);
+  });
+
+  describe("changed to a wrong one", () => {
+    const save = async (host: MemoryHost, ...addresses: string[]) => ((await handle({ method: "POST", path: "/ether/configure", body: { addonAddresses: addresses.map((address) => ({ address })) } }, host)).body as unknown as { errors: Record<string, string> }).errors;
+    const healthOf = async (host: MemoryHost) => (await handle({ method: "GET", path: "/ether/health" }, host)).body as unknown as { status: string; reason: string };
+    const good = `${SCENES_ADDON.base}/manifest.json`;
+
+    it("is refused at its own input when no addon is there, or one with nothing to read", async () => {
+      const { host } = hostWith([], addressesOf(SCENES_ADDON));
+      const http = (host as unknown as { http: { fetch: (r: HostFetchRequest) => unknown } }).http;
+      const { fetch } = http;
+      http.fetch = (r) => (r.url === "https://tv.example/manifest.json" ? { status: 200, headers: {}, body: '{"id":"tv","name":"TV"}' } : r.url === "https://page.example/manifest.json" ? { status: 200, headers: {}, body: "<html>" } : fetch(r));
+      assert.deepEqual(await save(host, good, "", `${SCENES_ADDON.base}/mistyped/manifest.json`, "https://page.example", "https://tv.example"), {
+        "addonAddresses.2.address": "No Stremio addon was found at this link",
+        "addonAddresses.3.address": "No Stremio addon was found at this link",
+        "addonAddresses.4.address": "This addon has nothing this plugin can read",
+      });
+      assert.deepEqual(await save(host, good, `${NAMES_ADDON.base}/manifest.json`), {});
+    });
+
+    it("is saved when its site did not answer or waits for approval", async () => {
+      const { host } = hostWith(["https://down.example"], addressesOf(SCENES_ADDON));
+      assert.deepEqual(await save(host, "https://down.example"), {});
+      (host as unknown as { http: unknown }).http = { fetch: (r: HostFetchRequest) => { throw notApproved(r.url); } };
+      assert.deepEqual(await save(host, "https://new.example"), {});
+    });
+
+    it("is never refused once stored, as Ether hands the stored settings to each new instance", async () => {
+      const wrong = `${SCENES_ADDON.base}/mistyped/manifest.json`;
+      const { host } = hostWith([], { addonAddresses: [{ address: wrong }] });
+      assert.deepEqual(await save(host, wrong), {});
+      (host as unknown as { settings: unknown }).settings = { get: () => { throw new Error("unread"); } };
+      assert.deepEqual(await save(host, wrong), {}, "nor when they cannot be read");
+    });
+
+    it("needs attention once its site is approved and has no addon, until it is changed", async () => {
+      const { host } = hostWith([], { addonAddresses: [{ address: "https://wrong.example/manifest.json" }] });
+      const http = (host as unknown as { http: { fetch: (r: HostFetchRequest) => unknown } }).http;
+      const { fetch } = http;
+      http.fetch = (r) => { throw notApproved(r.url); };
+      assert.doesNotMatch((await healthOf(host)).reason, /Stremio/, "waiting for approval, which Ether says");
+      http.fetch = fetch;
+      assert.match((await healthOf(host)).reason, /No Stremio manifest was found at the link on wrong\.example\. Change or remove it on this plugin's Settings tab, under Stremio addons\./);
+      (host as unknown as { settings: unknown }).settings = { get: () => addressesOf(SCENES_ADDON) };
+      assert.doesNotMatch((await healthOf(host)).reason, /Stremio/);
+    });
   });
 });
 

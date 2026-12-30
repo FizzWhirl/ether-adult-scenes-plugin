@@ -57,6 +57,7 @@ import { readThePornDBSync, thePornDBSyncFailure, thePornDBSyncRow } from "../th
 import { readThePornDBIndex, thePornDBIndexProgress } from "../theporndb/index-state.ts";
 import { readThePornDBKey, THEPORNDB_KEY_PLACE, thePornDBOn } from "../theporndb/key.ts";
 import { windowProgress } from "../theporndb/widening.ts";
+import { addonsToPutRight } from "../hints/providers.ts";
 import { isWanted, RUN_TASK_ACTION, workRows, type WorkRow } from "../work/status.ts";
 
 export const STATUS_PAGE = "/ether/view/status";
@@ -286,7 +287,7 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
   const kv = host.kv;
   const recorded = readSetup(kv);
   const readsJavStash = readJavStash(host);
-  const [state, keySaved, thePornDBKeySaved, thePornDBSync, thePornDBFailure, on, queue, prewarm, aheadOn, usage, scan, counts, record, work, thePornDB, index, javStash] = await Promise.all([
+  const [state, keySaved, thePornDBKeySaved, thePornDBSync, thePornDBFailure, on, queue, prewarm, aheadOn, usage, scan, counts, record, work, thePornDB, index, javStash, addons] = await Promise.all([
     readState(host).catch(() => null),
     isSaved(readApiKey(host)),
     isSaved(readThePornDBKey(host)),
@@ -304,6 +305,7 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     thePornDBSyncRow(host, now).catch(() => null),
     indexLine(host, recorded, readsJavStash).catch(() => null),
     readsJavStash,
+    addonsToPutRight(host).catch(() => []),
   ]);
   // ThePornDB's figures, only while its token is saved: two reads (`held-counts.ts`).
   const [ofThePornDB, thePornDBImport] = thePornDBKeySaved
@@ -319,7 +321,7 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     row(s.key, `${s.number}. ${s.title}`, s.done ? "Done" : s === progress.next ? s.instruction : s.waiting, s.done ? "positive" : s === progress.next ? "default" : "muted"),
   );
 
-  const facts = attentionFacts({ unread: await readUnread(host), keySaved, thePornDBKeySaved, record, state: catalogueState, javStash, thePornDBFailure, usage, scan, work, now, stashDbOn: on });
+  const facts = attentionFacts({ addons, unread: await readUnread(host), keySaved, thePornDBKeySaved, record, state: catalogueState, javStash, thePornDBFailure, usage, scan, work, now, stashDbOn: on });
   const attention = besideChecklist(attentionReasons(facts), progress.finished).map((r) => linked(row(r.key, r.label, r.text, r.tone), r.place));
 
   // StashDB's sync, unless the install never had StashDB (no import, and another source's key: none to wait for); JAVStash's once it has its key.

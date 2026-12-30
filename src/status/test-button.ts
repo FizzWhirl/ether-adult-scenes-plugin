@@ -116,7 +116,8 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
   const setupFacts = { ...setupFactsOf({ ...saved, stashDbOn, state, javStash, thePornDBImport, record, work }), ...(await indexersListed(host, record)) };
   const progress = setupProgress(setupFacts);
   await noteFinished(host, record, progress, now);
-  const facts = attentionFacts({ unread: await readUnread(host), ...saved, record, state, javStash, thePornDBFailure, usage, scan, work, now, stashDbOn });
+  // The addons are asked below, and said there.
+  const facts = attentionFacts({ addons: [], unread: await readUnread(host), ...saved, record, state, javStash, thePornDBFailure, usage, scan, work, now, stashDbOn });
   const reasons = besideChecklist(attentionReasons(facts), progress.finished);
   const problem = reasons[0];
   // ThePornDB's sentence, unless step 1 or a reason says its rejection already.
@@ -143,7 +144,10 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
     ok = false;
   }
   const hints = await providersNote(host, now).catch(() => null);
-  if (hints) parts.push(hints);
+  if (hints) {
+    parts.push(hints.text);
+    ok &&= hints.ok;
+  }
   for (const note of notes) {
     parts.push(note.text);
     ok &&= note.ok;

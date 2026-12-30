@@ -759,8 +759,12 @@ Set-up asks for them too, under **Set up sources**.
    Ether 0.4.2 needs. An addon is asked nothing before its site is approved. A link to your own network is never listed: type it there.
 3. Press **Test**. It says when an addon does not answer, or has nothing the plugin can read.
 
+A new link is checked as you save it: if no addon is there, or the addon has nothing the plugin can read, its box says so and nothing is
+saved. Ether lets the plugin reach a new site only after the save, so a wrong link there shows within a few minutes instead, as the plugin
+needing attention and on the **Status** page.
+
 Only an addon that lists Scenes in a way the plugin knows can be read: [Hint providers](upkeep.md#hint-providers) says which. One for
-films or TV does no harm: **Test** says that there is nothing to read, and you can remove it.
+films or TV has nothing to read, and is refused or named the same way.
 
 Use a link without your debrid API key in it. Some addons put it there when you set them up for Stremio: the addon may then give
 links this plugin cannot read, and the key would show in these settings. The debrid service set up in Ether plays the torrents. To

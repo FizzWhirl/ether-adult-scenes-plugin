@@ -26,7 +26,7 @@ import { stashRoute } from "./stash/routes.ts";
 import { expandFacet } from "./vela/expand.ts";
 import { liveSearch } from "./vela/live-search.ts";
 import { SCREEN_SOURCES, screenSource } from "./vela/screen.ts";
-import { addressErrors, askForApproval } from "./hints/providers.ts";
+import { addressErrors, linkErrors, readyProviders } from "./hints/providers.ts";
 import { lockSettingsErrors } from "./vr/lock.ts";
 import { vrRoute } from "./vr/routes.ts";
 import { CLEAR_WORDS_ACTION, clearWordsAction } from "./words/learned.ts";
@@ -147,8 +147,9 @@ async function route(
     // Ether stores the values only after this answer, so the settings still read the old ones.
     const errors = method === "POST" ? { ...addressErrors(bodyOf(body)), ...(await lockSettingsErrors(host(), bodyOf(body))) } : {};
     if (method === "POST" && Object.keys(errors).length === 0) {
-      await noteNamesLeftOut(host(), bodyOf(body));
-      await askForApproval(host(), bodyOf(body), Date.now());
+      Object.assign(errors, await linkErrors(host(), bodyOf(body), Date.now()));
+      // Once nothing refuses the save.
+      if (Object.keys(errors).length === 0) await noteNamesLeftOut(host(), bodyOf(body));
     }
     return json(200, { errors });
   }
@@ -309,6 +310,8 @@ async function acted(host: Host, path: string, action: (host: Host) => Promise<u
  * attention rows (`status/attention.ts`), which says what it reads.
  */
 export async function health(host: Host): Promise<{ status: "ok" | "attention"; reason: string }> {
+  // An addon entered since, or whose site was approved since, is asked here: no save could.
+  await readyProviders(host, Date.now()).catch(() => []);
   const { now: _now, ...facts } = await readAttentionFacts(host);
   const reasons = attentionReasons(facts);
   return reasons.length ? { status: "attention", reason: reasons.map((r) => r.text).join(" ") } : { status: "ok", reason: "" };

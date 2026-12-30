@@ -57,10 +57,12 @@ export interface HintProvider {
 
 const KNOWN_KEY = "hints/addons";
 const KNOWN_FOR_MS = 24 * 60 * 60_000;
-/** On a Play, before the Scene is asked about, and when the settings are saved. */
+/** On a Play, before the Scene is asked about. */
 const MANIFEST_TIMEOUT_MS = 1500;
 /** Where no Play waits: one of those tried took 1.3 s (2026-12-30). */
 const UNHURRIED_TIMEOUT_MS = 4000;
+/** While a save waits: Ether gives it 5 s in all. */
+const SAVE_TIMEOUT_MS = 3000;
 type Known = Record<string, HintProvider & { at: number }>;
 const manifestRequest = (base: string) => ({ url: `${base}/manifest.json`, headers: { Accept: "application/json" }, timeoutMs: MANIFEST_TIMEOUT_MS });
 
@@ -80,12 +82,18 @@ interface ProviderHealth {
 /** By address. */
 type HealthMap = Record<string, ProviderHealth>;
 
-/** An address as entered, as its requests begin: with or without `/manifest.json`, `stremio://` as the addons' own pages link it. Null when it is none. */
+/**
+ * An address as entered, as its requests begin: `stremio://` as the addons' own pages link it, and with no path a site's own
+ * manifest. Null when it is none, or its path ends in neither `/manifest.json` nor `/configure`: some addons answer any
+ * path as if it were settings, so one cut short or mistyped would pass for right.
+ */
 export function baseOf(entered: string): string | null {
   const m = /^(?:(https?|stremio):\/\/)?([a-z0-9][a-z0-9._-]*|\[[0-9a-f:]+\])(:\d{1,5})?(\/[^\s?#]*)?(?:[?#]\S*)?$/i.exec(entered.trim());
   // Without `https://`, a word alone is no address.
   if (!m || (!m[1] && !m[2]!.includes("."))) return null;
-  const path = (m[4] ?? "").replace(/\/(?:manifest\.json|configure)?\/?$/i, "").replace(/\/+$/, "");
+  const entire = (m[4] ?? "").replace(/\/+$/, "");
+  const path = entire.replace(/\/(?:manifest\.json|configure)$/i, "").replace(/\/+$/, "");
+  if (path !== "" && path === entire) return null;
   return `${m[1]?.toLowerCase() === "http" ? "http" : "https"}://${m[2]!.toLowerCase()}${m[3] ?? ""}${path}`;
 }
 
@@ -102,22 +110,34 @@ export async function providerBases(host: Host): Promise<string[]> {
 /** Why the addresses cannot be saved, each by its own input (`/ether/configure`; `errorForPath`, `SchemaForm.tsx`). Never quotes one: it may hold the Owner's debrid API key. */
 export function addressErrors(settings: Record<string, unknown>): Record<string, string> {
   const rows = rowsIn(settings);
-  const wrong = rows.flatMap((one, i) => (one !== "" && baseOf(one) === null ? [[`${ADDRESSES_SETTING}.${i}.address`, "This is not a link to a manifest"]] : []));
+  const wrong = rows.flatMap((one, i) => (one !== "" && baseOf(one) === null ? [[`${ADDRESSES_SETTING}.${i}.address`, "This is not a link to a manifest, such as https://example.com/manifest.json"]] : []));
   if (wrong.length > 0) return Object.fromEntries(wrong) as Record<string, string>;
   return rows.filter((one) => one !== "").length > MOST_ADDONS ? { [ADDRESSES_SETTING]: `Enter at most ${MOST_ADDONS} addons` } : {};
 }
 
 /**
- * Asks the addons being saved that are not known yet, so that Ether offers their hosts for approval at
- * once: it reads none from a `rows` setting, and lists a host only when a request to it was refused.
- * Takes the settings handed over, as those stored are still the old ones. Never throws.
+ * Why the links being saved cannot be, each by its own input: a new one is asked for its manifest first.
+ * One that only did not answer is saved, and so is one whose site waits for approval, which Ether
+ * gives after the save: `addonsToPutRight` says later when it was wrong. Asking is also what has Ether offer
+ * a site for approval: it reads none from a `rows` setting, and lists one only when a request to it was refused.
+ * The settings stored are still the old ones. Links stored already are never refused: Ether hands those
+ * over as an instance starts too, and would leave out settings answered with an error. Never throws.
  */
-export async function askForApproval(host: Host, settings: Record<string, unknown>, now: number): Promise<void> {
+export async function linkErrors(host: Host, settings: Record<string, unknown>, now: number): Promise<Record<string, string>> {
   const entered = basesIn(settings);
-  if (entered.length === 0) return;
+  if (entered.length === 0) return {};
+  const stored = await readSettings(host).then(basesIn, () => entered);
   const [health, known] = [await readHealth(host), await readMap<Known[string]>(host, KNOWN_KEY)];
-  const unknown = entered.filter((base) => !known[base] && now >= (health[base]?.until ?? 0));
-  if (unknown.length > 0) await fetchAll(host.http, unknown.map(manifestRequest)).catch(() => undefined);
+  const unknown = entered.filter((base) => !known[base] && (!stored.includes(base) || now >= (health[base]?.until ?? 0)));
+  const asked = await readManifests(host, unknown, SAVE_TIMEOUT_MS).catch((): Asked[] => []);
+  const rows = rowsIn(settings).map(baseOf);
+  return Object.fromEntries(
+    asked.flatMap((one) => {
+      if (stored.includes(one.base)) return [];
+      const wrong = "provider" in one ? (readable(one.provider) ? null : "This addon has nothing this plugin can read") : isNoAddon(one.error) ? "No Stremio addon was found at this link" : null;
+      return wrong === null ? [] : [[`${ADDRESSES_SETTING}.${rows.indexOf(one.base)}.address`, wrong]];
+    }),
+  ) as Record<string, string>;
 }
 
 const readMap = async <T>(host: Host, key: string): Promise<Record<string, T>> => (await readJSON<Record<string, T>>(host.kv, key, isKeyed).catch(() => null)) ?? {};
@@ -187,11 +207,19 @@ export function failureOf(base: string, f: Fetched | undefined): string | null {
 }
 
 const NO_ADDON = "it is no Stremio addon";
+/** Whether the site answered that there is no addon at the link. */
+const isNoAddon = (error: string): boolean => error === NO_ADDON || error === "HTTP 404";
+const readable = (p: HintProvider): boolean => p.byScene || p.packs !== undefined || p.lists.length > 0;
+const nothingToRead = (p: HintProvider): string => `${p.label} has nothing this plugin can read.`;
+/** Of an addon whose manifest was never read. */
+const neverRead = (base: string, error: string): string =>
+  isNoAddon(error) ? `No Stremio manifest was found at the link on ${hostOf(base)}.` : `The Stremio addon on ${hostOf(base)} has not answered: check its link.`;
 type Asked = { base: string; provider: HintProvider } | { base: string; error: string };
-/** Reads these addons' manifests, in one round, and notes how each went. */
-async function askManifests(host: Host, bases: string[], now: number, timeoutMs = MANIFEST_TIMEOUT_MS): Promise<Asked[]> {
+/** Reads these addons' manifests, in one round. */
+async function readManifests(host: Host, bases: string[], timeoutMs: number): Promise<Asked[]> {
+  if (bases.length === 0) return [];
   const answers = await fetchAll(host.http, bases.map((base) => ({ ...manifestRequest(base), timeoutMs })));
-  const asked = bases.map((base, i): Asked => {
+  return bases.map((base, i): Asked => {
     const error = failureOf(base, answers[i]);
     if (error !== null) return { base, error };
     try {
@@ -202,6 +230,10 @@ async function askManifests(host: Host, bases: string[], now: number, timeoutMs 
     }
     return { base, error: NO_ADDON };
   });
+}
+/** Reads them, and notes how each went. */
+async function askManifests(host: Host, bases: string[], now: number, timeoutMs: number): Promise<Asked[]> {
+  const asked = await readManifests(host, bases, timeoutMs);
   for (const one of asked) await noteOutcome(host, one.base, "provider" in one, now, "error" in one ? one.error : undefined);
   return asked;
 }
@@ -229,6 +261,22 @@ export async function readyProviders(host: Host, now: number, { refresh = false 
   return ready.flatMap((base) => known[base] ?? []);
 }
 
+/**
+ * A sentence for each link entered that proved wrong since it was saved: no addon answered there, or one
+ * with nothing to read. Asks nothing: `readyProviders` does. One read before that is down now is not named.
+ */
+export async function addonsToPutRight(host: Host): Promise<string[]> {
+  const entered = await providerBases(host);
+  if (entered.length === 0) return [];
+  const [health, known] = [await readHealth(host), await readMap<Known[string]>(host, KNOWN_KEY)];
+  return entered.flatMap((base) => {
+    const provider = known[base];
+    if (provider) return readable(provider) ? [] : [nothingToRead(provider)];
+    const error = health[base]?.error;
+    return error === undefined ? [] : [neverRead(base, error)];
+  });
+}
+
 /** How the addons entered answered. */
 interface AddonsChecked {
   /** Those with something to read, by name. */
@@ -237,7 +285,7 @@ interface AddonsChecked {
   waiting: string[];
   /** A sentence for each thing the Owner has to put right in a link. */
   problems: string[];
-  /** Says how many did not answer, which may pass by itself; empty when all did. */
+  /** A sentence for each read before that did not answer now, which may pass by itself. */
   unanswered: string[];
 }
 
@@ -246,29 +294,30 @@ export async function checkAddons(host: Host, now: number): Promise<AddonsChecke
   const entered = await providerBases(host);
   if (entered.length === 0) return null;
   const asked = await askManifests(host, entered, now, UNHURRIED_TIMEOUT_MS);
-  await keepKnown(host, await readMap<Known[string]>(host, KNOWN_KEY), asked, entered, now);
+  const known = await readMap<Known[string]>(host, KNOWN_KEY);
+  await keepKnown(host, known, asked, entered, now);
   const failed = asked.flatMap((one) => ("error" in one ? [one] : []));
   const waiting = failed.filter(({ error }) => awaitsApproval(error)).map(({ base }) => hostOf(base));
-  const none = failed.filter(({ error }) => error === NO_ADDON || error === "HTTP 404").map(({ base }) => hostOf(base));
-  const down = failed.length - waiting.length - none.length;
+  const refused = failed.filter(({ error }) => !awaitsApproval(error));
+  const wrong = refused.filter(({ base, error }) => isNoAddon(error) || !known[base]);
+  const down = refused.filter((one) => !wrong.includes(one));
   const answered = asked.flatMap((one) => ("provider" in one ? [one.provider] : []));
-  const readable = (p: HintProvider) => p.byScene || p.packs !== undefined || p.lists.length > 0;
   return {
     ready: answered.filter(readable).map((p) => p.label),
     waiting,
     problems: [
-      ...none.map((host) => `No Stremio manifest was found at the link on ${host}.`),
-      ...answered.filter((p) => !readable(p)).map((p) => `${p.label} has nothing this plugin can read.`),
+      ...wrong.map(({ base, error }) => neverRead(base, error)),
+      ...answered.filter((p) => !readable(p)).map(nothingToRead),
     ],
-    unanswered: down > 0 ? [`${down} of ${entered.length} Stremio ${entered.length === 1 ? "addon" : "addons"} did not answer.`] : [],
+    unanswered: down.map(({ base }) => `${known[base]!.label} did not answer.`),
   };
 }
 
-/** What Test says of the addons: null when each answered and has something to read, or none is entered. */
-export async function providersNote(host: Host, now: number): Promise<string | null> {
+/** What Test says of the addons, and whether their links are right: null when each answered and has something to read, or none is entered. */
+export async function providersNote(host: Host, now: number): Promise<{ ok: boolean; text: string } | null> {
   const checked = await checkAddons(host, now);
   if (!checked) return null;
   const { waiting, problems, unanswered } = checked;
   const said = [...(waiting.length > 0 ? [`Stremio addons wait for your approval on this plugin's Overview or Settings tab: ${waiting.join(", ")}.`] : []), ...problems, ...unanswered];
-  return said.length > 0 ? said.join(" ") : null;
+  return said.length > 0 ? { ok: problems.length === 0, text: said.join(" ") } : null;
 }
