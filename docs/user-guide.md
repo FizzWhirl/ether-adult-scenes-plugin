@@ -118,7 +118,7 @@ Some debrid services, such as Real-Debrid, AllDebrid and Debrid-Link, cannot say
 **Stremio addons (optional).** Some already know a Scene's torrents, so Play can start sooner. Press **Add an addon**, paste the link to its
 manifest (a few are under [Known working Stremio addons](#known-working-stremio-addons)), then press **Check the sources**.
 
-- If the step says a site waits for your approval, as Ether 0.4.2 does, press **Approve** beside it on this plugin's **Settings** tab, under
+- If the step asks you to press Approve for a site, as on Ether 0.4.2, press **Approve** beside it on this plugin's **Settings** tab, under
   **Approved addresses**. Reload the page if it is not listed there. On that Ether, press **Check the sources** after you paste a link:
   **Continue** does not save it.
 - An address on your own network is never listed: type it there.
