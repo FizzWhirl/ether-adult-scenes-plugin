@@ -1,6 +1,6 @@
 // Ether's setup wizard (Plugin setup, Ether v0.4, ether#1358): the steps the manifest declares in
 // `contributes.setup.steps`, and the routes they call. The wizard walks the same six steps as the
-// Status page's checklist (`setup.ts`), plus the optional Stremio addons, folder grant and VR player, and reads the same record.
+// Status page's checklist (`setup.ts`), plus the optional folder grant and VR player, and reads the same record.
 // Two pass sooner than the checklist calls them done, because the wizard is open only while the
 // Owner works through it: the import once it is running (the checklist waits for it to finish), and
 // sources once Ether lists an indexer (the checklist waits for one to answer a search).
@@ -10,8 +10,7 @@
 // | stashdb | Connect a Catalogue source: the key of StashDB, ThePornDB or JAVStash, then **Check the keys** (`SETUP_SOURCE_TEST`) | a key is saved and each saved one is accepted |
 // | import | the StashDB, ThePornDB, JAVStash and What to import tabs' fields; optional | the Owner continues |
 // | start | **Start importing** (`START_IMPORT_ACTION`), then checks every 4 s | the import is running or done; ThePornDB alone: the button was pressed, or a new Scene kept |
-// | sources | a link to Ether's Sources, then checks every 4 s | Ether lists an enabled indexer |
-// | addons | the Stremio addons' links, then a link to where Ether has the Owner approve their sites; optional | each entered answered and has something to read |
+// | sources | a link to Ether's Sources, and the Stremio addons' links, whose sites the Owner approves | Ether lists an enabled indexer, and each addon entered answered and has something to read |
 // | folders | Ether's folder picker; optional | the Owner continues |
 // | stashflow | a link to Ether's Apps, where the Owner turns the adapter on, and an app sign-in for a Viewer; then checks every 4 s | an app's request (StashFlow, Kodi or a VR player) was served |
 // | vr | a link to Ether's Apps, how to reach the library, and the optional name and password; optional | the Owner continues |
@@ -19,7 +18,7 @@
 //
 // A test has 20 s and answers `{ok, detail}` (`TestSetupStep`, `internal/plugins/setup.go`); a step
 // that `waitFor`s is checked every 4 s while the drawer is open, so each test reads two small
-// records at most and never the network, except the keys' and the addons' own tests, which are not waited for. Ether records each answer;
+// records at most and never the network, except the keys' and the sources' own tests, which are not waited for. Ether records each answer;
 // only a change is written again.
 //
 // `stashdb` is the one required step: Ether keeps the plugin's Scenes hidden and their sync stopped
@@ -60,7 +59,6 @@ export const SETUP_SOURCE_TEST = "/ether/v1/setup/catalogue";
 export const START_IMPORT_ACTION = "start-import";
 export const START_IMPORT_TEST = "/ether/v1/setup/start";
 export const SETUP_SOURCES_TEST = "/ether/v1/setup/sources";
-export const SETUP_ADDONS_TEST = "/ether/v1/setup/addons";
 export const SETUP_CONNECTED_TEST = "/ether/v1/setup/connected";
 export const SETUP_PLAY_TEST = "/ether/v1/setup/play";
 
@@ -198,11 +196,16 @@ export async function startImportTest(host: Host): Promise<SetupReply> {
   return progress ? { ok: true, detail: `Importing: ${progress} so far.` } : { ok: false, detail: `${importStarts(boxes.filter((b) => !b.finished).map((b) => b.name))}.` };
 }
 
-/** The sources step passes once Ether lists an enabled indexer. */
-export async function sourcesTest(host: Host): Promise<SetupReply> {
+/** The sources step passes once Ether lists an enabled indexer and no addon entered needs the Owner. */
+export async function sourcesTest(host: Host, now = Date.now()): Promise<SetupReply> {
+  const [indexers, addons] = [await indexersSaid(host), await addonsSaid(host, now)];
+  return { ok: indexers.ok && addons.ok, detail: [indexers.detail, addons.detail].filter(Boolean).join(" ") };
+}
+
+async function indexersSaid(host: Host): Promise<SetupReply> {
   const indexers = await listedIndexers(host);
-  // Null when Ether's listing failed: the step checks again in a few seconds.
-  if (indexers === null) return { ok: false, detail: "Ether did not list its indexers. Checking again." };
+  // Null when Ether's listing failed.
+  if (indexers === null) return { ok: false, detail: "Ether did not list its indexers. Check again in a moment." };
   if (indexers.length === 0) return { ok: false, detail: "No indexer is set up in Ether yet. Add one in Sources, then come back here." };
   await noteSetup(host, "indexerListed");
   const { indexerSearched, indexerAnswered } = await readSetup(host.kv);
@@ -229,21 +232,17 @@ async function debridOn(host: Host): Promise<boolean> {
   }
 }
 
-/**
- * The addons step passes once each addon entered is approved and has something to read. With none it does not:
- * Ether would offer **Continue**, which drops a link pasted after that (`continueStep`, `SetupWizard.tsx`, v0.4.2).
- * The step's body says to reload the page: Ether lists a site saved here only then (`upstream/contract.md`).
- */
-export async function addonsTest(host: Host, now = Date.now()): Promise<SetupReply> {
+/** What the sources step says of the addons entered there; nothing when none is. */
+async function addonsSaid(host: Host, now: number): Promise<SetupReply> {
   const checked = await checkAddons(host, now);
-  if (!checked) return { ok: false, detail: "No addon is entered. The plugin works without one: press Skip for now." };
+  if (!checked) return { ok: true, detail: "" };
   const { ready, waiting, problems } = checked;
   const typed = waiting.filter((host) => /^(?:\[|\d+(?:\.\d+){3}(?::|$))/.test(host));
   const said = [
-    ...(waiting.length > 0 ? [`Waiting for your approval: ${waiting.join(", ")}.`] : []),
-    ...(typed.length > 0 ? [`Ether does not list ${typed.join(", ")}: type it under Approved addresses.`] : []),
+    ...(waiting.length > 0 ? [`Waiting for your approval, here or on this plugin's Settings tab: ${waiting.join(", ")}.`] : []),
+    ...(typed.length > 0 ? [`Ether does not list ${typed.join(", ")}: type it on the Settings tab, under Approved addresses.`] : []),
     ...problems,
-    ...(ready.length > 0 ? [`Ready: ${ready.join(", ")}.`] : []),
+    ...(ready.length > 0 ? [`Addons ready: ${ready.join(", ")}.`] : []),
   ];
   return { ok: waiting.length === 0 && problems.length === 0, detail: said.join(" ") };
 }

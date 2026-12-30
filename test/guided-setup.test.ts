@@ -48,16 +48,16 @@ const withKey = (record: Record<string, unknown>) => {
 };
 
 describe("the steps the manifest declares", () => {
-  it("walks the checklist's six steps in order, with the Stremio addons and the folder grant before StashFlow and VR players after it", () => {
+  it("walks the checklist's six steps in order, with the folder grant before StashFlow and VR players after it", () => {
     assert.deepEqual(
       steps.map((s) => s.key),
-      ["stashdb", "import", "start", "sources", "addons", "folders", "stashflow", "vr", "play"],
+      ["stashdb", "import", "start", "sources", "folders", "stashflow", "vr", "play"],
     );
   });
 
   it("requires only the key: Ether hides the library until a required step passes or is skipped", () => {
     assert.deepEqual(steps.filter((s) => s.required && !s.optional).map((s) => s.key), ["stashdb"]);
-    assert.deepEqual(steps.filter((s) => s.optional).map((s) => s.key), ["import", "addons", "folders", "vr"]);
+    assert.deepEqual(steps.filter((s) => s.optional).map((s) => s.key), ["import", "folders", "vr"]);
   });
 
   it("collects only settings the schema has, and the sources' and What to import tabs entire, in order", () => {
@@ -207,10 +207,11 @@ describe("4. Set up sources", () => {
   });
 });
 
-describe("Add Stremio addons", () => {
-  const step = steps.find((s) => s.key === "addons")!;
+describe("the Stremio addons in 4. Set up sources", () => {
+  const step = steps.find((s) => s.key === "sources")!;
+  const INDEXER = "Ether has 1 indexer: A, and a debrid service.";
   const withAddons = (approved: boolean, ...entered: Parameters<typeof addressesOf>) => {
-    const h = new MemoryHost();
+    const h = new MemoryHost({ sources: { listed: [{ indexerId: "1", indexer: "A", kind: "torznab" }], debridEnabled: true } });
     (h as unknown as { settings: unknown }).settings = { get: () => addressesOf(...entered) };
     (h as unknown as { http: unknown }).http = httpOf(({ url }) => {
       if (!approved) throw notApproved(url);
@@ -220,33 +221,36 @@ describe("Add Stremio addons", () => {
     return h;
   };
 
-  it("does not pass with none entered, so that no Continue drops a link pasted next", async () => {
-    assert.deepEqual(await call(new MemoryHost(), step.test!), { ok: false, detail: "No addon is entered. The plugin works without one: press Skip for now." });
-  });
-
-  it("says where to approve each site, then which addons are ready", async () => {
+  it("names the sites that wait for approval, then the addons that are ready", async () => {
     assert.deepEqual(await call(withAddons(false, SCENES_ADDON, NAMES_ADDON), step.test!), {
       ok: false,
-      detail: "Waiting for your approval: scenes.example, names.example.",
+      detail: `${INDEXER} Waiting for your approval, here or on this plugin's Settings tab: scenes.example, names.example.`,
     });
-    assert.deepEqual(await call(withAddons(true, SCENES_ADDON, NAMES_ADDON), step.test!), { ok: true, detail: "Ready: Scenes Addon, Names Addon." });
+    assert.deepEqual(await call(withAddons(true, SCENES_ADDON, NAMES_ADDON), step.test!), { ok: true, detail: `${INDEXER} Addons ready: Scenes Addon, Names Addon.` });
   });
 
   it("says to type an address of the home network, which Ether does not list", async () => {
-    const h = withAddons(false, { base: "http://192.168.1.5:7000", manifest: {} });
-    assert.deepEqual(await call(h, step.test!), {
-      ok: false,
-      detail: "Waiting for your approval: 192.168.1.5:7000. Ether does not list 192.168.1.5:7000: type it under Approved addresses.",
-    });
+    const answer = await call(withAddons(false, { base: "http://192.168.1.5:7000", manifest: {} }), step.test!);
+    assert.equal(answer.ok, false);
+    assert.match(answer.detail, /Ether does not list 192\.168\.1\.5:7000: type it on the Settings tab, under Approved addresses\.$/);
   });
 
   it("names a link that is no addon's beside those that are ready", async () => {
     const h = withAddons(true, SCENES_ADDON, { base: "https://other.example", manifest: {} });
-    assert.deepEqual(await call(h, step.test!), { ok: false, detail: "No Stremio manifest was found at the link on other.example. Ready: Scenes Addon." });
+    assert.deepEqual(await call(h, step.test!), { ok: false, detail: `${INDEXER} No Stremio manifest was found at the link on other.example. Addons ready: Scenes Addon.` });
   });
 
-  it("links to this plugin's Settings, and to the guide's list of addons that work", async () => {
-    assert.equal(step.link, `/plugins?plugin=${manifest.id}&tab=setup`);
+  it("does not pass on an addon alone", async () => {
+    const h = withAddons(true, SCENES_ADDON);
+    h.sources = new MemoryHost({ sources: { listed: [] } }).sources;
+    assert.equal((await call(h, step.test!)).ok, false);
+  });
+
+  it("is not checked every few seconds, as each check asks the addons", () => {
+    assert.equal(step.waitFor, undefined);
+  });
+
+  it("links to the guide's list of addons that work", async () => {
     const guide = await readFile(new URL("../docs/user-guide.md", import.meta.url), "utf8");
     assert.match(step.body, /docs\/user-guide\.md#known-working-stremio-addons\)/);
     assert.match(guide, /^#### Known working Stremio addons$/m);

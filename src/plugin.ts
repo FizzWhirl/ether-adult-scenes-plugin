@@ -37,7 +37,7 @@ import { carryOnOnceAccepted } from "./status/stopped-sync.ts";
 import { keyTest, testVerdict } from "./status/test-button.ts";
 import { JAVSTASH_TEST_ROUTE, javStashCardTest } from "./javstash/key.ts";
 import { THEPORNDB_TEST_ROUTE, thePornDBCardTest } from "./theporndb/key.ts";
-import { addonsTest, startImportTest, playTest, START_IMPORT_ACTION, START_IMPORT_TEST, SETUP_PLAY_TEST, SETUP_SOURCE_TEST, SETUP_ADDONS_TEST, SETUP_SOURCES_TEST, SETUP_CONNECTED_TEST, startImportAction, sourceTest, sourcesTest, connectedTest } from "./status/guided-setup.ts";
+import { startImportTest, playTest, START_IMPORT_ACTION, START_IMPORT_TEST, SETUP_PLAY_TEST, SETUP_SOURCE_TEST, SETUP_SOURCES_TEST, SETUP_CONNECTED_TEST, startImportAction, sourceTest, sourcesTest, connectedTest } from "./status/guided-setup.ts";
 import { foldersChangedEvent } from "./local/roots.ts";
 import { plainCaught, viewerWords } from "./plain-failure.ts";
 import { isPictureSourceId } from "./local/pictures.ts";
@@ -162,8 +162,7 @@ async function route(
   // Ether's setup wizard (`status/guided-setup.ts`).
   if (path === SETUP_SOURCE_TEST && method === "POST") return json(200, await carryOnOnceAccepted(host(), () => sourceTest(host())).catch(testFailed(host())));
   if (path === START_IMPORT_TEST && method === "POST") return json(200, await startImportTest(host()).catch(testFailed(host())));
-  if (path === SETUP_SOURCES_TEST && method === "POST") return json(200, await sourcesTest(host()));
-  if (path === SETUP_ADDONS_TEST && method === "POST") return json(200, await addonsTest(host()).catch(testFailed(host())));
+  if (path === SETUP_SOURCES_TEST && method === "POST") return json(200, await sourcesTest(host()).catch(testFailed(host())));
   if (path === SETUP_CONNECTED_TEST && method === "POST") return json(200, await connectedTest(host()));
   if (path === SETUP_PLAY_TEST && method === "POST") return json(200, await playTest(host()));
   if (path === `/ether/action/${START_IMPORT_ACTION}` && method === "POST") {

@@ -45632,7 +45632,6 @@ ${phrase}`);
   var START_IMPORT_ACTION = "start-import";
   var START_IMPORT_TEST = "/ether/v1/setup/start";
   var SETUP_SOURCES_TEST = "/ether/v1/setup/sources";
-  var SETUP_ADDONS_TEST = "/ether/v1/setup/addons";
   var SETUP_CONNECTED_TEST = "/ether/v1/setup/connected";
   var SETUP_PLAY_TEST = "/ether/v1/setup/play";
   async function sourceTest(host) {
@@ -45730,9 +45729,13 @@ ${phrase}`);
     const progress = importingNow(states7.stashdb, states7.javstash);
     return progress ? { ok: true, detail: `Importing: ${progress} so far.` } : { ok: false, detail: `${importStarts(boxes.filter((b) => !b.finished).map((b) => b.name))}.` };
   }
-  async function sourcesTest(host) {
+  async function sourcesTest(host, now = Date.now()) {
+    const [indexers, addons] = [await indexersSaid(host), await addonsSaid(host, now)];
+    return { ok: indexers.ok && addons.ok, detail: [indexers.detail, addons.detail].filter(Boolean).join(" ") };
+  }
+  async function indexersSaid(host) {
     const indexers = await listedIndexers(host);
-    if (indexers === null) return { ok: false, detail: "Ether did not list its indexers. Checking again." };
+    if (indexers === null) return { ok: false, detail: "Ether did not list its indexers. Check again in a moment." };
     if (indexers.length === 0) return { ok: false, detail: "No indexer is set up in Ether yet. Add one in Sources, then come back here." };
     await noteSetup(host, "indexerListed");
     const { indexerSearched, indexerAnswered } = await readSetup(host.kv);
@@ -45755,16 +45758,16 @@ ${phrase}`);
       return false;
     }
   }
-  async function addonsTest(host, now = Date.now()) {
+  async function addonsSaid(host, now) {
     const checked = await checkAddons(host, now);
-    if (!checked) return { ok: false, detail: "No addon is entered. The plugin works without one: press Skip for now." };
+    if (!checked) return { ok: true, detail: "" };
     const { ready, waiting: waiting3, problems } = checked;
     const typed = waiting3.filter((host2) => /^(?:\[|\d+(?:\.\d+){3}(?::|$))/.test(host2));
     const said = [
-      ...waiting3.length > 0 ? [`Waiting for your approval: ${waiting3.join(", ")}.`] : [],
-      ...typed.length > 0 ? [`Ether does not list ${typed.join(", ")}: type it under Approved addresses.`] : [],
+      ...waiting3.length > 0 ? [`Waiting for your approval, here or on this plugin's Settings tab: ${waiting3.join(", ")}.`] : [],
+      ...typed.length > 0 ? [`Ether does not list ${typed.join(", ")}: type it on the Settings tab, under Approved addresses.`] : [],
       ...problems,
-      ...ready.length > 0 ? [`Ready: ${ready.join(", ")}.`] : []
+      ...ready.length > 0 ? [`Addons ready: ${ready.join(", ")}.`] : []
     ];
     return { ok: waiting3.length === 0 && problems.length === 0, detail: said.join(" ") };
   }
@@ -45970,8 +45973,7 @@ ${phrase}`);
     if (path === JAVSTASH_TEST_ROUTE && method === "POST") return json(200, await carryOnOnceAccepted(host(), () => javStashCardTest(host())).catch(testFailed(host())));
     if (path === SETUP_SOURCE_TEST && method === "POST") return json(200, await carryOnOnceAccepted(host(), () => sourceTest(host())).catch(testFailed(host())));
     if (path === START_IMPORT_TEST && method === "POST") return json(200, await startImportTest(host()).catch(testFailed(host())));
-    if (path === SETUP_SOURCES_TEST && method === "POST") return json(200, await sourcesTest(host()));
-    if (path === SETUP_ADDONS_TEST && method === "POST") return json(200, await addonsTest(host()).catch(testFailed(host())));
+    if (path === SETUP_SOURCES_TEST && method === "POST") return json(200, await sourcesTest(host()).catch(testFailed(host())));
     if (path === SETUP_CONNECTED_TEST && method === "POST") return json(200, await connectedTest(host()));
     if (path === SETUP_PLAY_TEST && method === "POST") return json(200, await playTest(host()));
     if (path === `/ether/action/${START_IMPORT_ACTION}` && method === "POST") {
