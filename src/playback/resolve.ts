@@ -60,7 +60,7 @@ import { PackRunStore, triedLately } from "./prepare.ts";
 import { writeReleases } from "./availability.ts";
 import { PutAside } from "./put-aside.ts";
 import { factsFromItem, markCached, rank, refreshCached, releaseKey, sceneSeconds, type Candidate } from "./search.ts";
-import { handTier, inTiers, playsNow, type Tiered, triedAtPlay, waitsForDownload, withoutState } from "./readiness.ts";
+import { checkedGood, handTier, inTiers, playsNow, type Tiered, triedAtPlay, waitsForDownload, withoutState } from "./readiness.ts";
 import { fileOfPlay, fileToStart, type VrFile, vrOrder, waitsForAService } from "./vr-files.ts";
 import { didNotOpen, fileOfRest, isVrSource, noteVrPlay, stillPlaying, vrPlayOf } from "./vr-play.ts";
 import { sha256Hex } from "./sha256.ts";
@@ -98,7 +98,7 @@ export interface ResolveRequest {
   /** Ether v0.3.17 (#661): the source id a source-scoped ticket names, `r-<token>` for a chosen Release. */
   source?: string;
   /** Ether v0.3.16: `exclude` lists releases that failed to play (`kind:<hash|NZB URL|magnet>`). */
-  client?: { exclude?: unknown; accept?: unknown };
+  client?: { exclude?: unknown; host_refused?: unknown; accept?: unknown };
 }
 
 /** Ether's link for an NZB it holds by reference (`PluginNZBRefPrefix`, `internal/core/kinditem.go` at 9e06f652a). */
@@ -113,8 +113,10 @@ const NZB_MIRROR = "ether-nzb:";
  * `internal/plugins/adapters/kindresolver.go` at b6a22ac22). A sha256 is read back against the
  * Releases the Scene was handed (`held`); one naming none of them is left out.
  */
-export function failedReleases(request: ResolveRequest, held: readonly Candidate[] = []): Candidate[] {
-  const ids = request.client?.exclude;
+export const failedReleases = (request: ResolveRequest, held: readonly Candidate[] = []): Candidate[] => namedIn(request.client?.exclude, held);
+
+/** The Releases a list of Ether's ids names (`failedReleases`). */
+function namedIn(ids: unknown, held: readonly Candidate[]): Candidate[] {
   if (!Array.isArray(ids)) return [];
   const named: Candidate[] = [];
   for (const id of new Set(ids)) {
@@ -152,14 +154,22 @@ const putAsideWhenFailed = (c: Candidate) => !waitsForDownload(c);
 const newlyFailed = (aside: PutAside, now: number) => (c: Candidate) => putAsideWhenFailed(c) && !aside.hasForAWhile(c, now);
 
 /**
+ * Whether a Scene holding `held` has nothing left that plays now once `failed` (`releaseKey`s) did not: an NZB
+ * among them that Ether found complete then has one more try (`lastFailed`), after a search checks it again.
+ */
+const nothingElsePlays = (held: readonly Candidate[], failed: { has(key: string): boolean }, aside: PutAside, now: number) =>
+  !held.some((c) => playsNow(c) && !failed.has(releaseKey(c)) && !aside.has(c, now));
+
+/**
  * What the Releases Ether names as failed put aside for a Scene holding `held`: each it holds as
  * failed to play (`newlyFailed`), each it holds none of as failed and not held (`PutAside`).
  * Ether names one id per failed file, the file only by a hash of its own target encoding, which is
  * not rebuilt here: where the Scene holds more files of an NZB than Ether named, or has put aside
  * another file of it since handing it over (a wrong length replaced in place), the file Ether meant
- * is unknown and each is put aside as `mayHaveFailed` (play-tiers decision 37).
+ * is unknown and each is put aside as `mayHaveFailed` (play-tiers decision 37). `refused` are those
+ * Ether would not open (`client.host_refused`): another video, never worth one more try.
  */
-function putAsideFailed(putAside: PutAside, failed: readonly Candidate[], held: readonly Candidate[], now: number): PutAside {
+function putAsideFailed(putAside: PutAside, failed: readonly Candidate[], held: readonly Candidate[], now: number, refused: readonly Candidate[]): PutAside {
   const count = (list: readonly Candidate[]) => {
     const by = new Map<string, number>();
     for (const c of list) by.set(releaseKey(c), (by.get(releaseKey(c)) ?? 0) + 1);
@@ -168,11 +178,13 @@ function putAsideFailed(putAside: PutAside, failed: readonly Candidate[], held: 
   const named = count(failed);
   const mine = held.filter((c) => named.has(releaseKey(c)));
   const heldCount = count(mine);
+  const notOpened = new Set(refused.map(releaseKey));
+  const last = nothingElsePlays(held, named, putAside, now);
   let out = putAside;
   for (const c of mine.filter(newlyFailed(putAside, now))) {
     const key = releaseKey(c);
     const unsure = heldCount.get(key)! > named.get(key)! || putAside.hasOtherFileOf(c, now);
-    out = out.add(c, triedAtPlay(c) ? "notThere" : unsure ? "mayHaveFailed" : "failedToPlay", now);
+    out = out.add(c, triedAtPlay(c) ? "notThere" : unsure ? "mayHaveFailed" : last && checkedGood(c) && !notOpened.has(key) ? "lastFailed" : "failedToPlay", now);
   }
   // Ether goes on naming a torrent put aside for not being there, which the Scene holds no more: it is not put aside for good.
   const known = (c: Candidate) => !c.nzbRef && putAside.hasForAWhile(c, now);
@@ -335,7 +347,7 @@ async function answer(host: Host, request: ResolveRequest, item: KindItemInput &
     // (`PutAside`, `putAsideFailed`): of a Pack only the Scene's file.
     // Worked out from the latest record, as it is written.
     const gone = new Set(failed);
-    const putAsideOf = (latest: SceneReleases | null) => putAsideFailed((latest?.putAside ?? PutAside.none).current(now), failedNamed, latest?.releases ?? [], now);
+    const putAsideOf = (latest: SceneReleases | null) => putAsideFailed((latest?.putAside ?? PutAside.none).current(now), failedNamed, latest?.releases ?? [], now, namedIn(request.client?.host_refused, latest?.releases ?? []));
     let rest: Tiered<Candidate>[] = [];
     // What is left may hold nothing that starts at once (play-tiers decision 30).
     const played = { cause: "play", scene: { item } } as const;
@@ -398,7 +410,8 @@ async function answer(host: Host, request: ResolveRequest, item: KindItemInput &
 async function searchAfresh(host: Host, item: KindItemInput, record: SceneReleases, now: number): Promise<object> {
   const before = (record.putAside ?? PutAside.none).current(now);
   const handed = handOrder(record, now).map((t) => t.release);
-  const putAside = handed.filter(newlyFailed(before, now)).reduce((aside, c) => aside.add(c, triedAtPlay(c) ? "notThere" : "mayHaveFailed", now), before);
+  const last = nothingElsePlays(record.releases, new Set(handed.map(releaseKey)), before, now);
+  const putAside = handed.filter(newlyFailed(before, now)).reduce((aside, c) => aside.add(c, triedAtPlay(c) ? "notThere" : last && checkedGood(c) && !c.file ? "lastFailed" : "mayHaveFailed", now), before);
   await writeReleases(host, item.id, { cause: "play", scene: { item } }, () => new ReleaseStore(host).searched(item.id, { releases: [], checkedAt: 0, putAside, hintedAt: now }));
   return { pending: true, retryInMs: 1000, job: PREPARE_JOB };
 }
