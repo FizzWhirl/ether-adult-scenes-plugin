@@ -57,7 +57,7 @@ export interface HintProvider {
 
 const KNOWN_KEY = "hints/addons";
 const KNOWN_FOR_MS = 24 * 60 * 60_000;
-/** On a Play, before the Scene is asked about. */
+/** On a Play, before the Scene is asked about, and when the settings are saved. */
 const MANIFEST_TIMEOUT_MS = 1500;
 /** Where no Play waits: one of those tried took 1.3 s (2026-12-30). */
 const UNHURRIED_TIMEOUT_MS = 4000;
@@ -229,7 +229,7 @@ export async function readyProviders(host: Host, now: number, { refresh = false 
   return ready.flatMap((base) => known[base] ?? []);
 }
 
-/** How the addons entered answered: null when none is entered. */
+/** How the addons entered answered. */
 interface AddonsChecked {
   /** Those with something to read, by name. */
   ready: string[];
@@ -239,7 +239,7 @@ interface AddonsChecked {
   problems: string[];
 }
 
-/** Asks every addon entered, set aside or not. */
+/** Asks every addon entered, set aside or not. Null when none is entered. */
 export async function checkAddons(host: Host, now: number): Promise<AddonsChecked | null> {
   const entered = await providerBases(host);
   if (entered.length === 0) return null;
