@@ -116,12 +116,12 @@ Some debrid services, such as Real-Debrid, AllDebrid and Debrid-Link, cannot say
 [Known limits](#known-limits).
 
 **Stremio addons (optional).** Some already know a Scene's torrents, so Play can start sooner. Press **Add an addon**, paste the link to its
-manifest (a few are under [Known working Stremio addons](#known-working-stremio-addons)), press **Check the sources**, then **Approve** beside
-its site.
+manifest (a few are under [Known working Stremio addons](#known-working-stremio-addons)), then press **Check the sources**.
 
-- With no **Approve** in the step, as in Ether 0.4.2, approve the site on this plugin's **Settings** tab, under **Approved addresses**. Reload
-  the page if it is not listed there. On that Ether, press **Check the sources** after you paste a link: **Continue** does not save it.
-- An address on your own network has no **Approve**: type it there.
+- If the step says a site waits for your approval, as Ether 0.4.2 does, press **Approve** beside it on this plugin's **Settings** tab, under
+  **Approved addresses**. Reload the page if it is not listed there. On that Ether, press **Check the sources** after you paste a link:
+  **Continue** does not save it.
+- An address on your own network is never listed: type it there.
 
 You can add them later too: see [Adding a Stremio addon](#adding-a-stremio-addon).
 
@@ -755,8 +755,8 @@ Set-up asks for them too, under **Set up sources**.
 
 1. Under **Stremio addons**, paste the link to the addon's manifest: the one Stremio installs it from, ending in `/manifest.json`. **Add
    an addon** gives another its own box.
-2. Further down the same tab, under **Approved addresses**, press **Approve** beside the addon's site. It is asked nothing
-   before you do. A link to your own network has no **Approve**: type it there.
+2. Save. If the addon's site is then listed further down the same tab, under **Approved addresses**, press **Approve** beside it, as
+   Ether 0.4.2 needs. An addon is asked nothing before its site is approved. A link to your own network is never listed: type it there.
 3. Press **Test**. It says when an addon does not answer, or has nothing the plugin can read.
 
 Only an addon that lists Scenes in a way the plugin knows can be read: [Hint providers](upkeep.md#hint-providers) says which. One for

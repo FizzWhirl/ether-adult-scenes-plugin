@@ -232,7 +232,7 @@ async function debridOn(host: Host): Promise<boolean> {
   }
 }
 
-/** What the sources step says of the addons entered there; nothing when none is. Ether before the change that lists a waiting site in the step shows no Approve there. */
+/** What the sources step says of the addons entered there; nothing when none is. A newer Ether approves a site as its link is saved; v0.4.2 waits for the Owner's press. */
 async function addonsSaid(host: Host, now: number): Promise<SetupReply> {
   const checked = await checkAddons(host, now);
   if (!checked) return { ok: true, detail: "" };
@@ -240,7 +240,7 @@ async function addonsSaid(host: Host, now: number): Promise<SetupReply> {
   const typed = waiting.filter((host) => /^(?:\[|\d+(?:\.\d+){3}(?::|$))/.test(host));
   const said = [
     ...(waiting.length > 0 ? [`Waiting for your approval: ${waiting.join(", ")}.`] : []),
-    ...(waiting.length > typed.length ? ["If there is no Approve button here, approve it on this plugin's Settings tab."] : []),
+    ...(waiting.length > typed.length ? ["Approve it on this plugin's Settings tab."] : []),
     ...(typed.length > 0 ? [`Ether does not list ${typed.join(", ")}: type it on the Settings tab, under Approved addresses.`] : []),
     ...problems,
     ...unanswered,

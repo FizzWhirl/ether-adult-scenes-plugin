@@ -224,7 +224,7 @@ describe("the Stremio addons in 4. Set up sources", () => {
   it("names the sites that wait for approval, then the addons that are ready", async () => {
     assert.deepEqual(await call(withAddons(false, SCENES_ADDON, NAMES_ADDON), step.test!), {
       ok: false,
-      detail: `${INDEXER} Waiting for your approval: scenes.example, names.example. If there is no Approve button here, approve it on this plugin's Settings tab.`,
+      detail: `${INDEXER} Waiting for your approval: scenes.example, names.example. Approve it on this plugin's Settings tab.`,
     });
     assert.deepEqual(await call(withAddons(true, SCENES_ADDON, NAMES_ADDON), step.test!), { ok: true, detail: `${INDEXER} Addons ready: Scenes Addon, Names Addon.` });
   });
@@ -232,7 +232,7 @@ describe("the Stremio addons in 4. Set up sources", () => {
   it("says to type an address of the home network, which Ether does not list", async () => {
     const answer = await call(withAddons(false, { base: "http://192.168.1.5:7000", manifest: {} }), step.test!);
     assert.equal(answer.ok, false);
-    assert.doesNotMatch(answer.detail, /Approve button/);
+    assert.doesNotMatch(answer.detail, /Approve it/);
     assert.match(answer.detail, /Ether does not list 192\.168\.1\.5:7000: type it on the Settings tab, under Approved addresses\.$/);
   });
 

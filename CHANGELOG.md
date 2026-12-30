@@ -102,7 +102,7 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
 ### Changed
 
 - **The plugin comes with no Hint provider.** 1.0 asked three Stremio addons unless you turned them off. Now you enter the manifest links of up to five
-  in set-up or under **Stremio addons**, and approve each site in Ether. The three still work: see
+  in set-up or under **Stremio addons**, and approve each site where Ether asks. The three still work: see
   [Known working Stremio addons](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#known-working-stremio-addons).
 - **Torrents play with a debrid service that cannot say what it has cached,** such as Real-Debrid, AllDebrid or Debrid-Link. With
   Ether's **Cached torrents only** on, as installed, a Play used to offer none of them. Now Ether is given five that
