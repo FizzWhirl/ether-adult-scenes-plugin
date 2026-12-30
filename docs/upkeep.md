@@ -464,7 +464,7 @@ the last removal pass, and says when that was. Scenes Available is counted as ea
     for again within 18 seconds, the longest Ether may take to answer.
   - **No such section** after a try with a player means that Ether let no request through: Adult VR is off or has no
     Viewer in Ether's Apps, the player is not on the home network, or it was given another address.
-- **Catalogue:** each source's last sync error in full, and how far each is synced. **Not answered for by StashDB**, or JAVStash, names what it
+- **Catalogue:** each source's last sync error in full, or that its card is off, and how far each is synced. **Not answered for by StashDB**, or JAVStash, names what it
   left unanswered at the last sync, such as its deletions, merges and renames: that is asked for again each sync, and the rest comes in. **ThePornDB and StashDB failures** names what either always fails on. Until that is
   settled, Scenes with that title or day are not Merged, for 30 days at most. **ThePornDB changes passed over** says when
   there were more changes than ThePornDB lists.
@@ -473,7 +473,7 @@ the last removal pass, and says when that was. Scenes Available is counted as ea
 - **Prepared ahead:** retries, totals, and the last read of the newest Releases.
 - **Language model:** calls in the last minute, any pause Ether asked for, and learned words.
 - **Scans:** what the last scan of your folders counted.
-- **Storage:** what is used of Ether's two allowances, the second for the Scene index and the lists of Packs' files, then the kinds with most keys. Only some kinds
+- **Storage:** what is used of Ether's two allowances, the second for the Scene index, the lists of Packs' files, and those of Performers, Studios and Tags, then the kinds with most keys. Only some kinds
   are measured, by **Count Releases now**.
 
 ## Storage
@@ -481,6 +481,6 @@ the last removal pass, and says when that was. Scenes Available is counted as ea
 Ether gives a plugin 50 MiB and 10,000 keys, besides the Catalogue itself, which is in Ether's database. The plugin
 keeps Releases, image references, each Viewer's history and Favourites, and its progress there. Releases have at most 32
 MiB. When they or the image references are full, the oldest are dropped, and are found again when needed. A Viewer's own
-data is never dropped. The Scene index and the lists of Packs' files are kept apart from these, in up to 1 GiB.
+data is never dropped. The Scene index, the lists of Packs' files, and those of Performers, Studios and Tags are kept apart from these, in up to 1 GiB.
 
 In a test with 50,000 Scenes searched, and 10 Viewers with 2,000 watched Scenes each, it used about 42 MiB.

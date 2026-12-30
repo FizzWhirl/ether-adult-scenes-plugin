@@ -12,7 +12,7 @@
 // - **Not seen at all**, and so not kept for it (the Owner's decision, 2026-12-20): a Scene starred,
 //   rated or put in a playlist in Ether's own apps by a Viewer who never uses StashFlow or Kodi, and
 //   one opened there. Ether's own apps show the Scenes only when the Owner publishes the library to
-//   them (the manifest declares it adapter-only); the removal runs whether or not they did, and the
+//   them (the manifest has each of them off as installed); the removal runs whether or not they did, and the
 //   setting's help says so. Plays there are seen, by Ether's watch events.
 // - **Never kept:** a Scene the plugin leaves out for a Performer's age (`catalogue/adults-only.ts`), whatever
 //   Touched it. One the index knows of goes at once, whichever source's row says it of the title (`IndexView.heldLeftOut`); any other

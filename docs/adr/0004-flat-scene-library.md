@@ -29,7 +29,7 @@ who then turned off "Only in its own app" and turned Vela on had the library in 
 the console showed them off.
 
 This matters because the content is adult and other apps are often shared: declaring Plex or
-Jellyfin in the manifest would put the library in them the moment the plugin is installed.
+Jellyfin in the manifest without `default: false`, or not naming them, would put the library in them the moment the plugin is installed.
 
 ## Presentation in other apps (2026-11-20)
 

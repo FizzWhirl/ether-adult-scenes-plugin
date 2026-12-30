@@ -395,8 +395,8 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   what Ether's apps did with a Scene is lost for good with its removal, not only hidden until the
   next lookup: the sweep of the due Scenes reads it first, and the gap above stays a real loss.
 - **Who can touch a Scene in Ether's own apps at all:** the plugin declares the Scenes library
-  adapter-only (manifest `present.adapterOnly`), so Vela, Plex and Jellyfin show no Scene unless the
-  Owner publishes the library to them (the library's apps in the console; live is adapter-only). On
+  off in each of Ether's apps (manifest `present`, each with `default: false`), so Vela, Plex and Jellyfin show no Scene unless the
+  Owner turns the library on in them (its **Show in apps** in the console). On
   an install as shipped, every touch passes through StashFlow or Kodi.
 - **What Ether tells a plugin, all of it** (read at v0.4.1, `internal/events/schemas_viewer.go`,
   `internal/plugins/events.go`): the viewer events are `viewer.watch.scrobbled`, `.watched`,
@@ -456,7 +456,7 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   they came).
 - **A removed Scene** is found again by the next search or page that reaches it (Q4).
 - **Decision (the Owner, 2026-12-20): removal runs whether or not the Scenes library is published
-  beyond the adapter.** When the Owner lifts `present.adapterOnly` and publishes the Scenes library to
+  beyond the adapter.** When the Owner turns the Scenes library on in
   Ether's own apps, the removal does not pause. What keeps a Scene is the same: plays seen through
   Ether's watch events (`scope/played`), and everything else in Touched. A favourite, rating or
   playlist entry made in Ether's own apps (not StashFlow or Kodi) is not seen (only a Viewer's own

@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
+import { statusKeyOf } from "../src/catalogue/integration.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import { handle } from "../src/plugin.ts";
 import { PREPARE_JOB } from "../src/playback/resolve.ts";
@@ -18,6 +19,7 @@ import { popularCounted, thePornDBIndexFilled, workIdle } from "../src/testing/w
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 import { wantHistory } from "../src/theporndb/history.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
+import { thePornDBSyncTask } from "../src/theporndb/sync.ts";
 import { WORK_JOB } from "../src/work/job.ts";
 
 const T0 = Date.parse("2026-12-18T10:00:00Z");
@@ -213,6 +215,18 @@ describe("ThePornDB's sync", () => {
     const row = await thePornDBRow(w);
     assert.equal(row?.tone, "warning");
     assert.match(row?.value ?? "", /turned off/);
+  }));
+
+  it("leaves its card at ok, not loading, once the card is turned off under a run", withClock(async () => {
+    const w = install();
+    await keepOne(w);
+    mock.timers.setTime(Date.now() + HOUR);
+    const health = async () => (JSON.parse((await w.h.kv.get(statusKeyOf("theporndb"))) ?? "{}") as { health?: string }).health;
+    assert.ok(!(await thePornDBSyncTask.step(w.h, Date.now(), undefined)).done);
+    assert.equal(await health(), "loading");
+    w.set({ "integration.theporndb.enabled": false });
+    assert.equal(await thePornDBSyncTask.wanted(w.h, Date.now()), null);
+    assert.equal(await health(), "ok");
   }));
 
   // #40: a failed ThePornDB sync needs the Owner, as a failed StashDB one does; a removed token does not.
