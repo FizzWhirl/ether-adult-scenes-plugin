@@ -30,6 +30,7 @@ import { LocalFileStore } from "../local/store.ts";
 import { ReleaseStore } from "../playback/store.ts";
 import type { RowScene, StashScene } from "../stashdb/client.ts";
 import { mergedInto } from "../theporndb/merged.ts";
+import { withAgreedLengths } from "./agreed-lengths.ts";
 import { heldSceneItem } from "./held-item.ts";
 import { markedHeld } from "./index-held.ts";
 import { mended, missedIn, misses, noteMissed } from "./index-filling.ts";
@@ -94,7 +95,7 @@ export async function indexWalked(host: Host, source: CatalogueSourceName, scene
   const local = await new LocalFileStore(host.kv).scenesWithFiles(ids);
   const available = await new ReleaseStore(host).availability(ids);
   const held = await markedHeld(host, ids);
-  await index.put(source, scenes.map((scene) => {
+  await index.put(source, (await withAgreedLengths(host.kv, scenes)).map((scene) => {
     const keys = titleKeys?.get(scene.id);
     return { scene, fields: marksFrom({ held: held.has(scene.id), available: available.has(scene.id), localFile: local.has(scene.id) }), ...(keys ? { titleKeys: keys } : {}) };
   }), mark);

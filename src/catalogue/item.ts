@@ -414,10 +414,7 @@ export function plainFields(scene: RowScene, state: Record<string, unknown> = {}
   // The Stash adapter reads a Scene back by this (Ether has no get-by-id call).
   fields.stashId = scene.id;
   const duration = sceneDuration(scene);
-  if (duration !== null) {
-    fields.duration = duration;
-    fields[LENGTH_MINUTES_FIELD] = Math.floor(duration / 60);
-  }
+  if (duration !== null) Object.assign(fields, lengthFields(duration));
   // Every Performer and Tag StashDB lists, as Stash's `performer_count` and `tag_count` count them.
   fields.performerCount = scene.performers.length;
   fields.tagCount = tags.length;
@@ -436,6 +433,14 @@ export function plainFields(scene: RowScene, state: Record<string, unknown> = {}
   Object.assign(fields, looks, ages.numbers);
   if (ages.unknown.length > 0) fields[UNKNOWN_AGE_GENDERS_FIELD] = ages.unknown;
   return fields;
+}
+
+const lengthFields = (seconds: number) => ({ duration: seconds, [LENGTH_MINUTES_FIELD]: Math.floor(seconds / 60) });
+
+/** An item without a length as `sceneToItem` makes it with this one: the same fields in another order are another item to Ether. */
+export function withLength(item: KindItemInput, seconds: number): KindItemInput {
+  const fields = Object.entries(item.fields ?? {}).flatMap(([key, value]) => (key === "stashId" ? [[key, value], ...Object.entries(lengthFields(seconds))] : [[key, value]]));
+  return { ...item, fields: Object.fromEntries(fields) as Record<string, unknown>, index: seconds };
 }
 
 export function sceneToItem(given: StashScene, available?: boolean, filters: CatalogueFilters = NO_FILTERS): KindItemInput {

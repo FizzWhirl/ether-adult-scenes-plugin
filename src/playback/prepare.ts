@@ -46,6 +46,7 @@ import { afterPass, bestKept, checkedGood, playsNow, startsAtOnce, stateOf, trie
 import { ReleaseStore, type SceneReleases } from "./store.ts";
 import { withoutTheDaysOtherScenes } from "./days-scenes.ts";
 import { withoutOtherScenes, type WhyCounts } from "../matching/rule-f.ts";
+import { keepLength, readTorrents } from "./scene-length.ts";
 import { checkRound } from "./usenet.ts";
 import { ASK_WINDOW_MS, askNoteOf, newAskState, PackAsker, type AskState } from "./pack-ai.ts";
 
@@ -417,10 +418,17 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
     const wrong = wrongLength > 0 ? `, ${wrongLength} of the wrong length` : "";
     return later(`Checking Usenet releases handed over: ${good} good, ${incomplete} incomplete${wrong} so far.${waiting}`, round.waitMs);
   }
+  if (lengthFor(item, before) === undefined && check.agreedSec === undefined) {
+    const read = await readTorrents(host, check, budget, write, { facts, sceneId: item.id, now });
+    if (!read) return later("No Catalogue source gives this Scene a length: reading how long the torrents found run.");
+  }
   // How long the job ran and from when, and its search waves: what a Play's time is pieced together from.
   const waves = current.waves?.length ? ` Each round of searches took ${current.waves.join(", ")}.` : "";
   const ran = ` Ran ${Math.round((now - current.startedAt) / 1000)} s from ${new Date(current.startedAt).toISOString().slice(11, 19)}Z.`;
-  return finish(host, item, store, runs, before, check, now, ranked, waves + ran, savedOnly, current.packsLeft);
+  const done = await finish(host, item, store, runs, before, check, now, ranked, waves + ran, savedOnly, current.packsLeft);
+  const agreed = check.agreedSec ?? before?.agreedSec;
+  if (agreed !== undefined) await keepLength(host, item, agreed);
+  return done;
 }
 
 /**
@@ -650,6 +658,8 @@ export interface CheckState {
   rounds: number;
   /** The Scene's length as its copies agree on it, found by this check (`agreed-length.ts`). */
   agreedSec?: number;
+  /** The torrents whose running time was asked for, for a Scene with no length (`lengthKey`, `readTorrents`). */
+  torrentsRead?: string[];
   /** Ether's limit of checks a minute was reached: no check before then. */
   waitUntil?: number;
   /** Ether could not check (Usenet not set up, the day's checks spent, a background call): the rest stay as they were (decision 33). */

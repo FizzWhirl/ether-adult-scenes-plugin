@@ -58,6 +58,26 @@ const OTHER_FULL = named(3, 10);
 const read = (durationSec: number, sizeBytes: number) => ({ durationSec, sizeBytes, container: "mp4", width: 1920, height: 1080 });
 const PROBES = { [TRAILER.nzbRef!]: read(95, 9e7), [FULL.nzbRef!]: read(1800, 1.6e9), [OTHER_FULL.nzbRef!]: read(1806, 8e8) };
 
+/** Torrents of the same Scene: the first four held by the debrid service, the last by none. */
+const torrent = (n: number, score: number): Candidate => ({ title: named(n, score).title, infoHash: String(n).repeat(40), indexer: "i", score, seeders: 9 } as Candidate);
+const TORRENTS = [4, 5, 6, 7, 8].map((n) => torrent(n, 40 - n));
+
+/** The job over these results, Ether's `media.probe` answering a running time by info hash; `asked`: the hashes probed. */
+async function searchedTorrents(found: Candidate[], seconds: Record<string, number>) {
+  const host = new MemoryHost({ sources: { search: () => found.map((c) => ({ ...c })) as unknown as Record<string, unknown>[], cached: TORRENTS.slice(0, 4).map((c) => c.infoHash!), debridEnabled: true, usenet: { probe: PROBES } } });
+  const asked: string[] = [];
+  (host as unknown as { media: unknown }).media = {
+    probe: async (source: { release: { infoHash: string } }) => {
+      const hash = source.release.infoHash;
+      asked.push(hash);
+      if (!seconds[hash]) throw new Error("plugins: host_error");
+      return read(seconds[hash], asked.length * 1e8);
+    },
+  };
+  return { asked, ...(await searched(found, host)) };
+}
+const hashes = (list: Candidate[]) => list.map((c) => c.infoHash);
+
 /** The prepare job run to its end over an indexer that has `found`. */
 async function searched(found: Candidate[], host = new MemoryHost({ sources: { search: () => found.map((c) => ({ ...c })) as unknown as Record<string, unknown>[], usenet: { probe: PROBES } } }), start = T) {
   let step: PrepareStep | undefined;
@@ -89,6 +109,26 @@ describe("a Scene with no length, searched and played", () => {
     const two = await searched([TRAILER, FULL]);
     assert.equal(two.record.agreedSec, undefined);
     assert.deepEqual(links(two.record.releases), links([TRAILER, FULL]), "nothing says which is the Scene");
+  });
+
+  it("counts torrents as Usenet Releases, and leaves out the one of another length", async () => {
+    const [a, b, c] = TORRENTS as [Candidate, Candidate, Candidate];
+    const both = await searchedTorrents([a, FULL], { [a.infoHash!]: 1806 });
+    assert.equal(both.record.agreedSec, 1806);
+    const three = await searchedTorrents([a, b, c], { [a.infoHash!]: 95, [b.infoHash!]: 1800, [c.infoHash!]: 1806 });
+    assert.equal(three.record.agreedSec, 1806);
+    assert.deepEqual(hashes(three.record.releases), hashes([b, c]));
+    assert.equal(three.record.putAside!.has(a, three.now + 365 * 24 * HOUR), true);
+  });
+
+  it("reads no torrent with none to agree with, none no debrid service holds, and three at most", async () => {
+    const [a, b, c, d, notHeld] = TORRENTS as [Candidate, Candidate, Candidate, Candidate, Candidate];
+    assert.deepEqual((await searchedTorrents([a], { [a.infoHash!]: 1800 })).asked, []);
+    assert.deepEqual((await searchedTorrents([a, notHeld], { [a.infoHash!]: 1800, [notHeld.infoHash!]: 1800 })).asked, []);
+    const apart = await searchedTorrents([a, b, c, d], { [a.infoHash!]: 900, [b.infoHash!]: 1800, [c.infoHash!]: 2700, [d.infoHash!]: 2701 });
+    assert.deepEqual(apart.asked, hashes([a, b, c]));
+    assert.equal(apart.record.agreedSec, undefined);
+    assert.equal(apart.record.releases.length, 4, "nothing left out");
   });
 
   it("holds a copy a later search finds to the length known", async () => {
