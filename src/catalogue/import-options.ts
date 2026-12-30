@@ -1,24 +1,25 @@
 // Choices for "Leave out scenes with these Tags" and "Leave out scenes from these Studios"
 // (2026-11-25). Ether draws a plugin's `multiSelect` with `search: true` as chips and asks
 // `/ether/options/{key}?q=…` as the owner types (ether#771); this answers from each Catalogue
-// source the install has a key for, 20 at a time: StashDB and JAVStash by name and alias, ThePornDB by name.
+// source asked now (`source-asked.ts`), 20 at a time: StashDB and JAVStash by name and alias, ThePornDB by name.
 // A chip's value is the name, as the filters and Test's check read it, so one name several sources
 // hold is one choice, and each choice's hint names the sources it comes from (#14).
 //
 // ThePornDB is paced (one request every 3 s, `theporndb/client.ts`) and the Owner types faster:
 // while it says wait, or cannot be reached, the ThePornDB names kept so far are offered instead
-// (`keptThePornDBNamesHolding`). JAVStash is asked once a time, not for the exact name too: its minute has room for few. Without a key, or while a source is unreachable, it offers
+// (`keptThePornDBNamesHolding`). JAVStash is asked once a time, not for the exact name too: its minute has room for few. While no source is asked, or one is unreachable, it offers
 // nothing (names already chosen stay as chips).
 
 import type { Host } from "../host.ts";
 import { isBarredTag } from "./adults-only.ts";
 import { IMPORT_SETTINGS } from "./filters.ts";
-import { readApiKey, stashdbFor } from "../stashdb/key.ts";
+import { stashdbFor } from "../stashdb/key.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import type { ThePornDB, TpdbSite, TpdbTag } from "../theporndb/client.ts";
 import { keptThePornDBNamesHolding } from "../theporndb/names.ts";
-import { javStashNow, readJavStashKey } from "../javstash/key.ts";
-import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
+import { javStashNow } from "../javstash/key.ts";
+import { thePornDBFor } from "../theporndb/key.ts";
+import { keyWhileAsked } from "./source-asked.ts";
 
 export const OPTIONS_PATH = "/ether/options/";
 /** At most this many choices an answer. */
@@ -45,11 +46,11 @@ export async function importOptions(host: Host, key: string, q: string, stashdb?
   if (!kind) return null;
   const text = q.trim();
   if (!text) return [];
-  const apiKey = stashdb ? null : await readApiKey(host).catch(() => null);
+  const apiKey = stashdb ? null : await keyWhileAsked(host, "stashdb").catch(() => null);
   const db = stashdb ?? (apiKey ? stashdbFor(host, apiKey) : null);
-  const tpdbKey = theporndb !== undefined ? null : await readThePornDBKey(host).catch(() => null);
+  const tpdbKey = theporndb !== undefined ? null : await keyWhileAsked(host, "theporndb").catch(() => null);
   const tpdb = theporndb !== undefined ? theporndb : tpdbKey ? thePornDBFor(host, tpdbKey) : null;
-  const javKey = await readJavStashKey(host).catch(() => null);
+  const javKey = await keyWhileAsked(host, "javstash").catch(() => null);
   const found = new Map<string, Found>();
   const add = (name: string, source: SourceName, detail?: string) => {
     // Its Scenes are left out as it is.

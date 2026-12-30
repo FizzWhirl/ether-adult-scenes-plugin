@@ -22,6 +22,7 @@ import { catalogueHoldsStashDbScenes } from "../catalogue/state-key.ts";
 import type { Host } from "../host.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { readApiKey } from "../stashdb/key.ts";
+import { sourceAsked } from "../catalogue/source-asked.ts";
 import { rememberedStashDbStudios } from "./studio-pairs.ts";
 
 /** What the Owner reads while it lasts. */
@@ -41,6 +42,9 @@ export async function stashDbKeyRemoved(host: Host): Promise<boolean> {
   if ((await Promise.resolve(host.kv.get(KEY_GONE_KEY)).catch(() => "1")) === null) await Promise.resolve(host.kv.put(KEY_GONE_KEY, "1")).catch(() => undefined);
   return true;
 }
+
+/** Whether ThePornDB's Scenes are brought in now, by its days to import and its histories: it is asked, and StashDB's key was not removed. */
+export const thePornDBImports = async (host: Host): Promise<boolean> => (await sourceAsked(host, "theporndb")) && !(await stashDbKeyRemoved(host));
 
 /**
  * The ids of these ThePornDB Scenes StashDB may hold: each but those of a Studio remembered as

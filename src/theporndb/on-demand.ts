@@ -19,6 +19,7 @@
 //   `CHECKS_AN_ANSWER` requests, each ending by the answer's time (`boundedBy`); a search's sooner
 //   (`SEARCH_EARLIER_MS`, later where the page would be short). What is not checked by then is held back, and a Scene whose Performers
 //   StashDB was not asked about shows, and Background work keeps it again (`AskRecord.unpaired`).
+// - **While its card is off** nothing is fetched, in a request (`lookups/found-scenes.ts`) or by Background work; what was asked waits.
 // - **Numbers:** the site and Performer numbers of the Scenes fetched are stored
 //   (`rememberThePornDBNumbers`), so a Studio or Performer they name opens with no look-up.
 //

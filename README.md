@@ -102,5 +102,6 @@ problems privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## Licence
 
-[MIT](LICENSE). This plugin is not affiliated with or endorsed by Stash, StashDB, ThePornDB, JAVStash,
-StashFlow, Kodi or Ether.
+[MIT](LICENSE). The logos of Stash, StashDB, ThePornDB, JAVStash and DeoVR in `assets/` belong to their
+owners, and only name them: see [NOTICE](NOTICE). This plugin is not affiliated with or endorsed by Stash, StashDB, ThePornDB, JAVStash,
+DeoVR, StashFlow, Kodi or Ether.

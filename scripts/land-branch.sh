@@ -163,7 +163,7 @@ else
 fi
 
 [ -n "$WT" ] && git worktree remove "$WT"
-# The rebase gave the commits new ids, so -D: the tree check above showed nothing is lost.
+# Rebased or squashed, its commits have other ids on the target, so -D: the tree check above showed nothing is lost.
 git branch -D "$B"
 git push --quiet origin --delete "$B" 2>/dev/null || true
 for b in $(git branch --format='%(refname:short)' | grep '^worktree-agent-' || true); do

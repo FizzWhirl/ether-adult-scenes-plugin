@@ -27,7 +27,8 @@ import { instanceMemory } from "../instance-memory.ts";
 import { javStashOf } from "./known-names.ts";
 import type { TpdbScene } from "../theporndb/client.ts";
 import { keptListOf } from "../theporndb/keep.ts";
-import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
+import { keyWhileAsked } from "../catalogue/source-asked.ts";
+import { thePornDBFor } from "../theporndb/key.ts";
 import { scenesAnswered } from "../theporndb/source.ts";
 import { noteTrailers } from "../theporndb/trailers.ts";
 
@@ -86,10 +87,10 @@ export async function birthDates(host: Host, db: StashDB | null, { id: sceneId, 
   return leavesOut(out.values()) ? "left out" : out;
 }
 
-/** ThePornDB's record of a kept Scene, asked at once; null without a token, or when it fails. */
+/** ThePornDB's record of a kept Scene, asked at once; null while ThePornDB is not asked, or when it fails. */
 async function thePornDBSceneNow(host: Host, sceneId: string) {
   try {
-    const token = await readThePornDBKey(host);
+    const token = await keyWhileAsked(host, "theporndb");
     if (!token) return null;
     const tpdb = thePornDBFor(host, token);
     const found = await tpdb.getNow<{ data?: TpdbScene }>(`/${await keptListOf(host, sceneId)}/${thePornDBUuidOf(sceneId)}`);

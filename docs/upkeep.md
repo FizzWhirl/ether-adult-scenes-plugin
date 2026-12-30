@@ -130,7 +130,7 @@ time, the two weeks before are counted too, an hour apart while the Scene index 
 the last 30 days reads those same Scenes, and they are counted from it.
 
 A Scene, page or search ThePornDB always fails on is left out and tried again later, so it holds up nothing else.
-Remove the token, or turn ThePornDB's card off, and the sync stops. Its Scenes stay and still play.
+Remove the token, or turn ThePornDB's card off, and the sync, the import, the histories and the look-ups stop. Its Scenes stay and still play.
 
 ## Two sources together
 

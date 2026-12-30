@@ -17565,16 +17565,18 @@ ${id.toLowerCase()}<`);
     }
     return out;
   }
-  var KEY_REMOVED_TEXT, KEY_GONE_KEY;
+  var KEY_REMOVED_TEXT, KEY_GONE_KEY, thePornDBImports;
   var init_key_removed = __esm({
     "src/theporndb/key-removed.ts"() {
       "use strict";
       init_scene_id();
       init_state_key();
       init_key();
+      init_source_asked();
       init_studio_pairs();
       KEY_REMOVED_TEXT = "StashDB's key was removed: ThePornDB adds only what Viewers look up until it is back";
       KEY_GONE_KEY = "theporndb/merge/key-gone";
+      thePornDBImports = async (host) => await sourceAsked(host, "theporndb") && !await stashDbKeyRemoved(host);
     }
   });
 
@@ -29086,7 +29088,7 @@ Answer with the JSON object only.` }
       } catch {
       }
     }
-    const asked3 = () => client ??= readThePornDBKey(host).then((token2) => token2 ? viewerThePornDB(thePornDBFor(host, token2), answerBy) : null, () => null);
+    const asked3 = () => client ??= keyWhileAsked(host, "theporndb").then((token2) => token2 ? viewerThePornDB(thePornDBFor(host, token2), answerBy) : null, () => null);
     return {
       async shownIn(kind, scenes4) {
         const tpdb = await asked3();
@@ -29222,7 +29224,7 @@ Answer with the JSON object only.` }
     return out;
   }
   async function openedRow(host, kind, id, answerBy) {
-    if (await readThePornDBKey(host).catch(() => null) === null) {
+    if (await keyWhileAsked(host, "theporndb").catch(() => null) === null) {
       const name = (await thePornDBNames(host, kind, [id])).get(id);
       return name ? namedRow(kind, id, name) : null;
     }
@@ -29266,6 +29268,7 @@ Answer with the JSON object only.` }
       "use strict";
       init_fnv();
       init_scene_id();
+      init_source_asked();
       init_key3();
       init_names2();
       init_adults_only();
@@ -32143,7 +32146,7 @@ Answer with the JSON object only.` }
     return { done: false, progress: `${said}; ${n(left)} ${left === 1 ? "history" : "histories"} to walk.`, continueInMs: await untilNextTurn2(host.kv) };
   }
   async function historyWanted(host, now) {
-    if (!await keyWhileAsked(host, "theporndb") || await stashDbKeyRemoved(host)) return false;
+    if (!await thePornDBImports(host)) return false;
     const { again: again2, walks: walks3 } = await toWalk(host, await listsKept(host), await readApiKey(host) !== null, now);
     return again2 !== void 0 || walks3.length > 0;
   }
@@ -38665,7 +38668,7 @@ Answer with the JSON object only.` }
     return { due, widened, dueAgain: dueAgain2, days, state, left, onward };
   }
   var daysLeftToImport = async (host, now) => (await daysToWalk(host, now)).due.length > 0;
-  var daysLeftToPage = async (host, now) => new Set(await keyWhileAsked(host, "theporndb") && !await stashDbKeyRemoved(host) ? (await daysToWalk(host, now)).due : []);
+  var daysLeftToPage = async (host, now) => new Set(await thePornDBImports(host) ? (await daysToWalk(host, now)).due : []);
   async function walkDayPage(host, token2, day2, at, lists, now, doing, failed2, skipHeld = false, creatorSites) {
     const tpdb = thePornDBFor(host, token2);
     let got;
@@ -38871,13 +38874,13 @@ Answer with the JSON object only.` }
     return { newScenes: again2 > 0 ? `${said}; ${n(again2)} ${again2 === 1 ? "day" : "days"} checked again` : said, newScenesDone: walked2 === days.length };
   }
   async function importLevel(host, now) {
-    if (!await keyWhileAsked(host, "theporndb") || await stashDbKeyRemoved(host)) return null;
+    if (!await thePornDBImports(host)) return null;
     const { due, days } = await daysToWalk(host, now);
     if (due.length === 0) return null;
     return due.includes(days.at(-1)) && await thePornDBAlone(host) ? FIRST : QUEUE;
   }
   async function windowLevel(host, now) {
-    if (!await keyWhileAsked(host, "theporndb") || await stashDbKeyRemoved(host)) return null;
+    if (!await thePornDBImports(host)) return null;
     await takeUp(host, now);
     const level = await importLevel(host, now);
     if (level !== null) return level;
@@ -41265,7 +41268,9 @@ ${phrase}`);
   init_key3();
   init_settings();
   var thePornDBOnlyInstall = async (host) => await readThePornDBKey(host) !== null && await readJavStashKey(host) === null && await thePornDBAlone(host);
+  var THEPORNDB_OFF = offText({ name: "ThePornDB", keyPlace: THEPORNDB_KEY_PLACE });
   async function newScenesAction(host, now = Date.now()) {
+    if (!await thePornDBOn(host)) return { toast: { text: THEPORNDB_OFF, kind: "error" } };
     if (await readThePornDBRecentDays(host) === 0) return { toast: { text: NO_THEPORNDB_DAYS, kind: "info" } };
     await noteSetup(host, "newScenesAsked", now);
     return runTaskAnswer(host, thePornDBWideningTask, now);
@@ -41291,7 +41296,7 @@ ${phrase}`);
       answers.push(await runTaskAnswer(host, SYNC_TASKS[box.source], now));
     }
     answers.push(...await pressWalks(host, now));
-    return answers.find((a) => "job" in a && a.job) ?? answers[0] ?? { toast: { text: offText(saved[0]), kind: "info" } };
+    return answers.find((a) => "job" in a && a.job) ?? answers[0] ?? { toast: { text: offText(saved[0]), kind: "error" } };
   }
 
   // src/host.ts
@@ -41337,6 +41342,7 @@ ${phrase}`);
   init_names2();
   init_key2();
   init_key3();
+  init_source_asked();
   var OPTIONS_PATH = "/ether/options/";
   var MAX_OPTIONS = 20;
   async function importOptions(host, key, q, stashdb, theporndb) {
@@ -41344,11 +41350,11 @@ ${phrase}`);
     if (!kind) return null;
     const text4 = q.trim();
     if (!text4) return [];
-    const apiKey = stashdb ? null : await readApiKey(host).catch(() => null);
+    const apiKey = stashdb ? null : await keyWhileAsked(host, "stashdb").catch(() => null);
     const db = stashdb ?? (apiKey ? stashdbFor(host, apiKey) : null);
-    const tpdbKey = theporndb !== void 0 ? null : await readThePornDBKey(host).catch(() => null);
+    const tpdbKey = theporndb !== void 0 ? null : await keyWhileAsked(host, "theporndb").catch(() => null);
     const tpdb = theporndb !== void 0 ? theporndb : tpdbKey ? thePornDBFor(host, tpdbKey) : null;
-    const javKey = await readJavStashKey(host).catch(() => null);
+    const javKey = await keyWhileAsked(host, "javstash").catch(() => null);
     const found3 = /* @__PURE__ */ new Map();
     const add4 = (name, source, detail) => {
       if (kind === "tag" && isBarredTag(name)) return;
@@ -42612,6 +42618,7 @@ ${phrase}`);
   init_instance_memory();
   init_known_names();
   init_keep();
+  init_source_asked();
   init_key3();
   init_source();
   init_trailers();
@@ -42661,7 +42668,7 @@ ${phrase}`);
   }
   async function thePornDBSceneNow(host, sceneId) {
     try {
-      const token2 = await readThePornDBKey(host);
+      const token2 = await keyWhileAsked(host, "theporndb");
       if (!token2) return null;
       const tpdb = thePornDBFor(host, token2);
       const found3 = await tpdb.getNow(`/${await keptListOf(host, sceneId)}/${thePornDBUuidOf(sceneId)}`);
@@ -45519,10 +45526,14 @@ ${phrase}`);
   init_key();
   init_key3();
   init_filters();
+  init_source_asked();
   var THEPORNDB_NAMES_ASKED = 4;
   async function leftOutNamesNote(host, given2) {
     const f = await readFilters(host);
     if (!f.noTags?.length && !f.noStudios?.length) return null;
+    for (const { source, saved } of [{ source: "stashdb", saved: given2 ? async () => null : readApiKey }, { source: "theporndb", saved: readThePornDBKey }, { source: "javstash", saved: readJavStashKey }]) {
+      if (await saved(host) !== null && !await sourceAsked(host, source)) return null;
+    }
     const key = given2 ? null : await readApiKey(host);
     const db = given2 ?? (key ? stashdbFor(host, key) : null);
     const asked3 = [];
@@ -45767,6 +45778,7 @@ ${phrase}`);
     if (await thePornDBOnlyInstall(host)) {
       const [{ newScenes }, record, work] = await Promise.all([windowProgress(host, Date.now()), readSetup(host.kv), readWorkFacts(host)]);
       const imported = record.newScenesKept !== void 0 || record.studioImported !== void 0;
+      if (!imported && !await thePornDBOn(host)) return { ok: false, detail: THEPORNDB_OFF };
       if (newScenes === null) return { ok: imported, detail: `${NO_THEPORNDB_DAYS}.` };
       if (!imported && newScenesStopped(work, record)) return { ok: false, detail: `${NEW_SCENES_START}.` };
       if (record.newScenesAsked === void 0 && !imported) return { ok: false, detail: "Press Start importing." };

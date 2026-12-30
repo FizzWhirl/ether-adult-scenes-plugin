@@ -49,7 +49,7 @@
 //   (`newScenesKept`, `status/setup.ts`).
 // - **With a StashDB key too,** only the Scenes StashDB holds no Match for are kept
 //   (`gap-fill.ts`, through the keep), as the other ThePornDB imports; with StashDB's key removed
-//   from such an install, no day is walked until it is back (`key-removed.ts`).
+//   from such an install, no day is walked until it is back (`key-removed.ts`); nor while ThePornDB's card is off.
 
 import { filterKey, filtersOfKey, mayKeepMore, readFilters } from "../catalogue/filters.ts";
 import { isoDay } from "../catalogue/upcoming.ts";
@@ -64,7 +64,7 @@ import { n } from "../numbers.ts";
 import { FIRST, QUEUE, type Level } from "../work/chooser.ts";
 import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task.ts";
 import { PER_PAGE, untilNextTurn } from "./client.ts";
-import { KEY_REMOVED_TEXT, stashDbKeyRemoved } from "./key-removed.ts";
+import { KEY_REMOVED_TEXT, stashDbKeyRemoved, thePornDBImports } from "./key-removed.ts";
 import { refused } from "./refusals.ts";
 import { creatorSiteLeftOut, keepThePornDBScenes, keptThePornDBItem, readCreatorSites, type CreatorSites } from "./keep.ts";
 import { thePornDBFor } from "./key.ts";
@@ -325,7 +325,7 @@ export const daysLeftToImport = async (host: Host, now: number): Promise<boolean
 
 /** The days to import whose Scenes are still to be paged through; none while that waits. */
 export const daysLeftToPage = async (host: Host, now: number): Promise<Set<string>> =>
-  new Set((await keyWhileAsked(host, "theporndb")) && !(await stashDbKeyRemoved(host)) ? (await daysToWalk(host, now)).due : []);
+  new Set((await thePornDBImports(host)) ? (await daysToWalk(host, now)).due : []);
 
 /** Where a day's walk is: the list under way (`/scenes`, then JAV titles and movies while kept) and its page. */
 interface DayPlace {
@@ -600,14 +600,14 @@ export async function windowProgress(host: Host, now: number): Promise<{ newScen
  * with StashDB's key too, whose import comes first there. The walk into the Scene index goes beside them at the same level (`index-task.ts`).
  */
 export async function importLevel(host: Host, now: number): Promise<Level | null> {
-  if (!(await keyWhileAsked(host, "theporndb")) || (await stashDbKeyRemoved(host))) return null;
+  if (!(await thePornDBImports(host))) return null;
   const { due, days } = await daysToWalk(host, now);
   if (due.length === 0) return null;
   return due.includes(days.at(-1)!) && (await thePornDBAlone(host)) ? FIRST : QUEUE;
 }
 
 async function windowLevel(host: Host, now: number): Promise<Level | null> {
-  if (!(await keyWhileAsked(host, "theporndb")) || (await stashDbKeyRemoved(host))) return null;
+  if (!(await thePornDBImports(host))) return null;
   await takeUp(host, now);
   const level = await importLevel(host, now);
   if (level !== null) return level;

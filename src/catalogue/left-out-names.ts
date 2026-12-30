@@ -6,6 +6,7 @@ import type { StashDB } from "../stashdb/client.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
 import { readFilters } from "./filters.ts";
+import { sourceAsked } from "./source-asked.ts";
 
 /** At most this many names left out are asked of ThePornDB by Test: each is a request of its paced pool. */
 const THEPORNDB_NAMES_ASKED = 4;
@@ -16,11 +17,15 @@ const THEPORNDB_NAMES_ASKED = 4;
  * (a request for the Tags and one for the Studios), then ThePornDB (its exact name, at once, `getNow`, at most
  * `THEPORNDB_NAMES_ASKED` of them): each those the ones before it lack. Named is one they all lack; one that
  * JAVStash or ThePornDB could not be asked about is not. Null when every name is known,
- * or none is set, or no source has a key.
+ * or none is set, or no source has a key, or one that has is not asked now (`sourceAsked`).
  */
 export async function leftOutNamesNote(host: Host, given?: StashDB): Promise<string | null> {
   const f = await readFilters(host);
   if (!f.noTags?.length && !f.noStudios?.length) return null;
+  // One not asked now may be the one that knows a name.
+  for (const { source, saved } of [{ source: "stashdb", saved: given ? async () => null : readApiKey }, { source: "theporndb", saved: readThePornDBKey }, { source: "javstash", saved: readJavStashKey }] as const) {
+    if ((await saved(host)) !== null && !(await sourceAsked(host, source))) return null;
+  }
   const key = given ? null : await readApiKey(host);
   const db = given ?? (key ? stashdbFor(host, key) : null);
   const asked: string[] = [];
