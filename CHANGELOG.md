@@ -63,6 +63,7 @@ searches reach far beyond the Scenes Ether holds, and Vela and VR players are su
 - **Rules that hide most Scenes** make a list slower, as each Scene is fetched before Ether can judge it: see
   [Rules](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#rules).
 - **Settings are seven tabs,** with fewer numbers to set. **Prepare new Scenes ahead** is a switch, at most 40 a day.
+- **A source whose card is off** is not asked by the searches in settings, and **Start importing** says that it is off.
 - **The Status page** says in plain words what went wrong and links to where you put it right.
 - **The only Usenet copy of a Scene** that stopped during Play is tried once more, an hour or more later.
 - **A Scene with no length** takes the one two of its Releases agree on.
