@@ -120,7 +120,7 @@ manifest (a few are under [Known working Stremio addons](#known-working-stremio-
 its site.
 
 - With no **Approve** in the step, as in Ether 0.4.2, approve the site on this plugin's **Settings** tab, under **Approved addresses**. Reload
-  the page if it is not listed there.
+  the page if it is not listed there. On that Ether, press **Check the sources** after you paste a link: **Continue** does not save it.
 - An address on your own network has no **Approve**: type it there.
 
 You can add them later too: see [Adding a Stremio addon](#adding-a-stremio-addon).

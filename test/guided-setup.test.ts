@@ -224,7 +224,7 @@ describe("the Stremio addons in 4. Set up sources", () => {
   it("names the sites that wait for approval, then the addons that are ready", async () => {
     assert.deepEqual(await call(withAddons(false, SCENES_ADDON, NAMES_ADDON), step.test!), {
       ok: false,
-      detail: `${INDEXER} Waiting for your approval, here or on this plugin's Settings tab: scenes.example, names.example.`,
+      detail: `${INDEXER} Waiting for your approval: scenes.example, names.example. If there is no Approve button here, approve it on this plugin's Settings tab.`,
     });
     assert.deepEqual(await call(withAddons(true, SCENES_ADDON, NAMES_ADDON), step.test!), { ok: true, detail: `${INDEXER} Addons ready: Scenes Addon, Names Addon.` });
   });
@@ -232,12 +232,19 @@ describe("the Stremio addons in 4. Set up sources", () => {
   it("says to type an address of the home network, which Ether does not list", async () => {
     const answer = await call(withAddons(false, { base: "http://192.168.1.5:7000", manifest: {} }), step.test!);
     assert.equal(answer.ok, false);
+    assert.doesNotMatch(answer.detail, /Approve button/);
     assert.match(answer.detail, /Ether does not list 192\.168\.1\.5:7000: type it on the Settings tab, under Approved addresses\.$/);
   });
 
   it("names a link that is no addon's beside those that are ready", async () => {
     const h = withAddons(true, SCENES_ADDON, { base: "https://other.example", manifest: {} });
     assert.deepEqual(await call(h, step.test!), { ok: false, detail: `${INDEXER} No Stremio manifest was found at the link on other.example. Addons ready: Scenes Addon.` });
+  });
+
+  it("passes while an addon is down, and says so", async () => {
+    const h = withAddons(true, SCENES_ADDON);
+    (h as unknown as { http: unknown }).http = httpOf(() => ({ status: 503, headers: {}, body: "" }));
+    assert.deepEqual(await call(h, step.test!), { ok: true, detail: `${INDEXER} 1 of 1 Stremio addon did not answer.` });
   });
 
   it("does not pass on an addon alone", async () => {
