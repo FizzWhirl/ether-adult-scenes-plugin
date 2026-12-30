@@ -44556,11 +44556,15 @@ ${phrase}`);
       { header: "$t:statusNow", cell: { kind: "text", field: { $: "value" }, tone: { $: "tone" } } }
     ]
   });
+  function bySourceRow(counts, now) {
+    if (!counts) return [];
+    const own = [["StashDB", counts.stashDb], ["ThePornDB", counts.thePornDB], ["JAVStash", counts.javStash]].flatMap(([name, of]) => of ? [`${name} ${n(of)}`] : []);
+    return own.length > 1 ? [row("by-source", "Scenes by source", `${own.join(", ")} (counted ${relative(counts.at, now)})`)] : [];
+  }
   async function thePornDBRows(host, counts, now) {
     const until2 = await thePornDBRestsUntil(host.kv).catch(() => 0);
     const rows = [];
     if (counts && counts.thePornDBStudios > 0) rows.push(row("theporndb-studios", "ThePornDB Favourite Studios imported", n(counts.thePornDBStudios)));
-    if (counts) rows.push(row("theporndb-scenes", "ThePornDB Scenes in Ether", `${n(counts.thePornDB)} (counted ${relative(counts.at, now)})`));
     if (until2 > now) rows.push(row("theporndb-cooldown", "ThePornDB cooldown", `ThePornDB asked the plugin to wait: its requests resume ${relative(until2, now)}`, "warning"));
     return rows;
   }
@@ -44712,22 +44716,24 @@ ${phrase}`);
     const named6 = { named: thePornDB !== null || showsStashDb && javStash.saved, keys: facts.keys };
     const catalogue = [
       row("scenes", "Scenes in Ether", inEther ? n(inEther) : "None yet", inEther ? "default" : "muted"),
+      ...bySourceRow(counts, now),
       ...showsStashDb ? syncRows(STASHDB2, { state: catalogueState, saved: keySaved, on, wanted: isWanted(work.tasks[SYNC_TASKS.stashdb.id]), unasked: facts.stashDbNotImported }, now, named6) : [],
       ...javStash.saved ? syncRows(JAVSTASH3, { state: javStash.state ?? emptyState(), saved: true, on: javStash.on, wanted: isWanted(work.tasks[SYNC_TASKS.javstash.id]), unasked: facts.javStashNotImported }, now, named6) : [],
-      // How far the Scene index is, and what is left of it.
-      ...index ? [row("index", "Scene index", index.text, index.stands ? "warning" : "default")] : [],
       // ThePornDB's sync, once the Catalogue holds its Scenes: synced, or why not (`theporndb/sync.ts`).
       ...thePornDB ? [thePornDB] : [],
       ...ofThePornDB,
       ...newScenes ? [row("new-scenes", "ThePornDB's days to import", newScenes)] : [],
+      // How far the Scene index is, and what is left of it.
+      ...index ? [row("index", "Scene index", index.text, index.stands ? "warning" : "default")] : [],
       ...await removalRows(host, inEther, now)
     ];
     const today = prewarm.today?.day === utcDay(now) ? prewarm.today.started : 0;
+    const again2 = aheadOn ? dueRetries(prewarm, now).length : 0;
     const limit = !aheadOn ? "Preparing new Scenes ahead is switched off" : today >= PREWARM_PER_DAY ? `${n(PREWARM_PER_DAY)} a day, reached; the rest wait for tomorrow` : `${n(PREWARM_PER_DAY)} a day`;
     const { available, share, synced } = availableAndSynced({ stashdb: catalogueState, javstash: javStash.state }, counts, inEther, now, thePornDBSync?.lastFinished);
     const playing = [
       row("available", "Scenes Available", available ?? (inEther ? "Not counted yet" : "None yet"), available !== null ? "default" : "muted"),
-      row("waiting", "Waiting to be prepared ahead", n(aheadOn ? waiting(queue, prewarm).length : 0)),
+      row("waiting", "Waiting to be prepared ahead", `${n(aheadOn ? waiting(queue, prewarm).length : 0)}${again2 > 0 ? ` new, ${n(again2)} to try again` : ""}`),
       row("today", "Prepared ahead today", n(today)),
       // Reaching it is an everyday event, so it is never a warning.
       row("limit", "Daily limit", limit)
@@ -45323,7 +45329,7 @@ ${phrase}`);
     const named6 = all.slice(0, 3).map((e) => `${e.what} (${e.why})`).join("; ");
     return `${n(all.length)} left out, tried again within the hour or the next day: ${named6}${all.length > 3 ? "; and more" : ""}`;
   }
-  function catalogueRows(states7, thePornDB, connected, thePornDBSynced, now) {
+  function catalogueRows(states7, thePornDB, connected, thePornDBSync, now) {
     const rows = [];
     const errorRow = (key, label, error2, synced) => {
       if (error2 !== null) rows.push(row(key, label, error2, "negative"));
@@ -45335,7 +45341,7 @@ ${phrase}`);
       const at = whenIso(state.lastError?.at ?? null, now);
       errorRow(key("error"), `Last ${name} sync error`, state.lastError && `${at ? `${at}: ` : ""}${state.lastError.message}`, state.lastFinished !== null);
     }
-    if (connected.theporndb) errorRow("theporndb-error", "Last ThePornDB sync error", thePornDB && `${when(thePornDB.failedAt, now)}: ${thePornDB.lastError}`, thePornDBSynced);
+    if (connected.theporndb) errorRow("theporndb-error", "Last ThePornDB sync error", thePornDB && `${when(thePornDB.failedAt, now)}: ${thePornDB.lastError}`, thePornDBSync?.lastFinished !== void 0);
     for (const { source, name, state, key } of boxes) {
       const named6 = source === "stashdb" ? "" : ` with ${name}`;
       const since = whenIso(state.scenesSince, now);
@@ -45345,6 +45351,7 @@ ${phrase}`);
       const call2 = lastCallTiming(state, name);
       if (call2) rows.push(row(key("call"), `Last call of the run under way${named6}`, call2));
     }
+    if (connected.theporndb && thePornDBSync?.syncedFrom !== void 0) rows.push(row("theporndb-since", "Synced with ThePornDB up to", when(thePornDBSync.syncedFrom, now)));
     return rows;
   }
   var RELEASE_BUCKETS = 256;
@@ -45392,6 +45399,13 @@ ${phrase}`);
     const run = last ? `last run ${when(last.at, now)}: ${last.failure ? last.message ?? last.failure : `asked about ${plural(last.asked, "search", "searches")}, learned ${n(last.learned)}`}` : "Learned words has not run yet";
     return `${words6}, ${searches}; ${run}`;
   }
+  async function durableUsage(host) {
+    try {
+      return await host.cache?.usage({ durable: true }) ?? null;
+    } catch {
+      return null;
+    }
+  }
   var PREFIXES = {
     "releases/": "Releases per Scene",
     "images/": "Image references",
@@ -45414,10 +45428,25 @@ ${phrase}`);
     "usenet/": "Usenet checks",
     "status/": "The Status and Diagnostics pages",
     "ether/": "Ether upgrade notes",
-    "vr/": "VR players"
+    "vr/": "VR players",
+    "theporndb/": "ThePornDB's names, pairs, trailers and index",
+    "stashdb/": "Favourites' histories on StashDB",
+    "directory/": "Lists of Performers, Studios and Tags",
+    "rolling-window/": "When Scenes were last looked up",
+    "lookups/": "What Viewers looked up",
+    "scene-index/": "The Scene index's list of parts",
+    "feed/": "Recent releases",
+    "pack-fav/": "Favourites' Packs",
+    "recheck/": "Recheck",
+    "prepared/": "Scenes prepared",
+    "local/": "Scans of your folders",
+    "tickets/": "Plays under way",
+    "work/": "Background work",
+    "setup/": "Set-up steps",
+    "damaged/": "Records that could not be read"
   };
   var BUDGETS = { "releases/": 32 * 1024 * 1024, "images/": 8 * 1024 * 1024, "pack-index/": 4 * 1024 * 1024 };
-  function storageRows(usage, keys, playback) {
+  function storageRows(usage, durable, keys, playback) {
     const rows = [];
     if (usage) {
       const full2 = fullness(usage);
@@ -45428,6 +45457,7 @@ ${phrase}`);
       rows.push(row("bytes", "Stored", "Ether did not answer how much is stored", "muted"));
       rows.push(row("keys", "Keys", n(keys.length)));
     }
+    if (durable) rows.push(row("durable", "Scene index and Packs' files", `${mib2(durable.bytes)} of ${mib2(durable.quotaBytes)} (${pct(durable.bytes, durable.quotaBytes)})`, durable.bytes >= NEAR_FULL * durable.quotaBytes ? "warning" : "default"));
     const byPrefix = /* @__PURE__ */ new Map();
     for (const key of keys) {
       const at = key.indexOf("/");
@@ -45439,14 +45469,14 @@ ${phrase}`);
       const bytes = measured[prefix];
       const budget = BUDGETS[prefix];
       if (bytes !== void 0) return `About ${kib(bytes + keyCount * 256)}${budget ? ` of ${mib2(budget)}` : ""}`;
-      return budget ? `Up to ${mib2(budget)}` : "Small";
+      return budget ? `Up to ${mib2(budget)}` : "Not measured";
     };
     const prefixes = [...byPrefix].sort((a, b) => (measured[b[0]] ?? 0) - (measured[a[0]] ?? 0) || b[1] - a[1]).slice(0, 10).map(([prefix, keyCount]) => ({ key: prefix, label: PREFIXES[prefix] ? `${prefix} (${PREFIXES[prefix]})` : prefix, keys: n(keyCount), size: size(prefix, keyCount) }));
     return { rows, prefixes, full: usage ? fullness(usage) : null };
   }
   async function diagnosticsPage(host, now = Date.now()) {
     const kv = host.kv;
-    const [state, prewarm, minute, tried2, playback, usage, keys, feed, learned, misses2, packChecks, thePornDBFailure, stashdb, theporndb, javstash] = await Promise.all([
+    const [state, prewarm, minute, tried2, playback, usage, keys, feed, learned, misses2, packChecks, thePornDBFailure, stashdb, theporndb, javstash, durable] = await Promise.all([
       readState(host).catch(() => null),
       readPrewarmState(kv),
       new ModelLedger(kv).minute(now).catch(() => ({ byCaller: {} })),
@@ -45461,10 +45491,11 @@ ${phrase}`);
       thePornDBSyncFailure(host).catch(() => null),
       isSaved(readApiKey(host)),
       isSaved(readThePornDBKey(host)),
-      isSaved(readJavStashKey(host))
+      isSaved(readJavStashKey(host)),
+      durableUsage(host)
     ]);
     const thePornDBSync = await readThePornDBSync(host).catch(() => null);
-    const catalogue = catalogueRows({ stashdb: state ?? emptyState(), javstash: (javstash ? await readState(host, "javstash").catch(() => null) : null) ?? emptyState() }, thePornDBFailure, { stashdb, theporndb, javstash }, thePornDBSync?.lastFinished !== void 0, now);
+    const catalogue = catalogueRows({ stashdb: state ?? emptyState(), javstash: (javstash ? await readState(host, "javstash").catch(() => null) : null) ?? emptyState() }, thePornDBFailure, { stashdb, theporndb, javstash }, thePornDBSync, now);
     const without4 = await everythingLeftOut(kv, keys).catch(() => []);
     if (without4.length > 0) catalogue.push(row("left-out", "ThePornDB and StashDB failures", leftOutLine(without4), "warning"));
     const passedOver = thePornDBSync?.passedOverAt;
@@ -45497,7 +45528,7 @@ ${phrase}`);
     if (hold !== void 0) modelTable.push(row("hold", "Paused", `Ether said too many calls; jobs ask again ${when(hold, now)}`, "warning"));
     modelTable.push(row("tried", "Searches tried lately without an answer", `${n(triedLately2)} (not asked again for an hour)`));
     modelTable.push(row("words", "Search words", wordsLine(learned.length, misses2?.misses.length ?? 0, misses2?.last, now)));
-    const storage = storageRows(usage, keys, summary3);
+    const storage = storageRows(usage, durable, keys, summary3);
     const counted3 = await localScanCountRows(host).catch(() => []);
     const scan = counted3.length > 0 ? counted3 : [row("none", "Local scan", "No scan has run yet", "muted")];
     const vr = await vrPlayerRows(host, keys, now).catch(() => ({ look: [], asked: [] }));

@@ -5,9 +5,9 @@
 // has a key, and Background work once it has run. Once all six are done the checklist is one line for good (`workingLine`; a key
 // later removed or rejected is a reason, not a step again) and the page is Needs attention
 // (only when something needs them; `attention.ts`, the health route's reasons), Catalogue (Scenes
-// in it, the last and next sync, Sync now, how far the Scene index is, ThePornDB's Recent days, and the
+// in it and each source's, the syncs, Sync now, ThePornDB's Recent days, how far the Scene index is, and the
 // removal task's figures, `rolling-window/status.ts`), Playing
-// (Scenes Available, new Scenes waiting, Prepared ahead today, the daily limit) and Background work (each task's last run and its Run
+// (Scenes Available, new Scenes and retries waiting, Prepared ahead today, the daily limit) and Background work (each task's last run and its Run
 // now, `work/status.ts`). Every other number is on the Diagnostics page
 // (`diagnostics.ts`). A ViewSpec document built from what was read (`statusSpec`), so a panel with
 // nothing to say is not drawn: labels are `$t:` keys, everything that changes is data.
@@ -43,7 +43,7 @@ import { SYNC_TASKS } from "../catalogue/work-task.ts";
 import { JAVSTASH_KEY_PLACE, stashdbOn } from "../catalogue/integration.ts";
 import { javStashIndexProgress } from "../javstash/index-state.ts";
 import { javStashOn, readJavStashKey } from "../javstash/key.ts";
-import { PREWARM_PER_DAY, preparesAhead, readPrewarmState, readQueue, utcDay, waiting } from "../playback/prewarm-queue.ts";
+import { dueRetries, PREWARM_PER_DAY, preparesAhead, readPrewarmState, readQueue, utcDay, waiting } from "../playback/prewarm-queue.ts";
 import { scanStateForPage } from "../local/scan.ts";
 import { kvUsage, readJSON } from "../storage.ts";
 import { JAVSTASH, STASHDB, type StashBox } from "../catalogue/stash-box.ts";
@@ -76,12 +76,18 @@ const steps = () => ({
   ],
 });
 
-/** The Status page's ThePornDB rows: the Favourite Studios imported, the Scenes held, and the cooldown while one runs. */
+/** How the Scenes held divide between the sources, once more than one has any (`held-counts.ts`). */
+function bySourceRow(counts: HeldCounts | null, now: number): Row[] {
+  if (!counts) return [];
+  const own = ([["StashDB", counts.stashDb], ["ThePornDB", counts.thePornDB], ["JAVStash", counts.javStash]] as const).flatMap(([name, of]) => (of ? [`${name} ${n(of)}`] : []));
+  return own.length > 1 ? [row("by-source", "Scenes by source", `${own.join(", ")} (counted ${relative(counts.at, now)})`)] : [];
+}
+
+/** The Status page's ThePornDB rows: the Favourite Studios imported, and the cooldown while one runs. */
 async function thePornDBRows(host: Host, counts: HeldCounts | null, now: number): Promise<Row[]> {
   const until = await thePornDBRestsUntil(host.kv).catch(() => 0);
   const rows: Row[] = [];
   if (counts && counts.thePornDBStudios > 0) rows.push(row("theporndb-studios", "ThePornDB Favourite Studios imported", n(counts.thePornDBStudios)));
-  if (counts) rows.push(row("theporndb-scenes", "ThePornDB Scenes in Ether", `${n(counts.thePornDB)} (counted ${relative(counts.at, now)})`));
   if (until > now) rows.push(row("theporndb-cooldown", "ThePornDB cooldown", `ThePornDB asked the plugin to wait: its requests resume ${relative(until, now)}`, "warning"));
   return rows;
 }
@@ -329,24 +335,27 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
   const named = { named: thePornDB !== null || (showsStashDb && javStash.saved), keys: facts.keys };
   const catalogue = [
     row("scenes", "Scenes in Ether", inEther ? n(inEther) : "None yet", inEther ? "default" : "muted"),
+    ...bySourceRow(counts, now),
     ...(showsStashDb ? syncRows(STASHDB, { state: catalogueState, saved: keySaved, on, wanted: isWanted(work.tasks[SYNC_TASKS.stashdb.id]), unasked: facts.stashDbNotImported }, now, named) : []),
     ...(javStash.saved ? syncRows(JAVSTASH, { state: javStash.state ?? emptyState(), saved: true, on: javStash.on, wanted: isWanted(work.tasks[SYNC_TASKS.javstash.id]), unasked: facts.javStashNotImported }, now, named) : []),
-    // How far the Scene index is, and what is left of it.
-    ...(index ? [row("index", "Scene index", index.text, index.stands ? "warning" : "default")] : []),
     // ThePornDB's sync, once the Catalogue holds its Scenes: synced, or why not (`theporndb/sync.ts`).
     ...(thePornDB ? [thePornDB] : []),
     ...ofThePornDB,
     ...(newScenes ? [row("new-scenes", "ThePornDB's days to import", newScenes)] : []),
+    // How far the Scene index is, and what is left of it.
+    ...(index ? [row("index", "Scene index", index.text, index.stands ? "warning" : "default")] : []),
     ...(await removalRows(host, inEther, now)),
   ];
 
   // The Scene being prepared ahead now is on Ether's Background jobs card.
   const today = prewarm.today?.day === utcDay(now) ? prewarm.today.started : 0;
+  // A retry is due as a new Scene is, and waits for the same daily limit.
+  const again = aheadOn ? dueRetries(prewarm, now).length : 0;
   const limit = !aheadOn ? "Preparing new Scenes ahead is switched off" : today >= PREWARM_PER_DAY ? `${n(PREWARM_PER_DAY)} a day, reached; the rest wait for tomorrow` : `${n(PREWARM_PER_DAY)} a day`;
   const { available, share, synced } = availableAndSynced({ stashdb: catalogueState, javstash: javStash.state }, counts, inEther, now, thePornDBSync?.lastFinished);
   const playing = [
     row("available", "Scenes Available", available ?? (inEther ? "Not counted yet" : "None yet"), available !== null ? "default" : "muted"),
-    row("waiting", "Waiting to be prepared ahead", n(aheadOn ? waiting(queue, prewarm).length : 0)),
+    row("waiting", "Waiting to be prepared ahead", `${n(aheadOn ? waiting(queue, prewarm).length : 0)}${again > 0 ? ` new, ${n(again)} to try again` : ""}`),
     row("today", "Prepared ahead today", n(today)),
     // Reaching it is an everyday event, so it is never a warning.
     row("limit", "Daily limit", limit),

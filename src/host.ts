@@ -551,7 +551,7 @@ export interface CacheService {
 }
 
 /** `cache.usage({durable: true})`: the plugin's durable blobs, bytes and count, and the quota. */
-interface DurableUsage {
+export interface DurableUsage {
   bytes: number;
   files: number;
   quotaBytes: number;

@@ -876,8 +876,8 @@ Until set-up is finished, it leads with a checklist of six steps (the optional A
 
 - **One line,** such as "Working: 4,321 of 12,345 Scenes Available, synced 12 minutes ago."
 - **Needs attention,** only when something needs you, with a link to where you put it right.
-- **Catalogue:** Scenes in Ether, the last and next sync, how far the [Scene index](#the-scene-index) is, ThePornDB's figures, and what has left and is due to leave. **Sync now** asks for a sync.
-- **Playing:** Scenes Available, how many wait to be prepared ahead, how many were today, and the daily limit.
+- **Catalogue:** Scenes in Ether and how many each source has, each source's sync, how far the [Scene index](#the-scene-index) is, and what has left and is due to leave. **Sync now** asks for a sync.
+- **Playing:** Scenes Available, how many wait to be prepared ahead or tried again, how many were today, and the daily limit.
 - **Background work:** each kind of work, what it does and when it last ran. **Run now** runs it next. See
   [Background work](upkeep.md#background-work).
 
