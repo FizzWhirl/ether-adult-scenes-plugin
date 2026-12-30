@@ -3368,7 +3368,7 @@
       changed2 = true;
     };
     gone.forEach(leave);
-    const store = async (unwritten) => {
+    const store2 = async (unwritten) => {
       const missed2 = new Set(unwritten);
       const staying = [];
       for (const { id, release_date } of write6) {
@@ -3381,7 +3381,7 @@
       if (changed2) await keptScenes.change(kv, UPCOMING_KEYS[source], () => kept10);
       return staying;
     };
-    return { write: write6, keptBack, store };
+    return { write: write6, keptBack, store: store2 };
   }
   var UPCOMING_KEYS, SHOW_UPCOMING_SETTING, keptScenes, isoDay;
   var init_upcoming = __esm({
@@ -12213,7 +12213,7 @@ ${id.toLowerCase()}<`);
   }
   function chosenOf(state, rows, heldOnly, of) {
     const from = [...rows].flatMap(([i, own]) => {
-      const { rows: rows2, count: count3 } = both([own, state.withMark(i, TWIN_CODED)], [state.absent(i)], state.parts[i].n);
+      const { rows: rows2, count: count3 } = codedIn(state, i, own);
       return [...listed(rows2, count3, state.parts[i].n)].map((row3) => [i, row3]);
     });
     const turned2 = turnedOf(state, from, heldOnly, of);
@@ -12224,7 +12224,7 @@ ${id.toLowerCase()}<`);
     const last = memory.get(key);
     const had = last && last.rev <= state.rev ? last : void 0;
     if (had) memory.delete(key);
-    let kept10 = { rev: state.rev, upTo, parts: new Map(state.entries.map(({ p, head: [blob] }) => [p, blob])), titles: /* @__PURE__ */ new Map(), back: /* @__PURE__ */ new Map(), out: /* @__PURE__ */ new Map(), unsaved: 0 };
+    let kept10 = { rev: state.rev, upTo, parts: new Map(state.entries.map(({ p, head: [blob] }) => [p, blob])), titles: /* @__PURE__ */ new Map(), back: /* @__PURE__ */ new Map(), out: /* @__PURE__ */ new Map(), unsaved: 0, noted: last?.noted ?? 0 };
     let from = had ? sinceThen(state, had, upTo) : null;
     if (from) kept10 = { ...kept10, titles: had.titles, back: had.back, out: had.out, unsaved: had.unsaved };
     else from = everyPlace(state, heldOnly, of);
@@ -12256,7 +12256,7 @@ ${id.toLowerCase()}<`);
       if (had.parts.has(p)) {
         if (had.upTo === upTo) return;
         const [a, b] = [had.upTo ?? -Infinity, upTo ?? -Infinity];
-        const { rows: rows2, count: count4 } = both([part.releasedFrom(Math.min(a, b), Math.max(a, b) - 1), state.withMark(i, TWIN_CODED)], [state.absent(i)], part.n);
+        const { rows: rows2, count: count4 } = codedIn(state, i, part.releasedFrom(Math.min(a, b), Math.max(a, b) - 1));
         for (const row3 of listed(rows2, count4, part.n)) again2.add(keyOf5(p, row3));
         return;
       }
@@ -12327,7 +12327,7 @@ ${id.toLowerCase()}<`);
       keyOf5 = (p, row3) => p * 65536 + row3;
       goesOnFrom = (state, had) => had.rev <= state.rev && state.entries.every(({ p, head: [blob] }) => (had.parts.get(p) ?? blob) === blob) && codedSince(state, had.parts) <= MOST_ANEW;
       codedSince = (state, parts) => state.entries.reduce((n2, { p }, i) => parts.has(p) ? n2 : n2 + codedIn(state, i).count, 0);
-      codedIn = (state, i) => both([state.withMark(i, TWIN_CODED)], [state.absent(i)], state.parts[i].n);
+      codedIn = (state, i, of = ALL) => both([of, state.withMark(i, TWIN_CODED)], [state.absent(i)], state.parts[i].n);
       placesOf2 = (state, keys) => keys.flatMap((key) => {
         const i = state.indexOf(Math.floor(key / 65536));
         return i === void 0 || state.isGone(i, key % 65536) ? [] : [[i, key % 65536]];
@@ -12753,8 +12753,8 @@ ${id.toLowerCase()}<`);
   });
 
   // src/index/kept-chosen.ts
-  function takeIn(host, key, { rev, upTo, parts, titles }) {
-    const kept10 = { rev, upTo, parts: new Map(parts), titles: /* @__PURE__ */ new Map(), back: /* @__PURE__ */ new Map(), out: /* @__PURE__ */ new Map(), unsaved: 0 };
+  function takeIn(host, key, { rev, upTo, parts, titles }, noted2) {
+    const kept10 = { rev, upTo, parts: new Map(parts), titles: /* @__PURE__ */ new Map(), back: /* @__PURE__ */ new Map(), out: /* @__PURE__ */ new Map(), unsaved: 0, noted: noted2 };
     addTurned(kept10, titles.map(([rows, back, out]) => ({ rows, back, out })));
     keptOf(host).set(key, kept10);
   }
@@ -12764,23 +12764,31 @@ ${id.toLowerCase()}<`);
     try {
       const own = keptOf(host).get(key);
       if (own && goesOnFrom(state, own)) return;
-      const all = await readNoted(host);
-      const noted2 = all[nameOf2(key)];
+      const noted2 = (await readNoted(host))[nameOf2(key)];
       if (!noted2) return;
       const stored3 = await readStored(host, noted2.ref);
-      if (goesOnFrom(state, { rev: stored3.rev, parts: new Map(stored3.parts) })) takeIn(host, key, stored3);
-      const now = Date.now();
-      if (now - noted2.asked >= NOTED_MS) await host.kv.put(KEY2, JSON.stringify({ ...all, [nameOf2(key)]: { ...noted2, asked: now } }));
+      if (goesOnFrom(state, { rev: stored3.rev, parts: new Map(stored3.parts) })) takeIn(host, key, stored3, noted2.asked);
     } catch {
     }
   }
-  async function keepChosen(host, ask4, asked3 = Date.now(), most = MOST_UNSAVED) {
-    if (!host.cache) return false;
+  async function keepChosen(host, ask4) {
+    if (!host.cache) return;
     const { key } = questionOf(ask4);
     const kept10 = keptOf(host).get(key);
-    if (!kept10 || kept10.unsaved <= most) return false;
+    const now = Date.now();
+    if (!kept10) return;
+    if (kept10.unsaved > MOST_UNSAVED) return void await store(host, ask4, key, kept10, now);
+    if (now - kept10.noted < NOTED_MS) return;
+    kept10.noted = now;
     try {
-      const { sources, heldOnly, listed: listed2 } = ask4;
+      const all = await readNoted(host);
+      const noted2 = all[nameOf2(key)];
+      if (noted2) await host.kv.put(KEY2, JSON.stringify({ ...all, [nameOf2(key)]: { ...noted2, asked: now } }));
+    } catch {
+    }
+  }
+  async function store(host, { sources, heldOnly, listed: listed2 }, key, kept10, asked3) {
+    try {
       const { rev, upTo, parts, titles } = kept10;
       const stored3 = {
         ask: { sources, ...heldOnly ? { heldOnly } : {}, ...listed2 ? { listed: listed2 } : {} },
@@ -12794,7 +12802,7 @@ ${id.toLowerCase()}<`);
       const all = await readNoted(host);
       const next2 = Object.entries({ ...all, [nameOf2(key)]: { ref, asked: asked3, parts: [...parts.keys()] } }).sort(([, a], [, b]) => b.asked - a.asked).slice(0, QUESTIONS);
       await host.kv.put(KEY2, JSON.stringify(Object.fromEntries(next2)));
-      kept10.unsaved = 0;
+      Object.assign(kept10, { unsaved: 0, noted: asked3 });
       const refs = new Set(next2.map(([, n2]) => n2.ref));
       for (const { ref: old } of Object.values(all)) if (!refs.has(old)) await Promise.resolve(host.cache.delete(old)).catch(() => void 0);
       return true;
@@ -12811,7 +12819,9 @@ ${id.toLowerCase()}<`);
       if (!ask4) continue;
       await recallChosen(host, state, ask4);
       chooseFor(host, state, ask4);
-      if (await keepChosen(host, ask4, asked3, 0)) return true;
+      const { key } = questionOf(ask4);
+      const kept10 = keptOf(host).get(key);
+      if (kept10 && await store(host, ask4, key, kept10, asked3)) return true;
     }
     return false;
   }
@@ -15866,10 +15876,10 @@ ${id.toLowerCase()}<`);
         return of();
       });
     };
-    const askList = (asked3, of) => ask4(async () => {
+    const askList = (asked3, of, withCodeTwins = false) => ask4(async () => {
       const goesByAll = isOfEveryTitle(state, asked3);
       if (goesByAll) await recallChosen(host, state, asked3);
-      const answer6 = of(matchesOf(host, state, asked3));
+      const answer6 = of(matchesOf(host, state, asked3, withCodeTwins));
       if (goesByAll) await keepChosen(host, asked3);
       return answer6;
     });
@@ -15882,7 +15892,7 @@ ${id.toLowerCase()}<`);
       },
       page: (asked3) => askList(asked3, (matches2) => ({ ids: pageOf2(state, matches2, asked3), count: matches2.count })),
       counts: (groups, asked3) => askList(asked3, (matches2) => countsOf(host, state, matches2, groups, asked3.listed)),
-      values: (field, asked3, from = 0, until2 = Infinity) => ask4(() => valuesOf(state, matchesOf(host, state, asked3, true), field, from, until2)),
+      values: (field, asked3, from = 0, until2 = Infinity) => askList(asked3, (matches2) => valuesOf(state, matches2, field, from, until2), true),
       known: (ids) => ask4(() => {
         const asked3 = [...new Set(ids)];
         const rows = /* @__PURE__ */ new Map();
@@ -21199,9 +21209,9 @@ ${id.toLowerCase()}<`);
     return null;
   }
   async function localPicture(host, sceneId) {
-    const store = new LocalFileStore(host.kv);
-    const setAside2 = async (root, path) => (await store.get(root, path).catch(() => null))?.state === "set-aside";
-    for (const file of bestFirst2(await store.forScene(sceneId).catch(() => []))) {
+    const store2 = new LocalFileStore(host.kv);
+    const setAside2 = async (root, path) => (await store2.get(root, path).catch(() => null))?.state === "set-aside";
+    for (const file of bestFirst2(await store2.forScene(sceneId).catch(() => []))) {
       const image2 = await imageBeside(file, setAside2);
       if (image2) return { id: `p-${fileDigits(file).slice(0, 6)}`, label: "Picture", pattern: "file", path: absolutePath(file.root, image2.path), mime: image2.mime };
     }
@@ -26161,7 +26171,7 @@ ${id.toLowerCase()}<`);
     else stats2.uncached++;
   }
   async function take(host, facts, aside, state, leads, asker) {
-    const store = new PackStore(host);
+    const store2 = new PackStore(host);
     const tried2 = new Set(state.tried);
     const untried = [];
     for (const lead of leads) {
@@ -26180,7 +26190,7 @@ ${id.toLowerCase()}<`);
       }
       untried.push(lead);
     }
-    if (state.mayAdd !== void 0) await store.recallHashes(untried.map((l) => l.candidate));
+    if (state.mayAdd !== void 0) await store2.recallHashes(untried.map((l) => l.candidate));
     await markCached(host, untried.map((l) => l.candidate));
     if (state.mayAdd) await setAside(host, facts, aside, state, untried);
     const described = state.mayAdd !== void 0 ? [] : untried.filter((l) => descriptorOnly(l.candidate) && l.candidate.cached === void 0);
@@ -26193,7 +26203,7 @@ ${id.toLowerCase()}<`);
         state.leads.push(lead);
         continue;
       }
-      const files2 = await store.get(releaseKey(lead.candidate));
+      const files2 = await store2.get(releaseKey(lead.candidate));
       if (!files2) {
         state.leads.push(lead);
         continue;
@@ -26205,11 +26215,11 @@ ${id.toLowerCase()}<`);
     return null;
   }
   async function setAside(host, facts, aside, state, found3) {
-    const store = new PackStore(host);
+    const store2 = new PackStore(host);
     for (const lead of found3) {
       if (playsNow(lead.candidate)) continue;
       state.stats.cannotSay = (state.stats.cannotSay ?? 0) + 1;
-      const files2 = await store.get(releaseKey(lead.candidate));
+      const files2 = await store2.get(releaseKey(lead.candidate));
       if (files2) {
         state.stats.known = (state.stats.known ?? 0) + 1;
         const held2 = await chooseIn(facts, lead, files2, aside);
@@ -26322,12 +26332,12 @@ ${id.toLowerCase()}<`);
     return before - kept10.length;
   }
   async function listPacks(host, facts, leads, stats2, now, budget, asker, known4 = [], aside = NOTHING_ASIDE) {
-    const store = new PackStore(host);
+    const store2 = new PackStore(host);
     let ctx = null;
     while (leads.length > 0 && !asker?.state.pending) {
       const lead = leads[0];
       const key = releaseKey(lead.candidate);
-      let files2 = await store.get(key, now);
+      let files2 = await store2.get(key, now);
       if (!files2) {
         const slow = !lead.candidate.infoHash;
         const spent = budget.windowOver || budget.listed >= MAX_LISTINGS_PER_CALL || stats2.listings >= MAX_PACK_LISTINGS || (slow ? !maySlowStep(budget) : budget.listed > 0 && budget.clock() - budget.startedAt >= PACK_CALL_BUDGET_MS);
@@ -26361,11 +26371,11 @@ ${id.toLowerCase()}<`);
   }
   async function knownPacks(host, facts, aside, asker) {
     const { day: day2, year: year2 } = sceneDayOf(facts.date);
-    const store = new PackStore(host);
+    const store2 = new PackStore(host);
     const spans = new Map((await new PackIndex(host).all().catch(() => [])).filter(([, span3]) => isPackFor(facts, span3.t)));
     const kept10 = /* @__PURE__ */ new Map();
     for (const key of spans.keys()) {
-      const pack = await store.withRelease(key);
+      const pack = await store2.withRelease(key);
       if (pack && !aside.has(pack.release)) kept10.set(key, { ...pack, files: filesLeft({ candidate: pack.release }, pack.files, aside) });
     }
     const named6 = orderLeads([...kept10.values()].map(({ release }) => ({ candidate: release })), { day: day2, year: year2, spans }).map((lead) => {
@@ -26387,7 +26397,7 @@ ${id.toLowerCase()}<`);
       if (rule.best && (rule.tied.length < 2 || !asker?.enabled)) {
         const lead = await open(pack.release);
         if (lead) {
-          await store.touch(keptKeyOf(pack.release), Date.now());
+          await store2.touch(keptKeyOf(pack.release), Date.now());
           return withFile(lead, rule.best);
         }
       } else if (asker?.enabled && coverOf2(span3, day2) === "in") {
@@ -26612,8 +26622,8 @@ ${id.toLowerCase()}<`);
   async function checkLength(host, item, now = Date.now()) {
     const sceneSec = sceneSeconds(item);
     if (!sceneSec || !host.media?.probe) return { verdict: "unknown" };
-    const store = new ReleaseStore(host);
-    const stored3 = await store.get(item.id).catch(() => null);
+    const store2 = new ReleaseStore(host);
+    const stored3 = await store2.get(item.id).catch(() => null);
     let current2 = stored3?.releases.find((r) => playsNow(r) && debridTorrent(r));
     if (!stored3 || !current2) return { verdict: "unknown" };
     if (lengthDone(stored3.lengthChecked, current2)) return { verdict: "fits" };
@@ -26625,13 +26635,13 @@ ${id.toLowerCase()}<`);
       const checked = current2;
       if (fitsScene(read6.seconds, sceneSec)) {
         const probed = withProbe(current2, read6.facts);
-        await store.update(item.id, (latest) => ({ ...latest, releases: latest.releases.map((r) => sameFile(r, checked) ? probed : r), lengthChecked: lengthKey(checked) })).catch(() => void 0);
+        await store2.update(item.id, (latest) => ({ ...latest, releases: latest.releases.map((r) => sameFile(r, checked) ? probed : r), lengthChecked: lengthKey(checked) })).catch(() => void 0);
         return probes === 0 ? { verdict: "fits", seconds: read6.seconds } : { verdict: "wrong", seconds: firstSeconds };
       }
       let next2 = null;
       let wrote = false;
       await writeReleases(host, item.id, { cause: "lengthProbe", scene: { item } }, async () => {
-        const record = await store.update(item.id, async (latest) => {
+        const record = await store2.update(item.id, async (latest) => {
           const out = await applyVerdict(host, latest, checked, WRONG_LENGTH, { facts: factsFromItem(item), sceneId: item.id, now });
           next2 = out.next;
           return out.record;
@@ -27291,9 +27301,9 @@ Answer with the JSON object only.` }
     const item = request.item;
     if (!item?.id) return { done: true, progress: "No Scene in the request." };
     if (await isLeftOut(host, item)) return { done: true, progress: NOT_HERE };
-    const store = new ReleaseStore(host);
+    const store2 = new ReleaseStore(host);
     const runs2 = new PackRunStore(host);
-    const before = await store.get(item.id);
+    const before = await store2.get(item.id);
     const aside = (before?.putAside ?? PutAside.none).at(now);
     const facts = factsFromItem(item);
     let run = await runs2.get(item.id);
@@ -27377,12 +27387,12 @@ Answer with the JSON object only.` }
           if (search2.found.some(playsNow) && !search2.found.some(startsAtOnce)) {
             const { playNow, last } = keepable((await foundSoFar(search2.found)).releases);
             if (playNow.length > 0) {
-              await handOver(host, item, store, [...playNow, ...last], now, false, savedOnly);
+              await handOver(host, item, store2, [...playNow, ...last], now, false, savedOnly);
             }
           }
         }
       } catch (caught) {
-        if (!savedOnly) await store.searched(item.id, { releases: [], checkedAt: now, searchedAt: now, failed: true });
+        if (!savedOnly) await store2.searched(item.id, { releases: [], checkedAt: now, searchedAt: now, failed: true });
         await runs2.delete(item.id);
         const message = caught instanceof Error ? caught.message : String(caught);
         return { done: true, progress: `${titleInLine(item.title)}: the indexers could not be searched. A Play a few minutes from now tries again.`, detail: `Could not search the indexers: ${message}` };
@@ -27454,9 +27464,9 @@ Answer with the JSON object only.` }
       return { done: false, progress: "Starting again.", continueInMs: PACK_CONTINUE_MS };
     }
     const ranked3 = !current2.beforeSearch;
-    const early = async () => void await handOver(host, item, store, check.releases, now, ranked3, savedOnly);
+    const early = async () => void await handOver(host, item, store2, check.releases, now, ranked3, savedOnly);
     await early();
-    const write6 = (change4) => writeVerdicts(host, item, store, change4, now);
+    const write6 = (change4) => writeVerdicts(host, item, store2, change4, now);
     const round = await checkRound(host, check, now, budget, { afterRound: early, sceneSec: sceneSeconds(item), facts, sceneId: item.id, write: write6 });
     if (round.done && current2.beforeSearch && check.releases.length === 0) {
       current2.leftOutBefore = check.leftOut;
@@ -27479,14 +27489,14 @@ Answer with the JSON object only.` }
     }
     const waves = current2.waves?.length ? ` Each round of searches took ${current2.waves.join(", ")}.` : "";
     const ran = ` Ran ${Math.round((now - current2.startedAt) / 1e3)} s from ${new Date(current2.startedAt).toISOString().slice(11, 19)}Z.`;
-    return finish(host, item, store, runs2, before, check, now, ranked3, waves + ran, savedOnly, current2.packsLeft);
+    return finish(host, item, store2, runs2, before, check, now, ranked3, waves + ran, savedOnly, current2.packsLeft);
   }
-  async function writeVerdicts(host, item, store, change4, now) {
+  async function writeVerdicts(host, item, store2, change4, now) {
     const { record } = await writeReleases(
       host,
       item.id,
       { cause: "check", scene: { item }, onceStarting: true },
-      () => store.update(item.id, (latest) => change4({ ...latest, putAside: leftOut2(latest, now) }))
+      () => store2.update(item.id, (latest) => change4({ ...latest, putAside: leftOut2(latest, now) }))
     );
     return record?.putAside ?? PutAside.none;
   }
@@ -27503,8 +27513,8 @@ Answer with the JSON object only.` }
   function besideKept(found3, latest) {
     return rank([...found3, ...(latest?.releases ?? []).filter((c) => !found3.some((f) => sameFile(f, c)))]);
   }
-  async function handOver(host, item, store, found3, now, hintsRanked, savedOnly = false) {
-    const { record: written } = await writeReleases(host, item.id, { cause: "search", scene: { item }, onceStarting: true }, () => store.searched(item.id, (latest) => {
+  async function handOver(host, item, store2, found3, now, hintsRanked, savedOnly = false) {
+    const { record: written } = await writeReleases(host, item.id, { cause: "search", scene: { item }, onceStarting: true }, () => store2.searched(item.id, (latest) => {
       if (latest && !latest.provisional && latest.releases.some(playsNow)) return null;
       const putAside = leftOut2(latest, now);
       const releases = keptOf3(savedOnly ? besideKept(found3, latest) : found3, putAside, now);
@@ -27529,15 +27539,15 @@ Answer with the JSON object only.` }
     const emptied = releases.length === 0 && !latest.miss && !latest.failed;
     return { ...latest, releases, putAside, provisional: void 0, ...emptied ? { checkedAt: 0, searchedAt: void 0 } : {} };
   }
-  async function finish(host, item, store, runs2, before, check, now, hintsRanked, timing = "", savedOnly = false, packsLeft = false) {
+  async function finish(host, item, store2, runs2, before, check, now, hintsRanked, timing = "", savedOnly = false, packsLeft = false) {
     const { incomplete, wrongLength } = check.leftOut;
     let kept10 = [];
     const settling = { cause: "search", scene: { item } };
-    const record = savedOnly ? await store.get(item.id) : null;
+    const record = savedOnly ? await store2.get(item.id) : null;
     if (savedOnly && keptOf3(check.releases, leftOut2(record, now), now).length === 0) {
-      if (record) await writeReleases(host, item.id, settling, () => store.update(item.id, (latest) => nothingSaved(latest, now)));
+      if (record) await writeReleases(host, item.id, settling, () => store2.update(item.id, (latest) => nothingSaved(latest, now)));
     } else {
-      await writeReleases(host, item.id, settling, () => store.searched(item.id, (found3) => {
+      await writeReleases(host, item.id, settling, () => store2.searched(item.id, (found3) => {
         const latest = found3 ?? before;
         const stored3 = leftOut2(latest, now);
         const passed3 = keptOf3(check.releases, stored3, now);
@@ -27903,8 +27913,8 @@ Answer with the JSON object only.` }
     return await isVrScene(host, item) ? { ...reply, allowStereo: true } : reply;
   }
   async function answer(host, request, item, now) {
-    const store = new ReleaseStore(host);
-    let record = await store.get(item.id);
+    const store2 = new ReleaseStore(host);
+    let record = await store2.get(item.id);
     if (isPictureSourceId(request.source)) {
       const picture2 = await localPicture(host, item.id);
       return picture2 && picture2.id === request.source ? { sources: [picture2] } : { sources: [], reasons: [PICTURE_MISSING] };
@@ -27937,7 +27947,7 @@ Answer with the JSON object only.` }
         host,
         item.id,
         played,
-        () => store.update(item.id, (latest) => {
+        () => store2.update(item.id, (latest) => {
           const left = { releases: latest.releases.filter((c) => !gone.has(releaseKey(c))), putAside: putAsideOf(latest) };
           rest = handOrder({ ...latest, ...left }, now, cap);
           return rest.length > 0 ? { ...latest, ...left, servedAt: whole3 ? now : latest.servedAt } : null;
@@ -27947,7 +27957,7 @@ Answer with the JSON object only.` }
         if (chosenFailed) return { sources: [], reasons: [CHOSEN_FAILED] };
         return { sources: sourcesOf(rest, sceneSeconds(item)) };
       }
-      record = (await writeReleases(host, item.id, played, () => store.searched(item.id, (latest) => ({ releases: [], checkedAt: 0, putAside: putAsideOf(latest) })))).record;
+      record = (await writeReleases(host, item.id, played, () => store2.searched(item.id, (latest) => ({ releases: [], checkedAt: 0, putAside: putAsideOf(latest) })))).record;
       if (chosenFailed) return { sources: [], reasons: [CHOSEN_FAILED] };
     } else if (record && record.releases.length > 0 && !whole3) {
       if (request.source) return { sources: [], reasons: [CHOSEN_GONE] };
@@ -27961,7 +27971,7 @@ Answer with the JSON object only.` }
       if (!record) return { pending: true, retryInMs: 1e3, job: PREPARE_JOB };
       const order2 = handOrder(record, now, cap);
       if (order2.length > 0) {
-        await store.update(item.id, (latest) => ({ ...latest, servedAt: now }));
+        await store2.update(item.id, (latest) => ({ ...latest, servedAt: now }));
         if (order2.every((t) => waitsForDownload(t.release))) return { sources: sourcesOf(order2, sceneSeconds(item)), pending: true, retryInMs: 1e3, job: PREPARE_JOB };
         return { sources: sourcesOf(order2, sceneSeconds(item)) };
       }
@@ -28063,20 +28073,20 @@ Answer with the JSON object only.` }
     if (record?.hintedAt !== void 0 && now - record.hintedAt < HINT_RECHECK_MS) return null;
     const providers = (await readyProviders(host, now)).filter((p) => p.byScene);
     if (providers.length === 0) return null;
-    const store = new ReleaseStore(host);
+    const store2 = new ReleaseStore(host);
     const aside = (record?.putAside ?? PutAside.none).at(now);
     const hint = await sceneHints(host, providers, item.id, factsFromItem(item), now);
     const fresh2 = hint.releases.filter((c) => !aside.has(c));
     const matched = hint.releases.flatMap((c) => c.title ? [c.title] : []);
     const hintNames = [.../* @__PURE__ */ new Set([...matched, ...hint.names, ...record?.hintNames ?? []])];
     if (fresh2.length === 0) {
-      await store.update(item.id, (latest) => ({ ...latest, hintedAt: now, hintNames }));
+      await store2.update(item.id, (latest) => ({ ...latest, hintedAt: now, hintNames }));
       return null;
     }
     await markCached(host, fresh2);
     const ready = fresh2.filter((c) => c.cached);
     if (ready.length === 0) {
-      await store.update(item.id, (latest) => ({ ...latest, hintedAt: now, hintNames, hintReleases: fresh2 }));
+      await store2.update(item.id, (latest) => ({ ...latest, hintedAt: now, hintNames, hintReleases: fresh2 }));
       return null;
     }
     const releases = rank(ready);
@@ -28086,7 +28096,7 @@ Answer with the JSON object only.` }
       host,
       item.id,
       { cause: "hint", scene: { item } },
-      () => store.searched(item.id, (latest) => ({
+      () => store2.searched(item.id, (latest) => ({
         releases,
         checkedAt: latest?.checkedAt ?? 0,
         searchedAt: latest?.searchedAt,
@@ -29873,10 +29883,10 @@ Answer with the JSON object only.` }
     if (!s || s.v !== MISS_STORE_VERSION || !Array.isArray(s.misses)) return { v: MISS_STORE_VERSION, misses: [], unknown: [] };
     return { ...s, unknown: Array.isArray(s.unknown) ? s.unknown.filter((u) => u && typeof u.w === "string") : [] };
   }
-  async function writeMisses(kv, store, now = Date.now()) {
-    const unknown3 = store.unknown.filter((u) => now - u.at < UNKNOWN_TTL_MS2).slice(-MAX_UNKNOWN);
-    const misses2 = [...store.misses].sort((a, b) => b.n - a.n || b.at - a.at).slice(0, MAX_MISSES);
-    await kv.put(MISSES_KEY, JSON.stringify({ ...store, misses: misses2, unknown: unknown3 }));
+  async function writeMisses(kv, store2, now = Date.now()) {
+    const unknown3 = store2.unknown.filter((u) => now - u.at < UNKNOWN_TTL_MS2).slice(-MAX_UNKNOWN);
+    const misses2 = [...store2.misses].sort((a, b) => b.n - a.n || b.at - a.at).slice(0, MAX_MISSES);
+    await kv.put(MISSES_KEY, JSON.stringify({ ...store2, misses: misses2, unknown: unknown3 }));
   }
   async function readLearnedEntries(kv, now = Date.now()) {
     const s = await readJSON3(kv, LEARNED_KEY).catch(() => null);
@@ -29928,25 +29938,25 @@ Answer with the JSON object only.` }
     const words6 = left.map(fold).filter(Boolean);
     if (words6.length === 0 || words6.length > MAX_LEFT) return null;
     const key = fold(q).slice(0, MAX_QUERY_CHARS);
-    const store = await readMisses(host.kv);
+    const store2 = await readMisses(host.kv);
     const learned = await readLearned(host.kv, now);
-    const unknown3 = new Set(store.unknown.filter((u) => now - u.at < UNKNOWN_TTL_MS2).map((u) => u.w));
+    const unknown3 = new Set(store2.unknown.filter((u) => now - u.at < UNKNOWN_TTL_MS2).map((u) => u.w));
     if (words6.every((w) => unknown3.has(w) || learned.has(w))) return null;
-    return { key, words: words6, store };
+    return { key, words: words6, store: store2 };
   }
   async function recordMiss(host, q, left, results, now = Date.now()) {
     try {
       const ask4 = await toAsk2(host, q, left, results, now);
       if (!ask4) return false;
-      const { key, words: words6, store } = ask4;
-      const old = store.misses.find((m) => m.q === key);
+      const { key, words: words6, store: store2 } = ask4;
+      const old = store2.misses.find((m) => m.q === key);
       if (old) {
         old.n += 1;
         old.at = now;
         old.results = results;
         old.left = words6;
-      } else store.misses.push({ q: key, left: words6, n: 1, at: now, results });
-      await writeMisses(host.kv, store, now);
+      } else store2.misses.push({ q: key, left: words6, n: 1, at: now, results });
+      await writeMisses(host.kv, store2, now);
       return true;
     } catch {
       return false;
@@ -32854,10 +32864,10 @@ Answer with the JSON object only.` }
   async function deletedScenesLeave(host, db, ids, filters, now) {
     const kept10 = /* @__PURE__ */ new Set();
     if (ids.length === 0) return kept10;
-    const store = new LocalFileStore(host.kv);
+    const store2 = new LocalFileStore(host.kv);
     const wanted8 = new Set(ids);
     const bySceneId = /* @__PURE__ */ new Map();
-    for (const r of await store.all()) if (r.sceneId && wanted8.has(r.sceneId)) bySceneId.set(r.sceneId, [...bySceneId.get(r.sceneId) ?? [], r]);
+    for (const r of await store2.all()) if (r.sceneId && wanted8.has(r.sceneId)) bySceneId.set(r.sceneId, [...bySceneId.get(r.sceneId) ?? [], r]);
     if (bySceneId.size === 0) return kept10;
     const scenes4 = /* @__PURE__ */ new Map();
     const withFiles = [...bySceneId].filter(([, own]) => own.some((r) => r.state !== "ignored" && r.state !== "set-aside")).map(([id]) => id);
@@ -32872,12 +32882,12 @@ Answer with the JSON object only.` }
       const groups = /* @__PURE__ */ new Map();
       for (const r of own) {
         if (!localSceneIdOf(r)) {
-          await store.remove(r.root, r.path);
+          await store2.remove(r.root, r.path);
           continue;
         }
         const next2 = unfolded(r, id);
         if (r.pairedWith) next2.pairedWith = unfolded(r.pairedWith, id);
-        await store.put(next2);
+        await store2.put(next2);
         groups.set(next2.sceneId, [...groups.get(next2.sceneId) ?? [], next2]);
       }
       const shown2 = [];
@@ -33730,8 +33740,8 @@ Answer with the JSON object only.` }
   }
   var partTitle = (title, part) => `${title} (Part ${part.n} of ${part.of})`;
   var splittable = (r) => r.state === "identified" && r.matchedBy === "fingerprint";
-  async function partOfLocalScene(store, localId) {
-    return (await store.forScene(localId)).find((r) => r.partOf)?.partOf;
+  async function partOfLocalScene(store2, localId) {
+    return (await store2.forScene(localId)).find((r) => r.partOf)?.partOf;
   }
   async function splitParts(ctx, scene) {
     const own = (await ctx.store.forScene(scene.id)).filter(splittable);
@@ -33756,14 +33766,14 @@ Answer with the JSON object only.` }
     }
     return left;
   }
-  async function partDetails(store, id, scene, part) {
-    const had = await store.get(id);
+  async function partDetails(store2, id, scene, part) {
+    const had = await store2.get(id);
     const base2 = scene.title?.trim() || "Untitled scene";
     const title = partTitle(base2, part);
     const ours = had && had.title.startsWith(`${base2} (Part `) && /\(Part \d+ of \d+\)$/.test(had.title);
     if (had && (had.title === title || !ours)) return had;
     const details = had ? { ...had, title } : { ...detailsOf(scene), title, guessed: [] };
-    await store.put(id, details);
+    await store2.put(id, details);
     return details;
   }
 
@@ -33971,21 +33981,21 @@ Answer with the JSON object only.` }
     };
   }
   async function goMissing(host, record, now, healthyMs, missing, options) {
-    const store = new LocalFileStore(host.kv);
+    const store2 = new LocalFileStore(host.kv);
     if (record.state === "missing") return;
     if (record.state === "set-aside" || record.state === "ignored" || !record.sceneId) {
-      await store.remove(record.root, record.path);
+      await store2.remove(record.root, record.path);
       return;
     }
     await missingAgain(host, { ...record, state: "missing", was: record.state, missingSince: now, missingAt: healthyMs }, missing, options);
   }
   async function missingAgain(host, record, missing, options) {
-    const store = new LocalFileStore(host.kv);
+    const store2 = new LocalFileStore(host.kv);
     const sceneId = record.sceneId;
-    await store.put(record);
+    await store2.put(record);
     missing.add(sceneId);
     if (isLocalSceneId(sceneId)) {
-      if ((await store.forScene(sceneId)).length === 0) await writeLocalScene(host, record, { hidden: true });
+      if ((await store2.forScene(sceneId)).length === 0) await writeLocalScene(host, record, { hidden: true });
     } else await localFileLeft(host, sceneId, { sources: options.sources, missing });
   }
   async function removeMissing(host, removing, all, options) {
@@ -34007,12 +34017,12 @@ Answer with the JSON object only.` }
     return { job: RUN_NOW_JOB, toast: { text: `Confirmed. ${LOCAL_SCAN_TASK_NAME} runs next and marks these files Missing.`, kind: "info" } };
   }
   async function removeMissingAction(host, options = {}) {
-    const store = new LocalFileStore(host.kv);
-    const all = await store.all();
+    const store2 = new LocalFileStore(host.kv);
+    const all = await store2.all();
     const missing = all.filter((r) => r.state === "missing");
     if (missing.length === 0) return { toast: { text: "No file is Missing.", kind: "info" } };
     await removeMissing(host, missing, all, { sources: await installSources(host, { stashdb: options.stashdb }) });
-    const summary3 = missingSummary(await store.all());
+    const summary3 = missingSummary(await store2.all());
     await writeScanState(host, { ...await readScanState(host), missing: summary3 });
     return { toast: { text: `Removed ${missing.length} Missing ${missing.length === 1 ? "file" : "files"}.`, kind: "info" }, refresh: true };
   }
@@ -34079,35 +34089,35 @@ Answer with the JSON object only.` }
   }
   var sourcesOf2 = (host, options) => installSources(host, { stashdb: options.stashdb });
   async function ignore(host, r, now, sources) {
-    const store = new LocalFileStore(host.kv);
-    await store.put(ignoredRecord(r, now));
+    const store2 = new LocalFileStore(host.kv);
+    await store2.put(ignoredRecord(r, now));
     const sceneId = sceneOfRecord(r);
     if (!sceneId) return;
     await localFileLeft(host, sceneId, { sources });
-    if (isLocalSceneId(sceneId) && (await store.forScene(sceneId)).length === 0) {
-      const missing = (await store.all()).find((x) => x.state === "missing" && x.sceneId === sceneId);
+    if (isLocalSceneId(sceneId) && (await store2.forScene(sceneId)).length === 0) {
+      const missing = (await store2.all()).find((x) => x.state === "missing" && x.sceneId === sceneId);
       if (missing) await writeLocalScene(host, missing, { hidden: true });
     }
   }
   async function unignore(host, r, sources) {
-    const store = new LocalFileStore(host.kv);
+    const store2 = new LocalFileStore(host.kv);
     const { ignoredAt: _at, was, ...rest } = r;
     if (!was || !r.sceneId) {
-      await store.remove(r.root, r.path);
+      await store2.remove(r.root, r.path);
       return false;
     }
     const restored = { ...rest, state: was };
     if (isLocalSceneId(r.sceneId)) {
-      await store.put(restored);
+      await store2.put(restored);
       await writeLocalScene(host, restored);
       return true;
     }
     const scene = await sources.scene(r.sceneId).catch(() => null);
     if (!scene || goneAtSource(scene)) {
-      await store.remove(r.root, r.path);
+      await store2.remove(r.root, r.path);
       return false;
     }
-    await store.put(restored);
+    await store2.put(restored);
     await writeSceneWithFile(host, scene, await readFilters(host));
     return true;
   }
@@ -34130,8 +34140,8 @@ Answer with the JSON object only.` }
   async function localRemoveAction(host, body, options = {}) {
     const typed = typedFile(body);
     if (!typed) return fail("Type the Local file's path, or a Scene's id.");
-    const store = new LocalFileStore(host.kv);
-    const hits = named4(await store.all(), typed, (r) => !!sceneOfRecord(r) || r.state === "missing" && !!r.sceneId);
+    const store2 = new LocalFileStore(host.kv);
+    const hits = named4(await store2.all(), typed, (r) => !!sceneOfRecord(r) || r.state === "missing" && !!r.sceneId);
     if (hits.length === 0) return fail(`No Local file in the library is at "${typed}" or of that Scene.`);
     const sources = await sourcesOf2(host, options);
     const now = options.now ?? Date.now();
@@ -34331,9 +34341,9 @@ Answer with the JSON object only.` }
     const old = (await pendingMerges(host.kv)).filter((m) => now - m.at >= FOLD_MERGE_DAYS * DAY_MS6);
     if (old.length === 0) return;
     const everyone = await viewers(host.kv);
-    const store = new LocalFileStore(host.kv);
+    const store2 = new LocalFileStore(host.kv);
     for (const m of old) {
-      if ((await store.forScene(m.from)).length > 0) continue;
+      if ((await store2.forScene(m.from)).length > 0) continue;
       for (const viewer of everyone) {
         if (!(await mergedBy(host.kv, viewer)).includes(mergeKey(m))) await mergeViewer(host.kv, viewer, m, void 0);
       }
@@ -34353,16 +34363,16 @@ Answer with the JSON object only.` }
     return next2;
   }
   async function foldLocalScene(host, localId, scene, filters, now) {
-    const store = new LocalFileStore(host.kv);
+    const store2 = new LocalFileStore(host.kv);
     const detailsStore = new LocalSceneDetailsStore(host.kv);
     await pendingMerges(host.kv);
-    const own = (await store.all()).filter((r) => r.sceneId === localId);
+    const own = (await store2.all()).filter((r) => r.sceneId === localId);
     const details = await detailsStore.get(localId);
     const title = details?.title ?? (own[0] ? titleOf2(own[0].path) : localId);
     for (const r of own) {
       const next2 = folded4(r, localId, scene);
       if (r.pairedWith) next2.pairedWith = folded4(r.pairedWith, localId, scene);
-      await store.put(next2);
+      await store2.put(next2);
     }
     const first = own.find((r) => localSceneIdOf(r) === localId) ?? own[0];
     if (first) {
@@ -34477,16 +34487,16 @@ Answer with the JSON object only.` }
     return moved2;
   }
   async function undoPairing(host, paired2, now, healthyMs, sources) {
-    const store = new LocalFileStore(host.kv);
+    const store2 = new LocalFileStore(host.kv);
     const origin = paired2.pairedWith;
-    await store.remove(paired2.root, paired2.path);
+    await store2.remove(paired2.root, paired2.path);
     const missing = origin.state === "missing" ? origin : { ...origin, state: "missing", was: origin.state, missingSince: now, missingAt: healthyMs };
     await missingAgain(host, missing, await scenesWithMissing(host), { sources });
   }
   var ByContent = class {
-    constructor(store) {
+    constructor(store2) {
       this.map = null;
-      this.store = store;
+      this.store = store2;
     }
     async load() {
       if (!this.map) {
@@ -34815,7 +34825,7 @@ Answer with the JSON object only.` }
     return codeWaits() ? "later" : null;
   }
   var identified = async (ctx, file) => {
-    const { host, run, store, clock } = ctx;
+    const { host, run, store: store2, clock } = ctx;
     const { db, source } = ctx;
     const key = contentKey(file);
     const verdict = file.local || file.codeLeft ? null : await fingerprintStage(host, run, file, ctx.sources, ctx.clock());
@@ -34827,7 +34837,7 @@ Answer with the JSON object only.` }
     }
     const fingerprints = file.fingerprints ?? {};
     const byFingerprint = sceneOf(verdict);
-    const was = await store.get(file.root, file.path);
+    const was = await store2.get(file.root, file.path);
     const held2 = localSceneFileAt(was, key);
     const ofLocalScene = held2?.same ? held2.id : null;
     const replacedOf = held2 && !held2.same ? held2.id : null;
@@ -34842,7 +34852,7 @@ Answer with the JSON object only.` }
       if (coded && "wait" in coded) return coded;
       found3 = coded;
     }
-    const partOf2 = was?.partOf ?? (held2 ? await partOfLocalScene(store, held2.id) : void 0);
+    const partOf2 = was?.partOf ?? (held2 ? await partOfLocalScene(store2, held2.id) : void 0);
     const scene = found3 && ofLocalScene && partOf2 === found3.id ? null : found3;
     if (!file.md5 && was?.md5 && contentKey(was) === key) file.md5 = was.md5;
     if (!scene && !ofLocalScene && !file.md5) {
@@ -35039,13 +35049,13 @@ Answer with the JSON object only.` }
       return "retry";
     }
   }
-  async function restore(host, file, store, sources, filters, after2) {
-    const r = await store.get(file.root, file.path);
+  async function restore(host, file, store2, sources, filters, after2) {
+    const r = await store2.get(file.root, file.path);
     if (!r || r.state !== "missing" || !r.was || !r.sceneId) return true;
     const { was, missingSince: _since, missingAt: _at, ...rest } = r;
     const restored = { ...rest, state: was };
     if (isLocalSceneId(r.sceneId)) {
-      await store.put(restored);
+      await store2.put(restored);
       await writeLocalScene(host, restored);
       return true;
     }
@@ -35056,7 +35066,7 @@ Answer with the JSON object only.` }
       return false;
     }
     if (!scene || goneAtSource(scene)) return false;
-    await store.put(restored);
+    await store2.put(restored);
     await writeSceneWithFile(host, scene, filters);
     await after2(scene, restored);
     return true;
@@ -35236,10 +35246,10 @@ Answer with the JSON object only.` }
     const clock = options.now ?? Date.now;
     const started = clock();
     const s = await readScanState(host);
-    const store = new LocalFileStore(host.kv);
+    const store2 = new LocalFileStore(host.kv);
     if (!s.run) {
       const roots = await rootsForScanStart(host);
-      if (roots.length === 0 && !await store.anyInLibrary()) return { done: true, progress: "No folder picked for the local library." };
+      if (roots.length === 0 && !await store2.anyInLibrary()) return { done: true, progress: "No folder picked for the local library." };
       await clearParked(host.kv);
       s.run = { startedAt: started, lastCallAt: started, folders: roots.map((root) => ({ root, path: "", depth: 0 })), queue: [], counts: emptyCounts(), unlisted: [] };
       delete s.asked;
@@ -35252,7 +35262,7 @@ Answer with the JSON object only.` }
       return { done: false, progress, continueInMs, ...refused4 ? { refused: refused4 } : {} };
     };
     if (run.folders.length > 0) {
-      const known4 = new Known(await store.all());
+      const known4 = new Known(await store2.all());
       let listed2 = 0;
       while (run.folders.length > 0 && (listed2 === 0 || clock() - started < CALL_BUDGET_MS)) {
         listed2++;
@@ -35266,7 +35276,7 @@ Answer with the JSON object only.` }
         for (const f of files2) {
           const r = known4.get(f.root, f.path);
           if (r?.state === "ignored") {
-            if (!unchanged(f, r)) await store.put({ ...r, size: f.size, ...f.mtime !== void 0 ? { mtime: f.mtime } : {} });
+            if (!unchanged(f, r)) await store2.put({ ...r, size: f.size, ...f.mtime !== void 0 ? { mtime: f.mtime } : {} });
             continue;
           }
           if (unchanged(f, r)) {
@@ -35289,7 +35299,7 @@ Answer with the JSON object only.` }
     const sources = await installSources(host, { stashdb: db });
     const source = sources.stashdb;
     if (!run.settled) {
-      const verdict = await settle2(host, s, run, store, sources, started, () => clock() - started < CALL_BUDGET_MS);
+      const verdict = await settle2(host, s, run, store2, sources, started, () => clock() - started < CALL_BUDGET_MS);
       if (verdict) {
         if ("done" in verdict) return verdict;
         return pause3("Looking for moved files.", verdict.wait);
@@ -35299,19 +35309,19 @@ Answer with the JSON object only.` }
     const filters = await readFilters(host);
     const performers = /* @__PURE__ */ new Map();
     const detailsStore = new LocalSceneDetailsStore(host.kv);
-    const contents = { current: new ByContent(store) };
+    const contents = { current: new ByContent(store2) };
     const record = async (next3) => {
-      const before = await store.get(next3.root, next3.path);
+      const before = await store2.get(next3.root, next3.path);
       const was = sceneOfRecord(before);
       const left = was !== sceneOfRecord(next3) ? was : void 0;
       if (left) await noteLeaving(host, left);
-      await store.put(next3);
+      await store2.put(next3);
       contents.current.note(next3);
       if (left) await localFileLeft(host, left, { sources });
     };
     const fold2 = async (localId, scene) => {
       await foldLocalScene(host, localId, scene, filters, clock());
-      contents.current = new ByContent(store);
+      contents.current = new ByContent(store2);
       run.counts.folded = (run.counts.folded ?? 0) + 1;
     };
     const codeWaits = () => {
@@ -35319,7 +35329,7 @@ Answer with the JSON object only.` }
       if (clock() - s.codesWaitSince >= CODES_WAIT_MS) return false;
       return run.codeWaited = true;
     };
-    const ctx = { host, run, healthyMs: s.healthyMs ?? 0, store, db, sources, source, filters, performers, detailsStore, clock, record, fold: fold2, contents, codeWaits };
+    const ctx = { host, run, healthyMs: s.healthyMs ?? 0, store: store2, db, sources, source, filters, performers, detailsStore, clock, record, fold: fold2, contents, codeWaits };
     if (run.queue.length > FRONT) {
       const { front, parked } = await park(host.kv, "files", run.queue);
       run.queue = front;
@@ -35351,7 +35361,7 @@ Answer with the JSON object only.` }
     if (sources.list.length > 0) {
       if (s.relookedAt === void 0) s.relookedAt = run.startedAt;
       else if (!run.relook && !run.relookOnThePornDB && run.startedAt - s.relookedAt >= RELOOK_DAYS * 864e5) {
-        const all2 = await store.all();
+        const all2 = await store2.all();
         const rephash = all2.filter(phashToRetry);
         const again2 = new Set(rephash.map((r) => r.sceneId));
         run.relook = localScenesToRelook(all2).filter((id) => !again2.has(id));
@@ -35369,7 +35379,7 @@ Answer with the JSON object only.` }
           if (!run.relookOnThePornDB) s.relookedAt = run.startedAt;
           break;
         }
-        const files2 = await relookFiles(store, ids);
+        const files2 = await relookFiles(store2, ids);
         const asked3 = files2.map(([, r]) => ({ fingerprints: r.fingerprints ?? {}, durationSec: r.probe?.durationSec ?? 0 }));
         let verdicts = files2.map(() => null);
         if (source) {
@@ -35416,7 +35426,7 @@ Answer with the JSON object only.` }
           s.relookedAt = run.startedAt;
           break;
         }
-        const [file] = await relookFiles(store, [id]);
+        const [file] = await relookFiles(store2, [id]);
         if (file) {
           let verdict;
           try {
@@ -35451,20 +35461,20 @@ Answer with the JSON object only.` }
       return pause3("Taking pictures from videos.", framing.wait);
     }
     delete run.framesAfter;
-    if (await reshape(host, store, run, !s.last, () => clock() - started < CALL_BUDGET_MS)) {
+    if (await reshape(host, store2, run, !s.last, () => clock() - started < CALL_BUDGET_MS)) {
       return pause3("Writing Local Scenes again.", 0);
     }
-    if (source && await splitEarlierParts({ host, store, detailsStore, record, counts: run.counts }, source, run, () => clock() - started < CALL_BUDGET_MS)) {
+    if (source && await splitEarlierParts({ host, store: store2, detailsStore, record, counts: run.counts }, source, run, () => clock() - started < CALL_BUDGET_MS)) {
       return pause3("Splitting numbered parts into Local Scenes.", 0);
     }
     const unreadSizes = new Set(run.unread ?? []);
     for (const d of run.dropping ?? []) {
-      const r = await store.get(d.root, d.path);
+      const r = await store2.get(d.root, d.path);
       if (r?.state !== "ignored" || unreadSizes.has(r.size)) continue;
-      await store.remove(d.root, d.path);
+      await store2.remove(d.root, d.path);
       run.counts.dropped = (run.counts.dropped ?? 0) + 1;
     }
-    const all = await store.all();
+    const all = await store2.all();
     const wait = await missingWaitMs(host);
     const healthy = s.healthyMs ?? 0;
     const past2 = all.filter((r) => r.state === "missing" && healthy - (r.missingAt ?? 0) >= wait);
@@ -35474,7 +35484,7 @@ Answer with the JSON object only.` }
     }
     await retryLeaving(host, { sources });
     await expireFolds(host, clock());
-    const after2 = past2.length > 0 ? await store.all() : all;
+    const after2 = past2.length > 0 ? await store2.all() : all;
     const missing = missingSummary(after2);
     await noteIgnored(host, after2);
     const last = { ...run.counts, startedAt: run.startedAt, at: clock() };
@@ -35492,24 +35502,24 @@ Answer with the JSON object only.` }
     for (const r of records) if (r.sceneId && relookable(r) && !parts.has(r.sceneId)) ids.add(r.sceneId);
     return [...ids];
   }
-  async function relookFiles(store, ids) {
+  async function relookFiles(store2, ids) {
     const out = [];
     for (const id of ids) {
-      const file = (await store.forScene(id)).find(relookable);
+      const file = (await store2.forScene(id)).find(relookable);
       if (file) out.push([id, file]);
     }
     return out;
   }
-  async function reshape(host, store, run, fresh2, more) {
+  async function reshape(host, store2, run, fresh2, more) {
     if (!run.reshaping) {
       if (Number(await host.kv.get(LOCAL_SCENE_SHAPE_KEY) ?? 0) >= LOCAL_SCENE_SHAPE) return false;
-      run.reshaping = fresh2 ? [] : [...new Set((await store.all()).filter((r) => r.state === "unmatched" && r.sceneId).map((r) => r.sceneId))];
+      run.reshaping = fresh2 ? [] : [...new Set((await store2.all()).filter((r) => r.state === "unmatched" && r.sceneId).map((r) => r.sceneId))];
     }
     let reshaped = 0;
     while (run.reshaping.length > 0 && (reshaped === 0 || more())) {
       reshaped++;
       const id = run.reshaping[0];
-      const file = bestFirst2((await store.forScene(id)).filter((f) => f.state === "unmatched"))[0];
+      const file = bestFirst2((await store2.forScene(id)).filter((f) => f.state === "unmatched"))[0];
       if (file) await writeLocalScene(host, file);
       run.reshaping = run.reshaping.slice(1);
     }
@@ -35545,9 +35555,9 @@ Answer with the JSON object only.` }
     const progress = why.warning ? `Changed nothing: ${warningText(why.warning)}.` : `Changed nothing: held back until you confirm the loss (${why.held.reasons.join("; ")}).`;
     return { done: true, progress };
   }
-  async function settle2(host, s, run, store, sources, now, inTime) {
+  async function settle2(host, s, run, store2, sources, now, inTime) {
     if (run.warning) return endUnchanged(host, s, run, now, { warning: run.warning });
-    const all = await store.all();
+    const all = await store2.all();
     const byPlace = new Map(all.map((r) => [placeKey2(r.root, r.path), r]));
     const present = all.filter((r) => r.state !== "missing" && r.state !== "ignored");
     const seen = /* @__PURE__ */ new Set();
@@ -35599,10 +35609,10 @@ Answer with the JSON object only.` }
         if (origin.state !== "missing") lost.push(origin);
         continue;
       }
-      await store.put(moved2);
-      await store.remove(origin.root, origin.path);
+      await store2.put(moved2);
+      await store2.remove(origin.root, origin.path);
     }
-    const missing = new Set((await store.all()).filter((r) => r.state === "missing" && r.sceneId).map((r) => r.sceneId));
+    const missing = new Set((await store2.all()).filter((r) => r.state === "missing" && r.sceneId).map((r) => r.sceneId));
     for (const r of lost) {
       await goMissing(host, r, now, s.healthyMs, missing, { sources });
       if (r.state !== "set-aside" && r.sceneId) run.counts.missing = (run.counts.missing ?? 0) + 1;
@@ -35970,7 +35980,7 @@ Answer with the JSON object only.` }
       if (sources.stashdb) s.stashIds = [...s.stashIds ?? [], ...hints.stashIds].slice(0, MAX_STASH_IDS);
     }
     takeWaiting(s, javsRest, noJavStash, now);
-    const store = new ReleaseStore(host);
+    const store2 = new ReleaseStore(host);
     const ids = new Map(Object.entries(s.performerIds ?? {}));
     let looked = 0;
     const indexed = !sources.stashdb || await indexHasAllOf(host, "stashdb") && (stashdb !== void 0 || await sourceAsked(host, "stashdb"));
@@ -36068,9 +36078,9 @@ Answer with the JSON object only.` }
         lookLater();
         continue;
       }
-      const stored3 = await keep4(host, store, scene, c, now, checks, filters, byReleaseOnly);
+      const stored3 = await keep4(host, store2, scene, c, now, checks, filters, byReleaseOnly);
       if (byReleaseOnly) {
-        const waiting3 = !stored3 && ((await store.get(scene.id))?.releases.some(startsAtOnce) ?? false) && !await heldSceneItem(host, scene.id);
+        const waiting3 = !stored3 && ((await store2.get(scene.id))?.releases.some(startsAtOnce) ?? false) && !await heldSceneItem(host, scene.id);
         if (!stored3 && !waiting3) continue;
         const written = await holdMatched(host, scene, filters, now, stored3 === "ready" || waiting3);
         await noteLookedUp(host, written, now);
@@ -36085,13 +36095,13 @@ Answer with the JSON object only.` }
     while (sources.stashdb && (s.stashIds?.length ?? 0) > 0 && looked < MAX_PER_CALL && clock() - started < CALL_BUDGET_MS2) {
       const id = s.stashIds.shift();
       looked++;
-      if ((await store.get(id))?.releases.some(startsAtOnce)) continue;
+      if ((await store2.get(id))?.releases.some(startsAtOnce)) continue;
       const scene = await sources.stashdb.scene(id).catch(() => null);
       if (!scene || scene.deleted || !keepScene(scene, filters)) continue;
       const hint = await sceneHints(host, byScene, id, sceneFacts(scene), now);
       if (hint.releases.length > 0) run.matched++;
       for (const c of hint.releases) {
-        const stored3 = await keep4(host, store, scene, c, now, checks, filters);
+        const stored3 = await keep4(host, store2, scene, c, now, checks, filters);
         if (stored3) run.stored++;
         if (stored3 === "ready") {
           run.ready++;
@@ -36162,10 +36172,10 @@ Answer with the JSON object only.` }
     (s.putBack ??= []).push({ ...queued, progress: { ...queued.progress, badAnswers, retryAt: now + retryWait(badAnswers.count) } });
     return true;
   }
-  async function keep4(host, store, stashScene, c, now, checks, filters, notYetKept = false) {
+  async function keep4(host, store2, stashScene, c, now, checks, filters, notYetKept = false) {
     if (!keepScene(stashScene, filters)) return null;
     const scene = sceneToItem(stashScene, false, filters);
-    const before = await store.get(scene.id);
+    const before = await store2.get(scene.id);
     if (before?.releases.some(startsAtOnce)) return null;
     let putAside = before?.putAside ?? PutAside.none;
     if (putAside.has(c, now)) return null;
@@ -36180,7 +36190,7 @@ Answer with the JSON object only.` }
       const out = await applyVerdict(host, kept10, candidate, result, { facts: factsFromItem(scene), sceneId: scene.id, now });
       putAside = out.record.putAside;
       if (result.outcome === "bad") {
-        await store.update(scene.id, (latest) => ({ ...latest, putAside }));
+        await store2.update(scene.id, (latest) => ({ ...latest, putAside }));
         return null;
       }
       if (result.outcome === "good" && result.wrongLength) {
@@ -36188,7 +36198,7 @@ Answer with the JSON object only.` }
           candidate = out.next;
           continue;
         }
-        await store.update(scene.id, (latest) => ({ ...latest, putAside }));
+        await store2.update(scene.id, (latest) => ({ ...latest, putAside }));
         return null;
       }
       if (result.outcome === "good") {
@@ -36204,7 +36214,7 @@ Answer with the JSON object only.` }
       host,
       scene.id,
       settling,
-      () => store.update(scene.id, (latest) => ({
+      () => store2.update(scene.id, (latest) => ({
         ...latest,
         putAside,
         releases: bestKept([found3, ...latest.releases.filter((r) => !sameFile(r, found3))]),
@@ -36284,12 +36294,12 @@ Answer with the JSON object only.` }
     const feed = await readFeedState(host);
     return feed.queue.length === 0 && (feed.stashIds?.length ?? 0) === 0;
   }
-  async function refreshSides(store, q, today) {
+  async function refreshSides(store2, q, today) {
     if (q.entries.length === 0) return;
     const unread2 = q.entries.filter((e) => e.a !== today).slice(0, REFRESH_PER_CALL);
     const from = (q.r ?? 0) % q.entries.length;
     const slice = unread2.length > 0 ? unread2 : [...q.entries, ...q.entries].slice(from, from + Math.min(REFRESH_PER_CALL, q.entries.length));
-    const available = await store.availability([...new Set(slice.map((e) => e.s))]).catch(() => null);
+    const available = await store2.availability([...new Set(slice.map((e) => e.s))]).catch(() => null);
     for (const e of slice) {
       e.a = today;
       if (available) e.x = available.has(e.s) ? 1 : 0;
@@ -36310,15 +36320,15 @@ Answer with the JSON object only.` }
   async function checkNextPackFile(host, sources, now) {
     const q = await read5(host);
     const today = utcDay(now);
-    const store = new ReleaseStore(host);
-    await refreshSides(store, q, today);
+    const store2 = new ReleaseStore(host);
+    await refreshSides(store2, q, today);
     q.entries.sort(order);
     let entry;
     let record = null;
     for (let pick = 0; pick < PICK_TRIES; pick++) {
       entry = q.entries.find(waits);
       if (!entry) break;
-      record = await store.get(entry.s).catch(() => null);
+      record = await store2.get(entry.s).catch(() => null);
       entry.a = today;
       entry.x = startsNow(record) ? 1 : 0;
       if (waits(entry)) break;
@@ -36364,7 +36374,7 @@ Answer with the JSON object only.` }
         host,
         picked.s,
         { cause: "packCheck", scene: { stash, shown: false } },
-        () => store.update(picked.s, (latest) => ({ ...latest, releases: latest.releases.map((r) => sameFile(r, c) ? afterPass(r, now) : r) }))
+        () => store2.update(picked.s, (latest) => ({ ...latest, releases: latest.releases.map((r) => sameFile(r, c) ? afterPass(r, now) : r) }))
       );
       await done();
       const made2 = available2 === "yes";
@@ -36372,13 +36382,13 @@ Answer with the JSON object only.` }
     }
     const verdict = (of) => applyVerdict(host, of, c, result, { facts: sceneFacts(stash), sceneId: picked.s, now });
     if (result.outcome === "bad") {
-      await store.update(picked.s, async (latest) => (await verdict({ ...latest, putAside: (latest.putAside ?? PutAside.none).current(now) })).record);
+      await store2.update(picked.s, async (latest) => (await verdict({ ...latest, putAside: (latest.putAside ?? PutAside.none).current(now) })).record);
       await done();
       return { progress: `Favourites' Packs: ${name} ${result.notFound ? "is not a file Ether finds in its NZB; put aside for 30 minutes" : "is incomplete on Usenet"}.`, available: 0 };
     }
     if (result.wrongLength) {
       let next2 = null;
-      await store.update(picked.s, async (latest) => {
+      await store2.update(picked.s, async (latest) => {
         const out = await verdict(latest);
         next2 = out.next;
         return out.record;
@@ -36395,7 +36405,7 @@ Answer with the JSON object only.` }
       host,
       picked.s,
       { cause: "packCheck", scene: { stash, shown: false } },
-      () => store.update(picked.s, async (latest) => {
+      () => store2.update(picked.s, async (latest) => {
         const checked = (await verdict(latest)).record;
         return { ...checked, releases: rank(checked.releases) };
       })
@@ -36508,7 +36518,7 @@ Answer with the JSON object only.` }
   }
   async function writeAssigned(host, sources, queue, now, favourite, notCached = {}) {
     const out = { available: 0, versions: 0 };
-    const store = new ReleaseStore(host);
+    const store2 = new ReleaseStore(host);
     const packs = new PackStore(host);
     const opened2 = /* @__PURE__ */ new Map();
     let filters;
@@ -36522,7 +36532,7 @@ Answer with the JSON object only.` }
       const nzb = !debridTorrent(pack.release);
       const uncached = !nzb && notCached[key] === "uncached";
       const candidate = withFile({ candidate: nzb || uncached ? pack.release : { ...pack.release, cached: true } }, file);
-      const before = await store.get(id).catch(() => null);
+      const before = await store2.get(id).catch(() => null);
       if (before?.putAside?.has(candidate, now)) continue;
       const others = before?.releases ?? [];
       if (others.some((r) => sameFile(r, candidate))) continue;
@@ -36540,7 +36550,7 @@ Answer with the JSON object only.` }
       if (!scene || scene.stash.deleted || !keepScene(scene.held ? withTagsOf(scene.held, scene.stash) : scene.stash, filters)) continue;
       const wasAvailable = startsNow(before);
       const makes = !nzb && !uncached && !wasAvailable;
-      await writeReleases(host, id, makes ? { cause: "packMatch", scene: { stash: scene.stash, filters, shown: false } } : null, () => store.update(
+      await writeReleases(host, id, makes ? { cause: "packMatch", scene: { stash: scene.stash, filters, shown: false } } : null, () => store2.update(
         id,
         (latest) => nzb || uncached ? {
           // What a search found stays as it was: an incomplete file or a Pack put aside leaves the
@@ -36573,7 +36583,7 @@ Answer with the JSON object only.` }
   var WITHDRAW_TRIES = 5;
   async function withdrawAssigned(host, sources, queue) {
     let unmarked3 = 0;
-    const store = new ReleaseStore(host);
+    const store2 = new ReleaseStore(host);
     const packs = new PackStore(host);
     const opened2 = /* @__PURE__ */ new Map();
     const again2 = [];
@@ -36589,10 +36599,10 @@ Answer with the JSON object only.` }
       const file = pack?.files.find((f) => packFileId(f) === fileId);
       if (!pack || !file) continue;
       const gone = withFile({ candidate: pack.release }, file);
-      const record = await store.get(id).catch(() => null);
+      const record = await store2.get(id).catch(() => null);
       if (!record) continue;
       if (record.releases.some((r) => sameFile(r, gone))) {
-        await store.update(id, (latest) => {
+        await store2.update(id, (latest) => {
           const releases = latest.releases.filter((r) => !sameFile(r, gone));
           return { ...latest, releases, ...releases.length === 0 ? { checkedAt: 0, searchedAt: void 0 } : {} };
         });
@@ -36744,14 +36754,14 @@ Answer with the JSON object only.` }
     const ids = await trendingIds(host);
     if (ids.length === 0) return 0;
     await host.kv.put(TRENDING_DAY_KEY, day2);
-    const store = new ReleaseStore(host);
+    const store2 = new ReleaseStore(host);
     const locals = new LocalFileStore(host.kv);
     const filters = await readFilters(host);
     const [queue, state] = await Promise.all([readQueue(host.kv), readPrewarmState(host.kv)]);
     const known4 = /* @__PURE__ */ new Set([...queue.ids, ...state.done, ...(state.retries ?? []).map((r) => r.id)]);
     const wanted8 = [];
     for (const id of ids.filter((i) => !known4.has(i)).slice(0, TRENDING_PREWARM * 2)) {
-      if ((await store.get(id))?.releases.some(startsAtOnce)) continue;
+      if ((await store2.get(id))?.releases.some(startsAtOnce)) continue;
       if ((await locals.forScene(id).catch(() => [])).length > 0) continue;
       wanted8.push(id);
     }
@@ -36886,11 +36896,11 @@ Answer with the JSON object only.` }
     const item = queued.item;
     const title = `\u201C${item.title}\u201D${retryNumber !== void 0 ? ` (retry ${retryNumber})` : ""}`;
     const onRetry = retryNumber !== void 0 ? ` on retry ${retryNumber}` : "";
-    const store = new ReleaseStore(host);
+    const store2 = new ReleaseStore(host);
     const runs2 = new PackRunStore(host);
     if (inHand !== id) {
       if (!isAsked && (await new LocalFileStore(kv).forScene(id).catch(() => [])).length > 0) return finish3("skipped", `${title} has a Local file.`);
-      const record2 = await store.get(id);
+      const record2 = await store2.get(id);
       if (record2 && record2.releases.some(startsAtOnce)) {
         return finish3("skipped", retryNumber !== void 0 ? `${title} has Releases now (a Play found them).` : `${title} already has Releases.`);
       }
@@ -36914,7 +36924,7 @@ Answer with the JSON object only.` }
     }
     const length = await checkLength(host, item);
     const wrongLength = length.verdict === "wrong" ? ` Its first torrent ran ${Math.round((length.seconds ?? 0) / 60)} min, not the Scene's: put aside.` : "";
-    const record = await store.get(id);
+    const record = await store2.get(id);
     const ready = (record?.releases ?? []).some(playsNow);
     return finish3(ready ? "prewarmed" : "nothing", `${title}: ${step7.detail ?? step7.progress}${wrongLength}${ready ? onRetry : ""}`);
   }
@@ -37355,7 +37365,7 @@ Answer with the JSON object only.` }
   async function recheckStep(host, now = Date.now()) {
     const state = await readRecheck(host, now);
     const since = state.since ?? now;
-    const store = new ReleaseStore(host);
+    const store2 = new ReleaseStore(host);
     const counts = zero();
     const prepared = await readPrepared(host.kv).catch(() => ({ entries: [] }));
     const newer = prepared.entries.filter((e) => e.at > state.freshSeen).slice(-FRESH_PER_CALL);
@@ -37380,7 +37390,7 @@ Answer with the JSON object only.` }
     const records = /* @__PURE__ */ new Map();
     const opened2 = [];
     for (const id of ids.keys()) {
-      const r = await store.get(id).catch(() => null);
+      const r = await store2.get(id).catch(() => null);
       if (r && startsNow(r)) records.set(id, r);
       else if (r) opened2.push(id);
     }
@@ -37399,7 +37409,7 @@ Answer with the JSON object only.` }
         stamped.set(id, (latest) => ({ ...latest, ...asked4, recheckedAt: now }));
         records.set(id, { ...r, ...asked4, recheckedAt: now });
       }
-      await store.updateMany(stamped);
+      await store2.updateMany(stamped);
     }
     const unmark = new Set(state.unmark);
     const unprobed = (r) => {
@@ -37413,7 +37423,7 @@ Answer with the JSON object only.` }
     for (const [id, r] of records) if (!startsNow(r)) unmark.add(id);
     for (const id of opened2) unmark.add(id);
     for (const id of queue) {
-      const r = records.get(id) ?? await store.get(id).catch(() => null);
+      const r = records.get(id) ?? await store2.get(id).catch(() => null);
       if (!r || !startsNow(r) || !unprobed(r)) continue;
       if (probes >= PROBES_PER_CALL) {
         stillUnprobed.push(id);
@@ -37426,7 +37436,7 @@ Answer with the JSON object only.` }
         const { verdict } = await checkLength(host, item);
         if (verdict !== "unknown") counts.probed++;
         if (verdict === "wrong") counts.wrong++;
-        if (verdict === "wrong" && !startsNow(await store.get(id))) counts.unmarked++;
+        if (verdict === "wrong" && !startsNow(await store2.get(id))) counts.unmarked++;
       } catch {
         probeFailed.push(id);
       }
@@ -37443,7 +37453,7 @@ Answer with the JSON object only.` }
       try {
         const item = await heldSceneItem(host, id);
         if (item && await settle(host, id, "recheck", { item }) === "no") counts.unmarked++;
-        await forgetRechecked(store, id);
+        await forgetRechecked(store2, id);
       } catch {
         failed2.push(id);
       }
@@ -37466,8 +37476,8 @@ Answer with the JSON object only.` }
     await host.kv.put(RECHECK_KEY, JSON.stringify(out));
     return endJobRun(host, "Recheck", sentenceOf5(counts), summary2(counts, out));
   }
-  async function forgetRechecked(store, id) {
-    await store.update(id, (r) => !startsNow(r) && r.recheckedAt !== void 0 ? { ...r, recheckedAt: void 0 } : null);
+  async function forgetRechecked(store2, id) {
+    await store2.update(id, (r) => !startsNow(r) && r.recheckedAt !== void 0 ? { ...r, recheckedAt: void 0 } : null);
   }
   function add2(a, b) {
     return { startedAt: a.startedAt, checked: a.checked + b.checked, dropped: a.dropped + b.dropped, probed: a.probed + b.probed, wrong: a.wrong + b.wrong, unmarked: a.unmarked + b.unmarked };
@@ -40541,17 +40551,17 @@ Answer with the JSON object only.` }
   var REFUSALS = /* @__PURE__ */ new Set(["absent", "not_configured", "forbidden"]);
   async function wordsWanted(host, now = Date.now()) {
     if (!hasModel(host)) return false;
-    const store = await readMisses(host.kv).catch(() => null);
-    if (!store || store.misses.length === 0) return false;
-    return !(store.last?.failure && REFUSALS.has(store.last.failure) && now - store.last.at < QUIET_AFTER_REFUSAL_MS);
+    const store2 = await readMisses(host.kv).catch(() => null);
+    if (!store2 || store2.misses.length === 0) return false;
+    return !(store2.last?.failure && REFUSALS.has(store2.last.failure) && now - store2.last.at < QUIET_AFTER_REFUSAL_MS);
   }
   async function runWordsNow(host, now = Date.now()) {
     if (!hasModel(host)) return false;
-    const store = await readMisses(host.kv);
-    if (store.misses.length === 0) return false;
-    if (store.last?.failure && REFUSALS.has(store.last.failure)) {
-      delete store.last.failure;
-      await writeMisses(host.kv, store, now);
+    const store2 = await readMisses(host.kv);
+    if (store2.misses.length === 0) return false;
+    if (store2.last?.failure && REFUSALS.has(store2.last.failure)) {
+      delete store2.last.failure;
+      await writeMisses(host.kv, store2, now);
     }
     return true;
   }
@@ -40677,10 +40687,10 @@ ${phrase}`);
   }
   async function learnStep(host, body = {}, db, now = Date.now()) {
     const turn = turnOf2(body);
-    const store = await readMisses(host.kv);
-    if (store.misses.length === 0) return endJobRun(host, LOG_NAME4, NOTHING_NEW, "No searches to learn from.");
+    const store2 = await readMisses(host.kv);
+    if (store2.misses.length === 0) return endJobRun(host, LOG_NAME4, NOTHING_NEW, "No searches to learn from.");
     if (!hasModel(host)) return { done: true, progress: failureText("absent") };
-    const batch = [...store.misses].sort((a, b) => b.n - a.n || b.at - a.at).slice(0, batchSize);
+    const batch = [...store2.misses].sort((a, b) => b.n - a.n || b.at - a.at).slice(0, batchSize);
     const reader = nameReader(host, db);
     const phrases = [...new Set(batch.flatMap((m) => phrasesFor(m.left)))];
     const candidates = fitCandidates(await candidatesFor(host, reader, phrases));
@@ -40693,19 +40703,19 @@ ${phrase}`);
     };
     const asked3 = new Set(batch.map((m) => m.q));
     if (!reply.ok) {
-      store.last = { at: now, asked: batch.length, learned: 0, failure: reply.failure, message: failureText(reply.failure), detail: reply.message?.slice(0, 300) };
+      store2.last = { at: now, asked: batch.length, learned: 0, failure: reply.failure, message: failureText(reply.failure), detail: reply.message?.slice(0, 300) };
       if (reply.failure === "rate_limited" && turn.rateWaits < 1) {
-        await writeMisses(host.kv, store, now);
+        await writeMisses(host.kv, store2, now);
         return { progress: "The language model is busy; trying again in a minute.", continueInMs: RATE_WAIT_MS, continuation: { ...turn, calls, rateWaits: turn.rateWaits + 1 } };
       }
       if (REFUSALS.has(reply.failure) || reply.failure === "rate_limited") {
-        await writeMisses(host.kv, store, now);
+        await writeMisses(host.kv, store2, now);
         return { done: true, failed: true, progress: `Not learning now: ${failureText(reply.failure)}` };
       }
-      for (const m of store.misses) if (asked3.has(m.q)) m.tries = (m.tries ?? 0) + 1;
-      store.misses = store.misses.filter((m) => (m.tries ?? 0) < MAX_TRIES);
-      await writeMisses(host.kv, store, now);
-      return keepGoing(`The model gave no usable answer (${reply.failure}${reply.retried ? ", asked twice" : ""}); ${store.misses.length} searches wait.`, store.misses.length);
+      for (const m of store2.misses) if (asked3.has(m.q)) m.tries = (m.tries ?? 0) + 1;
+      store2.misses = store2.misses.filter((m) => (m.tries ?? 0) < MAX_TRIES);
+      await writeMisses(host.kv, store2, now);
+      return keepGoing(`The model gave no usable answer (${reply.failure}${reply.retried ? ", asked twice" : ""}); ${store2.misses.length} searches wait.`, store2.misses.length);
     }
     const read6 = await readAnswers(reply.json, batch, candidates, reader);
     const { learned, waiting: waiting3 } = await keepAnswers(host.kv, batch, read6, now, { countTries: true, last: { at: now, asked: batch.length, learned: 0 } });
@@ -41215,8 +41225,8 @@ ${phrase}`);
     if (refused4) return { ok: false, reason: refused4 };
     if (edit.title !== void 0 && !edit.title.trim()) return { ok: false, reason: "A Local Scene needs a title." };
     if (edit.date && !isDate(edit.date)) return { ok: false, reason: `"${edit.date}" is not a date: type it as YYYY-MM-DD.` };
-    const store = new LocalSceneDetailsStore(host.kv);
-    const before = await store.get(sceneId);
+    const store2 = new LocalSceneDetailsStore(host.kv);
+    const before = await store2.get(sceneId);
     const files2 = new LocalFileStore(host.kv);
     const [file] = await files2.forScene(sceneId);
     const missing = file ? null : (await files2.all()).find((r) => r.state === "missing" && r.sceneId === sceneId);
@@ -41247,7 +41257,7 @@ ${phrase}`);
     }
     next2.guessed = options.confirm ? [] : before.guessed.filter((g) => !touched.has(g));
     next2.editedAt = Date.now();
-    await store.put(sceneId, next2);
+    await store2.put(sceneId, next2);
     await writeLocalScene(host, file ?? missing, { details: next2, hidden: !file });
     return { ok: true, details: next2 };
   }

@@ -346,10 +346,11 @@ As built (#304): the index settles it from its own rows as they are put, taken a
   It holds for the days to import, a Scene kept back until its date, a Favourite's history, and a Release or file found by its code.
 - **Its cost,** with 1,150,000 made-up Scenes of StashDB's, 402,000 of JAVStash's and 18,000 titles in both (Node on a Mac): 6 bytes a row with a code, 1.3% of the index.
   A put of 1,000 Scenes takes 28 ms where it took 22, and a list 0.6 ms as before. The first list by a Tag or word in a new instance takes 10 to 60 ms where it took 5, by how many of
-  its Scenes are such titles; after that 0.3 ms, and after a change 1 to 7. In Ether's engine, on a copy of live's index of 1.7 million rows (2026-12-30), the titles What to import has shown
-  by another row, or by none, were most of an instance's first list: 21 s, now 12 for the first ever and 3 for each instance after, as one stores what it found for the others (`kept-chosen.ts`). Where What to import leaves the listed row out of 1,500
+  its Scenes are such titles; after that 0.3 ms, and after a change 1 to 7. Where What to import leaves the listed row out of 1,500
   titles, an instance's first list takes 32 ms, and with a Tag left out that a sixth of all Scenes have 100 ms; the lists after it, and after a change, take what they do without.
-  An index with no such title pays nothing. Not measured on an Ether.
+  An index with no such title pays nothing.
+- **In Ether's engine,** on a copy of live's index of 1.7 million rows (2026-12-30): those titles were most of an instance's first list, 21 s. It is 12 s for the first ever, and 3 for each
+  instance after, as one stores what it found for the others (`kept-chosen.ts`).
 - **Of real titles:** StashDB's 280 measured and 5,000 of JAVStash's have 8 titles in common, and all 8 pair. All 5,000 codes of JAVStash's could be read, and 257 of StashDB's.
 - **An index filled by an earlier build** has no codes for StashDB's and ThePornDB's rows: they get them as each is put again. The key is kept with no JAVStash key too, so one added later pairs at once.
 
