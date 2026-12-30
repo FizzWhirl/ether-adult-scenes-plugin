@@ -132,9 +132,19 @@ reads them. You can do this later too: see [Your own files](#your-own-files).
 
 ### 6. Connect an app
 
-**StashFlow and Kodi:**
+Set up the apps you want to watch in, one or several.
 
-1. Press **Turn Stash on** in the step, and switch **Stash** on. You do this once, for everyone.
+**Vela** needs neither Stash nor a sign-in:
+
+1. Choose which Viewers see the Scenes library: everyone who does also finds Scenes in Vela.
+2. On Ether's **Libraries** page, open **Scenes**, then its **Settings** tab.
+3. Under **Show in apps**, turn on **Vela**, and save. The other apps stay off.
+
+[Watching in Vela](#watching-in-vela) says what you get there, and how to add the plugin's own page.
+
+**StashFlow and Kodi** need Stash on and a sign-in:
+
+1. Press **turn Stash on** in the step, and switch **Stash** on. You do this once, for everyone.
 2. Back in the step, choose the person under **Choose a viewer** and press **Create app sign-in**. It shows
    a **Server address** and an **Access token**. The token is shown only once.
 3. Put them in the app: see [Connecting StashFlow](#connecting-stashflow) or
@@ -145,8 +155,6 @@ If the sign-in says "app unavailable", Stash is still off.
 The Server address is the Stash app's published address if you set one (**Apps**, Stash, **Published
 addresses**). Otherwise it is the address you opened Ether's console from. So open the console by its network
 address, not `localhost`, or a phone cannot reach it. The token works at any of Ether's addresses.
-
-**Vela** needs neither Stash nor a sign-in here: see [Watching in Vela](#watching-in-vela).
 
 The step finishes when StashFlow or Kodi first connects. With only Vela or a VR player, press **Skip for now**.
 

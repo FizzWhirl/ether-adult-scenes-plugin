@@ -127,7 +127,11 @@ describe("the steps' words", () => {
   const body = (key: string) => steps.find((s) => s.key === key)!.body;
 
   it("name every app, and tell nobody to skip the Play", async () => {
-    assert.match(body("stashflow"), /StashFlow: add it as a server\. Kodi: \[see guide\]\([^)]*#connecting-kodi\)\. Vela/);
+    assert.match(body("stashflow"), /^For StashFlow or Kodi, .*For Vela, .*\[See the guide\]\([^)]*#6-connect-an-app\)\.$/);
+    // The link lands on a section that has each app's own steps.
+    const guide = await readFile(new URL("../docs/user-guide.md", import.meta.url), "utf8");
+    const section = guide.split("\n### 6. Connect an app\n")[1]!.split("\n### ")[0]!;
+    for (const app of ["**Vela**", "**StashFlow and Kodi**", "(#connecting-kodi)"]) assert.ok(section.includes(app), app);
     assert.doesNotMatch(body("play"), /StashFlow|skip/);
     assert.match((await post(await install(), "/ether/v1/setup/connected", {})).detail, /StashFlow, Kodi, Vela or a VR player/);
   });
