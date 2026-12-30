@@ -15,7 +15,7 @@ import type { ListedField } from "./scene-index.ts";
 import { MIN_AGE } from "../catalogue/ages.ts";
 import { ALL_AGE_FIELDS } from "./row.ts";
 import { BARRED_TAG_TERMS, type Term, UNDER_AGE_TERMS } from "./terms.ts";
-import { lowerBound, firstNot, lowerBoundOfSpread } from "./in-order.ts";
+import { lowerBound, firstNot, lowerBoundFrom, lowerBoundOfSpread } from "./in-order.ts";
 import { WordBlock } from "./part-lists.ts";
 
 /** The numbers of one field, by row. */
@@ -369,8 +369,8 @@ export class Part {
     return byRow(readColumn(this.file, this.head.marks), false);
   }
   marksOf(row: number): Term[] {
-    const at = readColumn(this.file, this.head.marks, row, row + 1);
-    return this.head.markSets[at.raw[0]! * at.unit + at.base]!;
+    const { raw, base, unit } = this.column("marks", this.head.marks);
+    return this.head.markSets[raw[row]! * unit + base]!;
   }
 
   // ---- titles ----
@@ -421,18 +421,24 @@ export class Part {
     const { count, hashes, rows } = this.keysOf(side);
     return { hashes: this.ints(hashes, count), rows: this.shorts(rows, count) };
   }
-  /** The rows of one side that have some twin keys (`twinKeyOf`, in order), each with the key's place in `keys`. */
-  findTwins(side: KeySide, keys: number[], found: (at: number, row: number) => void): void {
+  /** The rows of one side that have some twin keys (`twinKeyOf`, in order), each with the key's place in `keys`; `hashes`: the 32 bits of each. */
+  findTwins(side: KeySide, keys: number[], hashes: Uint32Array, found: (at: number, row: number) => void): void {
     const { count, rows } = this.keysOf(side);
     if (count === 0) return;
     const list = this.twinHashes(side);
     // A read a key found is less than all of them only for a few.
     const every = keys.length > FEW_ASKED ? this.twinRows(side) : null;
-    for (let i = 0; i < keys.length; i++) {
-      const want = Math.floor(keys[i]! / 65_536);
-      for (let at = lowerBoundOfSpread(list, want); at < count && list[at] === want; at++) {
-        const row = every ? every[at]! : this.shorts(rows + at * 2, 1)[0]!;
-        if (this.dayIn(side, row) === keys[i]! % 65_536) found(i, row);
+    // Both are in order, and either may be a thousand times the other: each goes on to where the other is.
+    for (let i = 0, at = lowerBoundOfSpread(list, hashes[0]!); i < hashes.length && at < count; ) {
+      const [want, have] = [hashes[i]!, list[at]!];
+      if (have < want) at = lowerBoundFrom(list, want, at + 1);
+      else if (want < have) i = lowerBoundFrom(hashes, have, i + 1);
+      else {
+        for (let k = at; k < count && list[k] === want; k++) {
+          const row = every ? every[k]! : this.shorts(rows + k * 2, 1)[0]!;
+          if (this.dayIn(side, row) === keys[i]! % 65_536) found(i, row);
+        }
+        i++;
       }
     }
   }

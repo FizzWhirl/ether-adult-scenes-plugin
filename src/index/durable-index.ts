@@ -10,14 +10,15 @@ import { isBackgroundWork } from "../call-kind.ts";
 import { tellOfScenes } from "../directory/collect.ts";
 import type { Host } from "../host.ts";
 import { BlobGone, Unnamed } from "./bytes.ts";
-import { countsOf, listedFor, matchesOf, valuesOf } from "./match.ts";
+import { chooseAhead, keepChosen, recallChosen } from "./kept-chosen.ts";
+import { countsOf, isOfEveryTitle, listedFor, matchesOf, valuesOf, type Matches } from "./match.ts";
 import { pageOf } from "./order.ts";
 import { contentOf, draftOf, markTerms, type Draft } from "./part-build.ts";
 import { beginAgain, deleteBlobs, deleteOldLists, inTurn, MaybeSwitched, readList, stateAt, switchTo, whileUpkeep, type PartsChange, type Read, type Turn } from "./part-list.ts";
 import { changesOf, mergedContent, withoutKnown, type MergeInput } from "./part-merge.ts";
 import { writeBody, writePart, type PartBody } from "./part-write.ts";
 import { countChanges, noChanges, PART_ROWS, type RowChanges, type MarkedRow } from "./part-format.ts";
-import { INDEX_SOURCES, type IndexSource, type IndexStatus, type IndexView, type KnownScene, type LeftOutRow, type SceneIndex, type TitleKeys } from "./scene-index.ts";
+import { INDEX_SOURCES, type IndexAsk, type IndexSource, type IndexStatus, type IndexView, type KnownScene, type LeftOutRow, type SceneIndex, type TitleKeys } from "./scene-index.ts";
 import { putValues } from "./put-values.ts";
 import { englishRecords } from "./shown-titles.ts";
 import type { StashScene } from "../stashdb/client.ts";
@@ -70,7 +71,7 @@ export function durableIndex(host: Host, until = Infinity): SceneIndex {
       return last;
     },
     at: (mark) => sound(host, Date.now() + READER_WAITS_MS, async () => viewOf(host, stateAt(host, await readList(host), mark === undefined ? undefined : Number(mark)))),
-    upkeep: () => sound(host, until, () => upkeep(host, until)),
+    upkeep: () => sound(host, until, async () => (await upkeep(host, until)) || (await chooseAhead(host, await now()))),
     crowded: () => sound(host, Date.now() + READER_WAITS_MS, async () => {
       const { parts } = (await readList(host)).list;
       return parts.filter(isTiny).length > CROWDED && fullTier(parts) !== null;
@@ -100,7 +101,7 @@ async function sound<T>(host: Host, until: number, work: () => Promise<T>): Prom
 function viewOf(host: Host, first: IndexState): IndexView {
   let state = first;
   /** Asks the view's state; once a blob of it is gone, the index begun again. */
-  const ask = <T>(of: () => T): Promise<T> => {
+  const ask = <T>(of: () => T | Promise<T>): Promise<T> => {
     let asked = false;
     return sound(host, Date.now() + READER_WAITS_MS, async () => {
       if (asked) state = stateAt(host, await readList(host));
@@ -108,6 +109,14 @@ function viewOf(host: Host, first: IndexState): IndexView {
       return of();
     });
   };
+  /** Asks it of a list's rows. */
+  const askList = <T>(asked: IndexAsk, of: (matches: Matches) => T): Promise<T> => ask(async () => {
+    const goesByAll = isOfEveryTitle(state, asked);
+    if (goesByAll) await recallChosen(host, state, asked);
+    const answer = of(matchesOf(host, state, asked));
+    if (goesByAll) await keepChosen(host, asked);
+    return answer;
+  });
   return {
     get mark() {
       return String(state.rev);
@@ -115,11 +124,8 @@ function viewOf(host: Host, first: IndexState): IndexView {
     get size() {
       return state.size;
     },
-    page: (asked) => ask(() => {
-      const matches = matchesOf(host, state, asked);
-      return { ids: pageOf(state, matches, asked), count: matches.count };
-    }),
-    counts: (groups, asked) => ask(() => countsOf(host, state, matchesOf(host, state, asked), groups, asked.listed)),
+    page: (asked) => askList(asked, (matches) => ({ ids: pageOf(state, matches, asked), count: matches.count })),
+    counts: (groups, asked) => askList(asked, (matches) => countsOf(host, state, matches, groups, asked.listed)),
     values: (field, asked, from = 0, until = Infinity) => ask(() => valuesOf(state, matchesOf(host, state, asked, true), field, from, until)),
     known: (ids) => ask(() => {
       const asked = [...new Set(ids)];

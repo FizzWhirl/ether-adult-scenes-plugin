@@ -168,7 +168,8 @@ const byIds: Finds<string> = (asked) => {
 };
 const byTwins = (side: KeySide): Finds<number> => (asked) => {
   const keys = asked.sort((a, b) => a - b);
-  return (part, found) => part.findTwins(side, keys, (at, row) => found(keys[at]!, row));
+  const hashes = Uint32Array.from(keys, (key) => Math.floor(key / 65_536));
+  return (part, found) => part.findTwins(side, keys, hashes, (at, row) => found(keys[at]!, row));
 };
 
 export function readPart(host: Host, entry: PartEntry): Part {

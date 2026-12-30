@@ -4,7 +4,7 @@
 import type { BrowseFacetAlt, Host, KindBrowseQuery } from "../host.ts";
 import { etherShape, soughtWords, type SoughtWord } from "../browse/browse-match.ts";
 import { byPart, carried, codeTwins, NOWHERE, othersOf, twinsAmong, type ByPart, type Place } from "./carried.ts";
-import { AS_MARKED, chosen, listedAs } from "./chosen.ts";
+import { AS_MARKED, chosen, chosenOf, listedAs, questionOf } from "./chosen.ts";
 import { keptAnswers } from "./kept.ts";
 import { AS_ITS_ITEM, DEBUTS, LISTED_FIELDS, showsLooks, type ListedField } from "./row.ts";
 import { ALL, among, both, listed, NONE, overlap, tallyOf, toBits, union, type Counted, type Rows } from "./rows.ts";
@@ -312,14 +312,34 @@ function asking(host: Host, state: IndexState, ask: Omit<IndexAsk, "query">) {
 /** Of these rows, those a list has as another of their title: `chosen.ts`. */
 export const listedFor = (host: Host, state: IndexState, rows: Iterable<Place>, ask: Omit<IndexAsk, "query">): Map<number, Place> => listedAs(state, rows, ask.heldOnly ?? [], ask.sources ? asking(host, state, ask).of : null);
 
+const chosenFor = (host: Host, state: IndexState, ask: Omit<IndexAsk, "query">, of: ReturnType<typeof asking>["of"]) => {
+  const question = questionOf(ask);
+  return state.once(`chosen/${question.upTo}/${question.key}`, () => chosen(host, state, question, ask.heldOnly ?? [], of));
+};
+/** Works out what `chosen.ts` keeps of a list's question. */
+export const chooseFor = (host: Host, state: IndexState, ask: Omit<IndexAsk, "query">): void => void chosenFor(host, state, ask, asking(host, state, ask).of);
+
+/** Whether a list has some titles otherwise than the marks say. */
+const isChosen = (state: IndexState, { sources, everyRow }: IndexAsk): boolean => sources !== undefined && everyRow !== true && codeTwins(state).size > 0;
+/** The Scenes a question names, of which alone it is then. */
+const idsNamed = ({ query }: IndexAsk): string[] => clean(query.facets?.stashId);
+/** Whether a question goes by what is chosen of every title, which `chosen.ts` keeps. */
+export const isOfEveryTitle = (state: IndexState, ask: IndexAsk): boolean => idsNamed(ask).length === 0 && isChosen(state, ask);
+
+/** The rows some ids ask for, by part. */
+const rowsNamed = (state: IndexState, ids: string[], places: Places): ByPart => new Map(state.parts.flatMap(({ n }, i): [number, Uint16Array][] => {
+  const { rows, count } = both([rowsIn(state, i, [{ is: "ids", ids }], places)], [], n);
+  return count > 0 ? [[i, listed(rows, count, n)]] : [];
+}));
+
 /** `withCodeTwins`: with the rows listed for another of their product code. */
 export function matchesOf(host: Host, state: IndexState, ask: IndexAsk, withCodeTwins = false): Matches {
   const { places, planned, keyIn, of: ofPart } = asking(host, state, ask);
   const { plan, others } = planned(ask.query);
   const { back, out } = byIds(host, state, plan, places);
   const heldOnly = ask.heldOnly ?? [];
-  const titlesOf = (question: string) => state.once(`chosen/${question}`, () => chosen(host, state, question, heldOnly, ofPart));
-  const titles = !ask.sources || ask.everyRow || codeTwins(state).size === 0 ? AS_MARKED : titlesOf(JSON.stringify([ask.sources, heldOnly, ask.listed]));
+  const names = idsNamed(ask);
+  const titles = !isChosen(state, ask) ? AS_MARKED : names.length > 0 ? chosenOf(state, rowsNamed(state, names, places), heldOnly, ofPart) : chosenFor(host, state, ask, ofPart);
   const isAll = plan.all.length + plan.none.length === 0 && heldOnly.length === 0 && !ask.everyRow && !withCodeTwins;
   /** The rows of a part this list has not, whatever they pass. */
   const unlisted = (i: number): Rows => {

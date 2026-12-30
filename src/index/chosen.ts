@@ -6,13 +6,16 @@
 //   Not so with the rest: a Performer, a length, an age or a date one record lacks says nothing of the title.
 // - **One that can be played** is asked by itself, as it is listed by itself.
 //
+// What is found of a question goes on from state to state, and from instance to instance (`kept-chosen.ts`).
+//
 // Only titles told by product code are gone into (`TWIN_CODED`), and of those only where the row listed does not pass, or a row is left out so.
 // A ThePornDB Scene that is StashDB's by its day, title, Studio and Performer (`twins.ts`) stays with that one, whatever it passes.
 
 import type { Host } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
-import { NOWHERE, type ByPart, type Place } from "./carried.ts";
+import { byPart, NOWHERE, type ByPart, type Place } from "./carried.ts";
 import { ALL, both, has, listed, NONE, union, type Rows } from "./rows.ts";
+import type { IndexAsk } from "./scene-index.ts";
 import type { HeldOnly, IndexState } from "./state.ts";
 import { TWIN_CODED } from "./terms.ts";
 import { titlesAt, type OfTitle } from "./titles.ts";
@@ -42,41 +45,57 @@ function listedOf(title: OfTitle[], of: ChoicesOf): boolean[] {
 /** By part number: a part keeps its number while it is in the index. */
 type RowsByNumber = Map<number, Uint16Array>;
 /** A title whose rows are not listed as the marks say, by `number * 65536 + row`. */
-interface Turned {
+export interface Turned {
   rows: number[];
   back: number[];
   out: number[];
 }
-/** What an instance found of one question in the last state it was asked of: the next differs by what its new parts have and say. */
-interface Kept {
+/** What was found of one question in the last state it was asked of: the next differs by what its new parts have and say. */
+export interface Kept {
   rev: number;
+  upTo: number | undefined;
   /** The parts it was asked of, by number: their blobs. */
   parts: ReadonlyMap<number, string>;
   titles: Map<number, Turned>;
   back: RowsByNumber;
   out: RowsByNumber;
+  /** Rows gone into since it was last stored (`kept-chosen.ts`). */
+  unsaved: number;
 }
-const keptOf = instanceMemory(() => new Map<string, Kept>());
+/** By `Question.key`. */
+export const keptOf = instanceMemory(() => new Map<string, Kept>());
 /** A Viewer's lists, their VR lists and those of the Scenes held ask one each. */
-const QUESTIONS = 12;
+export const QUESTIONS = 12;
 /** For more rows than these the whole is asked again: a large part was written anew. */
 const MOST_ANEW = 2_000;
 const keyOf = (p: number, row: number): number => p * 65_536 + row;
 
-/** `question` says all that `of` and `heldOnly` go by. */
-export function chosen(host: Host, state: IndexState, question: string, heldOnly: HeldOnly, of: ChoicesOf): Chosen {
-  const memory = keptOf(host);
-  const last = memory.get(question);
-  // One asked of an earlier state is answered whole, and the later answer kept.
-  const had = last && last.rev <= state.rev ? last : undefined;
-  // Taken out while it is changed: a blob found gone meanwhile would leave half of it.
-  if (had) memory.delete(question);
-  let kept: Kept = { rev: state.rev, parts: new Map(state.entries.map(({ p, head: [blob] }) => [p, blob])), titles: new Map(), back: new Map(), out: new Map() };
-  let from = had ? sinceThen(state, had) : null;
-  if (from) kept = { ...kept, titles: had!.titles, back: had!.back, out: had!.out };
-  else from = everyPlace(state, heldOnly, of);
-  const [back, out]: [number[], number[]] = [[], []];
-  for (const title of titlesAt(state, from, heldOnly)) {
+/** All that a list asks of its rows: `key`, the same from one day to the next; `upTo`, the time from which on a Scene is still to come. */
+interface Question {
+  key: string;
+  upTo?: number;
+}
+export function questionOf({ sources, heldOnly = [], listed }: Omit<IndexAsk, "query">): Question {
+  const from = new Set<string>();
+  const key = JSON.stringify([sources, heldOnly, listed], (field, value) => {
+    const [, time] = (field === "released" && Array.isArray(value) && value.length === 1 && /^(\d+)\.\.$/.exec(String(value[0]))) || [];
+    if (time !== undefined) from.add(time);
+    return time === undefined ? value : "still to come";
+  });
+  return from.size === 1 ? { key, upTo: Number([...from][0]) } : { key: JSON.stringify([sources, heldOnly, listed]) };
+}
+
+/** Whether the answer for a state can go on from this one, by the parts that came since. */
+export const goesOnFrom = (state: IndexState, had: Pick<Kept, "rev" | "parts">): boolean =>
+  had.rev <= state.rev && state.entries.every(({ p, head: [blob] }) => (had.parts.get(p) ?? blob) === blob) && codedSince(state, had.parts) <= MOST_ANEW;
+/** The rows told by product code in the parts that are not among these. */
+export const codedSince = (state: IndexState, parts: { has(p: number): boolean }): number =>
+  state.entries.reduce((n, { p }, i) => (parts.has(p) ? n : n + codedIn(state, i).count), 0);
+const codedIn = (state: IndexState, i: number) => both([state.withMark(i, TWIN_CODED)], [state.absent(i)], state.parts[i]!.n);
+
+/** The titles of these rows that are not listed as the marks say. */
+function turnedOf(state: IndexState, from: Place[], heldOnly: HeldOnly, of: ChoicesOf): Turned[] {
+  return titlesAt(state, from, heldOnly).flatMap((title) => {
     const lists = listedOf(title, of);
     const none = !lists.includes(true);
     const turned: Turned = { rows: title.map(({ at: [i, row] }) => keyOf(state.entries[i]!.p, row)), back: [], out: [] };
@@ -86,14 +105,41 @@ export function chosen(host: Host, state: IndexState, question: string, heldOnly
         if (isHidden) turned.back.push(turned.rows[k]!);
       } else if ((none || !isHidden) && (of(i) ?? []).some((c) => has(c.passing(i), row))) turned.out.push(turned.rows[k]!);
     });
-    if (turned.back.length + turned.out.length > 0) for (const key of turned.rows) kept.titles.set(key, turned);
-    back.push(...turned.back);
-    out.push(...turned.out);
-  }
-  change(kept.back, back, []);
-  change(kept.out, out, []);
+    return turned.back.length + turned.out.length > 0 ? [turned] : [];
+  });
+}
+export function addTurned(kept: Kept, turned: Turned[]): void {
+  for (const title of turned) for (const key of title.rows) kept.titles.set(key, title);
+  change(kept.back, turned.flatMap(({ back }) => back), []);
+  change(kept.out, turned.flatMap(({ out }) => out), []);
+}
+
+/** The same as `chosen`, for the titles of these rows alone: for a question that names a few Scenes, which need not wait for the rest. */
+export function chosenOf(state: IndexState, rows: ByPart, heldOnly: HeldOnly, of: ChoicesOf): Chosen {
+  const from = [...rows].flatMap(([i, own]) => {
+    const { rows, count } = both([own, state.withMark(i, TWIN_CODED)], [state.absent(i)], state.parts[i]!.n);
+    return [...listed(rows, count, state.parts[i]!.n)].map((row) => [i, row] as const);
+  });
+  const turned = turnedOf(state, from, heldOnly, of);
+  return { back: byPart(placesOf(state, turned.flatMap(({ back }) => back))), out: byPart(placesOf(state, turned.flatMap(({ out }) => out))) };
+}
+
+/** `question` says all that `of` and `heldOnly` go by. */
+export function chosen(host: Host, state: IndexState, { key, upTo }: Question, heldOnly: HeldOnly, of: ChoicesOf): Chosen {
+  const memory = keptOf(host);
+  const last = memory.get(key);
+  // One asked of an earlier state is answered whole, and the later answer kept.
+  const had = last && last.rev <= state.rev ? last : undefined;
+  // Taken out while it is changed: a blob found gone meanwhile would leave half of it.
+  if (had) memory.delete(key);
+  let kept: Kept = { rev: state.rev, upTo, parts: new Map(state.entries.map(({ p, head: [blob] }) => [p, blob])), titles: new Map(), back: new Map(), out: new Map(), unsaved: 0 };
+  let from = had ? sinceThen(state, had, upTo) : null;
+  if (from) kept = { ...kept, titles: had!.titles, back: had!.back, out: had!.out, unsaved: had!.unsaved };
+  else from = everyPlace(state, heldOnly, of);
+  kept.unsaved += from.length;
+  addTurned(kept, turnedOf(state, from, heldOnly, of));
   if (!last || had) {
-    memory.set(question, kept);
+    memory.set(key, kept);
     if (memory.size > QUESTIONS) memory.delete(memory.keys().next().value!);
   }
   const here = (rows: RowsByNumber): ByPart => new Map([...rows].flatMap(([p, own]): [number, Uint16Array][] => (own.length > 0 ? [[state.indexOf(p)!, own]] : [])));
@@ -113,18 +159,24 @@ function everyPlace(state: IndexState, heldOnly: HeldOnly, of: ChoicesOf): Place
 }
 
 /** The rows whose titles a state may have otherwise than the one before it, whose answer for those is taken out of `had`; null when that is of no use. */
-function sinceThen(state: IndexState, had: Kept): Place[] | null {
-  const fresh = state.entries.flatMap(({ p }, i) => (had.parts.has(p) ? [] : [i]));
-  if (state.entries.some(({ p, head: [blob] }) => (had.parts.get(p) ?? blob) !== blob)) return null;
+function sinceThen(state: IndexState, had: Kept, upTo: number | undefined): Place[] | null {
+  if (!goesOnFrom(state, had)) return null;
   const from: Place[] = [];
   const again = new Set<number>();
-  for (const i of fresh) {
-    const { n } = state.parts[i]!;
-    const { rows, count } = both([state.withMark(i, TWIN_CODED)], [state.absent(i)], n);
-    if (from.length + count > MOST_ANEW) return null;
-    for (const row of listed(rows, count, n)) from.push([i, row]);
-    for (const [p, rows] of [...state.parts[i]!.changes.gone, ...[...state.parts[i]!.marksSaid].map(([p, { rows }]) => [p, rows] as const)]) for (const row of rows) again.add(keyOf(p, row));
-  }
+  state.entries.forEach(({ p }, i) => {
+    const part = state.parts[i]!;
+    if (had.parts.has(p)) {
+      // Those that came out since, as the day has changed.
+      if (had.upTo === upTo) return;
+      const [a, b] = [had.upTo ?? -Infinity, upTo ?? -Infinity];
+      const { rows, count } = both([part.releasedFrom(Math.min(a, b), Math.max(a, b) - 1), state.withMark(i, TWIN_CODED)], [state.absent(i)], part.n);
+      for (const row of listed(rows, count, part.n)) again.add(keyOf(p, row));
+      return;
+    }
+    const { rows, count } = codedIn(state, i);
+    for (const row of listed(rows, count, part.n)) from.push([i, row]);
+    for (const [p, rows] of [...part.changes.gone, ...[...part.marksSaid].map(([p, { rows }]) => [p, rows] as const)]) for (const row of rows) again.add(keyOf(p, row));
+  });
   // Those in a part that is no more are in a new one, or gone.
   const left = new Set([...had.parts.keys()].filter((p) => state.indexOf(p) === undefined));
   if (left.size > 0) for (const key of had.titles.keys()) if (left.has(Math.floor(key / 65_536))) again.add(key);

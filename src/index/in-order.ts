@@ -74,6 +74,17 @@ export function lowerBoundOfSpread(list: Uint32Array, want: number): number {
   return lowerBound(list, want, a, b);
 }
 
+/** `lowerBound` from a place on, near which it is likely to be. */
+export function lowerBoundFrom(list: Uint32Array, v: number, from: number): number {
+  const end = list.length;
+  let [lo, at] = [from, from];
+  for (let step = 1; at < end && list[at]! < v; step *= 2) {
+    lo = at + 1;
+    at += step;
+  }
+  return lowerBound(list, v, lo, Math.min(at, end));
+}
+
 /** The first place in a list in order whose number is `v` or more. Asked for each of many terms and ids: a loop of its own, without a call a step. */
 export function lowerBound(list: Float64Array | Uint32Array | Uint16Array, v: number, from = 0, to = list.length): number {
   let [lo, hi] = [from, to];
