@@ -66,7 +66,7 @@ describe("the prepare job's last line counts a Pack read before that it put asid
     await lastLine(host, first, T);
     usenet.probe![`${NZB}#1`] = facts(95);
     const line = await lastLine(host, second, T + 600_000);
-    assert.match(line, /1 Usenet release of the wrong length left out\./);
+    assert.match(line, /1 release of the wrong length left out\./);
     assert.doesNotMatch(line, /found incomplete/);
   });
 });

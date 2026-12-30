@@ -419,8 +419,8 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
     return later(`Checking Usenet releases handed over: ${good} good, ${incomplete} incomplete${wrong} so far.${waiting}`, round.waitMs);
   }
   if (lengthFor(item, before) === undefined && check.agreedSec === undefined) {
-    const read = await readTorrents(host, check, budget, write, { facts, sceneId: item.id, now });
-    if (!read) return later("No Catalogue source gives this Scene a length: reading how long the torrents found run.");
+    const readIn = await readTorrents(host, check, budget, write, { facts, sceneId: item.id, now }, !savedOnly);
+    if (readIn !== null) return later("No Catalogue source gives this Scene a length: reading how long the torrents found run.", readIn);
   }
   // How long the job ran and from when, and its search waves: what a Play's time is pieced together from.
   const waves = current.waves?.length ? ` Each round of searches took ${current.waves.join(", ")}.` : "";
@@ -602,7 +602,7 @@ async function finish(
   const others = kept.length === 0 ? "" : `; ${plural(kept.length, "torrent", "torrents")} ${kept.some(triedAtPlay) ? "no debrid service is known to hold, for a Play to try" : "a debrid service could download"}`;
   await runs.delete(item.id);
   const releasesOf = (n: number) => `${n} Usenet release${n === 1 ? "" : "s"}`;
-  const bad = (incomplete > 0 ? ` ${releasesOf(incomplete)} Ether found incomplete left out.` : "") + (wrongLength > 0 ? ` ${releasesOf(wrongLength)} of the wrong length left out.` : "");
+  const bad = (incomplete > 0 ? ` ${releasesOf(incomplete)} Ether found incomplete left out.` : "") + (wrongLength > 0 ? ` ${plural(wrongLength, "release", "releases")} of the wrong length left out.` : "");
   const unchecked = check.unavailable ? " Ether could not check Usenet releases." : "";
   const where = check.inPack && kept.some((c) => c.file) ? " (one inside a pack)" : "";
   const searched = searchesOf(check.searches);
@@ -660,6 +660,8 @@ export interface CheckState {
   agreedSec?: number;
   /** The torrents whose running time was asked for, for a Scene with no length (`lengthKey`, `readTorrents`). */
   torrentsRead?: string[];
+  /** Not before then (ms): the Play that waits opens its Release first. */
+  readFrom?: number;
   /** Ether's limit of checks a minute was reached: no check before then. */
   waitUntil?: number;
   /** Ether could not check (Usenet not set up, the day's checks spent, a background call): the rest stay as they were (decision 33). */

@@ -155,11 +155,11 @@ const putAsideWhenFailed = (c: Candidate) => !waitsForDownload(c);
 const newlyFailed = (aside: PutAside, now: number) => (c: Candidate) => putAsideWhenFailed(c) && !aside.hasForAWhile(c, now);
 
 /**
- * Whether a Scene holding `held` has nothing left that plays now once `failed` (`releaseKey`s) did not: an NZB
- * among them that Ether found complete then has one more try (`lastFailed`), after a search checks it again.
+ * The one Release with one more try (`lastFailed`), of a Scene holding `held` that has nothing left that plays now once
+ * `failed` (`releaseKey`s) did not: the best of `may` that Ether found complete. The others that failed with it are given up.
  */
-const nothingElsePlays = (held: readonly Candidate[], failed: { has(key: string): boolean }, aside: PutAside, now: number) =>
-  !held.some((c) => playsNow(c) && !failed.has(releaseKey(c)) && !aside.has(c, now));
+const oneMoreTry = (held: readonly Candidate[], failed: { has(key: string): boolean }, may: readonly Candidate[], aside: PutAside, now: number): Candidate | undefined =>
+  held.some((c) => playsNow(c) && !failed.has(releaseKey(c)) && !aside.has(c, now)) ? undefined : may.find(checkedGood);
 
 /**
  * What the Releases Ether names as failed put aside for a Scene holding `held`: each it holds as
@@ -180,13 +180,11 @@ function putAsideFailed(putAside: PutAside, failed: readonly Candidate[], held: 
   const mine = held.filter((c) => named.has(releaseKey(c)));
   const heldCount = count(mine);
   const notOpened = new Set(refused.map(releaseKey));
-  const last = nothingElsePlays(held, named, putAside, now);
+  const unsure = (c: Candidate) => heldCount.get(releaseKey(c))! > named.get(releaseKey(c))! || putAside.hasOtherFileOf(c, now);
+  const failing = mine.filter(newlyFailed(putAside, now));
+  const again = oneMoreTry(held, named, failing.filter((c) => !unsure(c) && !notOpened.has(releaseKey(c))), putAside, now);
   let out = putAside;
-  for (const c of mine.filter(newlyFailed(putAside, now))) {
-    const key = releaseKey(c);
-    const unsure = heldCount.get(key)! > named.get(key)! || putAside.hasOtherFileOf(c, now);
-    out = out.add(c, triedAtPlay(c) ? "notThere" : unsure ? "mayHaveFailed" : last && checkedGood(c) && !notOpened.has(key) ? "lastFailed" : "failedToPlay", now);
-  }
+  for (const c of failing) out = out.add(c, triedAtPlay(c) ? "notThere" : unsure(c) ? "mayHaveFailed" : c === again ? "lastFailed" : "failedToPlay", now);
   // Ether goes on naming a torrent put aside for not being there, which the Scene holds no more: it is not put aside for good.
   const known = (c: Candidate) => !c.nzbRef && putAside.hasForAWhile(c, now);
   for (const c of failed) if (!heldCount.has(releaseKey(c)) && !known(c)) out = out.add(c, "failedNotHeld", now);
@@ -411,8 +409,9 @@ async function answer(host: Host, request: ResolveRequest, item: KindItemInput &
 async function searchAfresh(host: Host, item: KindItemInput, record: SceneReleases, now: number): Promise<object> {
   const before = (record.putAside ?? PutAside.none).current(now);
   const handed = handOrder(record, now).map((t) => t.release);
-  const last = nothingElsePlays(record.releases, new Set(handed.map(releaseKey)), before, now);
-  const putAside = handed.filter(newlyFailed(before, now)).reduce((aside, c) => aside.add(c, triedAtPlay(c) ? "notThere" : last && checkedGood(c) && !c.file ? "lastFailed" : "mayHaveFailed", now), before);
+  const failing = handed.filter(newlyFailed(before, now));
+  const again = oneMoreTry(record.releases, new Set(handed.map(releaseKey)), failing.filter((c) => !c.file), before, now);
+  const putAside = failing.reduce((aside, c) => aside.add(c, triedAtPlay(c) ? "notThere" : c === again ? "lastFailed" : "mayHaveFailed", now), before);
   await writeReleases(host, item.id, { cause: "play", scene: { item } }, () => new ReleaseStore(host).searched(item.id, { releases: [], checkedAt: 0, putAside, hintedAt: now }));
   return { pending: true, retryInMs: 1000, job: PREPARE_JOB };
 }

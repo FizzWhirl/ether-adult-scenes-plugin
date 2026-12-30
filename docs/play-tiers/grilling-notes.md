@@ -246,8 +246,9 @@ Recorded in the `ether-plugins` skill (sources.md, the `usenet_check` entries).
 46. **The last copy that failed has one more try** (`lastFailed`; narrows decisions 36 and 42 for an NZB
     of one file). On live a post from 2018 stopped at three places, played on between them, and was
     then put aside for good though the Scene had nothing else. An NZB Ether found complete, that
-    failed when nothing else held plays now, is put aside for 30 minutes; a later search checks it
-    again before it is handed over, and the next failure is for good. Not one Ether refused at open
+    failed when nothing else held plays now, is put aside for 30 minutes; a later search may find it
+    again and checks it as any it finds, and the next failure is for good. Of several that fail at once
+    only the best has it. Not one Ether refused at open
     (`client.host_refused`), one never found complete, a torrent, or a Pack's file.
     (Owner, 2026-12-30: only if broken files are still given up.)
 

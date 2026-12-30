@@ -22649,11 +22649,12 @@ ${id.toLowerCase()}<`);
     if (theirs.some((s) => ids.has(s.id))) await noteThePornDBHeld(host, theirs.filter((s) => ids.has(s.id)));
     if (lookedUp2) await noteLookedUp(host, [...ids], now);
   }
-  async function indexFetched(host, id, until2) {
-    const [scene, item] = [(await fetchById(host, [id], until2)).get(id), await heldSceneItem(host, id)];
+  async function indexAgain(host, id, until2) {
+    const scene = (await fetchById(host, [id], until2)).get(id);
+    const item = await heldSceneItem(host, id);
     if (!scene || !item) return;
-    const [named6] = sourceOfId(id) === "theporndb" ? await withKnownPairs(host, await withKnownStashDbTags(host, [scene])) : [scene];
-    await indexWritten(host, [item], /* @__PURE__ */ new Map([[id, (await withAgreedLengths(host.kv, [named6]))[0]]]));
+    const named6 = sourceOfId(id) === "theporndb" ? await withKnownPairs(host, await withKnownStashDbTags(host, [scene])) : [scene];
+    await indexWritten(host, [item], sceneMap(await withAgreedLengths(host.kv, named6)));
   }
   async function holdAgain(host, id, answerBy, given2) {
     try {
@@ -25624,13 +25625,12 @@ ${id.toLowerCase()}<`);
       if (!copies.has(sizeBytes)) copies.set(sizeBytes, { key, seconds: seconds3 });
     }
     const read6 = [...copies.values()].map((c) => c.seconds).sort((a, b) => a - b);
-    const groups = read6.map((from, i) => read6.slice(i).filter((s) => s - from <= from * APART));
-    const most = Math.max(0, ...groups.map((g) => g.length));
+    const near = (length2) => read6.filter((s) => Math.abs(s - length2) <= length2 * APART).length;
+    const most = Math.max(0, ...read6.map(near));
     if (most < 2) return void 0;
-    const largest = groups.filter((g) => g.length === most);
-    const middles = largest.map((g) => g[Math.floor(g.length / 2)]);
-    if (middles.at(-1) - middles[0] > middles[0] * APART) return void 0;
-    const length = Math.round(middles[Math.floor(middles.length / 2)]);
+    const best = read6.filter((s) => near(s) === most);
+    if (best.at(-1) - best[0] > best[0] * APART) return void 0;
+    const length = Math.round(best[Math.floor(best.length / 2)]);
     return length < SHORTEST_AGREED_SEC ? void 0 : length;
   }
   var SHORTEST_AGREED_SEC, APART, lengthFor;
@@ -26770,14 +26770,17 @@ ${id.toLowerCase()}<`);
     state.agreedSec = agreed;
     return true;
   }
-  async function readTorrents(host, state, budget, write6, context) {
-    if (!host.media?.probe) return true;
+  async function readTorrents(host, state, budget, write6, context, playing) {
+    if (!host.media?.probe) return null;
     for (; ; ) {
       const tried2 = state.torrentsRead ?? [];
-      const next2 = tried2.length < MOST_READ ? state.releases.find((c) => playsNow(c) && debridTorrent(c) && !tried2.includes(lengthKey(c))) : void 0;
-      const others = state.releases.filter((c) => c !== next2 && (c.probe?.seconds !== void 0 || playsNow(c) && debridTorrent(c) && !tried2.includes(lengthKey(c))));
-      if (!next2 || others.length === 0) return true;
-      if (!maySlowStep(budget)) return false;
+      const mayRead = (c) => tried2.length < MOST_READ && playsNow(c) && debridTorrent(c) && !tried2.includes(lengthKey(c));
+      const next2 = state.releases.find(mayRead);
+      const others = state.releases.filter((c) => c !== next2 && (c.probe?.seconds !== void 0 || mayRead(c)));
+      if (!next2 || others.length === 0) return null;
+      if (playing) state.readFrom ??= context.now + PLAY_OPENS_MS;
+      if (state.readFrom !== void 0 && context.now < state.readFrom) return state.readFrom - context.now;
+      if (!maySlowStep(budget)) return 0;
       tookSlowStep(budget);
       const read6 = await probeOf(host, next2);
       state.torrentsRead = [...tried2, lengthKey(next2)];
@@ -26785,19 +26788,19 @@ ${id.toLowerCase()}<`);
       const withTime = (c) => sameFile(c, next2) ? withProbe(c, { ...read6.facts, seconds: read6.seconds }) : c;
       await write6(async (record) => ({ ...record, releases: record.releases.map(withTime) }));
       state.releases = state.releases.map(withTime);
-      if (await settleLength(host, state, write6, context)) return true;
+      if (await settleLength(host, state, write6, context)) return null;
     }
   }
   async function keepLength(host, item, seconds3) {
     if (sceneSeconds(item) !== void 0) return;
     try {
       await noteAgreedLength(host.kv, item.id, seconds3);
-      if (await writeLength(host, item.id, seconds3) && sourceOfId(item.id) !== "local" && !item.fields?.[SCENE_TYPE_FIELD]) await indexFetched(host, item.id, Date.now() + FETCH_MS);
+      if (await writeLength(host, item.id, seconds3) && sourceOfId(item.id) !== "local" && !item.fields?.[SCENE_TYPE_FIELD]) await indexAgain(host, item.id, Date.now() + FETCH_MS);
     } catch (caught) {
       host.log?.(`The length found for the Scene ${item.id} was not kept: ${caught instanceof Error ? caught.message : String(caught)}`);
     }
   }
-  var MOST_READ, FETCH_MS;
+  var MOST_READ, PLAY_OPENS_MS, FETCH_MS;
   var init_scene_length = __esm({
     "src/playback/scene-length.ts"() {
       "use strict";
@@ -26814,6 +26817,7 @@ ${id.toLowerCase()}<`);
       init_search();
       init_verdict();
       MOST_READ = 3;
+      PLAY_OPENS_MS = 3e4;
       FETCH_MS = 1e4;
     }
   });
@@ -27630,8 +27634,8 @@ Answer with the JSON object only.` }
       return later(`Checking Usenet releases handed over: ${good} good, ${incomplete} incomplete${wrong} so far.${waiting3}`, round.waitMs);
     }
     if (lengthFor(item, before) === void 0 && check.agreedSec === void 0) {
-      const read6 = await readTorrents(host, check, budget, write6, { facts, sceneId: item.id, now });
-      if (!read6) return later("No Catalogue source gives this Scene a length: reading how long the torrents found run.");
+      const readIn = await readTorrents(host, check, budget, write6, { facts, sceneId: item.id, now }, !savedOnly);
+      if (readIn !== null) return later("No Catalogue source gives this Scene a length: reading how long the torrents found run.", readIn);
     }
     const waves = current2.waves?.length ? ` Each round of searches took ${current2.waves.join(", ")}.` : "";
     const ran = ` Ran ${Math.round((now - current2.startedAt) / 1e3)} s from ${new Date(current2.startedAt).toISOString().slice(11, 19)}Z.`;
@@ -27732,7 +27736,7 @@ Answer with the JSON object only.` }
     const others = kept11.length === 0 ? "" : `; ${plural(kept11.length, "torrent", "torrents")} ${kept11.some(triedAtPlay) ? "no debrid service is known to hold, for a Play to try" : "a debrid service could download"}`;
     await runs2.delete(item.id);
     const releasesOf = (n2) => `${n2} Usenet release${n2 === 1 ? "" : "s"}`;
-    const bad = (incomplete > 0 ? ` ${releasesOf(incomplete)} Ether found incomplete left out.` : "") + (wrongLength > 0 ? ` ${releasesOf(wrongLength)} of the wrong length left out.` : "");
+    const bad = (incomplete > 0 ? ` ${releasesOf(incomplete)} Ether found incomplete left out.` : "") + (wrongLength > 0 ? ` ${plural(wrongLength, "release", "releases")} of the wrong length left out.` : "");
     const unchecked = check.unavailable ? " Ether could not check Usenet releases." : "";
     const where = check.inPack && kept11.some((c) => c.file) ? " (one inside a pack)" : "";
     const searched2 = searchesOf(check.searches);
@@ -28000,13 +28004,11 @@ Answer with the JSON object only.` }
     const mine = held2.filter((c) => named6.has(releaseKey(c)));
     const heldCount = count3(mine);
     const notOpened = new Set(refused4.map(releaseKey));
-    const last = nothingElsePlays(held2, named6, putAside, now);
+    const unsure = (c) => heldCount.get(releaseKey(c)) > named6.get(releaseKey(c)) || putAside.hasOtherFileOf(c, now);
+    const failing = mine.filter(newlyFailed(putAside, now));
+    const again2 = oneMoreTry(held2, named6, failing.filter((c) => !unsure(c) && !notOpened.has(releaseKey(c))), putAside, now);
     let out = putAside;
-    for (const c of mine.filter(newlyFailed(putAside, now))) {
-      const key = releaseKey(c);
-      const unsure = heldCount.get(key) > named6.get(key) || putAside.hasOtherFileOf(c, now);
-      out = out.add(c, triedAtPlay(c) ? "notThere" : unsure ? "mayHaveFailed" : last && checkedGood(c) && !notOpened.has(key) ? "lastFailed" : "failedToPlay", now);
-    }
+    for (const c of failing) out = out.add(c, triedAtPlay(c) ? "notThere" : unsure(c) ? "mayHaveFailed" : c === again2 ? "lastFailed" : "failedToPlay", now);
     const known4 = (c) => !c.nzbRef && putAside.hasForAWhile(c, now);
     for (const c of failed2) if (!heldCount.has(releaseKey(c)) && !known4(c)) out = out.add(c, "failedNotHeld", now);
     return out;
@@ -28134,8 +28136,9 @@ Answer with the JSON object only.` }
   async function searchAfresh(host, item, record, now) {
     const before = (record.putAside ?? PutAside.none).current(now);
     const handed = handOrder(record, now).map((t) => t.release);
-    const last = nothingElsePlays(record.releases, new Set(handed.map(releaseKey)), before, now);
-    const putAside = handed.filter(newlyFailed(before, now)).reduce((aside, c) => aside.add(c, triedAtPlay(c) ? "notThere" : last && checkedGood(c) && !c.file ? "lastFailed" : "mayHaveFailed", now), before);
+    const failing = handed.filter(newlyFailed(before, now));
+    const again2 = oneMoreTry(record.releases, new Set(handed.map(releaseKey)), failing.filter((c) => !c.file), before, now);
+    const putAside = failing.reduce((aside, c) => aside.add(c, triedAtPlay(c) ? "notThere" : c === again2 ? "lastFailed" : "mayHaveFailed", now), before);
     await writeReleases(host, item.id, { cause: "play", scene: { item } }, () => new ReleaseStore(host).searched(item.id, { releases: [], checkedAt: 0, putAside, hintedAt: now }));
     return { pending: true, retryInMs: 1e3, job: PREPARE_JOB };
   }
@@ -28262,7 +28265,7 @@ Answer with the JSON object only.` }
     const cap = await awayCap(host, item.id, now).catch(() => 0);
     return { sources: capFirst(releases, cap).map((c) => toSource(c, lengthFor(item, record))) };
   }
-  var PREPARE_JOB, RESOLUTION_MEMORY_MS, REVISIT_CHECK_MS, SEARCH_FAILED_TTL_MS, HINT_RECHECK_MS, CHOSEN_FAILED, CHOSEN_GONE, LOCAL_FILE_MISSING, PICTURE_MISSING, NZB_MIRROR, failedReleases, putAsideWhenFailed, newlyFailed, nothingElsePlays, lengthTolerance, sourcesOf, shownOrder;
+  var PREPARE_JOB, RESOLUTION_MEMORY_MS, REVISIT_CHECK_MS, SEARCH_FAILED_TTL_MS, HINT_RECHECK_MS, CHOSEN_FAILED, CHOSEN_GONE, LOCAL_FILE_MISSING, PICTURE_MISSING, NZB_MIRROR, failedReleases, putAsideWhenFailed, newlyFailed, oneMoreTry, lengthTolerance, sourcesOf, shownOrder;
   var init_resolve = __esm({
     "src/playback/resolve.ts"() {
       "use strict";
@@ -28300,7 +28303,7 @@ Answer with the JSON object only.` }
       failedReleases = (request, held2 = []) => namedIn(request.client?.exclude, held2);
       putAsideWhenFailed = (c) => !waitsForDownload(c);
       newlyFailed = (aside, now) => (c) => putAsideWhenFailed(c) && !aside.hasForAWhile(c, now);
-      nothingElsePlays = (held2, failed2, aside, now) => !held2.some((c) => playsNow(c) && !failed2.has(releaseKey(c)) && !aside.has(c, now));
+      oneMoreTry = (held2, failed2, may, aside, now) => held2.some((c) => playsNow(c) && !failed2.has(releaseKey(c)) && !aside.has(c, now)) ? void 0 : may.find(checkedGood);
       lengthTolerance = (sceneSec) => Math.max(30, Math.round(sceneSec * 0.02));
       sourcesOf = (order2, sceneSec) => order2.map(({ release, tier }) => ({ ...toSource(release, sceneSec), tier }));
       shownOrder = (record, now, cap = 0) => handOrder(record, now, cap).filter((t) => !triedAtPlay(t.release));

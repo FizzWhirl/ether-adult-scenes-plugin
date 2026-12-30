@@ -39,6 +39,9 @@ describe("the length a Scene's copies agree on", () => {
     assert.equal(agreedLength([copy(1, 1800), copy(2, 1801), copy(3, 2400), copy(4, 2401)]), undefined);
     assert.equal(agreedLength([copy(1, 1800), copy(2, 1801), copy(3, 2400), copy(4, 2401), copy(5, 2402)]), 2401);
   });
+  it("is the one most of them are near, of copies each a little longer than the last", () => {
+    assert.equal(agreedLength([copy(1, 1800), copy(2, 1836), copy(3, 1872)]), 1836);
+  });
   it("is not known from copies under five minutes: trailers agree too", () => {
     assert.equal(agreedLength([copy(1, 95), copy(2, 95), copy(3, 1800)]), undefined);
   });
@@ -99,7 +102,7 @@ describe("a Scene with no length, searched and played", () => {
     assert.equal(record.agreedSec, 1806);
     assert.deepEqual(links(record.releases), links([FULL, OTHER_FULL]));
     assert.equal(record.putAside!.has(TRAILER, now + 365 * 24 * HOUR), true);
-    assert.match(host.logs.at(-1)!, /1 Usenet release of the wrong length left out\./);
+    assert.match(host.logs.at(-1)!, /1 release of the wrong length left out\./);
     assert.deepEqual(handed(await resolve(host, { item }, now)), [[FULL.nzbRef, 1806], [OTHER_FULL.nzbRef, 1806]]);
   });
 
@@ -129,6 +132,21 @@ describe("a Scene with no length, searched and played", () => {
     assert.deepEqual(apart.asked, hashes([a, b, c]));
     assert.equal(apart.record.agreedSec, undefined);
     assert.equal(apart.record.releases.length, 4, "nothing left out");
+  });
+
+  it("reads no torrent until the Play that waits has had half a minute to open one", async () => {
+    const [a, b] = TORRENTS as [Candidate, Candidate];
+    const host = new MemoryHost({ sources: { search: () => [{ ...a }, { ...b }] as unknown as Record<string, unknown>[], cached: [a.infoHash!, b.infoHash!], debridEnabled: true } });
+    let now = T;
+    const askedAt: number[] = [];
+    (host as unknown as { media: unknown }).media = { probe: async () => (askedAt.push(now), read(1800 + askedAt.length, askedAt.length)) };
+    let handedAt = Infinity;
+    for (let step: PrepareStep | undefined; !step?.done; now += step.continueInMs ?? 1000) {
+      step = await prepare(host, { item }, now);
+      if ((await new ReleaseStore(host).get(item.id))?.releases.length) handedAt = Math.min(handedAt, now);
+    }
+    assert.equal(askedAt.length, 2);
+    assert.ok(askedAt[0]! - handedAt >= 30_000, `${askedAt[0]! - handedAt} ms`);
   });
 
   it("holds a copy a later search finds to the length known", async () => {

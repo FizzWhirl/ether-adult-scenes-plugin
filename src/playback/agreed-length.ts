@@ -1,7 +1,7 @@
 // The length of a Scene no Catalogue source gives one, from the copies found of it (Owner, 2026-12-30).
 //
 // More than a quarter of the ThePornDB Scenes on live had no length (1,817 of 6,567). They are searched for and Matched as
-// any other, but nothing held a file to them: a trailer, or another Scene of the same Pack, played.
+// any other, but with nothing to hold a file to, a trailer or another Scene of the same Pack would play.
 // The prepare job reads the running times of Usenet Releases and torrents (`scene-length.ts`), so when two
 // different copies run as long as each other, wherever they are from, that is the Scene's length (`agreedLength`).
 // It is kept on the Scene's record (`agreedSec`) and on the Scene itself, and used wherever the Scene's own would
@@ -37,14 +37,13 @@ export function agreedLength(releases: readonly Candidate[]): number | undefined
     if (!copies.has(sizeBytes)) copies.set(sizeBytes, { key, seconds });
   }
   const read = [...copies.values()].map((c) => c.seconds).sort((a, b) => a - b);
-  // Each run of neighbours no further apart, first to last, than one video's copies are.
-  const groups = read.map((from, i) => read.slice(i).filter((s) => s - from <= from * APART));
-  const most = Math.max(0, ...groups.map((g) => g.length));
+  // Each running time as the Scene's length, by how many of them are near it.
+  const near = (length: number) => read.filter((s) => Math.abs(s - length) <= length * APART).length;
+  const most = Math.max(0, ...read.map(near));
   if (most < 2) return undefined;
-  const largest = groups.filter((g) => g.length === most);
-  const middles = largest.map((g) => g[Math.floor(g.length / 2)]!);
-  // Runs that overlap are the same copies seen from two ends; any further apart are two videos.
-  if (middles.at(-1)! - middles[0]! > middles[0]! * APART) return undefined;
-  const length = Math.round(middles[Math.floor(middles.length / 2)]!);
+  const best = read.filter((s) => near(s) === most);
+  // Any two of these further apart are two videos.
+  if (best.at(-1)! - best[0]! > best[0]! * APART) return undefined;
+  const length = Math.round(best[Math.floor(best.length / 2)]!);
   return length < SHORTEST_AGREED_SEC ? undefined : length;
 }

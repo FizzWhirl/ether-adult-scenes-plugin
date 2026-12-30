@@ -83,7 +83,7 @@ export interface Candidate {
     height?: number;
     sizeBytes?: number;
     container?: string;
-    /** Its running time, kept only while the Scene has no length to hold it to (`agreed-length.ts`). */
+    /** Its running time, read while the Scene had no length to hold it to (`agreed-length.ts`). */
     seconds?: number;
   };
   /**

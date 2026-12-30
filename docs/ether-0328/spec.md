@@ -218,7 +218,7 @@ Usenet running time
 - As built (ticket 05): a probe counts once with its check (one call), so `CheckLedger` is
   unchanged. The probe reads the file Play would open (the Release's `fileIndex` is sent with a
   probed check). The job's last line names Releases of the wrong length apart from incomplete
-  ones (`N Usenet releases of the wrong length left out.`).
+  ones (`N releases of the wrong length left out.`).
 - As built (review fixes): a Release inside an archive set is checked without a probe and gets no
   length verdict. Play names its file by `fileIndex` (the set's first volume) and `fileHint`, but
   `usenet_check` takes nothing that names a member (`usenetProbeSource` keeps only `FileIndex`,
