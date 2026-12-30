@@ -57,7 +57,7 @@ git rev-parse --verify --quiet "refs/heads/$B" >/dev/null || { echo "no branch $
 if [ "$TARGET" = main ] && git show "$B:.github/ether-release" "$B:.github/ether-latest" | grep -q -- -; then
   echo "$B asks for an Ether beta (.github/ether-release, .github/ether-latest): pin the stable release before it lands on main" >&2; exit 1
 fi
-# Set-up links to the guide on the feature branch while main's lacks the sections (2026-12-30).
+# A feature branch's set-up may link to its own guide; the branch is deleted once it lands (2026-12-30).
 if [ "$TARGET" = main ] && git show "$B:manifest.json" | grep -o 'blob/[^)]*/docs/user-guide\.md' | grep -qv '^blob/main/'; then
   echo "$B's set-up steps link to a feature branch's guide (manifest.json, blob/<branch>/docs/user-guide.md): change them to blob/main before it lands on main" >&2; exit 1
 fi

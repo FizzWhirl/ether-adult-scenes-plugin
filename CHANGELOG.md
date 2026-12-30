@@ -117,6 +117,7 @@ of both, and Vela is supported. The plugin is now called **Adult Scenes**. **Mov
 - **Ether is told that the plugin is for adults.** Should a Marketplace offer it, Ether lists it there only with
   **Show adult content** on. An installed plugin, its updates and what Viewers see are not affected.
 - **The settings, pages and guide say "plugin",** as Ether does. They said "add-on".
+- **Set-up's sources check is easier to read:** a line each for your indexers, debrid service and addons, with what is left to do first.
 - **Set-up links to [StashDB's guide](https://guidelines.stashdb.org/docs/faq_getting-started/stashdb/accessing-stashdb/)** and [JAVStash's Discord](https://discord.gg/jq2anJbxDb), where
   an invite key can be found, for anyone without an account.
 - **Settings are seven tabs:** StashDB, ThePornDB, JAVStash, What to import, Playing Scenes, Local files and VR players. Fine

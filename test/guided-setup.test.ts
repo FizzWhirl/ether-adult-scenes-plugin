@@ -229,6 +229,12 @@ describe("the Stremio addons in 4. Set up sources", () => {
     assert.deepEqual(await call(withAddons(true, SCENES_ADDON, NAMES_ADDON), step.test!), { ok: true, detail: `${INDEXER}\nAddons ready: Scenes Addon, Names Addon` });
   });
 
+  it("says what the step waits for before advice it passes without", async () => {
+    const h = withAddons(false, SCENES_ADDON);
+    h.sources = new MemoryHost({ sources: { listed: [{ indexerId: "1", indexer: "A", kind: "torznab" }] } }).sources;
+    assert.match((await call(h, step.test!)).detail, /^Press Approve .*: scenes\.example\nAdd a debrid service/);
+  });
+
   it("says to type an address of the home network, which Ether does not list", async () => {
     const answer = await call(withAddons(false, { base: "http://192.168.1.5:7000", manifest: {} }), step.test!);
     assert.equal(answer.ok, false);

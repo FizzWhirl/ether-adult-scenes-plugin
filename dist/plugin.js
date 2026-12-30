@@ -45731,7 +45731,8 @@ ${phrase}`);
   }
   async function sourcesTest(host, now = Date.now()) {
     const found3 = [await indexersFound(host), await addonsFound(host, now)];
-    const parts = [found3.flatMap((f) => f.left), found3.flatMap((f) => f.set)];
+    const waitingFirst = [...found3].sort((a, b) => Number(a.ok) - Number(b.ok));
+    const parts = [waitingFirst.flatMap((f) => f.left), found3.flatMap((f) => f.set)];
     return { ok: found3.every((f) => f.ok), detail: parts.filter((lines) => lines.length > 0).map((lines) => lines.join("\n")).join("\n\n") };
   }
   async function indexersFound(host) {

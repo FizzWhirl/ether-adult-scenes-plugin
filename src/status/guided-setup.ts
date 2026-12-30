@@ -209,7 +209,9 @@ interface Found {
  */
 export async function sourcesTest(host: Host, now = Date.now()): Promise<SetupReply> {
   const found = [await indexersFound(host), await addonsFound(host, now)];
-  const parts = [found.flatMap((f) => f.left), found.flatMap((f) => f.set)];
+  // What the step waits for comes before advice it passes without.
+  const waitingFirst = [...found].sort((a, b) => Number(a.ok) - Number(b.ok));
+  const parts = [waitingFirst.flatMap((f) => f.left), found.flatMap((f) => f.set)];
   return { ok: found.every((f) => f.ok), detail: parts.filter((lines) => lines.length > 0).map((lines) => lines.join("\n")).join("\n\n") };
 }
 
