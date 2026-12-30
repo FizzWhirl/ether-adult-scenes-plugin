@@ -707,6 +707,21 @@
             "required": false
           },
           {
+            "key": "addons",
+            "title": "Add Stremio addons",
+            "body": "Play can start sooner with addons that know a Scene's torrents. Paste each one's manifest link, then approve its site: reload the page if it is not listed. See [known working addons](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#known-working-stremio-addons).",
+            "fields": ["addonAddresses"],
+            "fieldHelp": {
+              "addonAddresses": "Without your debrid details: torrents play through the debrid service set up in Ether."
+            },
+            "link": "/plugins?plugin=community.fizzwhirl.adult-scenes&tab=setup",
+            "linkLabel": "Approve the sites",
+            "test": "/ether/v1/setup/addons",
+            "testLabel": "Check the addons",
+            "required": false,
+            "optional": true
+          },
+          {
             "key": "folders",
             "title": "Add your own files",
             "body": "Have files of Scenes? Pick their folders: the plugin only reads them, and plays your copy first.",
