@@ -398,7 +398,7 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
       "stashflow",
       "Connect an app",
       record[APP_SERVED] !== undefined,
-      "Turn Stash on in Ether's Apps, create a sign-in in Connect apps, and add it in StashFlow or Kodi. For Vela, use the Scenes library's Show in apps. For a VR player, turn Adult VR on in Apps.",
+      "Turn Stash on in Ether's Apps, create a sign-in in Connect apps, and add it in StashFlow or Kodi. For Vela, turn it on in the Scenes library's Settings. For a VR player, turn Adult VR on in Apps.",
     ),
     step(6, "play", "Play a Scene", record.scenePlayed !== undefined, "Open a Scene in your app and press Play. In Vela, this is done once you pause it or it ends."),
   ];

@@ -24,7 +24,7 @@
 // put in a playlist in Ether's own apps by a Viewer who never uses StashFlow or Kodi (only their
 // adapter requests can read their Ether state), and one opened in Ether's apps (no event). Ether
 // shows Scenes in its own apps only when the Owner publishes the Scenes library there: the plugin
-// declares it adapter-only (manifest `present.adapterOnly`).
+// declares every one of them off (manifest `present`).
 //
 // `touchedCheck` reads what every Scene shares once (the Viewers' histories, Favourites, the Ether
 // touches, the Packs' records), then answers each Scene with at most the two Local indexes' keys,
