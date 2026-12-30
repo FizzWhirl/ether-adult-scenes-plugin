@@ -70,8 +70,9 @@ The plugin asks stashdb.org only when you save a StashDB key, theporndb.net only
 ThePornDB token, and javstash.org only when you save a JAVStash key, with your JAVStash username in each request. A JAVStash title's cover is loaded from the shop that sells it (pics.dmm.co.jp). Your app loads StashDB's pictures, and some of ThePornDB's, straight from those sites. A VR
 player also loads a Scene's trailer, where it has one, from the Studio's own server.
 
-It asks a Stremio addon for torrents only when you enter the addon's address, under **Playing Scenes** in the
-settings, and approve its site in Ether. None is entered for you. An addon that knows StashDB's ids is sent the
+It asks a Stremio addon for torrents only when you enter the link to its manifest, in set-up or in the settings, and
+approve its site in Ether. None is entered for you; the user guide lists
+[three known to work](docs/user-guide.md#known-working-stremio-addons). An addon that knows StashDB's ids is sent the
 id of a Scene being played or Prepared ahead. [What an addon is sent](docs/upkeep.md#hint-providers).
 
 You are responsible for what you access through your sources, and for the law where you live.

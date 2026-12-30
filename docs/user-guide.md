@@ -115,12 +115,21 @@ provider**. The step finishes once Ether lists an indexer.
 Some debrid services, such as Real-Debrid, AllDebrid and Debrid-Link, cannot say what they have cached. See
 [Known limits](#known-limits).
 
-### 5. Add your own files (optional)
+### 5. Add Stremio addons (optional)
+
+Some Stremio addons already know a Scene's torrents, so Play can start sooner. Paste the link to each one's manifest: a few are under
+[Known working Stremio addons](#known-working-stremio-addons). Press **Approve the sites**, which saves the links and opens the
+plugin's settings, then **Approve** beside each site, under **Approved addresses**. If no site is listed there, reload the page. Then
+press **Open setup** to go back to the step, and **Check the addons**.
+
+You can do this later too: see [Adding a Stremio addon](#adding-a-stremio-addon).
+
+### 6. Add your own files (optional)
 
 Pick the folders that hold files of Scenes, press **Save**, then **Save and continue**. The plugin only
 reads them. You can do this later too: see [Your own files](#your-own-files).
 
-### 6. Connect an app
+### 7. Connect an app
 
 **StashFlow and Kodi:**
 
@@ -140,14 +149,14 @@ address, not `localhost`, or a phone cannot reach it. The token works at any of 
 
 The step finishes when StashFlow or Kodi first connects. With only Vela or a VR player, press **Skip for now**.
 
-### 7. Connect a VR player (optional)
+### 8. Connect a VR player (optional)
 
 Only for VR Scenes in **DeoVR Classic** or **HereSphere**. Press **Turn Adult VR on** in the step, switch it on, pick a Viewer
 under **Browse as**, and save. Then follow [Watching in a VR player](#watching-in-a-vr-player) on the PC or headset.
 
 Without a name and password, anyone on your home network can list and play these Scenes. You can set both here, or later.
 
-### 8. Play a Scene
+### 9. Play a Scene
 
 Open a Scene in your app and press **Play**. The first play of a Scene can take a little longer, while a good
 Release is found. In Vela, the step finishes once you pause the Scene or it ends.
@@ -741,6 +750,7 @@ Changing these shows in lists at once. What that does to the Scenes Ether holds 
 #### Adding a Stremio addon
 
 Some Stremio addons already know a Scene's torrents, so Play can start sooner. The plugin comes with none, and works without.
+Set-up has a step for this too.
 
 1. Under **Stremio addons**, paste the link to the addon's manifest: the one Stremio installs it from, ending in `/manifest.json`. **Add
    an addon** gives another its own box.
@@ -753,6 +763,20 @@ films or TV does no harm: **Test** says that there is nothing to read, and you c
 
 Torrents play through the debrid service set up in Ether, so use the link without your own debrid details. To stop asking
 an addon, remove its link.
+
+#### Known working Stremio addons
+
+These three were tried with the plugin on 30 December 2026. With all three entered and approved, it reads the same torrents as when
+they were built in.
+
+| Addon | Manifest link | What the plugin reads |
+|---|---|---|
+| TPB 4K Porn | `https://tpb-adult-addon.click/manifest.json` | A StashDB Scene's torrents when you press Play, new releases, and Packs. If you enter only one, enter this. |
+| Porn Tube | `https://ptube.ers.pw/manifest.json` | New releases, matched by ThePornDB's Scenes. |
+| Adult Stremio Addon | `https://asa.00696900.xyz/manifest.json` | New releases. |
+
+Other people run them. They are not part of this plugin, and one may change or stop at any time: **Test** says when it does.
+[What an addon is sent](upkeep.md#hint-providers) is listed too.
 
 ### Local files
 
@@ -841,7 +865,7 @@ How to open them is under [The plugin's pages](#the-plugins-pages).
 
 ### Status
 
-Until set-up is finished, it leads with a checklist of six steps (the optional Add your own files and Connect a VR player are not in it). Then it shows:
+Until set-up is finished, it leads with a checklist of six steps (the optional Add Stremio addons, Add your own files and Connect a VR player are not in it). Then it shows:
 
 - **One line,** such as "Working: 4,321 of 12,345 Scenes Available, synced 12 minutes ago."
 - **Needs attention,** only when something needs you, with a link to where you put it right.

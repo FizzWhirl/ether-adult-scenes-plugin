@@ -1,6 +1,6 @@
 // Ether's setup wizard (Plugin setup, Ether v0.4, ether#1358): the steps the manifest declares in
 // `contributes.setup.steps`, and the routes they call. The wizard walks the same six steps as the
-// Status page's checklist (`setup.ts`), plus the optional folder grant and VR player, and reads the same record.
+// Status page's checklist (`setup.ts`), plus the optional Stremio addons, folder grant and VR player, and reads the same record.
 // Two pass sooner than the checklist calls them done, because the wizard is open only while the
 // Owner works through it: the import once it is running (the checklist waits for it to finish), and
 // sources once Ether lists an indexer (the checklist waits for one to answer a search).
@@ -11,6 +11,7 @@
 // | import | the StashDB, ThePornDB, JAVStash and What to import tabs' fields; optional | the Owner continues |
 // | start | **Start importing** (`START_IMPORT_ACTION`), then checks every 4 s | the import is running or done; ThePornDB alone: the button was pressed, or a new Scene kept |
 // | sources | a link to Ether's Sources, then checks every 4 s | Ether lists an enabled indexer |
+// | addons | the Stremio addons' links, then a link to where Ether has the Owner approve their sites; optional | none is entered, or each answered and has something to read |
 // | folders | Ether's folder picker; optional | the Owner continues |
 // | stashflow | a link to Ether's Apps, where the Owner turns the adapter on, and an app sign-in for a Viewer; then checks every 4 s | an app's request (StashFlow, Kodi or a VR player) was served |
 // | vr | a link to Ether's Apps, how to reach the library, and the optional name and password; optional | the Owner continues |
@@ -18,7 +19,7 @@
 //
 // A test has 20 s and answers `{ok, detail}` (`TestSetupStep`, `internal/plugins/setup.go`); a step
 // that `waitFor`s is checked every 4 s while the drawer is open, so each test reads two small
-// records at most and never the network, except the key's own test. Ether records each answer;
+// records at most and never the network, except the keys' and the addons' own tests, which are not waited for. Ether records each answer;
 // only a change is written again.
 //
 // `stashdb` is the one required step: Ether keeps the plugin's Scenes hidden and their sync stopped
@@ -38,6 +39,7 @@
 import type { Host } from "../host.ts";
 import { n } from "../numbers.ts";
 import { syncNowAction, thePornDBOnlyInstall } from "../catalogue/sync-now.ts";
+import { checkAddons } from "../hints/providers.ts";
 import { plainCaught } from "../plain-failure.ts";
 import { listedIndexers } from "../playback/indexers.ts";
 import { importingNow } from "./page.ts";
@@ -58,6 +60,7 @@ export const SETUP_SOURCE_TEST = "/ether/v1/setup/catalogue";
 export const START_IMPORT_ACTION = "start-import";
 export const START_IMPORT_TEST = "/ether/v1/setup/start";
 export const SETUP_SOURCES_TEST = "/ether/v1/setup/sources";
+export const SETUP_ADDONS_TEST = "/ether/v1/setup/addons";
 export const SETUP_CONNECTED_TEST = "/ether/v1/setup/connected";
 export const SETUP_PLAY_TEST = "/ether/v1/setup/play";
 
@@ -224,6 +227,23 @@ async function debridOn(host: Host): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * The addons step passes with none entered, or once each entered is approved and has something to read.
+ * Ether's panel reads the sites waiting for approval when it opens, before the step saved the links: only a
+ * reload lists them (Ether v0.4.2, `InstalledPluginDrawer.tsx`, tried 2026-12-30).
+ */
+export async function addonsTest(host: Host, now = Date.now()): Promise<SetupReply> {
+  const checked = await checkAddons(host, now);
+  if (!checked) return { ok: true, detail: "No addon is entered. The plugin works without one." };
+  const { ready, waiting, problems } = checked;
+  const said = [
+    ...(waiting.length > 0 ? [`Press Approve the sites, then Approve beside ${waiting.join(" and ")}. If nothing is listed there, reload the page. Then open this step again.`] : []),
+    ...problems,
+    ...(ready.length > 0 ? [`Ready: ${ready.join(", ")}.`] : []),
+  ];
+  return { ok: waiting.length === 0 && problems.length === 0, detail: said.join(" ") };
 }
 
 /**

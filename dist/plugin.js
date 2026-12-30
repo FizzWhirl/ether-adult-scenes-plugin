@@ -25740,29 +25740,39 @@ ${id.toLowerCase()}<`);
     const ready = entered.filter((base2) => now >= (health2[base2]?.until ?? 0));
     const unread2 = ready.filter((base2) => !read6[base2] || refresh && now - read6[base2].at >= KNOWN_FOR_MS);
     if (unread2.length === 0) return ready.map((base2) => read6[base2]);
-    const asked3 = await askManifests(host, unread2, now);
+    const asked3 = await askManifests(host, unread2, now, refresh ? UNHURRIED_TIMEOUT_MS : MANIFEST_TIMEOUT_MS);
     const known4 = await keepKnown(host, read6, asked3, entered, now);
     return ready.flatMap((base2) => known4[base2] ?? []);
   }
-  async function providersNote(host, now) {
+  async function checkAddons(host, now) {
     const entered = await providerBases(host);
     if (entered.length === 0) return null;
-    const asked3 = await askManifests(host, entered, now, TEST_TIMEOUT_MS);
+    const asked3 = await askManifests(host, entered, now, UNHURRIED_TIMEOUT_MS);
     await keepKnown(host, await readMap(host, KNOWN_KEY), asked3, entered, now);
     const failed2 = asked3.flatMap((one2) => "error" in one2 ? [one2] : []);
     const waiting3 = failed2.filter(({ error: error2 }) => awaitsApproval(error2)).map(({ base: base2 }) => hostOf2(base2));
     const none3 = failed2.filter(({ error: error2 }) => error2 === NO_ADDON || error2 === "HTTP 404").map(({ base: base2 }) => hostOf2(base2));
     const down = failed2.length - waiting3.length - none3.length;
-    const useless = asked3.flatMap((one2) => "provider" in one2 && !one2.provider.byScene && !one2.provider.packs && one2.provider.lists.length === 0 ? [one2.provider.label] : []);
-    const said = [
-      ...waiting3.length > 0 ? [`Stremio addons wait for your approval on this plugin's Overview or Settings tab: ${waiting3.join(", ")}.`] : [],
-      ...none3.map((host2) => `No Stremio manifest was found at the link on ${host2}.`),
-      ...down > 0 ? [`${down} of ${entered.length} Stremio ${entered.length === 1 ? "addon" : "addons"} did not answer.`] : [],
-      ...useless.map((label) => `${label} has nothing this plugin can read.`)
-    ];
+    const answered2 = asked3.flatMap((one2) => "provider" in one2 ? [one2.provider] : []);
+    const readable2 = (p) => p.byScene || p.packs !== void 0 || p.lists.length > 0;
+    return {
+      ready: answered2.filter(readable2).map((p) => p.label),
+      waiting: waiting3,
+      problems: [
+        ...none3.map((host2) => `No Stremio manifest was found at the link on ${host2}.`),
+        ...down > 0 ? [`${down} of ${entered.length} Stremio ${entered.length === 1 ? "addon" : "addons"} did not answer.`] : [],
+        ...answered2.filter((p) => !readable2(p)).map((p) => `${p.label} has nothing this plugin can read.`)
+      ]
+    };
+  }
+  async function providersNote(host, now) {
+    const checked = await checkAddons(host, now);
+    if (!checked) return null;
+    const { waiting: waiting3, problems } = checked;
+    const said = [...waiting3.length > 0 ? [`Stremio addons wait for your approval on this plugin's Overview or Settings tab: ${waiting3.join(", ")}.`] : [], ...problems];
     return said.length > 0 ? said.join(" ") : null;
   }
-  var ADDRESSES_SETTING, MOST_ADDONS, LISTS3, KNOWN_KEY, KNOWN_FOR_MS, MANIFEST_TIMEOUT_MS, TEST_TIMEOUT_MS, manifestRequest, HEALTH_KEY, BACKOFF_MS, rowsIn3, basesIn, readMap, readHealth, awaitsApproval, listOf2, textsOf2, isObject, hostOf2, NO_ADDON;
+  var ADDRESSES_SETTING, MOST_ADDONS, LISTS3, KNOWN_KEY, KNOWN_FOR_MS, MANIFEST_TIMEOUT_MS, UNHURRIED_TIMEOUT_MS, manifestRequest, HEALTH_KEY, BACKOFF_MS, rowsIn3, basesIn, readMap, readHealth, awaitsApproval, listOf2, textsOf2, isObject, hostOf2, NO_ADDON;
   var init_providers = __esm({
     "src/hints/providers.ts"() {
       "use strict";
@@ -25783,7 +25793,7 @@ ${id.toLowerCase()}<`);
       KNOWN_KEY = "hints/addons";
       KNOWN_FOR_MS = 24 * 60 * 6e4;
       MANIFEST_TIMEOUT_MS = 1500;
-      TEST_TIMEOUT_MS = 4e3;
+      UNHURRIED_TIMEOUT_MS = 4e3;
       manifestRequest = (base2) => ({ url: `${base2}/manifest.json`, headers: { Accept: "application/json" }, timeoutMs: MANIFEST_TIMEOUT_MS });
       HEALTH_KEY = "hints/health";
       BACKOFF_MS = [5 * 6e4, 15 * 6e4, 60 * 6e4];
@@ -45608,6 +45618,7 @@ ${phrase}`);
 
   // src/status/guided-setup.ts
   init_numbers();
+  init_providers();
   init_plain_failure();
   init_indexers();
   init_setup();
@@ -45621,6 +45632,7 @@ ${phrase}`);
   var START_IMPORT_ACTION = "start-import";
   var START_IMPORT_TEST = "/ether/v1/setup/start";
   var SETUP_SOURCES_TEST = "/ether/v1/setup/sources";
+  var SETUP_ADDONS_TEST = "/ether/v1/setup/addons";
   var SETUP_CONNECTED_TEST = "/ether/v1/setup/connected";
   var SETUP_PLAY_TEST = "/ether/v1/setup/play";
   async function sourceTest(host) {
@@ -45742,6 +45754,17 @@ ${phrase}`);
     } catch {
       return false;
     }
+  }
+  async function addonsTest(host, now = Date.now()) {
+    const checked = await checkAddons(host, now);
+    if (!checked) return { ok: true, detail: "No addon is entered. The plugin works without one." };
+    const { ready, waiting: waiting3, problems } = checked;
+    const said = [
+      ...waiting3.length > 0 ? [`Press Approve the sites, then Approve beside ${waiting3.join(" and ")}. If nothing is listed there, reload the page. Then open this step again.`] : [],
+      ...problems,
+      ...ready.length > 0 ? [`Ready: ${ready.join(", ")}.`] : []
+    ];
+    return { ok: waiting3.length === 0 && problems.length === 0, detail: said.join(" ") };
   }
   async function connectedTest(host) {
     const record = await readSetup(host.kv);
@@ -45946,6 +45969,7 @@ ${phrase}`);
     if (path === SETUP_SOURCE_TEST && method === "POST") return json(200, await carryOnOnceAccepted(host(), () => sourceTest(host())).catch(testFailed(host())));
     if (path === START_IMPORT_TEST && method === "POST") return json(200, await startImportTest(host()).catch(testFailed(host())));
     if (path === SETUP_SOURCES_TEST && method === "POST") return json(200, await sourcesTest(host()));
+    if (path === SETUP_ADDONS_TEST && method === "POST") return json(200, await addonsTest(host()).catch(testFailed(host())));
     if (path === SETUP_CONNECTED_TEST && method === "POST") return json(200, await connectedTest(host()));
     if (path === SETUP_PLAY_TEST && method === "POST") return json(200, await playTest(host()));
     if (path === `/ether/action/${START_IMPORT_ACTION}` && method === "POST") {

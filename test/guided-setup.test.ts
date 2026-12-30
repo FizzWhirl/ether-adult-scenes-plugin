@@ -7,7 +7,8 @@ import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
 import { ADAPTER_PREFIX, handle } from "../src/plugin.ts";
-import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
+import { httpOf, MemoryHost, notApproved } from "../src/testing/memory-host.ts";
+import { addressesOf, manifestAt, NAMES_ADDON, SCENES_ADDON } from "../src/testing/stremio-addons.ts";
 import { SETUP_KEY } from "../src/status/setup.ts";
 import { TEST_ROUTE } from "../src/catalogue/integration.ts";
 import { lintCopy } from "./viewspec.ts";
@@ -47,16 +48,16 @@ const withKey = (record: Record<string, unknown>) => {
 };
 
 describe("the steps the manifest declares", () => {
-  it("walks the checklist's six steps in order, with the folder grant before StashFlow and VR players after it", () => {
+  it("walks the checklist's six steps in order, with the Stremio addons and the folder grant before StashFlow and VR players after it", () => {
     assert.deepEqual(
       steps.map((s) => s.key),
-      ["stashdb", "import", "start", "sources", "folders", "stashflow", "vr", "play"],
+      ["stashdb", "import", "start", "sources", "addons", "folders", "stashflow", "vr", "play"],
     );
   });
 
   it("requires only the key: Ether hides the library until a required step passes or is skipped", () => {
     assert.deepEqual(steps.filter((s) => s.required && !s.optional).map((s) => s.key), ["stashdb"]);
-    assert.deepEqual(steps.filter((s) => s.optional).map((s) => s.key), ["import", "folders", "vr"]);
+    assert.deepEqual(steps.filter((s) => s.optional).map((s) => s.key), ["import", "addons", "folders", "vr"]);
   });
 
   it("collects only settings the schema has, and the sources' and What to import tabs entire, in order", () => {
@@ -203,6 +204,44 @@ describe("4. Set up sources", () => {
     assert.equal((await call(new MemoryHost({ sources: { listed: torrents } }), "/ether/v1/setup/sources")).detail, "Ether has 1 indexer: A. Add a debrid service in Sources: torrents play through it.");
     const usenet = [...torrents, { indexerId: "2", indexer: "B", kind: "newznab" }];
     assert.match((await call(new MemoryHost({ sources: { listed: usenet } }), "/ether/v1/setup/sources")).detail, /Usenet releases play through your Usenet provider/);
+  });
+});
+
+describe("Add Stremio addons", () => {
+  const step = steps.find((s) => s.key === "addons")!;
+  const withAddons = (approved: boolean, ...entered: Parameters<typeof addressesOf>) => {
+    const h = new MemoryHost();
+    (h as unknown as { settings: unknown }).settings = { get: () => addressesOf(...entered) };
+    (h as unknown as { http: unknown }).http = httpOf(({ url }) => {
+      if (!approved) throw notApproved(new URL(url).hostname);
+      const body = manifestAt(url);
+      return { status: body === undefined ? 404 : 200, headers: {}, body: body ?? "" };
+    });
+    return h;
+  };
+
+  it("passes with none entered", async () => {
+    assert.deepEqual(await call(new MemoryHost(), step.test!), { ok: true, detail: "No addon is entered. The plugin works without one." });
+  });
+
+  it("says where to approve each site, then which addons are ready", async () => {
+    assert.deepEqual(await call(withAddons(false, SCENES_ADDON, NAMES_ADDON), step.test!), {
+      ok: false,
+      detail: `Press ${step.linkLabel}, then Approve beside scenes.example and names.example. If nothing is listed there, reload the page. Then open this step again.`,
+    });
+    assert.deepEqual(await call(withAddons(true, SCENES_ADDON, NAMES_ADDON), step.test!), { ok: true, detail: "Ready: Scenes Addon, Names Addon." });
+  });
+
+  it("names a link that is no addon's beside those that are ready", async () => {
+    const h = withAddons(true, SCENES_ADDON, { base: "https://other.example", manifest: {} });
+    assert.deepEqual(await call(h, step.test!), { ok: false, detail: "No Stremio manifest was found at the link on other.example. Ready: Scenes Addon." });
+  });
+
+  it("links to this plugin's Settings, and to the guide's list of addons that work", async () => {
+    assert.equal(step.link, `/plugins?plugin=${manifest.id}&tab=setup`);
+    const guide = await readFile(new URL("../docs/user-guide.md", import.meta.url), "utf8");
+    assert.match(step.body, /docs\/user-guide\.md#known-working-stremio-addons\)/);
+    assert.match(guide, /^#### Known working Stremio addons$/m);
   });
 });
 

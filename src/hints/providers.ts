@@ -57,9 +57,10 @@ export interface HintProvider {
 
 const KNOWN_KEY = "hints/addons";
 const KNOWN_FOR_MS = 24 * 60 * 60_000;
-/** On a Play too, before the Scene is asked about. */
+/** On a Play, before the Scene is asked about. */
 const MANIFEST_TIMEOUT_MS = 1500;
-const TEST_TIMEOUT_MS = 4000;
+/** Where no Play waits: one of those tried took 1.3 s (2026-12-30). */
+const UNHURRIED_TIMEOUT_MS = 4000;
 type Known = Record<string, HintProvider & { at: number }>;
 const manifestRequest = (base: string) => ({ url: `${base}/manifest.json`, headers: { Accept: "application/json" }, timeoutMs: MANIFEST_TIMEOUT_MS });
 
@@ -223,27 +224,49 @@ export async function readyProviders(host: Host, now: number, { refresh = false 
   const ready = entered.filter((base) => now >= (health[base]?.until ?? 0));
   const unread = ready.filter((base) => !read[base] || (refresh && now - read[base].at >= KNOWN_FOR_MS));
   if (unread.length === 0) return ready.map((base) => read[base]!);
-  const asked = await askManifests(host, unread, now);
+  const asked = await askManifests(host, unread, now, refresh ? UNHURRIED_TIMEOUT_MS : MANIFEST_TIMEOUT_MS);
   const known = await keepKnown(host, read, asked, entered, now);
   return ready.flatMap((base) => known[base] ?? []);
 }
 
-/** What Test says of the addons: null when each answered and has something to read, or none is entered. */
-export async function providersNote(host: Host, now: number): Promise<string | null> {
+/** How the addons entered answered: null when none is entered. */
+interface AddonsChecked {
+  /** Those with something to read, by name. */
+  ready: string[];
+  /** The hosts the Owner has not approved. */
+  waiting: string[];
+  /** A sentence for each other thing wrong. */
+  problems: string[];
+}
+
+/** Asks every addon entered, set aside or not. */
+export async function checkAddons(host: Host, now: number): Promise<AddonsChecked | null> {
   const entered = await providerBases(host);
   if (entered.length === 0) return null;
-  const asked = await askManifests(host, entered, now, TEST_TIMEOUT_MS);
+  const asked = await askManifests(host, entered, now, UNHURRIED_TIMEOUT_MS);
   await keepKnown(host, await readMap<Known[string]>(host, KNOWN_KEY), asked, entered, now);
   const failed = asked.flatMap((one) => ("error" in one ? [one] : []));
   const waiting = failed.filter(({ error }) => awaitsApproval(error)).map(({ base }) => hostOf(base));
   const none = failed.filter(({ error }) => error === NO_ADDON || error === "HTTP 404").map(({ base }) => hostOf(base));
   const down = failed.length - waiting.length - none.length;
-  const useless = asked.flatMap((one) => ("provider" in one && !one.provider.byScene && !one.provider.packs && one.provider.lists.length === 0 ? [one.provider.label] : []));
-  const said = [
-    ...(waiting.length > 0 ? [`Stremio addons wait for your approval on this plugin's Overview or Settings tab: ${waiting.join(", ")}.`] : []),
-    ...none.map((host) => `No Stremio manifest was found at the link on ${host}.`),
-    ...(down > 0 ? [`${down} of ${entered.length} Stremio ${entered.length === 1 ? "addon" : "addons"} did not answer.`] : []),
-    ...useless.map((label) => `${label} has nothing this plugin can read.`),
-  ];
+  const answered = asked.flatMap((one) => ("provider" in one ? [one.provider] : []));
+  const readable = (p: HintProvider) => p.byScene || p.packs !== undefined || p.lists.length > 0;
+  return {
+    ready: answered.filter(readable).map((p) => p.label),
+    waiting,
+    problems: [
+      ...none.map((host) => `No Stremio manifest was found at the link on ${host}.`),
+      ...(down > 0 ? [`${down} of ${entered.length} Stremio ${entered.length === 1 ? "addon" : "addons"} did not answer.`] : []),
+      ...answered.filter((p) => !readable(p)).map((p) => `${p.label} has nothing this plugin can read.`),
+    ],
+  };
+}
+
+/** What Test says of the addons: null when each answered and has something to read, or none is entered. */
+export async function providersNote(host: Host, now: number): Promise<string | null> {
+  const checked = await checkAddons(host, now);
+  if (!checked) return null;
+  const { waiting, problems } = checked;
+  const said = [...(waiting.length > 0 ? [`Stremio addons wait for your approval on this plugin's Overview or Settings tab: ${waiting.join(", ")}.`] : []), ...problems];
   return said.length > 0 ? said.join(" ") : null;
 }
