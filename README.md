@@ -9,18 +9,18 @@
 
 > **Adults only (18+, or the age of majority where you live).** This plugin catalogues adult content.
 
-**Browse StashDB, ThePornDB and JAVStash in the app you already use, and press Play.** Your own
+Browse StashDB, ThePornDB and JAVStash in the app you already use, and press Play. Your own
 [Ether](https://github.com/braedonsaunders/ether) server finds the scene and plays it.
 
 ## What you get
 
-- **Browse over 1.5 million scenes.** Everything on StashDB and JAVStash, and ThePornDB's studios, in one place.
-- **Press Play and watch.** The plugin finds the scene for you, and tries another copy if the first does not play.
-- **Search by performer, studio, tag, age or year,** in any mix.
-- **Follow your favourites.** Star a performer or studio, and their new scenes start sooner.
-- **Play your own videos too.** Pick your folders, and the plugin works out which scenes they are.
-- **Share it with others.** Everyone has their own watch history, ratings, favourites and filters.
-- **Hide what you do not want to see,** by gender, age, tag, studio or length.
+- Browse over 1.5 million scenes from all three sites in one place
+- Press Play, and if one copy doesn't work, the next is tried for you
+- Search by performer, studio, tag, age or year, in any mix
+- Star the performers and studios you like, and their new scenes start sooner
+- Watch your own videos too, matched to their scenes
+- Give everyone their own watch history, ratings, favourites and filters
+- Hide what you don't want to see, by gender, age, tag, studio or length
 
 ## Where you can watch
 
@@ -29,10 +29,10 @@
 | [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) | Android, iOS and desktop | Has the most features. Tested with 1.48.0. |
 | [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash) | Kodi | Search is simpler than in StashFlow. Tested with 0.0.10 in Kodi 21. |
 | Vela, Ether's own app | Wherever you use Vela | [Turn it on](docs/user-guide.md#watching-in-vela) first. Tested with 0.3.28. |
-| DeoVR Classic and HereSphere | PCs and VR headsets, at home | For VR scenes. [Turn it on](docs/user-guide.md#watching-in-a-vr-player) first. New, and not tried with the real apps yet. |
+| DeoVR Classic and HereSphere | PCs and VR headsets, at home | For VR scenes. [Turn it on](docs/user-guide.md#watching-in-a-vr-player) first. New, and not yet tested with the real apps. |
 
-StashFlow and Kodi are made for [Stash](https://github.com/stashapp/stash). With this plugin they connect to Ether, and you
-do not need Stash.
+StashFlow and Kodi are made for [Stash](https://github.com/stashapp/stash). With this plugin they connect to Ether, so you
+don't need Stash.
 
 ## What you need
 
@@ -49,18 +49,18 @@ do not need Stash.
    [latest release](https://github.com/FizzWhirl/ether-adult-scenes-plugin/releases/latest).
 2. In Ether, open **Plugins**, press **Add**, then **Upload a file**. Choose the package and approve the
    [permissions](docs/user-guide.md#permissions).
-3. Press **Run setup** and follow its steps. They take about fifteen minutes.
+3. Press **Run setup** and follow its steps. It takes about fifteen minutes.
 
-You can start browsing straight away. The newest scenes come first, and the rest are added over the next few days.
+You can start browsing straight away. The newest scenes come first, and the rest arrive over the next few days.
 
-**Moving from 1.0,** "Adult scene apps (Stash)"? That needs a reinstall, and you lose your settings and history. Read
+If you have version 1.0, "Adult scene apps (Stash)", you need to reinstall, and you lose your settings and history. Read
 [Moving from 1.0](docs/user-guide.md#moving-from-10) first.
 
 ## Help
 
-- **[User guide](docs/user-guide.md):** set-up, your apps, search and every setting.
-- **[When something is wrong](docs/user-guide.md#when-something-is-wrong):** what to do about common problems.
-- **[Changelog](CHANGELOG.md):** what each version changed.
+The [user guide](docs/user-guide.md) covers set-up, each app, search and every setting. If something isn't working, start
+with [When something is wrong](docs/user-guide.md#when-something-is-wrong). The [changelog](CHANGELOG.md) lists what each
+version changed.
 
 ## Privacy
 
