@@ -124,9 +124,10 @@ describe("manifest", () => {
     }
   });
 
-  it("uses adapterOnly only together with a frontend adapter, as Ether's install check requires", () => {
-    const kind = ether.contributes.mediaKinds[0];
-    if (kind.present?.adapterOnly) assert.ok(ether.contributes.frontendAdapters.length > 0);
+  // With `adapterOnly`, an Owner who turned Vela on had the Scenes in Plex, Jellyfin and the rest too (v0.4.2).
+  it("leaves the Scenes out of each of Ether's apps until the Owner turns that one on", () => {
+    const off = { default: false };
+    for (const kind of ether.contributes.mediaKinds) assert.deepEqual(kind.present, { vela: off, plex: off, mediaBrowser: off, stremio: off, xtream: off, silo: off }, kind.key);
   });
 
   it("declares Background work's schedule, which runs Learned words, and the model permission, and no command", () => {

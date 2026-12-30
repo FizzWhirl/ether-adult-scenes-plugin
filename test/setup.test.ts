@@ -250,7 +250,7 @@ describe("the set-up checklist", () => {
       assert.deepEqual(done(body), [true, true, true, true, false, false]);
       assert.equal(
         step(body, 5).value,
-        "Turn Stash on in Ether's Apps, create a sign-in in Connect apps, and add it in StashFlow or Kodi. For Vela, use the Scenes library's Show in apps. For a VR player, turn Adult VR on in Apps.",
+        "Turn Stash on in Ether's Apps, create a sign-in in Connect apps, and add it in StashFlow or Kodi. For Vela, turn it on in the Scenes library's Settings. For a VR player, turn Adult VR on in Apps.",
       );
       assert.equal(step(body, 6).value, "Not done yet");
     });

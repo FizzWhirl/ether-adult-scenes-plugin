@@ -1,7 +1,7 @@
 # Ether's library is a flat list of Scenes, hidden from other apps by default
 
 The `scene` kind has one level. Studio, Performers and Tags are indexed **fields** on each Scene,
-not parent items, and the kind declares `present.adapterOnly: true`, so at install the library is
+not parent items, and the kind is shown in no other app at install (`present`, below), so the library is
 served only by the Stash adapter and appears in no other Ether app.
 
 ## Why not a hierarchy, like TV shows
@@ -19,13 +19,14 @@ playback.
 
 ## Other apps: off until the owner turns them on
 
-A plugin library starts with exactly the presentations its manifest declares, switched on
-(`UpsertPluginLibrary`, `internal/libraries/service.go`, v0.3.15). A manifest cannot declare an app
-as available but off. So the manifest declares only `adapterOnly`, and the owner opts in
-per app in the library's Show in apps: untick "The plugin serves this library itself", then switch
-on Plex, Jellyfin, Vela and so on (`web/src/pages/libraries/LibrarySettings.tsx`). Each app then
-shows a Scene as a movie. Which Viewers see the library is Ether's per-Viewer library visibility,
-which applies across every app.
+The manifest names every app Ether has, each with `default: false` (`present`). At install the library is in none of them, and the
+owner turns each on by itself in the library's Show in apps. An app then shows a Scene as a movie. Which Viewers see the library is
+Ether's per-Viewer library visibility, which applies across every app. An app that a newer Ether adds has to be named in the
+manifest, or it is on (`upstream/contract.md`).
+
+Until 2026-12-31 the manifest declared `adapterOnly`, as Ether v0.3.15 could not hold an app as available but off. On v0.4.2 an owner
+who then turned off "Only in its own app" and turned Vela on had the library in Plex, Jellyfin, Stremio, Xtream and Silo too, though
+the console showed them off.
 
 This matters because the content is adult and other apps are often shared: declaring Plex or
 Jellyfin in the manifest would put the library in them the moment the plugin is installed.
@@ -74,8 +75,7 @@ StashFlow (Phase 3). Until then, the limitation above holds.
 - **Studio → Scene (two levels).** Rejected: it splits the Catalogue for cross-studio filtering,
   and gains nothing in StashFlow. Changing it later means re-publishing every item.
 - **Performer → Scene.** Not representable: one parent per item.
-- **Declare Plex, Jellyfin and other presentations in the manifest.** Rejected: they would be on
-  at install.
+- **Declare Plex, Jellyfin and other presentations as on.** Rejected: they would be on at install.
 
 ## Reconsidered 2026-11-22
 
@@ -88,9 +88,3 @@ question come from the field tally, not the shape. Mirroring every Scene (rather
 Studio's or Performer's Scenes on demand) also stays, because library-wide filters and search
 need them all. If Ether's own apps should get first-class Performer or Studio pages later, add
 them as **separate item kinds beside Scenes**, linked by name, not as parents.
-
-## To verify
-
-On a real install (Phase 3), confirm that unticking `adapterOnly` and turning on another app does
-not affect the Stash adapter. From the source it should not, because the flag governs only the
-protocol projectors, but this is untested.

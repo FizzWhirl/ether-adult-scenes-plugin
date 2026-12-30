@@ -127,7 +127,7 @@ describe("the steps' words", () => {
   const body = (key: string) => steps.find((s) => s.key === key)!.body;
 
   it("name every app, and tell nobody to skip the Play", async () => {
-    assert.match(body("stashflow"), /StashFlow: add it as a server\. Kodi: \[see guide\]\([^)]*#connecting-kodi\)\. Vela/);
+    assert.match(body("stashflow"), /StashFlow: add it as a server\. Kodi: \[see guide\]\([^)]*#connecting-kodi\)\. For Vela alone, skip this step\.$/);
     assert.doesNotMatch(body("play"), /StashFlow|skip/);
     assert.match((await post(await install(), "/ether/v1/setup/connected", {})).detail, /StashFlow, Kodi, Vela or a VR player/);
   });

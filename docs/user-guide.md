@@ -146,18 +146,26 @@ The Server address is the Stash app's published address if you set one (**Apps**
 addresses**). Otherwise it is the address you opened Ether's console from. So open the console by its network
 address, not `localhost`, or a phone cannot reach it. The token works at any of Ether's addresses.
 
-**Vela** needs neither Stash nor a sign-in here: see [Watching in Vela](#watching-in-vela).
+**Vela** needs neither Stash nor a sign-in here.
 
 The step finishes when StashFlow or Kodi first connects. With only Vela or a VR player, press **Skip for now**.
 
-### 7. Connect a VR player (optional)
+### 7. Show the Scenes in Vela (optional)
+
+Only if you use Vela, Ether's own app. The step links to its two switches in Ether, which a plugin cannot turn on for you. Both are
+explained under [Watching in Vela](#watching-in-vela):
+
+1. **Vela,** in the Scenes library's settings, shows the Scenes there.
+2. **Vela › Scenes,** on the plugin's **Overview** tab, adds a page to browse every Scene. You can leave it off.
+
+### 8. Connect a VR player (optional)
 
 Only for VR Scenes in **DeoVR Classic** or **HereSphere**. Press **Turn Adult VR on** in the step, switch it on, pick a Viewer
 under **Browse as**, and save. Then follow [Watching in a VR player](#watching-in-a-vr-player) on the PC or headset.
 
 Without a name and password, anyone on your home network can list and play these Scenes. You can set both here, or later.
 
-### 8. Play a Scene
+### 9. Play a Scene
 
 Open a Scene in your app and press **Play**. The first play of a Scene can take a little longer, while a good
 Release is found. In Vela, the step finishes once you pause the Scene or it ends.
@@ -268,9 +276,8 @@ often shared with people the Scenes are not for.
 Choose first which Viewers see the Scenes library: everyone who does also finds Scenes in Vela's search and
 on its Home. Then, in Ether:
 
-1. Open the **Scenes** library's settings and find **Show in apps**.
-2. Turn off **Only in its own app**.
-3. Turn on **Vela**, and turn off any app you do not want the Scenes in.
+1. On the **Libraries** page, open **Scenes**, then its **Settings** tab.
+2. Under **Show in apps**, turn on **Vela**, and save. The other apps stay off.
 
 You get **Recommended**, **Library**, **Studios**, **Performers** and **Tags**. Search finds a title, Studio,
 Performer or Tag, also in Scenes Ether does not hold yet (see below). You can filter by Studio, Performer, Tag, year, Scene type, looks, Ages in the Scene,
@@ -306,7 +313,8 @@ Known limits in Ether's own code:
 
 ### The Scenes page
 
-A page in Vela to browse every Scene, also those Ether does not hold. It is off as installed. It shows a VR Scene
+A page in Vela to browse every Scene, also those Ether does not hold. It is a second switch, off as installed: the library's switch
+decides whether Vela may show the Scenes at all, and this one which page **Scenes** opens. With this one alone the page is empty. It shows a VR Scene
 only when Ether holds it, unless you turn off **Hide VR Scenes from non-VR players**.
 
 1. Show the library in Vela first, as above.
@@ -872,7 +880,7 @@ How to open them is under [The plugin's pages](#the-plugins-pages).
 
 ### Status
 
-Until set-up is finished, it leads with a checklist of six steps (the optional Add your own files and Connect a VR player are not in it). Then it shows:
+Until set-up is finished, it leads with a checklist of six steps (the optional Add your own files, Show the Scenes in Vela and Connect a VR player are not in it). Then it shows:
 
 - **One line,** such as "Working: 4,321 of 12,345 Scenes Available, synced 12 minutes ago."
 - **Needs attention,** only when something needs you, with a link to where you put it right.
