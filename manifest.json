@@ -699,27 +699,16 @@
           {
             "key": "sources",
             "title": "Set up sources",
-            "body": "To play Scenes, add an indexer that covers adult releases and a debrid or Usenet service in Ether's Sources.",
+            "body": "Add an indexer that covers adult releases, and a debrid or Usenet service, in Ether's Sources. Stremio addons can help too: see [known working addons](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#known-working-stremio-addons).",
+            "fields": ["addonAddresses"],
+            "fieldHelp": {
+              "addonAddresses": "Optional. Paste an addon's manifest link, press Check the sources, then approve its site."
+            },
             "link": "/sources/indexers",
             "linkLabel": "Open Sources",
             "test": "/ether/v1/setup/sources",
-            "waitFor": true,
+            "testLabel": "Check the sources",
             "required": false
-          },
-          {
-            "key": "addons",
-            "title": "Add Stremio addons",
-            "body": "Play can start sooner with addons that know a Scene's torrents. Paste each one's manifest link, then approve its site: reload the page if it is not listed. See [known working addons](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#known-working-stremio-addons).",
-            "fields": ["addonAddresses"],
-            "fieldHelp": {
-              "addonAddresses": "The link Stremio installs the addon from, ending in /manifest.json."
-            },
-            "link": "/plugins?plugin=community.fizzwhirl.adult-scenes&tab=setup",
-            "linkLabel": "Approve the sites",
-            "test": "/ether/v1/setup/addons",
-            "testLabel": "Check the addons",
-            "required": false,
-            "optional": true
           },
           {
             "key": "folders",
