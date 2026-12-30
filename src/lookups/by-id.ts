@@ -24,7 +24,7 @@ import { leaveByAge } from "../catalogue/leave-by-age.ts";
 import { sourceOfId, thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import { keyWhileAsked } from "../catalogue/source-asked.ts";
 import { upsertScenes } from "../catalogue/scene-writes.ts";
-import { writeScenes } from "../catalogue/write-scenes.ts";
+import { sceneMap, writeScenes } from "../catalogue/write-scenes.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { type EnglishRecords, sceneIndex } from "../index/scene-index.ts";
 import { askTogether, inGroups, sideBySide, takingAlong } from "../http-many.ts";
@@ -241,11 +241,12 @@ export async function keepFetched(host: Host, scenes: StashScene[], now: number,
 }
 
 /** Puts a Scene Ether holds in the index again, as its source gives it now, by `until`; as it is when its source does not answer. */
-export async function indexFetched(host: Host, id: string, until: number): Promise<void> {
-  const [scene, item] = [(await fetchById(host, [id], until)).get(id), await heldSceneItem(host, id)];
+export async function indexAgain(host: Host, id: string, until: number): Promise<void> {
+  const scene = (await fetchById(host, [id], until)).get(id);
+  const item = await heldSceneItem(host, id);
   if (!scene || !item) return;
-  const [named] = sourceOfId(id) === "theporndb" ? await withKnownPairs(host, await withKnownStashDbTags(host, [scene])) : [scene];
-  await indexWritten(host, [item], new Map([[id, (await withAgreedLengths(host.kv, [named!]))[0]!]]));
+  const named = sourceOfId(id) === "theporndb" ? await withKnownPairs(host, await withKnownStashDbTags(host, [scene])) : [scene];
+  await indexWritten(host, [item], sceneMap(await withAgreedLengths(host.kv, named)));
 }
 
 /** Fetches and keeps a Scene the index has and Ether does not hold (an app may still have its id), by `answerBy`; whether it did. Never throws. */

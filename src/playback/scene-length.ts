@@ -4,7 +4,8 @@
 // - **Usenet Releases** have their running time read with their check (`checkForScene`).
 // - **Torrents** are probed (`readTorrents`) once those checks settled nothing: only one that plays now (Ether starts
 //   none a debrid service does not hold), `MOST_READ` a job, and none when no second copy is there to agree with.
-//   The Play that waits was handed its Releases before.
+//   The Play that waits was handed its Releases before, and has `PLAY_OPENS_MS` to open one first: a debrid service
+//   answers so many requests at a time.
 // - **Written on the Scene** (`keepLength`) as the job ends: its item, and its row of the Scene index, which the
 //   length sort and filter go by. A later sync writes it too (`catalogue/agreed-lengths.ts`).
 
@@ -13,7 +14,7 @@ import { SCENE_TYPE_FIELD } from "../catalogue/item.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import { writeLength } from "../catalogue/write-scenes.ts";
 import type { Host, KindItemInput } from "../host.ts";
-import { indexFetched } from "../lookups/by-id.ts";
+import { indexAgain } from "../lookups/by-id.ts";
 import { agreedLength } from "./agreed-length.ts";
 import { maySlowStep, tookSlowStep, type CallClock } from "./call-clock.ts";
 import { fitsScene, lengthKey, probeOf, withProbe } from "./length-check.ts";
@@ -26,6 +27,8 @@ import { applyVerdict, WRONG_LENGTH, type VerdictContext, type VerdictRecord } f
 
 /** Torrents read in one job, at most: each may be 10 s, and is opened at the debrid service. */
 const MOST_READ = 3;
+/** From the torrents' being there to read to the first read, in a Play's job. */
+const PLAY_OPENS_MS = 30_000;
 /** What the job's end waits for the Scene's source. */
 const FETCH_MS = 10_000;
 
@@ -53,15 +56,18 @@ export async function settleLength(host: Host, state: CheckState, write: WriteRe
   return true;
 }
 
-/** Reads torrents' running times until the copies agree on a length. False: there is more to read, in another call. */
-export async function readTorrents(host: Host, state: CheckState, budget: CallClock, write: WriteRecord, context: VerdictContext): Promise<boolean> {
-  if (!host.media?.probe) return true;
+/** Reads torrents' running times until the copies agree on a length. Answers in how long (ms) to call again for the rest, or null when it is done. `playing`: a Play waits for the job. */
+export async function readTorrents(host: Host, state: CheckState, budget: CallClock, write: WriteRecord, context: VerdictContext, playing: boolean): Promise<number | null> {
+  if (!host.media?.probe) return null;
   for (;;) {
     const tried = state.torrentsRead ?? [];
-    const next = tried.length < MOST_READ ? state.releases.find((c) => playsNow(c) && debridTorrent(c) && !tried.includes(lengthKey(c))) : undefined;
-    const others = state.releases.filter((c) => c !== next && (c.probe?.seconds !== undefined || (playsNow(c) && debridTorrent(c) && !tried.includes(lengthKey(c)))));
-    if (!next || others.length === 0) return true;
-    if (!maySlowStep(budget)) return false;
+    const mayRead = (c: Candidate) => tried.length < MOST_READ && playsNow(c) && debridTorrent(c) && !tried.includes(lengthKey(c));
+    const next = state.releases.find(mayRead);
+    const others = state.releases.filter((c) => c !== next && (c.probe?.seconds !== undefined || mayRead(c)));
+    if (!next || others.length === 0) return null;
+    if (playing) state.readFrom ??= context.now + PLAY_OPENS_MS;
+    if (state.readFrom !== undefined && context.now < state.readFrom) return state.readFrom - context.now;
+    if (!maySlowStep(budget)) return 0;
     tookSlowStep(budget);
     const read = await probeOf(host, next);
     state.torrentsRead = [...tried, lengthKey(next)];
@@ -69,7 +75,7 @@ export async function readTorrents(host: Host, state: CheckState, budget: CallCl
     const withTime = <C extends Candidate>(c: C): C => (sameFile(c, next) ? withProbe(c, { ...read.facts, seconds: read.seconds! }) : c);
     await write(async (record) => ({ ...record, releases: record.releases.map(withTime) }));
     state.releases = state.releases.map(withTime);
-    if (await settleLength(host, state, write, context)) return true;
+    if (await settleLength(host, state, write, context)) return null;
   }
 }
 
@@ -83,7 +89,7 @@ export async function keepLength(host: Host, item: KindItemInput, seconds: numbe
   try {
     await noteAgreedLength(host.kv, item.id, seconds);
     // A Local Scene's row is its item, and GraphQL does not say which of ThePornDB's are movies or JAV titles.
-    if ((await writeLength(host, item.id, seconds)) && sourceOfId(item.id) !== "local" && !item.fields?.[SCENE_TYPE_FIELD]) await indexFetched(host, item.id, Date.now() + FETCH_MS);
+    if ((await writeLength(host, item.id, seconds)) && sourceOfId(item.id) !== "local" && !item.fields?.[SCENE_TYPE_FIELD]) await indexAgain(host, item.id, Date.now() + FETCH_MS);
   } catch (caught) {
     host.log?.(`The length found for the Scene ${item.id} was not kept: ${caught instanceof Error ? caught.message : String(caught)}`);
   }

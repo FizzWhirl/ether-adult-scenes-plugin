@@ -925,6 +925,8 @@ from **Diagnostics**. Please leave out titles and names.
 - **The Catalogue is read-only.** Scans, scrapers, markers, images and galleries in StashFlow answer empty or
   with an error. Rating a Scene works.
 - **Some lengths are worked out.** About a fifth of StashDB's Scenes have none. The plugin then uses the middle
-  length of the files people matched to the Scene.
+  length of the files people matched to the Scene. For a Scene with none in any database, it takes the length two
+  different Releases of it agree on, once you have played it. Torrents count only where your debrid service can say what
+  it has cached.
 - **StashFlow's home counts** of plays, Scenes played and O's cover your whole history, Scenes no longer listed
   included.

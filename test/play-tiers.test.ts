@@ -147,6 +147,18 @@ describe("the last copy that failed (decision 46)", () => {
     assert.equal(await goneForGood([good], good, { ...failed(good), host_refused: [`kind:${good.nzbRef}`] }), true, "refused at open");
   });
 
+  it("is the best alone, of several that fail at once", async () => {
+    const others = [1, 2].map((n): Candidate => ({ ...good, nzbRef: `${good.nzbRef}-${n}` }));
+    for (const client of [{ exclude: [good, ...others].map((c) => `kind:${c.nzbRef}`) }, undefined]) {
+      const host = await stored([good, ...others]);
+      await resolve(host, { item, client }, T);
+      if (!client) await resolve(host, { item }, T + MIN);
+      const aside = (await new ReleaseStore(host).get(ID))!.putAside!;
+      assert.equal([good, ...others].filter((c) => aside.has(c, T + 2 * MIN)).length, 3);
+      assert.deepEqual([good, ...others].filter((c) => !aside.has(c, LATER + MIN)).map(nameOf), [nameOf(good)]);
+    }
+  });
+
   it("is given up the second time, however often Ether names it in between", async () => {
     const host = await stored([good]);
     const store = new ReleaseStore(host);
