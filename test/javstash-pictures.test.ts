@@ -400,7 +400,7 @@ describe("JAVStash's pictures fetched ahead", () => {
     const before = w.site.pictured.length;
     mock.timers.setTime(Date.now() + 1_000);
     await write(w, [scene(7), scene(8)]);
-    assert.match(await fetched(w), /enough/);
+    assert.match(await fetched(w), /The rest are fetched/);
     assert.equal(w.site.pictured.length, before);
     own(w, await open(w, `/stash/scene/${javs(8)}/screenshot?c=7a7a0000`), 8);
   }));
