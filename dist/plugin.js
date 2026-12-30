@@ -25225,7 +25225,7 @@ ${id.toLowerCase()}<`);
     if (next2 === null) {
       await keep3(host, state, tally);
       const what = tally.kept > 0 ? `Fetched ${count(tally.kept, "picture")}.` : "No picture to fetch.";
-      return { done: true, progress: state.full ? `${what} There are enough: others are fetched when they are looked at.` : what };
+      return { done: true, progress: state.full ? `${what} The rest are fetched when they are looked at.` : what };
     }
     const [answer6] = await javStashPictures(host, key)([next2.cover]);
     if (answer6 instanceof StashDBError) {
@@ -25482,7 +25482,7 @@ ${id.toLowerCase()}<`);
       if (came.length > 0) await host.kv.put(ASKED_KEY, JSON.stringify(asked3));
       await writeState2(host, { ...state, passedAt: now, queue: isFull ? [] : state.queue, came: {} });
       const what = kept11 > 0 ? `Fetched ${count(kept11, "picture")}.` : "No picture to fetch.";
-      return { done: true, progress: isFull ? `${what} There are enough: others are fetched when they are looked at.` : what };
+      return { done: true, progress: isFull ? `${what} The rest are fetched when they are looked at.` : what };
     }
     const found3 = await askedOf(host, javStashFor(host, key), next2.kind, next2.people);
     for (const { id } of next2.people) asked3[endOf(id)] = 0;

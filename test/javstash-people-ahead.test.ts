@@ -155,7 +155,7 @@ describe("the pictures of those most looked at, before anybody looks", () => {
     await w.h.kv.put(key, JSON.stringify({ ...JSON.parse((await w.h.kv.get(key))!), kb: PEOPLE_BYTES / 1024 }));
     const step = await peoplePicturesTask.step(w.h, Date.now(), undefined);
     assert.equal(step.done, true);
-    assert.match(step.progress, /enough/);
+    assert.match(step.progress, /The rest are fetched/);
     await w.work();
     assert.equal(w.site.pictured.length, 5);
     later(w);

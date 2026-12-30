@@ -87,7 +87,7 @@ async function step(host: Host, now: number, carried: Tally | undefined): Promis
   if (next === null) {
     await keep(host, state, tally);
     const what = tally.kept > 0 ? `Fetched ${count(tally.kept, "picture")}.` : "No picture to fetch.";
-    return { done: true, progress: state.full ? `${what} There are enough: others are fetched when they are looked at.` : what };
+    return { done: true, progress: state.full ? `${what} The rest are fetched when they are looked at.` : what };
   }
 
   const [answer] = await javStashPictures(host, key)([next.cover]);

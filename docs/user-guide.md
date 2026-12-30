@@ -16,7 +16,8 @@ short version. How the plugin works underneath is in [Upkeep](upkeep.md).
 
 **Look up:** [Settings](#settings) · [Untouched Scenes leave](#untouched-scenes-leave) · [Rules](#rules) ·
 [Status, Local library and Diagnostics](#status-local-library-and-diagnostics) ·
-[When something is wrong](#when-something-is-wrong) · [Known limits](#known-limits)
+[When something is wrong](#when-something-is-wrong) · [Known limits](#known-limits) ·
+[Privacy](#privacy) · [Permissions](#permissions) · [Checking a download](#checking-a-download)
 
 A few words used throughout:
 
@@ -31,7 +32,7 @@ A few words used throughout:
 - **Ether v0.4.2 or later.** Ether refuses the plugin on an older version.
 - **A Catalogue source:** a StashDB API key, a ThePornDB API token, a JAVStash API key, or more than one.
   - **StashDB:** an invite key can be found in [its guide](https://guidelines.stashdb.org/docs/faq_getting-started/stashdb/accessing-stashdb/), which also
-    shows how to join and where your API key is. The READ role is enough.
+    shows how to join and where your API key is. Your account needs only the READ role.
   - **ThePornDB** is open to anyone with a free account.
   - **With StashDB and ThePornDB,** StashDB is the record, and ThePornDB adds only the Scenes StashDB lacks.
   - **JAVStash** has some 400,000 JAV titles, and works alone or beside them. An invite key can be found on
@@ -740,7 +741,7 @@ by that gender. Their age stays unknown, so an app's age filter leaves their Sce
 
 **A Scene with a Performer recorded as under 18 on its date is always left out,** and no setting changes that.
 Where only a year or a month is known, the Scene is left out when that Performer may have been.
-When several sources have the same title, one of them saying so is enough.
+A title that several sources have is left out if any of them says so.
 A file of yours that is named by the product code of such a JAVStash title is not listed as a Local Scene either.
 The same goes for a Scene with a Tag named exactly Loli, Shota, ロリ or ショタ. Other Tags, titles and names that only hold such a word leave nothing out.
 
@@ -969,3 +970,42 @@ from **Diagnostics**. Please leave out titles and names.
   it has cached.
 - **StashFlow's home counts** of plays, Scenes played and O's cover your whole history, Scenes no longer listed
   included.
+
+## Privacy
+
+Nothing is sent to the plugin's author. What the plugin and your apps ask of other sites:
+
+- **StashDB, ThePornDB and JAVStash** are each asked only once you save a key for them. JAVStash is sent your JAVStash
+  username with each request, as it requires.
+- **Pictures** come from those sites. Your app loads StashDB's, and some of ThePornDB's, straight from them. A JAVStash
+  title's cover comes from the shop that sells it (pics.dmm.co.jp).
+- **Your own files,** if you pick folders, are looked up on those sites by fingerprint and name.
+- **Trailers** in a VR player come from the Studio's own server.
+- **Stremio addons** are asked only if you enter one and approve its site in Ether. None is entered for you.
+  [Three are known to work](#known-working-stremio-addons). An addon that knows StashDB's ids
+  is sent the id of a Scene being played or Prepared ahead:
+  [what an addon is sent](upkeep.md#hint-providers).
+- **A language model,** if you set one up in Ether, is sent the search words and the names of files in Packs that the
+  plugin cannot read by itself.
+
+## Permissions
+
+Ether shows these when you install.
+
+| Permission | What it lets the plugin do |
+|---|---|
+| Network: `stashdb.org` | Read Scenes, pictures and lists from StashDB, once you save a key. |
+| Network: `api.theporndb.net`, `cdn.theporndb.net`, `thumb.theporndb.net`, `theporndb.net` | The same from ThePornDB, once you save a token. |
+| Network: `javstash.org` | The same from JAVStash, once you save a key. |
+| Network: sites you approve (`operator`) | Ask the Stremio addons you enter, each once you approve its site. None as installed. |
+| Secrets: `stashdbApiKey`, `theporndbApiKey`, `javstashApiKey`, `vrPassword` | Use your keys and token, each sent only to its own site, and the password you may set for VR players, which is sent nowhere. Ether keeps them. |
+| Sources: search and check | Search Ether's indexers, and check what Usenet and your debrid service have. |
+| Media: probe | Read a Release's length and resolution, to tell the Scene from a trailer. |
+| Folders: read | Read the folders you pick. Nothing is written there. |
+| Language model: complete and search | Optional: work out misspelt searches, and unclear files in Packs. You can revoke the "while a viewer searches" part alone. |
+| Storage: durable | Keep the Scene index, and lists of Packs' files, between restarts. |
+
+## Checking a download
+
+Each release has a `.sha256` file beside the package. Run `sha256sum -c adult-scenes-<version>.etherpkg.sha256`, or
+`gh attestation verify adult-scenes-<version>.etherpkg -R FizzWhirl/ether-adult-scenes-plugin`.

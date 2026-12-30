@@ -281,7 +281,7 @@ async function step(host: Host, now: number, kept: number): Promise<TaskStep> {
     if (came.length > 0) await host.kv.put(ASKED_KEY, JSON.stringify(asked));
     await writeState(host, { ...state, passedAt: now, queue: isFull ? [] : state.queue, came: {} });
     const what = kept > 0 ? `Fetched ${count(kept, "picture")}.` : "No picture to fetch.";
-    return { done: true, progress: isFull ? `${what} There are enough: others are fetched when they are looked at.` : what };
+    return { done: true, progress: isFull ? `${what} The rest are fetched when they are looked at.` : what };
   }
   const found = await askedOf(host, javStashFor(host, key), next.kind, next.people);
   for (const { id } of next.people) asked[endOf(id)] = 0;
