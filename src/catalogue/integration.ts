@@ -1,4 +1,4 @@
-// StashDB and JAVStash, each as a card on Ether's Integrations page (`ether.contributes.integrations`,
+// StashDB, ThePornDB and JAVStash, each as a card on Ether's Integrations page (`ether.contributes.integrations`,
 // Ether v0.3.33, `internal/plugins/content_integrations.go`; the `ether-plugins` skill's
 // `integrations.md`). The card holds the source's API key (Ether shows it there, not in this
 // plugin's settings), an
@@ -19,11 +19,11 @@
 import type { Host } from "../host.ts";
 import { readHeldCounts } from "./held-counts.ts";
 import { readSettings } from "./settings.ts";
-import type { StashBoxName } from "./source.ts";
+import type { CatalogueSourceName, StashBoxName } from "./source.ts";
 
 const INTEGRATION_KEY = "stashdb";
 export const ENABLED_SETTING = `integration.${INTEGRATION_KEY}.enabled`;
-export const statusKeyOf = (source: StashBoxName): string => `integration.${source}.status`;
+export const statusKeyOf = (source: CatalogueSourceName): string => `integration.${source}.status`;
 /** The card's Test connection (`ContentIntegration.testRoute`: one segment after `setup/`). */
 export const TEST_ROUTE = `/ether/v1/setup/${INTEGRATION_KEY}`;
 
@@ -44,13 +44,13 @@ export async function stashdbOn(host: Host): Promise<boolean> {
 }
 
 /**
- * The source's card's status: the Scenes held in Ether as last counted (on JAVStash's its own), the last finished
+ * The source's card's status: its Scenes held in Ether as last counted, the last finished
  * sync, and `health`. Never fails its caller: the card is a view of the catalogue, not part of it.
  */
-export async function publishStatus(host: Host, source: StashBoxName, health: IntegrationHealth, lastSync: string | null): Promise<void> {
+export async function publishStatus(host: Host, source: CatalogueSourceName, health: IntegrationHealth, lastSync: string | null): Promise<void> {
   try {
     const counts = await readHeldCounts(host);
-    const count = source === "stashdb" ? counts?.scenes : counts?.javStash;
+    const count = { stashdb: counts?.stashDb, theporndb: counts?.thePornDB, javstash: counts?.javStash }[source];
     const at = lastSync ? Date.parse(lastSync) : NaN;
     const status = {
       ...(count !== undefined ? { count } : {}),

@@ -91,7 +91,8 @@ import { indexThePornDBScenes } from "./index-walk.ts";
 import { anyMinors, minorsNoted, noteAskedAgain } from "./minors.ts";
 import { thePornDBNames } from "./names.ts";
 import { walkDaysAgain } from "./widening.ts";
-import { THEPORNDB_INTEGRATION_KEY, THEPORNDB_KEY_PLACE, readThePornDBKey, thePornDBFor, thePornDBOn } from "./key.ts";
+import { publishStatus } from "../catalogue/integration.ts";
+import { THEPORNDB_KEY_PLACE, readThePornDBKey, thePornDBFor, thePornDBOn } from "./key.ts";
 import { endTurn, takeTurn, TURN_WAIT_MS } from "./turns.ts";
 import { birthDateOf, thePornDBListsFor, thePornDBSceneIn, thePornDBSourceFor, TPDB_QUERY } from "./source.ts";
 
@@ -104,8 +105,6 @@ const OVERLAP_MS = 10 * 60_000;
 const LAST_CHANGES_PAGE = RESULT_CAP / CHANGES_PER_PAGE;
 /** How long a stream with a page left out is read again from there before the page is passed over. */
 const BEHIND_FOR_MS = 24 * 60 * 60_000;
-/** What ThePornDB's card shows: `{lastSync, health}` (`catalogue/integration.ts` explains the card). */
-const THEPORNDB_STATUS_KEY = `integration.${THEPORNDB_INTEGRATION_KEY}.status`;
 
 type Stream = "jav" | "movies" | "performers" | "pairs" | "wanted";
 
@@ -232,13 +231,8 @@ async function titlesFollowed(host: Host, uuids: string[]): Promise<string[]> {
   return uuids.filter((uuid) => held.has(uuid) || leftOut.get(thePornDbId(uuid))?.own);
 }
 
-async function publishCard(host: Host, health: "loading" | "ok" | "error", lastSync: number | undefined): Promise<void> {
-  try {
-    await host.kv.put(THEPORNDB_STATUS_KEY, JSON.stringify({ ...(lastSync !== undefined && lastSync <= Date.now() ? { lastSync: new Date(lastSync).toISOString() } : {}), health }));
-  } catch {
-    // The next run writes it again.
-  }
-}
+const publishCard = (host: Host, health: "loading" | "ok" | "error", lastSync: number | undefined): Promise<void> =>
+  publishStatus(host, "theporndb", health, lastSync === undefined ? null : new Date(lastSync).toISOString());
 
 /**
  * Why ThePornDB's last sync stopped, and when, only while the sync would run (its card on, its token

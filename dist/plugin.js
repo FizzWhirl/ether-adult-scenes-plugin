@@ -210,7 +210,7 @@
   async function publishStatus(host, source, health2, lastSync) {
     try {
       const counts = await readHeldCounts(host);
-      const count3 = source === "stashdb" ? counts?.scenes : counts?.javStash;
+      const count3 = { stashdb: counts?.stashDb, theporndb: counts?.thePornDB, javstash: counts?.javStash }[source];
       const at = lastSync ? Date.parse(lastSync) : NaN;
       const status = {
         ...count3 !== void 0 ? { count: count3 } : {},
@@ -32229,6 +32229,7 @@ Answer with the JSON object only.` }
         at: now,
         scenes: await count3({ query: { facets: HELD_ONLY } }),
         available: await count3({ query: { facets: { ...HELD_ONLY, availability: ["yes"] } } }),
+        stashDb: await count3({ query: { facets: HELD_ONLY }, sources: { stashdb: [] } }),
         // One no walk lists is ThePornDB's too, unless it is a Local Scene.
         thePornDB: await count3({ query: { facets: HELD_ONLY }, sources: { theporndb: [], held: [{ excludeFacets: { localScene: ["yes"] } }] } }),
         javStash: await count3({ query: { facets: HELD_ONLY }, sources: { javstash: [] } }),
@@ -40134,6 +40135,7 @@ Answer with the JSON object only.` }
   init_keep();
   init_minors();
   init_names2();
+  init_integration();
   init_key3();
   init_source();
   var SYNC_STATE_KEY = "theporndb/sync";
@@ -40141,7 +40143,6 @@ Answer with the JSON object only.` }
   var OVERLAP_MS3 = 10 * 6e4;
   var LAST_CHANGES_PAGE = RESULT_CAP / CHANGES_PER_PAGE;
   var BEHIND_FOR_MS = 24 * 60 * 6e4;
-  var THEPORNDB_STATUS_KEY = `integration.${THEPORNDB_INTEGRATION_KEY}.status`;
   var STREAM_WORDS = { jav: "JAV titles", movies: "Movies", performers: "Performers", pairs: "Paired Performers", wanted: "Wanted histories" };
   var WANTED_READS = 40;
   var changeStreams = (kept11) => [...kept11.filter((list) => list !== "scenes"), "performers"];
@@ -40170,12 +40171,7 @@ Answer with the JSON object only.` }
     const leftOut4 = await (await sceneIndex(host).at()).leftOutByAge(uuids.map(thePornDbId));
     return uuids.filter((uuid2) => held2.has(uuid2) || leftOut4.get(thePornDbId(uuid2))?.own);
   }
-  async function publishCard(host, health2, lastSync) {
-    try {
-      await host.kv.put(THEPORNDB_STATUS_KEY, JSON.stringify({ ...lastSync !== void 0 && lastSync <= Date.now() ? { lastSync: new Date(lastSync).toISOString() } : {}, health: health2 }));
-    } catch {
-    }
-  }
+  var publishCard = (host, health2, lastSync) => publishStatus(host, "theporndb", health2, lastSync === void 0 ? null : new Date(lastSync).toISOString());
   async function thePornDBSyncFailure(host) {
     if (!await sourceAsked(host, "theporndb")) return null;
     const { lastError, failedAt } = await readThePornDBSync(host);

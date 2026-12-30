@@ -22,7 +22,7 @@ import { thePornDBWaiting } from "./refusals.ts";
 
 /** The secret's name is the settings field's key (Ether derives it), and is declared. */
 export const THEPORNDB_KEY_SECRET = "theporndbApiKey";
-export const THEPORNDB_INTEGRATION_KEY = "theporndb";
+const THEPORNDB_INTEGRATION_KEY = "theporndb";
 /** ThePornDB's card's on/off switch; Ether forces it off while no token is saved. */
 export const THEPORNDB_ENABLED_SETTING = `integration.${THEPORNDB_INTEGRATION_KEY}.enabled`;
 

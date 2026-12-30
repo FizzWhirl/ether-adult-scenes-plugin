@@ -1,4 +1,4 @@
-// How many Scenes the plugin holds in Ether, for the Status page, Test and StashDB's card: counted from the
+// How many Scenes the plugin holds in Ether, for the Status page, Test and each source's card: counted from the
 // Scene index as each source's sync ends (`count-held.ts`), as a page has 2 s and reads small keys only.
 //
 // A Scene Merged into another, or hidden with its files Missing, is not counted. Scenes in Ether is Ether's own number
@@ -15,6 +15,8 @@ export interface HeldCounts {
   at: number;
   scenes: number;
   available: number;
+  /** StashDB's of them; absent when counted before this was. */
+  stashDb?: number;
   /** ThePornDB's of them. */
   thePornDB: number;
   /** JAVStash's of them; absent when counted before it had any. */
