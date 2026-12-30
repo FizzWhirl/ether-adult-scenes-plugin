@@ -44,7 +44,7 @@ function listedOf(title: OfTitle[], of: ChoicesOf): boolean[] {
 
 /** By part number: a part keeps its number while it is in the index. */
 type RowsByNumber = Map<number, Uint16Array>;
-/** A title whose rows are not listed as the marks say, by `number * 65536 + row`. */
+/** A title whose rows are not listed as the marks say, by `number * 65536 + row`; or are, with one that can be played among them: once that one goes, no mark of the others may say so. */
 export interface Turned {
   rows: number[];
   back: number[];
@@ -96,7 +96,7 @@ export const codedSince = (state: IndexState, parts: { has(p: number): boolean }
 /** The rows of a part told by product code, of these alone. */
 const codedIn = (state: IndexState, i: number, of: Rows = ALL): { rows: Rows; count: number } => both([of, state.withMark(i, TWIN_CODED)], [state.absent(i)], state.parts[i]!.n);
 
-/** The titles of these rows that are not listed as the marks say. */
+/** Of the titles of these rows, those to be kept (`Turned`). */
 function turnedOf(state: IndexState, from: Place[], heldOnly: HeldOnly, of: ChoicesOf): Turned[] {
   return titlesAt(state, from, heldOnly).flatMap((title) => {
     const lists = listedOf(title, of);
@@ -108,7 +108,7 @@ function turnedOf(state: IndexState, from: Place[], heldOnly: HeldOnly, of: Choi
         if (isHidden) turned.back.push(turned.rows[k]!);
       } else if ((none || !isHidden) && (of(i) ?? []).some((c) => has(c.passing(i), row))) turned.out.push(turned.rows[k]!);
     });
-    return turned.back.length + turned.out.length > 0 ? [turned] : [];
+    return turned.back.length + turned.out.length > 0 || title.some(({ playable }) => playable) ? [turned] : [];
   });
 }
 export function addTurned(kept: Kept, turned: Turned[]): void {
@@ -190,7 +190,8 @@ function sinceThen(state: IndexState, had: Kept, upTo: number | undefined): Plac
     if (turned) taken.add(turned);
     else for (const [i, row] of placesOf(state, [key])) if (has(state.withMark(i, TWIN_CODED), row)) from.push([i, row]);
   }
-  for (const turned of taken) from.push(...placesOf(state, turned.rows));
+  // One whose code tells it from no other any more goes by its marks.
+  for (const turned of taken) from.push(...placesOf(state, turned.rows).filter(([i, row]) => has(state.withMark(i, TWIN_CODED), row)));
   for (const { rows } of taken) for (const key of rows) had.titles.delete(key);
   change(had.back, [], [...taken].flatMap(({ back }) => back));
   change(had.out, [], [...taken].flatMap(({ out }) => out));

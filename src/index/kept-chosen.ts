@@ -41,7 +41,9 @@ interface Stored {
 
 const readNoted = async (host: Host): Promise<Record<string, Noted>> => (await readJSON<Record<string, Noted>>(host.kv, KEY, (v) => typeof v === "object" && !Array.isArray(v))) ?? {};
 const readStored = async (host: Host, ref: string): Promise<Stored> => JSON.parse(blobText(await host.cache!.open(ref))) as Stored;
-const nameOf = (key: string): string => sha256Hex(key).slice(0, 32);
+/** Raised with each change to which rows of a title a list has, or to what a query asks: an answer by other rules is not gone on from. */
+const RULES = 1;
+const nameOf = (key: string): string => sha256Hex(`${RULES}/${key}`).slice(0, 32);
 
 function takeIn(host: Host, key: string, { rev, upTo, parts, titles }: Stored, noted: number): void {
   const kept: Kept = { rev, upTo, parts: new Map(parts), titles: new Map(), back: new Map(), out: new Map(), unsaved: 0, noted };
@@ -110,15 +112,16 @@ async function store(host: Host, { sources, heldOnly, listed }: Asked, key: stri
 export async function chooseAhead(host: Host, state: IndexState): Promise<boolean> {
   if (!host.cache) return false;
   const now = Date.now();
-  for (const { ref, asked, parts } of Object.values(await readNoted(host).catch(() => ({})))) {
+  for (const [name, { ref, asked, parts }] of Object.entries(await readNoted(host).catch((): Record<string, Noted> => ({})))) {
     if (now - asked >= ASKED_MS || codedSince(state, new Set(parts)) <= MOST_UNSAVED) continue;
     const ask = await readStored(host, ref).then((stored) => stored.ask, () => null);
-    if (!ask) continue;
+    const key = ask && questionOf(ask).key;
+    if (!key || nameOf(key) !== name) continue;
     await recallChosen(host, state, ask);
     chooseFor(host, state, ask);
-    const { key } = questionOf(ask);
     const kept = keptOf(host).get(key);
-    if (kept && (await store(host, ask, key, kept, asked))) return true;
+    // One a step, as each may take a minute at a job's priority; and none after one that cannot be stored.
+    return kept !== undefined && (await store(host, ask, key, kept, asked));
   }
   return false;
 }
