@@ -82,6 +82,19 @@ describe("workflows", () => {
     assert.match(vouch, /needs\.check\.result == 'success' && 'success' \|\| 'failure'/);
   });
 
+  // GitHub starts few scheduled runs, so a pull request would wait hours for each reading.
+  it("start the next reading themselves: when a branch's checks end, and after each reading", () => {
+    const ci = readFileSync(new URL("ci.yml", dir), "utf8");
+    const vouch = ci.slice(ci.indexOf("\n  vouch:\n"));
+    assert.match(vouch, /^      actions: write\b/m);
+    assert.match(vouch, /^        if: vars\.AUTO_MERGE == 'on'$/m);
+    assert.match(vouch, /gh workflow run auto-merge\.yml --ref main /);
+    const script = readFileSync(new URL("../scripts/auto-merge.ts", import.meta.url), "utf8");
+    assert.match(script, /if \(on\(\)\) gh\("workflow", "run", "auto-merge\.yml", "--ref", "main"\);/);
+    // Those runs are the bot's, whom Claude Code's action refuses unless it is named.
+    assert.match(readFileSync(new URL("auto-merge.yml", dir), "utf8"), /^          allowed_bots: "github-actions\[bot\]"$/m);
+  });
+
   it("run only main's code where a review's answer is acted on, and only a reading token where the branch's runs", () => {
     const text = readFileSync(new URL("auto-merge.yml", dir), "utf8");
     const [, pick, review, act] = text.split(/^  (?:pick|review|act):$/m);

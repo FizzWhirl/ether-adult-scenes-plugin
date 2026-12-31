@@ -45,13 +45,17 @@ don't need Stash.
 
 ## Install
 
-1. Download `adult-scenes-<version>.etherpkg` from the
-   [latest release](https://github.com/FizzWhirl/ether-adult-scenes-plugin/releases/latest).
-2. In Ether, open **Plugins**, press **Add**, then **Upload a file**. Choose the package and approve the
-   [permissions](docs/user-guide.md#permissions).
+Adult Scenes is in Ether's Marketplace.
+
+1. In Ether, open **Plugins**, then **Marketplace**, and turn on **Show adult content**.
+2. Find **Adult Scenes**, press **Install** and approve the [permissions](docs/user-guide.md#permissions).
 3. Press **Run setup** and follow its steps. It takes about fifteen minutes.
 
 You can start browsing straight away. The newest scenes come first, and the rest arrive over the next few days.
+
+To install from a file instead, download `adult-scenes-<version>.etherpkg` from the
+[latest release](https://github.com/FizzWhirl/ether-adult-scenes-plugin/releases/latest). In **Plugins**, press **Add**, then
+**Upload a file**.
 
 If you have version 1.0, "Adult scene apps (Stash)", you need to reinstall, and you lose your settings and history. Read
 [Moving from 1.0](docs/user-guide.md#moving-from-10) first.
