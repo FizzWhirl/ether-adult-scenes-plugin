@@ -97,7 +97,6 @@ You choose:
 - Searching any plain word of a studio's name finds its scenes, in Kodi too.
 - You can finish set-up with Kodi alone. Kodi also shows pictures for your own videos, and more studio logos.
 - Scanning many videos for the first time is easier on the drive, and no longer stops after 12 hours.
-- **Away from home, play first** works when your public address starts with `fc` or `fd`, such as `fdhome.example.com`.
 
 ## [1.0.0] - 2026-12-16
 

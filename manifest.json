@@ -707,7 +707,7 @@
           {
             "key": "sources",
             "title": "Set up sources",
-            "body": "Add an indexer that covers adult releases, and a debrid or Usenet service, in Ether's Sources. Stremio addons can help too: see [known working addons](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/feature/javstash/docs/user-guide.md#known-working-stremio-addons).",
+            "body": "Add an indexer that covers adult releases, and a debrid or Usenet service, in Ether's Sources. Stremio addons can help too: see [known working addons](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#known-working-stremio-addons).",
             "fields": ["addonAddresses"],
             "fieldHelp": {
               "addonAddresses": "Optional. Paste an addon's manifest link, then press Check the sources."
@@ -729,7 +729,7 @@
           {
             "key": "stashflow",
             "title": "Connect an app",
-            "body": "For StashFlow or Kodi, [turn Stash on](/ether/apps/plugin:community.fizzwhirl.adult-scenes:stash) and create a sign-in. For Vela, turn it on in the Scenes library. [See the guide](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/feature/javstash/docs/user-guide.md#6-connect-an-app).",
+            "body": "For StashFlow or Kodi, [turn Stash on](/ether/apps/plugin:community.fizzwhirl.adult-scenes:stash) and create a sign-in. For Vela, turn it on in the Scenes library. [See the guide](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#6-connect-an-app).",
             "appToken": "stash",
             "test": "/ether/v1/setup/connected",
             "waitFor": true,
@@ -738,7 +738,7 @@
           {
             "key": "vr",
             "title": "Connect a VR player",
-            "body": "[Turn Adult VR on](/ether/apps/plugin:community.fizzwhirl.adult-scenes:vr), pick a Viewer, then open Ether's address with /deovr after it in DeoVR Classic or HereSphere. [Guide](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/feature/javstash/docs/user-guide.md#watching-in-a-vr-player).",
+            "body": "[Turn Adult VR on](/ether/apps/plugin:community.fizzwhirl.adult-scenes:vr), pick a Viewer, then open Ether's address with /deovr after it in DeoVR Classic or HereSphere. [Guide](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#watching-in-a-vr-player).",
             "fields": ["vrName", "vrPassword"],
             "fieldHelp": {
               "vrName": "Without a name and password, anyone on your home network can browse and play these Scenes."
