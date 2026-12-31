@@ -48,5 +48,6 @@ Games plugin's were let through by the status.
   can change.
 - Automatic merges are one commit each, as main is kept linear and a branch must hold all of main.
 - Updates of workflow actions stay the Owner's, monthly in one pull request: a workflow's token may not change workflows.
-- GitHub starts scheduled runs late or not at all at busy times. Each run finds its own work, so a missed one costs only time.
+- GitHub starts few scheduled runs, hours apart (one of 46 on the first night). So `ci` starts a reading when it ends on a branch a
+  workflow started it on, and each reading starts the next. The schedule is for what those miss.
 - Ether's Marketplace entry is still updated by hand for each version.
