@@ -34,11 +34,14 @@ Games plugin's were let through by the status.
 
 - **GitHub's own auto-merge.** It merges when checks pass.
 - **Releasing by itself too.** An Owner's Ether takes a release without the Owner reading it, and one that is bad cannot be recalled.
-- **A token of the Owner's for the tag.** It would be a secret that can do all the Owner can. The `tag creation` ruleset can let GitHub Actions past instead; the
-  release workflow still takes only a tag that names the manifest's version, on main.
+- **A token of the Owner's for the tag.** It would be a secret that can do all the Owner can. The `tag creation` ruleset, by which only an administrator makes a
+  tag, leaves out `v*` instead (the Owner, 2026-12-31): GitHub takes its own Actions as an exception only in an organization's repository.
 
 ## Consequences
 
+- Any workflow that can write contents can make a version tag, those that read other projects' release text among them. It publishes nothing by that: the
+  release workflow takes only a tag on main that names the manifest's version, which only the Owner merges, and never replaces a published release. A tag made for a version
+  still to come would have to be cleared by the Owner, as the `release tags` ruleset lets nobody move or delete one.
 - Each automatic pull request costs one more Claude Code run, and another for each fix.
 - Nothing tries a merged change on a running Ether before a release. The release pull request says so.
 - The rules read a diff by pattern, so they catch a mistake and not a determined author. What bounds the plugin is its manifest, which no review
