@@ -7,6 +7,8 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-31
+
 The plugin is now called Adult Scenes. You can browse ThePornDB and JAVStash as well as StashDB, start within minutes of
 installing, and watch in Vela and VR players too.
 

@@ -16357,7 +16357,7 @@ ${id.toLowerCase()}<`);
     "src/plugin-id.ts"() {
       "use strict";
       PLUGIN_ID = "community.fizzwhirl.adult-scenes";
-      PLUGIN_VERSION = "1.0.0";
+      PLUGIN_VERSION = "2.0.0";
     }
   });
 
