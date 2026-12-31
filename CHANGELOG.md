@@ -52,7 +52,8 @@ You choose:
   [Watching in Vela](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#watching-in-vela).
 - DeoVR Classic and HereSphere, for VR scenes at home. This is off until you turn it on, and not yet tested with the real
   apps: see [Watching in a VR player](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#watching-in-a-vr-player).
-  StashFlow and Kodi leave VR scenes out, unless you turn off **Hide VR Scenes from non-VR players**.
+  Where ThePornDB has a trailer, the player can show it as the scene's preview. StashFlow and Kodi leave VR scenes out,
+  unless you turn off **Hide VR Scenes from non-VR players**.
 - Next and Previous start sooner in StashFlow 1.48.
 
 #### Easier to start and to browse

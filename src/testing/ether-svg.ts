@@ -209,14 +209,15 @@ const OKSVG_ELEMENTS = new Set(["svg", "g", "line", "stop", "rect", "circle", "e
  * `100%`). For a document `etherSvgRefusal` accepted, so well-formed.
  */
 function oksvgRefusal(svg: string): string | undefined {
-  const body = svg.replace(/<!--[\s\S]*?-->/g, "").replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, "");
-  const tag = /<(\/?)([^\s/>!?]+)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g;
+  // A comment or CDATA is matched whole, so a tag written inside one is none.
+  const tag = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<(\/?)([^\s/>!?]+)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g;
   let defs = 0;
   let first = true;
   let sized = true; // checked after parsing, as Rasterize does
-  for (let m = tag.exec(body); m; m = tag.exec(body)) {
+  for (let m = tag.exec(svg); m; m = tag.exec(svg)) {
     const [, close, name, attrs, selfClosing] = m;
-    const local = localName(name!);
+    if (name === undefined) continue;
+    const local = localName(name);
     if (close) {
       if (local === "defs") defs--;
       continue;

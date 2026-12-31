@@ -29,7 +29,7 @@ const LONGEST = 1_000;
  * An address of a video file: https, the last part of its path ending as one does, or no more than the file's id
  * (`/0dda074642f8f8ea`), whatever query follows. A page with a video in it is neither.
  */
-const VIDEO_FILE = /^https:\/\/[a-z0-9.-]+(?::\d+)?\/(?:[!"$->@-~]*\/)?(?:[^/?#]*\.(?:mp4|m4v|mov|webm)|[0-9a-f]{16,})(?:[?#][!-~]*)?$/i;
+const VIDEO_FILE = /^https:\/\/[a-z0-9.-]+(?::\d+)?\/(?:[\w!"$%&'()*+,\-./:;<=>@[\\\]^`{|}~]*\/)?(?:[^/?#]*\.(?:mp4|m4v|mov|webm)|[0-9a-f]{16,})(?:[?#][!-~]*)?$/i;
 
 /** This address, when it is a trailer's that a player can open. */
 export function trailerFile(address: string | null | undefined): string | null {
