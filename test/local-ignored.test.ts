@@ -7,7 +7,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
-import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { localEditAction } from "../src/local/edit.ts";
 import { LOCAL_FILE_ACTION, localRemoveAction, localRestoreAction } from "../src/local/ignored.ts";
 import { LOCAL_LIBRARY_SPEC, type LocalLibraryPage } from "../src/local/page.ts";
@@ -18,7 +17,7 @@ import { answer } from "../src/stash/graphql.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import type { FakeFile } from "../src/testing/fake-folders.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
-import { facetFilter, MemoryHost } from "../src/testing/memory-host.ts";
+import { MemoryHost } from "../src/testing/memory-host.ts";
 import { checkSpecStrings, validatePluginSpec } from "./viewspec.ts";
 
 const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
@@ -62,25 +61,10 @@ const video = (durationSec: number, more: Partial<FakeFile> = {}): FakeFile => (
 /** `n` other videos StashDB does not know, so one loss is a small share of the folder. */
 const others = (n: number, folder = "more") => Object.fromEntries(Array.from({ length: n }, (_, i) => [`${folder}/clip ${String(i).padStart(3, "0")}.mp4`, video(600 + i, { size: 500_000 + i, md5: `${i}`.padStart(32, "a") })]));
 
-const values = (item: KindItemInput, field: string): string[] => {
-  const v = (item.fields ?? {})[field];
-  const list = Array.isArray(v) ? v : v === undefined ? [] : [v];
-  return list.map((x) => (typeof x === "object" && x !== null ? (x as { name: string }).name : String(x)));
-};
-
 function setup(files: Record<string, FakeFile>, hashPolls = 1) {
   const host = new MemoryHost({ folders: { [ROOT]: files }, hashPolls });
   const h = host as unknown as Record<string, unknown>;
   h.settings = { get: () => ({}) };
-  h.kinds = {
-    ...host.kinds,
-    browse: (_kind: string, q: KindBrowseQuery) => {
-      const list = host.storedItems("scene").filter(facetFilter(q, values));
-      const start = Number(q.cursor ?? 0);
-      const limit = q.limit ?? 200;
-      return { items: list.slice(start, start + limit), total: list.length, ...(start + limit < list.length ? { nextCursor: String(start + limit) } : {}) };
-    },
-  };
   h.frontend = { streamURL: (ref: string) => ({ url: `/stash/.ether-media/ticket-for-${ref.split(":").at(-1)}` }) };
   const db = new FakeStashDB();
   db.scenes = [stashScene()];
@@ -271,7 +255,7 @@ describe("restoring from the Ignored list", () => {
     await scan(ctx);
     await remove(ctx, MATCHED);
     const r = await localRestoreAction(ctx.host, form(MATCHED), { stashdb: null });
-    assert.deepEqual(r, { job: "/ether/job/run-now", toast: { text: "Folder scan runs next", kind: "info" }, refresh: true });
+    assert.deepEqual(r, { job: "/ether/job/run-now", toast: { text: "1 file returns with the folder scan, which runs next.", kind: "info" }, refresh: true });
     assert.equal(await localScanWanted(ctx.host, T0 + 1), true, "the scan asked for");
     assert.deepEqual(await ignoredOnPage(ctx), []);
     await scan(ctx, T0 + HOUR);

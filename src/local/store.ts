@@ -14,13 +14,16 @@
 // (`local/files/a3` by root and path, `local/scenes/a3` and `local/missing-scenes/a3` by Scene
 // id), as the Release store is.
 
+import { fnvBucket } from "../fnv.ts";
 import type { KvService } from "../host.ts";
 import type { StashScene } from "../stashdb/client.ts";
-import { localSceneId } from "../catalogue/scene-id.ts";
+import { isLocalSceneId, localSceneId } from "../catalogue/scene-id.ts";
+import { hasPlayersMark } from "../catalogue/vr-marks.ts";
+import { keysToRead } from "../storage.ts";
 import type { Fingerprints } from "./fingerprint.ts";
 
 /** A file's place in the library. */
-export type FileState =
+type FileState =
   /** A video identified as a Scene: it is that Scene's Local file. */
   | "identified"
   /** Not a valid video (the probe failed `host_error`); not looked at again until it changes. */
@@ -47,7 +50,7 @@ export interface Probe {
 }
 
 /** What the Local library page shows of the StashDB Scene a file was Matched to. */
-export interface MatchedScene {
+interface MatchedScene {
   title: string;
   studio?: string;
   date?: string;
@@ -134,16 +137,8 @@ const FILES = "local/files/";
 const SCENES = "local/scenes/";
 const MISSING_SCENES = "local/missing-scenes/";
 const PARTS = "local/parts/";
-
-/** 32-bit FNV-1a of a string's UTF-16 code units, unsigned. */
-export function fnv1a(text: string): number {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
-  return h >>> 0;
-}
-
-/** One of 256 buckets (two hex digits) by FNV-1a. */
-export const fnvBucket = (text: string): string => (fnv1a(text) & 0xff).toString(16).padStart(2, "0");
+/** One key: the ids of the Local Scenes that are VR Scenes by a file's name. A VR player's library asks for them, and has no time to read every Scene's files. */
+const MARKED = "local/marked-scenes";
 
 /** A file's key inside its bucket: root and path, which cannot hold a NUL. */
 const fileKey = (root: string, path: string) => `${root}\u0000${path}`;
@@ -193,21 +188,26 @@ export class LocalFileStore {
     return out;
   }
 
-  /** Store a file's record, keeping the Scene index in step with its `sceneId`. */
+  /**
+   * Store a file's record, keeping the Scene indexes in step with it. Its new Scene is told before the
+   * record is written, its old one after: stopped on the way, the file is still found under the Scene
+   * its record names (an index entry the record does not bear out is passed over, `indexedFiles`).
+   */
   async put(record: LocalFileRecord): Promise<void> {
-    const key = fileBucket(record.root, record.path);
+    const { root, path } = record;
+    const before = await this.get(root, path);
+    const links = [
+      { index: SCENES, from: sceneOfRecord(before), to: sceneOfRecord(record) },
+      { index: MISSING_SCENES, from: sceneMissing(before), to: sceneMissing(record) },
+      { index: PARTS, from: partOfRecord(before), to: partOfRecord(record) },
+    ].filter(({ from, to }) => from !== to);
+    for (const { index, to } of links) if (to) await this.link(index, to, root, path);
+    const key = fileBucket(root, path);
     const bucket = parse<FileBucket>(await this.kv.get(key));
-    const before = bucket[fileKey(record.root, record.path)];
-    bucket[fileKey(record.root, record.path)] = record;
+    bucket[fileKey(root, path)] = record;
     await this.kv.put(key, JSON.stringify(bucket));
-    await this.relink(SCENES, sceneOfRecord(before), sceneOfRecord(record), record.root, record.path);
-    await this.relink(MISSING_SCENES, sceneMissing(before), sceneMissing(record), record.root, record.path);
-    await this.relink(PARTS, partOfRecord(before), partOfRecord(record), record.root, record.path);
-  }
-
-  private async relink(index: string, before: string | undefined, after: string | undefined, root: string, path: string): Promise<void> {
-    if (before && before !== after) await this.unlink(index, before, root, path);
-    if (after && after !== before) await this.link(index, after, root, path);
+    for (const { index, from } of links) if (from) await this.unlink(index, from, root, path);
+    for (const { index, from, to } of links) if (index === SCENES) for (const id of [from, to]) await this.noteMarked(id, path);
   }
 
   /** Forget a file altogether (removed from the library), dropping it from its Scene's files. */
@@ -219,9 +219,10 @@ export class LocalFileStore {
     delete bucket[fileKey(root, path)];
     if (Object.keys(bucket).length > 0) await this.kv.put(key, JSON.stringify(bucket));
     else await this.kv.delete(key);
-    await this.relink(SCENES, sceneOfRecord(before), undefined, root, path);
-    await this.relink(MISSING_SCENES, sceneMissing(before), undefined, root, path);
-    await this.relink(PARTS, partOfRecord(before), undefined, root, path);
+    for (const [index, sceneId] of [[SCENES, sceneOfRecord(before)], [MISSING_SCENES, sceneMissing(before)], [PARTS, partOfRecord(before)]] as const) {
+      if (sceneId) await this.unlink(index, sceneId, root, path);
+    }
+    await this.noteMarked(sceneOfRecord(before), path);
     return before;
   }
 
@@ -245,12 +246,30 @@ export class LocalFileStore {
   }
 
   /** A Scene's Local files (a StashDB Scene's or a Local Scene's), in the order they were found. */
-  async forScene(sceneId: string): Promise<LocalFileRecord[]> {
-    const refs = parse<SceneBucket>(await this.kv.get(sceneBucket(SCENES, sceneId)))[sceneId] ?? [];
+  forScene(sceneId: string): Promise<LocalFileRecord[]> {
+    return this.indexedFiles(SCENES, sceneId, sceneOfRecord);
+  }
+
+  /** A Scene's Local files and its Missing ones still waiting: every record holding it in the library. */
+  async inLibraryFor(sceneId: string): Promise<LocalFileRecord[]> {
+    return [...(await this.forScene(sceneId)), ...(await this.indexedFiles(MISSING_SCENES, sceneId, sceneMissing))];
+  }
+
+  /**
+   * Whether the Scene has a Local file or a Missing one still waiting, no file record read for a
+   * Scene that has neither: the removal task's question for each Scene it reads (a Scene
+   * with a Local file is Touched, `rolling-window/touched.ts`).
+   */
+  async holdsAnyFor(sceneId: string): Promise<boolean> {
+    return (await this.scenesWithFiles([sceneId])).size > 0 || (await this.scenesWithMissing([sceneId])).size > 0;
+  }
+
+  private async indexedFiles(index: string, sceneId: string, of: (r: LocalFileRecord) => string | undefined): Promise<LocalFileRecord[]> {
+    const refs = parse<SceneBucket>(await this.kv.get(sceneBucket(index, sceneId)))[sceneId] ?? [];
     const out: LocalFileRecord[] = [];
     for (const [root, path] of refs) {
       const record = await this.get(root, path);
-      if (record && sceneOfRecord(record) === sceneId) out.push(record);
+      if (record && of(record) === sceneId) out.push(record);
     }
     return out;
   }
@@ -266,19 +285,67 @@ export class LocalFileStore {
     return out;
   }
 
-  /** Which of these Scenes have a Local file, reading each Scene-index key once. */
-  scenesWithFiles(sceneIds: string[]): Promise<Set<string>> {
-    return this.indexed(SCENES, sceneIds);
+  /** Which of these Scenes have a Local file, reading each Scene-index key once, and each key of the files found there. */
+  async scenesWithFiles(sceneIds: string[]): Promise<Set<string>> {
+    return new Set((await this.forScenes(sceneIds)).keys());
+  }
+
+  /** The Local files of those of these Scenes that have any, read as `scenesWithFiles` reads them; those not reached by `until` are left out. */
+  forScenes(sceneIds: string[], until = Infinity): Promise<Map<string, LocalFileRecord[]>> {
+    return this.indexed(SCENES, sceneIds, sceneOfRecord, until);
+  }
+
+  /**
+   * The Local Scenes that are VR Scenes by a file's name, the last to come first. From their record; before there is one,
+   * from the Scene index as far as `until` lets it be read, and kept as the record when that is all of it.
+   */
+  async markedScenes(until = Infinity): Promise<string[]> {
+    const kept = await this.marked();
+    if (kept) return kept;
+    const found = await this.findMarked(until);
+    // A list somebody waits for goes before a storage that has no room.
+    if (Date.now() < until) await Promise.resolve(this.kv.put(MARKED, JSON.stringify(found))).catch(() => undefined);
+    return found;
+  }
+
+  /** Makes the record of them anew from the whole Scene index: `put` and `remove` keep it, and may be stopped on the way. */
+  async recordMarked(): Promise<void> {
+    await this.kv.put(MARKED, JSON.stringify(await this.findMarked(Infinity)));
+  }
+
+  private async marked(): Promise<string[] | null> {
+    const ids = parse<unknown>(await this.kv.get(MARKED));
+    return Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : null;
+  }
+
+  private async findMarked(until: number): Promise<string[]> {
+    const out: string[] = [];
+    for (const key of (await this.kv.list(SCENES)) ?? []) {
+      if (Date.now() >= until) break;
+      for (const [id, files] of Object.entries(parse<SceneBucket>(await this.kv.get(key)))) if (isLocalSceneId(id) && files.some(([, path]) => hasPlayersMark(path))) out.push(id);
+    }
+    return out;
+  }
+
+  /** Puts a Scene that a file came to or left in the record, or takes it out. One not made yet is left so: with this Scene alone it would pass for whole. */
+  private async noteMarked(sceneId: string | undefined, path: string): Promise<void> {
+    if (!sceneId || !isLocalSceneId(sceneId) || !hasPlayersMark(path)) return;
+    const ids = await this.marked();
+    if (!ids) return;
+    const files = parse<SceneBucket>(await this.kv.get(sceneBucket(SCENES, sceneId)))[sceneId] ?? [];
+    const is = files.some(([, p]) => hasPlayersMark(p));
+    if (is !== ids.includes(sceneId)) await this.kv.put(MARKED, JSON.stringify(is ? [sceneId, ...ids] : ids.filter((id) => id !== sceneId)));
   }
 
   /** Which of these Scenes have a Missing file: kept in the library through the wait. */
-  scenesWithMissing(sceneIds: string[]): Promise<Set<string>> {
-    return this.indexed(MISSING_SCENES, sceneIds);
+  async scenesWithMissing(sceneIds: string[]): Promise<Set<string>> {
+    return new Set((await this.indexed(MISSING_SCENES, sceneIds, sceneMissing)).keys());
   }
 
   /**
    * Every Scene in the library through a Local file: one with a file now, or a Missing one still
-   * waiting. Reads the two indexes' keys (at most 256 each), never the file records.
+   * waiting. Reads the two indexes' keys (at most 256 each), never the file records, so a Scene a file
+   * left as the plugin stopped may be among them (`put`): for choosing what to show, not what to write.
    */
   async scenesInLibrary(): Promise<Set<string>> {
     const out = new Set<string>();
@@ -294,19 +361,33 @@ export class LocalFileStore {
     return false;
   }
 
-  private async indexed(index: string, sceneIds: string[]): Promise<Set<string>> {
+  /** Of these Scenes, those the index names a file for whose record bears it out (`put`), with those files. */
+  private async indexed(index: string, sceneIds: string[], of: (r: LocalFileRecord) => string | undefined, until = Infinity): Promise<Map<string, LocalFileRecord[]>> {
     const byBucket = new Map<string, string[]>();
     for (const id of sceneIds) {
       const key = sceneBucket(index, id);
       byBucket.set(key, [...(byBucket.get(key) ?? []), id]);
     }
-    const out = new Set<string>();
-    for (const [key, ids] of byBucket) {
+    const out = new Map<string, LocalFileRecord[]>();
+    const files = new Map<string, FileBucket>();
+    const recordOf = async (sceneId: string, [root, path]: [string, string]): Promise<LocalFileRecord[]> => {
+      const key = fileBucket(root, path);
+      if (!files.has(key)) files.set(key, parse<FileBucket>(await this.kv.get(key)));
+      const record = files.get(key)![fileKey(root, path)];
+      return record !== undefined && of(record) === sceneId ? [record] : [];
+    };
+    for (const key of await keysToRead(this.kv, index, [...byBucket.keys()])) {
+      if (Date.now() >= until) break;
+      const ids = byBucket.get(key)!;
       const raw = await this.kv.get(key);
       // Most Scenes have no Local file: a key that names none of them is not parsed.
       if (!raw || !ids.some((id) => raw.includes(`"${id}":`))) continue;
       const bucket = parse<SceneBucket>(raw);
-      for (const id of ids) if ((bucket[id]?.length ?? 0) > 0) out.add(id);
+      for (const id of new Set(ids)) {
+        const own: LocalFileRecord[] = [];
+        for (const file of bucket[id] ?? []) own.push(...(await recordOf(id, file)));
+        if (own.length > 0) out.set(id, own);
+      }
     }
     return out;
   }

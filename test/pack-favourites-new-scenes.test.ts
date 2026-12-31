@@ -94,6 +94,16 @@ describe("Scenes a Favourite gains, Matched on its next pass", () => {
     assert.match(last.progress, /1 Scene made Available/);
   });
 
+  it("gives a Scene its file of a Pack debrid holds, before better torrents a Play only tries (#343)", async () => {
+    const a = scene("Sunny Smile", "2023-05-01");
+    const { host, db } = setup(files("WowGirls.23.05.01.Sunny.Smile.mp4"), [a]);
+    const toTry = Array.from({ length: 5 }, (_, i) => ({ title: `WowGirls.23.05.01.Sunny.Smile.2160p-T${i}`, infoHash: `${i + 7}`.padStart(40, "c"), cached: false, downloadRefused: true, score: 2000 }));
+    await new ReleaseStore(host).update(a.id, () => ({ releases: toTry, checkedAt: T - 1000, searchedAt: T - 1000 }));
+    await run(host, db, T);
+    assert.equal(availability(host, a.id), "yes");
+    assert.equal((await filesOf(host, a.id))[0], "WowGirls.23.05.01.Sunny.Smile.mp4");
+  });
+
   it("stores a gained Scene's file of a Pack since gone from the debrid cache unchecked, not Available", async () => {
     const a = scene("Sunny Smile", "2023-05-01");
     const later = scene("Garden Party", "2023-06-12");
@@ -245,7 +255,7 @@ describe("Scenes a Favourite gains, Matched on its next pass", () => {
     (host as unknown as { media: unknown }).media = {
       probe: async (q: { release?: { fileIndex?: number } }) => ({ durationSec: q.release?.fileIndex === first.fileIndex ? 300 : 1790 }),
     };
-    await recheckStep(host, T + 120_000, db);
+    await recheckStep(host, T + 120_000);
     assert.deepEqual(await filesOf(host, a.id), ["WowGirls.23.05.01.Sunny.Smile.2160p.mp4"], "the wrong length put aside, the Pack's next file held");
     // The same Scene twice on StashDB: it ties with a on both files.
     gain(scene("Sunny Smile", "2023-05-01"));
@@ -268,7 +278,7 @@ describe("Scenes a Favourite gains, Matched on its next pass", () => {
     (host as unknown as { media: unknown }).media = {
       probe: async (q: { release?: { fileIndex?: number } }) => ({ durationSec: q.release?.fileIndex === first.fileIndex ? 300 : 1790 }),
     };
-    await recheckStep(host, LATER + 120_000, db);
+    await recheckStep(host, LATER + 120_000);
     assert.deepEqual(await filesOf(host, b.id), [], "neither c's file nor the tied one");
     assert.deepEqual(await filesOf(host, c.id), ["WowGirls.23.05.01.Evening.Glow.mp4"]);
   });
@@ -290,7 +300,7 @@ describe("Scenes a Favourite gains, Matched on its next pass", () => {
     (host as unknown as { media: unknown }).media = {
       probe: async (q: { release?: { fileIndex?: number } }) => ({ durationSec: q.release?.fileIndex === first.fileIndex ? 300 : 1790 }),
     };
-    await recheckStep(host, LATER + 180_000, db);
+    await recheckStep(host, LATER + 180_000);
     assert.equal((await filesOf(host, b.id)).length, 1, "the Pack's other file, b's by the record, takes its place");
     assert.notEqual((await filesOf(host, b.id))[0], first.file);
   });

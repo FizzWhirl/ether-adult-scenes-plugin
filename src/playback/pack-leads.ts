@@ -6,7 +6,7 @@
 // file choice (`release.file` / `release.fileIndex`) on Usenet as on debrid. So when the Scene's
 // own searches found nothing that plays now, the prepare job:
 //
-// 1. asks the TPB addon's curated MegaPacks (`megapacks_all`, when the owner set the addon up):
+// 1. asks the Hint providers that have curated Packs (`megapacks_all`):
 //    packs named after one of the Scene's performers or its Studio; a pack video whose Studio,
 //    release date and title Match the Scene by rule (f) gives the pack's info hash;
 // 2. otherwise searches the owner's indexers for packs (`<performer> pack`, `<Studio> siterip`);
@@ -17,22 +17,28 @@
 // Costs: a listing queries the debrid service or fetches the NZB through its indexer (one grab,
 // 15–20 s). Packs listed before are free; new ones are listed a few per job call
 // (`MAX_LISTINGS_PER_CALL`), the job continuing across calls (`PackRun`) until a pack holds the
-// Scene, the leads run out, or `MAX_PACK_LISTINGS` for the Scene. Each pack's video file list is
+// Scene, the leads run out, or `MAX_PACK_LISTINGS` for the Scene. Where a debrid service cannot say
+// what it has cached (`cannot-say.ts`), a few torrent packs are added to the account last, which alone
+// tells (`addToRead`). Each pack's video file list is
 // kept for good in a durable blob (`PackStore`), so a second Scene from the same pack is matched
 // without listing it again; the Scene's own record keeps the pack Release it found.
 
 import type { Host, ReleaseFile } from "../host.ts";
 import { fetchAll, type Fetched } from "../http-many.ts";
+import { hasJavCode } from "../matching/jav-name.ts";
 import { performerMatches, releaseMatchesScene, studioMatches, type SceneFacts } from "../matching/rule-f.ts";
-import { isQuotaError } from "../storage.ts";
+import { failureOf, noteOutcome, parseAddonJson, providerBases, type HintProvider } from "../hints/providers.ts";
+import { isKeyed } from "../kv-records.ts";
+import { readJSON } from "../storage.ts";
 import { packSearch } from "./pack-search-cache.ts";
 import { coverOf, PackIndex, titleYear, type PackSpan } from "./pack-index.ts";
 import { NOTHING_ASIDE, type Aside } from "./put-aside.ts";
 import { candidatesOf, checkDescriptors, debridTorrent, descriptorOnly, keptKey, keptKeyOf, lastPerformers, leadPerformers, markCached, releaseKey, SEARCH_WAVE, studioWord, type Candidate } from "./search.ts";
-import { playsNow } from "./readiness.ts";
+import { playsNow, triedAtPlay } from "./readiness.ts";
 import { maySlowStep, tookSlowStep, type CallClock } from "./call-clock.ts";
 import { isPackFor, isVideoFile, matchFile, ruleChoice, VIDEO_FILE } from "./pack-rule.ts";
 import { PackStore, type ReadPack } from "./pack-store.ts";
+import { debridCannotSay, notePackNotThere, packsNotThere } from "./cannot-say.ts";
 
 /**
  * What the leads ask when the in-pack rule leaves a Pack's files tied: the language model's
@@ -48,6 +54,8 @@ export interface PackTieBreaker {
 
 /** Pack searches per Scene, on top of its own `MAX_SEARCHES`. */
 export const MAX_PACK_SEARCHES = 12;
+/** The Performers of a JAV title whose Packs are searched for: one wave (`SEARCH_WAVE`), where a compilation has dozens. */
+const MAX_JAV_PERFORMERS = 3;
 /**
  * `release_files` calls per Scene, across job calls: each queries debrid or fetches an NZB
  * through its indexer (one grab). Packs listed before are free and not counted.
@@ -55,10 +63,23 @@ export const MAX_PACK_SEARCHES = 12;
 export const MAX_PACK_LISTINGS = 16;
 /** New listings per job call. */
 export const MAX_LISTINGS_PER_CALL = 2;
+/**
+ * Torrent packs a Play adds to the debrid account to read, at most (`addToRead`): an uncached one is
+ * taken away again only while the Owner's "remove uncached" is on, and a cached one stays.
+ */
+export const MAX_ADDED_PACKS = 3;
+/**
+ * No second pack is added once the packs have had this long (the first may be until `PACK_WINDOW_MS`,
+ * as any listing): one may take the 30 s Ether gives a listing (`sourceReleaseFilesTimeout`,
+ * `internal/plugins/adapters/kindresolver.go:2062` at v0.4.2), and Ether keeps 20 s between two such
+ * adds to one kind of service, waited for inside the listing (`defaultRDAddSpacing`, for
+ * `rdInspectionKey`, `internal/debrid/pacing.go:22`), so there two fit.
+ */
+const PACK_ADD_WINDOW_MS = 20_000;
 /** Packs kept to list per Scene, in order (a Studio's SiteRip comes in 50+ parts). */
 export const MAX_LEADS = 80;
 /** A numbered series this long is opened in the middle while none of its parts is placed. */
-export const MIDDLE_FIRST_PARTS = 6;
+const MIDDLE_FIRST_PARTS = 6;
 /**
  * No cheap step (a debrid listing, about a second) starts once a call has run this long. Every
  * job call holds one of the plugin's instances, of which Ether lets jobs have all but one: Play's
@@ -74,17 +95,17 @@ export const PACK_CALL_BUDGET_MS = 10_000;
  * so a later Play (after `NOTHING_FOUND_TTL_MS`) lists the next ones.
  */
 export const PACK_WINDOW_MS = 30_000;
-/** The TPB addon's name as an indexer, on the leads its MegaPacks give. */
-const TPB_INDEXER = "TPB 4K Porn";
-/** TPB MegaPacks whose video list is read per job. */
-export const MAX_TPB_PACKS = 2;
-/** The TPB addon's catalogue is read again after this long. */
-export const TPB_CATALOGUE_TTL_MS = 24 * 60 * 60 * 1000;
-/** How long one request to the TPB addon may take inside the job. */
-export const TPB_PACK_TIMEOUT_MS = 5000;
-/** The TPB addon's catalogue of curated packs (`mp-*` series). */
-export const MEGAPACKS_CATALOGUE = "megapacks_all";
-const TPB_CATALOGUE_KEY = "packs/tpb-catalogue";
+/** Curated Packs whose video list is read per job, of each Hint provider. */
+const MAX_CURATED_PACKS = 2;
+/** A Hint provider's list of curated Packs is read again after this long. */
+const CURATED_LIST_TTL_MS = 24 * 60 * 60 * 1000;
+/** How long one request to a Hint provider may take inside the job. */
+const CURATED_TIMEOUT_MS = 5000;
+/** The list of curated Packs (`mp-*` series), which the addon tried has without its manifest saying so. */
+const CURATED_LIST = "megapacks_all";
+/** Those lists, by the provider's address. */
+const CURATED_KEY = "packs/curated";
+type CuratedList = { at: number; packs: [string, string][] };
 
 /**
  * The pack searches for a Scene: the main performer's packs (the first featured one: a Scene often
@@ -94,6 +115,13 @@ const TPB_CATALOGUE_KEY = "packs/tpb-catalogue";
  * Made `SEARCH_WAVE` at a time; the first few ride in the last wave of the Scene's own searches.
  */
 export function packQueries(facts: SceneFacts): string[] {
+  if (facts.movie) return []; // Packs are named after Performers and Studios for their Scenes, not films.
+  // Nor for a JAV title's Studio, a maker of thousands, or by a name in Japanese letters: its Packs have the name in Latin ones.
+  // One word alone ("Julia") is many others' name too, whose Packs would be read, and added to the debrid account, for nothing.
+  if (hasJavCode(facts)) {
+    const names = leadPerformers(facts).map((name) => facts.latin?.[name] ?? name).filter((name) => /[A-Za-z]\S*\s+\S*[A-Za-z]/.test(name));
+    return [...new Set(names)].slice(0, MAX_JAV_PERFORMERS).flatMap((name) => [`${name} megapack`, `${name} pack`]);
+  }
   const [main, ...restLead] = leadPerformers(facts);
   const out: string[] = [];
   const packsOf = (name: string) => out.push(`${name} megapack`, `${name} pack`);
@@ -109,57 +137,53 @@ export function packQueries(facts: SceneFacts): string[] {
   return studio ? [...list, `${studio} megapack`] : list;
 }
 
-// ---- The TPB addon's MegaPacks ------------------------------------------------------------------
+// ---- The Hint providers' curated Packs ----------------------------------------------------------
 
 /** A pack worth listing, and the file a curated hint pointed at (its own index order). */
 export interface PackLead {
   candidate: Candidate;
   pointed?: number;
+  /** From a Hint provider's list of the Pack's videos, which has the Scene. */
+  curated?: true;
 }
 
-const packRequest = (url: string) => ({ url, headers: { Accept: "application/json" }, timeoutMs: TPB_PACK_TIMEOUT_MS });
+const packRequest = (url: string) => ({ url, headers: { Accept: "application/json" }, timeoutMs: CURATED_TIMEOUT_MS });
 
 /** An addon answer's JSON; throws on a failed request, another status or a body that is not JSON. */
 function jsonOf(fetched: Fetched): unknown {
   if (fetched.error) throw fetched.error;
   if (fetched.response.status !== 200) throw new Error(`the addon answered HTTP ${fetched.response.status}`);
-  return JSON.parse(fetched.response.body) as unknown;
+  return parseAddonJson(fetched.response.body);
 }
 
-async function fetchJson(host: Host, url: string): Promise<unknown> {
-  return jsonOf((await fetchAll(host.http, [packRequest(url)]))[0]!);
-}
-
-/** The addon's curated packs as `[id, name]`, from storage when read in the last day. */
-async function tpbPackList(host: Host, base: string, now: number): Promise<[string, string][]> {
-  let stale: [string, string][] = [];
-  try {
-    const raw = await host.kv.get(TPB_CATALOGUE_KEY);
-    const kept = raw ? (JSON.parse(raw) as { at?: number; packs?: [string, string][] }) : null;
-    if (kept && Array.isArray(kept.packs)) {
-      if (typeof kept.at === "number" && now - kept.at < TPB_CATALOGUE_TTL_MS) return kept.packs;
-      stale = kept.packs;
-    }
-  } catch {
-    // Unreadable: read it again.
-  }
-  try {
-    const answer = (await fetchJson(host, `${base}/catalog/Porn/${MEGAPACKS_CATALOGUE}.json`)) as { metas?: unknown };
-    const metas = Array.isArray(answer.metas) ? (answer.metas as { id?: unknown; name?: unknown }[]) : [];
-    const packs = metas.flatMap((m): [string, string][] =>
-      typeof m.id === "string" && typeof m.name === "string" ? [[m.id, m.name]] : []);
+/** Each provider's curated Packs as `[id, name]`, from storage when read in the last day; an older one when it cannot be read now. */
+async function curatedLists(host: Host, providers: HintProvider[], now: number): Promise<Record<string, CuratedList>> {
+  const kept = (await readJSON<Record<string, CuratedList>>(host.kv, CURATED_KEY, isKeyed).catch(() => null)) ?? {};
+  const old = providers.filter(({ base }) => !kept[base] || now - kept[base].at >= CURATED_LIST_TTL_MS);
+  const answers = await fetchAll(host.http, old.map(({ base, packs: type }) => packRequest(`${base}/catalog/${encodeURIComponent(type!)}/${CURATED_LIST}.json`)));
+  let read = false;
+  for (const [i, { base }] of old.entries()) {
+    const failure = failureOf(base, answers[i]);
+    if (failure !== null) await noteOutcome(host, base, false, now, failure);
     try {
-      await host.kv.put(TPB_CATALOGUE_KEY, JSON.stringify({ at: now, packs }));
-    } catch (caught) {
-      if (!isQuotaError(caught)) throw caught;
+      const { metas } = jsonOf(answers[i]!) as { metas?: unknown };
+      const packs = (Array.isArray(metas) ? (metas as { id?: unknown; name?: unknown }[]) : []).flatMap((m): [string, string][] =>
+        typeof m.id === "string" && typeof m.name === "string" ? [[m.id, m.name]] : []);
+      kept[base] = { at: now, packs };
+      read = true;
+    } catch {
+      // Not now: the one kept, if any, is used.
     }
-    return packs;
-  } catch {
-    return stale;
   }
+  if (read) {
+    const entered = new Set(await providerBases(host));
+    // Without room they are read again next time.
+    await Promise.resolve(host.kv.put(CURATED_KEY, JSON.stringify(Object.fromEntries(Object.entries(kept).filter(([base]) => entered.has(base)))))).catch(() => undefined);
+  }
+  return kept;
 }
 
-/** One video in a MegaPack's meta: `Studio: …\nReleased: YYYY-MM-DD` opens its overview. */
+/** One video in a curated Pack's meta: `Studio: …\nReleased: YYYY-MM-DD` opens its overview. */
 interface PackVideo {
   id?: unknown;
   title?: unknown;
@@ -176,17 +200,17 @@ export function packVideoName(video: PackVideo): string | null {
 }
 
 /**
- * The TPB addon's MegaPacks that hold this Scene by their own video list: packs named after one of
- * its performers or its Studio (at most `MAX_TPB_PACKS`), a video Matching by rule (f), and that
+ * One provider's curated Packs that hold this Scene by their own video list: packs named after one of
+ * its performers or its Studio (at most `MAX_CURATED_PACKS`), a video Matching by rule (f), and that
  * video's stream (pack info hash and file index). Never throws.
  */
-export async function tpbPackLeads(host: Host, base: string, facts: SceneFacts, now: number): Promise<PackLead[]> {
-  const packs = (await tpbPackList(host, base, now))
+async function curatedLeadsOf(host: Host, { base, label, packs: type }: HintProvider, list: [string, string][], facts: SceneFacts): Promise<PackLead[]> {
+  const packs = list
     .filter(([, name]) => performerMatches(facts, name) || studioMatches(facts, name))
-    .slice(0, MAX_TPB_PACKS);
+    .slice(0, MAX_CURATED_PACKS);
   // Every pack's video list in one host call, then every matched video's stream in another
   // (`http.fetchMany`).
-  const metas = await fetchAll(host.http, packs.map(([id]) => packRequest(`${base}/meta/Porn/${encodeURIComponent(id)}.json`)));
+  const metas = await fetchAll(host.http, packs.map(([id]) => packRequest(`${base}/meta/${encodeURIComponent(type!)}/${encodeURIComponent(id)}.json`)));
   const found: { name: string; videoId: string }[] = [];
   packs.forEach(([, name], i) => {
     try {
@@ -201,7 +225,7 @@ export async function tpbPackLeads(host: Host, base: string, facts: SceneFacts, 
       // One pack the addon could not answer for: the others still count.
     }
   });
-  const answers = await fetchAll(host.http, found.map(({ videoId }) => packRequest(`${base}/stream/Porn/${videoId}.json`)));
+  const answers = await fetchAll(host.http, found.map(({ videoId }) => packRequest(`${base}/stream/${encodeURIComponent(type!)}/${videoId}.json`)));
   const leads: PackLead[] = [];
   found.forEach(({ name }, i) => {
     try {
@@ -210,13 +234,24 @@ export async function tpbPackLeads(host: Host, base: string, facts: SceneFacts, 
       const stream = streams.find((s) => typeof s.infoHash === "string" && /^[0-9a-f]{40}$/i.test(s.infoHash));
       if (!stream) return;
       leads.push({
-        candidate: { infoHash: (stream.infoHash as string).toLowerCase(), title: name, indexer: TPB_INDEXER },
+        candidate: { infoHash: (stream.infoHash as string).toLowerCase(), title: name, indexer: label },
+        curated: true,
         ...(typeof stream.fileIdx === "number" ? { pointed: stream.fileIdx } : {}),
       });
     } catch {
       // The addon could not give this video's stream: the other packs still count.
     }
   });
+  return leads;
+}
+
+/** The Hint providers' curated Packs that hold this Scene. Never throws. */
+export async function curatedLeads(host: Host, providers: HintProvider[], facts: SceneFacts, now: number): Promise<PackLead[]> {
+  const having = providers.filter((p) => p.packs);
+  if (facts.movie || having.length === 0) return [];
+  const lists = await curatedLists(host, having, now);
+  const leads: PackLead[] = [];
+  for (const provider of having) leads.push(...(await curatedLeadsOf(host, provider, lists[provider.base]?.packs ?? [], facts)));
   return leads;
 }
 
@@ -227,13 +262,14 @@ export async function tpbPackLeads(host: Host, base: string, facts: SceneFacts, 
  * A torrent known by descriptor alone is listed by its candidate: Ether fetches the torrent through
  * its indexer, then asks debrid (`release_files`, `internal/plugins/adapters/kindresolver.go` at
  * 9e06f652a); what debrid said is set on `pack.cached`, so a caller can tell an uncached torrent
- * from a listing that failed (`cached` left unset).
+ * from a listing that failed (`cached` left unset). With `keepHash`, the info hash Ether read of such a
+ * torrent is set too (`Candidate.refHash`).
  */
-export async function listFiles(host: Host, pack: Candidate): Promise<ReleaseFile[] | null> {
+export async function listFiles(host: Host, pack: Candidate, keepHash = false): Promise<ReleaseFile[] | null> {
   const sources = host.sources;
   if (!sources) return null;
   // Without what was last said of its cache: Ether echoes the candidate's `cached` when no debrid is asked.
-  const { file: _file, fileSize: _fileSize, cached: _cached, cachedBy: _cachedBy, ...candidate } = pack;
+  const { file: _file, fileSize: _fileSize, cached: _cached, cachedBy: _cachedBy, refHash: _refHash, ...candidate } = pack;
   try {
     const answer = await sources.resolve(
       pack.infoHash ? { kind: "release_files", infoHash: pack.infoHash } : { kind: "release_files", candidate },
@@ -245,6 +281,7 @@ export async function listFiles(host: Host, pack: Candidate): Promise<ReleaseFil
       // (`omitempty`, `internal/core/kinditem.go`) and when no debrid service is set up.
       pack.cached = listed.cached === true;
       if (!pack.cached) return null;
+      if (keepHash && descriptorOnly(pack) && listed.infoHash) pack.refHash = listed.infoHash;
     }
     const files = Array.isArray(listed.files) ? (listed.files as Partial<ReleaseFile>[]) : [];
     // No files at all is no listing (Ether leaves `files` out when it has none): read again next time.
@@ -272,9 +309,6 @@ export async function listFiles(host: Host, pack: Candidate): Promise<ReleaseFil
  */
 export const listingCost = (c: Candidate) => (c.infoHash ? 0 : descriptorOnly(c) ? 1 : 2);
 
-/** At most this many matched torrents nobody holds are kept, after the ones that play now. */
-export const MAX_DOWNLOADABLE = 2;
-
 /** What the pack search did, for the job's message: the owner's only view of it. */
 export interface PackStats {
   /** Pack-like results seen (named after the Scene's performer or Studio, with a pack word). */
@@ -294,6 +328,10 @@ export interface PackStats {
   putAside: number;
   /** Packs to list beyond the `MAX_LEADS` kept, in listing order: never listed for this Scene. */
   beyondLeads: number;
+  /** Torrents a debrid service may hold but cannot say so, neither read nor known not to be cached yet. */
+  cannotSay?: number;
+  /** Packs added to the debrid account to read them (`addToRead`), of the `listings`. */
+  added?: number;
   /** `release_files` calls made for this Scene. */
   listings: number;
   /** In the packs listed: video files, and RAR/7z/ZIP parts (whose videos cannot be seen). */
@@ -326,7 +364,7 @@ export function packPart(name: string): { series: string; part: number } | null 
 }
 
 /** What the order of a Scene's packs goes by: its day and year, and the packs listed so far (`pack-index.ts`). */
-export interface LeadContext {
+interface LeadContext {
   /** The Scene's release day (UTC ms), or null. */
   day: number | null;
   year: number | null;
@@ -335,13 +373,13 @@ export interface LeadContext {
 }
 
 /** The Scene's day and year, from `YYYY-MM-DD`. */
-export function sceneDayOf(date: string | null | undefined): { day: number | null; year: number | null } {
+function sceneDayOf(date: string | null | undefined): { day: number | null; year: number | null } {
   const m = date ? /^(\d{4})-(\d{2})-(\d{2})/.exec(date) : null;
   return m ? { day: Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!), year: +m[1]! } : { day: null, year: null };
 }
 
 /** A Scene's lead context: its date, and what the index knows of these packs (`keptKey`s). */
-export async function leadContext(host: Host, facts: SceneFacts, keys: string[]): Promise<LeadContext> {
+async function leadContext(host: Host, facts: SceneFacts, keys: string[]): Promise<LeadContext> {
   const spans = new Map<string, PackSpan>();
   const index = new PackIndex(host);
   for (const key of new Set(keys)) {
@@ -384,7 +422,7 @@ export function seriesTarget(series: string, day: number | null, spans: Iterable
 }
 
 /**
- * The order packs are listed in, likeliest and cheapest first: the TPB addon's curated MegaPacks
+ * The order packs are listed in, likeliest and cheapest first: the Hint providers' curated Packs
  * (their video already Matched); then packs whose listed days cover the Scene's date, those not
  * listed yet, and last those whose days are all elsewhere (`pack-index.ts`); plain videos before
  * scene groups' RAR sets; packs named with the Scene's year before others, and those named with
@@ -415,7 +453,7 @@ export function orderLeads(leads: PackLead[], ctx?: LeadContext): PackLead[] {
     const cover = coverOf(spans.get(keptKeyOf(l.candidate)), ctx?.day ?? null);
     const year = titleYear(name);
     return {
-      tpb: l.candidate.indexer === TPB_INDEXER ? 0 : 1,
+      curated: l.curated ? 0 : 1,
       cover: cover === "in" ? 0 : cover === "unknown" ? 1 : 2,
       archived: likelyArchived(name) ? 1 : 0,
       year: !ctx?.year || year === null ? 1 : year === ctx.year ? 0 : 2,
@@ -431,7 +469,7 @@ export function orderLeads(leads: PackLead[], ctx?: LeadContext): PackLead[] {
   return leads
     .map((l) => ({ l, r: rankOf(l) }))
     .sort((a, b) =>
-      a.r.tpb - b.r.tpb ||
+      a.r.curated - b.r.curated ||
       a.r.cover - b.r.cover ||
       a.r.archived - b.r.archived ||
       a.r.year - b.r.year ||
@@ -479,9 +517,18 @@ export interface PackSearchState {
   tried: string[];
   /** Pack searches made. */
   searches: number;
+  /** Made from Background work (`SearchState.savedOnly`). */
+  savedOnly?: boolean;
   stats: PackStats;
-  /** Whole releases the last performers' title searches found that do not play now (stored with the rest). */
+  /** Packs read before that hold the Scene, but no debrid service says it has now: torrents to try, stored with the rest. */
   found?: Candidate[];
+  /**
+   * Present when a debrid service cannot say what it has cached (`cannot-say.ts`): whether packs may be
+   * added to be read, as a Play's search may. Background work's may not, though Run now makes its calls foreground ones.
+   */
+  mayAdd?: boolean;
+  /** The torrent packs no service says it has, to be added and read once nothing else is left to look in (`addToRead`). */
+  toAdd?: PackLead[];
 }
 
 /**
@@ -542,11 +589,14 @@ async function take(
     }
     untried.push(lead);
   }
+  if (state.mayAdd !== undefined) await store.recallHashes(untried.map((l) => l.candidate));
   await markCached(host, untried.map((l) => l.candidate));
+  if (state.mayAdd) await setAside(host, facts, aside, state, untried);
   // A torrent known by descriptor alone is kept to list: listing it says whether debrid holds it.
-  const described = untried.filter((l) => descriptorOnly(l.candidate) && l.candidate.cached === undefined);
+  // Where a service cannot say, listing adds it, as it does any other.
+  const described = state.mayAdd !== undefined ? [] : untried.filter((l) => descriptorOnly(l.candidate) && l.candidate.cached === undefined);
   const usable = untried.filter((l) => playsNow(l.candidate) || described.includes(l));
-  state.stats.uncached += untried.length - usable.length;
+  if (!state.mayAdd) state.stats.uncached += untried.length - usable.length;
   state.stats.unchecked += described.length;
   state.stats.packs += usable.length - described.length;
   for (const lead of usable) {
@@ -568,7 +618,95 @@ async function take(
 }
 
 /**
- * Start a Scene's pack search: the TPB addon's MegaPacks first (`base`, when set up). When one of
+ * Of the packs just found, those no debrid service says it has, while one cannot say: kept to be added
+ * and read last (`toAdd`). One read before is not listed again: with the Scene's file in it, it is a
+ * torrent to try (`triedAtPlay`). Where Ether may download, handing it over could download the whole
+ * pack, so there it is added to be read again.
+ */
+async function setAside(host: Host, facts: SceneFacts, aside: Aside, state: PackSearchState, found: PackLead[]): Promise<void> {
+  const store = new PackStore(host);
+  for (const lead of found) {
+    if (playsNow(lead.candidate)) continue;
+    state.stats.cannotSay = (state.stats.cannotSay ?? 0) + 1;
+    const files = await store.get(releaseKey(lead.candidate));
+    if (files) {
+      state.stats.known = (state.stats.known ?? 0) + 1;
+      const held = await chooseIn(facts, lead, files, aside);
+      if (!held) continue;
+      if (triedAtPlay(held)) {
+        state.found = [...(state.found ?? []), held];
+        continue;
+      }
+    }
+    state.toAdd = [...(state.toAdd ?? []), lead];
+  }
+  // The run is stored between calls: no more are kept than of the other leads.
+  if ((state.toAdd?.length ?? 0) > MAX_LEADS) {
+    const inOrder = orderLeads(state.toAdd!, await leadContext(host, facts, state.tried));
+    state.stats.beyondLeads += inOrder.length - MAX_LEADS;
+    state.toAdd = inOrder.slice(0, MAX_LEADS);
+  }
+}
+
+/**
+ * Read the torrent packs a debrid service may have but cannot say so (`toAdd`), by adding them to the
+ * account: `release_files` in a Play's job, which is a foreground call (`startJob`, `isResolver`,
+ * `internal/plugins/action_jobs.go:810` at v0.4.2), adds a torrent, lists it when it is cached, and
+ * else takes it away again (`ListReleaseFiles`, `internal/debrid/service.go:1851`). One found not
+ * cached lately is passed over (`packsNotThere`). One a job call, at most `MAX_ADDED_PACKS`, while
+ * the packs' time lasts (`PACK_ADD_WINDOW_MS`; `elapsed` is what they have had). The rest are left
+ * to a later Play. Answers the pack with the Scene's file, cached.
+ */
+export async function addToRead(host: Host, facts: SceneFacts, state: PackSearchState, now: number, budget: CallClock, elapsed: () => number, asker?: PackTieBreaker, aside: Aside = NOTHING_ASIDE): Promise<Candidate | null> {
+  const { stats } = state;
+  const notThere = await packsNotThere(host, now);
+  const asked = (state.toAdd ?? []).filter((l) => !notThere.has(keptKeyOf(l.candidate)));
+  const passedOver = (state.toAdd ?? []).length - asked.length;
+  stats.cannotSay = (stats.cannotSay ?? 0) - passedOver;
+  stats.uncached += passedOver;
+  const leads = orderLeads(asked, await leadContext(host, facts, state.tried));
+  state.toAdd = leads;
+  while (leads.length > 0 && !asker?.state.pending) {
+    if ((stats.added ?? 0) >= MAX_ADDED_PACKS || stats.listings >= MAX_PACK_LISTINGS || elapsed() >= (stats.added ? PACK_ADD_WINDOW_MS : PACK_WINDOW_MS)) {
+      state.toAdd = [];
+      return null;
+    }
+    if (!maySlowStep(budget)) return null;
+    tookSlowStep(budget);
+    stats.added = (stats.added ?? 0) + 1;
+    stats.listings++;
+    const lead = leads.shift()!;
+    // What the answer says of it, and not what an earlier one did: a listing that fails says nothing.
+    delete lead.candidate.cached;
+    const files = await listFiles(host, lead.candidate, true);
+    if (lead.candidate.cached !== undefined) stats.cannotSay--;
+    if (lead.candidate.cached === false) {
+      stats.uncached++;
+      await notePackNotThere(host, keptKeyOf(lead.candidate), now);
+    }
+    if (lead.candidate.cached) stats.packs++;
+    if (!files) {
+      if (lead.candidate.cached !== false) stats.unread = (stats.unread ?? 0) + 1;
+      continue;
+    }
+    await keepListed(host, lead, files, stats, now);
+    const found = await chooseIn(facts, lead, files, aside, asker);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** Keep a pack's listing (`PackStore`) and count what is in it. */
+async function keepListed(host: Host, lead: PackLead, files: ReleaseFile[], stats: PackStats, now: number): Promise<{ span: PackSpan; videos: number; archives: number }> {
+  const videos = files.filter(isVideoFile).length;
+  const archives = files.filter((f) => ARCHIVE_PART.test(f.path)).length;
+  stats.videos += videos;
+  stats.archives += archives;
+  return { span: await new PackStore(host).put(releaseKey(lead.candidate), files, now, lead.candidate), videos, archives };
+}
+
+/**
+ * Start a Scene's pack search: the Hint providers' curated Packs first. When one of
  * them is to be listed, the indexer searches wait for a later step (a curated pack whose video
  * Matched likely holds the Scene); otherwise they run now. Search errors propagate.
  */
@@ -577,17 +715,21 @@ export async function startPackSearch(
   facts: SceneFacts,
   aside: Aside,
   now: number,
-  base: string | null,
+  /** The Hint providers not set aside: those with curated Packs are asked first. */
+  providers: HintProvider[],
   /** Pack searches already made alongside the Scene's own (`findReleases`), by query. */
   answered: ReadonlyMap<string, unknown> = new Map(),
   /** The job call's clock: the indexers' pack searches wait for a later call once it has run long. */
   budget?: CallClock,
   /** The language model's tie-breaker (`pack-ai.ts`), in the prepare job when Ether has a model. */
   asker?: PackTieBreaker,
+  /** Made from Background work (`SearchState.savedOnly`). */
+  savedOnly = false,
 ): Promise<{ found: Candidate | null; state: PackSearchState }> {
-  const state: PackSearchState = { leads: [], queries: host.sources ? packQueries(facts) : [], tried: [], searches: 0, stats: emptyStats() };
-  if (base && host.sources) {
-    const found = await take(host, facts, aside, state, await tpbPackLeads(host, base, facts, now), asker);
+  const state: PackSearchState = { leads: [], queries: host.sources ? packQueries(facts) : [], tried: [], searches: 0, stats: emptyStats(), ...(savedOnly ? { savedOnly } : {}), ...((await debridCannotSay(host)) ? { mayAdd: !savedOnly } : {}) };
+  const curated = host.sources ? await curatedLeads(host, providers, facts, now) : [];
+  if (curated.length > 0) {
+    const found = await take(host, facts, aside, state, curated, asker);
     if (found) return { found, state };
     if (state.leads.length > 0 || asker?.state.pending) {
       // The answers in hand are kept as leads, after the curated packs.
@@ -649,7 +791,7 @@ export async function searchPacks(
     state.searches += wave.length;
     // A pack search is any Scene's of that performer or Studio, so its answer is kept for a day
     // (`pack-search-cache.ts`).
-    const answers = await Promise.all(wave.map((query) => packSearch(host, query)));
+    const answers = await Promise.all(wave.map((query) => packSearch(host, query, Date.now(), { savedOnly: state.savedOnly })));
     const leads = wave.flatMap((_, i) => packLeadsOf(facts, answers[i]));
     const found = await take(host, facts, aside, state, leads, asker);
     if (found) return found;
@@ -730,11 +872,7 @@ export async function listPacks(
         if (!(described && lead.candidate.cached === false)) stats.unread = (stats.unread ?? 0) + 1;
         continue;
       }
-      const videos = files.filter(isVideoFile).length;
-      const archives = files.filter((f) => ARCHIVE_PART.test(f.path)).length;
-      stats.videos += videos;
-      stats.archives += archives;
-      const span = await store.put(key, files, now, lead.candidate);
+      const { span, videos, archives } = await keepListed(host, lead, files, stats, now);
       if (videos === 0 && archives > 0) stats.skipped = (stats.skipped ?? 0) + dropSeries(leads, lead);
       // What this pack's days say about the rest (a series' other parts) changes their order.
       if (span.lo !== undefined && leads.length > 1) {
@@ -789,7 +927,8 @@ export async function knownPacks(host: Host, facts: SceneFacts, aside: Aside, as
     opened++;
     const lead: PackLead = { candidate: { ...release } };
     await markCached(host, [lead.candidate]);
-    // A torrent known by descriptor alone: debrid is asked through `release_files`.
+    // A torrent known by descriptor alone: debrid is asked through `release_files`, but not where that adds
+    // it to the account. The pack search then finds it, and `addToRead` counts it.
     await checkDescriptors(host, [lead.candidate], 1);
     return playsNow(lead.candidate) ? lead : null;
   };

@@ -81,6 +81,30 @@ describe("a 30-minute put-aside", () => {
   });
 });
 
+describe("the last copy that failed (decision 46)", () => {
+  const later = T + 31 * MIN;
+  it("is put aside for 30 minutes the first time, and for good the next, through the store", async () => {
+    const store = new ReleaseStore(new MemoryHost());
+    const first = PutAside.none.add(NZB, "lastFailed", T);
+    assert.equal(first.has(NZB, T + 30 * MIN - 1), true);
+    assert.equal(first.has(NZB, later), false, "one more try");
+    // What lapsed is dropped as a record is written, this try is not.
+    await store.update("scene-1", () => ({ releases: [], checkedAt: T, putAside: first.current(later) }));
+    const back = (await store.get("scene-1"))!.putAside!;
+    assert.equal(back.has(NZB, later), false);
+    assert.equal(back.add(NZB, "lastFailed", later).has(NZB, later + 365 * 24 * 60 * MIN), true, "for good");
+  });
+  it("stays remembered past the cap, before what is only lapsed", () => {
+    let aside = PutAside.none.add(TORRENT, "notThere", T).add(NZB, "lastFailed", T);
+    for (let n = 1; n <= 19; n++) aside = aside.add(fileOf(NZB_PACK, n), "incomplete", later);
+    assert.equal(aside.size, 20);
+    assert.equal(aside.add(NZB, "lastFailed", later).has(NZB, later + 31 * MIN), true, "its try was not forgotten");
+  });
+  it("is as any failure for a torrent and a Pack's file", () => {
+    for (const c of [TORRENT, fileOf(NZB_PACK, 2)]) assert.equal(PutAside.none.add(c, "lastFailed", T).has(c, later), true);
+  });
+});
+
 describe("a Scene's put-aside list in the Release store", () => {
   it("keeps no NZB link's indexer key, and reads back what it put aside", async () => {
     const host = new MemoryHost();

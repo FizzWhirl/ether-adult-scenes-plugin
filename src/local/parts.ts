@@ -57,7 +57,7 @@ export function partNumber(path: string): { stem: string; n: number; marked: boo
 const RESOLUTION_LETTER = /^[kpi]$/i;
 
 /** A file's place in its part set: its number, and the set's highest. */
-export interface FilePart {
+interface FilePart {
   n: number;
   of: number;
 }
@@ -66,7 +66,7 @@ export interface FilePart {
  * The part sets among a Scene's files (above), each file in one with its place. `sceneSec` is the
  * Scene's own length on StashDB, null when it gives none: what a bare number needs to count.
  */
-export function partSets(files: LocalFileRecord[], sceneSec: number | null): Map<LocalFileRecord, FilePart> {
+function partSets(files: LocalFileRecord[], sceneSec: number | null): Map<LocalFileRecord, FilePart> {
   const whole = sceneSec && sceneSec > 0 ? sceneSec : null;
   const sets = new Map<string, { r: LocalFileRecord; n: number; sec: number; marked: boolean }[]>();
   for (const r of files) {
@@ -93,7 +93,7 @@ export function partSets(files: LocalFileRecord[], sceneSec: number | null): Map
 }
 
 /** A part's title: the Scene's, and which part it is. */
-export const partTitle = (title: string, part: FilePart): string => `${title} (Part ${part.n} of ${part.of})`;
+const partTitle = (title: string, part: FilePart): string => `${title} (Part ${part.n} of ${part.of})`;
 
 export interface SplitContext {
   host: Host;

@@ -5,7 +5,8 @@ import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
 import type { KindItemInput } from "../src/host.ts";
-import { FEED_EVERY_MS, feedStep, feedWanted, leadNames, readFeedState, sceneName } from "../src/playback/feed.ts";
+import { FEED_EVERY_MS, feedStep, feedWanted, readFeedState } from "../src/playback/feed.ts";
+import { leadNames, sceneName } from "../src/playback/feed-scenes.ts";
 import { resolve } from "../src/playback/resolve.ts";
 import type { Candidate } from "../src/playback/search.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
@@ -143,6 +144,27 @@ describe("the recent-release feed", () => {
     assert.deepEqual((await new ReleaseStore(host).get("a"))!.releases.map((c) => c.infoHash), ["DD"]);
     assert.notEqual((item("a").fields as { availability?: string }).availability, "yes");
     assert.notEqual((item("c").fields as { availability?: string }).availability, "yes");
+  });
+
+  it("keeps a new Release that plays, or may, before better torrents a Play only tries (#343)", async () => {
+    const name = "BrazzersExxtra 26 11 17 Nomi Carter Corrupting Abstinence XXX";
+    const toTry = Array.from({ length: 5 }, (_, i): Candidate => ({ title: `${name} 2160p MP4-T${i}`, infoHash: `${i + 1}`.repeat(40), cached: false, downloadRefused: true, score: 2000, resolution: 2160 }));
+    const torrent: Candidate = { title: `${name} 1080p MP4-WRB`, infoHash: "a".repeat(40), score: 1000, resolution: 1080 };
+    const nzb: Candidate = { title: `${name} 1080p MP4-WRB`, nzbRef: "https://nzb/1", score: 1000, resolution: 1080 };
+    for (const [found, check, tried] of [[torrent, false, 0], [nzb, true, 0], [nzb, false, 2]] as const) {
+      const { host, item, db } = setup([found], [torrent.infoHash!]);
+      const sources = (host as unknown as { sources: { resolve: (q: Record<string, unknown>) => unknown } }).sources;
+      const base = sources.resolve;
+      if (check) sources.resolve = (q) => (q.kind === "usenet_check" ? { candidates: [{ ...(q.candidate as object), usenetCheck: { available: true, checked: 32, missing: 0 } }] } : base(q));
+      // A Play searched two hours ago.
+      await new ReleaseStore(host).update("a", () => ({ releases: toTry, checkedAt: NOW - 2 * 3_600_000, searchedAt: NOW - 2 * 3_600_000 }));
+      await runAll(host, db);
+      assert.equal((item("a").fields as { availability?: string }).availability, tried === 0 ? "yes" : "no");
+      const answer = (await resolve(host, { item: item("a") }, NOW + 1000)) as { pending?: boolean; sources?: { release: { infoHash?: string; nzbRef?: string } }[] };
+      assert.equal(answer.pending, undefined, "no search");
+      const id = (c: Candidate) => c.nzbRef ?? c.infoHash;
+      assert.deepEqual(answer.sources!.map((s) => s.release.nzbRef ?? s.release.infoHash), [found, ...toTry.slice(0, tried)].map(id));
+    }
   });
 
   it("stores a torrent known only by Ether's descriptor that no debrid service holds, for Play's third tier, without marking it Available (play-tiers decision 26)", async () => {

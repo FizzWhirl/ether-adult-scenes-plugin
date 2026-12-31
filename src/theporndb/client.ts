@@ -1,0 +1,338 @@
+// A narrow ThePornDB client: its REST API (`api.theporndb.net`), paced, for the ThePornDB
+// Catalogue source. ThePornDB's GraphQL endpoint is not stash-box's schema, so the StashDB client
+// cannot be pointed at it (ADR-0008); it is asked for one thing, many Scenes by id in one request
+// (`graphql`, `scenes-by-id.ts`), at the same pace.
+//
+// What ThePornDB does, measured from Ether on 2026-12-18 (v0.4.1, the Owner's token; ADR-0008):
+//
+// - **Auth** is `Authorization: Bearer <token>`; `/auth/user` names the token's account. Ether
+//   gets through Cloudflare with a User-Agent of its own (`curl`'s got a 403).
+// - **Paging:** 25 a page at most (26 is a 422), and every list stops at 10,000 results (page 401
+//   of 25 is empty). One `date` stays far under that (3,860 Scenes on 2026-12-01), so lists are
+//   walked a day at a time.
+// - **Rate:** about 25 requests in a burst, then Cloudflare's 429 with no `Retry-After`; one every
+//   3 s (20 a minute) never met one.
+//
+// So every request is paced (`pace.ts`), at most one each `REQUEST_GAP_MS` from the whole pool, and a 429
+// starts a cooldown (as long as its `Retry-After` says, else 60 s, doubling to an hour, until a request succeeds).
+// Two that take one slot at the same moment are far under the burst.
+//
+// Someone waiting on the answer (an Owner's picker, a Viewer's list or search, `getNow`) takes the pool's
+// next turn at once, the turns after it moving a gap later: an Owner's up to four turns ahead, a
+// Viewer's up to two (`VIEWER_AHEAD_MS`), so the pace over a minute stays within the burst. A
+// Viewer's request with a `deadline` takes a later turn and waits for it (`pause`, a spin: no
+// timers, no host call that waits) when it comes in time.
+//
+// Otherwise the client never waits: a request whose turn has not come throws a
+// `ThePornDBError` ("paced" or "cooling_down") saying how long to wait, and a job comes back then
+// (`continueInMs`), and one that had its turn comes back at the next (`untilNextTurn`).
+
+import type { HostFetchRequest, HttpService, KvService } from "../host.ts";
+import { paceClient, untilNextTurn as untilNextTurnOf, untilRested, type Gone, type PaceOf } from "../pace.ts";
+import { retryAfterMs } from "../retry-after.ts";
+import type { StashScene } from "../stashdb/client.ts";
+
+const THEPORNDB_API = "https://api.theporndb.net";
+/** Its GraphQL, which takes the token as `ApiKey` (measured 2026-12-26). */
+const THEPORNDB_GRAPHQL = "https://theporndb.net/graphql";
+/** Names the plugin to ThePornDB, as the measured requests did. */
+const USER_AGENT = "Ether plugin (adult-scenes)";
+/** ThePornDB serves no more a page. */
+export const PER_PAGE = 25;
+/** Every ThePornDB list stops here. */
+export const RESULT_CAP = 10_000;
+/** The last page of 25 within the cap. */
+export const LAST_PAGE = RESULT_CAP / PER_PAGE;
+/** One request every 3 s from the whole pool: 20 a minute, which never met a 429. */
+export const REQUEST_GAP_MS = 3_000;
+/** How far ahead an Owner's request (`getNow`, `check`) may push the pool's turns: four requests' gaps. */
+export const MOST_BORROWED_MS = 4 * REQUEST_GAP_MS;
+/**
+ * How far ahead a Viewer's request (`getNow` with `aheadMs`) may push them: two gaps, so with the
+ * pool's own one every 3 s no minute holds more than 23 requests, under the burst of about 25.
+ */
+export const VIEWER_AHEAD_MS = 2 * REQUEST_GAP_MS;
+/** The pace and cooldown every instance reads. */
+export const PACE_KEY = "theporndb/pace";
+/** The Viewer's request now waiting on the pace, if any (`PaceOf.waiterKey`). */
+export const VIEWER_WAIT_KEY = "theporndb/viewer-wait";
+const REFUSED_KEY = "theporndb/pace-refused";
+/** Ids `/changes/{type}` lists a page. */
+export const CHANGES_PER_PAGE = 100;
+
+/** A Scene, JAV title or movie as ThePornDB lists one (the fields the plugin reads). */
+export interface TpdbScene {
+  /** A UUID. */
+  id: string;
+  _id: number;
+  title: string;
+  /** "Scene", "JAV" or "Movie". */
+  type: string;
+  description: string | null;
+  /** YYYY-MM-DD. */
+  date: string | null;
+  /** Seconds. */
+  duration: number | null;
+  url: string | null;
+  image: string | null;
+  poster: string | null;
+  /** ThePornDB's landscape picture of it, at its sizes (`full`, `large`, …). */
+  background?: { full?: string | null; large?: string | null; medium?: string | null; small?: string | null } | null;
+  /** The address of a short video on its Studio's server, or null; its GraphQL has none (2026-12-27). */
+  trailer?: string | null;
+  created: string;
+  last_updated: string;
+  external_id: string | null;
+  sku: string | null;
+  site: TpdbSite | null;
+  performers: TpdbScenePerformer[];
+  tags: TpdbTag[];
+  /** Its files' fingerprints; `users`: the numbers of those who submitted one (measured 2026-12-28). */
+  hashes: { hash: string; type: string; duration?: number | null; users?: number[] }[];
+  directors: { id: number; name: string }[];
+}
+
+/** A site (a Studio); `network` and `parent` are sites too. */
+export interface TpdbSite {
+  uuid: string;
+  id: number;
+  parent_id: number | null;
+  network_id: number | null;
+  name: string;
+  short_name?: string | null;
+  url: string | null;
+  logo?: string | null;
+  network?: TpdbSite | null;
+  parent?: TpdbSite | null;
+}
+
+export interface TpdbTag {
+  id: number;
+  uuid: string;
+  name: string;
+}
+
+/** A Performer as a Scene lists them: the site's own Performer, `parent` the shared one. */
+export interface TpdbScenePerformer {
+  id: string;
+  _id: number;
+  name: string;
+  image?: string | null;
+  /**
+   * The site's own record of them, which is all there is of one without a `parent` (2026-12-26). Its
+   * gender is read then (`performerGender`), its `birthday` only to leave a
+   * Scene out for a Performer under 18 (`catalogue/adults-only.ts`): unlike a shared Performer's it has no
+   * `birthday_type` to say it is not exact (ThePornDB's `PerformerExtraDataObject`), a wrong one would
+   * leave a Scene out by Youngest and Oldest age where an unknown one is not judged, and with the name
+   * it would pair them with a StashDB Performer (`performer-pairs.ts`).
+   */
+  extra?: { gender?: string | null; birthday?: string | null } | null;
+  parent?: TpdbPerformer | null;
+}
+
+export interface TpdbPerformer {
+  id: string;
+  _id: number;
+  name: string;
+  disambiguation: string | null;
+  aliases?: string[];
+  image?: string | null;
+  last_updated?: string;
+  /**
+   * Measured 2026-12-19 on `/scenes?q=` and `/scenes/<uuid>` (a Scene's `performers[].parent`
+   * carries them too): `birthday` `YYYY-MM-DD`; `birthday_type` null in every sample (a value is
+   * taken to mean the birthday is not exact); `links` a map from a site's label to one address
+   * (`{"IAFD": "https://www.iafd.com/…", "StashDB": "https://stashdb.org/performers/<uuid>"}`), an
+   * empty list when there are none.
+   */
+  extras?: { gender?: string | null; birthday?: string | null; birthday_type?: string | null; links?: Record<string, string> | unknown[] | null };
+}
+
+/** One page of a list, and whether to ask for the next. */
+interface TpdbPage<T> {
+  items: T[];
+  /** A later page within the list and the cap. */
+  more: boolean;
+  /** The list holds more than ThePornDB lists (10,000): the rest cannot be asked for. */
+  capped: boolean;
+}
+
+type ThePornDBFailure = "key_rejected" | "unreachable" | "bad_response" | "paced" | "cooling_down";
+
+export class ThePornDBError extends Error {
+  readonly failure: ThePornDBFailure;
+  readonly status: number | undefined;
+  /** For "paced" and "cooling_down": how long until a request may go. */
+  readonly retryInMs: number;
+  /** For the same two: the client took a turn of the pace before this refusal (a step of several requests). */
+  hadTurn = false;
+  constructor(failure: ThePornDBFailure, message: string, status?: number, retryInMs = 0) {
+    super(message);
+    this.name = "ThePornDBError";
+    this.failure = failure;
+    this.status = status;
+    this.retryInMs = retryInMs;
+  }
+}
+
+interface ThePornDBOptions {
+  fetch: HttpService["fetch"];
+  /** The install's storage, where the pool's pace and cooldown are kept. */
+  kv: KvService;
+  apiKey: string;
+  now?: () => number;
+  /** Waits this long (default `pause`). */
+  wait?: (ms: number) => void;
+}
+
+export interface ThePornDB {
+  /** Test: the token's account, or `key_rejected`. `aheadMs`: how far ahead of the pool's turns it may go, as `getNow`'s. */
+  check(aheadMs?: number): Promise<{ name: string }>;
+  /** One page of the Scenes, JAV titles or movies dated `date` (YYYY-MM-DD). */
+  scenesOn(kind: "scenes" | "jav" | "movies", date: string, page: number, onward?: true): Promise<TpdbPage<TpdbScene>>;
+  /** One page of the ids (UUIDs) of the Scenes, JAV titles, movies or Performers changed since `from` (RFC 3339). */
+  changes(type: "scenes" | "jav" | "movies" | "performers", from: string, page: number): Promise<{ ids: string[]; more: boolean; capped: boolean }>;
+  /** One paced GET of a path (`/scenes/<id>`), its JSON answer whole; null for a 404. */
+  get<T>(path: string, query?: Record<string, string | number>): Promise<T | null>;
+  /**
+   * As `get`, for someone waiting on the answer (an Owner's settings picker, a Viewer's list or search): it
+   * goes at once, unless ThePornDB is cooling down, by taking the pool's next turn, so the requests
+   * after it wait a gap longer and the pace over a minute stays the same. `paced` only when the
+   * turns are already `aheadMs` ahead (default `MOST_BORROWED_MS`), and with a `deadline` only when
+   * the next turn comes too late for it (one in time is taken and waited for); `timeoutMs` bounds
+   * the request (Ether's `http.fetch`), past which it is `unreachable`.
+   */
+  getNow<T>(path: string, query?: Record<string, string | number>, waiting?: Waiting): Promise<T | null>;
+  /** One paced GraphQL query, its answer whole: a field ThePornDB fails on is null, with an error naming its alias. `waiting`: at once, as `getNow`. */
+  graphql<T>(query: string, waiting?: Waiting): Promise<GraphQLAnswer<T>>;
+  /** Told of the Scenes in each answer (`source.ts`, `scenesAnswered`), before the caller is (`catalogue/leave-by-age.ts`). */
+  agesHeard?(scenes: StashScene[]): Promise<void>;
+}
+
+interface GraphQLAnswer<T> {
+  data?: Record<string, T | null> | null;
+  errors?: { message?: string; path?: (string | number)[] }[];
+}
+
+/** How a request someone waits on may go (`getNow`). */
+export interface Waiting {
+  /** How far ahead of the pool's turns it may go. */
+  aheadMs?: number;
+  /** How long Ether's fetch may take. */
+  timeoutMs?: number;
+  /**
+   * When the answer is needed by: a turn further ahead than `aheadMs` is waited for (taken first,
+   * so no other request has it) while `LEAST_FETCH_MS` is left after it, and the fetch is given the
+   * time left, or `timeoutMs` if shorter. Past that, `paced`.
+   */
+  deadline?: number;
+}
+
+const PACE: PaceOf = {
+  name: "ThePornDB",
+  key: PACE_KEY,
+  restKey: "theporndb/rest/",
+  waiterKey: VIEWER_WAIT_KEY,
+  refusedKey: REFUSED_KEY,
+  gapMs: REQUEST_GAP_MS,
+  refusal: (kind, message, retryInMs) => new ThePornDBError(kind, message, kind === "cooling_down" ? 429 : undefined, retryInMs),
+};
+
+/** Until when ThePornDB rests, as it refused too many requests; a time gone by when it does not. */
+export const thePornDBRestsUntil = (kv: KvService): Promise<number> => untilRested(PACE, kv);
+
+/** How long a step that asked ThePornDB something waits before its next (`pace.ts`). */
+export const untilNextTurn = (kv: KvService): Promise<number> => untilNextTurnOf(PACE, kv);
+
+const ONE_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+export function createThePornDB(options: ThePornDBOptions): ThePornDB {
+  const now = options.now ?? Date.now;
+  const pace = paceClient(PACE, { kv: options.kv, now, wait: options.wait });
+  /** Whether this client took a turn of the pace already. */
+  let hadTurn = false;
+
+  function call<T>(path: string, query: Record<string, string | number> = {}, borrow = 0, waiting: Waiting = {}): Promise<T | null> {
+    const search = Object.entries(query).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join("&");
+    return ask({ method: "GET", url: `${THEPORNDB_API}${path}${search ? `?${search}` : ""}` }, borrow, waiting);
+  }
+
+  async function ask<T>(request: Pick<HostFetchRequest, "method" | "url" | "headers" | "body">, borrow: number, waiting: Waiting = {}): Promise<T | null> {
+    let gone: Gone;
+    try {
+      gone = await pace.takeTurn(borrow, waiting.deadline);
+    } catch (caught) {
+      if (caught instanceof ThePornDBError) caught.hadTurn = hadTurn;
+      throw caught;
+    }
+    hadTurn = true;
+    const left = waiting.deadline !== undefined ? Math.max(1, waiting.deadline - now()) : undefined;
+    const timeoutMs = left !== undefined && waiting.timeoutMs !== undefined ? Math.min(left, waiting.timeoutMs) : (left ?? waiting.timeoutMs);
+    let response;
+    try {
+      response = await options.fetch({
+        ...request,
+        headers: { Accept: "application/json", Authorization: `Bearer ${options.apiKey}`, "User-Agent": USER_AGENT, ...request.headers },
+        ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      });
+    } catch (caught) {
+      throw new ThePornDBError("unreachable", `ThePornDB unreachable: ${caught instanceof Error ? caught.message : String(caught)}`);
+    }
+    const { status } = response;
+    const saysMs = status === 429 || status === 503 ? retryAfterMs(response.headers, now()) : null;
+    if (status === 429 || saysMs !== null) return pace.rest(saysMs, gone);
+    if (status === 401) throw new ThePornDBError("key_rejected", "ThePornDB rejected the API token", status);
+    if (status === 404) return null;
+    if (status === 403 || status >= 500) throw new ThePornDBError("unreachable", `ThePornDB answered HTTP ${status}`, status);
+    if (status !== 200) throw new ThePornDBError("bad_response", `ThePornDB answered HTTP ${status}`, status);
+    let parsed: T;
+    try {
+      parsed = JSON.parse(response.body) as T;
+    } catch {
+      throw new ThePornDBError("bad_response", "ThePornDB answered with a body that is not JSON", status);
+    }
+    await pace.answered(gone);
+    return parsed;
+  }
+
+  /**
+   * A list's page, with Laravel's `meta` read for whether to go on. `/changes` takes no page size
+   * (it serves 100); the other lists are asked for 25, their most.
+   */
+  async function listPage<T>(path: string, query: Record<string, string | number>, page: number, perPage: number): Promise<TpdbPage<T>> {
+    const size: Record<string, number> = perPage === PER_PAGE ? { per_page: perPage } : {};
+    const answer = await call<{ data?: T[]; meta?: { last_page?: number; total?: number } }>(path, { ...query, page, ...size });
+    if (!answer || !Array.isArray(answer.data)) throw new ThePornDBError("bad_response", `ThePornDB answered ${path} without a list`);
+    const lastPage = Math.min(Number(answer.meta?.last_page) || page, Math.floor(RESULT_CAP / perPage));
+    return { items: answer.data, more: page < lastPage && answer.data.length > 0, capped: Number(answer.meta?.total) >= RESULT_CAP };
+  }
+
+  return {
+    async check(aheadMs = 0) {
+      const answer = await call<{ data?: { name?: unknown } }>("/auth/user", {}, aheadMs);
+      const name = answer?.data?.name;
+      if (typeof name !== "string") throw new ThePornDBError("bad_response", "ThePornDB answered /auth/user without an account");
+      return { name };
+    },
+
+    async scenesOn(kind, date, page, onward) {
+      if (!ONE_DAY.test(date)) throw new Error(`ThePornDB lists are walked a day at a time, not by "${date}"`);
+      if (page > LAST_PAGE) return { items: [], more: false, capped: true };
+      return listPage<TpdbScene>(`/${kind}`, { date, ...(onward ? { date_operation: ">=" } : {}) }, page, PER_PAGE);
+    },
+
+    async changes(type, from, page) {
+      const answer = await listPage<{ uuid?: unknown }>(`/changes/${type}`, { from }, page, CHANGES_PER_PAGE);
+      return { ids: answer.items.map((x) => x.uuid).filter((id): id is string => typeof id === "string"), more: answer.more, capped: answer.capped };
+    },
+
+    get: (path, query) => call(path, query),
+    getNow: (path, query, waiting = {}) => call(path, query, waiting.aheadMs ?? MOST_BORROWED_MS, waiting),
+    async graphql<T>(query: string, waiting?: Waiting) {
+      const request = { method: "POST", url: THEPORNDB_GRAPHQL, headers: { ApiKey: options.apiKey, "Content-Type": "application/json" }, body: JSON.stringify({ query }) };
+      const answer = await ask<GraphQLAnswer<T>>(request, waiting ? (waiting.aheadMs ?? MOST_BORROWED_MS) : 0, waiting);
+      if (!answer) throw new ThePornDBError("unreachable", "ThePornDB has no GraphQL where it was", 404);
+      return answer;
+    },
+  };
+}

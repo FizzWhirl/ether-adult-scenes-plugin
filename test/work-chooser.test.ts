@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { chooseNext, DUE_WAIT_MS, IDLE_CALL_MS, PROMOTE_AFTER_PERIODS, SLICE_MS, WAIT_LIMIT_MS, type Level, type TaskView } from "../src/work/chooser.ts";
+import { chooseNext, DUE_WAIT_MS, IDLE_CALL_MS, LONG_STEP_MS, PROMOTE_AFTER_PERIODS, restAfter, SLICE_MS, STEPS_TOLD, usualMs, WAIT_LIMIT_MS, type Level, type Rest, type TaskView } from "../src/work/chooser.ts";
 
 const S = 1000;
 const MIN = 60 * S;
@@ -30,6 +30,19 @@ describe("choosing the next step", () => {
     const feed = task("feed", { periodMs: 30 * MIN, wantedSince: NOW - 20 * MIN });
     const harvest = task("harvest", { periodMs: 60 * MIN, wantedSince: NOW - 30 * MIN });
     assert.deepEqual(chooseNext([harvest, feed], undefined, NOW), { step: "feed" }, "2/3 of its period beats 1/2");
+  });
+
+  it("3. within a level steps a task a source's pace refused first, the one refused longest ago before the others", () => {
+    const overdue = task("overdue", { wantedSince: NOW - 20 * MIN });
+    const lately = task("lately", { wantedSince: NOW - 10 * MIN, refusedSince: NOW - 3 * S });
+    const longest = task("longest", { refusedSince: NOW - 6 * S });
+    assert.deepEqual(chooseNext([overdue, lately, longest], undefined, NOW), { step: "longest" });
+    assert.deepEqual(chooseNext([overdue, lately], undefined, NOW), { step: "lately" });
+    assert.deepEqual(chooseNext([longest, task("sync", { level: 1 })], undefined, NOW), { step: "sync" }, "a lower level still first");
+    const starved = task("starved", { level: 3, refusedSince: NOW - SLICE_MS - S });
+    assert.deepEqual(chooseNext([starved, task("sync", { level: 1 })], undefined, NOW), { step: "starved" }, "but not past two minutes' wait");
+    assert.deepEqual(chooseNext([starved, task("owners", { level: 3, ownerRun: true })], undefined, NOW), { step: "owners" }, "the Owner's before it");
+    assert.deepEqual(chooseNext([longest, task("held")], { task: "held", since: NOW - S }, NOW), { step: "held" }, "and the task in hand keeps its slice");
   });
 
   it("4. keeps the task in hand for its slice, then puts it behind the others at its level", () => {
@@ -67,6 +80,48 @@ describe("choosing the next step", () => {
     const owners = task("recheck", { level: 3, ownerRun: true, wantedSince: NOW });
     assert.deepEqual(chooseNext([task("sync", { level: 1 }), task("harvest"), owners], { task: "harvest", since: NOW }, NOW), { step: "recheck" });
     assert.deepEqual(chooseNext([task("harvest"), { ...owners, notBefore: NOW + S }], { task: "harvest", since: NOW }, NOW), { step: "harvest" }, "not before it is ready");
+  });
+
+  describe("6. after a long step", () => {
+    const walk = task("walk", { level: 3, periodMs: 15 * MIN, wantedSince: NOW - 5 * 60 * MIN, tookMs: 40 * S });
+    const days = task("days", { level: 3, tookMs: 4 * S });
+    const inHand = { task: "walk", since: NOW - 40 * S };
+    const rest: Rest = { task: "walk", until: NOW + 20 * S };
+
+    it("half as long again is a rest, a slice at most, and none follows a short one", () => {
+      assert.deepEqual(restAfter("walk", [8 * 60 * MIN, 40 * S, 40 * S], NOW), { task: "walk", until: NOW + SLICE_MS }, "a computer that slept during the step");
+      assert.deepEqual(restAfter("walk", [40 * S], NOW), rest);
+      assert.deepEqual(restAfter("walk", [40 * S, 0.2 * S, 50 * S], NOW), rest, "one quick step between its pages");
+      assert.equal(restAfter("days", [LONG_STEP_MS - 1], NOW), undefined);
+      assert.equal(restAfter("days", [120 * S, S, 3 * S], NOW), undefined, "nor one slow answer among short steps");
+    });
+
+    it("steps a task whose steps fit in the rest, and waits for one ready within a turn of ThePornDB's pace", () => {
+      assert.deepEqual(chooseNext([walk, days], inHand, NOW), { step: "walk" }, "without a rest the walk has its slice");
+      assert.deepEqual(chooseNext([walk, days], inHand, NOW, rest), { step: "days" });
+      assert.deepEqual(chooseNext([walk, { ...days, notBefore: NOW + 3 * S }], inHand, NOW, rest), { waitMs: 3 * S });
+      assert.deepEqual(chooseNext([walk, { ...days, notBefore: NOW + 15 * S }], inHand, NOW, rest), { step: "walk" }, "not for one ready later");
+      assert.deepEqual(chooseNext([walk, { ...days, level: null, dueAt: NOW + S }], inHand, NOW, rest), { step: "walk" }, "nor for one not wanted");
+      assert.deepEqual(chooseNext([walk, days], inHand, NOW + 17 * S, rest), { step: "walk" }, "4 s do not fit in the last 3");
+      assert.deepEqual(chooseNext([{ ...walk, tookMs: S }, { ...days, notBefore: NOW + 3 * S }], inHand, NOW, rest), { waitMs: 3 * S }, "nor is it for the long one itself, whose step before was short");
+    });
+
+    it("steps no other long one in it before the level it belongs to", () => {
+      const sync = task("sync", { level: 1, tookMs: 40 * S });
+      const syncs: Rest = { ...rest, task: "sync" };
+      assert.deepEqual(chooseNext([sync, walk, { ...days, notBefore: NOW + 3 * S }], undefined, NOW, syncs), { waitMs: 3 * S });
+      assert.deepEqual(chooseNext([sync, walk], undefined, NOW, syncs), { step: "sync" });
+    });
+
+    it("then steps another long one of the same level once, though the walk was promoted", () => {
+      const removal = task("removal", { level: 3, tookMs: 30 * S });
+      assert.deepEqual(chooseNext([walk, removal], undefined, NOW + 21 * S, rest), { step: "removal" });
+      assert.deepEqual(chooseNext([walk, removal], undefined, NOW + 21 * S), { step: "walk" });
+    });
+
+    it("a task the Owner ran goes first in it too, however long its steps", () => {
+      assert.deepEqual(chooseNext([walk, days, task("recheck", { ownerRun: true, tookMs: 60 * S })], inHand, NOW, rest), { step: "recheck" });
+    });
   });
 
   it("5. with nothing ready, waits for the earliest notBefore within 5 minutes, in calls at most 30 s apart, else ends the run", () => {
@@ -112,6 +167,7 @@ describe("no task starves", () => {
     at: number;
     notBefore?: number;
     readySince?: number;
+    took?: number[];
   }
 
   it("no ready task waits longer than its period plus the promotion bound", () => {
@@ -131,13 +187,15 @@ describe("no task starves", () => {
       if (load > 0.8) continue;
       let now = NOW;
       let inHand: { task: string; since: number } | undefined;
+      let rest: Rest | undefined;
       const end = NOW + 24 * 60 * MIN;
       while (now < end) {
         const wanted = (t: SimTask) => now >= t.wantedFrom;
         for (const t of tasks) if (wanted(t) && now >= (t.notBefore ?? 0)) t.readySince ??= now;
-        const views: TaskView[] = tasks.map((t) => ({ id: t.id, level: wanted(t) ? t.level : null, periodMs: t.periodMs, wantedSince: t.wantedFrom, ...(t.notBefore !== undefined ? { notBefore: t.notBefore } : {}) }));
-        const choice = chooseNext(views, inHand, now);
+        const views: TaskView[] = tasks.map((t) => ({ id: t.id, level: wanted(t) ? t.level : null, periodMs: t.periodMs, wantedSince: t.wantedFrom, ...(t.notBefore !== undefined ? { notBefore: t.notBefore } : {}), ...(t.took ? { tookMs: usualMs(t.took) } : {}) }));
+        const choice = chooseNext(views, inHand, now, rest);
         if ("step" in choice) {
+          if (rest && now >= rest.until) rest = undefined;
           // The task passed over waits again from now (rule 4), as the job restarts its `wantedSince`.
           if (choice.yielded) tasks.find((x) => x.id === choice.yielded)!.wantedFrom = now;
           const t = tasks.find((x) => x.id === choice.step)!;
@@ -147,6 +205,8 @@ describe("no task starves", () => {
           if (inHand?.task !== t.id) inHand = { task: t.id, since: now };
           const step = t.steps[t.at]!;
           now += step.callMs;
+          t.took = [step.callMs, ...(t.took ?? []).slice(0, STEPS_TOLD - 1)];
+          rest = restAfter(t.id, t.took, now) ?? rest;
           delete t.readySince;
           t.at++;
           if (t.at === t.steps.length) {

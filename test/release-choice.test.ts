@@ -9,7 +9,8 @@ import { describe, it } from "node:test";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import type { KindItemInput } from "../src/host.ts";
 import { releaseLabel, releaseToken, sourceIdOf, tokenOfSource } from "../src/playback/choice.ts";
-import { CHOSEN_GONE, PREPARE_JOB, resolve, RESOLUTION_MEMORY_MS, toSource, type PrepareStep } from "../src/playback/resolve.ts";
+import { CHOSEN_GONE, PREPARE_JOB, resolve, RESOLUTION_MEMORY_MS, toSource } from "../src/playback/resolve.ts";
+import type { PrepareStep } from "../src/playback/prepare.ts";
 import { prepare } from "../src/testing/job-clock.ts";
 import { PutAside } from "../src/playback/put-aside.ts";
 import { MAX_RELEASES, releaseKey, type Candidate } from "../src/playback/search.ts";
@@ -18,10 +19,11 @@ import { afterPass } from "../src/playback/readiness.ts";
 import { handle } from "../src/plugin.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { stashRoute } from "../src/stash/routes.ts";
-import { storedReleases } from "../src/stash/stash-scene.ts";
+import { NOT_AVAILABLE_STREAM, storedReleases } from "../src/stash/stash-scene.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { MemoryHost, type FakeSourcesOptions } from "../src/testing/memory-host.ts";
-import { CheckLedger, MAX_CHECK_ROUNDS, PLAYBACK_FAILURE_MEMORY_MS, RATE_LIMITED_WAIT_MS, USENET_CHECKS_KEPT_PER_MINUTE } from "../src/playback/usenet.ts";
+import { shownInMenu, streamSourceKind } from "../src/testing/stashflow-streams.ts";
+import { CheckLedger, MAX_CHECK_ROUNDS, RATE_LIMITED_WAIT_MS, USENET_CHECKS_KEPT_PER_MINUTE } from "../src/playback/usenet.ts";
 
 const realScenes = JSON.parse(
   await readFile(new URL("./fixtures/stashdb-2026-11-19/query-scenes-page.json", import.meta.url), "utf8"),
@@ -73,7 +75,7 @@ function hostWithScene(releases?: Candidate[], sources?: FakeSourcesOptions) {
 type Stream = { url: string; mime_type: string; label: string };
 const streams = async (host: MemoryHost, op = "SceneStreams") => {
   const r = (await answer(host, { operationName: op, variables: { id } })) as { data: { findScene: { sceneStreams: Stream[] } } };
-  return r.data.findScene.sceneStreams;
+  return shownInMenu(r.data.findScene.sceneStreams);
 };
 
 describe("the streams StashFlow's menu lists", () => {
@@ -88,6 +90,13 @@ describe("the streams StashFlow's menu lists", () => {
     const { host } = hostWithScene();
     const list = await streams(host);
     assert.deepEqual(list.map((s) => s.label), ["Direct stream"]);
+  });
+
+  it("has an entry for the stream a Scene that was not Available plays at, without which Apply does nothing", async () => {
+    const { host } = hostWithScene();
+    const r = (await answer(host, { operationName: "SceneStreams", variables: { id } })) as { data: { findScene: { sceneStreams: Stream[] } } };
+    const playing = `/stash/scene/${id}/${NOT_AVAILABLE_STREAM}`;
+    assert.deepEqual(r.data.findScene.sceneStreams.filter((s) => streamSourceKind(s.url) === streamSourceKind(playing)).map((s) => s.url), [playing]);
   });
 
   it("is Direct, then one HLS-kind link per stored Release in Play's tiers, each with its own resolution token", async () => {
@@ -144,7 +153,7 @@ describe("the chosen Release's route", () => {
     const { host } = hostWithScene();
     const token = releaseToken(UHD);
     const r = await stashRoute(host, { method: "GET", path: `/scene/${id}/stream.m3u8`, query: { resolution: token } });
-    assert.deepEqual([r.status, r.media], [200, { itemRef: `pk:community.fizzwhirl.stash-apps:scene:${id}`, source: `r-${token}` }]);
+    assert.deepEqual([r.status, r.media], [200, { itemRef: `pk:community.fizzwhirl.adult-scenes:scene:${id}`, source: `r-${token}` }]);
     assert.equal(tokenOfSource(`r-${token}`), token);
   });
 
@@ -163,7 +172,7 @@ describe("the chosen Release's route", () => {
 
   it("is automatic without a token, and refuses a malformed one", async () => {
     const { host } = hostWithScene();
-    assert.deepEqual((await stashRoute(host, { method: "GET", path: `/scene/${id}/stream.m3u8` })).media, { itemRef: `pk:community.fizzwhirl.stash-apps:scene:${id}` });
+    assert.deepEqual((await stashRoute(host, { method: "GET", path: `/scene/${id}/stream.m3u8` })).media, { itemRef: `pk:community.fizzwhirl.adult-scenes:scene:${id}` });
     assert.equal((await stashRoute(host, { method: "GET", path: `/scene/${id}/stream.m3u8`, query: { resolution: "ORIGINAL" } })).status, 404);
     // The `.m3u8` link StashFlow lists now, with `start=` (ignored: the whole file, seeked by range).
     const started = await stashRoute(host, { method: "GET", path: `/scene/${id}/stream.m3u8`, query: { resolution: releaseToken(UHD), start: "123.400" } });
@@ -447,7 +456,6 @@ describe("the Scene's file details", () => {
     const { defaultRelease } = await import("../src/playback/resolve.ts");
     // A Play from away is noted only for a Scene Ether lists for the Viewer (`away.ts`).
     const { host } = hostWithScene();
-    (host as unknown as { settings: unknown }).settings = { get: () => ({}) };
     await new ReleaseStore(host).update(id, () => record);
     const shown = await defaultRelease(host, id, away, T);
     if (away) await stashRoute(host, { method: "GET", path: `/scene/${id}/stream`, headers: { "X-Ether-Origin": "http://ether-mac.example.ts.net:32720" } } as never);
@@ -471,9 +479,8 @@ describe("the Scene's file details", () => {
     assert.deepEqual(r, { shown: FHD_T.infoHash, played: FHD_T.infoHash });
   });
 
-  it("name a torrent nobody holds when it is all Play hands over, and nothing when nothing is handed", async () => {
+  it("name a torrent nobody holds when it is all Play hands over, and nothing for one Play only tries", async () => {
     assert.deepEqual(await both({ releases: [UNCACHED], checkedAt: T - 1000 }), { shown: UNCACHED.infoHash, played: UNCACHED.infoHash });
-    const r = await both({ releases: [{ ...UNCACHED, downloadRefused: true }], checkedAt: T - 1000 });
-    assert.equal(r.shown, null);
+    assert.deepEqual(await both({ releases: [{ ...UNCACHED, downloadRefused: true }], checkedAt: T - 1000, searchedAt: T - 1000 }), { shown: null, played: UNCACHED.infoHash });
   });
 });

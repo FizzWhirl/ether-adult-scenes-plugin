@@ -1,19 +1,22 @@
-// Ether opening a resolver's answer at Play, as far as the add-on's tests need it (v0.3.28,
+// Ether opening a resolver's answer at Play, as far as the plugin's tests need it (v0.3.28,
 // `9e06f652a`, `internal/plugins/adapters/kindresolver.go`): the sources in the order given
 // (`kindstream.OpenSources`); a torrent opens only when a debrid service holds it (`Acquire` is the
 // cache check), an NZB opens (this double knows no articles). When none opens:
 //
 // - **`sources` beside `pending`** (#853, `tryPendingFallback`, :3233): the pending job starts only
 //   when every source failed as a torrent not cached that Ether may not fetch, which is the owner's
-//   "Cached torrents only" (`debridCachedOnly`, :3220; the add-on sets no source's own
+//   "Cached torrents only" (`debridCachedOnly`, :3220; the plugin sets no source's own
 //   `CachedOnly`). Any other failure ends the Play with no job.
 // - Otherwise, with "Cached torrents only" off, Ether queues the first torrent not cached for
 //   download and says it is preparing (`settleUncachedReleases`, :3323, #708).
 //
 // A torrent known only by Ether's descriptor (`torrentRef`) is a torrent in both (`isTorrentReleaseSource`,
-// :3271): Ether fetches it through the add-on to open or queue it (`resolveTorrent`, :4312, from
+// :3271): Ether fetches it through the plugin to open or queue it (`resolveTorrent`, :4312, from
 // `openPreparedRelease`, :4403). This double holds no such torrent cached (it knows no info hash
 // for it), so one fails as not cached, and may be queued.
+//
+// Whether the service could say beforehand that it holds the torrent makes no difference to an open:
+// Ether adds it and plays it when it is there (`Service.acquireOn`, `internal/debrid/service.go` at v0.4.2).
 //
 // An answer of `pending` with no sources starts its job at once.
 
@@ -23,7 +26,7 @@ interface Source {
 }
 
 /** What a Play of one resolver answer came to. */
-export type PlayOutcome =
+type PlayOutcome =
   | { plays: Source }
   | { job: string }
   | { queued: Source }

@@ -10,9 +10,9 @@ import { describe, it, mock } from "node:test";
 import { handle } from "../src/plugin.ts";
 import { backgroundJob, MemoryHost } from "../src/testing/memory-host.ts";
 import { QUEUE, SLICE_MS, UPKEEP } from "../src/work/chooser.ts";
-import { RAN_PAUSE_MS, readWorkFacts, runNowKey, runTaskNow, WORK_JOB, workStep } from "../src/work/job.ts";
+import { RAN_PAUSE_MS, readWorkFacts, runTaskNow, WORK_JOB, workStep } from "../src/work/job.ts";
 import { runNowStep } from "../src/work/run-now.ts";
-import { RUN_NOW_JOB } from "../src/work/routes.ts";
+import { RUN_NOW_JOB, runNowKey } from "../src/work/routes.ts";
 import { RUN_NOW_GRACE_MS } from "../src/work/claim.ts";
 import { RUN_TASK_ACTION, runTaskAnswer } from "../src/work/status.ts";
 import type { Task, TaskStep } from "../src/work/task.ts";
@@ -38,7 +38,7 @@ function counted(id: string, level: typeof UPKEEP | typeof QUEUE, steps: number,
   let left = steps;
   let wanted = wantedAtFirst;
   const task = {
-    id, name: id.toUpperCase(), periodMs: 15 * MIN, runs: 0,
+    id, name: id.toUpperCase(), does: "", periodMs: 15 * MIN, runs: 0,
     wanted: async () => (wanted ? level : null),
     runNow: async () => ((wanted = true), (left = left || steps), true),
     step: async (host: { log: (l: string) => void }): Promise<TaskStep> => {
@@ -53,6 +53,9 @@ function counted(id: string, level: typeof UPKEEP | typeof QUEUE, steps: number,
   };
   return task as Task & { runs: number };
 }
+
+/** The task as a walk into the Scene index: there is more of it until its run is over. */
+const walking = <T extends Task & { runs: number }>(task: T): T => Object.assign(task, { walkLeft: async () => task.runs === 0 });
 
 /** A job's run, call after call, each after the wait it answered, until done or `limit` calls. */
 async function run(step: (body: unknown) => Promise<{ done: boolean; continueInMs?: number; continuation?: unknown }>, limit = 100): Promise<number> {
@@ -121,9 +124,52 @@ describe("Run now's own job", () => {
     await workStep(h, {}, Date.now, tasks);
     assert.equal(stepped.length, count + 1);
   }));
+
+  it("carries a walk into the Scene index to its end, and steps what is pressed meanwhile first", withClock(async () => {
+    const h = new MemoryHost();
+    const stepped: string[] = [];
+    const walk = walking(counted("walk", QUEUE, 60, stepped, 20 * S));
+    const tasks = [walk, counted("b", UPKEEP, 2, stepped)];
+    await runTaskNow(h, "walk", Date.now(), tasks);
+    let calls = 0;
+    await run(async (body) => {
+      if (++calls === 10) await runTaskNow(h, "b", Date.now(), tasks);
+      return runNowStep(h, body, Date.now, tasks);
+    }, 1000);
+    assert.ok(Date.now() - T0 > SLICE_MS);
+    assert.equal(stepped.filter((id) => id === "walk").length, 60);
+    const at10 = stepped.indexOf("b");
+    assert.ok(at10 < 12, `the other press waited ${at10} steps`);
+    assert.equal(stepped[at10 + 1], "b", "it runs to its end, then the walk goes on");
+  }));
+
+  it("leaves its walks to Background work before Ether would end the job for its length, whatever level they were taken at", withClock(async () => {
+    const h = new MemoryHost();
+    const stepped: string[] = [];
+    const tasks = [walking(counted("first", UPKEEP, 100, stepped, 5 * MIN)), walking(counted("second", UPKEEP, 10_000, stepped, 5 * MIN))];
+    for (const { id } of tasks) await runTaskNow(h, id, Date.now(), tasks);
+    await run((body) => runNowStep(h, body, Date.now, tasks), 10_000);
+    const took = Date.now() - T0;
+    assert.ok(took >= 10 * 60 * MIN && took < 12 * 60 * MIN, `${took / MIN} minutes`);
+  }));
 });
 
 describe("one claim between the two jobs", () => {
+  it("waits out a long pause in calls of five minutes at most, as Ether fails a job that asks for more", withClock(async () => {
+    const h = new MemoryHost({ sources: {} });
+    const stepped: string[] = [];
+    const a = counted("a", UPKEEP, 2, stepped, 20 * MIN);
+    await runTaskNow(h, "a", T0, [a]);
+    const waits: number[] = [];
+    await run(async (body) => {
+      const r = await runNowStep(h, body, Date.now, [a]);
+      waits.push(r.continueInMs ?? 0);
+      return r;
+    });
+    assert.ok(Math.max(...waits) <= 5 * MIN, `${waits}`);
+    assert.deepEqual([stepped.length, Date.now() - T0 >= 20 * MIN], [2, true]);
+  }));
+
   it("Background work skips a task the Run now job holds", withClock(async () => {
     const h = new MemoryHost();
     const stepped: string[] = [];
@@ -140,7 +186,7 @@ describe("one claim between the two jobs", () => {
     const stepped: string[] = [];
     let inside: unknown;
     const tasks: Task[] = [
-      { id: "x", name: "X", periodMs: 15 * MIN, wanted: async () => UPKEEP, runNow: async () => true,
+      { id: "x", name: "X", does: "", periodMs: 15 * MIN, wanted: async () => UPKEEP, runNow: async () => true,
         step: async (host) => {
           stepped.push("x");
           // Mid-step, the Owner presses Run now and the Run now job is called.
@@ -188,7 +234,7 @@ describe("one claim between the two jobs", () => {
     const quick = counted("quick", UPKEEP, 1, stepped, 0, false);
     const tasks: Task[] = [
       quick,
-      { id: "slow", name: "SLOW", periodMs: 15 * MIN, wanted: async () => UPKEEP, runNow: async () => true,
+      { id: "slow", name: "SLOW", does: "", periodMs: 15 * MIN, wanted: async () => UPKEEP, runNow: async () => true,
         step: async (host) => {
           // While Background work steps this, the Run now job runs `quick` to its end.
           await runTaskNow(host, "quick", Date.now(), tasks);
@@ -209,7 +255,7 @@ describe("the claim through a long step", () => {
     const stepped: string[] = [];
     let during: string[] | undefined;
     const tasks: Task[] = [
-      { id: "x", name: "X", periodMs: 15 * MIN, wanted: async () => UPKEEP, runNow: async () => true,
+      { id: "x", name: "X", does: "", periodMs: 15 * MIN, wanted: async () => UPKEEP, runNow: async () => true,
         step: async (host) => {
           stepped.push("x");
           if (during === undefined) {
@@ -270,7 +316,7 @@ describe("an Ether restart drops the Run now job", () => {
     const stepped: string[] = [];
     let wanted = true;
     const tasks: Task[] = [
-      { id: "x", name: "X", periodMs: 15 * MIN, wanted: async () => (wanted ? UPKEEP : null), runNow: async () => true,
+      { id: "x", name: "X", does: "", periodMs: 15 * MIN, wanted: async () => (wanted ? UPKEEP : null), runNow: async () => true,
         step: async () => (stepped.push("x"), { done: true, progress: "done" }) },
     ];
     // Background work had seen it wanted.

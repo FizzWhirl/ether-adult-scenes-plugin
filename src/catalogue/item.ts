@@ -4,16 +4,23 @@
 //   (`^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$`, `internal/plugins/host_kinds.go`).
 // - **Artwork is a link, not a copy.** Ether stores the URL (`plugin_item_art`) and fetches the
 //   image through its own caching proxy when something shows it (`artwork/service/read.go`), so
-//   viewers never contact StashDB and only viewed images take cache space.
+//   viewers never contact StashDB and only viewed images take cache space. A JAVStash Scene's link is of the shop that
+//   sells it (`javstash/shop.ts`), never of JAVStash, which nobody but the plugin may ask: without one its
+//   artwork is the plugin's own copy, once kept (`javstash/cover.ts`).
 // - **Every write replaces the item's fields** (`DELETE FROM plugin_item_fields`,
-//   `internal/pluginitems/store.go`). `available` and `hinted` are absent until Phase 2, which
-//   must supply them from its own store on every write, including re-fetches.
+//   `internal/pluginitems/store.go`). What the plugin's own stores say (Available, a Local file) is given
+//   on every write, including re-fetches.
 
+import { AGE_FIELDS, ageAt } from "./ages.ts";
 import { listsPerformer, NO_FILTERS, type CatalogueFilters } from "./filters.ts";
 import type { KindItemInput } from "../host.ts";
 import { creditedAs, performerNames, studioAliases } from "../matching/facts.ts";
+import { coverIdOf, type SceneCover } from "../javstash/cover.ts";
+import { latinIn, type Person } from "../javstash/names.ts";
+import { shopPicture } from "../javstash/shop.ts";
 import { countryName } from "./countries.ts";
-import type { StashScene } from "../stashdb/client.ts";
+import { sourceOfId } from "./scene-id.ts";
+import type { RowPerformer, RowScene, StashScene } from "../stashdb/client.ts";
 
 export const SCENE_LEVEL = "scene";
 
@@ -33,16 +40,17 @@ function poster(scene: StashScene) {
   return best;
 }
 
-/** A `people` field value: each Performer once by name, with their portrait when StashDB has one. */
+/** A `people` field value: each Performer once by name, with their portrait when the source has one that Ether may fetch. */
 export function performerPeople(scene: StashScene, include: (gender: string | null) => boolean = () => true): { name: string; thumb?: string }[] {
   const byName = new Map<string, { name: string; thumb?: string }>();
+  const pictured = sourceOfId(scene.id) !== "javstash";
   for (const { performer } of scene.performers) {
     if (!include(performer.gender)) continue;
     const name = performer.name.trim();
     if (name === "") continue;
     const entry = byName.get(name) ?? { name };
     const thumb = performer.images?.[0]?.url;
-    if (!entry.thumb && thumb && /^https?:\/\//i.test(thumb)) entry.thumb = thumb;
+    if (pictured && !entry.thumb && thumb && /^https?:\/\//i.test(thumb)) entry.thumb = thumb;
     byName.set(name, entry);
   }
   return [...byName.values()];
@@ -60,31 +68,38 @@ export function stashImageId(url: string | undefined): string | undefined {
  * returned with each item by `kinds.browse`.
  */
 export interface StashHints {
-  studio: { id: string; name: string } | null;
-  performers: { id: string; name: string; image?: string }[];
+  /** Its Studio, and the Studio's parent's id (StashDB's parent, ThePornDB's parent or network), which the removal task reads for a Favourite parent Studio (`rolling-window/touched.ts`). */
+  studio: { id: string; name: string; parent?: string } | null;
+  /** `gone`: its source has them deleted, and still names them here. */
+  performers: (Person & { image?: string; gone?: true })[];
   urls: string[];
   director: string | null;
   image?: string;
+  /** The cover of a JAVStash Scene without a shop's picture; no app is given its address. */
+  cover?: SceneCover;
   /** A Local Scene's last edit (ISO), Stash's `updated_at`; StashDB Scenes use the etag. */
   updatedAt?: string;
 }
 
-export function stashHints(scene: StashScene): StashHints {
+function stashHints(scene: StashScene): StashHints {
   const seen = new Set<string>();
   const performers: StashHints["performers"] = [];
   for (const { performer } of scene.performers) {
     if (seen.has(performer.id)) continue;
     seen.add(performer.id);
     const image = stashImageId(performer.images?.[0]?.url);
-    performers.push({ id: performer.id, name: performer.name, ...(image ? { image } : {}) });
+    performers.push({ id: performer.id, name: performer.name, ...latinIn(performer), ...(image ? { image } : {}), ...(performer.deleted ? { gone: true as const } : {}) });
   }
-  const image = stashImageId(poster(scene)?.url);
+  const best = poster(scene);
+  const image = stashImageId(best?.url);
+  const cover = best && sourceOfId(scene.id) === "javstash" && !shopPicture(scene.urls.map((u) => u.url)) ? coverIdOf(best.url) : null;
   return {
-    studio: scene.studio ? { id: scene.studio.id, name: scene.studio.name } : null,
+    studio: scene.studio ? { id: scene.studio.id, name: scene.studio.name, ...(scene.studio.parent?.id ? { parent: scene.studio.parent.id } : {}) } : null,
     performers,
     urls: scene.urls.map((u) => u.url),
     director: scene.director,
     ...(image ? { image } : {}),
+    ...(best && cover ? { cover: { id: cover, width: best.width, height: best.height } } : {}),
   };
 }
 
@@ -104,8 +119,17 @@ export function withoutControls(scene: StashScene): StashScene {
     !dirty(scene.title) && !dirty(scene.details) && !dirty(scene.code) && !dirty(scene.director) &&
     !named(scene.studio) && !named(scene.studio?.parent) && !scene.tags.some((t) => dirty(t.name)) &&
     !scene.performers.some((p) => dirty(p.as) || named(p.performer)) && !scene.urls.some((u) => dirty(u.url));
-  if (clean) return scene;
-  return JSON.parse(JSON.stringify(scene), (_k, v) => (typeof v === "string" && CONTROL.test(v) ? v.replace(CONTROLS, "") : v)) as StashScene;
+  return clean ? scene : cleaned(scene);
+}
+const cleaned = <S extends RowScene>(scene: S): S => JSON.parse(JSON.stringify(scene), (_k, v) => (typeof v === "string" && CONTROL.test(v) ? v.replace(CONTROLS, "") : v)) as S;
+/** The same of what a row is made of, tested as one text: a call for each string is most of the work. */
+export function rowWithoutControls<S extends RowScene>(scene: S): S {
+  const names = scene.tags.map((t) => t.name);
+  for (const { performer } of scene.performers) names.push(performer.name);
+  if (scene.title) names.push(scene.title);
+  if (scene.code) names.push(scene.code);
+  if (scene.studio) names.push(scene.studio.name, scene.studio.parent?.name ?? "");
+  return CONTROL.test(names.join("\n")) ? cleaned(scene) : scene;
 }
 
 function unique(values: string[]): string[] {
@@ -114,50 +138,21 @@ function unique(values: string[]): string[] {
 
 /**
  * The shape of the items `sceneToItem` writes. Raise it whenever a field is added or changes
- * meaning: the next catalogue run then rewrites every Scene (`Run.full`), since a sync only
- * rewrites Scenes StashDB changed. 2: performer genders, network and sites (2026-11-20).
- * 3: `featured`, the Performers tab's field without the genders lists hide (2026-11-20).
- * 4: the featured Performers' `ages`, `hair`, `eyes`, `ethnicity`, `country`, `breasts` and
- * `debut` (`performerLooks`, 2026-11-21). 5 (2026-11-23): `availability`, `debuts` and `ageKnown`
- * as yes/no pick lists (Ether cannot change a field's type, so `available` and `debut` became new
- * keys), `production` (StashDB's production date), the tags' `categories`, `tagAliases` for
- * Ether's own search, and a `backdrop` image (StashDB's link). 6 (2026-11-23): every tag alias, and
- * every recorded age from 18 up (no upper cut-off). 7 and 8 (2026-11-24): no tag aliases. Ether
- * keeps a row per field value, indexes each twice and counts each distinct one: the `tagAliases`
- * list was 97 of a Scene's 137 rows (115 GB of field rows over the library), and one `aliasText`
- * value still about 7 KB a Scene (8 GB); on PostgreSQL a value over 2,704 bytes also fails the
- * write. StashFlow's search reads aliases itself (StashDB's `findTagOrAlias`, `understand.ts`) and
- * the owner's language model learns other words (`words/`), so only Ether's own search lost them.
- * 9 (2026-11-24): no `sites` and no tag `categories` (Rules and Ether's console filter only, 7 rows
- * a Scene; Rules by Studio use `studio` and `network`), and no Tags in the hints (their ids, 58% of
- * the hints, come from one shared list, `stash/tag-ids.ts`); control characters left out of names.
- * 10 (2026-11-25): `performerIds`, `agesAll` and ages under 18 (`PERFORMER_IDS_SHAPE`).
- * 11 (2026-11-29): the length in the item's `index` column, and `performerCount` and `tagCount`,
- * for three Stash Scene sorts (Ether sorts by an item's own columns only, so `duration` could not
- * be sorted on; the counts are indexed numbers, to be read in ranges as `performer_age` reads its
- * buckets, `stash/age-sort.ts`). A single-level kind shown only through an adapter shows its
- * `index` nowhere (`pluginitems/project.go`: it is a season or episode number, for those levels).
- * The same rewrite brings each Scene of a Studio named after its parent its sister Studios' names
- * (`studioAliases`, docs/research/release-matching.md).
- * 12 (2026-11-30): for an Owner's Rules, the youngest and the oldest Age in the Scene per gender,
- * the genders with a Performer of unknown age, and the length in minutes (`agesByGender`,
- * `LENGTH_MINUTES_FIELD`; docs/rules-ages/spec.md); `agesAll` is not written.
- * 13 (v1's fresh install, docs/v1/spec.md): no `ageKnown` (the age filter and sort read `ages`),
- * and the manifest declares none of the fields no longer written.
+ * meaning: the next catalogue run then rewrites the Scenes of the days to import (`Run.full`), since a
+ * sync only rewrites Scenes StashDB changed. Not raised for `hints.trailer`: a Scene written before has none until its source next gives it.
+ *
+ * What an item does not have, and why (docs/agents/tickets-log.md, "The item's shapes"):
+ * - **No Tag aliases, sites or Tag categories.** Ether keeps a row per field value, indexes each twice and counts each
+ *   distinct one: the aliases as a list were 97 of a Scene's 137 rows (115 GB over all of StashDB), and as one text
+ *   still about 7 KB a Scene; on PostgreSQL a value over 2,704 bytes also fails the write. A search reads aliases
+ *   itself (StashDB's `findTagOrAlias`, `understand.ts`), and the Owner's language model learns other words (`words/`).
+ * - **No Tag ids in the hints:** they come from one shared list (`stash/tag-ids.ts`).
+ *
+ * The length is in the item's `index` column, as Ether sorts by an item's own columns only. A single-level kind
+ * shown only through an adapter shows its `index` nowhere (`pluginitems/project.go`: it is a season or episode
+ * number, for those levels). `performerCount` and `tagCount` are indexed numbers, read in ranges.
  */
-export const ITEM_SHAPE = 13;
-
-/**
- * The item shape that adds `performerIds`, each credited Performer's StashDB id, and ages under 18
- * in `ages`. A Performer filter by name also finds a namesake's Scenes (Charli Rose: 4 of 37 on
- * live); by id it finds only theirs. The manifest's scene kind declares `performerIds` (indexed
- * `strings`; `test/performer-ids.test.ts` keeps the two together). Until the rewrite finishes, the
- * filters ask by name (`SceneContext.performerIds`). Whether a Featured Performer's age is unknown
- * is in `unknownAgeGenders`; `agesAll` is only a term of the estimate (`agesCounted`, `paging.ts`),
- * never a field.
- */
-export const PERFORMER_IDS_SHAPE = 10;
-
+export const ITEM_SHAPE = 14;
 
 /** Ether refuses an item whose hints exceed 16 KiB ("hints are larger than 16 KiB", v0.3.16). */
 export const MAX_HINT_BYTES = 15 * 1024;
@@ -195,7 +190,7 @@ export function utf8Length(s: string): number {
  * A UTF-16 unit is at most 3 UTF-8 bytes, so hints of up to a third of the limit in characters
  * (nearly every Scene: 3 KB is typical) fit without counting bytes.
  */
-export function fitHints<T extends { performerNames: string[]; stash: StashHints }>(hints: T): T {
+function fitHints<T extends { performerNames: string[]; stash: StashHints }>(hints: T): T {
   const first = JSON.stringify(hints);
   if (first.length * 3 <= MAX_HINT_BYTES) return hints;
   const size = () => utf8Length(JSON.stringify(hints));
@@ -232,45 +227,13 @@ export const GENDERS: Record<string, string> = {
   NON_BINARY: "Non-binary",
 };
 
-const DATE = /^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?$/;
-
-/**
- * Whole years from a birth date to a Scene's date. StashDB gives either as a day, a month or a
- * year (15 of 229 Performers' birth dates were a year alone, 2026-11-21); a missing month or day
- * is taken as the first, as `releasedAt` does. Null when either is not a date.
- */
-export function ageAt(birth: string, date: string): number | null {
-  const b = DATE.exec(birth);
-  const d = DATE.exec(date);
-  if (!b || !d) return null;
-  const [by, bm, bd] = [+b[1]!, +(b[2] ?? 1), +(b[3] ?? 1)];
-  const [dy, dm, dd] = [+d[1]!, +(d[2] ?? 1), +(d[3] ?? 1)];
-  return dy - by - (dm < bm || (dm === bm && dd < bd) ? 1 : 0);
-}
-
-/**
- * The Ages in the Scene a search or a filter can name: from `MIN_AGE` to `MAX_AGE`. Every age
- * StashDB's dates give is kept as recorded (`ageInScene`), one under `MIN_AGE` or over `MAX_AGE`
- * too: it comes from a wrong birth or Scene date, passes no age that is asked for, and so keeps
- * its Scene off every such list.
- */
-export const MIN_AGE = 18;
-export const MAX_AGE = 120;
-
-/**
- * Every age `ages` may hold, as it spells them ("0" to "120"): "any of them" is a Scene with a
- * Featured Performer of known age, "none of them" one with none (the age filter's "is set" and
- * "is empty", the age sort's last bucket). 121 values of Ether's 256 a browse.
- */
-export const EVERY_AGE: readonly string[] = Array.from({ length: MAX_AGE + 1 }, (_, i) => String(i));
-
 /**
  * A Performer's Age in the Scene, as every age field writes it; null when it is not known (no
- * birth date, no Scene date, or a birth after the Scene). Every age is kept, under 18 too (the
- * owner's choice, 2026-11-25): one under 18 comes from a wrong date on StashDB, and an age search
- * for every Performer then rules the Scene out on it instead of counting the age as unknown.
+ * birth date, no Scene date, or a birth after the Scene). One under 18 is written into the Scene's
+ * row in the index alone, which is in no list by it (`adults-only.ts`); no item is written with one
+ * since 2026-12-28.
  */
-export function ageInScene(birth: string | null | undefined, date: string | null): number | null {
+function ageInScene(birth: string | null | undefined, date: string | null): number | null {
   if (!birth || !date) return null;
   const age = ageAt(birth, date);
   return age !== null && age >= 0 ? age : null;
@@ -298,61 +261,53 @@ export const BREAST_TYPES: Record<string, string> = { NATURAL: "Natural", FAKE: 
  * StashDB's Tags ("Petite", "Big Tits") already cover the usual searches.
  */
 export function performerLooks(scene: StashScene, date: string | null, filters: CatalogueFilters): Record<string, string[] | string> {
-  const ages = new Set<string>();
-  const hair = new Set<string>();
-  const eyes = new Set<string>();
-  const ethnicity = new Set<string>();
-  const country = new Set<string>();
-  const breasts = new Set<string>();
-  let debut = false;
-  const year = date ? +date.slice(0, 4) : NaN;
-  for (const { performer: p } of scene.performers) {
-    if (!listsPerformer(p.gender, filters)) continue;
-    const age = ageInScene(p.birth_date, date);
-    if (age !== null) ages.add(String(age));
-    if (p.hair_color) hair.add(readable(p.hair_color));
-    if (p.eye_color) eyes.add(readable(p.eye_color));
-    if (p.ethnicity) ethnicity.add(readable(p.ethnicity));
-    if (p.country?.trim()) country.add(countryName(p.country.trim()));
-    if (p.breast_type && BREAST_TYPES[p.breast_type]) breasts.add(BREAST_TYPES[p.breast_type]!);
-    if (p.career_start_year && year <= p.career_start_year) debut = true;
-  }
+  const looks = new Looks(date);
+  for (const { performer } of scene.performers) if (listsPerformer(performer.gender, filters)) looks.add(performer);
   const out: Record<string, string[] | string> = {};
-  const put = (key: string, set: Set<string>) => {
-    if (set.size > 0) out[key] = [...set].slice(0, MAX_LIST_VALUES);
-  };
-  put("ages", ages);
-  put("hair", hair);
-  put("eyes", eyes);
-  put("ethnicity", ethnicity);
-  put("country", country);
-  put("breasts", breasts);
-  out.debuts = debut ? "yes" : "no";
+  for (const key of ["ages", "hair", "eyes", "ethnicity", "country", "breasts"] as const) if (looks.values[key]) out[key] = looks.values[key];
+  out.debuts = looks.debut ? "yes" : "no";
   return out;
 }
 
-/**
- * The two number fields of each of StashDB's genders: the youngest and the oldest Age in the Scene
- * of its Performers. Declared in the manifest's scene kind, where a field can never be removed or
- * retyped once installed.
- */
-export const AGE_FIELDS: Record<string, { youngest: string; oldest: string }> = {
-  FEMALE: { youngest: "youngestFemale", oldest: "oldestFemale" },
-  MALE: { youngest: "youngestMale", oldest: "oldestMale" },
-  TRANSGENDER_FEMALE: { youngest: "youngestTransFemale", oldest: "oldestTransFemale" },
-  TRANSGENDER_MALE: { youngest: "youngestTransMale", oldest: "oldestTransMale" },
-  INTERSEX: { youngest: "youngestIntersex", oldest: "oldestIntersex" },
-  NON_BINARY: { youngest: "youngestNonBinary", oldest: "oldestNonBinary" },
-};
+/** The looks of some of a Scene's Performers, each value once. */
+export class Looks {
+  readonly values: Partial<Record<"ages" | "hair" | "eyes" | "ethnicity" | "country" | "breasts", string[]>> = {};
+  debut = false;
+  private readonly date: string | null;
+  constructor(date: string | null) {
+    this.date = date;
+  }
+  add(p: RowPerformer): void {
+    const { date } = this;
+    const age = ageInScene(p.birth_date, date);
+    if (age !== null) this.put("ages", String(age));
+    if (p.hair_color) this.put("hair", readable(p.hair_color));
+    if (p.eye_color) this.put("eyes", readable(p.eye_color));
+    if (p.ethnicity) this.put("ethnicity", readable(p.ethnicity));
+    const country = p.country?.trim();
+    if (country) this.put("country", countryName(country));
+    const breasts = p.breast_type && BREAST_TYPES[p.breast_type];
+    if (breasts) this.put("breasts", breasts);
+    if (p.career_start_year && date && +date.slice(0, 4) <= p.career_start_year) this.debut = true;
+  }
+  private put(key: keyof Looks["values"], value: string): void {
+    const have = this.values[key];
+    if (!have) this.values[key] = [value];
+    else if (have.length < MAX_LIST_VALUES && !have.includes(value)) have.push(value);
+  }
+}
 
 /** The genders with a Performer of unknown age, spelled as `genders` spells them (`GENDERS`). */
 export const UNKNOWN_AGE_GENDERS_FIELD = "unknownAgeGenders";
 
-/** The length in whole minutes, for an Owner's Rules; the sorts and the length filter read `duration`. */
+/** A ThePornDB JAV title's or movie's kind ("JAV", "Movie"), an `enum` field the manifest declares; a Scene has none. */
+export const SCENE_TYPE_FIELD = "sceneType";
+
+/** The length in whole minutes, for an Owner's Rules and Vela's length sort; StashFlow's sort reads the item's `index` and its length filter `duration`. */
 export const LENGTH_MINUTES_FIELD = "lengthMinutes";
 
 /** A Scene's Ages in the Scene by gender, as `agesByGender` works them out. */
-export interface AgesByGender {
+interface AgesByGender {
   /** Each gender's youngest and oldest known age, under its two field keys (`AGE_FIELDS`). */
   numbers: Record<string, number>;
   /** The genders with a Performer whose age is not known, as `GENDERS` spells them. */
@@ -368,7 +323,7 @@ export interface AgesByGender {
  * known is named in the unknown-age list, for the Owner who wants no gaps. A Performer without a
  * gender is in neither.
  */
-export function agesByGender(scene: StashScene, date: string | null): AgesByGender {
+function agesByGender(scene: Pick<RowScene, "performers">, date: string | null): AgesByGender {
   const numbers: Record<string, number> = {};
   const unknown = new Set<string>();
   for (const { performer: p } of scene.performers) {
@@ -411,52 +366,96 @@ export function sceneDuration(scene: Pick<StashScene, "duration" | "fingerprints
   return Math.round(votes[votes.length - 1]![0]);
 }
 
-/** Ether refuses a `strings` field with more values than this (`validateFieldValue`, pluginitems/limits.go). */
+/** Ether refuses a `strings` or `people` field with more values than this, and every item written with it (`validateFieldValue`, pluginitems/limits.go). */
 export const MAX_LIST_VALUES = 256;
-const fitList = (values: string[]) => (values.length > MAX_LIST_VALUES ? values.slice(0, MAX_LIST_VALUES) : values);
 
-/** `available` is the add-on's own state (Phase 2), restated on every write because Ether replaces fields. */
-export function sceneToItem(given: StashScene, available?: boolean, filters: CatalogueFilters = NO_FILTERS): KindItemInput {
-  const scene = withoutControls(given);
-  const date = scene.release_date ?? scene.production_date;
-  const released = releasedAt(date);
-  const image = poster(scene);
-  const fields: Record<string, unknown> = {
-    performers: performerPeople(scene),
+/** A Scene item's title when its Scene has none: its code, else this. */
+export const UNTITLED_SCENE = "Untitled scene";
+
+/** The title a Scene's item has. */
+export const itemTitle = (scene: Pick<StashScene, "title" | "code">): string => scene.title?.trim() || scene.code?.trim() || UNTITLED_SCENE;
+
+/** Whether an item's title is a stand-in (`sceneToItem`) rather than its Scene's own. */
+export const standInTitle = (title: string, code: string | null | undefined): boolean => title === UNTITLED_SCENE || (!!code?.trim() && title === code.trim());
+const fitList = <T>(values: T[]): T[] => (values.length > MAX_LIST_VALUES ? values.slice(0, MAX_LIST_VALUES) : values);
+
+/** The date a Scene is listed by: its release, else its production. */
+export const sceneDate = (scene: Pick<StashScene, "release_date" | "production_date">): string | null => scene.release_date ?? scene.production_date;
+
+/**
+ * The fields of a Scene's item, of a Scene without control characters (`withoutControls`).
+ * `available` is the plugin's own state, restated on every write because Ether replaces fields.
+ */
+function sceneFields(scene: StashScene, available?: boolean, filters: CatalogueFilters = NO_FILTERS): Record<string, unknown> {
+  // The Scene index has everyone of a cast (`index/row.ts`), so the cut is made here.
+  const plain = plainFields(scene, available === undefined ? {} : { availability: available ? "yes" : "no" }, performerLooks(scene, sceneDate(scene), filters));
+  return {
+    performers: fitList(performerPeople(scene)),
     // Ether's Performers tab lists this field: only the genders the owner's lists show
     // (the `list…` toggles). `performers` keeps everyone, for filters, search and Rules.
-    featured: performerPeople(scene, (g) => listsPerformer(g, filters)),
-    tags: fitList(unique(scene.tags.map((t) => t.name))),
-    ...(ITEM_SHAPE >= PERFORMER_IDS_SHAPE ? { performerIds: unique(scene.performers.map(({ performer }) => performer.id)) } : {}),
+    featured: fitList(performerPeople(scene, (g) => listsPerformer(g, filters))),
+    ...plain,
+    performerIds: fitList(plain.performerIds as string[]),
+  };
+}
+
+/**
+ * The fields of `sceneFields` that are no people and that no setting changes. The two that are neither
+ * have their place among them: the same fields in another order are another item to Ether.
+ */
+export function plainFields(scene: RowScene, state: Record<string, unknown> = {}, looks: Record<string, unknown> = {}): Record<string, unknown> {
+  const date = sceneDate(scene);
+  const tags = unique(scene.tags.map((t) => t.name));
+  const fields: Record<string, unknown> = {
+    tags: fitList(tags),
+    performerIds: unique(scene.performers.map(({ performer }) => performer.id)),
   };
   if (scene.studio) fields.studio = scene.studio.name;
   // The Stash adapter reads a Scene back by this (Ether has no get-by-id call).
   fields.stashId = scene.id;
   const duration = sceneDuration(scene);
-  if (duration !== null) {
-    fields.duration = duration;
-    fields[LENGTH_MINUTES_FIELD] = Math.floor(duration / 60);
-  }
+  if (duration !== null) Object.assign(fields, lengthFields(duration));
   // Every Performer and Tag StashDB lists, as Stash's `performer_count` and `tag_count` count them.
   fields.performerCount = scene.performers.length;
-  fields.tagCount = unique(scene.tags.map((t) => t.name)).length;
-  if (available !== undefined) fields.availability = available ? "yes" : "no";
+  fields.tagCount = tags.length;
+  Object.assign(fields, state);
   const production = releasedAt(scene.production_date);
   if (production !== undefined) fields.production = production;
   // For the owner's library Rules (decided 2026-11-20): every field Rules can use must be indexed.
   const genders = unique(scene.performers.flatMap(({ performer }) => (performer.gender ? [GENDERS[performer.gender] ?? performer.gender] : [])));
   if (genders.length > 0) fields.genders = genders;
   if (scene.studio?.parent?.name) fields.network = scene.studio.parent.name;
+  // A ThePornDB JAV title or movie says so, for the Owner's Rules; a Scene has no value (so no
+  // rewrite of the Catalogue's Scenes came with the field, `theporndb/jav-movies.ts`).
+  if (scene.sceneType) fields[SCENE_TYPE_FIELD] = scene.sceneType;
   // StashDB's `site.name` on a Scene link is the link's type ("Studio"), so the site is its domain.
   const ages = agesByGender(scene, date);
-  Object.assign(fields, performerLooks(scene, date, filters), ages.numbers);
+  Object.assign(fields, looks, ages.numbers);
   if (ages.unknown.length > 0) fields[UNKNOWN_AGE_GENDERS_FIELD] = ages.unknown;
+  return fields;
+}
+
+const lengthFields = (seconds: number) => ({ duration: seconds, [LENGTH_MINUTES_FIELD]: Math.floor(seconds / 60) });
+
+/** An item without a length as `sceneToItem` makes it with this one: the same fields in another order are another item to Ether. */
+export function withLength(item: KindItemInput, seconds: number): KindItemInput {
+  const fields = Object.entries(item.fields ?? {}).flatMap(([key, value]) => (key === "stashId" ? [[key, value], ...Object.entries(lengthFields(seconds))] : [[key, value]]));
+  return { ...item, fields: Object.fromEntries(fields) as Record<string, unknown>, index: seconds };
+}
+
+export function sceneToItem(given: StashScene, available?: boolean, filters: CatalogueFilters = NO_FILTERS): KindItemInput {
+  const scene = withoutControls(given);
+  const date = sceneDate(scene);
+  const released = releasedAt(date);
+  const image = poster(scene);
+  const duration = sceneDuration(scene);
+  const fields = sceneFields(scene, available, filters);
 
   const item: KindItemInput = {
     id: scene.id,
     level: SCENE_LEVEL,
     playable: true,
-    title: scene.title?.trim() || scene.code?.trim() || "Untitled scene",
+    title: itemTitle(scene),
     fields,
     // Opaque to Ether and echoed to the resolver: what rule (f) needs that fields don't carry.
     hints: fitHints({
@@ -466,21 +465,27 @@ export function sceneToItem(given: StashScene, available?: boolean, filters: Cat
       performerNames: performerNames(scene),
       creditedAs: creditedAs(scene),
       stash: stashHints(scene),
+      // Read by `theporndb/trailers.ts` alone.
+      ...(scene.trailer ? { trailer: scene.trailer } : {}),
     }),
     etag: scene.updated,
   };
-  // The length again, where Ether can sort by it (`index` is one of the kind's sorts).
+  // The length again, where Ether can sort by it for StashFlow's length sort (`index`, not declared: Vela would list it with no name).
   if (duration !== null) item.index = duration;
   if (scene.details?.trim()) item.summary = fitSummary(scene.details.trim());
   if (released !== undefined) {
     item.released = released;
     item.year = new Date(released * 1000).getUTCFullYear();
   }
-  if (image) {
-    const art = { url: image.url, width: image.width, height: image.height };
+  const ofJavStash = sourceOfId(scene.id) === "javstash";
+  // JAVStash's own picture is of the same jacket as the shop's, so its size is that one's too.
+  const url = ofJavStash ? shopPicture(scene.urls.map((u) => u.url)) : image?.url;
+  if (url) {
+    const art = { url, ...(image ? { width: image.width, height: image.height } : {}) };
     item.art = [{ role: "poster", ...art }, { role: "thumb", ...art }];
-    // Another of StashDB's images as the backdrop, linked as the poster is (shape 5).
-    const other = scene.images.find((i) => i.url !== image.url);
+    // Another of the Scene's images as the backdrop, linked as the poster is (shape 5): never a
+    // portrait, which Vela would cut to a strip across the page.
+    const other = ofJavStash ? undefined : scene.images.find((i) => i.url !== url && i.width >= i.height);
     if (other) item.art.push({ role: "backdrop", url: other.url, width: other.width, height: other.height });
   }
   return item;

@@ -51,13 +51,13 @@ export interface FakeFile {
 export type FakeTree = Record<string, Record<string, FakeFile>>;
 
 /** Ether's largest `folders.list` page (`maxFolderPage`). */
-export const LIST_LIMIT = 1000;
+const LIST_LIMIT = 1000;
 /** Ether's ceiling on the synchronous whole-file `folders.hash`. */
-export const SYNC_HASH_MAX = 256 * 1024 * 1024;
+const SYNC_HASH_MAX = 256 * 1024 * 1024;
 /** The smallest file with an oshash: its first and last 64 KiB. */
-export const OSHASH_MIN = 64 * 1024;
+const OSHASH_MIN = 64 * 1024;
 /** Uncached `folders.frame` calls a plugin may make a minute. */
-export const FRAMES_PER_MINUTE = 20;
+const FRAMES_PER_MINUTE = 20;
 
 export function fault(code: string, message: string): Error {
   const e = new Error(`__ETHER_FAULT__${JSON.stringify({ code, message })}`) as Error & { code: string };
@@ -77,7 +77,7 @@ const KIND_SYNC = /^\/ether\/v1\/kinds\/.*\/(browse|changes|expand)$/;
  * Ether's `isClientRequestPath` (`host_ai.go`, with `wasm.ViewerRequestPath`): viewer, adapter,
  * page, options and kind routes. The kind's browse, changes and expand are background calls.
  */
-export function isClientRoute(route: string): boolean {
+function isClientRoute(route: string): boolean {
   const p = route.trim().split("?")[0]!;
   const viewer = ["/stream/", "/catalog/", "/meta/", "/subtitles/", "/ether/open", "/ether/search", "/ether/files/", "/ether/metadata/", "/ether/subtitles/", "/ether/markers"];
   return (
@@ -98,7 +98,7 @@ const byBytes = (a: string, b: string) => Buffer.compare(Buffer.from(a, "utf8"),
 const ALGORITHMS: readonly FolderHashAlgorithm[] = ["crc32", "md5", "sha1", "oshash", "phash"];
 const WHOLE: readonly FolderHashAlgorithm[] = ["crc32", "md5", "sha1"];
 
-export interface ProbeAnswer {
+interface ProbeAnswer {
   durationSec: number;
   container: string;
   width: number;
@@ -106,7 +106,7 @@ export interface ProbeAnswer {
   sizeBytes: number;
 }
 
-export interface FakeFoldersOptions {
+interface FakeFoldersOptions {
   hashPolls?: number;
   /** Stores a frame's PNG and answers its ref (the host's `cache.put`). */
   putBlob?: (data: Uint8Array) => string;
@@ -115,7 +115,7 @@ export interface FakeFoldersOptions {
 }
 
 /** One listing call, as the plugin made it. */
-export interface ListCall {
+interface ListCall {
   root: string;
   path: string;
   cursor: string;
@@ -145,7 +145,7 @@ export class FakeFolders {
   pageLimit = LIST_LIMIT;
   /** Answer an Error to make that listing call fail (e.g. a later page: `cursor !== ""`). */
   listFault?: (call: ListCall) => Error | undefined;
-  /** The folders the owner picked for the add-on in Ether; unset, every folder in the tree. */
+  /** The folders the owner picked for the plugin in Ether; unset, every folder in the tree. */
   picked?: string[];
   /** The route being served; client routes are refused `roots`, `list`, `phash` and `frame`. */
   route?: string;

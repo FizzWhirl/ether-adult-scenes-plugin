@@ -11,7 +11,7 @@ Tickets: `.scratch/play-tiers/issues/`.
 A Viewer presses Play and sometimes waits for a Usenet check before anything starts, even when a
 good NZB is stored and would play at once. Sometimes the wait never ends: a Pack file waiting for
 its own check, in a Scene with no cached torrent, sends every Play back to `pending` while Ether
-cannot make the check. The add-on checks Releases before Play that Ether would try and move past
+cannot make the check. The plugin checks Releases before Play that Ether would try and move past
 by itself, and it planned to queue checks for every unchecked NZB that the daily allowance of 20
 could never cover.
 
@@ -97,7 +97,9 @@ and `update` own what a write keeps; `packs.ts` is split along the modules it ho
   tiers. The away cap orders inside each tier. A Scene whose only Releases are torrents nobody holds
   is handed them however long ago it was searched, with `pending` beside them (#853, decision 25):
   Ether tries them and starts the prepare job, which searches afresh, only if every one failed as
-  not cached under "Cached torrents only"; with it off Ether downloads one. A torrent nobody holds that
+  not cached under "Cached torrents only"; with it off Ether downloads one. *Changed 2026-12-28 (issue 343):* a
+  torrent `debrid_check` said nothing good of under that setting is kept too, to be tried (ADR 0007), without
+  `pending` for an hour from the search and searched for first after it (`toTry`). A torrent nobody holds that
   fails at open (Ether names it, or asks again within its 15 minutes) is not put aside (decision
   32): it failed for not being held, and the search Ether starts may keep it again. The
   prepare job's check of a stored record without a search (`onlyVerify`) went with `needsVerify`:
@@ -130,7 +132,7 @@ and `update` own what a write keeps; `packs.ts` is split along the modules it ho
   *As built (ticket 07):* `waitsForDownload` takes any torrent nobody holds that is not refused, so
   the prepare job's search and `finish` keep one (up to `MAX_DOWNLOADABLE` with the rest) and
   `handTier` hands it in tier 3, with `pending` beside it when it is all (decision 25). Ether can
-  download one: it fetches the torrent through the add-on to open it (`resolveTorrent`,
+  download one: it fetches the torrent through the plugin to open it (`resolveTorrent`,
   `kindresolver.go:4312`, from `openPreparedRelease`, :4403) and counts it a torrent in #708's
   queue and #853's fallback (`isTorrentReleaseSource`, :3271). `downloadRefused` is never known
   for one (only a `debrid_check` answer carries "Cached torrents only"), so it is kept under that
@@ -252,6 +254,8 @@ and `update` own what a write keeps; `packs.ts` is split along the modules it ho
   stamped only on Scenes that started then) that no longer do, settles them, and drops their
   `recheckedAt` so each is settled once. A Scene marked Available that Recheck never saw start and
   whose record no longer exists (dropped by `trim`) is not reached.
+  *As built (#161):* Recheck settles with Ether's own item, read by id (`heldSceneItem`), not one
+  built from StashDB, so ThePornDB's Scenes are settled alike and no Catalogue source is asked.
   *Known gap, left as it is (Owner, 2026-12-03):* the prepare job settles with the item its Play's
   request brought, which can be stale by the job's end. If another job changed the Scene meanwhile,
   `settle` may skip a write it should make (Recheck or the next Play corrects it), and a write puts

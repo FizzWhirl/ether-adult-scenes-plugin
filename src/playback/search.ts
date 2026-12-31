@@ -1,13 +1,21 @@
 // Finding Releases for a Scene (plan §5.1): search the owner's indexers through Ether, keep only
 // what matches the Scene by rule (f), and rank what is left (§5.3).
 
+import { debridCannotSay } from "./cannot-say.ts";
 import { skippedIndexers } from "./indexers.ts";
 import type { Host, KindItemInput } from "../host.ts";
-import { releaseVerdict, withoutOtherScenes, type SceneFacts, type WhyCounts } from "../matching/rule-f.ts";
+import { ownNamed, peopleIn } from "../javstash/names.ts";
+import { releaseVerdict, type SceneFacts, type WhyCounts } from "../matching/rule-f.ts";
 import { packSearch } from "./pack-search-cache.ts";
 import { NOTHING_ASIDE, type Aside } from "./put-aside.ts";
-import { startsAtOnce } from "./readiness.ts";
+import { startsAtOnce, triedAtPlay } from "./readiness.ts";
 import { noteIndexerAnswer } from "../status/setup.ts";
+import { SCENE_TYPE_FIELD } from "../catalogue/item.ts";
+import { isJav } from "../matching/facts.ts";
+import { withoutWebEnding } from "../matching/fold-name.ts";
+import { hasJavCode, javSearches } from "../matching/jav-name.ts";
+import { movieTitle } from "../matching/movie.ts";
+import { titleCode } from "../matching/product-code.ts";
 
 /** One search result, as Ether's `sources.resolve` returns it (`core.SourceCandidate`). */
 export interface Candidate {
@@ -28,6 +36,12 @@ export interface Candidate {
    * debrid service holds it is known only through `release_files` (`checkDescriptors`).
    */
   torrentRef?: string;
+  /**
+   * The info hash of a Pack's torrent known by `torrentRef`, as Ether answered it when a Play added the
+   * Pack to be read (`addToRead`, `pack-leads.ts`): `debrid_check` can then be asked about it. The
+   * plugin's own: the Pack is still kept, and opened, by its `torrentRef`.
+   */
+  refHash?: string;
   fileIndex?: number;
   /**
    * The file inside a pack that is the Scene, as `release_files` listed it (#644): handed to
@@ -42,7 +56,7 @@ export interface Candidate {
    * Ether as `release.fileHint` with `fileIndex`, not as `release.file`.
    */
   insideArchive?: boolean;
-  /** A torrent nobody holds, which the owner's "Cached torrents only" refuses (`markCached`): never kept. */
+  /** A torrent no debrid service says it holds, while the owner's "Cached torrents only" refuses a download (`markCached`): only tried, at Play (`triedAtPlay`). */
   downloadRefused?: boolean;
   title?: string;
   size?: number;
@@ -64,12 +78,19 @@ export interface Candidate {
    * The file as Ether's `media.probe` read it, when its running time was checked
    * (`length-check.ts`, 2026-11-27): shown in the Scene's file details where the name says less.
    */
-  probe?: { width?: number; height?: number; sizeBytes?: number; container?: string };
+  probe?: {
+    width?: number;
+    height?: number;
+    sizeBytes?: number;
+    container?: string;
+    /** Its running time, read while the Scene had no length to hold it to (`agreed-length.ts`). */
+    seconds?: number;
+  };
   /**
    * An NZB's state (`readiness.ts`): *good* when Ether found its articles (`usenetOk`, only ever
    * true: a bad NZB is put aside, not kept), at `usenetCheckedAt` (ms); *couldn't be checked* from
    * `usenetMissedAt` (ms), a finished check pass having kept it without reaching it; else never
-   * checked. The add-on's own: never handed to Ether (`withoutState`).
+   * checked. The plugin's own: never handed to Ether (`withoutState`).
    */
   usenetOk?: boolean;
   usenetCheckedAt?: number;
@@ -99,6 +120,8 @@ export const SEARCH_WAVE = 6;
 export const FIRST_WAVE = 2;
 /** The best matches kept per Scene. */
 export const MAX_RELEASES = 5;
+/** At most this many torrents nobody is known to hold go after Releases that play now, or may. */
+export const MAX_DOWNLOADABLE = 2;
 
 /** A Studio name as release names write it: `Brazzers Exxtra` → `BrazzersExxtra`. */
 export const studioWord = (name: string) => name.replace(/[^A-Za-z0-9]/g, "");
@@ -132,6 +155,13 @@ export const searchKey = (query: string) =>
     .filter((w) => w.length > 1 || /\d/.test(w))
     .join(" ");
 
+/** A movie's searches: its title, which every release of it carries (`matching/movie.ts`), and the title with the Studio, for a title many names hold. */
+function movieQueries(facts: SceneFacts): string[] {
+  const title = movieTitle(facts);
+  if (title === "") return [];
+  return facts.studio ? [title, `${title} ${withoutWebEnding(facts.studio)}`] : [title];
+}
+
 /**
  * The Scene's own searches, in order (replayed over 430 Scenes, docs/research/release-matching.md):
  *
@@ -154,11 +184,22 @@ export const searchKey = (query: string) =>
  * (docs/research/release-matching.md, "Search ideas from the naming study").
  *
  * At most `MAX_SEARCHES`, made `SEARCH_WAVE` at a time.
+ *
+ * A JAV title is searched by its product code alone (`jav-name.ts`), where that is read: its Releases carry the code, and the other
+ * searches would be in Japanese, or for its Studio in Latin letters that no Release has (`S1No1Style 12 07 19`).
  */
 export function searchQueries(facts: SceneFacts): string[] {
+  if (facts.movie) return movieQueries(facts);
+  const byCode = javSearches(facts);
+  // Never more searches than any other Scene of the same facts takes.
+  if (byCode.length > 0) return byCode.slice(0, Math.max(1, sceneQueries(facts).length));
+  return sceneQueries(facts);
+}
+
+function sceneQueries(facts: SceneFacts): string[] {
   const out: string[] = [];
   // A code StashDB keeps as the title instead (`MIDA-139`, `MIDE-709: …`), as rule (f) reads it.
-  const code = facts.code?.trim() || /^([A-Za-z]{2,6}-\d{3,5})\b/.exec(facts.title.trim())?.[1];
+  const code = facts.code?.trim() || titleCode(facts.title);
   if (code && /[a-z]/i.test(code) && /\d/.test(code) && code.replace(/[^a-z0-9]/gi, "").length >= 5) out.push(code);
   const m = facts.date ? /^(\d{4})-(\d{2})-(\d{2})/.exec(facts.date) : null;
   const studio = facts.studio ? studioWord(facts.studio) : "";
@@ -228,7 +269,7 @@ export const NO_INDEXER_ANSWERED = "no indexer answered (each was busy, failing 
  * refused (`host_busy`, an error), timed out or was paused after repeated failures (`skipped` with
  * `reason: "paused_backoff"`). Ether answers that with no error (`resolveIndexerSearch`,
  * `internal/plugins/adapters/kindresolver.go` at v0.3.33: "for a plugin that is simply 'no
- * releases'"), and from v0.3.33 it is routine for Background work's searches: the pacer turns one
+ * releases'"), and from v0.3.33 the pacer turns a background request (New releases' poll)
  * away after 8 s while a Play keeps the indexer busy (`maxBackgroundPaceWait`,
  * `internal/newznab/pacer.go`). Such an answer is a failed search, not "nothing found" (#7).
  * Not unanswered: an indexer still answering (`pending`: a Play's search stops waiting at 3 s,
@@ -301,29 +342,43 @@ export const keptKeyOf = (c: Candidate) => keptKey(releaseKey(c));
 export const sameFile = (a: Candidate, b: Candidate) => keptKeyOf(a) === keptKeyOf(b) && (a.file || "") === (b.file || "");
 
 /**
+ * A torrent's seeders as Ether compares them (`log10Rounded` and `activeTorrent`,
+ * `internal/resolver/ranking.go:472`, `:165` at v0.4.2): the rounded log10 of their number, so 40 and
+ * 124 are alike and 12 is a group lower. None, or not given, is lower than any.
+ */
+export const seederGroup = (c: Candidate) => ((c.seeders ?? 0) > 0 ? Math.round(Math.log10(c.seeders!)) : -1);
+
+/** The Scene's own file in steps of 200 MB, as Ether compares sizes (`ranking.go:424`); 0 when only its Pack's size is known. */
+const sizeStep = (c: Candidate) => Math.round(((c.file ? c.fileSize : c.size) ?? 0) / (200 * 1024 * 1024));
+
+/**
  * Best first: the owner's quality-profile score; then, for ties and unscored names, debrid-cached
  * torrent → Usenet → other torrent, then seeders (plan §5.3).
+ *
+ * Torrents to try (`triedAtPlay`) go by their group of seeders first, in the places they have among the
+ * others: one that nobody seeds is the least likely to be cached, and a Play gets through few (issue
+ * 348). Within a group the order is the same as any Release's, and then the larger file first.
  */
 export function rank(candidates: Candidate[]): Candidate[] {
   const tier = (c: Candidate) => (debridTorrent(c) && c.cached ? 0 : c.nzbRef ? 1 : 2);
-  return [...candidates].sort(
+  const ranked = [...candidates].sort(
     (a, b) =>
       (b.score ?? -Infinity) - (a.score ?? -Infinity) ||
       tier(a) - tier(b) ||
       (b.seeders ?? 0) - (a.seeders ?? 0),
   );
+  const toTry = ranked.filter(triedAtPlay).sort(
+    (a, b) =>
+      seederGroup(b) - seederGroup(a) ||
+      (b.score ?? -Infinity) - (a.score ?? -Infinity) ||
+      (b.seeders ?? 0) - (a.seeders ?? 0) ||
+      sizeStep(b) - sizeStep(a),
+  );
+  return ranked.map((c) => (triedAtPlay(c) ? toTry.shift()! : c));
 }
-
-export interface SearchResult {
-  releases: Candidate[];
-  searches: number;
-  /** The answers to `alongside` searches made in the last wave (pack searches), by query. */
-  alongside: Map<string, unknown>;
-}
-
 
 /**
- * The Scene's own searches part-way (`findReleases`, or a wave per step of the prepare job): the
+ * The Scene's own searches part-way (a wave per step of the prepare job): the
  * searches not made yet, the pack searches that ride in the last wave's spare places, and the
  * matching releases found so far. Kept in the prepare job's run between calls.
  */
@@ -341,12 +396,18 @@ export interface SearchState {
    * `"<why>: <name>"`, for `MissNote`.
    */
   near?: string[];
+  /**
+   * Searches made from Background work: Ether answers them from results it already saved and asks no
+   * indexer (since v0.4.1; `UnattendedIndexerSearch`, `internal/core/indexer_purpose.go` at
+   * v0.4.2-beta.10), so finding nothing says nothing about the indexers.
+   */
+  savedOnly?: boolean;
   /** Each wave's time: the searches, then Ether's debrid check, in seconds (the job's progress). */
   timings?: string[];
 }
 
 /** How many near names a search keeps, and how long each (its reason not counted). */
-export const NEAR_MAX = 6;
+const NEAR_MAX = 6;
 const NEAR_CHARS = 100;
 
 /** Words that make a result look close to the Scene: performers' names and the Studio's. */
@@ -367,12 +428,12 @@ const looksClose = (title: string, words: string[]) => {
 };
 
 /** The searches to make for a Scene: `first` (a hint's exact names), then its own, at most `MAX_SEARCHES`. */
-export function startSearch(facts: SceneFacts, first: string[] = [], alongside: string[] = []): SearchState {
+export function startSearch(facts: SceneFacts, first: string[] = [], alongside: string[] = [], savedOnly = false): SearchState {
   const queries = [...new Set([...first, ...searchQueries(facts)])].slice(0, MAX_SEARCHES);
   // The pack searches ride in the last wave as many as before the short first wave (what a wave
   // of six left over), never in the short first wave itself.
   const spare = queries.length <= FIRST_WAVE ? 0 : (SEARCH_WAVE - (queries.length % SEARCH_WAVE)) % SEARCH_WAVE;
-  return { queries, extra: alongside.slice(0, spare), found: [], searches: 0 };
+  return { queries, extra: alongside.slice(0, spare), found: [], searches: 0, ...(savedOnly ? { savedOnly } : {}) };
 }
 
 /**
@@ -390,6 +451,11 @@ export const searchDone = (state: SearchState) => state.queries.length === 0 || 
  * every wave to it, 2026-11-23).
  */
 export const FIRST_RESULTS = { firstResults: true, settleMs: 1000, timeoutMs: 3000 } as const;
+/**
+ * A movie's searches are one wave (`movieQueries`), and a JAV title's (`javSearches`): no later wave finds what a slower indexer
+ * brought after it, so this one waits for them (the slowest took about 7 s, 2026-11-26).
+ */
+const ONE_WAVE_RESULTS = { timeoutMs: 8000 } as const;
 
 /**
  * Make the next wave of searches (`SEARCH_WAVE` at once), keep what Matches the Scene by rule (f),
@@ -409,7 +475,7 @@ export async function searchWave(host: Host, facts: SceneFacts, state: SearchSta
   const skip = await skippedIndexers(host);
   const replies = await Promise.all(
     asked.map((query, i) =>
-      i >= wave.length ? packSearch(host, query) : sources.resolve({ kind: "indexer_search", query, category: "adult", ...FIRST_RESULTS, ...(skip.length > 0 ? { skipIndexers: skip } : {}) }),
+      i >= wave.length ? packSearch(host, query, Date.now(), { savedOnly: state.savedOnly }) : sources.resolve({ kind: "indexer_search", query, category: "adult", ...(facts.movie || hasJavCode(facts) ? ONE_WAVE_RESULTS : FIRST_RESULTS), ...(skip.length > 0 ? { skipIndexers: skip } : {}) }),
     ),
   );
   const searched = Date.now();
@@ -417,7 +483,7 @@ export async function searchWave(host: Host, facts: SceneFacts, state: SearchSta
   // as when Ether throws (#7). The search is made again from the start; the last wave's pack
   // searches are dropped here, but `packSearch` kept those an indexer answered.
   if (wave.length > 0 && state.found.length === 0 && replies.slice(0, wave.length).every(noIndexerAnswered)) {
-    for (let i = 0; i < wave.length; i++) await noteIndexerAnswer(host, replies[i]);
+    if (!state.savedOnly) for (let i = 0; i < wave.length; i++) await noteIndexerAnswer(host, replies[i]);
     throw new Error(NO_INDEXER_ANSWERED);
   }
   state.queries = state.queries.slice(wave.length);
@@ -447,38 +513,14 @@ export async function searchWave(host: Host, facts: SceneFacts, state: SearchSta
   if (near.size > 0) state.near = [...near];
   if (fresh.some((c) => c.infoHash)) await markCached(host, fresh);
   // Torrents known by Ether's descriptor alone: their cache only through `release_files`.
-  const described = await checkDescriptors(host, fresh);
+  const described = await checkDescriptors(host, fresh, MAX_DESCRIPTOR_CHECKS, !state.savedOnly);
   const secs = (ms: number) => (ms / 1000).toFixed(1);
   state.timings = [...(state.timings ?? []), `${secs(searched - started)} s${fresh.some((c) => c.infoHash) || described > 0 ? ` + ${secs(Date.now() - searched)} s debrid` : ""}`];
   state.found = [...state.found, ...fresh];
   // Set-up step 4: an indexer answered one of the Scene's own searches (`status/setup.ts`; a pack
   // search notes its own, `packSearch`).
-  for (let i = 0; i < wave.length; i++) await noteIndexerAnswer(host, replies[i]);
+  if (!state.savedOnly) for (let i = 0; i < wave.length; i++) await noteIndexerAnswer(host, replies[i]);
   return answers;
-}
-
-/**
- * Search, match and rank, `SEARCH_WAVE` searches at a time. Stops after the first wave that finds
- * a matching release that plays now (asking Ether which matching torrents a debrid service holds
- * after each wave that found some); a wave that finds only torrents nobody holds does not stop it.
- * `alongside` (the pack searches, `packQueries`) fill the last wave's spare places, so the pack
- * search has its first answers when nothing plays. Errors from Ether's sources propagate: the
- * caller decides whether that is "not found" or "try later". The prepare job makes the same
- * searches a wave per step (`searchWave`), so that each of its calls stays short.
- */
-export async function findReleases(
-  host: Host,
-  facts: SceneFacts,
-  aside: Aside = NOTHING_ASIDE,
-  /** Exact release names from a hint, searched before the Scene's own terms (plan §5.1). */
-  first: string[] = [],
-  alongside: string[] = [],
-): Promise<SearchResult> {
-  if (!host.sources) throw new Error("sources service missing: the manifest must declare permissions.sources");
-  const state = startSearch(facts, first, alongside);
-  let answers = new Map<string, unknown>();
-  while (!searchDone(state)) answers = await searchWave(host, facts, state, aside);
-  return { releases: rank(withoutOtherScenes(facts, state.found)).slice(0, MAX_RELEASES), searches: state.searches, alongside: answers };
 }
 
 /** Which services hold each cached hash, from a `debrid_check` answer (`cachedBy`, ether#704). */
@@ -491,13 +533,17 @@ function holdersOf(answer: Candidate[]): Map<string, { id?: string; name?: strin
 /**
  * The owner's "Cached torrents only", which a `debrid_check` answer carries at its top level (Ether's
  * `docs/plugin-kinds.md`, "The result also includes the owner's `cachedOnly` policy"): a torrent no
- * debrid service holds is then refused at open ("not cached by any debrid provider"), never queued.
+ * debrid service holds then fails at open ("not cached by any debrid provider"), never queued. The
+ * answer does not say whether a service could tell (`triedAtPlay`, `readiness.ts`).
  */
 const cachedOnlyOf = (answer: unknown) => (answer as { cachedOnly?: unknown } | null)?.cachedOnly === true;
 
+/** The info hash `debrid_check` can be asked about, if any. */
+const askableHash = (c: Candidate) => c.infoHash ?? c.refHash;
+
 /** Mark the torrents a debrid service has cached. False when no debrid service could be asked. */
 export async function markCached(host: Host, candidates: Candidate[]): Promise<boolean> {
-  const hashes = candidates.flatMap((c) => (c.infoHash ? [c.infoHash] : []));
+  const hashes = candidates.flatMap((c) => askableHash(c) ?? []);
   if (hashes.length === 0 || !host.sources) return false;
   try {
     const answer = await host.sources.resolve({ kind: "debrid_check", infoHashes: hashes });
@@ -506,11 +552,12 @@ export async function markCached(host: Host, candidates: Candidate[]): Promise<b
     const holders = holdersOf(cached);
     const cachedOnly = cachedOnlyOf(answer);
     for (const c of candidates) {
-      if (c.infoHash && cachedOnly && !isCached.has(c.infoHash.toLowerCase())) c.downloadRefused = true;
+      const hash = askableHash(c)?.toLowerCase();
+      if (hash && cachedOnly && !isCached.has(hash)) c.downloadRefused = true;
       else delete c.downloadRefused;
-      if (!c.infoHash || !isCached.has(c.infoHash.toLowerCase())) continue;
+      if (!hash || !isCached.has(hash)) continue;
       c.cached = true;
-      const by = holders.get(c.infoHash.toLowerCase());
+      const by = holders.get(hash);
       if (by) c.cachedBy = by;
     }
     return true;
@@ -521,7 +568,7 @@ export async function markCached(host: Host, candidates: Candidate[]): Promise<b
 }
 
 /** Torrents known by descriptor alone checked per search wave, at most: each is a torrent fetch through its indexer. */
-export const MAX_DESCRIPTOR_CHECKS = 2;
+const MAX_DESCRIPTOR_CHECKS = 2;
 
 /**
  * Ask Ether whether a debrid service holds torrents known by descriptor alone (`descriptorOnly`):
@@ -532,16 +579,19 @@ export const MAX_DESCRIPTOR_CHECKS = 2;
  * no debrid service is set up: an answer without it is not cached. A call that fails (the indexer
  * did not send the torrent) leaves `cached` as it was. At most `limit`, in order; answers how many
  * were asked.
+ *
+ * Where a debrid service cannot say what it has cached, the question adds the torrent to the account
+ * (`cannot-say.ts`): none is asked then, but for a Scene's own torrents at a Play (`mayAdd`).
  */
-export async function checkDescriptors(host: Host, candidates: Candidate[], limit = MAX_DESCRIPTOR_CHECKS): Promise<number> {
+export async function checkDescriptors(host: Host, candidates: Candidate[], limit = MAX_DESCRIPTOR_CHECKS, mayAdd = false): Promise<number> {
   const sources = host.sources;
   const asked = candidates.filter(descriptorOnly).slice(0, limit);
-  if (!sources || asked.length === 0) return 0;
+  if (!sources || asked.length === 0 || (!mayAdd && (await debridCannotSay(host)))) return 0;
   await Promise.all(
     asked.map(async (c) => {
       // Without what was last said of it: Ether answers the candidate it was sent, `cached` included
       // when no debrid service is asked (`release_files`, kindresolver.go at 9e06f652a).
-      const { file: _f, fileSize: _s, fileIndex: _i, insideArchive: _a, probe: _p, cached: _c, cachedBy: _b, ...candidate } = c;
+      const { file: _f, fileSize: _s, fileIndex: _i, insideArchive: _a, probe: _p, cached: _c, cachedBy: _b, refHash: _h, ...candidate } = c;
       try {
         const listed = candidatesOf(await sources.resolve({ kind: "release_files", candidate }))[0];
         if (!listed) return;
@@ -598,8 +648,9 @@ export function sceneSeconds(item: KindItemInput | undefined): number | undefine
 }
 
 /** Rule (f)'s input from the item Ether hands the resolver (`sceneToItem` wrote it). */
-export function factsFromItem(item: KindItemInput): SceneFacts {
-  const fields = (item.fields ?? {}) as { studio?: unknown; performers?: unknown; featured?: unknown };
+export function factsFromItem(given: KindItemInput): SceneFacts {
+  const item = ownNamed(given);
+  const fields = (item.fields ?? {}) as { studio?: unknown; performers?: unknown; featured?: unknown; [SCENE_TYPE_FIELD]?: unknown };
   const hints = (item.hints ?? {}) as { date?: unknown; code?: unknown; studioAliases?: unknown; performerNames?: unknown; creditedAs?: unknown };
   // `performers` is a people field: names, or `{name, thumb}` objects.
   const peopleNames = (v: unknown) =>
@@ -607,6 +658,7 @@ export function factsFromItem(item: KindItemInput): SceneFacts {
   const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
   const performerNames = strings(hints.performerNames);
   const credited = peopleNames(fields.performers);
+  const latin = peopleIn(item).flatMap((p): [string, string][] => (p.latin === undefined ? [] : [[p.name, p.latin]]));
   return {
     title: item.title,
     studio: typeof fields.studio === "string" ? fields.studio : null,
@@ -616,6 +668,9 @@ export function factsFromItem(item: KindItemInput): SceneFacts {
     code: typeof hints.code === "string" ? hints.code : null,
     featured: peopleNames(fields.featured),
     ...(credited.length > 0 ? { credited } : {}),
+    ...(latin.length > 0 ? { latin: Object.fromEntries(latin) } : {}),
+    ...(isJav(item.id, fields[SCENE_TYPE_FIELD]) ? { jav: true as const } : {}),
+    ...(fields[SCENE_TYPE_FIELD] === "Movie" ? { movie: { timed: sceneSeconds(item) !== undefined } } : {}),
     ...(Array.isArray(hints.creditedAs) ? { creditedAs: hints.creditedAs.filter((p): p is [string, string] => Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "string") } : {}),
   };
 }

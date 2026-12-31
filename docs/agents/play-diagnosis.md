@@ -6,10 +6,10 @@ evidence was always in one of these places. Scripts are in `~/.ether-test/bin`; 
 
 ## In order
 
-1. **The add-on's own line for the Play:** `live-plog 'Play:'`. One line per prepare job: what
+1. **The plugin's own line for the Play:** `live-plog 'Play:'`. One line per prepare job: what
    was found, the searches, when nothing was, how many results did not Match and the three
    commonest reasons (`41 results did not Match (no performer 23, date off 9, pack 5).`), the pack note, the
-   model note, the search waves and how long the job ran from when. These lines are only in the add-on's log, never in Ether's stdout.
+   model note, the search waves and how long the job ran from when. These lines are only in the plugin's log, never in Ether's stdout.
 2. **Ether's side of the Play:** `live-log <from> <to> 'kind media|opening release|open failed|NZB fetch'`.
    Opens, failures by stage (`debrid_acquire`, `fetch_nzb`, `engine_open`), refusals.
 3. **The Scene's record:** `live-scene <id>`. Its Releases, when it was last searched, the
@@ -43,6 +43,6 @@ count right.
 - **Usenet copies incomplete:** `engine_open` "release is incomplete … lacks N of M parts":
   no complete copy; the 32-article check missed it.
 - **Torrents refused:** "not cached by any debrid provider": the owner's Cached torrents only is
-  on (`config.json` `debrid.cachedOnly`).
+  on (`config.json` `debrid.cachedOnly`), and none of the torrents tried was there (`triedAtPlay`).
 - **The model gave no answer:** the model note names why (`payment_required` is the provider
-  out of credit; the account may be shared with another add-on's Ether).
+  out of credit; the account may be shared with another plugin's Ether).

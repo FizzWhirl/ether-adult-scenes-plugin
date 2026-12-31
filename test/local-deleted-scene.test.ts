@@ -6,12 +6,11 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { API_KEY_SECRET, catalogueStep } from "../src/catalogue/job.ts";
-import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
+import { catalogueStep } from "../src/testing/catalogue-step.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { LocalSceneDetailsStore } from "../src/local/details.ts";
 import { localRemoveAction, localRestoreAction } from "../src/local/ignored.ts";
 import { LOCAL_SCAN_MINUTES_SETTING, localScanStep } from "../src/local/scan.ts";
-import { resolve } from "../src/playback/resolve.ts";
 import { UNMATCHED_GROUP } from "../src/stash/groups.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { chosenVersion, rememberVersion } from "../src/stash/versions.ts";
@@ -19,7 +18,8 @@ import type { StashScene } from "../src/stashdb/client.ts";
 import type { FakeFile } from "../src/testing/fake-folders.ts";
 import { EtherStores } from "../src/testing/ether-stores.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
-import { facetFilter, MemoryHost } from "../src/testing/memory-host.ts";
+import { localFilesPlayed } from "../src/testing/local-play.ts";
+import { MemoryHost } from "../src/testing/memory-host.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 
 const ROOT = "/Volumes/media/scenes";
@@ -66,13 +66,6 @@ const video = (more: Partial<FakeFile> = {}): FakeFile => ({
 /** The Local Scene a file identified by its oshash alone becomes when its Scene is deleted (#133). */
 const unfolded = (md5: string) => `local-${"0".repeat(16)}${md5.slice(16)}`;
 
-const values = (item: KindItemInput, field: string): string[] => {
-  if (field === "released") return item.released ? [String(item.released)] : [];
-  const v = (item.fields ?? {})[field];
-  const list = Array.isArray(v) ? v : v === undefined ? [] : [v];
-  return list.map((x) => (typeof x === "object" && x !== null ? (x as { name: string }).name : String(x)));
-};
-
 function setup(files: Record<string, FakeFile>, settings: Record<string, unknown> = {}) {
   const host = new MemoryHost({ folders: { [ROOT]: files } });
   const h = host as unknown as Record<string, unknown>;
@@ -83,12 +76,6 @@ function setup(files: Record<string, FakeFile>, settings: Record<string, unknown
     state: ether.state,
     played: ether.played,
     rate: ether.rate,
-    browse: (_kind: string, q: KindBrowseQuery) => {
-      const list = host.storedItems("scene").filter(facetFilter(q, values));
-      const start = Number(q.cursor ?? 0);
-      const limit = q.limit ?? 200;
-      return { items: list.slice(start, start + limit), total: list.length, ...(start + limit < list.length ? { nextCursor: String(start + limit) } : {}) };
-    },
   };
   host.secrets.set(API_KEY_SECRET, "key");
   const db = new FakeStashDB();
@@ -147,11 +134,7 @@ async function details(ctx: Ctx, id: string) {
 }
 
 /** The Local files Play would play for the Scene. */
-async function localFiles(host: MemoryHost, id: string): Promise<string[]> {
-  const item = (host.storedItems("scene").find((i) => i.id === id) ?? { id, title: "", level: "scene", playable: true, fields: { stashId: id } }) as KindItemInput;
-  const answered = (await resolve(host, { item })) as { sources?: { pattern: string; path?: string }[] };
-  return (answered.sources ?? []).filter((s) => s.pattern === "file").map((s) => s.path!.slice(ROOT.length + 1));
-}
+const localFiles = (host: MemoryHost, id: string) => localFilesPlayed(host, ROOT, id);
 
 const guessed = (host: MemoryHost, id: string) => (host.storedItems("scene").find((i) => i.id === id)?.fields ?? {}).guessed;
 
@@ -329,8 +312,7 @@ describe("a Scene StashDB deletes while its Local file is Missing", () => {
     assert.equal((await unmatched(ctx)).includes(LOCAL), false, "hidden while its file is Missing");
     ctx.host.fakeFolders.tree[ROOT]![FILE] = file;
     await scan(ctx, T + 2 * 60 * 60_000);
-    // Shown again (lists read while it was hidden keep their remembered pages until the library's
-    // stamp changes, the next catalogue sync: `paging.ts`), Play and details as the Scene's.
+    // Shown again, Play and details as the Scene's.
     assert.equal((ctx.host.storedItems("scene").find((i) => i.id === LOCAL)?.fields ?? {}).localFile, "yes");
     assert.equal((await details(ctx, LOCAL))!.title, "Corrupting Abstinence");
     assert.deepEqual(await localFiles(ctx.host, LOCAL), [FILE]);

@@ -1,5 +1,5 @@
-// File identification (spec: "File identification"; grilling decisions 11 and 22): which StashDB
-// Scene a probed, hashed Local file is, or none.
+// File identification (spec: "File identification"; grilling decisions 11 and 22): which Scene of
+// the Catalogue source (`catalogue/source.ts`) a probed, hashed Local file is, or none.
 //
 // StashDB takes no MD5. A Fingerprint match on the oshash or phash Ether gives (`fingerprint.ts`,
 // ticket 18) comes first; a file it does not settle is matched by name (`identifyByName`):
@@ -19,19 +19,27 @@
 // That read must name exactly one Scene, and the file's length must agree with the Scene's within
 // about 5%, so a trailer, a preview or a misnamed file never lands on a Scene. Two Scenes named
 // are never settled by length either: the file is left for a Local Scene.
+//
+// One StashDB does not know, named by a product code (`SONE-718.mp4`), is looked up on JAVStash by that code
+// (`identifyByCode`, #305), under the same rules of one Scene and of length.
 
+import { goneAtSource } from "../catalogue/adults-only.ts";
 import { sceneDuration } from "../catalogue/item.ts";
+import type { Host } from "../host.ts";
+import { maybeCoded, titlesCoded } from "../javstash/by-code.ts";
+import { codesNamed } from "../matching/jav-name.ts";
 import { sceneFacts } from "../matching/facts.ts";
 import { dateNear, isImageSet, releaseMatchesScene, scenesItNames } from "../matching/rule-f.ts";
-import { isTagWord, leadNames, performersNamed } from "../playback/feed.ts";
+import { isTagWord, leadNames, performersNamed } from "../playback/feed-scenes.ts";
 import { squashFolded, studiosNamedBy } from "../matching/studio-word.ts";
-import { SCENES_ON_A_DATE, type StashDB, type StashScene } from "../stashdb/client.ts";
+import type { CatalogueSource } from "../catalogue/source.ts";
+import { SCENES_ON_A_DATE, type StashScene } from "../stashdb/client.ts";
 
 /** How far a Local file's length may be from its Scene's, as a share of the Scene's (decision 11). */
 export const DURATION_AGREES = 0.05;
 
 /** Whether a file of `fileSec` can be a Scene of `sceneSec` (an unknown Scene length never agrees). */
-export function durationAgrees(fileSec: number, sceneSec: number | null): boolean {
+function durationAgrees(fileSec: number, sceneSec: number | null): boolean {
   if (!sceneSec || sceneSec <= 0 || !(fileSec > 0)) return false;
   return Math.abs(fileSec - sceneSec) <= sceneSec * DURATION_AGREES;
 }
@@ -44,7 +52,7 @@ export function nameOf(path: string): string {
 }
 
 /** What a name says for looking Scenes up: the date and the words after it (Performers, then the title). */
-export interface NameRead {
+interface NameRead {
   /** `YYYY-MM-DD`. */
   date: string;
   words: string[];
@@ -69,7 +77,7 @@ export function dateIn(text: string): { date: string; start: number; end: number
  * before the date (a Studio of several words, or nothing), and the parts may be set apart by
  * dashes; rule (f) checks the Studio afterwards. Null when there is no date or fewer than two words.
  */
-export function readName(text: string): NameRead | null {
+function readName(text: string): NameRead | null {
   const found = dateIn(text);
   if (!found) return null;
   const { date } = found;
@@ -83,7 +91,7 @@ export function readName(text: string): NameRead | null {
 }
 
 /** The reads of a file to try in turn: its name, then with one more folder in front each time. */
-export function readsOf(path: string): string[] {
+function readsOf(path: string): string[] {
   const parts = path.split("/").filter((p) => p !== "");
   const folders = parts.slice(0, -1);
   const reads = [nameOf(path)];
@@ -92,14 +100,14 @@ export function readsOf(path: string): string[] {
 }
 
 /** Scenes one StashDB scene search reads, at most (the best first). */
-export const SEARCHED_SCENES = 25;
+const SEARCHED_SCENES = 25;
 
 /**
  * A read without its date, as an undated Release name: the words up to the tech tail (`XXX`,
  * `1080p`; a tech word before any other word is skipped, `[720p] Nomi Carter …`), space-joined.
  * Null when fewer than two words are left: one word names no Performer and title.
  */
-export function undatedRead(text: string): string | null {
+function undatedRead(text: string): string | null {
   const found = dateIn(text);
   const rest = found ? `${text.slice(0, found.start)} ${text.slice(found.end)}` : text;
   const words: string[] = [];
@@ -115,22 +123,22 @@ export function undatedRead(text: string): string | null {
 }
 
 /** The StashDB Scenes one read names under rule (f): by its date first, else by a scene search. */
-async function scenesNamed(db: StashDB, text: string, performers: Map<string, string[]>): Promise<StashScene[]> {
+async function scenesNamed(source: CatalogueSource, text: string, performers: Map<string, string[]>): Promise<StashScene[]> {
   // An image set is refused on the whole read: the undated read below stops before its tech tail.
   if (isImageSet(text)) return [];
   const read = readName(text);
-  if (read && db.scenesOn) {
-    const performerIds = await performersNamed(db, leadNames(read.words), performers);
+  if (read && source.scenesOn) {
+    const performerIds = await performersNamed(source, leadNames(read.words), performers);
     if (performerIds.length > 0) {
-      const scenes = await db.scenesOn(read.date, performerIds, SCENES_ON_A_DATE);
+      const scenes = await source.scenesOn(read.date, performerIds, SCENES_ON_A_DATE);
       // Of the day's Scenes the name Matches, not one it is another's of (`scenesItNames`).
-      const named = scenesItNames(scenes.filter((s) => !s.deleted && releaseMatchesScene(sceneFacts(s), text)), sceneFacts, text);
+      const named = scenesItNames(scenes.filter((s) => !goneAtSource(s) && releaseMatchesScene(sceneFacts(s), text)), sceneFacts, text);
       if (named.length > 0) return named;
     }
     // Its Performers named nobody StashDB knows by those words (a Studio that lists them by first
     // name: `Ftvgirls 23 06 03 Mindy Corin …`), but the words before its date name a Studio: that
     // Studio's Scenes within two days of the date, each held to rule (f) (#180).
-    const byStudio = await studioScenesNamed(db, text, read.date, performers);
+    const byStudio = await studioScenesNamed(source, text, read.date, performers);
     if (byStudio.length > 0) return byStudio;
   }
   // No date, or its date names no Scene (decision 23): one search by the read's words, each
@@ -139,9 +147,9 @@ async function scenesNamed(db: StashDB, text: string, performers: Map<string, st
   const undated = undatedRead(text);
   if (!undated) return [];
   const dated = dateIn(text) !== null;
-  const scenes = await db.searchScenes(undated, SEARCHED_SCENES);
+  const scenes = await source.search(undated, SEARCHED_SCENES);
   return scenes.filter((s) => {
-    if (s.deleted) return false;
+    if (goneAtSource(s)) return false;
     const facts = sceneFacts(s);
     if (dated && facts.date && !dateNear(facts.date, text)) return false;
     return releaseMatchesScene(facts, undated);
@@ -149,7 +157,7 @@ async function scenesNamed(db: StashDB, text: string, performers: Map<string, st
 }
 
 /** Scenes asked of StashDB for one Studio near one date (`studioScenesNear`): a Studio rarely releases more in five days. */
-export const STUDIO_SCENES_NEAR = 25;
+const STUDIO_SCENES_NEAR = 25;
 /** Words before a date read as one Studio, at most (`Brazzers Exxtra`, `Vixen Media Group`). */
 const STUDIO_WORDS_MAX = 4;
 /** Studios one phrase may name, at most: more is no one Studio (`studioScenesNear` reads few Scenes). */
@@ -166,8 +174,8 @@ const STUDIOS_NAMED_MAX = 3;
  * from 2003 on with no end, so a Studio of few Scenes would answer with that one, twenty years
  * from the day asked. The Studio, a first name and a day are too little to read the day two ways.
  */
-async function studioScenesNamed(db: StashDB, text: string, date: string, memory: Map<string, string[]>): Promise<StashScene[]> {
-  if (!db.studiosByWord || !db.studioScenesNear) return [];
+async function studioScenesNamed(source: CatalogueSource, text: string, date: string, memory: Map<string, string[]>): Promise<StashScene[]> {
+  if (!source.studiosByWord || !source.studioScenesNear) return [];
   const found = dateIn(text);
   if (!found) return [];
   const words = text.slice(0, found.start).split(/[\s._\-[\]()]+/).filter((w) => w !== "" && !isTagWord(w));
@@ -177,12 +185,12 @@ async function studioScenesNamed(db: StashDB, text: string, date: string, memory
     const key = `studio:${squashFolded(phrase)}`;
     let ids = memory.get(key);
     if (!ids) {
-      ids = studiosNamedBy(await db.studiosByWord(phrase), phrase).slice(0, STUDIOS_NAMED_MAX).map((s) => s.id);
+      ids = studiosNamedBy(await source.studiosByWord(phrase), phrase).slice(0, STUDIOS_NAMED_MAX).map((s) => s.id);
       memory.set(key, ids);
     }
     if (ids.length === 0) continue;
-    const scenes = await db.studioScenesNear(date, ids, STUDIO_SCENES_NEAR);
-    return scenesItNames(scenes.filter((s) => !s.deleted && dateNear(sceneFacts(s).date, date) && releaseMatchesScene(sceneFacts(s), text)), sceneFacts, text);
+    const scenes = await source.studioScenesNear(date, ids, STUDIO_SCENES_NEAR);
+    return scenesItNames(scenes.filter((s) => !goneAtSource(s) && dateNear(sceneFacts(s).date, date) && releaseMatchesScene(sceneFacts(s), text)), sceneFacts, text);
   }
   return [];
 }
@@ -192,13 +200,37 @@ async function studioScenesNamed(db: StashDB, text: string, date: string, memory
  * Matches and whose length agrees, or null. `performers` remembers Performer lookups by name
  * across a scan.
  */
-export async function identifyByName(db: StashDB, path: string, durationSec: number, performers: Map<string, string[]>): Promise<StashScene | null> {
+export async function identifyByName(source: CatalogueSource, path: string, durationSec: number, performers: Map<string, string[]>): Promise<StashScene | null> {
   for (const text of readsOf(path)) {
-    const named = await scenesNamed(db, text, performers);
+    const named = await scenesNamed(source, text, performers);
     if (named.length === 0) continue;
     if (named.length !== 1) return null;
     const scene = named[0]!;
     return durationAgrees(durationSec, sceneDuration(scene)) ? scene : null;
   }
   return null;
+}
+
+/** What a file's product code is read from: its name, else its folder's and its name (`SONE-718/video.mp4`). As they are: `_` and `-` tell sites apart (`021415_01`). */
+function codedName(path: string): string | null {
+  const name = nameOf(path);
+  const folder = path.split("/").at(-2);
+  return [name, ...(folder ? [`${folder} ${name}`] : [])].find((text) => codesNamed(text).length > 0) ?? null;
+}
+
+/** Whether a file that JAVStash cannot be asked about now is worth waiting with (`maybeCoded`). */
+export async function maybeCodedFile(host: Host, path: string): Promise<boolean> {
+  const name = codedName(path);
+  return name !== null && (await maybeCoded(host, name));
+}
+
+/**
+ * The one JAVStash title whose product code the file's name has and whose length agrees, or null. `ahead`: the files that come next, looked up
+ * with it (`by-code.ts`). Throws as JAVStash's client does.
+ */
+export async function identifyByCode(host: Host, javstash: CatalogueSource, path: string, durationSec: number, ahead: string[]): Promise<StashScene | null> {
+  const name = codedName(path);
+  if (!name) return null;
+  const named = (await titlesCoded(host, javstash, name, ahead.flatMap((next) => codedName(next) ?? []))).filter((s) => releaseMatchesScene(sceneFacts(s), name));
+  return named.length === 1 && durationAgrees(durationSec, sceneDuration(named[0]!)) ? named[0]! : null;
 }

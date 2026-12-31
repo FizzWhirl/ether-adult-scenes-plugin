@@ -6,15 +6,16 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { ITEM_SHAPE, sceneToItem } from "../src/catalogue/item.ts";
-import { emptyState, STATE_KEY } from "../src/catalogue/job.ts";
+import { STATE_KEY } from "../src/catalogue/job.ts";
+import { emptyState } from "../src/catalogue/state.ts";
 import { isLocalSceneId, localSceneId } from "../src/catalogue/scene-id.ts";
-import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
-import { countLibrary } from "../src/stash/counts.ts";
+import { indexItems } from "../src/testing/work.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { stashRoute } from "../src/stash/routes.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { FakeStashDB, T0 } from "../src/testing/fake-stashdb.ts";
-import { facetFilter, MemoryHost, textKept } from "../src/testing/memory-host.ts";
+import { etherBrowse } from "../src/testing/ether-browse.ts";
+import { MemoryHost } from "../src/testing/memory-host.ts";
 
 /** Ether's rule for an item's external id (`internal/plugins/host_kinds.go`). */
 const ETHER_ITEM_ID = /^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/;
@@ -39,30 +40,14 @@ const scenes = [
 ];
 const items = scenes.map((s) => sceneToItem(s, true));
 
-const values = (item: KindItemInput, field: string): string[] => {
-  if (field === "released") return item.released ? [String(item.released)] : [];
-  const v = (item.fields ?? {})[field];
-  const list = Array.isArray(v) ? v : v === undefined ? [] : [v];
-  return list.map((x) => (typeof x === "object" && x !== null ? (x as { name: string }).name : String(x)));
-};
-
 async function library() {
   const host = new MemoryHost();
   await host.kv.put(STATE_KEY, JSON.stringify({ ...emptyState(), itemShape: ITEM_SHAPE }));
-  await countLibrary(host, items);
+  await indexItems(host, items);
   const h = host as unknown as Record<string, unknown>;
   h.kinds = {
     ...host.kinds,
-    browse: (_kind: string, q: KindBrowseQuery) => {
-      let list = items.filter(facetFilter(q, values)).filter(textKept(q.excludeQuery));
-      if (q.query) {
-        const words = q.query.toLowerCase().split(/\s+/).filter(Boolean);
-        list = list.filter((i) => words.every((w) => i.title.toLowerCase().includes(w)));
-      } else list = [...list].sort((a, b) => (b.released ?? 0) - (a.released ?? 0));
-      const start = Number(q.cursor ?? 0);
-      const limit = q.limit ?? 200;
-      return { items: list.slice(start, start + limit), total: list.length, ...(start + limit < list.length ? { nextCursor: String(start + limit) } : {}) };
-    },
+    browse: etherBrowse(items).browse,
   };
   h.frontend = { streamURL: (ref: string) => ({ url: `/stash/.ether-media/ticket-for-${ref.split(":").at(-1)}` }) };
   h.http = {
@@ -139,7 +124,7 @@ describe("a Local Scene through StashFlow", () => {
   it("is streamed and screenshotted through the adapter", async () => {
     const host = await library();
     const stream = await stashRoute(host, { method: "GET", path: `/scene/${LOCAL}/stream` });
-    assert.deepEqual([stream.status, stream.media], [200, { itemRef: `pk:community.fizzwhirl.stash-apps:scene:${LOCAL}` }]);
+    assert.deepEqual([stream.status, stream.media], [200, { itemRef: `pk:community.fizzwhirl.adult-scenes:scene:${LOCAL}` }]);
     const chosen = await stashRoute(host, { method: "GET", path: `/scene/${LOCAL}/stream.m3u8`, query: { resolution: "abcdef" } });
     assert.equal(chosen.media?.source, "r-abcdef");
     const shot = await stashRoute(host, { method: "GET", path: `/scene/${LOCAL}/screenshot`, query: { i: "21111111-1111-4111-8111-111111111111" } });

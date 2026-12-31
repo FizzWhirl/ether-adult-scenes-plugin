@@ -6,21 +6,23 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { ITEM_SHAPE, sceneToItem } from "../src/catalogue/item.ts";
-import { readState, STATE_KEY } from "../src/catalogue/job.ts";
-import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
+import { STATE_KEY } from "../src/catalogue/job.ts";
+import { readState } from "../src/catalogue/state.ts";
 import { MODEL_CALLS_KEPT_PER_MINUTE, ModelLedger, SEARCH_CALLER, SEARCH_CALLS_KEPT_PER_MINUTE } from "../src/model-ledger.ts";
-import { countRecords } from "../src/stash/counts.ts";
+import { indexWalked } from "../src/catalogue/index-writes.ts";
+import { etherBrowse } from "../src/testing/ether-browse.ts";
+import { indexItems, listsMade } from "../src/testing/work.ts";
 import { answer } from "../src/stash/graphql.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { FakeAI, questionOf, type Scripted } from "../src/testing/fake-ai.ts";
 import { FakeStashDB, T0 } from "../src/testing/fake-stashdb.ts";
-import { facetFilter, MemoryHost } from "../src/testing/memory-host.ts";
+import { MemoryHost } from "../src/testing/memory-host.ts";
 import { INLINE_BUDGET_MS, learnInline, REFUSAL_HOLD_MS, RETRY_MIN_MS } from "../src/words/inline.ts";
 import { readLearned, readMisses } from "../src/words/learned.ts";
 
 let n = 0;
 function scene(title: string, performers: string[], tags: string[], studio: string | null): StashScene {
-  const s = FakeStashDB.scene(++n, T0 - n * 60_000);
+  const s = { ...FakeStashDB.scene(++n, T0 - n * 60_000), id: `5b0c2b1e-0000-4000-8000-${String(n).padStart(12, "0")}` };
   s.title = title;
   s.release_date = "2023-01-01";
   s.performers = performers.map((name) => ({
@@ -43,25 +45,13 @@ const scenes = [
 const items = scenes.map((s) => sceneToItem(s, true));
 const stashdb = () => Object.assign(new FakeStashDB(), { scenes });
 
-const values = (item: KindItemInput, field: string): string[] => {
-  if (field === "released") return item.released ? [String(item.released)] : [];
-  const v = (item.fields ?? {})[field];
-  const list = Array.isArray(v) ? v : v === undefined ? [] : [v];
-  return list.map((x) => (typeof x === "object" && x !== null ? (x as { name: string }).name : String(x)));
-};
-
 async function library(ai?: FakeAI) {
   const host = new MemoryHost();
-  for (const [key, value] of countRecords(items)) host.kv.put(key, value);
+  await indexWalked(host, "stashdb", scenes);
+  await indexItems(host, items);
+  await listsMade(host);
   host.kv.put(STATE_KEY, JSON.stringify({ ...(await readState(host)), itemShape: ITEM_SHAPE }));
-  (host as unknown as Record<string, unknown>).kinds = {
-    ...host.kinds,
-    browse: (_kind: string, q: KindBrowseQuery) => {
-      let list = items.filter(facetFilter(q, values));
-      if (q.query) list = list.filter((i) => q.query!.toLowerCase().split(" ").every((w) => i.title.toLowerCase().includes(w)));
-      return { items: list.slice(0, q.limit ?? 200), total: list.length };
-    },
-  };
+  (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: etherBrowse(items).browse };
   if (ai) host.ai = ai;
   return host;
 }
@@ -207,6 +197,16 @@ describe("a poor search asks the model at once", () => {
     const out = await learnInline(slow.host, "vixen stokings", ["stokings"], 0, { db: stashdb(), now: () => t });
     assert.deepEqual(out, { asked: true, learned: 0, failure: "invalid_output" });
     assert.equal(slow.ai.calls.length, 1);
+  });
+
+  it("asks nothing when the answer is due too soon, and waits no longer than that", async () => {
+    const t = 1_000_000;
+    const late = await asking([{ text: "{}" }]);
+    assert.deepEqual(await learnInline(late.host, "vixen stokings", ["stokings"], 0, { db: stashdb(), now: () => t, answerBy: t + RETRY_MIN_MS - 1 }), { asked: false, learned: 0 });
+    assert.equal(late.ai.calls.length, 0);
+    const soon = await asking([{ text: "{}" }]);
+    await learnInline(soon.host, "vixen stokings", ["stokings"], 0, { db: stashdb(), now: () => t, answerBy: t + 5_000 });
+    assert.equal(soon.ai.calls[0]!.request.timeoutMs, 5_000);
   });
 });
 

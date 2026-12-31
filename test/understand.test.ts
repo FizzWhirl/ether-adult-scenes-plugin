@@ -5,17 +5,19 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
-import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
+import { indexWalked } from "../src/catalogue/index-writes.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { fold, phrasesOf, understand, wordsOf, yearRange, type PhraseAnswer } from "../src/stash/understand.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
+import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, T0 } from "../src/testing/fake-stashdb.ts";
-import { facetFilter, MemoryHost, textKept } from "../src/testing/memory-host.ts";
-import { countRecords } from "../src/stash/counts.ts";
+import { MemoryHost } from "../src/testing/memory-host.ts";
+import { indexItems, listsMade } from "../src/testing/work.ts";
+import { searchPlan } from "../src/testing/search-plan.ts";
 
 let n = 0;
 function scene(title: string, performers: string[], tags: string[], studio: string | null, parent: string | null = null, date: string | null = null): StashScene {
-  const s = FakeStashDB.scene(++n, T0 - n * 60_000);
+  const s = { ...FakeStashDB.scene(++n, T0 - n * 60_000), id: `5b0c2b1e-0000-4000-8000-${String(n).padStart(12, "0")}` };
   s.title = title;
   s.release_date = date;
   s.performers = performers.map((name) => ({
@@ -34,7 +36,6 @@ const cherry = scene("Sunset at the beach", ["Cherry Kiss"], ["Anal Sex", "Cherr
 const gggg = scene("Three girls", ["Riley Reid"], ["Threesome (Lesbian)"], "Private");
 const solo = scene("Alone", ["Cherry"], ["Solo"], null);
 const scenes = [poolDay, blacked, brazzers, cherry, gggg, solo];
-const items = scenes.map((s) => sceneToItem(s, true));
 
 function stashdb() {
   const db = new FakeStashDB();
@@ -44,37 +45,20 @@ function stashdb() {
   return db;
 }
 
-const values = (item: KindItemInput, field: string): string[] => {
-  if (field === "released") return item.released ? [String(item.released)] : [];
-  const v = (item.fields ?? {})[field];
-  const list = Array.isArray(v) ? v : v === undefined ? [] : [v];
-  return list.map((x) => (typeof x === "object" && x !== null ? (x as { name: string }).name : String(x)));
-};
-
 /** A host whose `kinds.browse` filters like Ether's, and searches titles for the text. */
-function library(counted = true, all: KindItemInput[] = items) {
+async function library(from: StashScene[] = scenes) {
+  const all = from.map((s) => sceneToItem(s, true));
   const host = new MemoryHost();
-  // The catalogue job's Scene counts (`counts.ts`), which say whether the library has a name.
-  if (counted) for (const [key, value] of countRecords(all)) host.kv.put(key, value);
-  const browses: KindBrowseQuery[] = [];
-  (host as unknown as Record<string, unknown>).kinds = {
-    ...host.kinds,
-    browse: (_kind: string, q: KindBrowseQuery) => {
-      // The library's total (no facets, one row: Ether's own tally) is not a question about a name.
-      const total = !q.facets && !q.allFacets && !q.excludeFacets && !q.query && q.limit === 1;
-      if (!total) browses.push(q);
-      let list = all.filter(facetFilter(q, values)).filter(textKept(q.excludeQuery));
-      if (q.query) list = list.filter((i) => q.query!.toLowerCase().split(" ").every((w) => i.title.toLowerCase().includes(w)));
-      return { items: list.slice(0, q.limit ?? 200), total: list.length };
-    },
-  };
-  return { host, browses };
+  await indexWalked(host, "stashdb", from);
+  await indexItems(host, all);
+  await listsMade(host);
+  (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: etherBrowse(all).browse };
+  return host;
 }
 
 type Result = { data?: Record<string, any>; errors?: { message: string }[] };
-async function search(q: string, opts: { db?: FakeStashDB; scene_filter?: Record<string, unknown>; names?: (k: string, ids: string[]) => Promise<string[]>; op?: string; counted?: boolean; scenes?: StashScene[]; on?: ReturnType<typeof library> } = {}) {
-  const { host, browses: all } = opts.on ?? library(opts.counted ?? true, opts.scenes?.map((s) => sceneToItem(s, true)));
-  const from = all.length;
+async function search(q: string, opts: { db?: FakeStashDB; scene_filter?: Record<string, unknown>; names?: (k: string, ids: string[]) => Promise<string[]>; op?: string; scenes?: StashScene[]; on?: MemoryHost } = {}) {
+  const host = opts.on ?? await library(opts.scenes);
   const db = opts.db ?? stashdb();
   const r = (await answer(host, { operationName: opts.op ?? "FindScenes", variables: { filter: { q, per_page: 50 }, scene_filter: opts.scene_filter ?? {} } }, {
     stashdb: db,
@@ -82,9 +66,8 @@ async function search(q: string, opts: { db?: FakeStashDB; scene_filter?: Record
   })) as Result;
   assert.equal(r.errors, undefined, JSON.stringify(r.errors));
   const list = (r.data!.findScenes ?? r.data!.findScenes) as { scenes: { title: string }[] };
-  // The last browse is the list itself; earlier ones checked the library has the names.
-  const browses = all.slice(from);
-  return { query: browses.at(-1)!, titles: list.scenes.map((s) => s.title).sort(), browses, db };
+  const { query } = await searchPlan(host, db, q, opts.scene_filter, opts.names);
+  return { query, titles: list.scenes.map((s) => s.title).sort(), db };
 }
 
 
@@ -92,10 +75,9 @@ describe("searching Scenes by name", () => {
   it("reads `Riley Reid lesbian threesome` as Riley Reid AND a Lesbian Tag AND a Threesome Tag", async () => {
     const { query, titles } = await search("Riley Reid lesbian threesome");
     assert.deepEqual(query.allFacets, { performers: ["Riley Reid"] });
-    // One Tag family is the any-of list for `tags`; the other is one of Ether's any-of groups (ether#767).
-    const families = [query.facets?.tags, ...((query as { anyGroups?: { field: string; values: string[] }[] }).anyGroups ?? []).map((g) => g.values)];
+    const families = [query.facets!.tags!, ...Object.values(query.anyGroups ?? {}).flat()];
     assert.equal(families.length, 2);
-    assert.ok(families.some((f) => f?.includes("Lesbian")) && families.some((f) => f?.some((v) => v.startsWith("Threesome"))), JSON.stringify(families));
+    assert.ok(families.some((f) => f.includes("Lesbian")) && families.some((f) => f.some((v) => v.startsWith("Threesome"))), JSON.stringify(families));
     assert.equal(query.query, undefined, "nothing is left for a text search");
     assert.deepEqual(titles, ["Pool day", "Three girls"], "Three girls has Threesome (Lesbian): both families");
   });
@@ -117,8 +99,6 @@ describe("searching Scenes by name", () => {
     // A look in two words is the word they make: "red head" is "redhead" (red hair), as typed together.
     assert.deepEqual((await read("red head"))?.looks, [{ field: "hair", value: "Red" }]);
     assert.deepEqual((await read("red head"))?.looks, (await read("redhead"))?.looks);
-    const noLooks = await understand("red head", async (p) => db.phrases(p), async () => true, { looks: false });
-    assert.deepEqual(noLooks?.tags, ["Red Hair"], "before the looks are written, the Tag the alias names");
   });
 
   it("finds a searched Tag's similar Tags too: `lesbo` is Lesbian or any Tag named after it", async () => {
@@ -145,8 +125,7 @@ describe("searching Scenes by name", () => {
     assert.deepEqual(studio.titles, ["Night in"]);
     const network = await search("brazzers riley reid");
     assert.deepEqual(network.query.allFacets, { performers: ["Riley Reid"] });
-    // As Ether takes it: one group across both fields.
-    assert.deepEqual((network.query as { anyGroups?: unknown }).anyGroups, [{ any: [{ field: "network", values: ["Brazzers"] }, { field: "studio", values: ["Brazzers"] }] }]);
+    assert.deepEqual(network.query.anyOf, [[{ field: "network", values: ["Brazzers"] }, { field: "studio", values: ["Brazzers"] }]]);
     assert.deepEqual(network.titles, ["Office hours", "Pool day"], "Office hours is Brazzers' own Scene");
   });
 
@@ -176,52 +155,20 @@ describe("searching Scenes by name", () => {
     const down = await search("Riley Reid lesbian", { db });
     assert.equal(down.query.query, "Riley Reid lesbian");
     assert.equal(down.query.allFacets, undefined);
-    assert.equal(down.browses.length, 1, "nothing else was asked of Ether");
-  });
-
-  it("tells whether the library has a Tag or Studio from the Scene counts, never a browse by it", async () => {
-    // A browse by Big Tits cost Ether a 30 s count on the live library (2026-11-21): a 502.
-    const counted = await search("blacked lesbian");
-    assert.deepEqual(counted.query.allFacets, { studio: ["Blacked"] });
-    assert.deepEqual(counted.query.facets?.tags, ["Lesbian", "Threesome (Lesbian)"], "the Tag or one named after it");
-    assert.equal(counted.browses.length, 1, "only the list itself");
-    // Not counted yet (a catalogue from before counts were kept): StashDB's names are taken as held.
-    const fresh = await search("blacked lesbian", { counted: false });
-    assert.ok(fresh.browses.every((b) => !b.facets?.tags && !b.facets?.studio || b === fresh.query), "no browse by a Tag or Studio to check it");
-    // Performers are not counted (and never large): still asked of Ether.
-    const riley = await search("Riley Reid");
-    assert.deepEqual(riley.browses.slice(0, -1).map((b) => b.facets), [{ performers: ["Riley Reid"] }]);
-  });
-
-  it("keeps the search as typed when its names would pass Ether's 256 facet values", async () => {
-    const ids = Array.from({ length: 255 }, (_, i) => `tag-${i}`);
-    const names = async (_k: string, list: string[]) => list.map((id) => `name-of-${id}`);
-    const { query } = await search("Riley Reid lesbian", { scene_filter: { tags: { value: ids, modifier: "INCLUDES" } }, names });
-    assert.equal(query.query, "Riley Reid lesbian");
-    assert.equal(query.allFacets, undefined);
-    assert.equal(query.facets!.tags!.length, 255);
-    const fits = await search("Riley Reid", { scene_filter: { tags: { value: ids, modifier: "INCLUDES" } }, names });
-    // Read, it is Riley Reid in one of 255 Tags no Scene has: none, so the words as typed answered after it.
-    assert.deepEqual(fits.browses.find((b) => b.allFacets)?.allFacets, { performers: ["Riley Reid"] }, "one more value still fits");
-    assert.equal(fits.query.query, "Riley Reid");
   });
 
   it("asks StashDB once per phrase, then remembers", async () => {
     const db = stashdb();
-    const on = library();
+    const on = await library();
     const first = await search("Riley Reid lesbian threesome", { db, on });
     const again = await search("Riley Reid lesbian threesome", { db, on });
     assert.equal(db.phrasesAsked.length, 1, "one request for all the phrases, then none");
     assert.deepEqual(first.query.allFacets, { performers: ["Riley Reid"] });
-    // The same instance: the page itself is remembered, read again by its Scenes' ids.
-    assert.equal(again.browses.length, 1, "and Ether is not asked again whether the names have Scenes");
     assert.deepEqual(again.titles, ["Pool day", "Three girls"]);
   });
 
   it("leaves Kodi's search as it was", async () => {
-    const { query } = await search("Riley Reid lesbian", { op: "findScenes" });
-    assert.equal(query.query, "Riley Reid lesbian");
-    assert.equal(query.allFacets, undefined);
+    assert.deepEqual((await search("Riley Reid lesbian", { op: "findScenes" })).titles, ["Night in", "Pool day", "Three girls"], "the words as typed, among a Scene's names too");
   });
 });
 

@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
 import { DECLARED_LIMITS } from "../src/limits.ts";
-import { ADAPTER_KEY, KIND_KEY } from "../src/plugin.ts";
+import { ADAPTER_KEY, VR_ADAPTER_KEY, KIND_KEY } from "../src/plugin.ts";
 import { WORK_SCHEDULE } from "../src/work/routes.ts";
 
 const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
@@ -14,14 +14,14 @@ const ether = manifest.ether;
 // The kinds' shape at v1's fresh install (fields and search fields; docs/v1/spec.md). Ether
 // re-indexes every item when this differs, compared with only each field's `rules` blanked
 // (v0.3.28, indexShapeChanged), so a change here is a rewrite night the Owner schedules.
+// Since: `sceneType` (#12, ThePornDB's JAV titles and movies); the Studio as a search field (#151).
 const installedShape = JSON.parse(await readFile(new URL("./fixtures/kind-shape-v1.json", import.meta.url), "utf8"));
 
 type Field = { key: string; rules?: boolean };
 
 // Hidden from new Rules conditions and facet pickers (Ether v0.3.28, #976): internal.
 const HIDDEN_FROM_RULES: Record<string, string[]> = {
-  scene: ["duration", "stashId", "performerIds"],
-  performer: ["pStashId", "inLibrary"],
+  scene: ["duration", "stashId", "performerIds", "featured"],
 };
 
 describe("manifest", () => {
@@ -56,15 +56,15 @@ describe("manifest", () => {
       for (const platform of ["linux_amd64", "darwin_universal"]) assert.ok(builds.includes(`ether_${version}_${platform}.tar.gz`), `Ether ${version} for ${platform}`);
   });
 
-  // CI checks the package on the oldest supported Ether (minEther) and on the newest stable release
-  // checked; ether-watch moves the newest one, and minEther rises only when the add-on needs it.
-  it("checks a newest Ether no older than the oldest supported, both stable releases", async () => {
+  // CI checks the package on the oldest supported Ether (minEther) and on the newest release
+  // checked; ether-watch moves the newest one, and minEther rises only when the plugin needs it.
+  it("checks a newest Ether no older than the oldest supported", async () => {
     const latest = (await readFile(new URL("../.github/ether-latest", import.meta.url), "utf8")).trim();
-    assert.match(latest, /^v\d+\.\d+\.\d+$/, "a stable release");
-    assert.match(manifest.minEther, /^\d+\.\d+\.\d+$/, "a stable release");
-    const parts = (v: string) => v.replace(/^v/, "").split(".").map(Number);
+    // A beta only on a feature branch: `scripts/land-branch.sh` keeps one out of main.
+    const release = /^v?(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$/;
+    const parts = (v: string) => (release.exec(v) ?? assert.fail(`${v} is a release or a beta`)).slice(1).map((n) => (n === undefined ? Infinity : Number(n)));
     const [a, b] = [parts(latest), parts(manifest.minEther)];
-    const order = a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!;
+    const order = a.map((n, i) => (n === b[i] ? 0 : n - b[i]!)).find((d) => d !== 0) ?? 0;
     assert.ok(order >= 0, `.github/ether-latest ${latest} is not older than minEther ${manifest.minEther}`);
   });
 
@@ -87,8 +87,32 @@ describe("manifest", () => {
     assert.equal(adapter.key, ADAPTER_KEY);
     // ADR-0002: each person signs in with an Ether token (v0.3.15, #579).
     assert.equal(adapter.auth, "ether_token");
-    // The Performer catalogue (2026-11-25) is the adapter's too: its Performers screen browses it.
-    assert.deepEqual(adapter.libraries, [KIND_KEY, "performer"]);
+    // Only the Scene kind is the adapter's; Performers are queried live.
+    assert.deepEqual(adapter.libraries, [KIND_KEY]);
+  });
+
+  it("declares VR players' adapter at the one path DeoVR asks for, for the home network alone", () => {
+    const adapter = ether.contributes.frontendAdapters[1];
+    assert.equal(adapter.key, VR_ADAPTER_KEY);
+    assert.equal(adapter.pathPrefix, "/deovr");
+    // ADR-0011: nobody signs in; Ether asks for a request from the home network and a Viewer the Owner picked.
+    assert.equal(adapter.auth, "none_lan");
+    assert.deepEqual(adapter.libraries, [KIND_KEY]);
+    // No search path: a request of a player never reaches the language model.
+    assert.equal(adapter.searchPaths, undefined);
+  });
+
+  // Without one, Ether draws the plugin's own icon on an app's card, and a plain sign on an integration's.
+  it("shows each app's and source's own logo, packed with a NOTICE that names it; its own icon is the plugin's alone", async () => {
+    const { frontendAdapters, integrations } = ether.contributes;
+    const logos = [...frontendAdapters.map((a: { icon?: string }) => a.icon), ...integrations.map((i: { logo?: string }) => i.logo)];
+    assert.deepEqual(logos, ["assets/stash.png", "assets/deovr.png", "assets/stashdb.png", "assets/theporndb.png", "assets/javstash.png"]);
+    const [notice, packed] = await Promise.all(["../NOTICE", "../scripts/package.mjs"].map((file) => readFile(new URL(file, import.meta.url), "utf8")));
+    for (const file of [...logos, ether.icon]) {
+      assert.ok(packed!.includes(`"${file}"`), `${file} is packed`);
+      assert.ok(notice!.includes(file), `NOTICE names ${file}`);
+    }
+    assert.ok(packed!.includes('"NOTICE"'));
   });
 
   it("only facets on indexed or people fields, or Ether's envelope keys (validateMediaKind, v0.3.16)", () => {
@@ -100,9 +124,10 @@ describe("manifest", () => {
     }
   });
 
-  it("uses adapterOnly only together with a frontend adapter, as Ether's install check requires", () => {
-    const kind = ether.contributes.mediaKinds[0];
-    if (kind.present?.adapterOnly) assert.ok(ether.contributes.frontendAdapters.length > 0);
+  // With `adapterOnly`, an Owner who turned Vela on had the Scenes in Plex, Jellyfin and the rest too (v0.4.2).
+  it("leaves the Scenes out of each of Ether's apps until the Owner turns that one on", () => {
+    const off = { default: false };
+    for (const kind of ether.contributes.mediaKinds) assert.deepEqual(kind.present, { vela: off, plex: off, mediaBrowser: off, stremio: off, xtream: off, silo: off }, kind.key);
   });
 
   it("declares Background work's schedule, which runs Learned words, and the model permission, and no command", () => {
@@ -135,15 +160,35 @@ describe("manifest", () => {
   });
 });
 
+describe("the Scenes library in Vela", () => {
+  const scene = ether.contributes.mediaKinds.find((k: { key: string }) => k.key === KIND_KEY);
+
+  it("names a Scene's Studio and Scene type on its page", () => {
+    const facts = scene.levels[0].presentation.detailFacts as { field: string; label: string }[];
+    assert.deepEqual(facts.map((f) => f.field), ["studio", "sceneType"]);
+    for (const { field } of facts) assert.ok(scene.fields.some((f: Field) => f.key === field), field);
+  });
+
+  // No Scene has a rating of its own (Viewers' are personal): Vela's Top Rated row was the titles from A.
+  it("offers no sort by rating, nor the length under Ether's unnamed index", () => {
+    assert.ok(!scene.browse.sorts.includes("rating"));
+    assert.ok(!scene.browse.sorts.includes("index"));
+  });
+
+  it("finds Scenes by their Studio's name", () => {
+    assert.ok(scene.browse.searchFields.includes("studio"));
+  });
+});
+
 describe("the Scene kind's field sorts (ether#948, v0.3.28)", () => {
   const scene = ether.contributes.mediaKinds.find((k: { key: string }) => k.key === KIND_KEY);
   const fieldSorts = (scene.browse.sorts as string[]).filter((s) => s.startsWith("field:"));
 
-  it("declares the two counts and the youngest and oldest age of each gender", () => {
+  it("declares the length, the two counts and the youngest and oldest age of each gender", () => {
     const genders = ["Female", "Male", "TransFemale", "TransMale", "Intersex", "NonBinary"];
     assert.deepEqual(
       [...fieldSorts].sort(),
-      ["field:performerCount", "field:tagCount", ...genders.flatMap((g) => [`field:youngest${g}`, `field:oldest${g}`])].sort(),
+      ["field:lengthMinutes", "field:performerCount", "field:tagCount", ...genders.flatMap((g) => [`field:youngest${g}`, `field:oldest${g}`])].sort(),
     );
   });
 

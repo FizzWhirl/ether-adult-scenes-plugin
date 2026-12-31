@@ -1,5 +1,5 @@
 // The owner's evaluation of the language-model tie-breaker (`matching/tiebreak.ts`): an action,
-// never on Play's path, that asks `host.ai` about each case of a fixed set built from real pack
+// never on Play's path and in the research build alone (`scripts/research/entry.ts`), that asks `host.ai` about each case of a fixed set built from real pack
 // listings (`ai-tiebreak-cases.ts`) and reports how often the model, and the model behind the
 // safety checks, would have played the right file, the wrong one, or nothing.
 //
@@ -18,21 +18,21 @@ import { EVAL_SET, type EvalCase, type EvalCategory, type EvalSet } from "./ai-t
 export const AI_EVAL_CALLER = "ai-tiebreak-eval";
 
 export const AI_EVAL_PATH = "/ether/action/ai-tiebreak-eval";
-export const AI_EVAL_STATE_KEY = "ai-eval/state";
+const AI_EVAL_STATE_KEY = "ai-eval/state";
 export const AI_EVAL_REPORT_KEY = "ai-eval/report";
 
 /** The version a run and its report are kept under: the set's and the question's. */
 export const evalVersion = (set: EvalSet) => `${set.version}/q${TIEBREAK_VERSION}`;
 
 /** Ether's limit: 20 model calls a minute per plugin (a retry counts). One is left for anything else running. */
-export const AI_CALLS_PER_MINUTE = 19;
+const AI_CALLS_PER_MINUTE = 19;
 /** Model calls one action call makes at most. */
 export const AI_CALLS_PER_STEP = 19;
 /** Start no new question after this long in one action call. */
-export const AI_STEP_BUDGET_MS = 40_000;
+const AI_STEP_BUDGET_MS = 40_000;
 
 const AI_CODES = ["not_configured", "forbidden", "rate_limited", "invalid_input", "invalid_output", "timeout", "unavailable"] as const;
-export type AICode = (typeof AI_CODES)[number] | "error";
+type AICode = (typeof AI_CODES)[number] | "error";
 
 /** The code an `ai.complete` failure carries: a `code` property, or one named in the message. */
 export function aiErrorCode(caught: unknown): AICode {
@@ -43,7 +43,7 @@ export function aiErrorCode(caught: unknown): AICode {
 }
 
 /** How one case went. `pick` is the pack file the model chose (its pack index), -1 for none. */
-export interface CaseResult {
+interface CaseResult {
   id: string;
   category: EvalCategory;
   ms: number;
@@ -63,7 +63,7 @@ export interface CaseResult {
 }
 
 /** right; wrong (a file that is not the Scene); none (no file, though the Scene's file is there); abstained (no usable answer); unscored (truth unknown). */
-export type Grade = "right" | "wrong" | "none" | "abstained" | "unscored";
+type Grade = "right" | "wrong" | "none" | "abstained" | "unscored";
 
 interface EvalState {
   version: string;
@@ -105,7 +105,7 @@ export function grade(c: EvalCase, pick: number | null): Grade {
 }
 
 /** Ask the model about one case and grade the answer, before and after the safety checks. */
-export async function runCase(
+async function runCase(
   host: Host,
   c: EvalCase,
   packs: EvalSet["packs"] = EVAL_SET.packs,
@@ -144,7 +144,7 @@ function percentile(sorted: number[], p: number): number {
   return sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)]!;
 }
 
-export function buildReport(results: CaseResult[], version: string, now: number): EvalReport {
+function buildReport(results: CaseResult[], version: string, now: number): EvalReport {
   const byCategory: EvalReport["byCategory"] = {};
   const failures: Record<string, number> = {};
   const wrongPicks: EvalReport["wrongPicks"] = [];
@@ -179,7 +179,7 @@ export function buildReport(results: CaseResult[], version: string, now: number)
 }
 
 /** One line a person reads: per category, the model behind the checks, and the hazards. */
-export function summarise(report: EvalReport): string {
+function summarise(report: EvalReport): string {
   const cats = Object.entries(report.byCategory)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([k, v]) => `${k}: ${v.final.right} right, ${v.final.wrong} wrong, ${v.final.none} none, ${v.final.abstained} abstained${v.final.unscored ? `, ${v.final.unscored} unscored` : ""} of ${v.cases}`);
@@ -204,7 +204,7 @@ async function readState(host: Host, set: EvalSet): Promise<EvalState> {
   return { version: evalVersion(set), results: [], calls: [] };
 }
 
-export interface EvalStepAnswer {
+interface EvalStepAnswer {
   status: number;
   body: Record<string, unknown>;
 }

@@ -1,25 +1,21 @@
 // Stash filter criteria, as StashFlow sends them (`lib/core/data/graphql/criterion_mapping.dart`),
-// turned into what the add-on can ask: Ether facets, the Viewer's own history, or StashDB inputs.
+// turned into what a query asks: facets, the Viewer's own history, or StashDB inputs.
 //
-// **Ether's `kinds.browse` takes facets** (`pluginitems/browse.go`): exact values, with `lo..hi`
+// **A query takes facets** as Ether's browse does (`browse-match.ts`): exact values, with `lo..hi`
 // ranges on number, date and duration fields and on the item's `released`, `year` and `rating`.
-// `facets` needs any listed value per field; since v0.3.17 (#626) `allFacets` needs every one and
-// `excludeFacets` none. Fields and the three maps AND together, and one browse carries at most
-// 256 values in all (`MaxBrowseFacetValues`). So:
+// `facets` needs any listed value per field, `allFacets` every one and `excludeFacets` none; all AND together. So:
 //
-// - Performer, Studio and Tag criteria become name facets: INCLUDES any of, INCLUDES_ALL all of,
-//   EXCLUDES / NOT_EQUALS and Kodi's `excludes` list none of. "Has none" or "has any" (IS_NULL,
-//   NOT_NULL) cannot be asked and is refused.
+// - Studio and Tag criteria become name facets, a Performer's one of ids: INCLUDES any of, INCLUDES_ALL all of,
+//   EXCLUDES / NOT_EQUALS and Kodi's `excludes` list none of.
 // - Date, duration and similar criteria become ranges, a NOT one as two ranges.
 // - Personal criteria (rating, play count, O-count, resume point, last played) are the Viewer's
 //   history: the matching Scenes' ids become an `stashId` facet. One that also matches Scenes the
-//   Viewer never touched ("play count is 0") excludes the touched Scenes that fail it instead, and
-//   is refused when more of those than the 256 bound leaves room for.
+//   Viewer never touched ("play count is 0") excludes the touched Scenes that fail it instead.
 //
-// **A criterion the add-on cannot answer is refused with an error naming it**, never ignored:
+// **A criterion the plugin cannot answer is refused with an error naming it**, never ignored:
 // silently showing every Scene for "rated 3 stars or more" looked like a broken filter.
 
-/** A criterion StashFlow sent that the add-on cannot answer. */
+/** A criterion StashFlow sent that the plugin cannot answer. */
 export class UnsupportedFilter extends Error {
   readonly code: string;
   /** `sort`: a sort the server cannot answer, said as such (2026-11-25). */
@@ -131,7 +127,7 @@ export function rangesOf(c: IntCriterion, what: string, min = -BIG, max = BIG, s
 }
 
 /** Seconds since 1970 at the start of a `YYYY-MM-DD` (or `YYYY-MM-DD HH:MM`) day, UTC. */
-export function dayStart(value: string | null | undefined, what: string): number {
+function dayStart(value: string | null | undefined, what: string): number {
   const m = value ? /^(\d{4})-(\d{2})-(\d{2})/.exec(value) : null;
   if (!m) throw new UnsupportedFilter(what);
   return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 1000;

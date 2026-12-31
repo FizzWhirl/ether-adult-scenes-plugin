@@ -1,11 +1,10 @@
 // The owner's page, "Diagnostics" (`/ether/view/diagnostics`, `contributes.pages`): numbers for
-// tracking down a problem, which an Owner never needs to open. The catalogue job's last error and
-// its Scene counts, playback (stored Releases and packs, with "Count Releases now"; how full the
+// tracking down a problem, which an Owner never needs to open. The last sync errors, playback (stored Releases and packs, with "Count Releases now"; how full the
 // Release store is; Favourites' Packs: Packs kept, their blob space, Scenes Available from Packs,
 // and the Usenet checks waiting, read live, with a pointer to Ether's daily budget), Scenes
 // Prepared ahead, the language model and the words search learned (with "Clear learned words"),
-// the local scan's counts (`localScanCountRows`, which the Local library page does not show), and
-// storage by key prefix. What an Owner acts on is the Status page (`page.ts`). A ViewSpec
+// the local scan's counts (`localScanCountRows`, which the Local library page does not show),
+// storage by key prefix, and first of all, once there are any, the requests of VR players (`vr-player.ts`). What an Owner acts on is the Status page (`page.ts`). A ViewSpec
 // document: labels are `$t:` keys, everything that changes is data.
 //
 // **Cheap, as Status is.** Ether gives a view 2 s (`DeadlineFor`), so rendering makes no network
@@ -19,24 +18,32 @@
 // `ai.search` grants are Ether's (Settings, More options). Ether's Settings drawer holds no
 // buttons, so the two repair actions are buttons here.
 
-import type { Host, KvUsage } from "../host.ts";
-import { readState, type CatalogueState } from "../catalogue/job.ts";
+import { readThePornDBSync, thePornDBSyncFailure } from "../theporndb/sync.ts";
+import { everythingLeftOut, type LeftOut } from "../theporndb/left-out.ts";
+import type { DurableUsage, Host, KvUsage } from "../host.ts";
+import type { CatalogueSourceName, StashBoxName } from "../catalogue/source.ts";
+import { isSaved } from "../secret.ts";
+import { STASH_BOXES } from "../catalogue/stash-box.ts";
+import { javStashOn, readJavStashKey } from "../javstash/key.ts";
+import { readApiKey } from "../stashdb/key.ts";
+import { readThePornDBKey, THEPORNDB_KEY_PLACE, thePornDBOn } from "../theporndb/key.ts";
+import { stashdbOn } from "../catalogue/integration.ts";
+import { lastCallTiming } from "../catalogue/job.ts";
+import { leftInWords } from "../catalogue/left-for-next.ts";
+import { emptyState, readState, type CatalogueState } from "../catalogue/state.ts";
 import { n } from "../numbers.ts";
-import { timingLine } from "../catalogue/build-timing.ts";
-import { readPerformersState, type PerformersState } from "../catalogue/performers.ts";
-import { readMeta, recountCursor, recountGaveUp, type CountsMeta } from "../stash/counts.ts";
 import { dueRetries, readPrewarmState } from "../playback/prewarm-queue.ts";
 import { ModelLedger, SEARCH_CALLER, WORDS_CALLER } from "../model-ledger.ts";
 import { plural } from "../actions.ts";
 import { TRIED_KEY, TRIED_TTL_MS } from "../words/inline.ts";
 import { CLEAR_WORDS_ACTION, readLearnedEntries, readMisses, type LastRun } from "../words/learned.ts";
-import { fullness, kvUsage, NEAR_FULL, RELEASE_BUCKET_BYTES } from "../storage.ts";
+import { fullness, kvUsage, NEAR_FULL, RELEASE_BUCKET_BYTES, readJSON } from "../storage.ts";
 import { FEED_STATE_KEY, type FeedState } from "../playback/feed.ts";
 import { DAILY_BUDGET_HINT, packChecksOutlook, type PackChecksOutlook } from "../playback/pack-checks.ts";
 import { startsNow } from "../playback/store.ts";
 import { localScanCountRows } from "../local/page.ts";
-import { readJSON } from "../storage.ts";
-import { button, kib, mib, pct, row, table, when, whenIso, type Row } from "./view.ts";
+import { vrPlayerRows, VR_PANEL, type VrAskedRow } from "./vr-player.ts";
+import { button, kib, mib, otherPages, PAGES_PANEL, pct, row, table, when, whenIso, type PageRow, type Row } from "./view.ts";
 
 export const DIAGNOSTICS_PAGE = "/ether/view/diagnostics";
 /** Counts stored Releases, packs and tie-breaker answers (`countPlayback`). */
@@ -44,7 +51,7 @@ export const COUNT_ACTION = "status-count";
 /** What `countPlayback` found, for the page. */
 export const PLAYBACK_KEY = "status/playback";
 
-export const DIAGNOSTICS_SPEC = {
+const DIAGNOSTICS_SPEC = {
   specVersion: 1,
   layout: "detail",
   header: [{ kind: "page-header", title: "$t:diagnosticsTitle", description: "$t:diagnosticsDescription" }],
@@ -72,13 +79,14 @@ export const DIAGNOSTICS_SPEC = {
         },
       ],
     },
+    PAGES_PANEL,
   ],
 } as const;
 
 // ---- The playback summary -----------------------------------------------------------------------
 
 /** What `countPlayback` stores under `PLAYBACK_KEY`. */
-export interface PlaybackSummary {
+interface PlaybackSummary {
   at: number;
   /** Scenes with a Release record (searched), and those with Releases (Available). */
   scenes: number;
@@ -168,29 +176,40 @@ export async function countPlayback(host: Host, now = Date.now()): Promise<Playb
 
 // ---- Sections -----------------------------------------------------------------------------------
 
-/** The catalogue job's last error, how far it has synced, and the Scene counts (the facet numbers). */
-function catalogueRows(state: CatalogueState, meta: CountsMeta | null, performers: PerformersState | null, now: number): Row[] {
+/** What ThePornDB fails on while it answers for the rest (`theporndb/left-out.ts`): how many, the first few, and why. */
+function leftOutLine(all: LeftOut[]): string {
+  const named = all.slice(0, 3).map((e) => `${e.what} (${e.why})`).join("; ");
+  return `${n(all.length)} left out, tried again within the hour or the next day: ${named}${all.length > 3 ? "; and more" : ""}`;
+}
+
+type ThePornDBError = NonNullable<Awaited<ReturnType<typeof thePornDBSyncFailure>>>;
+
+/** Each connected source's last sync error in full, or that its card is off (`on`), and how far it has synced. */
+function catalogueRows(states: Record<StashBoxName, CatalogueState>, thePornDB: ThePornDBError | null, connected: Partial<Record<CatalogueSourceName, boolean>>, on: Record<CatalogueSourceName, boolean>, thePornDBSync: Awaited<ReturnType<typeof readThePornDBSync>> | null, now: number): Row[] {
   const rows: Row[] = [];
-  if (state.lastError) {
-    const at = whenIso(state.lastError.at, now);
-    rows.push(row("error", "Last sync error", `${at ? `${at}: ` : ""}${state.lastError.message}`, "negative"));
-  } else rows.push(row("error", "Last sync error", "None since the last finished sync", "positive"));
-  const since = whenIso(state.scenesSince, now);
-  if (since) rows.push(row("since", "Synced up to", since));
-  // Recounted from Ether when a walk could not count them.
-  const gaveUp = recountGaveUp(meta);
-  if (gaveUp) rows.push(row("counts", "Scene counts", `Estimates: recounting from Ether failed (${gaveUp})`, "warning"));
-  else if (recountCursor(meta)) rows.push(row("counts", "Scene counts", "Being recounted from Ether", "default"));
-  else if (meta?.live) {
-    const at = whenIso(meta.live.at, now);
-    const cover = meta.live.coverage < 1 ? `, from ${pct(meta.live.coverage, 1)} of the library` : "";
-    rows.push(row("counts", "Scene counts", `Counted ${at ?? "earlier"}${cover}`));
-  } else rows.push(row("counts", "Scene counts", meta?.next ? "Being counted by the import" : "Not counted yet", "muted"));
-  // Where the last whole build's time went: what building it elsewhere could save (`build-timing.ts`).
-  const build = state.lastBuild;
-  if (build?.finishedAt) rows.push(row("build", "Last full build", `${timingLine(build, "Scenes")}; finished ${when(build.finishedAt, now)}`));
-  const imported = performers?.lastImport;
-  if (imported?.finishedAt) rows.push(row("performerImport", "Last Performers import", `${timingLine(imported, "Performers")}; finished ${when(imported.finishedAt, now)}`));
+  const errorRow = (key: string, { source, name, keyPlace }: { source: CatalogueSourceName; name: string; keyPlace: string }, error: string | null, synced: boolean) => {
+    const label = `Last ${name} sync error`;
+    if (!on[source]) rows.push(row(key, label, `Off: ${name} is turned off on ${keyPlace}`, "muted"));
+    else if (error !== null) rows.push(row(key, label, error, "negative"));
+    else rows.push(synced ? row(key, label, "None since the last finished sync", "positive") : row(key, label, "None, and no sync has finished yet", "muted"));
+  };
+  const boxes = STASH_BOXES.map(({ source, name, keyPlace }) => ({ source, name, keyPlace, state: states[source], key: (of: string) => (source === "stashdb" ? of : `${source}-${of}`) }));
+  for (const { source, name, keyPlace, state, key } of boxes) {
+    if (!connected[source]) continue;
+    const at = whenIso(state.lastError?.at ?? null, now);
+    errorRow(key("error"), { source, name, keyPlace }, state.lastError && `${at ? `${at}: ` : ""}${state.lastError.message}`, state.lastFinished !== null);
+  }
+  if (connected.theporndb) errorRow("theporndb-error", { source: "theporndb", name: "ThePornDB", keyPlace: THEPORNDB_KEY_PLACE }, thePornDB && `${when(thePornDB.failedAt, now)}: ${thePornDB.lastError}`, thePornDBSync?.lastFinished !== undefined);
+  for (const { source, name, state, key } of boxes) {
+    const named = source === "stashdb" ? "" : ` with ${name}`;
+    const since = whenIso(state.scenesSince, now);
+    if (since) rows.push(row(key("since"), `Synced${named} up to`, since));
+    const left = leftInWords(state);
+    if (left) rows.push(row(key("left"), `Not answered for by ${name}, asked again each sync`, left, "warning"));
+    const call = lastCallTiming(state, name);
+    if (call) rows.push(row(key("call"), `Last call of the run under way${named}`, call));
+  }
+  if (connected.theporndb && thePornDBSync?.syncedFrom !== undefined) rows.push(row("theporndb-since", "Synced with ThePornDB up to", when(thePornDBSync.syncedFrom, now)));
   return rows;
 }
 
@@ -243,7 +262,7 @@ const CALLERS: Record<string, string> = {
 };
 
 /** How many words are learned, how many searches wait, and Learned words' last run. */
-export function wordsLine(learned: number, waiting: number, last: LastRun | undefined, now: number): string {
+function wordsLine(learned: number, waiting: number, last: LastRun | undefined, now: number): string {
   const words = learned === 0 ? "No words learned" : plural(learned, "word", "words") + " learned";
   const searches = waiting === 0 ? "no searches wait" : waiting === 1 ? "1 search waits" : `${n(waiting)} searches wait`;
   const run = last
@@ -255,7 +274,7 @@ export function wordsLine(learned: number, waiting: number, last: LastRun | unde
 // ---- The page -----------------------------------------------------------------------------------
 
 export interface DiagnosticsPage {
-  spec: typeof DIAGNOSTICS_SPEC;
+  spec: Omit<typeof DIAGNOSTICS_SPEC, "body"> & { body: readonly unknown[] };
   data: {
     catalogue: Row[];
     playback: Row[];
@@ -264,7 +283,21 @@ export interface DiagnosticsPage {
     scan: Row[];
     storage: Row[];
     prefixes: { key: string; label: string; keys: string; size: string }[];
+    /** What a VR player asked for, both empty until one has. */
+    vrLook: Row[];
+    vrAsked: VrAskedRow[];
+    /** The plugin's other pages. */
+    pages: PageRow[];
   };
+}
+
+/** What the plugin's durable blobs take of their quota; null where Ether does not say. */
+async function durableUsage(host: Host): Promise<DurableUsage | null> {
+  try {
+    return (await host.cache?.usage({ durable: true })) ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /** What each prefix holds, for the storage table. */
@@ -273,26 +306,45 @@ const PREFIXES: Record<string, string> = {
   "images/": "Image references",
   "pack-index/": "Packs in brief, and their blobs",
   "pack-search/": "Pack searches (a day)",
+  "hints/": "What the Stremio addons have, and which are set aside",
+  "packs/": "Stremio addons' Packs, and those not cached",
+  "debrid/": "Whether debrid can say what it has cached",
   "pack-ai/": "Tie-breaker answers",
   "pack-runs/": "Plays being prepared",
   "watch/": "Viewers' watch state",
   "favourites/": "Viewers' favourites",
   "presets/": "Saved filters",
-  "prewarm/": "Prepared ahead queue",
-  "counts/": "Scene counts",
+  "prewarm/": "Scenes to be Prepared ahead",
   "stash/": "Adapter caches",
   "words/": "Search words",
   "catalogue/": "Catalogue job",
+  "javstash/": "JAVStash's sync and its part of the Scene index",
   "ai/": "Model call count",
   "usenet/": "Usenet checks",
   "status/": "The Status and Diagnostics pages",
   "ether/": "Ether upgrade notes",
+  "vr/": "VR players",
+  "theporndb/": "ThePornDB's names, pairs, trailers and part of the Scene index",
+  "stashdb/": "Favourites' histories on StashDB",
+  "directory/": "Lists of Performers, Studios and Tags",
+  "rolling-window/": "When Scenes were last looked up",
+  "lookups/": "What Viewers looked up",
+  "scene-index/": "The Scene index's list of parts",
+  "feed/": "Recent Releases",
+  "pack-fav/": "Favourites' Packs",
+  "recheck/": "Recheck",
+  "prepared/": "Scenes lately made Available",
+  "local/": "Scans of your folders",
+  "tickets/": "Plays under way",
+  "work/": "Background work",
+  "setup/": "Set-up steps",
+  "damaged/": "Records that could not be read",
 };
 
 /** Design budgets for the capped caches (`storage.ts`). */
 const BUDGETS: Record<string, number> = { "releases/": 32 * 1024 * 1024, "images/": 8 * 1024 * 1024, "pack-index/": 4 * 1024 * 1024 };
 
-function storageRows(usage: KvUsage | null, keys: string[], playback: PlaybackSummary | null) {
+function storageRows(usage: KvUsage | null, durable: DurableUsage | null, keys: string[], playback: PlaybackSummary | null) {
   const rows: Row[] = [];
   if (usage) {
     const full = fullness(usage);
@@ -303,6 +355,8 @@ function storageRows(usage: KvUsage | null, keys: string[], playback: PlaybackSu
     rows.push(row("bytes", "Stored", "Ether did not answer how much is stored", "muted"));
     rows.push(row("keys", "Keys", n(keys.length)));
   }
+  // Kept apart from the keys, with a quota of its own.
+  if (durable) rows.push(row("durable", "Scene index, Packs' files, and lists of Performers, Studios and Tags", `${mib(durable.bytes)} of ${mib(durable.quotaBytes)} (${pct(durable.bytes, durable.quotaBytes)})`, durable.bytes >= NEAR_FULL * durable.quotaBytes ? "warning" : "default"));
   const byPrefix = new Map<string, number>();
   for (const key of keys) {
     const at = key.indexOf("/");
@@ -314,7 +368,7 @@ function storageRows(usage: KvUsage | null, keys: string[], playback: PlaybackSu
     const bytes = measured[prefix];
     const budget = BUDGETS[prefix];
     if (bytes !== undefined) return `About ${kib(bytes + keyCount * 256)}${budget ? ` of ${mib(budget)}` : ""}`;
-    return budget ? `Up to ${mib(budget)}` : "Small";
+    return budget ? `Up to ${mib(budget)}` : "Not measured";
   };
   const prefixes = [...byPrefix]
     .sort((a, b) => (measured[b[0]] ?? 0) - (measured[a[0]] ?? 0) || b[1] - a[1])
@@ -326,9 +380,8 @@ function storageRows(usage: KvUsage | null, keys: string[], playback: PlaybackSu
 /** The page: about a dozen small reads, no network. */
 export async function diagnosticsPage(host: Host, now = Date.now()): Promise<DiagnosticsPage> {
   const kv = host.kv;
-  const [state, meta, prewarm, minute, tried, playback, usage, keys, feed, learned, misses, packChecks, performers] = await Promise.all([
+  const [state, prewarm, minute, tried, playback, usage, keys, feed, learned, misses, packChecks, thePornDBFailure, stashdb, theporndb, javstash, durable] = await Promise.all([
     readState(host).catch(() => null),
-    readMeta(kv).catch(() => null),
     readPrewarmState(kv),
     new ModelLedger(kv).minute(now).catch(() => ({ byCaller: {} as Record<string, number> }) as Awaited<ReturnType<ModelLedger["minute"]>>),
     readJSON<Record<string, number>>(kv, TRIED_KEY),
@@ -339,10 +392,22 @@ export async function diagnosticsPage(host: Host, now = Date.now()): Promise<Dia
     readLearnedEntries(kv, now).catch(() => []),
     readMisses(kv).catch(() => null),
     packChecksOutlook(host, now),
-    readPerformersState(host),
+    thePornDBSyncFailure(host).catch(() => null),
+    isSaved(readApiKey(host)),
+    isSaved(readThePornDBKey(host)),
+    isSaved(readJavStashKey(host)),
+    durableUsage(host),
   ]);
 
-  const catalogue = catalogueRows(state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null }, meta, performers, now);
+  const thePornDBSync = await readThePornDBSync(host).catch(() => null);
+  const on = { stashdb: await stashdbOn(host).catch(() => true), theporndb: await thePornDBOn(host).catch(() => true), javstash: await javStashOn(host).catch(() => true) };
+  const catalogue = catalogueRows({ stashdb: state ?? emptyState(), javstash: (javstash ? await readState(host, "javstash").catch(() => null) : null) ?? emptyState() }, thePornDBFailure, { stashdb, theporndb, javstash }, on, thePornDBSync, now);
+
+  const without = await everythingLeftOut(kv, keys).catch(() => []);
+  if (without.length > 0) catalogue.push(row("left-out", "ThePornDB and StashDB failures", leftOutLine(without), "warning"));
+  // Changes ThePornDB's sync could not read (`theporndb/sync.ts`); those of its Scenes are made up for (`theporndb/index-changes.ts`).
+  const passedOver = thePornDBSync?.passedOverAt;
+  if (passedOver !== undefined) catalogue.push(row("passed-over", "ThePornDB changes passed over", `${when(passedOver, now)}: older changes to its Performers, JAV titles or movies could not be read (ThePornDB lists 10,000 at most, or failed on a page). JAV titles and movies of the days to import are read again; the rest stay as they were until ThePornDB changes them again`, "warning"));
 
   // Playback.
   const summary = playback && typeof playback.at === "number" && playback.packs && typeof playback.fromPacks === "number" ? playback : null;
@@ -365,8 +430,8 @@ export async function diagnosticsPage(host: Host, now = Date.now()): Promise<Dia
   const lastFeed = feed?.last;
   prepared.push(
     lastFeed
-      ? row("feed", "Recent releases", `${when(lastFeed.at, now)}: ${n(lastFeed.fresh)} new, ${n(lastFeed.matched)} matched a Scene, ${n(lastFeed.stored)} stored, ${n(lastFeed.ready)} ready now`)
-      : row("feed", "Recent releases", "Not read yet", "muted"),
+      ? row("feed", "Recent Releases", `${when(lastFeed.at, now)}: ${n(lastFeed.fresh)} new, ${n(lastFeed.matched)} matched a Scene, ${n(lastFeed.stored)} stored, ${n(lastFeed.ready)} ready now`)
+      : row("feed", "Recent Releases", "Not read yet", "muted"),
   );
 
   // Language model: use, and the words search learned. The grants are Ether's.
@@ -382,15 +447,18 @@ export async function diagnosticsPage(host: Host, now = Date.now()): Promise<Dia
   modelTable.push(row("words", "Search words", wordsLine(learned.length, misses?.misses.length ?? 0, misses?.last, now)));
 
   // Storage: Ether shows the bytes only, in a tooltip; the quota, keys and kinds of data are here.
-  const storage = storageRows(usage, keys, summary);
+  const storage = storageRows(usage, durable, keys, summary);
 
   // The local scan's counts, of the run in hand or the last one; a line saying so before any scan.
   const counted = await localScanCountRows(host).catch(() => []);
   const scan = counted.length > 0 ? counted : [row("none", "Local scan", "No scan has run yet", "muted")];
 
+  // Nothing is read for it until a VR player has asked for something.
+  const vr = await vrPlayerRows(host, keys, now).catch(() => ({ look: [], asked: [] }));
+
   return {
-    spec: DIAGNOSTICS_SPEC,
-    data: { catalogue, playback: playbackTable, prepared, model: modelTable, scan, storage: storage.rows, prefixes: storage.prefixes },
+    spec: vr.asked.length > 0 ? { ...DIAGNOSTICS_SPEC, body: [VR_PANEL, ...DIAGNOSTICS_SPEC.body] } : DIAGNOSTICS_SPEC,
+    data: { vrLook: vr.look, vrAsked: vr.asked, catalogue, playback: playbackTable, prepared, model: modelTable, scan, storage: storage.rows, prefixes: storage.prefixes, pages: otherPages("diagnostics") },
   };
 }
 

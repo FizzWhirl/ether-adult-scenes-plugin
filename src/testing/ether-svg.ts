@@ -44,7 +44,7 @@ function decodeText(s: string): string | undefined {
 }
 
 /** Ether's `safeSVGNumbers`: every number finite, within ±1e6, and at most 2048 of them. */
-export function safeSVGNumbers(s: string): boolean {
+function safeSVGNumbers(s: string): boolean {
   const lower = s.toLowerCase();
   if (lower.includes("nan") || lower.includes("inf")) return false;
   const digit = (c: string | undefined) => c !== undefined && c >= "0" && c <= "9";
@@ -208,15 +208,16 @@ const OKSVG_ELEMENTS = new Set(["svg", "g", "line", "stop", "rect", "circle", "e
  * viewBox oksvg never read (its root reader stops at a `width`/`height` it cannot parse, such as
  * `100%`). For a document `etherSvgRefusal` accepted, so well-formed.
  */
-export function oksvgRefusal(svg: string): string | undefined {
-  const body = svg.replace(/<!--[\s\S]*?-->/g, "").replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, "");
-  const tag = /<(\/?)([^\s/>!?]+)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g;
+function oksvgRefusal(svg: string): string | undefined {
+  // A comment or CDATA is matched whole, so a tag written inside one is none.
+  const tag = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<(\/?)([^\s/>!?]+)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g;
   let defs = 0;
   let first = true;
   let sized = true; // checked after parsing, as Rasterize does
-  for (let m = tag.exec(body); m; m = tag.exec(body)) {
+  for (let m = tag.exec(svg); m; m = tag.exec(svg)) {
     const [, close, name, attrs, selfClosing] = m;
-    const local = localName(name!);
+    if (name === undefined) continue;
+    const local = localName(name);
     if (close) {
       if (local === "defs") defs--;
       continue;

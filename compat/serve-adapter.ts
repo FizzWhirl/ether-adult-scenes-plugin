@@ -11,9 +11,11 @@
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 
+import { HELD } from "../src/index/marks.ts";
+import { INDEX_FILLING_KEY } from "../src/catalogue/index-filling.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import type { KindItemInput } from "../src/host.ts";
-import { countRecords } from "../src/stash/counts.ts";
+import { sceneIndex } from "../src/index/scene-index.ts";
 import { stashRoute } from "../src/stash/routes.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
@@ -45,8 +47,7 @@ const scenes = (page.data.queryScenes.scenes as StashScene[]).map((s) => ({
 const items: KindItemInput[] = scenes.map((s) => sceneToItem(s, false));
 
 const host = new MemoryHost();
-for (const [key, value] of countRecords(items)) await host.kv.put(key, value);
-// A Group of this add-on's own (`groups.ts`): the Scenes trending on StashDB.
+// A Group of this plugin's own (`groups.ts`): the Scenes trending on StashDB.
 await host.kv.put("catalogue/trending", JSON.stringify({ at: Date.now(), tried: Date.now(), ids: items.map((i) => i.id) }));
 const h = host as unknown as Record<string, unknown>;
 const ether = etherBrowse(items);
@@ -55,6 +56,10 @@ h.frontend = { streamURL: (ref: string) => ({ url: `/ether/v1/kind-media/ticket-
 h.http = { ...host.http, fetch: () => ({ status: 200, headers: { "Content-Type": "image/png" }, body: "", bodyBase64: PNG }) };
 const stashdb = new FakeStashDB();
 stashdb.scenes = scenes;
+// Lists come from the Scene index, as on an install whose StashDB walk has finished: each Scene held in
+// Ether, as no key is saved here, and of a source without one only those held are listed and counted.
+await sceneIndex(host).put("stashdb", scenes.map((scene, i) => ({ scene, fields: { ...items[i]!.fields, ...HELD } })));
+await host.kv.put(INDEX_FILLING_KEY, JSON.stringify({ v: 1, held: "in" }));
 const times = { created: "2024-01-02T03:04:05Z", updated: "2026-11-19T19:06:35Z" };
 const image = (id: string) => [{ url: `https://stashdb.org/images/${id}`, width: 300 }];
 stashdb.details = {

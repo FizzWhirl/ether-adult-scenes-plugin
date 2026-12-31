@@ -1,28 +1,64 @@
-// The catalogue button on the Status page (Build the Catalogue, then Sync now): it asks for the
-// first build, and is then Run now for the catalogue (background-work spec, "Run now"). It answers
-// the Run now job, which Ether starts, or hands back when it runs; a first build or a rewrite
-// answers no job (no action answers Background work's, which yields to playback).
+// The Catalogue button on the Status page (Start importing, then Sync now): it asks for the
+// import from each stash-box connected, StashDB and JAVStash, and is then Run now for their syncs (background-work spec,
+// "Run now"): it answers the Run now job, which Ether starts, or hands back when it runs. While a stash-box is not wholly in the
+// Scene index the same press has its walk run there too, behind the syncs and at a request's priority (`Task.walkLeft`). On a ThePornDB-only
+// install it is Run now on ThePornDB's days to import (`theporndb/widening.ts`): Run now's job walks
+// them at once (level 1 until they are walked), the newest first, so the first Scenes are kept within a minute.
 
 import type { Host } from "../host.ts";
-import { noteSetup } from "../status/setup.ts";
-import { runTaskAnswer, taskUnderWay, type RunNowAnswer } from "../work/status.ts";
-import { KEY_PLACE, OFF_TEXT, stashdbOn } from "./integration.ts";
-import { askForBuild, catalogueWanted, readApiKey } from "./job.ts";
-import { catalogueTask } from "./work-task.ts";
+import { IMPORT_EVENTS, noteSetup } from "../status/setup.ts";
+import { pressRunNow } from "../work/routes.ts";
+import type { Task } from "../work/task.ts";
+import { runsNext, runTaskAnswer, type RunNowAnswer } from "../work/status.ts";
+import { sceneIndexTask } from "./index-task.ts";
+import { ADD_A_KEY, KEY_PLACE, THEPORNDB_KEY_PLACE } from "./integration.ts";
+import { askForImport } from "./job.ts";
+import { SYNC_TASKS } from "./work-task.ts";
+import { javStashIndexTask } from "../javstash/index-task.ts";
+import { readJavStashKey } from "../javstash/key.ts";
+import { thePornDBAlone, thePornDBWideningTask } from "../theporndb/widening.ts";
+import { readThePornDBKey, thePornDBOn } from "../theporndb/key.ts";
+import { NO_THEPORNDB_DAYS, readThePornDBRecentDays } from "./settings.ts";
+import { offText, STASH_BOXES, type StashBox } from "./stash-box.ts";
+
+/** A ThePornDB token saved, and ThePornDB the install's one source (`thePornDBAlone`, and no JAVStash key). */
+export const thePornDBOnlyInstall = async (host: Host): Promise<boolean> => (await readThePornDBKey(host)) !== null && (await readJavStashKey(host)) === null && (await thePornDBAlone(host));
+
+/** Why nothing is imported while ThePornDB's card is off. */
+export const THEPORNDB_OFF = offText({ name: "ThePornDB", keyPlace: THEPORNDB_KEY_PLACE });
+
+/** Start importing on a ThePornDB-only install: Run now on ThePornDB's days to import. */
+async function newScenesAction(host: Host, now = Date.now()): Promise<RunNowAnswer> {
+  if (!(await thePornDBOn(host))) return { toast: { text: THEPORNDB_OFF, kind: "error" } };
+  if ((await readThePornDBRecentDays(host)) === 0) return { toast: { text: NO_THEPORNDB_DAYS, kind: "info" } };
+  await noteSetup(host, "newScenesAsked", now);
+  return runTaskAnswer(host, thePornDBWideningTask, now);
+}
+
+/** Has the walks into the Scene index that are not over run in the Run now job: JAVStash's first, as StashDB's waits for it. */
+async function pressWalks(host: Host, now: number): Promise<RunNowAnswer[]> {
+  const left: Task[] = [];
+  for (const task of [javStashIndexTask, sceneIndexTask]) if (await task.walkLeft!(host)) left.push(task);
+  for (const [i, task] of left.entries()) await pressRunNow(host, task.id, now + i);
+  return left.map(runsNext);
+}
 
 export async function syncNowAction(host: Host, now = Date.now()): Promise<RunNowAnswer> {
-  if ((await readApiKey(host)) === null) return { toast: { text: `Add your StashDB API key on ${KEY_PLACE} first.`, kind: "error" } };
-  if (!(await stashdbOn(host))) return { toast: { text: OFF_TEXT, kind: "info" } };
-  await askForBuild(host);
-  // Set-up step 2 is done once the first build is asked for (`status/setup.ts`).
-  await noteSetup(host, "buildStarted");
-  // A first build or a rewrite runs for hours, so neither gets the Owner's slice that Run now gives,
-  // through playback. The first build is Background work's first task (nothing else has a Catalogue
-  // to work on, issue #76); a rewrite takes its turn among the long queues, giving way to upkeep at
-  // each slice. Background work takes either when it next reads the wants (within a minute: with the
-  // key saved its run seldom ends), else at its schedule's next call (within 15 minutes). While its
-  // run is under way, Run now's answer says "is running" instead.
-  const want = await catalogueWanted(host, now);
-  if ((want === "first" || want === "rebuild") && !(await taskUnderWay(host, catalogueTask.id))) return { toast: { text: `${catalogueTask.name} starts within a few minutes`, kind: "info" }, refresh: true };
-  return runTaskAnswer(host, catalogueTask, now);
+  if (await thePornDBOnlyInstall(host)) return newScenesAction(host, now);
+  const saved: StashBox[] = [];
+  for (const box of STASH_BOXES) if ((await box.readKey(host)) !== null) saved.push(box);
+  if (saved.length === 0) {
+    return { toast: { text: `${(await readThePornDBKey(host)) !== null ? `Add your StashDB API key on ${KEY_PLACE}` : ADD_A_KEY} first.`, kind: "error" } };
+  }
+  const answers: RunNowAnswer[] = [];
+  for (const box of saved) {
+    if (!(await box.isOn(host))) continue;
+    await askForImport(host, box);
+    // Set-up step 2 is done once the import is asked for (`status/setup.ts`).
+    await noteSetup(host, IMPORT_EVENTS[box.source].started);
+    answers.push(await runTaskAnswer(host, SYNC_TASKS[box.source], now));
+  }
+  answers.push(...(await pressWalks(host, now)));
+  // One job runs them all: the first that has work answers for it.
+  return answers.find((a) => "job" in a && a.job) ?? answers[0] ?? { toast: { text: offText(saved[0]!), kind: "error" } };
 }

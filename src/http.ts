@@ -1,4 +1,4 @@
-// Response helpers, in RomM's shapes and Ether's adapter contract.
+// Response helpers, in the shapes Ether's adapter and plugin contracts ask.
 //
 // The adapter contract is {status, headers?, body: string}: Ether has already
 // parsed the HTTP request and will write the response itself. A frontend adapter
@@ -32,6 +32,12 @@ export type Response = {
    * nothing expires mid-Scene. Like `blob`, it carries no body.
    */
   media?: { itemRef: string; partIndex?: number; source?: string };
+  /**
+   * A stored item's artwork, served by Ether (v0.3.21): it fetches the item's own `art` URL of
+   * this role through its guarded, cached image fetcher, so a plugin cannot proxy any other
+   * address (`ServeFrontendArt`, `internal/app/frontend_adapter.go`, v0.4.1). No body, as `media`.
+   */
+  art?: { itemRef: string; role?: string };
 };
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
@@ -44,73 +50,17 @@ export function json(
   return { status, headers: { ...JSON_HEADERS, ...headers }, body: JSON.stringify(value) };
 }
 
-/**
- * A JSON body left as an **object** rather than stringified, for the routes Ether parses.
- *
- * Two callers, one reason: `Manager.handleView` parses a page body straight into `{spec, data}`,
- * and `saveActionProposal` unmarshals an action body into `map[string]json.RawMessage`. Neither
- * unwraps a JSON *string*, and a hosted plugin's `body` field is a string — so both report
- * `invalid_view` / `invalid plugin action result` for a body that is perfectly valid JSON.
- *
- * The conformance kit is lenient (`unwrapResponseBytes`), which is why this passed every local
- * check and only appeared against a real install.
- *
- * A page document, with the body left as an **object** rather than stringified.
- *
- * `Response.body` is a string because that is RomM's contract and Grout reads text. Ether's
- * `wasm.Response.Body` is a `json.RawMessage`, and its own Studio page routes return `body` as an
- * object. `Manager.handleView` parses a page body straight into `{spec, data}` with **no**
- * unwrapping step, so a stringified document fails that parse and is reported as
- * `502 invalid_view` — while the same document passes `viewspec.ValidatePlugin`, because the
- * conformance kit *does* unwrap a string. Two checks, one of them lenient.
- *
- * The cast is the price of one honest exception instead of a union that every RomM route would
- * have to narrow. `entry.ts` passes the object through, so Ether receives an object.
- */
-export function pageResponse(document: object): Response {
-  return {
-    status: 200,
-    headers: JSON_HEADERS,
-    body: document as unknown as string,
-  };
-}
+/** A plain text answer, for what an app asks outside GraphQL. */
+export const text = (status: number, body: string): Response => ({ status, headers: { "Content-Type": "text/plain" }, body });
 
-/** RomM's error shape: `{"detail": "..."}`, which Grout classifies by status. */
-export function error(status: number, detail: string): Response {
-  return json(status, { detail });
-}
+export const notFound = (what: string): Response => text(404, `${what} not found`);
 
 /**
  * Ether's plugin error shape: `{"error": {"code", "message"}}`.
  *
- * Two error shapes, and they are not interchangeable. `/api/…` is the RomM surface a client
- * speaks and uses `detail`; `/ether/…` is Ether's own plugin API and SPEC §5.1.2 requires the
- * envelope below — a plugin that answers `{"detail"}` there is rejected at install with
- * "error response must use shape {\"error\":{...}}", which is how this was found. Both fields
- * must be non-empty.
+ * `/ether/…` is Ether's own plugin API, and a plugin that answers an error there in another shape is
+ * rejected at install ("error response must use shape {\"error\":{...}}"). Both fields must be non-empty.
  */
 export function pluginError(status: number, code: string, message: string): Response {
   return json(status, { error: { code, message } });
-}
-
-/** A redirect Grout follows; it treats the final status as the outcome. */
-export function redirect(location: string): Response {
-  return { status: 302, headers: { Location: location }, body: "" };
-}
-
-/**
- * 503 rather than 404 when the item exists but cannot be supplied.
- *
- * `errors.md` fixes this distinction: a 404 tells a client the thing is not in
- * the library, and a title that is present but unresolvable is a different fact.
- */
-export function unavailable(detail: string): Response {
-  return error(503, detail);
-}
-
-/** Parse an integer query value, returning `fallback` for anything unparseable. */
-export function intParam(value: string | undefined, fallback: number): number {
-  if (value === undefined || value === "") return fallback;
-  const parsed = Number.parseInt(value, 10);
-  return Number.isFinite(parsed) ? parsed : fallback;
 }

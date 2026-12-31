@@ -5,7 +5,8 @@
 import type { Host } from "../host.ts";
 import { humanSize } from "../playback/choice.ts";
 import { absolutePath } from "./roots.ts";
-import { fileDigits, fnv1a, LocalFileStore, type LocalFileRecord } from "./store.ts";
+import { fileDigits, LocalFileStore, type LocalFileRecord } from "./store.ts";
+import { fnv1a } from "../fnv.ts";
 
 /**
  * Each of a Scene's Local files' source ids (a Release's is `r-<token>`): `l-` and six hex digits.
@@ -114,8 +115,10 @@ export function containerOf(mime: string): string {
  * The Scene's Local files as sources, best first: the highest resolution, the larger file on a tie
  * (local library ticket 11), so a Play with no choice plays the best file.
  */
-export async function localFileSources(host: Host, sceneId: string): Promise<LocalSource[]> {
-  const files = await new LocalFileStore(host.kv).forScene(sceneId).catch(() => []);
+export const localFileSources = async (host: Host, sceneId: string): Promise<LocalSource[]> => sourcesOfFiles(await new LocalFileStore(host.kv).forScene(sceneId).catch(() => []));
+
+/** `localFileSources` of a Scene whose Local files are read already. */
+export function sourcesOfFiles(files: LocalFileRecord[]): LocalSource[] {
   const ids = sourceIds(files);
   const alike = alikeNumbers(files);
   // Files alike: the first seen first, so the menu reads "Local file", "Local file 2".

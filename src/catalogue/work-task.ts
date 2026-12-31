@@ -1,42 +1,48 @@
-// The catalogue (`job.ts`) as a task of the Background work job (`work/job.ts`): level 1 for a
-// sync (due hourly, owed, or under way) and for the first build, so they go first (nothing else
-// has a Catalogue to work on before the first build: as a long queue it got about 10 minutes in 12
-// hours beside upkeep that never ran out, issue #76); level 3 for a rewrite of every Scene of a
-// built Catalogue, which runs for hours and gives way to upkeep at each slice.
+// A stash-box's sync (`job.ts`) as a task of the Background work job (`work/job.ts`), StashDB's and JAVStash's each its
+// own, always at level 1: due hourly, owed, or under way. So is the first import of the days to import, which is short: at two hundred
+// Scenes a day, 30 days are a few requests.
 
 import { logJobRun } from "../job-reply.ts";
-import { FIRST, QUEUE } from "../work/chooser.ts";
+import { FIRST } from "../work/chooser.ts";
 import { fromJobStep, stopped, type Task } from "../work/task.ts";
-import { publishStatus, stashdbOn } from "./integration.ts";
-import { askForSync, buildWanted, catalogueStep, catalogueWanted, readApiKey, readState, syncDueAt } from "./job.ts";
+import { publishStatus } from "./integration.ts";
+import { askForSync, boxSyncs, syncDueAt, syncStep, syncWanted } from "./job.ts";
+import type { StashBoxName } from "./source.ts";
+import { JAVSTASH, STASHDB, type StashBox } from "./stash-box.ts";
+import { readState } from "./state.ts";
 
 /** How often a sync is meant to run (`SYNC_DUE_MS` makes it due a little sooner). */
-export const CATALOGUE_PERIOD_MS = 60 * 60_000;
+const CATALOGUE_PERIOD_MS = 60 * 60_000;
 
-export const catalogueTask: Task = {
-  id: "catalogue",
-  name: "Catalogue sync",
+/** `id`: schedules and last runs are kept by it, so it stays as the name changes. */
+const syncTask = (box: StashBox, id: string, what: string): Task => ({
+  id,
+  name: `${box.name} sync`,
+  does: `Brings in ${box.name}'s new and changed Scenes`,
+  sources: [box.source],
   periodMs: CATALOGUE_PERIOD_MS,
-  wanted: async (host, now) => {
-    const want = await catalogueWanted(host, now);
-    return want === "sync" || want === "first" ? FIRST : want === "rebuild" ? QUEUE : null;
-  },
-  nextDueAt: syncDueAt,
+  wanted: async (host, now) => ((await syncWanted(host, now, box)) ? FIRST : null),
+  nextDueAt: (host) => syncDueAt(host, box),
   step: async (host) => {
-    const step = await catalogueStep(host).then(fromJobStep, stopped("Syncing the catalogue"));
+    const step = await syncStep(box, host).then(fromJobStep, stopped(`Syncing ${what}`));
     if (!step.done) return step;
-    // Its run's last line, for the add-on's log ("Catalogue: Synced StashDB: …"); a run that
-    // stopped on StashDB or Ether trouble keeps its run, and is tried again `FAILED_PAUSE_MS` on (`work/job.ts`).
+    // Its run's last line, for the plugin's log ("Catalogue: Synced StashDB: …"); a run that
+    // stopped on the source's or Ether's trouble keeps its run, and is tried again `FAILED_PAUSE_MS` on (`work/job.ts`).
     logJobRun(host, "Catalogue", step.progress);
-    const state = await readState(host).catch(() => null);
+    const state = await readState(host, box.source).catch(() => null);
     const failed = step.failed === true || state?.lastError != null;
     // A step that threw (`stopped`) wrote no status: the card says so too.
-    if (step.failed === true) await publishStatus(host, "error", state?.lastFinished ?? null);
+    if (step.failed === true) await publishStatus(host, box.source, "error", state?.lastFinished ?? null);
     return { ...step, ...(failed ? { failed: true } : {}) };
   },
   runNow: async (host, now) => {
-    if ((await readApiKey(host)) === null || !(await stashdbOn(host)) || !(await buildWanted(host))) return false;
-    await askForSync(host, now);
+    if (!(await boxSyncs(host, box))) return false;
+    await askForSync(host, now, box);
     return true;
   },
-};
+});
+
+export const catalogueTask = syncTask(STASHDB, "catalogue", "the catalogue");
+export const javStashSyncTask = syncTask(JAVSTASH, "javstash-sync", "JAVStash");
+
+export const SYNC_TASKS: Readonly<Record<StashBoxName, Task>> = { stashdb: catalogueTask, javstash: javStashSyncTask };

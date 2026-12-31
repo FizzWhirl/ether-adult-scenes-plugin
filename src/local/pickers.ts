@@ -10,15 +10,17 @@
 //
 // The route has Ether's 2 s for a view: one StashDB search.
 
-import { readApiKey, stashdbFor } from "../catalogue/job.ts";
-import { MAX_OPTIONS, ranked, type Option } from "../catalogue/scope-options.ts";
+import { isBarredTag } from "../catalogue/adults-only.ts";
+import type { NameKind } from "../catalogue/kind.ts";
+import { readApiKey, stashdbFor } from "../stashdb/key.ts";
+import { MAX_OPTIONS, ranked, type Option } from "../catalogue/import-options.ts";
 import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
-import { CATALOGUE_KINDS, pickerValue, type CatalogueKind } from "./edit.ts";
+import { CATALOGUE_KINDS, pickerValue } from "./edit.ts";
 
 /** The Catalogue kind a picker's form field key picks, or null. */
-const kindOfField = (key: string): CatalogueKind | null =>
-  (Object.keys(CATALOGUE_KINDS) as CatalogueKind[]).find((k) => CATALOGUE_KINDS[k].field === key) ?? null;
+const kindOfField = (key: string): NameKind | null =>
+  (Object.keys(CATALOGUE_KINDS) as NameKind[]).find((k) => CATALOGUE_KINDS[k].field === key) ?? null;
 
 
 const normalise = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
@@ -29,7 +31,7 @@ export async function editorOptions(host: Host, key: string, q: string): Promise
   if (!kind) return null;
   const text = q.trim();
   if (!text) return [];
-  const apiKey = await readApiKey(host);
+  const apiKey = await readApiKey(host).catch(() => null);
   if (!apiKey) return [];
   return catalogueOptions(stashdbFor(host, apiKey), kind, text).catch(() => [] as Option[]);
 }
@@ -44,7 +46,7 @@ async function withExact<T extends { id: string }>(search: Promise<T[]>, named: 
   return exact && !list.some((x) => x.id === exact.id) ? [exact, ...list] : list;
 }
 
-async function catalogueOptions(db: StashDB, kind: CatalogueKind, text: string): Promise<Option[]> {
+async function catalogueOptions(db: StashDB, kind: NameKind, text: string): Promise<Option[]> {
   const input = { page: 1, per_page: MAX_OPTIONS, sort: "NAME", direction: "ASC" as const, names: text };
   const top = (list: Option[]) => ranked(text, list).slice(0, MAX_OPTIONS);
   const words = normalise(text);
@@ -60,7 +62,7 @@ async function catalogueOptions(db: StashDB, kind: CatalogueKind, text: string):
   }
   if (kind === "tag") {
     const tags = await withExact(db.tags(input).then((r) => r.tags), db.tagsNamed([text]));
-    return top(tags.map((t) => ({ value: pickerValue(t), label: t.name, ...(t.description ? { hint: t.description.slice(0, 120) } : {}) })));
+    return top(tags.filter((t) => !isBarredTag(t.name)).map((t) => ({ value: pickerValue(t), label: t.name, ...(t.description ? { hint: t.description.slice(0, 120) } : {}) })));
   }
   const studios = await withExact(db.studios(input).then((r) => r.studios), db.studiosNamed([text]));
   return top(studios.map((s) => ({ value: pickerValue(s), label: s.name, ...(s.parent ? { hint: `Part of ${s.parent.name}` } : {}) })));

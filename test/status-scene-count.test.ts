@@ -1,23 +1,35 @@
 // The Status page's "Scenes in Ether" (#211; "Scenes in the Catalogue" until #209). On live 2026-12-16 it read 41,577, the
 // Scene counts' size from the build 16 hours before, while Ether's drawer said 41,675: a sync adds
 // its new Scenes to the counts but the size they report stays the walk's, and Scenes removed or
-// made by the folder scan are not followed at all. So each finished sync asks Ether for its own
-// count. Driven through the catalogue job and the page, as Ether runs them.
+// made by the folder scan are not followed at all. So the page asks Ether for its own count as it
+// opens (#196: Scenes looked up between two syncs were missing from the last sync's), and the last
+// finished sync's stands in when Ether does not answer. Driven through the catalogue job and the page, as Ether runs them.
 
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, it, mock } from "node:test";
 
-import { API_KEY_SECRET, catalogueStep, type JobStep } from "../src/catalogue/job.ts";
+import { noteHeldCounts } from "../src/catalogue/count-held.ts";
+import { publishStatus, statusKeyOf } from "../src/catalogue/integration.ts";
+import type { CatalogueSourceName } from "../src/catalogue/source.ts";
+import { askForImport, type JobStep } from "../src/catalogue/job.ts";
+import { catalogueStep } from "../src/testing/catalogue-step.ts";
+import { HELD } from "../src/index/marks.ts";
+import { sceneIndex } from "../src/index/scene-index.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { statusPage } from "../src/status/page.ts";
 import type { StashDB } from "../src/stashdb/client.ts";
 import { FakeStashDB, fakeWith, iso, MIN, T0 } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
+import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { runBackgroundWork, stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
+import type { TpdbSite } from "../src/theporndb/client.ts";
+import { indexItems } from "../src/testing/work.ts";
 import { value } from "./status-helpers.ts";
 
-function hostWith(): MemoryHost {
+async function hostWith(): Promise<MemoryHost> {
   const host = new MemoryHost();
   host.secrets.set(API_KEY_SECRET, "key");
-  (host as unknown as { settings: { get(): unknown } }).settings = { get: () => ({}) };
+  await askForImport(host);
   return host;
 }
 
@@ -31,54 +43,126 @@ async function runJob(host: MemoryHost, db: StashDB, clock: { t: number }): Prom
   throw new Error("job did not finish");
 }
 
+/** `n` Scenes of StashDB, all dated within its days to import. */
+const newest = (n: number) => {
+  const db = fakeWith(n);
+  for (const s of db.scenes) s.release_date = iso(T0).slice(0, 10);
+  return db;
+};
+
 const scenesRow = async (host: MemoryHost, now: number) => value((await statusPage(host, now)).data.catalogue, "scenes");
+
+/** The Scenes Ether shows on a source's card. */
+const cardCount = async (host: MemoryHost, source: CatalogueSourceName) => (JSON.parse((await host.kv.get(statusKeyOf(source))) ?? "{}") as { count?: number }).count;
 
 /** A Scene the folder scan wrote between two syncs: a Local Scene, which no sync counts. */
 const localScene = { id: "local-9e107d9d372bb6826bd81d3542a419d6", level: "scene", playable: true, title: "Holiday at the Lake" };
 
 describe("Scenes in Ether, on the Status page", () => {
   it("is Ether's own count when the last sync finished: what the sync added and what a scan made since the build", async () => {
-    const host = hostWith();
+    const host = await hostWith();
     const clock = { t: T0 };
-    const db = fakeWith(300);
+    const db = newest(300);
     await runJob(host, db, clock);
     assert.equal(await scenesRow(host, clock.t), "300");
 
     clock.t += 120 * MIN;
-    db.scenes.push(FakeStashDB.scene(300, clock.t - MIN), FakeStashDB.scene(301, clock.t - 2 * MIN));
+    for (const i of [300, 301]) db.scenes.push({ ...FakeStashDB.scene(i, clock.t - (i - 299) * MIN), release_date: iso(T0).slice(0, 10) });
     await host.kinds.upsert("scene", [localScene]);
     await runJob(host, db, clock);
     assert.equal(host.storedItems("scene").length, 303);
     assert.equal(await scenesRow(host, clock.t), "303");
   });
 
-  it("asks Ether once a finished sync, for one item, and never from the page", async () => {
-    const host = hostWith();
+  it("counts the Scenes that came since the last sync", async () => {
+    const host = await hostWith();
     const clock = { t: T0 };
-    const db = fakeWith(300);
-    await runJob(host, db, clock);
+    await runJob(host, newest(300), clock);
+    await host.kinds.upsert("scene", [localScene]);
+    assert.equal(await scenesRow(host, clock.t), "301");
+  });
+
+  it("asks Ether once a page, for one item: its total comes with it, however many there are", async () => {
+    const host = await hostWith();
+    const clock = { t: T0 };
+    await runJob(host, newest(300), clock);
     const asked: number[] = [];
     const items = host.kinds.items.bind(host.kinds);
     (host.kinds as { items: typeof items }).items = (kind, cursor, limit) => (asked.push(limit), items(kind, cursor, limit));
-    clock.t += 120 * MIN;
-    await runJob(host, db, clock);
-    assert.deepEqual(asked, [1]);
     await scenesRow(host, clock.t);
-    assert.deepEqual(asked, [1], "the page reads what the sync kept");
+    assert.deepEqual(asked, [1]);
   });
 
-  it("keeps the last count when Ether does not answer, and the sync still finishes", async () => {
-    const host = hostWith();
+  it("is the last sync's count when Ether does not answer", async () => {
+    const host = await hostWith();
     const clock = { t: T0 };
-    const db = fakeWith(300);
-    await runJob(host, db, clock);
+    await runJob(host, newest(300), clock);
+    await indexItems(host, host.storedItems("scene"));
+    await noteHeldCounts(host, clock.t);
     (host.kinds as { items: unknown }).items = () => {
       throw new Error("pluginitems: unavailable");
     };
-    clock.t += 120 * MIN;
-    db.scenes.push(FakeStashDB.scene(300, clock.t - MIN));
-    const steps = await runJob(host, db, clock);
-    assert.match(steps.at(-1)!.progress, /^Synced StashDB: \d+ Scenes updated/);
     assert.equal(await scenesRow(host, clock.t), "300");
+  });
+});
+
+// A throwaway ThePornDB-only install, 2026-12-19: holding 112 Scenes, its page said "Scenes in
+// Ether: None yet", "Scenes Available: None yet" and "Scenes are being counted". The Scene counts
+// were only ever the StashDB build's; ThePornDB's keeps never reached them.
+describe("Scenes in Ether and Scenes Available, on a ThePornDB-only install", () => {
+  const T1 = Date.parse("2026-12-18T10:00:00Z");
+  const DAY = 86_400_000;
+  const site: TpdbSite = { uuid: tpdbUuid(5070, 1), id: 5070, parent_id: null, network_id: null, name: "Harbour Lights", url: null };
+  const sceneOf = (i: number) => ({ ...tpdbScene(i, new Date(T1 - i * DAY).toISOString().slice(0, 10), T1 - DAY), site });
+  const page = async (w: { h: MemoryHost }) => (await statusPage(w.h, Date.now())).data;
+
+  it("follows the Scenes ThePornDB keeps", withClock(T1, async () => {
+    const tpdb = new FakeThePornDB(() => Date.now());
+    tpdb.sites = [site];
+    tpdb.scenes = Array.from({ length: 30 }, (_, i) => sceneOf(i + 1));
+    const w = thePornDBInstall(tpdb);
+    await stashGraphQL(w, "UpdateStudioFavorite", "mutation UpdateStudioFavorite($id: ID!, $favorite: Boolean!) { studioUpdate(input: { id: $id, favorite: $favorite }) { id favorite } }", { id: `tpdb-${site.uuid}`, favorite: true });
+    await runBackgroundWork(w);
+    assert.equal(w.kept().length, 30);
+
+    // Counted within the hour, by ThePornDB's sync.
+    mock.timers.setTime(Date.now() + 61 * MIN);
+    await runBackgroundWork(w);
+    let data = await page(w);
+    assert.equal(value(data.catalogue, "scenes"), "30");
+    assert.equal(value(data.playing, "available"), "0");
+
+    // A new Scene of the Studio (the hourly read of its newest page keeps it) and a Local Scene the
+    // folder scan made: both counted by the next run.
+    tpdb.scenes.push({ ...tpdbScene(31, new Date(Date.now()).toISOString().slice(0, 10), Date.now()), site });
+    const made = [{ ...localScene, fields: { availability: "yes", localScene: "yes" } }];
+    await w.h.kinds.upsert("scene", made);
+    await indexItems(w.h, made);
+    mock.timers.setTime(Date.now() + 61 * MIN);
+    await runBackgroundWork(w);
+    assert.equal(w.kept().length, 32);
+    data = await page(w);
+    assert.equal(value(data.catalogue, "scenes"), "32");
+    assert.equal(value(data.playing, "available"), "1");
+    assert.equal(await cardCount(w.h, "theporndb"), 31, "its card: ThePornDB's own, not the Local Scene");
+  }));
+});
+
+// On live 2026-12-31 ThePornDB's card showed no number of Scenes, and StashDB's the Scenes of all three.
+describe("the Scenes on each source's card on the Integrations page", () => {
+  it("are that source's own", async () => {
+    const host = await hostWith();
+    const of = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => ({ id: `${prefix}${tpdbUuid(i + 1, n)}`, level: "scene", playable: true, title: `Scene ${i}`, fields: { availability: "no", ...HELD } }));
+    await indexItems(host, [{ ...localScene, fields: { availability: "yes", localScene: "yes" } }]);
+    await sceneIndex(host).put("stashdb", of("", 5));
+    await sceneIndex(host).put("theporndb", of("tpdb-", 3));
+    await sceneIndex(host).put("javstash", of("javs-", 2));
+    await noteHeldCounts(host, T0);
+    const counts: Record<string, number | undefined> = {};
+    for (const source of ["stashdb", "theporndb", "javstash"] as const) {
+      await publishStatus(host, source, "ok", iso(T0));
+      counts[source] = await cardCount(host, source);
+    }
+    assert.deepEqual(counts, { stashdb: 5, theporndb: 3, javstash: 2 });
   });
 });

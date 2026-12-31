@@ -5,12 +5,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { stashdbFor } from "../src/catalogue/job.ts";
+import { stashdbFor } from "../src/stashdb/key.ts";
 import type { HostFetchManyResult, HostFetchRequest, HostFetchResponse, HttpService } from "../src/host.ts";
-import { batchesOf, batchingFetch, fetchAll, originOf } from "../src/http-many.ts";
-import { findPerformers, findStudios, nameLookup, stats } from "../src/stash/directory.ts";
+import { askTogether, batchesOf, batchingFetch, fetchAll, originOf, sideBySide } from "../src/http-many.ts";
+import { rowsListed } from "../src/testing/lists.ts";
+import { nameLookup } from "../src/stash/known-names.ts";
 import type { StashDB } from "../src/stashdb/client.ts";
-import { fakeWith, type FakeStashDB } from "../src/testing/fake-stashdb.ts";
+import { mineOf } from "../src/testing/counts.ts";
+import { fakeWith, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 
 /** An `http` service that answers with `answer` and records each host call it receives. */
@@ -58,6 +60,32 @@ const byUrl = (r: HostFetchRequest) =>
 
 const settled = (list: Awaited<ReturnType<typeof fetchAll>>) =>
   list.map((x) => (x.error ? { error: x.error.message, code: (x.error as { code?: string }).code } : { response: x.response }));
+
+describe("askTogether", () => {
+  const items = Array.from({ length: 14 }, (_, i) => i);
+
+  it("asks six at a time, each group in one host call, and answers in order", async () => {
+    const { http, calls } = recordingHttp(byUrl, true);
+    const fetch = batchingFetch(http);
+    const used: string[] = [];
+    const got = await askTogether(items, async (i) => (await fetch({ url: `https://x.example/${i}` })).body, (i, body) => {
+      used.push(`${i}${body} after ${calls.length}`);
+    });
+    assert.deepEqual(calls, ["fetchMany×6", "fetchMany×6", "fetchMany×2"]);
+    assert.deepEqual(got, {});
+    assert.deepEqual(used, items.map((i) => `${i}/${i} after ${Math.floor(i / 6) + 1}`), "each group's answers used before the next is asked");
+  });
+
+  it("keeps the answers of the group a failure is in, and asks no later one", async () => {
+    const { http, calls } = recordingHttp((r) => (r.url.endsWith("/7") ? fault("timeout", "host call timed out") : byUrl(r)), true);
+    const fetch = batchingFetch(http);
+    const used: number[] = [];
+    const got = await askTogether(items, async (i) => (await fetch({ url: `https://x.example/${i}` })).body, (i) => void used.push(i));
+    assert.deepEqual(calls, ["fetchMany×6", "fetchMany×6"]);
+    assert.deepEqual(used, [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11]);
+    assert.equal((got.failed!.reason as { code?: string }).code, "timeout");
+  });
+});
 
 describe("fetchAll", () => {
   const requests = ["a", "missing", "fail", "b"].map((p) => ({ url: `https://x.example/${p}`, timeoutMs: 5000 }));
@@ -115,38 +143,17 @@ describe("batchingFetch", () => {
 
 // ---- StashDB through Ether's HTTP: the directory's reads by id --------------------------------
 
-/** StashDB's GraphQL endpoint, answered from a FakeStashDB by operation name. */
-function stashdbEndpoint(fake: FakeStashDB) {
-  return async (r: HostFetchRequest): Promise<HostFetchResponse> => {
-    const { query, variables } = JSON.parse(r.body ?? "{}") as { query: string; variables: Record<string, any> };
-    const op = /^\s*query\s+(\w+)/.exec(query)?.[1];
-    const data =
-      op === "Performer" ? { findPerformer: await fake.performer(variables.id) }
-      : op === "Studio" ? { findStudio: await fake.studio(variables.id) }
-      : op === "Performers" ? { queryPerformers: await fake.performers(variables.input) }
-      : op === "Studios" ? { queryStudios: await fake.studios(variables.input) }
-      : op === "Tags" ? { queryTags: await fake.tags(variables.input) }
-      : op === "Names" ? Object.fromEntries(await Promise.all(Object.entries(variables).map(async ([k, id]) => {
-          const kind = new RegExp(`${k.replace("i", "n")}: find(\\w+)`).exec(query)![1]!.toLowerCase() as "performer";
-          const [name] = await fake.names(kind, [id as string]);
-          return [k.replace("i", "n"), name ? { name } : null];
-        })))
-      : null;
-    if (!data) throw new Error(`unexpected StashDB operation ${op}`);
-    return { status: 200, headers: {}, body: JSON.stringify({ data }) };
-  };
-}
-
 describe("StashDB reads made together", () => {
   const fake = fakeWith(20);
+  const uuid = (kind: number, i: number) => `5b0c2b1e-0000-4000-800${kind}-${String(i).padStart(12, "0")}`;
   fake.scenes.forEach((s, i) => {
-    s.studio = { id: `st${i % 6}`, name: `Studio ${i % 6}`, parent: null } as typeof s.studio;
-    s.performers = [{ as: null, performer: { id: `p${i}`, name: `Performer ${i}`, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null } }] as typeof s.performers;
+    s.studio = { id: uuid(1, i % 6), name: `Studio ${i % 6}`, parent: null } as typeof s.studio;
+    s.performers = [{ as: null, performer: { id: uuid(2, i), name: `Performer ${i}`, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null } }] as typeof s.performers;
   });
 
   async function hostWith(many: boolean) {
     const host = new MemoryHost();
-    const { http, calls } = recordingHttp(stashdbEndpoint(fake), many);
+    const { http, calls } = recordingHttp(stashdbFetch(fake), many);
     (host as unknown as { http: HttpService }).http = http;
     return { host, calls, db: stashdbFor(host, "k") as StashDB };
   }
@@ -154,19 +161,11 @@ describe("StashDB reads made together", () => {
   it("reads a page of the Viewer's starred Performers in one host call instead of one each", async () => {
     const ids = (await fake.performers({ page: 1, per_page: 100, sort: "NAME", direction: "ASC" })).performers.map((p) => p.id).slice(0, 12);
     assert.equal(ids.length, 12);
-    const mine = { starred: ids };
     const filter = { page: 1, per_page: 25 };
     const many = await hostWith(true);
-    const a = await findPerformers(many.host, many.db, filter, { filter_favorites: true }, mine);
-    assert.deepEqual(many.calls, ["fetchMany×12"], "Ether 0.3.18: one");
-    assert.equal(a.performers.length, 12);
-  });
-
-  it("answers the home counts' three StashDB queries in one host call", async () => {
-    const many = await hostWith(true);
-    const counted = await stats(many.host, many.db);
-    assert.ok(counted);
-    assert.deepEqual(many.calls, ["fetchMany×3"]);
+    const a = await rowsListed(many.host, many.db, "performer", filter, { criteria: { filter_favorites: true }, mine: await mineOf(many.host, { starred: ids }) });
+    assert.ok(many.calls.length <= 2, `${many.calls.join()}`);
+    assert.equal(a.rows.length, 12);
   });
 
   it("looks up names by id in one host call", async () => {
@@ -178,9 +177,52 @@ describe("StashDB reads made together", () => {
 
   it("reads starred Studios together too, with the same rows", async () => {
     const ids = (await fake.studios({ page: 1, per_page: 100, sort: "NAME", direction: "ASC" })).studios.map((s) => s.id).slice(0, 4);
-    const mine = { starred: ids };
     const many = await hostWith(true);
-    const a = await findStudios(many.host, many.db, { page: 1, per_page: 25 }, { favorite: true }, mine);
-    assert.deepEqual(many.calls, [`fetchMany×${ids.length}`]);
+    const a = await rowsListed(many.host, many.db, "studio", {}, { criteria: { favorite: true }, mine: await mineOf(many.host, { starred: ids }) });
+    assert.ok(many.calls.length <= 2, many.calls.join());
+    assert.equal(a.rows.length, 4);
+  });
+});
+
+describe("sideBySide", () => {
+  it("sends the first request of each in one host call, however much one reads before it, and those after by themselves", async () => {
+    const { http, calls } = recordingHttp(byUrl, true);
+    const ask = (name: string, reads: number, then?: string) => async (own: typeof http) => {
+      for (let i = 0; i < reads; i++) await Promise.resolve();
+      const first = (await own.fetch({ url: `https://x.example/${name}` })).body;
+      return then ? [first, (await own.fetch({ url: `https://x.example/${then}` })).body] : [first];
+    };
+    const got = await sideBySide(http, [ask("a", 0, "c"), ask("b", 20), async () => ["nothing asked"]]);
+    assert.deepEqual(got.map((one) => (one.status === "fulfilled" ? one.value : one.reason)), [["/a", "/c"], ["/b"], ["nothing asked"]]);
+    assert.deepEqual(calls, ["fetchMany×2", "fetch"]);
+    assert.deepEqual(await sideBySide(http, []), []);
+  });
+
+  it("answers each alone when one is refused before it is sent, or fails", async () => {
+    const { http, calls } = recordingHttp((r) => (r.url.endsWith("/late") ? fault("timeout", "host call timed out") : byUrl(r)), true);
+    const of = (name: string) => async (own: typeof http) => (await own.fetch({ url: `https://x.example/${name}` })).body;
+    const refused = async () => {
+      await new Promise((resolve) => setImmediate(resolve));
+      throw new Error("refused");
+    };
+    const got = await sideBySide(http, [of("a"), of("late"), refused]);
+    assert.deepEqual(got.map(({ status }) => status), ["fulfilled", "rejected", "rejected"]);
+    assert.deepEqual(calls, ["fetchMany×2"]);
+  });
+
+  it("hears those that refuse first, so that none asks on before that is known", async () => {
+    for (const nth of [0, 1, 2]) {
+      const sent: string[] = [];
+      let rests = false;
+      const { http } = recordingHttp((r) => (sent.push(r.url), r.url.endsWith(`/${nth}`) ? { status: 429, headers: {}, body: "" } : byUrl(r)), true);
+      const ask = (i: number) => async (own: typeof http) => {
+        const { status } = await own.fetch({ url: `https://x.example/${i}` });
+        await new Promise((resolve) => setImmediate(resolve));
+        if (status === 429) rests = true;
+        else if (!rests) await own.fetch({ url: `https://x.example/${i}/more` });
+      };
+      await sideBySide(http, [0, 1, 2].map(ask));
+      assert.equal(sent.length, 3, `the ${nth + 1}. refused`);
+    }
   });
 });

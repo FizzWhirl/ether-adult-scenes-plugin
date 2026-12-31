@@ -12,39 +12,29 @@
 // `localFile` "yes" on every Scene with a Local file, a StashDB Scene or a Local Scene, and
 // `localScene` "yes" on Local Scenes. Each is left out, not "no", on every other Scene: Ether keeps a
 // row per field value, and a million StashDB Scenes would each pay one for nothing. Ether replaces
-// every field on a write, so whoever writes a Scene with a Local file passes it through
-// `withLocalFile`.
+// every field on a write, so each write of a Scene puts the mark on again (`withLocalFile`, by
+// `catalogue/write-scenes.ts` for a Catalogue Scene).
 
-import type { CatalogueFilters } from "../catalogue/filters.ts";
-import { fitSummary, ITEM_SHAPE, LENGTH_MINUTES_FIELD, PERFORMER_IDS_SHAPE, releasedAt, SCENE_LEVEL, sceneToItem } from "../catalogue/item.ts";
-import { KIND } from "../catalogue/kind.ts";
-import { localSceneId } from "../catalogue/scene-id.ts";
-import type { Host, KindItemInput, KindsService } from "../host.ts";
-import type { StashScene } from "../stashdb/client.ts";
+import { itemLeftOutByAge } from "../catalogue/adults-only.ts";
+import { upsertScenes } from "../catalogue/scene-writes.ts";
+import { fitSummary, LENGTH_MINUTES_FIELD, releasedAt, SCENE_LEVEL } from "../catalogue/item.ts";
+import { isLocalSceneId, localSceneId } from "../catalogue/scene-id.ts";
+import type { Host, KindItemInput } from "../host.ts";
+import { sceneIndex } from "../index/scene-index.ts";
 import type { Filled } from "./auto-fill.ts";
-import { GUESS_LABEL, GUESSED_FIELD, LocalSceneDetailsStore, type Guess, type LocalSceneDetails } from "./details.ts";
-import { pictureStamp } from "./frames.ts";
+import { GUESS_LABEL, LocalSceneDetailsStore, type Guess, type LocalSceneDetails } from "./details.ts";
+import { scenePicture, type ScenePicture } from "./frames.ts";
+import { codesNamed } from "../matching/jav-name.ts";
 import { nameOf } from "./identify.ts";
-import { localSceneIdOf, type LocalFileRecord } from "./store.ts";
+import { GUESSED_FIELD, hiddenFromLists, isHiddenFromLists, LOCAL_SCENE_FIELD, withLocalFile } from "./file-marks.ts";
+import { LocalFileStore, localSceneIdOf, type LocalFileRecord } from "./store.ts";
 
-/** "yes" on a Scene with at least one Local file (Available, and the console's filter). */
-export const LOCAL_FILE_FIELD = "localFile";
-/** "yes" on a Local Scene: the Unmatched Group, and the console's filter. */
-export const LOCAL_SCENE_FIELD = "localScene";
+export { kindsOf } from "../catalogue/kind.ts";
+export { hiddenFromLists, LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD, withLocalFile } from "./file-marks.ts";
 
-/** The item with its Local-file marks: Available, and "has a Local file". */
-export function withLocalFile(item: KindItemInput): KindItemInput {
-  return { ...item, fields: { ...(item.fields ?? {}), availability: "yes", [LOCAL_FILE_FIELD]: "yes" } };
-}
-
-/**
- * A Local Scene whose only file is Missing (ticket 08): kept, with its id, history and details, but
- * hidden from StashFlow's lists. `localFile` "no" marks it (no other Scene carries "no"), and the
- * adapter leaves such Scenes out of every list while any exist (`sceneQuery`'s `hideMissing`).
- */
+/** A Local Scene whose only file is Missing (ticket 08): kept, with its id, history and details, but hidden (`hiddenFromLists`). */
 export function hiddenLocalSceneItem(file: LocalFileRecord, details?: LocalSceneDetails): KindItemInput {
-  const item = localSceneItem(file, details ?? undefined);
-  return { ...item, fields: { ...(item.fields ?? {}), availability: "no", [LOCAL_FILE_FIELD]: "no" } };
+  return hiddenFromLists(localSceneItem(file, details ?? undefined));
 }
 
 /** A file name as a title: no folders or extension, its `.` and `_` separators as spaces. */
@@ -69,7 +59,7 @@ export function guessedDetails(path: string, filled: Filled): LocalSceneDetails 
 }
 
 /** A Local Scene's item, from its first Local file and its details. */
-export function localSceneItem(file: LocalFileRecord, details: LocalSceneDetails = guessedDetails(file.path, { performers: [] }), picture?: string): KindItemInput {
+export function localSceneItem(file: LocalFileRecord, details: LocalSceneDetails = guessedDetails(file.path, { performers: [] }), picture?: ScenePicture): KindItemInput {
   const id = file.sceneId ?? localSceneIdOf(file) ?? localSceneId("");
   const fields: Record<string, unknown> = { stashId: id, [LOCAL_SCENE_FIELD]: "yes" };
   const duration = Math.round(file.probe?.durationSec ?? 0);
@@ -82,13 +72,14 @@ export function localSceneItem(file: LocalFileRecord, details: LocalSceneDetails
     const people = details.performers.map((p) => ({ name: p.name }));
     fields.performers = people;
     fields.featured = people;
-    if (ITEM_SHAPE >= PERFORMER_IDS_SHAPE) fields.performerIds = details.performers.map((p) => p.id);
+    fields.performerIds = details.performers.map((p) => p.id);
   }
   if (details.tags && details.tags.length > 0) fields.tags = details.tags.map((t) => t.name);
   // As a StashDB Scene's (`sceneToItem`), for StashFlow's count filters and sorts (#141).
   fields.performerCount = details.performers.length;
   fields.tagCount = details.tags?.length ?? 0;
   if (details.guessed.length > 0) fields[GUESSED_FIELD] = details.guessed.map((g) => GUESS_LABEL[g]);
+  const codes = codesNamed(nameOf(file.path)).map(({ key }) => key);
   const item: KindItemInput = {
     id,
     level: SCENE_LEVEL,
@@ -99,8 +90,10 @@ export function localSceneItem(file: LocalFileRecord, details: LocalSceneDetails
     // StashFlow's Studio and Performers, by their StashDB ids (`toStashScene`).
     hints: {
       ...(details.date ? { date: details.date } : {}),
-      // What its picture is (`pictureStamp`): its link in StashFlow changes with it.
-      ...(picture ? { picture } : {}),
+      // What its picture is (`scenePicture`): its link in StashFlow changes with it.
+      ...(picture ? { picture: picture.stamp } : {}),
+      // Whether it is of a JAV title the plugin leaves out is told by them (`index/twins.ts`).
+      ...(codes.length > 0 ? { fileCodes: codes } : {}),
       stash: {
         studio: details.studio ?? null,
         performers: details.performers,
@@ -112,24 +105,16 @@ export function localSceneItem(file: LocalFileRecord, details: LocalSceneDetails
     // When it came: StashFlow's `created_at` (`sceneTime`, `stash/scenes.ts`), which it needs set.
     etag: new Date(file.seenAt).toISOString(),
   };
+  // Its frame, for Ether's own library.
+  if (picture?.frame) item.art = [{ role: "thumb", blobRef: picture.frame }];
   if (details.details?.trim()) item.summary = fitSummary(details.details.trim());
+  if (duration > 0) item.index = duration;
   const released = releasedAt(details.date ?? null);
   if (released !== undefined) {
     item.released = released;
     item.year = new Date(released * 1000).getUTCFullYear();
   }
   return withLocalFile(item);
-}
-
-/** Ether's kinds service, which the manifest's `scene` kind brings: missing, it fails loudly (`host.ts`). */
-export function kindsOf(host: Host): KindsService {
-  if (!host.kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");
-  return host.kinds;
-}
-
-/** Write a StashDB Scene with its Local file: Available, and marked as having one. */
-export async function writeSceneWithFile(host: Host, scene: StashScene, filters: CatalogueFilters): Promise<void> {
-  await kindsOf(host).upsert(KIND, [withLocalFile(sceneToItem(scene, true, filters))]);
 }
 
 /**
@@ -139,5 +124,25 @@ export async function writeSceneWithFile(host: Host, scene: StashScene, filters:
 export async function writeLocalScene(host: Host, file: LocalFileRecord, options: { details?: LocalSceneDetails; hidden?: boolean } = {}): Promise<void> {
   const id = file.sceneId ?? localSceneIdOf(file) ?? localSceneId("");
   const details = options.details ?? (await new LocalSceneDetailsStore(host.kv).get(id)) ?? undefined;
-  await kindsOf(host).upsert(KIND, [options.hidden ? hiddenLocalSceneItem(file, details) : localSceneItem(file, details, await pictureStamp(host, id))]);
+  const picture = options.hidden ? undefined : await scenePicture(host, id);
+  const item = options.hidden ? hiddenLocalSceneItem(file, details) : localSceneItem(file, details, picture);
+  await upsertScenes(host, [item]);
+  if (!options.hidden) await hideLeftOut(host, [item]);
+}
+
+const fileCodesOf = (item: KindItemInput): unknown[] | undefined => (item.hints as { fileCodes?: unknown[] } | undefined)?.fileCodes;
+
+/**
+ * Hides those of these Local Scenes whose file is of a title the plugin leaves out for a Performer's age (`index/twins.ts`), or that have a barred Tag, and lists again those that were hidden
+ * for it. No app gets one from the index meanwhile; this is for Ether's own library, as a Scene is written and once a day (`rolling-window/removal.ts`).
+ */
+export async function hideLeftOut(host: Host, items: KindItemInput[]): Promise<void> {
+  const coded = items.filter((i) => isLocalSceneId(i.id) && ((fileCodesOf(i)?.length ?? 0) > 0 || itemLeftOutByAge(i)));
+  if (coded.length === 0) return;
+  const leftOut = await (await sceneIndex(host).at()).leftOutByAge(coded.map((i) => i.id));
+  const [listed, hidden] = [coded.filter((i) => !isHiddenFromLists(i)), coded.filter(isHiddenFromLists)];
+  // One whose file is Missing stays hidden.
+  const withFiles = hidden.length > 0 ? await new LocalFileStore(host.kv).scenesWithFiles(hidden.map((i) => i.id)) : new Set<string>();
+  const changed = [...listed.filter((i) => leftOut.has(i.id)).map(hiddenFromLists), ...hidden.filter((i) => !leftOut.has(i.id) && withFiles.has(i.id)).map(withLocalFile)];
+  if (changed.length > 0) await upsertScenes(host, changed);
 }

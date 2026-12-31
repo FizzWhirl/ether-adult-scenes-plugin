@@ -3,7 +3,7 @@
 // `Riley Reid lesbian threesome` should find Riley Reid's Scenes tagged Lesbian and Threesome,
 // not Scenes whose title holds all four words. Ether's own natural-language catalogue search
 // cannot be used: its interpreter is an owner API over Ether's movie catalogue, and a plugin has
-// no host call to Ether's LLM (`internal/plugins/hosted.go`, v0.3.17). So the add-on reads the
+// no host call to Ether's LLM (`internal/plugins/hosted.go`, v0.3.17). So the plugin reads the
 // phrase itself, with no LLM:
 //
 // - **Known names by longest match.** Runs of up to four words are looked up in StashDB, all in
@@ -16,9 +16,7 @@
 // - **A Tag found only through an alias whose every word is a Tag itself is split** into those
 //   Tags: StashDB lists "Lesbian Threesome" as an alias of "Threesome (Lesbian)", and the owner
 //   asked for Lesbian AND Threesome (on StashDB that is 23 of Riley Reid's Scenes, against 7).
-// - **Only names this library has a Scene for count** (the Scene counts for Tags, Studios and
-//   looks, `counts.ts`; a `kinds.browse` of one item for Performers: `searchReader` in
-//   `directory.ts`): a name with none stays a word, so an obscure Performer named like a common
+// - **Only names the Scene index has a Scene for count** (`name-reader.ts`): a name with none stays a word, so an obscure Performer named like a common
 //   word does not empty the search. A Studio counts as its own name or, for a network such as
 //   Brazzers, as the `network` its sub-studios' Scenes carry; `scenes.ts` then asks for the
 //   network's own Scenes too.
@@ -44,7 +42,7 @@
 //   Everywhere else a gender word is a word of the search like any other: looked up as part of a
 //   name, dropped when it is filler ("girls"), else left as text for the title search. So it is
 //   beside a bare number, "teen" or a decade ("girls 18", "men 30 minutes"), and inside a name
-//   StashDB and the library know ("Women Seeking Women over 40": the Studio, and the Featured
+//   StashDB and the Scene index know ("Women Seeking Women over 40": the Studio, and the Featured
 //   Performers' age; "Men Over 30": the Studio, and no age), which `understand` reads first. And
 //   so it is beside a word the search does not understand ("except men over 50", "women over 30
 //   tattoos"): only between known names, quiet words, years, words for the newest and other
@@ -52,21 +50,19 @@
 // - **Looks:** one word for a hair colour ("redhead", "blonde"), an ethnicity ("asian", "ebony",
 //   "latina"), a nationality ("japanese", "czech") or "debut" asks for a featured Performer with
 //   it, before a Tag of that name: StashDB's Performer data is more complete than its Scene Tags.
-//   Only when this library has a Scene with it (else the word is read as before, a Tag, say), and
-//   only once the catalogue is fully written with item shape 4: during the rewrite only rewritten
-//   Scenes have the field, so before that the word is StashDB's Tag ("blonde" → Blonde Hair
-//   (Female)). Ages have no Tag and are read either way, finding only rewritten Scenes until then.
+//   Only when the Scene index has a Scene with it (else the word is read as a Tag, say "blonde" →
+//   Blonde Hair (Female)).
 // - **Stop words and title verbs** (2026-11-22): "or", "him", "she"… are never a name on their own,
 //   and a verb StashDB has as a Tag ("watch", "fuck") beside one is a title's grammar ("Watch Him
 //   Fuck Her"), so it stays a word. A whole title typed in is then found by `title-search.ts`.
-// - **What is left stays as text** for Ether's full-text search (title and Performers). When
+// - **What is left stays as text** for the Scene index's search (title and Performers). When
 //   nothing is recognised, or StashDB cannot be asked, the search is exactly as typed: today's
 //   behaviour.
 //
 // - **Learned words** (2026-11-22, `src/words/`): a run the rules above leave is looked up in what
 //   the learning job learned from earlier searches with the owner's language model (`learned`), as
 //   a Tag, Performer, Studio, look, age range or filler. Rules come first, so a learned word never
-//   changes a search the rules already read; the name is checked against the library again here.
+//   changes a search the rules already read; the name is checked against the Scene index again here.
 //   Nothing here calls the model: Ether refuses it on adapter requests, and a search must not wait.
 //
 // StashFlow cannot show how a search was understood (its search result has no such field), so
@@ -99,18 +95,18 @@ export interface Phrase {
 /** StashDB's answers for phrases, by key; a missing key found nothing. */
 export type PhraseLookup = (phrases: Phrase[]) => Promise<Map<string, PhraseAnswer>>;
 
-/** Whether this library holds a Scene with this value in this field. */
-export type LibraryHas = (field: string, value: string) => Promise<boolean>;
+/** Whether the Scene index holds a Scene with this value in this field. */
+export type HasScene = (field: string, value: string) => Promise<boolean>;
 
 /** How many Scenes here have a value, when counted (null: not known). */
-export type LibrarySize = (field: string, value: string) => Promise<number | null>;
+export type CountScenes = (field: string, value: string) => Promise<number | null>;
 
 /**
  * A Tag's alias that is also a Studio's name reads as the Tag only when the Tag has this many
  * times the Studio's Scenes: "cream pie" is Creampie (69,881), not the Studio Cream pie (3); a
  * Studio named in full ("Female Agent", 409, against Casting's 6,362) is still the Studio.
  */
-export const TAG_OVER_STUDIO = 100;
+const TAG_OVER_STUDIO = 100;
 
 /** A search as Ether facets plus left-over words. */
 export interface Understood {
@@ -132,7 +128,7 @@ export interface Understood {
   ages: { lo: number; hi: number; every?: boolean } | null;
   /** Ages asked of one gender's Performers each (a gender word beside the age); absent when none is. */
   genderAges?: GenderAges[];
-  /** Words left for Ether's text search ("" for none). */
+  /** Words left for the Scene index's search ("" for none). */
   text: string;
 }
 
@@ -156,7 +152,7 @@ export interface GenderAges {
 }
 
 /** Words looked at for names, at most; the rest stay text. */
-export const MAX_WORDS = 10;
+const MAX_WORDS = 10;
 /** The longest run of words looked up as one name. */
 export const MAX_RUN = 4;
 
@@ -222,7 +218,7 @@ export const LOOK_WORDS: Record<string, { field: string; value: string }> = (() 
   return out;
 })();
 
-/** Ages a search can name (`MIN_AGE`, `MAX_AGE` in item.ts); from `PERFORMER_IDS_SHAPE` ages under 18 are kept too, never asked for. */
+/** Ages a search can name (`MIN_AGE`, `MAX_AGE` in item.ts); no Scene listed has one under 18 (`adults-only.ts`). */
 const YOUNGEST = 18;
 const OLDEST = 120;
 const UNDER = new Set(["under", "below", "younger", "less"]);
@@ -324,7 +320,7 @@ const NAMED: Word = { raw: "\u0000", key: "\u0000", typed: "\u0000" };
 const ageOf = (key: string) => (/^\d{2}$/.test(key) ? Number(key) : null);
 
 /** What `agesOf` read in a search. */
-export interface AgesRead {
+interface AgesRead {
   /** The ages asked with no gender word (when `plain`), every such phrase narrowing the last. */
   lo: number;
   hi: number;
@@ -764,7 +760,7 @@ function whoseAges(words: Word[], phrases: AgePhrase[], used: ReadonlySet<number
 const yearOf = (w: Word) => (/^(19[5-9]\d|20[0-4]\d)$/.test(w.key) ? Number(w.key) : null);
 const isQuiet = (w: Word) => w.key === "" || CONNECTORS.has(w.key) || FILLER.has(w.key) || STOP_WORDS.has(w.key);
 const isStop = (w: Word | undefined) => w !== undefined && (STOP_WORDS.has(w.key) || FILLER.has(w.key));
-const isModifier = (w: Word) => RECENT.has(w.key) || yearOf(w) !== null;
+export const isModifier = (w: Word) => RECENT.has(w.key) || yearOf(w) !== null;
 
 /** Whether every word of a run is a whole word of the Tag's name ("lesbian threesome": Threesome (Lesbian)). */
 function namedBy(tag: string, run: Word[]): boolean {
@@ -772,8 +768,20 @@ function namedBy(tag: string, run: Word[]): boolean {
   return run.every((w) => own.has(w.key) || own.has(singular(w.key) ?? ""));
 }
 
+/** `tagFamily` in the Scene index's names, read once for each list of them: 5,700 names take 0.15 s, and a search's answer reads its list up to nine times. */
+export function tagFamilyIn(tag: string, names: string[]): string[] {
+  const known = familiesOf.get(names) ?? new Map<string, string[]>();
+  familiesOf.set(names, known);
+  const family = known.get(tag) ?? tagFamily(tag, names);
+  known.set(tag, family);
+  return family;
+}
+
+/** By the list of names it was read from. */
+const familiesOf = new WeakMap<string[], Map<string, string[]>>();
+
 /**
- * A Tag and the library's Tags named after it (2026-11-24): every Tag whose name holds the Tag's
+ * A Tag and the Scene index's Tags named after it (2026-11-24): every Tag whose name holds the Tag's
  * whole name as whole words, so "lesbian" also finds Twosome (Lesbian), Lesbian Action and
  * Threesome (Lesbian) (14 Tags, 85,851 Scenes against Lesbian's 60,844, live). The Tag first,
  * then the rest by name; at most `max`.
@@ -840,23 +848,16 @@ export type Meaning =
   | { kind: "filler" };
 
 /** Learned meanings by folded phrase (`src/words/learned.ts`). */
-export type LearnedWords = ReadonlyMap<string, Meaning>;
+type LearnedWords = ReadonlyMap<string, Meaning>;
 
 /**
  * What a search means, or null when nothing in it is recognised (then it is searched as typed).
  * Never throws for a lookup failure: the caller treats one as "nothing recognised".
  *
- * `looks: false` (the catalogue not yet fully written with item shape 4): look words are not read
- * as looks, so "blonde" is StashDB's Tag (Blonde Hair (Female), 46,787 Scenes) rather than the
- * `hair` field only rewritten Scenes have (11,241 mid-rewrite, 2026-11-21), and "brazzers blonde
- * 2019" is not empty. Ages have no Tag to fall back to and are read either way: until the rewrite
- * finishes they find only rewritten Scenes.
- *
  * `genderAges: false` reads no gender word as whose age is meant: every age is the Featured
  * Performers', which is also what a search that is not plain gets (`whoseAges`).
  */
-export async function understand(q: string, lookup: PhraseLookup, has: LibraryHas, options: { looks?: boolean; learned?: LearnedWords; size?: LibrarySize; onLearned?: (phrase: string) => void; genderAges?: boolean } = {}): Promise<Understood | null> {
-  const looks = options.looks ?? true;
+export async function understand(q: string, lookup: PhraseLookup, has: HasScene, options: { learned?: LearnedWords; size?: CountScenes; onLearned?: (phrase: string) => void; genderAges?: boolean } = {}): Promise<Understood | null> {
   const learned = options.learned;
   const typed = wordsOf(q);
   if (typed.length === 0) return null;
@@ -874,7 +875,7 @@ export async function understand(q: string, lookup: PhraseLookup, has: LibraryHa
   const wholeKey = `=${whole}`;
   if (!beside && whole !== typed.map((w) => w.raw).join(" ") && /[\p{L}\p{N}]/u.test(whole)) phrases.push({ key: wholeKey, text: whole });
   // Ages and looks need no StashDB: when it cannot be asked they are still read, names are not.
-  const ownWords = beside !== null || (looks && typed.some((w) => LOOK_WORDS[w.key])) || (learned !== undefined && phrases.some((p) => learned.has(p.key)));
+  const ownWords = beside !== null || typed.some((w) => LOOK_WORDS[w.key]) || (learned !== undefined && phrases.some((p) => learned.has(p.key)));
   const ask = async (asked: Phrase[]) =>
     asked.length > 0
       ? lookup(asked).catch((caught: unknown) => {
@@ -899,7 +900,7 @@ export async function understand(q: string, lookup: PhraseLookup, has: LibraryHa
     return own ? { kind: "studio", name, field: "studio" } : null;
   };
 
-  /** Set by `meaningOf` when it splits a run that named a Tag the library has. */
+  /** Set by `meaningOf` when it splits a run that named a Tag the Scene index has. */
   let splitTag: string | null = null;
   /** The learned phrases `meaningOf` read, for `onLearned` once the reading is the search's. */
   let heard: string[] = [];
@@ -925,7 +926,7 @@ export async function understand(q: string, lookup: PhraseLookup, has: LibraryHa
     const asTag = async () => (tag && (await has("tags", tag)) ? ({ kind: "tag", name: tag } as Meaning) : null);
     // A look in several words reads as the word they make: "red head" is "redhead" (2026-11-24:
     // 3,713 Scenes for "lesbian red head", the Red Hair Tags, against 7,964 for "lesbian redhead").
-    const look = !looks ? undefined : several ? LOOK_WORDS[key.replace(/ /g, "")] : LOOK_WORDS[key];
+    const look = several ? LOOK_WORDS[key.replace(/ /g, "")] : LOOK_WORDS[key];
     const asLook = async () => (look && (await has(look.field, look.value)) ? ({ kind: "look", ...look } as Meaning) : null);
     // Learned last: the rules' own reading always wins. The name is checked again, as the
     // library may have changed since it was learned.
@@ -938,7 +939,7 @@ export async function understand(q: string, lookup: PhraseLookup, has: LibraryHa
         case "studio":
           return studioMeaning(m.name);
         case "look":
-          return looks && (await has(m.field, m.value)) ? m : null;
+          return (await has(m.field, m.value)) ? m : null;
         default:
           return m;
       }
@@ -1007,7 +1008,7 @@ export async function understand(q: string, lookup: PhraseLookup, has: LibraryHa
           else if (m.kind === "studio") out.studios.push({ field: m.field, name: m.name });
           else if (m.kind === "age") out.ages = { lo: Math.max(out.ages?.lo ?? YOUNGEST, m.lo), hi: Math.min(out.ages?.hi ?? OLDEST, m.hi), ...(out.ages?.every ? { every: true } : {}) };
           // A learned filler asks for nothing and is no reading on its own: "random clip", all filler,
-          // read as nothing listed the whole library (live trial 2026-11-27); it stays as typed.
+          // read as nothing listed every Scene (live trial 2026-11-27); it stays as typed.
           else if (m.kind === "filler") filler = true;
         }
       }
@@ -1109,10 +1110,10 @@ const MAX_PHRASES = 5000;
 /** What `cachedLookup` holds: phrase answers by key. */
 export type PhraseMemory = Map<string, Remembered<PhraseAnswer | null>>;
 
-/** Whether the library has a Scene for a name, for ten minutes (a sync can add the first one). */
+/** Whether the Scene index has a Scene for a name, for ten minutes (a sync can add the first one). */
 const HAS_TTL_MS = 10 * 60_000;
 const MAX_HAS = 5000;
-/** What `cachedHas` holds: whether the library has a value. */
+/** What `cachedHas` holds: whether the Scene index has a value. */
 export type HasMemory = Map<string, Remembered<boolean>>;
 
 function keep<T>(cache: Map<string, Remembered<T>>, max: number, key: string, value: T, now: number) {
@@ -1121,7 +1122,7 @@ function keep<T>(cache: Map<string, Remembered<T>>, max: number, key: string, va
 }
 
 /**
- * Answers kept where every instance reads them (`directory.ts`, in KV): a search's phrases, as one
+ * Answers kept where every instance reads them (`name-reader.ts`, in KV): a search's phrases, as one
  * entry. `read` gives every phrase's answer (null: StashDB found nothing) or null when the entry
  * is missing or stale; `write` keeps them.
  */
@@ -1175,7 +1176,7 @@ export function cachedLookup(ask: PhraseLookup, clock: () => number = Date.now, 
 }
 
 /** Candidates the callers of a lookup read, at most, besides the phrase's own name (`vocab.ts` reads 4). */
-export const SHARED_CANDIDATES = 4;
+const SHARED_CANDIDATES = 4;
 
 /**
  * An answer cut to what any caller reads, for sharing: every candidate whose name or alias is the
@@ -1193,8 +1194,8 @@ export function trimAnswer(key: string, a: PhraseAnswer): PhraseAnswer {
   return { tag: a.tag ? { ...(a.tag.id ? { id: a.tag.id } : {}), name: a.tag.name, ...(a.tag.deleted ? { deleted: true } : {}) } : null, performers: cut(a.performers), studios: cut(a.studios) };
 }
 
-/** A `LibraryHas` remembered for ten minutes. */
-export function cachedHas(ask: LibraryHas, clock: () => number = Date.now, hasCache: HasMemory = new Map()): LibraryHas {
+/** A `HasScene` remembered for ten minutes. */
+export function cachedHas(ask: HasScene, clock: () => number = Date.now, hasCache: HasMemory = new Map()): HasScene {
   return async (field, value) => {
     const key = `${field}\u0000${value}`;
     const now = clock();

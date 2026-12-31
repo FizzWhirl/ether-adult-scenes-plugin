@@ -7,6 +7,7 @@
 
 import type { ReleaseFile } from "../host.ts";
 import { packMatcher } from "../matching/in-pack.ts";
+import { isOthersFile } from "../matching/jav-name.ts";
 import { isImageSet, performerMatches, studioMatches, titleMatches, type SceneFacts } from "../matching/rule-f.ts";
 
 /** A release name that says it holds many Scenes. */
@@ -21,11 +22,11 @@ const basename = (path: string) => path.split(/[\\/]/).pop() ?? path;
 export const isVideoFile = (f: ReleaseFile) => VIDEO_FILE.test(f.path) && !SAMPLE.test(basename(f.path));
 
 /** A name that says it holds many Scenes: a pack word, and no image-set word. */
-export const isPackName = (name: string): boolean => PACK_NAME.test(name) && !isImageSet(name);
+const isPackName = (name: string): boolean => PACK_NAME.test(name) && !isImageSet(name);
 
-/** A pack that may hold this Scene: a pack name (`isPackName`), and one of its performers or its Studio. */
+/** A pack that may hold this Scene: a pack name (`isPackName`), and one of its performers or its Studio. Never a movie's: such packs hold Scenes. */
 export function isPackFor(facts: SceneFacts, name: string): boolean {
-  return isPackName(name) && (performerMatches(facts, name) || studioMatches(facts, name));
+  return !facts.movie && isPackName(name) && (performerMatches(facts, name) || studioMatches(facts, name));
 }
 
 /**
@@ -40,7 +41,7 @@ export function matchFile(facts: SceneFacts, files: ReleaseFile[], pointed?: num
 }
 
 /** What the in-pack rule makes of a pack: its pick (`matchFile`), and the files tied with it. */
-export interface RuleChoice {
+interface RuleChoice {
   best: ReleaseFile | null;
   /**
    * The files sharing the best score, best first, when they carry at least two different names
@@ -87,6 +88,6 @@ export function ruleChoice(facts: SceneFacts, files: ReleaseFile[], pointed?: nu
   }
   if (pointed === undefined) return { best: null, tied: [], ranked: [] };
   const hinted = videos.find((f) => f.index === pointed);
-  const best = hinted && titleMatches(facts, hinted.path) ? hinted : null;
+  const best = hinted && !isOthersFile(facts, hinted.path) && titleMatches(facts, hinted.path) ? hinted : null;
   return { best, tied: [], ranked: best ? [best] : [] };
 }

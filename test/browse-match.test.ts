@@ -1,7 +1,7 @@
 // One model of Ether's browse on an item (#159).
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { etherShape, forEther, matcher, queryMatches } from "../src/stash/browse-match.ts";
+import { etherShape, matcher, queryMatches } from "../src/browse/browse-match.ts";
 
 const item = { title: "Red Door", year: 2024, fields: { tags: ["Kissing", "Outdoors"], studio: { name: "North" }, length: "300" } };
 
@@ -21,7 +21,6 @@ describe("one model of Ether's browse (#159)", () => {
   it("tests the same query Ether is sent", () => {
     const q = { anyGroups: { tags: [["Kissing"]] }, anyOf: [[{ field: "studio", values: ["North"] }]] };
     assert.deepEqual(etherShape(q).anyGroups, [{ field: "tags", values: ["Kissing"] }, { any: [{ field: "studio", values: ["North"] }] }]);
-    assert.deepEqual(forEther(q), etherShape(q));
   });
   it("reads the text too", () => {
     assert.ok(queryMatches({ query: "red nor" }, item));

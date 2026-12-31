@@ -7,12 +7,13 @@
 // 256 keys by the image id's first two hex digits, `images/a3`), and remembered per instance too.
 
 import type { Host } from "../host.ts";
+import type { Response } from "../http.ts";
 import { IMAGE_BUCKET_BYTES } from "../storage.ts";
 import { cleanSvg, SVG_CLEANER_VERSION } from "./svg-clean.ts";
 import { instanceMemory } from "../instance-memory.ts";
 
 /** The library key for this plugin's `scene` kind (`core.PluginLibraryKey`): the blob cache's namespace. */
-export const LIBRARY_KEY = "pk-community-fizzwhirl-stash-apps-scene";
+export const LIBRARY_KEY = "pk-community-fizzwhirl-adult-scenes-scene";
 
 /**
  * How long one image download may take. Ether gives a plugin call 30 s, and the wait for a free
@@ -24,6 +25,17 @@ export const IMAGE_TIMEOUT_MS = 5000;
 
 /** Where an image already in Ether's blob cache is: its ref and media type. `["", ""]`: none. */
 export type Cached = [ref: string, type: string];
+
+/** Ether serves this image from the cache. */
+export const blobReply = (cached: Cached, maxAge = 86400): Response => ({
+  status: 200,
+  headers: { "Content-Type": cached[1], "Cache-Control": `private, max-age=${maxAge}` },
+  body: "",
+  blob: { libraryKey: LIBRARY_KEY, ref: cached[0] },
+});
+
+/** A picture that cannot be had now: no app keeps it. */
+export const notNow = (): Response => ({ status: 504, headers: { "Content-Type": "text/plain", "Cache-Control": "no-store" }, body: "image not reachable just now" });
 
 const blobsOf = instanceMemory(() => new Map<string, Cached>());
 const groupKey = (id: string) => `images/${id.slice(0, 2)}`;
@@ -69,7 +81,7 @@ export const blobRef = (put: unknown): string | undefined =>
 // ---- SVG Studio logos (ether#630) ----
 
 /** The PNG's width; its height follows the logo's shape. Ether caps either side at 2048. */
-export const LOGO_WIDTH = 640;
+const LOGO_WIDTH = 640;
 
 /** Per cleaner version: a logo an older cleaner converted is converted again (#153). */
 const logoEntry = (svgId: string) => `svg${SVG_CLEANER_VERSION}:${svgId}`;

@@ -41,7 +41,7 @@ fi
 
 sha="$(git rev-parse "${1:?commit}^{commit}")"
 base="${2:-origin/main}"
-# `check (24)` is ci.yml's check job on Node 24: reported only when that is the Node run here.
+# `check (24)` stands for all of ci.yml's jobs, on Node 24: reported only when that is the Node run here.
 node_major="$(node -p 'process.versions.node.split(".")[0]')"
 [ "$node_major" = 24 ] || { echo "check (24) runs on Node 24; this machine runs Node $(node --version)" >&2; exit 1; }
 git fetch -q origin main
@@ -78,11 +78,11 @@ if ! git diff --name-only "$base...$sha" | grep -qvE '^(docs|\.scratch)/.*\.md$'
   exit 0
 fi
 
-# ci.yml's `check` job.
+# ci.yml's `gate` and `tests` jobs.
 tag="$(cat .github/ether-release)"
 mkdir -p .tmp
-npm run --silent pack -- .tmp/stash-apps.etherpkg >/dev/null
-ETHER_DIR="$cache" scripts/ether-check.sh "$tag" .tmp/stash-apps.etherpkg
+npm run --silent pack -- .tmp/adult-scenes.etherpkg >/dev/null
+ETHER_DIR="$cache" scripts/ether-check.sh "$tag" .tmp/adult-scenes.etherpkg
 export ETHER_BIN="$cache/ether-$tag/ether"
 node scripts/check-avoid-words.mjs "$base"
 npm run --silent check

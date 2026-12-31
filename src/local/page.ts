@@ -17,13 +17,15 @@
 // one state key, the Ignored list's and the folds' keys, the settings, the Local Scenes' details and the Scene
 // indexes (at most 256 keys each), and never lists the folders or the file records.
 
+import { sceneIndex } from "../index/scene-index.ts";
 import { n } from "../numbers.ts";
 import type { Host } from "../host.ts";
-import { button, row, table, when, type Row } from "../status/view.ts";
-import { LOCAL_CONFIRM_LOSS_ACTION, LOCAL_REMOVE_MISSING_ACTION, missingWaitMs } from "./missing.ts";
-import { LOCAL_SCAN_ACTION, nextScanAt, RELOOK_DAYS, readScanState, scanRunning, warningText, type ScanCounts, type ScanState } from "./scan.ts";
+import { button, otherPages, PAGES_PANEL, row, table, when, type PageRow, type Row } from "../status/view.ts";
+import { LOCAL_CONFIRM_LOSS_ACTION, LOCAL_MISSING_DAYS, LOCAL_REMOVE_MISSING_ACTION, missingWaitMs } from "./missing.ts";
+import { filesWaiting, LOCAL_SCAN_ACTION, nextScanAt, RELOOK_DAYS, type ScanCounts, scanRunning, type ScanState, scanStateForPage, warningText } from "./scan.ts";
 import { knownLocalRoots, picksChanged } from "./roots.ts";
 import { GUESS_LABEL, LocalSceneDetailsStore, type LocalSceneDetails } from "./details.ts";
+import { nameShown, namesShown } from "../javstash/names.ts";
 import { editingScene, editorValues, LOCAL_CONFIRM_ACTION, LOCAL_EDIT_ACTION, LOCAL_EDIT_CLOSE_ACTION, LOCAL_EDIT_PICK_ACTION } from "./edit.ts";
 import { LOCAL_FILE_ACTION, readIgnored } from "./ignored.ts";
 import { LocalFileStore, type LocalFileRecord } from "./store.ts";
@@ -32,10 +34,10 @@ import { readFolds } from "./fold.ts";
 export const LOCAL_LIBRARY_PAGE = "/ether/view/local-library";
 
 /** Rows of a table on one page: Ether draws a table's first 100 rows; its `pagination` block pages the rest. */
-export const TABLE_PAGE_ROWS = 100;
+const TABLE_PAGE_ROWS = 100;
 /** The view parameters the two paged tables' Previous and Next set (Ether passes them as the query). */
-export const SCENES_PAGE_PARAM = "scenesPage";
-export const MATCHED_PAGE_PARAM = "matchedPage";
+const SCENES_PAGE_PARAM = "scenesPage";
+const MATCHED_PAGE_PARAM = "matchedPage";
 
 /** A paged table's Previous and Next, drawn only when it has more than one page. */
 const pager = (prefix: "scenes" | "matched", param: string) =>
@@ -96,7 +98,7 @@ interface FoldRow {
 }
 
 /** A row of `localScanCountRows`, shaped as the Status page's rows are. */
-export type LocalScanCountRow = Row;
+type LocalScanCountRow = Row;
 
 /** What the feature does and where folders are picked: the page is where the Owner meets "Your own files". */
 const ABOUT = ["$t:localAboutWhat", "$t:localAboutRead", "$t:localAboutPlay", "$t:localAboutWhere"] as const;
@@ -326,17 +328,18 @@ const FILE_PANEL = {
 
 type Panel = { readonly kind: "panel"; readonly title: string; readonly blocks: readonly unknown[] };
 
+/** The page's document: these panels, then the plugin's other pages. */
 const specOf = (body: readonly Panel[]) =>
   ({
     specVersion: 1,
     layout: "detail",
     header: [{ kind: "page-header", title: "$t:localTitle", description: "$t:localDescription" }],
-    body,
+    body: [...body, PAGES_PANEL],
   }) as const;
 
 /** What decides the page's panels. */
 interface Shown {
-  /** A folder is picked for the add-on in Ether. */
+  /** A folder is picked for the plugin in Ether. */
   picked: boolean;
   held: boolean;
   missing: boolean;
@@ -389,6 +392,8 @@ export interface LocalLibraryPage {
     editNote: string;
     /** The picked Local Scene's form, or none before one is picked. */
     editing: EditingRow[];
+    /** The plugin's other pages. */
+    pages: PageRow[];
     fileNote: string;
   };
 }
@@ -430,16 +435,22 @@ async function sceneRows(host: Host, query: Record<string, string | string[]>): 
     new LocalSceneDetailsStore(host.kv).all().catch(() => [] as [string, LocalSceneDetails][]),
     new LocalFileStore(host.kv).scenesInLibrary().catch(() => new Set<string>()),
   ]);
-  const live = new Map(all.filter(([id]) => inLibrary.has(id)));
+  // None of a title the plugin leaves out for a Performer's age, as in the lists.
+  const leftOut = inLibrary.size > 0 ? await (await sceneIndex(host).at()).leftOutByAge([...inLibrary]) : new Map<string, unknown>();
+  const by = await namesShown(host);
+  // Read for what they show alone: an edit posts ids.
+  const live = new Map(all.filter(([id]) => inLibrary.has(id) && !leftOut.has(id)).map(([id, d]) => [id, { ...d, performers: d.performers.map((p) => ({ id: p.id, name: nameShown(p, by) })) }]));
   const rows = [...live].map(([id, d]) => sceneRow(id, d));
   rows.sort((a, b) => Number(b.guessed !== "") - Number(a.guessed !== "") || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
   const page = pageOf(query, SCENES_PAGE_PARAM, rows.length);
   return { scenes: rows.slice((page - 1) * TABLE_PAGE_ROWS, page * TABLE_PAGE_ROWS), total: rows.length, page, live };
 }
 
-/** The Local files Matched to a StashDB Scene, newest first, one page of `TABLE_PAGE_ROWS`. */
+/** The Local files Matched to a StashDB Scene, newest first, one page of `TABLE_PAGE_ROWS`; none of a Scene the plugin leaves out for a Performer's age. */
 async function matchedRows(host: Host, several: boolean, query: Record<string, string | string[]>): Promise<{ rows: MatchedRow[]; total: number; page: number }> {
-  const files = (await new LocalFileStore(host.kv).all().catch(() => [] as LocalFileRecord[])).filter((r) => r.state === "identified");
+  const all = (await new LocalFileStore(host.kv).all().catch(() => [] as LocalFileRecord[])).filter((r) => r.state === "identified");
+  const leftOut = all.length > 0 ? await (await sceneIndex(host).at()).leftOutByAge(all.flatMap((r) => r.sceneId ?? [])) : new Map<string, unknown>();
+  const files = all.filter((r) => !leftOut.has(r.sceneId ?? ""));
   files.sort((a, b) => b.seenAt - a.seenAt || a.path.localeCompare(b.path));
   const page = pageOf(query, MATCHED_PAGE_PARAM, files.length);
   const rows = files.slice((page - 1) * TABLE_PAGE_ROWS, page * TABLE_PAGE_ROWS).map((r) => ({
@@ -489,15 +500,15 @@ function countRows(c: ScanCounts, waiting: number): Row[] {
  * before the first scan. One stored read (the scan's state key).
  */
 export async function localScanCountRows(host: Host): Promise<LocalScanCountRow[]> {
-  const s = await readScanState(host);
-  if (s.run) return countRows(s.run.counts, s.run.queue.length);
+  const s = await scanStateForPage(host);
+  if (s.run) return countRows(s.run.counts, filesWaiting(s.run));
   return s.last ? countRows(s.last, 0) : [];
 }
 
 /** The page: built from the scan state, the saved picks and the lists' summaries. */
 export async function localLibraryPage(host: Host, query: Record<string, string | string[]> = {}, now = Date.now()): Promise<LocalLibraryPage> {
   // The picks as a background route last saw them: a page may not call `folders.roots()`.
-  const [s, roots] = await Promise.all([readScanState(host), knownLocalRoots(host)]);
+  const [s, roots] = await Promise.all([scanStateForPage(host), knownLocalRoots(host)]);
   const picked = roots.length > 0;
 
   const held: Row[] = [];
@@ -510,7 +521,7 @@ export async function localLibraryPage(host: Host, query: Record<string, string 
   const missing: Row[] = [];
   const list = s.missing?.files ?? [];
   if (list.length > 0) {
-    const wait = await missingWaitMs(host);
+    const wait = await missingWaitMs(host).catch(() => LOCAL_MISSING_DAYS * 86_400_000);
     const healthy = s.healthyMs ?? 0;
     for (const f of list) {
       const days = Math.max(0, Math.ceil((wait - (healthy - f.missingAt)) / 86_400_000));
@@ -520,7 +531,7 @@ export async function localLibraryPage(host: Host, query: Record<string, string 
     if (more > 0) missing.push(row("more", "And more", `${n(more)} more Missing files`, "warning"));
   }
 
-  const data: LocalLibraryPage["data"] = { scan: [], held, missing, unreadable: [], unreadableNote: "", ignored: [], ignoredNote: "", matched: [], matchedNote: "", matchedTotal: 0, matchedPage: 1, matchedPaged: false, folds: [], foldsNote: "", scenes: [], scenesNote: "", scenesTotal: 0, scenesPage: 1, scenesPaged: false, perPage: TABLE_PAGE_ROWS, editNote: "", editing: [], fileNote: FILE_NOTE };
+  const data: LocalLibraryPage["data"] = { scan: [], held, missing, unreadable: [], unreadableNote: "", ignored: [], ignoredNote: "", matched: [], matchedNote: "", matchedTotal: 0, matchedPage: 1, matchedPaged: false, folds: [], foldsNote: "", scenes: [], scenesNote: "", scenesTotal: 0, scenesPage: 1, scenesPaged: false, perPage: TABLE_PAGE_ROWS, editNote: "", editing: [], fileNote: FILE_NOTE, pages: otherPages("local") };
   const shown: Shown = { picked, held: held.length > 0, missing: missing.length > 0, editing: false, matched: false, unreadable: false, ignored: false, folds: false };
   if (!picked) return { spec: specFor(shown), data };
 
@@ -546,7 +557,7 @@ export async function localLibraryPage(host: Host, query: Record<string, string 
   data.matchedPaged = matched.total > TABLE_PAGE_ROWS;
   shown.matched = matched.total > 0;
   data.matchedNote =
-    `${n(matched.total)} ${matched.total === 1 ? "file" : "files"} Matched to StashDB Scenes, newest first. ` +
+    `${n(matched.total)} ${matched.total === 1 ? "file" : "files"} Matched to Catalogue Scenes, newest first. ` +
     "A Fingerprint match is StashDB's own record of the file. A name Match is read from the file and folder names: if one is wrong, remove the file below.";
 
   const foldList = await readFolds(host.kv);

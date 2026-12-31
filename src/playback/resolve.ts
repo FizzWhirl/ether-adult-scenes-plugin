@@ -6,9 +6,9 @@
 // the client "preparing, try again shortly" (503, #580) while the job carries on.
 //
 // The 15-minute rule (§5.2): Ether remembers a working source for 15 minutes and does not ask
-// again while it does. So if it asks for the same Scene within 15 minutes of the add-on handing
+// again while it does. So if it asks for the same Scene within 15 minutes of the plugin handing
 // it Releases, those Releases failed to play. They are dropped and a fresh search runs; each is put
-// aside but a torrent nobody holds (`putAsideWhenFailed`).
+// aside but a torrent Ether may download (`putAsideWhenFailed`).
 //
 // Ether v0.3.16 says so outright: when every source it was given has failed, it asks again with
 // `client.exclude`, the failed releases' ids. Those are used whenever they come; the 15-minute
@@ -20,20 +20,23 @@
 // press that has at most 3 s (`kindresolver_refused.go`). `exclude` also carries each failed
 // Release's source id (`r-<token>`), which is left alone: its `kind:` id says the same. A menu
 // pick (the route's `media`, a strict source) still sends none: Ether drops what failed from the
-// answer it keeps 15 minutes, so the add-on learns of those through the job's Usenet checks
+// answer it keeps 15 minutes, so the plugin learns of those through the job's Usenet checks
 // (`usenet.ts`).
 //
 // **Everything at once, in tiers** (ADR 0007): a Play of the whole Scene, a retry after Ether names
 // failed Releases, and a part request hand Ether every stored Release not put aside, in Play's
 // tiers (`inTiers`, `readiness.ts`): cached torrents, good NZBs and NZBs a pass couldn't reach;
-// NZBs never checked; torrents no debrid service holds, which Ether may queue for download when
-// the rest failed and the owner turned "Cached torrents only" off (#708). Ether moves down the list
+// NZBs never checked; torrents no debrid service is known to hold, which Ether may queue for download
+// when the rest failed and the owner turned "Cached torrents only" off (#708), and with it on only
+// tries (`triedAtPlay`). Ether moves down the list
 // itself when one fails to open, so Play never waits for a Usenet check: it answers `pending` only
 // when nothing stored can be handed over and the Scene must be searched, or beside a Scene's only
-// Releases when all are torrents nobody holds (#853): the job searches only if none can be fetched.
+// Releases when all are torrents Ether may download (#853): the job searches only if none can be
+// fetched. Torrents to try, found lately, are handed over alone; older ones are searched again first
+// (`toTry`).
 //
-// The Hint provider comes first (plan D6): when no Releases are stored, `resolve` asks the TPB
-// addon for the Scene (about 0.1 s) and hands Ether a matching hinted torrent a debrid service
+// The Hint providers come first (plan D6): when no Releases are stored, `resolve` asks those that
+// know StashDB's ids for the Scene (about 0.1 s) and hands Ether a matching hinted torrent a debrid service
 // holds straight away, with no search. If it fails to play, the 15-minute rule drops it and the
 // search runs, trying the hint's exact release name on the owner's indexers first.
 //
@@ -41,45 +44,52 @@
 // sources this resolver returns (`r-<token>`, Ether v0.3.17, #661; `choice.ts`): the answer is that
 // Release alone. A choice no longer stored is "no source" with a reason; with nothing stored at
 // all, the prepare job runs as without a choice.
+//
+// A Play from a VR player arrives with a `source` of its own too (`vr-play.ts`) and is handed one file, the first of
+// those a PC can decode (`vr-files.ts`): `forVrPlayer`. No other Play sees that order.
 
+import { isLeftOut, NOT_HERE, onSceneItIsNow } from "./now-of.ts";
+import { lengthFor } from "./agreed-length.ts";
 import { awayCap, capFirst, ownerAwayCap } from "./away.ts";
-import { isLocalSceneId } from "../catalogue/scene-id.ts";
+import { isLocalSceneId, sourceOfId } from "../catalogue/scene-id.ts";
+import { isVrScene } from "../catalogue/vr.ts";
 import type { Host, KindItemInput } from "../host.ts";
-import { tpbAddonBase, tpbHints } from "../hints/tpb.ts";
+import { readyProviders } from "../hints/providers.ts";
+import { sceneHints } from "../hints/scene-hints.ts";
 import { releaseDescription, releaseToken, sourceIdOf, tokenOfSource } from "./choice.ts";
-import { PackRunStore } from "./prepare.ts";
+import { PackRunStore, triedLately } from "./prepare.ts";
 import { writeReleases } from "./availability.ts";
 import { PutAside } from "./put-aside.ts";
-import { factsFromItem, markCached, rank, refreshCached, releaseKey, sceneSeconds, type Candidate } from "./search.ts";
-import { handTier, inTiers, type Tiered, withoutState } from "./readiness.ts";
+import { factsFromItem, markCached, rank, refreshCached, releaseKey, type Candidate } from "./search.ts";
+import { checkedGood, handTier, inTiers, playsNow, type Tiered, triedAtPlay, waitsForDownload, withoutState } from "./readiness.ts";
+import { fileOfPlay, fileToStart, type VrFile, vrOrder, waitsForAService } from "./vr-files.ts";
+import { didNotOpen, fileOfRest, isVrSource, noteVrPlay, stillPlaying, vrPlayOf } from "./vr-play.ts";
 import { sha256Hex } from "./sha256.ts";
-import { ReleaseStore, type SceneReleases } from "./store.ts";
+import { NOTHING_FOUND_TTL_MS, nothingFoundFor, notPutAside, ReleaseStore, type SceneReleases } from "./store.ts";
 import { localFileSources } from "../local/sources.ts";
 import { isPictureSourceId, localPicture } from "../local/pictures.ts";
+import { span } from "../numbers.ts";
 
-export { PACK_BUSY_MS, PACK_CONTINUE_MS, PACK_WAIT_MS, prepare, REPEAT_WINDOW_MS, type PrepareStep } from "./prepare.ts";
+export { prepare } from "./prepare.ts";
 
 export const PREPARE_JOB = "/ether/job/prepare";
 /** Ether's longest memory of a working source (`ResolutionCacheMaxTTL`). */
 export const RESOLUTION_MEMORY_MS = 15 * 60 * 1000;
 /** After this long without being asked about, a Scene's torrents are checked against the debrid cache again before a Play. */
 export const REVISIT_CHECK_MS = 24 * 60 * 60 * 1000;
-/** After a search finds nothing, answer "no source" without searching again for this long. */
-export const NOTHING_FOUND_TTL_MS = 60 * 60 * 1000;
 /** After a search fails (indexers down), wait this long before trying again. */
 export const SEARCH_FAILED_TTL_MS = 2 * 60 * 1000;
 /** After the Hint provider had nothing usable for a Scene, ask it again after this long. */
 export const HINT_RECHECK_MS = 60 * 60 * 1000;
 
 /** The reason given when the Release chosen in StashFlow's menu failed to play (§5.5). */
-export const CHOSEN_FAILED = "The chosen release failed to play. Choose another, or Direct.";
+const CHOSEN_FAILED = "The chosen release failed to play. Choose another, or Direct.";
 /** The reason given when the Release chosen in the menu is no longer stored (dropped, or searched again since). */
 export const CHOSEN_GONE = "The chosen release is no longer offered. Choose another, or Direct.";
 /** The reason given for a Local Scene whose file is Missing (or removed): nothing to play. */
-export const LOCAL_FILE_MISSING = "This Scene's file is not in your folders just now.";
+const LOCAL_FILE_MISSING = "This Scene's file is not in your folders just now.";
 /** The reason given when a Local Scene's picture is no longer beside its file. */
-export const PICTURE_MISSING = "This Scene's picture is not in your folders just now.";
-/** The reason given when only torrents no debrid service holds were found lately. */
+const PICTURE_MISSING = "This Scene's picture is not in your folders just now.";
 /** What Ether sends to `resolve`, and to the prepare job it names. */
 export interface ResolveRequest {
   libraryKey?: string;
@@ -89,7 +99,7 @@ export interface ResolveRequest {
   /** Ether v0.3.17 (#661): the source id a source-scoped ticket names, `r-<token>` for a chosen Release. */
   source?: string;
   /** Ether v0.3.16: `exclude` lists releases that failed to play (`kind:<hash|NZB URL|magnet>`). */
-  client?: { exclude?: unknown; accept?: unknown };
+  client?: { exclude?: unknown; host_refused?: unknown; accept?: unknown };
 }
 
 /** Ether's link for an NZB it holds by reference (`PluginNZBRefPrefix`, `internal/core/kinditem.go` at 9e06f652a). */
@@ -97,18 +107,17 @@ const NZB_MIRROR = "ether-nzb:";
 
 
 /**
- * Ether's failed-release ids as `releaseKey`s. Ether names a release `kind:` + its info hash, else
+ * Ether's failed releases, as the Scene holds them, or as Ether names them (the info hash, link or magnet alone). Ether names a release `kind:` + its info hash, else
  * NZB link (an `ether-nzb:<nzbRef>` mirror counts), else magnet, else the sha256 of its `nzbRef`,
- * else of its `torrentRef` (the add-on hands no `torrentUrl` mirror: `compact` keeps none),
+ * else of its `torrentRef` (the plugin hands no `torrentUrl` mirror: `compact` keeps none),
  * with `:file:<sha256>` when a file inside it was chosen (`assignKindReleaseID`,
  * `internal/plugins/adapters/kindresolver.go` at b6a22ac22). A sha256 is read back against the
  * Releases the Scene was handed (`held`); one naming none of them is left out.
  */
-export const failedReleaseKeys = (request: ResolveRequest, held: readonly Candidate[] = []): string[] => failedReleases(request, held).map(releaseKey);
+export const failedReleases = (request: ResolveRequest, held: readonly Candidate[] = []): Candidate[] => namedIn(request.client?.exclude, held);
 
-/** Ether's failed releases (`failedReleaseKeys`): as the Scene holds them, or as Ether names them (the info hash, link or magnet alone). */
-export function failedReleases(request: ResolveRequest, held: readonly Candidate[] = []): Candidate[] {
-  const ids = request.client?.exclude;
+/** The Releases a list of Ether's ids names (`failedReleases`). */
+function namedIn(ids: unknown, held: readonly Candidate[]): Candidate[] {
   if (!Array.isArray(ids)) return [];
   const named: Candidate[] = [];
   for (const id of new Set(ids)) {
@@ -129,15 +138,16 @@ export function failedReleases(request: ResolveRequest, held: readonly Candidate
 }
 
 /**
- * A Release that failed at open is put aside, unless it is a torrent nobody holds (tier 3): it
+ * A Release that failed at open is put aside, unless it is a torrent Ether may download: it
  * failed for not being held, which its tier already says, and Ether remembers "not cached" 30
  * minutes (play-tiers decision 32). A later search keeps it again for a debrid service to fetch.
+ * One only tried is put aside for those minutes (`notThere`), so the next search offers others.
  */
-const putAsideWhenFailed = (c: Candidate) => handTier(c) !== 3;
+const putAsideWhenFailed = (c: Candidate) => !waitsForDownload(c);
 
 /**
  * A Release that failed at open is a new playback failure (`putAsideWhenFailed`) unless the Scene
- * already has the whole of it put aside for a while: then the add-on itself knew it would fail
+ * already has the whole of it put aside for a while: then the plugin itself knew it would fail
  * until then, and that is what Ether met when it named the Release in `client.exclude` or asked again within its
  * memory (`assignKindReleaseID`, `ResolutionCacheMaxTTL`, above), so it stays put aside only as long as that says. Putting it aside for
  * good would lose a good Release to an outage.
@@ -145,14 +155,22 @@ const putAsideWhenFailed = (c: Candidate) => handTier(c) !== 3;
 const newlyFailed = (aside: PutAside, now: number) => (c: Candidate) => putAsideWhenFailed(c) && !aside.hasForAWhile(c, now);
 
 /**
+ * The one Release with one more try (`lastFailed`), of a Scene holding `held` that has nothing left that plays now once
+ * `failed` (`releaseKey`s) did not: the best of `may` that Ether found complete. The others that failed with it are given up.
+ */
+const oneMoreTry = (held: readonly Candidate[], failed: { has(key: string): boolean }, may: readonly Candidate[], aside: PutAside, now: number): Candidate | undefined =>
+  held.some((c) => playsNow(c) && !failed.has(releaseKey(c)) && !aside.has(c, now)) ? undefined : may.find(checkedGood);
+
+/**
  * What the Releases Ether names as failed put aside for a Scene holding `held`: each it holds as
  * failed to play (`newlyFailed`), each it holds none of as failed and not held (`PutAside`).
  * Ether names one id per failed file, the file only by a hash of its own target encoding, which is
  * not rebuilt here: where the Scene holds more files of an NZB than Ether named, or has put aside
  * another file of it since handing it over (a wrong length replaced in place), the file Ether meant
- * is unknown and each is put aside as `mayHaveFailed` (play-tiers decision 37).
+ * is unknown and each is put aside as `mayHaveFailed` (play-tiers decision 37). `refused` are those
+ * Ether would not open (`client.host_refused`): another video, never worth one more try.
  */
-function putAsideFailed(putAside: PutAside, failed: readonly Candidate[], held: readonly Candidate[], now: number): PutAside {
+function putAsideFailed(putAside: PutAside, failed: readonly Candidate[], held: readonly Candidate[], now: number, refused: readonly Candidate[]): PutAside {
   const count = (list: readonly Candidate[]) => {
     const by = new Map<string, number>();
     for (const c of list) by.set(releaseKey(c), (by.get(releaseKey(c)) ?? 0) + 1);
@@ -161,13 +179,15 @@ function putAsideFailed(putAside: PutAside, failed: readonly Candidate[], held: 
   const named = count(failed);
   const mine = held.filter((c) => named.has(releaseKey(c)));
   const heldCount = count(mine);
+  const notOpened = new Set(refused.map(releaseKey));
+  const unsure = (c: Candidate) => heldCount.get(releaseKey(c))! > named.get(releaseKey(c))! || putAside.hasOtherFileOf(c, now);
+  const failing = mine.filter(newlyFailed(putAside, now));
+  const again = oneMoreTry(held, named, failing.filter((c) => !unsure(c) && !notOpened.has(releaseKey(c))), putAside, now);
   let out = putAside;
-  for (const c of mine.filter(newlyFailed(putAside, now))) {
-    const key = releaseKey(c);
-    const unsure = heldCount.get(key)! > named.get(key)! || putAside.hasOtherFileOf(c, now);
-    out = out.add(c, unsure ? "mayHaveFailed" : "failedToPlay", now);
-  }
-  for (const c of failed) if (!heldCount.has(releaseKey(c))) out = out.add(c, "failedNotHeld", now);
+  for (const c of failing) out = out.add(c, triedAtPlay(c) ? "notThere" : unsure(c) ? "mayHaveFailed" : c === again ? "lastFailed" : "failedToPlay", now);
+  // Ether goes on naming a torrent put aside for not being there, which the Scene holds no more: it is not put aside for good.
+  const known = (c: Candidate) => !c.nzbRef && putAside.hasForAWhile(c, now);
+  for (const c of failed) if (!heldCount.has(releaseKey(c)) && !known(c)) out = out.add(c, "failedNotHeld", now);
   return out;
 }
 
@@ -202,8 +222,8 @@ export const lengthTolerance = (sceneSec: number) => Math.max(30, Math.round(sce
 export function toSource(c: Candidate, sceneSec?: number) {
   // A file inside a pack is named by its own name; the pack's name says little.
   const name = c.file ? c.file.split(/[\\/]/).pop()! : (c.title ?? "");
-  // The Release's state (`readiness.ts`) is the add-on's own.
-  const { file: _file, fileSize: _fileSize, insideArchive: _inside, ...candidate } = withoutState(c);
+  // The Release's state (`readiness.ts`) is the plugin's own.
+  const { file: _file, fileSize: _fileSize, insideArchive: _inside, refHash: _refHash, ...candidate } = withoutState(c);
   const release: Record<string, unknown> = { candidate };
   if (c.infoHash) release.infoHash = c.infoHash;
   else if (c.magnet) release.magnet = c.magnet;
@@ -239,33 +259,45 @@ const sourcesOf = (order: Tiered<Candidate>[], sceneSec?: number) => order.map((
 /**
  * The stored Releases a Play hands Ether, in the order it hands them: every one not put aside, in
  * Play's tiers, the owner's away-from-home cap first inside each (`inTiers`). Empty when none can be
- * handed over. The Scene's file details show the first (`withReleaseFile`), so they name what Play
+ * handed over. The Scene's file details show the first (`withReleaseFile`, `shownOrder`), so they name what Play
  * tries first.
  */
-export function handOrder(record: SceneReleases, now: number, cap = 0): Tiered<Candidate>[] {
-  const aside = (record.putAside ?? PutAside.none).at(now);
-  return inTiers(record.releases.filter((c) => !aside.has(c)), cap);
+function handOrder(record: SceneReleases, now: number, cap = 0): Tiered<Candidate>[] {
+  return inTiers(notPutAside(record, now), cap);
 }
 
 /**
- * The Release a Play of the Scene would try first now (`handOrder`), for its file details; null
- * when nothing stored can be handed over. `away`: the app asked from away from home.
+ * `handOrder` less the torrents to try (`triedAtPlay`): what a Viewer is shown of a Scene's Releases, since a
+ * debrid service may just have said that it lacks those, and what goes after a Local file, which plays.
+ */
+export const shownOrder = (record: SceneReleases, now: number, cap = 0): Tiered<Candidate>[] => handOrder(record, now, cap).filter((t) => !triedAtPlay(t.release));
+
+/**
+ * The Release a Play of the Scene would try first now (`shownOrder`), for its file details; null
+ * when there is none to name. `away`: the app asked from away from home.
  */
 export async function defaultRelease(host: Host, sceneId: string, away: boolean, now = Date.now()): Promise<Candidate | null> {
   const record = await new ReleaseStore(host).get(sceneId).catch(() => null);
   if (!record) return null;
   const cap = away ? await ownerAwayCap(host).catch(() => 0) : 0;
-  return handOrder(record, now, cap)[0]?.release ?? null;
+  return shownOrder(record, now, cap)[0]?.release ?? null;
 }
 
-/** Ether's Play or menu pick of a Scene: the sources to open (`answer`). */
-export async function resolve(host: Host, request: ResolveRequest, now = Date.now()): Promise<unknown> {
-  return answer(host, request, now);
+/**
+ * Ether's Play or menu pick of a Scene: the sources to open (`answer`). A VR Scene's carry
+ * `allowStereo` (ether#1803): without it Ether leaves a source it reads as 3D out of an automatic Play.
+ */
+export async function resolve(host: Host, given: ResolveRequest, now = Date.now()): Promise<object> {
+  if (!given.item?.id) return { sources: [], reasons: ["No Scene in the request."] };
+  // A picture is the item's own, even once its Scene became another.
+  const request = isPictureSourceId(given.source) ? given : await onSceneItIsNow(host, given);
+  const item = request.item!;
+  if (await isLeftOut(host, item)) return { sources: [], reasons: [NOT_HERE] };
+  const reply = isVrSource(request.source) ? await forVrPlayer(host, request.source, item, now) : await answer(host, request, item, now);
+  return (await isVrScene(host, item)) ? { ...reply, allowStereo: true } : reply;
 }
 
-async function answer(host: Host, request: ResolveRequest, now: number): Promise<unknown> {
-  const item = request.item;
-  if (!item?.id) return { sources: [], reasons: ["No Scene in the request."] };
+async function answer(host: Host, request: ResolveRequest, item: KindItemInput & { unavailable?: unknown }, now: number): Promise<object> {
   const store = new ReleaseStore(host);
   let record = await store.get(item.id);
 
@@ -283,7 +315,8 @@ async function answer(host: Host, request: ResolveRequest, now: number): Promise
     if (local.length > 0) {
       const chosen = request.source ? local.filter((l) => l.id === request.source) : local;
       if (request.source) return chosen.length > 0 ? { sources: chosen } : { sources: [], reasons: [CHOSEN_GONE] };
-      const releases = record ? sourcesOf(handOrder(record, now), sceneSeconds(item)) : [];
+      // Not a torrent to try: Ether opens two sources at once, and the Local file plays (`inTiers`).
+      const releases = record ? sourcesOf(shownOrder(record, now), lengthFor(item, record)) : [];
       return { sources: [...local, ...releases] };
     }
   }
@@ -306,14 +339,14 @@ async function answer(host: Host, request: ResolveRequest, now: number): Promise
   const chosenFailed = chosen !== null && failed.includes(releaseKey(chosen));
   // The person chose this one: hand Ether only it, so a failure is not hidden by another version.
   // Its running time is checked as an automatic Play's is: a pick that is another video fails.
-  if (chosen && !chosenFailed) return { sources: [toSource(chosen, sceneSeconds(item))] };
+  if (chosen && !chosenFailed) return { sources: [toSource(chosen, lengthFor(item, record))] };
 
   if (failed.length > 0) {
     // Ether says which releases failed: drop exactly those, keep the rest. They are put aside
     // (`PutAside`, `putAsideFailed`): of a Pack only the Scene's file.
     // Worked out from the latest record, as it is written.
     const gone = new Set(failed);
-    const putAsideOf = (latest: SceneReleases | null) => putAsideFailed((latest?.putAside ?? PutAside.none).current(now), failedNamed, latest?.releases ?? [], now);
+    const putAsideOf = (latest: SceneReleases | null) => putAsideFailed((latest?.putAside ?? PutAside.none).current(now), failedNamed, latest?.releases ?? [], now, namedIn(request.client?.host_refused, latest?.releases ?? []));
     let rest: Tiered<Candidate>[] = [];
     // What is left may hold nothing that starts at once (play-tiers decision 30).
     const played = { cause: "play", scene: { item } } as const;
@@ -330,7 +363,7 @@ async function answer(host: Host, request: ResolveRequest, now: number): Promise
       : null;
     if (kept) {
       if (chosenFailed) return { sources: [], reasons: [CHOSEN_FAILED] };
-      return { sources: sourcesOf(rest, sceneSeconds(item)) };
+      return { sources: sourcesOf(rest, lengthFor(item, record)) };
     }
     // Nothing left: search again (a new search can reach past the 5 kept). The Hint provider's
     // torrents nobody holds wait for that search to rank them (play-tiers decision 5).
@@ -340,78 +373,183 @@ async function answer(host: Host, request: ResolveRequest, now: number): Promise
     // A chosen Release no longer stored (dropped as bad, or searched again since): Ether would find
     // no source with its id in the ranked list, so say why instead.
     if (request.source) return { sources: [], reasons: [CHOSEN_GONE] };
-    return { sources: sourcesOf(handOrder(record, now, cap), sceneSeconds(item)) };
+    return { sources: sourcesOf(handOrder(record, now, cap), lengthFor(item, record)) };
   } else if (record && record.releases.length > 0) {
     if (record.servedAt !== undefined && now - record.servedAt < RESOLUTION_MEMORY_MS) {
       // Ether is asking again within its memory window: the Releases it was given failed.
-      // Remember them (`newlyFailed`), so the fresh search does not hand them back; the
-      // Hint provider's torrents nobody holds wait for it to rank them. Ether named none, so a
-      // Pack's NZB file is put aside for its 30 minutes only (`mayHaveFailed`).
-      const before = (record.putAside ?? PutAside.none).current(now);
-      const putAside = record.releases.filter(newlyFailed(before, now)).reduce((aside, c) => aside.add(c, "mayHaveFailed", now), before);
-      await writeReleases(host, item.id, { cause: "play", scene: { item } }, () => store.searched(item.id, { releases: [], checkedAt: 0, putAside, hintedAt: now }));
-      return { pending: true, retryInMs: 1000, job: PREPARE_JOB };
+      return searchAfresh(host, item, record, now);
     }
-    // A revisit (last asked about more than a day ago): ask the debrid service which torrents it
-    // still holds, one quick call, so one it has dropped goes to the last tier and a cached one
-    // leads. Usenet verdicts are trusted.
-    const lastAsked = Math.max(record.cacheCheckedAt ?? 0, record.servedAt ?? 0, record.checkedAt);
-    if (now - lastAsked >= REVISIT_CHECK_MS && record.releases.some((c) => c.infoHash)) {
-      const asked = record.releases.map((c) => ({ ...c }));
-      if (await refreshCached(host, asked)) {
-        // The debrid service's answer, laid on the latest record's torrents by `releaseKey`.
-        const answer = new Map(asked.map((c) => [releaseKey(c), c]));
-        // A torrent dropped may have been all that started at once (play-tiers decision 30).
-        const revisited = await writeReleases(host, item.id, { cause: "play", scene: { item } }, () =>
-          store.update(item.id, (latest) => ({ ...latest, releases: rank(latest.releases.map((c) => withDebridAnswer(c, answer.get(releaseKey(c))))), cacheCheckedAt: now })),
-        );
-        record = revisited.record ?? record;
-      }
-    }
+    record = await revisited(host, item, record, now);
+    if (onlyToTry(record, now)) record = await toTry(host, item, record, now);
+    if (!record) return { pending: true, retryInMs: 1000, job: PREPARE_JOB };
     // Everything not put aside, at once: Ether moves down the list itself. A check before Play only
     // made the Viewer wait (it cost a Play 10 s live on 2026-11-22, and StashFlow's player gave up).
     const order = handOrder(record, now, cap);
     if (order.length > 0) {
       await store.update(item.id, (latest) => ({ ...latest, servedAt: now }));
-      // Only torrents nobody holds: `pending` beside them (#853). Ether tries them first and starts
+      // Only torrents Ether may download: `pending` beside them (#853). Ether tries them first and starts
       // the prepare job only if every one failed as not cached under "Cached torrents only"
       // (`tryPendingFallback`, `internal/plugins/adapters/kindresolver.go:3233` at 9e06f652a); the
-      // job then searches afresh. With the setting off, Ether downloads one instead (#708).
-      if (order.every((t) => handTier(t.release) === 3)) return { sources: sourcesOf(order, sceneSeconds(item)), pending: true, retryInMs: 1000, job: PREPARE_JOB };
-      return { sources: sourcesOf(order, sceneSeconds(item)) };
+      // job then searches afresh. With the setting off, Ether downloads one instead (#708). Not
+      // beside a torrent to try: those were found lately, so that search would find the same.
+      if (order.every((t) => waitsForDownload(t.release))) return { sources: sourcesOf(order, lengthFor(item, record)), pending: true, retryInMs: 1000, job: PREPARE_JOB };
+      return { sources: sourcesOf(order, lengthFor(item, record)) };
     }
     // Nothing stored can be handed over (all of it put aside): search again.
     return { pending: true, retryInMs: 1000, job: PREPARE_JOB };
   }
+  return lookFor(host, item, record, now, whole);
+}
+
+/**
+ * Every Release handed over failed to play. They are remembered (`newlyFailed`), so the fresh search does not hand them
+ * back (a torrent to try that was left out beside them, `inTiers`, it may); the Hint provider's torrents nobody holds wait for it to rank them. Ether named none, so a
+ * Pack's NZB file is put aside for its 30 minutes only (`mayHaveFailed`).
+ */
+async function searchAfresh(host: Host, item: KindItemInput, record: SceneReleases, now: number): Promise<object> {
+  const before = (record.putAside ?? PutAside.none).current(now);
+  const handed = handOrder(record, now).map((t) => t.release);
+  const failing = handed.filter(newlyFailed(before, now));
+  const again = oneMoreTry(record.releases, new Set(handed.map(releaseKey)), failing.filter((c) => !c.file), before, now);
+  const putAside = failing.reduce((aside, c) => aside.add(c, triedAtPlay(c) ? "notThere" : c === again ? "lastFailed" : "mayHaveFailed", now), before);
+  await writeReleases(host, item.id, { cause: "play", scene: { item } }, () => new ReleaseStore(host).searched(item.id, { releases: [], checkedAt: 0, putAside, hintedAt: now }));
+  return { pending: true, retryInMs: 1000, job: PREPARE_JOB };
+}
+
+/**
+ * The record on a revisit (last asked about more than a day ago), else as it is: ask the debrid service which torrents it
+ * still holds, one quick call, so one it has dropped goes to the last tier and a cached one
+ * leads. Usenet verdicts are trusted.
+ */
+async function revisited(host: Host, item: KindItemInput, record: SceneReleases, now: number): Promise<SceneReleases> {
+  const lastAsked = Math.max(record.cacheCheckedAt ?? 0, record.servedAt ?? 0, record.checkedAt);
+  return now - lastAsked < REVISIT_CHECK_MS ? record : askedAgain(host, item, record, now);
+}
+
+/** The record with the debrid service asked again which of its torrents it holds; as it was when it could not be asked. */
+async function askedAgain(host: Host, item: KindItemInput, record: SceneReleases, now: number): Promise<SceneReleases> {
+  if (!record.releases.some((c) => c.infoHash)) return record;
+  const asked = record.releases.map((c) => ({ ...c }));
+  if (!(await refreshCached(host, asked))) return record;
+  // The debrid service's answer, laid on the latest record's torrents by `releaseKey`.
+  const answer = new Map(asked.map((c) => [releaseKey(c), c]));
+  // A torrent dropped may have been all that started at once (play-tiers decision 30).
+  const { record: written } = await writeReleases(host, item.id, { cause: "play", scene: { item } }, () =>
+    new ReleaseStore(host).update(item.id, (latest) => ({ ...latest, releases: rank(latest.releases.map((c) => withDebridAnswer(c, answer.get(releaseKey(c))))), cacheCheckedAt: now })),
+  );
+  return written ?? record;
+}
+
+/** Whether all a Scene has to hand over is torrents, one of them only tried (`triedAtPlay`). */
+function onlyToTry(record: SceneReleases, now: number): boolean {
+  const offered = notPutAside(record, now);
+  return offered.some(triedAtPlay) && offered.every((c) => handTier(c) === 3);
+}
+
+/**
+ * The record of a Scene that has only torrents to try (`onlyToTry`), as they are handed over; null
+ * when the Scene is to be searched first. The debrid service is asked again once Ether may have
+ * played one: a torrent it played it answers as held for 12 hours, whichever service it is
+ * (`knownAvailability`, `internal/debrid/service.go` at v0.4.2), and that one then plays alone. Otherwise
+ * they are tried as found in the last hour, when a search would find the same, but for one that left
+ * packs unread (`packsLeft`), once a Play was handed these and none played. Later the search comes
+ * first, not beside them: that would end the press on "preparing" when none is there (`tryPendingFallback`,
+ * `internal/plugins/adapters/kindresolver.go:3850`), for a service that can say as well.
+ */
+async function toTry(host: Host, item: KindItemInput, record: SceneReleases, now: number): Promise<SceneReleases | null> {
+  const lately = record.searchedAt !== undefined && now - record.searchedAt < NOTHING_FOUND_TTL_MS && !(record.packsLeft && triedLately(record, now));
+  if (!lately && (await new PackRunStore(host).active(item.id, now))) return null;
+  const said = now - Math.max(record.cacheCheckedAt ?? 0, record.checkedAt) < RESOLUTION_MEMORY_MS ? record : await askedAgain(host, item, record, now);
+  return lately || notPutAside(said, now).some(playsNow) ? said : null;
+}
+
+/** Nothing is stored that can be handed over: what the Hint provider has, that a search found nothing lately, or the prepare job. */
+async function lookFor(host: Host, item: KindItemInput, record: SceneReleases | null, now: number, whole: boolean): Promise<object> {
   // The prepare job is still going (searching, looking inside packs, checking): it answers when it ends.
   if (await new PackRunStore(host).active(item.id, now)) return { pending: true, retryInMs: 1000, job: PREPARE_JOB };
   const hinted = await fromHint(host, item, record, now, whole);
   if (hinted) return hinted;
-  if (record && record.checkedAt > 0) {
-    const ttl = record.failed ? SEARCH_FAILED_TTL_MS : NOTHING_FOUND_TTL_MS;
-    if (now - record.checkedAt < ttl) {
-      return {
-        sources: [],
-        reasons: [record.failed ? "The indexers could not be searched just now." : "No release matching this Scene that can play now was found."],
-      };
+  // Only a search says nothing was found (`searchedAt`): not the feed's Release or a saved result
+  // (`SearchState.savedOnly`) that a check has since put aside.
+  if (record && record.checkedAt > 0 && record.searchedAt !== undefined) {
+    const left = record.failed ? record.searchedAt + SEARCH_FAILED_TTL_MS - now : nothingFoundFor(record, now);
+    if (left > 0) {
+      // Rounded up: a Play at the time it names is searched for.
+      const again = `Try again in ${span(Math.ceil(left / 60_000) * 60_000)}.`;
+      return { sources: [], reasons: [record.failed ? `The indexers could not be searched. ${again}` : `Nothing to play for this Scene yet: no matching Release that plays was found. ${again}`] };
     }
   }
   return { pending: true, retryInMs: 1000, job: PREPARE_JOB };
 }
 
 /**
- * Ask the Hint provider, when the owner has set one up and it was not asked lately. Answers
+ * A VR player's Play (`vr-play.ts`): one file, under the name Ether asked for. From the start, the file its Play has, else the
+ * first a PC decodes, else (that one did not open) the next. For the rest of a file, that file whatever is stored now.
+ */
+async function forVrPlayer(host: Host, source: string, item: KindItemInput, now: number): Promise<object> {
+  const record = await new ReleaseStore(host).get(item.id);
+  const play = await vrPlayOf(host, item.id, now);
+  const seconds = lengthFor(item, record);
+  const cap = await awayCap(host, item.id, now).catch(() => 0);
+  const orderOf = async (of: SceneReleases | null) => vrOrder(await localFileSources(host, item.id), of, now, cap);
+  const handed = ({ local, release }: VrFile) => ({ sources: [{ ...(local ?? toSource(release!, seconds)), id: source }] });
+
+  const rest = fileOfRest(source);
+  if (rest !== null) {
+    const files = await orderOf(record);
+    const file = play?.file === rest ? fileOfPlay(play, files) : files.find((f) => f.id === rest);
+    if (play?.file === rest) await stillPlaying(host, item.id, play, now);
+    return file ? handed(file) : { sources: [], reasons: [CHOSEN_GONE] };
+  }
+
+  const failed = play && didNotOpen(play, now, RESOLUTION_MEMORY_MS) ? [...(play.failed ?? []), play.file] : (play?.failed ?? []);
+  let files = await orderOf(record);
+  const kept = play && failed.includes(play.file) ? undefined : fileToStart(play, files, record, now);
+  if (!kept && record) {
+    let latest: SceneReleases | null = await revisited(host, item, record, now);
+    files = await orderOf(latest);
+    if (failed.length === 0 && files.length > 0 && files.every((f) => f.release) && onlyToTry(latest, now)) {
+      latest = await toTry(host, item, latest, now);
+      if (!latest) return { pending: true, retryInMs: 1000, job: PREPARE_JOB };
+      files = await orderOf(latest);
+    }
+  }
+  const next = kept ?? files.find((f) => !failed.includes(f.id));
+  // Every one failed: a Local file is tried again; Releases are searched for afresh, as after any Play.
+  const file = next ?? files.find((f) => f.local);
+  if (file) {
+    // A torrent Ether may download comes last, so there is nothing better: as in any Play, the search is beside it (#853), and
+    // Ether asks again each second until that ends. It is noted the first time.
+    const waits = waitsForAService(file);
+    if (!(waits && play?.file === file.id)) {
+      await noteVrPlay(host, item.id, { file: file.id, ...(file.release ? { release: file.release } : {}), startedAt: now, at: now, ...(next && failed.length > 0 ? { failed } : {}) }, now);
+    }
+    return { ...handed(file), ...(waits ? { pending: true, retryInMs: 1000, job: PREPARE_JOB } : {}) };
+  }
+  if (play) await noteVrPlay(host, item.id, null, now);
+  if (isLocalSceneId(item.id)) return { sources: [], reasons: [LOCAL_FILE_MISSING] };
+  if (record && files.length > 0) return searchAfresh(host, item, record, now);
+  if (record && record.releases.length > 0) return { pending: true, retryInMs: 1000, job: PREPARE_JOB };
+  const looked = await lookFor(host, item, record, now, false);
+  // The Hint provider's torrent, stored just now.
+  return "sources" in looked && (looked.sources as unknown[]).length > 0 ? forVrPlayer(host, source, item, now) : looked;
+}
+
+/**
+ * Asks the Hint providers, when the Owner entered any and they were not asked lately. Answers
  * Ether's sources when a hinted torrent Matches the Scene and a debrid service holds it; null
  * otherwise. `whole` (a Play of the whole Scene) records the hand-over in `servedAt`; the prewarm
- * job (`prewarm.ts`) hands nothing over and passes false.
+ * job (`prewarm.ts`) hands nothing over and passes false. They know StashDB ids only, so a
+ * ThePornDB or Local Scene's id is never sent to them.
  */
-export async function fromHint(host: Host, item: KindItemInput, record: SceneReleases | null, now: number, whole: boolean): Promise<unknown | null> {
-  const base = await tpbAddonBase(host);
-  if (!base) return null;
+export async function fromHint(host: Host, item: KindItemInput, record: SceneReleases | null, now: number, whole: boolean): Promise<object | null> {
+  if (sourceOfId(item.id) !== "stashdb") return null;
   if (record?.hintedAt !== undefined && now - record.hintedAt < HINT_RECHECK_MS) return null;
+  const providers = (await readyProviders(host, now)).filter((p) => p.byScene);
+  if (providers.length === 0) return null;
   const store = new ReleaseStore(host);
   const aside = (record?.putAside ?? PutAside.none).at(now);
-  const hint = await tpbHints(host, base, item.id, factsFromItem(item));
+  const hint = await sceneHints(host, providers, item.id, factsFromItem(item), now);
   const fresh = hint.releases.filter((c) => !aside.has(c));
   // Names that Matched first: they are the ones worth an exact-name search later.
   const matched = hint.releases.flatMap((c) => (c.title ? [c.title] : []));
@@ -431,7 +569,7 @@ export async function fromHint(host: Host, item: KindItemInput, record: SceneRel
     return null;
   }
   const releases = rank(ready);
-  // Those a debrid service does not hold wait, with any kept before, for a search to rank them
+  // Those no debrid service is known to hold wait, with any kept before, for a search to rank them
   // should the held ones fail (play-tiers decision 5).
   const waiting = fresh.filter((c) => !c.cached);
   const hintReleases = [...waiting, ...(record?.hintReleases ?? []).filter((c) => !waiting.some((w) => releaseKey(w) === releaseKey(c)))];
@@ -448,5 +586,5 @@ export async function fromHint(host: Host, item: KindItemInput, record: SceneRel
     })),
   );
   const cap = await awayCap(host, item.id, now).catch(() => 0);
-  return { sources: capFirst(releases, cap).map((c) => toSource(c)) };
+  return { sources: capFirst(releases, cap).map((c) => toSource(c, lengthFor(item, record))) };
 }

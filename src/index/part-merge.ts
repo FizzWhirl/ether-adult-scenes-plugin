@@ -1,0 +1,249 @@
+// Parts of the Scene index written as one, from what they hold themselves: the rows gone are left
+// out, and marks changed since are put in. Lists of rows are gone through some at a time (`part-gather.ts`), so
+// memory holds the columns and titles of one part's rows and little more.
+
+import { ODD, SPAN, ZONES } from "./ids.ts";
+import { dateOrder, MarkSets, renumbered, twinRows } from "./part-build.ts";
+import { lowerBound, sortedById } from "./in-order.ts";
+import { bySide, TITLE_BLOCK, type RowChanges, type MarkedRow, type PartContent, type TwinRows, type KeySide } from "./part-format.ts";
+import { textsOf } from "./letters.ts";
+import type { Part } from "./part.ts";
+import { termsOf, wordsOf } from "./part-gather.ts";
+import { LISTED_FIELDS } from "./row.ts";
+import type { IndexSource } from "./scene-index.ts";
+import type { TagWords } from "./tag-words.ts";
+import type { Term } from "./terms.ts";
+
+/** A part to be written again: which rows are gone (bits), and the marks later parts gave some. */
+export interface MergeInput {
+  part: Part;
+  gone: Uint32Array | null;
+  marked: Map<number, Term[]> | null;
+}
+
+/** The new row of each old one, by input; -1 for one left out. */
+type RowMaps = Int32Array[];
+
+/** What later marks and rows gone say, together: the newest marks of a row, and none of a row gone. */
+export function changesOf(all: RowChanges[], still: (part: number) => boolean): RowChanges {
+  const gone = new Map<number, Uint16Array>();
+  const marked = new Map<number, MarkedRow[]>();
+  for (const c of all) {
+    for (const [part, rows] of c.gone) {
+      if (!still(part)) continue;
+      const have = gone.get(part);
+      if (!have) gone.set(part, rows);
+      else gone.set(part, Uint16Array.from(new Set([...have, ...rows])).sort());
+    }
+  }
+  for (const part of new Set(all.flatMap((c) => [...c.marked.keys()]))) {
+    if (!still(part)) continue;
+    const out = new Set(gone.get(part) ?? []);
+    const newest = new Map<number, MarkedRow>();
+    for (const c of all) for (const m of c.marked.get(part) ?? []) if (!out.has(m.row) && !(newest.get(m.row)?.at! > m.at)) newest.set(m.row, m);
+    if (newest.size > 0) marked.set(part, [...newest.values()].sort((a, b) => a.row - b.row));
+  }
+  return { gone, marked };
+}
+
+/** `named`: the parts whose names it takes over, those with no row left too. */
+export function mergedContent(source: IndexSource, inputs: MergeInput[], named: Part[], tags: TagWords): { content: PartContent; maps: RowMaps } {
+  // The rows kept, one input after another, then in the new part's order.
+  let n = 0;
+  const starts: number[] = [];
+  const first = inputs.map(({ part, gone }) => {
+    starts.push(n);
+    const map = new Int32Array(part.n);
+    for (let r = 0; r < part.n; r++) map[r] = gone && (gone[r >>> 5]! >>> (r & 31)) & 1 ? -1 : n++;
+    return map;
+  });
+  const oldKeys = new Float64Array(n);
+  const oldReleased = new Float64Array(n);
+  const oldOdd = new Map<number, string>();
+  inputs.forEach(({ part }, i) => {
+    const map = first[i]!;
+    const key = part.idKeys();
+    const released = part.numbers("released");
+    for (let r = 0; r < map.length; r++) {
+      const to = map[r]!;
+      if (to < 0) continue;
+      oldKeys[to] = key(r);
+      oldReleased[to] = released(r);
+    }
+    for (const [r, id] of part.head.odd) if (map[r]! >= 0) oldOdd.set(map[r]!, id);
+  });
+  const idAt = (old: number): string => {
+    let i = inputs.length - 1;
+    while (starts[i]! > old) i--;
+    return inputs[i]!.part.id(first[i]!.indexOf(old));
+  };
+  const oldById = sortedById(oldKeys, idAt);
+  const order = dateOrder(oldReleased, oldById);
+  const byId = renumbered(oldById, order);
+  const place = new Int32Array(n);
+  for (let i = 0; i < n; i++) place[order[i]!] = i;
+  const maps = first.map((map) => map.map((to) => (to < 0 ? -1 : place[to]!)));
+
+  const keys = new Float64Array(n);
+  const released = new Float64Array(n);
+  for (let r = 0; r < n; r++) {
+    keys[r] = oldKeys[order[r]!]!;
+    released[r] = oldReleased[order[r]!]!;
+  }
+  const odd = new Map([...oldOdd].map(([old, id]) => [place[old]!, id] as const));
+  const shapes = new Uint8Array(n);
+  for (let r = 0; r < n; r++) shapes[r] = ZONES[Math.floor(keys[r]! / SPAN)]!;
+  for (const r of odd.keys()) shapes[r] = ODD;
+
+  const low = new Uint32Array(n * 3);
+  const signs = new Uint32Array(n);
+  const words = new Uint16Array(n);
+  const marks = new Uint16Array(n);
+  const sets = new MarkSets();
+  inputs.forEach(({ part, marked }, i) => {
+    const map = maps[i]!;
+    const { head } = part;
+    const ownLow = part.ints(head.low, part.n * 3);
+    const ownSigns = part.ints(head.signs, part.n);
+    const count = part.numbers("words");
+    const set = part.markSetOf();
+    const at = head.markSets.map((s) => sets.of(s));
+    for (let r = 0; r < map.length; r++) {
+      const to = map[r]!;
+      if (to < 0) continue;
+      low[to * 3] = ownLow[r * 3]!;
+      low[to * 3 + 1] = ownLow[r * 3 + 1]!;
+      low[to * 3 + 2] = ownLow[r * 3 + 2]!;
+      signs[to] = ownSigns[r]!;
+      words[to] = count(r);
+      marks[to] = at[set(r)]!;
+    }
+    for (const [r, terms] of marked ?? []) if (map[r]! >= 0) marks[map[r]!] = sets.of(terms);
+  });
+  const { byTitle, titles } = titlesOf(inputs, maps, byId, n);
+  const mapped = inputs.map(({ part }, i) => ({ part, map: maps[i]! }));
+  return {
+    maps,
+    content: {
+      source, n, keys, shapes, low: new Uint8Array(low.buffer), odd, byId, released, signs, words, marks, markSets: sets.sets, byTitle, tags,
+      numbers: numbersOf(inputs, maps, n),
+      twins: bySide((side) => twinsOf(inputs, maps, side)),
+      names: namesOf(named),
+      titleAt: (at) => titles[at]!,
+      nextTerm: termsOf(mapped),
+      nextWord: wordsOf(mapped),
+    },
+  };
+}
+
+function numbersOf(inputs: MergeInput[], maps: RowMaps, n: number): Map<string, Float64Array> {
+  const fields = new Set(inputs.flatMap(({ part }) => [...Object.keys(part.head.numbers), ...part.head.follows]));
+  // Every row has these, as they are 0 where they are not known.
+  fields.add("index").add("added");
+  const out = new Map<string, Float64Array>();
+  for (const field of [...fields].sort()) {
+    const values = new Float64Array(n).fill(NaN);
+    let any = false;
+    inputs.forEach(({ part }, i) => {
+      const map = maps[i]!;
+      const at = part.head.numbers[field];
+      if (!at && !part.head.follows.includes(field) && field !== "index") return;
+      const of = part.numbers(field);
+      if (at && !at.byRow) {
+        for (const r of part.order(at, 0, at.count)) if (map[r]! >= 0) values[map[r]!] = of(r);
+      } else for (let r = 0; r < map.length; r++) if (map[r]! >= 0) values[map[r]!] = of(r);
+      any = true;
+    });
+    if (any) out.set(field, values);
+  }
+  return out;
+}
+
+function twinsOf(inputs: MergeInput[], maps: RowMaps, side: KeySide): TwinRows {
+  const lists = inputs.map(({ part }) => part.twins(side));
+  const most = lists.reduce((n, l) => n + l.rows.length, 0);
+  const [hashes, rows] = [new Uint32Array(most), new Uint16Array(most)];
+  let count = 0;
+  lists.forEach((l, i) => {
+    const map = maps[i]!;
+    for (let k = 0; k < l.rows.length; k++) {
+      const row = map[l.rows[k]!]!;
+      if (row < 0) continue;
+      hashes[count] = l.hashes[k]!;
+      rows[count++] = row;
+    }
+  });
+  return twinRows(hashes.subarray(0, count), rows.subarray(0, count));
+}
+
+/** Every name of the parts once. A name with no row left stays: another part may count on this one for it. */
+function namesOf(parts: Part[]): PartContent["names"] {
+  return new Map(LISTED_FIELDS.map((field) => {
+    const lists = parts.map((part) => part.names(field)).filter((l) => l.names.length > 0);
+    if (lists.length === 1) return [field, lists[0]!];
+    const all = new Map<Term, string>();
+    for (const { terms, names } of lists) for (let i = 0; i < names.length; i++) all.set(terms[i]!, names[i]!);
+    const terms = Float64Array.from(all.keys()).sort();
+    return [field, { terms, names: Array.from(terms, (t) => all.get(t)!) }];
+  }));
+}
+
+/**
+ * Of a new part's names, those no other large part has: one part has each name, or a few small ones
+ * do. A name leaves only with a part whose names go into the one made of it, so it is never lost.
+ */
+export function withoutKnown(names: PartContent["names"], others: Part[]): PartContent["names"] {
+  return new Map([...names].map(([field, own]) => {
+    const lists = others.map((part) => part.nameTerms(field));
+    const known = new Float64Array(lists.reduce((n, l) => n + l.length, 0));
+    let at = 0;
+    for (const l of lists) {
+      known.set(l, at);
+      at += l.length;
+    }
+    known.sort();
+    const kept: number[] = [];
+    for (let i = 0; i < own.terms.length; i++) if (known[lowerBound(known, own.terms[i]!)] !== own.terms[i]) kept.push(i);
+    return [field, { terms: Float64Array.from(kept, (i) => own.terms[i]!), names: kept.map((i) => own.names[i]!) }];
+  }));
+}
+
+/** The titles of the rows kept in order, and those rows; of one title, in the order of their ids. */
+function titlesOf(inputs: MergeInput[], maps: RowMaps, byId: Uint16Array, n: number): { byTitle: Uint16Array; titles: string[] } {
+  const place = new Uint16Array(n);
+  for (let i = 0; i < n; i++) place[byId[i]!] = i;
+  // Put in order all at once by the engine itself: looking for the least of 24 parts' next titles is 24 comparisons a row.
+  const places = new Map<string, number | number[]>();
+  inputs.forEach(({ part }, i) => {
+    const map = maps[i]!;
+    const { titles } = part.head;
+    const order = part.byTitle(0, part.n);
+    const starts = part.ints(titles.starts, titles.blocks + 1);
+    const data = part.bytes(titles.keys, starts[titles.blocks]!);
+    for (let block = 0; block < titles.blocks; block++) {
+      const keys = textsOf(data.subarray(starts[block]!, starts[block + 1]!));
+      for (let k = 0; k < keys.length; k++) {
+        const row = map[order[block * TITLE_BLOCK + k]!]!;
+        if (row < 0) continue;
+        const own = place[row]!;
+        const have = places.get(keys[k]!);
+        if (have === undefined) places.set(keys[k]!, own);
+        else if (typeof have === "number") places.set(keys[k]!, [have, own]);
+        else have.push(own);
+      }
+    }
+  });
+  const byTitle = new Uint16Array(n);
+  const titles = new Array<string>(n);
+  let at = 0;
+  const add = (title: string, own: number): void => {
+    byTitle[at] = byId[own]!;
+    titles[at++] = title;
+  };
+  for (const title of [...places.keys()].sort()) {
+    const own = places.get(title)!;
+    if (typeof own === "number") add(title, own);
+    else for (const one of own.sort((a, b) => a - b)) add(title, one);
+  }
+  return { byTitle, titles };
+}

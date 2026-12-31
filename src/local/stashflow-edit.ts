@@ -25,25 +25,29 @@
 // `visibleWhen` keeps its value. Matched by the number, never the name: a Viewer can be renamed.
 // Anyone else is told where the Owner edits. A rating is the Viewer's own and is not held to this
 // (`graphql.ts`). The title and details StashFlow sends are held to a length: a Viewer's text is
-// stored in the add-on's own storage and in Ether's item.
+// stored in the plugin's own storage and in Ether's item.
 
+import type { NameKind } from "../catalogue/kind.ts";
 import { n } from "../numbers.ts";
 import type { Host } from "../host.ts";
+import { isSourceId } from "../catalogue/scene-id.ts";
+import { keptLatin } from "../stash/known-names.ts";
 import type { Named } from "./auto-fill.ts";
+import { LocalSceneDetailsStore } from "./details.ts";
 import { editLocalScene, looksLikeId, type LocalSceneEdit } from "./edit.ts";
 
 /** The switch that lets one Viewer save a Local Scene's details from StashFlow, and who that is. */
-export const LOCAL_EDIT_SETTING = "localEditInApp";
-export const LOCAL_EDIT_VIEWER_SETTING = "localEditViewer";
+const LOCAL_EDIT_SETTING = "localEditInApp";
+const LOCAL_EDIT_VIEWER_SETTING = "localEditViewer";
 
 /** What a Viewer who may not save is told: where the Owner edits, and how the Owner allows one Viewer. */
 export const OWNER_EDITS =
-  "Nothing was saved. The Owner edits a Local Scene's details on the add-on's Local library page in Ether. " +
-  "The Owner can let one Viewer edit them here: Edit a Local Scene in StashFlow, under Fine tuning in the add-on's settings.";
+  "Nothing was saved. The Owner edits a Local Scene's details on the plugin's Local library page in Ether. " +
+  "The Owner can let one Viewer edit them here: Edit a Local Scene in StashFlow, under Local files in the plugin's settings.";
 
 /** The longest title and details StashFlow may save, in characters. */
-export const TITLE_MAX = 200;
-export const DETAILS_MAX = 5000;
+const TITLE_MAX = 200;
+const DETAILS_MAX = 5000;
 
 /**
  * Whether this Viewer (Ether's number for them, `viewerOf`) is the one the Owner named, with the
@@ -63,25 +67,34 @@ export async function mayEditLocalScenes(host: Host, viewer: string | null | und
 }
 
 /** Names for Catalogue ids of one kind; an id the Catalogue does not have is left out. */
-export type CatalogueNames = (kind: "performer" | "studio" | "tag", ids: string[]) => Promise<string[]>;
+type CatalogueNames = (kind: NameKind, ids: string[]) => Promise<string[]>;
 
 /** Whether a `SceneUpdate` input asks for more than a rating (a StashFlow Save). */
 export function editsDetails(input: Record<string, unknown>): boolean {
   return Object.keys(input).some((k) => k !== "id" && k !== "rating100");
 }
 
-export type SceneUpdateOutcome = { ok: true } | { ok: false; reason: string; code: "NOT_FOUND" | "BAD_REQUEST" | "READ_ONLY" };
+type SceneUpdateOutcome = { ok: true } | { ok: false; reason: string; code: "NOT_FOUND" | "BAD_REQUEST" | "READ_ONLY" };
 
 const LABEL = { performer: "Performer", studio: "Studio", tag: "Tag" } as const;
 
-/** Each id with its Catalogue name, or the first id the Catalogue does not have. */
-async function named(names: CatalogueNames, kind: keyof typeof LABEL, ids: unknown): Promise<{ ok: true; value: Named[] } | { ok: false; reason: string }> {
+/**
+ * Each id with its Catalogue name, or the first id the Catalogue does not have. A Tag no source gives
+ * an id has its name for one in StashFlow (`stash/tag-ids.ts`): one of the Scene's own (`stored`) is
+ * kept as it is.
+ */
+async function named(host: Host, names: CatalogueNames, kind: keyof typeof LABEL, ids: unknown, stored: Named[] = []): Promise<{ ok: true; value: Named[] } | { ok: false; reason: string }> {
   const list = Array.isArray(ids) ? ids.map(String) : ids === undefined || ids === null ? [] : [String(ids)];
   const out: Named[] = [];
   for (const id of list) {
+    const own = isSourceId(id) ? undefined : stored.find((t) => t.name === id);
+    if (own) {
+      out.push(own);
+      continue;
+    }
     const [name] = looksLikeId(id) ? await names(kind, [id]) : [];
     if (!name) return { ok: false, reason: `No ${LABEL[kind]} in the Catalogue has the id ${id}.` };
-    out.push({ id, name });
+    out.push({ id, name, ...(kind === "performer" ? keptLatin(host, id) : {}) });
   }
   return { ok: true, value: out };
 }
@@ -104,13 +117,14 @@ export async function localSceneUpdate(host: Host, sceneId: string, input: Recor
   if (details) edit.details = details;
   if (textOf(input.date)) edit.date = textOf(input.date);
   if (textOf(input.studio_id)) {
-    const r = await named(names, "studio", [textOf(input.studio_id)]);
+    const r = await named(host, names, "studio", [textOf(input.studio_id)]);
     if (!r.ok) return { ok: false, reason: `Nothing was saved. ${r.reason}`, code: "NOT_FOUND" };
     edit.studio = r.value[0]!;
   }
   for (const [key, kind] of [["performer_ids", "performer"], ["tag_ids", "tag"]] as const) {
     if (!given(key)) continue;
-    const r = await named(names, kind, input[key]);
+    const stored = kind === "tag" ? (await new LocalSceneDetailsStore(host.kv).get(sceneId))?.tags : undefined;
+    const r = await named(host, names, kind, input[key], stored);
     if (!r.ok) return { ok: false, reason: `Nothing was saved. ${r.reason}`, code: "NOT_FOUND" };
     if (kind === "performer") edit.performers = r.value;
     else edit.tags = r.value;

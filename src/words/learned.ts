@@ -10,8 +10,8 @@
 //   stored: a miss is the words alone. Also the words the model could not place (`unknown`, kept
 //   `UNKNOWN_TTL_MS` so they are not asked about again) and the job's last outcome (`last`).
 //   About 15 KB at most.
-// - `words/learned`: what the model said a phrase means, **after** the add-on checked it against
-//   the library (`learn.ts`): a Tag, Performer, Studio, look, age range or filler, at most
+// - `words/learned`: what the model said a phrase means, **after** the plugin checked it against
+//   the Scene index (`learn.ts`): a Tag, Performer, Studio, look, age range or filler, at most
 //   `MAX_LEARNED`, each forgotten once `UNUSED_TTL_MS` (30 days) pass with no search using it
 //   (2026-11-28, saved filters 02). The whole list is ignored when its
 //   `version` is not `LEARN_VERSION`, which is bumped whenever a meaning's shape or the question
@@ -45,18 +45,18 @@ export const LEARNED_KEY = "words/learned";
 export const LEARN_VERSION = 2;
 
 /** A search with at least this many Scenes on its first page went well: it is never learned from. */
-export const GOOD_RESULTS = 10;
-export const MAX_MISSES = 100;
-export const MAX_QUERY_CHARS = 120;
+const GOOD_RESULTS = 10;
+const MAX_MISSES = 100;
+const MAX_QUERY_CHARS = 120;
 /** Leftover words per search, at most: a longer one is mostly a title. */
-export const MAX_LEFT = 6;
-export const MAX_UNKNOWN = 300;
-export const UNKNOWN_TTL_MS = 30 * 86_400_000;
-export const MAX_LEARNED = 300;
+const MAX_LEFT = 6;
+const MAX_UNKNOWN = 300;
+const UNKNOWN_TTL_MS = 30 * 86_400_000;
+const MAX_LEARNED = 300;
 /** A learned word no search used for this long is forgotten. */
-export const UNUSED_TTL_MS = 30 * 86_400_000;
+const UNUSED_TTL_MS = 30 * 86_400_000;
 /** A word's last use is stored at most this often. */
-export const USE_REFRESH_MS = 86_400_000;
+const USE_REFRESH_MS = 86_400_000;
 
 /** One search no rule fully understood. */
 export interface Miss {
@@ -91,11 +91,11 @@ export interface LastRun {
 
 /**
  * The miss store's shape. 2 (2026-11-22): a word is marked unknown only when the model answered
- * that it is (or named something the library refuses), never because a question failed.
+ * that it is (or named something the Scene index refuses), never because a question failed.
  */
-export const MISS_STORE_VERSION = 2;
+const MISS_STORE_VERSION = 2;
 
-export interface MissStore {
+interface MissStore {
   v: typeof MISS_STORE_VERSION;
   misses: Miss[];
   unknown: { w: string; at: number }[];
@@ -126,13 +126,13 @@ export interface Learned {
  * an entry learned before the rule (2026-11-22: "petit" as the Studio "Petited") is dropped while
  * every good one stays, without bumping `LEARN_VERSION`.
  */
-export function stillHolds(e: Learned): boolean {
+function stillHolds(e: Learned): boolean {
   const m = e.meaning;
   if (m.kind !== "studio" && m.kind !== "performer") return true;
   return e.sure === true || spellsName(e.phrase, m.name);
 }
 
-export interface LearnedStore {
+interface LearnedStore {
   version: number;
   entries: Learned[];
 }
@@ -213,7 +213,7 @@ export async function addLearned(kv: KvService, entries: Learned[], now = Date.n
 }
 
 /** Forgets everything learned and every pending search. */
-export async function clearWords(kv: KvService): Promise<{ learned: number; misses: number }> {
+async function clearWords(kv: KvService): Promise<{ learned: number; misses: number }> {
   const learned = (await readLearnedEntries(kv)).length;
   const misses = (await readMisses(kv)).misses.length;
   await kv.delete(LEARNED_KEY);

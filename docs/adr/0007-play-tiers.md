@@ -2,17 +2,40 @@
 status: accepted (2026-12-02, feature play-tiers); strengthened if braedonsaunders/ether#1069 ships
 ---
 
-# Play hands Ether every Release at once; the add-on checks only to decide Available
+# Play hands Ether every Release at once; the plugin checks only to decide Available
 
 A Viewer used to wait at Play for a Usenet check even when a cached torrent or a good NZB was
 stored, and a Pack file waiting for its own check, in a Scene with no cached torrent, sent every
-Play back to `pending` for as long as Ether could not make the check. The add-on was checking
+Play back to `pending` for as long as Ether could not make the check. The plugin was checking
 Releases that Ether would try, and move past, by itself. **So Play hands Ether every Release not
 Put aside, at once, in three tiers**, and Ether moves down the list when one fails to open:
 
 1. cached torrents, NZBs found good, and NZBs a finished check pass could not reach;
 2. NZBs never checked;
-3. torrents no debrid service holds (Ether may queue one for download).
+3. torrents no debrid service is known to hold (Ether may queue one for download, or only try it).
+
+*Amended 2026-12-28 (issue 343):* under "Cached torrents only" tier 3 held nothing with an info hash, as Ether was
+taken to refuse it. But `debrid_check` answers alike for "not cached" and "this service cannot say" (Real-Debrid,
+AllDebrid, Debrid-Link), so with such a service alone nothing was ever offered. Those torrents are now *tried*
+(`triedAtPlay`), whatever the service: five when nothing plays now, two after NZBs that may not, and none beside a
+Release known to play, because Ether opens two sources at once and would add one to the Viewer's account for
+nothing. StashFlow's menu and file details leave them out. Only a Play's search stores them, and wherever a Scene's
+Releases are cut to five, one that plays or may goes before them whatever the score (`bestKept`). One that was not there is put aside for 30 minutes.
+
+*Amended 2026-12-28 (issue 348):* torrents to try go by seeders, then by quality, and each number of seeders has an
+Ether `tier` of its own. On a test Ether with Real-Debrid the well scored ones, which nobody seeded, went first, and a
+Play got an answer about two or three only. Five are still handed over: a service whose adds are not spaced gets
+through them, and where they are spaced Ether gives up the rest without adding them. Ether waives the 20 s for a Viewer's Play in
+its own apps, Plex and Jellyfin (`core.WithExplicitPlay`, `internal/sessions/broker.go:841` at v0.4.2), but not for one from a
+plugin's app (`internal/app/frontend_adapter.go`; ether#2122), so StashFlow, Kodi and VR players wait.
+
+*Amended 2026-12-28 (issue 351):* seeders count in Ether's own groups (`seederGroup`), and Ether's `tier` steps on at each group, score
+or resolution. Torrents of one step may be reordered by Ether, but only for one it knows to be cached or finds too large for its recent speed.
+
+*Amended 2026-12-28 (issue 345):* with such a service a torrent Pack is read by adding it to the account (`addToRead`),
+last of all in a Play's Pack search and only while nothing else can be handed over, tier 3 included: trying a whole
+torrent takes seconds, reading Packs up to a minute. When those did not play, the next search reads the Packs. A Pack
+Ether listed is cached, tier 1; one listed before that nobody is known to hold now is in tier 3.
 
 Each Release's `tier` is set, so Ether's ranked window reorders only within a tier
 (`kindstream.go:408, :473`). A whole-Scene Play, a retry after Ether names failed Releases, and a
@@ -43,7 +66,7 @@ aside. Nothing checks every unchecked NZB in the background.
   adapter, a plain range server (`frontendadapter/media.go:215`), and has no switch.
 - **Ether never article-checks a plugin's NZBs at Play**: `openPreparedRelease`
   (`adapters/kindresolver.go:4388`) fetches the NZB and opens it from its head and archive headers
-  only. An NZB missing middle parts opens, plays and dies part-way through. Only the add-on's
+  only. An NZB missing middle parts opens, plays and dies part-way through. Only the plugin's
   `usenet_check` looks at the articles, so its verdict is what tells a good NZB (tier 1, the Scene
   Available) from one never checked (tier 2).
 - **A Play's checks are cheap; background checks are scarce.** Only a pending resolve's job is
@@ -88,9 +111,9 @@ below every Release a check or debrid has vouched for, so it is reached only whe
   then switch at the playhead like every other player, and tier 2 would carry no risk there either.
   Serving StashFlow through it is a spec of its own, measured on live.
 - **Ether article-checking a plugin's NZBs at Play**, as it does its own movie NZBs (`validateOne`,
-  `resolver/candidate_prepare.go:272`), would let the add-on drop more of its own: an NZB missing
+  `resolver/candidate_prepare.go:272`), would let the plugin drop more of its own: an NZB missing
   middle parts would fail at open like any other bad Release, so tier 2 would carry no risk on any
-  player, and the add-on would check an NZB only to decide Available.
+  player, and the plugin would check an NZB only to decide Available.
 
 Ether facts read in v0.3.28 (`9e06f652a`) source on 2026-12-02, not tested live; recorded in the
 `ether-plugins` skill (sources.md "The Play path end to end", frontend-adapters.md, runtime.md).

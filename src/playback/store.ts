@@ -9,7 +9,7 @@
 // Each key
 // holds at most `RELEASE_BUCKET_BYTES` (32 MiB in all, about 23,000 Scenes with 5 Releases each):
 // past that, Scenes with nothing found and then those used longest ago are dropped, and searched
-// again when next played (`trim`).
+// again when next played (`trim`, `making-room.ts`).
 //
 // **A Pack Release is kept short** (`PackFileRef`, spec "Short Pack Releases"): the Pack's key,
 // the chosen file's index and what the checks found, about 100 bytes against about 360 in full.
@@ -24,31 +24,34 @@
 // record's search part and keeps the rest (`Searched`), and `update` makes any other change. No
 // caller writes a whole record it read earlier.
 
+import { fnvBucket } from "../fnv.ts";
 import type { Host, KvService } from "../host.ts";
 import type { WhyCounts } from "../matching/rule-f.ts";
-import { isQuotaError, RELEASE_BUCKET_BYTES, StorageFull } from "../storage.ts";
+import { RELEASES, trim } from "../making-room.ts";
+import { isQuotaError, keysToRead, RELEASE_BUCKET_BYTES } from "../storage.ts";
 import { PackStore, type ReadPack } from "./pack-store.ts";
 import { PutAside } from "./put-aside.ts";
 import { debridTorrent, hashText, keptKeyOf, type Candidate } from "./search.ts";
 import { startsAtOnce } from "./readiness.ts";
 
-/** What the add-on remembers about one Scene. */
+/** What the plugin remembers about one Scene. */
 export interface SceneReleases {
   /** Best first; empty when the last search found nothing. */
   releases: Candidate[];
   /**
    * When this record's Releases were last refreshed (ms): a search, the recent-release feed's new
    * Release, a Pack Match. Recheck's due date, `trim`'s order, resolve's revisit and the prepare
-   * job's 60 s gate read it. 0: searched again when next played.
+   * job's gate read it. 0: searched again when next played.
    */
   checkedAt: number;
   /**
    * When a search last ran for the Scene (ms; play-tiers decision 29): only the prepare job's search
-   * sets it. The two "searched lately" checks read it (Prepared ahead, opening a Scene). Absent:
-   * never searched.
+   * sets it, and only for a Play's (`SearchState.savedOnly`). What asks whether the Scene was searched
+   * reads it: Prepared ahead, opening a Scene, a Play's "nothing found" and the prepare job's repeat.
+   * Absent: never searched.
    */
   searchedAt?: number;
-  /** When the add-on last handed these Releases to Ether (ms), for the 15-minute rule. */
+  /** When the plugin last handed these Releases to Ether (ms), for the 15-minute rule. */
   servedAt?: number;
   /** The last search failed (indexers unreachable), as opposed to finding nothing. */
   failed?: boolean;
@@ -71,10 +74,17 @@ export interface SceneReleases {
   hintReleases?: Candidate[];
   /** The Release whose running time was checked and fitted (`lengthKey`, `length-check.ts`). */
   lengthChecked?: string;
+  /** The Scene's length as two copies or more agree on it, for a Scene with none of its own (`agreed-length.ts`). */
+  agreedSec?: number;
   /** When the recheck last looked at this Available Scene (ms; `recheck.ts`, weekly). */
   recheckedAt?: number;
   /** Why the last search kept nothing (`MissNote`); absent when something was kept. */
   miss?: MissNote;
+  /**
+   * The search left torrent packs unread that only adding them to the debrid account reads, as there
+   * were torrents to try first (`worthAdding`, `prepare.ts`): once those did not play, a Play reads them.
+   */
+  packsLeft?: boolean;
   /**
    * Handed over while the prepare job was still going (2026-11-26): the first Releases known to
    * play (a debrid-cached torrent, an NZB Ether checked), so Play starts at once. The job replaces
@@ -87,7 +97,7 @@ export interface SceneReleases {
  * What a search that kept nothing saw (2026-11-22), for finding out why Scenes are not found:
  * read from storage by a measurement, never shown to Viewers. About 1.2 KB at most.
  */
-export interface MissNote {
+interface MissNote {
   /** Searches made, and results they returned that did not Match the Scene. */
   searches: number;
   unmatched: number;
@@ -107,9 +117,7 @@ export interface MissNote {
 }
 
 /** At most this many hint names are kept per Scene. */
-export const MAX_HINT_NAMES = 5;
-
-const PREFIX = "releases/";
+const MAX_HINT_NAMES = 5;
 
 /**
  * The storage key for a Scene: one of 256, from an FNV-1a hash of its whole id (2026-11-27). Until
@@ -117,12 +125,7 @@ const PREFIX = "releases/";
  * all begin `01`: every recent Scene shared one key, which sat at `RELEASE_BUCKET_BYTES` and kept
  * dropping Available Scenes' records (54 of 429 on live) while the other 194 keys held about 1 KiB.
  */
-export function bucketOf(sceneId: string): string {
-  const id = sceneId.toLowerCase();
-  let h = 0x811c9dc5;
-  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 0x01000193);
-  return PREFIX + ((h >>> 0) & 0xff).toString(16).padStart(2, "0");
-}
+export const bucketOf = (sceneId: string): string => RELEASES + fnvBucket(sceneId.toLowerCase());
 
 /**
  * Whether a Scene's Releases start at once (`startsAtOnce`, `readiness.ts`), which is what Available
@@ -138,7 +141,7 @@ export function startsNow(record: { releases: Kept[] } | null | undefined): bool
  * chosen file's index, and its state (`readiness.ts`: `c`, `ok` and `at`, `u`) and the length
  * check's probe, with what ranks it (score, resolution). Read back whole by `ReleaseStore.get`.
  */
-export interface PackFileRef {
+interface PackFileRef {
   /** The Pack's `keptKey`: `h:<info hash>`, `t:<Ether's torrent descriptor>` or `n#<hash>`. */
   p: string;
   /** The file's index in the Pack. */
@@ -147,6 +150,10 @@ export interface PackFileRef {
   h?: string;
   /** A torrent the debrid service holds. */
   c?: 1;
+  /** A torrent only to be tried (`Candidate.downloadRefused`). */
+  t?: 1;
+  /** Its seeders, which torrents to try are ordered by (`rank`). */
+  e?: number;
   /** A good NZB, and when it was found so (`Candidate.usenetOk`, `usenetCheckedAt`). */
   ok?: boolean;
   at?: number;
@@ -189,6 +196,10 @@ function refOf(c: Candidate, pack: ReadPack | null): PackFileRef | null {
   const ref: PackFileRef = { p: keptKeyOf(c), i: file.index };
   if (file.insideArchive) ref.h = hashText(file.path);
   if (debridTorrent(c) && c.cached === true) ref.c = 1;
+  if (c.downloadRefused) {
+    ref.t = 1;
+    if (c.seeders) ref.e = c.seeders;
+  }
   if (c.usenetOk !== undefined && c.usenetCheckedAt !== undefined) Object.assign(ref, { ok: c.usenetOk, at: c.usenetCheckedAt });
   if (c.usenetMissedAt !== undefined) ref.u = c.usenetMissedAt;
   if (c.score !== undefined) ref.s = c.score;
@@ -204,6 +215,8 @@ function opened(ref: PackFileRef, pack: ReadPack | null): Candidate | null {
   const c: Candidate = { ...pack.release, fileIndex: file.index, file: file.path, fileSize: file.size };
   if (file.insideArchive) c.insideArchive = true;
   if (debridTorrent(c)) c.cached = ref.c === 1;
+  if (ref.t) c.downloadRefused = true;
+  if (ref.e !== undefined) c.seeders = ref.e;
   Object.assign(c, usenetStateOf(ref));
   if (ref.s !== undefined) c.score = ref.s;
   if (ref.r !== undefined) c.resolution = ref.r;
@@ -214,7 +227,7 @@ function opened(ref: PackFileRef, pack: ReadPack | null): Candidate | null {
 /** Only what is needed to play and rank a Release again, so records stay small. */
 function compact(c: Candidate): Candidate {
   const out: Candidate = {};
-  for (const k of ["infoHash", "magnet", "nzbRef", "torrentRef", "fileIndex", "file", "fileSize", "insideArchive", "downloadRefused", "title", "size", "seeders", "cached", "cachedBy", "indexer", "score", "resolution", "probe"] as const) {
+  for (const k of ["infoHash", "magnet", "nzbRef", "torrentRef", "refHash", "fileIndex", "file", "fileSize", "insideArchive", "downloadRefused", "title", "size", "seeders", "cached", "cachedBy", "indexer", "score", "resolution", "probe"] as const) {
     if (c[k] !== undefined && c[k] !== null) (out as Record<string, unknown>)[k] = c[k];
   }
   // An NZB's state (`readiness.ts`).
@@ -227,38 +240,44 @@ function compact(c: Candidate): Candidate {
   return out;
 }
 
-/** When a record was last used: played, searched or hinted (ms). */
-const lastUsed = (r: KeptRecord) => Math.max(r.servedAt ?? 0, r.checkedAt ?? 0, r.hintedAt ?? 0);
-
-/**
- * Drop records from a bucket until its JSON is at most `target` characters: Scenes with nothing
- * found first (cheapest to find again), then the ones used longest ago. `keep` (one id or several)
- * is never dropped.
- * Returns how many were dropped.
- */
-export function trim(bucket: Record<string, KeptRecord>, target: number, keep?: string | ReadonlySet<string>): number {
-  let size = JSON.stringify(bucket).length;
-  if (size <= target) return 0;
-  const order = Object.entries(bucket)
-    .filter(([id]) => (typeof keep === "string" ? id !== keep : !keep?.has(id)))
-    .sort(([, a], [, b]) => (a.releases.length > 0 ? 1 : 0) - (b.releases.length > 0 ? 1 : 0) || lastUsed(a) - lastUsed(b));
-  let dropped = 0;
-  for (const [id, record] of order) {
-    if (size <= target) break;
-    // The record's own text, its key and the comma: close enough to stop at the right place.
-    size -= JSON.stringify(record).length + id.length + 4;
-    delete bucket[id];
-    dropped++;
-  }
-  return dropped;
-}
-
 /** The number of Scenes with a record and with Releases, from a bucket's text without parsing it. */
 function countIn(raw: string): { scenes: number; available: number } {
   // `"releases":[` cannot appear inside a string value: JSON escapes the quotes there.
   const scenes = raw.split('"releases":[').length - 1;
   const empty = raw.split('"releases":[]').length - 1;
   return { scenes, available: scenes - empty };
+}
+
+/** One Scene's record out of a bucket's text: a full bucket takes 12 ms to parse whole, and a library asks for one or two of each. */
+function recordIn(raw: string, id: string): KeptRecord | null {
+  const key = `"${id}":`;
+  const start = raw.indexOf(key);
+  if (start < 0) return null;
+  // It ends before a `},"`, or with the bucket. Only its real end makes what comes before it whole, so the first that parses is it.
+  for (let end = start; end >= 0; ) {
+    end = raw.indexOf('},"', end + 1);
+    try {
+      return JSON.parse(raw.slice(start + key.length, end < 0 ? -1 : end + 1)) as KeptRecord;
+    } catch {
+      // The end of something inside the record.
+    }
+  }
+  return null;
+}
+
+/** A search that found nothing is not made again this soon. */
+export const NOTHING_FOUND_TTL_MS = 60 * 60 * 1000;
+/**
+ * For how long from `now` a Play is told that nothing was found (ms), not searched for: 0 or less when it is searched for. Only a search
+ * says so (`searchedAt`), and one that reached no indexer does not.
+ */
+export const nothingFoundFor = (record: SceneReleases, now: number): number =>
+  record.releases.length === 0 && record.checkedAt > 0 && record.searchedAt !== undefined && !record.failed ? record.searchedAt + NOTHING_FOUND_TTL_MS - now : 0;
+
+/** A record's Releases less those put aside at `now`. */
+export function notPutAside(record: SceneReleases, now: number): Candidate[] {
+  const aside = (record.putAside ?? PutAside.none).at(now);
+  return record.releases.filter((c) => !aside.has(c));
 }
 
 /** A record as kept, with its Releases as kept (`ReleaseStore.kept`): the lists bounded, empty lists left out. */
@@ -287,19 +306,20 @@ type Change = (latest: SceneReleases | null) => SceneReleases | null | Promise<S
  * What a search, or a rebuild that stands in for one, puts in place of a record's search part
  * (`ReleaseStore.searched`): its Releases and when they were refreshed (`checkedAt`), when a search
  * ran (`searchedAt`: only a search sets it), whether it failed, why it kept nothing (`miss`), whether
- * it is a hand-over before the prepare job ends (`provisional`) and when it was handed over
+ * it is a hand-over before the prepare job ends (`provisional`), whether it left packs unread (`packsLeft`) and when it was handed over
  * (`servedAt`). What the record knew of the Releases it replaces goes with them (`recheckedAt`,
  * `lengthChecked`, `cacheCheckedAt`). The rest is kept from the latest record unless given here:
- * what is put aside, the Hint provider's names, when it was asked (`hintedAt`) and its torrents
+ * what is put aside, the length its copies agree on, the Hint provider's names, when it was asked (`hintedAt`) and its torrents
  * nobody holds, which are used up only when the search ranked them (`hintsRanked`).
  */
-export interface Searched {
+interface Searched {
   releases: Candidate[];
   checkedAt: number;
   searchedAt?: number;
   failed?: boolean;
   miss?: MissNote;
   provisional?: boolean;
+  packsLeft?: boolean;
   servedAt?: number;
   /** The search ranked the Hint provider's torrents with what it found: they are not kept. */
   hintsRanked?: boolean;
@@ -319,8 +339,10 @@ function afterSearch(latest: SceneReleases | null, s: Searched): SceneReleases {
   set("failed", s.failed);
   set("miss", s.miss);
   set("provisional", s.provisional);
+  set("packsLeft", s.packsLeft);
   set("servedAt", s.servedAt);
   set("putAside", s.putAside ?? latest?.putAside);
+  set("agreedSec", latest?.agreedSec);
   set("hintedAt", s.hintedAt ?? latest?.hintedAt);
   set("hintNames", s.hintNames ?? latest?.hintNames);
   set("hintReleases", s.hintReleases ?? (s.hintsRanked ? undefined : latest?.hintReleases));
@@ -353,8 +375,8 @@ export class ReleaseStore {
     return this.packs.get(key)!;
   }
 
-  /** A record whole: its put-aside list read (`PutAside.of`), short Pack Releases read from their Packs' blobs, each Pack marked used. */
-  private async whole(kept: KeptRecord): Promise<SceneReleases> {
+  /** A record whole: its put-aside list read (`PutAside.of`), short Pack Releases read from their Packs' blobs, each Pack marked used unless `used` is false. */
+  private async whole(kept: KeptRecord, used = true): Promise<SceneReleases> {
     const { excluded, ...rest } = kept;
     const record = { ...rest, ...(excluded?.length ? { putAside: PutAside.of(excluded) } : {}) } as Omit<SceneReleases, "releases"> & { releases: Kept[] };
     if (!record.releases.some(isRef)) return record as SceneReleases;
@@ -367,7 +389,7 @@ export class ReleaseStore {
       const c = opened(kept, await this.pack(kept.p));
       if (!c) continue;
       releases.push(c);
-      await this.packStore.touch(kept.p, Date.now()).catch(() => undefined);
+      if (used) await this.packStore.touch(kept.p, Date.now()).catch(() => undefined);
     }
     // A Scene whose only Releases were in Packs no longer kept is searched again when next played.
     return releases.length === 0 ? { ...record, releases, checkedAt: 0, searchedAt: undefined } : { ...record, releases };
@@ -383,6 +405,27 @@ export class ReleaseStore {
   async get(sceneId: string): Promise<SceneReleases | null> {
     const record = (await this.bucket(bucketOf(sceneId)))[sceneId];
     return record ? this.whole(record) : null;
+  }
+
+  /** `get` of many, each bucket read once and nothing written, in the order given until `until`; null for a Scene with no record, and none for one that was not reached or could not be read. */
+  async getMany(sceneIds: string[], until: number): Promise<Map<string, SceneReleases | null>> {
+    const byBucket = new Map<string, string[]>();
+    for (const id of new Set(sceneIds)) byBucket.set(bucketOf(id), [...(byBucket.get(bucketOf(id)) ?? []), id]);
+    const out = new Map<string, SceneReleases | null>(sceneIds.map((id) => [id, null]));
+    const there = new Set(await keysToRead(this.kv, RELEASES, [...byBucket.keys()]).catch(() => byBucket.keys()));
+    for (const [key, ids] of byBucket) {
+      try {
+        if (Date.now() >= until) throw new Error("no time is left");
+        const raw = there.has(key) ? await this.kv.get(key) : null;
+        for (const id of raw ? ids : []) {
+          const record = recordIn(raw!, id);
+          if (record) out.set(id, await this.whole(record, false));
+        }
+      } catch {
+        for (const id of ids) out.delete(id);
+      }
+    }
+    return out;
   }
 
   /**
@@ -413,6 +456,28 @@ export class ReleaseStore {
    */
   async updateMany(changes: Map<string, (latest: SceneReleases) => SceneReleases | null>): Promise<void> {
     await this.writeMany(new Map([...changes].map(([id, change]) => [id, (latest: SceneReleases | null) => change(latest ?? { releases: [], checkedAt: 0 })])));
+  }
+
+  /**
+   * Drops these Scenes' records, each key read and written once (Scenes removed from the Catalogue,
+   * `rolling-window/removal.ts`). Ether's KV has no conditional write, so a write of the same key between
+   * this read and put (a Play's job recording another Scene) can be lost, or can put a removed
+   * Scene's record back. Each key is written straight after it is read, and only when it held one
+   * of these Scenes, to keep that rare. Both outcomes are harmless: a record is a cache of Releases
+   * found, so a lost one is searched for again at that Scene's next Play or recheck (as a record
+   * `trim` drops is), and a removed Scene's record is never read and is trimmed oldest first.
+   */
+  async forget(sceneIds: string[]): Promise<void> {
+    const byKey = new Map<string, string[]>();
+    for (const id of sceneIds) byKey.set(bucketOf(id), [...(byKey.get(bucketOf(id)) ?? []), id]);
+    for (const [key, ids] of byKey) {
+      const bucket = await this.bucket(key);
+      const had = ids.filter((id) => id in bucket);
+      if (had.length === 0) continue;
+      for (const id of had) delete bucket[id];
+      if (Object.keys(bucket).length === 0) await this.kv.delete(key);
+      else await this.kv.put(key, JSON.stringify(bucket));
+    }
   }
 
   private async write(sceneId: string, change: Change): Promise<SceneReleases | null> {
@@ -457,35 +522,11 @@ export class ReleaseStore {
     return written;
   }
 
-  /**
-   * Free about `bytes` by halving buckets, starting at a random one so repeated calls spread out.
-   * Only called when a put has already failed for quota. Returns the bytes freed.
-   */
-  async shed(bytes: number): Promise<number> {
-    const start = Math.floor(Math.random() * 256);
-    let freed = 0;
-    for (let i = 0; i < 256 && freed < bytes; i++) {
-      const key = PREFIX + ((start + i) % 256).toString(16).padStart(2, "0");
-      const raw = await this.kv.get(key);
-      if (!raw) continue;
-      const bucket = await this.bucket(key);
-      if (trim(bucket, raw.length / 2) === 0) continue;
-      const text = JSON.stringify(bucket);
-      try {
-        await this.kv.put(key, text);
-        freed += raw.length - text.length;
-      } catch {
-        // A smaller value cannot exceed the quota; a busy store is someone else's write.
-      }
-    }
-    return freed;
-  }
-
   /** How many Scenes have a record, and how many of those have Releases (reads all 256 keys). */
   async counts(): Promise<{ scenes: number; available: number }> {
     const total = { scenes: 0, available: 0 };
     for (let i = 0; i < 256; i++) {
-      const raw = await this.kv.get(PREFIX + i.toString(16).padStart(2, "0"));
+      const raw = await this.kv.get(RELEASES + i.toString(16).padStart(2, "0"));
       if (!raw) continue;
       const c = countIn(raw);
       total.scenes += c.scenes;
@@ -504,7 +545,8 @@ export class ReleaseStore {
       else byBucket.set(key, [id]);
     }
     const available = new Set<string>();
-    for (const [key, ids] of byBucket) {
+    for (const key of await keysToRead(this.kv, RELEASES, [...byBucket.keys()])) {
+      const ids = byBucket.get(key)!;
       // Most Scenes an import writes were never searched: a bucket that names none of them as a
       // key is not parsed (up to 128 KiB each, 0.2–6 s a page in QuickJS, measured 2026-11-21).
       const raw = await this.kv.get(key);
@@ -519,28 +561,5 @@ export class ReleaseStore {
       for (const id of ids) if (startsNow(bucket[id])) available.add(id);
     }
     return available;
-  }
-}
-
-/** How much `putMakingRoom` frees before trying again. */
-export const ROOM_BYTES = 1024 * 1024;
-
-/**
- * Put a value that must not be dropped (a Viewer's own data, the catalogue's state). If storage is
- * full, drop about 1 MiB of old Release records and try once more; then throw `StorageFull`.
- */
-export async function putMakingRoom(kv: KvService, key: string, value: string): Promise<void> {
-  try {
-    await kv.put(key, value);
-    return;
-  } catch (caught) {
-    if (!isQuotaError(caught)) throw caught;
-  }
-  await new ReleaseStore({ kv }).shed(ROOM_BYTES);
-  try {
-    await kv.put(key, value);
-  } catch (caught) {
-    if (isQuotaError(caught)) throw new StorageFull();
-    throw caught;
   }
 }

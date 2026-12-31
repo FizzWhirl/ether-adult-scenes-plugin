@@ -1,11 +1,10 @@
 // UTF-8 and base64 in the hosted runtime: QuickJS in a wazero sandbox with its std modules
 // disabled. It has native `TextEncoder` (ether#556, `internal/plugins/wasm/js.go`); base64 is
-// written here, using the runtime's `btoa` when it has one.
+// read here, by the runtime's own `atob` when it has one.
 
 type GlobalCodec = {
   TextEncoder: new () => { encode(input: string): Uint8Array };
   atob?: (input: string) => string;
-  btoa?: (input: string) => string;
   /**
    * Ether's own base64 decoder, defined by the guest prelude on the wasm runtime.
    *
@@ -121,41 +120,12 @@ export function base64Decode(text: string): Uint8Array {
   return out.subarray(0, outIndex);
 }
 
-/**
- * Bytes to base64, in chunks so the string is not rebuilt once per byte.
- *
- * `binary += String.fromCharCode(byte)` in a loop is quadratic-ish string building, and this runs
- * over a 287 KiB platform blob and any `cache.put`. `String.fromCharCode.apply` over 8 KiB pieces
- * is the same output with a sane cost.
- *
- * The runtime's own `btoa` is used when it exists, because it is faster still.
- */
+/** Bytes to base64, padded. */
 export function base64Encode(bytes: Uint8Array): string {
-  if (bytes.length === 0) return "";
-  if (globalCodec.btoa) {
-    let binary = "";
-    const CHUNK = 8192;
-    for (let at = 0; at < bytes.length; at += CHUNK) {
-      binary += String.fromCharCode.apply(
-        null,
-        bytes.subarray(at, at + CHUNK) as unknown as number[],
-      );
-    }
-    try {
-      return globalCodec.btoa(binary);
-    } catch {
-      // Fall through to the table implementation.
-    }
-  }
   let out = "";
-  for (let i = 0; i < bytes.length; i += 3) {
-    const a = bytes[i] ?? 0;
-    const b = bytes[i + 1];
-    const c = bytes[i + 2];
-    out += B64_ALPHABET[a >> 2];
-    out += B64_ALPHABET[((a & 3) << 4) | ((b ?? 0) >> 4)];
-    out += b === undefined ? "=" : B64_ALPHABET[((b & 15) << 2) | ((c ?? 0) >> 6)];
-    out += c === undefined ? "=" : B64_ALPHABET[c & 63];
+  for (let at = 0; at < bytes.length; at += 3) {
+    const three = (bytes[at]! << 16) | ((bytes[at + 1] ?? 0) << 8) | (bytes[at + 2] ?? 0);
+    for (let i = 0; i < 4; i++) out += at + i > bytes.length ? "=" : B64_ALPHABET[(three >> (18 - 6 * i)) & 63];
   }
   return out;
 }

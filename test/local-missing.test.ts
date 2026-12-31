@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
-import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
+import type { KindBrowseQuery } from "../src/host.ts";
 import { localEditAction } from "../src/local/edit.ts";
 import { LOCAL_CONFIRM_LOSS_ACTION, LOCAL_LOSS_PERCENT_SETTING, LOCAL_MISSING_DAYS_SETTING, LOCAL_REMOVE_MISSING_ACTION, removeMissingAction } from "../src/local/missing.ts";
 import { LOCAL_LIBRARY_PAGE, LOCAL_LIBRARY_SPEC, type LocalLibraryPage } from "../src/local/page.ts";
@@ -19,13 +19,12 @@ import { LOCAL_SCAN_MINUTES_SETTING, localScanStep, localScanWanted } from "../s
 import { RUN_NOW_JOB } from "../src/work/routes.ts";
 import { resolve } from "../src/playback/resolve.ts";
 import { handle } from "../src/plugin.ts";
-import { countLibrary } from "../src/stash/counts.ts";
+import { indexItems } from "../src/testing/work.ts";
 import { answer } from "../src/stash/graphql.ts";
-import { exactCount } from "../src/stash/paging.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { fault, type FakeFile } from "../src/testing/fake-folders.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
-import { backgroundJob, facetFilter, MemoryHost } from "../src/testing/memory-host.ts";
+import { backgroundJob, MemoryHost } from "../src/testing/memory-host.ts";
 import { checkSpecStrings, validatePluginSpec } from "./viewspec.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 
@@ -70,26 +69,11 @@ const video = (durationSec: number, more: Partial<FakeFile> = {}): FakeFile => (
 /** `n` other videos StashDB does not know, each its own Local Scene, so one loss is a small share. */
 const others = (n: number, folder = "more") => Object.fromEntries(Array.from({ length: n }, (_, i) => [`${folder}/clip ${String(i).padStart(3, "0")}.mp4`, video(600 + i)]));
 
-const values = (item: KindItemInput, field: string): string[] => {
-  const v = (item.fields ?? {})[field];
-  const list = Array.isArray(v) ? v : v === undefined ? [] : [v];
-  return list.map((x) => (typeof x === "object" && x !== null ? (x as { name: string }).name : String(x)));
-};
-
 /** One picked folder, StashDB with the excluded Scene, and a `kinds.browse` over what was written. */
 function setup(files: Record<string, FakeFile>, settings: Record<string, unknown> = {}) {
   const host = new MemoryHost({ folders: { [ROOT]: files } });
   const h = host as unknown as Record<string, unknown>;
-  h.settings = { get: () => ({ excludeTags: ["Virtual Reality"], ...settings }) };
-  h.kinds = {
-    ...host.kinds,
-    browse: (_kind: string, q: KindBrowseQuery) => {
-      const list = host.storedItems("scene").filter(facetFilter(q, values));
-      const start = Number(q.cursor ?? 0);
-      const limit = q.limit ?? 200;
-      return { items: list.slice(start, start + limit), total: list.length, ...(start + limit < list.length ? { nextCursor: String(start + limit) } : {}) };
-    },
-  };
+  h.settings = { get: () => ({ excludeTags: ["Virtual Reality"], vrOnly: false, ...settings }) };
   h.frontend = { streamURL: (ref: string) => ({ url: `/stash/.ether-media/ticket-for-${ref.split(":").at(-1)}` }) };
   const db = new FakeStashDB();
   db.scenes = [stashScene()];
@@ -235,7 +219,7 @@ describe("StashFlow's lists while some Local Scene stays hidden (ticket 27)", ()
   async function withOneHidden() {
     const ctx = setup({ [OWN]: video(1260, { md5: OWN_MD5 }), ...others(20) });
     await scan(ctx);
-    await countLibrary(ctx.host, ctx.host.storedItems("scene"));
+    await indexItems(ctx.host, ctx.host.storedItems("scene"));
     delete ctx.tree[STAYS_GONE];
     await scan(ctx, T0 + HOUR);
     return ctx;
@@ -260,29 +244,6 @@ describe("StashFlow's lists while some Local Scene stays hidden (ticket 27)", ()
     assert.equal((await listed(ctx)).includes(LOCAL), false, "gone from the next list");
   });
 
-  // Ticket 28: a filtered list's count, remembered as its pages are, holds only while what is hidden is unchanged.
-  it("counts a list that leaves hidden Scenes out afresh once another is hidden", async () => {
-    const ctx = await withOneHidden();
-    const shown: KindBrowseQuery = { facets: { localFile: ["yes"] }, excludeFacets: { localFile: ["no"] } };
-    const before = await exactCount(ctx.host, shown);
-    delete ctx.tree[OWN];
-    await scan(ctx, T0 + 2 * HOUR);
-    assert.equal(await exactCount(ctx.host, shown), before! - 1);
-  });
-
-  it("keeps a list's remembered page while nothing hidden changes", async () => {
-    const ctx = await withOneHidden();
-    const first = await listed(ctx);
-    await scan(ctx, T0 + 2 * HOUR);
-    const browses: { facets?: Record<string, unknown> }[] = [];
-    const browse = ctx.host.kinds.browse!;
-    (ctx.host as unknown as { kinds: Record<string, unknown> }).kinds.browse = (kind: string, q: Parameters<typeof browse>[1]) => {
-      browses.push(q);
-      return browse.call(ctx.host.kinds, kind, q);
-    };
-    assert.deepEqual(await listed(ctx), first);
-    assert.deepEqual(browses.map((q) => Object.keys(q.facets ?? {})), [["stashId"]], "the page read again from its ids alone");
-  });
 });
 
 describe("a listing that fails part-way", () => {
@@ -510,7 +471,7 @@ describe("a folder unpicked, then picked again", () => {
 });
 
 describe("a Group opened in StashFlow (#128)", () => {
-  // StashFlow opens a Group in its own order, ascending: the add-on reads it as oldest first.
+  // StashFlow opens a Group in its own order, ascending: the plugin reads it as oldest first.
   it("lists Unmatched and Matched files oldest first, undated last, as their counts say", async () => {
     const ctx = setup({ [OWN]: video(1260, { md5: OWN_MD5 }), [MATCHED]: video(1795) });
     await scan(ctx);
@@ -521,29 +482,5 @@ describe("a Group opened in StashFlow (#128)", () => {
       assert.equal(r.errors, undefined);
       assert.deepEqual((r.data!.findScenes.scenes as { id: string }[]).map((s) => s.id), [want], group);
     }
-  });
-});
-
-describe("sorting in a Group (#130)", () => {
-  it("opens newest first, reverses with the direction, and takes StashFlow's other sorts", async () => {
-    const ctx = setup({ [OWN]: video(1260, { md5: OWN_MD5 }), [MATCHED]: video(1795) });
-    await scan(ctx);
-    const eb = { asked: [] as KindBrowseQuery[] };
-    (ctx.host as unknown as { kinds: { browse: unknown } }).kinds.browse = (kind: string, q: KindBrowseQuery) => {
-      eb.asked.push(q);
-      return etherBrowse(ctx.host.storedItems("scene")).browse(kind, q);
-    };
-    const sortOf = async (sort: string, direction: string) => {
-      restartInstanceForTest(ctx.host);
-      eb.asked.length = 0;
-      const r = await gql(ctx, "FindScenes", { filter: { per_page: 40, page: 1, sort, direction }, scene_filter: { groups: { value: ["matched"], modifier: "INCLUDES" } } });
-      assert.equal(r.errors, undefined);
-      assert.deepEqual((r.data!.findScenes.scenes as { id: string }[]).map((s) => s.id), [EXCLUDED]);
-      return eb.asked.find((q) => q.facets?.localFile)?.sort;
-    };
-    assert.equal(await sortOf("group_scene_number", "ASC"), "released:desc", "the Group's own order: newest first");
-    assert.equal(await sortOf("group_scene_number", "DESC"), "released:asc");
-    assert.equal(await sortOf("title", "ASC"), "title:asc");
-    assert.equal(await sortOf("date", "ASC"), "released:asc");
   });
 });

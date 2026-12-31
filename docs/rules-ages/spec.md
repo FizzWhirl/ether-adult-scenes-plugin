@@ -10,7 +10,7 @@ Tickets: `.scratch/rules-ages/issues/`.
 
 An Owner who opens Ether's Rules editor on the Scenes or Performers library is offered about
 thirty conditions each. Thirteen are dead (five labelled "(old)", two superseded age flags, six
-Performer fields listed twice under the same name), several are the add-on's own plumbing, and the
+Performer fields listed twice under the same name), several are the plugin's own plumbing, and the
 one an Owner most wants, a Performer's age, is a list of text ages with chips only: no less than,
 no more than. It also cannot say whose age: "no man over 50, no woman over 30" cannot be written.
 Length is offered in seconds. Inside StashFlow the Performer age filter and the search read ages
@@ -54,7 +54,7 @@ Rules
     field nothing writes.
 11. As an Owner, I want the six Performer conditions that appear twice to be told apart, so that I
     pick the live one.
-12. As an Owner, I want the add-on's internal fields labelled "Internal", so that I leave them
+12. As an Owner, I want the plugin's internal fields labelled "Internal", so that I leave them
     alone.
 13. As an Owner, I want "Is a Local Scene" and "Has Guessed details" named plainly, so that I can
     hide or pick out my own files.
@@ -92,7 +92,8 @@ Fields (Scene kind, all `indexed`, never removable)
   gender, for Female, Male, Transgender female, Transgender male, Intersex, Non-binary. Over every
   credited Performer of that gender whose birth date and the Scene's date give an age, whatever
   the Performers screens list. Absent when the Scene has no such Performer with a known age. The
-  same age arithmetic and the same handling of ages under 18 as the text ages.
+  same age arithmetic and the same handling of ages under 18 as the text ages. As built (#309,
+  2026-12-28): a Scene with an age under 18 is no longer kept at all (ADR-0013), so no item has one.
 - One `strings` field, the genders with an unknown age: each gender that has a credited Performer
   with no age (no birth date, or the Scene has no date). Its values are spelled as the existing
   Performer gender field spells them.
@@ -134,7 +135,7 @@ The app's Performer age filter
 - An age above the oldest a filter can name (120) passes no filter: what lies above the top is
   always left out, so "over 40" lists no one recorded as 174.
 - With all six genders listed, "at least one is present" is the any-group over six fields: timed
-  on live no slower than one "has a value" on the text ages (`src/stash/age-query.ts`).
+  on live no slower than one "has a value" on the text ages (`src/browse/age-query.ts`).
 - Known: where the Performers screens list everyone, a Performer StashDB gives no gender is a
   Featured Performer, and has no gender's numbers to be in. Such a Performer's Age in the Scene
   neither lists a Scene under the filter nor rules one out ("is empty" and "is set" still count
@@ -269,10 +270,10 @@ exclusion of that gender's numbers overlapping it, and Scenes without the gender
 - A list with an age sorted by Performer age, Performer count or Tag count is newest first: those
   sorts name a field's values in `facets` and count each, which beside an age's exclusions Ether
   does not answer in time.
-- How a list with an age is asked (`src/stash/age-query.ts` has the live timings): never with an
+- How a list with an age is asked (`src/browse/age-query.ts` has the live timings): never with an
   exact total; with nothing beside the age, or leftover text, Ether lists it; with a Tag,
   Performer or Studio beside it, Ether lists it when the tally of what is beside the age is at
-  most the walk threshold, and above it the library is walked and the age applied in the add-on.
+  most the walk threshold, and above it the library is walked and the age applied in the plugin.
   The count is the tally's when the age is the Featured Performers'; for another gender's age or
   a negation it is what has been shown and one more while more follow. A gender left out is one
   exclusion of `genders` and is asked, routed and counted the same way (it travels as an age
@@ -284,7 +285,7 @@ Test doubles
   `empty: {f: false}` with number-range exclusions as Ether does, including that a range never
   matches an item without the field, and that a stored 0 is a number like any other (a range that
   holds 0 finds it; "has a value" counts it). The walk, the saved-filter check and the double read
-  a range through one function (`src/stash/number-range.ts`).
+  a range through one function (`src/browse/number-range.ts`).
 
 ## Testing Decisions
 
@@ -295,7 +296,8 @@ Test doubles
   `test/catalogue-items.test.ts`, `test/manifest.test.ts`, `test/stash.test.ts` (the age filter),
   `test/understand.test.ts` and `test/looks-search.test.ts` (search reading), `test/births.test.ts`.
 - Fields: a Scene with two women and a man of known ages; one with an unknown age; one with no
-  date; one with no men; an age under 18; each of the six genders once.
+  date; one with no men; an age under 18 (since 2026-12-28 left out of the plugin, ADR-0013); each
+  of the six genders once.
 - Filter: one listed gender, two listed genders, "is empty", "is set", an unknown age present; and
   a test that the query sent to Ether holds no range in `facets` and asks for no exact total.
 - Search, per the standard "a new rule is tested with the names that nearly fit": each approved

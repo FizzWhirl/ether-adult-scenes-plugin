@@ -6,11 +6,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { API_KEY_SECRET, catalogueStep, type JobStep } from "../src/catalogue/job.ts";
+import { askForImport, type JobStep } from "../src/catalogue/job.ts";
+import { catalogueStep } from "../src/testing/catalogue-step.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { Host } from "../src/host.ts";
 import { PREWARM_FILTERS_BUDGET_MS, PREWARM_FILTERS_PER_PAGE, savedFilterCheck } from "../src/playback/prewarm-filters.ts";
 import { preparedAheadWanted, prewarmStep } from "../src/playback/prewarm.ts";
-import { PREWARM_DAY_SETTING, PREWARM_PER_SYNC, readPrewarmState, readQueue, waiting } from "../src/playback/prewarm-queue.ts";
+import { PREWARM_PER_DAY, PREWARM_PER_SYNC, STATE_KEY, utcDay, readPrewarmState, readQueue, waiting } from "../src/playback/prewarm-queue.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { ViewerState } from "../src/stash/viewer-state.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
@@ -27,6 +29,7 @@ function newScene(id: string, at: number, extra: Partial<StashScene> = {}): Stas
 function libraryHost(): MemoryHost {
   const host = new MemoryHost();
   host.secrets.set(API_KEY_SECRET, "key");
+  void askForImport(host);
   return host;
 }
 
@@ -89,6 +92,22 @@ describe("the catalogue sync queues new Scenes a Viewer's saved filter lists", (
     assert.deepEqual((await readQueue(host.kv)).ids, ["a-anal"]);
   });
 
+  it("reads a filter as StashFlow keeps it: what it leaves out, and both ends of a range", async () => {
+    const host = libraryHost();
+    // Its `saved_filter_config.dart`: a list as `{items, excluded, depth}`, two numbers as `{value, value2}`, both under `value`.
+    const kept = (items: { id: string }[], excluded: { id: string }[]) => ({ modifier: "INCLUDES", value: { items: items.map(({ id }) => ({ id, label: id })), excluded: excluded.map(({ id }) => ({ id, label: id })), depth: 0 } });
+    const outside = tag("t-outside", "Outdoor");
+    await saveFilter(host, "1", "Not outside", { tags: kept([anal], [outside]) });
+    await saveFilter(host, "1", "Twenty to thirty minutes", { duration: { modifier: "BETWEEN", value: { value: 1200, value2: 1800 } } });
+    await importThenSync(host, (at) => [
+      newScene("a-anal", at, { tags: [anal], duration: 60 }),
+      newScene("b-outside", at + 1, { tags: [anal, outside], duration: 60 }),
+      newScene("c-between", at + 2, { duration: 1500 }),
+      newScene("d-longer", at + 3, { duration: 3600 }),
+    ], [knownScene, { ...FakeStashDB.scene(91, T0 - 91 * MIN), tags: [outside] }]);
+    assert.deepEqual((await readQueue(host.kv)).ids.sort(), ["a-anal", "c-between"]);
+  });
+
   it("skips a filter the query refuses, and still checks the others", async () => {
     const host = libraryHost();
     await saveFilter(host, "1", "By URL", { url: { value: "example", modifier: "INCLUDES" } });
@@ -146,7 +165,7 @@ describe("the catalogue sync queues new Scenes a Viewer's saved filter lists", (
     const db = fakeWith(3);
     // Each look at the clock finds the budget spent: one filter a page.
     let t = 0;
-    const check = savedFilterCheck(host, db, { performerIds: true, clock: () => (t += PREWARM_FILTERS_BUDGET_MS) });
+    const check = savedFilterCheck(host, db, { clock: () => (t += PREWARM_FILTERS_BUDGET_MS) });
     const candidates = Array.from({ length: count }, (_, i) => {
       const scene = newScene(`s${i}`, T0);
       return { scene, isNew: true, item: { id: `s${i}`, level: "scene", title: `Title w${i}x`, fields: { stashId: `s${i}` } } };
@@ -179,15 +198,15 @@ describe("Scenes a saved filter queues share the prewarm limits with favourites'
     await saveFilter(host, "1", "Anal", { tags: { value: [anal.id], modifier: "INCLUDES" } });
     await importThenSync(host, (at) => [newScene("a-anal", at, { tags: [anal] }), newScene("b-anal", at + 1, { tags: [anal] })], [knownScene]);
     assert.deepEqual((await readQueue(host.kv)).ids.sort(), ["a-anal", "b-anal"]);
-    (host as unknown as { settings: unknown }).settings = { get: () => ({ [PREWARM_DAY_SETTING]: 1 }) };
     const now = T0 + 60 * MIN;
+    await host.kv.put(STATE_KEY, JSON.stringify({ ...(await readPrewarmState(host.kv)), today: { day: utcDay(now), started: PREWARM_PER_DAY - 1 } }));
     let t = now;
     for (let i = 0; i < 100; i++) {
       const step = await prewarmStep(host, now, () => (t += 4000));
       if (step.done) break;
     }
     const state = await readPrewarmState(host.kv);
-    assert.equal(state.today?.started, 1, "one Scene started today");
+    assert.equal(state.today?.started, PREWARM_PER_DAY, "one more Scene started today");
     assert.equal(waiting(await readQueue(host.kv), state).length, 1, "the other waits for tomorrow");
     assert.equal(await preparedAheadWanted(host, now), null, "the schedule stays quiet until tomorrow");
   });

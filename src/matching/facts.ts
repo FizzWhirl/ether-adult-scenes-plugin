@@ -1,5 +1,7 @@
 // What rule (f) knows about a StashDB Scene.
 
+import { sourceOfId } from "../catalogue/scene-id.ts";
+import { latinIn } from "../javstash/names.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import type { SceneFacts } from "./rule-f.ts";
 
@@ -38,6 +40,9 @@ export function performerNames(scene: StashScene): string[] {
   const names: string[] = [];
   for (const { as, performer } of scene.performers) {
     names.push(performer.name);
+    // Of one word too, as another source's name for them would be: no Release has the Japanese one.
+    // The one the aliases alone tell as well, where the web addresses tell another: it may be the name they had.
+    for (const { latin } of [latinIn(performer), latinIn({ ...performer, urls: null })]) if (latin) names.push(latin);
     if (as) names.push(as);
     // Two or more words: whitespace between two other characters (a test, not a split: cheaper in QuickJS).
     for (const alias of performer.aliases ?? []) if (TWO_WORDS.test(alias)) names.push(alias);
@@ -64,6 +69,9 @@ export function creditedAs(scene: StashScene): [string, string][] {
   return out;
 }
 
+/** Whether a Scene is a JAV title: JAVStash has no others, and ThePornDB says which are. StashDB's Tag does not say enough: Studios who number Scenes their own way have it too. */
+export const isJav = (id: string, sceneType: unknown): boolean => sourceOfId(id) === "javstash" || sceneType === "JAV";
+
 export function sceneFacts(scene: StashScene): SceneFacts {
   return {
     title: scene.title ?? "",
@@ -74,5 +82,7 @@ export function sceneFacts(scene: StashScene): SceneFacts {
     studioAliases: studioAliases(scene),
     code: scene.code,
     creditedAs: creditedAs(scene),
+    ...(isJav(scene.id, scene.sceneType) ? { jav: true as const } : {}),
+    ...(scene.sceneType === "Movie" ? { movie: { timed: !!scene.duration } } : {}),
   };
 }

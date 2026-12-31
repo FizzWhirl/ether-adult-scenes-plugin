@@ -7,7 +7,9 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { ITEM_SHAPE, sceneToItem } from "../src/catalogue/item.ts";
-import { catalogueStep, API_KEY_SECRET, STATE_KEY } from "../src/catalogue/job.ts";
+import { askForImport, STATE_KEY } from "../src/catalogue/job.ts";
+import { catalogueStep } from "../src/testing/catalogue-step.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import type { CatalogueFilters } from "../src/catalogue/filters.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
@@ -139,15 +141,16 @@ describe("the manifest's Scene kind", () => {
   });
 });
 
-describe("the sync after the add-on is updated", () => {
-  it("rewrites every Scene with the new fields", async () => {
+describe("the sync after the plugin is updated", () => {
+  it("rewrites every Scene of the days to import with the new fields", async () => {
     const host = new MemoryHost();
     host.secrets.set(API_KEY_SECRET, "key");
+    await askForImport(host);
     const db = fakeWith(40);
     for (const s of db.scenes) {
-      s.release_date = "2023-05-01";
+      s.release_date = iso(T0).slice(0, 10);
       s.duration = 1834;
-      s.performers = [performer("FEMALE", "2001-03-01"), performer("MALE", null)] as StashScene["performers"];
+      s.performers = [performer("FEMALE", `${new Date(T0).getUTCFullYear() - 23}-01-01`), performer("MALE", null)] as StashScene["performers"];
     }
     const clock = { t: T0 };
     const run = async () => {
@@ -176,7 +179,7 @@ describe("the sync after the add-on is updated", () => {
     assert.match(last.progress ?? "", /40 Scenes updated/);
     for (const item of host.storedItems(KIND)) {
       const f = item.fields as Record<string, unknown>;
-      assert.deepEqual([f.youngestFemale, f.oldestFemale, f.unknownAgeGenders, f.lengthMinutes], [22, 22, ["Male"], 30], item.id);
+      assert.deepEqual([f.youngestFemale, f.oldestFemale, f.unknownAgeGenders, f.lengthMinutes], [23, 23, ["Male"], 30], item.id);
     }
     assert.equal(JSON.parse((await host.kv.get(STATE_KEY))!).itemShape, ITEM_SHAPE);
   });

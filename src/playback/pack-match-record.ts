@@ -24,6 +24,7 @@
 // hash of its path too: the set's files share one index, as the Release store keys them.
 
 import type { Host } from "../host.ts";
+import { isKeyed, kvRecords } from "../kv-records.ts";
 import { readJSON } from "../storage.ts";
 import { hashText, type Candidate } from "./search.ts";
 
@@ -38,13 +39,19 @@ export const packFileIdOf = (c: Candidate): string | null =>
   c.fileIndex === undefined ? null : packFileId({ index: c.fileIndex, path: c.file ?? "", insideArchive: c.insideArchive === true });
 
 /** A file's `packFileId` → the Scene id given it, or 0 for an even tie. */
-export type PackFileOwners = Record<string, string | 0>;
+type PackFileOwners = Record<string, string | 0>;
 
 /** A file's `packFileId` → the best score a Scene had for it, and the Scene given it (0 for an even tie). */
 export type PackFileMatch = Record<string, [number, string | 0]>;
 
-export const readPackFileMatch = (host: Pick<Host, "kv">, packKey: string): Promise<PackFileMatch | null> =>
-  readJSON<PackFileMatch>(host.kv, `${PREFIX}${packKey}`, (m) => typeof m === "object");
+const matches = kvRecords<PackFileMatch>(isKeyed, () => ({}));
+
+/** A Pack's record for a new Match to be weighed against. Throws when storage fails: weighed against none, it would take files from the Scenes that hold them. */
+export const matchToWeigh = (host: Pick<Host, "kv">, packKey: string): Promise<PackFileMatch> => matches.read(host.kv, `${PREFIX}${packKey}`);
+
+/** A Pack's record as a Play reads it: none when it cannot be read, as the Play goes on without it. */
+const readPackFileMatch = (host: Pick<Host, "kv">, packKey: string): Promise<PackFileMatch | null> =>
+  readJSON<PackFileMatch>(host.kv, `${PREFIX}${packKey}`, isKeyed);
 
 /** A Match's changes not yet written, and the Favourite (`kind:id`) whose pass decided them. */
 interface Pending {
@@ -52,11 +59,12 @@ interface Pending {
   m: PackFileMatch;
 }
 
+const pendings = kvRecords<Pending | null>((p) => isKeyed(p?.m), () => null);
 const readPending = (host: Pick<Host, "kv">, packKey: string): Promise<Pending | null> =>
   readJSON<Pending>(host.kv, `${PENDING_PREFIX}${packKey}`, (p) => typeof p.m === "object" && p.m !== null);
 
 /** Who holds a Pack's files: each file's Scene now, and every Scene a Match gave one of them. */
-export interface PackFileHolders {
+interface PackFileHolders {
   /** Each file's Scene (0 for an even tie): the record, with a Match's pending changes over it. */
   owners: PackFileOwners;
   /** Every Scene given a file in the record or the pending changes: one a pending change took its file from still holds it until withdrawn. */
@@ -75,8 +83,7 @@ export async function readPackFileOwners(host: Pick<Host, "kv">, packKey: string
 
 /** Keep a Match's changes as pending, before its Scenes are written: read by `readPackFileOwners`. `favourite` is the pass's. */
 export async function notePendingMatch(host: Pick<Host, "kv">, packKey: string, changes: PackFileMatch, favourite: string): Promise<void> {
-  const pending: Pending = { f: favourite, m: { ...((await readPending(host, packKey))?.m ?? {}), ...changes } };
-  await host.kv.put(`${PENDING_PREFIX}${packKey}`, JSON.stringify(pending));
+  await pendings.change(host.kv, `${PENDING_PREFIX}${packKey}`, (had) => ({ f: favourite, m: { ...had?.m, ...changes } }));
 }
 
 /**
@@ -85,15 +92,13 @@ export async function notePendingMatch(host: Pick<Host, "kv">, packKey: string, 
  */
 export async function dropPendingOf(host: Pick<Host, "kv">, favourite: string): Promise<void> {
   for (const key of await host.kv.list(PENDING_PREFIX)) {
-    const packKey = key.slice(PENDING_PREFIX.length);
-    if ((await readPending(host, packKey))?.f === favourite) await host.kv.delete(key);
+    if ((await pendings.read(host.kv, key))?.f === favourite) await host.kv.delete(key);
   }
 }
 
 /** Overwrite some files' entries: a Match weighed against the record (`weighMatch`), its Scenes written. Drops the pending ones. */
 export async function updatePackFileMatch(host: Pick<Host, "kv">, packKey: string, changes: PackFileMatch): Promise<void> {
-  const record = { ...((await readPackFileMatch(host, packKey)) ?? {}), ...changes };
-  await host.kv.put(`${PREFIX}${packKey}`, JSON.stringify(record));
+  await matches.change(host.kv, `${PREFIX}${packKey}`, (had) => ({ ...had, ...changes }));
   await host.kv.delete(`${PENDING_PREFIX}${packKey}`);
 }
 

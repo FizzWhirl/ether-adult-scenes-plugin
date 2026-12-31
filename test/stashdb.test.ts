@@ -5,16 +5,19 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
+import { catalogueStep } from "../src/testing/catalogue-step.ts";
 import type { HostFetchRequest, HostFetchResponse } from "../src/host.ts";
 import {
   createStashDB,
   StashDBError,
-  type EditPage,
-  type EditStream,
   type SceneFilter,
   type StashDB,
+  type StashEdit,
   type StashScene,
 } from "../src/stashdb/client.ts";
+import { API_KEY_SECRET, stashdbFor } from "../src/stashdb/key.ts";
+import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
+import { withClock } from "../src/testing/theporndb-install.ts";
 import {
   FULL_PAGE_SIZE,
   INCREMENTAL_PAGE_SIZE,
@@ -29,6 +32,7 @@ import {
   type Stream,
 } from "../src/stashdb/sync.ts";
 import { FakeStashDB, fakeWith, iso, MIN, T0 } from "../src/testing/fake-stashdb.ts";
+import { arriveSlowly } from "../src/testing/slow-pages.ts";
 
 const fixture = async (name: string) =>
   readFile(new URL(`./fixtures/stashdb-2026-11-19/${name}`, import.meta.url), "utf8");
@@ -36,7 +40,7 @@ const fixture = async (name: string) =>
 const scenesPage = await fixture("query-scenes-page.json");
 const destroys = await fixture("edits-scene-destroy.json");
 const merges = await fixture("edits-performer-merge.json");
-const editsOf = async (name: string) => JSON.parse(await fixture(name)).data.queryEdits.edits as EditPage["edits"];
+const editsOf = async (name: string) => JSON.parse(await fixture(name)).data.queryEdits.edits as StashEdit[];
 
 /** A fake `http.fetch` that answers by GraphQL operation and records what was sent. */
 function fakeFetch(answer: (op: string, variables: any) => Partial<HostFetchResponse> | Error) {
@@ -65,6 +69,19 @@ describe("StashDB client", () => {
     assert.deepEqual(sent[0]!.variables.input, { page: 3, per_page: 2000, sort: "UPDATED_AT", direction: "DESC" });
     assert.equal(page.count, 1130426);
     assert.equal(page.scenes.length, 3);
+  });
+
+  it("asks of a page for the Scene index only what a row is made of, and fingerprints only of a Scene without a length", async () => {
+    const scenes = [{ id: "a", duration: 1200 }, { id: "b", duration: null }, { id: "c", duration: 900 }, { id: "gone", duration: null }];
+    const fingerprints = [{ duration: 1500, submissions: 3, reports: 0 }];
+    const { fetch, sent } = fakeFetch((op) => ok(JSON.stringify({ data: op === "QueryRows" ? { queryScenes: { count: 9, scenes } } : { s0: { fingerprints }, s1: null } })));
+    const page = await createStashDB({ fetch, apiKey: "k" }).rowsByDate(2, 4);
+    assert.deepEqual(sent.map((x) => x.op), ["QueryRows", "RowLengths"]);
+    assert.deepEqual(sent[0]!.variables.input, { page: 2, per_page: 4, sort: "DATE", direction: "DESC" });
+    assert.doesNotMatch(sent[0]!.request.body!, /fingerprints|images|details|urls/);
+    assert.deepEqual(sent[1]!.variables, { i0: "b", i1: "gone" });
+    assert.equal(page.count, 9);
+    assert.deepEqual(page.scenes.map((s) => s.fingerprints), [undefined, fingerprints, undefined, []]);
   });
 
   it("asks for a parent Studio's Studios once, only for a Studio named after its parent", async () => {
@@ -120,18 +137,15 @@ describe("StashDB client", () => {
     }
   });
 
-  it("follows applied edits of one kind, most recently closed first", async () => {
-    const { fetch, sent } = fakeFetch((_op, v) => ok(v.input.operation === "DESTROY" ? destroys : merges));
-    const db = createStashDB({ fetch, apiKey: "k" });
-    const d = await db.edits("scene-destroys", 1, 100);
-    const m = await db.edits("performer-merges", 2, 100);
-    assert.deepEqual(sent[0]!.variables.input, {
-      target_type: "SCENE", operation: "DESTROY", applied: true, sort: "CLOSED_AT", direction: "DESC", page: 1, per_page: 100,
-    });
-    assert.equal(sent[1]!.variables.input.target_type, "PERFORMER");
-    assert.equal(sent[1]!.variables.input.operation, "MERGE");
-    assert.ok(d.edits.every((e) => e.operation === "DESTROY" && e.target));
-    assert.ok(m.edits.every((e) => e.operation === "MERGE" && e.merge_sources.length > 0));
+  it("asks for the applied edits of every kind, most recently closed first, and for no count", async () => {
+    const { fetch, sent } = fakeFetch(() => ok(merges));
+    const edits = await createStashDB({ fetch, apiKey: "k" }).edits(2, 100);
+    assert.deepEqual(sent[0]!.variables.input, { applied: true, sort: "CLOSED_AT", direction: "DESC", page: 2, per_page: 100 });
+    // One kind alone, or a count, has StashDB read through all its edits: it then came later than Ether waits.
+    assert.doesNotMatch(sent[0]!.request.body!, /count/);
+    assert.match(sent[0]!.request.body!, /id target_type operation closed/);
+    assert.match(sent[0]!.request.body!, /StudioEdit \{ name parent \{ id \} \}/, "with the fields a rename changes");
+    assert.ok(edits.length > 0 && edits.every((e) => e.operation === "MERGE" && e.merge_sources.length > 0));
   });
 
   it("narrows Scenes to one Tag, Performer or Studio (Studio includes its children)", async () => {
@@ -146,17 +160,9 @@ describe("StashDB client", () => {
     assert.equal(sent[2]!.variables.input.sort, "UPDATED_AT");
   });
 
-  it("asks for MODIFY edits with the fields a rename changes", async () => {
-    const { fetch, sent } = fakeFetch(() => ok(destroys));
-    await createStashDB({ fetch, apiKey: "k" }).edits("studio-renames", 1, 500);
-    assert.equal(sent[0]!.variables.input.target_type, "STUDIO");
-    assert.equal(sent[0]!.variables.input.operation, "MODIFY");
-    assert.match(sent[0]!.request.body!, /StudioEdit \{ name parent \{ id \} \}/);
-  });
-
-  it("reports the key's roles for the Test button", async () => {
+  it("reports the key's user and roles for the Test button", async () => {
     const { fetch } = fakeFetch(() => ok(JSON.stringify({ data: { version: { version: "v0.10.3" }, me: { name: "x", roles: ["READ"] } } })));
-    assert.deepEqual(await createStashDB({ fetch, apiKey: "k" }).check(), { version: "v0.10.3", roles: ["READ"] });
+    assert.deepEqual(await createStashDB({ fetch, apiKey: "k" }).check(), { version: "v0.10.3", roles: ["READ"], name: "x" });
   });
 
   const failures: [string, Partial<HostFetchResponse> | Error, string][] = [
@@ -166,7 +172,9 @@ describe("StashDB client", () => {
     ["no key (200, not authorized)", ok('{"errors":[{"message":"not authorized","path":["queryScenes"]}],"data":null}'), "key_rejected"],
     ["a rate limit", { status: 429, body: "" }, "unreachable"],
     ["a server error", { status: 502, body: "<html>" }, "unreachable"],
-    ["a network failure", new Error("dial tcp: timeout"), "unreachable"],
+    ["a network failure", new Error("plugins: fetch failed: stashdb.org: network error"), "unreachable"],
+    // Ether v0.4.2-beta.10 (`mapHostError`, `internal/plugins/hosted.go`).
+    ["a page Ether gave up waiting for", new Error('__ETHER_FAULT__{"code":"timeout","message":"host call timed out"}'), "unreachable"],
     // Ether v0.3.15's own refusal of a body over 10 MiB (`internal/plugins/host.go`).
     ["Ether refusing a page over 10 MiB", new Error("plugins: response larger than 10485760 bytes"), "too_large"],
     ["a body that is not JSON", ok("<html>"), "bad_response"],
@@ -178,11 +186,47 @@ describe("StashDB client", () => {
       await assert.rejects(createStashDB({ fetch, apiKey: "k" }).scenesByUpdated(1, 100), (e: unknown) => {
         assert.ok(e instanceof StashDBError);
         assert.equal(e.failure, failure);
+        // Only a page Ether gave up waiting for is asked again smaller.
+        assert.equal(e.late, answer instanceof Error && /time/.test(answer.message));
         assert.ok(!e.message.includes("k\""), "the key is never in a message");
         return true;
       });
     });
   }
+});
+
+describe("a Retry-After from StashDB", () => {
+  it("is waited out by every client of the instance, an hour at most, and the sync comes back after it", async (t) => {
+    const T0 = Date.UTC(2026, 11, 26, 10);
+    t.mock.timers.enable({ apis: ["Date"], now: T0 });
+    let answer: Partial<HostFetchResponse> = { status: 429, headers: { "Retry-After": "600" }, body: "" };
+    const { fetch, sent } = fakeFetch(() => answer);
+    const host = new MemoryHost({ sources: {} });
+    host.secrets.set(API_KEY_SECRET, "key");
+    (host as unknown as { http: unknown }).http = httpOf(async (r) => fetch(r));
+    const refused = async () => {
+      try {
+        await stashdbFor(host, "key").check();
+        return null;
+      } catch (caught) {
+        return (caught as StashDBError).retryInMs;
+      }
+    };
+    await catalogueStep(host);
+    assert.equal(sent.length, 1);
+    t.mock.timers.setTime(T0 + 60_000);
+    assert.equal(await refused(), 540_000);
+    assert.equal((await catalogueStep(host)).continueInMs, 540_000);
+    assert.equal(sent.length, 1, "nothing more was sent");
+
+    t.mock.timers.setTime(T0 + 600_000);
+    answer = { status: 503, headers: { "retry-after": "999999" }, body: "" };
+    assert.equal(await refused(), 3_600_000);
+    t.mock.timers.setTime(T0 + 4_200_000);
+    answer = { status: 503, body: "" };
+    assert.equal(await refused(), 0, "one that says nothing is asked again when the caller likes");
+    assert.equal(sent.length, 3);
+  });
 });
 
 describe("isoMs", () => {
@@ -322,6 +366,35 @@ describe("page-size check", () => {
     assert.equal(live.asked.at(-1)![1], MIN_PAGE_SIZE);
   });
 
+  it("halves a page that does not arrive in time, and grows back once pages come quickly", withClock(T0, async () => {
+    const live = fakeWith(6000);
+    arriveSlowly(live, 100);
+    live.afterPage = () => { if (live.asked.length === 6) arriveSlowly(live, 1); };
+    const r = await walk(live, "scenes", null);
+    assert.equal(r.ids.size, 6000, "every Scene");
+    assert.deepEqual(live.asked.slice(0, 5), [[1, 1500], [1, 750], [1, 375], [1, 188], [2, 188]]);
+    assert.equal(r.pageSize, FULL_PAGE_SIZE);
+    assert.ok(r.upserts.length < 6000 + FULL_PAGE_SIZE, `${r.upserts.length} read`);
+  }));
+
+  it("does not grow past what Ether takes", withClock(T0, async () => {
+    const live = fakeWith(6000);
+    arriveSlowly(live, 50);
+    live.tooLargeOver = 500;
+    live.afterPage = () => arriveSlowly(live, 1);
+    const r = await walk(live, "scenes", null, 1000);
+    assert.equal(r.ids.size, 6000);
+    assert.equal(r.pageSize, 500);
+    assert.equal(live.asked.filter(([, size]) => size > 500).length, 1);
+  }));
+
+  it("says StashDB did not answer once the least page is late", withClock(T0, async () => {
+    const live = fakeWith(3000);
+    arriveSlowly(live, 1000);
+    await assert.rejects(walk(live, "scenes", null), (e: unknown) => e instanceof StashDBError && e.failure === "unreachable" && e.late);
+    assert.deepEqual(live.asked.map(([, size]) => size), [1500, 750, 375, 188, 100]);
+  }));
+
   it("still finishes when new Scenes arrive mid-walk and the count grows", async () => {
     const live = fakeWith(450);
     let added = 0;
@@ -337,15 +410,15 @@ describe("walking edits", () => {
   it("turns real DESTROY edits into Scene deletions", async () => {
     const db = new FakeStashDB();
     db.editsBy["scene-destroys"] = JSON.parse(destroys).data.queryEdits.edits;
-    const r = await walk(db, "scene-destroys", null);
+    const r = await walk(db, "edits", null);
     assert.deepEqual(r.deletes, db.editsBy["scene-destroys"].map((e) => e.target!.id));
   });
 
   it("turns real Performer MERGE edits into moves to the surviving Performer", async () => {
     const db = new FakeStashDB();
-    const edits = JSON.parse(merges).data.queryEdits.edits as EditPage["edits"];
+    const edits = JSON.parse(merges).data.queryEdits.edits as StashEdit[];
     db.editsBy["performer-merges"] = edits;
-    const r = await walk(db, "performer-merges", null);
+    const r = await walk(db, "edits", null);
     const expected = edits.flatMap((e) => e.merge_sources.map((s) => ({ from: s.id, to: e.target!.id })));
     assert.deepEqual(r.performerMerges, expected);
     assert.ok(r.performerMerges.every((m) => m.from !== m.to));
@@ -356,17 +429,33 @@ describe("walking edits", () => {
     db.editsBy["scene-destroys"] = Array.from({ length: 50 }, (_, n) => ({
       id: `e${n}`, operation: "DESTROY" as const, closed: iso(T0 - n * 60 * MIN), target: { id: `s${n}` }, merge_sources: [],
     }));
-    const r = await walk(db, "scene-destroys", iso(T0 - 5 * 60 * MIN));
+    const r = await walk(db, "edits", iso(T0 - 5 * 60 * MIN));
     assert.deepEqual(r.deletes, ["s0", "s1", "s2", "s3", "s4", "s5"]);
+  });
+
+  it("reads every kind in one walk, a page at a time, and passes over those that change no Scene held", async () => {
+    const db = new FakeStashDB();
+    const edit = (n: number, details: object = {}) => ({ id: `e${n}`, operation: "MODIFY" as const, closed: iso(T0 - n * MIN), target: { id: `t${n}` }, merge_sources: [{ id: "old" }], details });
+    db.editsBy["scene-destroys"] = [edit(1), edit(6)];
+    db.editsBy["performer-merges"] = [edit(2)];
+    db.editsBy["tag-renames"] = [edit(3, { name: "New" }), edit(4)];
+    db.editsBy["studio-merges"] = [edit(5)];
+    db.editsBy["performer-renames"] = Array.from({ length: 300 }, (_, n) => edit(100 + n));
+    db.cap = 100;
+    const r = await walk(db, "edits", iso(T0 - 250 * MIN));
+    assert.deepEqual([r.deletes, r.performerMerges], [["t1", "t6"], [{ from: "old", to: "t2" }]]);
+    assert.deepEqual(r.refetch, [{ by: "tags", ids: ["t3"] }, { by: "performers", ids: ["t2"] }, { by: "parentStudio", id: "t5" }]);
+    assert.equal(r.newest, iso(T0 - MIN));
+    assert.deepEqual(db.asked, [[1, 500], [2, 100]], "a server that caps its pages is walked by its own size");
   });
 });
 
 describe("merges and renames", () => {
   it("re-fetches the surviving Performer's Scenes after a merge, and moves Favourites", async () => {
     const db = new FakeStashDB();
-    const edits = JSON.parse(merges).data.queryEdits.edits as EditPage["edits"];
+    const edits = JSON.parse(merges).data.queryEdits.edits as StashEdit[];
     db.editsBy["performer-merges"] = edits;
-    const r = await walk(db, "performer-merges", null);
+    const r = await walk(db, "edits", null);
     assert.deepEqual(r.refetch, [{ by: "performers", ids: edits.map((e) => e.target!.id) }]);
   });
 
@@ -374,7 +463,7 @@ describe("merges and renames", () => {
     const db = new FakeStashDB();
     const edits = await editsOf("edits-tag-merges.json");
     db.editsBy["tag-merges"] = edits;
-    const r = await walk(db, "tag-merges", null);
+    const r = await walk(db, "edits", null);
     assert.deepEqual(r.refetch, [{ by: "tags", ids: edits.map((e) => e.target!.id) }]);
     assert.deepEqual(r.performerMerges, [], "Favourites follow Performers only");
   });
@@ -383,7 +472,7 @@ describe("merges and renames", () => {
     const db = new FakeStashDB();
     const edits = await editsOf("edits-studio-merges.json");
     db.editsBy["studio-merges"] = edits;
-    const r = await walk(db, "studio-merges", null);
+    const r = await walk(db, "edits", null);
     assert.deepEqual(r.refetch, edits.map((e) => ({ by: "parentStudio", id: e.target!.id })));
   });
 
@@ -394,7 +483,7 @@ describe("merges and renames", () => {
       const edits = await editsOf(`edits-${stream}.json`);
       assert.equal(edits.length, 4);
       db.editsBy[stream] = edits;
-      const r = await walk(db, stream, null);
+      const r = await walk(db, "edits", null);
       const ids = edits.slice(0, 2).map((e) => e.target!.id);
       const expected = by === "parentStudio" ? ids.map((id) => ({ by, id })) : [{ by, ids }];
       assert.deepEqual(r.refetch, expected);
@@ -407,7 +496,7 @@ describe("merges and renames", () => {
       id: `e${n}`, operation: "MERGE" as const, closed: iso(T0 - n * MIN), target: { id: "tag-1" }, merge_sources: [{ id: `old-${n}` }],
     });
     db.editsBy["tag-merges"] = [edit(0), edit(1), edit(2)];
-    const r = await walk(db, "tag-merges", null);
+    const r = await walk(db, "edits", null);
     assert.deepEqual(r.refetch, [{ by: "tags", ids: ["tag-1"] }]);
   });
 

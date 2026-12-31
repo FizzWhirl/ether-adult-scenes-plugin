@@ -4,14 +4,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { afterPass, asGood, awaitsFirstCheck, checkedGood, handTier, inTiers, knownToPlay, needsCheck, playsNow, startsAtOnce, stateOf, withoutState } from "../src/playback/readiness.ts";
-import type { Candidate } from "../src/playback/search.ts";
+import { afterPass, asGood, awaitsFirstCheck, bestKept, checkedGood, handTier, inTiers, knownToPlay, needsCheck, playsNow, startsAtOnce, stateOf, withoutState } from "../src/playback/readiness.ts";
+import { rank, type Candidate } from "../src/playback/search.ts";
 
 const T = Date.UTC(2026, 11, 2, 12);
 const MIN = 60_000;
 const nzb: Candidate = { title: "Studio.26.12.01.Some.One.XXX.1080p", nzbRef: "https://nzb.example/a" };
 
-/** Every state a Release can be in, as the add-on stores it. */
+/** Every state a Release can be in, as the plugin stores it. */
 const STATES: Record<string, Candidate> = {
   cached: { title: "t", infoHash: "aa", cached: true },
   notHeld: { title: "t", infoHash: "bb", cached: false },
@@ -84,8 +84,49 @@ describe("a Release's readiness", () => {
     }
   });
 
-  it("hands a torrent refused under Cached torrents only, and a bare magnet, in no tier", () => {
-    assert.equal(handTier({ ...STATES.notHeld!, downloadRefused: true }), null);
+  it("hands a torrent Ether may not download last, to be tried, and only while nothing is known to play", () => {
+    const toTry = { ...STATES.notHeld!, downloadRefused: true };
+    assert.equal(handTier(toTry), 3);
+    const order = (...beside: Candidate[]) => inTiers([toTry, ...beside]).map((t) => t.release);
+    for (const known of [STATES.cached!, STATES.good!]) assert.deepEqual(order(known), [known]);
+    for (const unsure of [STATES.neverChecked!, STATES.couldNotCheck!]) assert.deepEqual(order(unsure), [unsure, toTry]);
+    const more = [1, 2, 3].map((n) => ({ ...toTry, infoHash: `${n}`.repeat(40) }));
+    assert.equal(inTiers([toTry, ...more]).length, 4, "all of them alone");
+    assert.deepEqual(order(...more, STATES.neverChecked!), [STATES.neverChecked, toTry, more[0]], "two at most beside an NZB");
+  });
+
+  it("orders torrents to try by seeders in the places they have among the others, which keep theirs", () => {
+    const hash = (n: number) => String(n).repeat(40);
+    const list: Candidate[] = [
+      { infoHash: hash(1), score: 90, seeders: 0, downloadRefused: true },
+      { infoHash: hash(2), score: 80, seeders: 1 },
+      { infoHash: hash(3), score: 70, seeders: 5, downloadRefused: true },
+      { infoHash: hash(4), score: 60, seeders: 9 },
+      { infoHash: hash(5), score: 50, seeders: 0, cached: true },
+      { nzbRef: "https://indexer.example/nzb/1", score: 40, seeders: 0 },
+      { infoHash: hash(6), score: 30, seeders: 70, downloadRefused: true },
+    ];
+    const shown = (cs: Candidate[]) => cs.map((c) => c.infoHash?.[0] ?? "n").join("");
+    assert.equal(shown(rank(list)), "62345n1");
+    assert.equal(shown(rank(list.map(({ downloadRefused: _d, ...c }) => c))), "12345n6", "torrents Ether may download as before");
+    assert.equal(shown(bestKept(list, 4)), "5n62", "what plays, then the best seeded to try");
+  });
+
+  it("puts one seeder before none, and of torrents to try alike in all else the larger, by the size of the Scene's own file", () => {
+    const MB = 1024 * 1024;
+    const toTry = (name: string, more: Partial<Candidate>): Candidate => ({ infoHash: name.repeat(40), title: name, downloadRefused: true, ...more });
+    const order = (...list: Candidate[]) => rank(list).map((c) => c.title).join("");
+    assert.equal(order(toTry("a", { score: 900 }), toTry("b", { seeders: 1 })), "ba");
+    assert.equal(order(toTry("a", { size: 1000 * MB }), toTry("b", { size: 3000 * MB }), toTry("c", {})), "bac");
+    assert.equal(order(toTry("a", { size: 2010 * MB }), toTry("b", { size: 2050 * MB })), "ab", "one step of 200 MB");
+    assert.equal(order(toTry("a", { size: 2000 * MB }), toTry("b", { size: 90_000 * MB, file: "x.mp4", fileSize: 1000 * MB }), toTry("c", { size: 90_000 * MB, file: "y.mp4" })), "abc", "a Pack's file");
+    assert.equal(order(toTry("a", { size: 1000 * MB, seeders: 40 }), toTry("b", { size: 3000 * MB, seeders: 39 })), "ab", "after the seeders themselves");
+    const { downloadRefused: _a, ...small } = toTry("a", { size: 1000 * MB });
+    const { downloadRefused: _b, ...large } = toTry("b", { size: 3000 * MB });
+    assert.equal(order(small, large), "ab", "torrents Ether may download as before");
+  });
+
+  it("hands a bare magnet in no tier", () => {
     assert.equal(handTier({ title: "t", magnet: "magnet:?xt=urn:btih:ee" }), null);
   });
 

@@ -12,7 +12,7 @@
 // minute per viewer in a bucket apart from the plugin's 20, to 20 s each, and Ether caches an answer
 // per normalized query and question for 10 minutes, so the same search typed again asks nothing.
 //
-// **Ether cannot tell a search from the other operations on `/graphql`**, so the add-on keeps the
+// **Ether cannot tell a search from the other operations on `/graphql`**, so the plugin keeps the
 // rule itself: it asks only for a StashFlow `FindScenes` (never Kodi's add-on, never another
 // operation) on page 1, and only when the search is one it would record as a miss (`toAsk`,
 // `learned.ts`: the rules left words, fewer than 10 Scenes, and not every word was learned or
@@ -20,7 +20,7 @@
 //
 // **Bounded well inside the request**: one question (the learning job's, `learnQuestion`, about
 // this one search, `maxTokens` 4,096 for a reasoning model) with `INLINE_BUDGET_MS` for every call,
-// the schema-less retry included only when `RETRY_MIN_MS` are left. Measured 2026-11-22 with
+// or the time left until the answer is due, the schema-less retry included only when `RETRY_MIN_MS` are left. Measured 2026-11-22 with
 // DeepSeek `deepseek-flash` (a reasoning model): one small question took 5–10 s; simpler ones
 // 1.5–2.6 s. 8 s answers the quicker ones while the whole request (a search, the candidate lists,
 // the model, the search again) stays near 12 s: well inside Ether's 30 s deadline for an adapter
@@ -35,13 +35,13 @@
 // line, or set no model) for `REFUSAL_HOLD_MS`.
 //
 // **Every answer is checked as the job checks it** (`readAnswers`: words this search left, names
-// from the lists and in the library, `fitsWord`) and kept as the job keeps it (`keepAnswers`), and,
+// from the lists and in the Scene index, `fitsWord`) and kept as the job keeps it (`keepAnswers`), and,
 // like every learned word, forgotten once no search has used it for 30 days (`learned.ts`).
 
 import type { Host } from "../host.ts";
 import { ModelLedger, SEARCH_CALLER } from "../model-ledger.ts";
 import { utf8Encode } from "../sources/bytes.ts";
-import { libraryReader, rereadLearned } from "../stash/directory.ts";
+import { nameReader, rereadLearned } from "../stash/name-reader.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import { keepAnswers, learnQuestion, readAnswers } from "./learn.ts";
 import { toAsk, type Miss } from "./learned.ts";
@@ -87,10 +87,10 @@ async function markTried(host: Host, key: string, now: number): Promise<void> {
 }
 
 /** Ether's bound on `searchQuery` (`MaxAISearchQueryBytes`). */
-export const MAX_SEARCH_QUERY_BYTES = 1000;
+const MAX_SEARCH_QUERY_BYTES = 1000;
 
 /** What a search's own question did; `learned` > 0 means the search should be read again. */
-export interface InlineOutcome {
+interface InlineOutcome {
   asked: boolean;
   /** Nothing new in this search to ask about or record (`toAsk`): every word learned or tried, or a good search. */
   nothingToAsk?: true;
@@ -104,14 +104,17 @@ const NOT_ASKED: InlineOutcome = { asked: false, learned: 0 };
  * Asks about one poor search's leftover words at once. `q` is the search as typed, `left` its
  * words no rule read, `results` the Scenes it found. Never throws. The caller asks only for a
  * StashFlow `FindScenes` on page 1 and reads the search again when something was learned.
+ * `answerBy`: when the search's answer is due; a source that took long leaves less than the budget.
  */
-export async function learnInline(host: Host, q: string, left: string[], results: number, options: { db?: StashDB; now?: () => number } = {}): Promise<InlineOutcome> {
+export async function learnInline(host: Host, q: string, left: string[], results: number, options: { db?: StashDB; now?: () => number; answerBy?: number } = {}): Promise<InlineOutcome> {
   const clock = options.now ?? Date.now;
   try {
     if (!hasModel(host)) return NOT_ASKED;
     const searchQuery = q.trim();
     if (!searchQuery || utf8Encode(searchQuery).length > MAX_SEARCH_QUERY_BYTES) return NOT_ASKED;
     const start = clock();
+    const deadline = Math.min(start + INLINE_BUDGET_MS, options.answerBy ?? Infinity);
+    if (deadline - start < RETRY_MIN_MS) return NOT_ASKED;
     const ask = await toAsk(host, q, left, results, start);
     if (!ask) return { ...NOT_ASKED, nothingToAsk: true };
     if (await recentlyTried(host, ask.key, start)) return NOT_ASKED;
@@ -119,10 +122,9 @@ export async function learnInline(host: Host, q: string, left: string[], results
     if ((await ledger.room(start, SEARCH_CALLER).catch(() => 0)) < 1) return { asked: false, learned: 0, failure: "rate_limited" };
 
     const batch: Miss[] = [{ q: ask.key, left: ask.words, n: 1, at: start, results }];
-    const reader = libraryReader(host, options.db);
+    const reader = nameReader(host, options.db);
     const candidates = fitCandidates(await candidatesFor(host, reader, phrasesFor(ask.words)));
     const { messages, schema } = learnQuestion(batch, candidates);
-    const deadline = start + INLINE_BUDGET_MS;
     const reply = await askModel(host, messages, schema, {
       caller: SEARCH_CALLER,
       searchQuery,

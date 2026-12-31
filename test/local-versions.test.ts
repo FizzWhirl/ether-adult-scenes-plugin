@@ -24,6 +24,7 @@ import type { StashScene } from "../src/stashdb/client.ts";
 import type { FakeFile } from "../src/testing/fake-folders.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost, type FakeSourcesOptions } from "../src/testing/memory-host.ts";
+import { shownInMenu } from "../src/testing/stashflow-streams.ts";
 
 const ROOT = "/Volumes/media/scenes";
 const SCENE_ID = "0193a6c2-6a4f-7c11-9e0a-3b2c1d4e5f60";
@@ -60,7 +61,7 @@ const UHD = video(2160, 6 * GB, UHD_MD5);
 const RELEASE_TITLE = "BrazzersExxtra 24 03 15 Nomi Carter Corrupting Abstinence XXX 720p MP4-WRB";
 const RELEASE: Candidate = { title: RELEASE_TITLE, infoHash: "aa".repeat(20), cached: true, size: 900 * 1024 ** 2, resolution: 720 };
 
-/** A host with one picked folder, StashDB's Scene, and `kinds.browse` over what the add-on upserted. */
+/** A host with one picked folder, StashDB's Scene, and `kinds.browse` over what the plugin upserted. */
 function setup(files: Record<string, FakeFile>, sources?: FakeSourcesOptions) {
   const host = new MemoryHost({ folders: { [ROOT]: files }, ...(sources ? { sources } : {}) });
   const h = host as unknown as Record<string, unknown>;
@@ -93,7 +94,7 @@ async function openScene(host: MemoryHost, db: FakeStashDB, who?: string) {
   const r = (await answer(host, { operationName: "FindScene", variables: { id: SCENE_ID } }, { stashdb: db, ...(who ? { viewer: who } : {}) })) as {
     data: { findScene: { paths: { stream: string }; sceneStreams: Stream[] } };
   };
-  return r.data.findScene;
+  return { ...r.data.findScene, sceneStreams: shownInMenu(r.data.findScene.sceneStreams) };
 }
 
 /** The menu link of a stream, as StashFlow opens it: through the adapter, with the Viewer named. */
@@ -197,7 +198,7 @@ describe("a Viewer's chosen version", () => {
     const r = (await answer(host, { operationName: "SceneStreams", variables: { id: SCENE_ID } }, { stashdb: db, viewer: "1" })) as {
       data: { findScene: { sceneStreams: Stream[] } };
     };
-    const [direct, ...menu] = r.data.findScene.sceneStreams;
+    const [direct, ...menu] = shownInMenu(r.data.findScene.sceneStreams);
     assert.match(direct!.url, new RegExp(`source=${picked.media!.source}`));
     assert.match(direct!.url, /fallback=1/);
     for (const s of menu) assert.doesNotMatch(s.url, /fallback/, s.label);
@@ -269,13 +270,13 @@ describe("the background Release search", () => {
     const { calls, sources } = indexer();
     const { host, db } = setup({ [FHD_FILE]: FHD }, sources);
     await scan(host, db);
-    assert.equal(await preparedAheadWanted(host, Date.now(), db), null, "nothing asked for yet");
+    assert.equal(await preparedAheadWanted(host, Date.now()), null, "nothing asked for yet");
 
     await openScene(host, db, "1");
     // The Play answers from disk straight away, no preparation job.
     const now = await play(host);
     assert.deepEqual(now.sources.map((s) => s.pattern), ["file"]);
-    assert.equal(await preparedAheadWanted(host, Date.now(), db), "opened");
+    assert.equal(await preparedAheadWanted(host, Date.now()), "opened");
 
     await runPrewarm(host);
     assert.ok(calls.some((c) => c.kind === "indexer_search"), "the owner's indexers searched");
@@ -289,7 +290,7 @@ describe("the background Release search", () => {
     const { host, db } = setup({ [FHD_FILE]: FHD }, sources);
     await scan(host, db);
     await openLink(host, `/stash/scene/${SCENE_ID}/stream`, "1");
-    assert.equal(await preparedAheadWanted(host, Date.now(), db), "opened");
+    assert.equal(await preparedAheadWanted(host, Date.now()), "opened");
   });
 
   it("starts for a Scene holding no Release that starts at once, but not within the hour after its search (play-tiers decision 27)", async () => {
@@ -299,10 +300,10 @@ describe("the background Release search", () => {
     const never: Candidate = { title: RELEASE_TITLE, nzbRef: "https://nzb/never" };
     await new ReleaseStore(host).update(SCENE_ID, () => ({ releases: [never], checkedAt: Date.now() - 60_000, searchedAt: Date.now() - 60_000 }));
     await openScene(host, db, "1");
-    assert.equal(await preparedAheadWanted(host, Date.now(), db), null, "searched lately");
+    assert.equal(await preparedAheadWanted(host, Date.now()), null, "searched lately");
     await new ReleaseStore(host).update(SCENE_ID, () => ({ releases: [never], checkedAt: Date.now() - 2 * 60 * 60_000, searchedAt: Date.now() - 2 * 60 * 60_000 }));
     await openScene(host, db, "1");
-    assert.equal(await preparedAheadWanted(host, Date.now(), db), "opened", "only a never-checked NZB, searched two hours ago");
+    assert.equal(await preparedAheadWanted(host, Date.now()), "opened", "only a never-checked NZB, searched two hours ago");
   });
 
   it("starts for a Scene the recent-release feed stored a never-checked NZB for a minute ago: the feed's is no search (play-tiers decision 29)", async () => {
@@ -313,7 +314,7 @@ describe("the background Release search", () => {
     // As the feed writes it: its Releases refreshed, no search.
     await new ReleaseStore(host).update(SCENE_ID, () => ({ releases: [never], checkedAt: Date.now() - 60_000 }));
     await openScene(host, db, "1");
-    assert.equal(await preparedAheadWanted(host, Date.now(), db), "opened");
+    assert.equal(await preparedAheadWanted(host, Date.now()), "opened");
   });
 
   it("is not started again for a Scene already searched", async () => {
@@ -324,7 +325,7 @@ describe("the background Release search", () => {
     await runPrewarm(host);
     const searched = calls.length;
     await openScene(host, db, "1");
-    assert.equal(await preparedAheadWanted(host, Date.now(), db), null);
+    assert.equal(await preparedAheadWanted(host, Date.now()), null);
     await runPrewarm(host);
     assert.equal(calls.length, searched);
   });

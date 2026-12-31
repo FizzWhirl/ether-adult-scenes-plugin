@@ -13,19 +13,14 @@
 // **Tokens are the Release's identity, not its rank:** a short hash of its key (and its file, for
 // a Scene inside a pack), so a menu loaded before a re-rank still plays what it showed.
 
-import type { Candidate } from "./search.ts";
-import { debridTorrent, releaseKey } from "./search.ts";
+import { fnv1a } from "../fnv.ts";
+import { debridTorrent, releaseKey, type Candidate } from "./search.ts";
 
 /** A Release's token: six hex digits, the same whatever its rank. */
 export function releaseToken(c: Candidate): string {
   const key = releaseKey(c) + (c.file ? `|${c.file}` : "");
-  // FNV-1a, 32 bits; the top 24 kept.
-  let h = 0x811c9dc5;
-  for (let i = 0; i < key.length; i++) {
-    h ^= key.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return ((h >>> 8) & 0xffffff).toString(16).padStart(6, "0");
+  // The top 24 bits.
+  return (fnv1a(key) >>> 8).toString(16).padStart(6, "0");
 }
 
 const TOKEN = /^[0-9a-f]{6}$/;
@@ -82,7 +77,7 @@ export function humanSize(bytes: number): string {
 export const DEBRID_NAME = "Debrid";
 
 /** The service a cached torrent streams from: the first Ether names (`cachedBy`, v0.3.18), else `DEBRID_NAME`. */
-export function debridName(c: Candidate): string {
+function debridName(c: Candidate): string {
   const name = c.cachedBy?.find((s) => typeof s?.name === "string" && s.name.trim() !== "")?.name?.trim();
   return name ? name.slice(0, 40) : DEBRID_NAME;
 }
@@ -90,7 +85,8 @@ export function debridName(c: Candidate): string {
 /**
  * How a Release is described: `2160p · 4.2 GB · Debrid`. The last part names where it streams
  * from: the debrid service for a torrent it holds (`DEBRID_NAME`); "Usenet" for an NZB; "torrent"
- * for one that must be fetched first; "pack" a file inside a multi-Scene release. The label of its
+ * for one no debrid service is known to hold: Ether downloads it, or only tries it (`triedAtPlay`,
+ * listed by Ether's own apps alone); "pack" a file inside a multi-Scene release. The label of its
  * `PlayableSource`, so Ether's own version lists read the same.
  */
 export function releaseDescription(c: Candidate): string {

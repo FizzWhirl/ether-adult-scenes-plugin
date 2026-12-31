@@ -19,6 +19,7 @@ import { stashRoute } from "../src/stash/routes.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
+import { shownInMenu } from "../src/testing/stashflow-streams.ts";
 
 const T = 1_800_000_000_000;
 const MIN = 60_000;
@@ -123,6 +124,61 @@ describe("a retry after Ether names failed Releases", () => {
   });
 });
 
+describe("the last copy that failed (decision 46)", () => {
+  const failed = (c: Candidate) => ({ exclude: [`kind:${c.nzbRef}`] });
+  const LATER = T + 31 * MIN;
+  /** Whether `c` is still put aside after 30 minutes, once Ether named it as failed for a Scene holding `releases`. */
+  async function goneForGood(releases: Candidate[], c: Candidate, client: object = failed(c)) {
+    const host = await stored(releases);
+    await resolve(host, { item, client }, T);
+    const aside = (await new ReleaseStore(host).get(ID))!.putAside!;
+    assert.equal(aside.has(c, T + MIN), true, "not offered again at once");
+    return aside.has(c, LATER);
+  }
+
+  it("may be tried once more when it was found complete and nothing else plays now", async () => {
+    assert.equal(await goneForGood([good], good), false);
+    assert.equal(await goneForGood([good, notHeld], good), false, "a torrent nobody holds does not play now");
+  });
+
+  it("is given up when another plays, when never found complete, and when Ether would not open it", async () => {
+    assert.equal(await goneForGood([good, never], good), true, "another plays");
+    assert.equal(await goneForGood([never], never), true, "never found complete");
+    assert.equal(await goneForGood([good], good, { ...failed(good), host_refused: [`kind:${good.nzbRef}`] }), true, "refused at open");
+  });
+
+  it("is the best alone, of several that fail at once", async () => {
+    const others = [1, 2].map((n): Candidate => ({ ...good, nzbRef: `${good.nzbRef}-${n}` }));
+    for (const client of [{ exclude: [good, ...others].map((c) => `kind:${c.nzbRef}`) }, undefined]) {
+      const host = await stored([good, ...others]);
+      await resolve(host, { item, client }, T);
+      if (!client) await resolve(host, { item }, T + MIN);
+      const aside = (await new ReleaseStore(host).get(ID))!.putAside!;
+      assert.equal([good, ...others].filter((c) => aside.has(c, T + 2 * MIN)).length, 3);
+      assert.deepEqual([good, ...others].filter((c) => !aside.has(c, LATER + MIN)).map(nameOf), [nameOf(good)]);
+    }
+  });
+
+  it("is given up the second time, however often Ether names it in between", async () => {
+    const host = await stored([good]);
+    const store = new ReleaseStore(host);
+    for (let n = 0; n < 5; n++) await resolve(host, { item, client: failed(good) }, T + n * MIN);
+    assert.equal((await store.get(ID))!.putAside!.has(good, T + 40 * MIN), false);
+    await store.update(ID, (latest) => ({ ...latest, releases: [good], checkedAt: T + 90 * MIN }));
+    await resolve(host, { item, client: failed(good) }, T + 91 * MIN);
+    assert.equal((await store.get(ID))!.putAside!.has(good, T + 365 * 24 * 60 * MIN), true);
+  });
+
+  it("may be tried once more when Ether asks again without naming it", async () => {
+    const host = await stored([good]);
+    await resolve(host, { item }, T);
+    await resolve(host, { item }, T + MIN);
+    const aside = (await new ReleaseStore(host).get(ID))!.putAside!;
+    assert.equal(aside.has(good, T + 2 * MIN), true);
+    assert.equal(aside.has(good, T + 32 * MIN), false);
+  });
+});
+
 describe("a part request", () => {
   it("hands every Release not put aside, in tiers", async () => {
     const host = await stored([never, notHeld, cached]);
@@ -144,7 +200,7 @@ async function menuHost(releases: Candidate[], putAside?: PutAside) {
 type Stream = { url: string; label: string };
 const menu = async (host: MemoryHost) => {
   const r = (await answer(host, { operationName: "SceneStreams", variables: { id: ID } })) as { data: { findScene: { sceneStreams: Stream[] } } };
-  return r.data.findScene.sceneStreams.slice(1).map((s) => /resolution=([0-9a-f]{6})$/.exec(s.url)![1]);
+  return shownInMenu(r.data.findScene.sceneStreams).slice(1).map((s) => /resolution=([0-9a-f]{6})$/.exec(s.url)![1]);
 };
 
 describe("StashFlow's menu", () => {

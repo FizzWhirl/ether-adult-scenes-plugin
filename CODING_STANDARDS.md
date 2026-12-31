@@ -7,11 +7,10 @@ Read at review. Judgement calls only: anything mechanical is a check in `npm run
   main one: a rule at step 5 needs a test where steps 1–4 could have claimed the file first
   (ticket 30's first fix passed its tests and did nothing on live, because a copy of a present file
   is claimed at step 3).
-- **A new filter, or a new thing a query carries, is tested on every route a list can take**:
-  `sameOnEveryRoute` (`src/testing/every-route.ts`; `test/every-route.test.ts` has one of each
-  kind). Ether's browse, a walk, oldest first and random order each read the query themselves, and
-  a library of a few Scenes takes only the simplest of them: on 2026-11-30 a list with an Age in
-  the Scene listed nothing in random order, after seven reviews of a filter tested on eight Scenes.
+- **A new filter, or a new thing a query carries, is tested in every order a list can take**:
+  `listedInEveryOrder` (`src/testing/scene-library.ts`; `test/scene-filters.test.ts` has one of each
+  kind). On 2026-11-30 a list with an Age in the Scene listed nothing in random order, after seven
+  reviews of a filter tested newest first alone.
 - **A new way for a release to Match is tested with the names that nearly fit**, each refused:
   another Studio whose word starts the same (`TeamSkeetStepSiblings` for `TeamSkeet Selects`), a
   word that is only in the tech tail (`…XviD-iPT.Team`), the date read the other way round
@@ -46,10 +45,9 @@ Read at review. Judgement calls only: anything mechanical is a check in `npm run
   written on its word. Ether finds a stored 0 with any range that holds 0 (`ExcludesZero`,
   `internal/libraryfilter/plugin_facets.go`; on live `0..0` listed the Scenes with no Tag). So
   what goes into the double is what Ether's source and a live check both say.
-- **A change to how a list is ordered, or where it starts, changes the key its positions are
-  remembered under** (`list` in `src/stash/paging.ts`). Positions kept under an unchanged key are
-  taken up again: after the shortest-first fix of 2026-11-29, pages 49 to 60 still opened at the
-  old place.
+- **A change to how a list is ordered raises `ORDERED`** (`src/stash/index-list.ts`), which is in the key its scrolls are kept under.
+  A scroll kept under an unchanged key is taken up again: after the shortest-first fix of 2026-11-29,
+  pages 49 to 60 still opened at the old place.
 - **What an instance keeps in memory is an `instanceMemory` slot** (`src/instance-memory.ts`),
   never a module-level `Map` or `let`: Ether builds a new host object for each request, and a
   module global outlives a test's host, so a test passed on what an earlier one left behind

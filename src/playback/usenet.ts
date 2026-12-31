@@ -27,7 +27,7 @@
 // never did (it has 5 s).
 //
 // **20 checks a minute per plugin** (`DefaultUsenetCheckPerMin`, host_kinds.go:441; past that the
-// call fails `rate_limited`). Jobs for several Scenes run at once (Ether allows four), so the add-on
+// call fails `rate_limited`). Jobs for several Scenes run at once (Ether allows four), so the plugin
 // keeps its own count in storage (`CheckLedger`, 18 a minute) and waits for room; a `rate_limited`
 // answer waits too. A check Ether cannot make at all (Usenet not set up, the day's checks spent, a
 // background call) stops checking for that job and leaves every NZB not yet checked as it was
@@ -79,35 +79,30 @@ import type { Host, KvService } from "../host.ts";
 import { isQuotaError } from "../storage.ts";
 import { maySlowStep, tookSlowStep, type CallClock } from "./call-clock.ts";
 import type { CheckState } from "./prepare.ts";
-import { BAD_VERDICT_KEPT_MS, PutAside } from "./put-aside.ts";
+import { PutAside } from "./put-aside.ts";
 import { candidatesOf, keptKeyOf, MAX_RELEASES, releaseKey, sameFile, type Candidate } from "./search.ts";
 import type { SceneFacts } from "../matching/rule-f.ts";
 import { fitsScene, probedFacts } from "./length-check.ts";
-import { isUsenet, knownToPlay, needsCheck, withoutState } from "./readiness.ts";
+import { knownToPlay, needsCheck, withoutState } from "./readiness.ts";
+import { settleLength, type WriteRecord } from "./scene-length.ts";
 import { applyVerdict, type VerdictContext, type VerdictRecord } from "./verdict.ts";
 import { withFile } from "./pack-leads.ts";
 import { PackStore } from "./pack-store.ts";
 import type { SceneReleases } from "./store.ts";
 
-/** Ether's per-plugin limit on `usenet_check` (`DefaultUsenetCheckPerMin`). */
-export const USENET_CHECKS_PER_MINUTE = 20;
-/** The add-on's own count stays below Ether's, leaving room for a count that missed a write. */
+/** The plugin's own count stays below Ether's 20 `usenet_check` a minute (`DefaultUsenetCheckPerMin`), leaving room for a count that missed a write. */
 export const USENET_CHECKS_KEPT_PER_MINUTE = 18;
 /** Checks asked at once in one round of a job call (each up to 15 s, run together). */
-export const USENET_CHECKS_PER_CALL = 4;
+const USENET_CHECKS_PER_CALL = 4;
 /** A job gives up checking after this many rounds and keeps what is left *couldn't be checked*. */
 export const MAX_CHECK_ROUNDS = 8;
 /** After Ether answers `rate_limited`, wait this long before checking again. */
 export const RATE_LIMITED_WAIT_MS = 20_000;
 /** A good verdict at least this old is checked again when the job checks a stored record. */
-export const USENET_RECHECK_MS = 5 * 60 * 1000;
-/** How long Ether keeps a resolver's answer before asking again (`defaultKindCandidateCacheTTL`). */
-const CANDIDATES_KEPT_MS = 15 * 60 * 1000;
-/** After handing Releases to Ether, a Play this long after may follow a playback failure Ether still remembers. */
-export const PLAYBACK_FAILURE_MEMORY_MS = CANDIDATES_KEPT_MS + BAD_VERDICT_KEPT_MS;
+const USENET_RECHECK_MS = 5 * 60 * 1000;
 
 /** What one check came to. */
-export type CheckOutcome = "good" | "bad" | "limited" | "unavailable" | "failed";
+type CheckOutcome = "good" | "bad" | "limited" | "unavailable" | "failed";
 
 /** A wait longer than this in Ether's 429 is the daily allowance, not the per-minute limit. */
 const DAILY_WAIT_SEC = 5 * 60;
@@ -300,7 +295,9 @@ export async function checkForScene(host: Host, c: Candidate, sceneSec: number |
   if (!read) return { outcome: answer.outcome, ...(answer.notFound ? { notFound: true as const } : {}) };
   const measured = read.seconds !== undefined && sceneSec !== undefined;
   if (measured && !fitsScene(read.seconds!, sceneSec!)) return { outcome: answer.outcome, wrongLength: true };
-  return { outcome: answer.outcome, probed: { fileIndex: c.fileIndex, facts: read.facts }, ofSceneLength: measured };
+  // With no length to hold it to, the running time is kept: the Scene's copies may agree on one (`agreed-length.ts`).
+  const facts = sceneSec === undefined && read.seconds !== undefined ? { ...read.facts, seconds: read.seconds } : read.facts;
+  return { outcome: answer.outcome, probed: { fileIndex: c.fileIndex, facts }, ofSceneLength: measured };
 }
 
 /**
@@ -309,10 +306,10 @@ export async function checkForScene(host: Host, c: Candidate, sceneSec: number |
  * moves up and is checked in turn); a good one carries its verdict. Done when every kept NZB has a
  * fresh verdict or cannot be checked; otherwise `waitMs` says when to call again (Ether's limit).
  */
-export interface CheckRoundOptions {
+interface CheckRoundOptions {
   /** After each round: the prepare job hands over what it will keep (`handOver`). */
   afterRound?: () => Promise<void>;
-  /** The Scene's length (`sceneSeconds`): a probed running time outside it puts the Release aside. */
+  /** The Scene's length (`lengthFor`): a probed running time outside it puts the Release aside. */
   sceneSec?: number;
   /** The Scene, for a Pack's next Matching file once its file is the wrong length (`applyVerdict`). */
   facts?: SceneFacts;
@@ -322,7 +319,7 @@ export interface CheckRoundOptions {
    * Write a round's verdicts to the Scene's stored record (`change`, applied to the latest one) and
    * answer what it puts aside now: never checked again, nor taken as a Pack's next file.
    */
-  write: (change: (record: SceneReleases) => Promise<SceneReleases>) => Promise<PutAside>;
+  write: WriteRecord;
 }
 
 /**
@@ -358,10 +355,11 @@ async function verdictsOn<R extends VerdictRecord>(host: Host, record: R, result
 }
 
 export async function checkRound(host: Host, state: CheckState, now: number, budget: CallClock, options: CheckRoundOptions): Promise<{ done: boolean; waitMs?: number }> {
-  const { afterRound, sceneSec, facts, sceneId, write } = options;
+  const { afterRound, facts, sceneId, write } = options;
   const failed = new Set<string>(state.skipped ?? []);
   for (;;) {
     const pending = uniqueChecks(keptOf(state).filter((c) => needsCheck(c, now, USENET_RECHECK_MS) && !failed.has(keptCheckKey(c))));
+    const sceneSec = options.sceneSec ?? state.agreedSec;
     if (pending.length === 0 || state.unavailable || state.rounds >= MAX_CHECK_ROUNDS) return { done: true };
     if (state.waitUntil !== undefined && state.waitUntil > now) return { done: false, waitMs: state.waitUntil - now };
     if (!maySlowStep(budget)) return { done: false };
@@ -393,6 +391,8 @@ export async function checkRound(host: Host, state: CheckState, now: number, bud
     // A Pack put aside whole takes its other files with it.
     const gone = (onList.record.putAside ?? PutAside.none).at(now);
     state.releases = onList.record.releases.filter((c) => !gone.has(c));
+    // A Scene with no length: once its copies agree on one, those read before and all still to come are held to it.
+    if (sceneSec === undefined) await settleLength(host, state, write, context);
     for (const [i, c] of batch.entries()) if (outcomes[i] === "failed") failed.add(keptCheckKey(c));
     state.skipped = [...failed];
     if (outcomes.includes("unavailable")) state.unavailable = true;

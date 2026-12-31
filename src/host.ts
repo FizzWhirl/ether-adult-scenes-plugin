@@ -63,7 +63,7 @@ export interface HostFetchResponse {
  *
  * The only way to verify a remote file without downloading it inside a viewer call (ether#534).
  */
-export interface HostHashRequest {
+interface HostHashRequest {
   url: string;
   /** Required by the host, which validates it: `sha256`, `sha1` or `md5`. */
   algo: "sha256" | "sha1" | "md5";
@@ -71,7 +71,7 @@ export interface HostHashRequest {
   expectSize?: number;
 }
 
-export interface HostHashResponse {
+interface HostHashResponse {
   /**
    * The digest is not ready. The host computes it in the background, deduplicated per URL, and
    * caches the answer, so the next call for the same URL usually returns it.
@@ -218,7 +218,7 @@ export interface ArchiveService {
  * the caller caught and treated as "batching unavailable": a dump then read 1,006 ms per member
  * while the fast path looked present. Measured on a live install.
  */
-export interface ArchiveReadResult {
+interface ArchiveReadResult {
   /** Position in the request, 0-based. */
   index: number;
   /** The member this result belongs to, echoed back. */
@@ -233,10 +233,10 @@ export interface ArchiveReadResult {
  * `readBytes` is the one that matters here: it is `clamp(memoryBytes / 4, 8 MiB, 512 MiB)`, so the
  * per-call ceiling for `cache.read`, `archive.open` and `archive.read` follows the granted memory.
  */
-export interface RuntimeLimitsService {  limits(): PluginRuntimeLimits | Promise<PluginRuntimeLimits>;
+interface RuntimeLimitsService {  limits(): PluginRuntimeLimits | Promise<PluginRuntimeLimits>;
 }
 
-export interface PluginRuntimeLimits {
+interface PluginRuntimeLimits {
   memoryBytes?: number;
   deadline?: string;
   unitBudget?: number;
@@ -249,13 +249,13 @@ export interface PluginRuntimeLimits {
 }
 
 /** Options for `archive.extract`: a name to store it under. */
-export interface ArchiveExtractOptions {
+interface ArchiveExtractOptions {
   libraryKey?: string;
   name?: string;
 }
 
 /** What `archive.extract` reports, in the same shape as `cache.put`. */
-export interface ArchiveExtractResult {
+interface ArchiveExtractResult {
   ref: string;
   size: number;
   sha1: string;
@@ -277,6 +277,8 @@ export interface KindItemInput {
    */
   playable?: boolean;
   title: string;
+  /** The title as Ether sorts it, which Ether works out and gives with each item it lists (`core.KindItem.SortTitle`). */
+  sortTitle?: string;
   summary?: string;
   year?: number;
   /** A sortable number (`core.KindItem.Rating`, the `rating` sort); Ether does not range-check it. */
@@ -291,8 +293,16 @@ export interface KindItemInput {
    * `core.KindItem.Art` is what the store writes (`internal/pluginitems/store.go`), and a role
    * must be one Ether knows: `poster`, `backdrop`, `thumb` and `logo` are built in, anything else
    * has to be declared in the manifest's `mediaKinds[].art`.
+   *
+   * `blobRef` in place of `url` names an image in the item's library cache or the plugin's durable
+   * storage (Ether v0.4.2, ether#1802).
    */
-  art?: Array<{ role: string; url: string; width?: number; height?: number }>;
+  art?: Array<{ role: string; url: string; blobRef?: never; width?: number; height?: number } | { role: string; blobRef: string; url?: never; width?: number; height?: number }>;
+  /**
+   * Left out of Ether's own browse, search and shelves, and still in `kinds.items` and the adapter's
+   * reads (Ether v0.4.2, ether#1801). A write without it lists the item again.
+   */
+  hidden?: boolean;
   hints?: unknown;
   fields?: Record<string, unknown>;
 }
@@ -334,6 +344,51 @@ export interface KindsService {
   played?(kind: string, id: string): void | Promise<void>;
   /** The adapter viewer's rating of one item, 0–10; 0 clears it. */
   rate?(kind: string, id: string, rating: number): void | Promise<void>;
+  /** Stars (or unstars) these items (at most 500) as the adapter viewer's favourites. */
+  favorite?(kind: string, ids: string[], on: boolean): void | Promise<void>;
+  /**
+   * The adapter viewer's favourites of this plugin's items of the kind, newest first, at most
+   * `limit` (1,000; `MaxKindFavorites`, `internal/plugins/host_viewer_state.go`, v0.4.1).
+   */
+  favorites?(kind: string, query?: { level?: string; limit?: number }): KindFavorite[] | Promise<KindFavorite[]>;
+  /** The adapter viewer's playlists, each with this plugin's items of the kind in it, in order. */
+  playlists?(kind: string): KindPlaylist[] | Promise<KindPlaylist[]>;
+  /** One of the adapter viewer's playlists, read afresh. */
+  playlist?(kind: string, id: string): KindPlaylist | Promise<KindPlaylist>;
+  /** Edits one of the adapter viewer's playlists: `remove` (positions in the whole playlist) before `add` (appended). */
+  playlistUpdate?(kind: string, id: string, update: KindPlaylistUpdate): unknown;
+}
+
+/**
+ * One of a viewer's playlists as Ether hands it to the plugin (`kinds.playlists`,
+ * `internal/plugins/host_viewer_state.go`, v0.4.1): `items` are the plugin's own items of the kind,
+ * in order, and `indexes` their positions in the whole playlist, which `total` counts.
+ */
+export interface KindPlaylist {
+  id: string;
+  title: string;
+  summary?: string;
+  smart?: boolean;
+  createdAt: number;
+  updatedAt: number;
+  total: number;
+  items?: string[];
+  indexes?: number[];
+}
+
+export interface KindPlaylistUpdate {
+  title?: string;
+  summary?: string;
+  add?: string[];
+  remove?: number[];
+}
+
+/** One of the adapter viewer's favourites (`kinds.favorites`, `KindFavorite`, v0.4.1). */
+export interface KindFavorite {
+  id: string;
+  level: string;
+  /** Unix ms. */
+  addedAt: number;
 }
 
 /** One item's state for a viewer in Ether's stores (`kinds.state`). */
@@ -353,7 +408,36 @@ export interface BrowseFacetAlt {
   values: string[];
 }
 
-import type { AgesAsked } from "./stash/age-query.ts";
+/**
+ * An Age in the Scene asked of the Performers of some genders: what a list asks, before it is
+ * written as filters of fields. A query carries these as they were asked (`KindBrowseQuery.ages`), and
+ * `writeAges` (`browse/age-query.ts`) writes them.
+ */
+export interface AgesAsked {
+  /** StashDB's genders (`AGE_FIELDS`' keys, `catalogue/item.ts`) whose Performers are asked. */
+  genders: string[];
+  /** Every one with a known age is at least `lo` and at most `hi`, and the Scene has one of them with a known age. */
+  lo: number;
+  hi: number;
+  /**
+   * The opposite question ("no men over 50"): none is known to be `lo` to `hi`, and a Scene
+   * without the genders passes. `holes` and `strict` do not apply.
+   */
+  not?: boolean;
+  /**
+   * With `not`, a gender left out altogether ("no men"): the Scene credits no Performer of these
+   * genders, whatever the age and whether or not it is known. `lo` and `hi` are not read.
+   */
+  atAll?: boolean;
+  /**
+   * Ages between `lo` and `hi` that none may have ("not between", "not equals"). Two numbers a
+   * gender cannot say who is between them, so these are asked of the text `ages`: the ages of the
+   * Featured Performers, whatever `genders` says.
+   */
+  holes?: number[];
+  /** A Scene with a Performer of these genders whose age is not known is left out. */
+  strict?: boolean;
+}
 
 /**
  * A browse as Ether takes it: any-of groups as `{field, values}` (ether#767) or, across fields,
@@ -376,8 +460,7 @@ export interface KindBrowseQuery {
   excludeFacets?: Record<string, string[]>;
   /**
    * More any-of groups per field, each of which must hold too ("a Tag of family A and one of
-   * family B", 2026-11-24). Kept by field here; `forEther` (`paging.ts`) sends them as Ether's
-   * `anyGroups` list (ether#767). Their values count toward Ether's 256 a browse.
+   * family B", 2026-11-24). By field, as the Scene index reads them; Ether's own `anyGroups` is a list (ether#767). Their values count toward Ether's 256 a browse.
    */
   anyGroups?: Record<string, string[][]>;
   /**
@@ -388,9 +471,8 @@ export interface KindBrowseQuery {
    */
   anyOf?: BrowseFacetAlt[][];
   /**
-   * Ages in the Scene asked of the Performers' numbers, as they were asked (`stash/age-query.ts`).
-   * The add-on's own: `forEther` (`paging.ts`) writes them as `empty`, any-of groups and
-   * `excludeFacets` (`writeAges`), and the Scene counts read them as they are (`agesCounted`).
+   * Ages in the Scene asked of the Performers' numbers, as they were asked (`browse/age-query.ts`).
+   * The plugin's own: `writeAges` writes them as `empty`, any-of groups and `excludeFacets`.
    */
   ages?: AgesAsked[];
   /**
@@ -399,7 +481,7 @@ export interface KindBrowseQuery {
    * undeclared field fails the browse.
    */
   empty?: Record<string, boolean>;
-  /** Full-text search; ignores `sort` and `cursor` paging differs. */
+  /** Full-text search, best first: `sort` and `cursor` are ignored. */
   query?: string;
   /** Drops items the same text search as `query` would match (ether#807, v0.3.22). */
   excludeQuery?: string;
@@ -413,7 +495,7 @@ export interface KindBrowseQuery {
 }
 
 /** What a browse's `total` costs Ether (ether#682, v0.3.18): see `KindBrowseQuery.total`. */
-export type BrowseTotal = "cheap" | "none" | "exact";
+type BrowseTotal = "cheap" | "none" | "exact";
 
 export interface KindPage {
   items: (KindItemInput & { unavailable?: unknown })[];
@@ -426,7 +508,7 @@ export interface KindPage {
  * text, or `{body}` (text) or `{bodyBase64}` (bytes). Never a `Uint8Array`: the guest binding
  * stringifies its arguments, so raw bytes arrive as an object Ether stores nothing of.
  */
-export type CachePutData = string | { body?: string; bodyBase64?: string };
+type CachePutData = string | { body?: string; bodyBase64?: string };
 
 /** The per-library blob cache. 2 GiB by default; the only place large bytes go. */
 export interface CacheService {
@@ -502,7 +584,7 @@ export interface RasterizeResult {
  * `resolve` as `source`, and opens exactly that source, with no fail-over (409 `no_source` when
  * the answer has no source with that id).
  */
-export interface StreamUrlOptions {
+interface StreamUrlOptions {
   partIndex?: number;
   source?: string;
   /**
@@ -527,6 +609,12 @@ export interface StreamUrlOptions {
  */
 export interface FrontendService {
   streamURL(itemRef: string, options?: StreamUrlOptions): { url: string } | Promise<{ url: string }>;
+  /**
+   * A link to an image in the plugin's storage that needs no sign-in, for the adapter request's
+   * Viewer, good for 20 minutes (Ether v0.4.2, ether#1802). Only while answering an
+   * adapter request. A link with any query added answers 404.
+   */
+  artURL(options: { blobRef: string; absolute?: boolean }): { url: string } | Promise<{ url: string }>;
 }
 
 /** One entry of `folders.list` or `folders.stat`; `path` is relative to the picked folder. */
@@ -540,7 +628,7 @@ export interface FolderEntry {
 }
 
 /** `folders.list` options: names strictly after `cursor`, at most `limit` (1,000, the default). */
-export interface FolderListOptions {
+interface FolderListOptions {
   cursor?: string;
   limit?: number;
 }
@@ -549,7 +637,7 @@ export interface FolderListOptions {
  * One page of `folders.list` (v0.3.24), name-sorted (ascending UTF-8 bytes). `nextCursor` is empty
  * at the end; pass it back with the same root and path for the next page. `truncated`: more follow.
  */
-export interface FolderPage {
+interface FolderPage {
   entries: FolderEntry[];
   nextCursor: string;
   truncated: boolean;
@@ -587,7 +675,7 @@ export interface FolderHashJob {
 }
 
 /** `folders.frame` options: a nonnegative time, a width of 16 to 1,024 px, the cache library. */
-export interface FolderFrameOptions {
+interface FolderFrameOptions {
   atSec: number;
   width: number;
   /** Defaults to the plugin's first declared media kind. */
@@ -608,7 +696,7 @@ export interface FolderFrame {
  */
 export interface FoldersService {
   /**
-   * The absolute folders the owner picked for the add-on (v0.3.25, #883), `[]` with none or with
+   * The absolute folders the owner picked for the plugin (v0.3.25, #883), `[]` with none or with
    * the grant revoked. Each is a `root` for the other calls. Refused on client routes (pages,
    * adapter, options): those read the copy `local/roots.ts` keeps.
    */
@@ -626,10 +714,10 @@ export interface FoldersService {
 
 export interface Host {
   /**
-   * A line in the add-on's log (Ether's console, the add-on's Logs). One text is logged as
+   * A line in the plugin's log (Ether's console, the plugin's Logs). One text is logged as
    * `info: <text>` (`hosted.go`, case "log"; `host.Log`): the line, prefix included, is cut at
    * 2,000 UTF-8 bytes on a whole character (`addLog`, internal/plugins/store.go; `textclip.Bytes`),
-   * and the newest 200 are kept (`LogsCap`); past 600 a minute an add-on a line is dropped. Never
+   * and the newest 200 are kept (`LogsCap`); past 600 a minute a plugin a line is dropped. Never
    * an error. Allowed on every path. Absent in a test double that has no log. Read at 50d70b575.
    */
   log?: (...parts: unknown[]) => void;
@@ -644,6 +732,11 @@ export interface Host {
   /** Absent in a runtime that has no folder services, which includes a sidecar. */
   folders?: FoldersService;
   settings?: { get(): Record<string, unknown> | Promise<Record<string, unknown>> };
+  /**
+   * `random(length)`, `hmac256(key, data)`, `verifyHmac256(key, data, mac)` and others, bytes in standard base64 both ways; answered at once, as every call
+   * of the guest is (`callCrypto`, internal/plugins/host_crypto.go, v0.4.2-beta.10). An HMAC's key is 16 to 128 bytes.
+   */
+  crypto?: { run(operation: string, ...args: unknown[]): unknown };
   /**
    * The owner's configured language model (#669; Ether v0.3.18, `permissions.ai: "complete"` or
    * `"complete+search"`); absent when the owner has not lent one. Refused on viewer and frontend-adapter paths
@@ -744,36 +837,13 @@ export interface ReleaseFile {
    */
   members?: { index: number; path: string; size: number; stored?: boolean }[];
   /**
-   * The add-on's own: this entry is a file inside the archive set that starts at `index`, at `path`
+   * The plugin's own: this entry is a file inside the archive set that starts at `index`, at `path`
    * inside it (`listFiles`). Handed to Ether as `release.fileIndex` with `release.fileHint`.
    */
   insideArchive?: boolean;
 }
 
-/**
- * Thrown when the plugin needs a host service the runtime does not provide.
- *
- * Distinct from a plain Error so a route can answer 503 with the ticket number
- * instead of pretending the item does not exist.
- */
-export class HostServiceMissing extends Error {
-  readonly service: string;
-  readonly requirement: string;
-
-  constructor(service: string, requirement: string, detail: string) {
-    super(`${service} is not available (needs ${requirement}): ${detail}`);
-    this.name = "HostServiceMissing";
-    this.service = service;
-    this.requirement = requirement;
-  }
-}
-
 type GlobalWithEther = typeof globalThis & { ether?: Host };
-
-/** True when running inside Ether, hosted or over the tunnel. */
-export function hasEtherHost(): boolean {
-  return typeof (globalThis as GlobalWithEther).ether !== "undefined";
-}
 
 /**
  * The runtime host.
@@ -788,31 +858,49 @@ export function etherHost(): Host {
       "no host: this module is running outside Ether. Use MemoryHost for tests and the dev server.",
     );
   }
-  return withKvListFixed(raw);
+  return withEtherNullsFixed(raw);
 }
 
 /**
- * `kv.list` returns `null` when nothing matches, and the TypeScript shape says `string[]`.
+ * Ether's lists that come back `null` when empty, fixed once at the boundary rather than in each
+ * caller: Ether's side is a Go slice that is nil when nothing matches, and a nil slice marshals to
+ * JSON `null` rather than `[]`, while the TypeScript shapes say an array.
  *
- * Ether's side is a Go `[]string` that is nil when the prefix matches nothing, and a nil slice
- * marshals to JSON `null` rather than `[]`. Every caller here treats the answer as an array, so the
- * result is `cannot read property 'length' of null` — measured on a real install, on the first page
- * load of a plugin with no data yet, which is exactly the fresh state a page is opened in.
+ * - `kv.list`, when the prefix matches nothing: `cannot read property 'length' of null`, measured
+ *   on a real install's first page load, with no data yet.
+ * - `kinds.items`' `items`, when no item follows the cursor (`pluginitems/store.go` `KindItems`,
+ *   v0.4.1): ThePornDB's sync stopped every run with `cannot read property '0' of null` on a
+ *   throwaway install (2026-12-19), reading for a changed Scene whose id sorts after every one held.
  *
- * Fixed once at the boundary rather than in each caller: a wrapper object that passes every other
- * service through untouched, because copying the host into a local shape would drop services Ether
- * adds later.
+ * A wrapper object that passes every other service through untouched, because copying the host
+ * into a local shape would drop services Ether adds later.
  */
-function withKvListFixed(host: Host): Host {
-  const kv = host.kv;
-  if (!kv) return host;
+function withEtherNullsFixed(host: Host): Host {
+  const { kv, kinds } = host;
   return {
     ...host,
-    kv: {
-      ...kv,
-      list: async (prefix: string) => (await kv.list(prefix)) ?? [],
-    },
+    ...(kv ? { kv: { ...kv, list: async (prefix: string) => (await kv.list(prefix)) ?? [] } } : {}),
+    ...(kinds ? { kinds: kindsFixed(kinds) } : {}),
   } as Host;
+}
+
+/**
+ * One wrapper per Ether `kinds` object: it is the instance's anchor for what it keeps in memory
+ * between requests (`instance-memory.ts`), so a new one each request would forget it all.
+ */
+const fixedKinds = new WeakMap<KindsService, KindsService>();
+function kindsFixed(kinds: KindsService): KindsService {
+  let fixed = fixedKinds.get(kinds);
+  if (!fixed) {
+    fixed = Object.assign(Object.create(kinds) as KindsService, {
+      items: async (kind: string, cursor: string, limit: number) => {
+        const page = await kinds.items(kind, cursor, limit);
+        return { ...page, items: page?.items ?? [] };
+      },
+    });
+    fixedKinds.set(kinds, fixed);
+  }
+  return fixed;
 }
 
 /**

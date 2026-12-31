@@ -1,6 +1,6 @@
 // A browse's facets as Ether applies them to one item: the test doubles' own statement of the rule,
-// written from Ether's source and from none of the add-on's code. `stash/browse-match.ts` is the
-// add-on's model of the same rule, for the lists it walks itself; a double built on that model
+// written from Ether's source and from none of the plugin's code. `browse/browse-match.ts` is the
+// plugin's model of the same rule, for the lists it walks itself; a double built on that model
 // agrees with a walk whatever either says, so a wrong rule passed on both sides (#205).
 //
 // Read at Ether v0.4.1:
@@ -47,9 +47,9 @@ import type { KindItemInput } from "../host.ts";
 import { MANIFEST } from "./manifest.ts";
 
 /** Ether's bound on facet values in one browse (`MaxKindBrowseFacetValues`, internal/plugins/host_kinds.go). */
-export const MAX_BROWSE_FACET_VALUES = 256;
+const MAX_BROWSE_FACET_VALUES = 256;
 /** Ether's bound on any-of groups in one browse (`MaxKindBrowseAnyGroups`, the same file). */
-export const MAX_BROWSE_ANY_GROUPS = 32;
+const MAX_BROWSE_ANY_GROUPS = 32;
 
 /** The facets of a browse, in Ether's shape. */
 export interface EtherFacets {
@@ -87,7 +87,7 @@ interface IntRange {
 }
 
 /** `ParseIntRange`: null for what is no range (a plain number among them, and a range whose ends cross). */
-export function etherIntRange(value: string): IntRange | null {
+function etherIntRange(value: string): IntRange | null {
   const v = value.trim();
   const end = (text: string, strict: string): { n: number; inside: boolean } | null => {
     const t = text.trim();
@@ -191,7 +191,8 @@ function anyOf(field: string, values: string[], have: Values): Test | null {
     const wanted = new Set(values.map(person));
     return (item) => have(item, field).some((name) => wanted.has(person(name)));
   }
-  return (item) => have(item, field).some((text) => values.includes(text));
+  const wanted = new Set(values);
+  return (item) => have(item, field).some((text) => wanted.has(text));
 }
 
 /** An any-of group's alternatives with something to ask (`Alternatives`, `activeAnyGroupAlts`). */

@@ -11,45 +11,60 @@
 //   3. paired: a file paired as moved before the run was judged (`moves.ts`): its contents confirm
 //      the move, or undo it and it goes on;
 //   4. Ignored: its contents are an Ignored file's (ticket 10);
-//   5. without StashDB nothing can be told unmatched: tried again next scan;
+//   5. without a Catalogue source nothing can be told unmatched: tried again next scan;
 //   6. moved: its contents are a Missing file's;
 //   7. copied: its contents are a present file's; matched as that one was;
-//   8. identified: a Fingerprint match, else a name Match (unless a fingerprint settled it or the
-//      path held a Local Scene's file with the same contents), else a Local Scene.
+//   8. identified: a Fingerprint match (StashDB first, then ThePornDB by pHash: #13), else a name
+//      Match on StashDB (unless a fingerprint settled it or the path held a Local Scene's file with
+//      the same contents), else a Local Scene.
 //
 // Folds happen at steps 7 and 8 (the path held a Local Scene's file, `localSceneFileAt`).
 //
 // A step answers null (not its file: the next step), "taken" (done with: off the queue), "again"
 // (changed so it is claimed afresh from step 1) or `{ wait }` (an Ether job runs: the call pauses).
 
+import { goneAtSource } from "../catalogue/adults-only.ts";
 import type { CatalogueFilters } from "../catalogue/filters.ts";
+import { isSceneLeftOut } from "../catalogue/index-held.ts";
 import { isLocalSceneId, localSceneId } from "../catalogue/scene-id.ts";
 import type { FolderHashJob, Host } from "../host.ts";
-import type { StashDB, StashScene } from "../stashdb/client.ts";
+import type { CatalogueSource } from "../catalogue/source.ts";
+import type { CatalogueSources } from "../catalogue/sources.ts";
+import { ThePornDBError } from "../theporndb/client.ts";
+import { StashDBError, type StashDB, type StashScene } from "../stashdb/client.ts";
 import { faultCode } from "../words/model.ts";
 import { autoFill } from "./auto-fill.ts";
 import type { LocalSceneDetailsStore } from "./details.ts";
-import { fingerprintQuery, lookUpFingerprints, OSHASH_MIN_BYTES, sceneOf, usableHash, type FingerprintVerdict } from "./fingerprint.ts";
-import { identifyByName } from "./identify.ts";
+import { fingerprintQuery, lookUpFingerprintInTurn, lookUpFingerprints, OSHASH_MIN_BYTES, sceneOf, usableHash, type FingerprintVerdict } from "./fingerprint.ts";
+import { identifyByCode, identifyByName, maybeCodedFile } from "./identify.ts";
+import { javStashRest } from "../javstash/at-rest.ts";
+import { javStashKeyRejected, readJavStashKey } from "../javstash/key.ts";
 import { partNumber, partOfLocalScene, splitParts, splittable } from "./parts.ts";
 import { ignoredRecord } from "./ignored.ts";
 import { ByContent, movedRecord, undoPairing } from "./moves.ts";
 import { absolutePath, foldersOf } from "./roots.ts";
 import type { Queued, ScanRun } from "./scan.ts";
-import { guessedDetails, writeLocalScene, writeSceneWithFile } from "./scenes.ts";
+import { guessedDetails, writeLocalScene } from "./scenes.ts";
+import { writeSceneWithFile } from "./scene-with-file.ts";
 import { contentKey, matchedScene, type LocalFileRecord, type LocalFileStore } from "./store.ts";
+import type { TaskStep } from "../work/task.ts";
 
 /** What a step answers for the file at the head of the queue. */
-export type Claim = null | "taken" | "again" | { wait: number };
+type Claim = null | "taken" | "again" | { wait: number; refused?: TaskStep["refused"] };
 
-/** What the steps work with: the run, the stores, StashDB, and the scan's own writes. */
+/** What the steps work with: the run, the stores, the Catalogue sources, and the scan's own writes. */
 export interface ClaimContext {
   host: Host;
   run: ScanRun;
   /** When the run's listings were last healthy (`ScanState.healthyMs`), for undoing a pairing. */
   healthyMs: number;
   store: LocalFileStore;
+  /** StashDB, for a new Local Scene's details read from its path; null with no StashDB key. */
   db: StashDB | null;
+  /** The install's Catalogue sources: a file's Scene is fetched from its own, and looked up by fingerprint on each. */
+  sources: CatalogueSources;
+  /** StashDB's source, for a name Match and numbered parts; null with no StashDB key. */
+  source: CatalogueSource | null;
   filters: CatalogueFilters;
   /** Performer names by id, read once a call for name Matches. */
   performers: Map<string, string[]>;
@@ -59,6 +74,8 @@ export interface ClaimContext {
   record: (next: LocalFileRecord) => Promise<void>;
   /** Fold a Local Scene into a StashDB Scene (`fold.ts`); the contents index is read again. */
   fold: (localId: string, scene: StashScene) => Promise<void>;
+  /** Whether a file may still wait for JAVStash (`CODES_WAIT_MS`); notes that one does. */
+  codeWaits: () => boolean;
   /** What the recorded files' contents are (`moves.ts`), read again after a fold or an undone pairing. */
   contents: { current: ByContent };
 }
@@ -67,10 +84,11 @@ type Step = (ctx: ClaimContext, file: Queued) => Promise<Claim>;
 
 /**
  * A Fingerprint match's file at `path` that is a numbered part of `scene`: with another part beside
- * it, each becomes its own Local Scene (#176, `parts.ts`). A name Match is never a part.
+ * it, each becomes its own Local Scene (#176, `parts.ts`), but for one the plugin leaves out for a
+ * Performer's age: its files stay its own. A name Match is never a part.
  */
 async function splitIfPart(ctx: ClaimContext, path: string, scene: StashScene): Promise<void> {
-  if (partNumber(path)) await splitParts({ ...ctx, counts: ctx.run.counts }, scene);
+  if (partNumber(path) && !(await isSceneLeftOut(ctx.host, scene))) await splitParts({ ...ctx, counts: ctx.run.counts }, scene);
 }
 
 /** 1. A Missing file listed again unchanged: its record and Scene as they were. */
@@ -81,13 +99,13 @@ const returned: Step = async (ctx, file) => {
   const split = async (scene: StashScene, r: LocalFileRecord) => {
     if (splittable(r)) await splitIfPart(ctx, r.path, scene);
   };
-  if (await restore(ctx.host, file, ctx.store, ctx.db, ctx.filters, split)) {
+  if (await restore(ctx.host, file, ctx.store, ctx.sources, ctx.filters, split)) {
     run.counts.returned = (run.counts.returned ?? 0) + 1;
     return "taken";
   }
-  // Its StashDB Scene could not be fetched: without StashDB, tried again next scan; when
-  // StashDB no longer has it, read again as a changed file.
-  if (ctx.db) {
+  // Its Scene could not be fetched: without a Catalogue source, tried again next scan; when its
+  // source no longer has it (or its source's key is gone), read again as a changed file.
+  if (ctx.sources.list.length > 0) {
     delete file.returned;
     file.counted = true;
     run.counts.changed++;
@@ -136,7 +154,7 @@ const read: Step = async (ctx, file) => {
   }
   if (contentKey(file) === undefined) {
     // No oshash (a file under 64 KiB): its MD5 tells its contents apart.
-    const md5 = await md5Of(host, run, file);
+    const md5 = await md5Of(host, run, file, ctx.clock());
     if (md5 === "wait") return { wait: 2000 };
     if (!md5) {
       unread(run, file);
@@ -158,7 +176,7 @@ const paired: Step = async (ctx, file) => {
     ctx.run.counts.moved = (ctx.run.counts.moved ?? 0) + 1;
     return "taken";
   }
-  await undoPairing(ctx.host, before, ctx.clock(), ctx.healthyMs, ctx.db);
+  await undoPairing(ctx.host, before, ctx.clock(), ctx.healthyMs, ctx.sources);
   ctx.contents.current = new ByContent(ctx.store);
   ctx.run.counts.split = (ctx.run.counts.split ?? 0) + 1;
   return null;
@@ -176,9 +194,9 @@ const ignored: Step = async (ctx, file) => {
   return "taken";
 };
 
-/** 5. Without StashDB nothing can be told unmatched: the file is tried again next scan. */
-const needsStashDB: Step = async (ctx) => {
-  if (ctx.db) return null;
+/** 5. Without a Catalogue source nothing can be told unmatched: the file is tried again next scan. */
+const needsCatalogueSource: Step = async (ctx) => {
+  if (ctx.sources.list.length > 0) return null;
   ctx.run.counts.retry++;
   return "taken";
 };
@@ -188,7 +206,7 @@ const moved: Step = async (ctx, file) => {
   if (file.checked) return null;
   const twin = (await twinsOf(ctx, file)).moved;
   if (!twin) return null;
-  const record = await movedRecord(ctx.host, file, twin, ctx.db!, ctx.filters, false);
+  const record = await movedRecord(ctx.host, file, twin, ctx.sources, ctx.filters, false);
   if (!record) return null;
   await ctx.record({ ...record, ...(file.md5 ? { md5: file.md5 } : {}), seenAt: twin.seenAt });
   await ctx.store.remove(twin.root, twin.path);
@@ -218,8 +236,8 @@ const copied: Step = async (ctx, file) => {
     run.counts.unmatched++;
     return "taken";
   }
-  const known = await ctx.db!.scene(original.sceneId!).catch(() => null);
-  if (!known || known.deleted) return null;
+  const known = await ctx.sources.scene(original.sceneId!).catch(() => null);
+  if (!known || goneAtSource(known)) return null;
   second.matched = matchedScene(known);
   // A Local Scene's file replaced in place by a copy of a Fingerprint match folds it (decision 25).
   const held = original.matchedBy === "fingerprint" ? localSceneFileAt(await ctx.store.get(file.root, file.path), contentKey(file)!) : null;
@@ -230,15 +248,41 @@ const copied: Step = async (ctx, file) => {
   return "taken";
 };
 
-/** 8. A Fingerprint match first (ticket 18), else a name Match, else a Local Scene. */
+/** How long files wait for JAVStash to answer about their product codes, all together. */
+export const CODES_WAIT_MS = 24 * 60 * 60_000;
+
+/**
+ * JAVStash's title by the product code in the file's name (`identifyByCode`), or null. After one failure JAVStash is asked nothing more in this
+ * scan. "later": it cannot be asked now and the name is surely a code, so the file is looked at again next scan; for a day at most, from
+ * the first file that waited. Any other file goes on, and all of them once JAVStash has rejected the key.
+ */
+async function byCode({ host, run, sources, codeWaits }: ClaimContext, file: Queued): Promise<StashScene | null | "later" | { wait: number }> {
+  if (!sources.javstash || (await readJavStashKey(host)) === null) return null;
+  if (!run.javStashFailed && !(((await javStashRest(host))?.until ?? 0) > Date.now())) {
+    try {
+      return await identifyByCode(host, sources.javstash, file.path, file.probe!.durationSec, run.queue.slice(1).map((next) => next.path));
+    } catch (caught) {
+      if (caught instanceof StashDBError && caught.failure === "paced") {
+        file.codeLeft = true;
+        return { wait: caught.retryInMs };
+      }
+      run.javStashFailed = true;
+    }
+  }
+  if ((await javStashKeyRejected(host)) || !(await maybeCodedFile(host, file.path))) return null;
+  return codeWaits() ? "later" : null;
+}
+
+/** 8. A Fingerprint match first (ticket 18), else a name Match, StashDB's before JAVStash's by product code, else a Local Scene. */
 const identified: Step = async (ctx, file) => {
   const { host, run, store, clock } = ctx;
-  const db = ctx.db!;
+  const { db, source } = ctx;
   const key = contentKey(file)!;
   // A Fingerprint match first (ticket 18): it beats any name. A file already found to be no
-  // StashDB Scene waits only for its MD5.
-  const verdict = file.local ? null : await fingerprintStage(host, run, file, db);
+  // Catalogue Scene waits only for its MD5.
+  const verdict = file.local || file.codeLeft ? null : await fingerprintStage(host, run, file, ctx.sources, ctx.clock());
   if (verdict === "wait") return { wait: 2000 };
+  if (typeof verdict === "object" && verdict && "wait" in verdict) return verdict;
   if (verdict === "retry") {
     run.counts.retry++;
     return "taken";
@@ -252,7 +296,17 @@ const identified: Step = async (ctx, file) => {
   const ofLocalScene = held?.same ? held.id : null;
   const replacedOf = held && !held.same ? held.id : null;
   // A fingerprint on several Scenes, none clearly closest, leaves the file Unmatched: no name settles it.
-  const found = file.local ? null : byFingerprint ?? (verdict || ofLocalScene ? null : await identifyByName(db, file.path, file.probe!.durationSec, ctx.performers));
+  const byName = !file.local && !verdict && !ofLocalScene;
+  let found = file.local ? null : byFingerprint ?? (byName && source && !file.codeLeft ? await identifyByName(source, file.path, file.probe!.durationSec, ctx.performers) : null);
+  if (byName && !found) {
+    const coded = await byCode(ctx, file);
+    if (coded === "later") {
+      run.counts.retry++;
+      return "taken";
+    }
+    if (coded && "wait" in coded) return coded;
+    found = coded;
+  }
   // A part split from this Scene (`parts.ts`), or a file of its Local Scene, found to be it again
   // stays that Local Scene's.
   const partOf = was?.partOf ?? (held ? await partOfLocalScene(store, held.id) : undefined);
@@ -262,7 +316,7 @@ const identified: Step = async (ctx, file) => {
   if (!file.md5 && was?.md5 && contentKey(was) === key) file.md5 = was.md5;
   if (!scene && !ofLocalScene && !file.md5) {
     file.local = true;
-    const md5 = await md5Of(host, run, file);
+    const md5 = await md5Of(host, run, file, ctx.clock());
     if (md5 === "wait") return { wait: 2000 };
     if (!md5) {
       unread(run, file);
@@ -273,7 +327,8 @@ const identified: Step = async (ctx, file) => {
   const md5 = file.md5;
   if (byFingerprint) run.counts.byFingerprint = (run.counts.byFingerprint ?? 0) + 1;
   // A Local Scene keeps the details it has (Guessed or confirmed); a new one is filled in
-  // from its path (ticket 06), and tried again next scan when StashDB cannot read its names.
+  // from its path (ticket 06), and tried again next scan when StashDB cannot read its names
+  // (with no StashDB key, its date alone).
   const localId = scene ? null : (ofLocalScene ?? localSceneId(md5!));
   let details = localId ? await ctx.detailsStore.get(localId) : null;
   let fresh = false;
@@ -319,7 +374,7 @@ const identified: Step = async (ctx, file) => {
 };
 
 /** Who claims a file, in order: the first step that answers takes it. */
-export const CLAIM_ORDER: readonly Step[] = [returned, read, paired, ignored, needsStashDB, moved, copied, identified];
+export const CLAIM_ORDER: readonly Step[] = [returned, read, paired, ignored, needsCatalogueSource, moved, copied, identified];
 
 /** The claim on the file at the head of the queue: the first step's answer, or "taken" when none had one. */
 export async function claimFile(ctx: ClaimContext, file: Queued): Promise<Exclude<Claim, null>> {
@@ -364,49 +419,132 @@ function unread(run: ScanRun, file: Queued): void {
   run.unread = [...(run.unread ?? []), file.size];
 }
 
+/** Max wall time for a single Ether `phash` background job before cancelling it. */
+const PHASH_TIMEOUT_MS = 5 * 60_000;
+/** Max time an Ether `md5` background job can stay at the same byte count before cancelling it. */
+const MD5_STALL_MS = 5 * 60_000;
+/** Max total wall time for a single Ether `md5` background job even while bytes keep advancing. */
+const MD5_MAX_MS = 30 * 60_000;
+/** Max time to wait on another plugin job occupying Ether's single folder-hash slot. */
+const HASH_SLOT_WAIT_MS = 10 * 60_000;
+
+function trackHashProgress(run: ScanRun, job: FolderHashJob, now: number): void {
+  const bytes = job.bytes ?? 0;
+  const current = run.hashing;
+  if (!current || current.id !== job.id) {
+    run.hashing = { id: job.id, startedAt: now, lastBytes: bytes, lastProgressAt: now };
+    return;
+  }
+  const startedAt = current.startedAt ?? now;
+  const lastBytes = current.lastBytes ?? 0;
+  const lastProgressAt = current.lastProgressAt ?? startedAt;
+  run.hashing = bytes > lastBytes
+    ? { id: job.id, startedAt, lastBytes: bytes, lastProgressAt: now }
+    : { id: job.id, startedAt, lastBytes, lastProgressAt };
+}
+
+function clearHashState(run: ScanRun): void {
+  delete run.hashing;
+  delete run.hashSlotWaitAt;
+}
+
+function hashTimedOut(kind: "phash" | "md5", hashing: NonNullable<ScanRun["hashing"]>, now: number): boolean {
+  const startedAt = hashing.startedAt ?? now;
+  if (kind === "phash") return now - startedAt >= PHASH_TIMEOUT_MS;
+  const lastProgressAt = hashing.lastProgressAt ?? startedAt;
+  return now - lastProgressAt >= MD5_STALL_MS || now - startedAt >= MD5_MAX_MS;
+}
+
 /**
  * Start, or poll, the background hash job of the file at the head of the queue (Ether runs one per
- * plugin). "wait": it still runs, or another job of the plugin does. Null when it failed.
+ * plugin, `plugins/hash_jobs.go`). "wait": it still runs, or another job of the plugin does. Null
+ * when it failed or timed out.
  */
-async function hashJob(host: Host, run: ScanRun, start: () => Promise<FolderHashJob> | FolderHashJob): Promise<FolderHashJob | "wait" | null> {
+async function hashJob(
+  host: Host,
+  run: ScanRun,
+  kind: "phash" | "md5",
+  now: number,
+  start: () => Promise<FolderHashJob> | FolderHashJob,
+): Promise<FolderHashJob | "wait" | null> {
+  const folders = foldersOf(host);
+  const startedNow = !run.hashing;
+  let activeId = run.hashing?.id;
   let job: FolderHashJob;
   try {
-    job = run.hashing ? await foldersOf(host).hashPoll(run.hashing.id) : await start();
+    job = run.hashing ? await folders.hashPoll(run.hashing.id) : await start();
+    if (startedNow) {
+      activeId = job.id;
+      delete run.hashSlotWaitAt;
+    }
     if (job.state === "running") {
-      run.hashing = { id: job.id };
-      job = await foldersOf(host).hashPoll(job.id);
+      trackHashProgress(run, job, now);
+      if (startedNow) {
+        job = await folders.hashPoll(job.id);
+        if (job.state === "running") trackHashProgress(run, job, now);
+      }
     }
   } catch (caught) {
-    // Another job of this plugin still runs (Ether allows one): wait for it.
-    if (/already has a running job|global job limit/.test(caught instanceof Error ? caught.message : String(caught))) return "wait";
-    delete run.hashing;
+    // Another job of this plugin still runs (Ether allows one): wait for it, up to HASH_SLOT_WAIT_MS.
+    if (/already has a running job|global job limit/.test(caught instanceof Error ? caught.message : String(caught))) {
+      if (run.hashSlotWaitAt === undefined) run.hashSlotWaitAt = now;
+      if (now - run.hashSlotWaitAt >= HASH_SLOT_WAIT_MS) {
+        delete run.hashSlotWaitAt;
+        return null;
+      }
+      return "wait";
+    }
+    // Best-effort cancel so a poll error does not leave an orphaned job holding the single hash slot.
+    if (activeId) {
+      try {
+        await folders.hashCancel(activeId);
+      } catch {
+        // Ignore cancel failure; we still drop the broken handle.
+      }
+    }
+    clearHashState(run);
     return null;
   }
-  if (job.state === "running") return "wait";
-  delete run.hashing;
+  if (job.state === "running") {
+    if (hashTimedOut(kind, run.hashing!, now)) {
+      let cancelled: FolderHashJob | undefined;
+      try {
+        cancelled = await folders.hashCancel(job.id);
+      } catch {
+        cancelled = undefined;
+      }
+      clearHashState(run);
+      // If the job finished just before cancel reached Ether, keep its completed result.
+      return cancelled?.state === "done" ? cancelled : null;
+    }
+    return "wait";
+  }
+  clearHashState(run);
   return job;
 }
 
 /** The file's MD5 from Ether's background job, asked for alone (#133). "wait": it still runs; null when it failed. */
-async function md5Of(host: Host, run: ScanRun, file: Queued): Promise<string | "wait" | null> {
-  const job = await hashJob(host, run, () => foldersOf(host).hashStart(file.root, file.path, { algorithms: ["md5"] }));
+async function md5Of(host: Host, run: ScanRun, file: Queued, now: number): Promise<string | "wait" | null> {
+  const job = await hashJob(host, run, "md5", now, () => foldersOf(host).hashStart(file.root, file.path, { algorithms: ["md5"] }));
   if (job === "wait") return "wait";
   return (job?.state === "done" ? job.result?.md5?.toLowerCase() : undefined) ?? null;
 }
 
 /**
- * The file's Fingerprint match (`fingerprint.ts`): its oshash looked up first (read before the
- * checks); a match there settles it. Otherwise Ether's phash job, and both looked up together. "wait":
- * the phash job runs; "retry": StashDB failed, the file is tried again next scan.
+ * The file's Fingerprint match (`fingerprint.ts`): its oshash looked up on StashDB first (read
+ * before the checks); a match there settles it. Otherwise Ether's phash job, and both looked up
+ * together, then ThePornDB by the pHash when StashDB has nothing (#13). "wait": the phash job runs;
+ * `{ wait }`: ThePornDB's pace has not come round; "retry": a source failed (or ThePornDB is cooling
+ * down after a 429), the file is tried again next scan.
  */
-async function fingerprintStage(host: Host, run: ScanRun, file: Queued, db: StashDB): Promise<FingerprintVerdict | "wait" | "retry"> {
+async function fingerprintStage(host: Host, run: ScanRun, file: Queued, sources: CatalogueSources, now: number): Promise<FingerprintVerdict | "wait" | Exclude<Claim, string | null> | "retry"> {
   const fp = (file.fingerprints ??= {});
   const durationSec = file.probe?.durationSec ?? 0;
   if (!file.oshashLookedUp) {
-    if (usableHash("oshash", fp.oshash)) {
+    if (sources.stashdb && usableHash("oshash", fp.oshash)) {
       let verdict;
       try {
-        [verdict] = await lookUpFingerprints(db, [{ fingerprints: { oshash: fp.oshash }, durationSec }]);
+        [verdict] = await lookUpFingerprints(sources.stashdb, [{ fingerprints: { oshash: fp.oshash }, durationSec }]);
       } catch {
         return "retry";
       }
@@ -417,21 +555,22 @@ async function fingerprintStage(host: Host, run: ScanRun, file: Queued, db: Stas
   if (fp.phash === undefined) {
     if (!(durationSec > 0)) fp.phash = null;
     else {
-      const job = await hashJob(host, run, () => foldersOf(host).hashStart(file.root, file.path, { algorithms: ["phash"] }));
+      const job = await hashJob(host, run, "phash", now, () => foldersOf(host).hashStart(file.root, file.path, { algorithms: ["phash"] }));
       if (job === "wait") return "wait";
       fp.phash = job?.state === "done" ? usableHash("phash", job.result?.phash) : null;
     }
   }
   if (fingerprintQuery(fp).length === 0) return null;
   try {
-    return (await lookUpFingerprints(db, [{ fingerprints: fp, durationSec }]))[0] ?? null;
-  } catch {
+    return await lookUpFingerprintInTurn(sources, { fingerprints: fp, durationSec }, host);
+  } catch (caught) {
+    if (caught instanceof ThePornDBError && caught.failure === "paced") return { wait: caught.retryInMs, refused: { hadTurn: caught.hadTurn } };
     return "retry";
   }
 }
 
-/** A Missing file found again unchanged: its record and Scene as they were. False when its StashDB Scene cannot be fetched. */
-async function restore(host: Host, file: Queued, store: LocalFileStore, db: StashDB | null, filters: CatalogueFilters, after: (scene: StashScene, r: LocalFileRecord) => Promise<void>): Promise<boolean> {
+/** A Missing file found again unchanged: its record and Scene as they were. False when its Catalogue Scene cannot be fetched. */
+async function restore(host: Host, file: Queued, store: LocalFileStore, sources: CatalogueSources, filters: CatalogueFilters, after: (scene: StashScene, r: LocalFileRecord) => Promise<void>): Promise<boolean> {
   const r = await store.get(file.root, file.path);
   if (!r || r.state !== "missing" || !r.was || !r.sceneId) return true;
   const { was, missingSince: _since, missingAt: _at, ...rest } = r;
@@ -441,14 +580,13 @@ async function restore(host: Host, file: Queued, store: LocalFileStore, db: Stas
     await writeLocalScene(host, restored);
     return true;
   }
-  if (!db) return false;
   let scene;
   try {
-    scene = await db.scene(r.sceneId);
+    scene = await sources.scene(r.sceneId);
   } catch {
     return false;
   }
-  if (!scene || scene.deleted) return false;
+  if (!scene || goneAtSource(scene)) return false;
   await store.put(restored);
   await writeSceneWithFile(host, scene, filters);
   await after(scene, restored);

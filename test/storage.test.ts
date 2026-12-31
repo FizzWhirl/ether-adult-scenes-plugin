@@ -4,17 +4,18 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { API_KEY_SECRET, STATE_KEY } from "../src/catalogue/job.ts";
+import { STATE_KEY } from "../src/catalogue/job.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { Host } from "../src/host.ts";
 import type { Candidate } from "../src/playback/search.ts";
 import { PutAside } from "../src/playback/put-aside.ts";
-import { bucketOf, putMakingRoom, ReleaseStore, trim, type SceneReleases } from "../src/playback/store.ts";
+import { putMakingRoom, trim } from "../src/making-room.ts";
+import { bucketOf, ReleaseStore, type SceneReleases } from "../src/playback/store.ts";
 import { handle, health } from "../src/plugin.ts";
 import { stashRoute } from "../src/stash/routes.ts";
 import { ViewerState } from "../src/stash/viewer-state.ts";
 import { describeUsage, IMAGE_BUCKET_BYTES, isQuotaError, RELEASE_BUCKET_BYTES, StorageFull } from "../src/storage.ts";
 import { MemoryHost, httpOf } from "../src/testing/memory-host.ts";
-import { restartInstanceForTest } from "../src/instance-memory.ts";
 
 const hex = (i: number, n = 32) => (i.toString(16).padStart(8, "0").repeat(Math.ceil(n / 8))).slice(0, n);
 /** Ids that all land in the bucket `releases/ab`. */
@@ -156,7 +157,7 @@ describe("health", () => {
   it("asks for attention with no key", async () => {
     const h = await health(new MemoryHost());
     assert.equal(h.status, "attention");
-    assert.match(h.reason, /StashDB API key/);
+    assert.match(h.reason, /API key of StashDB, ThePornDB or JAVStash/);
   });
 
   it("asks for attention when StashDB rejected the key or failed", async () => {
@@ -170,7 +171,7 @@ describe("health", () => {
     await handle({ method: "POST", path: "/ether/test" }, host);
     assert.equal((await health(host)).status, "ok");
     await host.kv.put(STATE_KEY, state("unreachable"));
-    assert.match((await health(host)).reason, /last StashDB sync failed \(2026-11-20T10:00:00Z\): StashDB: timeout/);
+    assert.match((await health(host)).reason, /^StashDB did not answer at its last sync\./);
   });
 
   it("asks for attention near full, by bytes or keys", async () => {
@@ -179,7 +180,7 @@ describe("health", () => {
     await host.kv.put("x", "x".repeat(9000));
     const h = await health(host);
     assert.equal(h.status, "attention");
-    assert.match(h.reason, /Storage is 93% full/);
+    assert.match(h.reason, /storage is 93% full/);
     const keys = withKey();
     keys.kvQuotaKeys = 10;
     for (let i = 0; i < 9; i++) await keys.kv.put(`k${i}`, "1");
@@ -194,7 +195,7 @@ describe("health", () => {
 
   it("leaves through the router as Ether's JSON", async () => {
     const res = await handle({ method: "GET", path: "/ether/health" }, withKey());
-    assert.deepEqual(JSON.parse(res.body as string), { status: "ok", reason: "" });
+    assert.deepEqual(res.body, { status: "ok", reason: "" });
   });
 
   it("makes no network calls", async () => {

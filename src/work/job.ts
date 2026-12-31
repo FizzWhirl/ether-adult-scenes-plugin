@@ -1,4 +1,4 @@
-// Background work: one job runs the add-on's background tasks, so the add-on holds one of Ether's
+// Background work: one job runs the plugin's background tasks, so the plugin holds one of Ether's
 // two job places and never meets its refusal (background-work spec; docs/research/job-scheduling.md).
 //
 // - **One schedule** (`WORK_SCHEDULE`, every 15 minutes) answers the job while any task is wanted.
@@ -17,6 +17,9 @@
 //   (`runNowKey`), which only Run now writes and the job reads at each call, taking a press newer
 //   than the last it took. One key per task, so two presses at once do not overwrite each other. The `continuation` holds only each task's per-run tally under its id;
 //   a dropped run loses the tallies, never the work, which each task keeps in its own keys.
+// - **A step ThePornDB's pace refused** (`TaskStep.refused`) does not make or keep its task the one in hand, and marks
+//   it `refusedSince` until a step ends without a refusal, so the tasks asking ThePornDB take turns
+//   of its one pace (`chooser.ts`, rule 3).
 // - **Closing lines**: a task's step writes its own when it answers done.
 // - **After a run of a task ends** it is not stepped again for `RAN_PAUSE_MS`, or
 //   `FAILED_PAUSE_MS` when its step failed: a task still wanted after its step ended (its work
@@ -26,13 +29,13 @@ import { utf8Length } from "../catalogue/item.ts";
 import type { Host } from "../host.ts";
 import { clipBytes, JOB_TEXT_MAX_BYTES } from "../job-reply.ts";
 import { readJSON } from "../storage.ts";
-import { chooseNext, QUEUE, queueOrder, SLICE_MS, type Choice, type InHand, type Level, type TaskView } from "./chooser.ts";
+import { chooseNext, QUEUE, queueOrder, restAfter, SLICE_MS, STEPS_TOLD, usualMs, type Choice, type InHand, type Level, type Rest, type TaskView } from "./chooser.ts";
 import type { Task } from "./task.ts";
 import { TASKS } from "./tasks.ts";
 import { claimedBy, clearStepping, markStepping, readRunNowState, RUN_NOW_GRACE_MS, runNowAlive, type RunNowState } from "./claim.ts";
 import { pressRunNow, readPress, WORK_JOB } from "./routes.ts";
 
-export { runNowKey, WORK_JOB, WORK_SCHEDULE } from "./routes.ts";
+export { WORK_JOB, WORK_SCHEDULE } from "./routes.ts";
 export const WORK_STATE_KEY = "work/state";
 /** Wants are read again after this long. */
 export const WANTS_READ_EVERY_MS = 60_000;
@@ -40,6 +43,8 @@ export const WANTS_READ_EVERY_MS = 60_000;
 export const RAN_PAUSE_MS = 60_000;
 /** A task's step failed: not stepped again before the schedule's next call would have tried it. */
 export const FAILED_PAUSE_MS = 15 * 60_000;
+/** End a Background work run cleanly before Ether's 12 h ActionJobTotal limit so the schedule starts a fresh run. */
+export const WORK_MAX_RUN_MS = 10 * 60 * 60_000;
 
 /** What the job keeps of one task. */
 export interface TaskRecord {
@@ -54,9 +59,13 @@ export interface TaskRecord {
   lastRanAt?: number;
   /** When it was last stepped. */
   steppedAt?: number;
+  /** How long each of its last `STEPS_TOLD` steps took, the last first (ms). */
+  took?: number[];
   /** The last Run now press the job took (`runNowKey`). */
   pressedAt?: number;
   notBefore?: number;
+  /** Since when it has waited for ThePornDB's pace: its first refusal since a request of its was answered. */
+  refusedSince?: number;
   /** Run now pressed, and its step has not answered done since. */
   ownerRun?: true;
   /** When the job took the press: a level-3 want's Owner's run lasts one slice from then. */
@@ -69,13 +78,16 @@ export interface WorkState {
   v: 1;
   tasks: Record<string, TaskRecord>;
   inHand?: InHand;
+  /** The time a long step left to short ones (`chooser.ts`, rule 6). */
+  rest?: Rest;
   wantsReadAt?: number;
 }
 
-/** A run's continuation: each task's tally, and the last closing line. */
+/** A run's continuation: each task's tally, the last closing line, and when this run started. */
 export interface Carried {
   tallies: Record<string, unknown>;
   last?: string;
+  startedAt?: number;
 }
 
 export interface WorkStep {
@@ -91,7 +103,7 @@ export async function readWorkState(host: Host): Promise<WorkState> {
 
 const writeWorkState = (host: Host, s: WorkState) => host.kv.put(WORK_STATE_KEY, JSON.stringify(s));
 
-/** A task's want; a failure to read it is no want (it is read again within a minute). */
+/** A task's want; a failure to read it is no want (it is read again within a minute). The Owner reads a lasting one's reason under Needs attention (`readUnread`, `status/attention.ts`). */
 export const wantOf = (host: Host, task: Task, now: number): Promise<Level | null> => task.wanted(host, now).catch(() => null);
 
 /** The schedule: the job while any task is wanted, else nothing. */
@@ -116,6 +128,7 @@ async function readWants(host: Host, s: WorkState, tasks: readonly Task[], now: 
       delete rec.level;
       delete rec.wantedSince;
       delete rec.notBefore;
+      delete rec.refusedSince;
       const due = task.nextDueAt ? await task.nextDueAt(host, now).catch(() => null) : null;
       if (due !== null && due > now) rec.dueAt = due;
     } else {
@@ -135,8 +148,10 @@ const viewsOf = (s: WorkState, tasks: readonly Task[]): TaskView[] =>
       periodMs: periodOf(t, rec),
       ...(rec.wantedSince !== undefined ? { wantedSince: rec.wantedSince } : {}),
       ...(rec.notBefore !== undefined ? { notBefore: rec.notBefore } : {}),
+      ...(rec.refusedSince !== undefined ? { refusedSince: rec.refusedSince } : {}),
       ...(rec.ownerRun ? { ownerRun: true } : {}),
       ...(rec.dueAt !== undefined ? { dueAt: rec.dueAt } : {}),
+      ...(rec.took ? { tookMs: usualMs(rec.took) } : {}),
     };
   });
 
@@ -146,18 +161,27 @@ function fallsDueFirst(s: WorkState): string | undefined {
   return due.sort(([, a], [, b]) => a.dueAt! - b.dueAt!)[0]?.[0];
 }
 
+/** A task's own words without its name at their start, which the line gives already: "Stopped: disk full". */
+function withoutName(task: string, own: string): string {
+  if (!own.startsWith(task)) return own;
+  const rest = /^(?:: | (?=stopped))(.+)$/s.exec(own.slice(task.length))?.[1];
+  return rest ? rest[0]!.toUpperCase() + rest.slice(1) : own;
+}
+
 /** "<task>: <its progress> · next: <task>", the task's own words cut first so both names fit in Ether's 1,024 bytes. */
 export function progressLine(task: string, own: string, next?: string): string {
   const head = `${task}: `;
   const tail = next ? ` · next: ${next}` : "";
-  return clipBytes(`${head}${clipBytes(own, Math.max(16, JOB_TEXT_MAX_BYTES - utf8Length(head) - utf8Length(tail)))}${tail}`);
+  return clipBytes(`${head}${clipBytes(withoutName(task, own), Math.max(16, JOB_TEXT_MAX_BYTES - utf8Length(head) - utf8Length(tail)))}${tail}`);
 }
 
 /** One call of the job. `clock` is read again after the step, which takes time. */
 export async function workStep(host: Host, body: unknown, clock: () => number = Date.now, tasks: readonly Task[] = TASKS): Promise<WorkStep> {
   const now = clock();
   const carried = carriedOf(body);
-  const run: Carried = carried ?? { tallies: {} };
+  const startedAt = carried?.startedAt ?? now;
+  const run: Carried = carried ?? { tallies: {}, startedAt };
+  run.startedAt = startedAt;
   const [s, rn] = await Promise.all([readWorkState(host), readRunNowState(host)]);
   // What the Run now job did since: its tallies here are void, and what its want reads has changed.
   const absorbed = absorbRunNow(s, rn);
@@ -171,33 +195,54 @@ export async function workStep(host: Host, body: unknown, clock: () => number = 
   const held = claimedBy(rn, now);
   const views = () => viewsOf(s, tasks).map((v) => (held.has(v.id) ? { ...v, level: null } : v));
   const nameOf = (id: string) => tasks.find((t) => t.id === id)?.name ?? id;
-  const nextAfter = (id: string | undefined, at: number) => queueOrder(views(), at, id)[0];
 
   endOwnersSlice(s, now);
-  const choice = chooseNext(views(), s.inHand, now);
+  const choice = chooseNext(views(), s.inHand, now, s.rest);
   // Rule 4: the task in hand passed over waits again from now.
-  if ("step" in choice && choice.yielded) s.tasks[choice.yielded]!.wantedSince = now;
+  if ("step" in choice && choice.yielded) {
+    s.tasks[choice.yielded]!.wantedSince = now;
+    delete s.inHand;
+  }
   if (!("step" in choice)) {
     await writeWorkState(host, s);
+    if (!("end" in choice) && now - startedAt >= WORK_MAX_RUN_MS) {
+      return { done: true, progress: run.last ?? "Paused to start a fresh run." };
+    }
     return answer(choice, run, () => {
-      const next = nextAfter(undefined, now) ?? fallsDueFirst(s);
+      // In a rest (rule 6) a task is ready, and another is waited for.
+      const next = queueOrder(views().filter((v) => (v.notBefore ?? now) > now), now)[0] ?? fallsDueFirst(s);
       return next ? `Waiting ${Math.ceil(("waitMs" in choice ? choice.waitMs : 0) / 1000)} s · next: ${nameOf(next)}` : (run.last ?? "Nothing to do now.");
     });
   }
 
+  // Rule 6: the choice after the rest was made.
+  if (s.rest && now >= s.rest.until) delete s.rest;
   const task = tasks.find((t) => t.id === choice.step)!;
   // The claim: the mark first, then the Run now job's queue again (`claim.ts`).
   await markStepping(host, task.id, now);
   if (claimedBy(await readRunNowState(host), now).has(task.id)) {
     await clearStepping(host);
     await writeWorkState(host, s);
+    if (now - startedAt >= WORK_MAX_RUN_MS) {
+      return { done: true, progress: progressLine(task.name, "taken by Run now") };
+    }
     return answer({ waitMs: 0 }, run, () => progressLine(task.name, "taken by Run now"));
   }
-  if (s.inHand?.task !== task.id) s.inHand = { task: task.id, since: now };
   const rec = (s.tasks[task.id] ??= {});
   const step = await task.step(host, now, run.tallies[task.id]).finally(() => clearStepping(host));
   const later = clock();
   rec.steppedAt = later;
+  rec.took = [later - now, ...(rec.took ?? []).slice(0, STEPS_TOLD - 1)];
+  s.rest = restAfter(task.id, rec.took, later) ?? s.rest;
+  if (!step.done && step.refused) {
+    // Refused after an answer (a step of several requests): it had its turn, and waits afresh.
+    if (step.refused.hadTurn) rec.refusedSince = later;
+    else rec.refusedSince ??= now;
+    if (s.inHand?.task === task.id) delete s.inHand;
+  } else {
+    delete rec.refusedSince;
+    if (s.inHand?.task !== task.id) s.inHand = { task: task.id, since: now };
+  }
   if (step.done) {
     rec.lastRanAt = later;
     rec.notBefore = later + (step.failed ? FAILED_PAUSE_MS : RAN_PAUSE_MS);
@@ -216,14 +261,17 @@ export async function workStep(host: Host, body: unknown, clock: () => number = 
     else delete run.tallies[task.id];
   }
   endOwnersSlice(s, later);
-  const after = chooseNext(views(), s.inHand, later);
+  const after = chooseNext(views(), s.inHand, later, s.rest);
   await writeWorkState(host, s);
-  const next = nextAfter(task.id, later);
+  if (!("end" in after) && later - startedAt >= WORK_MAX_RUN_MS) {
+    return { done: true, progress: progressLine(task.name, step.progress) };
+  }
+  const next = "step" in after && after.step !== task.id ? after.step : queueOrder(views(), later, task.id)[0];
   return answer(after, run, () => progressLine(task.name, step.progress, next === undefined ? undefined : nameOf(next)));
 }
 
 /**
- * The Owner's run of a long queue (a level-3 want: a catalogue rewrite, a queue of searches) goes
+ * The Owner's run of a long queue (a level-3 want: Favourites' histories, a queue of searches) goes
  * first for one slice from the press, its pauses included, then back at its level: else a press would put hours of work ahead of
  * everything. A level-1 or 2 want stays first until its step answers done.
  */
@@ -247,7 +295,12 @@ export function carriedOf(body: unknown): Carried | null {
   if (!c || typeof c !== "object") return null;
   const tallies = (c as { tallies?: unknown }).tallies;
   const last = (c as { last?: unknown }).last;
-  return { tallies: tallies && typeof tallies === "object" ? { ...(tallies as Record<string, unknown>) } : {}, ...(typeof last === "string" ? { last } : {}) };
+  const startedAt = (c as { startedAt?: unknown }).startedAt;
+  return {
+    tallies: tallies && typeof tallies === "object" ? { ...(tallies as Record<string, unknown>) } : {},
+    ...(typeof last === "string" ? { last } : {}),
+    ...(typeof startedAt === "number" && Number.isFinite(startedAt) ? { startedAt } : {}),
+  };
 }
 
 /**
@@ -262,6 +315,7 @@ export function absorbRunNow(s: WorkState, rn: RunNowState): string[] {
     if (r.steppedAt <= (rec.steppedAt ?? -Infinity)) continue;
     absorbed.push(id);
     rec.steppedAt = r.steppedAt;
+    delete rec.refusedSince;
     // The Owner's press is the Run now job's.
     delete rec.ownerRun;
     delete rec.ownerSince;

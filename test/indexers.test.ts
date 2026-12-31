@@ -1,4 +1,4 @@
-// Indexers left out of the add-on's searches (`src/playback/indexers.ts`, 2026-11-27).
+// Indexers left out of the plugin's searches (`src/playback/indexers.ts`, 2026-11-27).
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -7,7 +7,8 @@ import { describe, it } from "node:test";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { indexerOptions, SKIP_INDEXERS_SETTING, skippedIndexers, withSkipped } from "../src/playback/indexers.ts";
 import { packSearch } from "../src/playback/pack-search-cache.ts";
-import { factsFromItem, findReleases } from "../src/playback/search.ts";
+import { factsFromItem } from "../src/playback/search.ts";
+import { findReleases } from "../src/testing/releases.ts";
 import { handle } from "../src/plugin.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
@@ -34,7 +35,7 @@ function setUp(settings: Record<string, unknown> = {}) {
   return { host, calls };
 }
 
-describe("indexers left out of this add-on's searches", () => {
+describe("indexers left out of this plugin's searches", () => {
   it("are read as saved: a list or one comma-separated string", async () => {
     assert.deepEqual(await skippedIndexers(setUp({ [SKIP_INDEXERS_SETTING]: ["idx-1", " idx-1 ", ""] }).host), ["idx-1"]);
     assert.deepEqual(await skippedIndexers(setUp({ [SKIP_INDEXERS_SETTING]: "idx-1, site-2" }).host), ["idx-1", "site-2"]);

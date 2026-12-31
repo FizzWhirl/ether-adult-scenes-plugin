@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
-import { compareVersions, moveUnreleased, refusal, releaseBody, section, setVersion } from "../scripts/release-edit.ts";
+import { compareVersions, moveUnreleased, refusal, releaseBody, section, setPluginVersion, setVersion } from "../scripts/release-edit.ts";
 
 const CHANGELOG = `# Changelog
 
@@ -73,7 +73,7 @@ describe("a release's edits", () => {
   it("sets the manifest's own version and changes nothing else", () => {
     const next = setVersion(MANIFEST, "1.0.0");
     assert.equal(next, MANIFEST.replace('"version": "1.0.0-rc.20"', '"version": "1.0.0"'));
-    assert.equal(JSON.parse(next).ether.runtime.version, "1", "a nested version is not the add-on's");
+    assert.equal(JSON.parse(next).ether.runtime.version, "1", "a nested version is not the plugin's");
     assert.throws(() => setVersion('{ "name": "x" }', "1.0.0"), /no top-level/);
   });
 
@@ -128,6 +128,9 @@ describe("a release's edits", () => {
     const changelog = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8");
     const version = JSON.parse(manifest).version as string;
     assert.equal(setVersion(manifest, version), manifest);
+    const source = readFileSync(new URL("../src/plugin-id.ts", import.meta.url), "utf8");
+    assert.equal(setPluginVersion(source, version), source, "the same in src/plugin-id.ts");
+    assert.match(setPluginVersion(source, "9.8.7"), /PLUGIN_VERSION = "9\.8\.7";/);
     assert.ok(changelog.includes("\n## [Unreleased]\n"), 'CHANGELOG.md keeps its "Unreleased" heading');
     // The version the manifest carries has its section, unless its lines still wait under Unreleased.
     assert.ok(section(changelog, version) || section(changelog, "Unreleased"), `a section for ${version}`);

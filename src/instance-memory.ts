@@ -10,7 +10,14 @@ import type { Host } from "./host.ts";
 
 const held = new WeakMap<object, Map<symbol, unknown>>();
 
-const instanceOf = (host: Host): object => (host.kinds ?? host) as object;
+/** Another view of an instance's service (`asJobHost`), and the one it is of. */
+const viewOf = new WeakMap<object, object>();
+export const sameInstance = (view: object, of: object): void => void viewOf.set(view, viewOf.get(of) ?? of);
+
+const instanceOf = (host: Host): object => {
+  const at = (host.kinds ?? host) as object;
+  return viewOf.get(at) ?? at;
+};
 
 /**
  * A slot of instance memory: call it with a host for this instance's value, made by `make` the

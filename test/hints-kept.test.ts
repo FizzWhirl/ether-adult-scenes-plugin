@@ -9,13 +9,13 @@ import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
 import type { HostFetchRequest } from "../src/host.ts";
-import { TPB_SETTING } from "../src/hints/tpb.ts";
 import { PREPARE_JOB, resolve } from "../src/playback/resolve.ts";
 import type { Candidate } from "../src/playback/search.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { prepare } from "../src/testing/job-clock.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
+import { addressesOf, manifestAt, SCENES_ADDON } from "../src/testing/stremio-addons.ts";
 
 const realScene = (JSON.parse(
   await readFile(new URL("./fixtures/stashdb-2026-11-19/query-scenes-page.json", import.meta.url), "utf8"),
@@ -51,9 +51,9 @@ const NZB: Candidate = { title: "EvilAngel 26 11 19 Simon Kitty XXX 1080p MP4-WR
 function setup() {
   const host = new MemoryHost();
   const h = host as unknown as Record<string, unknown>;
-  h.settings = { get: () => ({ [TPB_SETTING]: true }) };
+  h.settings = { get: () => addressesOf(SCENES_ADDON) };
   h.http = {
-    fetch: (request: HostFetchRequest) => ({ status: 200, headers: {}, body: request.url.endsWith("/manifest.json") ? '{"id":"com.stremio.tpbporn"}' : ADDON }),
+    fetch: (request: HostFetchRequest) => ({ status: 200, headers: {}, body: manifestAt(request.url) ?? ADDON }),
   };
   h.sources = {
     resolve: (q: { kind: string; infoHashes?: string[] }) =>

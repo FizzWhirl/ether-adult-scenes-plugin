@@ -1,6 +1,6 @@
 // A language-model tie-breaker for finding a Scene's file inside a pack. On Play's path since
-// 2026-11-22 through `playback/pack-ai.ts` (the prepare job only), and still evaluated by the owner's
-// action (`src/eval/ai-tiebreak.ts`, `/ether/action/ai-tiebreak-eval`).
+// 2026-11-22 through `playback/pack-ai.ts` (the prepare job only), and evaluated by the
+// research build's action (`src/eval/ai-tiebreak.ts`, `/ether/action/ai-tiebreak-eval`).
 //
 // The idea: when
 // the in-pack rule (`in-pack.ts`) sees several equally good files, or none, the owner's language
@@ -15,6 +15,7 @@ import type { AIService, ReleaseFile } from "../host.ts";
 import { firstJsonObject } from "../model-json.ts";
 import { isVideoFile } from "../playback/pack-rule.ts";
 import { codeMatches, datesIn, performerMatches, studioMatches, type SceneFacts } from "./rule-f.ts";
+import { isOthersFile } from "./jav-name.ts";
 import { dayGap, DVD_GAP_DAYS, EXTRA, numbersAgree, packMatcher, squashedNumberAgrees, titleFound, yearIn } from "./in-pack.ts";
 
 /** The most files one question shows the model. */
@@ -46,7 +47,7 @@ function signal(facts: SceneFacts, path: string, ruled: boolean): number {
   const gap = dayGap(facts, path);
   if (gap !== null && gap <= 31) s += 3;
   if (studioMatches(facts, path)) s += 2;
-  if (codeMatches(facts, path)) s += 8;
+  if (codeMatches(facts, path, true)) s += 8;
   if (sharedRun(facts, path) >= 8) s += 3;
   return s;
 }
@@ -86,7 +87,7 @@ export const TIEBREAK_VERSION = "3";
 /** The answer's exact shape, shown to the model in the prompt. */
 const ANSWER_EXAMPLE = '{"file": 3, "confidence": "high", "reason": "the date 2018.05.06 and two title words"}';
 
-export const TIEBREAK_SYSTEM = [
+const TIEBREAK_SYSTEM = [
   "You identify which video file in a multi-video pack is one particular adult-site Scene, from file names alone.",
   "You are given the Scene's facts from StashDB, the pack's name when known, and a numbered list of file names from one pack.",
   "Answer with the number of the file that is this Scene, or -1 when no file is clearly this Scene.",
@@ -124,7 +125,7 @@ function factsForModel(facts: SceneFacts): Record<string, unknown> {
  * it (DeepSeek's reasoning models do), and a reply cut short is not JSON.
  */
 // Ether's ceiling: at 1,024, DeepSeek `deepseek-flash` spent it all thinking and replied empty (2026-11-22).
-export const TIEBREAK_MAX_TOKENS = 4096;
+const TIEBREAK_MAX_TOKENS = 4096;
 
 /**
  * The question for `ai.complete`: messages, the answer's JSON schema, and its bounds. With
@@ -156,7 +157,7 @@ export function tiebreakRequest(facts: SceneFacts, list: ReleaseFile[], timeoutM
  * bound is checked in `readAnswer` instead, where a near miss (`"High"`, `"3"`, a long reason, an
  * extra key) is read rather than lost.
  */
-export function tiebreakSchema(): Record<string, unknown> {
+function tiebreakSchema(): Record<string, unknown> {
   return {
     type: "object",
     required: ["file"],
@@ -168,10 +169,10 @@ export function tiebreakSchema(): Record<string, unknown> {
   };
 }
 
-export type Confidence = "high" | "medium" | "low";
+type Confidence = "high" | "medium" | "low";
 
 /** The model's answer, read defensively: Ether checks only the loose schema, and the retry none. */
-export interface TiebreakAnswer {
+interface TiebreakAnswer {
   file: number;
   confidence: Confidence;
   reason: string;
@@ -215,7 +216,7 @@ const isInvalidOutput = (caught: unknown) =>
   (caught as { code?: unknown } | null)?.code === "invalid_output" || String(caught instanceof Error ? caught.message : caught).includes("invalid_output");
 
 /** One question asked: the answer (null when unreadable), the model calls it took, and whether it took the retry. */
-export interface TiebreakAsked {
+interface TiebreakAsked {
   answer: TiebreakAnswer | null;
   calls: number;
   retried: boolean;
@@ -270,7 +271,7 @@ function sharedRun(facts: SceneFacts, path: string): number {
 }
 
 /** A name Ether cut to one word (#700: an unquoted NZB subject keeps its last word): `Facial].mp4`, `Squirt.mp4`. */
-export const isCutName = (path: string) => words(stemOf(path)).length <= 1;
+const isCutName = (path: string) => words(stemOf(path)).length <= 1;
 
 /**
  * How the name stands to the Scene's performers: `named` (a whole name, or a first name followed
@@ -297,7 +298,7 @@ export function performerInName(facts: SceneFacts, path: string): "named" | "oth
   return other ? "other" : "absent";
 }
 
-export type PickVerdict = { ok: true } | { ok: false; why: string };
+type PickVerdict = { ok: true } | { ok: false; why: string };
 
 /**
  * Whether the model's pick may be played.
@@ -319,7 +320,8 @@ export function checkPick(facts: SceneFacts, file: ReleaseFile, pack: ReleaseFil
   if (!isVideoFile(file)) return { ok: false, why: "not a video file" };
   const name = basename(file.path);
   // A Scene code settles it for the rule (`packFileScore`), numbers and dates included.
-  const code = codeMatches(facts, file.path);
+  const code = codeMatches(facts, file.path, true);
+  if (isOthersFile(facts, file.path)) return { ok: false, why: "another title's product code, or none" };
   const agree = numbersAgree(facts, file.path);
   if (!code && agree < 0) return { ok: false, why: "a scene or part number disagrees" };
   // A number run into a squashed name, as the rule reads it: `jessicaryan_slaveorders2` is not
@@ -346,21 +348,4 @@ export function checkPick(facts: SceneFacts, file: ReleaseFile, pack: ReleaseFil
     code || titleFound(facts, file.path).found > 0 || (gap !== null && gap <= 1) || sharedRun(facts, file.path) >= 8 || (studio && people >= 2);
   if (!anchored) return { ok: false, why: "nothing of this Scene beyond its performer" };
   return { ok: true };
-}
-
-/**
- * What the rule says about a pack for a Scene, read with the Pack's name as `ruleChoice` reads it:
- * its candidates, best first, and whether the best is tied.
- */
-export function ruleView(facts: SceneFacts, files: ReleaseFile[], packName?: string): { candidates: ReleaseFile[]; tied: boolean } {
-  const videos = files.filter(isVideoFile);
-  const score = packMatcher(facts, { name: packName, videos: videos.map((f) => f.path) });
-  const scored = videos.flatMap((f) => {
-    const s = score(f.path);
-    return s === null ? [] : [{ f, s }];
-  });
-  scored.sort((a, b) => b.s - a.s || b.f.size - a.f.size);
-  const top = scored[0];
-  const tied = !!top && scored.some((x) => x !== top && x.s === top.s && basename(x.f.path).toLowerCase() !== basename(top.f.path).toLowerCase());
-  return { candidates: scored.map((x) => x.f), tied };
 }

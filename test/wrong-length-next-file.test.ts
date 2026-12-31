@@ -10,7 +10,8 @@ import { describe, it } from "node:test";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import type { ReleaseFile } from "../src/host.ts";
 import { checkLength } from "../src/playback/length-check.ts";
-import { resolve, type PrepareStep } from "../src/playback/resolve.ts";
+import { resolve } from "../src/playback/resolve.ts";
+import type { PrepareStep } from "../src/playback/prepare.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { prepare } from "../src/testing/job-clock.ts";
@@ -78,7 +79,7 @@ describe("a Usenet Pack's file of the wrong length (prepare job)", () => {
     const sources = await offered(host, second, T + 120_000);
     assert.deepEqual(sources.map((s) => [s.release.nzbRef, s.release.fileIndex]), [[NZB, 1]]);
     assert.equal((await new ReleaseStore(host).get(second.id))!.releases[0]!.probe?.height, 1080, "the right file keeps its facts");
-    assert.match(host.logs.at(-1)!, /1 Usenet release of the wrong length left out\./);
+    assert.match(host.logs.at(-1)!, /1 release of the wrong length left out\./);
   });
 
   it("skips the file put aside when searched again, and still offers the Pack's other file", async () => {
@@ -108,7 +109,7 @@ describe("a Usenet Pack's file of the wrong length (prepare job)", () => {
     assert.deepEqual(probed(), [0, 1], "the one file of another day is never tried");
     assert.deepEqual((await new ReleaseStore(host).get(second.id))!.releases, []);
     assert.equal(availability(host, second.id), "no");
-    assert.match(host.logs.at(-1)!, /2 Usenet releases of the wrong length left out\./);
+    assert.match(host.logs.at(-1)!, /2 releases of the wrong length left out\./);
 
     // Searched again: the Pack is not listed or checked for this Scene again.
     const store = new ReleaseStore(host);

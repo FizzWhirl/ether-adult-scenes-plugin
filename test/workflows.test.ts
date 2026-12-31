@@ -4,10 +4,35 @@
 // which stopped compat. This keeps the rule for what this repository names itself.
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 const dir = new URL("../.github/workflows/", import.meta.url);
+
+/** Each step of a workflow's jobs, as its lines without comments, with the line it starts at. */
+function stepsOf(file: string): { at: string; lines: string[] }[] {
+  const steps: { at: string; lines: string[] }[] = [];
+  let step: string[] | null = null;
+  let indent = -1; // of the "- " that starts each step of the list being read
+  readFileSync(new URL(file, dir), "utf8").split("\n").forEach((line, index) => {
+    if (/^\s*(#.*)?$/.test(line)) return;
+    const depth = line.search(/\S/);
+    if (/^\s*steps:\s*$/.test(line)) {
+      indent = depth + 2;
+      step = null;
+    } else if (depth < indent) {
+      indent = -1;
+      step = null;
+    } else if (depth === indent && line[depth] === "-") {
+      step = [line];
+      steps.push({ at: `${file}:${index + 1}`, lines: step });
+    } else step?.push(line);
+  });
+  return steps;
+}
+const steps = readdirSync(dir).filter((name) => /\.ya?ml$/.test(name)).flatMap(stepsOf);
+const has = (step: { lines: string[] }, what: RegExp) => step.lines.some((line) => what.test(line));
 
 describe("workflows", () => {
   it("name every action by a full commit SHA", () => {
@@ -20,5 +45,38 @@ describe("workflows", () => {
       });
     }
     assert.deepEqual(loose, []);
+  });
+
+  // actions/checkout otherwise leaves the job's token where every later step can use it: the
+  // dependencies' install scripts, Ether's binary, the tests over other projects' releases.
+  it("keep no token from a checkout for later steps", () => {
+    const checkouts = steps.filter((step) => has(step, /^\s*(?:-\s+)?uses:\s*["']?actions\/checkout@/));
+    assert.ok(checkouts.length > 5, "the steps are found");
+    assert.deepEqual(checkouts.filter((step) => !has(step, /^\s+persist-credentials:\s*false\b/)).map((step) => step.at), []);
+  });
+
+  // A skipped job counts as a passed required check, so this one runs whatever became of the others.
+  it("pass the check main requires only when every other job of ci passed", () => {
+    const text = readFileSync(new URL("ci.yml", dir), "utf8");
+    const jobs = [...text.slice(text.indexOf("\njobs:\n")).matchAll(/^  ([\w-]+):\n((?:(?:    .*)?\n)*)/gm)].map(([, name, body]) => ({ name: name!, body: body! }));
+    const required = jobs.filter(({ body }) => /^    name: check \(24\)$/m.test(body));
+    assert.equal(required.length, 1);
+    const { name, body } = required[0]!;
+    const others = jobs.map((job) => job.name).filter((job) => job !== name);
+    assert.deepEqual(others, ["gate", "tests"]);
+    assert.match(body, new RegExp(`^    needs: \\[${others.join(", ")}\\]$`, "m"));
+    assert.match(body, /^    if: >-\n      \$\{\{ always\(\) && /m);
+    const script = /^        run: \|\n([^]*)$/m.exec(body)![1]!;
+    const exit = (gate: string, tests: string) => spawnSync("bash", ["-e", "-c", script], { env: { ...process.env, GATE: gate, TESTS: tests }, stdio: "ignore" }).status;
+    assert.equal(exit("success", "success"), 0);
+    for (const not of ["failure", "cancelled", "skipped", ""]) assert.deepEqual([exit(not, "success"), exit("success", not)], [1, 1], not);
+    for (const job of others) assert.ok(body.includes(`${job.toUpperCase()}: \${{ needs.${job}.result }}`), job);
+  });
+
+  it("give the token to each step that pushes", () => {
+    const pushes = steps.filter((step) => has(step, /^\s*git push\b/));
+    assert.ok(pushes.length > 0, "the steps are found");
+    const without = pushes.filter((step) => !has(step, /^\s+GH_TOKEN:/) || !has(step, /^\s*gh auth setup-git\b/));
+    assert.deepEqual(without.map((step) => step.at), []);
   });
 });

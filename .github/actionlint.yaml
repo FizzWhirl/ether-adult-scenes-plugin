@@ -1,0 +1,8 @@
+# actionlint 1.7.12, the newest, does not know GitHub's `parallel:` steps
+# (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax). It takes
+# one for a step that does nothing, reads none of the steps in it, and so finds their ids missing.
+paths:
+  .github/workflows/compat.yml:
+    ignore:
+      - 'step must run script with "run" section or run action with "uses" section'
+      - 'property "(adapter|stash)" is not defined in object type'

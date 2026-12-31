@@ -9,7 +9,8 @@ import { handle } from "../src/plugin.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 import { AI_CALLS_PER_STEP, AI_EVAL_PATH, AI_EVAL_REPORT_KEY, aiErrorCode, aiEvalStep, evalVersion, grade, packFiles, type EvalReport } from "../src/eval/ai-tiebreak.ts";
 import { EVAL_SET, type EvalCase, type EvalSet } from "../src/eval/ai-tiebreak-cases.ts";
-import { askTiebreak, checkPick, firstJsonObject, performerInName, readAnswer, ruleView, shortlist, tiebreakRequest, TIEBREAK_MAX_FILES, TIEBREAK_MAX_LIST_BYTES } from "../src/matching/tiebreak.ts";
+import { askTiebreak, checkPick, firstJsonObject, performerInName, readAnswer, shortlist, tiebreakRequest, TIEBREAK_MAX_FILES, TIEBREAK_MAX_LIST_BYTES } from "../src/matching/tiebreak.ts";
+import { ruleView } from "../src/testing/releases.ts";
 import { squashedNameMatches, squashedNumberAgrees } from "../src/matching/in-pack.ts";
 import type { SceneFacts } from "../src/matching/rule-f.ts";
 
@@ -200,10 +201,15 @@ function scriptedHost(script: Script, calls: string[] = []): Host {
 }
 
 describe("the evaluation action", () => {
-  it("refuses cleanly without a model, through the route", async () => {
+  it("refuses cleanly without a model", async () => {
+    const answer = await aiEvalStep(new MemoryHost());
+    assert.equal(answer.status, 503);
+    assert.equal((answer.body as { error: { code: string } }).error.code, "ai_unavailable");
+  });
+
+  it("has no route in the plugin", async () => {
     const response = await handle({ method: "POST", path: AI_EVAL_PATH, body: {} }, new MemoryHost());
-    assert.equal(response.status, 503);
-    assert.equal((response.body as unknown as { error: { code: string } }).error.code, "ai_unavailable");
+    assert.equal(response.status, 404);
   });
 
   it("refuses cleanly when the owner has not configured one, and keeps nothing", async () => {

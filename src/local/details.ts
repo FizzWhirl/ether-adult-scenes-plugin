@@ -15,7 +15,9 @@
 
 import type { KvService } from "../host.ts";
 import type { Named } from "./auto-fill.ts";
-import { fnvBucket, parse } from "./store.ts";
+import type { Person } from "../javstash/names.ts";
+import { parse } from "./store.ts";
+import { fnvBucket } from "../fnv.ts";
 
 /**
  * A detail filled for the owner, and so marked Guessed: by auto fill (title, date, Studio,
@@ -23,8 +25,6 @@ import { fnvBucket, parse } from "./store.ts";
  */
 export type Guess = "title" | "date" | "details" | "studio" | "performers" | "tags";
 
-/** The item field that shows the Guessed details in Ether's console. */
-export const GUESSED_FIELD = "guessed";
 /** Each Guessed detail as the console shows it. */
 export const GUESS_LABEL: Record<Guess, string> = { title: "Title", date: "Date", details: "Details", studio: "Studio", performers: "Performers", tags: "Tags" };
 
@@ -33,7 +33,7 @@ export interface LocalSceneDetails {
   /** `YYYY-MM-DD`. */
   date?: string;
   studio?: Named;
-  performers: Named[];
+  performers: Person[];
   /** The description: the owner's own (the console editor), or a deleted StashDB Scene's (Guessed). */
   details?: string;
   /** Catalogue Tags the owner chose, or a deleted StashDB Scene's (Guessed); auto fill never sets any. */

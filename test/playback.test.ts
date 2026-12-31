@@ -7,17 +7,20 @@ import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
-import { API_KEY_SECRET, catalogueStep } from "../src/catalogue/job.ts";
+import { askForImport } from "../src/catalogue/job.ts";
+import { catalogueStep } from "../src/testing/catalogue-step.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import type { KindItemInput } from "../src/host.ts";
 import { releaseMatchesScene } from "../src/matching/rule-f.ts";
-import { failedReleaseKeys, NOTHING_FOUND_TTL_MS, PREPARE_JOB, resolve, RESOLUTION_MEMORY_MS, SEARCH_FAILED_TTL_MS } from "../src/playback/resolve.ts";
+import { PREPARE_JOB, resolve, RESOLUTION_MEMORY_MS, SEARCH_FAILED_TTL_MS } from "../src/playback/resolve.ts";
 import { prepare } from "../src/testing/job-clock.ts";
 import { PackIndex } from "../src/playback/pack-index.ts";
 import { PackStore } from "../src/playback/pack-store.ts";
 import { PutAside } from "../src/playback/put-aside.ts";
-import { cleanTitle, factsFromItem, findReleases, FIRST_WAVE, keptKey, rank, SEARCH_WAVE, searchQueries, withoutIndexerKey, type Candidate } from "../src/playback/search.ts";
-import { bucketOf, ReleaseStore, startsNow } from "../src/playback/store.ts";
+import { cleanTitle, factsFromItem, FIRST_WAVE, keptKey, rank, SEARCH_WAVE, searchQueries, withoutIndexerKey, type Candidate } from "../src/playback/search.ts";
+import { findReleases, failedReleaseKeys } from "../src/testing/releases.ts";
+import { bucketOf, NOTHING_FOUND_TTL_MS, ReleaseStore, startsNow } from "../src/playback/store.ts";
 import { afterPass, asGood } from "../src/playback/readiness.ts";
 import { handle } from "../src/plugin.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
@@ -389,13 +392,13 @@ describe("pressing Play", () => {
     assert.deepEqual(await resolve(old.host, { item }, T + NOTHING_FOUND_TTL_MS), { pending: true, retryInMs: 1000, job: PREPARE_JOB });
   });
 
-  it("keeps no torrent nobody holds when the owner turned on Cached torrents only: Ether would refuse it", async () => {
-    // Live 2026-11-30: two Slayed Scenes were offered such torrents and Ether refused them at once.
+  it("keeps torrents nobody is known to hold when the owner turned on Cached torrents only, for a Play to try and not to download", async () => {
+    // More in `torrents-to-try.test.ts`.
     const host = new MemoryHost({ sources: { search: () => [{ ...torrent(RIGHT, "AA") }, { ...torrent(RIGHT_720, "BB") }], cachedOnly: true } });
     await prepare(host, { item }, T);
     assert.match(host.logs.at(-1)!, /No matching release that plays now in /);
     assert.doesNotMatch(host.logs.at(-1)!, /could download/);
-    assert.deepEqual((await new ReleaseStore(host).get(item.id))!.releases, []);
+    assert.deepEqual((await new ReleaseStore(host).get(item.id))!.releases.map((c) => c.infoHash), ["AA", "BB"]);
   });
 
   it("does not offer a stored torrent a debrid service has since dropped, while Cached torrents only is on", async () => {
@@ -433,7 +436,7 @@ describe("pressing Play", () => {
     await prepare(host, { item }, T);
     const soon = (await resolve(host, { item }, T + 1000)) as { sources: unknown[]; reasons: string[] };
     assert.deepEqual(soon.sources, []);
-    assert.match(soon.reasons[0]!, /No release matching/);
+    assert.match(soon.reasons[0]!, /^Nothing to play for this Scene yet: .* Try again in 60 minutes\.$/);
     assert.deepEqual(await resolve(host, { item }, T + NOTHING_FOUND_TTL_MS + 1), { pending: true, retryInMs: 1000, job: PREPARE_JOB });
   });
 
@@ -750,7 +753,9 @@ describe("the catalogue keeps the Available flag", () => {
   it("writes each Scene's Available state on every import and sync write", async () => {
     const host = new MemoryHost();
     host.secrets.set(API_KEY_SECRET, "key");
+    await askForImport(host);
     const db = fakeWith(5);
+    for (const s of db.scenes) s.release_date = new Date().toISOString().slice(0, 10);
     await new ReleaseStore(host).update("s2", () => ({ releases: [{ title: "t", infoHash: "AA", cached: true }], checkedAt: 1 }));
     // Only a torrent nobody holds: it waits for a download, so the Scene is not Available.
     await new ReleaseStore(host).update("s3", () => ({ releases: [{ title: "t", infoHash: "BB", cached: false }], checkedAt: 1 }));

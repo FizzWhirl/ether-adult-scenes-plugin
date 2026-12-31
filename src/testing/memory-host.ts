@@ -17,41 +17,21 @@
 // This module is Node-only on purpose. It imports `node:crypto` and `node:zlib`,
 // neither of which exists in the guest.
 
-import {
-  type AIService,
-  type ArchiveMember,
-  type ArchiveService,
-  type CacheService,
-  type DataRange,
-  type FetchCacheRequest,
-  type FetchCacheResult,
-  type FolderEntry,
-  type FoldersService,
-  type FrontendService,
-  type Host,
-  type HostFetchRequest,
-  type HostFetchResponse,
-  type HttpService,
-  type KindItemInput,
-  type KindsService,
-  type KvService,
-  type RasterizeOptions,
-  type RasterizeResult,
-  type ReleaseFile,
-  type HostFetchManyResult,
-} from "../host.ts";
+import type { AIService, ArchiveMember, ArchiveService, CacheService, DataRange, FetchCacheRequest, FetchCacheResult, FoldersService, FrontendService, Host, HostFetchRequest, HostFetchResponse, HttpService, KindItemInput, KindsService, KvService, RasterizeOptions, RasterizeResult, ReleaseFile, HostFetchManyResult } from "../host.ts";
+import { etherBrowse } from "./ether-browse.ts";
 import { etherFacetTest, type EtherFacets } from "./ether-facets.ts";
-import { base64Decode, base64Encode, utf8Encode } from "../sources/bytes.ts";
+import { base64Decode, utf8Encode } from "../sources/bytes.ts";
+import { createHmac, randomBytes } from "node:crypto";
 import { crc32, md5, sha1, sha256, zipDirectory, zipMemberBytes } from "./digest.ts";
 import { unsafeMemberName } from "./archive-names.ts";
 import { etherRasterRefusal } from "./ether-svg.ts";
 import { FakeFolders, type FakeTree } from "./fake-folders.ts";
 import { MANIFEST } from "./manifest.ts";
 
-/** The log lines Ether keeps for an add-on (`LogsCap`, internal/plugins/store.go, read at 50d70b575). */
-export const LOGS_KEPT = 200;
+/** The log lines Ether keeps for a plugin (`LogsCap`, internal/plugins/store.go, read at 50d70b575). */
+const LOGS_KEPT = 200;
 /** A log line's length in UTF-8 bytes, level included (`addLog`, same file: `truncate(line, 2000)`). */
-export const LOG_LINE_BYTES = 2000;
+const LOG_LINE_BYTES = 2000;
 
 /** The longest prefix of whole characters within `LOG_LINE_BYTES`, as Ether cuts (`textclip.Bytes`). */
 function clipLogLine(line: string): string {
@@ -65,14 +45,14 @@ function clipLogLine(line: string): string {
   return out;
 }
 
-/** The add-on's plugin strings, as Ether resolves a `$t:` key for its owner's console. */
+/** The plugin's plugin strings, as Ether resolves a `$t:` key for its owner's console. */
 const PLUGIN_STRINGS = MANIFEST.ether.strings.en;
 
 /** Ether's limit on a job's label, in UTF-8 bytes; a longer one is dropped (`jobLabelLimit`, internal/plugins/action_jobs.go, v0.3.28). */
 export const JOB_LABEL_MAX_BYTES = 1024;
 
 /** A job in Ether's Background jobs: its route, and the title the owner reads there. */
-export interface BackgroundJob {
+interface BackgroundJob {
   path: string;
   title: string;
 }
@@ -97,7 +77,7 @@ export function backgroundJob(reply: unknown): BackgroundJob | null {
 }
 
 /** Ether refuses a range longer than 1 MiB; the emulator does too. */
-export const MAX_RANGE_BYTES = 1 << 20;
+const MAX_RANGE_BYTES = 1 << 20;
 
 /**
  * The bytes a `cache.put` argument carries, decoded the way the hosted host decodes them.
@@ -143,7 +123,7 @@ export interface NetworkResource {
   delayMs?: number;
 }
 
-export interface MemoryHostOptions {
+interface MemoryHostOptions {
   /**
    * The folders the owner picked, as a pretend tree (`fake-folders.ts`). Given, the host also has
    * `media.probe` for those files.
@@ -183,9 +163,31 @@ function checkRange(range: DataRange): void {
   }
 }
 
+/** When each stored item was added, in seconds: Ether keeps it as the item is written again (`upsert_chunk.go`, `addedAt`, v0.4.2-beta.10). */
+const added = new WeakMap<KindItemInput, number>();
+export const addedAtOf = (item: KindItemInput): number => added.get(item) ?? 0;
+/** An item as if Ether had stored it at this time (seconds), for a test that browses items it wrote nowhere. */
+export function addedAt(item: KindItemInput, seconds: number): KindItemInput {
+  added.set(item, seconds);
+  return item;
+}
+
+/** As Ether (`validateFieldValue`, `pluginitems/limits.go`, v0.4.2; seen 2026-12-28): one item with a longer list refuses all that are written with it. */
+function checkFields({ id, fields }: KindItemInput): void {
+  for (const [key, value] of Object.entries(fields ?? {})) {
+    if (Array.isArray(value) && value.length > 256) throw new Error(`pluginitems: invalid item: item "${id}" field "${key}": ${typeof value[0] === "string" ? "strings array has more than 256 values" : "people array has more than 256 entries"}`);
+  }
+}
+
 export class MemoryHost implements Host {
   /** The address the app used, as Ether passes it in `X-Ether-Origin`; absolute links use it. */
   origin: string | null = null;
+  /** The mount of the adapter the request came through; its tickets lie under it. */
+  mount = "/stash";
+  /** The address the Owner published for that adapter in Apps, which absolute links use when Ether cannot tell the one the app used (`adapterStreamOrigin`, internal/app/frontend_adapter.go, v0.4.2-beta.10). */
+  published: string | null = null;
+  /** Told of each `kinds.delete`, as Ether's per-Viewer stores are (`EtherStores`). */
+  readonly onKindsDelete: ((kind: string, ids: string[]) => void)[] = [];
   private readonly store = new Map<string, string>();
   /** The pretend picked folders; a test changes `fakeFolders.tree` between scans. */
   readonly fakeFolders: FakeFolders;
@@ -232,7 +234,18 @@ export class MemoryHost implements Host {
   readonly secrets = new Map<string, string>();
   readonly secret: { get(name: string): string };
 
-  /** The add-on's log, oldest first, as Ether keeps it: the newest `LOGS_KEPT` lines, each cut to `LOG_LINE_BYTES`. */
+  /** As Ether has them (`callCrypto`, internal/plugins/host_crypto.go, v0.4.2-beta.10); only the operations the plugin uses. */
+  readonly crypto = {
+    run: (operation: string, ...args: unknown[]): unknown => {
+      const bytes = (at: number) => Buffer.from(String(args[at]), "base64");
+      if (operation === "random") return randomBytes(Number(args[0])).toString("base64");
+      if ((operation !== "hmac256" && operation !== "verifyHmac256") || bytes(0).length < 16 || bytes(0).length > 128) throw new Error("invalid cryptographic input");
+      const mac = createHmac("sha256", bytes(0)).update(bytes(1)).digest();
+      return operation === "hmac256" ? mac.toString("base64") : mac.equals(bytes(2));
+    },
+  };
+
+  /** The plugin's log, oldest first, as Ether keeps it: the newest `LOGS_KEPT` lines, each cut to `LOG_LINE_BYTES`. */
   readonly logs: string[] = [];
   /**
    * `ether.log`: a property, as on Ether's own host object, so a spread copy keeps it. One text is
@@ -315,7 +328,7 @@ export class MemoryHost implements Host {
 
     this.frontend = {
       // **Root-relative, because the real one is.** Minted during an adapter request, Ether's
-      // ticket is `/<mount>/.ether-media/<ticket>` (v0.4.1-beta.2, ether#1413; the add-on mints
+      // ticket is `/<mount>/.ether-media/<ticket>` (v0.4.1-beta.2, ether#1413; the plugin mints
       // only there), else `/ether/v1/kind-media/<ticket>`;
       // and its adapter proxy drops any `Location` that carries a scheme or host
       // (`frontendadapter.copyRedirect`). A mock returning an absolute URL passed every test while
@@ -331,9 +344,16 @@ export class MemoryHost implements Host {
           ...(opts.source === undefined ? [] : [`source=${encodeURIComponent(opts.source)}`]),
           ...(opts.fallback ? ["fallback=1"] : []),
         ].join("&");
-        const path = `/stash/.ether-media/${encodeURIComponent(itemRef)}${query ? `?${query}` : ""}`;
+        const path = `${this.mount}/.ether-media/${encodeURIComponent(itemRef)}${query ? `?${query}` : ""}`;
         // `absolute`: Ether prefixes the address the app used (`X-Ether-Origin`, ether#772).
-        return { url: opts.absolute && this.origin ? this.origin + path : path };
+        return { url: opts.absolute ? (this.origin ?? this.published ?? "") + path : path };
+      },
+      // Ether v0.4.2's, for a stored image alone (`adapterArtURL`, internal/app/frontend_adapter_art.go):
+      // one that is not stored is not found.
+      artURL: ({ blobRef, absolute }) => {
+        if (!this.blobs.has(blobRef)) throw new Error("not found");
+        const path = `/stash/.ether-art/${encodeURIComponent(blobRef)}`;
+        return { url: absolute && this.origin ? this.origin + path : path };
       },
     };
 
@@ -369,7 +389,8 @@ export class MemoryHost implements Host {
       read: (ref, range) => {
         checkRange(range);
         const data = this.blobOrDurable(ref);
-        if (!data) throw new Error(`no such blob: ${ref}`);
+        // Ether's own words (`blobcache.ErrNotFound`, `internal/blobcache/blobcache.go`, v0.4.2-beta.10): the Scene index goes by them.
+        if (!data) throw new Error("blobcache: blob not found");
         return data.subarray(range.offset, range.offset + range.length);
       },
       rasterize: (libraryKey, name, source, options) => this.rasterizeBlob(libraryKey, name, source, options),
@@ -409,7 +430,7 @@ export class MemoryHost implements Host {
           // **`{bodyBase64}`, the envelope the host actually sends.** Answering a `body` byte
           // array made the double more forgiving than Ether: a caller that dereferenced `.body`
           // passed here and threw on a live install, where the fallback then hid it.
-          return { index: at, member, size: body.length, bodyBase64: base64Encode(body) };
+          return { index: at, member, size: body.length, bodyBase64: Buffer.from(body).toString("base64") };
         });
       },
     };
@@ -456,29 +477,38 @@ export class MemoryHost implements Host {
     this.kinds = {
       upsert: (kind, items) => {
         this.calls.upserts += 1;
+        for (const item of items) checkFields(item);
         let store = this.itemsByKind.get(kind);
         if (!store) {
           store = new Map();
           this.itemsByKind.set(kind, store);
         }
-        for (const item of items) store.set(item.id, item);
+        for (const item of items) {
+          const held = store.get(item.id);
+          added.set(item, held ? addedAtOf(held) : Math.floor(Date.now() / 1000));
+          store.set(item.id, item);
+        }
         return items.length;
       },
       delete: (kind, externalIds) => {
+        // As Ether (`MaxKindUpsertItems`, host_kinds.go, v0.4.1).
+        if (externalIds.length > 1000) throw new Error("plugins: kind delete batch larger than 1000 items");
         this.calls.deletes += 1;
         const store = this.itemsByKind.get(kind);
         for (const id of externalIds) store?.delete(id);
+        for (const told of this.onKindsDelete) told(kind, externalIds);
       },
       // As Ether's `KindItems` (`pluginitems/store.go`, v0.3.17): ids after the cursor, in byte
       // order, at most 1,000, the next cursor the last id when more follow, the kind's total.
       items: (kind, cursor, limit) => {
         this.calls.items += 1;
-        const all = [...(this.itemsByKind.get(kind)?.values() ?? [])].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+        const store = this.itemsByKind.get(kind) ?? new Map<string, KindItemInput>();
         const n = Math.min(limit > 0 ? limit : 200, 1000);
-        const after = all.filter((i) => i.id > (cursor ?? ""));
-        const items = after.slice(0, n);
-        return { items, ...(after.length > n ? { nextCursor: items.at(-1)!.id } : {}), total: all.length };
+        const after = [...store.keys()].filter((id) => id > (cursor ?? "")).sort();
+        const items = after.slice(0, n).map((id) => store.get(id)!);
+        return { items, ...(after.length > n ? { nextCursor: items.at(-1)!.id } : {}), total: store.size };
       },
+      browse: (kind, q) => etherBrowse(this.storedItems(kind)).browse(kind, q),
     };
 
     this.folders = this.fakeFolders.service;
@@ -491,8 +521,13 @@ export class MemoryHost implements Host {
     this.secret = {
       get: (name: string) => {
         const value = this.secrets.get(name);
-        if (value === undefined) throw new Error(`secret ${name} is not saved`);
-        return value;
+        if (value !== undefined) return value;
+        // Without a stack trace, which costs more than the rest: Background work asks for each key many times a call.
+        const { stackTraceLimit } = Error;
+        Error.stackTraceLimit = 0;
+        const unsaved = new Error(`secret ${name} is not saved`);
+        Error.stackTraceLimit = stackTraceLimit;
+        throw unsaved;
       },
     };
   }
@@ -506,6 +541,8 @@ export class MemoryHost implements Host {
   /** The plugin's durable quota; Ether's default is 1 GiB and 10,000 blobs (`internal/blobcache/durable.go`). */
   durableQuotaBytes = 1 << 30;
   durableQuotaFiles = 10_000;
+  /** The disk has too little free space: Ether refuses every durable put, in the words of a quota (`BeginUpload`, `internal/blobcache/durable.go`, v0.4.2). */
+  diskFull = false;
 
   private durableBytes(): number {
     let bytes = 0;
@@ -515,6 +552,7 @@ export class MemoryHost implements Host {
 
   /** A durable blob: identical bytes share a ref; a new one past either quota is refused, as Ether does. */
   private putDurable(data: Uint8Array): string {
+    if (this.diskFull) throw new Error("plugins: storage quota exceeded");
     const ref = `durable:${sha256(data)}`;
     if (this.durable.has(ref)) return ref;
     if (this.durable.size + 1 > this.durableQuotaFiles || this.durableBytes() + data.length > this.durableQuotaBytes) {
@@ -568,6 +606,11 @@ export class MemoryHost implements Host {
   /** What the item store holds for one kind, as Ether would have it. */
   storedItems(kind: string): KindItemInput[] {
     return [...(this.itemsByKind.get(kind)?.values() ?? [])];
+  }
+
+  /** Whether the item store holds this one. */
+  stores(kind: string, id: string): boolean {
+    return this.itemsByKind.get(kind)?.has(id) ?? false;
   }
 
   private fetchOnce(request: HostFetchRequest): HostFetchResponse {
@@ -642,14 +685,6 @@ export class MemoryHost implements Host {
   }
 }
 
-/** Decode a fetch body the same way the plugin will, for assertions. */
-export function bodyBytes(response: HostFetchResponse): Uint8Array {
-  if (response.bodyBase64 !== undefined && response.bodyBase64 !== "") {
-    return base64Decode(response.bodyBase64);
-  }
-  return utf8Encode(response.body ?? "");
-}
-
 /**
  * One member's name, or null when the bytes are not a readable ZIP.
  *
@@ -665,8 +700,6 @@ function memberName(bytes: Uint8Array, index: number): string | null {
   }
 }
 
-export { MAX_BROWSE_FACET_VALUES } from "./ether-facets.ts";
-
 /**
  * A browse's facets as Ether applies them to one item (`ether-facets.ts`, the doubles' own reading
  * of Ether's browse). `values` gives an item's values for a field (names for a people field).
@@ -676,18 +709,32 @@ export function facetFilter(q: EtherFacets, values: (item: KindItemInput, field:
   return etherFacetTest(q, values);
 }
 
-/** Ether's `excludeQuery` as the fakes model `query`: drops an item whose title holds every word. */
-export const textKept = (excludeQuery: string | undefined) => {
-  const words = (excludeQuery ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-  return (item: KindItemInput) => words.length === 0 || !words.every((w) => item.title.toLowerCase().includes(w));
-};
-
 /** What a fake `sources.resolve` knows: search results, the debrid cache, and releases' files. */
 export interface FakeSourcesOptions {
+  /**
+   * While it answers true, `indexer_search` is a scheduled job's: no indexer is asked, and Ether
+   * answers from the results it saved (`saved`), else lists each indexer `skipped`
+   * (`UnattendedIndexerSearch`, `internal/core/indexer_purpose.go`; `IndexerSkipReasonCacheOnly`,
+   * `internal/core/kinditem.go`, at v0.4.2-beta.10; on live 2026-12-23).
+   */
+  background?: () => boolean;
+  /** The results Ether saved, as a `background` search finds them. */
+  saved?: Array<Record<string, unknown>>;
   /** `indexer_search` results for a query (candidates as Ether returns them). */
   search?: (query: string) => Array<Record<string, unknown>>;
-  /** Info hashes a debrid service holds. */
+  /** Info hashes a debrid service holds, and says so. */
   cached?: string[];
+  /**
+   * Info hashes held by a debrid service that cannot say what it holds (`CheckCached` answers
+   * `ErrUnsupported`, such as `internal/debrid/realdebrid.go:222`). `debrid_check` answers them as
+   * any torrent not cached: it drops the `definitive` that tells the two apart
+   * (`internal/plugins/adapters/kindresolver.go:2681`, `:2728`). `release_files` finds out by adding
+   * the torrent (`Service.acquireOn`), and in Background work adds nothing and fails for every
+   * torrent not known to be cached (`errBackgroundUndecided`, `internal/debrid/service.go:2638`). At v0.4.2.
+   */
+  cannotSay?: string[];
+  /** Each torrent `release_files` added to the account of the service that cannot say is pushed here. */
+  added?: string[];
   /** A torrent's files by info hash; listed only while it is cached, as Ether does. */
   torrentFiles?: Record<string, ReleaseFile[]>;
   /**
@@ -711,7 +758,7 @@ export interface FakeSourcesOptions {
    * The owner's enabled indexers, as `sources.resolve({kind: "indexers"})` lists them: id, name,
    * kind, and the latency and last error Ether timed, never a URL or key (`resolveIndexersList`,
    * `internal/plugins/adapters/kindresolver_stream.go`; `EnabledIndexers`,
-   * `internal/newznab/search_options.go`, read at b6a22ac22). Absent: none listed.
+   * `internal/newznab/search_options.go`, read at b6a22ac22). Absent: those `indexers` or `search` say there are.
    */
   listed?: Array<{ indexerId: string; indexer: string; kind?: string; medianMs?: number; lastMs?: number; lastError?: string }>;
   /** The owner's debrid service is on, as `sources.resolve({kind: "debrid"})` answers `enabled`. */
@@ -727,7 +774,7 @@ export interface FakeSourcesOptions {
    * file does, and its bad answer lists them in `missingFiles` (paths from `nzbFiles`). Emptying
    * a list stands for Ether's 30-minute verdict lapsing. `perMinute` (default 20, Ether's) checks
    * are allowed in all, then `rate_limited` as Ether throws it. `background` refuses every check,
-   * as Ether does in a scheduled call. Absent: the check is refused as an unknown kind (the add-on
+   * as Ether does in a scheduled call. Absent: the check is refused as an unknown kind (the plugin
    * reads that as "cannot check"). `probe` (v0.3.28, #926): what a check asked with `probe: true`
    * reads of an available NZB's file, by NZB URL, or of one file of it by `<url>#<fileIndex>`; an
    * NZB not listed answers `probeError: "unavailable"` and no facts, as Ether does when it cannot
@@ -736,7 +783,7 @@ export interface FakeSourcesOptions {
    * available yet", as Ether's does when it finds no such file (`ErrWrongContent` wraps
    * `ErrNotAvailable`; the plugin sees only that text, harvest Ether 2026-12-04). `off`: Usenet is
    * set up but not serving, and every check throws the same text (`kindresolver_usenet_check.go`
-   * at b6a22ac22, before the NZB is fetched). A whole NZB in `fail` reads as `off` to the add-on, as it would from
+   * at b6a22ac22, before the NZB is fetched). A whole NZB in `fail` reads as `off` to the plugin, as it would from
    * Ether; an NZB whose fetch fails is one `nzbFiles` does not list. `unreachable`: NZBs (or
    * `<url>#<fileIndex>`) whose check throws an indexer's error, a check that fails for that one.
    * `daily` (Ether v0.3.19, #735): the calls are a background job's, which Ether lets check within
@@ -777,17 +824,23 @@ export function fakeSources(options: FakeSourcesOptions): NonNullable<Host["sour
       switch (q.kind) {
         case "indexer_search":
         {
+          if (options.background?.()) {
+            const saved = options.saved ?? [];
+            const row = { indexerId: "1", indexer: "Fake indexer", ms: 0 };
+            return { candidates: saved, indexers: [saved.length > 0 ? { ...row, status: "answered" as const, results: saved.length } : { ...row, status: "skipped" as const, reason: "This search only uses saved results." }] };
+          }
           const candidates = options.search?.(q.query ?? "") ?? [];
           const indexers = options.indexers ?? (options.search ? [{ indexerId: "1", indexer: "Fake indexer", status: "answered" as const, results: candidates.length, ms: 1 }] : []);
           return { candidates, indexers };
         }
         case "indexers":
-          return { candidates: [], indexers: options.listed ?? [] };
+          return { candidates: [], indexers: options.listed ?? (options.indexers ?? (options.search ? [{ indexerId: "1", indexer: "Indexer 1" }] : [])).map(({ indexerId, indexer }) => ({ indexerId, indexer })) };
         case "debrid":
           return { candidates: [], enabled: options.debridEnabled === true };
         case "debrid_check": {
           const hashes = [...(q.infoHashes ?? []), ...(q.infoHash ? [q.infoHash] : [])].map((h) => h.toLowerCase());
-          return { candidates: hashes.map((h) => ({ infoHash: h, cached: cached.has(h) })), ...(options.cachedOnly !== undefined ? { cachedOnly: options.cachedOnly } : {}) };
+          // Ether leaves `cached: false` out (`omitempty`, `internal/core/kinditem.go`).
+          return { candidates: hashes.map((h) => ({ infoHash: h, ...(cached.has(h) ? { cached: true } : {}) })), ...(options.cachedOnly !== undefined ? { cachedOnly: options.cachedOnly } : {}) };
         }
         case "release_files": {
           const cand: Record<string, unknown> = { ...((q.candidate as Record<string, unknown> | undefined) ?? {}) };
@@ -801,8 +854,14 @@ export function fakeSources(options: FakeSourcesOptions): NonNullable<Host["sour
           if (hash) {
             cand.infoHash = hash;
             // Ether leaves `cached: false` out (`omitempty`, `internal/core/kinditem.go` at 9e06f652a).
-            if (!cached.has(hash)) return { candidates: [{ ...cand }] };
+            if (!cached.has(hash) && options.cannotSay) {
+              if (options.background?.()) throw new Error("plugins: host service unavailable");
+              options.added?.push(hash);
+            }
+            if (!cached.has(hash) && !options.cannotSay?.includes(hash)) return { candidates: [{ ...cand }] };
             // Ether reads archive members for an NZB only (`ListArchiveMembers`); a torrent listing has none.
+            // A torrent Ether listed it knows to be cached (`knownAvailability`, for 12 hours: a test ends that with new sources).
+            cached.add(hash);
             const listed = (options.torrentFiles?.[hash] ?? []).map(({ members: _members, ...f }) => f);
             return { candidates: [{ ...cand, cached: true, ...(listed.length > 0 ? { files: listed } : {}) }] };
           }
@@ -891,6 +950,9 @@ export function manyFrom(fetch: (request: HostFetchRequest) => HostFetchResponse
       }),
     );
 }
+
+/** What `http.fetch` throws for a host under the manifest's `operator` that the Owner has not approved (`BlockedOperatorHostError`; seen on v0.4.2, 2026-12-29). */
+export const notApproved = (url: string): Error => new Error(`${url.split("/")[2]} needs owner approval; the owner can approve it in this plugin's settings`);
 
 /** A test's own `http`: its `fetch`, and `fetchMany` made of it. */
 export function httpOf(fetch: (request: HostFetchRequest) => HostFetchResponse | Promise<HostFetchResponse>) {

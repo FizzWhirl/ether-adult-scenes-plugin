@@ -20,21 +20,20 @@
 //   (`leave.ts`): its Local Scene goes, and a StashDB Scene the import excludes leaves too.
 
 import type { Toast } from "../actions.ts";
-import { readApiKey, stashdbFor } from "../catalogue/job.ts";
+import { readSettings } from "../catalogue/settings.ts";
+import { installSources, type CatalogueSources } from "../catalogue/sources.ts";
 import { isLocalSceneId } from "../catalogue/scene-id.ts";
-import type { Host, KvService } from "../host.ts";
+import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
-import { pendingMerges } from "./fold-merges.ts";
-import { noteHidden } from "./hidden.ts";
 import { localFileLeft, removeLocalFile } from "./leave.ts";
 import { LOCAL_SCAN_TASK_NAME, readScanState, runScanNow, writeScanState, type ScanState } from "./scan.ts";
 import { RUN_NOW_JOB } from "../work/routes.ts";
 import { writeLocalScene } from "./scenes.ts";
-import { LocalFileStore, sceneOfRecord, type LocalFileRecord } from "./store.ts";
+import { LocalFileStore, type LocalFileRecord } from "./store.ts";
 
 /** The owner's setting: the share of a folder's files one scan may lose without asking (percent). */
 export const LOCAL_LOSS_PERCENT_SETTING = "localLossPercent";
-export const LOCAL_LOSS_PERCENT = 10;
+const LOCAL_LOSS_PERCENT = 10;
 /** The owner's setting: days of healthy scans a file stays Missing before it is removed. */
 export const LOCAL_MISSING_DAYS_SETTING = "localMissingDays";
 export const LOCAL_MISSING_DAYS = 7;
@@ -47,12 +46,7 @@ const DAY_MS = 24 * 3_600_000;
 const LISTED = 50;
 
 async function numberSetting(host: Host, key: string, fallback: number, min: number): Promise<number> {
-  let raw: unknown;
-  try {
-    raw = (await host.settings?.get())?.[key];
-  } catch {
-    raw = undefined;
-  }
+  const raw = (await readSettings(host))[key];
   const value = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : NaN;
   return Number.isFinite(value) && value >= min ? value : fallback;
 }
@@ -61,7 +55,7 @@ export const lossPercent = (host: Host) => numberSetting(host, LOCAL_LOSS_PERCEN
 export const missingWaitMs = async (host: Host) => (await numberSetting(host, LOCAL_MISSING_DAYS_SETTING, LOCAL_MISSING_DAYS, 0)) * DAY_MS;
 
 /** One Missing file as the page lists it. */
-export interface MissingFile {
+interface MissingFile {
   root: string;
   path: string;
   since: number;
@@ -73,21 +67,17 @@ export interface MissingSummary {
   files: MissingFile[];
 }
 
-/** The page's Missing list, and the adapter's hiding flag, from every record. */
-export async function noteMissing(host: Host, records: LocalFileRecord[]): Promise<MissingSummary> {
+/** The page's Missing list, from every record. */
+export function missingSummary(records: LocalFileRecord[]): MissingSummary {
   const missing = records.filter((r) => r.state === "missing").sort((a, b) => (a.missingSince ?? 0) - (b.missingSince ?? 0));
-  const present = new Set(records.map(sceneOfRecord).filter((id): id is string => !!id));
-  const hidden = missing.flatMap((r) => (r.sceneId && isLocalSceneId(r.sceneId) && !present.has(r.sceneId) ? [r.sceneId] : []));
-  // A folded Local Scene's item is hidden too while its Viewers' history is merged (`fold.ts`).
-  await noteHidden(host.kv, [...hidden, ...(await pendingMerges(host.kv)).map((m) => m.from)]);
   return {
     count: missing.length,
     files: missing.slice(0, LISTED).map((r) => ({ root: r.root, path: r.path, since: r.missingSince ?? 0, missingAt: r.missingAt ?? 0 })),
   };
 }
 
-export interface MissingOptions {
-  stashdb?: StashDB | null;
+interface MissingOptions {
+  sources?: CatalogueSources | null;
 }
 
 /**
@@ -118,7 +108,7 @@ export async function missingAgain(host: Host, record: LocalFileRecord, missing:
   if (isLocalSceneId(sceneId)) {
     // Written with the details it has (Guessed or the owner's), so nothing is lost while hidden.
     if ((await store.forScene(sceneId)).length === 0) await writeLocalScene(host, record, { hidden: true });
-  } else await localFileLeft(host, sceneId, { stashdb: options.stashdb, missing });
+  } else await localFileLeft(host, sceneId, { sources: options.sources, missing });
 }
 
 /** Remove Missing files from the library; the Scenes they leave follow `leave.ts`. */
@@ -128,7 +118,7 @@ export async function removeMissing(host: Host, removing: LocalFileRecord[], all
   for (const r of removing) {
     if (r.sceneId) left.set(r.sceneId, (left.get(r.sceneId) ?? 1) - 1);
     const missing = new Set([...left].filter(([, n]) => n > 0).map(([id]) => id));
-    await removeLocalFile(host, r.root, r.path, { stashdb: options.stashdb, missing });
+    await removeLocalFile(host, r.root, r.path, { sources: options.sources, missing });
   }
 }
 
@@ -142,8 +132,8 @@ export async function confirmLossAction(host: Host, now = Date.now()): Promise<{
   const next: ScanState = { ...s, confirmed: { files: s.held.files } };
   delete next.held;
   await writeScanState(host, next);
-  if (!(await runScanNow(host, now))) return { toast: { text: "No folder picked. Pick folders for this add-on in Ether.", kind: "error" } };
-  return { job: RUN_NOW_JOB, toast: { text: `${LOCAL_SCAN_TASK_NAME} runs next`, kind: "info" } };
+  if (!(await runScanNow(host, now))) return { toast: { text: "No folder picked. Pick folders for this plugin in Ether.", kind: "error" } };
+  return { job: RUN_NOW_JOB, toast: { text: `Confirmed. ${LOCAL_SCAN_TASK_NAME} runs next and marks these files Missing.`, kind: "info" } };
 }
 
 /** Remove every Missing file now, without the wait. `stashdb` is the test seam. */
@@ -152,13 +142,8 @@ export async function removeMissingAction(host: Host, options: { stashdb?: Stash
   const all = await store.all();
   const missing = all.filter((r) => r.state === "missing");
   if (missing.length === 0) return { toast: { text: "No file is Missing.", kind: "info" } };
-  let db = options.stashdb;
-  if (db === undefined) {
-    const key = await readApiKey(host);
-    db = key ? stashdbFor(host, key) : null;
-  }
-  await removeMissing(host, missing, all, { stashdb: db });
-  const summary = await noteMissing(host, await store.all());
+  await removeMissing(host, missing, all, { sources: await installSources(host, { stashdb: options.stashdb }) });
+  const summary = missingSummary(await store.all());
   await writeScanState(host, { ...(await readScanState(host)), missing: summary });
   return { toast: { text: `Removed ${missing.length} Missing ${missing.length === 1 ? "file" : "files"}.`, kind: "info" }, refresh: true };
 }

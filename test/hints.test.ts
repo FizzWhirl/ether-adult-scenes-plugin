@@ -1,4 +1,4 @@
-// The TPB addon as a Hint provider: asked during `resolve`, its torrent goes to Ether first, and
+// A Stremio addon that answers by StashDB id, as a Hint provider: asked during `resolve`, its torrent goes to Ether first, and
 // when it fails to play the search runs with its exact name. Real addon answers from 2026-11-20.
 
 import assert from "node:assert/strict";
@@ -8,14 +8,14 @@ import { describe, it } from "node:test";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import type { HostFetchRequest } from "../src/host.ts";
-import { exactNameQuery, HINT_TIMEOUT_MS, tpbAddonBase, tpbHints, TPB_ADDRESS, TPB_SETTING, uncut } from "../src/hints/tpb.ts";
+import { exactNameQuery, HINT_TIMEOUT_MS, sceneHints, uncut } from "../src/hints/scene-hints.ts";
 import { releaseLabel } from "../src/playback/choice.ts";
 import { HINT_RECHECK_MS, PREPARE_JOB, resolve, RESOLUTION_MEMORY_MS } from "../src/playback/resolve.ts";
 import { prepare } from "../src/testing/job-clock.ts";
 import { factsFromItem, type Candidate } from "../src/playback/search.ts";
-import { handle } from "../src/plugin.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
-import { MemoryHost } from "../src/testing/memory-host.ts";
+import { MemoryHost, notApproved } from "../src/testing/memory-host.ts";
+import { addressesOf, manifestAt, providerOfAddon, SCENES_ADDON } from "../src/testing/stremio-addons.ts";
 
 const fixture = (name: string) => readFile(new URL(`./fixtures/tpb-addon-2026-11-20/${name}`, import.meta.url), "utf8");
 const KNOWN = await fixture("stream-stash-01a1f270.json");
@@ -39,27 +39,28 @@ const scene: StashScene = {
 };
 const item = sceneToItem(scene, false);
 const T = 1_800_000_000_000;
-const BASE = TPB_ADDRESS;
+const { base: BASE } = SCENES_ADDON;
 
 interface Setup {
   /** The addon's answer body, or an Error for an unreachable addon. */
   addon?: string | Error;
-  on?: unknown;
+  settings?: Record<string, unknown>;
   indexer?: (query: string) => Candidate[];
   cached?: string[];
 }
 
-function setup({ addon = KNOWN, on = true, indexer = () => [], cached = [] }: Setup = {}) {
+function setup({ addon = KNOWN, settings = addressesOf(SCENES_ADDON), indexer = () => [], cached = [] }: Setup = {}) {
   const host = new MemoryHost();
   const fetches: HostFetchRequest[] = [];
   const searches: string[] = [];
   const h = host as unknown as Record<string, unknown>;
-  h.settings = { get: () => ({ [TPB_SETTING]: on }) };
+  h.settings = { get: () => settings };
   h.http = {
     fetch: (request: HostFetchRequest) => {
-      fetches.push(request);
+      const manifest = manifestAt(request.url);
+      if (!manifest) fetches.push(request);
       if (addon instanceof Error) throw addon;
-      return { status: 200, headers: {}, body: request.url.endsWith("/manifest.json") ? '{"id":"com.stremio.tpbporn"}' : addon };
+      return { status: 200, headers: {}, body: manifest ?? addon };
     },
   };
   h.sources = {
@@ -74,26 +75,13 @@ function setup({ addon = KNOWN, on = true, indexer = () => [], cached = [] }: Se
 
 type Sources = { sources: { pattern: string; label: string; release: { infoHash?: string; candidate: Candidate } }[] };
 
-describe("the TPB addon's address", () => {
-  it("is the built-in address unless the owner turned it off", async () => {
-    for (const [given, want] of [
-      [true, TPB_ADDRESS],
-      ["true", TPB_ADDRESS],
-      [null, TPB_ADDRESS],
-      [false, null],
-      ["false", null],
-    ] as const) {
-      const { host } = setup({ on: given });
-      assert.equal(await tpbAddonBase(host), want, String(given));
-    }
-  });
-
+describe("a hinted name", () => {
   it("strips the uploader tag for an exact-name search", () => {
     assert.equal(exactNameQuery(NAME), "EvilAngel 26 11 19 Simon Kitty XXX 1080p MP4-WRB");
   });
 });
 
-describe("pressing Play with the Hint provider on", () => {
+describe("pressing Play with a Hint provider", () => {
   it("hands Ether the addon's matching torrent at once, with no search", async () => {
     const { host, fetches, searches } = setup({ cached: [HASH] });
     const answer = (await resolve(host, { item }, T)) as Sources;
@@ -124,8 +112,17 @@ describe("pressing Play with the Hint provider on", () => {
     assert.equal(fetches.length, 2);
   });
 
+  // The addon knows StashDB ids only: a ThePornDB or Local Scene's id is never sent to it (#19).
+  it("never asks the addon about a ThePornDB Scene or a Local Scene", async () => {
+    for (const id of ["tpdb-01a1f270-7001-747d-b4a7-9cb63fd5d9ab", `local-${"0".repeat(32)}`]) {
+      const { host, fetches } = setup({ cached: [HASH] });
+      await resolve(host, { item: sceneToItem({ ...scene, id }, false) }, T);
+      assert.deepEqual(fetches.map((f) => f.url), [], id);
+    }
+  });
+
   it("falls through to the search when the addon is unreachable or not approved", async () => {
-    const { host } = setup({ addon: new Error("tpb.example needs owner approval; the owner can approve it in this plugin's settings") });
+    const { host } = setup({ addon: notApproved(BASE) });
     assert.deepEqual(await resolve(host, { item }, T), { pending: true, retryInMs: 1000, job: PREPARE_JOB });
   });
 
@@ -164,7 +161,7 @@ describe("pressing Play with the Hint provider on", () => {
     assert.equal(uncut("Deeper 26 11 12 Isa Bella Graceful Deportment XXX 1080p MP4-P2P"), "Deeper 26 11 12 Isa Bella Graceful Deportment XXX 1080p MP4-P2P", "a whole word stays");
     assert.equal(uncut("TushyRaw 26 11 08 Eve Sweet Eve Stretches Her Little Hole XXX 4"), "TushyRaw 26 11 08 Eve Sweet Eve Stretches Her Little Hole XXX");
     assert.equal(uncut("Short name XXX 4"), "Short name XXX 4", "a name shorter than the cut is whole");
-    const answer = (streams: unknown[]) => tpbHints(setup({ addon: JSON.stringify({ streams }) }).host, BASE, scene.id, facts);
+    const answer = (streams: unknown[]) => sceneHints(setup({ addon: JSON.stringify({ streams }) }).host, [providerOfAddon(SCENES_ADDON)], scene.id, facts, T);
     const [fromName] = (await answer([{ name: "🧲 Torrent 1080p", description: cut, infoHash: HASH }])).releases;
     assert.deepEqual([fromName!.title, fromName!.resolution, fromName!.size], [uncut(cut), 1080, undefined]);
     const [fromCut] = (await answer([{ name: "🧲 Torrent", description: cut, infoHash: HASH }])).releases;
@@ -175,8 +172,8 @@ describe("pressing Play with the Hint provider on", () => {
     assert.equal(releaseLabel({ ...sized!, cached: true }), "MP4 2160p · 4.2 GB · Debrid");
   });
 
-  it("does nothing differently when no address is set", async () => {
-    const { host, fetches } = setup({ on: false });
+  it("asks nothing when no address is entered", async () => {
+    const { host, fetches } = setup({ settings: {} });
     assert.deepEqual(await resolve(host, { item }, T), { pending: true, retryInMs: 1000, job: PREPARE_JOB });
     assert.equal(fetches.length, 0);
   });

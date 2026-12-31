@@ -42,9 +42,10 @@
 // release date first. Once Ether says the day's are spent, the rest wait in kv (`pack-fav/checks`)
 // for the next UTC day, in the same order.
 
-import type { Host } from "../host.ts";
+import type { Host, KindItemInput } from "../host.ts";
 import { sceneFacts } from "../matching/facts.ts";
-import type { StashDB, StashScene } from "../stashdb/client.ts";
+import type { StashScene } from "../stashdb/client.ts";
+import type { CatalogueSources } from "../catalogue/sources.ts";
 import { readFeedState } from "./feed.ts";
 import { packFileIdOf } from "./pack-match-record.ts";
 import { writeReleases } from "./availability.ts";
@@ -53,17 +54,20 @@ import { PutAside } from "./put-aside.ts";
 import { keptKeyOf, rank, sameFile, type Candidate } from "./search.ts";
 import { ReleaseStore, startsNow, type SceneReleases } from "./store.ts";
 import { readJSON } from "../storage.ts";
+import { sourceOfId } from "../catalogue/scene-id.ts";
+import { keptThePornDBItem } from "../theporndb/keep.ts";
+import { thePornDBWaiting } from "../theporndb/refusals.ts";
 import { checkForScene, RATE_LIMITED_WAIT_MS } from "./usenet.ts";
 import { afterPass, checkedGood } from "./readiness.ts";
 import { applyVerdict } from "./verdict.ts";
 
-export const PACK_CHECKS_KEY = "pack-fav/checks";
+const PACK_CHECKS_KEY = "pack-fav/checks";
 /** Checks kept waiting, at most (~150 bytes each); past it the last in the order are dropped. */
-export const MAX_PACK_CHECKS = 2000;
+const MAX_PACK_CHECKS = 2000;
 /** A check that fails (its indexer did not answer) is asked this many times, then ends *couldn't be checked*. */
 const CHECK_TRIES = 3;
 /** Checks waiting or held whose Scene is read again for Availability each call. */
-export const REFRESH_PER_CALL = 20;
+const REFRESH_PER_CALL = 20;
 /** A pick whose Scene changed side is followed by another, this many in all. */
 const PICK_TRIES = 5;
 
@@ -120,11 +124,6 @@ export async function queuePackChecks(host: Pick<Host, "kv">, entries: PackCheck
 /** Waiting for its check: its Scene not Available when last read. */
 const waits = (e: PackCheck) => e.x === 0;
 
-/** How many Pack files wait for their check. */
-export async function packChecksWaiting(host: Pick<Host, "kv">): Promise<number> {
-  return (await read(host)).entries.filter(waits).length;
-}
-
 /** What the Owner reads of the checks waiting, on the job's last line and Diagnostics (ticket 07). */
 export interface PackChecksOutlook {
   waiting: number;
@@ -167,7 +166,7 @@ export async function packCheckDue(host: Host, now: number): Promise<boolean> {
 }
 
 /** What one call's check did. */
-export interface PackCheckStep {
+interface PackCheckStep {
   progress: string;
   /** Scenes it made Available. */
   available: number;
@@ -193,8 +192,26 @@ async function refreshSides(store: ReleaseStore, q: PackChecks, today: string): 
   if (unread.length === 0) q.r = from + slice.length;
 }
 
+/**
+ * A Scene of the Catalogue from its own source, with a ThePornDB Scene's item as Ether holds it
+ * (whose Tags the Owner's settings are asked of); null when unknown, or a ThePornDB Scene the
+ * Catalogue does not keep (no request then). Throws ThePornDB's pace (`thePornDBWaiting`); any
+ * other failure answers null, as a Scene not found.
+ */
+export async function catalogueScene(host: Host, sources: CatalogueSources, id: string): Promise<{ stash: StashScene; held?: KindItemInput } | null> {
+  try {
+    const held = sourceOfId(id) === "theporndb" ? await keptThePornDBItem(host, id) : undefined;
+    if (held === null) return null;
+    const stash = await sources.scene(id);
+    return stash && { stash, ...(held ? { held } : {}) };
+  } catch (caught) {
+    if (thePornDBWaiting(caught)) throw caught;
+    return null;
+  }
+}
+
 /** Ask the check of the first Pack file waiting, and act on its verdict. */
-export async function checkNextPackFile(host: Host, db: StashDB, now: number): Promise<PackCheckStep> {
+export async function checkNextPackFile(host: Host, sources: CatalogueSources, now: number): Promise<PackCheckStep> {
   const q = await read(host);
   const today = utcDay(now);
   const store = new ReleaseStore(host);
@@ -225,11 +242,13 @@ export async function checkNextPackFile(host: Host, db: StashDB, now: number): P
     await done();
     return { progress: "Favourites' Packs: a Pack file waiting for its check was dropped or checked since.", available: 0 };
   }
-  const stash = await db.scene(picked.s).catch(() => null);
-  if (!stash || stash.deleted) {
+  // ThePornDB's pace is thrown, the check left waiting (`pack-favourites.ts` comes back later).
+  const found = await catalogueScene(host, sources, picked.s);
+  if (!found || found.stash.deleted) {
     await done();
-    return { progress: "Favourites' Packs: a Scene waiting for its Pack file's check is gone from StashDB.", available: 0 };
+    return { progress: "Favourites' Packs: a Scene waiting for its Pack file's check is gone from its Catalogue source.", available: 0 };
   }
+  const { stash } = found;
   const sceneSec = typeof stash.duration === "number" && stash.duration > 0 ? stash.duration : undefined;
   const result = await checkForScene(host, c, sceneSec);
   const name = c.file ?? c.title ?? "a Pack file";

@@ -1,34 +1,34 @@
-// StashFlow's Groups tab: the add-on's own Groups (`src/stash/groups.ts`), listed by FindGroups and
+// StashFlow's Groups tab: the plugin's own Groups (`src/stash/groups.ts`), listed by FindGroups and
 // FindGroup, and each Group's Scenes through FindScenes' `scene_filter.groups`.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { TRENDING_KEY } from "../src/catalogue/trending.ts";
 import type { KindItemInput } from "../src/host.ts";
 import { PREPARED_KEY } from "../src/playback/prepared.ts";
 import { STATE_KEY as PREWARM_STATE_KEY } from "../src/playback/prewarm-queue.ts";
 import { answer } from "../src/stash/graphql.ts";
-import { COUNT_BUDGET_MS, STATS_KEY } from "../src/stash/groups.ts";
 import { KODI_OPERATIONS } from "../src/stash/kodi.ts";
 import { ViewerState } from "../src/stash/viewer-state.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
+import { indexItems } from "../src/testing/work.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
-import { restartInstanceForTest } from "../src/instance-memory.ts";
 
 const SIZE = 60;
 
 /** Scenes s0…s59, dated out of id order; Performers, Studios, a network and Tags in turn; even ones Available. */
-function library(): KindItemInput[] {
+function library(births: Record<number, string> = {}): KindItemInput[] {
   const scenes: StashScene[] = [];
   for (let n = 0; n < SIZE; n++) {
     const s = FakeStashDB.scene(n, Date.UTC(2026, 0, 1));
     s.release_date = new Date(Date.UTC(2025, 0, 1) + ((n * 37) % SIZE) * 86_400_000).toISOString().slice(0, 10);
     const p = n % 5;
-    s.performers = [{ as: null, performer: { id: `p-${p}`, name: `Performer ${p}`, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [] } }] as StashScene["performers"];
+    s.performers = [{ as: null, performer: { id: `p-${p}`, name: `Performer ${p}`, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [], ...(births[n] ? { birth_date: births[n] } : {}) } }] as StashScene["performers"];
     const st = n % 4;
     s.studio = { id: `st-${st}`, name: `Studio ${st}`, ...(st === 0 ? { parent: { id: "net-a", name: "Network A" } } : {}) } as StashScene["studio"];
     s.tags = [{ id: `t-${n % 3}`, name: `Tag ${n % 3}` }];
@@ -45,16 +45,17 @@ const NAMES: Record<string, string> = {
 };
 const names = async (_kind: string, ids: string[]) => ids.flatMap((id) => (NAMES[id] ? [NAMES[id]!] : []));
 
-async function setUp() {
-  const items = library();
+async function setUp(items = library()) {
   const host = new MemoryHost();
+  host.secrets.set(API_KEY_SECRET, "key");
+  await indexItems(host, items);
   const ether = etherBrowse(items);
   (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: ether.browse };
   await host.kv.put(TRENDING_KEY, JSON.stringify({ at: 1, tried: 1, ids: ["s7", "gone", "s3", "s40", "s12", "s9", "s21", "s30", "s2", "s55"] }));
   // s5 was made Available lately but Ether still has it as not (an odd one): left out.
   await host.kv.put(PREPARED_KEY, JSON.stringify({ entries: [{ id: "s4", at: 1 }, { id: "s5", at: 2 }, { id: "s8", at: 3 }] }));
   await host.kv.put(PREWARM_STATE_KEY, JSON.stringify({ version: 1, done: ["s20", "s8", "s22"], prewarmed: 2, nothing: 0, skipped: 0 }));
-  return { host, items, ether };
+  return { host, items };
 }
 
 type Reply = { data?: Record<string, any>; errors?: { message: string }[] };
@@ -108,6 +109,43 @@ describe("StashFlow's Groups", () => {
     }
   });
 
+  it("have no Scene with a Performer under 18 on its date, nor count one (ADR-0013)", async () => {
+    // Trending names 3 and 40, "Newly prepared" 4; all are of the Favourite's or another's.
+    const barred = [3, 4, 40, 1, 6];
+    const { host } = await setUp(library(Object.fromEntries(barred.map((n) => [n, "2010-01-01"]))));
+    await new ViewerState(host.kv, "7").setFavourite("performer", "p-1", true);
+    const { groups } = (await ask(host, "FindGroups", { filter: {} }, "7")).data!.findGroups;
+    assert.deepEqual(groups.map((g: { id: string }) => g.id), ["trending", "prepared", "fav-newest"]);
+    for (const g of groups) {
+      const { ids, count } = await allPages(host, g.id, "7");
+      assert.ok(count > 0, g.id);
+      assert.equal(g.scene_count, count, g.id);
+      assert.deepEqual(ids.filter((id) => barred.some((n) => id === `s${n}`)), [], g.id);
+    }
+  });
+
+  // StashFlow's Tag, Performer and Studio pages have a Groups tab each: it listed every Group.
+  it("lists none for a Tag's, Performer's or Studio's page: the plugin's Groups have none of their own", async () => {
+    const { host } = await setUp();
+    for (const field of ["tags", "performers", "studios"]) {
+      const r = await ask(host, "FindGroups", { filter: {}, group_filter: { [field]: { value: ["x"], modifier: "INCLUDES", depth: 0 } } });
+      assert.deepEqual(r.data!.findGroups.groups, [], field);
+      assert.equal(r.data!.findGroups.count, 0, field);
+    }
+    const all = await ask(host, "FindGroups", { filter: {}, group_filter: { tags: { value: [], modifier: "INCLUDES" } } });
+    assert.ok(all.data!.findGroups.count > 0, "an empty criterion asks for nothing");
+  });
+
+  it("has no Trending on StashDB without a StashDB key, in the list, by id or for its Scenes", async () => {
+    const { host } = await setUp();
+    host.secrets.delete(API_KEY_SECRET);
+    const r = await ask(host, "FindGroups", { filter: {} });
+    assert.deepEqual(r.data!.findGroups.groups.map((g: { id: string }) => g.id), ["prepared"]);
+    assert.equal(r.data!.findGroups.count, 1);
+    assert.equal((await ask(host, "FindGroup", { id: "trending" })).data!.findGroup, null);
+    assert.equal((await ask(host, "FindScenes", { filter: {}, scene_filter: inGroup("trending") })).data!.findScenes.count, 0);
+  });
+
   it("finds one Group by id, with its count and newest date; an unknown id is null", async () => {
     const { host, items } = await setUp();
     const r = await ask(host, "FindGroup", { id: "trending" });
@@ -158,19 +196,17 @@ describe("StashFlow's Groups", () => {
     assert.equal(other.data!.findScenes.count, 0);
   });
 
-  it("reads the favourites' newest one field a browse, never as an any-of group across fields (#136)", async () => {
-    // Ether never drives a browse from an any-of group of several fields: it walks the whole
-    // catalogue newest first, testing each Scene (16–26 s on a real library, 2026-12-14).
-    const { host, ether } = await setUp();
+  it("lists the newest of every favourite, hundreds of them (#162)", async () => {
+    const { host, items } = await setUp();
     const me = new ViewerState(host.kv, "7");
+    // One at each end, whichever way they are kept.
     await me.setFavourite("performer", "p-1", true);
-    await me.setFavourite("studio", "net-a", true);
-    await ask(host, "FindScenes", { filter: {}, scene_filter: inGroup("fav-newest") }, "7");
-    const asked = ether.asked.map((a) => a.query as { anyGroups?: { any: unknown[] }[]; facets?: Record<string, string[]> });
-    assert.ok(asked.every((q) => (q.anyGroups ?? []).every((g) => g.any.length <= 1)), JSON.stringify(asked));
-    const fields = asked.flatMap((q) => Object.keys(q.facets ?? {}));
-    assert.ok(!fields.includes("network"), "no browse by network");
-    for (const f of ["performers", "studio"]) assert.ok(fields.includes(f), `a browse by ${f}`);
+    const others = Array.from({ length: 300 }, (_, i) => `other-${i}`);
+    for (const id of others) await me.setFavourite("performer", id, true);
+    Object.assign(NAMES, Object.fromEntries(others.map((id) => [id, id])));
+    await me.setFavourite("performer", "p-2", true);
+    const want = items.filter((i) => (i.fields!.performers as { name: string }[]).some((p) => p.name === "Performer 1" || p.name === "Performer 2")).sort(newestFirst);
+    assert.deepEqual((await allPages(host, "fav-newest", "7", 7)).ids, want.map((i) => i.id));
   });
 
   it("finds Groups by name and sorts them by name; pages them", async () => {
@@ -231,25 +267,6 @@ describe("StashFlow's Groups", () => {
     const out = await ask(host, "FindScenes", { filter: { per_page: 100 }, scene_filter: { groups: { value: ["trending"], modifier: "EXCLUDES" } } });
     assert.equal(out.errors, undefined);
     assert.ok(!out.data!.findScenes.scenes.some((s: { id: string }) => s.id === "s7"), "s7 is trending");
-  });
-
-  it("after a restart, shows the stored counts at once and counts afresh only within the budget", async () => {
-    const { host, ether } = await setUp();
-    const first = (await ask(host, "FindGroups", { filter: {} })).data!.findGroups.groups;
-    const counts = first.map((g: { scene_count: number }) => g.scene_count);
-    assert.ok(counts.every((c: number) => c > 0));
-    assert.ok(host.kv.get(STATS_KEY), "stored for the next start");
-    // A restart (memory gone), and a browse slower than the whole budget.
-    restartInstanceForTest(host);
-    const browse = ether.browse;
-    (host as unknown as { kinds: Record<string, unknown> }).kinds.browse = async (...args: unknown[]) => {
-      await new Promise((r) => setTimeout(r, COUNT_BUDGET_MS + 50));
-      return (browse as (...a: unknown[]) => unknown)(...args);
-    };
-    const started = Date.now();
-    const again = (await ask(host, "FindGroups", { filter: {} })).data!.findGroups.groups;
-    assert.deepEqual(again.map((g: { scene_count: number }) => g.scene_count), counts, "every Group shows a count");
-    assert.ok(Date.now() - started < 3 * COUNT_BUDGET_MS, "one Group counted afresh, the rest from storage");
   });
 
   it("counts the Groups in the library's stats", async () => {

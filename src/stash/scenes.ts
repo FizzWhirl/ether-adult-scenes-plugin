@@ -1,29 +1,24 @@
-// Scenes for StashFlow: Stash's Scene filters turned into `kinds.browse` queries (plan §7). A
-// Scene in Stash's shape is `stash-scene.ts`.
-//
-// **Ether is the source.** Lists and single Scenes come from `kinds.browse`, so the library's
-// Rules and the viewer's access apply exactly as in Ether's own apps (#615, v0.3.16).
+// Stash's Scene filters turned into one query (`sceneQuery`), which the Scene index answers
+// (`index-list.ts`) and `queryMatches` asks of a single Scene. A Scene in Stash's shape is `stash-scene.ts`.
 //
 // **Ids are StashDB's UUIDs** for Scenes, Studios, Performers and Tags, except a Local Scene's
 // (`local-<md5>`, `catalogue/scene-id.ts`), which has no `stash_ids`. Stash's GraphQL `ID` is a
 // string; whether StashFlow ever needs it to be numeric is checked against the app itself.
 
-import { KIND } from "../catalogue/kind.ts";
-import { ageFieldSortOf, ageOrderOf, type AgeOrder } from "./age-sort.ts";
-import { countSortOf } from "./count-sort.ts";
-import { AGE_FIELDS, BREAST_TYPES, EVERY_AGE, MAX_AGE, MIN_AGE, readable } from "../catalogue/item.ts";
-import { ageValueCount, asksAge, type AgesAsked } from "./age-query.ts";
+import type { NameKind } from "../catalogue/kind.ts";
+import { AGE_FIELDS, EVERY_AGE, MAX_AGE, MIN_AGE } from "../catalogue/ages.ts";
+import { BREAST_TYPES, readable } from "../catalogue/item.ts";
 import { COUNTRIES, countryName } from "../catalogue/countries.ts";
-import type { BrowseFacetAlt, Host, KindBrowseQuery, KindItemInput } from "../host.ts";
+import type { AgesAsked, BrowseFacetAlt, KindBrowseQuery } from "../host.ts";
 import { asksNothing, dateRanges, idsOf, isSet, passes, rangesOf, UnsupportedFilter, withModifier, type DateCriterion, type IntCriterion, type StringCriterion } from "./criteria.ts";
-import type { Watched } from "./viewer-state.ts";
-import { tagFamily, yearRange, type Understood } from "./understand.ts";
+import { fieldSortName } from "./field-sort.ts";
+import { isTagName } from "./tag-ids.ts";
+import type { Watched, WatchedNumber } from "./viewer-state.ts";
+import { ALSO_NAMED } from "../index/terms.ts";
+import { tagFamilyIn, yearRange, type Understood } from "./understand.ts";
 import { LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD } from "../local/scenes.ts";
-import { isLocalSceneId } from "../catalogue/scene-id.ts";
-import { MAX_FACET_VALUES } from "./paging.ts";
 import { STASHDB_URL } from "../stashdb/client.ts";
-
-type Item = KindItemInput & { unavailable?: unknown };
+import { idAtEndpoint } from "./stash-ids.ts";
 
 /** Stash's `FindFilterType`. */
 export interface FindFilter {
@@ -34,45 +29,67 @@ export interface FindFilter {
   direction?: "ASC" | "DESC" | null;
 }
 
+/** The page a filter asks for and its size: 25 when it says none, never over `most`, and `all` for Stash's `per_page: -1` ("all"). */
+export function pageAsked(filter: FindFilter, most: number, all = most): { page: number; perPage: number } {
+  const asked = filter.per_page || 25;
+  return { page: Math.max(1, filter.page ?? 1), perPage: asked < 0 ? all : Math.min(most, asked) };
+}
+
 /**
- * Stash sort keys as the kind's declared sorts. Random (`random_<seed>`) is paged in its own way
- * (`randomSeed`, `paging.ts`) over the newest-first query; other unknown ones fall back to newest.
+ * Stash sort keys as the index's sorts. Random (`random_<seed>`) is an order of its own
+ * (`index-list.ts`); other unknown ones fall back to newest.
  */
-function sortOf(sort: string | null | undefined): string {
+function sortOf(sort: string | null | undefined, direction: "asc" | "desc"): string {
   switch (sort) {
     case "title":
-      return "title";
+      return `title:${direction}`;
     case "created_at":
     case "updated_at":
-      return "added";
-    // StashDB's production date is the release date for nearly every Scene; Ether cannot sort by
-    // the `production` field (2026-11-27).
-    case "production_date":
-      return "released";
+      return `added:${direction}`;
     // The Scene's length is its item's `index` (item shape 11). A Scene of unknown length has 0;
-    // shortest first lists those last (`paging.ts`).
+    // shortest first lists those last (`index-list.ts`).
     case "duration":
-      return "index";
+      return `index:${direction}`;
+    // Youngest first by the Scene's youngest Featured Performer, oldest first by its oldest, as Stash
+    // does; a Scene with no known age comes last either way.
+    case "performer_age":
+      return fieldSortName(direction === "asc" ? { key: "youngest", desc: false } : { key: "oldest", desc: true });
+    case "performer_count":
+      return fieldSortName({ key: "performerCount", desc: direction === "desc" });
+    case "tag_count":
+      return fieldSortName({ key: "tagCount", desc: direction === "desc" });
+    // StashDB's production date is the release date for nearly every Scene.
     default:
-      return "released";
+      return `released:${direction}`;
   }
 }
 
 /** Names for StashDB ids, so a Stash filter by id becomes an Ether facet by name. */
-export type NameLookup = (kind: "performer" | "studio" | "tag", ids: string[]) => Promise<string[]>;
+export type NameLookup = (kind: NameKind, ids: string[]) => Promise<string[]>;
 
 /** What a Scene query needs besides the filter itself. */
 export interface SceneContext {
   names: NameLookup;
+  /**
+   * These Performer ids with those paired with them across sources (`theporndb/performer-pairs.ts`),
+   * so a Performer's Scenes are both sources'. Absent: the ids alone.
+   */
+  performerTwins?: (ids: string[]) => Promise<string[]>;
+  /** The other names a StashDB Tag has, or had, on held Scenes (`otherNamesOf`, `tag-ids.ts`). */
+  otherTagNames?: (id: string) => Promise<string[]>;
+  /** These Studio ids with each StashDB Studio's ThePornDB twins (`theporndb/stashdb-lists.ts`). */
+  studioTwins?: (ids: string[]) => Promise<string[]>;
   /** The Viewer's starred Performers, for `performer_favorite`. */
   favouritePerformers?: string[];
   /** The Viewer's history, read only when a criterion or sort needs it; absent without a Viewer. */
   history?: () => Promise<Record<string, Watched>>;
   /** Reads the search text for names (`understand.ts`); absent, it is searched as typed (Kodi). */
   understand?: (q: string) => Promise<Understood | null>;
-  /** StashDB's trending Scene ids, most trending first (`catalogue/trending.ts`); empty when none is kept. */
+  /** Whether a Performer the search names may be another source's, with that name an alias there (`ALSO_NAMED`). */
+  alsoNamed?: boolean;
+  /** The trending Scenes' ids, most trending first (`catalogue/trending.ts`); empty when none is kept. */
   trending?: () => Promise<string[]>;
-  /** The library's Tag names (the Scene counts' `tags`), for a searched Tag's similar ones (`tagFamily`). */
+  /** The Scene index's Tag names (`sceneOrder`), for a searched Tag's similar ones (`tagFamily`). */
   tagNames?: () => Promise<string[]>;
   /**
    * A StashFlow Group's Scene ids, in the Group's order (`groups.ts`): only these, in this order,
@@ -80,33 +97,22 @@ export interface SceneContext {
    */
   listed?: string[];
   /**
-   * Scene ids a Group criterion leaves out (`groups.ts`: "excludes" or "is empty", 2026-11-25),
-   * as many as Ether's bound leaves room for.
+   * Scene ids a Group criterion leaves out (`groups.ts`: "excludes" or "is empty").
    */
   unlisted?: string[];
-  /**
-   * Some Local Scene is hidden because its only file is Missing (`local/missing.ts`): leave out
-   * every Scene marked `localFile` "no". Only while one exists, so no other list pays for it.
-   */
-  hideMissing?: boolean;
-  /**
-   * The catalogue is written with each Performer's StashDB id (`PERFORMER_IDS_SHAPE`): Performer
-   * criteria ask by id, so a namesake's Scenes are not found. Absent or false: by name.
-   */
-  performerIds?: boolean;
   /**
    * The genders the Performers screens list (`CatalogueFilters.list`, StashDB's words): an age
    * criterion asks their Performers' ages. Absent or empty: every gender, as the screens then list.
    */
   featured?: string[];
-  /** Whether a Studio is a network: its sub-studios' Scenes carry it as `network` (the Scene counts). */
+  /** Whether a Studio is a network: its sub-studios' Scenes carry it as `network`. */
   isNetwork?: (name: string) => Promise<boolean>;
 }
 
 /** The genders whose Performers are the Featured Performers: those the screens list, or every gender. */
 export const featuredGenders = (ctx: Pick<SceneContext, "featured">): string[] => (ctx.featured?.length ? ctx.featured : Object.keys(AGE_FIELDS));
 
-/** A Stash Scene query, ready for Ether. */
+/** A Stash Scene query, ready to ask. */
 export interface ScenePlan {
   query: KindBrowseQuery;
   /** Nothing can match (a favourites filter with no favourites, "interactive" Scenes). */
@@ -114,15 +120,13 @@ export interface ScenePlan {
   /** Sorted by the Viewer's own history: these Scene ids, in this order, and only these. */
   order?: string[];
   /**
-   * After `order`, the rest of the library, newest first (2026-11-23): a sort by the Viewer's own
+   * After `order`, the other Scenes, newest first (2026-11-23): a sort by the Viewer's own
    * rating, play count and the like lists every Scene, those with a value first, as Stash does.
    */
   rest?: KindBrowseQuery;
-  /** Stash's `performer_age` sort with several Featured genders, read in age buckets (`age-sort.ts`); the query is newest first. */
-  byAge?: AgeOrder;
   /**
    * The search box was read for names (`understand.ts`) and that changed the query: the same
-   * query with the words as typed, for `title-search.ts`. Absent when nothing was read.
+   * query with the words as typed, for a title (`title-search.ts`). Absent when nothing was read.
    */
   plain?: ScenePlan;
   /** The words of the search box as typed (after "trending"), when `plain` is set. */
@@ -132,16 +136,24 @@ export interface ScenePlan {
   /**
    * The reading named no Performer or Studio (the names titles hold) and left one word as text,
    * as in "blonde milff kitchen": looks, Tags, ages or years and one word are not a title, so
-   * `title-search.ts` asks no title probe (2026-11-22). When `plain` is set.
+   * it is looked for as none (`mayBeTitle`, `title-search.ts`). When `plain` is set.
    */
   notTitle?: boolean;
+  /**
+   * The reading names a Tag or a look, which a Scene with the word in its title need not have
+   * ("garden hose": the Tag Garden), beside words left as text or another such name, or by a phrase, and no age,
+   * gender or year, which are never in a Scene's text: where its Scenes run out, those of the
+   * words as typed follow (`title-search.ts`). One word that is a Tag is that Tag, and a Performer's or Studio's
+   * name beside Tags is read whole. When `plain` is set.
+   */
+  typedToo?: boolean;
 }
 
 /**
  * Stash criteria answered from the Viewer's history: the record's field, with Stash's default for
  * a Scene never touched (no rating; 0 of the rest).
  */
-const PERSONAL: Record<string, { label: string; field: keyof Watched }> = {
+const PERSONAL: Record<string, { label: string; field: WatchedNumber }> = {
   rating100: { label: "your rating", field: "rating" },
   play_count: { label: "play count", field: "plays" },
   o_counter: { label: "O-count", field: "o" },
@@ -149,10 +161,10 @@ const PERSONAL: Record<string, { label: string; field: keyof Watched }> = {
   resume_time: { label: "resume point", field: "resume" },
 };
 
-const personalValue = (w: Watched | undefined, field: keyof Watched): number | null => w?.[field] ?? (field === "rating" ? null : 0);
+const personalValue = (w: Watched | undefined, field: WatchedNumber): number | null => w?.[field] ?? (field === "rating" ? null : 0);
 
 /** Stash sorts answered from the Viewer's history, by the record's field: only Scenes with a value, best first. */
-const PERSONAL_SORTS: Record<string, keyof Watched> = {
+const PERSONAL_SORTS: Record<string, WatchedNumber> = {
   last_played_at: "playedAt",
   play_count: "plays",
   o_counter: "o",
@@ -163,7 +175,7 @@ const PERSONAL_SORTS: Record<string, keyof Watched> = {
   rating: "rating",
 };
 
-/** Scene criteria that mean "none" when true and "all" when false: the add-on has no such Scenes. */
+/** Scene criteria that mean "none" when true and "all" when false: the plugin has no such Scenes. */
 const NEVER_TRUE = new Set(["interactive", "has_markers"]);
 
 /** Labels for the criteria that cannot be answered, in StashFlow's words. */
@@ -191,22 +203,29 @@ const COUNT_FIELDS: Record<string, { field: string; label: string }> = {
 const MISSING_BLANK: Record<string, string> = { date: "released", production_date: "production", studio: "studio", tags: "tags" };
 const MISSING_ALWAYS = new Set(["galleries", "group", "groups"]);
 
-/** A Performer, Studio or Tag criterion as names: any of (`facets`), all of (`allFacets`), none of (`excludeFacets`). */
+/** A Studio or Tag criterion as names: any of (`facets`), all of (`allFacets`), none of (`excludeFacets`). */
 interface NameFacets {
   any?: string[];
   all?: string[];
   none?: string[];
-  /** It names a Performer, Studio or Tag StashDB does not know as required: no Scene can match. */
+  /** It names a Studio or Tag StashDB does not know as required: no Scene can match. */
   empty: boolean;
 }
 
 /**
- * A Performer, Studio or Tag criterion as facets of names (#626, v0.3.17). StashFlow sends a
+ * A Studio or Tag criterion as facets of names (#626, v0.3.17). StashFlow sends a
  * modifier and ids; Kodi's saved filters add `excludes` (ids to leave out) and `depth`. INCLUDES is
  * any of the ids, INCLUDES_ALL all of them, EXCLUDES and NOT_EQUALS none; `excludes` is none of
  * those too. "Has none" and "has any" (IS_NULL, NOT_NULL) cannot be asked and are refused.
  */
-async function nameFacet(c: unknown, kind: "performer" | "studio" | "tag", label: string, names: NameLookup): Promise<NameFacets> {
+async function nameFacet(c: unknown, kind: "studio" | "tag", label: string, lookup: NameLookup, otherTagNames: SceneContext["otherTagNames"]): Promise<NameFacets> {
+  // A Tag no source gives an id has its name for one (`tag-ids.ts`), which the Scenes that carry it hold.
+  const names: NameLookup = async (of, ids) =>
+    of === "tag" && ids.some(isTagName) ? (await Promise.all(ids.map(async (id) => ((await lookup(of, [id]))[0] ?? (isTagName(id) ? id : []))))).flat() : lookup(of, ids);
+  // Any of a Tag's names, or none of them. All of several Tags is asked by the one name each (a facet
+  // cannot ask "this name or that one, and another Tag").
+  const withOthers = async (found: string[], ids: string[]) =>
+    kind === "tag" && otherTagNames ? [...new Set([...found, ...(await Promise.all(ids.map(otherTagNames))).flat()])] : found;
   const criterion = c as { modifier?: string; excludes?: unknown };
   const modifier = criterion.modifier ?? "INCLUDES";
   if (modifier === "IS_NULL" || modifier === "NOT_NULL") throw new UnsupportedFilter(`${label} being empty or set`);
@@ -221,13 +240,13 @@ async function nameFacet(c: unknown, kind: "performer" | "studio" | "tag", label
       out.all = found;
       out.empty = found.length < ids.length;
     } else {
-      out.any = found;
-      out.empty = found.length === 0;
+      out.any = await withOthers(found, ids);
+      out.empty = out.any.length === 0;
     }
   }
   // Excluding an unknown id leaves nothing out.
   if (excluded.length > 0) {
-    const found = await names(kind, [...new Set(excluded)]);
+    const found = await withOthers(await names(kind, [...new Set(excluded)]), excluded);
     if (found.length > 0) out.none = found;
   }
   return out;
@@ -236,9 +255,6 @@ async function nameFacet(c: unknown, kind: "performer" | "studio" | "tag", label
 const add = (map: Record<string, string[]>, field: string, values: string[] | undefined) => {
   if (values?.length) map[field] = [...(map[field] ?? []), ...values];
 };
-const valueCount = (...maps: Record<string, string[]>[]) => maps.reduce((n, m) => n + Object.values(m).reduce((k, v) => k + v.length, 0), 0);
-/** The values of any-of groups across fields, which count toward Ether's bound too. */
-const acrossCount = (groups: BrowseFacetAlt[][]) => groups.flat().reduce((n, alt) => n + alt.values.length, 0);
 /** Stash's "is empty" / "is set" modifier on a criterion, if that is what it asks. */
 const isNullCheck = (c: unknown): "IS_NULL" | "NOT_NULL" | null => {
   const m = (c as { modifier?: string } | null)?.modifier;
@@ -249,7 +265,7 @@ const isNullCheck = (c: unknown): "IS_NULL" | "NOT_NULL" | null => {
 const ALL_AGES = Array.from({ length: MAX_AGE - MIN_AGE + 1 }, (_, i) => String(MIN_AGE + i));
 
 /** The ages, as `ages` values, that pass an int criterion. */
-export function agesPassing(c: IntCriterion, what: string): string[] {
+function agesPassing(c: IntCriterion, what: string): string[] {
   if (typeof c.value !== "number") throw new UnsupportedFilter(what);
   return ALL_AGES.filter((a) => passes(c, Number(a)));
 }
@@ -267,10 +283,7 @@ interface AgeTarget {
 /**
  * An age criterion: "is empty" is a Scene with no Featured Performer of known age (every age left
  * out of `ages`, which holds exactly the Featured Performers' known ages), "is set" one with one
- * (any age in `ages`). Both are counted and estimated as any facet is; measured on live
- * (2026-12-09, 943,821 Scenes, 40 rows, no total): every age left out 179 ms, beside Available
- * 637 ms; any age beside Available 708 ms (alone, Ether does not list it in 30 s: the list is
- * walked, `paging.ts`). An age past `MAX_AGE` comes from a wrong date (`item.ts`): as it passes no
+ * (any age in `ages`). An age past `MAX_AGE` comes from a wrong date (`item.ts`): as it passes no
  * age asked for, it is no known age here either. Otherwise every Featured Performer with a known age
  * passes (the owner's choice over Stash's "any of them", 2026-11-25), asked of the listed genders'
  * youngest and oldest ages (`age-query.ts`). Returns whether no age can pass.
@@ -343,7 +356,7 @@ function performerFacets(sub: Record<string, unknown>, facets: Record<string, st
   return empty;
 }
 
-/** Whether a search asks for StashDB's trending Scenes: the word "trending", taken out of it. */
+/** Whether a search asks for the trending Scenes: the word "trending", taken out of it. */
 export function trendingWord(q: string): { trending: boolean; rest: string } {
   const words = q.split(/\s+/).filter(Boolean);
   const rest = words.filter((w) => w.toLowerCase().replace(/[^a-z]/g, "") !== "trending");
@@ -351,7 +364,7 @@ export function trendingWord(q: string): { trending: boolean; rest: string } {
 }
 
 /**
- * A Stash Scene query as a `kinds.browse` query (see `criteria.ts` for what Ether can be asked).
+ * A Stash Scene query as a query of the Scene index (see `criteria.ts` for what can be asked).
  * Throws `UnsupportedFilter` for a criterion it cannot answer.
  */
 export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string, unknown>, ctx: SceneContext): Promise<ScenePlan> {
@@ -377,8 +390,8 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
       case "performers":
       case "studios":
       case "tags": {
-        // By id when the catalogue has them: no name to look up, and no namesake.
-        if (key === "performers" && ctx.performerIds) {
+        // By id: no name to look up, and no namesake.
+        if (key === "performers") {
           const p = c as { modifier?: string; excludes?: unknown };
           const modifier = p.modifier ?? "INCLUDES";
           if (modifier === "IS_NULL" || modifier === "NOT_NULL") {
@@ -387,13 +400,16 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
           }
           const ids = idsOf(c);
           const none = idsOf({ value: p.excludes });
+          // Any of them, or none of them, is any or none of each one's ids across sources; all of
+          // them is asked of the ids as given (a facet cannot ask "this one or their twin, and that one").
+          const twins = ctx.performerTwins ?? (async (given: string[]) => given);
           if (modifier === "EXCLUDES" || modifier === "NOT_EQUALS") none.push(...ids);
           else if (modifier === "INCLUDES_ALL" && ids.length > 1) add(allFacets, "performerIds", ids);
-          else add(facets, "performerIds", ids);
-          add(excludeFacets, "performerIds", [...new Set(none)]);
+          else add(facets, "performerIds", await twins(ids));
+          add(excludeFacets, "performerIds", none.length > 0 ? await twins([...new Set(none)]) : []);
           break;
         }
-        const kind = key === "performers" ? "performer" : key === "studios" ? "studio" : "tag";
+        const kind = key === "studios" ? "studio" : "tag";
         const field = key === "studios" ? "studio" : key;
         // "Has none" / "has any" (Stash's IS_NULL / NOT_NULL): the field asked empty or set.
         const nullModifier = (c as { modifier?: string }).modifier;
@@ -401,22 +417,29 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
           blank[field] = nullModifier === "IS_NULL";
           break;
         }
-        const named = await nameFacet(c, kind, key, ctx.names);
-        // A Studio with its sub-studios (`depth` other than 0, 2026-11-25): a network's Scenes are
-        // its sub-studios', which carry it as `network` (as the search box reads one), and its
-        // own, which carry it as `studio`: one any-of across both fields (ether#807), beside any
-        // other Studios asked.
+        // A StashDB Studio's list shows the Scenes kept from its ThePornDB twins too (any of them,
+        // or none of them; all of them as given), under ThePornDB's spelling of the name.
+        const studioModifier = (c as { modifier?: string }).modifier ?? "INCLUDES";
+        const withTwins = key === "studios" && ctx.studioTwins && !(studioModifier === "INCLUDES_ALL" && idsOf(c).length > 1);
+        const criterion = withTwins
+          ? { ...(c as object), value: await ctx.studioTwins!(idsOf(c)), excludes: await ctx.studioTwins!(idsOf({ value: (c as { excludes?: unknown }).excludes })) }
+          : c;
+        const named = await nameFacet(criterion, kind, key, ctx.names, ctx.otherTagNames);
+        // A Studio's Scenes are its sub-studios' too, whatever `depth` says: StashDB and ThePornDB answer its
+        // list so (`stashdb/lookups.ts`), and StashFlow's Studio page asks with none. A network's Scenes carry it as
+        // `network` (as the search box reads one), its own as `studio`: one any-of across both fields
+        // (ether#807), beside any other Studios asked. One left out takes them with it only when `depth` says so.
         const depth = Number((c as { depth?: unknown }).depth ?? 0);
-        if (key === "studios" && depth !== 0 && ctx.isNetwork) {
-          const nets = async (list: string[] = []) => {
-            const flags = await Promise.all(list.map((n) => ctx.isNetwork!(n)));
+        if (key === "studios" && ctx.isNetwork) {
+          const nets = async (list: string[] = [], look = true) => {
+            const flags = await Promise.all(list.map((n) => look && ctx.isNetwork!(n)));
             return { nets: list.filter((_, i) => flags[i]), own: list.filter((_, i) => !flags[i]) };
           };
           const any = await nets(named.any);
           if (any.nets.length > 0) across.push([{ field: "network", values: any.nets }, { field: "studio", values: [...any.nets, ...any.own] }]);
           else add(facets, "studio", any.own);
           add(allFacets, "studio", named.all);
-          const none = await nets(named.none);
+          const none = await nets(named.none, depth !== 0);
           add(excludeFacets, "network", none.nets);
           add(excludeFacets, "studio", [...none.nets, ...none.own]);
           if (named.empty) empty = true;
@@ -430,20 +453,20 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
       }
       // **Organized means Available** (decided 2026-11-20, plan §7): StashFlow's Organized chips
       // (All / Organized / Unorganized) sit at the top of its Scene filter, are kept per device as
-      // a default, and are restored by presets, and the add-on has no other use for them. A custom
+      // a default, and are restored by presets, and the plugin has no other use for them. A custom
       // criterion would be dropped by StashFlow when it decodes a preset.
       case "organized":
         if (c === true || c === "true") facets.availability = ["yes"];
         else if (c === false || c === "false") facets.availability = ["no"];
         else throw new UnsupportedFilter("organized with a value that is neither true nor false");
         break;
-      // The add-on's own criterion, never StashFlow's: the Unmatched Group (`groups.ts`), in it
+      // The plugin's own criterion, never StashFlow's: the Unmatched Group (`groups.ts`), in it
       // (true) or outside it (false), by the indexed `localScene` field (`local/scenes.ts`).
       case "local_scene":
         if (c === true) facets[LOCAL_SCENE_FIELD] = ["yes"];
         else add(excludeFacets, LOCAL_SCENE_FIELD, ["yes"]);
         break;
-      // The add-on's own criterion: the Matched files Group (`groups.ts`), StashDB Scenes with a
+      // The plugin's own criterion: the Matched files Group (`groups.ts`), a source's Scenes with a
       // Local file. Outside it is "no Local file, or a Local Scene", which facets cannot say.
       case "local_matched":
         if (c !== true) throw new UnsupportedFilter("leaving out Matched files");
@@ -456,8 +479,7 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
           empty = true;
           break;
         }
-        if (ctx.performerIds) facets.performerIds = [...(facets.performerIds ?? []), ...ctx.favouritePerformers];
-        else facets.performers = [...(facets.performers ?? []), ...(await ctx.names("performer", ctx.favouritePerformers))];
+        add(facets, "performerIds", ctx.performerTwins ? await ctx.performerTwins(ctx.favouritePerformers) : ctx.favouritePerformers);
         break;
       case "title": {
         const t = c as StringCriterion;
@@ -532,13 +554,14 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
       case "is_missing": {
         const what = String(c);
         if (MISSING_BLANK[what]) blank[MISSING_BLANK[what]] = true;
-        else if (what === "performers") blank[ctx.performerIds ? "performerIds" : "performers"] = true;
+        else if (what === "performers") blank.performerIds = true;
         else if (what === "stash_id") facets[LOCAL_SCENE_FIELD] = ["yes"];
         else if (!MISSING_ALWAYS.has(what)) throw new UnsupportedFilter(`missing ${what.replace(/_/g, " ")}`);
         break;
       }
       // A StashDB Scene has one StashDB id, its own (the indexed `stashId`); a Local Scene has none
-      // (its `stashId` is its own `local-` id, never a StashDB one).
+      // (its `stashId` is its own `local-` id, never a StashDB one). An id asked at an endpoint is
+      // read as that source's (`idAtEndpoint`): a `tpdb-` id is never taken for StashDB's.
       case "stash_id_endpoint": {
         const s = c as { endpoint?: string | null; stash_id?: string | null; modifier?: string };
         const modifier = s.modifier ?? "EQUALS";
@@ -555,10 +578,13 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
             if (yes && ours) add(excludeFacets, LOCAL_SCENE_FIELD, ["yes"]);
             else if (yes) empty = true;
             else if (ours) facets[LOCAL_SCENE_FIELD] = ["yes"];
-          } else if (!ours || isLocalSceneId(s.stash_id)) {
-            if (yes) empty = true;
-          } else if (yes) facets.stashId = [...(facets.stashId ?? []), s.stash_id];
-          else add(excludeFacets, "stashId", [s.stash_id]);
+          } else {
+            const id = idAtEndpoint(s.endpoint, s.stash_id);
+            if (id === null) {
+              if (yes) empty = true;
+            } else if (yes) facets.stashId = [...(facets.stashId ?? []), id];
+            else add(excludeFacets, "stashId", [id]);
+          }
         } else throw new UnsupportedFilter(`StashDB id (${modifier})`);
         break;
       }
@@ -599,18 +625,13 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
       }
     }
   }
-  if (ctx.hideMissing) add(excludeFacets, LOCAL_FILE_FIELD, ["no"]);
-  if (ctx.unlisted?.length) {
-    const room = MAX_FACET_VALUES - valueCount(facets, allFacets, excludeFacets) - acrossCount(across) - ageValueCount(agesAsked);
-    add(excludeFacets, "stashId", ctx.unlisted.slice(0, Math.max(0, room)));
-  }
+  add(excludeFacets, "stashId", ctx.unlisted);
 
   // The search box, read for names (`understand.ts`): Performers and Tags the Scene must all have,
   // a Studio or network, years; the rest stays text. Kept as typed when nothing is recognised, when
-  // the lookup fails, or when the names would pass Ether's facet bound.
+  // or when the lookup fails.
   let typed = filter.q?.trim() ?? "";
-  // "trending" (or the sort): StashDB's trending Scenes, in their order (`catalogue/trending.ts`).
-  // Without a list kept yet, the word stays a word.
+  // "trending" (or the sort): the trending Scenes, in their order (`catalogue/trending.ts`).
   // A listed Group (`groups.ts`) is a list too: within it, "trending" keeps its trending Scenes.
   let trending: string[] | null = ctx.listed ? [...ctx.listed] : null;
   const asked = trendingWord(typed);
@@ -622,34 +643,38 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
       trending = trending ? trending.filter((id) => kept.has(id)) : list;
     }
   }
-  // The query as typed, kept for `title-search.ts` when the reading changes it.
+  // The query as typed, kept for a title (`title-search.ts`) when the reading changes it.
   const asTyped = { facets: { ...facets }, allFacets: { ...allFacets }, excludeFacets: { ...excludeFacets }, blank: { ...blank }, across: [...across], ages: [...agesAsked], notWords: [...notWords], typed, empty };
   let read = false;
   let anyGroups: Record<string, string[][]> | undefined;
   let leftText = false;
   let notTitle = false;
-  if (typed && ctx.understand) {
+  let typedToo = false;
+  // Without a list kept yet, "trending" alone is looked for in titles, never read for names: that
+  // would look the list's name up at the sources as a word.
+  if (typed && ctx.understand && !(asked.trending && asked.rest === "")) {
     const meant = await ctx.understand(typed).catch(() => null);
     if (meant) {
       const all = { ...allFacets };
       const any = { ...facets };
       const groups: Record<string, string[][]> = {};
       const text = [meant.text];
-      add(all, "performers", meant.performers);
+      const moreAcross: BrowseFacetAlt[][] = [];
+      if (ctx.alsoNamed) moreAcross.push(...meant.performers.map((name) => [{ field: "performers", values: [name] }, { field: ALSO_NAMED, values: [name] }]));
+      else add(all, "performers", meant.performers);
       // Each Tag searched means it or any Tag named after it ("lesbo": Lesbian, Lesbian Action, …;
       // 2026-11-24). A Tag with no such Tags must be on the Scene, as named. Of the rest, one
       // family is the any-of list for `tags` and the others Ether's any-of groups (ether#767).
       const names = meant.tags.length > 0 && ctx.tagNames ? await ctx.tagNames().catch(() => [] as string[]) : [];
       // A split run's Tag stands beside each of its words' Tags ("creampie anal": Anal Creampie, or
       // Creampie and Anal Sex together).
-      const families = meant.tags.map((t) => [...new Set([...(names.length > 0 ? tagFamily(t, names) : [t]), ...(meant.tagAlso?.[t] ?? [])])]);
+      const families = meant.tags.map((t) => [...new Set([...(names.length > 0 ? tagFamilyIn(t, names) : [t]), ...(meant.tagAlso?.[t] ?? [])])]);
       add(all, "tags", families.filter((f) => f.length === 1).map((f) => f[0]!));
       const wide = families.filter((f) => f.length > 1);
       if (wide.length > 0 && !any.tags) any.tags = wide.shift()!;
       if (wide.length > 0) groups.tags = wide;
       const byField = new Map<string, string[]>();
       for (const s of meant.studios) byField.set(s.field, [...(byField.get(s.field) ?? []), s.name]);
-      const moreAcross: BrowseFacetAlt[][] = [];
       for (const [field, names] of byField) {
         // A network means its sub-studios' Scenes (`network`) and its own (`studio`): any of both
         // fields (ether#807). Two named mean either.
@@ -675,45 +700,45 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
       if (meant.ages && meant.ages.lo > meant.ages.hi) noAge = true;
       else if (meant.ages) moreAges.push({ genders: featuredGenders(ctx), lo: meant.ages.lo, hi: meant.ages.hi, strict: true });
       for (const whose of meant.genderAges ?? []) moreAges.push({ genders: [whose.gender], lo: whose.lo, hi: whose.hi, ...(whose.not ? { not: true } : {}), ...(whose.atAll ? { atAll: true } : {}) });
-      // Every group's values count toward Ether's 256 a browse; past it, the words as typed.
-      if (valueCount(any, all, excludeFacets) + Object.values(groups).flat(2).length + acrossCount([...across, ...moreAcross]) + ageValueCount([...agesAsked, ...moreAges]) <= MAX_FACET_VALUES) {
-        Object.assign(facets, any);
-        Object.assign(allFacets, all);
-        across.push(...moreAcross);
-        agesAsked.push(...moreAges);
-        if (Object.keys(groups).length > 0) anyGroups = groups;
-        if (noAge) empty = true;
-        typed = text.filter(Boolean).join(" ");
-        read = true;
-        leftText = meant.text !== "";
-        notTitle = meant.performers.length === 0 && meant.studios.length === 0 && meant.text.split(/\s+/).filter(Boolean).length <= 1;
-      }
+      Object.assign(facets, any);
+      Object.assign(allFacets, all);
+      across.push(...moreAcross);
+      agesAsked.push(...moreAges);
+      if (Object.keys(groups).length > 0) anyGroups = groups;
+      if (noAge) empty = true;
+      typed = text.filter(Boolean).join(" ");
+      read = true;
+      leftText = meant.text !== "";
+      const loose = meant.tags.length + (meant.looks ?? []).length;
+      // A phrase may name one Tag whole ("office desk", the Tag Desk by another of its names).
+      const several = leftText || ((loose > 1 || /\s/.test(asTyped.typed.trim())) && meant.performers.length + meant.studios.length === 0);
+      typedToo = loose > 0 && several && meant.years.length === 0 && moreAges.length === 0 && !noAge;
+      notTitle = meant.performers.length === 0 && meant.studios.length === 0 && meant.text.split(/\s+/).filter(Boolean).length <= 1;
     }
   }
   // The Viewer's history is read once, for both plans.
   let history: Promise<Record<string, Watched>> | undefined;
   const once = ctx.history ? () => (history ??= ctx.history!()) : undefined;
-  const featured = featuredGenders(ctx);
-  const plan = await finishPlan(filter, words, { facets, allFacets, excludeFacets, blank, across, ages: agesAsked, notWords, typed, empty, ...(anyGroups ? { anyGroups } : {}) }, personal, personalLabels, trending, once, featured);
+  const plan = await finishPlan(filter, words, { facets, allFacets, excludeFacets, blank, across, ages: agesAsked, notWords, typed, empty, ...(anyGroups ? { anyGroups } : {}) }, personal, personalLabels, trending, once);
   if (!read) return plan;
-  const plain = await finishPlan(filter, words, asTyped, personal, personalLabels, trending, once, featured);
-  return { ...plan, plain, typed: asTyped.typed, leftText, notTitle };
+  const plain = await finishPlan(filter, words, asTyped, personal, personalLabels, trending, once);
+  return { ...plan, plain, typed: asTyped.typed, leftText, notTitle, typedToo };
 }
 
 /** What `sceneQuery` gathered before the Viewer's history, the sort and trending are applied. */
 interface Gathered {
   facets: Record<string, string[]>;
-  /** Any-of groups only the add-on checks (`KindBrowseQuery.anyGroups`). */
+  /** Any-of groups of one field (`KindBrowseQuery.anyGroups`). */
   anyGroups?: Record<string, string[][]>;
   allFacets: Record<string, string[]>;
   excludeFacets: Record<string, string[]>;
-  /** Fields asked empty (true) or set (false): Ether's `empty`. */
+  /** Fields asked empty (true) or set (false). */
   blank: Record<string, boolean>;
-  /** Any-of groups across fields: Ether's `{any: […]}` groups. */
+  /** Any-of groups across fields. */
   across: BrowseFacetAlt[][];
   /** Ages in the Scene asked of the Performers' numbers (`KindBrowseQuery.ages`). */
   ages: AgesAsked[];
-  /** Text to leave out: Ether's `excludeQuery`. */
+  /** Text to leave out (`excludeQuery`). */
   notWords: string[];
   typed: string;
   empty: boolean;
@@ -727,78 +752,48 @@ async function finishPlan(
   personalLabels: string[],
   trending: string[] | null,
   readHistory: (() => Promise<Record<string, Watched>>) | undefined,
-  featured: string[],
 ): Promise<ScenePlan> {
   // Copies: the history and trending below add to them, once per plan.
   const facets = { ...gathered.facets };
-  const allFacets = { ...gathered.allFacets };
   const excludeFacets = { ...gathered.excludeFacets };
   let empty = gathered.empty;
-  const typed = gathered.typed;
-  const q = [typed, ...words].filter(Boolean).join(" ");
-  // The direction goes in the sort name (`released:desc`). Ether's `desc` flag means "reverse
-  // this sort's default", and dates already default to newest first (`normalizeSortField`,
-  // pluginitems/browse.go, v0.3.16), so `desc: true` gave oldest first, undated Scenes on top.
+  const q = [gathered.typed, ...words].filter(Boolean).join(" ");
   // "Scene Number in Group", StashFlow's first order for a Group, is the Group's own: newest first,
   // in its natural direction (ascending), oldest first reversed (#130).
-  const ascending = filter.sort === "group_scene_number" ? filter.direction === "DESC" : filter.direction === "ASC";
-  const direction = ascending || (filter.sort === "title" && filter.direction !== "DESC") ? "asc" : "desc";
-  const query: KindBrowseQuery = {
-    sort: `${sortOf(filter.sort)}:${direction}`,
-    ...(q ? { query: q } : {}),
-  };
+  const ascending = filter.sort === "group_scene_number" ? filter.direction === "DESC" : filter.direction === "ASC" || (filter.sort === "title" && filter.direction !== "DESC");
+  const personalSort = PERSONAL_SORTS[filter.sort ?? ""];
+  const query: KindBrowseQuery = { sort: personalSort ? "released:desc" : sortOf(filter.sort, ascending ? "asc" : "desc"), ...(q ? { query: q } : {}) };
 
-  // What Ether's bound leaves for the Viewer's history once the names are in.
-  const room = MAX_FACET_VALUES - valueCount(facets, allFacets, excludeFacets) - acrossCount(gathered.across) - ageValueCount(gathered.ages);
-  if (room < 0) throw new UnsupportedFilter(`more than ${MAX_FACET_VALUES} Performers, Studios and Tags at once`);
   // The Scenes the filter itself names (the StashDB ID criterion) and leaves out (it, or a Group
-  // criterion's `unlisted`). The history's Scenes meet both (#201): of the Scenes named, those that
-  // pass the history, each asked of it here (one never touched passes "play count is 0"), so they
-  // take no more of Ether's bound than the names already did; and no Scene left out is asked for.
-  // A listed Group or Trending names its Scenes too, in its own order (#216): a history sort lists
-  // those with a value first, then the Group's others, never the library's.
+  // criterion's `unlisted`): the history's Scenes meet both (#201). A listed Group or Trending names its
+  // Scenes too, in its own order (#216): a history sort lists those with a value first, then the Group's
+  // others, never the library's.
   const asNamed = facets.stashId ? [...new Set(facets.stashId)] : null;
   const named = trending ? trending.filter((id) => !asNamed || asNamed.includes(id)) : asNamed;
   const leftOut = new Set(excludeFacets.stashId ?? []);
-  const personalSort = PERSONAL_SORTS[filter.sort ?? ""];
   let order: string[] | undefined;
-  let rest: KindBrowseQuery | undefined;
+  /** The Scenes with a value come first, then the rest. */
+  let restWithout: string[] | undefined;
   if (personal.length > 0 || personalSort) {
     if (!readHistory) throw new UnsupportedFilter(`${personalLabels[0] ?? "your history"} without signing in`);
     const history = await readHistory();
     const pass = (id: string) => personal.every((test) => test(history[id]));
-    if (!named && !personalSort && personal.length > 0 && personal.every((test) => test(undefined))) {
-      // Scenes never touched pass too ("play count is 0"): every Scene but the touched ones that
-      // fail, beside the ones the filter already leaves out.
-      const fail = Object.keys(history).filter((id) => !pass(id) && !leftOut.has(id));
-      if (fail.length > room) throw new UnsupportedFilter(`${personalLabels.join(" and ")} matching Scenes you haven't played or rated, past ${room} Scenes you have`);
-      if (fail.length > 0) excludeFacets.stashId = [...(excludeFacets.stashId ?? []), ...fail];
+    if (!named && !personalSort && personal.every((test) => test(undefined))) {
+      // Scenes never touched pass too ("play count is 0"): every Scene but the touched ones that fail.
+      add(excludeFacets, "stashId", Object.keys(history).filter((id) => !pass(id) && !leftOut.has(id)));
     } else {
       let ids = (named ?? Object.keys(history)).filter((id) => pass(id) && !leftOut.has(id));
       if (personalSort) {
         const value = (id: string) => history[id]?.[personalSort] ?? 0;
-        ids = ids.filter((id) => value(id) > 0);
         const sign = filter.direction === "ASC" ? 1 : -1;
-        ids.sort((a, b) => sign * (value(a) - value(b)) || (a < b ? -1 : 1));
+        ids = ids.filter((id) => value(id) > 0).sort((a, b) => sign * (value(a) - value(b)) || (a < b ? -1 : 1));
       }
-      // A sort alone (no history filter) lists every Scene: those with a value first, then the
-      // rest newest first, as Stash does. The rest leaves out the first ones.
-      const thenRest = personalSort !== undefined && personal.length === 0;
-      // The first that fit Ether's bound (the best ones, when sorted); the Scenes named fit already.
-      if (!named) {
-        if (ids.length > 0 && room === 0) throw new UnsupportedFilter(`${personalLabels[0] ?? "your history"} with ${MAX_FACET_VALUES} Performers, Studios and Tags`);
-        ids = ids.slice(0, thenRest ? Math.floor(room / 2) : room);
-      }
-      if (thenRest) {
-        query.sort = "released:desc";
-        // Of Scenes named, the list is still those: the ones with a value first, then the others
-        // (in the Group's order; else newest first, the query's own sort).
-        if (named && ids.length > 0) order = [...ids, ...named.filter((id) => !ids.includes(id))];
-        else if (ids.length > 0) {
-          rest = { ...query, excludeFacets: { ...excludeFacets, stashId: [...(excludeFacets.stashId ?? []), ...ids] } };
-          order = ids;
-          facets.stashId = ids;
-        }
+      if (personalSort && personal.length === 0) {
+        // A sort alone (no history filter) lists every Scene, as Stash does: those with a value first,
+        // then the others, of Scenes named in the Group's order, else newest first.
+        const first = new Set(ids);
+        if (named && ids.length > 0) order = facets.stashId = [...ids, ...named.filter((id) => !first.has(id))];
+        else if (ids.length > 0) order = facets.stashId = restWithout = ids;
       } else {
         if (personalSort) order = ids;
         if (ids.length === 0) empty = true;
@@ -807,56 +802,28 @@ async function finishPlan(
     }
   }
   if (trending !== null) {
-    // At most what Ether's bound leaves, in the history's order when there is one (else most
-    // trending first); within a history filter or the Scenes named, those Scenes.
-    const left = MAX_FACET_VALUES - valueCount(facets, allFacets, excludeFacets) - acrossCount(gathered.across) - ageValueCount(gathered.ages) + (facets.stashId?.length ?? 0);
+    // In the history's order when there is one (else most trending first); within a history filter or
+    // the Scenes named, those Scenes.
     const within = facets.stashId ? new Set(facets.stashId) : null;
-    const ids = (order ?? trending).filter((id) => !within || within.has(id)).slice(0, Math.max(0, left));
-    if (ids.length === 0) empty = true;
-    else facets.stashId = ids;
-    order = ids;
+    order = (order ?? named!).filter((id) => !within || within.has(id));
+    if (order.length === 0) empty = true;
+    facets.stashId = order;
   }
   if (Object.keys(facets).length > 0) query.facets = facets;
-  if (Object.keys(allFacets).length > 0) query.allFacets = allFacets;
+  if (Object.keys(gathered.allFacets).length > 0) query.allFacets = gathered.allFacets;
   if (Object.keys(excludeFacets).length > 0) query.excludeFacets = excludeFacets;
   if (gathered.anyGroups) query.anyGroups = gathered.anyGroups;
   if (gathered.across.length > 0) query.anyOf = gathered.across;
   if (gathered.ages.length > 0) query.ages = gathered.ages;
   if (Object.keys(gathered.blank).length > 0) query.empty = gathered.blank;
   if (gathered.notWords.length > 0) query.excludeQuery = gathered.notWords.join(" ");
-  // The rest carries the query's other criteria (set above, after it was copied).
-  if (rest) {
-    const { facets: f, allFacets: a, excludeFacets: _e, ...base } = query;
-    const ownFacets = { ...(f ?? {}) };
-    delete ownFacets.stashId;
-    rest = { ...base, ...(Object.keys(ownFacets).length ? { facets: ownFacets } : {}), ...(a ? { allFacets: a } : {}), excludeFacets: rest.excludeFacets };
-  }
-  // Stash's Performer age sort: one browse by the field with one Featured gender, else newest
-  // first within each age's bucket (`age-sort.ts`).
-  const ageOrder = !order && !q ? ageOrderOf(filter.sort, filter.direction) : null;
-  const ageSort = ageOrder ? ageFieldSortOf(ageOrder, featured) : null;
-  // The number of Performers or Tags: one browse sorted by the field (`count-sort.ts`).
-  const countSort = !order && !q ? countSortOf(filter.sort, filter.direction) : null;
-  // **Not beside an age asked of the Performers' numbers** (a search's, or the app's Performer age
-  // filter): such a list is newest first. The age sort reads the list in buckets of a field's
-  // values, named in `facets`, and counts each bucket to skip past it; an age is exclusions, and on
-  // live `facets` with exclusions took 17 s to over 30 s and an exact total with exclusions over
-  // 30 s (`age-query.ts`, 2026-11-30). A field sort beside exclusions (a count's, or an age's with
-  // one Featured gender) is untimed until the install (`count-sort.ts`), so it is kept to the same rule.
-  const sortable = !asksAge(query);
-  const byAge = sortable && !ageSort ? ageOrder : null;
-  const fieldSort = countSort ?? ageSort;
-  if (ageOrder || countSort) query.sort = "released:desc";
-  if (fieldSort && sortable) query.sort = fieldSort;
-  return { query, empty, ...(order ? { order } : {}), ...(rest ? { rest } : {}), ...(byAge ? { byAge } : {}) };
-}
-
-export { findScenes, findScenesInOrder, MAX_PER_PAGE, randomSeed } from "./paging.ts";
-
-/** One Scene by its id (StashDB's, or a Local Scene's: `scene-id.ts`), if the viewer may see it. */
-export async function findScene(host: Host, id: string): Promise<Item | null> {
-  const browse = host.kinds?.browse;
-  if (!browse) throw new Error("kinds.browse is unavailable: Ether v0.3.16 or later is needed");
-  const page = await browse.call(host.kinds, KIND, { facets: { stashId: [id] }, limit: 1, total: "none" });
-  return page.items.find((i) => i.id === id) ?? null;
+  if (!restWithout) return { query, empty, ...(order ? { order } : {}) };
+  const { stashId: _ids, ...others } = facets;
+  const { facets: _facets, ...rest } = query;
+  return {
+    query,
+    empty,
+    order: restWithout,
+    rest: { ...rest, ...(Object.keys(others).length > 0 ? { facets: others } : {}), excludeFacets: { ...excludeFacets, stashId: [...leftOut, ...restWithout] } },
+  };
 }

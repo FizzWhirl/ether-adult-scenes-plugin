@@ -28,7 +28,7 @@ export interface AIRequest {
 }
 
 /** Ether refuses the model on these (a subset of `isClientRequestPath`). */
-export function refusedPath(path: string): boolean {
+function refusedPath(path: string): boolean {
   return path.startsWith("/ether/v1/frontend/") || path.startsWith("/ether/view") || path === "/ether/health" || path === "/ether/configure" || path.startsWith("/ether/stream/");
 }
 
@@ -71,7 +71,7 @@ function fault(code: string, message: string): Error {
   return e;
 }
 
-/** The user message's JSON (the question the add-on asked). */
+/** The user message's JSON (the question the plugin asked). */
 export function questionOf(request: AIRequest): Record<string, unknown> {
   const user = request.messages.find((m) => m.role === "user");
   return JSON.parse(user?.content ?? "{}") as Record<string, unknown>;

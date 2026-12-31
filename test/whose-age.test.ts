@@ -4,22 +4,21 @@
 // round, the search reads as it did before gender words.
 
 import assert from "node:assert/strict";
-import { beforeEach, describe, it } from "node:test";
+import { describe, it } from "node:test";
 
 import { ITEM_SHAPE, sceneToItem } from "../src/catalogue/item.ts";
-import { emptyState, STATE_KEY } from "../src/catalogue/job.ts";
-import type { EtherBrowseQuery } from "../src/host.ts";
-import { countLibrary } from "../src/stash/counts.ts";
+import { STATE_KEY } from "../src/catalogue/job.ts";
+import { emptyState } from "../src/catalogue/state.ts";
+import { indexItems } from "../src/testing/work.ts";
 import { answer } from "../src/stash/graphql.ts";
-import { seeded, walkFromForTest } from "../src/stash/paging.ts";
+import { seeded } from "../src/testing/index-cases.ts";
 import { planLists } from "../src/stash/scene-finder.ts";
 import { sceneQuery } from "../src/stash/scenes.ts";
-import { fold, understand, type GenderAges, type LibraryHas, type Meaning, type PhraseAnswer, type PhraseLookup } from "../src/stash/understand.ts";
+import { fold, understand, type GenderAges, type HasScene, type Meaning, type PhraseAnswer, type PhraseLookup } from "../src/stash/understand.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, T0 } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
-import { restartInstanceForTest } from "../src/instance-memory.ts";
 
 /** A StashDB that knows these names, and nothing else. */
 function knowing(names: { studios?: string[]; tags?: string[]; performers?: string[] }): PhraseLookup {
@@ -46,7 +45,7 @@ interface Asked {
   /** The Studios, Tags and Performers named. */
   names: string[];
 }
-async function meaning(q: string, lookup: PhraseLookup = noNames, has: LibraryHas = inLibrary): Promise<Asked | "as typed"> {
+async function meaning(q: string, lookup: PhraseLookup = noNames, has: HasScene = inLibrary): Promise<Asked | "as typed"> {
   const m = await understand(q, lookup, has);
   if (!m) return "as typed";
   return { whose: m.genderAges ?? [], ages: m.ages && [m.ages.lo, m.ages.hi], text: m.text, names: [...m.studios.map((s) => s.name), ...m.tags, ...m.performers] };
@@ -420,7 +419,7 @@ const stashdb = knowing({
   performers: ["Lady Dee"],
 });
 /** What a search asks where StashDB knows those names: the names, then the Featured Performers' ages, each gender's, and the text. */
-const named = async (q: string, names: string[], ages: [number, number] | null, whose: GenderAges[] = [], text = "", lookup: PhraseLookup = stashdb, has: LibraryHas = inLibrary) =>
+const named = async (q: string, names: string[], ages: [number, number] | null, whose: GenderAges[] = [], text = "", lookup: PhraseLookup = stashdb, has: HasScene = inLibrary) =>
   assert.deepEqual(await meaning(q, lookup, has), { whose, ages, text, names }, q);
 
 describe("a gender word that belongs to a name StashDB knows", () => {
@@ -796,7 +795,7 @@ async function library(list = ["FEMALE"], scenes: StashScene[] = SCENES) {
   const host = new MemoryHost();
   (host as unknown as { settings: unknown }).settings = { get: () => ({ listGenders: list }) };
   await host.kv.put(STATE_KEY, JSON.stringify({ ...emptyState(), itemShape: ITEM_SHAPE }));
-  await countLibrary(host, items);
+  await indexItems(host, items);
   const ether = etherBrowse(items);
   (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: ether.browse };
   const db = new FakeStashDB();
@@ -807,17 +806,8 @@ async function library(list = ["FEMALE"], scenes: StashScene[] = SCENES) {
     return { count: r.data!.findScenes.count as number, titles: (r.data!.findScenes.scenes as { title: string }[]).map((s) => s.title) };
   };
   const listed = async (q: string) => (await find(q)).titles.sort();
-  return { host, find, listed, items, asked: () => ether.asked.map((a) => a.query as EtherBrowseQuery) };
+  return { host, find, listed, items };
 }
-
-const NUMBERS = /^(youngest|oldest)(Female|Male|TransFemale|TransMale|Intersex|NonBinary)$/;
-/** Whether a browse reads any gender's youngest or oldest age. */
-const readsNumbers = (q: EtherBrowseQuery) =>
-  [q.facets, q.allFacets, q.excludeFacets, q.empty].some((m) => Object.keys(m ?? {}).some((f) => NUMBERS.test(f))) || JSON.stringify(q.anyGroups ?? []).match(/youngest|oldest/) !== null;
-
-beforeEach(() => {
-  walkFromForTest(undefined);
-});
 
 describe("searching by a gender's age", () => {
   it("lists the Scenes whose Performers of that gender are all in range, and that have one", async () => {
@@ -858,23 +848,15 @@ describe("searching by a gender's age", () => {
   });
 
   it("lists as before when the gender word is not beside an age", async () => {
-    const { listed, asked } = await library();
+    const { listed } = await library();
     assert.deepEqual(await listed("girls massage"), ["Woman 24, man 60", "Woman unknown", "Women 24 and 25"], "the Tag; \"girls\" says nothing");
     await listed("girls kissing");
     await listed("male massage");
     await listed("no condom");
-    assert.deepEqual(asked().filter(readsNumbers), [], "no gender's numbers are read");
-    await listed("girls kissing 25 minutes");
-    await listed("boys under 30");
-    await listed("girls 18");
-    const numbers = new Set(asked().filter(readsNumbers).flatMap((b) => [...Object.keys(b.empty ?? {}), ...Object.keys(b.excludeFacets ?? {})]));
-    assert.deepEqual([...numbers].sort(), ["oldestFemale", "unknownAgeGenders", "youngestFemale"], "an age with no gender word bound to it is the Featured Performers': here the women's");
   });
 });
 
 describe("searching with a gender left out", () => {
-  /** Whether a browse leaves a gender's Scenes out. */
-  const leavesGenderOut = (q: EtherBrowseQuery) => (q.excludeFacets?.genders ?? []).length > 0;
   const NO_MEN = ["Trans woman 22, woman 44", "Woman unknown", "Women 24 and 25"];
 
   it("lists the Scenes that credit no Performer of that gender, whatever the age and whether or not it is known", async () => {
@@ -887,52 +869,25 @@ describe("searching with a gender left out", () => {
     assert.deepEqual(await listed("no men over 50 no trans women"), ["Woman 24, man 25", "Woman 24, man unknown", "Woman 44, man 20", "Woman unknown", "Women 24 and 25"]);
   });
 
-  it("asks Ether for it alone as one exclusion of the gender, with no exact total", async () => {
-    const { listed, asked } = await library();
-    await listed("no men or trans women");
-    const [list] = asked().filter(leavesGenderOut);
-    assert.deepEqual([list!.facets, list!.allFacets, list!.excludeFacets, list!.empty, list!.total], [undefined, undefined, { genders: ["Male", "Trans woman"] }, undefined, "none"]);
-    assert.ok(asked().every((b) => !(b.total === "exact" && leavesGenderOut(b))));
-  });
-
-  it("walks a large Tag's list and leaves the gender out itself", async () => {
-    // The Tag has three Scenes: large, as the tally of what is beside it says.
-    walkFromForTest(2);
-    const { listed, asked } = await library();
-    assert.deepEqual(await listed("massage no men"), ["Woman unknown", "Women 24 and 25"]);
-    assert.deepEqual(asked().filter(leavesGenderOut), [], "Ether is not asked the exclusion beside the Tag");
-  });
-
-  it("asks Ether for a small Tag's list with the gender left out, and for a text search with it", async () => {
-    walkFromForTest(2);
+  it("lists a Tag's Scenes with the gender left out, and a text search's", async () => {
     const small = await library();
     assert.deepEqual(await small.listed("pool no men"), []);
     assert.deepEqual(await small.listed("pool no trans women"), ["Woman 24, man 25"]);
-    const lists = small.asked().filter(leavesGenderOut);
-    assert.ok(lists.length > 0);
-    for (const b of lists) assert.deepEqual([b.allFacets?.tags, b.total], [["Pool"], "none"]);
     const text = await library();
     assert.deepEqual(await text.listed("unknown and no men"), ["Woman unknown"]);
-    const [search] = text.asked().filter(leavesGenderOut);
-    assert.deepEqual([search!.query, search!.excludeFacets, search!.total], ["unknown", { genders: ["Male"] }, "none"]);
   });
 
-  it("lists the same Scenes asked of Ether, on a walked list and by the saved-filter check", async () => {
+  it("lists the same Scenes as the saved-filter check", async () => {
     const reader = (q: string) => understand(q, knowing({ tags: ["Massage"] }), inLibrary);
     for (const [q, want] of [["massage no men", ["Woman unknown", "Women 24 and 25"]], ["no men", NO_MEN], ["massage women under 30 no men", ["Women 24 and 25"]]] as const) {
-      const ether = await library();
-      assert.deepEqual(await ether.listed(q), want, `${q}: Ether`);
-      walkFromForTest(2);
-      const walked = await library();
-      assert.deepEqual(await walked.listed(q), want, `${q}: walked`);
-      walkFromForTest(undefined);
+      const { items, listed } = await library();
+      assert.deepEqual(await listed(q), want, q);
       const plan = await sceneQuery({ q }, {}, { names: async () => [], featured: ["FEMALE"], understand: reader });
-      assert.deepEqual(walked.items.filter((item) => planLists(plan, item)).map((item) => item.title).sort(), want, `${q}: the saved-filter check`);
+      assert.deepEqual(items.filter((item) => planLists(plan, item)).map((item) => item.title).sort(), want, `${q}: the saved-filter check`);
     }
   });
 
-  it("shows what was listed and one more while more follow, and ends at what was listed", async () => {
-    walkFromForTest(2);
+  it("counts them from the first page to the last", async () => {
     const { find } = await library();
     const first = await find("no men", { page: 1, per_page: 2 });
     assert.deepEqual([first.titles.length, first.count], [2, 3]);
@@ -942,39 +897,12 @@ describe("searching with a gender left out", () => {
   });
 });
 
-describe("how an age is asked of Ether", () => {
-  const ranges = (m?: Record<string, string[]>) => Object.values(m ?? {}).flat().filter((v) => v.includes(".."));
-  const leavesOut = (b: EtherBrowseQuery) => Object.values(b.excludeFacets ?? {}).some((v) => v.length > 0);
-  const AGES = ["women under 30", "men over 50", "no men over 50", "no men 18 to 25", "under 30", "women under 30 no men over 50", "women under 30 men over 50", "women over 20 no women 30 to 40", "no men", "women under 30 no men"];
-
-  // Alone, beside a Tag too large for Ether to list (as on a large library), beside a small one, and with text left over.
-  for (const beside of ["", "massage ", "pool ", "unknown with "]) {
-    for (const age of AGES) {
-      const q = beside + age;
-      it(`asks "${q}" with no exact total beside exclusions, and no range in facets`, async () => {
-        walkFromForTest(2);
-        const { find, asked } = await library();
-        await find(q);
-        await find(q, { page: 2, per_page: 1 });
-        for (const b of asked()) {
-          assert.ok(!(b.total === "exact" && leavesOut(b)), `an exact total with exclusions: ${JSON.stringify(b)}`);
-          if (!readsNumbers(b)) continue;
-          assert.deepEqual([ranges(b.facets), ranges(b.allFacets), b.anyGroups ?? []], [[], [], []], "no range in facets");
-          assert.equal(b.total, "none");
-        }
-      });
-    }
-  }
-
-  it("asks an age with no gender word of the listed genders' numbers, never of the text ages", async () => {
+describe("a list with an age", () => {
+  it("reads an age with no gender word as the listed genders'", async () => {
     const women = await library();
     assert.deepEqual(await women.listed("under 30"), ["Woman 24, man 25", "Woman 24, man 60", "Woman 24, man unknown", "Women 24 and 25"]);
-    const [list] = women.asked().filter(readsNumbers);
-    assert.deepEqual([list!.empty, list!.excludeFacets, list!.total], [{ youngestFemale: false }, { youngestFemale: ["..17"], oldestFemale: ["30.."], unknownAgeGenders: ["Female"] }, "none"]);
     const both = await library(["FEMALE", "MALE"]);
     assert.deepEqual(await both.listed("under 30"), ["Woman 24, man 25", "Women 24 and 25"], "the men count where the screens list them, and one of unknown age keeps a Scene out");
-    assert.deepEqual(both.asked().filter(readsNumbers)[0]!.anyGroups, [{ any: [{ field: "youngestFemale", values: ["0.."] }, { field: "youngestMale", values: ["0.."] }] }], "one of the listed genders is there");
-    for (const b of [...women.asked(), ...both.asked()]) assert.deepEqual([b.facets?.ages, b.allFacets?.agesAll, b.excludeFacets?.ages], [undefined, undefined, undefined]);
   });
 
   for (const [q, want] of [
@@ -984,176 +912,90 @@ describe("how an age is asked of Ether", () => {
     ["massage under 30", ["Woman 24, man 60", "Women 24 and 25"]],
     ["massage women under 30 no men over 50", ["Women 24 and 25"]],
   ] as const) {
-    it(`walks a large Tag's list for "${q}" and applies the age itself`, async () => {
-      // The Tag has three Scenes: large, as the tally of what is beside the age says.
-      walkFromForTest(2);
-      const { listed, asked } = await library();
+    it(`lists a Tag's Scenes for "${q}"`, async () => {
+      const { listed } = await library();
       assert.deepEqual(await listed(q), want);
-      assert.deepEqual(asked().filter(readsNumbers), [], "Ether is not asked the age beside the Tag");
     });
   }
 
   for (const q of ["pool women under 30", "pool men under 30", "pool no men over 50", "pool under 30"]) {
-    it(`asks Ether for a small Tag's list with the age, "${q}"`, async () => {
-      walkFromForTest(2);
-      const { listed, asked } = await library();
+    it(`lists another Tag's for "${q}"`, async () => {
+      const { listed } = await library();
       assert.deepEqual(await listed(q), ["Woman 24, man 25"]);
-      const lists = asked().filter(readsNumbers);
-      assert.ok(lists.length > 0);
-      for (const b of lists) assert.deepEqual([b.allFacets?.tags, b.total], [["Pool"], "none"]);
     });
   }
 
-  it("asks Ether for a text search with the age, and says more follow while they do", async () => {
-    walkFromForTest(2);
-    const { find, asked } = await library();
+  it("lists a text search's with the age", async () => {
+    const { find } = await library();
     assert.deepEqual((await find("unknown with women under 30")).titles, ["Woman 24, man unknown"]);
-    const [text] = asked().filter(readsNumbers);
-    assert.deepEqual([text!.query, text!.empty, text!.total], ["unknown", { youngestFemale: false }, "none"]);
     const first = await find("unknown and no men over 50", { page: 1, per_page: 1 });
-    assert.deepEqual([first.titles.length, first.count], [1, 2], "one shown, and one more");
+    assert.deepEqual([first.titles.length, first.count], [1, 2]);
     const second = await find("unknown and no men over 50", { page: 2, per_page: 1 });
     assert.deepEqual([second.titles.length, second.count], [1, 2]);
     assert.deepEqual([first.titles[0], second.titles[0]].sort(), ["Woman 24, man unknown", "Woman unknown"]);
   });
 
-  // A count sort is one browse by Ether's field sort (ether#948): a search read as a Tag keeps it.
   it("sorts a search read as a Tag by the number of Performers, most first and fewest first", async () => {
     for (const [direction, want] of [["DESC", ["Woman unknown"]], ["ASC", ["Woman unknown"]]] as const) {
-      const { find, asked } = await library();
+      const { find } = await library();
       const { titles } = await find("massage", { sort: "performer_count", direction });
       assert.deepEqual(titles.slice(...(direction === "DESC" ? [-1] : [0, 1])), want, `${direction}: the solo Scene ${direction === "DESC" ? "last" : "first"}`);
       assert.deepEqual([...titles].sort(), ["Woman 24, man 60", "Woman unknown", "Women 24 and 25"]);
-      assert.ok(asked().some((q) => q.sort === `field:performerCount:${direction.toLowerCase()}`));
     }
   });
 
-  // With the Featured Performers one gender, the Performer age sort is one browse by that gender's
-  // youngest or oldest age as the catalogue writes it (ether#948): the men here, so women's ages
-  // never sort them.
   it("sorts by the men's ages when the screens list men, youngest first and oldest first", async () => {
     // Each Scene's men's youngest and oldest age; the rest have no man of known age.
     const men: Record<string, [number, number]> = { "Woman 24, man 60": [60, 60], "Woman 24, man 25": [25, 25], "Woman 44, man 20": [20, 20], "Men 30 and 60": [30, 60], "Men 20, 30 and 60": [20, 60] };
-    for (const [direction, want, sort] of [
-      ["ASC", [20, 20, 25, 30, 60], "field:youngestMale:asc"],
-      ["DESC", [60, 60, 60, 25, 20], "field:oldestMale:desc"],
+    for (const [direction, want] of [
+      ["ASC", [20, 20, 25, 30, 60]],
+      ["DESC", [60, 60, 60, 25, 20]],
     ] as const) {
-      const { find, asked } = await library(["MALE"]);
+      const { find } = await library(["MALE"]);
       const { titles } = await find("", { sort: "performer_age", direction });
       assert.equal(titles.length, SCENES.length);
       assert.deepEqual(titles.slice(0, 5).map((t) => men[t]?.[direction === "ASC" ? 0 : 1]), [...want], `${direction}: ${titles.join(" | ")}`);
-      assert.ok(asked().every((q) => q.sort === sort), JSON.stringify(asked().map((q) => q.sort)));
     }
   });
 
-  // With several Featured genders the Performer age sort is read in buckets of the sort's field,
-  // each counted to skip past it; beside an age it keeps to the limits by staying newest first, with
-  // one Featured gender too, as a count's field sort does until it is timed on live beside an age
-  // (`count-sort.ts`).
-  for (const [sort, direction] of [["performer_age", "ASC"], ["performer_age", "DESC"], ["performer_count", "DESC"], ["tag_count", "DESC"]] as const) {
-    for (const q of ["women under 30", "no men over 50", "massage no men over 50", "pool women under 30", "no men", "massage no men"]) {
-      it(`lists "${q}" sorted by ${sort} (${direction}) newest first, with no exact total beside exclusions and no range in facets`, async () => {
-        walkFromForTest(2);
-        const unsorted = await library();
-        const newestFirst = (await unsorted.find(q)).titles;
-        const { find, asked } = await library();
-        const first = await find(q, { sort, direction, page: 1, per_page: 2 });
-        const second = await find(q, { sort, direction, page: 2, per_page: 2 });
-        assert.deepEqual([...first.titles, ...second.titles], newestFirst.slice(0, 4));
-        for (const b of asked()) {
-          assert.ok(!(b.total === "exact" && leavesOut(b)), `an exact total with exclusions: ${JSON.stringify(b)}`);
-          assert.deepEqual([ranges(b.facets), ranges(b.allFacets), JSON.stringify(b.anyGroups ?? []).includes("..")], [[], [], false], `a range in facets: ${JSON.stringify(b)}`);
-        }
-      });
-    }
-  }
-
-  it("keeps the same limits for the app's Performer age filter under those sorts", async () => {
-    const { host, asked } = await library();
-    for (const sort of ["performer_age", "performer_count", "tag_count"]) {
-      for (const page of [1, 2]) {
-        const r = (await answer(host, { operationName: "FindScenes", variables: { filter: { sort, direction: "DESC", page, per_page: 2 }, scene_filter: { performer_age: { value: 30, modifier: "LESS_THAN" } } } }, { stashdb: new FakeStashDB() })) as Result;
-        assert.equal(r.errors, undefined, r.errors?.[0]?.message);
-        assert.equal(r.data!.findScenes.scenes.length, 2);
-      }
-    }
-    for (const b of asked()) {
-      assert.ok(!(b.total === "exact" && leavesOut(b)), `an exact total with exclusions: ${JSON.stringify(b)}`);
-      assert.deepEqual([ranges(b.facets), ranges(b.allFacets)], [[], []]);
-    }
-  });
-
-  // A number range in `facets` beside an age's exclusions: Ether answered a length so asked in no
-  // 30 s (live, 2026-11-30), and the same length asked as the age is, "has a value" and what lies
-  // outside left out, in 0.2 s. The release date is a column of the item and stays as it is.
   const LONGER = { duration: { value: 1200, modifier: "GREATER_THAN" } };
-  const fieldRanges = (b: EtherBrowseQuery) => Object.entries(b.facets ?? {}).filter(([f, v]) => f !== "released" && v.some((x) => x.includes(".."))).map(([f]) => f);
 
-  it("asks a length beside an age as \"has a value\" and what lies outside it left out", async () => {
-    const { find, asked } = await library();
+  it("lists by a length beside an age", async () => {
+    const { find } = await library();
     assert.deepEqual((await find("women under 30", {}, LONGER)).titles.sort(), ["Woman 24, man 25", "Woman 24, man unknown"]);
-    const [list] = asked().filter(readsNumbers);
-    assert.deepEqual([list!.facets, list!.empty, list!.excludeFacets?.duration, list!.total], [undefined, { youngestFemale: false, duration: false }, ["..1200"], "none"]);
   });
 
-  it("asks a length between two, and one not between them, the same way", async () => {
+  it("lists by a length between two beside an age, and by one not between them", async () => {
     const between = await library();
     assert.deepEqual((await between.find("no men over 50", {}, { duration: { value: 1000, value2: 2000, modifier: "BETWEEN" } })).titles.sort(), ["Woman 24, man 25", "Woman 44, man 20"]);
-    const [list] = between.asked().filter(readsNumbers);
-    assert.deepEqual([list!.facets, list!.empty, list!.excludeFacets?.duration], [undefined, { duration: false }, ["..999", "2001.."]]);
     const outside = await library();
     assert.deepEqual((await outside.find("women under 30", {}, { duration: { value: 1000, value2: 2000, modifier: "NOT_BETWEEN" } })).titles.sort(), ["Woman 24, man unknown", "Women 24 and 25"]);
-    assert.deepEqual(outside.asked().filter(readsNumbers)[0]!.excludeFacets?.duration, ["..-1", "1000..2000"], "below the least a length is asked from, and between the two");
   });
 
-  it("asks the app's own filters so too: an age with a length, and with a production date", async () => {
-    const { find, asked } = await library();
+  it("lists by the app's own filters: an age with a length, and with a production date", async () => {
+    const { find } = await library();
     assert.deepEqual((await find("", {}, { performer_age: { value: 30, modifier: "LESS_THAN" }, ...LONGER })).titles.sort(), ["Woman 24, man 25", "Woman 24, man unknown"]);
     assert.deepEqual((await find("women under 30", {}, { production_date: { value: "2024-01-01", modifier: "GREATER_THAN" } })).titles.length, 4);
-    const lists = asked().filter(readsNumbers);
-    assert.deepEqual(lists.map((b) => [fieldRanges(b), Object.keys(b.empty ?? {}).sort()]), [[[], ["duration", "youngestFemale"]], [[], ["production", "youngestFemale"]]]);
   });
 
-  it("leaves the release date where it is beside an age: a year in the search, the app's date filter", async () => {
-    const { find, asked } = await library();
+  it("lists by the release date beside an age: a year in the search, the app's date filter", async () => {
+    const { find } = await library();
     assert.equal((await find("2024 women under 30")).titles.length, 4);
     assert.equal((await find("2023 women under 30")).titles.length, 0);
     assert.equal((await find("women under 30", {}, { date: { value: "2024-01-01", modifier: "GREATER_THAN" } })).titles.length, 4);
-    for (const b of asked().filter(readsNumbers)) assert.deepEqual([Object.keys(b.facets ?? {}), Object.keys(b.empty ?? {}), b.total], [["released"], ["youngestFemale"], "none"]);
   });
 
-  it("leaves a length where it is with no age beside it", async () => {
-    const { find, asked } = await library();
-    assert.equal((await find("", {}, LONGER)).titles.length, 7);
-    assert.ok(asked().some((b) => b.facets?.duration?.[0]?.startsWith("1201..")));
-  });
-
-  for (const q of ["massage women under 30", "pool no men over 50", "unknown with women under 30", "massage under 30"]) {
-    it(`puts no field's range in facets beside the exclusions of "${q}" with a length`, async () => {
-      walkFromForTest(2);
-      const { find, asked } = await library();
-      await find(q, { page: 1, per_page: 1 }, LONGER);
-      await find(q, { page: 2, per_page: 1 }, LONGER);
-      for (const b of asked()) {
-        if (leavesOut(b)) assert.deepEqual(fieldRanges(b), [], JSON.stringify(b));
-        assert.ok(!(b.total === "exact" && leavesOut(b)), `an exact total with exclusions: ${JSON.stringify(b)}`);
-      }
-    });
-  }
-
-  it("shows the Scene counts' size for the Featured Performers' age, and for any other what was listed and one more", async () => {
-    walkFromForTest(2);
+  it("counts every Scene of an age, whoever's it is", async () => {
     const { find } = await library();
-    assert.deepEqual((await find("under 30", { page: 1, per_page: 2 })).count, 4, "the women's, whom the screens list: counted");
+    assert.deepEqual((await find("under 30", { page: 1, per_page: 2 })).count, 4);
     assert.deepEqual((await find("women under 30", { page: 1, per_page: 2 })).count, 4, "asked by name: the same list");
-    assert.deepEqual((await find("men under 61", { page: 1, per_page: 2 })).count, 3, "the men's are in no count: two shown, and more follow");
-    assert.deepEqual((await find("no men over 50", { page: 1, per_page: 2 })).count, 3, "nor is an opposite question");
-    assert.deepEqual((await find("women under 30 no men over 50", { page: 1, per_page: 2 })).count, 3, "nor both together");
+    assert.deepEqual((await find("men under 61", { page: 1, per_page: 2 })).count, 5);
+    assert.deepEqual((await find("no men over 50", { page: 1, per_page: 2 })).count, 6);
+    assert.deepEqual((await find("women under 30 no men over 50", { page: 1, per_page: 2 })).count, 3);
   });
 
   for (const [q, want] of [["no men over 50", 6], ["men under 61", 5], ["women under 30 no men over 50", 3]] as const) {
     it(`pages "${q}" with a count that ends at what was listed`, async () => {
-      walkFromForTest(2);
       const { find } = await library();
       const titles: string[] = [];
       let count = 0;

@@ -2,7 +2,7 @@
 
 Labels: `closed` (not built, Owner 2026-12-04: grilling-notes.md decision 5)
 Branch: `feature/release-codes`
-Sources: the review of another Ether add-on's matcher, [docs/research/theporndb-plugin.md](../research/theporndb-plugin.md)
+Sources: the review of another Ether plugin's matcher, [docs/research/theporndb-plugin.md](../research/theporndb-plugin.md)
 ("What to learn or take", items 1–2); `codeMatches` in `src/matching/rule-f.ts`;
 [CONTEXT.md](../../CONTEXT.md) (Scene, Release, Match, Pack). Decisions:
 [grilling-notes.md](grilling-notes.md). Tickets: `.scratch/release-codes/issues/`.
@@ -81,7 +81,7 @@ compilation.
   before either path. It is checked against every caller (2026-12-03):
   - Through `releaseMatchesScene`, all refuse alike: a Play's searches (`search.ts`), the
     recent-release feed (`feed.ts`), TPB Pack leads' video lines (`pack-leads.ts`), TPB hints
-    (`hints/tpb.ts`) and Local files by name (`local/identify.ts`).
+    (`hints/scene-hints.ts`) and Local files by name (`local/identify.ts`).
   - `codeMatches` stays a yes-or-no on carrying the code. That keeps unchanged what its other
     callers do:
     - `mayBeAnothers`, `namesAnother` and `withoutOtherScenes` exempt a Release that carries the
@@ -131,5 +131,5 @@ compilation.
 
 ## Further Notes
 
-- Measured 2026-12-02 in the review: on the 358 names, the other add-on found 203 and ours 328,
+- Measured 2026-12-02 in the review: on the 358 names, the other plugin found 203 and ours 328,
   both with no wrong Match. Its code rules are the part worth taking. Its whole matcher is not.

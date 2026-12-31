@@ -15,7 +15,9 @@ import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
 import type { ReleaseFile } from "../src/host.ts";
-import { failedReleaseKeys, resolve, type PrepareStep } from "../src/playback/resolve.ts";
+import { resolve } from "../src/playback/resolve.ts";
+import type { PrepareStep } from "../src/playback/prepare.ts";
+import { failedReleaseKeys } from "../src/testing/releases.ts";
 import { PutAside } from "../src/playback/put-aside.ts";
 import { storedReleases } from "../src/stash/stash-scene.ts";
 import { sha256Hex } from "../src/playback/sha256.ts";

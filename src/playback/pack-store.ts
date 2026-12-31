@@ -4,16 +4,16 @@
 // (`pack-leads.ts`), Favourites' Packs and the Release store's short Pack Releases (`store.ts`) read
 // it.
 
+import { asciiJson, blobText } from "../ascii-json.ts";
 import type { Host, ReleaseFile } from "../host.ts";
-import { toBytes } from "../sources/bytes.ts";
 import { blobRef } from "../stash/images.ts";
 import { isQuotaError } from "../storage.ts";
 import { PackIndex, spanOf, type PackSpan } from "./pack-index.ts";
 import { isVideoFile } from "./pack-rule.ts";
-import { keptKey, withoutIndexerKey, type Candidate } from "./search.ts";
+import { descriptorOnly, keptKey, keptKeyOf, withoutIndexerKey, type Candidate } from "./search.ts";
 
 /** At most this many video files are remembered per pack. */
-export const MAX_REMEMBERED_FILES = 1500;
+const MAX_REMEMBERED_FILES = 1500;
 
 /** One remembered pack, as its durable blob holds it: its key, its video files as `[index, path, size]`, and its release. */
 interface PackRecord {
@@ -25,10 +25,10 @@ interface PackRecord {
   release: Candidate;
 }
 
-/** What of a pack's release is kept to open it again: its name, info hash, NZB or torrent reference, and indexer. */
-export function packRelease(c: Candidate): Candidate {
+/** What of a pack's release is kept to open it again: its name, info hash, NZB or torrent reference (with the hash read of it), and indexer. */
+function packRelease(c: Candidate): Candidate {
   const out: Candidate = {};
-  for (const k of ["title", "infoHash", "magnet", "nzbRef", "torrentRef", "indexer", "indexerId", "size"] as const) {
+  for (const k of ["title", "infoHash", "magnet", "nzbRef", "torrentRef", "refHash", "indexer", "indexerId", "size"] as const) {
     if (c[k] !== undefined) (out as Record<string, unknown>)[k] = c[k];
   }
   // Never an indexer's API key in storage: Ether's `r1:` references carry none, and are kept as they are.
@@ -45,20 +45,11 @@ export interface ReadPack {
 const filesOf = (record: PackRecord): ReleaseFile[] => record.files.map(([index, path, size, inside]) => ({ index, path, size, ...(inside ? { insideArchive: true } : {}) }));
 
 /** Blobs are deleted, the Packs used longest ago first, once a new one would pass this share of either durable quota… */
-export const DURABLE_HIGH = 0.95;
+const DURABLE_HIGH = 0.95;
 /** …until this share is left. */
-export const DURABLE_LOW = 0.9;
+const DURABLE_LOW = 0.9;
 /** A Pack read again this long after its last use is marked used (`PackSpan.u`): one index write a day at most. */
 const TOUCH_MS = 24 * 60 * 60 * 1000;
-
-/** JSON in ASCII alone (`\uXXXX` escapes), so Ether's `cache.open` answers it as text and no UTF-8 decoder is needed. */
-const asciiJson = (value: unknown) => JSON.stringify(value).replace(/[\u007f-￿]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
-
-function asciiOf(bytes: Uint8Array): string {
-  let out = "";
-  for (let i = 0; i < bytes.length; i += 8192) out += String.fromCharCode(...bytes.subarray(i, i + 8192));
-  return out;
-}
 
 const usedAt = (span: PackSpan) => span.u ?? span.at;
 
@@ -82,7 +73,7 @@ export class PackStore {
     if (!span?.b || !cache) return null;
     let record: PackRecord;
     try {
-      record = JSON.parse(asciiOf(toBytes(await cache.open(span.b)))) as PackRecord;
+      record = JSON.parse(blobText(await cache.open(span.b))) as PackRecord;
       if (!Array.isArray(record.files) || !record.release) return null;
     } catch {
       return null;
@@ -103,6 +94,14 @@ export class PackStore {
   async withRelease(key: string): Promise<ReadPack | null> {
     const got = await this.read(key);
     return got ? { files: filesOf(got.record), release: got.record.release } : null;
+  }
+
+  /** Give packs a search found by Ether's descriptor alone the info hash an earlier listing read (`Candidate.refHash`). */
+  async recallHashes(packs: Candidate[]): Promise<void> {
+    for (const c of packs) {
+      const hash = descriptorOnly(c) ? (await this.withRelease(keptKeyOf(c)))?.release.refHash : undefined;
+      if (hash) c.refHash = hash;
+    }
   }
 
   /** Mark a pack used at `now`: the Packs used longest ago are the first deleted. */

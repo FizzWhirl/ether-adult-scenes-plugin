@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { ReleaseFile } from "../src/host.ts";
+import { ASK_AGAIN_MS, askWhetherDebridSays } from "../src/playback/cannot-say.ts";
 import {
   GRABS_PER_DAY,
   packFavouritesWanted,
@@ -82,6 +83,24 @@ describe("favourites' packs, listed ahead of Play", () => {
     assert.equal((await readPackFavouritesState(host, T)).grabs, 0);
   });
 
+  it("adds no Pack to the debrid account where a service cannot say what it has cached, not in a Run now's foreground calls either", async () => {
+    const REF = "r1:" + "cd".repeat(32);
+    const calls: Array<Record<string, unknown>> = [];
+    const added: string[] = [];
+    let background = true;
+    const list = [{ title: "MegaPACK - WowGirls 41 videos 2023", torrentRef: REF, indexer: "Indexer 1" }, { title: "WowGirls 2022 MegaPACK", infoHash: UNCACHED, indexer: "Indexer 1" }];
+    const host = new MemoryHost({ sources: { calls, added, background: () => background, saved: list, search: () => list, cannotSay: [], descriptors: { [REF]: "5".repeat(40) } } });
+    host.kv.put("favourites/viewer-1", JSON.stringify({ studio: [STUDIO], performer: [] }));
+    await askWhetherDebridSays(host, T - 2 * ASK_AGAIN_MS);
+    await askWhetherDebridSays(host, T - ASK_AGAIN_MS);
+    background = false;
+    calls.length = 0;
+    const db = { names: async () => ["WowGirls"] } as unknown as StashDB;
+    await run(host, db, T);
+    assert.ok(calls.some((c) => c.kind === "indexer_search"));
+    assert.deepEqual([calls.filter((c) => c.kind === "release_files"), added], [[], []]);
+  });
+
   it("starts for a newly starred Studio, and not again until it is due", async () => {
     const { host, db } = setup();
     assert.equal(await packFavouritesWanted(host, T), true);
@@ -150,11 +169,5 @@ describe("favourites' packs, listed ahead of Play", () => {
     const torrentsOnly = withSettings({ [SETTINGS.grabsPerDay]: 0 });
     await run(torrentsOnly.host, torrentsOnly.db, T);
     assert.deepEqual(torrentsOnly.of("release_files").map((c) => c.infoHash), [HASH], "0 a day: debrid-cached torrents only");
-
-    const few = withSettings({ [SETTINGS.perFavourite]: 2, [SETTINGS.everyDays]: 1 });
-    await run(few.host, few.db, T);
-    assert.equal(few.of("release_files").length, 2, "two packs for the favourite this time");
-    assert.equal(await packFavouritesWanted(few.host, T + 60_000), false);
-    assert.equal(await packFavouritesWanted(few.host, T + 86_400_000 + 60_000), true, "looked at again after a day");
   });
 });

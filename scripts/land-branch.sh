@@ -22,8 +22,8 @@
 #   5. CI must pass on it. On a public repository that is GitHub's own run on the pull request,
 #      waited for. While the repository is private GitHub's ci and compat skip the Owner's pull
 #      requests, to spend no Actions minutes, so scripts/local-ci.sh runs their checks here before
-#      the push and reports them on GitHub after it. Then GitHub merges it (rebase, so main stays
-#      linear) and this checkout fast-forwards to it; the result must hold exactly the branch's files;
+#      the push and reports them on GitHub after it. Then GitHub merges it (rebase, or one commit for
+#      over 100, so main stays linear) and this checkout fast-forwards to it; the result must hold exactly the branch's files;
 #   6. `dist/plugin.js` is rebuilt and must match what was committed, then `npm run check` runs
 #      (unless the pre-commit hook passed it on the same tree, `.git/checked-trees`), and the commit
 #      is noted as checked (`.git/checked-head`, which `live-install` asks for);
@@ -53,6 +53,14 @@ git rev-parse --verify --quiet "refs/heads/$B" >/dev/null || { echo "no branch $
 # 2026-12-03: another session had switched this checkout to its own branch; clean, it would have
 # taken the landing, and `checked-head` would have named that branch's commit for `live-install`.
 [ "$(git branch --show-current)" = "$TARGET" ] || { echo "this checkout is on $(git branch --show-current), not $TARGET: run it from the checkout of the branch it lands on (main unless --into names a feature branch)" >&2; exit 1; }
+# A feature branch may ask for an Ether beta; main asks for a stable release (2026-12-23, #126).
+if [ "$TARGET" = main ] && git show "$B:.github/ether-release" "$B:.github/ether-latest" | grep -q -- -; then
+  echo "$B asks for an Ether beta (.github/ether-release, .github/ether-latest): pin the stable release before it lands on main" >&2; exit 1
+fi
+# A feature branch's set-up may link to its own guide; the branch is deleted once it lands (2026-12-30).
+if [ "$TARGET" = main ] && git show "$B:manifest.json" | grep -o 'blob/[^)]*/docs/user-guide\.md' | grep -qv '^blob/main/'; then
+  echo "$B's set-up steps link to a feature branch's guide (manifest.json, blob/<branch>/docs/user-guide.md): change them to blob/main before it lands on main" >&2; exit 1
+fi
 dirty=$(git status --porcelain --untracked-files=no)
 [ -z "$dirty" ] || { echo "this checkout has uncommitted changes; commit them first, or set aside someone else's with git stash push -- <file> and pop it after:" >&2; echo "$dirty" >&2; exit 1; }
 
@@ -104,24 +112,41 @@ git push --quiet --force-with-lease -u origin "$B"
 if ! gh pr view "$B" --json number >/dev/null 2>&1; then
   body=$(git log --reverse --format='%s%n%n%b' "HEAD..$B" | grep -v '^Co-Authored-By:')
   n=$(printf '%s' "$B" | sed -nE 's/^([0-9]+)-.*/\1/p')
+  # GitHub takes 65,536 characters: a whole feature gets its commits' titles.
+  [ ${#body} -le 60000 ] || body=$(git log --reverse --format='- %s' "HEAD..$B" | cut -c1-120 | head -c 60000)
   [ -z "$n" ] || body="Closes #$n"$'\n\n'"$body"
   gh pr create --base "$TARGET" --head "$B" --title "$(git log --reverse --format=%s "HEAD..$B" | head -1)" --body "$body" >/dev/null
 fi
 echo "pull request: $(gh pr view "$B" --json url -q .url)"
 if [ $no_changelog = 1 ]; then
-  gh label create no-changelog --color ededed --description "Changes the add-on's code, and nothing an Owner or Viewer sees" >/dev/null 2>&1 || true
+  gh label create no-changelog --color ededed --description "Changes the plugin's code, and nothing an Owner or Viewer sees" >/dev/null 2>&1 || true
   gh pr edit "$B" --add-label no-changelog >/dev/null
 fi
 [ "$private" != true ] || scripts/local-ci.sh --report "$B"
 # GitHub needs a moment to register the run before there are checks to watch.
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do gh pr checks "$B" >/dev/null 2>&1 && break; [ $? = 8 ] && break; sleep 5; done
-gh pr checks "$B" --watch --fail-fast --interval 15 || { echo "CI failed on $B: fix it in its worktree, commit, and land again" >&2; exit 1; }
-gh pr merge "$B" --rebase
+# A job that needs others is listed only once they are done, so all that is listed can have passed with
+# `check (24)`, ci.yml's last job, still to come: watched again until it is there.
+passed=""
+for _ in $(seq 60); do
+  gh pr checks "$B" --watch --fail-fast --interval 5 || { echo "CI failed on $B: fix it in its worktree, commit, and land again" >&2; exit 1; }
+  passed=$(gh pr checks "$B" --json name,bucket --jq '.[] | select(.name == "check (24)" and .bucket == "pass") | .name' || true)
+  [ -z "$passed" ] || break
+  sleep 5
+done
+[ -n "$passed" ] || { echo "check (24) did not come on $B: look at its pull request, then land again" >&2; exit 1; }
+# GitHub rebases at most 100 commits. More than that, a whole feature, land as one named by the pull
+# request, which keeps them all.
+if [ "$(git rev-list --count "HEAD..$B")" -le 100 ]; then
+  gh pr merge "$B" --rebase
+else
+  gh pr merge "$B" --squash --subject "$(gh pr view "$B" --json title,number -q '"\(.title) (#\(.number))"')" --body "Its commits are in the pull request."
+fi
 git pull --quiet --ff-only origin "$TARGET"
 [ "$(git rev-parse 'HEAD^{tree}')" = "$tree" ] || { echo "after the merge $TARGET does not hold exactly $B's files: look before going on" >&2; exit 1; }
 if [ $docs_only = 1 ]; then
   npm run --silent files:check
-  # The add-on is the one checked before, if it was: `live-install` may still take it unchecked again.
+  # The plugin is the one checked before, if it was: `live-install` may still take it unchecked again.
   [ "$TARGET" != main ] || [ "$(cat "$CHECKED" 2>/dev/null)" != "$before" ] || git rev-parse HEAD > "$CHECKED"
 else
   node scripts/build.mjs >/dev/null
@@ -138,7 +163,7 @@ else
 fi
 
 [ -n "$WT" ] && git worktree remove "$WT"
-# The rebase gave the commits new ids, so -D: the tree check above showed nothing is lost.
+# Rebased or squashed, its commits have other ids on the target, so -D: the tree check above showed nothing is lost.
 git branch -D "$B"
 git push --quiet origin --delete "$B" 2>/dev/null || true
 for b in $(git branch --format='%(refname:short)' | grep '^worktree-agent-' || true); do

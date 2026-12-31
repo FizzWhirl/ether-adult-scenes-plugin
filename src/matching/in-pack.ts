@@ -35,6 +35,8 @@
 // A folder every file of the Pack sits in (a torrent's `Pack Name/`) names the Pack, not a file,
 // and is not read: its Studio or a word of it would make every file of a day the Scene's.
 //
+// A JAV title's file has its code, or it is none of the title's, whatever its date and words say (`jav-name.ts`).
+//
 // A site rip's squashed name is the Scene's too: a performer's whole name, then the title's own
 // words run together with nothing left over (`nadiawhite_slaveorders3.mp4`, 2026-11-22). A part
 // written as a word is a number (`Part Four` is not the file's `2`).
@@ -45,6 +47,9 @@
 // plan §5.4 has the numbers).
 
 import { codeMatches, dateNear, datesIn, studioMatches, studioNamedWhole, titleMatches, type SceneFacts } from "./rule-f.ts";
+import { isOthersFile } from "./jav-name.ts";
+import { movieVerdict } from "./movie.ts";
+import { titleCode } from "./product-code.ts";
 
 const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w !== "");
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -161,7 +166,7 @@ export function titleFound(facts: SceneFacts, name: string): { found: number; wa
  * scene number counts as one), or four words or more written whole, performers aside
  * (`Yummy Big Black Cocks`, `wants it big in her hairy pussy`).
  */
-export function titleStrong(facts: SceneFacts, path: string, agree = numbersAgree(facts, path)): boolean {
+function titleStrong(facts: SceneFacts, path: string, agree = numbersAgree(facts, path)): boolean {
   const { found, wanted } = titleFound(facts, path);
   if (found > 0 && found + Math.min(agree, 1) >= 2 && found / wanted >= 0.6) return true;
   const performer = new Set(facts.performers.flatMap(words));
@@ -286,10 +291,13 @@ function onlyFileOfTheDay(facts: SceneFacts, pack: PackSeen | undefined): string
  */
 function dayAloneScore(facts: SceneFacts, path: string): number | null {
   const agree = numbersAgree(facts, path);
-  if (agree < 0) return null;
+  if (agree < 0 || isOthersFile(facts, path)) return null;
   if (EXTRA.test(basename(path).replace(/[._]/g, " ")) && !EXTRA.test(facts.title)) return null;
   return 8 + agree;
 }
+
+/** A movie's file in a Pack: named whole (`movie.ts`), so as strong as a file of the exact day. */
+const MOVIE_SCORE = 8;
 
 /**
  * `packFileScore` for one Scene over many files (a pack holds up to 1,500): a file with none of the
@@ -299,12 +307,14 @@ function dayAloneScore(facts: SceneFacts, path: string): number | null {
  * only file of the Scene's day (`onlyFileOfTheDay`).
  */
 export function packMatcher(facts: SceneFacts, pack?: PackSeen): (path: string) => number | null {
+  // A film's own file is named as its releases are; a scene of it, by Performer or day, is not it.
+  if (facts.movie) return (path) => (movieVerdict(facts, basename(path).replace(/\.[a-z0-9]{2,4}$/i, "")).match ? MOVIE_SCORE : null);
   const onlyOfDay = onlyFileOfTheDay(facts, pack);
   const folder = pack ? sharedFolder(pack.videos) : "";
   const telling = new Set(tellingWords(facts, facts.title));
   const performer = new Set(facts.performers.flatMap(words));
   const whole = words(facts.title).filter((w) => !performer.has(w)).join("");
-  const mayHaveCode = !!facts.code?.trim() || /^[A-Za-z]{2,6}-\d{3,5}\b/.test(facts.title);
+  const mayHaveCode = !!facts.code?.trim() || titleCode(facts.title) !== null;
   const squashed = squashedTitles(facts);
   // The ways a name writes the Scene's date or a day either side (as `dateNear` reads them).
   const day = sceneDay(facts.date);
@@ -381,7 +391,8 @@ function namesOtherPerformer(facts: SceneFacts, path: string): boolean {
  * exact date (8), a strong title (4) or a rule (f) one (2), the Studio (2), each agreeing number (1).
  */
 export function packFileScore(facts: SceneFacts, path: string): number | null {
-  if (codeMatches(facts, path)) return 16;
+  if (codeMatches(facts, path, true)) return 16;
+  if (isOthersFile(facts, path)) return null;
   // A title naming its Performer, matched only on the rest of the title in a file named for
   // someone else: refused (`namesOtherPerformer`).
   if (namesOtherPerformer(facts, path) && !studioMatches(facts, path) && !dateNear(facts.date, path, 1)) return null;

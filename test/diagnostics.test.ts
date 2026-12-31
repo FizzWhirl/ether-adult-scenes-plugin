@@ -3,6 +3,7 @@
 // (no network, its own bound on stored reads).
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
@@ -11,6 +12,7 @@ import { MemoryHost } from "../src/testing/memory-host.ts";
 import { FakeAI } from "../src/testing/fake-ai.ts";
 import { COUNT_ACTION, DIAGNOSTICS_PAGE, diagnosticsPage, PLAYBACK_KEY, type DiagnosticsPage } from "../src/status/diagnostics.ts";
 import { STATUS_PAGE, type StatusPage } from "../src/status/page.ts";
+import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { PackIndex } from "../src/playback/pack-index.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 import { checkSpecStrings, validatePluginSpec } from "./viewspec.ts";
@@ -43,8 +45,7 @@ describe("the Diagnostics page", () => {
     const { h, reads } = counted();
     const body = await page(h);
     const d = body.data;
-    assert.equal(value(d.catalogue, "error"), "None since the last finished sync");
-    assert.equal(value(d.catalogue, "counts"), "Not counted yet");
+    assert.deepEqual(d.catalogue.filter((r) => /sync error/.test(r.label)), [], "no source is connected");
     assert.equal(value(d.playback, "counted"), "Not counted yet: press Count Releases now");
     assert.equal(value(d.prepared, "retries"), "None");
     assert.equal(value(d.prepared, "feed"), "Not read yet");
@@ -64,6 +65,45 @@ describe("the Diagnostics page", () => {
     assert.equal((h.kv.list("") as string[]).length, 0);
   });
 
+  it("names what a source did not answer for, while its syncs finish", async () => {
+    const { h } = counted();
+    h.secrets.set("stashdbApiKey", "k");
+    const since = "2026-11-22T10:00:00Z";
+    put(h, "catalogue/state", { version: 1, scenesSince: since, editsSince: since, run: null, lastError: null, lastFinished: since, left: [{ walk: "edits", since }, { refetch: { by: "tags", ids: ["t1"] } }] });
+    assert.equal(value((await page(h)).data.catalogue, "left"), "deletions, merges and renames, Scenes of what was merged or renamed");
+  });
+
+  it("has a sync error row for each connected source, and for no other", async () => {
+    for (const [keys, labels] of [
+      [["stashdbApiKey"], ["Last StashDB sync error"]],
+      [["theporndbApiKey"], ["Last ThePornDB sync error"]],
+      [["stashdbApiKey", "theporndbApiKey"], ["Last StashDB sync error", "Last ThePornDB sync error"]],
+    ] as const) {
+      const { h } = counted();
+      for (const key of keys) h.secrets.set(key, "k");
+      const rows = (await page(h)).data.catalogue.filter((r) => /sync error/.test(r.label));
+      assert.deepEqual(rows.map((r) => r.label), labels);
+      assert.ok(rows.every((r) => r.value === "None, and no sync has finished yet" && r.tone === "muted"));
+      put(h, "catalogue/state", { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: new Date(NOW - 12 * MIN).toISOString() });
+      put(h, "theporndb/sync", { v: 1, lastFinished: NOW - 12 * MIN });
+      const synced = (await page(h)).data.catalogue.filter((r) => /sync error/.test(r.label));
+      assert.ok(synced.every((r) => r.value === "None since the last finished sync" && r.tone === "positive"));
+    }
+  });
+
+  it("says of a source whose card is off that it is off, not that its last sync went well", async () => {
+    const { h } = counted();
+    for (const key of ["stashdbApiKey", "theporndbApiKey", "javstashApiKey"]) h.secrets.set(key, "k");
+    const failed = { version: 1, scenesSince: null, editsSince: null, run: null, lastError: { failure: "unreachable", message: "timeout", at: new Date(NOW - 5 * MIN).toISOString() }, lastFinished: new Date(NOW - 12 * MIN).toISOString() };
+    put(h, "catalogue/state", failed);
+    put(h, "javstash/state", failed);
+    put(h, "theporndb/sync", { v: 1, lastFinished: NOW - 12 * MIN, lastError: "timeout", failedAt: NOW - 5 * MIN });
+    const errors = async () => (await page(h)).data.catalogue.filter((r) => /sync error/.test(r.label));
+    assert.ok((await errors()).every((r) => /timeout$/.test(r.value) && r.tone === "negative"));
+    (h as { settings: unknown }).settings = { get: () => Object.fromEntries(["stashdb", "theporndb", "javstash"].map((source) => [`integration.${source}.enabled`, false])) };
+    assert.deepEqual((await errors()).map((r) => [r.label, r.value, r.tone]), ["StashDB", "JAVStash", "ThePornDB"].map((name) => [`Last ${name} sync error`, `Off: ${name} is turned off on ${name}'s card on Ether's Integrations page`, "muted"]));
+  });
+
   it("holds every number that left Status, from small keys only, never the Release buckets", async () => {
     const { h, reads } = counted();
     h.secrets.set("stashdbApiKey", "k");
@@ -77,7 +117,6 @@ describe("the Diagnostics page", () => {
       lastError: { failure: "unreachable", message: "StashDB: timeout", at: new Date(NOW - 5 * MIN).toISOString() },
       run: null,
     });
-    put(h, "counts/meta", { version: 1, live: { scenes: 12_345, expected: 12_345, fromStart: true, at: new Date(NOW - 3 * HOUR).toISOString(), coverage: 1 } });
     put(h, "prewarm/queue", { version: 1, ids: ["a", "b", "c"] });
     put(h, "prewarm/state", {
       version: 1,
@@ -122,7 +161,6 @@ describe("the Diagnostics page", () => {
 
     assert.match(value(d.catalogue, "error"), /^5 minutes ago \(.*\): StashDB: timeout$/);
     assert.match(value(d.catalogue, "since"), /^2 hours ago \(/);
-    assert.match(value(d.catalogue, "counts"), /^Counted 3 hours ago \(/);
     assert.match(value(d.playback, "counted"), /^Not counted yet/);
     assert.match(value(d.prepared, "retries"), /^1; next in 11 hours/);
     assert.equal(value(d.prepared, "prepared"), "7 ready to play, 2 with nothing yet, 1 skipped");
@@ -136,7 +174,7 @@ describe("the Diagnostics page", () => {
     // Between them the two pages keep every row Status had before the split.
     const status = ((await handle({ method: "GET", path: STATUS_PAGE }, h)).body as unknown as StatusPage).data;
     const keys = [...status.catalogue, ...status.playing, ...d.catalogue, ...d.playback, ...d.prepared, ...d.model, ...d.storage].map((r) => r.key);
-    for (const kept of ["last", "next", "error", "since", "counts", "counted", "waiting", "today", "retries", "prepared", "feed", "calls", "hold", "tried", "words", "bytes", "keys"]) assert.ok(keys.includes(kept), kept);
+    for (const kept of ["last", "next", "error", "since", "counted", "waiting", "today", "retries", "prepared", "feed", "calls", "hold", "tried", "words", "bytes", "keys"]) assert.ok(keys.includes(kept), kept);
 
     // "Count Releases now" reads the big keys once and the page shows what it found.
     assert.ok(JSON.stringify((await page(h)).spec).includes(`"action":"${COUNT_ACTION}"`));
@@ -151,6 +189,27 @@ describe("the Diagnostics page", () => {
     assert.equal(value(after.playback, "answers"), "2");
     assert.match(after.prefixes.find((p) => p.key === "releases/")!.size, /^About 1 KiB of 32\.0 MiB$/);
     assert.equal(h.requests.length, 0);
+  });
+
+  it("says how far ThePornDB is synced, what the Scene index takes, and names every kind of key", async () => {
+    const { h } = counted();
+    h.secrets.set(THEPORNDB_KEY_SECRET, "t");
+    put(h, "theporndb/sync", { v: 1, syncedFrom: NOW - HOUR, lastFinished: NOW - HOUR });
+    h.cache.put("", "part", "x".repeat(3 * 1024 * 1024), { durable: true });
+    const d = (await diagnosticsPage(h, NOW)).data;
+    assert.match(value(d.catalogue, "theporndb-since"), /^60 minutes ago \(/);
+    assert.match(value(d.storage, "durable"), /^3\.0 MiB of 1024\.0 MiB \(0%\)$/);
+    assert.deepEqual(d.prefixes.map((p) => [p.key, p.size]), [["theporndb/", "Not measured"]]);
+
+    // The kinds `src/storage.ts` lists, each alone so that the ten rows drawn do not leave it out.
+    const listed = new Set([...readFileSync(new URL("../src/storage.ts", import.meta.url), "utf8").matchAll(/^\/\/ \| (.*?) \|/gm)].flatMap(([, keys]) => [...keys!.matchAll(/`([a-z-]+\/)/g)].map((m) => m[1]!)));
+    assert.ok(listed.size > 20, [...listed].join());
+    for (const prefix of listed) {
+      const { h: alone } = counted();
+      put(alone, `${prefix}0`, {});
+      const shown = (await diagnosticsPage(alone, NOW)).data.prefixes.map((p) => p.label);
+      assert.ok(shown[0]!.startsWith(`${prefix} (`), `${prefix}: ${shown[0]}`);
+    }
   });
 
   it("clears learned words with its button, saying how many", async () => {

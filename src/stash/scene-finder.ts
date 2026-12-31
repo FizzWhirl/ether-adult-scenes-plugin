@@ -2,30 +2,37 @@
 // answered for a Viewer, as a page of Scenes (`find`, FindScenes and the Groups' counts) or as which
 // of some Scenes it lists (`lists`, the check of Viewers' saved filters on newly written Scenes).
 // It builds what the filter is read with itself (`SceneContext`: the trending list, the Tag names,
-// the networks, the catalogue's shape, the Featured genders) and, for a page, the Group the
-// criteria name, the search's reading and the walk (`sceneQuery`, `findSearchedScenes`,
-// `paging.ts`).
+// the networks, the Featured genders) and, for a page, the Group the criteria name. The Scene index
+// answers the page (`index-list.ts`). A search that is a Scene's link, id or hash is that Scene (`lookups/pasted.ts`).
 
-import { PERFORMER_IDS_SHAPE } from "../catalogue/item.ts";
-import { readFilters } from "../catalogue/filters.ts";
-import { readState } from "../catalogue/job.ts";
-import { readTrending } from "../catalogue/trending.ts";
-import type { Host, KindBrowseQuery, KindItemInput } from "../host.ts";
-import { instanceMemory } from "../instance-memory.ts";
-import { hidingStamp } from "../local/hidden.ts";
-import { queueItemsForPrewarm } from "../playback/prewarm-queue.ts";
-import { agesCounted } from "./age-query.ts";
-import { queryMatches } from "./browse-match.ts";
-import { COUNTED_FIELDS, readCounts } from "./counts.ts";
-import { groupById, groupMembers, groupsAsked, hasLocalScenes, listGroups, withinGroups, type GroupContext } from "./groups.ts";
-import { randomSeed } from "./paging.ts";
-import { featuredGenders, sceneQuery, type FindFilter, type NameLookup, type SceneContext, type ScenePlan } from "./scenes.ts";
-import { findSearchedScenes, isTitleOf, type AnsweredBy, type Item } from "./title-search.ts";
+import { twinContext } from "./scene-context.ts";
+import { listedForViewer } from "../catalogue/filters.ts";
+import { sourceAsked } from "../catalogue/source-asked.ts";
+import { trendingIds } from "../catalogue/trending.ts";
+import type { Host, KindItemInput } from "../host.ts";
+import { sceneIndex, type IndexView } from "../index/scene-index.ts";
+import type { SearchWords } from "../lookups/lookups.ts";
+import { itemWordedIn, titlesOf } from "../javstash/names.ts";
+import { knownIds, lookUpPasted, pastedIn, type Pasted } from "../lookups/pasted.ts";
+import { isThePornDbId } from "../catalogue/scene-id.ts";
+import { noteLookedUp } from "../rolling-window/seen.ts";
+import { preparesAhead, queueItemsForPrewarm } from "../playback/prewarm-queue.ts";
+import type { StashDB } from "../stashdb/client.ts";
+import { queryMatches } from "../browse/browse-match.ts";
+import { groupById, groupMembers, groupsAsked, listGroups, withinGroups, type GroupContext } from "./groups.ts";
+import { firstPage, indexedPage, listedIds, type IndexedPage, type Piecemeal } from "./index-list.ts";
+import { PageNotFoundYet } from "./list-places.ts";
+import type { RowsAsked } from "./rows-listed.ts";
+import { namesListed } from "./directory.ts";
+import { featuredGenders, pageAsked, sceneQuery, type FindFilter, type NameLookup, type SceneContext, type ScenePlan } from "./scenes.ts";
+import { isTitleOf } from "./title-search.ts";
 import type { Understood } from "./understand.ts";
 import type { Watched } from "./viewer-state.ts";
 
 /** Who the Scenes are found for, and how their words are read. */
-export interface FinderViewer {
+interface FinderViewer {
+  /** The Ether Viewer; absent when none is named. */
+  id?: string | null;
   names: NameLookup;
   /** The Viewer's starred Performers, for `performer_favorite`. */
   favouritePerformers?: string[];
@@ -33,136 +40,177 @@ export interface FinderViewer {
   history?: () => Promise<Record<string, Watched>>;
   /** Reads the search text for names (`understand.ts`); absent, it is searched as typed (Kodi). */
   understand?: (q: string) => Promise<Understood | null>;
+  /** When the answer is due (`viewerAnswerBy`). */
+  answerBy?: number;
   /** The Viewer's Groups (`groups.ts`): a page's criteria may name one. */
   groups?: GroupContext;
+  /** The StashDB a list's Scenes are fetched from (tests); otherwise the saved key's. */
+  stashdb?: StashDB;
+  /** The app takes a page that is not full for what it is, not the list's end (Kodi). */
+  shortPages?: boolean;
+  /** Its lists come piecemeal, of rows of their own, to an app told whether there is more (the plugin's screen in Vela). */
+  piecemeal?: Piecemeal;
 }
 
 /** What the caller knows already (the catalogue job, mid-write): else read from storage. */
-export interface FinderKnown {
-  performerIds?: boolean;
+interface FinderKnown {
   /** The genders the Performers screens list (`CatalogueFilters.list`). */
   featured?: string[];
 }
 
-/** A page of Scenes, and what answered it (`title-search.ts`). */
-export type FoundScenes = { count: number; items: Item[]; answeredBy: AnsweredBy };
+interface PageAsked {
+  /** The search's words, for what a source finds by them. */
+  words: SearchWords;
+  /** Told how the search box was read. */
+  heard?: (q: string, meant: Understood | null) => void;
+  /** Newest first, a Group's own order aside. */
+  newest?: boolean;
+  /** The first page alone, no other to be asked for (`firstPage`). */
+  alone?: true;
+}
 
-export interface SceneFinder {
-  /**
-   * A page as FindScenes answers it, within the Group its criteria name (an unknown Group has no
-   * Scenes); `newest` orders a Group's Scenes newest first. `heard` is told how the search box was
-   * read.
-   */
-  find(filter: FindFilter, criteria: Record<string, unknown>, newest: boolean, heard?: (q: string, meant: Understood | null) => void): Promise<FoundScenes>;
+interface SceneFinder {
+  /** A page as FindScenes answers it, within the Group its criteria name (an unknown Group has no Scenes); a Scene pasted in the search alone, held or not. */
+  find(filter: FindFilter, criteria: Record<string, unknown>, asked: PageAsked): Promise<IndexedPage>;
+  /** A stretch of the list's ids, of these rows alone, and its count (`listedIds`): nothing is fetched, so a Scene pasted is one the index knows by id. Throws as `lists` does. */
+  ids(filter: FindFilter, criteria: Record<string, unknown>, rows: RowsAsked, offset: number, limit: number): Promise<{ ids: string[]; count: number }>;
   /** The ids of these Scenes the filter lists. Throws when the filter cannot be answered (`UnsupportedFilter`). */
   lists(filter: FindFilter, criteria: Record<string, unknown>, items: KindItemInput[]): Promise<string[]>;
 }
 
+const NOTHING: IndexedPage = { count: 0, items: [], answeredBy: "read" };
+
+/** A list's criteria as its Groups narrow it, and the Scenes the Groups name or leave out. */
+interface WithinGroups {
+  criteria: Record<string, unknown>;
+  listed?: string[];
+  unlisted?: string[];
+}
+
+const amongListed = ({ listed }: WithinGroups, ids: string[]): string[] => (listed ? ids.filter((id) => listed.includes(id)) : ids);
+
 export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown = {}): SceneFinder {
-  const featuredOf = async () => featuredGenders({ featured: known.featured ?? (await readFilters(host)).list });
-  const contextOf = async (featured: string[], extra: Pick<SceneContext, "listed" | "unlisted" | "hideMissing" | "understand">): Promise<SceneContext> => ({
+  const contextOf = async (extra: Pick<SceneContext, "listed" | "unlisted" | "understand">, index: () => Promise<IndexView>): Promise<SceneContext> => ({
     names: viewer.names,
+    ...twinContext(host),
     ...(viewer.favouritePerformers ? { favouritePerformers: viewer.favouritePerformers } : {}),
     ...(viewer.history ? { history: viewer.history } : {}),
-    trending: async () => (await readTrending(host.kv)).ids,
-    tagNames: async () => (await readCounts(host, ["tags"]))?.keys("tags") ?? [],
-    performerIds: known.performerIds ?? (await catalogueHasPerformerIds(host)),
-    featured,
-    isNetwork: async (name: string) => ((await readCounts(host, ["network"]))?.of("network", name) ?? 0) > 0,
-    ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined)),
+    trending: () => trendingIds(host, viewer.stashdb ? ["stashdb"] : []),
+    tagNames: () => namesListed(host, "tag"),
+    alsoNamed: await sourceAsked(host, "javstash").catch(() => false),
+    featured: featuredGenders({ featured: known.featured ?? (await listedForViewer(host)) }),
+    isNetwork: async (name: string) => (await (await index()).page({ query: { facets: { network: [name] } }, offset: 0, limit: 1 })).count > 0,
+    ...extra,
   });
 
-  return {
-    async find(asked, askedCriteria, newest, heard) {
-      let filter = asked;
-      let sceneFilter = askedCriteria;
-      let listed: string[] | undefined;
-      let unlisted: string[] | undefined;
-      const groupsAskedFor = groupsAsked(sceneFilter);
-      const groupId = groupsAskedFor?.mode === "in" ? (groupsAskedFor.ids[0] ?? null) : null;
-      if (groupsAskedFor) {
-        const groups = viewer.groups;
-        if (!groups) return { count: 0, items: [], answeredBy: "read" };
-        if (groupsAskedFor.mode === "in") {
-          const found = await Promise.all(groupsAskedFor.ids.map((id) => groupById(groups, id)));
-          const within = await withinGroups(found, groupsAskedFor.all, filter, sceneFilter, newest);
-          if (!within) return { count: 0, items: [], answeredBy: "read" };
-          ({ filter, sceneFilter, listed } = within);
-        } else {
-          const every = await listGroups(groups);
-          const named = groupsAskedFor.ids.map((id) => every.find((g) => g.id === id) ?? null);
-          let criteria: Record<string, unknown> | undefined;
-          ({ listed, unlisted, criteria } = await groupMembers(groupsAskedFor.mode, named, every));
-          const { groups: _g, movies: _m, ...rest } = sceneFilter;
-          sceneFilter = { ...rest, ...criteria };
-          if (listed && listed.length === 0) return { count: 0, items: [], answeredBy: "read" };
-        }
-      }
-      // What is hidden (ticket 27): a list's remembered pages hold only while it is unchanged.
-      const hiding = await hidingStamp(host.kv);
-      const featured = await featuredOf();
-      const understand = viewer.understand;
-      const plan = await sceneQuery(
+  /** The list within the Groups its criteria name; null when no Scene can be in it. */
+  async function inGroups(criteria: Record<string, unknown>): Promise<WithinGroups | null> {
+    const asked = groupsAsked(criteria);
+    if (!asked) return { criteria };
+    const { groups } = viewer;
+    if (!groups) return null;
+    if (asked.mode === "in") return withinGroups(await Promise.all(asked.ids.map((id) => groupById(groups, id))), asked.all, criteria);
+    const every = await listGroups(groups);
+    const members = await groupMembers(asked.mode, asked.ids.map((id) => every.find((g) => g.id === id) ?? null), every);
+    if (members.listed?.length === 0) return null;
+    const { groups: _g, movies: _m, ...rest } = criteria;
+    return { criteria: { ...rest, ...members.criteria }, ...(members.listed ? { listed: members.listed } : {}), ...(members.unlisted?.length ? { unlisted: members.unlisted } : {}) };
+  }
+
+  /** The Scene pasted, if the criteria list it: as the index has it, else as its source gives it. */
+  async function findPasted(pasted: Pasted, { q: _q, ...filter }: FindFilter, asked: Record<string, unknown>): Promise<IndexedPage> {
+    if (pageAsked(filter, 1).page > 1) return NOTHING;
+    const within = await inGroups(asked);
+    if (!within) return NOTHING;
+    const show = async (ids: string[]): Promise<IndexedPage> => {
+      const only = amongListed(within, ids);
+      if (only.length === 0) return NOTHING;
+      const { items } = await firstPage({
+        host,
+        viewer: viewer.id ?? null,
         filter,
-        sceneFilter,
-        await contextOf(featured, {
-          ...(understand
-            ? {
-                understand: async (q: string) => {
-                  const meant = await understand(q);
-                  heard?.(q, meant);
-                  return meant;
-                },
-              }
-            : {}),
-          ...(listed ? { listed } : {}),
-          ...(unlisted?.length ? { unlisted } : {}),
-          hideMissing: hiding !== "",
-        }),
-      );
-      if (plan.empty && !plan.plain) return { count: 0, items: [], answeredBy: "read" };
-      // The reading's list, or the words as typed when it finds nothing or the search is a title.
-      const found = await findSearchedScenes(host, plan, filter.page ?? 1, filter.per_page ?? 25, {
-        seed: randomSeed(filter.sort),
-        // Lists Ether would count slowly are walked (`paging.ts`), told by the Scene counts.
-        counts: (q) => readCounts(host, countedFieldsOf(q, featured)).catch(() => null),
-        featured,
-        // Local Scenes the words as typed find come first (`title-search.ts`).
-        localScenes: () => hasLocalScenes(host),
-        hiding,
+        criteria: asked,
+        plan: async (index, filter) => sceneQuery(filter, within.criteria, await contextOf({ listed: only, ...(within.unlisted ? { unlisted: within.unlisted } : {}) }, async () => index)),
+        ...ofViewer,
+      });
+      await noteLookedUp(host, items.map((i) => i.id));
+      return { count: items.length, items, answeredBy: "title" };
+    };
+    const known = await knownIds(host, pasted);
+    const found = await show(known);
+    // A ThePornDB Scene the index does not list may be one StashDB has: asking for it finds that one.
+    if (found.count > 0 || (known.length > 0 && !known.some(isThePornDbId))) return found;
+    const { ids, unheard } = await lookUpPasted(host, pasted, viewer.answerBy, viewer.stashdb);
+    if (unheard && !viewer.shortPages) throw new PageNotFoundYet();
+    return show(ids);
+  }
+
+  const ofViewer = {
+    touched: async () => Object.keys((await viewer.history?.()) ?? {}),
+    ...(viewer.answerBy !== undefined ? { answerBy: viewer.answerBy } : {}),
+    ...(viewer.stashdb ? { stashdb: viewer.stashdb } : {}),
+    ...(viewer.shortPages ? { shortPages: true } : {}),
+    ...(viewer.piecemeal ? { piecemeal: viewer.piecemeal } : {}),
+  };
+
+  return {
+    async find(filter, asked, { words, heard, newest, alone }) {
+      const pasted = pastedIn(filter.q ?? "");
+      if (pasted) return findPasted(pasted, filter, asked);
+      const within = await inGroups(asked);
+      if (!within) return NOTHING;
+      const { criteria, listed, unlisted } = within;
+      const { understand } = viewer;
+      const found = await (alone ? firstPage : indexedPage)({
+        host,
+        viewer: viewer.id ?? null,
+        filter,
+        // As asked, the Group among them: another Group's list is another scroll.
+        criteria: asked,
+        words,
+        async plan(index, filter) {
+          const read = understand && (async (q: string) => {
+            const meant = await understand(q);
+            heard?.(q, meant);
+            return meant;
+          });
+          const plan = await sceneQuery(filter, criteria, await contextOf({
+            ...(read ? { understand: read } : {}),
+            ...(listed ? { listed } : {}),
+            ...(unlisted ? { unlisted } : {}),
+          }, async () => index));
+          if (!newest) return plan;
+          const { order: _order, rest: _rest, ...inAnyOrder } = plan;
+          return { ...inAnyOrder, query: { ...plan.query, sort: "released:desc" } };
+        },
+        ...ofViewer,
       });
       // A Group's Scenes, listed or counted: queue the ones not ready for prewarming (2026-11-23).
-      if (groupId !== null) await queueItemsForPrewarm(host.kv, found.items, Date.now());
+      if (groupsAsked(asked)?.mode === "in" && (await preparesAhead(host).catch(() => false))) await queueItemsForPrewarm(host.kv, found.items, Date.now());
       return found;
     },
 
+    async ids(filter, asked, rows, offset, limit) {
+      const pasted = pastedIn(filter.q ?? "");
+      let within = await inGroups(asked);
+      if (within && pasted) within = { ...within, listed: amongListed(within, await knownIds(host, pasted)) };
+      if (!within || within.listed?.length === 0) return { ids: [], count: 0 };
+      const { criteria, ...named } = within;
+      const { understand } = viewer;
+      const plan = async (index: IndexView, filter: FindFilter) => sceneQuery(filter, criteria, await contextOf({ ...(understand ? { understand } : {}), ...named }, async () => index));
+      return listedIds({ host, viewer: viewer.id ?? null, filter: pasted ? { ...filter, q: "" } : filter, criteria: asked, plan, ...ofViewer }, rows, offset, limit);
+    },
+
     async lists(filter, criteria, items) {
-      const plan = await sceneQuery(filter, criteria, await contextOf(await featuredOf(), { understand: viewer.understand, listed: items.map((i) => i.id) }));
+      const plan = await sceneQuery(filter, criteria, await contextOf({ ...(viewer.understand ? { understand: viewer.understand } : {}), listed: items.map((i) => i.id) }, () => sceneIndex(host).at()));
       return items.filter((item) => planLists(plan, item)).map((item) => item.id);
     },
   };
 }
 
 /** Whether a search's plan lists this item: its reading, or its words as typed being the item's title. */
-export function planLists(plan: ScenePlan, item: KindItemInput): boolean {
+export function planLists(plan: ScenePlan, given: KindItemInput): boolean {
+  const item = itemWordedIn(given, "javstash");
   if (!plan.empty && queryMatches(plan.query, item)) return true;
-  return Boolean(plan.plain && !plan.plain.empty && isTitleOf(plan.typed ?? "", item.title) && queryMatches(plan.plain.query, item));
-}
-
-/** The counted fields a Scene query's estimate reads (a date range reads the per-year counts). */
-const countedFieldsOf = (asked: KindBrowseQuery, featured: string[]) => {
-  // The Featured Performers' age, asked of their numbers, is counted by the text ages (`age-query.ts`).
-  const q = agesCounted(asked, featured);
-  const keys = [q.facets, q.allFacets, q.excludeFacets].flatMap((m) => Object.keys(m ?? {})).map((k) => (k === "released" ? "year" : k === "duration" ? "length" : k));
-  return COUNTED_FIELDS.filter((f) => keys.includes(f));
-};
-
-/** Whether the catalogue was fully written with Performers' ids, read at most once a minute per instance. */
-const idsKnown = instanceMemory(() => ({ at: 0, yes: false }));
-async function catalogueHasPerformerIds(host: Host): Promise<boolean> {
-  const held = idsKnown(host);
-  if (held.at && Date.now() - held.at < 60_000) return held.yes;
-  held.yes = await readState(host).then((s) => (s.itemShape ?? 1) >= PERFORMER_IDS_SHAPE).catch(() => false);
-  held.at = Date.now();
-  return held.yes;
+  return Boolean(plan.plain && !plan.plain.empty && titlesOf(given).some((title) => isTitleOf(plan.typed ?? "", title)) && queryMatches(plan.plain.query, item));
 }
