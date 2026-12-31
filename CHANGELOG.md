@@ -7,6 +7,10 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- StashFlow 1.49 no longer makes a failed request each time it opens a scene whose video name has a `/` or `\` in it.
+
 ## [2.0.0] - 2026-12-31
 
 The plugin is now called Adult Scenes. You can browse ThePornDB and JAVStash as well as StashDB, start within minutes of
