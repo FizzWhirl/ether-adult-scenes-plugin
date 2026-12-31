@@ -20,7 +20,6 @@ apps (Stash)". Follow [Moving from 1.0](https://github.com/FizzWhirl/ether-adult
   scenes library's Rules and choice of apps.
 - You keep your video files, and Ether's own sources, viewers and other libraries.
 - You need Ether v0.4.2 or later.
-- Press **Start importing** in set-up. StashDB's and JAVStash's newest scenes aren't imported until you do.
 
 ### New
 
