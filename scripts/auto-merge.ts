@@ -127,7 +127,9 @@ export function ownersReasons(change: Change): string[] {
     if (!code) continue;
     const reach = /child_process|worker_threads|node:(?:vm|net|tls|dns|https?)\b|\beval\b|\bFunction\(|\bimport\(|\bprocess\s*(?:\.\s*env|\?|\[|;|$)/;
     const said = (line: string): boolean => /^\s*(?:\/\/|\*(?!.*\*\/)|#)/.test(line);
-    if (added.some((line) => !said(line) && reach.test(line))) reasons.add(`it reads the environment or runs code (${file.path})`);
+    // A test loads the plugin's own files so, and these rules read those too.
+    const known = (line: string): string => (file.path.startsWith("test/") ? line.replace(/\bimport\("(?:\.\.\/)+src(?:\/[\w-][\w.-]*)+\.ts"\)/g, "") : line);
+    if (added.some((line) => !said(line) && reach.test(known(line)))) reasons.add(`it reads the environment or runs code (${file.path})`);
     if (!/^(?:test|compat)\//.test(file.path) && added.some((line) => !said(line) && /https?:\/\/(?!(?:127\.0\.0\.1|localhost)\b)/i.test(line))) reasons.add(`it adds an address (${file.path})`);
   }
   if (tests < 0) reasons.add("it removes tests");

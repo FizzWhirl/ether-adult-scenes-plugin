@@ -47,6 +47,15 @@ describe("what a second reader's yes is enough for", () => {
     }
   });
 
+  it("is a test that loads the plugin's own files, and no others", () => {
+    const own = '    const { a } = await import("../src/stash/stash-scene.ts");';
+    assert.deepEqual(reasons(file("test/a.test.ts", `+${own}`)), []);
+    assert.equal(reasons(file("src/stash/a.ts", `+${own}`)).length, 1);
+    for (const line of ["await import(name)", "await import(`../src/${name}.ts`)", 'await import("node:fs")', 'await import("../scripts/release.ts")', 'await import("../src/../scripts/release.ts")', 'await import("../src/a.ts" + name)', `${own} await import(name)`, `${own} eval(text)`]) {
+      assert.equal(reasons(file("test/a.test.ts", `+${line}`)).length, 1, line);
+    }
+  });
+
   it("is the versions the README names, and not its words", () => {
     assert.deepEqual(reasons(file("README.md", "-Tested with StashFlow v1.48.0\n+Tested with StashFlow v1.49.1")), []);
     assert.deepEqual(reasons(file("README.md", "+A new claim")), ["it changes the README's words"]);
