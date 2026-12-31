@@ -451,6 +451,27 @@ describe("the Scene's file details", () => {
     assert.deepEqual([unnamed.files[0]!.width, unnamed.files[0]!.height], [1920, 1080], "a width alone: its height at 16:9, never a strip");
   });
 
+  it("give a path with no folder in it, which StashFlow 1.49 would ask for the Scenes of", async () => {
+    const { withLocalFileDetails, withReleaseFile } = await import("../src/stash/stash-scene.ts");
+    // StashFlow's `sceneParentFolder` (`scene_details_provider.dart`, v1.49.0): all before the last `/` or `\`.
+    const folderOf = (path: unknown) => {
+      const end = String(path).search(/[\\/][^\\/]*$/);
+      return end < 0 ? null : String(path).slice(0, end);
+    };
+    const title = "ALL the LAYING Cowgirls 2022 vol 5/5 VR Compilation"; // a real name, a StashDB title in stashdb-scenes-2026-11-21
+    const titled = withReleaseFile(scene, { title, nzbRef: "https://nzb/3", size: 1 } as Candidate).files[0]!;
+    assert.equal(folderOf(titled.path), null, `no folder in ${String(titled.path)}`);
+    assert.equal(titled.path, "ALL the LAYING Cowgirls 2022 vol 5∕5 VR Compilation", "looks the same");
+    assert.equal(titled.basename, title, "the name itself is kept");
+    const backslash = withReleaseFile(scene, { title: "Studio 26 11 17 A\\B XXX 1080p MP4-GRP", nzbRef: "https://nzb/4" } as Candidate).files[0]!;
+    assert.equal(folderOf(backslash.path), null, `no folder in ${String(backslash.path)}`);
+    const named = withReleaseFile(scene, { title, file: "Pack/Sub\\clip.mp4", fileSize: 1, infoHash: "dd".repeat(20) } as Candidate).files[0]!;
+    assert.equal(named.path, "clip.mp4", "a file in a Release is named alone, as before");
+    const local = withLocalFileDetails(scene, { id: "l", label: "Local file", pattern: "file", path: "/videos/Studio - A\\B.mp4", mime: "video/mp4", size: 1 }).files[0]!;
+    assert.equal(folderOf(local.path), null, `no folder in ${String(local.path)}`);
+    assert.equal(local.basename, "Studio - A\\B.mp4");
+  });
+
   /** The first source a Play is handed, and the Release the file details name, for one record. */
   async function both(record: SceneReleases, away = false) {
     const { defaultRelease } = await import("../src/playback/resolve.ts");

@@ -28506,7 +28506,7 @@ Answer with the JSON object only.` }
     const bitRate = size > 0 && seconds3 > 0 ? Math.round(size * 8 / seconds3) : 0;
     return {
       ...scene,
-      files: [{ ...file, path: name || file.path, basename: name || file.basename, size, format: container, height, width, bit_rate: bitRate }, ...scene.files.slice(1)]
+      files: [{ ...file, path: name ? asFilePath(name) : file.path, basename: name || file.basename, size, format: container, height, width, bit_rate: bitRate }, ...scene.files.slice(1)]
     };
   }
   function withLocalFileDetails(scene, local2) {
@@ -28519,7 +28519,7 @@ Answer with the JSON object only.` }
     const format = containerOf(local2.mime);
     return {
       ...scene,
-      files: [{ ...file, path: name, basename: name, size: local2.size, format, height, width, bit_rate: bitRate }, ...scene.files.slice(1)]
+      files: [{ ...file, path: asFilePath(name), basename: name, size: local2.size, format, height, width, bit_rate: bitRate }, ...scene.files.slice(1)]
     };
   }
   function sceneStreams(id, stream, releases = [], local2 = [], listed2 = false) {
@@ -28575,7 +28575,7 @@ Answer with the JSON object only.` }
     }
     return url;
   }
-  var MOUNT, NOT_AVAILABLE_STREAM, imageLink, IMAGE_SIZE, localPictureLink, artReply, portraitLink, portraitOf, onOwnPage, logoLink, logoOf, isoDate, NO_STATE, TICKET_REUSE_MS, sharedTicketsKey;
+  var MOUNT, NOT_AVAILABLE_STREAM, imageLink, IMAGE_SIZE, localPictureLink, artReply, portraitLink, portraitOf, onOwnPage, logoLink, logoOf, isoDate, NO_STATE, asFilePath, TICKET_REUSE_MS, sharedTicketsKey;
   var init_stash_scene = __esm({
     "src/stash/stash-scene.ts"() {
       "use strict";
@@ -28603,6 +28603,7 @@ Answer with the JSON object only.` }
       logoOf = (link) => /^\/stash\/studio\/[^/]+\/logo\?i=([^&]+)/.exec(link)?.[1];
       isoDate = (seconds3) => seconds3 ? new Date(seconds3 * 1e3).toISOString().slice(0, 10) : null;
       NO_STATE = { rating100: null, o_counter: 0, play_count: 0, play_duration: 0, resume_time: null, last_played_at: null };
+      asFilePath = (name) => name.replace(/[\\/]/g, "\u2215");
       TICKET_REUSE_MS = 6e4;
       sharedTicketsKey = (viewer) => `tickets/${viewer}`;
     }

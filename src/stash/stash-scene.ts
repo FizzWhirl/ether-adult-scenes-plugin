@@ -291,6 +291,15 @@ export function toStashScene(item: Item, state: SceneState = NO_STATE, stream?: 
 }
 
 /**
+ * A file name as the Scene file's `path`, with no `/` or `\\` in it. The path is a name, never a
+ * place on a disk, but StashFlow takes what comes before the last of either for a folder
+ * (`sceneParentFolder`, `scene_details_provider.dart`, v1.49.0) and asks for the Scenes in it by a
+ * `path` criterion, which is refused here: a Release named `… vol 5/5 …` would fail that request
+ * each time its Scene opens. They become U+2215, which looks the same; `basename` keeps the name.
+ */
+const asFilePath = (name: string): string => name.replace(/[\\/]/g, "\u2215");
+
+/**
  * The streams one Scene offers. First "Direct stream": Ether's ranked list with fail-over, by
  * Ether ticket when minted, else the adapter's route. Then, once a search has found Releases, one
  * per stored Release that can play now (debrid-cached torrent or NZB), in rank order, for
@@ -325,7 +334,7 @@ export function withReleaseFile<T extends { files: Record<string, unknown>[] }>(
   const bitRate = size > 0 && seconds > 0 ? Math.round((size * 8) / seconds) : 0;
   return {
     ...scene,
-    files: [{ ...file, path: name || file.path, basename: name || file.basename, size, format: container, height, width, bit_rate: bitRate }, ...scene.files.slice(1)],
+    files: [{ ...file, path: name ? asFilePath(name) : file.path, basename: name || file.basename, size, format: container, height, width, bit_rate: bitRate }, ...scene.files.slice(1)],
   };
 }
 
@@ -343,7 +352,7 @@ export function withLocalFileDetails<T extends { files: Record<string, unknown>[
   const format = containerOf(local.mime);
   return {
     ...scene,
-    files: [{ ...file, path: name, basename: name, size: local.size, format, height, width, bit_rate: bitRate }, ...scene.files.slice(1)],
+    files: [{ ...file, path: asFilePath(name), basename: name, size: local.size, format, height, width, bit_rate: bitRate }, ...scene.files.slice(1)],
   };
 }
 
