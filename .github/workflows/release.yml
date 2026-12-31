@@ -9,7 +9,10 @@ name: release
 # token and nothing to sign with; it hands the package on as an artifact. `publish` holds the write
 # token and the signing identity, and runs nothing but pinned actions and `gh` on that artifact.
 #
-# By hand (workflow_dispatch) it is a dry run, on the branch it is started from, with no tag:
+# Started on a tag (workflow_dispatch), it publishes like the push of one: release-pr.yml does so, since
+# the tag it makes with a workflow's token starts nothing by itself (docs/adr/0014).
+#
+# By hand on a branch (workflow_dispatch) it is a dry run, with no tag:
 # every step runs but Publish (so no release and no tag), and Attest runs only when `attest` is
 # ticked. The package, its sha256 and the release's text are left as the run's artifact
 # `release-package`, to compare with a local `npm run pack`. Run it once on a new repository before
@@ -58,7 +61,7 @@ jobs:
         run: |
           version="$(node -p 'require("./manifest.json").version')"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::manifest.json's version '$version' is not a version"; exit 1; }
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
             if [ "$GITHUB_REF_NAME" != "v$version" ]; then
               echo "::error::tag $GITHUB_REF_NAME does not match manifest.json version $version"
               exit 1
@@ -71,7 +74,7 @@ jobs:
       - name: The commit is on main
         run: |
           if git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then exit 0; fi
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
             echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on main: a release is a commit that landed"
             exit 1
           fi
@@ -170,7 +173,7 @@ jobs:
       - name: Attest build provenance
         # Attestations need a public repository (or GitHub Enterprise Cloud). In a dry run only
         # when asked for: the entry in the public transparency log stays.
-        if: ${{ !github.event.repository.private && (github.event_name == 'push' || inputs.attest) }}
+        if: ${{ !github.event.repository.private && (github.ref_type == 'tag' || inputs.attest) }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist-release/*.etherpkg
@@ -178,7 +181,7 @@ jobs:
       - name: Publish
         # A draft first, with both files, then published: a run that fails half-way leaves a draft,
         # which the re-run replaces. A release that is already published is never touched.
-        if: github.event_name == 'push'
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

@@ -2,11 +2,15 @@ version: 2
 updates:
   - package-ecosystem: npm
     directory: /
-    schedule: { interval: monthly }
+    schedule: { interval: weekly }
+    # A bad version of a package is usually found within days; auto-merge.yml merges what is left (docs/adr/0014).
+    cooldown: { default-days: 7 }
     groups:
       dev-dependencies: { patterns: ["*"] }
   - package-ecosystem: github-actions
     directory: /
+    # The Owner merges these: no workflow's token may change a workflow.
     schedule: { interval: monthly }
+    assignees: [FizzWhirl]
     groups:
       actions: { patterns: ["*"] }

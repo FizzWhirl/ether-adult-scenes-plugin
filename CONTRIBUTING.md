@@ -40,7 +40,7 @@ that runs the check.
   the maintainer's machine
   (`scripts/local-ci.sh`: Ether's conformance kit and gate with Ether's macOS build, actionlint,
   and StashFlow against the adapter with a local Flutter) and reports them as the `check (24)` and
-  `stashflow` statuses. GitHub still runs ci on bot pull requests (Dependabot, monthly; adoptions),
+  `stashflow` statuses. GitHub still runs ci on bot pull requests (Dependabot, weekly; adoptions),
   weekly and by hand; ether-watch once a day for Ether, Stash and StashFlow releases, starting
   compat only when one is new; releases.
 - On a public repository ci runs the tests on three runners side by side, each with the files that
@@ -66,7 +66,7 @@ it, and a draft `ether/<tag>` pull request closing it, whose first commit pins t
 moves `.github/ether-latest` to it, and which Claude Code works through with Ether's
 source and its changes since the supported release (`@claude` in the maintainer's comment starts it
 again). Claude Code marks it ready once the checks pass; installing on the test
-Ether, playing a Scene and merging stay a person's. `.github/ether-release` and `minEther` rise only
+Ether and playing a Scene stay a person's, and so does merging unless `AUTO_MERGE` is on. `.github/ether-release` and `minEther` rise only
 when the plugin starts to use something a newer Ether brings, with a CHANGELOG line naming the Ether
 now needed; an older Ether then refuses the install.
 
@@ -84,9 +84,9 @@ what fails or looking for new fields worth answering, and comments with what it 
 the maintainer's comment starts it again (`.github/workflows/claude.yml`). Both need the Claude GitHub App
 and the `CLAUDE_CODE_OAUTH_TOKEN` secret; without them the pull request waits for a person. GitHub holds a
 pull request's own runs for the maintainer's approval when github-actions[bot] opened it, so the workflows
-start `ci` (and `compat`) on such a branch themselves, on opening and after Claude Code works: the
-held runs can be left as they are. A person
-reviews and merges it either way.
+start `ci` (and `compat`) on such a branch themselves, on opening and after Claude Code works, and `ci` posts
+its result as the `check (24)` status that main asks for: the held runs can be left as they are. A person
+reviews and merges it, unless `AUTO_MERGE` is on.
 
 ## Compatibility
 
@@ -105,10 +105,30 @@ compatibility matters. One update is excepted: Ether refuses this version over 1
 - **Clients:** what StashFlow and Kodi read keeps working; a reply that changes shape is checked
   against the client's source first.
 
+## Automatic pull requests (maintainers)
+
+`ether-watch` and `compat` open a pull request for each new Ether, Stash and StashFlow release (below), and Dependabot
+one a week for the build's tools. With the repository variable `AUTO_MERGE` set to `on`, `auto-merge` takes
+them one at a time ([ADR 0014](docs/adr/0014-automatic-pull-requests-merge-themselves.md)): a second Claude Code, which did not write the change, reads it and may mend it, at most twice;
+`scripts/auto-merge.ts` then merges it when the checks pass and its fixed rules allow, or assigns it to the maintainer with
+the one question to answer, labelled `ready-for-human`. Always the maintainer's are, among others, a newer oldest Ether, the manifest,
+settings, workflows, scripts and the README's words. Without the variable each waits for a person, and a run of `auto-merge` by hand
+says what it would do.
+
 ## Versions and releases (maintainers)
 
 The manifest's `version` is the only version number; Ether replaces an installed plugin only with a
-higher one. To release, from the main checkout:
+higher one.
+
+**The weekly release.** `release-pr` looks each day whether anything is under "Unreleased" in CHANGELOG.md and the last
+release is a week old. If so it opens one pull request, `Release <version>`, assigned to the maintainer, and keeps it up to
+date with main. Merging it tags the version and publishes it; closing it waits a week. A `### New` heading raises the minor
+version, anything else the patch. An automatic merge that mends the plugin for a current Ether or StashFlow is
+labelled `release-soon`, and is offered at once. `gh workflow run release-pr.yml -f now=true` asks without waiting. GitHub lets it tag only
+while the `tag creation` ruleset lets GitHub Actions past; else its `tag` job fails and says to run the script below, which tags
+what was merged. The entry in Ether's Marketplace is updated by hand.
+
+**By hand,** and for a major version, from the main checkout:
 
 ```bash
 scripts/release.sh <version> --dry-run   # each step it would take, and nothing done

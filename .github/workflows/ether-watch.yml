@@ -266,7 +266,7 @@ jobs:
           {
             echo "Adopts Ether $TAG: the checklist and the conformance results are in #$ISSUE."
             echo
-            echo "Claude Code works on this branch when the repository has the \`CLAUDE_CODE_OAUTH_TOKEN\` secret; \`@claude\` in a comment starts it again. A draft until the checks pass, when Claude Code marks it ready; installing on the test Ether, playing a Scene and merging stay a person's."
+            echo "Claude Code works on this branch when the repository has the \`CLAUDE_CODE_OAUTH_TOKEN\` secret; \`@claude\` in a comment starts it again. A draft until the checks pass, when Claude Code marks it ready; installing on the test Ether and playing a Scene stay a person's, and merging unless auto-merge.yml is on."
             echo
             echo "Closes #$ISSUE."
           } > "$RUNNER_TEMP/pr.md"

@@ -83,7 +83,7 @@ const BLOCK_START = /^\s*([-*+] |\d+[.)] |#|>|\||```)/;
  * continues the one before (neither blank nor the start of a block, the one before not ending in a
  * hard break) is joined to it; code fences are left as they are.
  */
-function unwrap(text: string): string {
+export function unwrap(text: string): string {
   const out: string[] = [];
   let fenced = false;
   for (const line of text.split("\n")) {
