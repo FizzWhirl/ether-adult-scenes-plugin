@@ -56,7 +56,7 @@ so it does not update 1.0. Remove 1.0 before you install it: while both are on, 
 2. In Ether, open **Plugins** and open **Adult scene apps (Stash)**. In its **More actions** menu press **Remove…**.
 3. If Ether shows **Undo its changes first**, turn it off. Undoing takes the Catalogue apart a Scene at a
    time, which can take hours. Everything is removed either way.
-4. Press **Remove**, install the new package, and press **Run setup**.
+4. Press **Remove**, install **Adult Scenes** from Ether's Marketplace ([Install](../README.md#install)), and press **Run setup**.
 
 **You lose:**
 
