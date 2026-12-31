@@ -172,3 +172,21 @@ jobs:
         run: |
           echo "gate: $GATE; tests: $TESTS"
           [ "$GATE" = success ] && [ "$TESTS" = success ]
+
+  vouch:
+    # GitHub does not count a run that a workflow started as a pull request's check, and holds the runs of
+    # its own on a pull request that automation opened. A commit status of the required name does count (docs/adr/0014).
+    needs: check
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && needs.check.result != 'cancelled' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - name: The same answer as a status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATE: ${{ needs.check.result == 'success' && 'success' || 'failure' }}
+        run: >-
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f "state=$STATE" -f "context=check (24)"
+          -f "target_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent

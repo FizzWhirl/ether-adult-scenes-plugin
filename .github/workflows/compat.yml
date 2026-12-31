@@ -10,7 +10,8 @@ name: compat
 # release, and the releases newer than the pins get one pull request adopting them (compat/adopt.sh),
 # labelled `client-release`; a draft, also labelled `client-breaks`, when they fail. Claude Code
 # then works on its branch: fixing what fails, or looking for new fields worth answering. Without
-# the CLAUDE_CODE_OAUTH_TOKEN secret the pull request waits for a person.
+# the CLAUDE_CODE_OAUTH_TOKEN secret the pull request waits for a person; with it, auto-merge.yml may
+# merge it once that is on (docs/adr/0014).
 #
 # Time: seeding a real Stash takes most of a run, so Stash's recorded replies are kept in the
 # Actions cache, keyed by both pins, the files that make them and the seeding action's pin, and

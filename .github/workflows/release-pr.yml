@@ -1,0 +1,101 @@
+name: release-pr
+
+# Ask the Owner for one release at a time (docs/adr/0014): a pull request, "Release <version>", with
+# everything merged since the last one. Merging it tags the version and publishes it; closing it waits a
+# week. One is opened at most once a week, or at once when a merge was marked `release-soon`; an open one
+# is brought up to main each day. scripts/release.sh still releases by hand, and is how a major version is made.
+
+on:
+  schedule:
+    - cron: "41 8 * * *" # daily, 08:41 UTC; most days nothing is due
+  workflow_dispatch:
+    inputs:
+      now:
+        description: Ask even if the last release is under a week old
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths: [manifest.json]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-pr-${{ github.event_name == 'push' }}
+  cancel-in-progress: false
+
+jobs:
+  ask:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # the release branch
+      pull-requests: write
+      actions: write # start its checks
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Is a release due
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOW: ${{ inputs.now && '--now' || '' }}
+        run: |
+          gh auth setup-git # git asks gh, which answers with this step's GH_TOKEN and stores nothing
+          node scripts/release-pr.ts plan $NOW
+      - name: The release's files
+        # Without a token: the build runs the dependencies' code.
+        if: steps.plan.outputs.version != ''
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          npm ci --ignore-scripts
+          node scripts/release-edit.ts apply "$VERSION" "$(date -u +%Y-%m-%d)"
+          npm run build
+      - name: Open or refresh the pull request
+        if: steps.plan.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          gh auth setup-git # git asks gh, which answers with this step's GH_TOKEN and stores nothing
+          node scripts/release-pr.ts ask "$VERSION"
+
+  tag:
+    # A version reaches main only through the Owner: auto-merge.ts never merges a change to manifest.json.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # the tag
+      actions: write # start the release, which a tag made with this token does not
+      pull-requests: read
+    steps:
+      - name: Tag the version, and start its release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Only this workflow's own pull request: scripts/release.sh tags what it lands itself.
+          from=""
+          for _ in 1 2 3 4 5 6; do
+            from="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" -q '.[0] // empty | select(.head.repo.full_name == .base.repo.full_name) | .head.ref')"
+            [ -z "$from" ] || break
+            sleep 5 # GitHub needs a moment to say which pull request a commit came by
+          done
+          if [ "$from" != release/next ]; then echo "not from release/next (${from:-no pull request}): scripts/release.sh tags it"; exit 0; fi
+          version="$(gh api "repos/$GITHUB_REPOSITORY/contents/manifest.json?ref=$GITHUB_SHA" -H "Accept: application/vnd.github.raw" | jq -r .version)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a version: $version"; exit 1; }
+          if gh release view "v$version" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "v$version is out already"; exit 0; fi
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" >/dev/null 2>&1; then
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/v$version" -f "sha=$GITHUB_SHA" >/dev/null ||
+              { echo "::error::GitHub refused the tag v$version (the 'tag creation' ruleset must let GitHub Actions past). scripts/release.sh $version releases it from the main checkout."; exit 1; }
+          fi
+          gh workflow run release.yml -R "$GITHUB_REPOSITORY" --ref "v$version"

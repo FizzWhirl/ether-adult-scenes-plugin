@@ -62,7 +62,8 @@ describe("workflows", () => {
     const required = jobs.filter(({ body }) => /^    name: check \(24\)$/m.test(body));
     assert.equal(required.length, 1);
     const { name, body } = required[0]!;
-    const others = jobs.map((job) => job.name).filter((job) => job !== name);
+    // `vouch` comes after it, and tells the same answer to pull requests a workflow opened.
+    const others = jobs.map((job) => job.name).filter((job) => job !== name && job !== "vouch");
     assert.deepEqual(others, ["gate", "tests"]);
     assert.match(body, new RegExp(`^    needs: \\[${others.join(", ")}\\]$`, "m"));
     assert.match(body, /^    if: >-\n      \$\{\{ always\(\) && /m);
@@ -73,8 +74,24 @@ describe("workflows", () => {
     for (const job of others) assert.ok(body.includes(`${job.toUpperCase()}: \${{ needs.${job}.result }}`), job);
   });
 
+  it("say what the required check said, under its own name, for a run a workflow started", () => {
+    const text = readFileSync(new URL("ci.yml", dir), "utf8");
+    const vouch = text.slice(text.indexOf("\n  vouch:\n"));
+    assert.match(vouch, /^    needs: check$/m);
+    assert.match(vouch, /-f "context=check \(24\)"/);
+    assert.match(vouch, /needs\.check\.result == 'success' && 'success' \|\| 'failure'/);
+  });
+
+  it("run only main's code where a review's answer is acted on, and only a reading token where the branch's runs", () => {
+    const text = readFileSync(new URL("auto-merge.yml", dir), "utf8");
+    const [, pick, review, act] = text.split(/^  (?:pick|review|act):$/m);
+    for (const job of [pick!, act!]) assert.match(job, /^          ref: main$/m);
+    assert.doesNotMatch(review!, /^      [\w-]+: write/m);
+    assert.match(review!, /^          github_token: \$\{\{ github\.token \}\}$/m);
+  });
+
   it("give the token to each step that pushes", () => {
-    const pushes = steps.filter((step) => has(step, /^\s*git push\b/));
+    const pushes = steps.filter((step) => has(step, /^\s*(?:git push|node scripts\/(?:auto-merge|release-pr)\.ts)\b/));
     assert.ok(pushes.length > 0, "the steps are found");
     const without = pushes.filter((step) => !has(step, /^\s+GH_TOKEN:/) || !has(step, /^\s*gh auth setup-git\b/));
     assert.deepEqual(without.map((step) => step.at), []);
