@@ -124,8 +124,8 @@ higher one.
 release is a week old. If so it opens one pull request, `Release <version>`, assigned to the maintainer, and keeps it up to
 date with main. Merging it tags the version and publishes it; closing it waits a week. A `### New` heading raises the minor
 version, anything else the patch. An automatic merge that mends the plugin for a current Ether or StashFlow is
-labelled `release-soon`, and is offered at once. `gh workflow run release-pr.yml -f now=true` asks without waiting. GitHub lets it tag only
-while the `tag creation` ruleset lets GitHub Actions past; else its `tag` job fails and says to run the script below, which tags
+labelled `release-soon`, and is offered at once. `gh workflow run release-pr.yml -f now=true` asks without waiting. It can tag only
+while the `tag creation` ruleset leaves out `v*`; were that changed, its `tag` job fails and says to run the script below, which tags
 what was merged. The entry in Ether's Marketplace is updated by hand.
 
 **By hand,** and for a major version, from the main checkout:
