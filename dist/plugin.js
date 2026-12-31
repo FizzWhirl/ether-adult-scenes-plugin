@@ -5038,7 +5038,7 @@ ${id.toLowerCase()}<`);
       KEYS = 64;
       KEY_BYTES = 48 * 1024;
       LONGEST = 1e3;
-      VIDEO_FILE = /^https:\/\/[a-z0-9.-]+(?::\d+)?\/(?:[!"$->@-~]*\/)?(?:[^/?#]*\.(?:mp4|m4v|mov|webm)|[0-9a-f]{16,})(?:[?#][!-~]*)?$/i;
+      VIDEO_FILE = /^https:\/\/[a-z0-9.-]+(?::\d+)?\/(?:[\w!"$%&'()*+,\-./:;<=>@[\\\]^`{|}~]*\/)?(?:[^/?#]*\.(?:mp4|m4v|mov|webm)|[0-9a-f]{16,})(?:[?#][!-~]*)?$/i;
       trailerOfItem = (item) => trailerFile(item.hints?.trailer);
       beside = kvRecords(isKeyed, () => ({}), { takesNoRoom: true });
     }
