@@ -24,8 +24,8 @@ apps (Stash)". Follow [Moving from 1.0](https://github.com/FizzWhirl/ether-adult
 ### New
 
 - Browse ThePornDB, alone or beside StashDB, with a free account. JAV titles and movies are off until you switch them on.
-- Browse some 400,000 Japanese titles from JAVStash. Search by title, product code or performer, and choose the language
-  they are shown in.
+- Browse Japanese titles from JAVStash. Search by title, product code or performer, and choose the language they are shown
+  in.
 - Start browsing within minutes. 1.0 imported all of StashDB first, which took hours. Now the newest scenes come first,
   and the rest arrive over the next few days.
 - Use less disk space. Ether keeps the last 30 days, or as many as you choose, and the scenes people use. Older ones still
