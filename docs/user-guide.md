@@ -35,7 +35,7 @@ A few words used throughout:
     shows how to join and where your API key is. Your account needs only the READ role.
   - **ThePornDB** is open to anyone with a free account.
   - **With StashDB and ThePornDB,** StashDB is the record, and ThePornDB adds only the Scenes StashDB lacks.
-  - **JAVStash** has some 400,000 JAV titles, and works alone or beside them. An invite key can be found on
+  - **JAVStash** has JAV titles, and works alone or beside them. An invite key can be found on
     [its Discord](https://discord.gg/jq2anJbxDb). A title that StashDB or ThePornDB also has is listed once, as JAVStash has it,
     when both give it the same product code and their dates are at most two months apart. You find it by either's names. The other's
     Scene is listed too while it is Available or you have a file of it.

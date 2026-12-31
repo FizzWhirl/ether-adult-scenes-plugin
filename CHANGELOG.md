@@ -23,22 +23,46 @@ apps (Stash)". Follow [Moving from 1.0](https://github.com/FizzWhirl/ether-adult
 
 ### New
 
-- Browse ThePornDB, alone or beside StashDB, with a free account. JAV titles and movies are off until you switch them on.
-- Browse Japanese titles from JAVStash. Search by title, product code or performer, and choose the language they are shown
-  in.
+#### ThePornDB
+
+Browse ThePornDB's scenes, on their own or together with StashDB's and JAVStash's. You need an API token, which comes with
+a free account. When the plugin can tell that two sites have the same scene, it lists it once.
+
+You choose:
+
+- whether to include JAV titles, and whether to include movies. Both are off as installed, and you can set Rules for each.
+- whether to include clip creators' own scenes. As installed, they show only once you look up or star
+  a creator.
+- how many days of its newest scenes to import: 30 as installed, up to 365.
+
+#### JAVStash
+
+Browse Japanese titles from JAVStash, on their own or together with the other sites. You need an API key, and an invite key
+can be found on [its Discord](https://discord.gg/jq2anJbxDb). Search by title, product code or performer.
+
+You choose:
+
+- whether titles, tags and performers show in English or Latin letters where known, or as JAVStash has them, which is
+  mostly in Japanese.
+- how many days of its newest titles to import: 30 as installed, up to 365.
+
+#### More ways to watch
+
+- Vela, Ether's own app, which also gets a page to browse every scene. Both are off until you turn them on: see
+  [Watching in Vela](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#watching-in-vela).
+- DeoVR Classic and HereSphere, for VR scenes at home. This is off until you turn it on, and not yet tested with the real
+  apps: see [Watching in a VR player](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#watching-in-a-vr-player).
+  StashFlow and Kodi leave VR scenes out, unless you turn off **Hide VR Scenes from non-VR players**.
+- Next and Previous start sooner in StashFlow 1.48.
+
+#### Easier to start and to browse
+
 - Start browsing within minutes. 1.0 imported all of StashDB first, which took hours. Now the newest scenes come first,
   and the rest arrive over the next few days.
 - Use less disk space. Ether keeps the last 30 days, or as many as you choose, and the scenes people use. Older ones still
   show in lists and searches.
 - See a performer's, studio's or tag's scenes from every site on one page, and what is trending on all three in one list.
-- Watch in Vela, Ether's own app, which also gets a page to browse every scene. Both are off until you turn them on: see
-  [Watching in Vela](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#watching-in-vela).
-- Watch VR scenes at home in DeoVR Classic and HereSphere. This is off until you turn it on, and not yet tested with the
-  real apps: see [Watching in a VR player](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#watching-in-a-vr-player).
-  StashFlow and Kodi leave VR scenes out, unless you turn off **Hide VR Scenes from non-VR players**.
 - Paste a scene's link into the search to go straight to it. Its id, or a file's OSHASH or PHASH, works too.
-- Set Rules for ThePornDB's JAV titles and movies.
-- Next and Previous start sooner in StashFlow 1.48.
 - The plugin has its own icon, and each app and site shows its logo in Ether.
 
 ### Changed
