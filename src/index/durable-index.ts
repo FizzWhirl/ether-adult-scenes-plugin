@@ -11,6 +11,7 @@ import { tellOfScenes } from "../directory/collect.ts";
 import type { Host } from "../host.ts";
 import { BlobGone, Unnamed } from "./bytes.ts";
 import { chooseAhead, keepChosen, recallChosen } from "./kept-chosen.ts";
+import { keepUnderAge, recallUnderAge } from "./kept-under-age.ts";
 import { countsOf, isOfEveryTitle, listedFor, matchesOf, valuesOf, type Matches } from "./match.ts";
 import { pageOf } from "./order.ts";
 import { contentOf, draftOf, markTerms, type Draft } from "./part-build.ts";
@@ -31,9 +32,16 @@ const READER_WAITS_MS = 2_000;
 /** Rows whose titles are settled again in one change (`SceneIndex.settleTagged`): a third of a page of StashDB's walk. */
 const SETTLED_AT_ONCE = 1_000;
 
+/** The state to ask, of a revision that is still kept or as it stands, with what other instances worked out of its parts. */
+async function stateNow(host: Host, rev?: number): Promise<IndexState> {
+  const state = stateAt(host, await readList(host), rev);
+  await recallUnderAge(host, state);
+  return state;
+}
+
 /** `until`: when a change gives up waiting for the turn (ms). */
 export function durableIndex(host: Host, until = Infinity): SceneIndex {
-  const now = async () => stateAt(host, await readList(host));
+  const now = () => stateNow(host);
   const changed = (plan: Planner) => sound(host, until, () => change(host, until, plan));
   return {
     put: async (source, scenes, marksOf) => {
@@ -70,10 +78,12 @@ export function durableIndex(host: Host, until = Infinity): SceneIndex {
       });
       return last;
     },
-    at: (mark) => sound(host, Date.now() + READER_WAITS_MS, async () => viewOf(host, stateAt(host, await readList(host), mark === undefined ? undefined : Number(mark)))),
+    at: (mark) => sound(host, Date.now() + READER_WAITS_MS, async () => viewOf(host, await stateNow(host, mark === undefined ? undefined : Number(mark)))),
     upkeep: () => sound(host, until, async () => {
       const did = await upkeep(host, until);
-      return did === "nothing" ? chooseAhead(host, await now()) : did === "some";
+      if (did !== "nothing") return did === "some";
+      const state = await now();
+      return (await keepUnderAge(host, state)) || chooseAhead(host, state);
     }),
     crowded: () => sound(host, Date.now() + READER_WAITS_MS, async () => {
       const { parts } = (await readList(host)).list;
@@ -107,7 +117,7 @@ function viewOf(host: Host, first: IndexState): IndexView {
   const ask = <T>(of: () => T | Promise<T>): Promise<T> => {
     let asked = false;
     return sound(host, Date.now() + READER_WAITS_MS, async () => {
-      if (asked) state = stateAt(host, await readList(host));
+      if (asked) state = await stateNow(host);
       asked = true;
       return of();
     });

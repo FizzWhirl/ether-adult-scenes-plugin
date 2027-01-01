@@ -77,6 +77,7 @@
 // | `scene-index/in-order` | Nothing: written before the state, for its place in the order of writes (`index/part-list.ts`) | 1 byte |
 // | `scene-index/filled` | What of Ether's own is in the Scene index, how far StashDB's walk is, why it stands still, and the last upkeep (`catalogue/index-filling.ts`) | under 1 KB |
 // | `scene-index/missed/<time>-<random>`, `scene-index/any-missed` | The Scenes whose writes the index missed, until its task puts them right, by when it may (`missKey`), and whether there are any (`catalogue/index-filling.ts`) | ~40 bytes a Scene, the newest 100 misses |
+// | `scene-index/under-age` | Where the rows are that each part of the Scene index leaves out for a Performer's age, and by what rule (`index/kept-under-age.ts`) | ~120 bytes |
 // | `scene-index/chosen` | Where the titles are that What to import has a list show by another of their rows, or not at all, of each question lists ask, and when it was last asked (`index/kept-chosen.ts`) | at most 12 questions, ~1 KB each on a full index |
 // | `scene-index/failing` | The Scenes lists gave up on, as they failed while their source answered for others, and when (`stash/index-list.ts`) | at most 200 (~50 bytes each), for ten minutes |
 // | `scene-index/ahead` | The pages after those opened, whose Scenes are to be fetched (`lookups/fetch-ahead.ts`) | at most 16 pages of ids, for ten minutes (~40 bytes a Scene) |
