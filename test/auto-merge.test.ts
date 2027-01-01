@@ -58,6 +58,12 @@ describe("what a second reader's yes is enough for", () => {
 
   it("is the versions the README names, and not its words", () => {
     assert.deepEqual(reasons(file("README.md", "-Tested with StashFlow v1.48.0\n+Tested with StashFlow v1.49.1")), []);
+    for (const [was, now] of [["1.48.0", "1.49.0-beta.2"], ["1.49.0-beta.2", "1.49.0-beta.3"], ["1.49.0-rc1", "1.49.0"]]) {
+      assert.deepEqual(reasons(file("README.md", `-Tested with StashFlow v${was}\n+Tested with StashFlow v${now}`)), [], now);
+    }
+    for (const now of ["+Works with StashFlow v1.49.0-beta.2", "+Tested with StashFlow v1.49.0-based", "+Tested with StashFlow v1.49.0-beta-only"]) {
+      assert.deepEqual(reasons(file("README.md", `-Tested with StashFlow v1.48.0\n${now}`)), ["it changes the README's words"], now);
+    }
     assert.deepEqual(reasons(file("README.md", "+A new claim")), ["it changes the README's words"]);
   });
 
