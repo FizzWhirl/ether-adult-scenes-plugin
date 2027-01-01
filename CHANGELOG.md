@@ -11,6 +11,8 @@ Ether it needs when that changes.
 
 - The first play of a scene in StashFlow now starts by itself in most cases. StashFlow gives up on a video after 5 seconds, so
   the plugin now keeps it waiting while your indexers are searched.
+- Opening and playing scenes is quicker while the plugin is busy. Background work now makes way while someone uses StashFlow, Kodi
+  or a VR player, and so does a search left over from a scene that already plays.
 - StashFlow 1.49 no longer makes a failed request each time it opens a scene whose video name has a `/` or `\` in it.
 
 ## [2.0.0] - 2026-12-31

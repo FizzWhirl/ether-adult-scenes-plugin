@@ -12,6 +12,7 @@ import { pause } from "../lookups/wait.ts";
 import type { TpdbSite } from "../theporndb/client.ts";
 import { THEPORNDB_KEY_SECRET } from "../theporndb/key.ts";
 import { WORK_JOB } from "../work/job.ts";
+import { ASKED_KEY } from "../work/viewer-asking.ts";
 import { FakeThePornDB } from "./fake-theporndb.ts";
 import { httpOf, MemoryHost } from "./memory-host.ts";
 import { popularCounted, thePornDBIndexFilled, workIdle } from "./work.ts";
@@ -43,8 +44,9 @@ export async function stashGraphQL(w: { h: MemoryHost }, operationName: string, 
   return body.data!;
 }
 
-/** Background work's calls until it has nothing to step, or `calls` of them; the clock moves as each asks. */
+/** Background work's calls until it has nothing to step, or `calls` of them; the clock moves as each asks. Nobody uses an app meanwhile. */
 export async function runBackgroundWork(w: { h: MemoryHost }, calls = 2_000): Promise<void> {
+  await w.h.kv.delete(ASKED_KEY);
   let continuation: unknown;
   for (let i = 0; i < calls; i++) {
     const reply = (await handle({ method: "POST", path: WORK_JOB, body: continuation === undefined ? {} : { continuation } }, w.h)).body as unknown as Record<string, unknown>;

@@ -30,6 +30,7 @@ import { vrLists } from "./lists.ts";
 import { listsFilled } from "./lists-record.ts";
 import { type Lock, vrLock } from "./lock.ts";
 import { findVrScene, vrScene, vrTiles } from "./scene.ts";
+import { noteViewerAsking } from "../work/viewer-asking.ts";
 
 interface VrRequest {
   method: string;
@@ -94,6 +95,7 @@ async function answer(host: Host, request: VrRequest, { what, sceneId, version }
   }
   if (lock.refusal) return refused(deovrRefused(lock.refusal), 401);
   if (!["GET", "HEAD", "POST"].includes(method)) return text(405, "Method not allowed");
+  if (what !== "picture" && what !== "other") noteViewerAsking(host);
   if (what === "library") {
     const shown = await library(host, headers, lock);
     // Set-up step 5: a VR player reached this plugin and was let in.
