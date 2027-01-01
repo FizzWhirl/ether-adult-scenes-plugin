@@ -215,6 +215,14 @@ export class Part {
     // A copy: a set may be a view of a larger buffer.
     return (this.ofUnderAge = rows === ALL ? ALL : rows.slice());
   }
+  /** Whether they are in memory. */
+  get knowsUnderAge(): boolean {
+    return this.ofUnderAge !== undefined;
+  }
+  /** As this or another instance worked them out before (`kept-under-age.ts`). */
+  recallUnderAge(rows: Rows): void {
+    this.ofUnderAge ??= rows;
+  }
   private readonly keysUnderAge = new Map<KeySide, ReadonlyMap<number, number[]>>();
   /** The rows of `underAge` by their keys of one side: few, so whether a row put shares one with them is known without a look for all of its keys. */
   underAgeByKey(side: KeySide): ReadonlyMap<number, number[]> {
