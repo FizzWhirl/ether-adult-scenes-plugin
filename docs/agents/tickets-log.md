@@ -2712,3 +2712,13 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **Seen:** on a throwaway Ether 0.4.2 with three indexers, 2026-12 Scenes never searched for: found by the first wave after 3.3 and 3.7 s, by the second after 9.6 to 12.5 s (3 to 7 redirects), no answer over 3.4 s. `resolve`, asked as Ether asks it beside the job, then had the Releases in 0.3 s, and in 2.5 s where a second plugin instance had to start. In StashFlow 1.49.1 on Android, searches of 2.8 s each, then the video (the plugin's routes on a test server, not an Ether).
 - **Known edges:** a debrid service slow to answer, or a Pack read before and known by descriptor alone, can still take an answer past 5 s. While four other Scenes are prepared, Ether refuses the job, and the Play with it, though a Release is stored (`ResolverJobConcurrency`).
 - No KV key, kind item field or permission added.
+
+## Jobs make way for an app in use (2027-01-01)
+
+- **Seen on the production server, 2027-01-01 18:06:** the second Scene opened in StashFlow had its page after 7 to 12 s, and its player the first answer after 12.6 s, past the 5 s it waits. Two jobs, the first Scene's prepare job (steps of 8 to 19 s) and Background work (9 s), held two of the three lanes Ether has for all but `resolve`; StashFlow's eight requests went one at a time through the third, behind one of 7 s that wrote 24 Scenes.
+  Ether's own pool with pretend waits gave the same: the player's wait was 11.8 s with two jobs, 6.5 s with one, 3.5 s with none.
+- **`src/work/viewer-asking.ts`:** GraphQL, the stream route and the VR library note that an app is in use (`work/viewer-asked`, written every 5 s at most by each instance). For 10 s after a note, Background work starts a step only once in 15 s (`workStep`; its level 1, what a Viewer opened or looks at and the syncs, goes on), and a prepare job whose Play was handed something that plays now waits up to 20 s in all (`standBack`, `prepare.ts`), its Packs' time moved on with it. A Play still waiting for its job, and Run now, go on.
+- **A player that queued:** `X-Ether-Deadline` tells how long its request waited (`queuedMs`). After more than 1.2 s it is sent round at once, and the search is made in its next request.
+- **Known edges:** a step under way is not stopped, so a request can still wait for one (up to 19 s seen). Ether's own screens and Vela are not noted.
+- In tests, `runBackgroundWork` takes it that nobody uses an app.
+- A KV key added: `work/viewer-asked`.

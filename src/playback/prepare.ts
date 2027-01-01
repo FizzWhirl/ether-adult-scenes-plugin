@@ -38,6 +38,7 @@ import type { Host, KindItemInput } from "../host.ts";
 import { plural } from "../actions.ts";
 import { endJobRun, titleInLine } from "../job-reply.ts";
 import { addToRead, emptyStats, knownPacks, listPacks, MAX_LEADS, MAX_PACK_LISTINGS, PACK_WINDOW_MS, packQueries, searchPacks, startPackSearch, type ListingBudget, type PackSearchState, type PackStats } from "./pack-leads.ts";
+import { STAND_BACK_MS, viewerAsking } from "../work/viewer-asking.ts";
 import { maySlowStep, tookSlowStep } from "./call-clock.ts";
 import { PutAside } from "./put-aside.ts";
 import { lengthFor } from "./agreed-length.ts";
@@ -101,6 +102,8 @@ const BRIEF_SEARCH_MS = 3800;
 const BRIEF_MORE_MS = 2000;
 /** How long a Play waits for its job to take up the run `brief` calls left it. */
 const UNCLAIMED_MS = 10_000;
+/** The longest the job stands back in all for an app in use (`standBack`). Ether runs four of these jobs at once and refuses a fifth, so not for long. */
+const STANDS_BACK_MS = 20_000;
 /** A prepare call this soon after a search that finished is a repeat (two jobs for one Play). */
 const REPEAT_WINDOW_MS = 60_000;
 /**
@@ -170,10 +173,29 @@ function newRun(now: number, phase: PackRun["phase"]): PackRun {
  */
 export async function prepare(host: Host, given: PrepareRequest, now = Date.now(), clock: () => number = Date.now): Promise<PrepareStep> {
   const request = await onSceneItIsNow(host, given);
+  const standing = request.item?.id ? await standBack(host, request.item.id, now) : null;
+  if (standing) return standing;
   const { detail, ...step } = await prepareCall(host, request, now, clock);
   if (!step.done || detail === undefined) return step;
   // The Scene by title and id; the Viewer who pressed Play is never named.
   return { ...step, ...endJobRun(host, LOG_NAME, step.progress, `${titleInLine(request.item?.title)} (${request.item?.id}): ${detail}`) };
+}
+
+/**
+ * Nobody waits for the job once its Play was handed something that plays now: the searches, Packs and
+ * checks left are for the next one. So it lets an app in use go first (`viewer-asking.ts`), the
+ * Packs' time moved on with it. Null when it is to go on.
+ */
+async function standBack(host: Host, sceneId: string, now: number): Promise<PrepareStep | null> {
+  if (!(await viewerAsking(host, now))) return null;
+  const runs = new PackRunStore(host);
+  const run = await runs.get(sceneId);
+  if (!run || run.unclaimed || run.savedOnly || now - run.touchedAt >= PACK_RUN_STALE_MS || (run.busyUntil ?? 0) > now || (run.stoodBackMs ?? 0) >= STANDS_BACK_MS) return null;
+  const record = await new ReleaseStore(host).get(sceneId);
+  const aside = (record?.putAside ?? PutAside.none).at(now);
+  if (!record?.provisional || !(record.servedAt! >= run.startedAt) || !record.releases.some((c) => playsNow(c) && !aside.has(c))) return null;
+  await runs.put(sceneId, { ...run, touchedAt: now, stoodBackMs: (run.stoodBackMs ?? 0) + STAND_BACK_MS, packWindowFrom: (run.packWindowFrom ?? run.startedAt) + STAND_BACK_MS });
+  return { done: false, progress: "Something to play was found. Looking for more waits while an app is in use.", continueInMs: STAND_BACK_MS };
 }
 
 /**
@@ -719,6 +741,8 @@ interface PackRun extends PackSearchState {
   touchedAt: number;
   /** A call is working until then; another call for the same Scene waits instead of doing the same. */
   busyUntil?: number;
+  /** How long the job has stood back for an app in use, in all (`standBack`). */
+  stoodBackMs?: number;
   /** Only `brief` calls worked on it: no job has it yet. */
   unclaimed?: true;
   /** What the Scene's own searches found (nothing that plays now), ranked: kept for the end. */

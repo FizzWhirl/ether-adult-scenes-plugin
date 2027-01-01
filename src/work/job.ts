@@ -29,9 +29,10 @@ import { utf8Length } from "../catalogue/item.ts";
 import type { Host } from "../host.ts";
 import { clipBytes, JOB_TEXT_MAX_BYTES } from "../job-reply.ts";
 import { readJSON } from "../storage.ts";
-import { chooseNext, QUEUE, queueOrder, restAfter, SLICE_MS, STEPS_TOLD, usualMs, type Choice, type InHand, type Level, type Rest, type TaskView } from "./chooser.ts";
+import { chooseNext, FIRST, QUEUE, queueOrder, restAfter, SLICE_MS, STEPS_TOLD, usualMs, type Choice, type InHand, type Level, type Rest, type TaskView } from "./chooser.ts";
 import type { Task } from "./task.ts";
 import { TASKS } from "./tasks.ts";
+import { STAND_BACK_MS, viewerAsking } from "./viewer-asking.ts";
 import { claimedBy, clearStepping, markStepping, readRunNowState, RUN_NOW_GRACE_MS, runNowAlive, type RunNowState } from "./claim.ts";
 import { pressRunNow, readPress, WORK_JOB } from "./routes.ts";
 
@@ -45,6 +46,12 @@ export const RAN_PAUSE_MS = 60_000;
 export const FAILED_PAUSE_MS = 15 * 60_000;
 /** End a Background work run cleanly before Ether's 12 h ActionJobTotal limit so the schedule starts a fresh run. */
 export const WORK_MAX_RUN_MS = 10 * 60 * 60_000;
+
+/**
+ * The longest the job stands back at a stretch for an app in use (`viewer-asking.ts`): then it makes a step, so that work
+ * goes on, slower, while somebody browses. Level 1 does not stand back: it is what a Viewer opened or looks at, and the syncs.
+ */
+const STANDS_BACK_MS = 15_000;
 
 /** What the job keeps of one task. */
 export interface TaskRecord {
@@ -83,11 +90,12 @@ export interface WorkState {
   wantsReadAt?: number;
 }
 
-/** A run's continuation: each task's tally, the last closing line, and when this run started. */
+/** A run's continuation: each task's tally, the last closing line, when this run started, and since when it has stood back for an app in use. */
 export interface Carried {
   tallies: Record<string, unknown>;
   last?: string;
   startedAt?: number;
+  stoodBackSince?: number;
 }
 
 export interface WorkStep {
@@ -218,6 +226,15 @@ export async function workStep(host: Host, body: unknown, clock: () => number = 
   // Rule 6: the choice after the rest was made.
   if (s.rest && now >= s.rest.until) delete s.rest;
   const task = tasks.find((t) => t.id === choice.step)!;
+  const wantedNow = s.tasks[task.id]!;
+  if (wantedNow.level !== FIRST && !wantedNow.ownerRun) {
+    if (now - (run.stoodBackSince ?? now) < STANDS_BACK_MS && (await viewerAsking(host, now))) {
+      run.stoodBackSince ??= now;
+      await writeWorkState(host, s);
+      return answer({ waitMs: STAND_BACK_MS }, run, () => `Waiting while an app is in use · next: ${task.name}`);
+    }
+    delete run.stoodBackSince;
+  }
   // The claim: the mark first, then the Run now job's queue again (`claim.ts`).
   await markStepping(host, task.id, now);
   if (claimedBy(await readRunNowState(host), now).has(task.id)) {
@@ -296,10 +313,12 @@ export function carriedOf(body: unknown): Carried | null {
   const tallies = (c as { tallies?: unknown }).tallies;
   const last = (c as { last?: unknown }).last;
   const startedAt = (c as { startedAt?: unknown }).startedAt;
+  const stoodBackSince = (c as { stoodBackSince?: unknown }).stoodBackSince;
   return {
     tallies: tallies && typeof tallies === "object" ? { ...(tallies as Record<string, unknown>) } : {},
     ...(typeof last === "string" ? { last } : {}),
     ...(typeof startedAt === "number" && Number.isFinite(startedAt) ? { startedAt } : {}),
+    ...(typeof stoodBackSince === "number" && Number.isFinite(stoodBackSince) ? { stoodBackSince } : {}),
   };
 }
 

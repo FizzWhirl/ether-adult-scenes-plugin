@@ -251,6 +251,9 @@ can take longer, while the plugin looks for a good Release. The plugin keeps Sta
 and most searches need far less. A Scene that is harder to find, or slow to open, can still take too long. Press **Play**
 again after half a minute or so: it carries on from there.
 
+While someone uses an app, Background work makes way for it: it does a little every 15 seconds or so, and goes on at its own
+speed about 10 seconds after the last request.
+
 A Scene that is Available is found already, so it seldom takes that long. **Prepare new Scenes ahead**, in the plugin's
 settings, makes more of them ready.
 

@@ -4465,6 +4465,10 @@
     const arrived = Math.min(startedAt, end - ETHER_DEADLINE_MS);
     return Math.min(end, arrived + STASHFLOW_WAITS_MS) - ANSWER_MARGIN_MS;
   }
+  function queuedMs(header, now) {
+    const end = header ? Date.parse(header) : NaN;
+    return Number.isFinite(end) ? Math.max(0, now - (end - ETHER_DEADLINE_MS)) : 0;
+  }
   function withHttp(host, http3) {
     const view = Object.create(host);
     Object.defineProperty(view, "http", { value: http3 });
@@ -6072,8 +6076,8 @@ ${id.toLowerCase()}<`);
     for (const id of ids) {
       const key = keyOf2(id);
       if (!read6.has(key)) read6.set(key, await kept.read(host.kv, key));
-      const noted2 = read6.get(key)[id.toLowerCase()];
-      if (noted2) out.set(id, { birthday: noted2[0], ...noted2[1] === void 0 ? {} : { askedBy: noted2[1] } });
+      const noted3 = read6.get(key)[id.toLowerCase()];
+      if (noted3) out.set(id, { birthday: noted3[0], ...noted3[1] === void 0 ? {} : { askedBy: noted3[1] } });
     }
     return out;
   }
@@ -6571,15 +6575,15 @@ ${id.toLowerCase()}<`);
     return null;
   }
   async function noteAway(host, sceneId, visible, now = Date.now()) {
-    const noted2 = notedOf(host);
-    if (now - (noted2.get(sceneId) ?? 0) < 2e4) return;
-    if (noted2.size >= 500) noted2.clear();
-    noted2.set(sceneId, now);
+    const noted3 = notedOf(host);
+    if (now - (noted3.get(sceneId) ?? 0) < 2e4) return;
+    if (noted3.size >= 500) noted3.clear();
+    noted3.set(sceneId, now);
     let seen;
     try {
       seen = await visible();
     } catch {
-      if (noted2.get(sceneId) === now) noted2.delete(sceneId);
+      if (noted3.get(sceneId) === now) noted3.delete(sceneId);
       return;
     }
     if (!seen) return;
@@ -12800,8 +12804,8 @@ ${id.toLowerCase()}<`);
   });
 
   // src/index/kept-chosen.ts
-  function takeIn(host, key, { rev, upTo, parts, titles }, noted2) {
-    const kept11 = { rev, upTo, parts: new Map(parts), titles: /* @__PURE__ */ new Map(), back: /* @__PURE__ */ new Map(), out: /* @__PURE__ */ new Map(), unsaved: 0, noted: noted2 };
+  function takeIn(host, key, { rev, upTo, parts, titles }, noted3) {
+    const kept11 = { rev, upTo, parts: new Map(parts), titles: /* @__PURE__ */ new Map(), back: /* @__PURE__ */ new Map(), out: /* @__PURE__ */ new Map(), unsaved: 0, noted: noted3 };
     addTurned(kept11, titles.map(([rows, back, out]) => ({ rows, back, out })));
     keptOf(host).set(key, kept11);
   }
@@ -12811,10 +12815,10 @@ ${id.toLowerCase()}<`);
     try {
       const own = keptOf(host).get(key);
       if (own && goesOnFrom(state, own)) return;
-      const noted2 = (await readNoted(host))[nameOf2(key)];
-      if (!noted2) return;
-      const stored3 = await readStored(host, noted2.ref);
-      if (goesOnFrom(state, { rev: stored3.rev, parts: new Map(stored3.parts) })) takeIn(host, key, stored3, noted2.asked);
+      const noted3 = (await readNoted(host))[nameOf2(key)];
+      if (!noted3) return;
+      const stored3 = await readStored(host, noted3.ref);
+      if (goesOnFrom(state, { rev: stored3.rev, parts: new Map(stored3.parts) })) takeIn(host, key, stored3, noted3.asked);
     } catch {
     }
   }
@@ -12829,8 +12833,8 @@ ${id.toLowerCase()}<`);
     kept11.noted = now;
     try {
       const all = await readNoted(host);
-      const noted2 = all[nameOf2(key)];
-      if (noted2) await host.kv.put(KEY3, JSON.stringify({ ...all, [nameOf2(key)]: { ...noted2, asked: now } }));
+      const noted3 = all[nameOf2(key)];
+      if (noted3) await host.kv.put(KEY3, JSON.stringify({ ...all, [nameOf2(key)]: { ...noted3, asked: now } }));
     } catch {
     }
   }
@@ -16493,10 +16497,10 @@ ${id.toLowerCase()}<`);
   async function noteLookedUp(host, ids, now = Date.now()) {
     const day2 = dayOf2(now);
     const byKey3 = /* @__PURE__ */ new Map();
-    const noted2 = [...new Set(ids)].filter((id) => ["stashdb", "theporndb", "javstash"].includes(sourceOfId(id)));
+    const noted3 = [...new Set(ids)].filter((id) => ["stashdb", "theporndb", "javstash"].includes(sourceOfId(id)));
     const into = (key, some) => byKey3.set(key, [...byKey3.get(key) ?? [], ...some]);
-    if (noted2.length <= FEW) for (const id of noted2) into(seenKey(id), [id]);
-    else for (let i = 0; i < noted2.length; i += A_PAGE) into(PAGES2 + fnvBucket(noted2[i].toLowerCase()), noted2.slice(i, i + A_PAGE));
+    if (noted3.length <= FEW) for (const id of noted3) into(seenKey(id), [id]);
+    else for (let i = 0; i < noted3.length; i += A_PAGE) into(PAGES2 + fnvBucket(noted3[i].toLowerCase()), noted3.slice(i, i + A_PAGE));
     for (const [key, group] of byKey3) {
       try {
         await lookedUp.change(host.kv, key, (seen) => group.every((id) => seen[id] === day2) ? null : newestOf({ ...seen, ...Object.fromEntries(group.map((id) => [id, day2])) }));
@@ -17892,7 +17896,7 @@ ${id.toLowerCase()}<`);
         whoseOf(host).set(key, { at: Date.now(), whose });
         return whose;
       };
-      pictureIn2 = (noted2) => noted2?.split(" ")[0];
+      pictureIn2 = (noted3) => noted3?.split(" ")[0];
       byKey2 = (ids) => {
         const keys = /* @__PURE__ */ new Map();
         for (const id of ids) {
@@ -24399,8 +24403,8 @@ ${id.toLowerCase()}<`);
           if (notOf) out = passed2(out, (at) => sourceOfId(of.idOf(at)) !== notOf);
           if (note) {
             const isWithout = note("");
-            const noted2 = of.noted();
-            out = passed2(out, (at) => noted2.has(at) ? note(this.named(base2 + at).note) : isWithout);
+            const noted3 = of.noted();
+            out = passed2(out, (at) => noted3.has(at) ? note(this.named(base2 + at).note) : isWithout);
           }
           return out;
         }
@@ -26602,6 +26606,34 @@ ${id.toLowerCase()}<`);
     }
   });
 
+  // src/work/viewer-asking.ts
+  function noteViewerAsking(host, now = Date.now()) {
+    const memory = noted(host);
+    if (Math.abs(now - memory.at) < NOTE_EVERY_MS) return;
+    memory.at = now;
+    void (async () => host.kv.put(ASKED_KEY2, String(now)))().catch(() => void 0);
+  }
+  async function viewerAsking(host, now) {
+    try {
+      const at = await host.kv.get(ASKED_KEY2);
+      return at !== null && Math.abs(now - Number(at)) < IN_USE_MS2;
+    } catch {
+      return false;
+    }
+  }
+  var ASKED_KEY2, NOTE_EVERY_MS, IN_USE_MS2, STAND_BACK_MS, noted;
+  var init_viewer_asking = __esm({
+    "src/work/viewer-asking.ts"() {
+      "use strict";
+      init_instance_memory();
+      ASKED_KEY2 = "work/viewer-asked";
+      NOTE_EVERY_MS = 5e3;
+      IN_USE_MS2 = 1e4;
+      STAND_BACK_MS = 3e3;
+      noted = instanceMemory(() => ({ at: -Infinity }));
+    }
+  });
+
   // src/playback/days-scenes.ts
   async function withoutTheDaysOtherScenes(host, item, found3, stashdb) {
     const facts = factsFromItem(item);
@@ -27511,9 +27543,22 @@ Answer with the JSON object only.` }
   }
   async function prepare(host, given2, now = Date.now(), clock = Date.now) {
     const request = await onSceneItIsNow(host, given2);
+    const standing = request.item?.id ? await standBack(host, request.item.id, now) : null;
+    if (standing) return standing;
     const { detail, ...step7 } = await prepareCall(host, request, now, clock);
     if (!step7.done || detail === void 0) return step7;
     return { ...step7, ...endJobRun(host, LOG_NAME, step7.progress, `${titleInLine(request.item?.title)} (${request.item?.id}): ${detail}`) };
+  }
+  async function standBack(host, sceneId, now) {
+    if (!await viewerAsking(host, now)) return null;
+    const runs2 = new PackRunStore(host);
+    const run = await runs2.get(sceneId);
+    if (!run || run.unclaimed || run.savedOnly || now - run.touchedAt >= PACK_RUN_STALE_MS || (run.busyUntil ?? 0) > now || (run.stoodBackMs ?? 0) >= STANDS_BACK_MS) return null;
+    const record = await new ReleaseStore(host).get(sceneId);
+    const aside = (record?.putAside ?? PutAside.none).at(now);
+    if (!record?.provisional || !(record.servedAt >= run.startedAt) || !record.releases.some((c) => playsNow(c) && !aside.has(c))) return null;
+    await runs2.put(sceneId, { ...run, touchedAt: now, stoodBackMs: (run.stoodBackMs ?? 0) + STAND_BACK_MS, packWindowFrom: (run.packWindowFrom ?? run.startedAt) + STAND_BACK_MS });
+    return { done: false, progress: "Something to play was found. Looking for more waits while an app is in use.", continueInMs: STAND_BACK_MS };
   }
   async function prepareCall(host, request, now = Date.now(), clock = Date.now, savedOnly = false, brief = false) {
     const item = request.item;
@@ -27839,7 +27884,7 @@ Answer with the JSON object only.` }
     const top = Object.entries(seen.why ?? {}).sort(([, a], [, b]) => b - a).slice(0, 3).map(([why, n2]) => `${why} ${n2}`);
     return ` ${plural(seen.unmatched, "result", "results")} did not Match${top.length > 0 ? ` (${top.join(", ")})` : ""}.`;
   }
-  var LOG_NAME, PACK_CONTINUE_MS, PACK_WAIT_MS, PACK_BUSY_MS, BRIEF_BUSY_MS, BRIEF_SEARCH_MS, BRIEF_MORE_MS, UNCLAIMED_MS, REPEAT_WINDOW_MS, MAX_CANDIDATES, packFailed, searchesOf, heldByNone, triedLately, PLAYED_KNOWN_MS, leftOut2, saying, whyAndNear, PACK_RUN_STALE_MS, RUN_PREFIX, PackRunStore;
+  var LOG_NAME, PACK_CONTINUE_MS, PACK_WAIT_MS, PACK_BUSY_MS, BRIEF_BUSY_MS, BRIEF_SEARCH_MS, BRIEF_MORE_MS, UNCLAIMED_MS, STANDS_BACK_MS, REPEAT_WINDOW_MS, MAX_CANDIDATES, packFailed, searchesOf, heldByNone, triedLately, PLAYED_KNOWN_MS, leftOut2, saying, whyAndNear, PACK_RUN_STALE_MS, RUN_PREFIX, PackRunStore;
   var init_prepare = __esm({
     "src/playback/prepare.ts"() {
       "use strict";
@@ -27850,6 +27895,7 @@ Answer with the JSON object only.` }
       init_actions();
       init_job_reply();
       init_pack_leads();
+      init_viewer_asking();
       init_call_clock();
       init_put_aside();
       init_agreed_length();
@@ -27869,6 +27915,7 @@ Answer with the JSON object only.` }
       BRIEF_SEARCH_MS = 3800;
       BRIEF_MORE_MS = 2e3;
       UNCLAIMED_MS = 1e4;
+      STANDS_BACK_MS = 2e4;
       REPEAT_WINDOW_MS = 6e4;
       MAX_CANDIDATES = 2 * MAX_RELEASES;
       packFailed = (e) => ` Pack search failed: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200);
@@ -30684,13 +30731,13 @@ Answer with the JSON object only.` }
     if (ids.length === 0) return;
     const now = Date.now();
     try {
-      const others = (await noted(host, now)).filter((p) => p.list !== list);
+      const others = (await noted2(host, now)).filter((p) => p.list !== list);
       await host.kv.put(AHEAD_KEY, JSON.stringify([{ list, ids: hides ? ids : ids.slice(0, MOST_SCENES3), at: now, ...hides ? { hides } : {}, ...apart.length > 0 ? { apart } : {} }, ...others].slice(0, MOST_PAGES2)));
     } catch {
     }
   }
   async function fetchAheadStep(host, now) {
-    const pages = await noted(host, now);
+    const pages = await noted2(host, now);
     const next2 = pages.find((p) => p.ids.length > 0);
     if (!next2) {
       const scrolling = pages.some((p) => now - p.at < WATCHED_MS2);
@@ -30701,11 +30748,11 @@ Answer with the JSON object only.` }
     const got = await fetchToKeep(host, toFetch.slice(0, MOST_SCENES3), now + FETCH_MS2, { apart: new Set(next2.apart) });
     const scenes4 = [...got.scenes.values()].filter((s) => s !== null);
     await keepFetched2(host, scenes4, now, { lookedUp: !next2.hides });
-    const later = await noted(host, now);
+    const later = await noted2(host, now);
     await host.kv.put(AHEAD_KEY, JSON.stringify(later.map((p) => p.list === next2.list && p.at === next2.at ? { ...p, ids: toFetch.slice(MOST_SCENES3) } : p)));
     return { done: false, progress: `Fetched ${count(scenes4.length, "Scene")} of the next page.`, continueInMs: 0 };
   }
-  var AHEAD_KEY, MOST_PAGES2, MOST_SCENES3, KEPT_MS2, WATCHED_MS2, LOOK_EVERY_MS2, FETCH_MS2, noted, anyAhead, fetchAheadTask;
+  var AHEAD_KEY, MOST_PAGES2, MOST_SCENES3, KEPT_MS2, WATCHED_MS2, LOOK_EVERY_MS2, FETCH_MS2, noted2, anyAhead, fetchAheadTask;
   var init_fetch_ahead = __esm({
     "src/lookups/fetch-ahead.ts"() {
       "use strict";
@@ -30722,8 +30769,8 @@ Answer with the JSON object only.` }
       WATCHED_MS2 = 2 * 6e4;
       LOOK_EVERY_MS2 = 3e3;
       FETCH_MS2 = 2e4;
-      noted = async (host, now) => (await readJSON(host.kv, AHEAD_KEY, (v) => Array.isArray(v)) ?? []).filter((p) => now - p.at < KEPT_MS2);
-      anyAhead = async (host, now) => (await noted(host, now)).some((p) => p.ids.length > 0);
+      noted2 = async (host, now) => (await readJSON(host.kv, AHEAD_KEY, (v) => Array.isArray(v)) ?? []).filter((p) => now - p.at < KEPT_MS2);
+      anyAhead = async (host, now) => (await noted2(host, now)).some((p) => p.ids.length > 0);
       fetchAheadTask = {
         id: "fetch-ahead",
         name: "The next page of lists",
@@ -32639,16 +32686,16 @@ Answer with the JSON object only.` }
     const { now: made, before, lost } = tables3;
     if (lost && await isFilled(host)) return "count";
     const notes = await notesSince(host, kind, tables3);
-    const noted2 = rowsIn(notes);
-    const beside2 = noted2 + (made?.beside?.head.rows ?? 0);
-    if (!made && noted2 === 0) return await isFilled(host) && (await current2()).counts.view.size > 0 ? "count" : null;
+    const noted3 = rowsIn(notes);
+    const beside2 = noted3 + (made?.beside?.head.rows ?? 0);
+    if (!made && noted3 === 0) return await isFilled(host) && (await current2()).counts.view.size > 0 ? "count" : null;
     const age = now - (made?.head.at ?? 0);
     if (kind === "performer" && made && (made.head.by ?? "latin") !== await namesShown(host)) return "name anew";
     if (made?.counted && await isFilled(host) && made.counted.asked !== (await current2()).asked) return "count now";
     if (!before || !await inUse(host, kind, atOf(before), now)) {
-      if (made && noted2 >= MOST_NOTED) return "put beside";
+      if (made && noted3 >= MOST_NOTED) return "put beside";
       if (beside2 > 0 && (beside2 >= Math.min(MOST_BESIDE, (made?.head.rows ?? 0) * SHARE) || age >= DAY3)) return "put in";
-      if (noted2 >= NOTED || made && noted2 - rowsIn(notedSince(notes, now - JUST_NOW_MS)) >= NOTED_LONG_AGO) return "put beside";
+      if (noted3 >= NOTED || made && noted3 - rowsIn(notedSince(notes, now - JUST_NOW_MS)) >= NOTED_LONG_AGO) return "put beside";
       if (await isToGather(host, kind, notes, now)) return "gather";
       if (made && await isFilled(host) && await isToCount(host, kind, tables3, now, current2)) return "count";
     }
@@ -39442,9 +39489,9 @@ Answer with the JSON object only.` }
       return { done: false, progress: LOOKING, continueInMs: await untilNextTurn2(host.kv) };
     };
     const { kv } = host;
-    const noted2 = Object.entries(await outdatedScenes(kv)).flatMap(([id, run]) => run === runOf2(pass) ? [] : [id]);
+    const noted3 = Object.entries(await outdatedScenes(kv)).flatMap(([id, run]) => run === runOf2(pass) ? [] : [id]);
     const failedOn = (await unreadScenes(host)).map((e) => e.id).filter((id) => !pass.look?.asked.includes(id));
-    const old = [.../* @__PURE__ */ new Set([...noted2, ...failedOn])];
+    const old = [.../* @__PURE__ */ new Set([...noted3, ...failedOn])];
     if (old.length > 0) {
       const merged3 = await mergedInto(kv, old);
       await forgetOutdated(kv, [...merged3.keys()]);
@@ -40297,9 +40344,9 @@ Answer with the JSON object only.` }
   }
   async function bornOtherwise(host, whom, birthday) {
     const { id } = whom;
-    const noted2 = (await minorsNoted(host, [id])).get(id);
-    if (noted2?.askedBy === birthday) return false;
-    if (noted2 && noted2.birthday !== birthday || await listedUnderAge(host, whom, birthday)) {
+    const noted3 = (await minorsNoted(host, [id])).get(id);
+    if (noted3?.askedBy === birthday) return false;
+    if (noted3 && noted3.birthday !== birthday || await listedUnderAge(host, whom, birthday)) {
       await noteAskedAgain(host, id, birthday);
       return true;
     }
@@ -41045,6 +41092,7 @@ ${phrase}`);
   var TASKS = [catalogueTask, javStashSyncTask, sceneIndexTask, thePornDBIndexTask, javStashIndexTask, thePornDBSyncTask, thePornDBMergeTask, thePornDBTask, stashDbLookupTask, fetchAheadTask, picturesTask, peoplePicturesTask, namesTask, directoryTask, vrListsTask, feedTask, recheckTask, localScanTask, preparedAheadTask, packFavouritesTask, thePornDBWideningTask, thePornDBPopularTask, thePornDBHistoryTask, stashDbHistoryTask, javStashHistoryTask, removalTask, wordsTask, lateScenesTask];
 
   // src/work/job.ts
+  init_viewer_asking();
   init_routes();
   init_routes();
   var WORK_STATE_KEY = "work/state";
@@ -41052,6 +41100,7 @@ ${phrase}`);
   var RAN_PAUSE_MS = 6e4;
   var FAILED_PAUSE_MS = 15 * 6e4;
   var WORK_MAX_RUN_MS = 10 * 60 * 6e4;
+  var STANDS_BACK_MS2 = 15e3;
   async function readWorkState(host) {
     return await readJSON(host.kv, WORK_STATE_KEY, (r) => r?.v === 1 && typeof r.tasks === "object" && r.tasks !== null) ?? { v: 1, tasks: {} };
   }
@@ -41146,6 +41195,15 @@ ${phrase}`);
     }
     if (s.rest && now >= s.rest.until) delete s.rest;
     const task = tasks.find((t) => t.id === choice.step);
+    const wantedNow = s.tasks[task.id];
+    if (wantedNow.level !== FIRST && !wantedNow.ownerRun) {
+      if (now - (run.stoodBackSince ?? now) < STANDS_BACK_MS2 && await viewerAsking(host, now)) {
+        run.stoodBackSince ??= now;
+        await writeWorkState(host, s);
+        return answer2({ waitMs: STAND_BACK_MS }, run, () => `Waiting while an app is in use \xB7 next: ${task.name}`);
+      }
+      delete run.stoodBackSince;
+    }
     await markStepping(host, task.id, now);
     if (claimedBy(await readRunNowState(host), now).has(task.id)) {
       await clearStepping(host);
@@ -41213,10 +41271,12 @@ ${phrase}`);
     const tallies = c.tallies;
     const last = c.last;
     const startedAt = c.startedAt;
+    const stoodBackSince = c.stoodBackSince;
     return {
       tallies: tallies && typeof tallies === "object" ? { ...tallies } : {},
       ...typeof last === "string" ? { last } : {},
-      ...typeof startedAt === "number" && Number.isFinite(startedAt) ? { startedAt } : {}
+      ...typeof startedAt === "number" && Number.isFinite(startedAt) ? { startedAt } : {},
+      ...typeof stoodBackSince === "number" && Number.isFinite(stoodBackSince) ? { stoodBackSince } : {}
     };
   }
   function absorbRunNow(s, rn) {
@@ -42094,16 +42154,18 @@ ${phrase}`);
   init_store2();
   var REDIRECTS = 7;
   var HINT_QUICK_MS = 500;
+  var QUEUED_MS2 = 1200;
   async function mustSearch(host, id, now = Date.now()) {
     if (isLocalSceneId(id)) return false;
     if (!searchIsDue(await new ReleaseStore(host).get(id), now)) return false;
     return (await localFileSources(host, id)).length === 0;
   }
-  async function waitForSearch(host, item, waited2 = "0", now = Date.now(), clock = Date.now) {
+  async function waitForSearch(host, item, waited2 = "0", queued = 0, now = Date.now(), clock = Date.now) {
     try {
       const redirects2 = Number(waited2);
       if (!(redirects2 >= 0 && redirects2 < REDIRECTS) || !await mustSearch(host, item.id, now)) return null;
       const next2 = String(redirects2 + 1);
+      if (queued > QUEUED_MS2) return next2;
       if (redirects2 === 0) {
         const startedAt = clock();
         if (await fromHint(host, item, await new ReleaseStore(host).get(item.id), now, false)) return next2;
@@ -43386,6 +43448,8 @@ ${phrase}`);
   }
 
   // src/stash/routes.ts
+  init_viewer_asking();
+  init_answer_time();
   init_prewarm_queue();
 
   // src/status/browse-probe.ts
@@ -43502,7 +43566,9 @@ ${phrase}`);
   var isStashFlowPlayer = (headers) => headerOf(headers, "user-agent").startsWith("libmpv");
   async function stashRoute(host, request, options = {}) {
     const { method, path } = request;
+    const queued = queuedMs(headerOf(request.headers, "x-ether-deadline"), Date.now());
     if ((path === "/graphql" || path === "/") && method === "POST") {
+      noteViewerAsking(host);
       const answerBy = viewerAnswerBy(headerOf(request.headers, "x-ether-deadline"), Date.now());
       const reply = await answer3(host, parseBody(request.body), { viewer: viewerOf(request.headers), away: isAway(originHeader(request.headers)), answerBy, ...options });
       await noteSetup(host, APP_SERVED);
@@ -43531,6 +43597,7 @@ ${phrase}`);
         if (item && await preparesAhead(host).catch(() => false)) await queueItemsForPrewarm(host.kv, [item], Date.now(), 1);
         return { status: 200, headers: { "Content-Type": "video/mp4" }, body: "" };
       }
+      noteViewerAsking(host);
       const token2 = scene[2] === "stream.m3u8" ? queryValue(request.query, "resolution") : void 0;
       const picked = token2 === void 0 ? void 0 : sourceOfLink(token2);
       if (picked === null) return notFound("stream");
@@ -43538,7 +43605,7 @@ ${phrase}`);
       if (picked && viewer) await rememberVersion(host.kv, viewer, id, picked);
       if (method === "GET" && picked === void 0 && isStashFlowPlayer(request.headers) && ["", "bytes=0-"].includes(headerOf(request.headers, "range"))) {
         const item = await findScene2(host, id).catch(() => null);
-        const again2 = item && await waitForSearch(host, item, queryValue(request.query, "wait"));
+        const again2 = item && await waitForSearch(host, item, queryValue(request.query, "wait"), queued);
         if (again2) return { status: 302, headers: { Location: streamWhileSearched(id, again2), "Cache-Control": "no-store" }, body: "" };
       }
       const source = picked ?? await chosenVersion(host, viewer, id).catch(() => void 0);
@@ -44350,6 +44417,7 @@ ${phrase}`);
   }
 
   // src/vr/routes.ts
+  init_viewer_asking();
   var LIBRARY_MS = 4500;
   var TITLES_MS = 500;
   var NO_ADDRESS = "Type this server's name, not its 172 address";
@@ -44395,6 +44463,7 @@ ${phrase}`);
     }
     if (lock.refusal) return refused4(deovrRefused(lock.refusal), 401);
     if (!["GET", "HEAD", "POST"].includes(method)) return text(405, "Method not allowed");
+    if (what !== "picture" && what !== "other") noteViewerAsking(host);
     if (what === "library") {
       const shown2 = await library(host, headers, lock);
       await noteSetup(host, APP_SERVED);

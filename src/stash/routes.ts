@@ -14,6 +14,8 @@ import { headerOf } from "../request-headers.ts";
 import { sweepEtherState } from "../rolling-window/ether-touches.ts";
 import { playReply } from "../playback/play-reply.ts";
 import { waitForSearch } from "../playback/search-wait.ts";
+import { noteViewerAsking } from "../work/viewer-asking.ts";
+import { queuedMs } from "../lookups/answer-time.ts";
 import { preparesAhead, queueItemsForPrewarm } from "../playback/prewarm-queue.ts";
 import { chosenVersion, rememberVersion, sourceOfLink } from "./versions.ts";
 import { BROWSE_PROBE_PATH, browseProbe } from "../status/browse-probe.ts";
@@ -115,9 +117,11 @@ interface AdapterRequest {
 
 export async function stashRoute(host: Host, request: AdapterRequest, options: GraphQLOptions = {}): Promise<Response> {
   const { method, path } = request;
+  const queued = queuedMs(headerOf(request.headers, "x-ether-deadline"), Date.now());
   // `/graphql`, and the adapter's own address too: that is the Server address Ether's Connect apps
   // and setup wizard give, and StashFlow posts to an address with a path exactly as typed.
   if ((path === "/graphql" || path === "/") && method === "POST") {
+    noteViewerAsking(host);
     const answerBy = viewerAnswerBy(headerOf(request.headers, "x-ether-deadline"), Date.now());
     const reply = await answer(host, parseBody(request.body), { viewer: viewerOf(request.headers), away: isAway(originHeader(request.headers)), answerBy, ...options });
     // Set-up step 5: an app reached this plugin with a token Ether accepted (`status/setup.ts`).
@@ -167,6 +171,7 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
       if (item && (await preparesAhead(host).catch(() => false))) await queueItemsForPrewarm(host.kv, [item], Date.now(), 1);
       return { status: 200, headers: { "Content-Type": "video/mp4" }, body: "" };
     }
+    noteViewerAsking(host);
     const token = scene[2] === "stream.m3u8" ? queryValue(request.query, "resolution") : undefined;
     const picked = token === undefined ? undefined : sourceOfLink(token);
     if (picked === null) return notFound("stream");
@@ -177,7 +182,7 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
     // longer: it is sent round while the search goes on (`search-wait.ts`).
     if (method === "GET" && picked === undefined && isStashFlowPlayer(request.headers) && ["", "bytes=0-"].includes(headerOf(request.headers, "range"))) {
       const item = await findScene(host, id).catch(() => null);
-      const again = item && (await waitForSearch(host, item, queryValue(request.query, "wait")));
+      const again = item && (await waitForSearch(host, item, queryValue(request.query, "wait"), queued));
       if (again) return { status: 302, headers: { Location: streamWhileSearched(id, again), "Cache-Control": "no-store" }, body: "" };
     }
     const source = picked ?? (await chosenVersion(host, viewer, id).catch(() => undefined));

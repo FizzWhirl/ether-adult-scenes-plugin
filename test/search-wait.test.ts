@@ -243,6 +243,73 @@ describe("a Play in StashFlow that is searched for first", () => {
     assert.equal((await open(other.host)).redirects, 0);
   });
 
+  it("is sent round at once when its request queued in Ether, and searched for in the next", async () => {
+    const { host, requests } = ether({ a: { ms: 1000, finds: () => [TORRENT] } });
+    const sentAfter = (ms: number) => stashRoute(host, { method: "GET", path: `/scene/${ID}/stream.video`, query: {}, headers: { ...PLAYER, "x-ether-deadline": new Date(Date.now() - ms + 30_000).toISOString() } });
+    const reply = await sentAfter(3000);
+    assert.deepEqual([reply.status, reply.headers!.Location, requests.length], [302, `/stash/scene/${ID}/stream.video?wait=1`, 0]);
+    await sentAfter(1000);
+    assert.ok(requests.length > 0);
+    await open(host);
+    assert.equal((await sentAfter(3000)).status, 200, "something to open goes to Ether, however long it queued");
+  });
+
+  it("has its job make way for an app in use once something plays, 20 seconds at most", async () => {
+    const nzbs = Array.from({ length: 7 }, (_, i): Candidate => ({ title: TORRENT.title!, nzbRef: `nzb:${i}` }));
+    /** Checks of 6 s each, as Ether takes, the best NZB's alone first: work the job still has after the Play was handed something. */
+    const checking = () => {
+      const made = ether({ a: { ms: 1000, finds: (_q, nth) => (nth === 0 ? nzbs : []) } });
+      const resolveOf = made.host.sources!.resolve;
+      let checks = 0;
+      (made.host.sources as { resolve: unknown }).resolve = async (q: { kind: string; candidate?: Candidate }) => {
+        if (q.kind !== "usenet_check") return resolveOf(q as never);
+        checks++;
+        mock.timers.tick(6000);
+        return { candidates: [{ nzbRef: q.candidate!.nzbRef, usenetCheck: { available: true, checked: 30, missing: 0 } }] };
+      };
+      return { host: made.host, checks: () => checks };
+    };
+    const { host, checks } = checking();
+    const job = () => prepare(host, { item } as never, Date.now());
+    await open(host);
+    assert.equal((await asked(host)).pending, true);
+    for (let i = 0; checks() === 0; i++) {
+      assert.ok(i < 20);
+      assert.doesNotMatch((await job()).progress, /in use/, "a Play waits for it");
+    }
+    const before = checks();
+    await open(host);
+    assert.equal((await asked(host)).sources?.length, 5);
+    let waited = 0;
+    for (; /in use/.test((await job()).progress); waited += 3) {
+      assert.ok(waited < 60);
+      assert.equal(checks(), before);
+      mock.timers.tick(3000);
+      // The Viewer browses on.
+      await stashRoute(host, { method: "POST", path: "/graphql", headers: PLAYER, body: { operationName: "GetVersion", query: "query GetVersion { version { version } }" } });
+    }
+    assert.equal(waited, 21);
+    assert.ok(checks() > before);
+    await jobEnds(host);
+    const alone = checking();
+    await jobEnds(alone.host);
+    assert.deepEqual([await kept(host), checks()], [await kept(alone.host), alone.checks()]);
+  });
+
+  it("has its job go on for a Play whose Releases all failed, an app in use or not", async () => {
+    const { host } = ether({ a: { ms: 1000, finds: () => [TORRENT] } });
+    await open(host);
+    await asked(host);
+    const runs = new PackRunStore(host);
+    const { unclaimed: _, ...run } = (await runs.get(ID))!;
+    await new ReleaseStore(host).update(ID, (r) => ({ ...r, servedAt: Date.now() }));
+    await runs.put(ID, run);
+    assert.match((await prepare(host, { item } as never, Date.now())).progress, /in use/);
+    // Ether asks again: what it was given did not play.
+    assert.equal((await asked(host)).pending, true);
+    assert.doesNotMatch((await prepare(host, { item } as never, Date.now())).progress, /in use/);
+  });
+
   it("answers Kodi, a browser and the relay in StashFlow as before", async () => {
     const { host, requests } = ether({ a: { ms: 1000, finds: () => [TORRENT] } });
     for (const agent of ["Kodi/21.2", "Mozilla/5.0", "Dart/3.14 (dart:io)"]) assert.equal((await open(host, { ...PLAYER, "user-agent": agent })).redirects, 0, agent);

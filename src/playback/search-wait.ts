@@ -22,6 +22,8 @@ import { ReleaseStore } from "./store.ts";
 const REDIRECTS = 7;
 /** A Hint provider's answer that took longer than this leaves the searches to the next redirect. */
 const HINT_QUICK_MS = 500;
+/** A request that waited longer than this for its turn in Ether is sent round at once: a search on top (`BRIEF_SEARCH_MS`) would pass the player's 5 s. */
+const QUEUED_MS = 1200;
 
 /**
  * Whether a Play of this Scene would be searched for first: nothing plays from disk, nothing is stored
@@ -36,13 +38,14 @@ export async function mustSearch(host: Host, id: string, now = Date.now()): Prom
 /**
  * Do a part of the search, and answer the `wait` to send the player back with; null when Ether is to
  * answer, as there is something to open or no more to do here. `waited` is the one the player came
- * with: how many redirects it has had. Never throws: Ether then answers, as it would have.
+ * with: how many redirects it has had; `queued`, how long this request waited before the plugin had it (`queuedMs`). Never throws: Ether then answers, as it would have.
  */
-export async function waitForSearch(host: Host, item: KindItemInput, waited = "0", now = Date.now(), clock: () => number = Date.now): Promise<string | null> {
+export async function waitForSearch(host: Host, item: KindItemInput, waited = "0", queued = 0, now = Date.now(), clock: () => number = Date.now): Promise<string | null> {
   try {
     const redirects = Number(waited);
     if (!(redirects >= 0 && redirects < REDIRECTS) || !(await mustSearch(host, item.id, now))) return null;
     const next = String(redirects + 1);
+    if (queued > QUEUED_MS) return next;
     if (redirects === 0) {
       // The Hint providers first, as for any Play.
       const startedAt = clock();
