@@ -27531,6 +27531,7 @@ Answer with the JSON object only.` }
     }
     if (run && savedOnly && !run.savedOnly) return { done: false, progress: "A Play is being prepared for this Scene.", continueInMs: PACK_WAIT_MS };
     if (run?.savedOnly && !savedOnly) run = null;
+    if (run && brief && !run.unclaimed) return { done: false, progress: "The job is working on this Scene.", continueInMs: PACK_WAIT_MS, leftToJob: true };
     if (!run) {
       if (before && before.checkedAt > 0 && before.searchedAt !== void 0 && now - before.searchedAt < REPEAT_WINDOW_MS) {
         return { done: true, progress: sentenceOf(item, before.releases, false), detail: "Searched just now." };
@@ -27608,9 +27609,7 @@ Answer with the JSON object only.` }
       try {
         if (brief && !searchDone(search2) && !waveAsked(search2)) {
           const left = () => callAt + BRIEF_SEARCH_MS - clock();
-          do
-            await askOfWave(host, facts, search2, aside, left());
-          while (!waveAsked(search2) && left() >= BRIEF_MORE_MS);
+          while (!waveAsked(search2) && left() >= BRIEF_MORE_MS) await askOfWave(host, facts, search2, aside, left());
           if (!waveAsked(search2) || search2.wave.found.length > 0) return later("Searching the indexers for this Scene.");
         }
         while (!searchDone(search2) && maySlowStep(budget)) {
@@ -27867,7 +27866,7 @@ Answer with the JSON object only.` }
       PACK_WAIT_MS = 5e3;
       PACK_BUSY_MS = 9e4;
       BRIEF_BUSY_MS = 6e3;
-      BRIEF_SEARCH_MS = 4e3;
+      BRIEF_SEARCH_MS = 3800;
       BRIEF_MORE_MS = 2e3;
       UNCLAIMED_MS = 1e4;
       REPEAT_WINDOW_MS = 6e4;

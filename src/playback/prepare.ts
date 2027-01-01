@@ -96,7 +96,7 @@ const PACK_BUSY_MS = 90_000;
 /** The same for a `brief` call, which Ether stops when the app hangs up: a run it left is free again soon. */
 const BRIEF_BUSY_MS = 6000;
 /** How long a `brief` call searches for: with the way there and back, under the app's 5 s. */
-const BRIEF_SEARCH_MS = 4000;
+const BRIEF_SEARCH_MS = 3800;
 /** It starts another search only with this much of that left. */
 const BRIEF_MORE_MS = 2000;
 /** How long a Play waits for its job to take up the run `brief` calls left it. */
@@ -202,6 +202,8 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
   // A Play's run is its own: Background work leaves it to end.
   if (run && savedOnly && !run.savedOnly) return { done: false, progress: "A Play is being prepared for this Scene.", continueInMs: PACK_WAIT_MS };
   if (run?.savedOnly && !savedOnly) run = null;
+  // A run the job has is the job's: Play pressed again waits for it.
+  if (run && brief && !run.unclaimed) return { done: false, progress: "The job is working on this Scene.", continueInMs: PACK_WAIT_MS, leftToJob: true };
   if (!run) {
     if (before && before.checkedAt > 0 && before.searchedAt !== undefined && now - before.searchedAt < REPEAT_WINDOW_MS) {
       return { done: true, progress: sentenceOf(item, before.releases, false), detail: "Searched just now." };
@@ -310,8 +312,8 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
     try {
       if (brief && !searchDone(search) && !waveAsked(search)) {
         const left = () => callAt + BRIEF_SEARCH_MS - clock();
-        do await askOfWave(host, facts, search, aside, left());
-        while (!waveAsked(search) && left() >= BRIEF_MORE_MS);
+        // None when a slow look in packs read before took the time: the next call searches.
+        while (!waveAsked(search) && left() >= BRIEF_MORE_MS) await askOfWave(host, facts, search, aside, left());
         // The debrid check has the next call to itself. Where nothing Matched there is none to make.
         if (!waveAsked(search) || search.wave!.found.length > 0) return later("Searching the indexers for this Scene.");
       }
