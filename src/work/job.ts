@@ -6,6 +6,7 @@
 //   `internal/plugins/action_jobs.go:479-481`, v0.3.29), so answering it is never a second copy.
 // - **Each call steps one task**, the one `chooseNext` picks (`chooser.ts`), and answers the wait
 //   until the next pick: a task's own wait (60 s between Favourites searches) is time the others use.
+// - **It makes way for an app in use** (`viewer-asking.ts`): a step of a task at level 2 or 3 waits, up to `LONGEST_STRETCH_MS`.
 // - **Wants are read** on a run's first call (no `continuation` yet: Ether sends one only after an
 //   answer carried it, `runActionJobWithHook`), then at most once a minute, and when a task's step
 //   answers done (what its want reads has just changed). A want may queue work, so not every call.
@@ -15,7 +16,7 @@
 //   outlives a dropped run. Run now does not write it: a press lands while a call is stepping a
 //   task, and that call's write would lose it. A press goes to the task's own key
 //   (`runNowKey`), which only Run now writes and the job reads at each call, taking a press newer
-//   than the last it took. One key per task, so two presses at once do not overwrite each other. The `continuation` holds only each task's per-run tally under its id;
+//   than the last it took. One key per task, so two presses at once do not overwrite each other. The `continuation` holds only each task's per-run tally under its id, and the run's own times and last line;
 //   a dropped run loses the tallies, never the work, which each task keeps in its own keys.
 // - **A step ThePornDB's pace refused** (`TaskStep.refused`) does not make or keep its task the one in hand, and marks
 //   it `refusedSince` until a step ends without a refusal, so the tasks asking ThePornDB take turns
@@ -32,7 +33,7 @@ import { readJSON } from "../storage.ts";
 import { chooseNext, FIRST, QUEUE, queueOrder, restAfter, SLICE_MS, STEPS_TOLD, usualMs, type Choice, type InHand, type Level, type Rest, type TaskView } from "./chooser.ts";
 import type { Task } from "./task.ts";
 import { TASKS } from "./tasks.ts";
-import { STAND_BACK_MS, viewerAsking } from "./viewer-asking.ts";
+import { ASK_AGAIN_MS, viewerAsking } from "./viewer-asking.ts";
 import { claimedBy, clearStepping, markStepping, readRunNowState, RUN_NOW_GRACE_MS, runNowAlive, type RunNowState } from "./claim.ts";
 import { pressRunNow, readPress, WORK_JOB } from "./routes.ts";
 
@@ -49,9 +50,9 @@ export const WORK_MAX_RUN_MS = 10 * 60 * 60_000;
 
 /**
  * The longest the job stands back at a stretch for an app in use (`viewer-asking.ts`): then it makes a step, so that work
- * goes on, slower, while somebody browses. Level 1 does not stand back: it is what a Viewer opened or looks at, and the syncs.
+ * goes on, slower, while somebody browses. A task whose own level is 1 does not stand back: it is what a Viewer opened or looks at, and the syncs.
  */
-const STANDS_BACK_MS = 15_000;
+const LONGEST_STRETCH_MS = 15_000;
 
 /** What the job keeps of one task. */
 export interface TaskRecord {
@@ -228,10 +229,12 @@ export async function workStep(host: Host, body: unknown, clock: () => number = 
   const task = tasks.find((t) => t.id === choice.step)!;
   const wantedNow = s.tasks[task.id]!;
   if (wantedNow.level !== FIRST && !wantedNow.ownerRun) {
-    if (now - (run.stoodBackSince ?? now) < STANDS_BACK_MS && (await viewerAsking(host, now))) {
+    if (now - (run.stoodBackSince ?? now) < LONGEST_STRETCH_MS && (await viewerAsking(host, now))) {
       run.stoodBackSince ??= now;
+      // The short steps' time after a long one (rule 6) is not spent standing back.
+      if (s.rest) s.rest.until += ASK_AGAIN_MS;
       await writeWorkState(host, s);
-      return answer({ waitMs: STAND_BACK_MS }, run, () => `Waiting while an app is in use · next: ${task.name}`);
+      return answer({ waitMs: ASK_AGAIN_MS }, run, () => `Waiting while an app is in use · next: ${task.name}`);
     }
     delete run.stoodBackSince;
   }
