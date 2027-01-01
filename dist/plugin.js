@@ -8567,7 +8567,8 @@ ${id.toLowerCase()}<`);
     if (ours.length === 0 || await namesShown(host) !== "latin") return null;
     try {
       return await (await sceneIndex(host).at()).english(ours.filter((id) => !from.has(id)), ours.flatMap((id) => from.get(id) ?? []));
-    } catch {
+    } catch (caught) {
+      if (caught instanceof PageNotFoundYet) throw caught;
       return null;
     }
   }
@@ -8637,6 +8638,7 @@ ${id.toLowerCase()}<`);
       init_scene_id();
       init_scene_index();
       init_sort_title();
+      init_list_places();
       init_names();
       isJavStashs = (id) => sourceOfId(id) === "javstash";
       idsOf2 = ({ title, tags }) => [...new Set([title, tags].flatMap((r) => r ? [r.id] : []))];
@@ -14520,16 +14522,16 @@ ${id.toLowerCase()}<`);
           const { known: known4, state, before } = this;
           if (known4.size > PLACES_KEPT) known4.clear();
           const [anew, further] = [[], []];
-          for (const key of new Set(asked4)) {
-            if (known4.has(key)) continue;
-            const had = before?.known.get(key);
-            known4.set(key, (had ?? []).flatMap(([i, row3]) => {
-              const now = state.indexOf(before.state.entries[i].p);
-              return now === void 0 || state.isGone(now, row3) ? [] : [[now, row3]];
-            }));
-            (had ? further : anew).push(key);
-          }
           try {
+            for (const key of new Set(asked4)) {
+              if (known4.has(key)) continue;
+              const had = before?.known.get(key);
+              (had ? further : anew).push(key);
+              known4.set(key, (had ?? []).flatMap(([i, row3]) => {
+                const now = state.indexOf(before.state.entries[i].p);
+                return now === void 0 || state.isGone(now, row3) ? [] : [[now, row3]];
+              }));
+            }
             this.search(anew, () => true);
             this.search(further, (p) => before.state.indexOf(p) === void 0);
           } catch (caught) {
@@ -24415,7 +24417,8 @@ ${id.toLowerCase()}<`);
       const view = await sceneIndex(host).at();
       const as = await view.listedAs(ids, askOfRows(await rowsWithVr(host, view, async () => [], [...given2])));
       return [...new Set(ids.map((id) => as.get(id) ?? id))];
-    } catch {
+    } catch (caught) {
+      if (caught instanceof PageNotFoundYet) throw caught;
       return ids;
     }
   }
@@ -24466,6 +24469,7 @@ ${id.toLowerCase()}<`);
       init_in_turn();
       init_scene_index();
       init_instance_memory();
+      init_list_places();
       init_rows_listed();
       init_client2();
       init_index_writes();

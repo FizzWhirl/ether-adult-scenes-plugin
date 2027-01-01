@@ -15,6 +15,7 @@ import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { sceneIndex, type EnglishRecords } from "../index/scene-index.ts";
 import { sortTitle } from "../index/sort-title.ts";
+import { PageNotFoundYet } from "../stash/list-places.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { type English, englishIn, itemWordedIn, namesShown, ownTags } from "./names.ts";
 
@@ -26,7 +27,8 @@ export async function recordsFor(host: Host, ids: string[], from: ReadonlyMap<st
   if (ours.length === 0 || (await namesShown(host)) !== "latin") return null;
   try {
     return await (await sceneIndex(host).at()).english(ours.filter((id) => !from.has(id)), ours.flatMap((id) => from.get(id) ?? []));
-  } catch {
+  } catch (caught) {
+    if (caught instanceof PageNotFoundYet) throw caught;
     return null;
   }
 }

@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { leftOutByAge } from "../src/catalogue/adults-only.ts";
 import type { Host, KindItemInput } from "../src/host.ts";
 import { type IndexView, sceneIndex } from "../src/index/scene-index.ts";
 import { withinUnits } from "../src/index/units.ts";
@@ -60,5 +61,24 @@ describe("the Scene index read a few units at a time", () => {
       stops += inParts.stops;
     }
     assert.ok(stops > 200, `${stops} stops`);
+  });
+
+  it("takes no Scene for one that is not left out, when it is stopped as it reads what changed since the last ask", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 1) });
+    for (let reads = 0, stopped = true; stopped; reads++) {
+      const host = new MemoryHost();
+      const make = sceneMaker(9);
+      const scenes = Array.from({ length: 200 }, () => ({ ...make(), code: null }));
+      await sceneIndex(host).put("stashdb", scenes);
+      const barred = scenes.filter(leftOutByAge).map(({ id }) => id);
+      const [looked, changed] = scenes.filter((s) => !leftOutByAge(s));
+      const mine = anotherInstance(host);
+      const leftOut = async () => [...(await (await sceneIndex(mine).at()).leftOutByAge([...barred, looked!.id])).keys()].sort();
+      await (await sceneIndex(mine).at()).leftOutByAge([looked!.id]);
+      await sceneIndex(anotherInstance(host)).put("stashdb", [{ ...changed!, title: "Anew" }]);
+      stopped = await withinUnits(mine, 20 * reads, leftOut).then(() => false, (caught: unknown) => caught instanceof PageNotFoundYet);
+      assert.deepEqual(await leftOut(), barred.sort(), `after ${reads} reads`);
+      assert.ok(barred.length > 10 && reads < 1_000);
+    }
   });
 });

@@ -141,16 +141,16 @@ class Looked<K> {
     const { known, state, before } = this;
     if (known.size > PLACES_KEPT) known.clear();
     const [anew, further]: [K[], K[]] = [[], []];
-    for (const key of new Set(asked)) {
-      if (known.has(key)) continue;
-      const had = before?.known.get(key);
-      known.set(key, (had ?? []).flatMap(([i, row]): Place[] => {
-        const now = state.indexOf(before!.state.entries[i]!.p);
-        return now === undefined || state.isGone(now, row) ? [] : [[now, row]];
-      }));
-      (had ? further : anew).push(key);
-    }
     try {
+      for (const key of new Set(asked)) {
+        if (known.has(key)) continue;
+        const had = before?.known.get(key);
+        (had ? further : anew).push(key);
+        known.set(key, (had ?? []).flatMap(([i, row]): Place[] => {
+          const now = state.indexOf(before!.state.entries[i]!.p);
+          return now === undefined || state.isGone(now, row) ? [] : [[now, row]];
+        }));
+      }
       this.search(anew, () => true);
       this.search(further, (p) => before!.state.indexOf(p) === undefined);
     } catch (caught) {
