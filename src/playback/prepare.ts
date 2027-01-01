@@ -37,12 +37,11 @@ import { exactNameQuery } from "../hints/scene-hints.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { plural } from "../actions.ts";
 import { endJobRun, titleInLine } from "../job-reply.ts";
-import type { SceneFacts } from "../matching/rule-f.ts";
 import { addToRead, emptyStats, knownPacks, listPacks, MAX_LEADS, MAX_PACK_LISTINGS, PACK_WINDOW_MS, packQueries, searchPacks, startPackSearch, type ListingBudget, type PackSearchState, type PackStats } from "./pack-leads.ts";
 import { maySlowStep, tookSlowStep } from "./call-clock.ts";
 import { PutAside } from "./put-aside.ts";
 import { lengthFor } from "./agreed-length.ts";
-import { factsFromItem, MAX_DOWNLOADABLE, MAX_RELEASES, rank, releaseKey, sameFile, searchDone, searchWave, startSearch, type Candidate, type SearchState } from "./search.ts";
+import { factsFromItem, MAX_DOWNLOADABLE, MAX_RELEASES, rank, releaseKey, sameFile, endsSlowly, gatherWave, searchDone, searchWave, startSearch, type Candidate, type SearchState } from "./search.ts";
 import { afterPass, bestKept, checkedGood, playsNow, startsAtOnce, stateOf, triedAtPlay, waitsForDownload } from "./readiness.ts";
 import { ReleaseStore, type SceneReleases } from "./store.ts";
 import { withoutTheDaysOtherScenes } from "./days-scenes.ts";
@@ -64,6 +63,8 @@ export interface PrepareStep {
  */
 interface PrepareOutcome extends PrepareStep {
   detail?: string;
+  /** A `brief` call can do no more here. */
+  leftToJob?: true;
 }
 
 /** The job's name in the plugin's log. */
@@ -92,6 +93,10 @@ const PACK_CONTINUE_MS = 1000;
 const PACK_WAIT_MS = 5000;
 /** How long a call may hold a run to itself while it works (`PackRun.busyUntil`). */
 const PACK_BUSY_MS = 90_000;
+/** The same for a `brief` call, which Ether stops when the app hangs up: a run it left is free again soon. */
+const BRIEF_BUSY_MS = 6000;
+/** How long a `brief` call waits for the indexers: with the way there and back, well under the app's 5 s. */
+const BRIEF_WAIT_MS = 3000;
 /** A prepare call this soon after a search that finished is a repeat (two jobs for one Play). */
 const REPEAT_WINDOW_MS = 60_000;
 /**
@@ -147,13 +152,6 @@ function worthAdding(run: PackRun): boolean {
   return run.triedBefore ? !others.some(playsNow) : !others.some((c) => playsNow(c) || heldByNone(c));
 }
 
-/**
- * The searches a run begins with. One exact-name search at most, so the Scene's own terms still get
- * their turn. The first pack searches ride in the last wave's spare places (`SEARCH_WAVE`).
- */
-export const firstSearch = (facts: SceneFacts, before: SceneReleases | null, savedOnly = false) =>
-  startSearch(facts, (before?.hintNames ?? []).slice(0, 1).map(exactNameQuery), packQueries(facts), savedOnly);
-
 /** A new run with nothing in it, at `phase`. */
 function newRun(now: number, phase: PackRun["phase"]): PackRun {
   return { leads: [], queries: [], tried: [], searches: 0, stats: emptyStats(), startedAt: now, touchedAt: now, releases: [], ownSearches: 0, phase };
@@ -178,9 +176,11 @@ export async function prepare(host: Host, given: PrepareRequest, now = Date.now(
  * `prepare` without the log line: the prepared-ahead job calls it and logs its own run (`prewarm.ts`).
  * That job's searches ask no indexer (`savedOnly`, `SearchState.savedOnly`): a Play starts such a run
  * again with its own searches, and one that finds nothing is not stored as a search.
- * `oneStep`: one slow step and no more, for an app that waits for this call (`search-wait.ts`).
+ * `brief`: for an app that waits for this call and drops it after 5 s (`search-wait.ts`). It looks in
+ * packs read before and makes the searches, a part of a wave a call, until something is handed over.
+ * The rest is the job's, which carries the same run on (`leftToJob`).
  */
-export async function prepareCall(host: Host, request: PrepareRequest, now = Date.now(), clock: () => number = Date.now, savedOnly = false, oneStep = false): Promise<PrepareOutcome> {
+export async function prepareCall(host: Host, request: PrepareRequest, now = Date.now(), clock: () => number = Date.now, savedOnly = false, brief = false): Promise<PrepareOutcome> {
   const item = request.item;
   if (!item?.id) return { done: true, progress: "No Scene in the request." };
   if (await isLeftOut(host, item)) return { done: true, progress: NOT_HERE };
@@ -193,7 +193,7 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
   let run = await runs.get(item.id);
   if (run && now - run.touchedAt >= PACK_RUN_STALE_MS) run = null;
   if (run?.busyUntil !== undefined && run.busyUntil > now) {
-    return { done: false, progress: "Another call is working on this Scene.", continueInMs: PACK_WAIT_MS };
+    return { done: false, progress: "Another call is working on this Scene.", continueInMs: PACK_WAIT_MS, ...(brief ? { leftToJob: true as const } : {}) };
   }
   // A Play's run is its own: Background work leaves it to end.
   if (run && savedOnly && !run.savedOnly) return { done: false, progress: "A Play is being prepared for this Scene.", continueInMs: PACK_WAIT_MS };
@@ -202,19 +202,27 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
     if (before && before.checkedAt > 0 && before.searchedAt !== undefined && now - before.searchedAt < REPEAT_WINDOW_MS) {
       return { done: true, progress: sentenceOf(item, before.releases, false), detail: "Searched just now." };
     } else {
+      // One exact-name search at most, so the Scene's own terms still get their turn. The first
+      // pack searches ride in the last wave's spare places (`SEARCH_WAVE`).
+      const exact = (before?.hintNames ?? []).slice(0, 1).map(exactNameQuery);
       // Packs read before go first (`knownPacks`); the Scene's own searches follow.
-      run = { ...newRun(now, "known"), search: firstSearch(facts, before, savedOnly), ...(savedOnly ? { savedOnly } : {}), ...(triedLately(before, now) ? { triedBefore: true } : {}) };
+      run = { ...newRun(now, "known"), search: startSearch(facts, exact, packQueries(facts), savedOnly), ...(savedOnly ? { savedOnly } : {}), ...(triedLately(before, now) ? { triedBefore: true } : {}) };
     }
   }
   const current: PackRun = run;
+  const searching = current.phase === "known" || current.phase === "search";
+  if (brief && (!searching || current.ai?.pending || (current.search && endsSlowly(current.search)))) {
+    return { done: false, progress: "The rest is the job's.", continueInMs: PACK_CONTINUE_MS, leftToJob: true };
+  }
+  const callAt = clock();
   // Hold the run while working, so a second job for the same Play does not do the same work.
-  await runs.put(item.id, { ...current, touchedAt: now, busyUntil: now + PACK_BUSY_MS });
+  await runs.put(item.id, { ...current, touchedAt: now, busyUntil: now + (brief ? BRIEF_BUSY_MS : PACK_BUSY_MS) });
   // The call's budget counts from here, when its work starts, so reading storage (a large record
   // bucket can take seconds in QuickJS) never leaves a call that starts no step at all.
   // No new pack search or listing once the packs have had `PACK_WINDOW_MS`: Play waits for all of it.
   // The window opens when the Scene's own searches end (`PackRun.packWindowFrom`).
   const windowFrom = () => current.packWindowFrom ?? current.startedAt;
-  const budget: ListingBudget = { startedAt: clock(), clock, steps: 0, listed: 0, oneStep, windowOver: now - windowFrom() >= PACK_WINDOW_MS };
+  const budget: ListingBudget = { startedAt: clock(), clock, steps: 0, listed: 0, windowOver: now - windowFrom() >= PACK_WINDOW_MS };
   // The language model's tie-breaker inside packs, only when this Ether has one (`pack-ai.ts`).
   // Its own window (`ASK_WINDOW_MS`), longer than the packs', is counted in this call's own time: its questions about packs already listed
   // go on after Play's wait, so a second press finds the remembered answer.
@@ -294,9 +302,13 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
     const search = current.search;
     let alongside = new Map<string, unknown>();
     try {
+      if (brief && !searchDone(search) && !search.wave?.over) {
+        await gatherWave(host, facts, search, aside, callAt + BRIEF_WAIT_MS, clock);
+        return later("Waiting for the indexers' answers.");
+      }
       while (!searchDone(search) && maySlowStep(budget)) {
         tookSlowStep(budget);
-        alongside = await searchWave(host, facts, search, aside, oneStep);
+        alongside = await searchWave(host, facts, search, aside, brief);
         // Play is handed what the waves found so far as soon as one of them plays now (play-tiers
         // decision 28): the job carries on with the later waves and the Packs for the next Play.
         // Torrents nobody holds alone wait for the Packs, which may hold a cached file (ticket 05);
@@ -309,6 +321,7 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
             await handOver(host, item, store, [...playNow, ...last], now, false, savedOnly);
           }
         }
+        if (brief) break;
       }
     } catch (caught) {
       // The Hint provider's torrents wait for a search that ranks them (play-tiers decision 31).
@@ -317,9 +330,11 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
       const message = caught instanceof Error ? caught.message : String(caught);
       return { done: true, progress: `${titleInLine(item.title)}: the indexers could not be searched. A Play a few minutes from now tries again.`, detail: `Could not search the indexers: ${message}` };
     }
-    if (!searchDone(search)) {
+    // The packs are the job's.
+    if (!searchDone(search) || (brief && !search.found.some(startsAtOnce))) {
       const made = search.searches;
-      return later(`Searching the indexers for this Scene: ${searchesOf(made)} made, ${search.queries.length} to go.${search.timings?.length ? ` Each round of searches took ${search.timings.join(", ")}.` : ""}`);
+      const outcome = await later(`Searching the indexers for this Scene: ${searchesOf(made)} made, ${search.queries.length} to go.${search.timings?.length ? ` Each round of searches took ${search.timings.join(", ")}.` : ""}`);
+      return brief && search.queries.length === 0 ? { ...outcome, leftToJob: true } : outcome;
     }
     // The search is whole: releases of the day's other Scenes go, and the Hint provider's join.
     const whole = await foundSoFar(search.found);
@@ -401,6 +416,7 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
   const ranked = !current.beforeSearch;
   const early = async () => void (await handOver(host, item, store, check.releases, now, ranked, savedOnly));
   await early();
+  if (brief) return later("Handed over: the checks are the job's.");
   const write = (change: (record: SceneReleases) => Promise<SceneReleases>) => writeVerdicts(host, item, store, change, now);
   const round = await checkRound(host, check, now, budget, { afterRound: early, sceneSec: lengthFor(item, before), facts, sceneId: item.id, write });
   // A pack read before held the Scene, but its file failed the check: the searches follow, without it.

@@ -843,6 +843,8 @@ export function fakeSources(options: FakeSourcesOptions): NonNullable<Host["sour
             options.slow.pass(Math.min(Math.max(0, overAt - Date.now()), (q.timeoutMs as number | undefined) ?? 30_000));
             if (Date.now() < overAt) return { candidates: [], indexers: [{ indexerId: "1", indexer: "Fake indexer", status: "pending" as const, ms: 1 }] };
           }
+          // One that never answers holds a search for as long as the caller waits.
+          if (options.slow && options.indexers?.some((i) => i.status === "pending")) options.slow.pass((q.timeoutMs as number | undefined) ?? 30_000);
           const candidates = options.search?.(q.query ?? "") ?? [];
           const indexers = options.indexers ?? (options.search ? [{ indexerId: "1", indexer: "Fake indexer", status: "answered" as const, results: candidates.length, ms: 1 }] : []);
           return { candidates, indexers };

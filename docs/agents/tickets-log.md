@@ -2706,8 +2706,8 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 ## The first Play in StashFlow kept within its 5 seconds (2027-01-01)
 
 - **Why redirects:** StashFlow's player drops a request with no byte for 5 s, and each redirect gives it a fresh 5 s. Asked of StashFlow too (Alchemist-Aloha/StashFlow#354).
-- **`src/playback/search-wait.ts`:** the stream route, for `libmpv` alone, sends the player round to `stream.video?wait=…` for at most 6 waits of 3 s, makes the job's first step (`prepareCall`, `oneStep`), then hands the Play to Ether.
-- **Tried first and dropped:** Ether's streaming search (`stream`, `indexer_search_results`). It is over only when every indexer is, and one behind a browser challenge took 30 s. Now a Release found ends the wait a second later.
-- **A Scene's page** gives `stream.video` as the address while it must be searched for, as Ether's ticket goes past the plugin.
-- **Seen:** four Scenes on a throwaway Ether 0.4.2 with four indexers, one of them stuck: 3 to 4 s to a stored Release, no answer over 3.1 s but the first after an install (5.5 s). In StashFlow 1.49.1 on Android, a 9 s search, then the video (the adapter's routes on a test server).
+- **`src/playback/search-wait.ts`:** the stream route, for `libmpv` from the first byte alone, sends the player round to `stream.video?wait=…`, at most 7 times. Each answer does a part of the job's own run (`prepareCall`, `brief`): a wave's answers are gathered over several (`gatherWave`), each indexer asked once. Then the Play goes to Ether, and its job carries the same run on.
+- **Tried first and dropped:** Ether's streaming search (`stream`, `indexer_search_results`), over only when every indexer is, 30 s with one behind a browser challenge. And asking the whole searches again for the job's step: Ether keeps no answer that holds a private torrent, and a failing indexer was asked many times.
+- **A Scene's page** gives `stream.video` as the address while it must be searched for, as Ether's ticket goes past the plugin. So casting during that first Play fails, as it did from a list: the address needs the sign-in, and StashFlow casts without it.
+- **Seen:** four Scenes on a throwaway Ether 0.4.2, one of its four indexers stuck: 2.6 to 4.6 s to a stored Release, no answer over 2.6 s. In StashFlow 1.49.1 on Android, a 9 s search, then the video (the plugin's routes on a test server, not an Ether).
 - No KV key, kind item field or permission added.

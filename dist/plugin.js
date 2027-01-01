@@ -6945,58 +6945,69 @@ ${id.toLowerCase()}<`);
     const spare = queries.length <= FIRST_WAVE ? 0 : (SEARCH_WAVE - queries.length % SEARCH_WAVE) % SEARCH_WAVE;
     return { queries, extra: alongside.slice(0, spare), found: [], searches: 0, ...savedOnly ? { savedOnly } : {} };
   }
-  async function searchWave(host, facts, state, aside = NOTHING_ASIDE, answeredNow = false) {
+  async function keepMatching(host, facts, state, wave, answer6, aside) {
+    const known4 = new Set([...state.found, ...wave.found].map(releaseKey));
+    const close = closeWords(facts);
+    const near = new Set(state.near ?? []);
+    for (const c of candidatesOf(answer6)) {
+      const key = releaseKey(c);
+      if (!key || !c.title || known4.has(key) || aside.has(c)) continue;
+      const verdict = releaseVerdict(facts, c.title);
+      if (verdict.match) {
+        known4.add(key);
+        wave.found.push(c);
+      } else {
+        state.raw = (state.raw ?? 0) + 1;
+        state.why = { ...state.why, [verdict.why]: (state.why?.[verdict.why] ?? 0) + 1 };
+        if (near.size < NEAR_MAX && looksClose(c.title, close)) near.add(`${verdict.why}: ${c.title.slice(0, NEAR_CHARS)}`);
+      }
+    }
+    if (near.size > 0) state.near = [...near];
+    if (!noIndexerAnswered(answer6)) wave.answered = true;
+    if (!state.savedOnly) await noteIndexerAnswer(host, answer6);
+  }
+  async function gatherWave(host, facts, state, aside, until2, clock) {
+    const wave = state.wave ??= newWave(nextWave(state));
+    const skip = await skippedIndexers(host);
+    const isOver = () => wave.left.length === 0 || (isOneWave(facts) ? clock() - wave.startedAt >= ONE_WAVE_RESULTS.timeoutMs : wave.matchedAt !== void 0 && clock() - wave.matchedAt >= FIRST_RESULTS.settleMs);
+    for (let turns = wave.left.length + (until2 - clock()) / TURN_MS; turns > 0 && !isOver() && until2 - clock() >= TURN_MS; turns--) {
+      const { query, indexers } = wave.left.shift();
+      const answer6 = await host.sources.resolve({ kind: "indexer_search", query, category: "adult", timeoutMs: TURN_MS, ...indexers ? { onlyIndexers: indexers } : skip.length > 0 ? { skipIndexers: skip } : {} });
+      await keepMatching(host, facts, state, wave, answer6, aside);
+      if (wave.found.length > 0) wave.matchedAt ??= clock();
+      const pending = (answer6.indexers ?? []).filter((i) => i.status === "pending");
+      if (pending.length > 0) wave.left.push({ query, indexers: pending.flatMap((i) => i.indexerId ?? i.indexer ?? []) });
+    }
+    if (isOver()) wave.over = true;
+  }
+  async function searchWave(host, facts, state, aside = NOTHING_ASIDE, brief = false) {
     const sources = host.sources;
     if (!sources) throw new Error("sources service missing: the manifest must declare permissions.sources");
     const answers = /* @__PURE__ */ new Map();
-    const wave = state.queries.slice(0, state.searches === 0 ? FIRST_WAVE : SEARCH_WAVE);
-    const last = wave.length === state.queries.length;
-    const asked3 = last ? [...wave, ...state.extra] : wave;
-    state.searches += asked3.length;
-    const started = Date.now();
+    const queries = nextWave(state);
+    const wave = state.wave ?? newWave(queries);
+    const own = wave.over ? [] : wave.left;
+    const extra = !brief && queries.length === state.queries.length ? state.extra : [];
+    state.searches += queries.length + extra.length;
     const skip = await skippedIndexers(host);
-    const patience = answeredNow ? ANSWERED_NOW : facts.movie || hasJavCode(facts) ? ONE_WAVE_RESULTS : FIRST_RESULTS;
-    const replies = await Promise.all(
-      asked3.map(
-        (query, i) => i >= wave.length ? packSearch(host, query, Date.now(), { savedOnly: state.savedOnly }) : sources.resolve({ kind: "indexer_search", query, category: "adult", ...patience, ...skip.length > 0 ? { skipIndexers: skip } : {} })
-      )
-    );
+    const replies = await Promise.all([
+      ...own.map(
+        ({ query, indexers }) => sources.resolve({ kind: "indexer_search", query, category: "adult", ...isOneWave(facts) ? ONE_WAVE_RESULTS : FIRST_RESULTS, ...indexers ? { onlyIndexers: indexers } : skip.length > 0 ? { skipIndexers: skip } : {} })
+      ),
+      ...extra.map((query) => packSearch(host, query, Date.now(), { savedOnly: state.savedOnly }))
+    ]);
     const searched2 = Date.now();
-    if (wave.length > 0 && state.found.length === 0 && replies.slice(0, wave.length).every(noIndexerAnswered)) {
-      if (!state.savedOnly) for (let i = 0; i < wave.length; i++) await noteIndexerAnswer(host, replies[i]);
-      throw new Error(NO_INDEXER_ANSWERED);
-    }
-    state.queries = state.queries.slice(wave.length);
-    const known4 = new Set(state.found.map(releaseKey));
-    const fresh2 = [];
-    const close = closeWords(facts);
-    const near = new Set(state.near ?? []);
-    replies.forEach((answer6, i) => {
-      if (i >= wave.length) {
-        answers.set(asked3[i], answer6);
-        return;
-      }
-      for (const c of candidatesOf(answer6)) {
-        const key = releaseKey(c);
-        if (!key || !c.title || known4.has(key) || aside.has(c)) continue;
-        const verdict = releaseVerdict(facts, c.title);
-        if (verdict.match) {
-          known4.add(key);
-          fresh2.push(c);
-        } else {
-          state.raw = (state.raw ?? 0) + 1;
-          state.why = { ...state.why, [verdict.why]: (state.why?.[verdict.why] ?? 0) + 1 };
-          if (near.size < NEAR_MAX && looksClose(c.title, close)) near.add(`${verdict.why}: ${c.title.slice(0, NEAR_CHARS)}`);
-        }
-      }
-    });
-    if (near.size > 0) state.near = [...near];
+    for (const answer6 of replies.slice(0, own.length)) await keepMatching(host, facts, state, wave, answer6, aside);
+    if (queries.length > 0 && state.found.length === 0 && !wave.answered) throw new Error(NO_INDEXER_ANSWERED);
+    extra.forEach((query, i) => answers.set(query, replies[own.length + i]));
+    state.queries = state.queries.slice(queries.length);
+    delete state.wave;
+    const fresh2 = wave.found;
     if (fresh2.some((c) => c.infoHash)) await markCached(host, fresh2);
-    const described = await checkDescriptors(host, fresh2, MAX_DESCRIPTOR_CHECKS, !state.savedOnly);
+    const described = brief ? 0 : await checkDescriptors(host, fresh2, MAX_DESCRIPTOR_CHECKS, !state.savedOnly);
     const secs = (ms) => (ms / 1e3).toFixed(1);
-    state.timings = [...state.timings ?? [], `${secs(searched2 - started)} s${fresh2.some((c) => c.infoHash) || described > 0 ? ` + ${secs(Date.now() - searched2)} s debrid` : ""}`];
+    state.timings = [...state.timings ?? [], `${secs(searched2 - wave.startedAt)} s${fresh2.some((c) => c.infoHash) || described > 0 ? ` + ${secs(Date.now() - searched2)} s debrid` : ""}`];
     state.found = [...state.found, ...fresh2];
-    if (!state.savedOnly) for (let i = 0; i < wave.length; i++) await noteIndexerAnswer(host, replies[i]);
     return answers;
   }
   function holdersOf(answer6) {
@@ -7101,7 +7112,7 @@ ${id.toLowerCase()}<`);
       ...Array.isArray(hints.creditedAs) ? { creditedAs: hints.creditedAs.filter((p) => Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "string") } : {}
     };
   }
-  var MAX_SEARCHES, SEARCH_WAVE, FIRST_WAVE, MAX_RELEASES, MAX_DOWNLOADABLE, studioWord, searchKey, escapeRegExp, NO_INDEXER_ANSWERED, releaseKey, descriptorOnly, debridTorrent, KEY_PARAM, keptKeyOf, sameFile, seederGroup, sizeStep, NEAR_MAX, NEAR_CHARS, looksClose, searchDone, FIRST_RESULTS, ONE_WAVE_RESULTS, ANSWERED_NOW, cachedOnlyOf, askableHash, MAX_DESCRIPTOR_CHECKS;
+  var MAX_SEARCHES, SEARCH_WAVE, FIRST_WAVE, MAX_RELEASES, MAX_DOWNLOADABLE, studioWord, searchKey, escapeRegExp, NO_INDEXER_ANSWERED, releaseKey, descriptorOnly, debridTorrent, KEY_PARAM, keptKeyOf, sameFile, seederGroup, sizeStep, NEAR_MAX, NEAR_CHARS, looksClose, searchDone, FIRST_RESULTS, ONE_WAVE_RESULTS, isOneWave, TURN_MS, nextWave, newWave, endsSlowly, cachedOnlyOf, askableHash, MAX_DESCRIPTOR_CHECKS;
   var init_search = __esm({
     "src/playback/search.ts"() {
       "use strict";
@@ -7145,7 +7156,11 @@ ${id.toLowerCase()}<`);
       searchDone = (state) => state.queries.length === 0 || state.found.some(startsAtOnce);
       FIRST_RESULTS = { firstResults: true, settleMs: 1e3, timeoutMs: 3e3 };
       ONE_WAVE_RESULTS = { timeoutMs: 8e3 };
-      ANSWERED_NOW = { timeoutMs: 500 };
+      isOneWave = (facts) => facts.movie !== void 0 || hasJavCode(facts);
+      TURN_MS = 500;
+      nextWave = (state) => state.queries.slice(0, state.searches === 0 ? FIRST_WAVE : SEARCH_WAVE);
+      newWave = (queries) => ({ left: queries.map((query) => ({ query })), found: [], answered: false, startedAt: Date.now() });
+      endsSlowly = (state) => state.wave?.over === true && state.wave.found.some(descriptorOnly) && !state.wave.found.some((c) => c.nzbRef);
       cachedOnlyOf = (answer6) => answer6?.cachedOnly === true;
       askableHash = (c) => c.infoHash ?? c.refHash;
       MAX_DESCRIPTOR_CHECKS = 2;
@@ -26071,7 +26086,7 @@ ${id.toLowerCase()}<`);
     "src/playback/call-clock.ts"() {
       "use strict";
       SLOW_STEP_BEFORE_MS = 3e3;
-      maySlowStep = (b) => !b.steps || !b.oneStep && b.clock() - b.startedAt < SLOW_STEP_BEFORE_MS;
+      maySlowStep = (b) => !b.steps || b.clock() - b.startedAt < SLOW_STEP_BEFORE_MS;
       tookSlowStep = (b) => {
         if (b) b.steps = (b.steps ?? 0) + 1;
       };
@@ -27496,7 +27511,7 @@ Answer with the JSON object only.` }
     if (!step7.done || detail === void 0) return step7;
     return { ...step7, ...endJobRun(host, LOG_NAME, step7.progress, `${titleInLine(request.item?.title)} (${request.item?.id}): ${detail}`) };
   }
-  async function prepareCall(host, request, now = Date.now(), clock = Date.now, savedOnly = false, oneStep = false) {
+  async function prepareCall(host, request, now = Date.now(), clock = Date.now, savedOnly = false, brief = false) {
     const item = request.item;
     if (!item?.id) return { done: true, progress: "No Scene in the request." };
     if (await isLeftOut(host, item)) return { done: true, progress: NOT_HERE };
@@ -27508,7 +27523,7 @@ Answer with the JSON object only.` }
     let run = await runs2.get(item.id);
     if (run && now - run.touchedAt >= PACK_RUN_STALE_MS) run = null;
     if (run?.busyUntil !== void 0 && run.busyUntil > now) {
-      return { done: false, progress: "Another call is working on this Scene.", continueInMs: PACK_WAIT_MS };
+      return { done: false, progress: "Another call is working on this Scene.", continueInMs: PACK_WAIT_MS, ...brief ? { leftToJob: true } : {} };
     }
     if (run && savedOnly && !run.savedOnly) return { done: false, progress: "A Play is being prepared for this Scene.", continueInMs: PACK_WAIT_MS };
     if (run?.savedOnly && !savedOnly) run = null;
@@ -27516,13 +27531,19 @@ Answer with the JSON object only.` }
       if (before && before.checkedAt > 0 && before.searchedAt !== void 0 && now - before.searchedAt < REPEAT_WINDOW_MS) {
         return { done: true, progress: sentenceOf(item, before.releases, false), detail: "Searched just now." };
       } else {
-        run = { ...newRun(now, "known"), search: firstSearch(facts, before, savedOnly), ...savedOnly ? { savedOnly } : {}, ...triedLately(before, now) ? { triedBefore: true } : {} };
+        const exact3 = (before?.hintNames ?? []).slice(0, 1).map(exactNameQuery);
+        run = { ...newRun(now, "known"), search: startSearch(facts, exact3, packQueries(facts), savedOnly), ...savedOnly ? { savedOnly } : {}, ...triedLately(before, now) ? { triedBefore: true } : {} };
       }
     }
     const current2 = run;
-    await runs2.put(item.id, { ...current2, touchedAt: now, busyUntil: now + PACK_BUSY_MS });
+    const searching = current2.phase === "known" || current2.phase === "search";
+    if (brief && (!searching || current2.ai?.pending || current2.search && endsSlowly(current2.search))) {
+      return { done: false, progress: "The rest is the job's.", continueInMs: PACK_CONTINUE_MS, leftToJob: true };
+    }
+    const callAt = clock();
+    await runs2.put(item.id, { ...current2, touchedAt: now, busyUntil: now + (brief ? BRIEF_BUSY_MS : PACK_BUSY_MS) });
     const windowFrom = () => current2.packWindowFrom ?? current2.startedAt;
-    const budget = { startedAt: clock(), clock, steps: 0, listed: 0, oneStep, windowOver: now - windowFrom() >= PACK_WINDOW_MS };
+    const budget = { startedAt: clock(), clock, steps: 0, listed: 0, windowOver: now - windowFrom() >= PACK_WINDOW_MS };
     const askLeft = () => windowFrom() + ASK_WINDOW_MS - (now + clock() - budget.startedAt);
     const asker = typeof host.ai?.complete === "function" ? new PackAsker(host, item.id, current2.ai ??= newAskState(), askLeft, aside) : void 0;
     const later = async (progress, continueInMs = PACK_CONTINUE_MS) => {
@@ -27579,15 +27600,20 @@ Answer with the JSON object only.` }
       const search2 = current2.search;
       let alongside = /* @__PURE__ */ new Map();
       try {
+        if (brief && !searchDone(search2) && !search2.wave?.over) {
+          await gatherWave(host, facts, search2, aside, callAt + BRIEF_WAIT_MS, clock);
+          return later("Waiting for the indexers' answers.");
+        }
         while (!searchDone(search2) && maySlowStep(budget)) {
           tookSlowStep(budget);
-          alongside = await searchWave(host, facts, search2, aside, oneStep);
+          alongside = await searchWave(host, facts, search2, aside, brief);
           if (search2.found.some(playsNow) && !search2.found.some(startsAtOnce)) {
             const { playNow, last } = keepable((await foundSoFar(search2.found)).releases);
             if (playNow.length > 0) {
               await handOver(host, item, store2, [...playNow, ...last], now, false, savedOnly);
             }
           }
+          if (brief) break;
         }
       } catch (caught) {
         if (!savedOnly) await store2.searched(item.id, { releases: [], checkedAt: now, searchedAt: now, failed: true });
@@ -27595,9 +27621,10 @@ Answer with the JSON object only.` }
         const message = caught instanceof Error ? caught.message : String(caught);
         return { done: true, progress: `${titleInLine(item.title)}: the indexers could not be searched. A Play a few minutes from now tries again.`, detail: `Could not search the indexers: ${message}` };
       }
-      if (!searchDone(search2)) {
+      if (!searchDone(search2) || brief && !search2.found.some(startsAtOnce)) {
         const made = search2.searches;
-        return later(`Searching the indexers for this Scene: ${searchesOf(made)} made, ${search2.queries.length} to go.${search2.timings?.length ? ` Each round of searches took ${search2.timings.join(", ")}.` : ""}`);
+        const outcome = await later(`Searching the indexers for this Scene: ${searchesOf(made)} made, ${search2.queries.length} to go.${search2.timings?.length ? ` Each round of searches took ${search2.timings.join(", ")}.` : ""}`);
+        return brief && search2.queries.length === 0 ? { ...outcome, leftToJob: true } : outcome;
       }
       const whole3 = await foundSoFar(search2.found);
       search2.found = whole3.own;
@@ -27664,6 +27691,7 @@ Answer with the JSON object only.` }
     const ranked3 = !current2.beforeSearch;
     const early = async () => void await handOver(host, item, store2, check.releases, now, ranked3, savedOnly);
     await early();
+    if (brief) return later("Handed over: the checks are the job's.");
     const write6 = (change4) => writeVerdicts(host, item, store2, change4, now);
     const round = await checkRound(host, check, now, budget, { afterRound: early, sceneSec: lengthFor(item, before), facts, sceneId: item.id, write: write6 });
     if (round.done && current2.beforeSearch && check.releases.length === 0) {
@@ -27803,7 +27831,7 @@ Answer with the JSON object only.` }
     const top = Object.entries(seen.why ?? {}).sort(([, a], [, b]) => b - a).slice(0, 3).map(([why, n2]) => `${why} ${n2}`);
     return ` ${plural(seen.unmatched, "result", "results")} did not Match${top.length > 0 ? ` (${top.join(", ")})` : ""}.`;
   }
-  var LOG_NAME, PACK_CONTINUE_MS, PACK_WAIT_MS, PACK_BUSY_MS, REPEAT_WINDOW_MS, MAX_CANDIDATES, packFailed, searchesOf, heldByNone, triedLately, PLAYED_KNOWN_MS, firstSearch, leftOut2, saying, whyAndNear, PACK_RUN_STALE_MS, RUN_PREFIX, PackRunStore;
+  var LOG_NAME, PACK_CONTINUE_MS, PACK_WAIT_MS, PACK_BUSY_MS, BRIEF_BUSY_MS, BRIEF_WAIT_MS, REPEAT_WINDOW_MS, MAX_CANDIDATES, packFailed, searchesOf, heldByNone, triedLately, PLAYED_KNOWN_MS, leftOut2, saying, whyAndNear, PACK_RUN_STALE_MS, RUN_PREFIX, PackRunStore;
   var init_prepare = __esm({
     "src/playback/prepare.ts"() {
       "use strict";
@@ -27829,6 +27857,8 @@ Answer with the JSON object only.` }
       PACK_CONTINUE_MS = 1e3;
       PACK_WAIT_MS = 5e3;
       PACK_BUSY_MS = 9e4;
+      BRIEF_BUSY_MS = 6e3;
+      BRIEF_WAIT_MS = 3e3;
       REPEAT_WINDOW_MS = 6e4;
       MAX_CANDIDATES = 2 * MAX_RELEASES;
       packFailed = (e) => ` Pack search failed: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200);
@@ -27836,7 +27866,6 @@ Answer with the JSON object only.` }
       heldByNone = (c) => triedAtPlay(c) || waitsForDownload(c);
       triedLately = (record, now) => record?.servedAt !== void 0 && now - record.servedAt < PLAYED_KNOWN_MS && record.releases.some(heldByNone);
       PLAYED_KNOWN_MS = 12 * 60 * 60 * 1e3;
-      firstSearch = (facts, before, savedOnly = false) => startSearch(facts, (before?.hintNames ?? []).slice(0, 1).map(exactNameQuery), packQueries(facts), savedOnly);
       leftOut2 = (latest, now) => (latest?.putAside ?? PutAside.none).current(now);
       saying = (releases) => JSON.stringify(releases.map((c) => [releaseKey(c), c.file ?? "", stateOf(c).is]));
       whyAndNear = (seen) => ({ ...seen?.why ? { why: seen.why } : {}, ...seen?.near?.length ? { near: seen.near } : {} });
@@ -42036,57 +42065,31 @@ ${phrase}`);
   // src/playback/search-wait.ts
   init_scene_id();
   init_sources();
-  init_rule_f();
-  init_indexers();
   init_prepare();
   init_resolve();
-  init_search();
   init_store2();
-  var WAITS = 6;
-  var WAIT_MS2 = 3e3;
-  var SEARCHED = "over";
-  var PREPARED2 = "prepared";
+  var REDIRECTS = 7;
+  var HINT_QUICK_MS = 500;
   async function mustSearch(host, id, now = Date.now()) {
     if (isLocalSceneId(id)) return false;
     if (!searchIsDue(await new ReleaseStore(host).get(id), now)) return false;
     return (await localFileSources(host, id)).length === 0;
   }
-  async function waitForSearch(host, item, waited2, now = Date.now(), clock = Date.now) {
+  async function waitForSearch(host, item, waited2 = "0", now = Date.now(), clock = Date.now) {
     try {
-      if (waited2 === PREPARED2 || !await mustSearch(host, item.id, now)) return null;
-      if (waited2 === SEARCHED) {
-        await prepareCall(host, { item }, now, clock, false, true);
-        return PREPARED2;
+      const redirects2 = Number(waited2);
+      if (!(redirects2 >= 0 && redirects2 < REDIRECTS) || !await mustSearch(host, item.id, now)) return null;
+      const next2 = String(redirects2 + 1);
+      if (redirects2 === 0) {
+        const startedAt = clock();
+        if (await fromHint(host, item, await new ReleaseStore(host).get(item.id), now, false)) return next2;
+        if (clock() - startedAt > HINT_QUICK_MS) return next2;
       }
-      const waits2 = Number(waited2 ?? 0) + 1;
-      if (!(waits2 >= 1 && waits2 <= WAITS)) return null;
-      if (waited2 === void 0) {
-        if (await new PackRunStore(host).active(item.id, now)) return null;
-        if (await fromHint(host, item, await new ReleaseStore(host).get(item.id), now, false)) return PREPARED2;
-      }
-      return await searchesOver(host, item, clock) || waits2 === WAITS ? SEARCHED : String(waits2);
+      const { leftToJob, done } = await prepareCall(host, { item }, now, clock, false, true);
+      return leftToJob || done ? null : next2;
     } catch {
       return null;
     }
-  }
-  async function searchesOver(host, item, clock) {
-    let until2 = clock() + WAIT_MS2;
-    let found3 = false;
-    const facts = factsFromItem(item);
-    let left = firstSearch(facts, await new ReleaseStore(host).get(item.id)).queries.slice(0, FIRST_WAVE);
-    for (let turn = 0; turn < WAIT_MS2 / ANSWERED_NOW.timeoutMs && left.length > 0 && clock() < until2; turn++) {
-      const unfinished = [];
-      for (const query of left) {
-        const answer6 = await host.sources.resolve(await withSkipped(host, { kind: "indexer_search", query, category: "adult", ...ANSWERED_NOW }));
-        if (!found3 && candidatesOf(answer6).some((c) => c.title && releaseVerdict(facts, c.title).match)) {
-          found3 = true;
-          until2 = Math.min(until2, clock() + FIRST_RESULTS.settleMs);
-        }
-        if (answer6.indexers?.some((i) => i.status === "pending")) unfinished.push(query);
-      }
-      left = unfinished;
-    }
-    return found3 || left.length === 0;
   }
 
   // src/stash/graphql.ts
@@ -43509,7 +43512,7 @@ ${phrase}`);
       if (picked === null) return notFound("stream");
       const viewer = viewerOf(request.headers);
       if (picked && viewer) await rememberVersion(host.kv, viewer, id, picked);
-      if (method === "GET" && picked === void 0 && isStashFlowPlayer(request.headers)) {
+      if (method === "GET" && picked === void 0 && isStashFlowPlayer(request.headers) && ["", "bytes=0-"].includes(headerOf(request.headers, "range"))) {
         const item = await findScene2(host, id).catch(() => null);
         const again2 = item && await waitForSearch(host, item, queryValue(request.query, "wait"));
         if (again2) return { status: 302, headers: { Location: streamWhileSearched(id, again2), "Cache-Control": "no-store" }, body: "" };
