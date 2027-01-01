@@ -55,6 +55,7 @@ import { WORK_JOB, WORK_SCHEDULE, workSchedule, workStep, type WorkStep } from "
 import { runNowStep } from "./work/run-now.ts";
 import { RUN_NOW_JOB } from "./work/routes.ts";
 import { RUN_TASK_ACTION, runTaskAction } from "./work/status.ts";
+import { noteViewerAsking } from "./work/viewer-asking.ts";
 
 /** The query string, from Ether's parsed `query` or else the raw path. */
 function queryOf(request: RawRequest): Record<string, string | string[]> {
@@ -204,10 +205,16 @@ async function route(
     return json(200, answer);
   }
   // Ether's own apps (Vela): more Scenes for a search, and for a Studio's or Performer's page (`src/vela/`).
-  if (path === `/ether/v1/kinds/${KIND_KEY}/search` && method === "POST") return liveSearch(host(), bodyOf(body));
-  if (path === `/ether/v1/kinds/${KIND_KEY}/expand` && method === "POST") return expandFacet(host(), bodyOf(body));
+  const search = path === `/ether/v1/kinds/${KIND_KEY}/search`;
+  const expand = path === `/ether/v1/kinds/${KIND_KEY}/expand`;
   // Scenes, the plugin's own screen there (`vela/screen.ts`).
-  if (path.startsWith(SCREEN_SOURCES) && method === "POST") return screenSource(host(), path.slice(SCREEN_SOURCES.length), bodyOf(body), headers);
+  const screen = path.startsWith(SCREEN_SOURCES);
+  if (method === "POST" && (search || expand || screen)) {
+    noteViewerAsking(host());
+    if (search) return liveSearch(host(), bodyOf(body));
+    if (expand) return expandFacet(host(), bodyOf(body));
+    return screenSource(host(), path.slice(SCREEN_SOURCES.length), bodyOf(body), headers);
+  }
   // The Local library page, and its Scan now: Run now for the folder scan (`local/scan-now.ts`).
   if (path === LOCAL_LIBRARY_PAGE) return json(200, await localLibraryPage(host(), query));
   if (path === `/ether/action/${LOCAL_SCAN_ACTION}` && method === "POST") return acted(host(), path, (h) => scanNowAction(h));
