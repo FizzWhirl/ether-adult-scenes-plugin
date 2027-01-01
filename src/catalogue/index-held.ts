@@ -8,6 +8,7 @@
 import type { Host, KindBrowseQuery, KindItemInput } from "../host.ts";
 import { HELD_ONLY, PLAYABLE } from "../index/marks.ts";
 import { INDEX_SOURCES, sceneIndex } from "../index/scene-index.ts";
+import { PageNotFoundYet } from "../stash/list-places.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { itemLeftOutByAge, leftOutByAge } from "./adults-only.ts";
 import { missedScenes, readIndexFilling } from "./index-filling.ts";
@@ -51,10 +52,13 @@ export const isIdLeftOut = (host: Host, id: string): Promise<boolean> => sceneIn
 
 /**
  * Those of these Scenes that are left out for the same title on any source (`index/titles.ts`), which has a Performer
- * under 18 in it: their own answer does not say it. None while the index cannot be read, as no write fails for it.
+ * under 18 in it: their own answer does not say it. None while the index cannot be read, as no write fails for it; but for a request that may read no more now (`index/units.ts`), which is asked again.
  */
 export const leftOutAsTwins = async (host: Host, scenes: StashScene[]): Promise<Set<string>> =>
-  scenes.length === 0 ? new Set() : sceneIndex(host).at().then((view) => view.leftOutBeside(scenes.filter((s) => !s.deletedThere))).catch(() => new Set<string>());
+  scenes.length === 0 ? new Set() : sceneIndex(host).at().then((view) => view.leftOutBeside(scenes.filter((s) => !s.deletedThere))).catch((caught: unknown) => {
+    if (caught instanceof PageNotFoundYet) throw caught;
+    return new Set<string>();
+  });
 
 /** Whether the plugin leaves this Scene out for a Performer's age: by its own answer, or by any source's of the same title. */
 export const isSceneLeftOut = async (host: Host, scene: StashScene): Promise<boolean> => leftOutByAge(scene) || (await leftOutAsTwins(host, [scene])).size > 0;

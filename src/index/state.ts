@@ -150,8 +150,14 @@ class Looked<K> {
       }));
       (had ? further : anew).push(key);
     }
-    this.search(anew, () => true);
-    this.search(further, (p) => before!.state.indexOf(p) === undefined);
+    try {
+      this.search(anew, () => true);
+      this.search(further, (p) => before!.state.indexOf(p) === undefined);
+    } catch (caught) {
+      // Found in some of the parts: a key kept so would be one that no other part has.
+      for (const key of [...anew, ...further]) known.delete(key);
+      throw caught;
+    }
     return known;
   }
   private search(keys: K[], inPart: (p: number) => boolean): void {
@@ -351,13 +357,13 @@ export class IndexState {
   /** Every Tag of the state by the words of its name, and any others this instance has seen. */
   tags(): TagWords {
     if (this.tagsRead) return this.tagsRead;
-    const all = (this.tagsRead = tagWords(this.host));
+    const all = tagWords(this.host);
     this.entries.forEach(({ head: [blob] }, i) => {
       if (all.parts.has(blob)) return;
-      all.parts.add(blob);
       all.add(this.parts[i]!.names("tags"));
+      all.parts.add(blob);
     });
-    return all;
+    return (this.tagsRead = all);
   }
   /** The rows of a part with a word, or with one that starts so: in the title, and anywhere. */
   word(i: number, sought: SoughtWord): { inTitle: Rows; anywhere: Rows } {

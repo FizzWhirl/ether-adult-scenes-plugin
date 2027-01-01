@@ -14,9 +14,11 @@ import { withoutLeftOut } from "../catalogue/index-held.ts";
 import { KIND, type NameKind } from "../catalogue/kind.ts";
 import type { Host } from "../host.ts";
 import { pluginError, type Response } from "../http.ts";
+import { withinUnits } from "../index/units.ts";
 import { headerOf } from "../request-headers.ts";
+import { PageNotFoundYet } from "../stash/list-places.ts";
 import { etherStateOf, viewerOf, ViewerState } from "../stash/viewer-state.ts";
-import { answer, type Asking, cards, KEPT_SEC, SOON_SEC } from "./asking.ts";
+import { AGAIN_SEC, answer, type Asking, cards, KEPT_SEC, late, SOON_SEC } from "./asking.ts";
 import { nameHead, namePage } from "./name-lists.ts";
 import { homeListName, narrowedBy, row, scenes } from "./scene-lists.ts";
 
@@ -24,6 +26,8 @@ export const SCREEN_SOURCES = "/ether/v1/screens/scenes/sources/";
 
 /** When the answer has to be on its way, of Ether's 4 s. */
 const ANSWER_MS = 3_600;
+/** What a source may spend of Ether's 40,000 units on time and on the index's reads (`index/units.ts`): the rest is for what else it asks of Ether. */
+const MOST_UNITS = 30_000;
 /** Held Scenes looked at for one the Viewer may see: more than one, as the plugin may leave the first out. */
 const LOOKED_AT = 5;
 
@@ -36,7 +40,8 @@ const VIEWS: { id: string; label: string; find: string; names?: NameKind }[] = [
   { id: "tags", label: "Tags", find: "Search Tags", names: "tag" },
 ];
 
-const SOURCES: Record<string, (host: Host, asking: Asking) => Promise<Response>> = {
+type Source = (host: Host, asking: Asking) => Promise<Response>;
+const SOURCES: Record<string, Source> = {
   browse,
   row,
   scenes: (host, asking) => scenes(host, asking, asking.said("by"), {}),
@@ -50,6 +55,16 @@ export async function screenSource(host: Host, route: string, body: Record<strin
   if (!viewer) return pluginError(403, "no_viewer", "A screen's source is asked for a Viewer");
   const source = Object.hasOwn(SOURCES, route) ? SOURCES[route] : undefined;
   if (!source) return pluginError(404, "no_source", `no source ${route}`);
+  try {
+    return await withinUnits(host, MOST_UNITS, () => asked(host, route, source, viewer, body, headers, now));
+  } catch (caught) {
+    if (!(caught instanceof PageNotFoundYet)) throw caught;
+    // Before the source had anything to say; Ether asks for a row again by itself.
+    return route === "row" ? answer({ items: [], empty: "soon" }, SOON_SEC, AGAIN_SEC) : late();
+  }
+}
+
+async function asked(host: Host, route: string, source: Source, viewer: string, body: Record<string, unknown>, headers: Record<string, string | string[]> | undefined, now: number): Promise<Response> {
   const { items } = await host.kinds!.browse!(KIND, { limit: LOOKED_AT, total: "none" });
   const [seen] = await withoutLeftOut(host, items);
   const args = (body.args ?? {}) as Record<string, unknown>;

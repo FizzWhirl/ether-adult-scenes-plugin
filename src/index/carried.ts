@@ -60,9 +60,7 @@ export function othersOf(state: IndexState, host: Host, rows: ReadonlyMap<number
     for (const [i, own] of lacks) {
       const part = state.parts[i]!;
       for (const [row, [key]] of part.twinKeysOf(of, own)) {
-        const others: Place[] = [];
-        known.set(i * 65_536 + row, others);
-        const mine = { place: [i, row] as const, released: part.releasedAt(row), others };
+        const mine = { place: [i, row] as const, released: part.releasedAt(row), others: [] };
         const have = byKey.get(key!);
         if (have) have.push(mine);
         else byKey.set(key!, [mine]);
@@ -75,9 +73,10 @@ export function othersOf(state: IndexState, host: Host, rows: ReadonlyMap<number
         for (const own of byKey.get(key)!) if (isNear(own.released, released)) own.others.push([i, row]);
       });
     }
-    if (of !== "stashdbCodes") continue;
-    for (const { place: [i, row], others: [other] } of [...byKey.values()].flat()) {
-      if (!other) continue;
+    for (const { place: [i, row], others } of [...byKey.values()].flat()) {
+      known.set(i * 65_536 + row, others);
+      const [other] = others;
+      if (!other || of !== "stashdbCodes") continue;
       const to = memory.get(headOf(i)) ?? new Map<number, readonly [string, number]>();
       memory.set(headOf(i), to.set(row, [headOf(other[0]), other[1]]));
     }

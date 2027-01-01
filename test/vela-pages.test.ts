@@ -9,6 +9,7 @@ import { sceneToItem } from "../src/catalogue/item.ts";
 import { upsertScenes } from "../src/catalogue/scene-writes.ts";
 import { TRENDING_KEY } from "../src/catalogue/trending.ts";
 import { sceneIndex } from "../src/index/scene-index.ts";
+import { restartInstanceForTest } from "../src/instance-memory.ts";
 import { localSceneId } from "../src/catalogue/scene-id.ts";
 import { localSceneItem } from "../src/local/scenes.ts";
 import { PREPARED_KEY } from "../src/playback/prepared.ts";
@@ -61,6 +62,66 @@ async function installed(...given: Parameters<typeof install>) {
   await first(w);
   return w;
 }
+
+/** Counts what the index's reads cost at Ether's price (`DefaultCosts`, v0.4.2): over 40,000 units an answer, Ether closes the plugin. */
+function pricedReads({ h }: Install) {
+  const cost = { units: 0 };
+  const { read } = h.cache;
+  h.cache.read = (...given: Parameters<typeof read>) => {
+    cost.units += 20;
+    return read.apply(h.cache, given);
+  };
+  return cost;
+}
+
+describe("Vela's page over an index of many parts, asked of an instance with nothing in memory", () => {
+  const PARTS = 130;
+  async function inParts() {
+    const w = await installed([]);
+    w.db.scenes = many(PARTS, (n) => scene(n, { tags: [tag(1, "Harbour")], performers: [WREN] }));
+    for (const one of w.db.scenes) await sceneIndex(w.h).put("stashdb", [one]);
+    await listsMade(w.h);
+    return w;
+  }
+  /** Asks until `isDone`, and says how often; no answer may come near what Ether allows. */
+  async function asksUntil(w: Install, of: () => Promise<boolean>): Promise<number> {
+    const cost = pricedReads(w);
+    for (let asks = 1; asks <= 6; asks++) {
+      cost.units = 0;
+      const isDone = await of();
+      assert.ok(cost.units <= 30_000, `${cost.units} units`);
+      if (isDone) return asks;
+    }
+    return Infinity;
+  }
+
+  it("reads no more at once than Ether allows, and has the row when Ether asks again", withClock(T0, async () => {
+    const w = await inParts();
+    restartInstanceForTest(w.h);
+    const asks = await asksUntil(w, async () => {
+      const { titles: shown, empty, again } = await row(w, "latest");
+      if (shown.length > 0) assert.deepEqual(shown.slice(0, 2), titles(2));
+      else assert.deepEqual([empty, again], ["soon", 10]);
+      return shown.length > 0;
+    });
+    assert.ok(asks > 1 && asks < 4, `${asks} asks`);
+  }));
+
+  it("goes on with a list and a view of names the same way", withClock(T0, async () => {
+    const w = await inParts();
+    for (const args of [{ view: "scenes" }, { view: "scenes", q: "harbour" }, { view: "performers" }] as Record<string, string>[]) {
+      restartInstanceForTest(w.h);
+      let after = "";
+      const asks = await asksUntil(w, async () => {
+        const { status, value } = await ask<Browse>(w, "browse", { ...args, after });
+        if (status === 502) return false;
+        after = value.next ?? "";
+        return value.items.length > 0;
+      });
+      assert.ok(asks < 5, `${JSON.stringify(args)}: ${asks} asks`);
+    }
+  }));
+});
 
 describe("Home in Vela", () => {
   it("has the views to choose from, and leaves its rows to their own sources", withClock(T0, async () => {
