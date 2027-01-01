@@ -162,7 +162,10 @@ function withoutModel(host: Host): Host {
 export async function playBeingPrepared(host: Host, except: readonly string[], now: number): Promise<boolean> {
   const runs = new PackRunStore(host);
   const ids = (await host.kv.list("pack-runs/")).map((k) => k.slice("pack-runs/".length)).filter((id) => !except.includes(id));
-  for (const id of ids.slice(0, PLAY_RUNS_READ)) if (await runs.active(id, now)) return true;
+  for (const id of ids.slice(0, PLAY_RUNS_READ)) {
+    if (await runs.active(id, now)) return true;
+    await runs.deleteStale(id, now);
+  }
   return false;
 }
 

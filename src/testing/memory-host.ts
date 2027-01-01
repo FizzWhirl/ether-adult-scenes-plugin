@@ -720,12 +720,6 @@ export interface FakeSourcesOptions {
   background?: () => boolean;
   /** The results Ether saved, as a `background` search finds them. */
   saved?: Array<Record<string, unknown>>;
-  /**
-   * The indexer takes `ms` over a search. One not waited for that long answers `pending` and goes on;
-   * the same search again joins it (`searchClientCoalesced`, `internal/newznab/search_options.go` at
-   * v0.4.2). `pass` moves the test's clock on.
-   */
-  slow?: { ms: number; pass: (ms: number) => void };
   /** `indexer_search` results for a query (candidates as Ether returns them). */
   search?: (query: string) => Array<Record<string, unknown>>;
   /** Info hashes a debrid service holds, and says so. */
@@ -824,7 +818,6 @@ export function fakeSources(options: FakeSourcesOptions): NonNullable<Host["sour
   let usenetChecks = 0;
   let checksMinute = 0;
   const dailyChecks = { day: "", count: 0 };
-  const searchOverAt = new Map<string, number>();
   return {
     resolve: (q) => {
       options.calls?.push({ ...q });
@@ -836,15 +829,6 @@ export function fakeSources(options: FakeSourcesOptions): NonNullable<Host["sour
             const row = { indexerId: "1", indexer: "Fake indexer", ms: 0 };
             return { candidates: saved, indexers: [saved.length > 0 ? { ...row, status: "answered" as const, results: saved.length } : { ...row, status: "skipped" as const, reason: "This search only uses saved results." }] };
           }
-          if (options.slow) {
-            const query = q.query ?? "";
-            const overAt = searchOverAt.get(query) ?? Date.now() + options.slow.ms;
-            searchOverAt.set(query, overAt);
-            options.slow.pass(Math.min(Math.max(0, overAt - Date.now()), (q.timeoutMs as number | undefined) ?? 30_000));
-            if (Date.now() < overAt) return { candidates: [], indexers: [{ indexerId: "1", indexer: "Fake indexer", status: "pending" as const, ms: 1 }] };
-          }
-          // One that never answers holds a search for as long as the caller waits.
-          if (options.slow && options.indexers?.some((i) => i.status === "pending")) options.slow.pass((q.timeoutMs as number | undefined) ?? 30_000);
           const candidates = options.search?.(q.query ?? "") ?? [];
           const indexers = options.indexers ?? (options.search ? [{ indexerId: "1", indexer: "Fake indexer", status: "answered" as const, results: candidates.length, ms: 1 }] : []);
           return { candidates, indexers };

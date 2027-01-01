@@ -41,7 +41,7 @@ import { addToRead, emptyStats, knownPacks, listPacks, MAX_LEADS, MAX_PACK_LISTI
 import { maySlowStep, tookSlowStep } from "./call-clock.ts";
 import { PutAside } from "./put-aside.ts";
 import { lengthFor } from "./agreed-length.ts";
-import { factsFromItem, MAX_DOWNLOADABLE, MAX_RELEASES, rank, releaseKey, sameFile, endsSlowly, gatherWave, searchDone, searchWave, startSearch, type Candidate, type SearchState } from "./search.ts";
+import { factsFromItem, MAX_DOWNLOADABLE, MAX_RELEASES, rank, releaseKey, sameFile, askOfWave, endsSlowly, searchDone, searchWave, startSearch, waveAsked, type Candidate, type SearchState } from "./search.ts";
 import { afterPass, bestKept, checkedGood, playsNow, startsAtOnce, stateOf, triedAtPlay, waitsForDownload } from "./readiness.ts";
 import { ReleaseStore, type SceneReleases } from "./store.ts";
 import { withoutTheDaysOtherScenes } from "./days-scenes.ts";
@@ -95,8 +95,12 @@ const PACK_WAIT_MS = 5000;
 const PACK_BUSY_MS = 90_000;
 /** The same for a `brief` call, which Ether stops when the app hangs up: a run it left is free again soon. */
 const BRIEF_BUSY_MS = 6000;
-/** How long a `brief` call waits for the indexers: with the way there and back, well under the app's 5 s. */
-const BRIEF_WAIT_MS = 3000;
+/** How long a `brief` call searches for: with the way there and back, under the app's 5 s. */
+const BRIEF_SEARCH_MS = 4000;
+/** It starts another search only with this much of that left. */
+const BRIEF_MORE_MS = 2000;
+/** How long a Play waits for its job to take up the run `brief` calls left it. */
+const UNCLAIMED_MS = 10_000;
 /** A prepare call this soon after a search that finished is a repeat (two jobs for one Play). */
 const REPEAT_WINDOW_MS = 60_000;
 /**
@@ -177,8 +181,8 @@ export async function prepare(host: Host, given: PrepareRequest, now = Date.now(
  * That job's searches ask no indexer (`savedOnly`, `SearchState.savedOnly`): a Play starts such a run
  * again with its own searches, and one that finds nothing is not stored as a search.
  * `brief`: for an app that waits for this call and drops it after 5 s (`search-wait.ts`). It looks in
- * packs read before and makes the searches, a part of a wave a call, until something is handed over.
- * The rest is the job's, which carries the same run on (`leftToJob`).
+ * packs read before and makes the searches, one or a few a call, until something is handed over.
+ * The rest is the job's (`leftToJob`): `resolve` starts it for the run they leave (`PackRun.unclaimed`).
  */
 export async function prepareCall(host: Host, request: PrepareRequest, now = Date.now(), clock: () => number = Date.now, savedOnly = false, brief = false): Promise<PrepareOutcome> {
   const item = request.item;
@@ -216,6 +220,8 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
   }
   const callAt = clock();
   // Hold the run while working, so a second job for the same Play does not do the same work.
+  if (brief) current.unclaimed = true;
+  else delete current.unclaimed;
   await runs.put(item.id, { ...current, touchedAt: now, busyUntil: now + (brief ? BRIEF_BUSY_MS : PACK_BUSY_MS) });
   // The call's budget counts from here, when its work starts, so reading storage (a large record
   // bucket can take seconds in QuickJS) never leaves a call that starts no step at all.
@@ -302,9 +308,12 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
     const search = current.search;
     let alongside = new Map<string, unknown>();
     try {
-      if (brief && !searchDone(search) && !search.wave?.over) {
-        await gatherWave(host, facts, search, aside, callAt + BRIEF_WAIT_MS, clock);
-        return later("Waiting for the indexers' answers.");
+      if (brief && !searchDone(search) && !waveAsked(search)) {
+        const left = () => callAt + BRIEF_SEARCH_MS - clock();
+        do await askOfWave(host, facts, search, aside, left());
+        while (!waveAsked(search) && left() >= BRIEF_MORE_MS);
+        // The debrid check has the next call to itself. Where nothing Matched there is none to make.
+        if (!waveAsked(search) || search.wave!.found.length > 0) return later("Searching the indexers for this Scene.");
       }
       while (!searchDone(search) && maySlowStep(budget)) {
         tookSlowStep(budget);
@@ -708,6 +717,8 @@ interface PackRun extends PackSearchState {
   touchedAt: number;
   /** A call is working until then; another call for the same Scene waits instead of doing the same. */
   busyUntil?: number;
+  /** Only `brief` calls worked on it: no job has it yet. */
+  unclaimed?: true;
   /** What the Scene's own searches found (nothing that plays now), ranked: kept for the end. */
   releases: Candidate[];
   /** The Scene's own searches (`findReleases`). */
@@ -755,10 +766,22 @@ export class PackRunStore {
     }
   }
 
-  /** A run is going for this Scene: one a call worked on in the last `PACK_RUN_STALE_MS`. */
+  /** A run is going for this Scene: one a call worked on in the last `PACK_RUN_STALE_MS`. One no job took up (the Viewer left) is not. */
   async active(sceneId: string, now: number): Promise<boolean> {
     const run = await this.get(sceneId);
-    return run !== null && now - run.touchedAt < PACK_RUN_STALE_MS;
+    return run !== null && now - run.touchedAt < (run.unclaimed ? UNCLAIMED_MS : PACK_RUN_STALE_MS);
+  }
+
+  /** A run `brief` calls just left for the job, which a Play has to start. */
+  async awaitsJob(sceneId: string, now: number): Promise<boolean> {
+    const run = await this.get(sceneId);
+    return run?.unclaimed === true && now - run.touchedAt < UNCLAIMED_MS;
+  }
+
+  /** Delete a run too old to be carried on. */
+  async deleteStale(sceneId: string, now: number): Promise<void> {
+    const run = await this.get(sceneId);
+    if (!run || now - run.touchedAt >= PACK_RUN_STALE_MS) await this.delete(sceneId);
   }
 
   async put(sceneId: string, run: PackRun): Promise<void> {

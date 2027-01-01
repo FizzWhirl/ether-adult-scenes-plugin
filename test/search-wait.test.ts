@@ -1,6 +1,6 @@
 // StashFlow's player gives up on a request that has had no byte for 5 s, and follows 8 redirects. A Play
 // that is searched for first is kept within both (`src/playback/search-wait.ts`). Through the stream
-// route and `resolve` on the memory host; the player below follows redirects as ffmpeg does.
+// route, `resolve` and the prepare job on the memory host; the player below follows redirects as ffmpeg does.
 
 import assert from "node:assert/strict";
 import { beforeEach, describe, it, mock } from "node:test";
@@ -8,15 +8,16 @@ import { beforeEach, describe, it, mock } from "node:test";
 import { KIND } from "../src/catalogue/kind.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { LocalFileStore } from "../src/local/store.ts";
-import { prepare, prepareCall } from "../src/playback/prepare.ts";
-import { PutAside } from "../src/playback/put-aside.ts";
+import { PackRunStore, prepare } from "../src/playback/prepare.ts";
+import { playBeingPrepared } from "../src/playback/prewarm.ts";
 import { PREPARE_JOB, resolve } from "../src/playback/resolve.ts";
-import { factsFromItem, FIRST_WAVE, gatherWave, startSearch, type Candidate } from "../src/playback/search.ts";
+import type { Candidate } from "../src/playback/search.ts";
+import { ReleaseStore } from "../src/playback/store.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { stashRoute } from "../src/stash/routes.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
-import { MemoryHost, type FakeSourcesOptions } from "../src/testing/memory-host.ts";
+import { MemoryHost } from "../src/testing/memory-host.ts";
 
 const T = Date.parse("2026-12-28T10:00:00Z");
 const ID = "a3f0c2d4-0000-4000-8000-000000000343";
@@ -29,18 +30,52 @@ const item = sceneToItem({
   performers: [{ as: null, performer: { id: "p1", name: "Nomi Carter", disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null } }],
 }, false);
 const HASH = "ab".repeat(20);
-const TORRENT: Candidate = { title: "BrazzersExxtra 26 11 17 Nomi Carter Corrupting Abstinence XXX 1080p MP4", infoHash: HASH, seeders: 9, indexer: "Indexer 1" };
+const TORRENT: Candidate = { title: "BrazzersExxtra 26 11 17 Nomi Carter Corrupting Abstinence XXX 1080p MP4", infoHash: HASH, seeders: 9 };
 const PLAYER = { "user-agent": "libmpv", range: "bytes=0-", "x-ether-viewer": "7" };
 
-/** An Ether whose indexer takes `ms` over a search and finds `found`. */
-function ether(ms: number, found: Candidate[], more: FakeSourcesOptions = {}) {
-  const calls: Array<Record<string, unknown>> = [];
-  const host = new MemoryHost({ sources: { calls, cached: [HASH], search: () => found.map((c) => ({ ...c })) as never, slow: { ms, pass: (by) => mock.timers.tick(by) }, ...more } });
-  host.kinds!.upsert(KIND, [item]);
+/** An indexer: how long it takes over a search, what it finds (`nth`: the how-manieth search), and whether it fails or Ether keeps no answer of it. */
+interface Indexer { ms: number; finds?: (query: string, nth: number) => Candidate[]; fails?: true; notKept?: true }
+
+/**
+ * An Ether with these indexers. As Ether does (`internal/newznab/search_options.go` at v0.4.2): one not
+ * waited for answers `pending` and goes on, the same search joins it, and its answer is kept but for
+ * an error or a private torrent. `requests` are what reached an indexer.
+ */
+function ether(indexers: Record<string, Indexer>, cached = [HASH], of = item) {
+  const host = new MemoryHost({ sources: { cached } });
+  host.kinds!.upsert(KIND, [of]);
   const h = host as unknown as Record<string, unknown>;
-  h.kinds = { ...host.kinds, browse: etherBrowse([item]).browse };
+  h.kinds = { ...host.kinds, browse: etherBrowse([of]).browse };
   h.frontend = { streamURL: () => ({ url: "/stash/.ether-media/a-ticket" }) };
-  return { host, calls };
+  const base = host.sources!.resolve;
+  const overAt = new Map<string, number>();
+  const queries: string[] = [];
+  const requests: string[] = [];
+  const resolveOf = async (q: Record<string, unknown>) => {
+    if (q.kind !== "indexer_search") return base(q as never);
+    const query = q.query as string;
+    if (!queries.includes(query)) queries.push(query);
+    const only = q.onlyIndexers as string[] | undefined;
+    const asked = Object.entries(indexers).filter(([id]) => !only || only.includes(id)).map(([id, indexer]) => {
+      const key = `${id}|${query}`;
+      const before = overAt.get(key);
+      const lost = before !== undefined && before <= Date.now() && (indexer.fails || indexer.notKept);
+      if (before === undefined || lost) {
+        requests.push(key);
+        overAt.set(key, Date.now() + indexer.ms);
+      }
+      return { id, indexer, at: overAt.get(key)! };
+    });
+    const until = Date.now() + ((q.timeoutMs as number | undefined) ?? 30_000);
+    mock.timers.tick(Math.max(0, Math.min(until, Math.max(...asked.map((a) => a.at))) - Date.now()));
+    const isOver = (a: { at: number }) => a.at <= Date.now();
+    return {
+      candidates: asked.filter((a) => isOver(a) && !a.indexer.fails).flatMap(({ id, indexer }) => (indexer.finds?.(query, queries.indexOf(query)) ?? []).map((c) => ({ ...c, indexer: id }))),
+      indexers: asked.map((a) => ({ indexerId: a.id, indexer: a.id, status: !isOver(a) ? "pending" : a.indexer.fails ? "error" : "answered" })),
+    };
+  };
+  (host.sources as { resolve: unknown }).resolve = resolveOf;
+  return { host, queries, requests };
 }
 
 /** Opens an address as ffmpeg does: each answer within 5 s, at most 8 redirects. Answers the last reply and how long it all took. */
@@ -54,13 +89,37 @@ async function open(host: MemoryHost, headers: Record<string, string> = PLAYER, 
     if (reply.status !== 302) return { reply, redirects, ms: Date.now() - from };
     assert.ok(redirects < 8, "ffmpeg follows no more than 8");
     const to = new URL(reply.headers!.Location!, "http://ether");
-    assert.equal(to.pathname, `/stash/scene/${ID}/stream.video`);
+    assert.equal(to.pathname, `/stash${path}`);
     query = Object.fromEntries(to.searchParams);
   }
 }
 const MEDIA = { itemRef: `pk:community.fizzwhirl.adult-scenes:scene:${ID}` };
-const played = async (host: MemoryHost) => (await resolve(host, { item } as never, Date.now())) as { sources?: Array<{ release?: { infoHash?: string } }>; pending?: boolean; job?: string };
-const searchesFor = (calls: Array<Record<string, unknown>>) => calls.filter((c) => c.kind === "indexer_search");
+const asked = async (host: MemoryHost, of = item) => (await resolve(host, { item: of } as never, Date.now())) as { sources?: Array<{ release?: { infoHash?: string } }>; pending?: boolean; retryInMs?: number; job?: string };
+/** Ether's open: it asks, starts the job named, and asks again until there is something to open or no more to do. */
+async function played(host: MemoryHost, of = item) {
+  const from = Date.now();
+  let jobs = 0;
+  let done = false;
+  for (let i = 0; i < 100; i++) {
+    const reply = await asked(host, of);
+    if (!reply.pending) return { first: reply.sources?.[0]?.release?.infoHash, jobs, done, ms: Date.now() - from };
+    assert.equal(reply.job, PREPARE_JOB);
+    jobs = 1;
+    if (!done) done = (await prepare(host, { item: of } as never, Date.now())).done;
+    mock.timers.tick(reply.retryInMs!);
+  }
+  return assert.fail("never ended");
+}
+/** The prepare job to its end. */
+async function jobEnds(host: MemoryHost) {
+  for (let i = 0; i < 100; i++) {
+    const step = await prepare(host, { item } as never, Date.now());
+    if (step.done) return;
+    mock.timers.tick(step.continueInMs ?? 0);
+  }
+  assert.fail("never ended");
+}
+const kept = async (host: MemoryHost) => (await new ReleaseStore(host).get(ID))?.releases.map((c) => c.infoHash ?? c.nzbRef ?? c.torrentRef);
 
 describe("a Play in StashFlow that is searched for first", () => {
   beforeEach(() => {
@@ -68,111 +127,113 @@ describe("a Play in StashFlow that is searched for first", () => {
     mock.timers.enable({ apis: ["Date"], now: T });
   });
 
-  it("is sent round until the search is over, then has a Release to open at once", async () => {
-    const { host, calls } = ether(9000, [TORRENT]);
+  it("is sent round until the search is over, then opens a Release", async () => {
+    const { host, queries, requests } = ether({ a: { ms: 2500, finds: () => [TORRENT] } });
     const { reply, redirects, ms } = await open(host);
     assert.deepEqual([reply.status, reply.media], [200, MEDIA]);
-    assert.ok(redirects > 2 && ms >= 9000, `${redirects} redirects, ${ms} ms`);
-    assert.equal((await played(host)).sources?.[0]?.release?.infoHash, HASH);
-    assert.equal(new Set(searchesFor(calls).map((c) => c.query)).size, FIRST_WAVE, "the job's first searches and no others: each joined, then answered from Ether's cache");
+    assert.ok(redirects > 1 && ms >= 5000, `${redirects} redirects, ${ms} ms`);
+    const { first, ms: more } = await played(host);
+    assert.equal(first, HASH);
+    assert.ok(more < 1000, `${more} ms more`);
+    assert.equal(requests.length, queries.length, "each search made once");
   });
 
-  it("plays what the other indexers found while one takes too long", async () => {
-    const { host } = ether(0, [TORRENT], { indexers: [{ indexerId: "1", indexer: "Quick", status: "answered", results: 1, ms: 1 }, { indexerId: "2", indexer: "Slow", status: "pending", ms: 1 }] as never });
-    const { reply } = await open(host);
-    assert.deepEqual(reply.media, MEDIA);
-    assert.equal((await played(host)).sources?.[0]?.release?.infoHash, HASH);
+  it("is carried on by the job, which ends as if it had done it all", async () => {
+    const other: Candidate = { ...TORRENT, title: `${TORRENT.title} x265`, infoHash: "cd".repeat(20), seeders: 1 };
+    const nzb: Candidate = { title: TORRENT.title!, nzbRef: "nzb:1" };
+    const found: Array<Record<string, Indexer>> = [
+      { quick: { ms: 100, finds: (_q, nth) => (nth === 0 ? [TORRENT] : []) } },
+      // Held by nobody, from a later wave's first search; the one that is held comes after it.
+      { quick: { ms: 100, finds: (_q, nth) => (nth === 2 ? [other] : nth === 4 ? [TORRENT] : []) }, stuck: { ms: 60_000 } },
+      // Debrid is asked about a torrent known by descriptor alone through its files.
+      { quick: { ms: 100, finds: (_q, nth) => (nth === 0 ? [{ title: TORRENT.title!, torrentRef: "r1:x", seeders: 9 }, nzb] : []) } },
+      { down: { ms: 900, fails: true } },
+      { quick: { ms: 100 } },
+    ];
+    for (const [n, indexers] of found.entries()) {
+      const alone = ether(indexers);
+      await jobEnds(alone.host);
+      const sent = ether(indexers);
+      await open(sent.host);
+      // None after a failed search: a Play a few minutes later tries again.
+      assert.equal((await played(sent.host)).jobs, "down" in indexers ? 0 : 1, `case ${n}: the job starts`);
+      await jobEnds(sent.host);
+      assert.deepEqual(await kept(sent.host), await kept(alone.host), `case ${n}`);
+      assert.equal(await new PackRunStore(sent.host).get(ID), null, `case ${n}: nothing is left of the run`);
+      assert.deepEqual(sent.requests, alone.requests, `case ${n}: the same searches, once each`);
+    }
   });
 
-  it("is handed to Ether's own wait when the indexers take longer than redirects can", async () => {
-    const { host } = ether(60_000, [TORRENT]);
+  it("keeps what an indexer found though Ether keeps no answer of it, however long it took", async () => {
+    for (const ms of [300, 700, 900, 1500, 2900]) {
+      const { host, queries, requests } = ether({ private: { ms, notKept: true, finds: () => [TORRENT] } });
+      await open(host);
+      assert.equal((await played(host)).first, HASH, `${ms} ms`);
+      assert.equal(requests.length, queries.length, `${ms} ms`);
+    }
+  });
+
+  it("waits longer for a title with one wave, in parts, and asks only who has not answered", async () => {
+    const jav = { ...item, id: `javs-${ID}`, title: "MIDA-139", hints: { ...(item.hints as object), code: "MIDA-139" } };
+    const quick: Candidate = { title: "MIDA-139 1080p", infoHash: "cd".repeat(20), seeders: 1 };
+    const { host, queries, requests } = ether({ quick: { ms: 100, notKept: true, finds: () => [quick] }, slow: { ms: 6000, finds: () => [{ title: "MIDA-139 FHD", infoHash: HASH, seeders: 1 }] } }, [HASH], jav);
+    await open(host, PLAYER, `/scene/${jav.id}/stream.video`);
+    assert.equal((await played(host, jav)).first, HASH);
+    assert.equal(requests.length, 2 * queries.length);
+  });
+
+  it("is handed to Ether's own wait when no indexer answers", async () => {
+    const { host } = ether({ stuck: { ms: 60_000 } });
     const { reply, redirects } = await open(host);
     assert.deepEqual(reply.media, MEDIA);
-    assert.ok(redirects <= 7);
-    assert.deepEqual(await played(host), { pending: true, retryInMs: 1000, job: PREPARE_JOB });
+    assert.ok(redirects > 2 && redirects <= 7, `${redirects} redirects`);
+    assert.equal((await asked(host)).job, PREPARE_JOB);
   });
 
-  it("leaves the later searches to the job, which carries on from there", async () => {
-    const { host, calls } = ether(1000, []);
-    assert.deepEqual((await open(host)).reply.media, MEDIA);
-    assert.equal((await played(host)).job, PREPARE_JOB);
-    const first = new Set(searchesFor(calls).map((c) => c.query));
-    const before = calls.length;
-    await prepare(host, { item } as never, Date.now());
-    const next = searchesFor(calls.slice(before)).map((c) => c.query);
-    assert.ok(next.length > 0 && next.every((q) => !first.has(q as string)), "nothing is searched twice");
-  });
-
-  it("asks an indexer that answered or failed no more, while another is at it", async () => {
-    const { host, calls } = ether(0, [], { indexers: [{ indexerId: "1", indexer: "Failing", status: "error", ms: 1 }, { indexerId: "2", indexer: "Slow", status: "pending", ms: 1 }] as never });
-    await open(host);
-    const again = searchesFor(calls).slice(FIRST_WAVE);
-    assert.ok(again.length > 0 && again.every((c) => (c.onlyIndexers as string[]).join() === "2"));
-  });
-
-  it("keeps what an indexer found though Ether does not keep its answer", async () => {
-    let asked = 0;
-    const { host } = ether(0, [], { search: () => (asked++ === 0 ? [{ ...TORRENT }] : []) as never });
-    await open(host);
-    assert.equal((await played(host)).sources?.[0]?.release?.infoHash, HASH);
-  });
-
-  it("waits for the slower indexers where no later search would find what they bring", async () => {
-    const code: Candidate = { title: "MIDA-139 1080p", infoHash: "cd".repeat(20), seeders: 1, indexer: "Quick" };
-    const slow: Candidate = { title: "MIDA-139 FHD", infoHash: HASH, seeders: 1, indexer: "Slow" };
-    const jav = { ...item, id: `javs-${ID}`, title: "MIDA-139", hints: { ...(item.hints as object), code: "MIDA-139" } };
-    const { host } = ether(0, []);
-    const state = startSearch(factsFromItem(jav as never));
-    const from = Date.now();
-    (host.sources as { resolve: unknown }).resolve = async (q: { kind: string; timeoutMs?: number; onlyIndexers?: string[] }) => {
-      if (q.kind !== "indexer_search") return { candidates: [] };
-      if (Date.now() - from < 6000) mock.timers.tick(q.timeoutMs ?? 0);
-      const over = Date.now() - from >= 6000;
-      return { candidates: [...(q.onlyIndexers ? [] : [{ ...code }]), ...(over ? [{ ...slow }] : [])], indexers: [{ indexerId: "1", indexer: "Quick", status: "answered" }, { indexerId: "2", indexer: "Slow", status: over ? "answered" : "pending" }] };
-    };
-    for (let i = 0; i < 6 && !state.wave?.over; i++) await gatherWave(host, factsFromItem(jav as never), state, PutAside.none.at(T), Date.now() + 3000, Date.now);
-    assert.deepEqual(state.wave?.found.map((c) => c.indexer).sort(), ["Quick", "Slow"]);
-  });
-
-  it("leaves a run free for the next Play soon after the player hangs up", async () => {
-    const { host } = ether(0, [TORRENT]);
-    const resolveAsked = host.sources!.resolve;
-    (host.sources as { resolve: unknown }).resolve = (q: { kind: string }) => (q.kind === "debrid_check" ? new Promise(() => undefined) : resolveAsked(q as never));
-    const item2 = { item } as never;
-    await prepareCall(host, item2, Date.now(), Date.now, false, true);
-    void prepareCall(host, item2, Date.now(), Date.now, false, true);
+  it("holds neither the next Play nor Background work long when the Viewer leaves", async () => {
+    const { host } = ether({ a: { ms: 2500, finds: () => [TORRENT] } });
+    const to = await stashRoute(host, { method: "GET", path: `/scene/${ID}/stream.video`, query: {}, headers: PLAYER });
+    assert.equal(to.status, 302);
+    assert.equal(await playBeingPrepared(host, [], Date.now()), true);
+    mock.timers.tick(11_000);
+    assert.equal(await playBeingPrepared(host, [], Date.now()), false);
+    // The player hangs up in the middle of a call, which Ether then stops.
+    const resolveOf = host.sources!.resolve;
+    (host.sources as { resolve: unknown }).resolve = () => new Promise(() => undefined);
+    void stashRoute(host, { method: "GET", path: `/scene/${ID}/stream.video`, query: { wait: "1" }, headers: PLAYER });
     await new Promise((done) => setImmediate(done));
-    (host.sources as { resolve: unknown }).resolve = resolveAsked;
-    assert.match((await prepare(host, item2, Date.now() + 1000)).progress, /Another call/);
-    assert.doesNotMatch((await prepare(host, item2, Date.now() + 10_000)).progress, /Another call/);
+    (host.sources as { resolve: unknown }).resolve = resolveOf;
+    mock.timers.tick(7000);
+    await open(host);
+    assert.equal((await played(host)).first, HASH);
   });
 
   it("is not sent round when nothing was found lately, or a Local file plays", async () => {
-    const { host, calls } = ether(1000, []);
-    for (let i = 0, done = false; i < 50 && !done; i++) done = (await prepare(host, { item } as never, Date.now() + i)).done;
-    const made = calls.length;
+    const { host, requests } = ether({ a: { ms: 1000 } });
+    await jobEnds(host);
+    const made = requests.length;
     assert.equal((await open(host)).redirects, 0);
-    assert.equal(calls.length, made);
-    const other = ether(1000, [TORRENT]);
+    assert.equal(requests.length, made);
+    const other = ether({ a: { ms: 1000, finds: () => [TORRENT] } });
     await new LocalFileStore(other.host.kv).put({ root: "/v", path: "a.mp4", size: 1, state: "identified", sceneId: ID, seenAt: T });
     assert.equal((await open(other.host)).redirects, 0);
   });
 
   it("answers Kodi, a browser and the relay in StashFlow as before", async () => {
-    const { host, calls } = ether(1000, [TORRENT]);
+    const { host, requests } = ether({ a: { ms: 1000, finds: () => [TORRENT] } });
     for (const agent of ["Kodi/21.2", "Mozilla/5.0", "Dart/3.14 (dart:io)"]) assert.equal((await open(host, { ...PLAYER, "user-agent": agent })).redirects, 0, agent);
     assert.equal((await open(host, { ...PLAYER, range: "bytes=5000000-" })).redirects, 0, "a seek");
-    assert.equal(calls.length, 0);
+    assert.equal(requests.length, 0);
   });
 
   it("plays as before when Ether refuses another search at once", async () => {
-    const { host } = ether(1000, [TORRENT], { search: () => { throw new Error("unused"); } });
+    const { host } = ether({});
     (host.sources as { resolve: unknown }).resolve = () => { throw new Error("plugins: rate limited"); };
     assert.deepEqual((await open(host)).reply.media, MEDIA);
   });
 
   it("has the plugin's own address on the Scene's page, and Ether's ticket once found", async () => {
-    const { host } = ether(1000, [TORRENT]);
+    const { host } = ether({ a: { ms: 1000, finds: () => [TORRENT] } });
     const plays = async () => ((await answer(host, { operationName: "FindScene", variables: { id: ID } }, { viewer: "7" })).data as { findScene: { paths: { stream: string } } }).findScene.paths.stream;
     assert.equal(await plays(), `/stash/scene/${ID}/stream.video`);
     await open(host);
