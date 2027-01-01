@@ -2756,6 +2756,11 @@ A player that queued is no longer sent round (`queuedMs` is gone), and the job s
     main's played 2, and gave up at 5 s on the other 12.
   - *The newest cards of four words, tapped in the app.* Of 18, 15 had one. This build played all 15, after 0 to 9 s; main's 13. Both it lost were copies known beforehand, slow to open, which the
     relay waited for. Most of these were Available already, so main's did better than above.
+  - *Other players, real apps, the same two builds* (2027-01-02). Kodi 21.3 with its Stash add-on, 23 Scenes: all played the first time on both, main's after 4 to 26 s and this build after 3 to 19 s. It asks with HEAD, and again after Ether's
+    503 at 18 s. Vela 0.3.30, 11 Scenes: 8 played on both, after 4 to 22 s; the other 3 had no Release that plays. Vela asks again by itself after the same 503. So neither needed the waiting part, and neither plays more often with this build.
+  - *StashFlow's nightly 1.49.1+165*, which waits 30 s (their #354), 12 cards: the 9 with a Release played on both builds, main's after 0 to 14 s, this one's after 0 to 6 s. On main's its player waited 15 s for one answer.
+- **Ether's streams for each Viewer** (`server.defaultStreamLimit`, 2 as installed): in Kodi a third Scene opened within about two minutes of two others was refused with 429, on both builds, as Ether counts a stopped one until it has been idle that long. Not seen in
+  StashFlow or Vela. Lifted for the trial above.
 - **Known edges:** with a cast of ten the player gave up behind the strips in one of three runs (that Scene has no Release). Its first answer can also queue for 5 s on an Ether just started or idle for ten minutes, where each new instance costs 1.5 to 2 s and its first list up to 6 s more.
   Ether's ceiling of instances a plugin may have is the Owner's to raise (`runtime-limits`, 4 by default). A step under way is not stopped.
   The first search by a word after Ether's first start, or one that matches no title (`evilangel`), took 10 to 28 s, as before.
