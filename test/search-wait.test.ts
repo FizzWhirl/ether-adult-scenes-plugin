@@ -9,6 +9,7 @@ import { KIND } from "../src/catalogue/kind.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { LocalFileStore } from "../src/local/store.ts";
 import { PackRunStore, prepare } from "../src/playback/prepare.ts";
+import { PackStore } from "../src/playback/pack-store.ts";
 import { playBeingPrepared } from "../src/playback/prewarm.ts";
 import { PREPARE_JOB, resolve } from "../src/playback/resolve.ts";
 import type { Candidate } from "../src/playback/search.ts";
@@ -205,6 +206,29 @@ describe("a Play in StashFlow that is searched for first", () => {
     (host.sources as { resolve: unknown }).resolve = resolveOf;
     mock.timers.tick(7000);
     await open(host);
+    assert.equal((await played(host)).first, HASH);
+  });
+
+  it("leaves a run the job has to the job when Play is pressed again", async () => {
+    const { host } = ether({ a: { ms: 2500 } });
+    await open(host);
+    await prepare(host, { item } as never, Date.now());
+    assert.equal((await open(host)).redirects, 0);
+    assert.equal((await new PackRunStore(host).get(ID))?.unclaimed, undefined);
+  });
+
+  it("searches in its next answer when a slow debrid service took this one", async () => {
+    const pack: Candidate = { title: "Nomi Carter Brazzers Exxtra 2026 Pack", infoHash: "ef".repeat(20) };
+    const { host } = ether({ a: { ms: 100, finds: () => [TORRENT] } });
+    await new PackStore(host).put(`h:${pack.infoHash}`, [{ path: "BrazzersExxtra.26.11.17.Nomi.Carter.Corrupting.Abstinence.mp4", size: 1e9, index: 0 }], Date.now(), pack);
+    const resolveOf = host.sources!.resolve;
+    let slow = 0;
+    (host.sources as { resolve: unknown }).resolve = (q: { kind: string }) => {
+      if (q.kind === "debrid_check" && slow++ === 0) mock.timers.tick(4200);
+      return resolveOf(q as never);
+    };
+    await open(host);
+    assert.ok(slow > 1, "the pack was looked at");
     assert.equal((await played(host)).first, HASH);
   });
 
