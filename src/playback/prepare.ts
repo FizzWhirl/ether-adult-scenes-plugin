@@ -1,15 +1,14 @@
 // The prepare job (plan §5.3–5.5): what `resolve` names when it answers "pending".
 //
-// **Short calls** (2026-11-22). Ether runs the plugin on at most four instances and lets jobs hold
-// all but one (`jobSlots`, `internal/plugins/wasm/wasm.go`, v0.3.17 preview `dfbdedb`); Play's
-// `resolve`, StashFlow's requests and health checks share the last one. A job call holds its
+// **Short calls** (2026-11-22). Ether runs the plugin on four instances, and lets jobs hold two of
+// the three that StashFlow's requests and health checks go through (`src/work/viewer-asking.ts`). A job call holds its
 // instance for as long as it runs, waiting on Ether's own searches included. Seen live
 // (2026-11-21): prepare calls of 17–60 s, 32 "plugin instance pool exhausted" warnings, Plays
 // answered "plugin is busy" or "call exceeded its 5 s deadline for …/resolve". So the job works in
 // steps and answers `{done: false, continueInMs}` between them, as the catalogue job does: a call
 // starts a slow step (a wave of searches, an NZB listing, a round of Usenet checks) only in its
 // first `SLOW_STEP_BEFORE_MS`, so it holds an instance for about one step (5–20 s), and Ether
-// calls again a second later. What is left waits in `pack-runs/<scene id>` (`PackRun`):
+// calls again a second later, or 3 s where the job makes way for an app in use (`standBack`). What is left waits in `pack-runs/<scene id>` (`PackRun`):
 //
 // 1. `search`: the Scene's own searches (§5.1), a wave of six at a time (`searchWave`);
 // 2. `packs`: when nothing found plays now, the packs that may hold it (§5.4);
@@ -38,7 +37,7 @@ import type { Host, KindItemInput } from "../host.ts";
 import { plural } from "../actions.ts";
 import { endJobRun, titleInLine } from "../job-reply.ts";
 import { addToRead, emptyStats, knownPacks, listPacks, MAX_LEADS, MAX_PACK_LISTINGS, PACK_WINDOW_MS, packQueries, searchPacks, startPackSearch, type ListingBudget, type PackSearchState, type PackStats } from "./pack-leads.ts";
-import { STAND_BACK_MS, viewerAsking } from "../work/viewer-asking.ts";
+import { ASK_AGAIN_MS, viewerAsking } from "../work/viewer-asking.ts";
 import { maySlowStep, tookSlowStep } from "./call-clock.ts";
 import { PutAside } from "./put-aside.ts";
 import { lengthFor } from "./agreed-length.ts";
@@ -103,7 +102,7 @@ const BRIEF_MORE_MS = 2000;
 /** How long a Play waits for its job to take up the run `brief` calls left it. */
 const UNCLAIMED_MS = 10_000;
 /** The longest the job stands back in all for an app in use (`standBack`). Ether runs four of these jobs at once and refuses a fifth, so not for long. */
-const STANDS_BACK_MS = 20_000;
+const LONGEST_IN_ALL_MS = 20_000;
 /** A prepare call this soon after a search that finished is a repeat (two jobs for one Play). */
 const REPEAT_WINDOW_MS = 60_000;
 /**
@@ -182,20 +181,20 @@ export async function prepare(host: Host, given: PrepareRequest, now = Date.now(
 }
 
 /**
- * Nobody waits for the job once its Play was handed something that plays now: the searches, Packs and
- * checks left are for the next one. So it lets an app in use go first (`viewer-asking.ts`), the
+ * Nobody waits for the job once its Play was handed something that starts at once (an NZB not checked yet may fail): the searches, Packs and
+ * checks left are for the next one. A job that has found nothing goes on, though the Viewer may have left: Play pressed again finds what it found. So it lets an app in use go first (`viewer-asking.ts`), the
  * Packs' time moved on with it. Null when it is to go on.
  */
 async function standBack(host: Host, sceneId: string, now: number): Promise<PrepareStep | null> {
   if (!(await viewerAsking(host, now))) return null;
   const runs = new PackRunStore(host);
   const run = await runs.get(sceneId);
-  if (!run || run.unclaimed || run.savedOnly || now - run.touchedAt >= PACK_RUN_STALE_MS || (run.busyUntil ?? 0) > now || (run.stoodBackMs ?? 0) >= STANDS_BACK_MS) return null;
+  if (!run || run.unclaimed || run.savedOnly || now - run.touchedAt >= PACK_RUN_STALE_MS || (run.busyUntil ?? 0) > now || (run.stoodBackMs ?? 0) >= LONGEST_IN_ALL_MS) return null;
   const record = await new ReleaseStore(host).get(sceneId);
   const aside = (record?.putAside ?? PutAside.none).at(now);
-  if (!record?.provisional || !(record.servedAt! >= run.startedAt) || !record.releases.some((c) => playsNow(c) && !aside.has(c))) return null;
-  await runs.put(sceneId, { ...run, touchedAt: now, stoodBackMs: (run.stoodBackMs ?? 0) + STAND_BACK_MS, packWindowFrom: (run.packWindowFrom ?? run.startedAt) + STAND_BACK_MS });
-  return { done: false, progress: "Something to play was found. Looking for more waits while an app is in use.", continueInMs: STAND_BACK_MS };
+  if (!record?.provisional || !(record.servedAt! >= run.startedAt) || !record.releases.some((c) => startsAtOnce(c) && !aside.has(c))) return null;
+  await runs.put(sceneId, { ...run, touchedAt: now, stoodBackMs: (run.stoodBackMs ?? 0) + ASK_AGAIN_MS, packWindowFrom: (run.packWindowFrom ?? run.startedAt) + ASK_AGAIN_MS });
+  return { done: false, progress: "Something to play was found. The search for more goes on when no app is in use.", continueInMs: ASK_AGAIN_MS };
 }
 
 /**
@@ -735,7 +734,7 @@ export interface CheckState {
  */
 interface PackRun extends PackSearchState {
   startedAt: number;
-  /** When the Scene's own searches ended: `PACK_WINDOW_MS` counts from here. */
+  /** When the Scene's own searches ended, moved on by what the job stood back since (`standBack`): `PACK_WINDOW_MS` counts from here. */
   packWindowFrom?: number;
   /** When a call last worked on it. A run left alone `PACK_RUN_STALE_MS` is started again. */
   touchedAt: number;

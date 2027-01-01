@@ -26621,7 +26621,7 @@ ${id.toLowerCase()}<`);
       return false;
     }
   }
-  var ASKED_KEY2, NOTE_EVERY_MS, IN_USE_MS2, STAND_BACK_MS, noted;
+  var ASKED_KEY2, NOTE_EVERY_MS, IN_USE_MS2, ASK_AGAIN_MS3, noted;
   var init_viewer_asking = __esm({
     "src/work/viewer-asking.ts"() {
       "use strict";
@@ -26629,7 +26629,7 @@ ${id.toLowerCase()}<`);
       ASKED_KEY2 = "work/viewer-asked";
       NOTE_EVERY_MS = 5e3;
       IN_USE_MS2 = 1e4;
-      STAND_BACK_MS = 3e3;
+      ASK_AGAIN_MS3 = 3e3;
       noted = instanceMemory(() => ({ at: -Infinity }));
     }
   });
@@ -27553,12 +27553,12 @@ Answer with the JSON object only.` }
     if (!await viewerAsking(host, now)) return null;
     const runs2 = new PackRunStore(host);
     const run = await runs2.get(sceneId);
-    if (!run || run.unclaimed || run.savedOnly || now - run.touchedAt >= PACK_RUN_STALE_MS || (run.busyUntil ?? 0) > now || (run.stoodBackMs ?? 0) >= STANDS_BACK_MS) return null;
+    if (!run || run.unclaimed || run.savedOnly || now - run.touchedAt >= PACK_RUN_STALE_MS || (run.busyUntil ?? 0) > now || (run.stoodBackMs ?? 0) >= LONGEST_IN_ALL_MS) return null;
     const record = await new ReleaseStore(host).get(sceneId);
     const aside = (record?.putAside ?? PutAside.none).at(now);
-    if (!record?.provisional || !(record.servedAt >= run.startedAt) || !record.releases.some((c) => playsNow(c) && !aside.has(c))) return null;
-    await runs2.put(sceneId, { ...run, touchedAt: now, stoodBackMs: (run.stoodBackMs ?? 0) + STAND_BACK_MS, packWindowFrom: (run.packWindowFrom ?? run.startedAt) + STAND_BACK_MS });
-    return { done: false, progress: "Something to play was found. Looking for more waits while an app is in use.", continueInMs: STAND_BACK_MS };
+    if (!record?.provisional || !(record.servedAt >= run.startedAt) || !record.releases.some((c) => startsAtOnce(c) && !aside.has(c))) return null;
+    await runs2.put(sceneId, { ...run, touchedAt: now, stoodBackMs: (run.stoodBackMs ?? 0) + ASK_AGAIN_MS3, packWindowFrom: (run.packWindowFrom ?? run.startedAt) + ASK_AGAIN_MS3 });
+    return { done: false, progress: "Something to play was found. The search for more goes on when no app is in use.", continueInMs: ASK_AGAIN_MS3 };
   }
   async function prepareCall(host, request, now = Date.now(), clock = Date.now, savedOnly = false, brief = false) {
     const item = request.item;
@@ -27884,7 +27884,7 @@ Answer with the JSON object only.` }
     const top = Object.entries(seen.why ?? {}).sort(([, a], [, b]) => b - a).slice(0, 3).map(([why, n2]) => `${why} ${n2}`);
     return ` ${plural(seen.unmatched, "result", "results")} did not Match${top.length > 0 ? ` (${top.join(", ")})` : ""}.`;
   }
-  var LOG_NAME, PACK_CONTINUE_MS, PACK_WAIT_MS, PACK_BUSY_MS, BRIEF_BUSY_MS, BRIEF_SEARCH_MS, BRIEF_MORE_MS, UNCLAIMED_MS, STANDS_BACK_MS, REPEAT_WINDOW_MS, MAX_CANDIDATES, packFailed, searchesOf, heldByNone, triedLately, PLAYED_KNOWN_MS, leftOut2, saying, whyAndNear, PACK_RUN_STALE_MS, RUN_PREFIX, PackRunStore;
+  var LOG_NAME, PACK_CONTINUE_MS, PACK_WAIT_MS, PACK_BUSY_MS, BRIEF_BUSY_MS, BRIEF_SEARCH_MS, BRIEF_MORE_MS, UNCLAIMED_MS, LONGEST_IN_ALL_MS, REPEAT_WINDOW_MS, MAX_CANDIDATES, packFailed, searchesOf, heldByNone, triedLately, PLAYED_KNOWN_MS, leftOut2, saying, whyAndNear, PACK_RUN_STALE_MS, RUN_PREFIX, PackRunStore;
   var init_prepare = __esm({
     "src/playback/prepare.ts"() {
       "use strict";
@@ -27915,7 +27915,7 @@ Answer with the JSON object only.` }
       BRIEF_SEARCH_MS = 3800;
       BRIEF_MORE_MS = 2e3;
       UNCLAIMED_MS = 1e4;
-      STANDS_BACK_MS = 2e4;
+      LONGEST_IN_ALL_MS = 2e4;
       REPEAT_WINDOW_MS = 6e4;
       MAX_CANDIDATES = 2 * MAX_RELEASES;
       packFailed = (e) => ` Pack search failed: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200);
@@ -41100,7 +41100,7 @@ ${phrase}`);
   var RAN_PAUSE_MS = 6e4;
   var FAILED_PAUSE_MS = 15 * 6e4;
   var WORK_MAX_RUN_MS = 10 * 60 * 6e4;
-  var STANDS_BACK_MS2 = 15e3;
+  var LONGEST_STRETCH_MS = 15e3;
   async function readWorkState(host) {
     return await readJSON(host.kv, WORK_STATE_KEY, (r) => r?.v === 1 && typeof r.tasks === "object" && r.tasks !== null) ?? { v: 1, tasks: {} };
   }
@@ -41197,10 +41197,11 @@ ${phrase}`);
     const task = tasks.find((t) => t.id === choice.step);
     const wantedNow = s.tasks[task.id];
     if (wantedNow.level !== FIRST && !wantedNow.ownerRun) {
-      if (now - (run.stoodBackSince ?? now) < STANDS_BACK_MS2 && await viewerAsking(host, now)) {
+      if (now - (run.stoodBackSince ?? now) < LONGEST_STRETCH_MS && await viewerAsking(host, now)) {
         run.stoodBackSince ??= now;
+        if (s.rest) s.rest.until += ASK_AGAIN_MS3;
         await writeWorkState(host, s);
-        return answer2({ waitMs: STAND_BACK_MS }, run, () => `Waiting while an app is in use \xB7 next: ${task.name}`);
+        return answer2({ waitMs: ASK_AGAIN_MS3 }, run, () => `Waiting while an app is in use \xB7 next: ${task.name}`);
       }
       delete run.stoodBackSince;
     }
@@ -42155,6 +42156,7 @@ ${phrase}`);
   var REDIRECTS = 7;
   var HINT_QUICK_MS = 500;
   var QUEUED_MS2 = 1200;
+  var SENT_ROUND_AT_ONCE = 3;
   async function mustSearch(host, id, now = Date.now()) {
     if (isLocalSceneId(id)) return false;
     if (!searchIsDue(await new ReleaseStore(host).get(id), now)) return false;
@@ -42162,11 +42164,12 @@ ${phrase}`);
   }
   async function waitForSearch(host, item, waited2 = "0", queued = 0, now = Date.now(), clock = Date.now) {
     try {
-      const redirects2 = Number(waited2);
-      if (!(redirects2 >= 0 && redirects2 < REDIRECTS) || !await mustSearch(host, item.id, now)) return null;
-      const next2 = String(redirects2 + 1);
-      if (queued > QUEUED_MS2) return next2;
-      if (redirects2 === 0) {
+      const [, count3, atOnce = ""] = /^(\d)(q*)$/.exec(waited2) ?? [];
+      const redirects2 = Number(count3);
+      if (!(redirects2 < REDIRECTS) || !await mustSearch(host, item.id, now)) return null;
+      const next2 = `${redirects2 + 1}${atOnce}`;
+      if (queued > QUEUED_MS2 && atOnce.length < SENT_ROUND_AT_ONCE) return `${next2}q`;
+      if (redirects2 === atOnce.length) {
         const startedAt = clock();
         if (await fromHint(host, item, await new ReleaseStore(host).get(item.id), now, false)) return next2;
         if (clock() - startedAt > HINT_QUICK_MS) return next2;
@@ -44463,7 +44466,7 @@ ${phrase}`);
     }
     if (lock.refusal) return refused4(deovrRefused(lock.refusal), 401);
     if (!["GET", "HEAD", "POST"].includes(method)) return text(405, "Method not allowed");
-    if (what !== "picture" && what !== "other") noteViewerAsking(host);
+    if (what === "library" || what === "scene") noteViewerAsking(host);
     if (what === "library") {
       const shown2 = await library(host, headers, lock);
       await noteSetup(host, APP_SERVED);

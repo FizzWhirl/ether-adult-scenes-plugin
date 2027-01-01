@@ -16,7 +16,7 @@ const NOTE_EVERY_MS = 5_000;
 /** An app counts as in use for this long after a note. */
 const IN_USE_MS = 10_000;
 /** A job that stands back is called again after this long. */
-export const STAND_BACK_MS = 3_000;
+export const ASK_AGAIN_MS = 3_000;
 
 /** When this instance last noted it. */
 const noted = instanceMemory(() => ({ at: -Infinity }));

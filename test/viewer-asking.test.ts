@@ -7,7 +7,7 @@ import { beforeEach, describe, it, mock } from "node:test";
 import { stashRoute } from "../src/stash/routes.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 import { workStep } from "../src/work/job.ts";
-import { FIRST, UPKEEP, type Level } from "../src/work/chooser.ts";
+import { FIRST, QUEUE, UPKEEP, type Level } from "../src/work/chooser.ts";
 import type { Task } from "../src/work/task.ts";
 
 const T = Date.parse("2027-01-01T10:00:00Z");
@@ -50,6 +50,21 @@ describe("Background work while an app is in use", () => {
 
   it("goes on at once with what a Viewer opened or looks at", async () => {
     assert.equal((await work(new MemoryHost(), 10, true, FIRST)).length, 10);
+  });
+
+  it("leaves short steps their time beside long ones", async () => {
+    const host = new MemoryHost();
+    const made: Record<string, number> = { long: 0, short: 0 };
+    const task = (id: string, ms: number, level: Level) => ({ id, name: id, periodMs: 60_000, wanted: async () => level, step: async () => (made[id]!++, mock.timers.tick(ms), { done: false, progress: "on" }) }) as unknown as Task;
+    const tasks = [task("long", 12_000, UPKEEP), task("short", 1000, QUEUE)];
+    let continuation: unknown;
+    for (const end = Date.now() + 30 * 60_000; Date.now() < end; ) {
+      await ask(host);
+      const reply = await workStep(host, continuation === undefined ? {} : { continuation }, Date.now, tasks);
+      continuation = JSON.parse(JSON.stringify(reply.continuation));
+      mock.timers.tick(Math.max(100, reply.continueInMs ?? 0));
+    }
+    assert.ok(made.short! > 5 * made.long!, JSON.stringify(made));
   });
 
   it("writes little for it, and answers when it cannot be written", async () => {

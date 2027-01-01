@@ -247,10 +247,18 @@ describe("a Play in StashFlow that is searched for first", () => {
     const { host, requests } = ether({ a: { ms: 1000, finds: () => [TORRENT] } });
     const sentAfter = (ms: number) => stashRoute(host, { method: "GET", path: `/scene/${ID}/stream.video`, query: {}, headers: { ...PLAYER, "x-ether-deadline": new Date(Date.now() - ms + 30_000).toISOString() } });
     const reply = await sentAfter(3000);
-    assert.deepEqual([reply.status, reply.headers!.Location, requests.length], [302, `/stash/scene/${ID}/stream.video?wait=1`, 0]);
+    assert.deepEqual([reply.status, reply.headers!.Location, requests.length], [302, `/stash/scene/${ID}/stream.video?wait=1q`, 0]);
     await sentAfter(1000);
     assert.ok(requests.length > 0);
     await open(host);
+    const busy = ether({ a: { ms: 1000, finds: () => [TORRENT] } });
+    const headers = () => ({ ...PLAYER, "x-ether-deadline": new Date(Date.now() - 3000 + 30_000).toISOString() });
+    let query: Record<string, string> = {};
+    for (const expected of ["1q", "2qq", "3qqq", "4qqq"]) {
+      const again = await stashRoute(busy.host, { method: "GET", path: `/scene/${ID}/stream.video`, query, headers: headers() });
+      query = Object.fromEntries(new URL(again.headers!.Location!, "http://ether").searchParams);
+      assert.deepEqual([query.wait, busy.requests.length > 0], [expected, expected === "4qqq"]);
+    }
     assert.equal((await sentAfter(3000)).status, 200, "something to open goes to Ether, however long it queued");
   });
 
@@ -275,7 +283,7 @@ describe("a Play in StashFlow that is searched for first", () => {
     assert.equal((await asked(host)).pending, true);
     for (let i = 0; checks() === 0; i++) {
       assert.ok(i < 20);
-      assert.doesNotMatch((await job()).progress, /in use/, "a Play waits for it");
+      assert.doesNotMatch((await job()).progress, /no app is in use/, "a Play waits for it");
     }
     const before = checks();
     await open(host);
