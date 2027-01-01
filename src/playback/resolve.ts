@@ -463,21 +463,28 @@ async function toTry(host: Host, item: KindItemInput, record: SceneReleases, now
   return lately || notPutAside(said, now).some(playsNow) ? said : null;
 }
 
+/** How much longer a Scene whose search failed or found nothing is not searched again; 0 or less when one may run. */
+function quietFor(record: SceneReleases | null, now: number): number {
+  // Only a search says nothing was found (`searchedAt`): not the feed's Release or a saved result
+  // (`SearchState.savedOnly`) that a check has since put aside.
+  if (!record || record.checkedAt <= 0 || record.searchedAt === undefined) return 0;
+  return record.failed ? record.searchedAt + SEARCH_FAILED_TTL_MS - now : nothingFoundFor(record, now);
+}
+
+/** Whether a Play of a Scene with this record is searched for first: it holds no Release, and may be searched again. */
+export const searchIsDue = (record: SceneReleases | null, now: number) => !record?.releases.length && quietFor(record, now) <= 0;
+
 /** Nothing is stored that can be handed over: what the Hint provider has, that a search found nothing lately, or the prepare job. */
 async function lookFor(host: Host, item: KindItemInput, record: SceneReleases | null, now: number, whole: boolean): Promise<object> {
   // The prepare job is still going (searching, looking inside packs, checking): it answers when it ends.
   if (await new PackRunStore(host).active(item.id, now)) return { pending: true, retryInMs: 1000, job: PREPARE_JOB };
   const hinted = await fromHint(host, item, record, now, whole);
   if (hinted) return hinted;
-  // Only a search says nothing was found (`searchedAt`): not the feed's Release or a saved result
-  // (`SearchState.savedOnly`) that a check has since put aside.
-  if (record && record.checkedAt > 0 && record.searchedAt !== undefined) {
-    const left = record.failed ? record.searchedAt + SEARCH_FAILED_TTL_MS - now : nothingFoundFor(record, now);
-    if (left > 0) {
-      // Rounded up: a Play at the time it names is searched for.
-      const again = `Try again in ${span(Math.ceil(left / 60_000) * 60_000)}.`;
-      return { sources: [], reasons: [record.failed ? `The indexers could not be searched. ${again}` : `Nothing to play for this Scene yet: no matching Release that plays was found. ${again}`] };
-    }
+  const left = quietFor(record, now);
+  if (left > 0) {
+    // Rounded up: a Play at the time it names is searched for.
+    const again = `Try again in ${span(Math.ceil(left / 60_000) * 60_000)}.`;
+    return { sources: [], reasons: [record?.failed ? `The indexers could not be searched. ${again}` : `Nothing to play for this Scene yet: no matching Release that plays was found. ${again}`] };
   }
   return { pending: true, retryInMs: 1000, job: PREPARE_JOB };
 }

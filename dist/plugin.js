@@ -6945,7 +6945,7 @@ ${id.toLowerCase()}<`);
     const spare = queries.length <= FIRST_WAVE ? 0 : (SEARCH_WAVE - queries.length % SEARCH_WAVE) % SEARCH_WAVE;
     return { queries, extra: alongside.slice(0, spare), found: [], searches: 0, ...savedOnly ? { savedOnly } : {} };
   }
-  async function searchWave(host, facts, state, aside = NOTHING_ASIDE) {
+  async function searchWave(host, facts, state, aside = NOTHING_ASIDE, answeredNow = false) {
     const sources = host.sources;
     if (!sources) throw new Error("sources service missing: the manifest must declare permissions.sources");
     const answers = /* @__PURE__ */ new Map();
@@ -6955,9 +6955,10 @@ ${id.toLowerCase()}<`);
     state.searches += asked3.length;
     const started = Date.now();
     const skip = await skippedIndexers(host);
+    const patience = answeredNow ? ANSWERED_NOW : facts.movie || hasJavCode(facts) ? ONE_WAVE_RESULTS : FIRST_RESULTS;
     const replies = await Promise.all(
       asked3.map(
-        (query, i) => i >= wave.length ? packSearch(host, query, Date.now(), { savedOnly: state.savedOnly }) : sources.resolve({ kind: "indexer_search", query, category: "adult", ...facts.movie || hasJavCode(facts) ? ONE_WAVE_RESULTS : FIRST_RESULTS, ...skip.length > 0 ? { skipIndexers: skip } : {} })
+        (query, i) => i >= wave.length ? packSearch(host, query, Date.now(), { savedOnly: state.savedOnly }) : sources.resolve({ kind: "indexer_search", query, category: "adult", ...patience, ...skip.length > 0 ? { skipIndexers: skip } : {} })
       )
     );
     const searched2 = Date.now();
@@ -7100,7 +7101,7 @@ ${id.toLowerCase()}<`);
       ...Array.isArray(hints.creditedAs) ? { creditedAs: hints.creditedAs.filter((p) => Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "string") } : {}
     };
   }
-  var MAX_SEARCHES, SEARCH_WAVE, FIRST_WAVE, MAX_RELEASES, MAX_DOWNLOADABLE, studioWord, searchKey, escapeRegExp, NO_INDEXER_ANSWERED, releaseKey, descriptorOnly, debridTorrent, KEY_PARAM, keptKeyOf, sameFile, seederGroup, sizeStep, NEAR_MAX, NEAR_CHARS, looksClose, searchDone, FIRST_RESULTS, ONE_WAVE_RESULTS, cachedOnlyOf, askableHash, MAX_DESCRIPTOR_CHECKS;
+  var MAX_SEARCHES, SEARCH_WAVE, FIRST_WAVE, MAX_RELEASES, MAX_DOWNLOADABLE, studioWord, searchKey, escapeRegExp, NO_INDEXER_ANSWERED, releaseKey, descriptorOnly, debridTorrent, KEY_PARAM, keptKeyOf, sameFile, seederGroup, sizeStep, NEAR_MAX, NEAR_CHARS, looksClose, searchDone, FIRST_RESULTS, ONE_WAVE_RESULTS, ANSWERED_NOW, cachedOnlyOf, askableHash, MAX_DESCRIPTOR_CHECKS;
   var init_search = __esm({
     "src/playback/search.ts"() {
       "use strict";
@@ -7144,6 +7145,7 @@ ${id.toLowerCase()}<`);
       searchDone = (state) => state.queries.length === 0 || state.found.some(startsAtOnce);
       FIRST_RESULTS = { firstResults: true, settleMs: 1e3, timeoutMs: 3e3 };
       ONE_WAVE_RESULTS = { timeoutMs: 8e3 };
+      ANSWERED_NOW = { timeoutMs: 500 };
       cachedOnlyOf = (answer6) => answer6?.cachedOnly === true;
       askableHash = (c) => c.infoHash ?? c.refHash;
       MAX_DESCRIPTOR_CHECKS = 2;
@@ -26069,7 +26071,7 @@ ${id.toLowerCase()}<`);
     "src/playback/call-clock.ts"() {
       "use strict";
       SLOW_STEP_BEFORE_MS = 3e3;
-      maySlowStep = (b) => !b.steps || b.clock() - b.startedAt < SLOW_STEP_BEFORE_MS;
+      maySlowStep = (b) => !b.steps || !b.oneStep && b.clock() - b.startedAt < SLOW_STEP_BEFORE_MS;
       tookSlowStep = (b) => {
         if (b) b.steps = (b.steps ?? 0) + 1;
       };
@@ -27494,7 +27496,7 @@ Answer with the JSON object only.` }
     if (!step7.done || detail === void 0) return step7;
     return { ...step7, ...endJobRun(host, LOG_NAME, step7.progress, `${titleInLine(request.item?.title)} (${request.item?.id}): ${detail}`) };
   }
-  async function prepareCall(host, request, now = Date.now(), clock = Date.now, savedOnly = false) {
+  async function prepareCall(host, request, now = Date.now(), clock = Date.now, savedOnly = false, oneStep = false) {
     const item = request.item;
     if (!item?.id) return { done: true, progress: "No Scene in the request." };
     if (await isLeftOut(host, item)) return { done: true, progress: NOT_HERE };
@@ -27514,14 +27516,13 @@ Answer with the JSON object only.` }
       if (before && before.checkedAt > 0 && before.searchedAt !== void 0 && now - before.searchedAt < REPEAT_WINDOW_MS) {
         return { done: true, progress: sentenceOf(item, before.releases, false), detail: "Searched just now." };
       } else {
-        const exact3 = (before?.hintNames ?? []).slice(0, 1).map(exactNameQuery);
-        run = { ...newRun(now, "known"), search: startSearch(facts, exact3, packQueries(facts), savedOnly), ...savedOnly ? { savedOnly } : {}, ...triedLately(before, now) ? { triedBefore: true } : {} };
+        run = { ...newRun(now, "known"), search: firstSearch(facts, before, savedOnly), ...savedOnly ? { savedOnly } : {}, ...triedLately(before, now) ? { triedBefore: true } : {} };
       }
     }
     const current2 = run;
     await runs2.put(item.id, { ...current2, touchedAt: now, busyUntil: now + PACK_BUSY_MS });
     const windowFrom = () => current2.packWindowFrom ?? current2.startedAt;
-    const budget = { startedAt: clock(), clock, steps: 0, listed: 0, windowOver: now - windowFrom() >= PACK_WINDOW_MS };
+    const budget = { startedAt: clock(), clock, steps: 0, listed: 0, oneStep, windowOver: now - windowFrom() >= PACK_WINDOW_MS };
     const askLeft = () => windowFrom() + ASK_WINDOW_MS - (now + clock() - budget.startedAt);
     const asker = typeof host.ai?.complete === "function" ? new PackAsker(host, item.id, current2.ai ??= newAskState(), askLeft, aside) : void 0;
     const later = async (progress, continueInMs = PACK_CONTINUE_MS) => {
@@ -27580,7 +27581,7 @@ Answer with the JSON object only.` }
       try {
         while (!searchDone(search2) && maySlowStep(budget)) {
           tookSlowStep(budget);
-          alongside = await searchWave(host, facts, search2, aside);
+          alongside = await searchWave(host, facts, search2, aside, oneStep);
           if (search2.found.some(playsNow) && !search2.found.some(startsAtOnce)) {
             const { playNow, last } = keepable((await foundSoFar(search2.found)).releases);
             if (playNow.length > 0) {
@@ -27802,7 +27803,7 @@ Answer with the JSON object only.` }
     const top = Object.entries(seen.why ?? {}).sort(([, a], [, b]) => b - a).slice(0, 3).map(([why, n2]) => `${why} ${n2}`);
     return ` ${plural(seen.unmatched, "result", "results")} did not Match${top.length > 0 ? ` (${top.join(", ")})` : ""}.`;
   }
-  var LOG_NAME, PACK_CONTINUE_MS, PACK_WAIT_MS, PACK_BUSY_MS, REPEAT_WINDOW_MS, MAX_CANDIDATES, packFailed, searchesOf, heldByNone, triedLately, PLAYED_KNOWN_MS, leftOut2, saying, whyAndNear, PACK_RUN_STALE_MS, RUN_PREFIX, PackRunStore;
+  var LOG_NAME, PACK_CONTINUE_MS, PACK_WAIT_MS, PACK_BUSY_MS, REPEAT_WINDOW_MS, MAX_CANDIDATES, packFailed, searchesOf, heldByNone, triedLately, PLAYED_KNOWN_MS, firstSearch, leftOut2, saying, whyAndNear, PACK_RUN_STALE_MS, RUN_PREFIX, PackRunStore;
   var init_prepare = __esm({
     "src/playback/prepare.ts"() {
       "use strict";
@@ -27835,6 +27836,7 @@ Answer with the JSON object only.` }
       heldByNone = (c) => triedAtPlay(c) || waitsForDownload(c);
       triedLately = (record, now) => record?.servedAt !== void 0 && now - record.servedAt < PLAYED_KNOWN_MS && record.releases.some(heldByNone);
       PLAYED_KNOWN_MS = 12 * 60 * 60 * 1e3;
+      firstSearch = (facts, before, savedOnly = false) => startSearch(facts, (before?.hintNames ?? []).slice(0, 1).map(exactNameQuery), packQueries(facts), savedOnly);
       leftOut2 = (latest, now) => (latest?.putAside ?? PutAside.none).current(now);
       saying = (releases) => JSON.stringify(releases.map((c) => [releaseKey(c), c.file ?? "", stateOf(c).is]));
       whyAndNear = (seen) => ({ ...seen?.why ? { why: seen.why } : {}, ...seen?.near?.length ? { near: seen.near } : {} });
@@ -28220,16 +28222,18 @@ Answer with the JSON object only.` }
     const said = now - Math.max(record.cacheCheckedAt ?? 0, record.checkedAt) < RESOLUTION_MEMORY_MS ? record : await askedAgain(host, item, record, now);
     return lately || notPutAside(said, now).some(playsNow) ? said : null;
   }
+  function quietFor(record, now) {
+    if (!record || record.checkedAt <= 0 || record.searchedAt === void 0) return 0;
+    return record.failed ? record.searchedAt + SEARCH_FAILED_TTL_MS - now : nothingFoundFor(record, now);
+  }
   async function lookFor(host, item, record, now, whole3) {
     if (await new PackRunStore(host).active(item.id, now)) return { pending: true, retryInMs: 1e3, job: PREPARE_JOB };
     const hinted = await fromHint(host, item, record, now, whole3);
     if (hinted) return hinted;
-    if (record && record.checkedAt > 0 && record.searchedAt !== void 0) {
-      const left = record.failed ? record.searchedAt + SEARCH_FAILED_TTL_MS - now : nothingFoundFor(record, now);
-      if (left > 0) {
-        const again2 = `Try again in ${span(Math.ceil(left / 6e4) * 6e4)}.`;
-        return { sources: [], reasons: [record.failed ? `The indexers could not be searched. ${again2}` : `Nothing to play for this Scene yet: no matching Release that plays was found. ${again2}`] };
-      }
+    const left = quietFor(record, now);
+    if (left > 0) {
+      const again2 = `Try again in ${span(Math.ceil(left / 6e4) * 6e4)}.`;
+      return { sources: [], reasons: [record?.failed ? `The indexers could not be searched. ${again2}` : `Nothing to play for this Scene yet: no matching Release that plays was found. ${again2}`] };
     }
     return { pending: true, retryInMs: 1e3, job: PREPARE_JOB };
   }
@@ -28316,7 +28320,7 @@ Answer with the JSON object only.` }
     const cap = await awayCap(host, item.id, now).catch(() => 0);
     return { sources: capFirst(releases, cap).map((c) => toSource(c, lengthFor(item, record))) };
   }
-  var PREPARE_JOB, RESOLUTION_MEMORY_MS, REVISIT_CHECK_MS, SEARCH_FAILED_TTL_MS, HINT_RECHECK_MS, CHOSEN_FAILED, CHOSEN_GONE, LOCAL_FILE_MISSING, PICTURE_MISSING, NZB_MIRROR, failedReleases, putAsideWhenFailed, newlyFailed, oneMoreTry, lengthTolerance, sourcesOf, shownOrder;
+  var PREPARE_JOB, RESOLUTION_MEMORY_MS, REVISIT_CHECK_MS, SEARCH_FAILED_TTL_MS, HINT_RECHECK_MS, CHOSEN_FAILED, CHOSEN_GONE, LOCAL_FILE_MISSING, PICTURE_MISSING, NZB_MIRROR, failedReleases, putAsideWhenFailed, newlyFailed, oneMoreTry, lengthTolerance, sourcesOf, shownOrder, searchIsDue;
   var init_resolve = __esm({
     "src/playback/resolve.ts"() {
       "use strict";
@@ -28358,6 +28362,7 @@ Answer with the JSON object only.` }
       lengthTolerance = (sceneSec) => Math.max(30, Math.round(sceneSec * 0.02));
       sourcesOf = (order2, sceneSec) => order2.map(({ release, tier }) => ({ ...toSource(release, sceneSec), tier }));
       shownOrder = (record, now, cap = 0) => handOrder(record, now, cap).filter((t) => !triedAtPlay(t.release));
+      searchIsDue = (record, now) => !record?.releases.length && quietFor(record, now) <= 0;
     }
   });
 
@@ -28538,7 +28543,7 @@ Answer with the JSON object only.` }
         mime_type: "video/mp4",
         label: releaseLabel(c)
       })),
-      ...listed2 ? [{ ...direct, url: `${MOUNT}/scene/${encodeURIComponent(id)}/${NOT_AVAILABLE_STREAM}`, label: "Original" }] : []
+      ...listed2 ? [{ ...direct, url: streamWhileSearched(id), label: "Original" }] : []
     ];
   }
   async function storedReleases(host, id, now = Date.now()) {
@@ -28575,7 +28580,7 @@ Answer with the JSON object only.` }
     }
     return url;
   }
-  var MOUNT, NOT_AVAILABLE_STREAM, imageLink, IMAGE_SIZE, localPictureLink, artReply, portraitLink, portraitOf, onOwnPage, logoLink, logoOf, isoDate, NO_STATE, asFilePath, TICKET_REUSE_MS, sharedTicketsKey;
+  var MOUNT, NOT_AVAILABLE_STREAM, streamWhileSearched, imageLink, IMAGE_SIZE, localPictureLink, artReply, portraitLink, portraitOf, onOwnPage, logoLink, logoOf, isoDate, NO_STATE, asFilePath, TICKET_REUSE_MS, sharedTicketsKey;
   var init_stash_scene = __esm({
     "src/stash/stash-scene.ts"() {
       "use strict";
@@ -28592,6 +28597,7 @@ Answer with the JSON object only.` }
       init_resolve();
       MOUNT = "/stash";
       NOT_AVAILABLE_STREAM = "stream.video";
+      streamWhileSearched = (id, wait) => `${MOUNT}/scene/${encodeURIComponent(id)}/${NOT_AVAILABLE_STREAM}${wait ? `?wait=${wait}` : ""}`;
       imageLink = (kind, _id, image2) => image2 ? `https://stashdb.org/images/${image2}${kind === "studio" ? "" : `?size=${IMAGE_SIZE}`}` : null;
       IMAGE_SIZE = 600;
       localPictureLink = (id, title, picture2) => `${MOUNT}/scene/${encodeURIComponent(id)}/screenshot?v=${cardStamp(picture2 ? `${title}\0${picture2}` : title)}`;
@@ -42027,6 +42033,62 @@ ${phrase}`);
     return (id) => wanted8.has(id) ? photos.get(id)?.link ?? null : null;
   }
 
+  // src/playback/search-wait.ts
+  init_scene_id();
+  init_sources();
+  init_rule_f();
+  init_indexers();
+  init_prepare();
+  init_resolve();
+  init_search();
+  init_store2();
+  var WAITS = 6;
+  var WAIT_MS2 = 3e3;
+  var SEARCHED = "over";
+  var PREPARED2 = "prepared";
+  async function mustSearch(host, id, now = Date.now()) {
+    if (isLocalSceneId(id)) return false;
+    if (!searchIsDue(await new ReleaseStore(host).get(id), now)) return false;
+    return (await localFileSources(host, id)).length === 0;
+  }
+  async function waitForSearch(host, item, waited2, now = Date.now(), clock = Date.now) {
+    try {
+      if (waited2 === PREPARED2 || !await mustSearch(host, item.id, now)) return null;
+      if (waited2 === SEARCHED) {
+        await prepareCall(host, { item }, now, clock, false, true);
+        return PREPARED2;
+      }
+      const waits2 = Number(waited2 ?? 0) + 1;
+      if (!(waits2 >= 1 && waits2 <= WAITS)) return null;
+      if (waited2 === void 0) {
+        if (await new PackRunStore(host).active(item.id, now)) return null;
+        if (await fromHint(host, item, await new ReleaseStore(host).get(item.id), now, false)) return PREPARED2;
+      }
+      return await searchesOver(host, item, clock) || waits2 === WAITS ? SEARCHED : String(waits2);
+    } catch {
+      return null;
+    }
+  }
+  async function searchesOver(host, item, clock) {
+    let until2 = clock() + WAIT_MS2;
+    let found3 = false;
+    const facts = factsFromItem(item);
+    let left = firstSearch(facts, await new ReleaseStore(host).get(item.id)).queries.slice(0, FIRST_WAVE);
+    for (let turn = 0; turn < WAIT_MS2 / ANSWERED_NOW.timeoutMs && left.length > 0 && clock() < until2; turn++) {
+      const unfinished = [];
+      for (const query of left) {
+        const answer6 = await host.sources.resolve(await withSkipped(host, { kind: "indexer_search", query, category: "adult", ...ANSWERED_NOW }));
+        if (!found3 && candidatesOf(answer6).some((c) => c.title && releaseVerdict(facts, c.title).match)) {
+          found3 = true;
+          until2 = Math.min(until2, clock() + FIRST_RESULTS.settleMs);
+        }
+        if (answer6.indexers?.some((i) => i.status === "pending")) unfinished.push(query);
+      }
+      left = unfinished;
+    }
+    return found3 || left.length === 0;
+  }
+
   // src/stash/graphql.ts
   init_stash_scene();
   init_criteria();
@@ -43136,7 +43198,8 @@ ${phrase}`);
           const releases = options.kodi ? [] : await storedReleases(host, item.id);
           const localFirst = chosen3 && !isLocalSourceId(chosen3) ? void 0 : local2.find((l) => l.id === chosen3) ?? local2[0];
           const first = options.kodi || localFirst ? null : await defaultRelease(host, item.id, options.away === true);
-          const shown2 = toStashScene(item, states7.get(item.id), ticket, options.kodi, await namesShown(host));
+          const plays = !options.kodi && await mustSearch(host, item.id, options.now?.()).catch(() => false) ? streamWhileSearched(item.id) : ticket;
+          const shown2 = toStashScene(item, states7.get(item.id), plays, options.kodi, await namesShown(host));
           const scene = (await filledIn(host, options.stashdb, [localFirst ? withLocalFileDetails(shown2, localFirst) : withReleaseFile(shown2, first)]))[0];
           const db = await stashdbOf(host, options.stashdb).catch(() => null);
           const shownThere = options.kodi ? { performers: scene.performers } : await portraitsOnPage(host, db, scene.performers, untilKept());
@@ -43409,6 +43472,7 @@ ${phrase}`);
   function isNextSceneWarmUp(headers) {
     return headerOf(headers, "range") === "bytes=0-2097151" && headerOf(headers, "user-agent").startsWith("Dart/");
   }
+  var isStashFlowPlayer = (headers) => headerOf(headers, "user-agent").startsWith("libmpv");
   async function stashRoute(host, request, options = {}) {
     const { method, path } = request;
     if ((path === "/graphql" || path === "/") && method === "POST") {
@@ -43445,6 +43509,11 @@ ${phrase}`);
       if (picked === null) return notFound("stream");
       const viewer = viewerOf(request.headers);
       if (picked && viewer) await rememberVersion(host.kv, viewer, id, picked);
+      if (method === "GET" && picked === void 0 && isStashFlowPlayer(request.headers)) {
+        const item = await findScene2(host, id).catch(() => null);
+        const again2 = item && await waitForSearch(host, item, queryValue(request.query, "wait"));
+        if (again2) return { status: 302, headers: { Location: streamWhileSearched(id, again2), "Cache-Control": "no-store" }, body: "" };
+      }
       const source = picked ?? await chosenVersion(host, viewer, id).catch(() => void 0);
       return playReply(host, id, { origin: originHeader(request.headers), source, opening: !isNextSceneWarmUp(request.headers) });
     }

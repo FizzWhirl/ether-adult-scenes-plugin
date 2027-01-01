@@ -35,7 +35,10 @@ count right.
 - **The player gave up:** no "kind media refused" line and no "opening release" for the Scene,
   but the job found something later. StashFlow's player gives up when no byte came
   for 5 s (`network-timeout` in its media_kit fork, `real.dart`; 1.49.0, 2027-01-01) and does not ask
-  again; Ether logs neither the wait nor a client hanging up.
+  again; Ether logs neither the wait nor a client hanging up. A Scene searched for first is kept
+  within that by redirects (`src/playback/search-wait.ts`): the adapter's calls show `stream.video?wait=…`.
+  What it does not cover: an open of more than 5 s, later waves and Packs, a picked Release, and a
+  Play pressed while the job runs.
 - **Not in any pack:** `live-packs` shows the packs read and their days; a Scene outside every
   pack's days, or a pack whose days skip the Scene's, is not there.
 - **Names Ether cut:** `live-nzb` shows files named by a last word (`Teen].mp4`): ether#996.

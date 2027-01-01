@@ -175,7 +175,7 @@ describe("one Scene", () => {
     const id = realScenes[1]!.id;
     const r = await gql(host, "FindScene", { id });
     assert.equal(r.data!.findScene.id, id);
-    assert.equal(r.data!.findScene.paths.stream, `/stash/.ether-media/ticket-for-${id}`);
+    assert.equal(r.data!.findScene.paths.stream, `/stash/scene/${id}/stream.video`, "never searched for: the plugin's own address (`search-wait.test.ts`)");
   });
 
   it("is null when unknown or hidden from this viewer", async () => {
@@ -1412,7 +1412,7 @@ describe("Kodi's Stash add-on", () => {
     assert.equal(s.paths.stream, `http://192.168.1.20:32720/stash/.ether-media/ticket-for-${real.id}`);
     assert.equal(s.sceneStreams[0].url, s.paths.stream);
     const flow = (await answer(host, { operationName: "FindScene", variables: { id: real.id } })) as Reply;
-    assert.equal(flow.data!.findScene.paths.stream, `/stash/.ether-media/ticket-for-${real.id}`, "StashFlow keeps its relative link");
+    assert.equal(flow.data!.findScene.sceneStreams[0].url, `/stash/.ether-media/ticket-for-${real.id}`, "StashFlow keeps its relative link");
     assert.deepEqual(asked, [{ absolute: true }, undefined]);
   });
 });

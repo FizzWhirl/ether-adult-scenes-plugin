@@ -456,13 +456,16 @@ export const FIRST_RESULTS = { firstResults: true, settleMs: 1000, timeoutMs: 30
  * brought after it, so this one waits for them (the slowest took about 7 s, 2026-11-26).
  */
 const ONE_WAVE_RESULTS = { timeoutMs: 8000 } as const;
+/** What the indexers have answered by now, for an app that has waited for them already (`search-wait.ts`): a kept answer takes a few ms. */
+export const ANSWERED_NOW = { timeoutMs: 500 } as const;
 
 /**
  * Make the next wave of searches (`SEARCH_WAVE` at once), keep what Matches the Scene by rule (f),
  * and ask Ether which matching torrents a debrid service holds. The last wave also makes the
  * `extra` searches and returns their answers by query. Errors from Ether's sources propagate.
+ * `answeredNow`: the indexers were waited for already (`ANSWERED_NOW`).
  */
-export async function searchWave(host: Host, facts: SceneFacts, state: SearchState, aside: Aside = NOTHING_ASIDE): Promise<Map<string, unknown>> {
+export async function searchWave(host: Host, facts: SceneFacts, state: SearchState, aside: Aside = NOTHING_ASIDE, answeredNow = false): Promise<Map<string, unknown>> {
   const sources = host.sources;
   if (!sources) throw new Error("sources service missing: the manifest must declare permissions.sources");
   const answers = new Map<string, unknown>();
@@ -473,9 +476,10 @@ export async function searchWave(host: Host, facts: SceneFacts, state: SearchSta
   // The extra searches are pack searches, kept a day for the next Scene of that performer or Studio.
   const started = Date.now();
   const skip = await skippedIndexers(host);
+  const patience = answeredNow ? ANSWERED_NOW : facts.movie || hasJavCode(facts) ? ONE_WAVE_RESULTS : FIRST_RESULTS;
   const replies = await Promise.all(
     asked.map((query, i) =>
-      i >= wave.length ? packSearch(host, query, Date.now(), { savedOnly: state.savedOnly }) : sources.resolve({ kind: "indexer_search", query, category: "adult", ...(facts.movie || hasJavCode(facts) ? ONE_WAVE_RESULTS : FIRST_RESULTS), ...(skip.length > 0 ? { skipIndexers: skip } : {}) }),
+      i >= wave.length ? packSearch(host, query, Date.now(), { savedOnly: state.savedOnly }) : sources.resolve({ kind: "indexer_search", query, category: "adult", ...patience, ...(skip.length > 0 ? { skipIndexers: skip } : {}) }),
     ),
   );
   const searched = Date.now();
