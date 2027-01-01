@@ -188,6 +188,8 @@ export class MemoryHost implements Host {
   published: string | null = null;
   /** Told of each `kinds.delete`, as Ether's per-Viewer stores are (`EtherStores`). */
   readonly onKindsDelete: ((kind: string, ids: string[]) => void)[] = [];
+  /** What Viewers starred, rated or listed in Ether's own apps, for an Ether that can leave those (0.4.3); null for one before it. */
+  touchedInEther: Set<string> | null = null;
   private readonly store = new Map<string, string>();
   /** The pretend picked folders; a test changes `fakeFolders.tree` between scans. */
   readonly fakeFolders: FakeFolders;
@@ -490,13 +492,18 @@ export class MemoryHost implements Host {
         }
         return items.length;
       },
-      delete: (kind, externalIds) => {
+      delete: (kind, ids, options) => {
         // As Ether (`MaxKindUpsertItems`, host_kinds.go, v0.4.1).
-        if (externalIds.length > 1000) throw new Error("plugins: kind delete batch larger than 1000 items");
+        if (ids.length > 1000) throw new Error("plugins: kind delete batch larger than 1000 items");
         this.calls.deletes += 1;
         const store = this.itemsByKind.get(kind);
-        for (const id of externalIds) store?.delete(id);
-        for (const told of this.onKindsDelete) told(kind, externalIds);
+        // As Ether 0.4.3 (`KindDeleteKeeping`, host_kinds.go, v0.4.3-beta.2); one before it takes no option and answers nothing.
+        const touched = this.touchedInEther;
+        const kept = touched && options?.keepTouched ? ids.filter((id) => store?.has(id) && touched.has(id)) : [];
+        const gone = ids.filter((id) => !kept.includes(id));
+        for (const id of gone) store?.delete(id);
+        for (const told of this.onKindsDelete) told(kind, gone);
+        return touched ? { kept } : undefined;
       },
       // As Ether's `KindItems` (`pluginitems/store.go`, v0.3.17): ids after the cursor, in byte
       // order, at most 1,000, the next cursor the last id when more follow, the kind's total.

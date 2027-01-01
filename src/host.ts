@@ -307,6 +307,11 @@ export interface KindItemInput {
   fields?: Record<string, unknown>;
 }
 
+/** What a `kinds.delete` left. */
+interface Gone {
+  kept?: string[];
+}
+
 /**
  * The plugin's own library items, as Ether stores them.
  *
@@ -317,8 +322,12 @@ export interface KindItemInput {
 export interface KindsService {
   /** Upsert by external id; returns how many were written. */
   upsert(kind: string, items: KindItemInput[]): number | Promise<number>;
-  /** Remove by external id. A missing id is not an error. */
-  delete(kind: string, externalIds: string[]): void | Promise<void>;
+  /**
+   * Remove by external id. A missing id is not an error. `keepTouched` leaves what any Viewer has a
+   * favourite, a rating, a playlist entry or a resume position on, and `kept` names it. Ether 0.4.3 and later;
+   * an older one removes them all and says nothing (`KindDeleteKeeping`, internal/plugins/host_kinds.go, v0.4.3-beta.2).
+   */
+  delete(kind: string, externalIds: string[], options?: { keepTouched?: boolean }): Gone | void | Promise<Gone | void>;
   /**
    * The plugin's own items of the kind, every level, keyset-paged by external id: those after
    * `cursor` ("" for the first page), at most `limit` (1,000), with the kind's `total` and the

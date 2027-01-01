@@ -22,6 +22,8 @@ plugin can have your debrid service open a cached torrent while StashFlow waits 
   scene's page have 12 scenes each.
 - Browsing and playing is quicker while the plugin is busy. Background work slows down while someone uses StashFlow, Kodi, a VR
   player or Vela, and pauses while a scene is being looked for.
+- A scene starred, rated or put in a playlist only in Vela or another of Ether's own apps is no longer removed with the scenes
+  nobody touched. This needs Ether 0.4.3 or later.
 - StashFlow 1.49 no longer makes a failed request each time it opens a scene whose video name has a `/` or `\` in it.
 
 ## [2.0.0] - 2026-12-31

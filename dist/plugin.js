@@ -8399,13 +8399,17 @@ ${id.toLowerCase()}<`);
     if (indexLater) await noteWrittenLater(host, written.map((i) => i.id));
     else await indexWritten(host, written, from);
   }
-  async function deleteScenes(host, ids) {
+  async function deleteScenes(host, ids, { keepTouched = false } = {}) {
+    let kept11 = /* @__PURE__ */ new Set();
     try {
-      await kindsOf(host).delete(KIND, ids);
+      const left = keepTouched ? await kindsOf(host).delete(KIND, ids, { keepTouched }) : await kindsOf(host).delete(KIND, ids);
+      kept11 = new Set(left?.kept ?? []);
     } finally {
       await noteChange(host);
     }
-    await indexRemoved(host, ids);
+    const gone = ids.filter((id) => !kept11.has(id));
+    await indexRemoved(host, gone);
+    return gone;
   }
   async function changedSince(host, at) {
     return lastChange(host).then((last) => spanOf2(last) >= spanOf2(at), () => true);
@@ -38526,12 +38530,12 @@ Answer with the JSON object only.` }
     const touched = await touchedCheck(host, mergedFrom);
     const names4 = await namesLeftOut(host);
     const leftOutAt = Number(await host.kv.get(LEFT_OUT_AT_KEY) ?? 0);
-    const out = { remove: [], due: [], dueNext: /* @__PURE__ */ new Set(), leftOut: {}, lookedUp: 0 };
+    const out = { leftOutByAge: [], remove: [], due: [], dueNext: /* @__PURE__ */ new Set(), leftOut: {}, lookedUp: 0 };
     for (const item of scenes4) {
       const source = sourceOfId(item.id);
       if (source === "local") continue;
       if (!allowed.has(item.id)) {
-        out.remove.push(item.id);
+        out.leftOutByAge.push(item.id);
         continue;
       }
       if (merged3.has(item.id.toLowerCase()) || source === "theporndb" && isHiddenFromLists(item)) continue;
@@ -38570,12 +38574,15 @@ Answer with the JSON object only.` }
     }
     return out;
   }
-  async function removeScenes(host, ids) {
-    for (let i = 0; i < ids.length; i += DELETE_BATCH2) await deleteScenes(host, ids.slice(i, i + DELETE_BATCH2));
-    await new ReleaseStore(host).forget(ids);
-    await goneFromCatalogue(host.kv, ids);
-    await forgetOutdated(host.kv, ids);
-    await forgetLate(host.kv, ids);
+  async function removeScenes(host, ids, options = {}) {
+    const gone = [];
+    for (let i = 0; i < ids.length; i += DELETE_BATCH2) gone.push(...await deleteScenes(host, ids.slice(i, i + DELETE_BATCH2), options));
+    if (gone.length === 0) return 0;
+    await new ReleaseStore(host).forget(gone);
+    await goneFromCatalogue(host.kv, gone);
+    await forgetOutdated(host.kv, gone);
+    await forgetLate(host.kv, gone);
+    return gone.length;
   }
   var heldLeftOut = (host) => sceneIndex(host).at().then((view) => view.heldLeftOut()).catch(() => []);
   async function removalStep(host, now) {
@@ -38604,7 +38611,7 @@ Answer with the JSON object only.` }
     const verdicts = await judge(reads.host, page.items, settings, swept2 ?? { ids: /* @__PURE__ */ new Set(), leftOut: /* @__PURE__ */ new Map() }, now);
     const failure = reads.failed();
     if (failure) throw failure instanceof Error ? failure : new Error(String(failure));
-    if (verdicts.remove.length > 0) await removeScenes(host, verdicts.remove);
+    const removed = await removeScenes(host, verdicts.leftOutByAge) + await removeScenes(host, verdicts.remove, { keepTouched: true });
     await hideLeftOut(host, page.items);
     const due = await addDue(host.kv, pass.due, verdicts.due, verdicts.leftOut);
     const listedNow = verdicts.due.slice(0, dueListed(due) - dueListed(pass.due));
@@ -38612,7 +38619,7 @@ Answer with the JSON object only.` }
       ...pass,
       cursor: page.items.at(-1)?.id ?? pass.cursor,
       read: pass.read + page.items.length,
-      removed: pass.removed + verdicts.remove.length,
+      removed: pass.removed + removed,
       lookedUp: (pass.lookedUp ?? 0) + verdicts.lookedUp,
       dueCount: (pass.dueCount ?? 0) + verdicts.due.length,
       nextCount: (pass.nextCount ?? 0) + listedNow.filter((id) => verdicts.dueNext.has(id)).length,
