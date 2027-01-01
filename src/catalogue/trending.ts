@@ -24,6 +24,7 @@ import type { Host, KvService } from "../host.ts";
 import { inTurn } from "../in-turn.ts";
 import { sceneIndex } from "../index/scene-index.ts";
 import { instanceMemory } from "../instance-memory.ts";
+import { PageNotFoundYet } from "../stash/list-places.ts";
 import { askOfRows, rowsWithVr } from "../stash/rows-listed.ts";
 import { StashDBError, type RowScene } from "../stashdb/client.ts";
 import { indexWalked } from "./index-writes.ts";
@@ -82,7 +83,8 @@ export async function trendingIds(host: Host, given: readonly CatalogueSourceNam
     const view = await sceneIndex(host).at();
     const as = await view.listedAs(ids, askOfRows(await rowsWithVr(host, view, async () => [], [...given])));
     return [...new Set(ids.map((id) => as.get(id) ?? id))];
-  } catch {
+  } catch (caught) {
+    if (caught instanceof PageNotFoundYet) throw caught;
     // An index that cannot be read leaves them as their sources name them.
     return ids;
   }
