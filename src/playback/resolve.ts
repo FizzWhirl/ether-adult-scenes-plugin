@@ -375,6 +375,9 @@ async function answer(host: Host, request: ResolveRequest, item: KindItemInput &
     if (request.source) return { sources: [], reasons: [CHOSEN_GONE] };
     return { sources: sourcesOf(handOrder(record, now, cap), lengthFor(item, record)) };
   } else if (record && record.releases.length > 0) {
+    // Found while StashFlow's player was kept waiting (`search-wait.ts`): the job that checks them
+    // and carries the search on starts from here alone. Ether asks again in 250 ms, and the job has the run.
+    if (await new PackRunStore(host).awaitsJob(item.id, now)) return { pending: true, retryInMs: 250, job: PREPARE_JOB };
     if (record.servedAt !== undefined && now - record.servedAt < RESOLUTION_MEMORY_MS) {
       // Ether is asking again within its memory window: the Releases it was given failed.
       return searchAfresh(host, item, record, now);

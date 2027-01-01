@@ -6966,19 +6966,18 @@ ${id.toLowerCase()}<`);
     if (!noIndexerAnswered(answer6)) wave.answered = true;
     if (!state.savedOnly) await noteIndexerAnswer(host, answer6);
   }
-  async function gatherWave(host, facts, state, aside, until2, clock) {
+  async function askOfWave(host, facts, state, aside, atMostMs) {
     const wave = state.wave ??= newWave(nextWave(state));
-    const skip = await skippedIndexers(host);
-    const isOver = () => wave.left.length === 0 || (isOneWave(facts) ? clock() - wave.startedAt >= ONE_WAVE_RESULTS.timeoutMs : wave.matchedAt !== void 0 && clock() - wave.matchedAt >= FIRST_RESULTS.settleMs);
-    for (let turns = wave.left.length + (until2 - clock()) / TURN_MS; turns > 0 && !isOver() && until2 - clock() >= TURN_MS; turns--) {
-      const { query, indexers } = wave.left.shift();
-      const answer6 = await host.sources.resolve({ kind: "indexer_search", query, category: "adult", timeoutMs: TURN_MS, ...indexers ? { onlyIndexers: indexers } : skip.length > 0 ? { skipIndexers: skip } : {} });
-      await keepMatching(host, facts, state, wave, answer6, aside);
-      if (wave.found.length > 0) wave.matchedAt ??= clock();
-      const pending = (answer6.indexers ?? []).filter((i) => i.status === "pending");
-      if (pending.length > 0) wave.left.push({ query, indexers: pending.flatMap((i) => i.indexerId ?? i.indexer ?? []) });
-    }
-    if (isOver()) wave.over = true;
+    const search2 = wave.left.shift();
+    if (!search2) return;
+    const full2 = isOneWave(facts) ? ONE_WAVE_RESULTS : FIRST_RESULTS;
+    const timeoutMs = Math.min(atMostMs, full2.timeoutMs - (search2.waitedMs ?? 0));
+    const answer6 = await host.sources.resolve(searchOf(search2, { ...full2, timeoutMs }, await skippedIndexers(host)));
+    const waitedMs = (search2.waitedMs ?? 0) + timeoutMs;
+    const atIt = (answer6.indexers ?? []).filter((i) => i.status === "pending");
+    const again2 = atIt.length > 0 && waitedMs < full2.timeoutMs && (isOneWave(facts) || candidatesOf(answer6).length === 0);
+    if (again2) wave.left.unshift({ query: search2.query, indexers: atIt.flatMap((i) => i.indexerId ?? i.indexer ?? []), waitedMs });
+    await keepMatching(host, facts, state, wave, again2 ? { ...answer6, indexers: answer6.indexers.map((i) => atIt.includes(i) ? { ...i, status: "timeout" } : i) } : answer6, aside);
   }
   async function searchWave(host, facts, state, aside = NOTHING_ASIDE, brief = false) {
     const sources = host.sources;
@@ -6986,14 +6985,12 @@ ${id.toLowerCase()}<`);
     const answers = /* @__PURE__ */ new Map();
     const queries = nextWave(state);
     const wave = state.wave ?? newWave(queries);
-    const own = wave.over ? [] : wave.left;
+    const own = wave.left;
     const extra = !brief && queries.length === state.queries.length ? state.extra : [];
     state.searches += queries.length + extra.length;
     const skip = await skippedIndexers(host);
     const replies = await Promise.all([
-      ...own.map(
-        ({ query, indexers }) => sources.resolve({ kind: "indexer_search", query, category: "adult", ...isOneWave(facts) ? ONE_WAVE_RESULTS : FIRST_RESULTS, ...indexers ? { onlyIndexers: indexers } : skip.length > 0 ? { skipIndexers: skip } : {} })
-      ),
+      ...own.map((search2) => sources.resolve(searchOf(search2, isOneWave(facts) ? ONE_WAVE_RESULTS : FIRST_RESULTS, skip))),
       ...extra.map((query) => packSearch(host, query, Date.now(), { savedOnly: state.savedOnly }))
     ]);
     const searched2 = Date.now();
@@ -7112,7 +7109,7 @@ ${id.toLowerCase()}<`);
       ...Array.isArray(hints.creditedAs) ? { creditedAs: hints.creditedAs.filter((p) => Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "string") } : {}
     };
   }
-  var MAX_SEARCHES, SEARCH_WAVE, FIRST_WAVE, MAX_RELEASES, MAX_DOWNLOADABLE, studioWord, searchKey, escapeRegExp, NO_INDEXER_ANSWERED, releaseKey, descriptorOnly, debridTorrent, KEY_PARAM, keptKeyOf, sameFile, seederGroup, sizeStep, NEAR_MAX, NEAR_CHARS, looksClose, searchDone, FIRST_RESULTS, ONE_WAVE_RESULTS, isOneWave, TURN_MS, nextWave, newWave, endsSlowly, cachedOnlyOf, askableHash, MAX_DESCRIPTOR_CHECKS;
+  var MAX_SEARCHES, SEARCH_WAVE, FIRST_WAVE, MAX_RELEASES, MAX_DOWNLOADABLE, studioWord, searchKey, escapeRegExp, NO_INDEXER_ANSWERED, releaseKey, descriptorOnly, debridTorrent, KEY_PARAM, keptKeyOf, sameFile, seederGroup, sizeStep, NEAR_MAX, NEAR_CHARS, looksClose, searchDone, FIRST_RESULTS, ONE_WAVE_RESULTS, isOneWave, nextWave, searchOf, newWave, waveAsked, endsSlowly, cachedOnlyOf, askableHash, MAX_DESCRIPTOR_CHECKS;
   var init_search = __esm({
     "src/playback/search.ts"() {
       "use strict";
@@ -7157,10 +7154,17 @@ ${id.toLowerCase()}<`);
       FIRST_RESULTS = { firstResults: true, settleMs: 1e3, timeoutMs: 3e3 };
       ONE_WAVE_RESULTS = { timeoutMs: 8e3 };
       isOneWave = (facts) => facts.movie !== void 0 || hasJavCode(facts);
-      TURN_MS = 500;
       nextWave = (state) => state.queries.slice(0, state.searches === 0 ? FIRST_WAVE : SEARCH_WAVE);
+      searchOf = ({ query, indexers }, patience, skip) => ({
+        kind: "indexer_search",
+        query,
+        category: "adult",
+        ...patience,
+        ...indexers ? { onlyIndexers: indexers } : skip.length > 0 ? { skipIndexers: skip } : {}
+      });
       newWave = (queries) => ({ left: queries.map((query) => ({ query })), found: [], answered: false, startedAt: Date.now() });
-      endsSlowly = (state) => state.wave?.over === true && state.wave.found.some(descriptorOnly) && !state.wave.found.some((c) => c.nzbRef);
+      waveAsked = (state) => state.wave?.left.length === 0;
+      endsSlowly = (state) => waveAsked(state) && state.wave.found.some(descriptorOnly);
       cachedOnlyOf = (answer6) => answer6?.cachedOnly === true;
       askableHash = (c) => c.infoHash ?? c.refHash;
       MAX_DESCRIPTOR_CHECKS = 2;
@@ -21663,7 +21667,7 @@ ${id.toLowerCase()}<`);
     const alone2 = kodiAll ? void 0 : sole ? "list" : q !== "" && (given2.length === 0 || narrowed2) ? "search" : void 0;
     const out = { grew: false, ...alone2 ? { alone: alone2 } : {}, ...alone2 && narrowed2 ? { narrowed: narrowed2 } : {} };
     const sources = [];
-    const together2 = q !== "" && page === 1 ? await besideTheFirst(host, adapters, (adapter) => searchOf(adapter, list), alone2 === "search" && held2?.newestFirst === true, answerBy, now) : null;
+    const together2 = q !== "" && page === 1 ? await besideTheFirst(host, adapters, (adapter) => searchOf2(adapter, list), alone2 === "search" && held2?.newestFirst === true, answerBy, now) : null;
     for (const [i, adapter] of adapters.entries()) {
       if (i === 1) await together2?.send();
       const perPage = filter.per_page && filter.per_page > 0 ? filter.per_page : adapter.perPage;
@@ -21697,14 +21701,14 @@ ${id.toLowerCase()}<`);
     const narrowed2 = q !== "" && given2.length > 0 && !given2.some((key) => (key === "studios" || key === "performers") && idsOf4(criteria[key]).length > 0);
     return { criteria, q, given: given2, sole: q === "" && onlyCriterion(criteria) ? soleList(criteria) : null, ...narrowed2 ? { narrowed: narrowed2 } : {} };
   }
-  function searchOf(adapter, { criteria, q, narrowed: narrowed2 }) {
+  function searchOf2(adapter, { criteria, q, narrowed: narrowed2 }) {
     const within = narrowed2 ? adapter.within?.(criteria) : void 0;
     return { kind: "search", term: q, ...within ? { within } : {} };
   }
   function asksOf(adapter, list) {
     const named6 = (key) => idsOf4(list.criteria[key]).filter((id) => adapter.owns(id));
     return [
-      ...list.q !== "" ? [searchOf(adapter, list)] : [],
+      ...list.q !== "" ? [searchOf2(adapter, list)] : [],
       ...named6("studios").map((id) => ({ kind: "studio", id })),
       ...named6("performers").map((id) => ({ kind: "performer", id })),
       // A Tag's page is the one Tag alone: a list of several Tags, or a Tag among other filters, asks nothing.
@@ -21719,10 +21723,10 @@ ${id.toLowerCase()}<`);
     const beside2 = await adapter.besideLater?.(host, list.sole).catch(() => null);
     if (beside2) await leaveForBackground(host, adapter, beside2, now, list.sole);
   }
-  async function besideTheFirst(host, [first, second], searchOf3, newest, answerBy, now) {
+  async function besideTheFirst(host, [first, second], searchOf4, newest, answerBy, now) {
     if (!first || !second?.searchAhead) return null;
     const isNew = async (adapter) => {
-      const ask4 = normalised(adapter, searchOf3(adapter));
+      const ask4 = normalised(adapter, searchOf4(adapter));
       if (!ask4 || !await adapter.connect(host)) return false;
       const known4 = await readAsk(host, await keyOf8(host, adapter, ask4));
       return !known4 || !await stands(host, known4, now);
@@ -21730,7 +21734,7 @@ ${id.toLowerCase()}<`);
     try {
       if (!await isNew(first) || !await isNew(second)) return null;
       const along = takingAlong(host.http);
-      const ahead = second.searchAhead(withHttp(host, { ...host.http, fetch: along.fetch }), searchOf3(second), newest, answerBy - KEEP_MS);
+      const ahead = second.searchAhead(withHttp(host, { ...host.http, fetch: along.fetch }), searchOf4(second), newest, answerBy - KEEP_MS);
       const asked3 = await Promise.race([along.given.then(() => true), ahead.then(() => true, () => false)]);
       return asked3 ? { host: withHttp(host, along.http), ahead, send: along.send } : null;
     } catch {
@@ -27541,6 +27545,8 @@ Answer with the JSON object only.` }
       return { done: false, progress: "The rest is the job's.", continueInMs: PACK_CONTINUE_MS, leftToJob: true };
     }
     const callAt = clock();
+    if (brief) current2.unclaimed = true;
+    else delete current2.unclaimed;
     await runs2.put(item.id, { ...current2, touchedAt: now, busyUntil: now + (brief ? BRIEF_BUSY_MS : PACK_BUSY_MS) });
     const windowFrom = () => current2.packWindowFrom ?? current2.startedAt;
     const budget = { startedAt: clock(), clock, steps: 0, listed: 0, windowOver: now - windowFrom() >= PACK_WINDOW_MS };
@@ -27600,9 +27606,12 @@ Answer with the JSON object only.` }
       const search2 = current2.search;
       let alongside = /* @__PURE__ */ new Map();
       try {
-        if (brief && !searchDone(search2) && !search2.wave?.over) {
-          await gatherWave(host, facts, search2, aside, callAt + BRIEF_WAIT_MS, clock);
-          return later("Waiting for the indexers' answers.");
+        if (brief && !searchDone(search2) && !waveAsked(search2)) {
+          const left = () => callAt + BRIEF_SEARCH_MS - clock();
+          do
+            await askOfWave(host, facts, search2, aside, left());
+          while (!waveAsked(search2) && left() >= BRIEF_MORE_MS);
+          if (!waveAsked(search2) || search2.wave.found.length > 0) return later("Searching the indexers for this Scene.");
         }
         while (!searchDone(search2) && maySlowStep(budget)) {
           tookSlowStep(budget);
@@ -27831,7 +27840,7 @@ Answer with the JSON object only.` }
     const top = Object.entries(seen.why ?? {}).sort(([, a], [, b]) => b - a).slice(0, 3).map(([why, n2]) => `${why} ${n2}`);
     return ` ${plural(seen.unmatched, "result", "results")} did not Match${top.length > 0 ? ` (${top.join(", ")})` : ""}.`;
   }
-  var LOG_NAME, PACK_CONTINUE_MS, PACK_WAIT_MS, PACK_BUSY_MS, BRIEF_BUSY_MS, BRIEF_WAIT_MS, REPEAT_WINDOW_MS, MAX_CANDIDATES, packFailed, searchesOf, heldByNone, triedLately, PLAYED_KNOWN_MS, leftOut2, saying, whyAndNear, PACK_RUN_STALE_MS, RUN_PREFIX, PackRunStore;
+  var LOG_NAME, PACK_CONTINUE_MS, PACK_WAIT_MS, PACK_BUSY_MS, BRIEF_BUSY_MS, BRIEF_SEARCH_MS, BRIEF_MORE_MS, UNCLAIMED_MS, REPEAT_WINDOW_MS, MAX_CANDIDATES, packFailed, searchesOf, heldByNone, triedLately, PLAYED_KNOWN_MS, leftOut2, saying, whyAndNear, PACK_RUN_STALE_MS, RUN_PREFIX, PackRunStore;
   var init_prepare = __esm({
     "src/playback/prepare.ts"() {
       "use strict";
@@ -27858,7 +27867,9 @@ Answer with the JSON object only.` }
       PACK_WAIT_MS = 5e3;
       PACK_BUSY_MS = 9e4;
       BRIEF_BUSY_MS = 6e3;
-      BRIEF_WAIT_MS = 3e3;
+      BRIEF_SEARCH_MS = 4e3;
+      BRIEF_MORE_MS = 2e3;
+      UNCLAIMED_MS = 1e4;
       REPEAT_WINDOW_MS = 6e4;
       MAX_CANDIDATES = 2 * MAX_RELEASES;
       packFailed = (e) => ` Pack search failed: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200);
@@ -27886,10 +27897,20 @@ Answer with the JSON object only.` }
             return null;
           }
         }
-        /** A run is going for this Scene: one a call worked on in the last `PACK_RUN_STALE_MS`. */
+        /** A run is going for this Scene: one a call worked on in the last `PACK_RUN_STALE_MS`. One no job took up (the Viewer left) is not. */
         async active(sceneId, now) {
           const run = await this.get(sceneId);
-          return run !== null && now - run.touchedAt < PACK_RUN_STALE_MS;
+          return run !== null && now - run.touchedAt < (run.unclaimed ? UNCLAIMED_MS : PACK_RUN_STALE_MS);
+        }
+        /** A run `brief` calls just left for the job, which a Play has to start. */
+        async awaitsJob(sceneId, now) {
+          const run = await this.get(sceneId);
+          return run?.unclaimed === true && now - run.touchedAt < UNCLAIMED_MS;
+        }
+        /** Delete a run too old to be carried on. */
+        async deleteStale(sceneId, now) {
+          const run = await this.get(sceneId);
+          if (!run || now - run.touchedAt >= PACK_RUN_STALE_MS) await this.delete(sceneId);
         }
         async put(sceneId, run) {
           await this.host.kv.put(RUN_PREFIX + sceneId, JSON.stringify(run));
@@ -28199,6 +28220,7 @@ Answer with the JSON object only.` }
       if (request.source) return { sources: [], reasons: [CHOSEN_GONE] };
       return { sources: sourcesOf(handOrder(record, now, cap), lengthFor(item, record)) };
     } else if (record && record.releases.length > 0) {
+      if (await new PackRunStore(host).awaitsJob(item.id, now)) return { pending: true, retryInMs: 250, job: PREPARE_JOB };
       if (record.servedAt !== void 0 && now - record.servedAt < RESOLUTION_MEMORY_MS) {
         return searchAfresh(host, item, record, now);
       }
@@ -29164,7 +29186,7 @@ Answer with the JSON object only.` }
       return data && typeof data === "object" ? ROW_OF[kind](data) : null;
     };
   }
-  function searchOf2(filter, criteria) {
+  function searchOf3(filter, criteria) {
     let words6 = filter.q?.trim() ?? "";
     for (const [key, raw] of Object.entries(criteria)) {
       if (DROPPED.has(key) || !isSet(raw) || raw === false || asksNothing(raw)) continue;
@@ -29230,7 +29252,7 @@ Answer with the JSON object only.` }
     }
   }
   async function thePornDBList(host, kind, filter, criteria, shown2, answerBy) {
-    const words6 = searchOf2(filter, criteria);
+    const words6 = searchOf3(filter, criteria);
     const order2 = kind === "performer" ? PERFORMER_ORDERS[filter.sort ?? ""]?.[filter.direction === "DESC" ? 1 : 0] : void 0;
     const { page, perPage } = pageOf5(filter);
     const keep5 = (rows) => kind === "performer" && shown2.length > 0 ? rows.filter((p) => !p.gender || shown2.includes(p.gender)) : kind === "tag" ? rows.filter(({ name }) => !isBarredTag(name)) : rows;
@@ -37029,7 +37051,10 @@ Answer with the JSON object only.` }
   async function playBeingPrepared(host, except, now) {
     const runs2 = new PackRunStore(host);
     const ids = (await host.kv.list("pack-runs/")).map((k) => k.slice("pack-runs/".length)).filter((id) => !except.includes(id));
-    for (const id of ids.slice(0, PLAY_RUNS_READ)) if (await runs2.active(id, now)) return true;
+    for (const id of ids.slice(0, PLAY_RUNS_READ)) {
+      if (await runs2.active(id, now)) return true;
+      await runs2.deleteStale(id, now);
+    }
     return false;
   }
   function until(at, now) {

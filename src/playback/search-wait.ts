@@ -7,8 +7,9 @@
 // to its own address while the search goes on, and hands the Play to Ether once there is a Release to
 // open (seen in StashFlow 1.49.1 on Android, 2027-01-01).
 //
-// Ether starts the prepare job for its own open alone, so each redirect makes a part of the job's
-// work itself (`prepareCall`, `brief`), in the run the job then carries on: nothing is asked twice.
+// Ether starts the prepare job for its own open alone, so each redirect makes the job's next search
+// itself (`prepareCall`, `brief`). Ether's open then starts the job, which carries the same run on
+// (`PackRun.unclaimed`): it ends as if it had done it all.
 
 import { isLocalSceneId } from "../catalogue/scene-id.ts";
 import type { Host, KindItemInput } from "../host.ts";
