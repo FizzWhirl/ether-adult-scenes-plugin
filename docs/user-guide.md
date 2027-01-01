@@ -169,7 +169,8 @@ Without a name and password, anyone on your home network can list and play these
 ### 8. Play a Scene
 
 Open a Scene in your app and press **Play**. The first play of a Scene can take a little longer, while a good
-Release is found. In Vela, the step finishes once you pause the Scene or it ends.
+Release is found. StashFlow may stop waiting before that: [press Play again](#when-a-scene-does-not-start) after half a
+minute or so. In Vela, the step finishes once you pause the Scene or it ends.
 
 ### Adding another source later
 
@@ -242,6 +243,15 @@ Plays and ratings are shared with Ether's other apps, both ways. Resume points a
 **Next and Previous** start almost at once in StashFlow 1.48 and later, when that Scene is Available: the app opens
 it while the one before it plays. A Scene that is not Available is looked for only when you get to it. The feed is
 different: StashFlow opens the next Scene there whether it is Available or not, so scrolling it searches your indexers.
+
+### When a Scene does not start
+
+StashFlow gives up on a video that has not started within 5 seconds, and has no setting for it. The first Play of a Scene
+can take longer, while the plugin looks for a good Release. The search goes on without the app, so press **Play** again
+after half a minute or so.
+
+A Scene that is Available is found already, so it seldom takes that long. **Prepare new Scenes ahead**, in the plugin's
+settings, makes more of them ready.
 
 ## Connecting Kodi
 
@@ -927,6 +937,7 @@ fix.
 | "App unavailable", or every request answers 404 | Turn **Stash** on in Ether's **Apps**. |
 | Every request fails, or the reply is "invalid" | Check that the Stash URL ends in `/stash`, and that the authentication is **Bearer Token**. |
 | Scenes browse but nothing plays | Ether needs a working indexer, and a debrid service or Usenet provider. |
+| A Scene does not start in StashFlow | Press **Play** again after half a minute or so: [StashFlow waits only 5 seconds](#when-a-scene-does-not-start). |
 | Play says the indexers could not be searched | Each failed, or Ether paused it. Check them in Ether's **Sources**. A Play two minutes later searches again. |
 | StashDB's or JAVStash's newest Scenes are not imported | Press **Start importing** in **Plugin setup**. |
 | Lists lack older Scenes | The Scene index is still filling. **Status** says how far it is. |

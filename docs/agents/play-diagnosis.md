@@ -33,8 +33,9 @@ count right.
 - **Refused at once, "no playable source":** the Scene was searched within the hour and nothing
   was found (`NOTHING_FOUND_TTL_MS`); its record's last check says when.
 - **The player gave up:** no "kind media refused" line and no "opening release" for the Scene,
-  but the job found something later. StashFlow waits under a minute while Ether answers
-  "preparing"; Ether logs neither the wait nor a client hanging up.
+  but the job found something later. StashFlow's player gives up when no byte came
+  for 5 s (`network-timeout` in its media_kit fork, `real.dart`; 1.49.0, 2027-01-01) and does not ask
+  again; Ether logs neither the wait nor a client hanging up.
 - **Not in any pack:** `live-packs` shows the packs read and their days; a Scene outside every
   pack's days, or a pack whose days skip the Scene's, is not there.
 - **Names Ether cut:** `live-nzb` shows files named by a last word (`Teen].mp4`): ether#996.
