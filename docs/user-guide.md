@@ -247,8 +247,9 @@ different: StashFlow opens the next Scene there whether it is Available or not, 
 ### When a Scene does not start
 
 StashFlow gives up on a video that has not started within 5 seconds, and has no setting for it. The first Play of a Scene
-can take longer, while the plugin looks for a good Release. The search goes on without the app, so press **Play** again
-after half a minute or so.
+can take longer, while the plugin looks for a good Release. The plugin keeps StashFlow waiting for up to 20 seconds or so,
+which most searches need far less than. A Scene that is harder to find, or slow to open, can still take too long. The
+search goes on without the app, so press **Play** again after half a minute or so.
 
 A Scene that is Available is found already, so it seldom takes that long. **Prepare new Scenes ahead**, in the plugin's
 settings, makes more of them ready.

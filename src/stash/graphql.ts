@@ -42,7 +42,8 @@ import type { FindFilter, NameLookup } from "./scenes.ts";
 import { findScene } from "./scene-browse.ts";
 import type { IndexedPage } from "./index-list.ts";
 import { withPerformerPhotos } from "./performer-photos.ts";
-import { sceneStreams, sharedTicketURL, storedReleases, ticketURL, onOwnPage, portraitOf, toStashScene, withLocalFileDetails, withReleaseFile } from "./stash-scene.ts";
+import { mustSearch } from "../playback/search-wait.ts";
+import { sceneStreams, sharedTicketURL, storedReleases, ticketURL, onOwnPage, portraitOf, streamWhileSearched, toStashScene, withLocalFileDetails, withReleaseFile } from "./stash-scene.ts";
 
 import { UnsupportedFilter } from "./criteria.ts";
 import { PageNotFoundYet } from "./list-places.ts";
@@ -615,7 +616,10 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         // A Local file plays first, unless the Viewer chose a Release: then its probed details show.
         const localFirst = chosen && !isLocalSourceId(chosen) ? undefined : (local.find((l) => l.id === chosen) ?? local[0]);
         const first = options.kodi || localFirst ? null : await defaultRelease(host, item.id, options.away === true);
-        const shown = toStashScene(item, states.get(item.id), ticket, options.kodi, await namesShown(host));
+        // StashFlow plays this address. A ticket goes past the plugin, which keeps the player waiting while
+        // a Scene is searched for first (`search-wait.ts`).
+        const plays = !options.kodi && (await mustSearch(host, item.id, options.now?.()).catch(() => false)) ? streamWhileSearched(item.id) : ticket;
+        const shown = toStashScene(item, states.get(item.id), plays, options.kodi, await namesShown(host));
         const scene = (await filledIn(host, options.stashdb, [localFirst ? withLocalFileDetails(shown, localFirst) : withReleaseFile(shown, first)]))[0]!;
         // Birth dates, so StashFlow shows each Performer's age on the Scene's date (`births.ts`).
         const db = await stashdbOf(host, options.stashdb).catch(() => null);

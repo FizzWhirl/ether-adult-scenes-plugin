@@ -2702,3 +2702,12 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - **The catalogue button presses the walks that are not over** (`pressWalks`, `sync-now.ts`), JAVStash's first. `javStashWalkLeft` beside `stashDbWalkLeft`.
 - After Ether restarts, a walk goes on in Background work, at its own speed, until the next press.
 - No KV key, kind item field or permission added.
+
+## The first Play in StashFlow kept within its 5 seconds (2027-01-01)
+
+- **Why redirects:** StashFlow's player drops a request with no byte for 5 s, and each redirect gives it a fresh 5 s. Asked of StashFlow too (Alchemist-Aloha/StashFlow#354).
+- **`src/playback/search-wait.ts`:** the stream route, for `libmpv` alone, sends the player round to `stream.video?wait=…` for at most 6 waits of 3 s, makes the job's first step (`prepareCall`, `oneStep`), then hands the Play to Ether.
+- **Tried first and dropped:** Ether's streaming search (`stream`, `indexer_search_results`). It is over only when every indexer is, and one behind a browser challenge took 30 s. Now a Release found ends the wait a second later.
+- **A Scene's page** gives `stream.video` as the address while it must be searched for, as Ether's ticket goes past the plugin.
+- **Seen:** four Scenes on a throwaway Ether 0.4.2 with four indexers, one of them stuck: 3 to 4 s to a stored Release, no answer over 3.1 s but the first after an install (5.5 s). In StashFlow 1.49.1 on Android, a 9 s search, then the video (the adapter's routes on a test server).
+- No KV key, kind item field or permission added.

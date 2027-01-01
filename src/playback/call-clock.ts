@@ -15,12 +15,14 @@ export interface CallClock {
   startedAt: number;
   clock: () => number;
   steps?: number;
+  /** One slow step and no more, however quick it was: an app waits for this call's answer (`search-wait.ts`). */
+  oneStep?: boolean;
   /** The packs' `PACK_WINDOW_MS` is over: no new pack search or listing starts. */
   windowOver?: boolean;
 }
 
 /** Whether a slow step may still start in this call: always the first, then only early on. */
-export const maySlowStep = (b: CallClock) => !b.steps || b.clock() - b.startedAt < SLOW_STEP_BEFORE_MS;
+export const maySlowStep = (b: CallClock) => !b.steps || (!b.oneStep && b.clock() - b.startedAt < SLOW_STEP_BEFORE_MS);
 
 /** Count a slow step started in this call. */
 export const tookSlowStep = (b: CallClock | undefined) => {

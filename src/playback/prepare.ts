@@ -37,6 +37,7 @@ import { exactNameQuery } from "../hints/scene-hints.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { plural } from "../actions.ts";
 import { endJobRun, titleInLine } from "../job-reply.ts";
+import type { SceneFacts } from "../matching/rule-f.ts";
 import { addToRead, emptyStats, knownPacks, listPacks, MAX_LEADS, MAX_PACK_LISTINGS, PACK_WINDOW_MS, packQueries, searchPacks, startPackSearch, type ListingBudget, type PackSearchState, type PackStats } from "./pack-leads.ts";
 import { maySlowStep, tookSlowStep } from "./call-clock.ts";
 import { PutAside } from "./put-aside.ts";
@@ -146,6 +147,13 @@ function worthAdding(run: PackRun): boolean {
   return run.triedBefore ? !others.some(playsNow) : !others.some((c) => playsNow(c) || heldByNone(c));
 }
 
+/**
+ * The searches a run begins with. One exact-name search at most, so the Scene's own terms still get
+ * their turn. The first pack searches ride in the last wave's spare places (`SEARCH_WAVE`).
+ */
+export const firstSearch = (facts: SceneFacts, before: SceneReleases | null, savedOnly = false) =>
+  startSearch(facts, (before?.hintNames ?? []).slice(0, 1).map(exactNameQuery), packQueries(facts), savedOnly);
+
 /** A new run with nothing in it, at `phase`. */
 function newRun(now: number, phase: PackRun["phase"]): PackRun {
   return { leads: [], queries: [], tried: [], searches: 0, stats: emptyStats(), startedAt: now, touchedAt: now, releases: [], ownSearches: 0, phase };
@@ -170,8 +178,9 @@ export async function prepare(host: Host, given: PrepareRequest, now = Date.now(
  * `prepare` without the log line: the prepared-ahead job calls it and logs its own run (`prewarm.ts`).
  * That job's searches ask no indexer (`savedOnly`, `SearchState.savedOnly`): a Play starts such a run
  * again with its own searches, and one that finds nothing is not stored as a search.
+ * `oneStep`: one slow step and no more, for an app that waits for this call (`search-wait.ts`).
  */
-export async function prepareCall(host: Host, request: PrepareRequest, now = Date.now(), clock: () => number = Date.now, savedOnly = false): Promise<PrepareOutcome> {
+export async function prepareCall(host: Host, request: PrepareRequest, now = Date.now(), clock: () => number = Date.now, savedOnly = false, oneStep = false): Promise<PrepareOutcome> {
   const item = request.item;
   if (!item?.id) return { done: true, progress: "No Scene in the request." };
   if (await isLeftOut(host, item)) return { done: true, progress: NOT_HERE };
@@ -193,11 +202,8 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
     if (before && before.checkedAt > 0 && before.searchedAt !== undefined && now - before.searchedAt < REPEAT_WINDOW_MS) {
       return { done: true, progress: sentenceOf(item, before.releases, false), detail: "Searched just now." };
     } else {
-      // One exact-name search at most, so the Scene's own terms still get their turn. The first
-      // pack searches ride in the last wave's spare places (`SEARCH_WAVE`).
-      const exact = (before?.hintNames ?? []).slice(0, 1).map(exactNameQuery);
       // Packs read before go first (`knownPacks`); the Scene's own searches follow.
-      run = { ...newRun(now, "known"), search: startSearch(facts, exact, packQueries(facts), savedOnly), ...(savedOnly ? { savedOnly } : {}), ...(triedLately(before, now) ? { triedBefore: true } : {}) };
+      run = { ...newRun(now, "known"), search: firstSearch(facts, before, savedOnly), ...(savedOnly ? { savedOnly } : {}), ...(triedLately(before, now) ? { triedBefore: true } : {}) };
     }
   }
   const current: PackRun = run;
@@ -208,7 +214,7 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
   // No new pack search or listing once the packs have had `PACK_WINDOW_MS`: Play waits for all of it.
   // The window opens when the Scene's own searches end (`PackRun.packWindowFrom`).
   const windowFrom = () => current.packWindowFrom ?? current.startedAt;
-  const budget: ListingBudget = { startedAt: clock(), clock, steps: 0, listed: 0, windowOver: now - windowFrom() >= PACK_WINDOW_MS };
+  const budget: ListingBudget = { startedAt: clock(), clock, steps: 0, listed: 0, oneStep, windowOver: now - windowFrom() >= PACK_WINDOW_MS };
   // The language model's tie-breaker inside packs, only when this Ether has one (`pack-ai.ts`).
   // Its own window (`ASK_WINDOW_MS`), longer than the packs', is counted in this call's own time: its questions about packs already listed
   // go on after Play's wait, so a second press finds the remembered answer.
@@ -290,7 +296,7 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
     try {
       while (!searchDone(search) && maySlowStep(budget)) {
         tookSlowStep(budget);
-        alongside = await searchWave(host, facts, search, aside);
+        alongside = await searchWave(host, facts, search, aside, oneStep);
         // Play is handed what the waves found so far as soon as one of them plays now (play-tiers
         // decision 28): the job carries on with the later waves and the Packs for the next Play.
         // Torrents nobody holds alone wait for the Packs, which may hold a cached file (ticket 05);

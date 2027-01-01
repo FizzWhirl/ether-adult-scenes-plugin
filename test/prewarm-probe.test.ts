@@ -46,7 +46,7 @@ describe("StashFlow's prewarm of the next queued Scene", () => {
 
   it("leaves the player's own requests, and a Local Scene's prewarm, to Ether's Play", async () => {
     const host = setUp();
-    for (const headers of [{ Range: "bytes=0-" }, { ...PREWARM, "User-Agent": "libmpv" }, { "User-Agent": "Dart/3.9 (dart:io)", Range: "bytes=2097152-" }]) {
+    for (const headers of [{ Range: "bytes=0-" }, { ...PREWARM, "User-Agent": "Lavf/61.7" }, { "User-Agent": "Dart/3.9 (dart:io)", Range: "bytes=2097152-" }]) {
       assert.ok(((await get(host, ID, headers)) as { media?: unknown }).media, JSON.stringify(headers));
     }
     assert.ok(((await get(host, localSceneId("d41d8cd98f00b204e9800998ecf8427e"), PREWARM)) as { media?: unknown }).media, "a Local Scene plays from disk at once");

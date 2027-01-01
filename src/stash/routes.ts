@@ -13,6 +13,7 @@ import { viewerOf } from "./viewer-state.ts";
 import { headerOf } from "../request-headers.ts";
 import { sweepEtherState } from "../rolling-window/ether-touches.ts";
 import { playReply } from "../playback/play-reply.ts";
+import { waitForSearch } from "../playback/search-wait.ts";
 import { preparesAhead, queueItemsForPrewarm } from "../playback/prewarm-queue.ts";
 import { chosenVersion, rememberVersion, sourceOfLink } from "./versions.ts";
 import { BROWSE_PROBE_PATH, browseProbe } from "../status/browse-probe.ts";
@@ -23,7 +24,7 @@ import { isLocalSceneId, isSceneId, isStashDbId } from "../catalogue/scene-id.ts
 import { localPictureReply } from "../local/picture-reply.ts";
 import { coverReply, pictureBy } from "../javstash/covers.ts";
 import { portraitReply } from "../javstash/people-pictures.ts";
-import { artReply } from "./stash-scene.ts";
+import { artReply, streamWhileSearched } from "./stash-scene.ts";
 
 export { IMAGE_TIMEOUT_MS, LIBRARY_KEY } from "./images.ts";
 
@@ -101,6 +102,9 @@ function isNextSceneWarmUp(headers: Record<string, string | string[]> | undefine
   return headerOf(headers, "range") === "bytes=0-2097151" && headerOf(headers, "user-agent").startsWith("Dart/");
 }
 
+/** StashFlow's own player (mpv, seen from 1.49.1 on 2027-01-01). Kodi and a VR player wait longer, and ask under other names. */
+const isStashFlowPlayer = (headers: Record<string, string | string[]> | undefined) => headerOf(headers, "user-agent").startsWith("libmpv");
+
 interface AdapterRequest {
   method: string;
   path: string;
@@ -169,6 +173,13 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
     // A Viewer's pick is remembered for their next Play; a Play with no pick plays it (`versions.ts`).
     const viewer = viewerOf(request.headers);
     if (picked && viewer) await rememberVersion(host.kv, viewer, id, picked);
+    // StashFlow's player gives up after 5 s without a byte, and a Scene that is searched for first takes
+    // longer: it is sent round while the search goes on (`search-wait.ts`).
+    if (method === "GET" && picked === undefined && isStashFlowPlayer(request.headers)) {
+      const item = await findScene(host, id).catch(() => null);
+      const again = item && (await waitForSearch(host, item, queryValue(request.query, "wait")));
+      if (again) return { status: 302, headers: { Location: streamWhileSearched(id, again), "Cache-Control": "no-store" }, body: "" };
+    }
     const source = picked ?? (await chosenVersion(host, viewer, id).catch(() => undefined));
     return playReply(host, id, { origin: originHeader(request.headers), source, opening: !isNextSceneWarmUp(request.headers) });
   }
