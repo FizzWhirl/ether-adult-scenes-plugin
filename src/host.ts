@@ -587,6 +587,8 @@ export interface RasterizeResult {
 interface StreamUrlOptions {
   partIndex?: number;
   source?: string;
+  /** Ether holds a request for a source still `pending` this long at most, then answers 503; without it, 18 s (`StreamWaitPolicy`, v0.4.2). */
+  wait?: { maxSeconds: number };
   /**
    * With `source`: Ether opens that source first and, when it is missing or fails to open, the
    * item's other sources in the usual order (ether#895). Without `source` Ether refuses the call.
@@ -814,8 +816,9 @@ export interface Host {
        * capped at 30 s; release_files and usenet_check read it too, v0.3.33).
        */
       timeoutMs?: number;
+      /** `release_files` of an NZB: no exact sizes, which are most of the time it takes, when every name in it can be read. */
+      skipProbe?: boolean;
       skipIndexers?: string[];
-      onlyIndexers?: string[];
     }): unknown;
   };
 }

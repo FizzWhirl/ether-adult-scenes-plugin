@@ -132,7 +132,8 @@ describe("pressing Play with a Hint provider", () => {
     await resolve(host, { item }, T); // handed the hinted torrent
     assert.deepEqual(await resolve(host, { item }, T + 60_000), { pending: true, retryInMs: 1000, job: PREPARE_JOB }, "asked again within 15 minutes: it failed");
 
-    const job = await prepare(host, { item }, T + 61_000);
+    // Ether cannot check the NZB here, so packs are looked in after it, in a call of their own.
+    while (!(await prepare(host, { item }, T + 61_000)).done);
     assert.equal(searches[0], exactNameQuery(NAME));
     // The NZB found is never checked: the search goes on past the short first wave (play-tiers decision 27).
     assert.match(host.logs.at(-1)!, /Found 1 matching release in 11 searches/, "the hint's exact name, then every other search");

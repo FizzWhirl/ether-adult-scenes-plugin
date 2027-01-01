@@ -4,6 +4,7 @@
 
 import type { Host } from "../host.ts";
 import { sceneIndex } from "../index/scene-index.ts";
+import { instanceMemory } from "../instance-memory.ts";
 import { kvRecords } from "../kv-records.ts";
 import { n } from "../numbers.ts";
 import type { BoxWalk } from "./index-walk.ts";
@@ -56,16 +57,31 @@ const missedKept = kvRecords<string[]>((v) => Array.isArray(v), () => []);
 /** Misses noted at most, the newest: storage that fails for longer fails the writes to Ether too. */
 const MOST_MISSES = 100;
 
+/** When a miss may be put right, as its key says. */
+const dueAt = (miss: string): number => parseInt(miss.slice(MISSED.length).split("-")[0]!, 36);
+const missKey = (due: number): string => `${MISSED}${due.toString(36).padStart(9, "0")}-${Math.random().toString(36).slice(2, 8)}`;
 /** The misses, the oldest first. */
-export const misses = async (host: Host): Promise<string[]> => ((await host.kv.get(ANY_MISSED)) ? (await host.kv.list(MISSED)).sort() : []);
+const misses = async (host: Host): Promise<string[]> => ((await host.kv.get(ANY_MISSED)) ? (await host.kv.list(MISSED)).sort() : []);
+/** Those nothing is added to any more. */
+export const missesDue = async (host: Host, now: number): Promise<string[]> => (await misses(host)).filter((miss) => !(dueAt(miss) > now));
 export const missedIn = (host: Host, miss: string): Promise<string[]> => missedKept.read(host.kv, miss);
 export async function missedScenes(host: Host): Promise<string[]> {
   const out: string[] = [];
   for (const miss of await misses(host)) out.push(...(await missedIn(host, miss)));
   return out;
 }
-export async function noteMissed(host: Host, ids: string[]): Promise<void> {
-  const key = `${MISSED}${Date.now().toString(36).padStart(9, "0")}-${Math.random().toString(36).slice(2, 8)}`;
+/** How long an instance adds what it writes to one miss: an app asks for the pictures of a list one by one. */
+const OPEN_MS = 30_000;
+const openMiss = instanceMemory(() => ({ key: "", until: 0, ids: [] as string[] }));
+/** These Scenes were written while somebody waited, and the index is to hear of it from its task (`upsertScenes`). Never throws. */
+export async function noteWrittenLater(host: Host, ids: string[]): Promise<void> {
+  const open = openMiss(host);
+  const now = Date.now();
+  if (now >= open.until) Object.assign(open, { key: missKey(now + OPEN_MS), until: now + OPEN_MS, ids: [] });
+  open.ids = [...new Set([...open.ids, ...ids])];
+  await noteMissed(host, open.ids, open.key).catch(() => undefined);
+}
+export async function noteMissed(host: Host, ids: string[], key = missKey(Date.now())): Promise<void> {
   await missedKept.change(host.kv, key, () => ids);
   await host.kv.put(ANY_MISSED, "1");
   const all = await misses(host);

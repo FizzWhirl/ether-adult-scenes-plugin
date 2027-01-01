@@ -5,10 +5,14 @@
 //   its count. Most lists are one part; Trending is its Scenes in its own order; a sort by the Viewer's
 //   rating is the rated Scenes, then the rest.
 //   What to import is asked of the rows as the list is (`rows-listed.ts`).
-// - **A page** (`Reading.fill`) is the index's ids from a place on. Those Ether does not hold are fetched by
-//   id and kept (`lookups/by-id.ts`), then all are read through the Viewer's own request, so a Rule hides
-//   what it hides. One hidden, or gone at its source, is **passed over** and the page goes on until it is full.
-// - **A Viewer whose Rules hide most Scenes** (Ether tells a plugin nothing of a Rule) makes a page take more than one answer's time.
+// - **A page** (`Reading.fill`) is the index's ids from a place on. Those Ether holds are read through the Viewer's own request,
+//   so a Rule hides what it hides; the others are fetched by id (`lookups/by-id.ts`). One hidden, or gone at its source, is **passed over**
+//   and the page goes on until it is full.
+// - **A Scene Ether does not hold is shown as its source gives it and not written** (`Reading.keep`), as a write takes longer than all else an
+//   answer does. It is kept for the next that ask (`lookups/listed-scenes.ts`), and held once an app opens it or asks for its picture or its file, or
+//   Background work has kept it, which does so for every list but a random one. This is for an app that shows what it is given (`showsUnheld`)
+//   and a Viewer who sees every Scene Ether holds (`seesEveryScene`). For any other each is written first and then read as the Viewer.
+// - **A Viewer whose Rules hide most Scenes** (Ether tells a plugin nothing of one) makes a page take more than one answer's time.
 //   It is then not found yet (`PageNotFoundYet`), page 1 too, and the next ask goes on from where it had got (`Scroll.part`).
 //   Once `MOST_HIDDEN` were fetched in vain the list goes on with the Scenes held alone (`heldRest`). A hidden Scene is not noted as
 //   looked up, so it leaves Ether with the next removals (`noteShown`).
@@ -21,7 +25,7 @@
 //   Page 1 shows what it has, and with nothing to show it is not found yet, as a later page that is not full is:
 //   StashFlow ends a scroll at a short page, but asks one that failed again. Kodi pages by the count and gets it short.
 // - **What the index may lack of the list** (`besideIndex`: a source's walk not finished, creator sites'
-//   Scenes) is left to Background work by a first page the index fills. A page it does not fill asks the sources and waits
+//   Scenes) is left to Background work by a first page the index fills, and by a random one that has any. Another it does not fill asks the sources and waits
 //   (`filledLive`), and is then cut from the index as it is after, less the Scenes the pages before showed: a scroll
 //   shows no Scene twice, nor passes one over. One that belongs further up comes first on the next page.
 //
@@ -38,7 +42,7 @@
 //   Such a page 1 asks no source, and has the next page fetched ahead in its place, so the list after it opens as fast.
 
 import { heldSceneIds } from "../catalogue/held-item.ts";
-import { markedHeld } from "../catalogue/index-held.ts";
+import { saidHeld } from "../catalogue/index-held.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import { CATALOGUE_SOURCES } from "../catalogue/source.ts";
 import type { Host, KindBrowseQuery } from "../host.ts";
@@ -50,8 +54,9 @@ import { behind } from "../javstash/english.ts";
 import { roomInMinute } from "../javstash/minute.ts";
 import type { ListOf } from "../javstash/stretch.ts";
 import { type English, titlesOf } from "../javstash/names.ts";
-import { fetchToKeep, keepEnglish, keepFetched } from "../lookups/by-id.ts";
+import { fetchToKeep, itemsOfListed, keepEnglish, keepFetched } from "../lookups/by-id.ts";
 import { fetchAhead } from "../lookups/fetch-ahead.ts";
+import { keepListed, listedScenes } from "../lookups/listed-scenes.ts";
 import { besideIndex, type BesideIndex } from "../lookups/found-scenes.ts";
 import type { Known, SearchWords } from "../lookups/lookups.ts";
 import { viewerAnswerBy, WRITE_MS } from "../lookups/answer-time.ts";
@@ -66,11 +71,12 @@ import { hasLocalScenes } from "./groups.ts";
 import { PageNotFoundYet } from "./list-places.ts";
 import { bothOf } from "./query-both.ts";
 import { askOfRows, rowsAsked, type RowsAsked } from "./rows-listed.ts";
-import { heldScenes, type Item } from "./scene-browse.ts";
+import { heldScenes, seesEveryScene, type Item } from "./scene-browse.ts";
 import { trendingWord, type FindFilter, type ScenePlan, pageAsked } from "./scenes.ts";
 import { javStashLists } from "./source-lists.ts";
 import { isoDate } from "./stash-scene.ts";
 import { isTitleOf, mayBeTitle, MAX_TITLE_FIRST, type AnsweredBy } from "./title-search.ts";
+import { pageIsLate } from "../work/viewer-asking.ts";
 
 /** The most Scenes one page may hold; Stash's `per_page: -1` ("all") is capped here too. */
 const MAX_PER_PAGE = 1000;
@@ -89,6 +95,8 @@ const MOST_SCROLLS = 2;
 const MOST_SEEDS = 8;
 /** How long a random list's page 1 is the same under one seed. */
 const SAME_PAGE_MS = 3_600_000;
+/** What a Scene that is shown and not written takes, about. */
+const SHOW_MS = 8;
 /** Kept back from the answer's end for the Scenes' details and the record. */
 const REST_MS = 1_500;
 /** The same of a piecemeal list, whose answer has ids alone. */
@@ -105,6 +113,23 @@ const MOST_STALLS = 2;
 const MOST_AT_ONCE = 200;
 /** A first page of this many or fewer is an app asking for any Scene (StashFlow's Random Scene button asks for two): one is an answer. */
 const ANY_SCENE = 2;
+/**
+ * StashFlow's page of a Scene asks for a random strip of each Performer and the Studio, this many Scenes each, all at once and together with the
+ * video. Ether gives an app three of this plugin at a time, and the player waits 5 s for its turn: so a strip has `STRIP_SHOWN`, which take half as long.
+ */
+const STRIP_ASKED = 24;
+const STRIP_SHOWN = 12;
+/** Scenes of a late strip looked through for some to show. */
+const STRIP_LOOKED = 200;
+/** What a strip shows whose turn comes late (`pageIsLate`), as with a cast of many: those of its first Scenes that no source is to be asked for. None when it is not late, or there are none. */
+async function stripInHaste({ host }: IndexedList, reading: Reading, question: Question): Promise<string[]> {
+  if (!(await pageIsLate(host))) return [];
+  const ids = await reading.ids(question, 0, STRIP_LOOKED);
+  const held = new Set((await heldScenes(host, ids)).map((item) => item.id));
+  // Where each is written before it is shown, those a list showed are no quicker.
+  const atHand = held.size < STRIP_SHOWN && (await reading.showsUnheld()) ? new Set([...held, ...(await listedScenes(host, ids.filter((id) => !held.has(id)))).keys()]) : held;
+  return ids.filter((id) => atHand.has(id)).slice(0, STRIP_SHOWN);
+}
 /** Scenes fetched one after another and none shown, after which a list goes on with the Scenes held alone (`heldRest`). */
 const MOST_HIDDEN = 1_000;
 /** The same for a Viewer another list ended so for lately, until a list shows them one it fetched; and of a piecemeal list, whose answers have time for few. */
@@ -199,6 +224,11 @@ interface IndexedList {
   stashdb?: StashDB;
   /** The app takes a page that is not full for what it is (Kodi). */
   shortPages?: boolean;
+  /**
+   * The app shows what it is given, so a Viewer no Rule hides anything from is shown the Scenes Ether does not hold as their source gives them, and the answer
+   * waits for no write (`lookups/listed-scenes.ts`). Background work keeps them after, but for a random list's, which is another each time.
+   */
+  showsUnheld?: boolean;
   /** Scenes a random list begins with, those of them it lists. */
   first?: string[];
   /** The app is told whether there is more (`IndexedPage.more`), and takes a page that is not full. */
@@ -272,22 +302,27 @@ export async function indexedPage(asked: ScrolledList): Promise<IndexedPage> {
   const goesOn = begun?.mark === view.mark ? begun : undefined;
   const reading = readingOf(list, view);
   // Paused for longer than its state is kept: the list as it is now, from the same place on.
-  const question = goesOn ?? (await questionOf(list, reading, size));
+  const asIs = goesOn ?? (await questionOf(list, reading, size));
+  const isStrip = opens && size === STRIP_ASKED;
+  const inHaste = isStrip ? await stripInHaste(list, reading, asIs) : [];
+  const question = inHaste.length > 0 ? await withoutShown(reading, asIs, inHaste, size) : asIs;
   // One Scene alone is an app asking for any, or for the count.
   const beside = size > 1 ? await besideIndex(host, filter, list.criteria) : null;
   const scroll: Scroll = { mark: view.mark, ...bare(question), last: begun?.last ?? page, shifts: begun?.shifts ?? [], owed: begun?.owed ?? [], expects: begun?.expects, ...(beside || begun?.grows ? { grows: true as const } : {}), run: begun?.run, sort, opened: begun?.opened };
   const start = Math.max(0, (page - 1) * size + (scroll.shifts.filter(([from]) => from <= page).at(-1)?.[1] ?? 0));
-  const place: Place = { page, size, start, owed: page > scroll.last ? scroll.owed : [], run: scroll.run ?? { hidden: 0 }, ...(list.shortPages ? { gaps: true as const } : {}) };
+  const place: Place = { page, size: isStrip ? inHaste.length || STRIP_SHOWN : size, start, owed: page > scroll.last ? scroll.owed : [], run: scroll.run ?? { hidden: 0 }, ...(list.shortPages ? { gaps: true as const } : {}) };
   const part = goesOn?.last === page - 1 ? goesOn.part : undefined;
   const cut = await cutPage(list, { question, reading, mark: view.mark }, place, part);
-  if (beside && page === 1 && !part && (cut.items.length === size || cut.unfinished)) await beside.later();
+  // A random list with some Scenes, a strip on a Scene's page mostly, keeps nobody waiting for more: they are in the next one.
+  const leftToLater = sort !== undefined && page === 1 && cut.items.length > 0;
+  if (beside && page === 1 && !part && (cut.items.length === size || cut.unfinished || leftToLater)) await beside.later();
   // A page that ends with the index's last Scene of the list is asked for as one it does not fill: the count then says there are more.
   // Newest first, each new page of a list a source goes on giving is asked for too: what it gives belongs among the Scenes the index has.
   const isNew = page > 1 && page > (begun?.last ?? 0);
   const inPlace = isNew && scroll.expects !== undefined && isNewestFirst(filter, list.criteria);
-  const live = scroll.grows && !cut.question.heldRest && (cut.items.length < size || cut.end >= cut.question.count || inPlace) && !cut.unfinished ? await filledLive(list, beside, cut, place) : null;
+  const live = scroll.grows && !cut.question.heldRest && (cut.items.length < size || cut.end >= cut.question.count || inPlace) && !cut.unfinished && !leftToLater ? await filledLive(list, beside, cut, place) : null;
   const { items, end, owed, unfinished, question: shown, mark, run } = live ?? cut;
-  const expects = live ? live.more && (live.more.found ?? 0) : scroll.expects;
+  const expects = live ? live.more && (live.more.found ?? 0) : (scroll.expects ?? (scroll.grows && leftToLater ? 0 : undefined));
   const passedOver = end - start - items.length;
   await noteShown(host, [cut.reading, ...(live ? [live.reading] : [])], passedOver > 0 || start > (page - 1) * size || list.piecemeal ? items : []);
   /** The Scenes after this page's: a list that shows few of what it goes through needs as many more. */
@@ -336,6 +371,8 @@ export async function indexedPage(asked: ScrolledList): Promise<IndexedPage> {
     const again = piecemeal && page === 1 ? scrolls.find((s) => s.last === 1) : undefined;
     if (size > 1) await keepScroll(host, key, { ...scroll, ...bare(shown), mark, last: page, shifts, owed, expects, run, ...waits, ...ofRandom }, begun ?? again);
   }
+  // Those shown and not written: a strip on a Scene's page has others each time it is opened, so they are not worth a write each.
+  if (!isRandom && size > 1) await fetchAhead(host, `${key}/${page}`, [cut.reading, ...(live ? [live.reading] : [])].flatMap((r) => r.unkept(items)));
   await leave(piecemeal ? PIECES_AHEAD * size : size, goesOnAhead || ((atGap || failed.length > 0) && !shown.heldRest));
   const { count, answeredBy } = shown;
   const found = { count: expects === undefined ? count : countWhileAdding(count, items.length, expects, page, size), items, answeredBy };
@@ -648,8 +685,8 @@ class Reading {
     const missing = unknown.filter((id) => !this.seen.has(id));
     const askable = this.awake(missing);
     if (askable.length === 0) return this.fetch([], late);
-    // Held, yet not shown to this Viewer: a Rule hides it. Ether is asked of each the index has as held, or it could be lost.
-    for (const id of await heldSceneIds(host, [...(await markedHeld(host, askable))])) this.passed.add(id);
+    // Held, yet not shown to this Viewer: a Rule hides it. Ether is asked of each that is said to be held, or it could be lost.
+    for (const id of await heldSceneIds(host, [...(await saidHeld(host, askable))])) this.passed.add(id);
     const wanted = askable.filter((id) => !this.passed.has(id));
     const [first = [], ...others] = inGroups(wanted, MOST_AT_ONCE);
     await this.fetch(first, late);
@@ -664,12 +701,15 @@ class Reading {
 
   /** Asks their sources for these, sent side by side. `late`: Scenes seen whose English is of earlier records, with those there are now (`behind`), whose words are asked for along with them. */
   private async fetch(wanted: string[], late: Awaited<ReturnType<typeof behind>> = new Map()): Promise<void> {
+    for (const [id, scene] of await listedScenes(this.list.host, wanted)) this.fetched.set(id, scene);
+    wanted = wanted.filter((id) => !this.fetched.has(id));
     if (wanted.length + late.size === 0) return;
     // No more than there is time to keep, after a request of a second.
-    const room = Math.max(0, Math.floor((this.until - Date.now() - 1_000) / WRITE_MS) - this.fetched.size);
+    const each = (await this.showsUnheld()) ? SHOW_MS : WRITE_MS;
+    const room = Math.max(0, Math.floor((this.until - Date.now() - 1_000) / each) - this.fetched.size);
     const asked = wanted.slice(0, room);
     const held = new Map([...late].flatMap(([id, records]) => (records ? [[id, records] as const] : [])));
-    const until = this.until - (this.fetched.size + asked.length + late.size) * WRITE_MS;
+    const until = this.until - (this.fetched.size + asked.length + late.size) * each;
     const { scenes: got, english } = asked.length + held.size > 0 ? await fetchToKeep(this.list.host, asked, until, { given: this.list.stashdb, lists: this.lists, sisters: this.sisters, apart: this.apart, held, atOnce: this.list.piecemeal?.atOnce }) : { scenes: new Map<string, StashScene | null>(), english: new Map() };
     await this.reword(new Map([...late.keys()].flatMap((id) => (!held.has(id) || english.has(id) ? [[id, english.get(id)] as const] : []))));
     for (const [id, scene] of got) {
@@ -703,7 +743,15 @@ class Reading {
   }
 
   /** The Scenes fetched for this answer that the Viewer may see. */
-  brought = (): string[] => [...this.answered].filter((id) => this.seen.has(id));
+  brought = (): string[] => [...this.answered].filter((id) => this.seen.has(id) && !this.unheld.has(id));
+
+  /** Those shown that Ether does not hold. */
+  private readonly unheld = new Set<string>();
+  unkept = (shown: Item[]): string[] => shown.map((i) => i.id).filter((id) => this.unheld.has(id));
+
+  private showing?: Promise<boolean>;
+  /** Whether Scenes Ether does not hold are shown as they are (`IndexedList.showsUnheld`). */
+  readonly showsUnheld = (): Promise<boolean> => (this.showing ??= this.list.showsUnheld ? seesEveryScene(this.list.host) : Promise.resolve(false));
 
   /** The titles of a Scene looked at: of JAVStash's its own and the one shown for it. */
   titlesOf(id: string): string[] {
@@ -711,14 +759,27 @@ class Reading {
     return seen ? titlesOf(seen) : [fetched?.title, fetched?.english?.title].flatMap((title) => title ?? []);
   }
 
-  /** Keeps those of these Scenes that were fetched, and reads them back as the Viewer. */
+  /** Keeps those of these Scenes that were fetched, and reads them back as the Viewer; or has them shown without (`showsUnheld`). */
   private async keep(ids: string[]): Promise<void> {
     const mine = ids.filter((id) => this.fetched.has(id));
     if (mine.length === 0) return;
     const { host } = this.list;
+    if (await this.showsUnheld()) {
+      const scenes = mine.map((id) => this.fetched.get(id)!);
+      for (const item of await itemsOfListed(host, scenes)) {
+        this.seen.set(item.id, item);
+        this.unheld.add(item.id);
+      }
+      await keepListed(host, scenes);
+      for (const id of mine) {
+        if (!this.seen.has(id)) this.passed.add(id);
+        this.fetched.delete(id);
+      }
+      return;
+    }
     try {
       // A Rule may hide them: the page notes the ones looked up (`noteShown`).
-      await keepFetched(host, mine.map((id) => this.fetched.get(id)!), Date.now(), { lookedUp: false });
+      await keepFetched(host, mine.map((id) => this.fetched.get(id)!), Date.now(), { lookedUp: false, listed: true });
       for (const item of await heldScenes(host, mine)) this.seen.set(item.id, item);
       for (const id of mine) if (!this.seen.has(id)) this.passed.add(id);
     } catch {
@@ -757,6 +818,7 @@ class Reading {
     const soFar = (at: number, due: string[]): Progress => ({ shown: items.map((i) => i.id), end: at, owed: [...left, ...due].slice(0, LOOK_ON), hidden, ...(shows ? { shows } : {}) });
     if (part) {
       await this.look(part.shown);
+      await this.keep(part.shown);
       items.push(...part.shown.flatMap((id) => this.seen.get(id) ?? []));
     }
     /** Takes what can be shown of these, in order, until the page is full or the time is out; answers how many were gone through. `at`: how far the page is, that many gone. */

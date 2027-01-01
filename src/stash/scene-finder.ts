@@ -48,6 +48,8 @@ interface FinderViewer {
   stashdb?: StashDB;
   /** The app takes a page that is not full for what it is, not the list's end (Kodi). */
   shortPages?: boolean;
+  /** The app shows what it is given, whether or not Ether holds it (`IndexedList.showsUnheld`). */
+  showsUnheld?: boolean;
   /** Its lists come piecemeal, of rows of their own, to an app told whether there is more (the plugin's screen in Vela). */
   piecemeal?: Piecemeal;
 }
@@ -150,6 +152,7 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
     ...(viewer.answerBy !== undefined ? { answerBy: viewer.answerBy } : {}),
     ...(viewer.stashdb ? { stashdb: viewer.stashdb } : {}),
     ...(viewer.shortPages ? { shortPages: true } : {}),
+    ...(viewer.showsUnheld ? { showsUnheld: true } : {}),
     ...(viewer.piecemeal ? { piecemeal: viewer.piecemeal } : {}),
   };
 

@@ -11,8 +11,10 @@
 // calls again a second later, or 3 s where the job makes way for an app in use (`standBack`). What is left waits in `pack-runs/<scene id>` (`PackRun`):
 //
 // 1. `search`: the Scene's own searches (§5.1), a wave of six at a time (`searchWave`);
-// 2. `packs`: when nothing found plays now, the packs that may hold it (§5.4);
-// 3. `check`: Ether's article check on every NZB to be kept (§5.5, `checkRound`);
+// 2. `packs`: when nothing found starts at once, the packs that may hold it (§5.4);
+// 3. `check`: Ether's article check on every NZB to be kept (§5.5, `checkRound`). For a Play it comes before the packs
+//    where NZBs were found (`PackRun.packsAfter`): a check takes seconds and reading packs up to half a minute. Meanwhile
+//    what is handed over first is opened ahead for a player that gives up within seconds (`open-ahead.ts`);
 //
 // Inside packs, when the in-pack rule ties or finds nothing and Ether has a language model, the
 // job may ask it which file is the Scene (`pack-ai.ts`), as a call of its own inside the pack window.
@@ -37,17 +39,20 @@ import type { Host, KindItemInput } from "../host.ts";
 import { plural } from "../actions.ts";
 import { endJobRun, titleInLine } from "../job-reply.ts";
 import { addToRead, emptyStats, knownPacks, listPacks, MAX_LEADS, MAX_PACK_LISTINGS, PACK_WINDOW_MS, packQueries, searchPacks, startPackSearch, type ListingBudget, type PackSearchState, type PackStats } from "./pack-leads.ts";
-import { ASK_AGAIN_MS, viewerAsking } from "../work/viewer-asking.ts";
+import { ASK_AGAIN_MS, hastilyWaitedFor, playsWaitedFor, viewerAsking } from "../work/viewer-asking.ts";
 import { maySlowStep, tookSlowStep } from "./call-clock.ts";
 import { PutAside } from "./put-aside.ts";
 import { lengthFor } from "./agreed-length.ts";
-import { factsFromItem, MAX_DOWNLOADABLE, MAX_RELEASES, rank, releaseKey, sameFile, askOfWave, endsSlowly, searchDone, searchWave, startSearch, waveAsked, type Candidate, type SearchState } from "./search.ts";
-import { afterPass, bestKept, checkedGood, playsNow, startsAtOnce, stateOf, triedAtPlay, waitsForDownload } from "./readiness.ts";
+import { openFirst, opensSlowly } from "./open-ahead.ts";
+import { isPackFor } from "./pack-rule.ts";
+import { packSearch } from "./pack-search-cache.ts";
+import { factsFromItem, MAX_DOWNLOADABLE, MAX_RELEASES, rank, releaseKey, sameFile, searchDone, searchWave, startSearch, type Candidate, type SearchState } from "./search.ts";
+import { afterPass, awaitsFirstCheck, bestKept, checkedGood, knownToPlay, playsNow, startsAtOnce, stateOf, triedAtPlay, waitsForDownload } from "./readiness.ts";
 import { ReleaseStore, type SceneReleases } from "./store.ts";
 import { withoutTheDaysOtherScenes } from "./days-scenes.ts";
 import { withoutOtherScenes, type WhyCounts } from "../matching/rule-f.ts";
 import { keepLength, readTorrents } from "./scene-length.ts";
-import { checkRound } from "./usenet.ts";
+import { askedAlready, checkRound } from "./usenet.ts";
 import { ASK_WINDOW_MS, askNoteOf, newAskState, PackAsker, type AskState } from "./pack-ai.ts";
 
 /** What one prepare-job call answers Ether with (`runActionJob`, like the catalogue job). */
@@ -63,8 +68,6 @@ export interface PrepareStep {
  */
 interface PrepareOutcome extends PrepareStep {
   detail?: string;
-  /** A `brief` call can do no more here. */
-  leftToJob?: true;
 }
 
 /** The job's name in the plugin's log. */
@@ -93,16 +96,10 @@ const PACK_CONTINUE_MS = 1000;
 const PACK_WAIT_MS = 5000;
 /** How long a call may hold a run to itself while it works (`PackRun.busyUntil`). */
 const PACK_BUSY_MS = 90_000;
-/** The same for a `brief` call, which Ether stops when the app hangs up: a run it left is free again soon. */
-const BRIEF_BUSY_MS = 6000;
-/** How long a `brief` call searches for: with the way there and back, under the app's 5 s. */
-const BRIEF_SEARCH_MS = 3800;
-/** It starts another search only with this much of that left. */
-const BRIEF_MORE_MS = 2000;
-/** How long a Play waits for its job to take up the run `brief` calls left it. */
-const UNCLAIMED_MS = 10_000;
 /** The longest the job stands back in all for an app in use (`standBack`). Ether runs four of these jobs at once and refuses a fifth, so not for long. */
-const LONGEST_IN_ALL_MS = 20_000;
+const LONGEST_FOR_AN_APP_MS = 45_000;
+/** The same while a Play of another Scene is waited for. */
+const LONGEST_FOR_A_PLAY_MS = 60_000;
 /** A prepare call this soon after a search that finished is a repeat (two jobs for one Play). */
 const REPEAT_WINDOW_MS = 60_000;
 /**
@@ -181,31 +178,33 @@ export async function prepare(host: Host, given: PrepareRequest, now = Date.now(
 }
 
 /**
- * Nobody waits for the job once its Play was handed something that starts at once (an NZB not checked yet may fail): the searches, Packs and
- * checks left are for the next one. A job that has found nothing goes on, though the Viewer may have left: Play pressed again finds what it found. So it lets an app in use go first (`viewer-asking.ts`), the
- * Packs' time moved on with it. Null when it is to go on.
+ * The job makes way (`viewer-asking.ts`) in two cases, the Packs' time moved on with it. While a Play of another Scene is waited
+ * for and none of this one is: its Viewer left. And while an app is in use, once its own Play was handed something that starts at once
+ * (an NZB not checked yet may fail): the searches, Packs and checks left are for the next one. Otherwise a job that has found nothing
+ * goes on, though the Viewer may have left: Play pressed again finds what it found. Null when it is to go on.
  */
 async function standBack(host: Host, sceneId: string, now: number): Promise<PrepareStep | null> {
-  if (!(await viewerAsking(host, now))) return null;
+  const waitedFor = await playsWaitedFor(host, now);
+  const forAPlay = waitedFor.size > 0 && !waitedFor.has(sceneId);
+  if (!forAPlay && !(await viewerAsking(host, now))) return null;
   const runs = new PackRunStore(host);
   const run = await runs.get(sceneId);
-  if (!run || run.unclaimed || run.savedOnly || now - run.touchedAt >= PACK_RUN_STALE_MS || (run.busyUntil ?? 0) > now || (run.stoodBackMs ?? 0) >= LONGEST_IN_ALL_MS) return null;
-  const record = await new ReleaseStore(host).get(sceneId);
-  const aside = (record?.putAside ?? PutAside.none).at(now);
-  if (!record?.provisional || !(record.servedAt! >= run.startedAt) || !record.releases.some((c) => startsAtOnce(c) && !aside.has(c))) return null;
+  if (!run || run.savedOnly || now - run.touchedAt >= PACK_RUN_STALE_MS || (run.busyUntil ?? 0) > now || (run.stoodBackMs ?? 0) >= (forAPlay ? LONGEST_FOR_A_PLAY_MS : LONGEST_FOR_AN_APP_MS)) return null;
+  if (!forAPlay) {
+    const record = await new ReleaseStore(host).get(sceneId);
+    const aside = (record?.putAside ?? PutAside.none).at(now);
+    if (!record?.provisional || !(record.servedAt! >= run.startedAt) || !record.releases.some((c) => startsAtOnce(c) && !aside.has(c))) return null;
+  }
   await runs.put(sceneId, { ...run, touchedAt: now, stoodBackMs: (run.stoodBackMs ?? 0) + ASK_AGAIN_MS, packWindowFrom: (run.packWindowFrom ?? run.startedAt) + ASK_AGAIN_MS });
-  return { done: false, progress: "Something to play was found. The search for more goes on when no app is in use.", continueInMs: ASK_AGAIN_MS };
+  return { done: false, progress: forAPlay ? "Waiting while another Scene is searched for." : "Something to play was found. The search for more goes on when no app is in use.", continueInMs: ASK_AGAIN_MS };
 }
 
 /**
  * `prepare` without the log line: the prepared-ahead job calls it and logs its own run (`prewarm.ts`).
  * That job's searches ask no indexer (`savedOnly`, `SearchState.savedOnly`): a Play starts such a run
  * again with its own searches, and one that finds nothing is not stored as a search.
- * `brief`: for an app that waits for this call and drops it after 5 s (`search-wait.ts`). It looks in
- * packs read before and makes the searches, one or a few a call, until something is handed over.
- * The rest is the job's (`leftToJob`): `resolve` starts it for the run they leave (`PackRun.unclaimed`).
  */
-export async function prepareCall(host: Host, request: PrepareRequest, now = Date.now(), clock: () => number = Date.now, savedOnly = false, brief = false): Promise<PrepareOutcome> {
+export async function prepareCall(host: Host, request: PrepareRequest, now = Date.now(), clock: () => number = Date.now, savedOnly = false): Promise<PrepareOutcome> {
   const item = request.item;
   if (!item?.id) return { done: true, progress: "No Scene in the request." };
   if (await isLeftOut(host, item)) return { done: true, progress: NOT_HERE };
@@ -218,13 +217,16 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
   let run = await runs.get(item.id);
   if (run && now - run.touchedAt >= PACK_RUN_STALE_MS) run = null;
   if (run?.busyUntil !== undefined && run.busyUntil > now) {
-    return { done: false, progress: "Another call is working on this Scene.", continueInMs: PACK_WAIT_MS, ...(brief ? { leftToJob: true as const } : {}) };
+    return { done: false, progress: "Another call is working on this Scene.", continueInMs: PACK_WAIT_MS };
   }
   // A Play's run is its own: Background work leaves it to end.
   if (run && savedOnly && !run.savedOnly) return { done: false, progress: "A Play is being prepared for this Scene.", continueInMs: PACK_WAIT_MS };
   if (run?.savedOnly && !savedOnly) run = null;
-  // A run the job has is the job's: Play pressed again waits for it.
-  if (run && brief && !run.unclaimed) return { done: false, progress: "The job is working on this Scene.", continueInMs: PACK_WAIT_MS, leftToJob: true };
+  // A player that gives up within seconds asks for a Scene found before (`playWouldWait`, `resolve.ts`).
+  if (!run && !savedOnly && before && (await opensSlowly(host, item.id, before, now)) && (await hastilyWaitedFor(host, item.id, now))) {
+    await openFirst(host, item, now);
+    return { done: true, progress: sentenceOf(item, before.releases, false), detail: "Opened ahead of its Play." };
+  }
   if (!run) {
     if (before && before.checkedAt > 0 && before.searchedAt !== undefined && now - before.searchedAt < REPEAT_WINDOW_MS) {
       return { done: true, progress: sentenceOf(item, before.releases, false), detail: "Searched just now." };
@@ -237,25 +239,20 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
     }
   }
   const current: PackRun = run;
-  const searching = current.phase === "known" || current.phase === "search";
-  if (brief && (!searching || current.ai?.pending || (current.search && endsSlowly(current.search)))) {
-    return { done: false, progress: "The rest is the job's.", continueInMs: PACK_CONTINUE_MS, leftToJob: true };
-  }
-  const callAt = clock();
   // Hold the run while working, so a second job for the same Play does not do the same work.
-  if (brief) current.unclaimed = true;
-  else delete current.unclaimed;
-  await runs.put(item.id, { ...current, touchedAt: now, busyUntil: now + (brief ? BRIEF_BUSY_MS : PACK_BUSY_MS) });
+  await runs.put(item.id, { ...current, touchedAt: now, busyUntil: now + PACK_BUSY_MS });
   // The call's budget counts from here, when its work starts, so reading storage (a large record
   // bucket can take seconds in QuickJS) never leaves a call that starts no step at all.
   // No new pack search or listing once the packs have had `PACK_WINDOW_MS`: Play waits for all of it.
   // The window opens when the Scene's own searches end (`PackRun.packWindowFrom`).
+  /** The time now: a step before may have taken half a minute of this call. */
+  const nowAt = () => now + clock() - budget.startedAt;
   const windowFrom = () => current.packWindowFrom ?? current.startedAt;
   const budget: ListingBudget = { startedAt: clock(), clock, steps: 0, listed: 0, windowOver: now - windowFrom() >= PACK_WINDOW_MS };
   // The language model's tie-breaker inside packs, only when this Ether has one (`pack-ai.ts`).
   // Its own window (`ASK_WINDOW_MS`), longer than the packs', is counted in this call's own time: its questions about packs already listed
   // go on after Play's wait, so a second press finds the remembered answer.
-  const askLeft = () => windowFrom() + ASK_WINDOW_MS - (now + clock() - budget.startedAt);
+  const askLeft = () => windowFrom() + ASK_WINDOW_MS - nowAt();
   const asker = typeof host.ai?.complete === "function" ? new PackAsker(host, item.id, (current.ai ??= newAskState()), askLeft, aside) : undefined;
 
   /** Save the run and ask Ether to call again. */
@@ -286,7 +283,7 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
     const { unique, playNow, last } = keepable(releases);
     current.phase = "check";
     const saw = { unmatched: current.seen?.unmatched ?? 0, matched: unique.length, playable: playNow.length, ...whyAndNear(current.seen) };
-    current.check = { releases: [...playNow, ...last], leftOut: current.leftOutBefore ?? { incomplete: 0, wrongLength: 0 }, searches, note, inPack, rounds: 0, seen: saw };
+    current.check = { releases: [...playNow, ...last], leftOut: current.leftOutBefore ?? { incomplete: 0, wrongLength: 0 }, searches, note, inPack, rounds: 0, seen: saw, ...current.askedBefore };
   };
 
   /**
@@ -299,6 +296,21 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
     const hintReleases = (before?.hintReleases ?? []).filter((c) => !aside.has(c));
     const seen = new Set(own.map(releaseKey));
     return { own, releases: bestKept([...own, ...hintReleases.filter((c) => !seen.has(releaseKey(c)))], MAX_CANDIDATES) };
+  };
+
+  /** Finds the packs that may hold the Scene, beside what its own searches found; `alongside`: pack searches answered already. */
+  const lookInPacks = async (releases: Candidate[], searches: number, alongside: Map<string, unknown>) => {
+    try {
+      const start = await startPackSearch(host, facts, aside, now, await readyProviders(host, now), alongside, budget, asker, savedOnly);
+      if (start.found) {
+        toCheck([start.found, ...releases, ...(start.state.found ?? [])], searches + start.state.searches, packNoteOf(start.state.stats, 0) + askNoteOf(current.ai), true);
+      } else {
+        Object.assign(current, start.state, { phase: "packs", releases, ownSearches: searches });
+      }
+    } catch (e) {
+      // The pack search is extra: its failure leaves what the Scene's own searches found.
+      toCheck(releases, searches, packFailed(e), false);
+    }
   };
 
   if (current.phase === "known") {
@@ -331,16 +343,9 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
     const search = current.search;
     let alongside = new Map<string, unknown>();
     try {
-      if (brief && !searchDone(search) && !waveAsked(search)) {
-        const left = () => callAt + BRIEF_SEARCH_MS - clock();
-        // None when a slow look in packs read before took the time: the next call searches.
-        while (!waveAsked(search) && left() >= BRIEF_MORE_MS) await askOfWave(host, facts, search, aside, left());
-        // The debrid check has the next call to itself. Where nothing Matched there is none to make.
-        if (!waveAsked(search) || search.wave!.found.length > 0) return later("Searching the indexers for this Scene.");
-      }
       while (!searchDone(search) && maySlowStep(budget)) {
         tookSlowStep(budget);
-        alongside = await searchWave(host, facts, search, aside, brief);
+        alongside = await searchWave(host, facts, search, aside);
         // Play is handed what the waves found so far as soon as one of them plays now (play-tiers
         // decision 28): the job carries on with the later waves and the Packs for the next Play.
         // Torrents nobody holds alone wait for the Packs, which may hold a cached file (ticket 05);
@@ -353,7 +358,6 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
             await handOver(host, item, store, [...playNow, ...last], now, false, savedOnly);
           }
         }
-        if (brief) break;
       }
     } catch (caught) {
       // The Hint provider's torrents wait for a search that ranks them (play-tiers decision 31).
@@ -362,11 +366,9 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
       const message = caught instanceof Error ? caught.message : String(caught);
       return { done: true, progress: `${titleInLine(item.title)}: the indexers could not be searched. A Play a few minutes from now tries again.`, detail: `Could not search the indexers: ${message}` };
     }
-    // The packs are the job's.
-    if (!searchDone(search) || (brief && !search.found.some(startsAtOnce))) {
+    if (!searchDone(search)) {
       const made = search.searches;
-      const outcome = await later(`Searching the indexers for this Scene: ${searchesOf(made)} made, ${search.queries.length} to go.${search.timings?.length ? ` Each round of searches took ${search.timings.join(", ")}.` : ""}`);
-      return brief && search.queries.length === 0 ? { ...outcome, leftToJob: true } : outcome;
+      return later(`Searching the indexers for this Scene: ${searchesOf(made)} made, ${search.queries.length} to go.${search.timings?.length ? ` Each round of searches took ${search.timings.join(", ")}.` : ""}`);
     }
     // The search is whole: releases of the day's other Scenes go, and the Hint provider's join.
     const whole = await foundSoFar(search.found);
@@ -375,25 +377,30 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
     const searches = search.searches;
     current.seen = { unmatched: search.raw ?? 0, ...whyAndNear(search) };
     current.search = undefined;
-    current.packWindowFrom = now + clock() - budget.startedAt;
+    current.packWindowFrom = nowAt();
     budget.windowOver = false;
     current.waves = search.timings;
     if (releases.some(startsAtOnce)) {
       // Something starts at once: no need to look inside packs (#644; play-tiers decision 27).
       toCheck(releases, searches, "", false);
+    } else if (!savedOnly && releases.some(awaitsFirstCheck) && !releases.some((c) => isPackFor(facts, c.title ?? ""))) {
+      // A check takes seconds and reading packs up to half a minute: an NZB found good starts at once, and the packs are then not looked in.
+      // Not where one found is itself a pack: which of its files is the Scene comes first.
+      toCheck(releases, searches, "", false);
+      current.packsAfter = [...alongside.keys()];
     } else {
-      try {
-        const start = await startPackSearch(host, facts, aside, now, await readyProviders(host, now), alongside, budget, asker, savedOnly);
-        if (start.found) {
-          toCheck([start.found, ...releases, ...(start.state.found ?? [])], searches + start.state.searches, packNoteOf(start.state.stats, 0) + askNoteOf(current.ai), true);
-        } else {
-          Object.assign(current, start.state, { phase: "packs", releases, ownSearches: searches });
-        }
-      } catch (e) {
-        // The pack search is extra: its failure leaves what the Scene's own searches found.
-        toCheck(releases, searches, packFailed(e), false);
-      }
+      await lookInPacks(releases, searches, alongside);
     }
+  }
+
+  if (current.phase === "packStart") {
+    current.packWindowFrom = nowAt();
+    budget.windowOver = false;
+    const alongside = new Map<string, unknown>();
+    // Kept answers (`packSearch`).
+    for (const query of current.packsAfter ?? []) alongside.set(query, await packSearch(host, query, now).catch(() => undefined));
+    current.packsAfter = undefined;
+    await lookInPacks(current.releases, current.ownSearches, alongside);
   }
 
   if ((current.phase ?? "packs") === "packs") {
@@ -417,7 +424,7 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
       }
       // Nothing left that can be looked in without adding it to the debrid account.
       if (!found && !asker?.state.pending && current.leads.length === 0 && current.queries.length === 0 && current.toAdd?.length) {
-        if (worthAdding(current)) found = await addToRead(host, facts, current, now, budget, () => now + clock() - budget.startedAt - windowFrom(), asker, aside);
+        if (worthAdding(current)) found = await addToRead(host, facts, current, now, budget, () => nowAt() - windowFrom(), asker, aside);
         else current.packsLeft = true;
       }
       const exhausted = current.leads.length === 0 && current.queries.length === 0 && (!current.toAdd?.length || current.packsLeft === true);
@@ -446,11 +453,19 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
   // A Pack read before, with no search, ranked none of the Hint provider's torrents: they are kept
   // for the search that does (play-tiers decision 31).
   const ranked = !current.beforeSearch;
-  const early = async () => void (await handOver(host, item, store, check.releases, now, ranked, savedOnly));
+  const early = async () => void (await handOver(host, item, store, check.releases, nowAt(), ranked, savedOnly));
   await early();
-  if (brief) return later("Handed over: the checks are the job's.");
+  if (!current.opened && check.releases.some(startsAtOnce) && (await hastilyWaitedFor(host, item.id, nowAt()))) {
+    tookSlowStep(budget);
+    await openFirst(host, item, nowAt());
+    current.opened = true;
+    await runs.put(item.id, { ...current, touchedAt: now, busyUntil: now + PACK_BUSY_MS });
+  }
   const write = (change: (record: SceneReleases) => Promise<SceneReleases>) => writeVerdicts(host, item, store, change, now);
-  const round = await checkRound(host, check, now, budget, { afterRound: early, sceneSec: lengthFor(item, before), facts, sceneId: item.id, write });
+  const round = await checkRound(host, check, now, budget, { afterRound: early, sceneSec: lengthFor(item, before), facts, sceneId: item.id, write, oneAtATime: await viewerAsking(host, now) });
+  if (check.releases.some(checkedGood)) current.opened = true;
+  // No check to be had (the day's are spent): the NZB is fetched ahead all the same.
+  else if (check.unavailable && !current.opened && (await hastilyWaitedFor(host, item.id, nowAt()))) await openFirst(host, item, nowAt());
   // A pack read before held the Scene, but its file failed the check: the searches follow, without it.
   if (round.done && current.beforeSearch && check.releases.length === 0) {
     current.leftOutBefore = check.leftOut;
@@ -458,6 +473,13 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
     current.beforeSearch = undefined;
     current.phase = "search";
     return later("A pack read before held this Scene, but its file failed the Usenet check: searching the indexers instead.");
+  }
+  // No NZB was found good: now the packs, with a time of their own.
+  if (round.done && current.packsAfter && !check.releases.some(knownToPlay)) {
+    current.leftOutBefore = check.leftOut;
+    current.askedBefore = askedAlready(check);
+    Object.assign(current, { check: undefined, releases: check.releases, ownSearches: check.searches, phase: "packStart" });
+    return later("No Usenet release found passed the check: looking inside packs next.");
   }
   // Everything else found failed the check: the packs left for it are read now, with a time of their own.
   if (round.done && current.packsLeft && check.releases.length === 0) {
@@ -740,10 +762,8 @@ interface PackRun extends PackSearchState {
   touchedAt: number;
   /** A call is working until then; another call for the same Scene waits instead of doing the same. */
   busyUntil?: number;
-  /** How long the job has stood back for an app in use, in all (`standBack`). */
+  /** How long the job has stood back in all (`standBack`). */
   stoodBackMs?: number;
-  /** Only `brief` calls worked on it: no job has it yet. */
-  unclaimed?: true;
   /** What the Scene's own searches found (nothing that plays now), ranked: kept for the end. */
   releases: Candidate[];
   /** The Scene's own searches (`findReleases`). */
@@ -753,7 +773,9 @@ interface PackRun extends PackSearchState {
   /** Torrent packs were not read, as there was something else to hand over (`SceneReleases.packsLeft`). */
   packsLeft?: boolean;
   /** Where the job is (`"known"`: packs read before, `knownPacks`); absent: `"packs"`. */
-  phase?: "known" | "search" | "packs" | "check";
+  phase?: "known" | "search" | "packStart" | "packs" | "check";
+  /** The NZBs found are checked before packs are looked in (`"packStart"`), which they are only when none is good: the pack searches made already. */
+  packsAfter?: string[];
   /** The Scene's own searches still to make. */
   search?: SearchState;
   /** The language model's questions about packs in this run (`pack-ai.ts`). */
@@ -763,10 +785,14 @@ interface PackRun extends PackSearchState {
   /** How long each wave of the Scene's own searches took (`SearchState.timings`), for the job's last line. */
   waves?: string[];
   check?: CheckState;
+  /** What a Play is handed first was opened, or found to play: a player that gives up within seconds waits for it (`hastilyWaitedFor`). */
+  opened?: boolean;
   /** The Releases being checked came from a pack read before, with no search yet: if none passes, the searches follow. */
   beforeSearch?: boolean;
   /** What the check of a pack read before put aside (`CheckState.leftOut`): carried into the next check, so the job's last line counts it. */
   leftOutBefore?: CheckState["leftOut"];
+  /** What the check before the packs could not check: the one after them asks about it no more. */
+  askedBefore?: Pick<CheckState, "skipped" | "unavailable">;
 }
 
 const RUN_PREFIX = "pack-runs/";
@@ -791,22 +817,22 @@ export class PackRunStore {
     }
   }
 
-  /** A run is going for this Scene: one a call worked on in the last `PACK_RUN_STALE_MS`. One no job took up (the Viewer left) is not. */
+  /** A run is going for this Scene: one a call worked on in the last `PACK_RUN_STALE_MS`. */
   async active(sceneId: string, now: number): Promise<boolean> {
     const run = await this.get(sceneId);
-    return run !== null && now - run.touchedAt < (run.unclaimed ? UNCLAIMED_MS : PACK_RUN_STALE_MS);
-  }
-
-  /** A run `brief` calls just left for the job, which a Play has to start. */
-  async awaitsJob(sceneId: string, now: number): Promise<boolean> {
-    const run = await this.get(sceneId);
-    return run?.unclaimed === true && now - run.touchedAt < UNCLAIMED_MS;
+    return run !== null && now - run.touchedAt < PACK_RUN_STALE_MS;
   }
 
   /** Delete a run too old to be carried on. */
   async deleteStale(sceneId: string, now: number): Promise<void> {
     const run = await this.get(sceneId);
     if (!run || now - run.touchedAt >= PACK_RUN_STALE_MS) await this.delete(sceneId);
+  }
+
+  /** A run is going that has not opened what it found yet. */
+  async opening(sceneId: string, now: number): Promise<boolean> {
+    const run = await this.get(sceneId);
+    return run !== null && run.opened !== true && run.savedOnly !== true && now - run.touchedAt < PACK_RUN_STALE_MS;
   }
 
   async put(sceneId: string, run: PackRun): Promise<void> {

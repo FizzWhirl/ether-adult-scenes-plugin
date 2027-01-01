@@ -527,7 +527,7 @@ describe("what the lists cost", () => {
     assert.equal(read, 0);
   }));
 
-  it("a page of Scenes somebody waits for no look at the lists where the index has them as they are, and a note of who is new", withClock(T0, async () => {
+  it("a page of Scenes somebody waits for no look at the lists where the index has them as they are, and a note of who is new once they are kept", withClock(T0, async () => {
     const scenes = Array.from({ length: 60 }, (_, i) => theirs(i + 1, { performers: [credit(1000 + i, `Person ${i}`)] }));
     const w = await installed({ javstash: scenes });
     const get = w.h.kv.get.bind(w.h.kv);
@@ -543,6 +543,8 @@ describe("what the lists cost", () => {
     // Since the walk one has come to be credited.
     w.db.scenes = w.db.scenes.map((s, i) => (i === 23 ? { ...s, performers: [...s.performers, credit(2000, "Robin Vale")] } : s));
     await page(2);
+    mock.timers.setTime(Date.now() + 1_000);
+    await w.work();
     const news = (await notesOf(w.h, "performer")).filter((key) => !before.includes(key));
     assert.deepEqual((await readNotes(w.h, news)).map((facts) => facts.name), ["Robin Vale"]);
     assert.deepEqual(await rowsOf(w, "Robin Vale"), [["Robin Vale", 1]]);

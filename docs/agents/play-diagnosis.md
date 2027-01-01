@@ -32,13 +32,14 @@ count right.
 
 - **Refused at once, "no playable source":** the Scene was searched within the hour and nothing
   was found (`NOTHING_FOUND_TTL_MS`); its record's last check says when.
-- **The player gave up:** no "kind media refused" line and no "opening release" for the Scene,
-  but the job found something later. StashFlow's player gives up when no byte came
-  for 5 s (`network-timeout` in its media_kit fork, `real.dart`; 1.49.0, 2027-01-01) and does not ask
-  again; Ether logs neither the wait nor a client hanging up. A Scene searched for first is kept
-  within that by redirects (`src/playback/search-wait.ts`): the adapter's calls show several 302s for one Play.
-  What it does not cover: an open of more than 5 s, Packs not read before, torrents known by
-  descriptor alone, a picked Release, and a Play pressed while the job works.
+- **The player gave up:** no "kind media refused" line for the last request, but the job found something later. StashFlow's
+  player gives up when no byte came for 5 s (`network-timeout` in its media_kit fork, `real.dart`; 1.49.1, 2027-01-01) and does
+  not ask again; Ether logs "open kind sources failed … context canceled" when that was during an open. A Play that has to wait
+  is kept within that by playlists (`src/playback/search-wait.ts`): the log shows "kind media preparation wait ended" and
+  the adapter's calls `stream.video?wait=1`, `2`, … for one Play. Look at how long the last open took ("opened release",
+  `fetch_took`, `open_took`), and whether the job opened it ahead ("Opened ahead of its Play", or `opened` in the Scene's
+  record). "background check cannot decide this source" in the log means the torrent could not be added first (`debrid_acquire`).
+  What it does not cover: a picked Release, and an answer that queued for 5 s behind other requests.
 - **Not in any pack:** `live-packs` shows the packs read and their days; a Scene outside every
   pack's days, or a pack whose days skip the Scene's, is not there.
 - **Names Ether cut:** `live-nzb` shows files named by a last word (`Teen].mp4`): ether#996.

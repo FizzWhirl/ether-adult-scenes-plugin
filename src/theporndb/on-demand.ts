@@ -714,6 +714,7 @@ export const thePornDBTask: Task = {
   does: "Fetches the rest of what a Viewer searched for or opened",
   sources: ["theporndb"],
   periodMs: 15 * 60_000,
+  forViewers: true,
   wanted: thePornDBWanted,
   step: (host, now) => thePornDBStep(host, now).catch(stopped("Fetching from ThePornDB")),
   // Nothing to run without an ask: a Viewer's search or opened page leaves one.

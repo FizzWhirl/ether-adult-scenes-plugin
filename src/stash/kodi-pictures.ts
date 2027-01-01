@@ -6,13 +6,14 @@
 // An image beside a video is a file, not a stored image, so its Local Scene shows the card. A cover
 // with an address of its own needs nothing here: Kodi loads it from there (`artLink`).
 //
-// Kodi asks the plugin for no picture, so the list itself fetches those of JAVStash's that have no copy yet, several at once.
+// Kodi asks the plugin for no picture, so the list itself fetches those of JAVStash's that have no copy yet, several at once. Where a
+// copy is, is on the Scene's item, so one the list shows without keeping it is held from then on, as when StashFlow asks for its picture.
 
-import { heldSceneItem } from "../catalogue/held-item.ts";
 import type { Host } from "../host.ts";
 import { FETCH_PER_ORIGIN, inGroups } from "../http-many.ts";
 import { fetchCovers } from "../javstash/covers.ts";
 import { fetchPortraits, keptPicture } from "../javstash/people-pictures.ts";
+import { findOrHold } from "../lookups/by-id.ts";
 import { localFrame } from "../local/frames.ts";
 import { localResolution, placeholderPicture } from "../local/pictures.ts";
 import { IMAGE_TIMEOUT_MS, logoState, svgLogo, type Cached } from "./images.ts";
@@ -59,7 +60,7 @@ export async function kodiPictures(host: Host, data: unknown, answerBy = Infinit
   }
   for (const ids of inGroups([...covers.keys()], FETCH_PER_ORIGIN)) {
     if (Date.now() >= until) break;
-    const items = (await Promise.all(ids.map((id) => heldSceneItem(host, id)))).filter((item) => item !== null);
+    const items = (await Promise.all(ids.map((id) => findOrHold(host, id, until).catch(() => null)))).filter((item) => item !== null);
     const copies = await fetchCovers(host, items, until).catch(() => new Map<string, string>());
     if (copies.size === 0) break;
     for (const [id, ref] of copies) await give(covers.get(id)!, ref).catch(() => undefined);

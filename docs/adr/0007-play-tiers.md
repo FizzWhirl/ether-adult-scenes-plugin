@@ -32,6 +32,11 @@ plugin's app (`internal/app/frontend_adapter.go`; ether#2122), so StashFlow, Kod
 *Amended 2026-12-28 (issue 351):* seeders count in Ether's own groups (`seederGroup`), and Ether's `tier` steps on at each group, score
 or resolution. Torrents of one step may be reordered by Ether, but only for one it knows to be cached or finds too large for its recent speed.
 
+*Amended 2027-01-02:* StashFlow's player gives up after 5 s without a byte and does not ask again, so it cannot wait while Ether
+goes through the list. For it alone "Check before Play", rejected below, holds: it is kept waiting until what it would be handed
+first was checked or opened (`search-wait.ts`, `playWouldWait`). A check that cannot be made does not leave it waiting: the NZB is
+fetched ahead and handed over unchecked.
+
 *Amended 2026-12-28 (issue 345):* with such a service a torrent Pack is read by adding it to the account (`addToRead`),
 last of all in a Play's Pack search and only while nothing else can be handed over, tier 3 included: trying a whole
 torrent takes seconds, reading Packs up to a minute. When those did not play, the next search reads the Packs. A Pack

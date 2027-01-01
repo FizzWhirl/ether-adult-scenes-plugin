@@ -49,3 +49,11 @@ export function etherPlay(answer: unknown, ether: { cached?: string[]; cachedOnl
   if (!ether.cachedOnly && uncached) return { queued: uncached };
   return { failed: true };
 }
+
+/** `media.probe` of a torrent as Ether answers a job (`core.ErrForegroundOnly`, v0.4.2): only one in the debrid account, which a cached one is once added (`debrid_acquire`). */
+export const probeInJob =
+  (inAccount: (infoHash: string) => boolean, durationSec: (infoHash: string) => number) =>
+  async ({ release }: { release: { infoHash: string } }): Promise<{ durationSec: number }> => {
+    if (!inAccount(release.infoHash)) throw new Error("background check cannot decide this source");
+    return { durationSec: durationSec(release.infoHash) };
+  };

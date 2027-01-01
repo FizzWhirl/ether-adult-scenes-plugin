@@ -217,6 +217,8 @@ describe("Popular on ThePornDB, in the Trending Group", () => {
     const w = await install([...FEW, both], { keys: ["theporndb", "stashdb"], stashScenes: [...[501, 502, 503].map(ours), twin] });
     await work(w, HOUR);
     assert.deepEqual(await inGroup(w), [501, 504, 502, 2, 503, 3, 1]);
+    w.later(60_000);
+    await w.work();
     w.remove("stashdb");
     assert.deepEqual(await inGroup(w), [504, 2, 3, 1], "one Ether holds by now, with StashDB not asked");
     const unseen = await install([...FEW, both], { keys: ["theporndb", "stashdb"], stashScenes: [twin] });
@@ -295,6 +297,7 @@ describe("The days counted", () => {
     w.tpdb.refuseAll = false;
     await work(w, 2 * HOUR);
     assert.deepEqual(await inGroup(w), [5, 2, 3, 1]);
+    await w.work();
     w.h.secrets.set(THEPORNDB_KEY_SECRET, "wrong");
     w.later(DAY);
     const { length } = w.tpdb.received;

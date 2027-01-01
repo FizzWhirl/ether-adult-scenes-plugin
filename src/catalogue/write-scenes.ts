@@ -28,7 +28,7 @@
 
 import { itemLeftOutByAge, leftOutByAge } from "./adults-only.ts";
 import { withAgreedLengths } from "./agreed-lengths.ts";
-import { upsertScenes } from "./scene-writes.ts";
+import { asWritten, upsertScenes } from "./scene-writes.ts";
 import { isTimeout, reasonOf } from "../ether-error.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { takeNamesChosen } from "../javstash/chosen-names.ts";
@@ -69,6 +69,8 @@ interface WriteOptions {
   stored?: string[];
   local?: ReadonlySet<string>;
   available?: ReadonlySet<string>;
+  /** Somebody waits for these, and a list of the Scene index names them: their titles were settled when their rows were, and the index hears of the write later (`upsertScenes`). */
+  listed?: boolean;
 }
 
 async function builtItems(host: Host, scenes: StashScene[], { filters, stored, local, available: soon }: WriteOptions): Promise<KindItemInput[]> {
@@ -82,20 +84,31 @@ async function builtItems(host: Host, scenes: StashScene[], { filters, stored, l
 export const sceneMap = (scenes: StashScene[]): ReadonlyMap<string, StashScene> => new Map(scenes.map((s) => [s.id, s]));
 
 /** These Scenes as they are written, the lengths found for them put on (`agreed-lengths.ts`), but those the plugin leaves out for a Performer's age (`adults-only.ts`), by their own answers or by any source's of the same title. Those left out by their own are noted in the index, for the others of their titles. */
-async function toWrite(host: Host, scenes: StashScene[]): Promise<StashScene[]> {
+async function toWrite(host: Host, scenes: StashScene[], listed = false): Promise<StashScene[]> {
   const barred = scenes.filter(leftOutByAge);
   if (barred.length > 0) await indexLeftOut(host, barred);
-  const twins = await leftOutAsTwins(host, scenes);
+  const twins = listed ? new Set<string>() : await leftOutAsTwins(host, scenes);
   return withAgreedLengths(host.kv, scenes.filter((s) => !leftOutByAge(s) && !twins.has(s.id)));
 }
 
 /** Write these Scenes from their Catalogue source's answers; answers the items written, those Ether does not take left out (`writeItems`). */
 export async function writeScenes(host: Host, given: StashScene[], options: WriteOptions): Promise<KindItemInput[]> {
+  const scenes = await named(host, given, options.listed);
+  return scenes.length === 0 ? [] : writeItems(host, await builtItems(host, scenes, options), sceneMap(scenes), options.listed);
+}
+
+/** Those of these Scenes to write (`toWrite`), their names taken and noted. */
+async function named(host: Host, given: StashScene[], listed?: boolean): Promise<StashScene[]> {
   await takeNamesChosen(host, given).catch(() => undefined);
-  const scenes = await toWrite(host, given);
-  if (scenes.length === 0) return [];
-  await noteNamesOf(host, scenes, Date.now()).catch(() => undefined);
-  return writeItems(host, await builtItems(host, scenes, options), sceneMap(scenes));
+  const scenes = await toWrite(host, given, listed);
+  if (scenes.length > 0) await noteNamesOf(host, scenes, Date.now()).catch(() => undefined);
+  return scenes;
+}
+
+/** These Scenes' items as Ether would hold them, none of them written: for a list that shows them (`stash/index-list.ts`). */
+export async function itemsToShow(host: Host, given: StashScene[], options: WriteOptions): Promise<KindItemInput[]> {
+  const scenes = await named(host, given, true);
+  return scenes.length === 0 ? [] : asWritten(host, await builtItems(host, scenes, options), sceneMap(scenes));
 }
 
 /** Write one Scene from its Catalogue source's answer, but for one left out by age (`adults-only.ts`). Throws when Ether refuses it: the caller's next step needs it written. */
@@ -171,7 +184,7 @@ const LATE_A_CALL = 3;
  * Throws `EtherWritesNothing` when nothing is written in time while Ether writes no other Scene either (`writesAnother`):
  * it is down or busy, and the caller's page is held.
  */
-async function writeItems(host: Host, items: KindItemInput[], from: ReadonlyMap<string, StashScene>): Promise<KindItemInput[]> {
+async function writeItems(host: Host, items: KindItemInput[], from: ReadonlyMap<string, StashScene>, indexLater = false): Promise<KindItemInput[]> {
   const now = Date.now();
   const listed = await lateScenes(host.kv);
   const written = new Set<string>();
@@ -181,7 +194,7 @@ async function writeItems(host: Host, items: KindItemInput[], from: ReadonlyMap<
   /** Writes these; why Ether did not take them, or null when it did. Any other failure is thrown on. */
   const refusal = async (some: KindItemInput[]): Promise<unknown> => {
     try {
-      await upsertScenes(host, some, from);
+      await upsertScenes(host, some, from, { indexLater });
       for (const { id } of some) written.add(id);
       return null;
     } catch (caught) {

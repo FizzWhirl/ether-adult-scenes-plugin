@@ -752,7 +752,8 @@ describe("pack searches made with the Scene's own", () => {
     const { found, state } = await startPackSearch(host, scene, new Set(), T, []);
     assert.equal(found, null);
     assert.equal(state.searches, packQueries(scene).length);
-    assert.deepEqual(calls.filter((c) => c.kind === "indexer_search").map((c) => c.query), packQueries(scene));
+    // Each is started, then waited for (`startSearches`).
+    assert.deepEqual([...new Set(calls.filter((c) => c.kind === "indexer_search").map((c) => c.query))], packQueries(scene));
   });
 
 });

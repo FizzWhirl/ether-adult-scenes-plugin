@@ -3,9 +3,9 @@
 // Paths arrive relative to the adapter's mount (`/graphql`, `/scene/<id>/stream`).
 
 import { redirected } from "../theporndb/merged.ts";
-import { isAway, originHeader } from "../playback/away.ts";
+import { isAway, noteAway, originHeader } from "../playback/away.ts";
 import type { Host } from "../host.ts";
-import { notFound, type Response } from "../http.ts";
+import { json, notFound, type Response } from "../http.ts";
 import { answer, type GraphQLOptions, type GraphQLRequest } from "./graphql.ts";
 import { viewerAnswerBy } from "../lookups/answer-time.ts";
 import { findScene } from "./scene-browse.ts";
@@ -13,20 +13,21 @@ import { viewerOf } from "./viewer-state.ts";
 import { headerOf } from "../request-headers.ts";
 import { sweepEtherState } from "../rolling-window/ether-touches.ts";
 import { playReply } from "../playback/play-reply.ts";
-import { waitForSearch } from "../playback/search-wait.ts";
+import { playWouldWait } from "../playback/resolve.ts";
+import { keptWaiting } from "../playback/search-wait.ts";
 import { noteViewerAsking } from "../work/viewer-asking.ts";
-import { queuedMs } from "../lookups/answer-time.ts";
 import { preparesAhead, queueItemsForPrewarm } from "../playback/prewarm-queue.ts";
 import { chosenVersion, rememberVersion, sourceOfLink } from "./versions.ts";
 import { BROWSE_PROBE_PATH, browseProbe } from "../status/browse-probe.ts";
 import { APP_SERVED, noteSetup } from "../status/setup.ts";
 import { blobRef, blobReply, cachedImage, IMAGE_TIMEOUT_MS, LIBRARY_KEY, notNow, rememberImage, svgLogo } from "./images.ts";
 import { isIdLeftOut } from "../catalogue/index-held.ts";
+import { findOrHold } from "../lookups/by-id.ts";
 import { isLocalSceneId, isSceneId, isStashDbId } from "../catalogue/scene-id.ts";
 import { localPictureReply } from "../local/picture-reply.ts";
 import { coverReply, pictureBy } from "../javstash/covers.ts";
 import { portraitReply } from "../javstash/people-pictures.ts";
-import { artReply, streamWhileSearched } from "./stash-scene.ts";
+import { artReply, NOT_AVAILABLE_STREAM } from "./stash-scene.ts";
 
 export { IMAGE_TIMEOUT_MS, LIBRARY_KEY } from "./images.ts";
 
@@ -106,6 +107,12 @@ function isNextSceneWarmUp(headers: Record<string, string | string[]> | undefine
 
 /** StashFlow's own player (mpv, seen from 1.49.1 on 2027-01-01). Kodi and a VR player wait longer, and ask under other names. */
 const isStashFlowPlayer = (headers: Record<string, string | string[]> | undefined) => headerOf(headers, "user-agent").startsWith("libmpv");
+/**
+ * StashFlow's relay (`stream_relay_io.dart` at 1.49.1), which fetches the start and the end of a file it takes to be at hand for its player.
+ * The player gives up on it after 5 s as well, and goes to the video's own address at once when the relay is given anything but a part of the file.
+ */
+const isStashFlowRelay = (headers: Record<string, string | string[]> | undefined) => headerOf(headers, "user-agent").startsWith("Dart/") && ["bytes=0-", "bytes=-131072"].includes(headerOf(headers, "range"));
+const NOT_READY = json(503, { detail: "The video is not ready yet." });
 
 interface AdapterRequest {
   method: string;
@@ -117,13 +124,14 @@ interface AdapterRequest {
 
 export async function stashRoute(host: Host, request: AdapterRequest, options: GraphQLOptions = {}): Promise<Response> {
   const { method, path } = request;
-  const queued = queuedMs(headerOf(request.headers, "x-ether-deadline"), Date.now());
+  const answerBy = viewerAnswerBy(headerOf(request.headers, "x-ether-deadline"), Date.now());
   // `/graphql`, and the adapter's own address too: that is the Server address Ether's Connect apps
   // and setup wizard give, and StashFlow posts to an address with a path exactly as typed.
   if ((path === "/graphql" || path === "/") && method === "POST") {
-    noteViewerAsking(host);
-    const answerBy = viewerAnswerBy(headerOf(request.headers, "x-ether-deadline"), Date.now());
-    const reply = await answer(host, parseBody(request.body), { viewer: viewerOf(request.headers), away: isAway(originHeader(request.headers)), answerBy, ...options });
+    const asked = parseBody(request.body);
+    // Not for what StashFlow saves every half minute while a video plays: nobody waits for that.
+    if (!/^\s*mutation\b/.test(asked.query ?? "")) noteViewerAsking(host);
+    const reply = await answer(host, asked, { viewer: viewerOf(request.headers), away: isAway(originHeader(request.headers)), answerBy, ...options });
     // Set-up step 5: an app reached this plugin with a token Ether accepted (`status/setup.ts`).
     // Free once recorded: no stored read or write on the requests that follow.
     await noteSetup(host, APP_SERVED);
@@ -153,10 +161,13 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
       if (isLocalSceneId(id)) return localPictureReply(host, id);
       if (queryValue(request.query, "c") !== undefined) {
         const until = pictureBy(headerOf(request.headers, "x-ether-deadline"));
-        const item = await findScene(host, id).catch(() => null);
+        const item = await findOrHold(host, id, answerBy).catch(() => null);
         return item ? coverReply(host, item, until) : notFound("scene");
       }
-      return artReply(id) ?? image(host, queryValue(request.query, "i"));
+      const art = artReply(id);
+      // Ether serves the picture of a Scene it holds alone, and a list shows others.
+      if (art && !(await findOrHold(host, id, answerBy).catch(() => null))) return notFound("scene");
+      return art ?? image(host, queryValue(request.query, "i"));
     }
     // `stream.m3u8?resolution=<token>` is one Release chosen in StashFlow's menu (plan §5.5): its
     // ticket names that Release's source (`r-<token>`, ether#661), which Ether passes to the
@@ -167,7 +178,7 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
     // StashFlow's warm-up of the next queued Scene (`isNextSceneWarmUp`): answered at once, without a Play,
     // and a StashDB Scene not ready yet joins Prepared ahead, so it is ready when the queue gets there.
     if (scene[2] !== "stream.m3u8" && !isLocalSceneId(id) && isNextSceneWarmUp(request.headers)) {
-      const item = await findScene(host, id).catch(() => null);
+      const item = await findOrHold(host, id, answerBy).catch(() => null);
       if (item && (await preparesAhead(host).catch(() => false))) await queueItemsForPrewarm(host.kv, [item], Date.now(), 1);
       return { status: 200, headers: { "Content-Type": "video/mp4" }, body: "" };
     }
@@ -178,15 +189,23 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
     // A Viewer's pick is remembered for their next Play; a Play with no pick plays it (`versions.ts`).
     const viewer = viewerOf(request.headers);
     if (picked && viewer) await rememberVersion(host.kv, viewer, id, picked);
+    const range = headerOf(request.headers, "range");
+    // A list shows Scenes Ether does not hold, and an app may play one from there: Ether serves those it holds alone. Not asked of each part of a video under way.
+    const item = range === "" || /^bytes=0?-/.test(range) ? await findOrHold(host, id, answerBy).catch(() => null) : null;
     // StashFlow's player gives up after 5 s without a byte, and a Scene that is searched for first takes
-    // longer: it is sent round while the search goes on (`search-wait.ts`).
-    if (method === "GET" && picked === undefined && isStashFlowPlayer(request.headers) && ["", "bytes=0-"].includes(headerOf(request.headers, "range"))) {
-      const item = await findScene(host, id).catch(() => null);
-      const again = item && (await waitForSearch(host, item, queryValue(request.query, "wait"), queued));
-      if (again) return { status: 302, headers: { Location: streamWhileSearched(id, again), "Cache-Control": "no-store" }, body: "" };
-    }
+    // longer: it is kept waiting while the search goes on (`search-wait.ts`).
+    // A version chosen before is opened alone, and is not what the search would open ahead.
     const source = picked ?? (await chosenVersion(host, viewer, id).catch(() => undefined));
-    return playReply(host, id, { origin: originHeader(request.headers), source, opening: !isNextSceneWarmUp(request.headers) });
+    const origin = originHeader(request.headers);
+    const isRelay = isStashFlowRelay(request.headers);
+    if (item && method === "GET" && source === undefined && (isRelay || (isStashFlowPlayer(request.headers) && ["", "bytes=0-"].includes(range)))) {
+      if (isAway(origin)) await noteAway(host, id, async () => true);
+      const waits = isRelay
+        ? (await playWouldWait(host, item).catch(() => false)) && NOT_READY
+        : await keptWaiting(host, item, Number(queryValue(request.query, "wait") ?? 0), (rounds) => `/scene/${encodeURIComponent(id)}/${NOT_AVAILABLE_STREAM}?wait=${rounds}`);
+      if (waits) return waits;
+    }
+    return playReply(host, id, { origin, source, opening: !isNextSceneWarmUp(request.headers) });
   }
 
   if (/^\/studio\/[^/]+\/logo$/.test(path) && (method === "GET" || method === "HEAD")) {

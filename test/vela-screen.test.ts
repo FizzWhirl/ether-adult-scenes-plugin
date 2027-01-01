@@ -73,6 +73,8 @@ describe("Scenes in Vela", () => {
     const settings: Record<string, unknown> = { vrOnly: false };
     const w = await install([scene(1), scene(2, vr)], settings);
     await first(w);
+    mock.timers.setTime(Date.now() + 60_000);
+    await runBackgroundWork(w, 60);
     (w.db.scenes as StashScene[]).push(scene(3, vr));
     await sceneIndex(w.h).put("stashdb", [scene(3, vr)]);
     settings.vrOnly = true;

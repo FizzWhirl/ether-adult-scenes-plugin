@@ -33,7 +33,7 @@ import { mergedInto } from "../theporndb/merged.ts";
 import { withAgreedLengths } from "./agreed-lengths.ts";
 import { heldSceneItem } from "./held-item.ts";
 import { markedHeld } from "./index-held.ts";
-import { mended, missedIn, misses, noteMissed } from "./index-filling.ts";
+import { mended, missedIn, missesDue, noteMissed } from "./index-filling.ts";
 import { sourceOfId } from "./scene-id.ts";
 import { CATALOGUE_SOURCES, type CatalogueSourceName } from "./source.ts";
 
@@ -157,11 +157,11 @@ export async function indexDropped(host: Host, source: "theporndb", ids: string[
   if (held.length > 0) await indexHeld(host, held);
 }
 
-export const anyMissed = async (host: Host): Promise<boolean> => (await misses(host)).length > 0;
+export const anyMissed = async (host: Host): Promise<boolean> => (await missesDue(host, Date.now())).length > 0;
 
 /** Puts right up to `most` of the Scenes one miss left out of step, by what Ether holds of them now. */
 export async function takeMissed(host: Host, most: number): Promise<void> {
-  const [miss] = await misses(host);
+  const [miss] = await missesDue(host, Date.now());
   if (miss === undefined) return;
   const all = await missedIn(host, miss);
   const ids = all.slice(0, most);

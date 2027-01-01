@@ -140,7 +140,7 @@ async function scroll(t: Install, pageOf: (page: number) => Promise<Found>, betw
 }
 
 describe("a page of the Scene index's Scenes", () => {
-  it("fetches those not held in one request, keeps them and shows them", withClock(T0, async () => {
+  it("fetches those not held in one request and shows them, and Background work keeps them without asking again", withClock(T0, async () => {
     const scenes = harbour(100);
     const t = await install(scenes, { held: scenes.slice(0, 5) });
     const found = await studio(t, 1);
@@ -148,7 +148,10 @@ describe("a page of the Scene index's Scenes", () => {
     assert.equal(found.count, 100, "every Scene, held or not");
     assert.deepEqual(t.byId.map((ids) => ids.length), [35], "one request, for those not held");
     assert.deepEqual(t.others, [], "no list or search asked of StashDB");
-    assert.ok(t.held().includes(uuid(40)), "kept");
+    assert.deepEqual(t.held(), upTo(5).map(uuid), "the answer waits for no write");
+    await runBackgroundWork(t.w, 20);
+    assert.deepEqual(t.held().sort(), upTo(40).map(uuid), "kept");
+    assert.equal(t.byId.length, 1, "as the list was given them");
     assert.equal(await lookedUpOn(t.w.h, uuid(40)), dayOf(T0), "as looked up today");
 
     restartInstanceForTest(t.w.h);
@@ -252,13 +255,10 @@ describe("what a page costs, as Ether runs its calls one after another", () => {
     const calls = countCalls(t);
     assert.equal((await studio(t, 2)).scenes.length, 40);
     const { "kv.get": reads = 0, "kv.put": writes = 0, ...rest } = calls;
-    // The delete ends the Scene index's turn to say which Scenes are held now.
-    assert.deepEqual(rest, { "kinds.browse": 2, "http.fetch": 1, "kinds.upsert": 1, "kv.delete": 1 });
-    // Fifteen of the reads are the index's: its list of parts as it stands, and whose turn it is to change it. The last asks whether
-    // a Scene of the page is left out since the scroll began (`heldScenes`).
-    // One is for the Scenes that lists gave up on.
-    // Three of the writes too: its turn, one for its place in the order of writes, and the state.
-    assert.ok(reads <= 32 && writes <= 6, `${reads} reads and ${writes} writes of the plugin's storage`);
+    // None writes a Scene. Three ask whether the Viewer sees all that Ether holds (`seesEveryScene`), one of them once an hour; the
+    // lists are of the writes the index is still to hear of.
+    assert.deepEqual(rest, { "kinds.browse": 3, "kinds.items": 1, "kv.list": 2, "http.fetch": 1 });
+    assert.ok(reads <= 28 && writes <= 4, `${reads} reads and ${writes} writes of the plugin's storage`);
   }));
 
   it("does not show in what is kept: a Scene Available or with a Local file though not held is written so", withClock(T0, async () => {
@@ -273,12 +273,13 @@ describe("what a page costs, as Ether runs its calls one after another", () => {
     assert.deepEqual(files.sort(), [uuid(3), uuid(4)]);
   }));
 
-  it("is not held up by others changing the index for longer than some 2 seconds, whose Scenes the index is told of later", withClock(T0, async () => {
+  it("is not held up by others changing the index, which is told of the Scenes written later", withClock(T0, async () => {
     const t = await install(harbour(60));
     await t.w.h.kv.put("scene-index/writing", JSON.stringify({ token: "a walk's page", until: T0 + 20_000 }));
     assert.deepEqual(numbers(await studio(t, 1)), upTo(40));
-    assert.ok(Date.now() - T0 <= 2_500, `${Date.now() - T0} ms`);
-    assert.equal((await markedHeld(t.w.h, upTo(40).map(uuid))).size, 0);
+    assert.equal(Date.now(), T0);
+    assert.deepEqual([t.held().length, (await markedHeld(t.w.h, upTo(40).map(uuid))).size], [40, 0]);
+    mock.timers.setTime(Date.now() + 60_000);
     await indexStep(t.w.h, Date.now());
     assert.equal((await markedHeld(t.w.h, upTo(40).map(uuid))).size, 40);
   }));
@@ -291,12 +292,12 @@ describe("what a page costs, as Ether runs its calls one after another", () => {
     assert.deepEqual(numbers(await studio(t, 1)), upTo(40));
   }));
 
-  it("shows a Scene the index wrongly has as held, and puts that right", withClock(T0, async () => {
+  it("shows a Scene the index wrongly has as held, and it is held once opened", withClock(T0, async () => {
     const t = await install(harbour(60), { held: harbour(5) });
     await t.w.h.kinds!.delete(KIND, [uuid(2)]);
     assert.ok((await studio(t, 1)).scenes.some((s) => s.id === uuid(2)));
-    assert.ok(t.held().includes(uuid(2)));
-    assert.deepEqual([...(await markedHeld(t.w.h, [uuid(2), uuid(50)]))], [uuid(2)]);
+    const { findScene } = (await stashGraphQL(t.w, "FindScene", "query FindScene($id: ID!) { findScene(id: $id) { id } }", { id: uuid(2) })) as { findScene: { id: string } };
+    assert.deepEqual([findScene.id, t.held().includes(uuid(2))], [uuid(2), true]);
   }));
 });
 

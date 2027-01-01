@@ -250,6 +250,7 @@ export const stashDbLookupTask: Task = {
   does: "Fetches the rest of what a Viewer searched for or opened",
   sources: ["stashdb"],
   periodMs: 15 * 60_000,
+  forViewers: true,
   wanted: stashDbLookupWanted,
   step: (host, now) => stashDbLookupStep(host, now).catch(stopped("Fetching from StashDB")),
   // Nothing to run without an ask: a Viewer's search or page leaves one.

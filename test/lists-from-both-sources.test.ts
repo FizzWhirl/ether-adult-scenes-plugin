@@ -9,6 +9,7 @@ import { describe, it, mock } from "node:test";
 
 import { ENABLED_SETTING } from "../src/catalogue/integration.ts";
 import { INDEX_FILLING_KEY } from "../src/catalogue/index-filling.ts";
+import { indexStep } from "../src/catalogue/index-task.ts";
 import { indexHeld } from "../src/catalogue/index-writes.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { KIND } from "../src/catalogue/kind.ts";
@@ -121,6 +122,11 @@ const SCENES = "query FindScenes($filter: FindFilterType, $scene_filter: SceneFi
 type Found = { count: number; scenes: { id: string; title: string }[] };
 const find = async (w: Install, filter: Record<string, unknown> = {}, sceneFilter: Record<string, unknown> = {}) =>
   (await stashGraphQL(w, "FindScenes", SCENES, { filter: { per_page: 40, sort: "date", direction: "DESC", ...filter }, scene_filter: sceneFilter })).findScenes as Found;
+/** The index hears which Scenes a list wrote, as its task tells it a moment after. */
+const heard = async (w: Install) => {
+  mock.timers.setTime(Date.now() + 60_000);
+  await indexStep(w.h, Date.now());
+};
 const titles = (found: Found) => found.scenes.map((s) => s.title);
 
 /** The first `count` Scenes of each source, newest first. */
@@ -194,6 +200,7 @@ describe("lists over both sources", () => {
     it(`have the other source's Scenes and those held while ${source}'s key is removed, and all again once it is back`, withClock(T0, async () => {
       const w = await world();
       await find(w);
+      await heard(w);
       const value = w.h.secrets.get(key)!;
       w.h.secrets.delete(key);
       const { shown, counts } = await scroll(w);
@@ -362,7 +369,10 @@ describe("a ThePornDB Scene StashDB has too", () => {
     const twin = ours(1, { title: "Pier 001", release_date: dayOf(T0 - 3 * DAY), studio: { id: uuid(9002), name: "Pier Films", parent: null },
       performers: [{ as: null, performer: { id: uuid(7001), name: wren.name, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [] } }] });
     const w = await install({ stashdb: [twin], theporndb: [theirs(1)] });
-    if (held) await find(w);
+    if (held) {
+      await find(w);
+      await heard(w);
+    }
     w.h.secrets.delete(API_KEY_SECRET);
     return { found: await find(w), stashdb: twin.id, theporndb: thePornDbId(tpdbUuid(1)) };
   };

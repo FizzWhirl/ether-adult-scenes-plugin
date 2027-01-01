@@ -261,6 +261,8 @@ describe("JAVStash's walk into the Scene index", () => {
     const w = javStashInstall(many(300));
     await w.work();
     await list(w, { q: javs(7) });
+    mock.timers.setTime(Date.now() + 60_000);
+    await w.work();
     assert.deepEqual(w.held(), [javs(7)]);
     w.h.secrets.delete(JAVSTASH_KEY_SECRET);
     const without = await list(w);

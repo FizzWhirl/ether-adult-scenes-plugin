@@ -39,8 +39,7 @@ const MOUNT = "/stash";
 export const NOT_AVAILABLE_STREAM = "stream.video";
 
 /** The address of a Scene that is searched for before it plays: the plugin's own, where StashFlow's player can be kept waiting (`search-wait.ts`). */
-export const streamWhileSearched = (id: string, wait?: string) =>
-  `${MOUNT}/scene/${encodeURIComponent(id)}/${NOT_AVAILABLE_STREAM}${wait ? `?wait=${wait}` : ""}`;
+export const streamWhileSearched = (id: string) => `${MOUNT}/scene/${encodeURIComponent(id)}/${NOT_AVAILABLE_STREAM}`;
 
 type Item = KindItemInput & { unavailable?: unknown };
 

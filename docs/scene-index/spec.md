@@ -120,7 +120,8 @@ field's values, and one step of its own upkeep.
    Favourites as ids is, too, and so is one that asks what a held Scene alone has (Available, a Local file, a Group), by its marks.
 2. What to import is added to the query for each source's rows; a Scene the Viewer touched, or with a Local file, is
    listed whatever it says, as now.
-3. The page's Scenes not held are fetched by id, kept (`keepScene` is not asked again) and read back with the
+3. StashFlow and Kodi are shown the page's Scenes not held as their source gives them, and each is kept once it is opened or by
+   Background work (since 2027-01-02). Elsewhere, and for a Viewer with Rules, they are fetched by id, kept (`keepScene` is not asked again) and read back with the
    others through the Viewer's request. One a Rule hides, or its source no longer has, is passed over, and the page is
    filled from the next, so StashFlow gets a page short only at the list's end, or page 1 while a source is down.
 4. The pages of one scroll are cut from the same state of the index: what comes in meanwhile is shown the next

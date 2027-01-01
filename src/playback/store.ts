@@ -53,6 +53,8 @@ export interface SceneReleases {
   searchedAt?: number;
   /** When the plugin last handed these Releases to Ether (ms), for the 15-minute rule. */
   servedAt?: number;
+  /** The Release the job last opened ahead of a Play (`releaseKey`), and when (ms; `open-ahead.ts`). */
+  opened?: { key: string; at: number };
   /** The last search failed (indexers unreachable), as opposed to finding nothing. */
   failed?: boolean;
   /**
@@ -309,7 +311,7 @@ type Change = (latest: SceneReleases | null) => SceneReleases | null | Promise<S
  * it is a hand-over before the prepare job ends (`provisional`), whether it left packs unread (`packsLeft`) and when it was handed over
  * (`servedAt`). What the record knew of the Releases it replaces goes with them (`recheckedAt`,
  * `lengthChecked`, `cacheCheckedAt`). The rest is kept from the latest record unless given here:
- * what is put aside, the length its copies agree on, the Hint provider's names, when it was asked (`hintedAt`) and its torrents
+ * what is put aside, the length its copies agree on, what was opened ahead, the Hint provider's names, when it was asked (`hintedAt`) and its torrents
  * nobody holds, which are used up only when the search ranked them (`hintsRanked`).
  */
 interface Searched {
@@ -343,6 +345,7 @@ function afterSearch(latest: SceneReleases | null, s: Searched): SceneReleases {
   set("servedAt", s.servedAt);
   set("putAside", s.putAside ?? latest?.putAside);
   set("agreedSec", latest?.agreedSec);
+  set("opened", latest?.opened);
   set("hintedAt", s.hintedAt ?? latest?.hintedAt);
   set("hintNames", s.hintNames ?? latest?.hintNames);
   set("hintReleases", s.hintReleases ?? (s.hintsRanked ? undefined : latest?.hintReleases));

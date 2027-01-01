@@ -11,7 +11,6 @@ import { sceneToItem } from "../src/catalogue/item.ts";
 import type { HostFetchRequest } from "../src/host.ts";
 import { PREPARE_JOB, resolve } from "../src/playback/resolve.ts";
 import type { Candidate } from "../src/playback/search.ts";
-import { waitForSearch } from "../src/playback/search-wait.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { prepare } from "../src/testing/job-clock.ts";
@@ -111,11 +110,4 @@ describe("a Hint provider's Releases kept through a Play's rebuild of the record
     await prepare(host, { item }, T + 1000);
     assert.equal((await new ReleaseStore(host).get(scene.id))!.hintReleases, undefined);
   });
-});
-
-it("asks the Hint provider before any search when StashFlow's first request queued in Ether", async () => {
-  const host = setup();
-  assert.equal(await waitForSearch(host, item, "0", 3000, T), "1q");
-  assert.equal(await waitForSearch(host, item, "1q", 0, T), "2q");
-  assert.deepEqual((await new ReleaseStore(host).get(scene.id))?.releases.map((c) => c.infoHash), [HELD]);
 });

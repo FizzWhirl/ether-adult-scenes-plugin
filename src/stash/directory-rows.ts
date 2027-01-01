@@ -7,6 +7,7 @@ import type { StashDB, StashPerformer, StashStudio, StashTag, StudioRef } from "
 import { logoState } from "./images.ts";
 import { imageLink, logoLink, portraitLink } from "./stash-scene.ts";
 import { instanceMemory } from "../instance-memory.ts";
+import { isKeyed, kvRecords } from "../kv-records.ts";
 
 /** The first image Flutter can draw: StashDB marks SVGs (most Studio logos) with width -1. */
 function rasterImage(images: { url: string; width: number }[] | undefined): string | undefined {
@@ -123,9 +124,20 @@ function studioImage(s: StudioImages, logos: LogoChoice): string | null {
   return svg && logos(s) ? logoLink(s.id, svg) : null;
 }
 
-/** A Studio's logo for Scene answers, remembered a day (null: StashDB has none to show). */
-const sceneLogosOf = instanceMemory(() => new Map<string, { at: number; path: string | null }>());
+/** A Studio's logo for Scene answers, remembered a day (null: StashDB has none to show); `kept`: when it was last kept for every instance. */
+interface SceneLogo {
+  at: number;
+  path: string | null;
+}
+type SceneLogos = Record<string, SceneLogo>;
+const sceneLogosOf = instanceMemory(() => new Map<string, SceneLogo & { kept?: number }>());
 const SCENE_LOGO_TTL_MS = 24 * 60 * 60 * 1000;
+/** The same, kept for every instance and for a week: 16 keys by the id's first digit, so that a page of Scenes asks StashDB for no logo it knew. */
+const keptLogos = kvRecords<SceneLogos>(isKeyed, () => ({}));
+const logoKey = (id: string) => `stash/logos/${id[0]!.toLowerCase()}`;
+const KEPT_LOGO_TTL_MS = 7 * SCENE_LOGO_TTL_MS;
+/** One as old as this is kept anew when StashDB gives it again, so that it never runs out while its Studio is shown. */
+const KEEP_LOGO_ANEW_MS = KEPT_LOGO_TTL_MS / 2;
 
 /**
  * The logos of these Studios, for the Studio on a Scene's card and page (2026-11-23: StashFlow asks
@@ -136,13 +148,21 @@ const SCENE_LOGO_TTL_MS = 24 * 60 * 60 * 1000;
 export async function studioLogos(host: Host, db: StashDB, ids: string[], now = Date.now()): Promise<Map<string, string | null>> {
   const out = new Map<string, string | null>();
   const sceneLogos = sceneLogosOf(host);
-  const ask = [...new Set(ids)].filter((id) => {
+  let ask = [...new Set(ids)].filter((id) => {
     const kept = sceneLogos.get(id);
     if (kept && now - kept.at < SCENE_LOGO_TTL_MS) {
       out.set(id, kept.path);
       return false;
     }
     return true;
+  });
+  const kept = new Map(await Promise.all([...new Set(ask.map(logoKey))].map(async (key) => [key, await keptLogos.read(host.kv, key).catch((): SceneLogos => ({}))] as const)));
+  ask = ask.filter((id) => {
+    const logo = kept.get(logoKey(id))?.[id];
+    if (!logo || now - logo.at >= KEPT_LOGO_TTL_MS) return true;
+    sceneLogos.set(id, { at: now, path: logo.path, kept: logo.at });
+    out.set(id, logo.path);
+    return false;
   });
   if (ask.length === 0) return out;
   // One small request for all of them.
@@ -158,7 +178,20 @@ export async function noteStudioLogos(host: Host, studios: ReadonlyMap<string, S
   const out = new Map<string, string | null>();
   for (const [id, s] of studios) if (s !== undefined) out.set(id, s ? studioImage(s, logos) : null);
   if (sceneLogos.size > 5000) sceneLogos.clear();
-  for (const [id, path] of out) sceneLogos.set(id, { at: now, path });
+  const changed = new Map<string, SceneLogos>();
+  for (const [id, path] of out) {
+    // An SVG not linked in this answer may be in the next (`chooseLogos`).
+    const studio = studios.get(id);
+    const settled = path !== null || !studio || !svgOnly(studio);
+    const had = sceneLogos.get(id);
+    const isKept = had?.path === path && had.kept !== undefined && now - had.kept < KEEP_LOGO_ANEW_MS;
+    if (settled && !isKept) changed.set(logoKey(id), { ...changed.get(logoKey(id)), [id]: { at: now, path } });
+    sceneLogos.set(id, { at: now, path, kept: isKept ? had.kept : settled ? now : undefined });
+  }
+  for (const [key, logos] of changed) {
+    const fresh = (had: SceneLogos): SceneLogos => Object.fromEntries(Object.entries(had).filter(([, l]) => now - l.at < KEPT_LOGO_TTL_MS));
+    await keptLogos.change(host.kv, key, (had) => ({ ...fresh(had), ...logos })).catch(() => undefined);
+  }
   return out;
 }
 

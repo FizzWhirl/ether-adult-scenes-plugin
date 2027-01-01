@@ -120,7 +120,13 @@ export async function withStashDbTags(host: Host, scenes: StashScene[], now: num
 
 /** As `withStashDbTags`, by StashDB's Tag list as kept: nothing is asked. */
 export async function withKnownStashDbTags(host: Host, scenes: StashScene[]): Promise<StashScene[]> {
-  const list = (await readApiKey(host)) ? (heldOf(host).list ?? (await readKept(host))) : null;
+  if (!(await readApiKey(host))) return scenes;
+  let list: { tags: TagList } | null = heldOf(host).list;
+  if (!list) {
+    const kept = await readKept(host);
+    if (kept) heldOf(host).list = { ...kept, readAt: Date.now() };
+    list = kept;
+  }
   return list ? withTagsOf(list.tags, scenes) : scenes;
 }
 

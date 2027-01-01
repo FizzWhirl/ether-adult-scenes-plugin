@@ -42,12 +42,6 @@ export function viewerAnswerBy(header: string | undefined, startedAt: number): n
   return Math.min(end, arrived + STASHFLOW_WAITS_MS) - ANSWER_MARGIN_MS;
 }
 
-/** How long an app's request waited for a lane before this plugin was given it, by the same header: up to a second too much, never too little. 0 without it. */
-export function queuedMs(header: string | undefined, now: number): number {
-  const end = header ? Date.parse(header) : NaN;
-  return Number.isFinite(end) ? Math.max(0, now - (end - ETHER_DEADLINE_MS)) : 0;
-}
-
 /** The host with this HTTP. */
 export function withHttp(host: Host, http: Host["http"]): Host {
   const view = Object.create(host) as Host;

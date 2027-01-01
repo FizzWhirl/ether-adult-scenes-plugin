@@ -2705,6 +2705,8 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 
 ## The first Play in StashFlow kept within its 5 seconds (2027-01-01)
 
+The redirects and the searches in the player's own requests gave way to playlists and the job a day later ("Most Scenes play the first time", below).
+
 - **Why redirects:** StashFlow's player drops a request with no byte for 5 s, and each redirect gives it a fresh 5 s. Asked of StashFlow too (Alchemist-Aloha/StashFlow#354).
 - **`src/playback/search-wait.ts`:** the stream route, for `libmpv` from the first byte alone, sends the player round to `stream.video?wait=…`, at most 7 times. Each answer makes the job's next search, or a few quick ones (`prepareCall`, `brief`; `askOfWave`), in the job's own run. Then the Play goes to Ether. `resolve` answers `pending` once for a run no job has (`PackRun.unclaimed`), so that the job starts, checks what was found and carries the search on; 250 ms later Ether has the Releases.
 - **Tried first and dropped:** Ether's streaming search (`stream`, `indexer_search_results`), over only when every indexer is, 30 s with one behind a browser challenge. And asking a wave's searches in short turns: Ether keeps no answer that is an error or holds a private torrent, so one that came between turns was lost and asked for again.
@@ -2714,6 +2716,8 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
 - No KV key, kind item field or permission added.
 
 ## Jobs make way for an app in use (2027-01-01)
+
+A player that queued is no longer sent round (`queuedMs` is gone), and the job stands back as "Most Scenes play the first time", below, says.
 
 - **Seen on the production server, 2027-01-01 18:06:** the second Scene opened in StashFlow had its page after 7 to 12 s, and its player the first answer after 12.6 s, past the 5 s it waits. Two jobs, the first Scene's prepare job (steps of 8 to 19 s) and Background work (9 s), held two of the three lanes Ether has for all but `resolve`; StashFlow's eight requests went one at a time through the third, behind one of 7 s that wrote 24 Scenes.
   Ether's own pool with pretend waits gave the same: the player's wait was 11.8 s with two jobs, 6.5 s with one, 3.5 s with none.
@@ -2725,3 +2729,34 @@ and `categories` (7 rows a Scene, for Rules and Ether's console alone), no Tags 
   A Scene left before anything was found is still searched for, as Play pressed again relies on it. A VR player's Play records no `servedAt`, so its job does not wait. A job that waits keeps one of Ether's four places for these jobs.
 - In tests, `runBackgroundWork` takes it that nobody uses an app.
 - A KV key added: `work/viewer-asked`.
+
+## Most Scenes play the first time (2027-01-02)
+
+- **How it was measured:** StashFlow 1.49.1 in an emulator, recorded; then its requests played back against a throwaway Ether 0.4.2 on PostgreSQL with the whole Scene index,
+  real indexers, debrid and Usenet: the page's own requests, and a player that opens an address for 5 s and a playlist's in turn. Each build began from the same copy of the database.
+- **What made a first Play fail**, in the order it was found:
+  - *The page before it.* A strip of 24 unheld Scenes wrote each to Ether (some 40 ms), so a page took 6 to 14 s and the player queued behind it. Lists now write none (`lookups/listed-scenes.ts`).
+  - *Searches one after another*, as Ether makes a plugin's host calls one at a time. Each is started with `timeoutMs: 1` and joined after (`start-searches.ts`).
+  - *Packs before the check* of an NZB at hand: turned round (`packsAfter`).
+  - *The first open*, up to 5 s for a torrent not in the account or an NZB not fetched: the job opens it first (`open-ahead.ts`).
+  - *The second answer queued too.* The playlist repeats its ticket four times, so that none of the plugin's places is needed for some 12 s.
+  - *Four strips and a job's step at once.* With 24 Scenes each a strip took 2 to 3 s, and a step of Background work (4 to 19 s on a new install) held one of the
+    three places: 3 of the first 9 players gave up. A strip now has 12 (`STRIP_SHOWN`), and steps come half as often while an app is in use (`longestStretch`): none did.
+  - *A cast of many* has a strip each, ten at once. One whose turn comes 1.5 s or more after its page was opened (`work/page-opened`, `pageIsLate`) shows those of its first 200 that
+    Ether holds or a list showed lately, and asks no source (`stripInHaste`). For a Viewer with Rules they are the held ones alone. Asking the index for the held ones alone was tried first: it is a question of its own, and working out its
+    `chosen` rows took 6 s.
+  - *A step after a long one.* The pause follows the last step of any task, up to 10 minutes: an index merge of 20 to 40 s was followed by another at once.
+  - *A copy known beforehand* has an address ending in `/stream`, which StashFlow's relay asks for itself (`Dart/…`, `bytes=0-` and `bytes=-131072`) while the player's 5 s run. Opening one not opened
+    lately took 2.6 s behind the strips. The relay now gets a 503 at once (`isStashFlowRelay`), so the player asks by itself, with 5 s of its own, and is kept waiting.
+  - *ThePornDB's Tags* were read from storage for every list (0.19 s).
+- **StashFlow follows no redirect of a list request** and asks again for none that failed, so a strip cannot be sent behind the player. The player opens the address the list gave, not the Scene page's.
+- **Tried and dropped:** three NZBs of Packs listed side by side (`detach`): of five Scenes found in no Pack listed one by one, none was found, for up to twice the NZBs fetched.
+- **What came of it**, main's build and this one from the same start, no Scene of either played before:
+  - *Thirty Scenes picked from twelve words, by requests as StashFlow makes them.* Of the 21 both opened, 14 had a Release that plays. This build played all 14 at the first try, after 4 to 28 s;
+    main's played 2, and gave up at 5 s on the other 12.
+  - *The newest cards of four words, tapped in the app.* Of 18, 15 had one. This build played all 15, after 0 to 9 s; main's 13. Both it lost were copies known beforehand, slow to open, which the
+    relay waited for. Most of these were Available already, so main's did better than above.
+- **Known edges:** with a cast of ten the player gave up behind the strips in one of three runs (that Scene has no Release). Its first answer can also queue for 5 s on an Ether just started or idle for ten minutes, where each new instance costs 1.5 to 2 s and its first list up to 6 s more.
+  Ether's ceiling of instances a plugin may have is the Owner's to raise (`runtime-limits`, 4 by default). A step under way is not stopped.
+  The first search by a word after Ether's first start, or one that matches no title (`evilangel`), took 10 to 28 s, as before.
+- KV keys added: `lookups/listed`, `stash/logos/<hex>`, `work/waited-for`, `work/page-opened`. The manifest's `sources` permission goes from `search+check` to `acquire+check`, for `debrid_acquire`. Ether installs no update that asks for more until the Owner accepts it, and the Marketplace's entry has to name the permission too.

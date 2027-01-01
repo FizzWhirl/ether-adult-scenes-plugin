@@ -59,7 +59,7 @@
         "javstashApiKey",
         "vrPassword"
       ],
-      "sources": "search+check",
+      "sources": "acquire+check",
       "media": "probe",
       "folders": "read",
       "ai": "complete+search",
