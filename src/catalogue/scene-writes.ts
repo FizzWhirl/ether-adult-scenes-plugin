@@ -56,14 +56,21 @@ export async function upsertScenes(host: Host, items: KindItemInput[], from: Rea
   else await indexWritten(host, written, from);
 }
 
-/** Removes these Scenes from Ether. */
-export async function deleteScenes(host: Host, ids: string[]): Promise<void> {
+/**
+ * Removes these Scenes from Ether, and says which went. `keepTouched`: those some Viewer starred, rated, listed or
+ * half watched in one of Ether's own apps stay, where Ether can tell (0.4.3 and later).
+ */
+export async function deleteScenes(host: Host, ids: string[], { keepTouched = false } = {}): Promise<string[]> {
+  let kept = new Set<string>();
   try {
-    await kindsOf(host).delete(KIND, ids);
+    const left = keepTouched ? await kindsOf(host).delete(KIND, ids, { keepTouched }) : await kindsOf(host).delete(KIND, ids);
+    kept = new Set(left?.kept ?? []);
   } finally {
     await noteChange(host);
   }
-  await indexRemoved(host, ids);
+  const gone = ids.filter((id) => !kept.has(id));
+  await indexRemoved(host, gone);
+  return gone;
 }
 
 const lastChange = async (host: Host): Promise<number> => Number((await host.kv.get(CHANGED_KEY)) ?? 0) || 0;

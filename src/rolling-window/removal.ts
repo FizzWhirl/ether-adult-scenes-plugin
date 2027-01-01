@@ -9,9 +9,9 @@
 //   back); one with a lookup record, or a Merged ThePornDB Scene's, within the Rolling window (`seen.ts`). The rest is removed (`kinds.delete`, with its Releases' records; images'
 //   records are keyed by image id, shared with Studios and Performers, and drop their oldest
 //   themselves).
-// - **Not seen at all**, and so not kept for it (the Owner's decision, 2026-12-20): a Scene starred,
-//   rated or put in a playlist in Ether's own apps by a Viewer who never uses StashFlow or Kodi, and
-//   one opened there. Ether's own apps show the Scenes only when the Owner publishes the library to
+// - **What the plugin is not told of:** a Scene starred, rated or put in a playlist in Ether's own apps by a
+//   Viewer who never uses StashFlow or Kodi. Ether keeps those itself as they are removed (`keepTouched`), from 0.4.3 on;
+//   an older Ether removes them (the Owner's decision, 2026-12-20), and one only opened there goes in any. Ether's own apps show the Scenes only when the Owner publishes the library to
 //   them (the manifest has each of them off as installed); the removal runs whether or not they did, and the
 //   setting's help says so. Plays there are seen, by Ether's watch events.
 // - **Never kept:** a Scene the plugin leaves out for a Performer's age (`catalogue/adults-only.ts`), whatever
@@ -186,6 +186,9 @@ function watchedReads(host: Host): { host: Host; failed: () => unknown } {
 
 /** What a page's reading decided: the Scenes to remove, and those for the next due list, in the walk's order. */
 interface Verdicts {
+  /** Left out for a Performer's age: whoever Touched them. */
+  leftOutByAge: string[];
+  /** Untouched, past their last day. */
   remove: string[];
   due: string[];
   /** Of `due`, those past their last day by the next pass's day. */
@@ -216,12 +219,12 @@ async function judge(host: Host, items: KindItemInput[], settings: Record<string
   const touched = await touchedCheck(host, mergedFrom);
   const names = await namesLeftOut(host);
   const leftOutAt = Number((await host.kv.get(LEFT_OUT_AT_KEY)) ?? 0);
-  const out: Verdicts = { remove: [], due: [], dueNext: new Set(), leftOut: {}, lookedUp: 0 };
+  const out: Verdicts = { leftOutByAge: [], remove: [], due: [], dueNext: new Set(), leftOut: {}, lookedUp: 0 };
   for (const item of scenes) {
     const source = sourceOfId(item.id);
     if (source === "local") continue;
     if (!allowed.has(item.id)) {
-      out.remove.push(item.id);
+      out.leftOutByAge.push(item.id);
       continue;
     }
     // A Merged ThePornDB Scene, by its redirect or, that lost to a damaged key, by its hidden item,
@@ -266,13 +269,16 @@ async function judge(host: Host, items: KindItemInput[], settings: Record<string
   return out;
 }
 
-/** Removes these Scenes from Ether, with their Releases' records. */
-async function removeScenes(host: Host, ids: string[]): Promise<void> {
-  for (let i = 0; i < ids.length; i += DELETE_BATCH) await deleteScenes(host, ids.slice(i, i + DELETE_BATCH));
-  await new ReleaseStore(host).forget(ids);
-  await goneFromCatalogue(host.kv, ids);
-  await forgetOutdated(host.kv, ids);
-  await forgetLate(host.kv, ids);
+/** Removes these Scenes from Ether, with their Releases' records, and says how many went (`deleteScenes`). */
+async function removeScenes(host: Host, ids: string[], options: { keepTouched?: boolean } = {}): Promise<number> {
+  const gone: string[] = [];
+  for (let i = 0; i < ids.length; i += DELETE_BATCH) gone.push(...(await deleteScenes(host, ids.slice(i, i + DELETE_BATCH), options)));
+  if (gone.length === 0) return 0;
+  await new ReleaseStore(host).forget(gone);
+  await goneFromCatalogue(host.kv, gone);
+  await forgetOutdated(host.kv, gone);
+  await forgetLate(host.kv, gone);
+  return gone.length;
 }
 
 /** Those Ether holds that the index leaves out for a Performer's age. None while the index cannot be read, as the pass goes on without. */
@@ -310,7 +316,7 @@ async function passStep(host: Host, now: number): Promise<TaskStep> {
   // A read that failed may have missed a touch: nothing is removed, and the step is tried again.
   const failure = reads.failed();
   if (failure) throw failure instanceof Error ? failure : new Error(String(failure));
-  if (verdicts.remove.length > 0) await removeScenes(host, verdicts.remove);
+  const removed = (await removeScenes(host, verdicts.leftOutByAge)) + (await removeScenes(host, verdicts.remove, { keepTouched: true }));
   await hideLeftOut(host, page.items);
   const due = await addDue(host.kv, pass.due, verdicts.due, verdicts.leftOut);
   // The list takes the page's due Scenes in order, until it is full.
@@ -319,7 +325,7 @@ async function passStep(host: Host, now: number): Promise<TaskStep> {
     ...pass,
     cursor: page.items.at(-1)?.id ?? pass.cursor,
     read: pass.read + page.items.length,
-    removed: pass.removed + verdicts.remove.length,
+    removed: pass.removed + removed,
     lookedUp: (pass.lookedUp ?? 0) + verdicts.lookedUp,
     dueCount: (pass.dueCount ?? 0) + verdicts.due.length,
     nextCount: (pass.nextCount ?? 0) + listedNow.filter((id) => verdicts.dueNext.has(id)).length,

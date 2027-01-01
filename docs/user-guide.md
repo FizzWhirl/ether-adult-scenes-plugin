@@ -320,8 +320,8 @@ What StashFlow does and Vela does not:
 - **A search in Vela goes by the index alone.** Until it has filled, and for creators' own Scenes on ThePornDB, StashFlow finds
   more. Vela also puts the results in its own order, by title.
 - **It has no saved filters or O-count,** and Groups only as rows of [the Scenes page](#the-scenes-page).
-- **A star, rating or playlist made only in Vela does not keep a Scene.** One from before the days to import can
-  leave, and lose them. A Scene you play is kept. See [Untouched Scenes leave](#untouched-scenes-leave).
+- **A star, rating or playlist made only in Vela keeps a Scene from Ether 0.4.3 on.** With an older Ether, one from before the
+  days to import can leave, and lose them. A Scene you play is kept. See [Untouched Scenes leave](#untouched-scenes-leave).
 
 Known limits in Ether's own code:
 
@@ -842,8 +842,8 @@ in StashFlow's and Kodi's lists, and comes back when you open it or soon after a
 - a Scene of a Favourite Studio (its sub-studios too) or Performer;
 - a Local Scene.
 
-> **Stars, ratings and playlists made only in Ether's own apps are not seen.** This means Vela, Plex, Jellyfin
-> and the like. A Scene kept only by them can be removed, and they are lost for good. It matters only if you
+> **Stars, ratings and playlists made only in Ether's own apps keep a Scene from Ether 0.4.3 on.** This means Vela, Plex,
+> Jellyfin and the like. With an older Ether such a Scene can be removed, and they are lost for good. It matters only if you
 > show the Scenes library in those apps. For a Viewer who also uses StashFlow or Kodi, they are read when that
 > app is used.
 

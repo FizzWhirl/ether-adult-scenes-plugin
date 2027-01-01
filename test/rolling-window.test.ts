@@ -12,6 +12,7 @@ import { withLocalFile } from "../src/local/file-marks.ts";
 import { LocalFileStore } from "../src/local/store.ts";
 import { updatePackFileMatch } from "../src/playback/pack-match-record.ts";
 import { DUE_PAGE, MOST_DUE_PAGES, readDueList, readDuePage, SWEEP_MS, SWEEP_PAGES } from "../src/rolling-window/due.ts";
+import { readRemovalState } from "../src/rolling-window/removal.ts";
 import { noteLookedUp } from "../src/rolling-window/seen.ts";
 import { EtherStores } from "../src/testing/ether-stores.ts";
 import { tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
@@ -251,6 +252,25 @@ describe("The Rolling window", () => {
       assert.deepEqual(held(w), [], "22 days old");
     }),
   );
+
+  for (const [ether, keeps] of [["0.4.3, which keeps it", true], ["0.4.2, which cannot tell", false]] as const) {
+    it(
+      `a Scene starred only in Vela, on Ether ${ether}`,
+      withClock(T0, async () => {
+        const w = await install({}, [scene(1, "2026-12-10"), scene(2, "2019-05-01"), other(3, "2019-05-02")]);
+        if (keeps) w.h.touchedInEther = new Set([ID(2)]);
+        await twoPasses(w);
+        assert.deepEqual(held(w), keeps ? [ID(1), ID(2)] : [ID(1)]);
+        assert.equal((await readRemovalState(w.h)).last?.removed, keeps ? 1 : 2, "the Status page counts those that went");
+        if (!keeps) return;
+        // Starred no more, it goes as any other, listed a day ahead.
+        w.h.touchedInEther = new Set();
+        days(1);
+        await twoPasses(w);
+        assert.deepEqual(held(w), [ID(1)]);
+      }),
+    );
+  }
 
   it(
     "uses StashDB's recentDays for StashDB Scenes and theporndbRecentDays for ThePornDB Scenes",
