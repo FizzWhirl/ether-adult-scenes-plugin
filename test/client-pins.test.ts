@@ -21,4 +21,11 @@ describe("client pins", () => {
   it("has the pinned StashFlow's contract as a fixture", () => {
     assert.ok(existsSync(new URL(`./fixtures/stashflow-${pin("stashflow-release")}-contract.json`, import.meta.url)));
   });
+
+  it("names the pinned StashFlow as the one tested with in the README", () => {
+    const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+    const row = readme.split("\n").find((line) => line.startsWith("| [StashFlow]"));
+    assert.ok(row, "the README has a StashFlow row");
+    assert.match(row, new RegExp(`Tested with ${pin("stashflow-release").replace(/^v/, "").replace(/\./g, "\\.")}\\.`));
+  });
 });
