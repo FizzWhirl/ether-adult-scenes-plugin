@@ -8,9 +8,10 @@ import { beforeEach, describe, it, mock } from "node:test";
 import { KIND } from "../src/catalogue/kind.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { LocalFileStore } from "../src/local/store.ts";
-import { prepare } from "../src/playback/prepare.ts";
+import { prepare, prepareCall } from "../src/playback/prepare.ts";
+import { PutAside } from "../src/playback/put-aside.ts";
 import { PREPARE_JOB, resolve } from "../src/playback/resolve.ts";
-import { FIRST_WAVE, type Candidate } from "../src/playback/search.ts";
+import { factsFromItem, FIRST_WAVE, gatherWave, startSearch, type Candidate } from "../src/playback/search.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { stashRoute } from "../src/stash/routes.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
@@ -102,6 +103,50 @@ describe("a Play in StashFlow that is searched for first", () => {
     assert.ok(next.length > 0 && next.every((q) => !first.has(q as string)), "nothing is searched twice");
   });
 
+  it("asks an indexer that answered or failed no more, while another is at it", async () => {
+    const { host, calls } = ether(0, [], { indexers: [{ indexerId: "1", indexer: "Failing", status: "error", ms: 1 }, { indexerId: "2", indexer: "Slow", status: "pending", ms: 1 }] as never });
+    await open(host);
+    const again = searchesFor(calls).slice(FIRST_WAVE);
+    assert.ok(again.length > 0 && again.every((c) => (c.onlyIndexers as string[]).join() === "2"));
+  });
+
+  it("keeps what an indexer found though Ether does not keep its answer", async () => {
+    let asked = 0;
+    const { host } = ether(0, [], { search: () => (asked++ === 0 ? [{ ...TORRENT }] : []) as never });
+    await open(host);
+    assert.equal((await played(host)).sources?.[0]?.release?.infoHash, HASH);
+  });
+
+  it("waits for the slower indexers where no later search would find what they bring", async () => {
+    const code: Candidate = { title: "MIDA-139 1080p", infoHash: "cd".repeat(20), seeders: 1, indexer: "Quick" };
+    const slow: Candidate = { title: "MIDA-139 FHD", infoHash: HASH, seeders: 1, indexer: "Slow" };
+    const jav = { ...item, id: `javs-${ID}`, title: "MIDA-139", hints: { ...(item.hints as object), code: "MIDA-139" } };
+    const { host } = ether(0, []);
+    const state = startSearch(factsFromItem(jav as never));
+    const from = Date.now();
+    (host.sources as { resolve: unknown }).resolve = async (q: { kind: string; timeoutMs?: number; onlyIndexers?: string[] }) => {
+      if (q.kind !== "indexer_search") return { candidates: [] };
+      if (Date.now() - from < 6000) mock.timers.tick(q.timeoutMs ?? 0);
+      const over = Date.now() - from >= 6000;
+      return { candidates: [...(q.onlyIndexers ? [] : [{ ...code }]), ...(over ? [{ ...slow }] : [])], indexers: [{ indexerId: "1", indexer: "Quick", status: "answered" }, { indexerId: "2", indexer: "Slow", status: over ? "answered" : "pending" }] };
+    };
+    for (let i = 0; i < 6 && !state.wave?.over; i++) await gatherWave(host, factsFromItem(jav as never), state, PutAside.none.at(T), Date.now() + 3000, Date.now);
+    assert.deepEqual(state.wave?.found.map((c) => c.indexer).sort(), ["Quick", "Slow"]);
+  });
+
+  it("leaves a run free for the next Play soon after the player hangs up", async () => {
+    const { host } = ether(0, [TORRENT]);
+    const resolveAsked = host.sources!.resolve;
+    (host.sources as { resolve: unknown }).resolve = (q: { kind: string }) => (q.kind === "debrid_check" ? new Promise(() => undefined) : resolveAsked(q as never));
+    const item2 = { item } as never;
+    await prepareCall(host, item2, Date.now(), Date.now, false, true);
+    void prepareCall(host, item2, Date.now(), Date.now, false, true);
+    await new Promise((done) => setImmediate(done));
+    (host.sources as { resolve: unknown }).resolve = resolveAsked;
+    assert.match((await prepare(host, item2, Date.now() + 1000)).progress, /Another call/);
+    assert.doesNotMatch((await prepare(host, item2, Date.now() + 10_000)).progress, /Another call/);
+  });
+
   it("is not sent round when nothing was found lately, or a Local file plays", async () => {
     const { host, calls } = ether(1000, []);
     for (let i = 0, done = false; i < 50 && !done; i++) done = (await prepare(host, { item } as never, Date.now() + i)).done;
@@ -116,6 +161,7 @@ describe("a Play in StashFlow that is searched for first", () => {
   it("answers Kodi, a browser and the relay in StashFlow as before", async () => {
     const { host, calls } = ether(1000, [TORRENT]);
     for (const agent of ["Kodi/21.2", "Mozilla/5.0", "Dart/3.14 (dart:io)"]) assert.equal((await open(host, { ...PLAYER, "user-agent": agent })).redirects, 0, agent);
+    assert.equal((await open(host, { ...PLAYER, range: "bytes=5000000-" })).redirects, 0, "a seek");
     assert.equal(calls.length, 0);
   });
 

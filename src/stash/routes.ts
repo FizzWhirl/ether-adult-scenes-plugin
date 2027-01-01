@@ -175,7 +175,7 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
     if (picked && viewer) await rememberVersion(host.kv, viewer, id, picked);
     // StashFlow's player gives up after 5 s without a byte, and a Scene that is searched for first takes
     // longer: it is sent round while the search goes on (`search-wait.ts`).
-    if (method === "GET" && picked === undefined && isStashFlowPlayer(request.headers)) {
+    if (method === "GET" && picked === undefined && isStashFlowPlayer(request.headers) && ["", "bytes=0-"].includes(headerOf(request.headers, "range"))) {
       const item = await findScene(host, id).catch(() => null);
       const again = item && (await waitForSearch(host, item, queryValue(request.query, "wait")));
       if (again) return { status: 302, headers: { Location: streamWhileSearched(id, again), "Cache-Control": "no-store" }, body: "" };

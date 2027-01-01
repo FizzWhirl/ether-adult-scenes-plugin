@@ -206,7 +206,8 @@ const NO_STATE: SceneState = { rating100: null, o_counter: 0, play_count: 0, pla
 /**
  * One Ether item as a Stash `Scene`, with every field StashFlow selects. `stream` is an
  * Ether ticket URL when one was minted (it needs no credential header, which a video player may
- * not send); otherwise the adapter's own stream route.
+ * not send), or the address of a Scene that is searched for first (`streamWhileSearched`);
+ * otherwise the adapter's own stream route.
  */
 /** A Scene's time for Stash's `created_at`/`updated_at`: StashDB's last change (the etag), else its release date. */
 function sceneTime(item: Item): string | null {
