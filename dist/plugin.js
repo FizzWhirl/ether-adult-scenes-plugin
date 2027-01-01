@@ -46194,6 +46194,7 @@ ${phrase}`);
 
   // src/plugin.ts
   init_routes();
+  init_viewer_asking();
   function queryOf(request) {
     if (request.query && Object.keys(request.query).length > 0) return request.query;
     const raw = request.path ?? "";
@@ -46283,9 +46284,15 @@ ${phrase}`);
       if (answer6?.sources?.length && !isPictureSourceId(request.source)) await playHanded(host(), request.item?.id);
       return json(200, answer6);
     }
-    if (path === `/ether/v1/kinds/${KIND_KEY}/search` && method === "POST") return liveSearch(host(), bodyOf(body));
-    if (path === `/ether/v1/kinds/${KIND_KEY}/expand` && method === "POST") return expandFacet(host(), bodyOf(body));
-    if (path.startsWith(SCREEN_SOURCES) && method === "POST") return screenSource(host(), path.slice(SCREEN_SOURCES.length), bodyOf(body), headers);
+    const search2 = path === `/ether/v1/kinds/${KIND_KEY}/search`;
+    const expand = path === `/ether/v1/kinds/${KIND_KEY}/expand`;
+    const screen = path.startsWith(SCREEN_SOURCES);
+    if (method === "POST" && (search2 || expand || screen)) {
+      noteViewerAsking(host());
+      if (search2) return liveSearch(host(), bodyOf(body));
+      if (expand) return expandFacet(host(), bodyOf(body));
+      return screenSource(host(), path.slice(SCREEN_SOURCES.length), bodyOf(body), headers);
+    }
     if (path === LOCAL_LIBRARY_PAGE) return json(200, await localLibraryPage(host(), query));
     if (path === `/ether/action/${LOCAL_SCAN_ACTION}` && method === "POST") return acted(host(), path, (h) => scanNowAction(h));
     if (path === `/ether/action/${LOCAL_EDIT_CLOSE_ACTION}` && method === "POST") return acted(host(), path, (h) => localEditCloseAction(h));

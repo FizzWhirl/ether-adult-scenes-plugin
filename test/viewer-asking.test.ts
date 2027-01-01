@@ -6,6 +6,9 @@ import { beforeEach, describe, it, mock } from "node:test";
 
 import { stashRoute } from "../src/stash/routes.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
+import { handle } from "../src/plugin.ts";
+import { SCREEN_SOURCES } from "../src/vela/screen.ts";
+import { ASKED_KEY } from "../src/work/viewer-asking.ts";
 import { workStep } from "../src/work/job.ts";
 import { FIRST, QUEUE, UPKEEP, type Level } from "../src/work/chooser.ts";
 import type { Task } from "../src/work/task.ts";
@@ -65,6 +68,16 @@ describe("Background work while an app is in use", () => {
       mock.timers.tick(Math.max(100, reply.continueInMs ?? 0));
     }
     assert.ok(made.short! > 5 * made.long!, JSON.stringify(made));
+  });
+
+  it("makes way for Vela, where it asks the plugin, and not for Ether's own calls", async () => {
+    const noted = async (method: string, path: string) => {
+      const host = new MemoryHost();
+      await handle({ method, path, body: {} }, host).catch(() => undefined);
+      return (await host.kv.get(ASKED_KEY)) !== null;
+    };
+    for (const path of ["/ether/v1/kinds/scene/search", "/ether/v1/kinds/scene/expand", `${SCREEN_SOURCES}views`]) assert.equal(await noted("POST", path), true, path);
+    for (const path of ["/ether/health", "/ether/view/status"]) assert.equal(await noted("GET", path), false, path);
   });
 
   it("writes little for it, and answers when it cannot be written", async () => {
