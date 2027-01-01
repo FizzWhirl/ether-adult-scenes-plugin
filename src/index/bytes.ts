@@ -5,6 +5,7 @@ import { reasonOf } from "../ether-error.ts";
 import { utf8Encode } from "../sources/bytes.ts";
 import type { Host } from "../host.ts";
 import { blobRef } from "../stash/images.ts";
+import { spendRead } from "./units.ts";
 
 /** A durable blob's place in the index's storage. */
 export type BlobRef = string;
@@ -42,6 +43,7 @@ const NOT_THERE = /\bnot found\b/;
 
 /** Bytes of a durable blob, in a buffer of their own. At once, not awaited: a page reads hundreds of ranges. */
 function readBlob(host: Host, ref: BlobRef, offset: number, length: number): Uint8Array {
+  spendRead(host);
   try {
     if (guest.__ether_host_binary) return new Uint8Array(guest.__ether_host_binary("cache.read", `["${ref}",{"offset":${offset},"length":${length}}]`));
     return (host.cache!.read(ref, { offset, length }) as Uint8Array).slice();

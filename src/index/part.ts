@@ -218,12 +218,15 @@ export class Part {
   private readonly keysUnderAge = new Map<KeySide, ReadonlyMap<number, number[]>>();
   /** The rows of `underAge` by their keys of one side: few, so whether a row put shares one with them is known without a look for all of its keys. */
   underAgeByKey(side: KeySide): ReadonlyMap<number, number[]> {
-    let byKey = this.keysUnderAge.get(side) as Map<number, number[]> | undefined;
-    if (byKey) return byKey;
-    this.keysUnderAge.set(side, (byKey = new Map()));
-    if (!this.hasKeys(side)) return byKey;
-    const { rows, count } = both([this.underAge()], [], this.n);
-    for (const [row, keys] of this.twinKeysOf(side, listed(rows, count, this.n))) for (const key of keys) byKey.set(key, [...(byKey.get(key) ?? []), row]);
+    const known = this.keysUnderAge.get(side);
+    if (known) return known;
+    const byKey = new Map<number, number[]>();
+    if (this.hasKeys(side)) {
+      const { rows, count } = both([this.underAge()], [], this.n);
+      for (const [row, keys] of this.twinKeysOf(side, listed(rows, count, this.n))) for (const key of keys) byKey.set(key, [...(byKey.get(key) ?? []), row]);
+    }
+    // Kept once it is whole: a read may fail, or be one too many (`units.ts`).
+    this.keysUnderAge.set(side, byKey);
     return byKey;
   }
   /** How many rows have a smaller number than `v`. */

@@ -14,6 +14,8 @@ plugin can have your debrid service open a cached torrent while StashFlow waits 
 
 ### Fixed
 
+- The **Scenes** page in Vela no longer stops the plugin when your library is large. Opening it after Ether had been idle could fail,
+  close the plugin for StashFlow and Kodi too, and have Ether turn it off. A row that isn't ready now fills a few seconds later.
 - The first play of a scene in StashFlow now starts by itself in most cases when a copy is found that can play. StashFlow gives up on a
   video after 5 seconds, so the plugin now keeps it waiting until a copy is found, checked and opened.
 - Finding a copy is quicker in every app. Your indexers are searched side by side, and a Usenet copy is checked before the plugin
