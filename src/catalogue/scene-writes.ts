@@ -9,6 +9,7 @@ import { withEnglishAtHand } from "../javstash/english.ts";
 import { itemNamedIn, namesShown } from "../javstash/names.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { indexRemoved, indexWritten } from "./index-writes.ts";
+import { noteWrittenLater } from "./index-filling.ts";
 import { KIND, kindsOf } from "./kind.ts";
 
 const CHANGED_KEY = "catalogue/changed";
@@ -30,22 +31,29 @@ async function noteChange(host: Host): Promise<void> {
   }
 }
 
+/** These items as Ether is given them, whether they are written or only shown (`itemsToShow`): with what `upsertScenes` says goes with each. */
+export async function asWritten(host: Host, items: KindItemInput[], from: ReadonlyMap<string, StashScene>): Promise<KindItemInput[]> {
+  const names = await namesShown(host);
+  return (await withEnglishAtHand(host, await withKeptCovers(host, items), from)).map((item) => itemNamedIn(item, names));
+}
+
 /**
  * Writes these Scenes' items; `from`: the Scenes they were built from, by id, which the Scene index
  * takes rather than the item wherever there is one. Marked though Ether failed: one that ran out of
  * time may be written yet. A JAVStash Scene's keeps the cover kept of it (`javstash/cover.ts`), and its title, Tags and
- * people are in the language the Owner chose (`javstash/names.ts`).
+ * people are in the language the Owner chose (`javstash/names.ts`). `indexLater`: somebody waits, and the index has them as they
+ * are but for the mark that they are held, which its task puts on.
  */
-export async function upsertScenes(host: Host, items: KindItemInput[], from: ReadonlyMap<string, StashScene> = new Map()): Promise<void> {
-  const names = await namesShown(host);
-  const written = (await withEnglishAtHand(host, await withKeptCovers(host, items), from)).map((item) => itemNamedIn(item, names));
+export async function upsertScenes(host: Host, items: KindItemInput[], from: ReadonlyMap<string, StashScene> = new Map(), { indexLater = false } = {}): Promise<void> {
+  const written = await asWritten(host, items, from);
   try {
     await kindsOf(host).upsert(KIND, written);
   } finally {
     await noteChange(host);
   }
   await noteNewCovers(host, written);
-  await indexWritten(host, written, from);
+  if (indexLater) await noteWrittenLater(host, written.map((i) => i.id));
+  else await indexWritten(host, written, from);
 }
 
 /** Removes these Scenes from Ether. */

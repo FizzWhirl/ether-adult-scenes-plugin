@@ -148,6 +148,7 @@ describe("a movie's Play", () => {
     const h = new MemoryHost();
     const host = { ...h, sources: { resolve: async (q: Record<string, unknown>) => (asked.push(q), { candidates: [], indexers: [{ name: "a", status: "answered" }] }) } } as unknown as Host;
     await searchWave(host, ICON, startSearch(ICON));
-    assert.deepEqual(asked.map((q) => [q.timeoutMs, q.firstResults]), [[8000, undefined], [8000, undefined]]);
+    // Both are started, then waited for (`startSearches`).
+    assert.deepEqual(asked.map((q) => [q.timeoutMs, q.firstResults]), [[1, undefined], [1, undefined], [8000, undefined], [8000, undefined]]);
   });
 });

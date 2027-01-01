@@ -14,7 +14,7 @@ import type { StashScene } from "../src/stashdb/client.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
-import { stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
+import { runBackgroundWork, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 
 const T0 = Date.parse("2026-12-26T10:00:00Z");
 const DAY = 86_400_000;
@@ -31,7 +31,7 @@ const sceneOf = (n: number): StashScene => ({
   tags: [{ id: BEACH, name: "Beach" }],
 });
 
-/** An install with 3 indexed Scenes, of which a Viewer's list has shown the first two; then what `after` does, and a restart. */
+/** An install with 3 indexed Scenes, of which Ether holds the two a Viewer's list showed; then what `after` does, and a restart. */
 async function install(after: (w: { h: MemoryHost; stash: { down: boolean } }) => unknown) {
   const db = new FakeStashDB();
   db.scenes = [sceneOf(1), sceneOf(2)];
@@ -48,6 +48,8 @@ async function install(after: (w: { h: MemoryHost; stash: { down: boolean } }) =
   await h.kv.put(INDEX_FILLING_KEY, JSON.stringify({ v: 1, held: "in", stashdb: { since: new Date(T0).toISOString(), cursor: null, tail: [], walked: 2, total: 2, caughtUp: true } }));
   const w = { h, db, stash };
   assert.deepEqual(await listed(w, {}), ["Pier 1", "Pier 2"]);
+  mock.timers.setTime(Date.now() + 60_000);
+  await runBackgroundWork(w);
   await sceneIndex(h).put("stashdb", [sceneOf(3)]);
   await after(w);
   restartInstanceForTest(h);

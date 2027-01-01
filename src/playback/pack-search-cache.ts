@@ -13,7 +13,7 @@
 import { fnv1a } from "../fnv.ts";
 import { skippedIndexers } from "./indexers.ts";
 import type { Host } from "../host.ts";
-import { candidatesOf, FIRST_RESULTS, noIndexerAnswered, type Candidate } from "./search.ts";
+import { candidatesOf, settledBy, noIndexerAnswered, type Candidate } from "./search.ts";
 import { noteIndexerAnswer } from "../status/setup.ts";
 
 const PACK_SEARCH_PREFIX = "pack-search/";
@@ -58,20 +58,33 @@ export function fitBucket(bucket: Bucket, now: number, maxBytes = PACK_SEARCH_BU
   return Object.fromEntries(kept);
 }
 
+/** A pack query as its answer is kept: the indexers left out are part of what was asked, so a change of them asks again (`indexers.ts`). */
+const askedAs = (query: string, skip: string[]) => normal(query) + (skip.length > 0 ? ` -${[...skip].sort().join(",")}` : "");
+
+/** Those of these pack queries an indexer would be asked for now. */
+export async function notKept(host: Host, queries: string[], now = Date.now()): Promise<string[]> {
+  const skip = await skippedIndexers(host);
+  const out: string[] = [];
+  for (const query of queries) {
+    const q = askedAs(query, skip);
+    if (!fresh((await read(host, packSearchKey(q)))[q], now)) out.push(query);
+  }
+  return out;
+}
+
 /**
  * `indexer_search` for a pack query, answered from the last day's when it was asked before.
- * Answers `{candidates}` as Ether does. Search errors propagate and are not kept.
+ * Answers `{candidates}` as Ether does. Search errors propagate and are not kept. `startedAt`: when it was started with others (`startSearches`).
  */
-export async function packSearch(host: Host, query: string, now = Date.now(), options: { complete?: boolean; savedOnly?: boolean } = {}): Promise<{ candidates: Candidate[] }> {
-  // The indexers left out are part of what was asked: a change of them asks again (`indexers.ts`).
+export async function packSearch(host: Host, query: string, now = Date.now(), options: { complete?: boolean; savedOnly?: boolean; startedAt?: number } = {}): Promise<{ candidates: Candidate[] }> {
   const skip = await skippedIndexers(host);
-  const q = normal(query) + (skip.length > 0 ? ` -${[...skip].sort().join(",")}` : "");
+  const q = askedAs(query, skip);
   const key = packSearchKey(q);
   const kept = (await read(host, key))[q];
   if (fresh(kept, now)) return { candidates: kept.c };
-  // A Play's search answers with the fastest indexers (`FIRST_RESULTS`); nobody waits on
+  // A Play's search answers with the fastest indexers (`settledBy`); nobody waits on
   // the favourites' job, which takes the whole answer (`complete`).
-  const answer = await host.sources!.resolve({ kind: "indexer_search", query, category: "adult", ...(options.complete ? {} : FIRST_RESULTS), ...(skip.length > 0 ? { skipIndexers: skip } : {}) });
+  const answer = await host.sources!.resolve({ kind: "indexer_search", query, category: "adult", ...(options.complete ? {} : settledBy(options.startedAt ?? now, now)), ...(skip.length > 0 ? { skipIndexers: skip } : {}) });
   const candidates = candidatesOf(answer);
   if (options.savedOnly) return { candidates };
   await noteIndexerAnswer(host, answer);

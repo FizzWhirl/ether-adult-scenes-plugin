@@ -7,12 +7,21 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+### Before you update
+
+Ether asks you to approve one changed permission: **Sources** goes from "search and check" to "acquire and check". With it the
+plugin can have your debrid service open a cached torrent while StashFlow waits for it.
+
 ### Fixed
 
-- The first play of a scene in StashFlow now starts by itself in most cases. StashFlow gives up on a video after 5 seconds, so
-  the plugin now keeps it waiting while your indexers are searched.
-- Opening and playing scenes is quicker while the plugin is busy. Most Background work now slows down while someone uses StashFlow,
-  Kodi, a VR player or Vela, and a search for more copies of a scene that already plays waits.
+- The first play of a scene in StashFlow now starts by itself in most cases when a copy is found that can play. StashFlow gives up on a
+  video after 5 seconds, so the plugin now keeps it waiting until a copy is found, checked and opened.
+- Finding a copy is quicker in every app. Your indexers are searched side by side, and a Usenet copy is checked before the plugin
+  looks inside packs.
+- Opening a scene in StashFlow and Kodi is quicker. A list now shows its scenes before Ether saves them, and the rows on a
+  scene's page have 12 scenes each.
+- Browsing and playing is quicker while the plugin is busy. Background work slows down while someone uses StashFlow, Kodi, a VR
+  player or Vela, and pauses while a scene is being looked for.
 - StashFlow 1.49 no longer makes a failed request each time it opens a scene whose video name has a `/` or `\` in it.
 
 ## [2.0.0] - 2026-12-31

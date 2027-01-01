@@ -239,7 +239,8 @@ describe("finding Releases", () => {
     const { releases, searches } = await findReleases(host, facts);
     assert.equal(releases.length, 1);
     assert.equal(searches, FIRST_WAVE, "found by the first, short wave: the next is not made");
-    assert.deepEqual(calls.filter((c) => c.kind === "indexer_search").map((c) => c.query), searchQueries(facts).slice(0, FIRST_WAVE));
+    // Each is started, then waited for (`startSearches`).
+    assert.deepEqual([...new Set(calls.filter((c) => c.kind === "indexer_search").map((c) => c.query))], searchQueries(facts).slice(0, FIRST_WAVE));
     // Found by a later search: the second wave is a full one, and the third is not made.
     const third = searchQueries(facts)[FIRST_WAVE]!;
     const later = hostWithIndexer(answers(third));
@@ -270,8 +271,9 @@ describe("finding Releases", () => {
     const { searches, alongside } = await findReleases(host, factsFromItem(item), new Set(), [], ["Nomi Carter megapack", "Nomi Carter pack", "BrazzersExxtra siterip"]);
     assert.ok(own.length > FIRST_WAVE);
     assert.equal(searches, SEARCH_WAVE, "the short first wave, then the rest with the pack searches in what a wave of six leaves");
-    assert.deepEqual(calls.map((c) => c.query), [...own, "Nomi Carter megapack", "Nomi Carter pack", "BrazzersExxtra siterip"].slice(0, SEARCH_WAVE));
-    assert.deepEqual(calls.slice(0, FIRST_WAVE).map((c) => c.query), own.slice(0, FIRST_WAVE), "none in the first wave");
+    const asked = [...new Set(calls.map((c) => c.query))];
+    assert.deepEqual(asked, [...own, "Nomi Carter megapack", "Nomi Carter pack", "BrazzersExxtra siterip"].slice(0, SEARCH_WAVE));
+    assert.deepEqual(asked.slice(0, FIRST_WAVE), own.slice(0, FIRST_WAVE), "none in the first wave");
     assert.deepEqual([...alongside.keys()], ["Nomi Carter megapack", "Nomi Carter pack", "BrazzersExxtra siterip"].slice(0, SEARCH_WAVE - own.length));
   });
 
@@ -372,7 +374,8 @@ describe("pressing Play", () => {
 
   it("hands over a torrent no debrid service holds last, for Ether to download when the owner allows (#708)", async () => {
     const { host } = hostWithIndexer((q) => (q.kind === "indexer_search" ? [torrent(RIGHT, "AA"), { title: RIGHT_720, nzbRef: "https://nzb/1" }] : []));
-    const job = await prepare(host, { item }, T);
+    // Ether cannot check the NZB here, so packs are looked in after it, in a call of their own.
+    while (!(await prepare(host, { item }, T)).done);
     assert.match(host.logs.at(-1)!, /Found 1 matching release in /);
     const record = await new ReleaseStore(host).get(item.id);
     assert.deepEqual(record!.releases.map((c) => c.nzbRef ?? c.infoHash), ["https://nzb/1", "AA"], "after what plays now, whatever its quality");

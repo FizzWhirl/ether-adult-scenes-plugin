@@ -1,6 +1,9 @@
-// Scenes the Scene index lists and Ether does not hold, fetched by id from the source that has them
-// and kept, for a Viewer's page (`stash/index-list.ts`) and for the one after it (`fetch-ahead.ts`); and
-// those a new Release may be of (`playback/feed-scenes.ts`).
+// Scenes the Scene index lists and Ether does not hold, fetched by id from the source that has them, for a
+// Viewer's page (`stash/index-list.ts`) and for the one after it (`fetch-ahead.ts`); and those a new Release may
+// be of (`playback/feed-scenes.ts`).
+//
+// A page shows most of its Scenes without keeping them (`itemsOfListed`). One is kept, and held from then on, when an app asks for it by its
+// id (`findOrHold`): its page, its picture or its file. It is then written as the list was given it (`listed-scenes.ts`), its source asked nothing.
 //
 // - **StashDB** answers them with `findScene` under aliases, `SCENES_BY_ID` a request (`scenesById`), the
 //   requests sent side by side.
@@ -18,13 +21,13 @@ import { readFilters } from "../catalogue/filters.ts";
 import { goneAtSource, leftOutByAge } from "../catalogue/adults-only.ts";
 import { withAgreedLengths } from "../catalogue/agreed-lengths.ts";
 import { heldSceneIds, heldSceneItem } from "../catalogue/held-item.ts";
-import { maybeStored } from "../catalogue/index-held.ts";
+import { maybeStored, withoutLeftOut } from "../catalogue/index-held.ts";
 import { indexWritten } from "../catalogue/index-writes.ts";
 import { leaveByAge } from "../catalogue/leave-by-age.ts";
 import { sourceOfId, thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import { keyWhileAsked } from "../catalogue/source-asked.ts";
 import { upsertScenes } from "../catalogue/scene-writes.ts";
-import { sceneMap, writeScenes } from "../catalogue/write-scenes.ts";
+import { itemsToShow, sceneMap, writeScenes } from "../catalogue/write-scenes.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { type EnglishRecords, sceneIndex } from "../index/scene-index.ts";
 import { askTogether, inGroups, sideBySide, takingAlong } from "../http-many.ts";
@@ -36,6 +39,7 @@ import { byIdGroups, type ListOf, noteStretchFailed, stretchOf, stretchWaits } f
 import { noteLookedUp } from "../rolling-window/seen.ts";
 import { SCENES_BY_ID, type SistersAsked, type StashDB, type StashScene, type Stretch } from "../stashdb/client.ts";
 import { stashdbFor } from "../stashdb/key.ts";
+import { findScene, type Item } from "../stash/scene-browse.ts";
 import { noteTagIds } from "../stash/tag-ids.ts";
 import { withKnownPairs } from "../theporndb/performer-pairs.ts";
 import { noteThePornDBHeld } from "../theporndb/keep.ts";
@@ -44,6 +48,7 @@ import { mergedInto } from "../theporndb/merged.ts";
 import { viewerThePornDB } from "../theporndb/on-demand.ts";
 import { GRAPH_SCENES, graphScenes, scenesFromGraph } from "../theporndb/scenes-by-id.ts";
 import { withKnownStashDbTags } from "../theporndb/tags.ts";
+import { listedScenes } from "./listed-scenes.ts";
 import { boundedBy, KEEP_MS, viewerAnswerBy, withHttp } from "./answer-time.ts";
 
 /** `given`: StashDB's client. `lists`: of JAVStash's, those a page's Scenes are of, looked for when some are asked of it. */
@@ -217,21 +222,31 @@ async function fromThePornDB(host: Host, asked: string[], until: number): Promis
   return out;
 }
 
+/** These Scenes as they are kept: ThePornDB's with StashDB's Performers and Tags, and none Merged since the list was cut, which is never written again. */
+async function readyToKeep(host: Host, scenes: StashScene[]): Promise<StashScene[]> {
+  const [ours, given] = [scenes.filter((s) => sourceOfId(s.id) !== "theporndb"), scenes.filter((s) => sourceOfId(s.id) === "theporndb")];
+  const merged = given.length > 0 ? await mergedInto(host.kv, given.map((s) => s.id)) : new Map<string, string>();
+  const paired = await withKnownPairs(host, await withKnownStashDbTags(host, given.filter((s) => !merged.has(s.id.toLowerCase()))));
+  // A pairing made since a row was put may have the birth date the row lacks.
+  await leaveByAge(host, paired);
+  return [...ours, ...paired];
+}
+
+/** The items of Scenes a list shows and does not keep (`listed-scenes.ts`), those left out for a Performer's age not among them: a scroll's list was cut before, and may name one left out since. */
+export const itemsOfListed = async (host: Host, scenes: StashScene[]): Promise<KindItemInput[]> =>
+  withoutLeftOut(host, await itemsToShow(host, await readyToKeep(host, scenes), { filters: await readFilters(host), stored: await maybeStored(host, scenes.map((s) => s.id)) }));
+
 /**
  * Keeps these Scenes as looked up today. What to import is not asked: the list that names them was
  * asked with it, and it lists a Scene the Viewer touched whatever it says. `lookedUp: false`: a Rule may hide them, so the
- * caller notes those looked up, or they leave Ether soon (`rolling-window/removal.ts`). Throws when Ether writes nothing.
+ * caller notes those looked up, or they leave Ether soon (`rolling-window/removal.ts`). `listed`: somebody waits (`WriteOptions.listed`). Throws when Ether writes nothing.
  */
-export async function keepFetched(host: Host, scenes: StashScene[], now: number, { lookedUp = true } = {}): Promise<void> {
+export async function keepFetched(host: Host, scenes: StashScene[], now: number, { lookedUp = true, listed = false } = {}): Promise<void> {
   if (scenes.length === 0) return;
-  const [ours, given] = [scenes.filter((s) => sourceOfId(s.id) !== "theporndb"), scenes.filter((s) => sourceOfId(s.id) === "theporndb")];
-  // One Merged since the list was cut is never written again.
-  const merged = given.length > 0 ? await mergedInto(host.kv, given.map((s) => s.id)) : new Map<string, string>();
-  const theirs = given.filter((s) => !merged.has(s.id.toLowerCase()));
-  const paired = await withKnownPairs(host, await withKnownStashDbTags(host, theirs));
-  // A pairing made since a row was put may have the birth date the row lacks.
-  await leaveByAge(host, paired);
-  const written = await writeScenes(host, [...ours, ...paired], {
+  const ready = await readyToKeep(host, scenes);
+  const theirs = ready.filter((s) => sourceOfId(s.id) === "theporndb");
+  const written = await writeScenes(host, ready, {
+    listed,
     filters: await readFilters(host),
     stored: await maybeStored(host, scenes.map((s) => s.id)),
   });
@@ -249,16 +264,20 @@ export async function indexAgain(host: Host, id: string, until: number): Promise
   await indexWritten(host, [item], sceneMap(await withAgreedLengths(host.kv, named)));
 }
 
-/** Fetches and keeps a Scene the index has and Ether does not hold (an app may still have its id), by `answerBy`; whether it did. Never throws. */
-export async function holdAgain(host: Host, id: string, answerBy?: number, given?: StashDB): Promise<boolean> {
+/** The Scene of this id an app asks for, if the Viewer may see it: one a list showed without keeping it, or a list of long ago did, is held from now on. */
+export const findOrHold = async (host: Host, id: string, answerBy?: number, given?: StashDB): Promise<Item | null> =>
+  (await findScene(host, id)) ?? ((await holdAgain(host, id, answerBy, given)) ? await findScene(host, id) : null);
+
+/** Keeps a Scene the index has and Ether does not hold (an app may still have its id), fetched by `answerBy` unless a list showed it lately; whether it did. Never throws. */
+async function holdAgain(host: Host, id: string, answerBy?: number, given?: StashDB): Promise<boolean> {
   try {
     const index = await sceneIndex(host).at();
     if (!(await index.known([id])).has(id) || (await index.leftOutByAge([id])).size > 0 || (await heldSceneIds(host, [id])).size > 0) return false;
     const until = (answerBy ?? viewerAnswerBy(undefined, Date.now())) - KEEP_MS;
-    const scene = (await fetchToKeep(host, [id], until, { given })).scenes.get(id);
+    const scene = (await listedScenes(host, [id])).get(id) ?? (await fetchToKeep(host, [id], until, { given })).scenes.get(id);
     if (!scene) return false;
     // One a Rule hides leaves again soon: opening it is what notes it.
-    await keepFetched(host, [scene], Date.now(), { lookedUp: false });
+    await keepFetched(host, [scene], Date.now(), { lookedUp: false, listed: true });
     return true;
   } catch {
     return false;

@@ -12,6 +12,7 @@ export const preparedAheadTask: Task = {
   name: "Prepared ahead",
   does: "Looks for Releases of new Scenes before anyone plays them",
   periodMs: QUEUE_PERIOD_MS,
+  forViewers: true,
   wanted: async (host, now) => {
     const want = await preparedAheadWanted(host, now);
     return want === "opened" ? FIRST : want === "waiting" ? QUEUE : null;

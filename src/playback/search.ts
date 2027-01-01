@@ -6,7 +6,8 @@ import { skippedIndexers } from "./indexers.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { ownNamed, peopleIn } from "../javstash/names.ts";
 import { releaseVerdict, type SceneFacts, type WhyCounts } from "../matching/rule-f.ts";
-import { packSearch } from "./pack-search-cache.ts";
+import { notKept, packSearch } from "./pack-search-cache.ts";
+import { startSearches } from "./start-searches.ts";
 import { NOTHING_ASIDE, type Aside } from "./put-aside.ts";
 import { startsAtOnce, triedAtPlay } from "./readiness.ts";
 import { noteIndexerAnswer } from "../status/setup.ts";
@@ -104,7 +105,7 @@ export interface Candidate {
  */
 export const MAX_SEARCHES = 12;
 /**
- * Searches made together, a wave at a time (`Promise.all`). Replayed over 430 Scenes'
+ * Searches made together, a wave at a time (`startSearches`). Replayed over 430 Scenes'
  * recorded answers (docs/research/release-matching.md, "Search order, replayed"): waves of 6 found
  * a release that plays within Ether's 25 s Play window for 49.1% of Scenes against 44.7% one at a
  * time, and lose nothing when Ether runs them one after another; all at once is fastest only when
@@ -402,21 +403,8 @@ export interface SearchState {
    * v0.4.2-beta.10), so finding nothing says nothing about the indexers.
    */
   savedOnly?: boolean;
-  /** The wave being made, when its searches are made over several calls (`askOfWave`). */
-  wave?: WaveSoFar;
   /** Each wave's time: the searches, then Ether's debrid check, in seconds (the job's progress). */
   timings?: string[];
-}
-
-/** A wave part-way (`askOfWave`): its searches not yet made, and what the others brought. */
-interface WaveSoFar {
-  /** The searches left. One asked before, and waited for so long, has the indexers that had not answered it. */
-  left: Array<{ query: string; indexers?: string[]; waitedMs?: number }>;
-  /** What Matched the Scene so far. */
-  found: Candidate[];
-  /** Whether any indexer answered (`noIndexerAnswered`). */
-  answered: boolean;
-  startedAt: number;
 }
 
 /** How many near names a search keeps, and how long each (its reason not counted). */
@@ -464,116 +452,85 @@ export const searchDone = (state: SearchState) => state.queries.length === 0 || 
  * every wave to it, 2026-11-23).
  */
 export const FIRST_RESULTS = { firstResults: true, settleMs: 1000, timeoutMs: 3000 } as const;
+/** `FIRST_RESULTS` for a search started at `startedAt` with others (`startSearches`): its slower indexers have had the time since to answer. */
+export const settledBy = (startedAt: number, now = Date.now()) => ({ ...FIRST_RESULTS, settleMs: Math.max(LEAST_SETTLE_MS, FIRST_RESULTS.settleMs - Math.max(0, now - startedAt)) });
+const LEAST_SETTLE_MS = 100;
 /**
  * A movie's searches are one wave (`movieQueries`), and a JAV title's (`javSearches`): no later wave finds what a slower indexer
  * brought after it, so this one waits for them (the slowest took about 7 s, 2026-11-26).
  */
 const ONE_WAVE_RESULTS = { timeoutMs: 8000 } as const;
-const isOneWave = (facts: SceneFacts) => facts.movie !== undefined || hasJavCode(facts);
-
-/** Count an answer of the wave's own searches, and keep what Matches the Scene by rule (f). */
-async function keepMatching(host: Host, facts: SceneFacts, state: SearchState, wave: WaveSoFar, answer: unknown, aside: Aside): Promise<void> {
-  const known = new Set([...state.found, ...wave.found].map(releaseKey));
-  const close = closeWords(facts);
-  const near = new Set(state.near ?? []);
-  for (const c of candidatesOf(answer)) {
-    const key = releaseKey(c);
-    if (!key || !c.title || known.has(key) || aside.has(c)) continue;
-    const verdict = releaseVerdict(facts, c.title);
-    if (verdict.match) {
-      known.add(key);
-      wave.found.push(c);
-    } else {
-      state.raw = (state.raw ?? 0) + 1;
-      state.why = { ...state.why, [verdict.why]: (state.why?.[verdict.why] ?? 0) + 1 };
-      if (near.size < NEAR_MAX && looksClose(c.title, close)) near.add(`${verdict.why}: ${c.title.slice(0, NEAR_CHARS)}`);
-    }
-  }
-  if (near.size > 0) state.near = [...near];
-  if (!noIndexerAnswered(answer)) wave.answered = true;
-  // Set-up step 4: an indexer answered one of the Scene's own searches (`status/setup.ts`; a pack
-  // search notes its own, `packSearch`).
-  if (!state.savedOnly) await noteIndexerAnswer(host, answer);
-}
-
-/** The searches `searchWave` makes next. */
-const nextWave = (state: SearchState) => state.queries.slice(0, state.searches === 0 ? FIRST_WAVE : SEARCH_WAVE);
-/** An `indexer_search` of a wave, asked of every indexer not skipped, or of those it names. */
-const searchOf = ({ query, indexers }: WaveSoFar["left"][number], patience: object, skip: string[]) => ({
-  kind: "indexer_search" as const,
-  query,
-  category: "adult",
-  ...patience,
-  ...(indexers ? { onlyIndexers: indexers } : skip.length > 0 ? { skipIndexers: skip } : {}),
-});
-const newWave = (queries: string[]): WaveSoFar => ({ left: queries.map((query) => ({ query })), found: [], answered: false, startedAt: Date.now() });
-
-/**
- * Make one search of the next wave, as `searchWave` would, for an app that cannot wait for a whole one
- * (`search-wait.ts`); `searchWave` makes those left, and ends the wave. One that `atMostMs` cuts short
- * is asked again in the next call, of the indexers still at it alone: Ether goes on with a search
- * nobody waits for, and the same search joins it (`searchClientCoalesced`,
- * `internal/newznab/search_options.go` at v0.4.2).
- */
-export async function askOfWave(host: Host, facts: SceneFacts, state: SearchState, aside: Aside, atMostMs: number): Promise<void> {
-  const wave = (state.wave ??= newWave(nextWave(state)));
-  const search = wave.left.shift();
-  if (!search) return;
-  const full = isOneWave(facts) ? ONE_WAVE_RESULTS : FIRST_RESULTS;
-  const timeoutMs = Math.min(atMostMs, full.timeoutMs - (search.waitedMs ?? 0));
-  const answer = (await host.sources!.resolve(searchOf(search, { ...full, timeoutMs }, await skippedIndexers(host)))) as { indexers?: Array<{ status?: string; indexerId?: string; indexer?: string }> };
-  const waitedMs = (search.waitedMs ?? 0) + timeoutMs;
-  const atIt = (answer.indexers ?? []).filter((i) => i.status === "pending");
-  const again = atIt.length > 0 && waitedMs < full.timeoutMs && (isOneWave(facts) || candidatesOf(answer).length === 0);
-  if (again) wave.left.unshift({ query: search.query, indexers: atIt.flatMap((i) => i.indexerId ?? i.indexer ?? []), waitedMs });
-  // One asked again has not answered yet: it may still fail.
-  await keepMatching(host, facts, state, wave, again ? { ...answer, indexers: answer.indexers!.map((i) => (atIt.includes(i) ? { ...i, status: "timeout" } : i)) } : answer, aside);
-}
-
-/** Whether the wave being made has no search left: the debrid check is next. */
-export const waveAsked = (state: SearchState) => state.wave?.left.length === 0;
-
-/** Whether that wave needs `checkDescriptors`, too slow for an app that waits. */
-export const endsSlowly = (state: SearchState) => waveAsked(state) && state.wave!.found.some(descriptorOnly);
 
 /**
  * Make the next wave of searches (`SEARCH_WAVE` at once), keep what Matches the Scene by rule (f),
  * and ask Ether which matching torrents a debrid service holds. The last wave also makes the
  * `extra` searches and returns their answers by query. Errors from Ether's sources propagate.
- * `brief` (`prepareCall`): without what takes long, the `extra` searches and `checkDescriptors`.
  */
-export async function searchWave(host: Host, facts: SceneFacts, state: SearchState, aside: Aside = NOTHING_ASIDE, brief = false): Promise<Map<string, unknown>> {
+export async function searchWave(host: Host, facts: SceneFacts, state: SearchState, aside: Aside = NOTHING_ASIDE): Promise<Map<string, unknown>> {
   const sources = host.sources;
   if (!sources) throw new Error("sources service missing: the manifest must declare permissions.sources");
   const answers = new Map<string, unknown>();
-  const queries = nextWave(state);
-  // Of one made in part (`askOfWave`), the searches left.
-  const wave = state.wave ?? newWave(queries);
-  const own = wave.left;
-  const extra = !brief && queries.length === state.queries.length ? state.extra : [];
-  state.searches += queries.length + extra.length;
+  const wave = state.queries.slice(0, state.searches === 0 ? FIRST_WAVE : SEARCH_WAVE);
+  const last = wave.length === state.queries.length;
+  const asked = last ? [...wave, ...state.extra] : wave;
+  state.searches += asked.length;
   // The extra searches are pack searches, kept a day for the next Scene of that performer or Studio.
+  const started = Date.now();
   const skip = await skippedIndexers(host);
-  const replies = await Promise.all([
-    ...own.map((search) => sources.resolve(searchOf(search, isOneWave(facts) ? ONE_WAVE_RESULTS : FIRST_RESULTS, skip))),
-    ...extra.map((query) => packSearch(host, query, Date.now(), { savedOnly: state.savedOnly })),
-  ]);
+  // Ether answers Background work's from its saved results at once.
+  if (!state.savedOnly) await startSearches(host, [...wave, ...(last ? await notKept(host, state.extra) : [])], skip);
+  const oneWave = facts.movie !== undefined || hasJavCode(facts);
+  const replies: unknown[] = [];
+  for (const [i, query] of asked.entries()) {
+    const patience = oneWave ? ONE_WAVE_RESULTS : settledBy(started);
+    replies.push(
+      i >= wave.length
+        ? await packSearch(host, query, Date.now(), { savedOnly: state.savedOnly, startedAt: started })
+        : await sources.resolve({ kind: "indexer_search", query, category: "adult", ...patience, ...(skip.length > 0 ? { skipIndexers: skip } : {}) }),
+    );
+  }
   const searched = Date.now();
-  for (const answer of replies.slice(0, own.length)) await keepMatching(host, facts, state, wave, answer, aside);
   // No indexer answered any of the wave's own searches, and nothing is found yet: a failed search,
   // as when Ether throws (#7). The search is made again from the start; the last wave's pack
   // searches are dropped here, but `packSearch` kept those an indexer answered.
-  if (queries.length > 0 && state.found.length === 0 && !wave.answered) throw new Error(NO_INDEXER_ANSWERED);
-  extra.forEach((query, i) => answers.set(query, replies[own.length + i]));
-  state.queries = state.queries.slice(queries.length);
-  delete state.wave;
-  const fresh = wave.found;
+  if (wave.length > 0 && state.found.length === 0 && replies.slice(0, wave.length).every(noIndexerAnswered)) {
+    if (!state.savedOnly) for (let i = 0; i < wave.length; i++) await noteIndexerAnswer(host, replies[i]);
+    throw new Error(NO_INDEXER_ANSWERED);
+  }
+  state.queries = state.queries.slice(wave.length);
+  const known = new Set(state.found.map(releaseKey));
+  const fresh: Candidate[] = [];
+  const close = closeWords(facts);
+  const near = new Set(state.near ?? []);
+  replies.forEach((answer, i) => {
+    if (i >= wave.length) {
+      answers.set(asked[i]!, answer);
+      return;
+    }
+    for (const c of candidatesOf(answer)) {
+      const key = releaseKey(c);
+      if (!key || !c.title || known.has(key) || aside.has(c)) continue;
+      const verdict = releaseVerdict(facts, c.title);
+      if (verdict.match) {
+        known.add(key);
+        fresh.push(c);
+      } else {
+        state.raw = (state.raw ?? 0) + 1;
+        state.why = { ...state.why, [verdict.why]: (state.why?.[verdict.why] ?? 0) + 1 };
+        if (near.size < NEAR_MAX && looksClose(c.title, close)) near.add(`${verdict.why}: ${c.title.slice(0, NEAR_CHARS)}`);
+      }
+    }
+  });
+  if (near.size > 0) state.near = [...near];
   if (fresh.some((c) => c.infoHash)) await markCached(host, fresh);
   // Torrents known by Ether's descriptor alone: their cache only through `release_files`.
-  const described = brief ? 0 : await checkDescriptors(host, fresh, MAX_DESCRIPTOR_CHECKS, !state.savedOnly);
+  const described = await checkDescriptors(host, fresh, MAX_DESCRIPTOR_CHECKS, !state.savedOnly);
   const secs = (ms: number) => (ms / 1000).toFixed(1);
-  state.timings = [...(state.timings ?? []), `${secs(searched - wave.startedAt)} s${fresh.some((c) => c.infoHash) || described > 0 ? ` + ${secs(Date.now() - searched)} s debrid` : ""}`];
+  state.timings = [...(state.timings ?? []), `${secs(searched - started)} s${fresh.some((c) => c.infoHash) || described > 0 ? ` + ${secs(Date.now() - searched)} s debrid` : ""}`];
   state.found = [...state.found, ...fresh];
+  // Set-up step 4: an indexer answered one of the Scene's own searches (`status/setup.ts`; a pack
+  // search notes its own, `packSearch`).
+  if (!state.savedOnly) for (let i = 0; i < wave.length; i++) await noteIndexerAnswer(host, replies[i]);
   return answers;
 }
 

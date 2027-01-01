@@ -314,6 +314,7 @@ export const peoplePicturesTask: Task = {
   name: "Pictures of JAVStash's Performers and Studios",
   does: "Fetches ahead the pictures of those most looked at",
   periodMs: QUEUE_PERIOD_MS,
+  forViewers: true,
   sources: ["javstash"],
   wanted,
   async nextDueAt(host) {

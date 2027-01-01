@@ -842,6 +842,13 @@ export function fakeSources(options: FakeSourcesOptions): NonNullable<Host["sour
           // Ether leaves `cached: false` out (`omitempty`, `internal/core/kinditem.go`).
           return { candidates: hashes.map((h) => ({ infoHash: h, ...(cached.has(h) ? { cached: true } : {}) })), ...(options.cachedOnly !== undefined ? { cachedOnly: options.cachedOnly } : {}) };
         }
+        case "debrid_acquire": {
+          // Adds a torrent a debrid service holds to the account (`internal/plugins/adapters/kindresolver.go` at v0.4.2).
+          const hash = String((q.candidate as Record<string, unknown> | undefined)?.infoHash ?? q.infoHash ?? "").toLowerCase();
+          if (!cached.has(hash)) throw new Error("plugins: not cached by any debrid provider");
+          options.added?.push(hash);
+          return { candidates: [{ infoHash: hash, cached: true }] };
+        }
         case "release_files": {
           const cand: Record<string, unknown> = { ...((q.candidate as Record<string, unknown> | undefined) ?? {}) };
           if (q.infoHash) cand.infoHash = q.infoHash;

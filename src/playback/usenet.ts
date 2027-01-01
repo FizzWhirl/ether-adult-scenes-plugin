@@ -260,6 +260,12 @@ const checkKey = (c: Candidate) => (c.fileIndex === undefined ? releaseKey(c) : 
 /** `checkKey` as kept in a stored run (`CheckState.skipped`): no indexer key. */
 const keptCheckKey = (c: Candidate) => (c.fileIndex === undefined ? keptKeyOf(c) : `${keptKeyOf(c)}#${c.fileIndex}`);
 
+/** What a check of these NZBs that is over came to, for one that follows it in the same job: what it could not check is not asked about again. */
+export const askedAlready = (state: CheckState): Pick<CheckState, "skipped" | "unavailable"> => ({
+  skipped: [...new Set([...(state.skipped ?? []), ...keptOf(state).filter((c) => needsCheck(c, 0, Infinity)).map(keptCheckKey)])],
+  ...(state.unavailable ? { unavailable: true } : {}),
+});
+
 /** One check per `checkKey`, the first-ranked Release of it asked about. */
 function uniqueChecks(list: Candidate[]): Candidate[] {
   const byCheck = new Map<string, Candidate>();
@@ -320,6 +326,8 @@ interface CheckRoundOptions {
    * answer what it puts aside now: never checked again, nor taken as a Pack's next file.
    */
   write: WriteRecord;
+  /** One check a call, as an app is in use: a call holds one of the places its requests go through (`viewer-asking.ts`). */
+  oneAtATime?: boolean;
 }
 
 /**
@@ -374,7 +382,7 @@ export async function checkRound(host: Host, state: CheckState, now: number, bud
     // known to play yet, the best NZB alone, so its verdict lands after one check's time and
     // `afterRound` lifts it into the first tier and makes the Scene Available.
     const nothingYet = !state.releases.some(knownToPlay);
-    const first = afterRound && nothingYet ? 1 : USENET_CHECKS_PER_CALL;
+    const first = (afterRound && nothingYet) || options.oneAtATime ? 1 : USENET_CHECKS_PER_CALL;
     const batch = pending.slice(0, Math.min(first, room.free));
     await ledger.record(now, batch.length);
     state.rounds++;

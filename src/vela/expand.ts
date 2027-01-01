@@ -6,7 +6,7 @@
 // the Viewer waits for it. Each is fetched by id and kept as any Scene looked up, and answered as Ether then has it, so
 // Ether changes nothing of it and it leaves as others do (`rolling-window/removal.ts`). A cursor is a place in the list.
 
-import { markedHeld } from "../catalogue/index-held.ts";
+import { saidHeld } from "../catalogue/index-held.ts";
 import type { Host } from "../host.ts";
 import { json, pluginError, type Response } from "../http.ts";
 import { HELD_ONLY } from "../index/marks.ts";
@@ -51,14 +51,14 @@ export async function expandFacet(host: Host, asked: Record<string, unknown>, no
   const theirs = facet === "performers" ? await javStashNamed(host, view, value) : [];
   const named = theirs.length > 0 ? { anyOf: [[{ field: facet, values: [value] }, { field: "performerIds", values: theirs }]] } : { facets: { [facet]: [value] } };
   const { ids } = await view.page({ query: { ...named, sort: "released:desc" }, ...rows, offset: from, limit: MOST_SCENES - from });
-  const held = await markedHeld(host, ids);
+  const held = await saidHeld(host, ids);
   const wanted = ids.filter((id) => !held.has(id)).slice(0, from === 0 ? FIRST : NEXT);
   if (wanted.length === 0) return json(200, { items: [] });
   const { scenes: fetched } = await fetchToKeep(host, wanted, now + FETCH_MS);
   // Those that did not come in time are held when the page is asked for again.
   await fetchAhead(host, `vela/${facet}/${value}`, wanted.filter((id) => !fetched.has(id)));
   if (fetched.size === 0) return pluginError(502, "not_answered", "The Catalogue sources did not answer in time");
-  await keepFetched(host, [...fetched.values()].filter((s) => s !== null), now);
+  await keepFetched(host, [...fetched.values()].filter((s) => s !== null), now, { listed: true });
   const items = await heldItems(host, wanted.filter((id) => fetched.get(id)));
   // One source may be down: its Scenes are passed over, and the page is asked for again another day.
   const gone = ids.indexOf(wanted.at(-1)!) + 1;

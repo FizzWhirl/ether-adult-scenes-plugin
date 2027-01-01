@@ -1,31 +1,36 @@
-// The wait for a Scene's search, kept within the patience of StashFlow's player.
+// StashFlow's player, kept waiting until there is a video to give it: while a Scene is searched for, its Usenet Releases are
+// checked, and what it is handed first is opened ahead (`open-ahead.ts`, `playWouldWait`).
 //
-// Its player gives up on a request that has had no byte for 5 s (`network-timeout` in its media_kit
+// Its player (mpv) gives up on a request that has had no byte for 5 s (`network-timeout` in its media_kit
 // fork, `real.dart`), and does not ask again. Ether holds a Play that must be searched for first up
 // to 18 s without one (`DefaultKindPreparingWait`, `internal/plugins/adapters/kindresolver_wait.go`
-// at v0.4.2). A redirect gives the player a fresh 5 s, so the stream route answers it with redirects
-// to its own address while the search goes on, and hands the Play to Ether once there is a Release to
-// open (seen in StashFlow 1.49.1 on Android, 2027-01-01).
+// at v0.4.2), and a search can take longer.
 //
-// Ether starts the prepare job for its own open alone, so each redirect makes the job's next search
-// itself (`prepareCall`, `brief`), but for a request that queued in Ether (`QUEUED_MS`): that one is sent round with none. Ether's open then starts the job, which carries the same run on
-// (`PackRun.unclaimed`): it ends as if it had done it all.
+// So the player is answered with a playlist, whose addresses it opens in turn, each with a fresh 5 s:
+//
+// 1. one that only waits, `HOLDS` times over: an Ether ticket that holds `HOLD_S` at most while the Scene is searched for (`StreamWaitPolicy`), takes none of
+//    the plugin's places, and never opens anything (`WAITING_SOURCE`, `resolve.ts`). It also starts the prepare job, as any Play does;
+// 2. this one again: another such playlist while the search goes on, then the video.
+//
+// The player goes on to the next when one fails, however often, and a ticket may be used again (seen in StashFlow 1.49.1 on Android,
+// 2027-01-01). The video is always the last address: one left after it would be opened at its end.
 
 import { isLocalSceneId } from "../catalogue/scene-id.ts";
 import type { Host, KindItemInput } from "../host.ts";
+import type { Response } from "../http.ts";
+import { PLUGIN_ID } from "../plugin-id.ts";
 import { localFileSources } from "../local/sources.ts";
-import { prepareCall } from "./prepare.ts";
-import { fromHint, searchIsDue } from "./resolve.ts";
+import { playWouldWait, searchIsDue, WAITING_SOURCE } from "./resolve.ts";
 import { ReleaseStore } from "./store.ts";
 
-/** ffmpeg follows 8 redirects (`MAX_REDIRECTS`, `libavformat/http.c`): one to spare. */
-const REDIRECTS = 7;
-/** A Hint provider's answer that took longer than this leaves the searches to the next redirect. */
-const HINT_QUICK_MS = 500;
-/** A request that waited longer than this for its turn in Ether is sent round at once: a search on top (`BRIEF_SEARCH_MS`) would pass the player's 5 s. */
-const QUEUED_MS = 1200;
-/** So many times at most in one Play: the redirects left are for the search. */
-const SENT_ROUND_AT_ONCE = 3;
+/** How long one address is held: with the way there and back, under the player's 5 s. */
+const HOLD_S = 3;
+/** So many times in a row: the next playlist takes one of the plugin's places, and the lists of the page just opened have them all at first. */
+const HOLDS = 4;
+/** So many playlists at most in one Play, some twenty minutes: then Ether answers, whatever it says. */
+const MOST_ROUNDS = 100;
+/** Ether's own path under the plugin's address (`.ether-media`, `internal/plugins/frontendadapter/tickets.go` at v0.4.2). */
+const TICKETS = "/.ether-media/";
 
 /**
  * Whether a Play of this Scene would be searched for first: nothing plays from disk, nothing is stored
@@ -38,25 +43,21 @@ export async function mustSearch(host: Host, id: string, now = Date.now()): Prom
 }
 
 /**
- * Do a part of the search, and answer the `wait` to send the player back with; null when Ether is to
- * answer, as there is something to open or no more to do here. `waited` is the one the player came
- * with: how many redirects it has had, and a `q` for each that was sent at once; `queued`, how long this request waited before the plugin had it (`queuedMs`). Never throws: Ether then answers, as it would have.
+ * The playlist that keeps StashFlow's player waiting for this Scene; null when Ether is to answer, as there is something to open or
+ * nothing to wait for. `again` is the path of its second address under the plugin's own, for the round after `rounds`. Never throws: Ether then answers.
  */
-export async function waitForSearch(host: Host, item: KindItemInput, waited = "0", queued = 0, now = Date.now(), clock: () => number = Date.now): Promise<string | null> {
+export async function keptWaiting(host: Host, item: KindItemInput, rounds: number, again: (rounds: number) => string, now = Date.now()): Promise<Response | null> {
   try {
-    const [, count, atOnce = ""] = /^(\d)(q*)$/.exec(waited) ?? [];
-    const redirects = Number(count);
-    if (!(redirects < REDIRECTS) || !(await mustSearch(host, item.id, now))) return null;
-    const next = `${redirects + 1}${atOnce}`;
-    if (queued > QUEUED_MS && atOnce.length < SENT_ROUND_AT_ONCE) return `${next}q`;
-    if (redirects === atOnce.length) {
-      // No search made yet: the Hint providers first, as for any Play.
-      const startedAt = clock();
-      if (await fromHint(host, item, await new ReleaseStore(host).get(item.id), now, false)) return next;
-      if (clock() - startedAt > HINT_QUICK_MS) return next;
-    }
-    const { leftToJob, done } = await prepareCall(host, { item }, now, clock, false, true);
-    return leftToJob || done ? null : next;
+    if (!(rounds < MOST_ROUNDS) || !(await playWouldWait(host, item, now))) return null;
+    const { url } = await host.frontend.streamURL(`pk:${PLUGIN_ID}:scene:${item.id}`, { source: WAITING_SOURCE, absolute: true, wait: { maxSeconds: HOLD_S } });
+    // A player takes an address without a host for a file of its own.
+    const at = url.indexOf(TICKETS);
+    if (at < 0 || !/^https?:\/\//.test(url)) return null;
+    return {
+      status: 200,
+      headers: { "Content-Type": "audio/x-mpegurl", "Cache-Control": "no-store" },
+      body: `#EXTM3U\n${`${url}\n`.repeat(HOLDS)}${url.slice(0, at)}${again(rounds + 1)}\n`,
+    };
   } catch {
     return null;
   }

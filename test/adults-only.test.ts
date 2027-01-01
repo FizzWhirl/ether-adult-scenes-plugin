@@ -680,7 +680,8 @@ describe("JAVStash's Scenes", () => {
       pages.push(...scenes.map((s) => s.title));
     }
     assert.equal(new Set(pages).size, 335);
-    assert.deepEqual(w.held().filter((t) => t!.startsWith("Pier")), ["Pier One", "Pier Two"]);
+    await read(w);
+    assert.deepEqual(w.held().filter((t) => t!.startsWith("Pier")), ["Pier One", "Pier Two"], "once Background work kept what was shown");
   }));
 
   it("are found by no id, link, code or word, before the walk has come to them and after", withClock(T0, async () => {
@@ -931,7 +932,9 @@ describe("a Tag that leaves its Scene out", () => {
     await later(w);
     await walked(w);
     const want = ["Harbour One", "Pier One", "Quay One"];
-    assert.deepEqual([await listed(w), w.held()], [want, want]);
+    assert.deepEqual(await listed(w), want);
+    await later(w, 60_000);
+    assert.deepEqual(w.held(), want);
     for (const [id, link] of [[uuid(2), "stashdb.org"], [`javs-${uuid(102)}`, "javstash.org"], [tpdbId(22), "api.theporndb.net"]] as const) {
       for (const q of [id, `https://${link}/scenes/${id.replace(/^(javs|tpdb)-/, "")}`]) assert.deepEqual(await listed(w, { q }), [], q);
       assert.equal(await opened(w, id), null, id);

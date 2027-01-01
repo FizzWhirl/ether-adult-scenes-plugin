@@ -30,11 +30,13 @@ import { performerMatches, releaseMatchesScene, studioMatches, type SceneFacts }
 import { failureOf, noteOutcome, parseAddonJson, providerBases, type HintProvider } from "../hints/providers.ts";
 import { isKeyed } from "../kv-records.ts";
 import { readJSON } from "../storage.ts";
-import { packSearch } from "./pack-search-cache.ts";
+import { notKept, packSearch } from "./pack-search-cache.ts";
+import { startSearches } from "./start-searches.ts";
+import { skippedIndexers } from "./indexers.ts";
 import { coverOf, PackIndex, titleYear, type PackSpan } from "./pack-index.ts";
 import { NOTHING_ASIDE, type Aside } from "./put-aside.ts";
 import { candidatesOf, checkDescriptors, debridTorrent, descriptorOnly, keptKey, keptKeyOf, lastPerformers, leadPerformers, markCached, releaseKey, SEARCH_WAVE, studioWord, type Candidate } from "./search.ts";
-import { playsNow, triedAtPlay } from "./readiness.ts";
+import { isUsenet, playsNow, triedAtPlay } from "./readiness.ts";
 import { maySlowStep, tookSlowStep, type CallClock } from "./call-clock.ts";
 import { isPackFor, isVideoFile, matchFile, ruleChoice, VIDEO_FILE } from "./pack-rule.ts";
 import { PackStore, type ReadPack } from "./pack-store.ts";
@@ -257,6 +259,14 @@ export async function curatedLeads(host: Host, providers: HintProvider[], facts:
 
 // ---- Listing and choosing -----------------------------------------------------------------------
 
+/** What Ether is asked for a pack's files. An NZB's sizes may be near enough (`skipProbe`): reading them is most of the time it takes, and a file is told by its name. */
+function listingOf(pack: Candidate) {
+  if (pack.infoHash) return { kind: "release_files" as const, infoHash: pack.infoHash };
+  // Without what was last said of its cache: Ether echoes the candidate's `cached` when no debrid is asked.
+  const { file: _file, fileSize: _fileSize, cached: _cached, cachedBy: _cachedBy, refHash: _refHash, ...candidate } = pack;
+  return { kind: "release_files" as const, candidate, ...(isUsenet(pack) ? { skipProbe: true } : {}) };
+}
+
 /**
  * A pack's files through Ether, or null when it cannot be listed (uncached torrent, NZB refused).
  * A torrent known by descriptor alone is listed by its candidate: Ether fetches the torrent through
@@ -268,12 +278,8 @@ export async function curatedLeads(host: Host, providers: HintProvider[], facts:
 export async function listFiles(host: Host, pack: Candidate, keepHash = false): Promise<ReleaseFile[] | null> {
   const sources = host.sources;
   if (!sources) return null;
-  // Without what was last said of its cache: Ether echoes the candidate's `cached` when no debrid is asked.
-  const { file: _file, fileSize: _fileSize, cached: _cached, cachedBy: _cachedBy, refHash: _refHash, ...candidate } = pack;
   try {
-    const answer = await sources.resolve(
-      pack.infoHash ? { kind: "release_files", infoHash: pack.infoHash } : { kind: "release_files", candidate },
-    );
+    const answer = await sources.resolve(listingOf(pack));
     const listed = candidatesOf(answer)[0] as (Candidate & { files?: unknown }) | undefined;
     if (!listed) return null;
     if (debridTorrent(pack)) {
@@ -791,7 +797,10 @@ export async function searchPacks(
     state.searches += wave.length;
     // A pack search is any Scene's of that performer or Studio, so its answer is kept for a day
     // (`pack-search-cache.ts`).
-    const answers = await Promise.all(wave.map((query) => packSearch(host, query, Date.now(), { savedOnly: state.savedOnly })));
+    const startedAt = Date.now();
+    if (!state.savedOnly) await startSearches(host, await notKept(host, wave), await skippedIndexers(host));
+    const answers: unknown[] = [];
+    for (const query of wave) answers.push(await packSearch(host, query, Date.now(), { savedOnly: state.savedOnly, startedAt }));
     const leads = wave.flatMap((_, i) => packLeadsOf(facts, answers[i]));
     const found = await take(host, facts, aside, state, leads, asker);
     if (found) return found;

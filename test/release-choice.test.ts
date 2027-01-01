@@ -297,7 +297,7 @@ describe("Ether's Usenet check (#665): the prepare job checks every NZB it keeps
     // Handed over after the first wave, before any check (ADR 0007, play-tiers decision 28): both, never checked.
     const before = (await resolve(host, { item: own }, at + 500)) as Answer;
     assert.deepEqual(before.sources.map((s) => s.release.nzbRef), [BAD.nzbRef, FHD.nzbRef]);
-    // A wave a call; NZBs never checked do not end the job's search, and the packs have their turn (decision 27).
+    // A wave a call; NZBs never checked are checked before the packs are looked in.
     while (/Searching the indexers|Looking inside packs/.test(first.progress)) first = await prepare(host, { item: own }, (at += 1000), slow);
     assert.equal(first.done, false);
     assert.match(first.progress, /Checking Usenet releases/);
@@ -306,8 +306,8 @@ describe("Ether's Usenet check (#665): the prepare job checks every NZB it keeps
     // 2160p, then the 1080p in its place.
     let second = await prepare(host, { item: own }, (at += 1000), slow);
     for (let i = 2; !second.done && i < 6; i++) second = await prepare(host, { item: own }, (at += 1000), slow);
-    // Its 6 own searches and 4 for packs.
-    assert.match(host.logs.at(-1)!, /Found 1 matching release in 10 searches\. 1 Usenet release Ether found incomplete left out\./);
+    // Its 6 own searches, and none for packs, as an NZB was found good.
+    assert.match(host.logs.at(-1)!, /Found 1 matching release in 6 searches\. 1 Usenet release Ether found incomplete left out\./);
     const record = await new ReleaseStore(host).get(own.id);
     assert.deepEqual(record!.releases.map((c) => c.nzbRef), [FHD.nzbRef]);
     assert.deepEqual([record!.releases[0]!.usenetOk, typeof record!.releases[0]!.usenetCheckedAt], [true, "number"]);
@@ -355,12 +355,12 @@ describe("Ether's Usenet check (#665): the prepare job checks every NZB it keeps
     assert.deepEqual(record!.releases.map((c) => [c.nzbRef, c.usenetOk]), [["https://nzb/1", undefined]]);
   });
 
-  it("ends at once, keeping the NZBs unchecked, when Ether cannot check (before v0.3.17, a background call)", async () => {
+  it("looks in the packs and ends, keeping the NZBs unchecked, when Ether cannot check (before v0.3.17, a background call)", async () => {
     for (const usenet of [undefined, { background: true }]) {
       const calls: Array<Record<string, unknown>> = [];
       const host = new MemoryHost({ sources: { calls, search: results([nzb(1, 5), nzb(2, 4)]), ...(usenet ? { usenet } : {}) } });
       const { steps } = await runJob(host, T);
-      assert.equal(steps.length, 1);
+      assert.equal(steps.length, 2);
       assert.match(host.logs.at(-1)!, /Ether could not check Usenet releases/);
       assert.equal(usenetCalls(calls).length, 1, "the first check says Ether cannot, and no more are asked");
       const record = await new ReleaseStore(host).get(own.id);

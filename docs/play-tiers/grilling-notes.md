@@ -179,6 +179,8 @@ Recorded in the `ether-plugins` skill (sources.md, the `usenet_check` entries).
     tier-1 Release as done; the feed stops stamping `checkedAt`.
 28. A Play that has to search is handed what the first wave finds; the same job carries on with the
     later waves and Packs and writes what it finds for the next Play.
+    Since 2027-01-02 the NZBs found are checked before Packs are looked in, which they are only when
+    none is good: a check takes seconds, and reading Packs up to half a minute.
 29. The record's stamp is split: `checkedAt` (its Releases were refreshed; the feed sets it) and
     `searchedAt` (only a search sets it, and the two "searched lately" checks read it). Decision 27's
     second part is done this way. (Owner, 2026-12-03.)

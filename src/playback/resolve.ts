@@ -29,11 +29,15 @@
 // NZBs never checked; torrents no debrid service is known to hold, which Ether may queue for download
 // when the rest failed and the owner turned "Cached torrents only" off (#708), and with it on only
 // tries (`triedAtPlay`). Ether moves down the list
-// itself when one fails to open, so Play never waits for a Usenet check: it answers `pending` only
+// itself when one fails to open, so a Play of Ether's own never waits for a Usenet check: it answers `pending` only
 // when nothing stored can be handed over and the Scene must be searched, or beside a Scene's only
 // Releases when all are torrents Ether may download (#853): the job searches only if none can be
 // fetched. Torrents to try, found lately, are handed over alone; older ones are searched again first
 // (`toTry`).
+//
+// **A player that gives up within seconds** cannot wait for Ether to go through that list, a broken NZB or a slow open among it.
+// It is kept with a source that only waits (`WAITING_SOURCE`, `whileWaiting`) until what it is handed first was checked or opened
+// (`playWouldWait`), and then asks as any other does.
 //
 // The Hint providers come first (plan D6): when no Releases are stored, `resolve` asks those that
 // know StashDB's ids for the Scene (about 0.1 s) and hands Ether a matching hinted torrent a debrid service
@@ -50,6 +54,7 @@
 
 import { isLeftOut, NOT_HERE, onSceneItIsNow } from "./now-of.ts";
 import { lengthFor } from "./agreed-length.ts";
+import { opensSlowly } from "./open-ahead.ts";
 import { awayCap, capFirst, ownerAwayCap } from "./away.ts";
 import { isLocalSceneId, sourceOfId } from "../catalogue/scene-id.ts";
 import { isVrScene } from "../catalogue/vr.ts";
@@ -61,12 +66,13 @@ import { PackRunStore, triedLately } from "./prepare.ts";
 import { writeReleases } from "./availability.ts";
 import { PutAside } from "./put-aside.ts";
 import { factsFromItem, markCached, rank, refreshCached, releaseKey, type Candidate } from "./search.ts";
-import { checkedGood, handTier, inTiers, playsNow, type Tiered, triedAtPlay, waitsForDownload, withoutState } from "./readiness.ts";
+import { checkedGood, handTier, inTiers, isUsenet, playsNow, type Tiered, triedAtPlay, waitsForDownload, withoutState } from "./readiness.ts";
 import { fileOfPlay, fileToStart, type VrFile, vrOrder, waitsForAService } from "./vr-files.ts";
 import { didNotOpen, fileOfRest, isVrSource, noteVrPlay, stillPlaying, vrPlayOf } from "./vr-play.ts";
 import { sha256Hex } from "./sha256.ts";
 import { NOTHING_FOUND_TTL_MS, nothingFoundFor, notPutAside, ReleaseStore, type SceneReleases } from "./store.ts";
 import { localFileSources } from "../local/sources.ts";
+import { notePlayWaitedFor } from "../work/viewer-asking.ts";
 import { isPictureSourceId, localPicture } from "../local/pictures.ts";
 import { span } from "../numbers.ts";
 
@@ -247,7 +253,8 @@ export function toSource(c: Candidate, sceneSec?: number) {
     label: releaseDescription(c),
     pattern: "release" as const,
     mime: /\.mkv\b|\bmkv\b/i.test(name) ? "video/x-matroska" : "video/mp4",
-    ...(size ? { size } : {}),
+    // A file's size in an NZB pack is near enough (`listingOf`, `pack-leads.ts`).
+    ...(size ? { size, ...(c.file && isUsenet(c) ? { sizeApproximate: true } : {}) } : {}),
     ...(sceneSec && sceneSec > 0 ? { durationSec: sceneSec, durationToleranceSec: lengthTolerance(sceneSec) } : {}),
     release,
   };
@@ -262,7 +269,7 @@ const sourcesOf = (order: Tiered<Candidate>[], sceneSec?: number) => order.map((
  * handed over. The Scene's file details show the first (`withReleaseFile`, `shownOrder`), so they name what Play
  * tries first.
  */
-function handOrder(record: SceneReleases, now: number, cap = 0): Tiered<Candidate>[] {
+export function handOrder(record: SceneReleases, now: number, cap = 0): Tiered<Candidate>[] {
   return inTiers(notPutAside(record, now), cap);
 }
 
@@ -293,9 +300,45 @@ export async function resolve(host: Host, given: ResolveRequest, now = Date.now(
   const request = isPictureSourceId(given.source) ? given : await onSceneItIsNow(host, given);
   const item = request.item!;
   if (await isLeftOut(host, item)) return { sources: [], reasons: [NOT_HERE] };
+  if (request.source === WAITING_SOURCE) return whileWaiting(host, item, now);
   const reply = isVrSource(request.source) ? await forVrPlayer(host, request.source, item, now) : await answer(host, request, item, now);
+  // Jobs make way for it (`viewer-asking.ts`).
+  if ("pending" in reply && reply.pending && !("sources" in reply)) await notePlayWaitedFor(host, item.id, now);
   return (await isVrScene(host, item)) ? { ...reply, allowStereo: true } : reply;
 }
+
+/** The source of a request that only waits, for an app that cannot (`search-wait.ts`): it never opens anything. */
+export const WAITING_SOURCE = "wait";
+
+/**
+ * Whether a player that must have its video within seconds is to wait now: the Scene is searched for first, or being searched
+ * for, or what was found is not opened yet (`PackRun.opened`), for `OPENING_MS` at most after the job last found or checked something.
+ */
+export async function playWouldWait(host: Host, item: KindItemInput, now = Date.now()): Promise<boolean> {
+  if (isLocalSceneId(item.id)) return false;
+  const record = await new ReleaseStore(host).get(item.id);
+  const waits = async () => {
+    if (!record?.releases.length) return quietFor(record, now) <= 0 || (await new PackRunStore(host).active(item.id, now));
+    if (handOrder(record, now).length === 0) return true;
+    if (await new PackRunStore(host).active(item.id, now)) {
+      if (now - record.checkedAt < OPENING_MS && (await new PackRunStore(host).opening(item.id, now))) return true;
+    } else if (await opensSlowly(host, item.id, record, now)) return true;
+    return onlyToTry(record, now) && (await toTry(host, item, record, now)) === null;
+  };
+  return (await waits()) && (await localFileSources(host, item.id)).length === 0;
+}
+
+/** `pending` for as long as a Play would be, which starts the prepare job; then nothing to open, so the app asks for the Play itself. */
+async function whileWaiting(host: Host, item: KindItemInput, now: number): Promise<object> {
+  const over = { sources: [], reasons: ["The search is over."] };
+  if (!(await playWouldWait(host, item, now))) return over;
+  const record = await new ReleaseStore(host).get(item.id);
+  if (!record?.releases.length && !("pending" in (await lookFor(host, item, record, now, false)))) return over;
+  await notePlayWaitedFor(host, item.id, now, true);
+  return { pending: true, retryInMs: WAITING_RETRY_MS, job: PREPARE_JOB };
+}
+const WAITING_RETRY_MS = 500;
+const OPENING_MS = 20_000;
 
 async function answer(host: Host, request: ResolveRequest, item: KindItemInput & { unavailable?: unknown }, now: number): Promise<object> {
   const store = new ReleaseStore(host);
@@ -375,9 +418,6 @@ async function answer(host: Host, request: ResolveRequest, item: KindItemInput &
     if (request.source) return { sources: [], reasons: [CHOSEN_GONE] };
     return { sources: sourcesOf(handOrder(record, now, cap), lengthFor(item, record)) };
   } else if (record && record.releases.length > 0) {
-    // Found while StashFlow's player was kept waiting (`search-wait.ts`): the job that checks them
-    // and carries the search on starts from here alone. Ether asks again in 250 ms, and the job has the run.
-    if (await new PackRunStore(host).awaitsJob(item.id, now)) return { pending: true, retryInMs: 250, job: PREPARE_JOB };
     if (record.servedAt !== undefined && now - record.servedAt < RESOLUTION_MEMORY_MS) {
       // Ether is asking again within its memory window: the Releases it was given failed.
       return searchAfresh(host, item, record, now);

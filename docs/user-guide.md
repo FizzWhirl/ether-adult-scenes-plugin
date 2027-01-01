@@ -169,8 +169,7 @@ Without a name and password, anyone on your home network can list and play these
 ### 8. Play a Scene
 
 Open a Scene in your app and press **Play**. The first play of a Scene can take a little longer, while a good
-Release is found. StashFlow may stop waiting before that: [press Play again](#when-a-scene-does-not-start) after half a
-minute or so. In Vela, the step finishes once you pause the Scene or it ends.
+Release is found. Leave the player open: [StashFlow waits for it](#when-a-scene-does-not-start). In Vela, the step finishes once you pause the Scene or it ends.
 
 ### Adding another source later
 
@@ -247,13 +246,16 @@ different: StashFlow opens the next Scene there whether it is Available or not, 
 ### When a Scene does not start
 
 StashFlow gives up on a video that has not started within 5 seconds, and has no setting for it. The first Play of a Scene
-can take longer, while the plugin looks for a good Release. The plugin keeps StashFlow waiting for up to 20 seconds or so,
-and most searches need far less. A Scene that is harder to find, or slow to open, can still take too long. Press **Play**
-again after half a minute or so: it carries on from there.
+can take longer, while the plugin looks for a good Release. So the plugin keeps StashFlow waiting until a Release is found and
+opened. That takes 5 to 20 seconds for most Scenes, and up to a minute where the plugin has to look inside Packs. Leave the
+player open. If StashFlow shows an error, most often no Release was found that can play now. It can also be that Ether was too
+busy to answer in time, as just after it starts: play the Scene again.
 
-While someone uses StashFlow, Kodi, a VR player or this plugin in Vela, most Background work slows to a step every 15
-seconds or so. It is back at its own speed about 10 seconds after the app's last request. Syncs, and what you open
-yourself, do not slow down.
+While StashFlow waits, a torrent your debrid service has cached is added to your account, as it would be when it plays.
+
+While someone uses StashFlow, Kodi, a VR player or this plugin in Vela, Background work slows to about a tenth of its usual
+pace, and it stops for up to 3 minutes while a Scene is looked for. It is back at its own speed about 30 seconds after the app's
+last request.
 
 A Scene that is Available is found already, so it seldom takes that long. **Prepare new Scenes ahead**, in the plugin's
 settings, makes more of them ready.
@@ -830,7 +832,7 @@ Other people run them. They are not part of this plugin, and one may change or s
 Ether holds a Scene from before the days to import only while someone wants it. Once a day, the plugin removes those that
 nobody touched, and that nobody looked up or opened, in Vela too, for the days in **Keep untouched Scenes for (days)**. A Scene a
 new Release brought is counted from that day. An imported recent Scene is counted from its date. A removed Scene is still
-in StashFlow's and Kodi's lists, and comes back when one shows it, or a search in Vela finds it.
+in StashFlow's and Kodi's lists, and comes back when you open it or soon after a list shows it, or when a search in Vela finds it.
 
 **These always stay:**
 
@@ -852,6 +854,9 @@ Ether's Rules editor, on the **Scenes** library. They apply in StashFlow and Kod
 
 **A Rule hides Scenes and nothing else.** That Viewer still sees every Performer, Studio and Tag, with a count
 of all its Scenes, even if every one of them is hidden.
+
+**A new Rule starts with the first Scene Ether has that it hides.** Ether does not tell the plugin of a Rule, so until then
+StashFlow and Kodi can show the title and picture of a Scene the Rule is meant to hide. It does not open.
 
 **A Rule that hides most Scenes makes lists slow** the first time. Ether alone knows the Rules, so the plugin has to fetch
 a Scene before it can tell whether it shows: about 300 in one go. When those do not fill the page, StashFlow says
@@ -942,7 +947,7 @@ fix.
 | "App unavailable", or every request answers 404 | Turn **Stash** on in Ether's **Apps**. |
 | Every request fails, or the reply is "invalid" | Check that the Stash URL ends in `/stash`, and that the authentication is **Bearer Token**. |
 | Scenes browse but nothing plays | Ether needs a working indexer, and a debrid service or Usenet provider. |
-| A Scene does not start in StashFlow | Press **Play** again after half a minute or so: [StashFlow waits only 5 seconds](#when-a-scene-does-not-start). |
+| A Scene does not start in StashFlow | If it shows an error, [nothing was found that can play now](#when-a-scene-does-not-start). If it did find one, press **Play** again. |
 | Play says the indexers could not be searched | Each failed, or Ether paused it. Check them in Ether's **Sources**. A Play two minutes later searches again. |
 | StashDB's or JAVStash's newest Scenes are not imported | Press **Start importing** in **Plugin setup**. |
 | Lists lack older Scenes | The Scene index is still filling. **Status** says how far it is. |
@@ -1015,7 +1020,7 @@ Ether shows these when you install.
 | Network: `javstash.org` | The same from JAVStash, once you save a key. |
 | Network: sites you approve (`operator`) | Ask the Stremio addons you enter, each once you approve its site. None as installed. |
 | Secrets: `stashdbApiKey`, `theporndbApiKey`, `javstashApiKey`, `vrPassword` | Use your keys and token, each sent only to its own site, and the password you may set for VR players, which is sent nowhere. Ether keeps them. |
-| Sources: search and check | Search Ether's indexers, and check what Usenet and your debrid service have. |
+| Sources: acquire and check | Search Ether's indexers, check what Usenet and your debrid service have, and have your debrid service open a cached torrent for a Play that waits. |
 | Media: probe | Read a Release's length and resolution, to tell the Scene from a trailer. |
 | Folders: read | Read the folders you pick. Nothing is written there. |
 | Language model: complete and search | Optional: work out misspelt searches, and unclear files in Packs. You can revoke the "while a viewer searches" part alone. |

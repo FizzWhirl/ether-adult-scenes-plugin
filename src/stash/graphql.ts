@@ -21,7 +21,7 @@ import { playAsked, noteSetup } from "../status/setup.ts";
 import type { Host } from "../host.ts";
 import { type StashDB } from "../stashdb/client.ts";
 import { isLocalSceneId, isSceneId, isSourceId, sourceOfId, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
-import { holdAgain } from "../lookups/by-id.ts";
+import { findOrHold } from "../lookups/by-id.ts";
 import { boundedBy, viewerAnswerBy } from "../lookups/answer-time.ts";
 import { thePornDBPerformer, thePornDBStudio, thePornDBTag, thePornDBTagNamed } from "./theporndb-directory.ts";
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
@@ -43,6 +43,7 @@ import { findScene } from "./scene-browse.ts";
 import type { IndexedPage } from "./index-list.ts";
 import { withPerformerPhotos } from "./performer-photos.ts";
 import { mustSearch } from "../playback/search-wait.ts";
+import { notePageOpened } from "../work/viewer-asking.ts";
 import { sceneStreams, sharedTicketURL, storedReleases, ticketURL, onOwnPage, portraitOf, streamWhileSearched, toStashScene, withLocalFileDetails, withReleaseFile } from "./stash-scene.ts";
 
 import { UnsupportedFilter } from "./criteria.ts";
@@ -550,8 +551,10 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       groups,
       ...(options.stashdb ? { stashdb: options.stashdb } : {}),
       ...(options.kodi ? { shortPages: true } : {}),
+      showsUnheld: true,
     });
     const runForGroups: SceneRunner = (filter, sceneFilter) => finder.find(filter, sceneFilter, { words: reading.words, newest: true });
+    if (["FindPerformer", "FindStudio", "FindTag"].includes(op) && !options.kodi) await notePageOpened(host, null);
     switch (op) {
       case "GetVersion":
         return { data: { version: { __typename: "Version", version: STASH_VERSION, hash: "", build_time: "" } } };
@@ -595,7 +598,8 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       }
       case "FindScene": {
         const id = String(vars.id ?? "");
-        const item = (await findScene(host, id)) ?? ((await holdAgain(host, id, options.answerBy, options.stashdb)) ? await findScene(host, id) : null);
+        if (!options.kodi) await notePageOpened(host);
+        const item = await findOrHold(host, id, options.answerBy, options.stashdb);
         if (!item) return { data: { findScene: null } };
         // Opened: its lookup record restarts its Rolling window (`rolling-window/seen.ts`).
         await noteLookedUp(host, [item.id]);
@@ -632,7 +636,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       case "SceneStreams":
       case "SceneStreamsForPlayer": {
         const id = String(vars.id ?? "");
-        const item = await findScene(host, id);
+        const item = await findOrHold(host, id, options.answerBy, options.stashdb);
         const chosen = item && !options.kodi ? await chosenVersion(host, options.viewer, id) : undefined;
         const streams = item ? sceneStreams(id, await directTicket(host, id, chosen, options), await storedReleases(host, id), options.kodi ? [] : await localFileSources(host, id), !options.kodi) : [];
         const findScene_ = item ? { __typename: "Scene", id, sceneStreams: streams } : null;

@@ -22,6 +22,14 @@ export async function markedHeld(host: Host, ids: string[]): Promise<Set<string>
   return new Set([...listed, ...[...(await view.leftOutByAge(ids))].filter(([, { held }]) => held).map(([id]) => id)]);
 }
 
+/** The same, and those whose write or removal the index is still to hear of (`noteWrittenLater`): so one just written is not fetched and written again. */
+export async function saidHeld(host: Host, ids: string[]): Promise<Set<string>> {
+  const held = await markedHeld(host, ids);
+  if (held.size === ids.length) return held;
+  const told = new Set(await missedScenes(host));
+  return new Set([...held, ...ids.filter((id) => told.has(id))]);
+}
+
 /**
  * These items but those of Scenes the plugin leaves out for a Performer's age (`adults-only.ts`), written before
  * that was so and not removed yet, and of Local Scenes whose file is of a title left out: by what each says, and by its row.

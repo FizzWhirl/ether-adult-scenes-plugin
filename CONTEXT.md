@@ -22,7 +22,9 @@ _Avoid_: provider, backend, metadata source
 
 **Held**:
 A Scene that is an item in Ether, in full. Ether's own pages show held Scenes alone; a list in a Stash app,
-and on the plugin's Scenes page in Vela, shows any Scene of the Scene index, which is held from the moment a page shows it.
+and on the plugin's Scenes page in Vela, shows any Scene of the Scene index. Vela's page holds what it shows; StashFlow's and
+Kodi's show it first, and it is held once it is opened, once its picture is asked for where Ether serves that (ThePornDB's
+and JAVStash's) or, but for a random list's, by Background work soon after.
 _Avoid_: stored, cached, imported (as a state)
 
 **Scene index**:
@@ -43,7 +45,7 @@ _Avoid_: new releases (a Release is a file), backfill, new days
 
 **Looked up**:
 A Scene fetched from its Catalogue source because a list showed it, or a Viewer searched for or opened what the
-Scene index lacks, within that Viewer's request (or by Background work when the request need not wait or ran out of
+Scene index lacks, within that Viewer's request (or kept by Background work when the request need not wait or ran out of
 time). A Scene a new Release brought counts as Looked up that day. Kept like any other Scene until
 the Rolling window passes with it untouched.
 _Avoid_: on demand (as a state), cached, lazy-loaded, fetched

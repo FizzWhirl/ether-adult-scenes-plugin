@@ -106,6 +106,8 @@ describe("Home in Vela", () => {
     const settings: Record<string, unknown> = { vrOnly: false };
     const w = await installed([scene(1, { performers: [WREN] }), scene(2, { performers: [WREN], tags: [tag(7002, "Virtual Reality")] })], settings);
     await star(w, "performer", uuid(5001));
+    mock.timers.setTime(Date.now() + 60_000);
+    await runBackgroundWork(w, 60);
     settings.vrOnly = true;
     const inStash = await stashGraphQL(w, "FindScenes", "query FindScenes($scene_filter: SceneFilterType) { findScenes(scene_filter: $scene_filter) { scenes { title } } }", { scene_filter: { groups: { value: ["fav-newest"], modifier: "INCLUDES" } } });
     assert.deepEqual((inStash as { findScenes: { scenes: { title: string }[] } }).findScenes.scenes.map((s) => s.title), titles(1));

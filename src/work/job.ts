@@ -6,7 +6,7 @@
 //   `internal/plugins/action_jobs.go:479-481`, v0.3.29), so answering it is never a second copy.
 // - **Each call steps one task**, the one `chooseNext` picks (`chooser.ts`), and answers the wait
 //   until the next pick: a task's own wait (60 s between Favourites searches) is time the others use.
-// - **It makes way for an app in use** (`viewer-asking.ts`): a step of a task at level 2 or 3 waits, up to `LONGEST_STRETCH_MS`.
+// - **It makes way for an app in use** (`viewer-asking.ts`): a step waits, but one for a Viewer (`forViewers`), and that too while a Play is waited for (`longestStretch`).
 // - **Wants are read** on a run's first call (no `continuation` yet: Ether sends one only after an
 //   answer carried it, `runActionJobWithHook`), then at most once a minute, and when a task's step
 //   answers done (what its want reads has just changed). A want may queue work, so not every call.
@@ -33,7 +33,7 @@ import { readJSON } from "../storage.ts";
 import { chooseNext, FIRST, QUEUE, queueOrder, restAfter, SLICE_MS, STEPS_TOLD, usualMs, type Choice, type InHand, type Level, type Rest, type TaskView } from "./chooser.ts";
 import type { Task } from "./task.ts";
 import { TASKS } from "./tasks.ts";
-import { ASK_AGAIN_MS, viewerAsking } from "./viewer-asking.ts";
+import { ASK_AGAIN_MS, playsWaitedFor, viewerAsking } from "./viewer-asking.ts";
 import { claimedBy, clearStepping, markStepping, readRunNowState, RUN_NOW_GRACE_MS, runNowAlive, type RunNowState } from "./claim.ts";
 import { pressRunNow, readPress, WORK_JOB } from "./routes.ts";
 
@@ -49,10 +49,16 @@ export const FAILED_PAUSE_MS = 15 * 60_000;
 export const WORK_MAX_RUN_MS = 10 * 60 * 60_000;
 
 /**
- * The longest the job stands back at a stretch for an app in use (`viewer-asking.ts`): then it makes a step, so that work
- * goes on, slower, while somebody browses. A task whose own level is 1 does not stand back: it is what a Viewer opened or looks at, and the syncs.
+ * The longest the job stands back at a stretch for an app in use (`viewer-asking.ts`), by the longest of the task's last steps, and the last step of any (ms):
+ * then it makes a step, so that work goes on, slower, while somebody browses. A step holds one of the three places an app's requests go
+ * through, some for 40 s, so it is about a tenth of the time. What a Viewer opened or looks at (`forViewers`) stands back only while a Play is
+ * waited for.
  */
-const LONGEST_STRETCH_MS = 15_000;
+const longestStretch = (stepMs: number) => Math.min(Math.max(LEAST_STRETCH_MS, 8 * stepMs), MOST_STRETCH_MS);
+const LEAST_STRETCH_MS = 30_000;
+const MOST_STRETCH_MS = 10 * 60_000;
+/** The same while a Play is waited for. */
+const LONGEST_FOR_A_PLAY_MS = 3 * 60_000;
 
 /** What the job keeps of one task. */
 export interface TaskRecord {
@@ -91,12 +97,15 @@ export interface WorkState {
   wantsReadAt?: number;
 }
 
-/** A run's continuation: each task's tally, the last closing line, when this run started, and since when it has stood back for an app in use. */
+/** A run's continuation: each task's tally, the last closing line, when this run started, and since when it has stood back for an app in use, and for a Play. */
 export interface Carried {
   tallies: Record<string, unknown>;
   last?: string;
   startedAt?: number;
   stoodBackSince?: number;
+  forAPlaySince?: number;
+  /** How long the last step took, whichever task's (ms). */
+  took?: number;
 }
 
 export interface WorkStep {
@@ -228,15 +237,24 @@ export async function workStep(host: Host, body: unknown, clock: () => number = 
   if (s.rest && now >= s.rest.until) delete s.rest;
   const task = tasks.find((t) => t.id === choice.step)!;
   const wantedNow = s.tasks[task.id]!;
-  if (wantedNow.level !== FIRST && !wantedNow.ownerRun) {
-    if (now - (run.stoodBackSince ?? now) < LONGEST_STRETCH_MS && (await viewerAsking(host, now))) {
-      run.stoodBackSince ??= now;
+  if (!wantedNow.ownerRun) {
+    const forViewers = task.forViewers && wantedNow.level === FIRST;
+    if ((await playsWaitedFor(host, now)).size === 0) delete run.forAPlaySince;
+    else run.forAPlaySince ??= now;
+    const standsBack =
+      run.forAPlaySince !== undefined
+        ? now - run.forAPlaySince < LONGEST_FOR_A_PLAY_MS
+        : !forViewers && now - (run.stoodBackSince ?? now) < longestStretch(Math.max(run.took ?? 0, ...(wantedNow.took ?? []))) && (await viewerAsking(host, now));
+    if (standsBack) {
+      if (!forViewers) run.stoodBackSince ??= now;
       // The short steps' time after a long one (rule 6) is not spent standing back.
       if (s.rest) s.rest.until += ASK_AGAIN_MS;
       await writeWorkState(host, s);
       return answer({ waitMs: ASK_AGAIN_MS }, run, () => `Waiting while an app is in use · next: ${task.name}`);
     }
-    delete run.stoodBackSince;
+    delete run.forAPlaySince;
+    // What is for Viewers takes no turn from the work that stands back.
+    if (!forViewers) delete run.stoodBackSince;
   }
   // The claim: the mark first, then the Run now job's queue again (`claim.ts`).
   await markStepping(host, task.id, now);
@@ -252,6 +270,7 @@ export async function workStep(host: Host, body: unknown, clock: () => number = 
   const step = await task.step(host, now, run.tallies[task.id]).finally(() => clearStepping(host));
   const later = clock();
   rec.steppedAt = later;
+  run.took = later - now;
   rec.took = [later - now, ...(rec.took ?? []).slice(0, STEPS_TOLD - 1)];
   s.rest = restAfter(task.id, rec.took, later) ?? s.rest;
   if (!step.done && step.refused) {
@@ -317,11 +336,15 @@ export function carriedOf(body: unknown): Carried | null {
   const last = (c as { last?: unknown }).last;
   const startedAt = (c as { startedAt?: unknown }).startedAt;
   const stoodBackSince = (c as { stoodBackSince?: unknown }).stoodBackSince;
+  const forAPlaySince = (c as { forAPlaySince?: unknown }).forAPlaySince;
+  const took = (c as { took?: unknown }).took;
   return {
     tallies: tallies && typeof tallies === "object" ? { ...(tallies as Record<string, unknown>) } : {},
     ...(typeof last === "string" ? { last } : {}),
     ...(typeof startedAt === "number" && Number.isFinite(startedAt) ? { startedAt } : {}),
     ...(typeof stoodBackSince === "number" && Number.isFinite(stoodBackSince) ? { stoodBackSince } : {}),
+    ...(typeof forAPlaySince === "number" && Number.isFinite(forAPlaySince) ? { forAPlaySince } : {}),
+    ...(typeof took === "number" && Number.isFinite(took) ? { took } : {}),
   };
 }
 
