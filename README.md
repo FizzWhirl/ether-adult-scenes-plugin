@@ -26,7 +26,7 @@ Browse StashDB, ThePornDB and JAVStash in the app you already use, and press Pla
 
 | App | Runs on | Good to know |
 |---|---|---|
-| [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) | Android, iOS and desktop | Has the most features. Tested with 1.49.0. |
+| [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) | Android, iOS and desktop | Has the most features. If a scene doesn't start, [press Play again](docs/user-guide.md#when-a-scene-does-not-start) after half a minute. Tested with 1.49.0. |
 | [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash) | Kodi | Search is simpler than in StashFlow. Tested with 0.0.10 in Kodi 21. |
 | Vela, Ether's own app | Wherever you use Vela | [Turn it on](docs/user-guide.md#watching-in-vela) first. Tested with 0.3.28. |
 | DeoVR Classic and HereSphere | PCs and VR headsets, at home | For VR scenes. [Turn it on](docs/user-guide.md#watching-in-a-vr-player) first. New, and not yet tested with the real apps. |
