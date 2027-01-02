@@ -574,7 +574,7 @@ yet.
 - **These are refused:** resolution, codecs, path and other file filters; Performer tags; and Missing cover,
   details, studio code, director or URL.
 - **Organized** means Available.
-- **The Tag Unavailable** has the Scenes whose last search found nothing that plays. Type its name in the Tag filter to list them, or
+- **The Tag Unavailable** has the Scenes whose last search found nothing that plays. It is near the top of the Tag filter: choose it to list them, or
   to leave them out. It goes away once a Release is found. A Scene never searched for does not have it, and one last
   searched for before you updated gets it when you open its page.
 - **Performer age** asks about Featured Performers, as [a search does](#ages). Every one must be in range,
@@ -582,6 +582,33 @@ yet.
 - **A Performer filter on Scenes** can use age, hair or eye colour, ethnicity, country or breast type. An
   unknown age does not keep a Scene out here. Each choice is matched on its own: "blonde, brown eyes" also
   finds a blonde with blue eyes beside a brunette with brown eyes.
+
+### Scenes by type
+
+The plugin gives Scenes a Tag for their type, so you can keep JAV, movies and VR together or out of the way. A Scene can have more
+than one, and most have none.
+
+| Tag | Has |
+| --- | --- |
+| **Type: JAV** | JAVStash's Scenes, ThePornDB's JAV titles and Scenes StashDB tags JAV |
+| **Type: Movie** | ThePornDB's movies |
+| **Type: VR** | Scenes whose Tags say VR. StashFlow and Kodi have it once **Hide VR Scenes from non-VR players** is off |
+
+- **In StashFlow,** open the filter and choose **Tags**: those that have Scenes are at the top, with **Unavailable**. Include one, or exclude it to
+  leave that type out. Save the filter to have it at hand.
+- **In Kodi,** they are first in the list of Tags, and a filter you saved in StashFlow is listed too.
+- **In Vela,** they are first under **Tags** on the **Scenes** page.
+- **In a Rule,** choose **Tags** and the type: see [Rules](#rules).
+
+**A library of its own for each type.** Every app that shows Ether's libraries can then have them apart. In Ether, make a collection of Scenes with the
+rule **Genre** is **Type: JAV**, then a library from that collection, and choose its apps as for any library. Know its limits:
+
+- It holds the Scenes Ether has already, not the whole Catalogue, and at most 5,000 of them. Movies and VR fit well. A large
+  type takes Ether a minute or more to gather, and a very large one may never finish.
+- It keeps to the Rules of the **Scenes** library. Hide JAV there and the JAV library is empty too.
+- StashFlow, Kodi and VR players show the **Scenes** library only: use the Tags there.
+
+After you update, Scenes Ether has get their type in the background within a few hours. To have it at once, press **Run now** on **Type Tags** on the Status page.
 
 ### Sorting Scenes
 
@@ -885,7 +912,7 @@ has no such limit, as lists are asked for it.
 
 - **Studio**, **Network** (a parent Studio, with its sub-studios), **Performers**, **Tags**, **Performer
   gender**, **Number of performers**, **Number of tags**, **Production date** and **Scene type** (JAV or Movie,
-  for ThePornDB's Scenes; all others, JAVStash's too, have none).
+  for ThePornDB's Scenes; all others, JAVStash's too, have none: use the [type Tags](#scenes-by-type) for those).
 - **Youngest woman's age** and **Oldest woman's age**, and the same pair for men, trans women, trans men,
   intersex and non-binary Performers. They count every Performer of that gender whose age is known.
 - **Genders with an unknown age**: each gender with a Performer whose age is not known.

@@ -6,10 +6,11 @@
 // answers the page (`index-list.ts`). A search that is a Scene's link, id or hash is that Scene (`lookups/pasted.ts`).
 
 import { twinContext } from "./scene-context.ts";
+import { withoutTypes, withTypeTags } from "../catalogue/scene-types.ts";
 import { listedForViewer } from "../catalogue/filters.ts";
 import { sourceAsked } from "../catalogue/source-asked.ts";
 import { trendingIds } from "../catalogue/trending.ts";
-import type { Host, KindItemInput } from "../host.ts";
+import type { Host, KindBrowseQuery, KindItemInput } from "../host.ts";
 import { sceneIndex, type IndexView } from "../index/scene-index.ts";
 import type { SearchWords } from "../lookups/lookups.ts";
 import { itemWordedIn, titlesOf } from "../javstash/names.ts";
@@ -213,7 +214,10 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
 
 /** Whether a search's plan lists this item: its reading, or its words as typed being the item's title. */
 export function planLists(plan: ScenePlan, given: KindItemInput): boolean {
-  const item = itemWordedIn(given, "javstash");
-  if (!plan.empty && queryMatches(plan.query, item)) return true;
-  return Boolean(plan.plain && !plan.plain.empty && titlesOf(given).some((title) => isTitleOf(plan.typed ?? "", title)) && queryMatches(plan.plain.query, item));
+  const worded = itemWordedIn(given, "javstash");
+  const [typed, untyped] = [withTypeTags(worded), withoutTypes(worded)];
+  // The Tags of its types are asked for by name alone, as of the Scene index.
+  const lists = ({ query, excludeQuery, empty, ...named }: KindBrowseQuery) => queryMatches(named, typed) && queryMatches({ ...(query ? { query } : {}), ...(excludeQuery ? { excludeQuery } : {}), ...(empty ? { empty } : {}) }, untyped);
+  if (!plan.empty && lists(plan.query)) return true;
+  return Boolean(plan.plain && !plan.plain.empty && titlesOf(given).some((title) => isTitleOf(plan.typed ?? "", title)) && lists(plan.plain.query));
 }

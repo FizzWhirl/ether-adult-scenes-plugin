@@ -249,6 +249,11 @@ A Scene for which at least one Release or Local file has been found. A Scene tha
 in the Catalogue; it just has nothing to play yet.
 _Avoid_: playable, downloadable, in stock
 
+**Type Tag**:
+A Tag the plugin itself gives a Scene for what it is: "Type: JAV", "Type: Movie" or "Type: VR". A Scene can
+have several or none. No Catalogue source has them, so they cannot be starred.
+_Avoid_: category, format, kind
+
 **Unavailable**:
 A Scene whose last search found nothing that plays, until a Release or a Local file is found. A Scene never
 searched for, or whose last search failed, is neither Available nor Unavailable. StashFlow shows it as a Tag.

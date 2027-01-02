@@ -8,7 +8,7 @@
 import type { StashHints } from "../catalogue/item.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import type { Response } from "../http.ts";
-import { isUnavailable, UNAVAILABLE } from "./unavailable-tag.ts";
+import { ownTagsOf } from "./own-tags.ts";
 import { releaseLabel, releaseToken, resolutionOf } from "../playback/choice.ts";
 import { containerOf, localMenuLabel, type LocalSource } from "../local/sources.ts";
 import { readJSON } from "../storage.ts";
@@ -283,7 +283,7 @@ export function toStashScene(item: Item, state: SceneState = NO_STATE, stream?: 
     // Its logo is added where Scenes are answered (`studioLogos`, `graphql.ts`).
     studio: h.studio ? { __typename: "Studio", id: h.studio.id, name: h.studio.name, image_path: null as string | null } : null,
     // Ids are added where Scenes are answered (`stash/tag-ids.ts`); until then a Tag's id is its name.
-    tags: [...(isUnavailable(item) ? [UNAVAILABLE] : []), ...tags].map((name) => ({ __typename: "Tag", id: name, name })),
+    tags: [...ownTagsOf(item), ...tags].map((name) => ({ __typename: "Tag", id: name, name })),
     performers: h.performers.map((p) => ({
       __typename: "Performer",
       id: p.id,

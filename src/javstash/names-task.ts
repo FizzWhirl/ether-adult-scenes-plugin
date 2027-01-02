@@ -12,6 +12,7 @@
 import { KIND, kindsOf } from "../catalogue/kind.ts";
 import { JAVSTASH_PREFIX, sourceOfId } from "../catalogue/scene-id.ts";
 import { upsertScenes } from "../catalogue/scene-writes.ts";
+import { withTypeTags } from "../catalogue/scene-types.ts";
 import { readSettings } from "../catalogue/settings.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { latinNamesListed } from "../directory/state.ts";
@@ -73,7 +74,7 @@ async function step(host: Host, now: number): Promise<TaskStep> {
   const changed = ours.flatMap((item): KindItemInput[] => {
     const { unavailable: _, ...before } = item as KindItemInput & { unavailable?: unknown };
     const known = late.has(item.id) && (!held.has(item.id) || english.has(item.id));
-    const next = itemNamedIn(itemWithLatin(known ? withEnglish(before, english.get(item.id)) : before, latin), to);
+    const next = withTypeTags(itemNamedIn(itemWithLatin(known ? withEnglish(before, english.get(item.id)) : before, latin), to));
     const said = ({ title, fields, ...i }: KindItemInput) => JSON.stringify([title, fields, englishIn(i)?.mark, peopleIn(i).map((p) => p.latin)]);
     return said(next) === said(before) ? [] : [next];
   });

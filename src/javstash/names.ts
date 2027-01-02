@@ -10,6 +10,7 @@
 
 import { settingsForViewer } from "../catalogue/settings.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
+import { withoutTypeTags } from "../catalogue/type-tags.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { latinNameOf } from "./latin-name.ts";
 
@@ -102,10 +103,10 @@ interface KeptEnglish extends English {
 
 export const englishIn = (item: Pick<KindItemInput, "hints">): KeptEnglish | undefined => (item.hints as { stash?: { english?: KeptEnglish } } | undefined)?.stash?.english;
 
-/** An item's Tags as its own source has them. */
+/** An item's Tags as its own source has them, without those of the plugin's that say its type. */
 export function ownTags(item: Pick<KindItemInput, "fields" | "hints">): string[] {
   const { tags } = englishIn(item)?.own ?? item.fields ?? {};
-  return Array.isArray(tags) ? tags.filter((t): t is string => typeof t === "string") : [];
+  return Array.isArray(tags) ? withoutTypeTags(tags.filter((t): t is string => typeof t === "string")) : [];
 }
 /** Every title an item may be shown by. */
 export const titlesOf = (item: Pick<KindItemInput, "title" | "hints">): string[] => [...new Set([item.title, englishIn(item)?.own?.title, englishIn(item)?.title])].filter((t) => t !== undefined);
@@ -144,4 +145,8 @@ export function itemNamedIn<I extends KindItemInput>(given: I, by: Names): I {
 }
 
 /** The item with JAVStash's own title, Tags and names, as everything inside goes by. */
-export const ownNamed = <I extends KindItemInput>(item: I): I => itemNamedIn(item, "javstash");
+export function ownNamed<I extends KindItemInput>(given: I): I {
+  const item = itemNamedIn(given, "javstash");
+  const tags = ownTags(item);
+  return Array.isArray(item.fields?.tags) && tags.length < item.fields.tags.length ? { ...item, fields: { ...item.fields, tags } } : item;
+}

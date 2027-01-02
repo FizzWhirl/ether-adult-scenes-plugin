@@ -48,6 +48,16 @@ const at = (day: string) => String(Date.parse(day) / 1000);
 const marked = (one: StashScene, fields: Record<string, unknown>) => ({ scene: one, fields });
 
 describe("a title several sources hold", () => {
+  it("is of the types any of them says, asked for and left out", async () => {
+    for (const order of orders([stashDb(), marked(thePornDb(), { sceneType: "JAV" })])) {
+      const { put, page } = index();
+      for (const one of order) await put(one as SceneToIndex);
+      assert.deepEqual(await page({ query: { facets: { tags: ["Type: JAV"] } } }), [S]);
+      assert.deepEqual(await page({ query: { excludeFacets: { tags: ["Type: JAV"] } } }), []);
+      assert.deepEqual(await page({ query: { excludeFacets: { tags: ["Type: Movie"] } } }), [S]);
+    }
+  });
+
   it("is listed once: JAVStash's, else StashDB's, else ThePornDB's, whichever came first and whichever goes", async () => {
     for (const order of orders([javstash(), stashDb(), thePornDb()])) {
       const { kept, put, page, tidied } = index();

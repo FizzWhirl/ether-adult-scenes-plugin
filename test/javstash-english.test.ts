@@ -58,8 +58,8 @@ async function written(w: JavStashInstall, does: () => Promise<unknown>): Promis
   w.h.kinds.upsert = upsert;
   return out.sort();
 }
-const ENGLISH = ["Night at Pier 1", "Night", "Harbour"];
-const JAPANESE = ["桟橋の夜 1", "夜"];
+const ENGLISH = ["Night at Pier 1", "Type: JAV", "Night", "Harbour"];
+const JAPANESE = ["桟橋の夜 1", "Type: JAV", "夜"];
 
 describe("a JAVStash title that another source has in English", () => {
   it("shows that one's title and Tags everywhere, and JAVStash's own once the Owner chooses so", withClock(T0, async () => {
@@ -71,11 +71,11 @@ describe("a JAVStash title that another source has in English", () => {
       assert.deepEqual(said(page), are, "its page");
       assert.equal(page.files[0]!.basename, are[0]);
       for (const q of ["Night at Pier 1", "桟橋の夜 1", "PIER-001"]) assert.ok((await titles(w, { q })).includes(are[0]!), `${q} finds it`);
-      assert.deepEqual(said(await scenePage(w, javs(2))), ["桟橋の夜 2", "夜"], "one nobody has in English");
+      assert.deepEqual(said(await scenePage(w, javs(2))), ["桟橋の夜 2", "Type: JAV", "夜"], "one nobody has in English");
     };
     await everywhere(ENGLISH);
     assert.deepEqual(inEther(w), ENGLISH, "Ether's own pages and Vela");
-    assert.deepEqual(inEther(w, javs(2)), ["桟橋の夜 2", "夜"]);
+    assert.deepEqual(inEther(w, javs(2)), ["桟橋の夜 2", "Type: JAV", "夜"]);
     const facts = factsFromItem(w.item(javs(1))!);
     assert.equal(facts.title, "桟橋の夜 1", "a Release is Matched by JAVStash's own");
 
@@ -127,7 +127,7 @@ describe("a JAVStash title that another source has in English", () => {
     const w = await install([japanese(1, { tags: vr }), japanese(400, { tags: vr })], [english(1), english(400)], { days: 30, settings: { vrOnly: false } });
     const reply = await handle({ method: "POST", path: "/ether/v1/kinds/scene/expand", headers: {}, body: JSON.stringify({ facet: "performers", value: "Hikari Morino" }) }, asJobHost(w.h));
     const opened = onlyOf((reply.body as unknown as { items: KindItemInput[] }).items);
-    assert.deepEqual([opened.id, opened.title, opened.fields!.tags], [javs(400), "Night at Pier 400", ["Night", "Harbour"]]);
+    assert.deepEqual([opened.id, opened.title, opened.fields!.tags], [javs(400), "Night at Pier 400", ["Type: JAV", "Type: VR", "Night", "Harbour"]]);
 
     Object.assign(w.h, { origin: "http://192.168.1.20:32720", mount: "/deovr" });
     await list(w);
@@ -179,7 +179,7 @@ describe("a title as it is imported", () => {
     const asked = w.stashdb.asked.length;
     const fresh = { ...japanese(2), id: javs(2) };
     await writeScenes(w.h, [fresh], { filters: await readFilters(w.h) });
-    assert.deepEqual(inEther(w, javs(2)), ["Night at Pier 2", "Night", "Harbour"]);
+    assert.deepEqual(inEther(w, javs(2)), ["Night at Pier 2", "Type: JAV", "Night", "Harbour"]);
     assert.equal(w.stashdb.asked.length, asked);
     assert.deepEqual(await written(w, () => list(w)), [], "as the index has it after too");
   }));
@@ -225,7 +225,7 @@ describe("a change of what the other sources say", () => {
     w.stashdb.scenes[0] = now;
     await put(w, now);
     assert.deepEqual(await written(w, async () => assert.ok((await titles(w)).includes("Dawn at the Pier"))), [javs(1)]);
-    assert.deepEqual(inEther(w), ["Dawn at the Pier", "Dawn"]);
+    assert.deepEqual(inEther(w), ["Dawn at the Pier", "Type: JAV", "Dawn"]);
     assert.deepEqual(await written(w, () => list(w)), []);
   }));
 
@@ -247,7 +247,7 @@ describe("a change of what the other sources say", () => {
     assert.deepEqual([inEther(w)[0], inEther(w, javs(3))[0]], ["Dawn at the Pier", "Night at Pier 3"]);
     await put(w, english(3, { code: "QUAY-003", release_date: "2020-01-01" }));
     assert.deepEqual(await settle(), [javs(3)]);
-    assert.deepEqual(inEther(w, javs(3)), ["桟橋の夜 3", "夜"]);
+    assert.deepEqual(inEther(w, javs(3)), ["桟橋の夜 3", "Type: JAV", "夜"]);
     assert.deepEqual(await settle(), []);
   }));
 
