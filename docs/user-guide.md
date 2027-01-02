@@ -351,7 +351,8 @@ The tabs at the top are:
 
 - **Home:** rows of the Scenes you watched last in StashFlow or Ether's own apps, the latest Scenes, the trending ones, the newest of [your favourites](#favourites-saved-filters-and-groups), those ready to play, and your own files, with and without a match. A row
   shows only when it has Scenes for you. Choose its name to see them all, except for **Recently watched**, which has your last 20. Words typed in the search find Scenes.
-- **Scenes:** every Scene, by newest, trending, title or longest.
+- **Scenes:** every Scene, by newest, trending, title or longest. **Available** under the orders leaves only those with something ready to play. It is there for
+  a search, and for the Scenes of a Performer, Studio or Tag, too.
 - **Performers**, **Studios** and **Tags:** those with most Scenes first, or by name, or your favourites first. Choose one for their Scenes.
 
 Good to know:

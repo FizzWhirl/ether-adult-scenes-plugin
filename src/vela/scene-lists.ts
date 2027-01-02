@@ -37,19 +37,26 @@ const SORTS = [
   { id: "duration", label: "Longest", direction: "DESC" },
 ] as const;
 
-/** A list Home has a row of. `group`: of one of the plugin's Groups, whose own name it has without a plainer one here; `isOrdered`: in the Group's own order, whatever sort is asked. */
+/** What a list can be cut down to: Available is StashFlow's Organized (`sceneQuery`, `stash/scenes.ts`). */
+const FILTERS: { id: string; label: string; criteria?: Record<string, unknown> }[] = [
+  { id: "all", label: "All" },
+  { id: "available", label: "Available", criteria: { organized: true } },
+];
+
+/** A list Home has a row of. `group`: of one of the plugin's Groups, whose own name it has without a plainer one here; `isOrdered`: in the Group's own order, whatever sort is asked; `isPlayable`: each of its Scenes plays, so there is nothing to cut it down to. */
 interface HomeList {
   name?: string;
   group?: string;
   isOrdered?: true;
+  isPlayable?: true;
 }
 const HOME_LISTS: Record<string, HomeList> = {
   latest: { name: "Latest Scenes" },
   trending: { group: TRENDING_GROUP, isOrdered: true },
   favourites: { name: "New from your favourites", group: FAVOURITES_GROUP, isOrdered: true },
-  ready: { name: "Ready to play", group: PREPARED_GROUP, isOrdered: true },
-  files: { name: "Your files with a match", group: MATCHED_GROUP },
-  unmatched: { name: "Your files without a match", group: UNMATCHED_GROUP },
+  ready: { name: "Ready to play", group: PREPARED_GROUP, isOrdered: true, isPlayable: true },
+  files: { name: "Your files with a match", group: MATCHED_GROUP, isPlayable: true },
+  unmatched: { name: "Your files without a match", group: UNMATCHED_GROUP, isPlayable: true },
 };
 const homeList = (id: string): HomeList | undefined => (Object.hasOwn(HOME_LISTS, id) ? HOME_LISTS[id] : undefined);
 
@@ -96,20 +103,28 @@ export async function scenes(given: Host, asking: Asking, by: string, head: obje
   const sort = SORTS.find(({ id }) => id === said("sort")) ?? SORTS[0];
   const filter: FindFilter = { ...(q ? { q } : {}), sort: sort.id, direction: sort.direction, page: at.page, per_page: PAGE };
   const sorts = homeList(by)?.isOrdered ? [] : SORTS.map(({ id, label }) => ({ id, label }));
+  const offered = homeList(by)?.isPlayable ? [] : FILTERS;
+  const filters = offered.map(({ id, label }) => ({ id, label }));
+  const cutTo = offered.find(({ id }) => id === said("only"))?.criteria;
+  /** With both the words and the filter, either may be what leaves none. */
+  const whyEmpty = async () => {
+    const why = q ? "words" : by === "" ? await whyNone(host, seen) : "none";
+    return cutTo && why !== "soon" && why !== "key" ? "available" : why;
+  };
 
   /** Vela keeps what the first answer says for the pages after. */
   const show = async (items: { id: string }[], next?: string, count?: number): Promise<Response> => {
     const shows = items[0] ?? seen;
     // Vela would go on asking for a list it may not show.
     if (cursor === "" && !shows && next) return late();
-    const empty = cursor !== "" || items.length > 0 || next ? undefined : q ? "words" : by === "" ? await whyNone(host, seen) : "none";
-    const first = cursor !== "" ? {} : { ...head, of: "scene", sorts, ...(shows ? { shows: cards([shows]), ...(count ? { count: roughly(count, "Scene") } : {}) } : {}), ...(empty ? { empty } : {}) };
+    const empty = cursor !== "" || items.length > 0 || next ? undefined : await whyEmpty();
+    const first = cursor !== "" ? {} : { ...head, of: "scene", sorts, filters, ...(shows ? { shows: cards([shows]), ...(count ? { count: roughly(count, "Scene") } : {}) } : {}), ...(empty ? { empty } : {}) };
     const isSoon = empty === "soon";
     return answer({ items: cards(items), ...first, ...(next ? { next } : {}) }, isSoon || (next && items.length < PAGE) ? SOON_SEC : KEPT_SEC, isSoon ? AGAIN_SEC : undefined);
   };
 
   try {
-    const { items, count, more, hides } = await finder.find(filter, criteriaOf(by), { words });
+    const { items, count, more, hides } = await finder.find(filter, { ...criteriaOf(by), ...cutTo }, { words });
     const isQuick = (Date.now() - now) * 2 < answerBy - now;
     const next = more ? cursorTo({ page: at.page + 1, atOnce: isQuick ? moreAtOnce(at) : at.atOnce }) : undefined;
     // A Rule may hide some of these, or of the rest of a page that is not full: a count, which has them too, would say so.

@@ -4,14 +4,14 @@
   "renderer": 28,
   "requires": ["sections", "grid", "tabs"],
   "title": "{s:title}",
-  "params": { "by": {"type": "string", "max": 200}, "q": {"type": "string", "max": 100}, "sort": {"type": "string", "max": 20}, "after": {"type": "string", "max": 100} },
+  "params": { "by": {"type": "string", "max": 200}, "q": {"type": "string", "max": 100}, "sort": {"type": "string", "max": 20}, "only": { "type": "string", "max": 20 }, "after": {"type": "string", "max": 100} },
   "sources": {
     "head": { "from": "plugin", "route": "head", "scope": "viewer", "args": {"by": "{param.by}"} },
     "list": {
       "from": "plugin",
       "route": "scenes",
       "scope": "viewer",
-      "args": { "by": "{param.by}", "q": "{param.q}", "sort": "{param.sort}", "after": "{param.after}" },
+      "args": { "by": "{param.by}", "q": "{param.q}", "sort": "{param.sort}", "only": "{param.only}", "after": "{param.after}" },
       "paging": { "cursorParam": "after", "itemsKey": "items", "nextKey": "next" }
     }
   },
@@ -22,6 +22,7 @@
     "closed": "There are no Scenes here for you. The Owner can show this library in Vela, and choose who sees it.",
     "words": "Nothing matches “{arg.q}”. Try fewer words, or other ones.",
     "none": "There are no Scenes here yet.",
+    "noneAvailable": "No Scene here is Available yet. Choose All to see the others.",
     "unavailable": "This page could not be loaded.",
     "retry": "Try again",
     "loading": "Loading"
@@ -306,6 +307,19 @@
             "value": "{o.id}",
             "label": "{o.label}",
             "bind": { "param": "sort" }
+          },
+          {
+            "type": "tabs",
+            "when": [{"test": "src.list.filters.0"}],
+            "size": "small",
+            "chip": "chip",
+            "style": { "padding": "3px $gutter" },
+            "small": { "padding": "3px 18px" },
+            "over": "src.list.filters",
+            "as": "f",
+            "value": "{f.id}",
+            "label": "{f.label}",
+            "bind": { "param": "only" }
           }
         ]
       },
@@ -323,6 +337,13 @@
         "with": { "text": "{s:none}" },
         "when": [{"test": "src.list.empty", "is": "eq", "value": "none"}, {"test": "src.list.shows.length", "is": "ne", "value": "0"}],
         "id": "none"
+      },
+      {
+        "type": "use",
+        "template": "says",
+        "with": { "text": "{s:noneAvailable}" },
+        "when": [{"test": "src.list.empty", "is": "eq", "value": "available"}, {"test": "src.list.shows.length", "is": "ne", "value": "0"}],
+        "id": "none-available"
       },
       {
         "type": "use",

@@ -8,6 +8,7 @@
     "view": { "type": "enum", "enum": ["home", "scenes", "performers", "studios", "tags"], "default": "home" },
     "q": { "type": "string", "max": 100 },
     "sort": { "type": "string", "max": 20 },
+    "only": { "type": "string", "max": 20 },
     "after": { "type": "string", "max": 100 }
   },
   "sources": {
@@ -16,7 +17,7 @@
       "from": "plugin",
       "route": "browse",
       "scope": "viewer",
-      "args": { "view": "{param.view}", "q": "{param.q}", "sort": "{param.sort}", "after": "{param.after}" },
+      "args": { "view": "{param.view}", "q": "{param.q}", "sort": "{param.sort}", "only": "{param.only}", "after": "{param.after}" },
       "paging": { "cursorParam": "after", "itemsKey": "items", "nextKey": "next" }
     },
     "watched": { "from": "items", "kind": "scene", "sort": "lastViewed", "direction": "desc", "limit": 20, "lazy": true },
@@ -35,6 +36,7 @@
     "closed": "There are no Scenes here for you. The Owner can show this library in Vela, and choose who sees it.",
     "words": "Nothing matches “{arg.q}”. Try fewer words, or other ones.",
     "none": "There are no Scenes here yet.",
+    "noneAvailable": "No Scene here is Available yet. Choose All to see the others.",
     "unavailable": "This page could not be loaded.",
     "retry": "Try again",
     "loading": "Loading",
@@ -435,7 +437,7 @@
             "value": "{v.id}",
             "label": "{v.label}",
             "default": "home",
-            "bind": { "param": "view", "clear": ["q", "sort", "after"] }
+            "bind": { "param": "view", "clear": ["q", "sort", "only", "after"] }
           },
           {
             "type": "box",
@@ -470,6 +472,7 @@
           {
             "type": "box",
             "when": [{"test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}"}],
+            "style": { "gap": "8px" },
             "children": [
               {
                 "type": "tabs",
@@ -483,6 +486,19 @@
                 "value": "{o.id}",
                 "label": "{o.label}",
                 "bind": { "param": "sort" }
+              },
+              {
+                "type": "tabs",
+                "when": [{"test": "src.browse.filters.0"}],
+                "size": "small",
+                "chip": "chip",
+                "style": { "padding": "3px $gutter" },
+                "small": { "padding": "3px 18px" },
+                "over": "src.browse.filters",
+                "as": "f",
+                "value": "{f.id}",
+                "label": "{f.label}",
+                "bind": { "param": "only" }
               }
             ]
           }
@@ -791,6 +807,17 @@
           { "test": "src.browse.empty", "is": "eq", "value": "none" }
         ],
         "id": "no-scenes"
+      },
+      {
+        "type": "use",
+        "template": "says",
+        "with": { "text": "{s:noneAvailable}" },
+        "when": [
+          { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
+          { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
+          { "test": "src.browse.empty", "is": "eq", "value": "available" }
+        ],
+        "id": "none-available"
       },
       {
         "type": "use",

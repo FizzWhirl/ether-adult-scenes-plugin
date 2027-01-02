@@ -7,6 +7,11 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+### New
+
+- **See only what is ready to play on Vela's Scenes page.** Choose **Available** above a list, a search, or the scenes of a
+  performer, studio or tag.
+
 ## [2.1.0] - 2027-01-02
 
 Most scenes now start the first time you press Play in StashFlow, and you can see which ones have nothing to play.
