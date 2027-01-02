@@ -570,7 +570,7 @@ describe("the Release store", () => {
     assert.deepEqual((await host.kv.list("releases/")).sort(), [bucketOf("a3f0c2d4-x"), bucketOf("a3ffffff-y")].sort());
     const record = await store.get("a3f0c2d4-x");
     assert.deepEqual(record!.releases, [{ title: "t", infoHash: "AA", cached: true }], "magnet and indexer id dropped");
-    assert.deepEqual([...(await store.availability(["a3f0c2d4-x", "a3ffffff-y", "00000000-z"]))], ["a3f0c2d4-x"]);
+    assert.deepEqual([...(await store.availability(["a3f0c2d4-x", "a3ffffff-y", "00000000-z"]))], [["a3f0c2d4-x", "yes"]]);
   });
 
   it("spreads time-ordered ids over the keys by a hash of the whole id", () => {
@@ -592,8 +592,10 @@ describe("the Release store", () => {
     await store.update("good", () => ({ releases: [{ title: "t", nzbRef: "https://i.example/b.nzb", usenetOk: true, usenetCheckedAt: at }], checkedAt: at }));
     await store.update("checked", () => ({ releases: [afterPass({ title: "t", nzbRef: "https://i.example/c.nzb" }, at)], checkedAt: at }));
     await store.update("bad", () => ({ releases: [{ title: "t", nzbRef: "https://i.example/d.nzb", usenetOk: false, usenetCheckedAt: at }], checkedAt: at }));
-    const ids = ["cached", "download", "unchecked", "good", "checked", "bad", "none"];
-    assert.deepEqual([...(await store.availability(ids))].sort(), ["cached", "checked", "good"]);
+    await store.update("empty", () => ({ releases: [], checkedAt: at, searchedAt: at }));
+    await store.update("failed", () => ({ releases: [], checkedAt: at, searchedAt: at, failed: true }));
+    const ids = ["cached", "download", "unchecked", "good", "checked", "bad", "none", "empty", "failed"];
+    assert.deepEqual([...(await store.availability(ids))].sort(), [["cached", "yes"], ["checked", "yes"], ["empty", "nothing found"], ["good", "yes"]]);
     assert.equal(startsNow(null), false);
   });
 });

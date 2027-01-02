@@ -186,6 +186,16 @@ describe("a Viewer's chosen version", () => {
     assert.doesNotMatch((await openScene(host, db, "2")).paths.stream, /source=/);
   });
 
+  it("plays in Kodi too, which is told no height: its add-on would ask for a stream of its own resolution setting", async () => {
+    const { host, db } = setup({ [FHD_FILE]: FHD, [UHD_FILE]: UHD });
+    await scan(host, db);
+    const fhd = (await openScene(host, db, "1")).sceneStreams.find((s) => s.label.includes("1080p"))!;
+    const { media } = await openLink(host, fhd.url, "1");
+    const r = (await answer(host, { query: "query findScene($id: ID) { findScene(id: $id) { paths { stream } files { height } } }", variables: { id: SCENE_ID } }, { stashdb: db, viewer: "1" })) as { data: { findScene: { paths: { stream: string }; files: { height: number }[] } } };
+    assert.match(r.data.findScene.paths.stream, new RegExp(`source=${media!.source}`));
+    assert.deepEqual(r.data.findScene.files.map((f) => f.height), [0]);
+  });
+
   // Ticket 29: only a remembered pick falls back; a pick from the menu plays that version alone.
   it("falls back from the SceneStreams ticket when remembered; a menu pick stays strict", async () => {
     const { host, db } = setup({ [FHD_FILE]: FHD, [UHD_FILE]: UHD });

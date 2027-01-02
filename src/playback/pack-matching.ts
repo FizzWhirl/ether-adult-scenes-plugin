@@ -410,7 +410,8 @@ export async function withdrawAssigned(host: Host, sources: CatalogueSources, qu
     try {
       // Not Available once nothing starts at once (a Local file keeps it): the item rebuilt from
       // its Catalogue source, a ThePornDB Scene's from the one Ether holds.
-      if ((await settle(host, id, "packMatch", { stash: () => sources.scene(id), shown: true })) === "no") unmarked++;
+      const now = await settle(host, id, "packMatch", { stash: () => sources.scene(id), shown: true });
+      if (now && now !== "yes") unmarked++;
     } catch (caught) {
       // ThePornDB's pace: written again by a later call, its tries not counted.
       if (thePornDBWaiting(caught)) {

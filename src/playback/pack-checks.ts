@@ -187,7 +187,7 @@ async function refreshSides(store: ReleaseStore, q: PackChecks, today: string): 
   const available = await store.availability([...new Set(slice.map((e) => e.s))]).catch(() => null);
   for (const e of slice) {
     e.a = today;
-    if (available) e.x = available.has(e.s) ? 1 : 0;
+    if (available) e.x = available.get(e.s) === "yes" ? 1 : 0;
   }
   if (unread.length === 0) q.r = from + slice.length;
 }

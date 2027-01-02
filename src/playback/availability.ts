@@ -4,6 +4,8 @@
 // settles in the same step (decision 30, #163); Recheck, a Pack Match and its withdrawal, which
 // decide Available without a write of their own, call `settle` themselves.
 //
+// Of one that is not, its last search may have found nothing: the item's `unavailable`, which StashFlow's Tag of that name lists (`stash/unavailable-tag.ts`).
+//
 // A Scene is Available while a stored Release starts at once (`startsAtOnce`, `readiness.ts`: a
 // cached torrent, a good NZB, or one a finished pass could not reach), or while it has a Local file
 // (ADR 0005: the file plays first, whatever its Releases do). `settle` reads the stored record and
@@ -22,6 +24,7 @@
 // library write whole items with the same rule; they are not changes of Available.
 
 import { keepScene, readFilters, type CatalogueFilters } from "../catalogue/filters.ts";
+import { availabilityIn, type Availability } from "../catalogue/item.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import { rewriteHeld, withTagsOf, writeSceneAs, type SceneState } from "../catalogue/write-scenes.ts";
 import type { Host, KindItemInput } from "../host.ts";
@@ -29,7 +32,7 @@ import { LocalFileStore } from "../local/store.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { notePrepared, queuePackRecheck } from "./prepared.ts";
 import { startsAtOnce } from "./readiness.ts";
-import { ReleaseStore, type SceneReleases } from "./store.ts";
+import { availabilityOf, ReleaseStore, type SceneReleases } from "./store.ts";
 
 /**
  * Why a Scene's Available is settled: `search` (the prepare job's hand-over and end), `check` (a
@@ -56,14 +59,14 @@ type SceneItem =
   | { stash: StashScene | (() => Promise<StashScene | null>); filters?: CatalogueFilters; shown: boolean };
 
 /**
- * Settle whether the Scene is Available, for `cause`: answers "yes" or "no" when the item was
+ * Settle whether the Scene is Available, for `cause`: answers what it is when the item was
  * written so, null when it was left as it was. A failed read or write throws, and nothing is queued.
  */
-export async function settle(host: Host, sceneId: string, cause: Cause, scene: SceneItem): Promise<"yes" | "no" | null> {
+export async function settle(host: Host, sceneId: string, cause: Cause, scene: SceneItem): Promise<Availability | null> {
   const record = await new ReleaseStore(host).get(sceneId);
-  const starts = record?.releases.some(startsAtOnce) ?? false;
-  const value = starts ? "yes" : "no";
-  const held = "item" in scene ? (scene.item.fields as Record<string, unknown> | undefined)?.availability : scene.shown ? "yes" : "no";
+  const value = availabilityOf(record);
+  const starts = value === "yes";
+  const held = "item" in scene ? availabilityIn(scene.item.fields) : scene.shown ? "yes" : "no";
   if (held === value) return null;
   // A Scene with a Local file stays Available (ADR 0005), and keeps its "has a Local file" mark. Not
   // read, the mark is left as it is on the way to yes; on the way to no, nothing is written.
@@ -73,7 +76,7 @@ export async function settle(host: Host, sceneId: string, cause: Cause, scene: S
     throw caught;
   });
   if (!starts && local) return null;
-  if (!(await write(host, sceneId, scene, { available: starts, local }))) return null;
+  if (!(await write(host, sceneId, scene, { available: value, local }))) return null;
   if (starts) {
     if (PACK_CAUSES.has(cause)) await queuePackRecheck(host, [sceneId]).catch(() => undefined);
     else await notePrepared(host.kv, sceneId, Date.now());
@@ -104,7 +107,7 @@ export async function writeReleases(
   sceneId: string,
   why: Settling | null,
   write: () => Promise<SceneReleases | null>,
-): Promise<{ record: SceneReleases | null; available: "yes" | "no" | null }> {
+): Promise<{ record: SceneReleases | null; available: Availability | null }> {
   const startedBefore = why?.onceStarting ? ((await new ReleaseStore(host).get(sceneId))?.releases.some(startsAtOnce) ?? false) : false;
   const record = await write();
   // Nothing written (the store's null) changed nothing.

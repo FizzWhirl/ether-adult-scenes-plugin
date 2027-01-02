@@ -35,6 +35,15 @@
         ]
       },
       {
+        "key": "unavailable",
+        "type": "enum",
+        "label": "Unavailable",
+        "indexed": true,
+        "enum": [
+          "yes"
+        ]
+      },
+      {
         "key": "localFile",
         "type": "enum",
         "label": "Has a Local file",

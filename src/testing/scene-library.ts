@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 
-import { sceneToItem } from "../catalogue/item.ts";
+import { NOTHING_FOUND, sceneToItem } from "../catalogue/item.ts";
 import { TRENDING_KEY } from "../catalogue/trending.ts";
 import type { KindBrowseQuery, KindItemInput } from "../host.ts";
 import { sceneIndex } from "../index/scene-index.ts";
@@ -58,10 +58,11 @@ interface LocalSceneOf {
   md5?: string;
 }
 
-/** The Scenes of a library that are not StashDB's alone: its Local Scenes, and the StashDB Scenes (by title) with a Local file. */
+/** The Scenes of a library that are not StashDB's alone: its Local Scenes, and the StashDB Scenes (by title) with a Local file, or whose last search found nothing. */
 export interface LocalFiles {
   scenes?: LocalSceneOf[];
   matched?: string[];
+  unavailable?: string[];
 }
 
 let files = 0;
@@ -93,7 +94,7 @@ const VIEWER = "7";
 export async function sceneLibrary(list: string[], scenes: StashScene[], history?: ViewerHistory, local: LocalFiles = {}, trending?: string[], other?: OtherRows) {
   const matched = new Set(local.matched ?? []);
   const items = [
-    ...scenes.filter((s) => !other?.notHeld.includes(s.title!)).map((s) => sceneToItem(s, true, { keep: [], drop: [], list })).map((item) => (matched.has(item.title) ? withLocalFile(item) : item)),
+    ...scenes.filter((s) => !other?.notHeld.includes(s.title!)).map((s) => sceneToItem(s, local.unavailable?.includes(s.title!) ? NOTHING_FOUND : true, { keep: [], drop: [], list })).map((item) => (matched.has(item.title) ? withLocalFile(item) : item)),
     ...(local.scenes ?? []).map(localItem),
   ];
   const host = new MemoryHost();

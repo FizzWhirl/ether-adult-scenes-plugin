@@ -304,7 +304,14 @@ export async function resolve(host: Host, given: ResolveRequest, now = Date.now(
   const reply = isVrSource(request.source) ? await forVrPlayer(host, request.source, item, now) : await answer(host, request, item, now);
   // Jobs make way for it (`viewer-asking.ts`).
   if ("pending" in reply && reply.pending && !("sources" in reply)) await notePlayWaitedFor(host, item.id, now);
-  return (await isVrScene(host, item)) ? { ...reply, allowStereo: true } : reply;
+  const told = withWords(reply);
+  return (await isVrScene(host, item)) ? { ...told, allowStereo: true } : told;
+}
+
+/** An answer with nothing to open, with its reason as Ether's own apps show it to the Viewer, from v0.4.3 on (`core.PluginNotAvailableError`); `reasons` it shows nobody. */
+function withWords(reply: object): object {
+  const { sources, pending, reasons } = reply as { sources?: unknown[]; pending?: boolean; reasons?: string[] };
+  return sources?.length === 0 && !pending && reasons?.[0] ? { ...reply, error: { code: "not_found", message: reasons[0] } } : reply;
 }
 
 /** The source of a request that only waits, for an app that cannot (`search-wait.ts`): it never opens anything. */
@@ -507,7 +514,7 @@ async function toTry(host: Host, item: KindItemInput, record: SceneReleases, now
 }
 
 /** How much longer a Scene whose search failed or found nothing is not searched again; 0 or less when one may run. */
-function quietFor(record: SceneReleases | null, now: number): number {
+export function quietFor(record: SceneReleases | null, now: number): number {
   // Only a search says nothing was found (`searchedAt`): not the feed's Release or a saved result
   // (`SearchState.savedOnly`) that a check has since put aside.
   if (!record || record.checkedAt <= 0 || record.searchedAt === undefined) return 0;

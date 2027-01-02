@@ -6,14 +6,16 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, it, mock } from "node:test";
 
 import { KIND } from "../src/catalogue/kind.ts";
-import { sceneToItem } from "../src/catalogue/item.ts";
+import { availabilityFields, NOTHING_FOUND, sceneToItem } from "../src/catalogue/item.ts";
 import { LocalFileStore } from "../src/local/store.ts";
+import { NOTICE_CLIPS } from "../src/playback/notice-clips.generated.ts";
 import { PackRunStore, prepare } from "../src/playback/prepare.ts";
 import { PREPARE_JOB, resolve, WAITING_SOURCE } from "../src/playback/resolve.ts";
 import type { Candidate } from "../src/playback/search.ts";
 import { startSearches } from "../src/playback/start-searches.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 import { answer } from "../src/stash/graphql.ts";
+import { ViewerState } from "../src/stash/viewer-state.ts";
 import { stashRoute } from "../src/stash/routes.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
@@ -180,8 +182,45 @@ describe("a Play in StashFlow that is searched for first", () => {
     const { host } = ether({ a: { ms: 300 } });
     const { reply, waits } = await open(host);
     assert.ok(waits >= 1);
-    assert.deepEqual(reply.media, MEDIA);
+    assert.equal(reply.media, undefined);
+    assert.deepEqual(Buffer.from(await host.cache!.open(reply.blob!.ref) as Uint8Array), Buffer.from(NOTICE_CLIPS.none, "base64"), "a video that says so");
     assert.deepEqual((await asked(host)).sources, []);
+  });
+
+  it("says why nothing plays, in its player, on the Scene's page and in Ether's own apps, and when it is searched for again", async () => {
+    const say = async (host: MemoryHost) => ((await asked(host)) as { error?: object }).error;
+    const page = async (host: MemoryHost, name = "FindScene") => ((await answer(host, { query: `query ${name}($id: ID!) { findScene(id: $id) { id details resume_time paths { stream } } }`, variables: { id: ID } }, { viewer: "7", now: Date.now })) as { data: { findScene: { details: string | null; resume_time: number | null; paths: { stream: string } } } }).data.findScene;
+    const { host } = ether({ a: { ms: 300 } });
+    await new ViewerState(host.kv, "7").update(ID, (w) => ({ ...w, resume: 900 }));
+    const before = await page(host);
+    await open(host);
+    mock.timers.tick(12 * 60_000);
+    const shown = await page(host);
+    assert.equal(shown.details?.split("\n\n")[0], "Nothing that plays was found in the last search, 12 minutes ago. Play searches again in 48 minutes.");
+    assert.deepEqual([shown.resume_time, shown.paths.stream], [null, `/stash/scene/${ID}/stream.video`]);
+    assert.deepEqual(await say(host), { code: "not_found", message: "Nothing to play for this Scene yet: no matching Release that plays was found. Try again in 48 minutes." });
+    assert.equal((await page(host, "findScene")).details, before.details);
+    const later = await stashRoute(host, { method: "GET", path: `/scene/${ID}/stream.video`, headers: { ...PLAYER, range: "bytes=9000-" } });
+    assert.ok(later.blob, "a part of it");
+    assert.deepEqual((await stashRoute(host, { method: "GET", path: `/scene/${ID}/stream`, headers: { ...PLAYER, "user-agent": "Kodi/21.3" } })).media, MEDIA, "no other player's");
+    // What StashFlow saves of it is not where the Viewer left the Scene.
+    const save = (resume_time: number) => answer(host, { query: "mutation SceneSaveActivity($id: ID!) { sceneSaveActivity(id: $id) }", operationName: "SceneSaveActivity", variables: { id: ID, resume_time, play_duration: 4 } }, { viewer: "7", now: Date.now });
+    const count = async (op: string, field: string) => ((await answer(host, { query: `mutation ${op}($id: ID!) { ${field}(id: $id) ${op === "SceneAddPlay" ? "{ count }" : ""} }`, operationName: op, variables: { id: ID } }, { viewer: "7", now: Date.now })) as { data: Record<string, unknown> }).data[field];
+    await save(4);
+    assert.equal(await count("SceneIncrementPlayCount", "sceneIncrementPlayCount"), 0);
+    assert.equal(((await count("SceneAddPlay", "sceneAddPlay")) as { count: number }).count, 0);
+    mock.timers.tick(48 * 60_000);
+    // The video goes on for longer than a Play waits to search again.
+    await save(400);
+    assert.equal(await count("SceneIncrementPlayCount", "sceneIncrementPlayCount"), 0);
+    assert.deepEqual([(await page(host)).resume_time, (await page(host)).details?.split("\n\n")[0]], [900, "Nothing that plays was found in the last search, 60 minutes ago. Play searches again."]);
+
+    const marked = { ...item, fields: { ...item.fields, ...availabilityFields(NOTHING_FOUND) } };
+    const down = ether({ a: { ms: 300, fails: true } }, undefined, marked);
+    const { reply } = await open(down.host, PLAYER, marked);
+    assert.equal(down.host.storedItems(KIND)[0]!.fields!.unavailable, undefined, "a failed search says nothing of it");
+    assert.deepEqual(Buffer.from(await down.host.cache!.open(reply.blob!.ref) as Uint8Array), Buffer.from(NOTICE_CLIPS.failed, "base64"));
+    assert.equal((await page(down.host)).details?.split("\n\n")[0], "Your indexers could not be searched. Play tries again in 2 minutes.");
   });
 
   it("waits for a Usenet Release until one is checked and good", async () => {

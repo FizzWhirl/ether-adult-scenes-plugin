@@ -19,6 +19,7 @@ import { coverIdOf, type SceneCover } from "../javstash/cover.ts";
 import { latinIn, type Person } from "../javstash/names.ts";
 import { shopPicture } from "../javstash/shop.ts";
 import { countryName } from "./countries.ts";
+import { UNAVAILABLE_FIELD } from "../local/file-marks.ts";
 import { sourceOfId } from "./scene-id.ts";
 import type { RowPerformer, RowScene, StashScene } from "../stashdb/client.ts";
 
@@ -382,13 +383,23 @@ const fitList = <T>(values: T[]): T[] => (values.length > MAX_LIST_VALUES ? valu
 /** The date a Scene is listed by: its release, else its production. */
 export const sceneDate = (scene: Pick<StashScene, "release_date" | "production_date">): string | null => scene.release_date ?? scene.production_date;
 
+/** Whether a Scene has something ready to play, and of one that has nothing, whether its last search found nothing. */
+export type Availability = "yes" | "no" | typeof NOTHING_FOUND;
+export const NOTHING_FOUND = "nothing found";
+
+/** The fields of an item that say it. "Nothing found" is a field of its own, so that an Owner's Rule on Available "no" means what it did in 2.0.0. */
+export const availabilityFields = (is: Availability): Record<string, unknown> => ({ availability: is === "yes" ? "yes" : "no", ...(is === NOTHING_FOUND ? { [UNAVAILABLE_FIELD]: "yes" } : {}) });
+/** What those fields say. */
+export const availabilityIn = (fields: Record<string, unknown> | undefined): Availability | undefined =>
+  fields?.[UNAVAILABLE_FIELD] === "yes" ? NOTHING_FOUND : (fields?.availability as "yes" | "no" | undefined);
+
 /**
  * The fields of a Scene's item, of a Scene without control characters (`withoutControls`).
- * `available` is the plugin's own state, restated on every write because Ether replaces fields.
+ * What `availability` says is the plugin's own state, restated on every write because Ether replaces fields.
  */
-function sceneFields(scene: StashScene, available?: boolean, filters: CatalogueFilters = NO_FILTERS): Record<string, unknown> {
+function sceneFields(scene: StashScene, availability?: Availability, filters: CatalogueFilters = NO_FILTERS): Record<string, unknown> {
   // The Scene index has everyone of a cast (`index/row.ts`), so the cut is made here.
-  const plain = plainFields(scene, available === undefined ? {} : { availability: available ? "yes" : "no" }, performerLooks(scene, sceneDate(scene), filters));
+  const plain = plainFields(scene, availability === undefined ? {} : availabilityFields(availability), performerLooks(scene, sceneDate(scene), filters));
   return {
     performers: fitList(performerPeople(scene)),
     // Ether's Performers tab lists this field: only the genders the owner's lists show
@@ -443,13 +454,13 @@ export function withLength(item: KindItemInput, seconds: number): KindItemInput 
   return { ...item, fields: Object.fromEntries(fields) as Record<string, unknown>, index: seconds };
 }
 
-export function sceneToItem(given: StashScene, available?: boolean, filters: CatalogueFilters = NO_FILTERS): KindItemInput {
+export function sceneToItem(given: StashScene, available?: boolean | Availability, filters: CatalogueFilters = NO_FILTERS): KindItemInput {
   const scene = withoutControls(given);
   const date = sceneDate(scene);
   const released = releasedAt(date);
   const image = poster(scene);
   const duration = sceneDuration(scene);
-  const fields = sceneFields(scene, available, filters);
+  const fields = sceneFields(scene, typeof available === "boolean" ? (available ? "yes" : "no") : available, filters);
 
   const item: KindItemInput = {
     id: scene.id,

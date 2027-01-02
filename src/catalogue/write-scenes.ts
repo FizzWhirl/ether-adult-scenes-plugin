@@ -32,7 +32,7 @@ import { asWritten, upsertScenes } from "./scene-writes.ts";
 import { isTimeout, reasonOf } from "../ether-error.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { takeNamesChosen } from "../javstash/chosen-names.ts";
-import { isHiddenFromLists, LOCAL_FILE_FIELD, withLocalFile } from "../local/file-marks.ts";
+import { isHiddenFromLists, LOCAL_FILE_FIELD, UNAVAILABLE_FIELD, withLocalFile } from "../local/file-marks.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { ReleaseStore } from "../playback/store.ts";
 import { noteNamesOf } from "../stash/known-names.ts";
@@ -43,21 +43,21 @@ import type { CatalogueFilters } from "./filters.ts";
 import { heldSceneItem } from "./held-item.ts";
 import { leftOutAsTwins } from "./index-held.ts";
 import { indexLeftOut } from "./index-writes.ts";
-import { sceneToItem, withLength } from "./item.ts";
+import { availabilityFields, sceneToItem, withLength, type Availability } from "./item.ts";
 import { KIND, kindsOf } from "./kind.ts";
 import { ALONE_MS, forgetLate, lateScenes, noteHeld, noteLate, type LateScenes, type ToList } from "./late-scenes.ts";
 
 /** What the plugin's own stores say of the Scenes being written. */
 interface SceneStates {
-  /** Those with a Release that starts at once (`ReleaseStore.availability`); need not name one with a Local file. */
-  available: ReadonlySet<string>;
+  /** Each one's, by its Releases (`ReleaseStore.availability`; absent: "no"); need not name one with a Local file. */
+  available: ReadonlyMap<string, Availability>;
   /** Those with a Local file, Available whatever their Releases do (ADR 0005). */
   local: ReadonlySet<string>;
 }
 
 /** A Scene's item built from its Catalogue source's answer, a ThePornDB Scene's by its keep alone (above). */
 export function sceneItem(scene: StashScene, { available, local }: SceneStates, filters: CatalogueFilters): KindItemInput {
-  return local.has(scene.id) ? withLocalFile(sceneToItem(scene, true, filters)) : sceneToItem(scene, available.has(scene.id), filters);
+  return local.has(scene.id) ? withLocalFile(sceneToItem(scene, true, filters)) : sceneToItem(scene, available.get(scene.id) ?? "no", filters);
 }
 
 /**
@@ -76,7 +76,7 @@ interface WriteOptions {
 async function builtItems(host: Host, scenes: StashScene[], { filters, stored, local, available: soon }: WriteOptions): Promise<KindItemInput[]> {
   const ids = stored ?? scenes.map((s) => s.id);
   const withFile = local ?? (await new LocalFileStore(host.kv).scenesWithFiles(ids));
-  const available = new Set([...(await new ReleaseStore(host).availability(ids.filter((id) => !withFile.has(id)))), ...(soon ?? [])]);
+  const available = new Map([...(await new ReleaseStore(host).availability(ids.filter((id) => !withFile.has(id)))), ...[...(soon ?? [])].map((id) => [id, "yes"] as const)]);
   return scenes.map((s) => sceneItem(s, { available, local: withFile }, filters));
 }
 
@@ -118,17 +118,16 @@ export async function writeScene(host: Host, scene: StashScene, options: WriteOp
   await upsertScenes(host, await builtItems(host, scenes, options), sceneMap(scenes));
 }
 
-/** Whether a Scene is Available and has a Local file; `local` undefined: not known, its mark is left as it is. */
+/** Whether a Scene is Available, by its Releases, and has a Local file; `local` undefined: not known, its mark is left as it is. */
 export interface SceneState {
-  available: boolean;
+  available: Availability;
   local?: boolean;
 }
 
 /** Write one StashDB Scene from StashDB's answer in this state, its stores read by the caller. Throws when Ether refuses it. */
 export async function writeSceneAs(host: Host, scene: StashScene, { available, local }: SceneState, filters: CatalogueFilters): Promise<void> {
   const scenes = await toWrite(host, [scene]);
-  const when = (yes: boolean | undefined) => new Set(yes ? [scene.id] : []);
-  if (scenes.length > 0) await upsertScenes(host, scenes.map((s) => sceneItem(s, { available: when(available), local: when(local) }, filters)), sceneMap(scenes));
+  if (scenes.length > 0) await upsertScenes(host, scenes.map((s) => sceneItem(s, { available: new Map([[s.id, available]]), local: new Set(local ? [s.id] : []) }, filters)), sceneMap(scenes));
 }
 
 /**
@@ -139,7 +138,7 @@ export async function writeSceneAs(host: Host, scene: StashScene, { available, l
  * `inHand`: the whole item the caller has, written when Ether holds none and the Scene is Available now.
  */
 export async function rewriteHeld(host: Host, id: string, state: SceneState, { keeps = () => true, inHand }: { keeps?: (held: KindItemInput) => boolean; inHand?: KindItemInput } = {}): Promise<"written" | "leftOut" | "none"> {
-  return writeHeld(host, id, (item) => (keeps(item) ? inState(item, state) : null), state.available ? inHand : undefined);
+  return writeHeld(host, id, (item) => (keeps(item) ? inState(item, state) : null), state.available === "yes" ? inHand : undefined);
 }
 
 /** Write the Scene again from the item Ether holds, with this length where it has none. Whether it was written. */
@@ -159,8 +158,8 @@ async function writeHeld(host: Host, id: string, to: (held: KindItemInput) => Ki
 function inState(held: KindItemInput & { unavailable?: unknown }, { available, local }: SceneState): KindItemInput {
   const { unavailable: _, ...item } = held;
   if (local) return withLocalFile(item);
-  const { [LOCAL_FILE_FIELD]: mark, ...fields } = item.fields ?? {};
-  return { ...item, fields: { ...fields, ...(local === undefined && mark !== undefined ? { [LOCAL_FILE_FIELD]: mark } : {}), availability: available ? "yes" : "no" } };
+  const { [LOCAL_FILE_FIELD]: mark, [UNAVAILABLE_FIELD]: _was, ...fields } = item.fields ?? {};
+  return { ...item, fields: { ...fields, ...(local === undefined && mark !== undefined ? { [LOCAL_FILE_FIELD]: mark } : {}), ...availabilityFields(available) } };
 }
 
 /** A ThePornDB Scene as fetched, with the Tags its item holds (StashDB's): what a Tag left out under What to import is asked of. */

@@ -364,7 +364,7 @@ describe("JAVStash's pictures fetched ahead", () => {
     mock.timers.setTime(Date.now() + 1_000);
     await write(w, [scene(3, { title: "Harbour Dawn" })]);
     assert.deepEqual([w.item(3).title, w.item(3).art![0]!.blobRef], ["Harbour Dawn", ref]);
-    await rewriteHeld(w.h, javs(3), { available: true });
+    await rewriteHeld(w.h, javs(3), { available: "yes" });
     assert.equal(w.item(3).art![0]!.blobRef, ref);
     assert.equal(await wanted(w), null);
     await write(w, [scene(3, { images: [{ url: pictureOf(99), width: 800, height: 538 }] })]);
