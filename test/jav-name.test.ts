@@ -128,9 +128,11 @@ describe("the names of a JAV title", () => {
   });
 
   it("have a label of two groups with dashes, spaces or none, and without the second before a long number", () => {
-    judged("QX2-PPV-1234567", ["QX2-PPV-1234567 x", "QX2PPV-1234567", "QX2PPV 1234567 x", "QX2 PPV 1234567", "qx2-ppv_1234567.mp4", "QX2 1234567 x", "QX2-1234567"],
-      ["QX2 PPV 1234568", "QX2-1234568", "QX2 PPV 1234567 QX2 PPV 1234568", "QX2 PPV 1234567 CD2", "QX2-PPV-1234567-2", "PPV-1234567", "1234567", "QX3-1234567", "QX2 PPV 1234567 ABCD-400"]);
+    judged("QX2-PPV-1234567", ["QX2-PPV-1234567 x", "QX2PPV-1234567", "QX2PPV 1234567 x", "QX2 PPV 1234567", "qx2-ppv_1234567.mp4", "QX2 1234567 x", "QX2-1234567", "QX2 PPV-1234567", "QX2_PPV-1234567"],
+      ["QX2 PPV 1234568", "QX2-1234568", "QX2 PPV 1234567 QX2 PPV 1234568", "QX2 1234567 QX2 1234568", "QX2-PPV-1234567 QX2-1234568", "QX2 PPV 1234567 CD2", "QX2-PPV-1234567-2", "PPV-1234567", "1234567", "QX3-1234567", "QX2 PPV 1234567 ABCD-400"]);
     judged("QX2-PPV-12345", ["QX2-PPV-12345"], ["QX2-12345"]);
+    // Sold again under a number of its own, with the title's code beside it; and a day.
+    judged("QXZV-718", ["(Leaked) QX2 PPV 1234567 x [QXZV-718]", "QXZV-718 Ep3 XXX 20260719"], ["QX2-PPV-1234567 x [QXZV-718]"]);
   });
 
   it("are told from another's whose number looks like a year or a size", () => {
@@ -140,7 +142,7 @@ describe("the names of a JAV title", () => {
   });
 
   it("of a site's day and number are not a later part's", () => {
-    judged("011624_001-1pon", ["1Pondo 011624_001", "1Pondo 011624_001-1080p", "1Pondo 011624_001-2024", "1Pondo 011624_001 3P x"], ["1Pondo 011624_001-CD2", "1Pondo 011624_001 cd1", "1Pondo 011624_001-2", "1Pondo 011624_001_B"], { studio: "一本道" });
+    judged("011624_001-1pon", ["1Pondo 011624_001", "1Pondo 011624_001-1080p", "1Pondo 011624_001-2024", "1Pondo 011624_001 3P x"], ["1Pondo 011624_001-CD2", "011624_001-1pon-CD2", "011624_001-1pondo_2", "1Pondo 011624_001 cd1", "1Pondo 011624_001-2", "1Pondo 011624_001_B"], { studio: "一本道" });
     assert.ok(codeMatches(theirs("011624_001-1pon"), "x/1Pondo 011624_001-CD2.mp4", true), "a piece of the whole title in a Pack");
   });
 
@@ -184,7 +186,7 @@ describe("the codes a name may carry", () => {
     const read: Record<string, string[]> = {
       "[FHD] QXZV-718 x": ["qxzv-718"], "[QXZV-718] Harbour 12": ["qxzv-718"], "site800.com@QXZV-0718ch.mp4": ["qxzv-718"], "Akari Todai QXZV-718": ["qxzv-718"], "[4K] qxzv00718.mp4": ["qxzv-718"], "1qxzv00718": ["qxzv-718"], qxzv718: ["qxzv-718"],
       "259QXZV-1234": ["259qxzv-1234"], "QXZ-BF001": ["qxzbf-1"], "QXZ-01": ["qxz-1"], "10musume 021415_01": ["021415_01"], "Carib-010213-798": ["010213_798"], "Tokyo Harbour n0995": ["n-995"], "QX2PPV-1234567 x": ["qx2ppv-1234567"], "QX2-PPV-1234567": ["qx2ppv-1234567"], "VOD-033 x": ["vod-33"],
-      "QX2PPV 1234567 x": ["qx2ppv-1234567"], "[x] QX2 PPV 123456 x": ["qx2ppv-123456"], "qx2-ppv_1234567.mp4": ["qx2ppv-1234567"], "HD-QXZV-718": ["qxzv-718", "hdqxzv-718"], "QXZV-2040 [8K]": ["qxzv-2040"], "[1080p] QXZV-1080": ["qxzv-1080"],
+      "QX2PPV 1234567 x": ["qx2ppv-1234567"], "[x] QX2 PPV 123456 x": ["qx2ppv-123456"], "qx2-ppv_1234567.mp4": ["qx2ppv-1234567"], "HD-QXZV-718": ["qxzv-718", "hdqxzv-718"], "QXZV-2040 [8K]": ["qxzv-2040"], "[QXZV-2040] x": ["qxzv-2040"], "QXZV-2040ch": ["qxzv-2040"], "HD-QXZV-718 (QXZV-718)": ["qxzv-718", "hdqxzv-718"], "QXZV-718 [HD-QXZV-718]": ["qxzv-718", "hdqxzv-718"], "QX2 PPV-1234567": ["qx2ppv-1234567"], "[x264-1080] x": [], "[HEVC-2160] x": [], "[1080p] QXZV-1080": ["qxzv-1080"],
       "Harbour QXZV-2026 x": [], "HARBOUR-2026-07-19 x": [], "HARBOUR-2026.07.19 x": [], "Harbour MP4 XXX 1234567": [], "Harbour Lights MP4-720": [],
       "QXZV-718 QXZV-719": ["qxzv-718", "qxzv-719"], "QXZV-718 QXZV-719 QXZV-720": [], "QXZV-720 x": ["qxzv-720"], "QXZV-264": ["qxzv-264"], "Harbour Lights Part-01": [],
       "Harbour Lights 1080p": [], "Harbour.26.12.10.Akari.Todai.XXX.1080p.HEVC-265": [], "Harbour-2025 x": [], "x264-1080": [], "Akari Todai Harbour Lights": [],

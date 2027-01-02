@@ -107,21 +107,27 @@ const GROUPED = new RegExp(`(?<![A-Za-z0-9])([A-Za-z]{1,3}\\d)[-_ ]?([A-Za-z]{2,
 /** A year or a large size; 720 and 480 are titles' numbers too. */
 const YEAR_OR_SIZE = /^(?:(?:19|20)\d\d|1080|1440|2160)$/;
 /** A name that starts with a code in capitals whose number looks like a year (`DSVR-2040`), and no date (`HARBOUR-2026-07-19`). */
-const STARTS_LIKE_YEAR = /^\d{0,3}[A-Z]{2,7}-\d{4}(?![A-Za-z0-9]|[-_. ]\d{2}[-_. ]\d{2}(?!\d))/;
+const STARTS_LIKE_YEAR = /^\d{0,3}[A-Z]{2,7}-\d{4}(?:-?C|ch|-?UC)?(?![A-Za-z0-9]|[-_. ]\d{2}[-_. ]\d{2}(?!\d))/;
 interface CodeIn {
   label: string;
   /** Letters between its dash and its number, their own dash with them: `PPV-`, `BF`. */
   group: string;
   digits: string;
+  /** With spaces for its dashes: as sure a title's name when it is the title's label, and else maybe a word and a day. */
+  loose?: true;
 }
 /** The codes a name has; a word of its tech tail with a number is none (`HEVC-265`, `MP4-720`), but where the name starts with it (`VOD-033`). Nor is a year or a size, but there. */
 function codesIn(name: string): CodeIn[] {
-  const start = atStart(name);
-  const dashed = [...name.matchAll(CODE)].map(([, label, group, digits]) => ({ label: label!, group: group!, digits: digits! }));
-  const apart = [...name.matchAll(GROUPED)].map(([, label, group, digits]) => ({ label: label!, group: `${group!}-`, digits: digits! }));
-  return [...dashed, ...apart.filter(({ digits }) => !dashed.some((c) => c.digits === digits))].filter(({ label, digits }) => {
-    const first = start.startsWith(`${label}-`);
-    return (first || !TECH_WORD.test(label.toLowerCase())) && (!YEAR_OR_SIZE.test(digits) || (first && STARTS_LIKE_YEAR.test(start)));
+  const start = atStart(name), inTag = name.replace(/^[\s[(【]+/, "");
+  const dashed = [...name.matchAll(CODE)].map(([, label, group, digits]): CodeIn => ({ label: label!, group: group!, digits: digits! }));
+  const loose = [...name.matchAll(GROUPED)].map(([, label, group, digits]): CodeIn => ({ label: label!, group: `${group!}-`, digits: digits!, loose: true }));
+  // `FC2 PPV-1234567` is read whole.
+  const isHalf = (c: CodeIn) => c.group === "" && loose.some((l) => l.digits === c.digits && l.group === `${c.label}-`);
+  const whole = dashed.filter((c) => !isHalf(c));
+  return [...whole, ...loose.filter(({ digits }) => !whole.some((c) => c.digits === digits))].filter(({ label, digits }) => {
+    const isTech = TECH_WORD.test(label.toLowerCase());
+    if (YEAR_OR_SIZE.test(digits)) return !isTech && [start, inTag].some((text) => text.startsWith(`${label}-`) && STARTS_LIKE_YEAR.test(text));
+    return !isTech || start.startsWith(`${label}-`);
   });
 }
 /** The label without the word a name has before it (`HD-SONE-718`, `site.com-SONE-718`), which looks like a label with letters of its own (`QXZ-BF-001`); null of any other. */
@@ -152,7 +158,11 @@ function carriesDated(code: Dated, scene: SceneFacts, name: string, file: boolea
   const all = [...name.matchAll(DATED_IN)];
   const own = all.filter(([, day, , number]) => day === code.day && number === code.number);
   if (own.length === 0 || own.length < all.length) return false;
-  if (!file && own.some((m) => PART_NEXT.test(name.slice(m.index + m[0].length)))) return false;
+  const isPart = (after: string): boolean => {
+    const [ending, word] = /^[-_. ]{1,3}([A-Za-z0-9]+)/.exec(after) ?? [];
+    return PART_NEXT.test(ending && isSite(word!.toLowerCase(), code.site) ? after.slice(ending.length) : after);
+  };
+  if (!file && own.some((m) => isPart(name.slice(m.index + m[0].length)))) return false;
   const studio = scene.studio?.trim() ?? "";
   // Its Japanese name, not the start of another's.
   if (/[^\x20-\x7e]/.test(studio) && name.split(studio).slice(1).some((after) => !/^[\p{L}ー]/u.test(after))) return true;
@@ -179,7 +189,7 @@ function carriesLabel(code: Coded, name: string, file: boolean): boolean {
   const after = `(?!${TO_ANOTHER}${file ? "" : `|${A_PART}`})`;
   if (!new RegExp(`${start}${joined}${JOINED_AFTER}${after}`).test(name)) return false;
   // Another number of the label, however it is written.
-  const numbers = [...name.matchAll(new RegExp(`(?<![A-Za-z0-9])(?:${shop ? `(?:${shop})?` : ""}${own})[-_]?(\\d{3,6})(?:[Cc][Hh]?|[Uu][Cc])?${ALONE}`, "g"))].map((m) => significant(m[1]!));
+  const numbers = [...name.matchAll(new RegExp(`(?<![A-Za-z0-9])(?:${shop ? `(?:${shop})?` : ""}${own})${groups ? "[-_ ]{0,2}" : "[-_]?"}(\\d{3,${groups ? 8 : 6}})(?:[Cc][Hh]?|[Uu][Cc])?${ALONE}`, "g"))].map((m) => significant(m[1]!));
   return label.length === 1 || numbers.every((n) => n === significant(digits));
 }
 
@@ -190,7 +200,7 @@ function namesAnother(code: Coded | Dated, name: string): boolean {
   const own = `${code.shop}${code.label}`.replace(/[-_ ]/g, "").toLowerCase();
   const isOwn = (label: string) => label === own || (code.shop !== "" && label === own.slice(3)) || label === groupsOf(code)?.[0].toLowerCase();
   const read = (c: CodeIn): string[] => [`${c.label}${c.group}`, pastWord(c) ?? ""].map((label) => label.replace(/-/g, "").toLowerCase());
-  return codesIn(name).some((c) => !(read(c).some(isOwn) && significant(c.digits) === significant(code.digits)));
+  return codesIn(name).some((c) => (read(c).some(isOwn) ? significant(c.digits) !== significant(code.digits) : !c.loose));
 }
 
 const JAPANESE = /[\u3041-\u30ff\u3400-\u9fff]/;
@@ -277,5 +287,6 @@ export function codesNamed(given: string): NamedCode[] {
     if (!read && one) found.push({ key: pairingCode(one)!, spelled: [one.toLowerCase()], words: [one.toLowerCase()] });
   }
   const codes = found.filter((c): c is NamedCode => c !== null);
-  return codes.length > CODES_A_NAME ? [] : codes.filter((c, i) => codes.findIndex((o) => o.key === c.key) === i);
+  const each = codes.filter((c, i) => codes.findIndex((o) => o.key === c.key) === i);
+  return each.length > CODES_A_NAME ? [] : each;
 }
