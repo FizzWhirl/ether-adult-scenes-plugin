@@ -355,8 +355,9 @@ twice at most as a rule: `259LUXU-1234` is searched as `LUXU-1234` too. When not
 of the title's first three Performers, by their names in Latin letters: six searches at most, their answers kept a day. A name of one word is not searched for, as others have it too. A file in a
 Pack must have the title's code.
 
-- **Read as the same code:** `SONE-718`, `sone718`, `sone00718`, and `SONE-718-C` or `SONE-718ch`, which have subtitles.
-- **Not a Match:** another number, one part of a title (`SONE-718-A`, `CD2`), or a name with several codes.
+- **Read as the same code:** `SONE-718`, `sone718`, `sone00718`, `HD-SONE-718`, and `SONE-718-C` or `SONE-718ch`, which have subtitles.
+  So are `FC2-PPV-1234567`, `FC2PPV-1234567` and `FC2 PPV 1234567`. Play also takes `FC2-1234567`.
+- **Not a Match:** another number, one part of a title (`SONE-718-A`, `021415_01-CD2`), or a name with several codes.
 - **A date and a number** (`021415_01`) are used by several sites, so the name must say the site too: `10musume 021415_01`.
 - **A title without a code,** or with one of another shape, is found as any other Scene is.
 

@@ -123,11 +123,33 @@ describe("the names of a JAV title", () => {
     judged("n0995", ["Tokyo Harbour n0995", "Tokyo-Harbour-n0995-HD", "N0995.mp4"], ["n0996", "n09951", "0995", "xn0995"]);
   });
 
+  it("may have a word joined to the code with a dash", () => {
+    judged("QXZV-718", ["HD-QXZV-718", "Leaked-QXZV-718 x", "site2048.com-QXZV-718.mp4", "QX-QXZV-718ch"], ["HD-QXZV-719", "HD-QXZV-718 QXZV-719", "HD-AQXZV-718", "HD-QXZV-718-CD2"]);
+  });
+
+  it("have a label of two groups with dashes, spaces or none, and without the second before a long number", () => {
+    judged("QX2-PPV-1234567", ["QX2-PPV-1234567 x", "QX2PPV-1234567", "QX2PPV 1234567 x", "QX2 PPV 1234567", "qx2-ppv_1234567.mp4", "QX2 1234567 x", "QX2-1234567"],
+      ["QX2 PPV 1234568", "QX2-1234568", "QX2 PPV 1234567 QX2 PPV 1234568", "QX2 PPV 1234567 CD2", "QX2-PPV-1234567-2", "PPV-1234567", "1234567", "QX3-1234567", "QX2 PPV 1234567 ABCD-400"]);
+    judged("QX2-PPV-12345", ["QX2-PPV-12345"], ["QX2-12345"]);
+  });
+
+  it("are told from another's whose number looks like a year or a size", () => {
+    judged("QXZV-2040", ["QXZV-2040 [8K]", "[1080p] QXZV-2040 x", "QXZV-2040"], ["QXZV-2041", "QXZV-2040 QXZV-2041"]);
+    assert.deepEqual(releaseVerdict(latin("QXZV-2041"), "QXZV-2040 Akari Todai Harbour Lights After Dark"), { match: false, why: "another code" });
+    judged("QXZV-718", ["QXZV-718 HARBOUR-2026", "QXZV-718-2160"], []);
+  });
+
+  it("of a site's day and number are not a later part's", () => {
+    judged("011624_001-1pon", ["1Pondo 011624_001", "1Pondo 011624_001-1080p", "1Pondo 011624_001-2024", "1Pondo 011624_001 3P x"], ["1Pondo 011624_001-CD2", "1Pondo 011624_001 cd1", "1Pondo 011624_001-2", "1Pondo 011624_001_B"], { studio: "一本道" });
+    assert.ok(codeMatches(theirs("011624_001-1pon"), "x/1Pondo 011624_001-CD2.mp4", true), "a piece of the whole title in a Pack");
+  });
+
   it("of a site's day and number say the site, before or after it", () => {
     judged("021415_01-10mu", ["10musume 021415_01", "[10musume] 021415_01 x", "10musume.com_021415_01.mp4", "021415_01-10mu", "021415_01-10mu-1080p", "021415_01-10musume-1080p", "天然むすめ 021415_01"],
       ["021415_01", "021415_01 x", "021415_001-1pon", "1pondo 021415_01", "021415_01-paco", "Caribbeancom 021415-01", "021415-01", "10musume 021415_02", "10musume 021515_01", "10musume 021415_01 021415_02", "10musume QXZV-718 021415_01"], { studio: "天然むすめ" });
     judged("010213-798-carib", ["Caribbeancom 010213-798", "Caribbeancom 010213_798", "Carib-010213-798-FHD", "caribbeancom-010213-798.mp4", "010213-798-carib-1080p", "カリビアンコム 010213-798"],
       ["Caribbeancompr 010213-798", "caribpr-010213-798", "Caribbeancom Premium 010213-798", "010213_798-mura", "カリビアンコムプレミアム 010213-798", "010213-798", "1pondo 010213-798", "Pacopacomama 010213-798"], { studio: "カリビアンコム" });
+    judged("010213_798-caribpr", ["Caribbeancompr 010213_798", "Caribbeancom Premium 010213_798"], ["Caribbeancom 010213_798", "1pondo Premium 010213_798"], { studio: "カリビアンコムプレミアム" });
     // Caribbeancom's own number of that day, and a Performer whose name begins as the site does.
     judged("010213_798-mura", ["Muramura 010213_798", "010213_798-mura", "muramura.tv 010213_798"], ["Caribbeancom 010213-798", "Caribbeancom 010213_798", "1pondo 010213_798 Murakami Rin", "Murakami Rin 010213_798", "010213_798 Murata"], { studio: "ムラムラ" });
     judged("010213_798-paco", ["Pacopacomama 010213_798"], ["Paco 010213_799", "Pacific 010213_798"], { studio: "パコパコママ" });
@@ -161,7 +183,9 @@ describe("the codes a name may carry", () => {
   it("are read anywhere with a dash, and at the start without one", () => {
     const read: Record<string, string[]> = {
       "[FHD] QXZV-718 x": ["qxzv-718"], "[QXZV-718] Harbour 12": ["qxzv-718"], "site800.com@QXZV-0718ch.mp4": ["qxzv-718"], "Akari Todai QXZV-718": ["qxzv-718"], "[4K] qxzv00718.mp4": ["qxzv-718"], "1qxzv00718": ["qxzv-718"], qxzv718: ["qxzv-718"],
-      "259QXZV-1234": ["259qxzv-1234"], "QXZ-BF001": ["qxzbf-1"], "QXZ-01": ["qxz-1"], "10musume 021415_01": ["021415_01"], "Carib-010213-798": ["010213_798"], "Tokyo Harbour n0995": ["n-995"], "QX2PPV-1234567 x": ["qx2ppv-1234567"], "QX2-PPV-1234567": ["qx2ppv-1234567"], "VOD-033 x": ["vod-33"], "Harbour Lights MP4-720": [],
+      "259QXZV-1234": ["259qxzv-1234"], "QXZ-BF001": ["qxzbf-1"], "QXZ-01": ["qxz-1"], "10musume 021415_01": ["021415_01"], "Carib-010213-798": ["010213_798"], "Tokyo Harbour n0995": ["n-995"], "QX2PPV-1234567 x": ["qx2ppv-1234567"], "QX2-PPV-1234567": ["qx2ppv-1234567"], "VOD-033 x": ["vod-33"],
+      "QX2PPV 1234567 x": ["qx2ppv-1234567"], "[x] QX2 PPV 123456 x": ["qx2ppv-123456"], "qx2-ppv_1234567.mp4": ["qx2ppv-1234567"], "HD-QXZV-718": ["qxzv-718", "hdqxzv-718"], "QXZV-2040 [8K]": ["qxzv-2040"], "[1080p] QXZV-1080": ["qxzv-1080"],
+      "Harbour QXZV-2026 x": [], "HARBOUR-2026-07-19 x": [], "HARBOUR-2026.07.19 x": [], "Harbour MP4 XXX 1234567": [], "Harbour Lights MP4-720": [],
       "QXZV-718 QXZV-719": ["qxzv-718", "qxzv-719"], "QXZV-718 QXZV-719 QXZV-720": [], "QXZV-720 x": ["qxzv-720"], "QXZV-264": ["qxzv-264"], "Harbour Lights Part-01": [],
       "Harbour Lights 1080p": [], "Harbour.26.12.10.Akari.Todai.XXX.1080p.HEVC-265": [], "Harbour-2025 x": [], "x264-1080": [], "Akari Todai Harbour Lights": [],
     };
@@ -169,7 +193,7 @@ describe("the codes a name may carry", () => {
   });
 
   it("are surely a file's when it starts with one in capitals and no date follows", () => {
-    for (const name of ["QXZV-718", "[FHD] QXZV-718ch x", "site800.com@QXZV-718", "259QXZV-1234", "FC2-PPV-1234567"]) assert.ok(surelyCoded(name), name);
+    for (const name of ["QXZV-718", "[FHD] QXZV-718ch x", "site800.com@QXZV-718", "259QXZV-1234", "FC2-PPV-1234567", "FC2 PPV 1234567", "FC2PPV 1234567 x"]) assert.ok(surelyCoded(name), name);
     for (const name of ["Lydia-Harbour-Video-001", "scene-001", "HARBOUR-305.16.06.24", "Harbour QXZV-718", "QXZV-18", "2026-12-28 Harbour"]) assert.ok(!surelyCoded(name), name);
   });
 
