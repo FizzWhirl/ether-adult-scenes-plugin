@@ -16,6 +16,7 @@ import { MIN_AGE } from "../catalogue/ages.ts";
 import { ALL_AGE_FIELDS } from "./row.ts";
 import { BARRED_TAG_TERMS, type Term, UNDER_AGE_TERMS } from "./terms.ts";
 import { lowerBound, firstNot, lowerBoundFrom, lowerBoundOfSpread } from "./in-order.ts";
+import { stopIfLate } from "./units.ts";
 import { WordBlock } from "./part-lists.ts";
 
 /** The numbers of one field, by row. */
@@ -48,8 +49,10 @@ export class Part {
   readonly terms: PartTerms;
   private readonly name: string;
   private readonly kept: Kept<ArrayBufferView>;
+  private readonly host: Host;
 
   constructor(host: Host, [blob, offset, length]: HeadRef) {
+    this.host = host;
     this.beside = new FileReader(host, { blobs: [blob], size: offset + length });
     this.head = JSON.parse(textOf(this.beside.read(offset, length))) as PartHead;
     this.n = this.head.n;
@@ -444,6 +447,7 @@ export class Part {
   findTwins(side: KeySide, keys: number[], hashes: Uint32Array, found: (at: number, row: number) => void): void {
     const { count, rows } = this.keysOf(side);
     if (count === 0) return;
+    stopIfLate(this.host);
     const list = this.twinHashes(side);
     // A read a key found is less than all of them only for a few.
     const every = keys.length > FEW_ASKED ? this.twinRows(side) : null;
@@ -478,6 +482,7 @@ export class Part {
     const out = new Map<number, number[]>();
     const { count } = this.keysOf(side);
     if (count === 0 || asked.length === 0) return out;
+    stopIfLate(this.host);
     const [list, all] = [this.twinHashes(side), this.twinRows(side)];
     if (asked.length > FEW_ASKED) {
       const wanted = new Uint8Array(this.n);

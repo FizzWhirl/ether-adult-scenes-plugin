@@ -7,7 +7,8 @@ import { isAway, noteAway, originHeader } from "../playback/away.ts";
 import type { Host } from "../host.ts";
 import { json, notFound, type Response } from "../http.ts";
 import { answer, type GraphQLOptions, type GraphQLRequest } from "./graphql.ts";
-import { viewerAnswerBy } from "../lookups/answer-time.ts";
+import { stoppedBy, viewerAnswerBy } from "../lookups/answer-time.ts";
+import { withinUnits } from "../index/units.ts";
 import { findScene } from "./scene-browse.ts";
 import { viewerOf } from "./viewer-state.ts";
 import { headerOf } from "../request-headers.ts";
@@ -125,14 +126,18 @@ interface AdapterRequest {
 
 export async function stashRoute(host: Host, request: AdapterRequest, options: GraphQLOptions = {}): Promise<Response> {
   const { method, path } = request;
-  const answerBy = viewerAnswerBy(headerOf(request.headers, "x-ether-deadline"), Date.now());
+  const deadline = headerOf(request.headers, "x-ether-deadline");
+  const answerBy = viewerAnswerBy(deadline, Date.now());
   // `/graphql`, and the adapter's own address too: that is the Server address Ether's Connect apps
   // and setup wizard give, and StashFlow posts to an address with a path exactly as typed.
   if ((path === "/graphql" || path === "/") && method === "POST") {
     const asked = parseBody(request.body);
     // Not for what StashFlow saves every half minute while a video plays: nobody waits for that.
-    if (!/^\s*mutation\b/.test(asked.query ?? "")) noteViewerAsking(host);
-    const reply = await answer(host, asked, { viewer: viewerOf(request.headers), away: isAway(originHeader(request.headers)), answerBy, ...options });
+    const saves = /^\s*mutation\b/.test(asked.query ?? "");
+    if (!saves) noteViewerAsking(host);
+    const answered = () => answer(host, asked, { viewer: viewerOf(request.headers), away: isAway(originHeader(request.headers)), answerBy, ...options });
+    // What is saved is not to stop halfway.
+    const reply = await (saves ? answered() : withinUnits(host, { units: Infinity, until: stoppedBy(deadline, Date.now()) }, answered));
     // Set-up step 5: an app reached this plugin with a token Ether accepted (`status/setup.ts`).
     // Free once recorded: no stored read or write on the requests that follow.
     await noteSetup(host, APP_SERVED);

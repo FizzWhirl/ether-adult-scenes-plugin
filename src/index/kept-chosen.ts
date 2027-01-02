@@ -12,7 +12,7 @@ import { sha256Hex } from "../playback/sha256.ts";
 import { blobRef, LIBRARY_KEY } from "../stash/images.ts";
 import { readJSON } from "../storage.ts";
 import { addTurned, codedSince, goesOnFrom, keptOf, QUESTIONS, questionOf, slotOf, type Kept, type Turned } from "./chosen.ts";
-import { chooseFor } from "./match.ts";
+import { askOfEvery, chooseFor } from "./match.ts";
 import type { IndexAsk } from "./scene-index.ts";
 import type { IndexState } from "./state.ts";
 
@@ -32,6 +32,7 @@ interface Noted {
   parts: number[];
   /** How many rows are still to be gone into (`Kept.left`). */
   left?: number;
+  /** Of the state it was asked of; none of one that 2.0.0 noted, which kept it by the Scenes a Viewer touched besides (`askOfEvery`). */
   rev?: number;
 }
 interface Stored {
@@ -135,22 +136,25 @@ async function store(host: Host, { sources, heldOnly, listed }: Asked, key: stri
 
 const isAskedStill = ({ asked }: Noted, now: number): boolean => now - asked < ASKED_MS;
 
-/** Whether a list still waits for one of them, as whoever asked for it could wait no longer: one that `chooseAhead` finishes. */
-export const isLeftUnfinished = async (host: Host): Promise<boolean> => Object.values(await readNoted(host)).some((noted) => (noted.left ?? 0) > 0 && isAskedStill(noted, Date.now()));
+const isUnfinished = ({ left = 0, rev }: Noted): boolean => left > 0 || rev === undefined;
+
+/** Whether a list still waits for one of them, as whoever asked for it could wait no longer, or 2.0.0 kept it otherwise: one that `chooseAhead` finishes. */
+export const isLeftUnfinished = async (host: Host): Promise<boolean> => Object.values(await readNoted(host)).some((noted) => isUnfinished(noted) && isAskedStill(noted, Date.now()));
 
 /** Works out one of the questions lists ask that was left unfinished, for which much came since, or a merge left nothing to go on from; whether it did, and more may wait. */
 export async function chooseAhead(host: Host, state: IndexState): Promise<boolean> {
   if (!host.cache) return false;
   const now = Date.now();
-  for (const [name, noted] of Object.entries(await readNoted(host).catch((): Record<string, Noted> => ({})))) {
-    const { ref, asked, parts, left = 0 } = noted;
-    if (!isAskedStill(noted, now) || (left === 0 && codedSince(state, new Set(parts)) <= MOST_UNSAVED)) continue;
-    const ask = await readStored(host, ref).then((stored) => stored.ask, () => null);
+  const all = await readNoted(host).catch((): Record<string, Noted> => ({}));
+  for (const [name, noted] of Object.entries(all)) {
+    const { ref, asked, parts } = noted;
+    if (!isAskedStill(noted, now) || (!isUnfinished(noted) && codedSince(state, new Set(parts)) <= MOST_UNSAVED)) continue;
+    const ask = await readStored(host, ref).then((stored) => askOfEvery(stored.ask).every, () => null);
     const key = ask && questionOf(ask).key;
-    // Dropped by Ether's cache, or of other `RULES`: a list that is asked again notes it anew.
     if (!key || nameOf(key) !== name) {
       await forget(host, name, ref).catch(() => undefined);
-      continue;
+      // Dropped by Ether's cache, or of other `RULES`: a list that is asked again notes it anew. One of 2.0.0's is asked by its name of now.
+      if (!key || noted.rev !== undefined || all[nameOf(key)]) continue;
     }
     await recallChosen(host, state, ask);
     chooseFor(host, state, ask);
