@@ -3965,11 +3965,8 @@
       return !isTech || start.startsWith(`${label}-`);
     });
   }
-  function isSite(word, ending) {
-    if (!word) return false;
-    const second = /pr$|premium$/;
-    if (second.test(word) !== second.test(ending)) return false;
-    const stem = ending.replace(second, "");
+  function isSiteOrSecond(word, ending) {
+    const stem = ending.replace(SECOND, "");
     return word === ending || word.startsWith(/\d/.test(stem) || stem.length >= 5 ? stem : stem + stem);
   }
   function carriesDated(code, scene, name, file) {
@@ -3982,7 +3979,8 @@
     };
     if (!file && own.some((m) => isPart(name.slice(m.index + m[0].length)))) return false;
     const studio = scene.studio?.trim() ?? "";
-    if (/[^\x20-\x7e]/.test(studio) && name.split(studio).slice(1).some((after2) => !/^[\p{L}ー]/u.test(after2))) return true;
+    const isOthers = wordsOf(name).some((word) => isSiteOrSecond(word, code.site) && !isSite(word, code.site));
+    if (!isOthers && /[^\x20-\x7e]/.test(studio) && name.replace(/[\s・]+(?=プレミアム)/g, "").split(studio).slice(1).some((after2) => !/^[\p{L}ー]/u.test(after2))) return true;
     return own.some((m) => {
       const [before, after2] = [wordsOf(name.slice(0, m.index)).at(-1), wordsOf(name.slice(m.index + m[0].length))];
       return isSite(before, code.site) && after2[0] !== "premium" || isSite(after2[0], code.site);
@@ -4051,7 +4049,7 @@
     const each = codes.filter((c, i) => codes.findIndex((o) => o.key === c.key) === i);
     return each.length > CODES_A_NAME ? [] : each;
   }
-  var anyCase, DATED_CODE, codeOf, significant2, short, ALONE, JOINED_AFTER, A_PART, SIZE_OR_YEAR, TO_ANOTHER, atStart, CODE, GROUPED, YEAR_OR_SIZE, STARTS_LIKE_YEAR, pastWord, DATED_IN, withoutPoster, PART_NEXT, BESIDE, wordsOf, groupsOf, JAPANESE2, hasJavCode, CODES_A_NAME, YEAR, surelyCoded;
+  var anyCase, DATED_CODE, codeOf, significant2, short, ALONE, JOINED_AFTER, A_PART, SIZE_OR_YEAR, TO_ANOTHER, atStart, CODE, GROUPED, YEAR_OR_SIZE, STARTS_LIKE_YEAR, pastWord, DATED_IN, withoutPoster, SECOND, isSite, PART_NEXT, BESIDE, wordsOf, groupsOf, JAPANESE2, hasJavCode, CODES_A_NAME, YEAR, surelyCoded;
   var init_jav_name = __esm({
     "src/matching/jav-name.ts"() {
       "use strict";
@@ -4075,6 +4073,8 @@
       pastWord = ({ label, group }) => group.endsWith("-") && !/\d$/.test(label) ? group.slice(0, -1) : null;
       DATED_IN = /(?<!\d)(\d{6})([-_ ])(\d{2,3})(?!\d)/g;
       withoutPoster = (name) => name.replace(/^[^@/]{1,40}\.[A-Za-z]{2,4}@/, "");
+      SECOND = /pr$|premium$/;
+      isSite = (word, ending) => word !== void 0 && SECOND.test(word) === SECOND.test(ending) && isSiteOrSecond(word, ending);
       PART_NEXT = new RegExp(`^(?:${A_PART})`);
       BESIDE = /^(?:com|net|tv|www|hd|fhd|uhd|sd|4k|\d{3,4}p)$/;
       wordsOf = (text4) => text4.toLowerCase().replace(/([a-z])[-_. ]+premium(?![a-z])/g, "$1premium").split(/[^a-z0-9]+/).filter((w) => w !== "" && !BESIDE.test(w));
