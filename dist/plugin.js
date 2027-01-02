@@ -3953,6 +3953,15 @@
     if (/\d-[A-Za-z]+$/.test(label)) return [written2, `${label.replace("-", "")}-${digits}`];
     return short(digits) === digits || label.length === 1 ? [written2] : [written2, `${label}-${short(digits)}`];
   }
+  function codesIn(name) {
+    const start = atStart(name);
+    const dashed = [...name.matchAll(CODE)].map(([, label, group, digits]) => ({ label, group, digits }));
+    const apart = [...name.matchAll(GROUPED)].map(([, label, group, digits]) => ({ label, group: `${group}-`, digits }));
+    return [...dashed, ...apart.filter(({ digits }) => !dashed.some((c) => c.digits === digits))].filter(({ label, digits }) => {
+      const first = start.startsWith(`${label}-`);
+      return (first || !TECH_WORD.test(label.toLowerCase())) && (!YEAR_OR_SIZE.test(digits) || first && STARTS_LIKE_YEAR.test(start));
+    });
+  }
   function isSite(word, ending) {
     if (!word) return false;
     const second = /pr$|premium$/;
@@ -3960,10 +3969,11 @@
     const stem = ending.replace(second, "");
     return word === ending || word.startsWith(/\d/.test(stem) || stem.length >= 5 ? stem : stem + stem);
   }
-  function carriesDated(code, scene, name) {
+  function carriesDated(code, scene, name, file) {
     const all = [...name.matchAll(DATED_IN)];
     const own = all.filter(([, day2, , number]) => day2 === code.day && number === code.number);
     if (own.length === 0 || own.length < all.length) return false;
+    if (!file && own.some((m) => PART_NEXT.test(name.slice(m.index + m[0].length)))) return false;
     const studio = scene.studio?.trim() ?? "";
     if (/[^\x20-\x7e]/.test(studio) && name.split(studio).slice(1).some((after2) => !/^[\p{L}ー]/u.test(after2))) return true;
     return own.some((m) => {
@@ -3973,7 +3983,8 @@
   }
   function carriesLabel(code, name, file) {
     const { label, shop, digits } = code;
-    const own = anyCase(label).replace(/[-_ ]/g, "[-_. ]?");
+    const groups = groupsOf(code);
+    const own = groups ? `${anyCase(groups[0])}(?:[-_. ]?${anyCase(groups[1])})?` : anyCase(label).replace(/[-_ ]/g, "[-_. ]?");
     const number = `0*${significant2(digits)}`;
     const joined5 = label.length === 1 ? `-?${digits}` : `(?:[-_. ]{0,3}(?=\\d{3})${number}${digits.length === 2 ? `|[-_](?=\\d{2})${number}` : ""})`;
     const start = `(?<![A-Za-z0-9])(?:${shop ? `(?:${shop})?${own}` : `${own}|(?:[A-Za-z]_)?\\d{1,4}${own}(?=\\d{5})`})`;
@@ -3985,8 +3996,9 @@
   function namesAnother(code, name) {
     if (code.is === "dated") return codesIn(name).some(({ label, digits }) => digits !== code.day && !isSite(label.toLowerCase(), code.site));
     const own = `${code.shop}${code.label}`.replace(/[-_ ]/g, "").toLowerCase();
-    const isOwn = (label) => label === own || code.shop !== "" && label === own.slice(3);
-    return codesIn(name).some(({ label, group, digits }) => !(isOwn(`${label}${group}`.replace(/-/g, "").toLowerCase()) && significant2(digits) === significant2(code.digits)));
+    const isOwn = (label) => label === own || code.shop !== "" && label === own.slice(3) || label === groupsOf(code)?.[0].toLowerCase();
+    const read6 = (c) => [`${c.label}${c.group}`, pastWord(c) ?? ""].map((label) => label.replace(/-/g, "").toLowerCase());
+    return codesIn(name).some((c) => !(read6(c).some(isOwn) && significant2(c.digits) === significant2(code.digits)));
   }
   function javSays(scene, given2, file = false) {
     const code = codeOf(scene);
@@ -3995,7 +4007,7 @@
     const last = file ? withoutPoster(name.slice(name.lastIndexOf("/") + 1)) : name;
     if (code.is === "label" && code.more) {
       if (nameCarriesCode(scene.code, name, file)) return "its code";
-    } else if (!namesAnother(code, last) && (code.is === "dated" ? carriesDated(code, scene, name) : carriesLabel(code, last, file) || file && carriesLabel(code, name, file))) return "its code";
+    } else if (!namesAnother(code, last) && (code.is === "dated" ? carriesDated(code, scene, name, file) : carriesLabel(code, last, file) || file && carriesLabel(code, name, file))) return "its code";
     if (codesIn(last).length > 0 || last.search(DATED_IN) >= 0) return "another";
     return JAPANESE2.test(scene.title) ? "no code" : null;
   }
@@ -4015,8 +4027,11 @@
     const name = withoutPoster(given2);
     const found3 = [];
     for (const [, day2, , number] of name.matchAll(DATED_IN)) found3.push({ key: `${day2}_${number}`, spelled: [], words: [`${day2}_${number}`] });
-    if (found3.length === 0) {
-      for (const { label, group, digits } of codesIn(name)) if (digits.length > 2 || atStart(name).startsWith(`${label}-`)) found3.push(namedCode(`${label}-${group}`, digits));
+    if (found3.length === 0) for (const code of codesIn(name)) {
+      const { label, group, digits } = code;
+      const past2 = pastWord(code);
+      if (past2 !== null && digits.length > 2) found3.push(namedCode(`${past2}-`, digits));
+      if (digits.length > 2 || atStart(name).startsWith(`${label}-`)) found3.push(namedCode(`${label}-${group}`, digits));
     }
     if (found3.length === 0) {
       const [, label, digits] = /^(?:[a-z]_)?\d{0,4}?(\d?[a-z]{2,8})[_ ]?(\d{3,5})(?:ch?|uc)?(?![a-z0-9])/i.exec(atStart(name)) ?? [];
@@ -4028,7 +4043,7 @@
     const codes = found3.filter((c) => c !== null);
     return codes.length > CODES_A_NAME ? [] : codes.filter((c, i) => codes.findIndex((o) => o.key === c.key) === i);
   }
-  var anyCase, DATED_CODE, codeOf, significant2, short, ALONE, JOINED_AFTER, A_PART, SIZE_OR_YEAR, TO_ANOTHER, atStart, CODE, codesIn, DATED_IN, withoutPoster, BESIDE, wordsOf, JAPANESE2, hasJavCode, CODES_A_NAME, YEAR, surelyCoded;
+  var anyCase, DATED_CODE, codeOf, significant2, short, ALONE, JOINED_AFTER, A_PART, SIZE_OR_YEAR, TO_ANOTHER, atStart, CODE, GROUPED, YEAR_OR_SIZE, STARTS_LIKE_YEAR, pastWord, DATED_IN, withoutPoster, PART_NEXT, BESIDE, wordsOf, groupsOf, JAPANESE2, hasJavCode, CODES_A_NAME, YEAR, surelyCoded;
   var init_jav_name = __esm({
     "src/matching/jav-name.ts"() {
       "use strict";
@@ -4045,17 +4060,25 @@
       SIZE_OR_YEAR = "(?:(?:19|20)\\d\\d|480|540|576|720|1080|1440|2160)(?!\\d)";
       TO_ANOTHER = `\\s*[~\uFF5E\u301C+,&]\\s*\\d{2,6}${ALONE}|-(?!${SIZE_OR_YEAR})\\d{3,6}${ALONE}`;
       atStart = (name) => name.replace(/^(?:\s*[[(【][^\])】]*[\])】])+/, "").trim();
-      CODE = new RegExp(`(?<![A-Za-z0-9])((?:\\d{3}|\\d)?[A-Za-z]{2,7}|[A-Za-z]{1,3}\\d(?:\\d|[A-Za-z]{2,4})?)-((?:[A-Za-z]{2,4}-?)?)(?!(?:(?:19|20)\\d\\d|1080|1440|2160)(?!\\d))(\\d{2,8})(?:[Cc][Hh]?|[Uu][Cc])?${ALONE}(?!\\.[A-Za-z]{2,3}@)`, "g");
-      codesIn = (name) => [...name.matchAll(CODE)].map(([, label, group, digits]) => ({ label, group, digits })).filter(({ label }) => !TECH_WORD.test(label.toLowerCase()) || atStart(name).startsWith(`${label}-`));
+      CODE = new RegExp(`(?<![A-Za-z0-9])((?:\\d{3}|\\d)?[A-Za-z]{2,7}|[A-Za-z]{1,3}\\d(?:\\d|[A-Za-z]{2,4})?)-((?:[A-Za-z]{2,4}-?)?)(\\d{2,8})(?:[Cc][Hh]?|[Uu][Cc])?${ALONE}(?!\\.[A-Za-z]{2,3}@)`, "g");
+      GROUPED = new RegExp(`(?<![A-Za-z0-9])([A-Za-z]{1,3}\\d)[-_ ]?([A-Za-z]{2,4})[-_ ]{1,2}(\\d{6,8})${ALONE}`, "g");
+      YEAR_OR_SIZE = /^(?:(?:19|20)\d\d|1080|1440|2160)$/;
+      STARTS_LIKE_YEAR = /^\d{0,3}[A-Z]{2,7}-\d{4}(?![A-Za-z0-9]|[-_. ]\d{2}[-_. ]\d{2}(?!\d))/;
+      pastWord = ({ label, group }) => group.endsWith("-") && !/\d$/.test(label) ? group.slice(0, -1) : null;
       DATED_IN = /(?<!\d)(\d{6})([-_ ])(\d{2,3})(?!\d)/g;
       withoutPoster = (name) => name.replace(/^[^@/]{1,40}\.[A-Za-z]{2,4}@/, "");
+      PART_NEXT = new RegExp(`^(?:${A_PART})`);
       BESIDE = /^(?:com|net|tv|www|hd|fhd|uhd|sd|4k|\d{3,4}p)$/;
-      wordsOf = (text4) => text4.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w !== "" && !BESIDE.test(w));
+      wordsOf = (text4) => text4.toLowerCase().replace(/([a-z])[-_. ]+premium(?![a-z])/g, "$1premium").split(/[^a-z0-9]+/).filter((w) => w !== "" && !BESIDE.test(w));
+      groupsOf = ({ label, digits }) => {
+        const [, first, second] = digits.length >= 6 ? /^([A-Za-z]{1,3}\d)[-_ ]?([A-Za-z]{2,4})$/.exec(label) ?? [] : [];
+        return first && second ? [first, second] : null;
+      };
       JAPANESE2 = /[\u3041-\u30ff\u3400-\u9fff]/;
       hasJavCode = (scene) => codeOf(scene) !== null;
       CODES_A_NAME = 2;
       YEAR = /^(?:19|20)\d\d$/;
-      surelyCoded = (given2) => /^(?:\d{3}|\d)?[A-Z]{2,7}(?:\d?-[A-Z]{2,4})?-\d{3,7}(?:-?C|ch|-?UC)?(?![A-Za-z0-9]|[-_. ]\d{2}[-_. ]\d{2})/.test(atStart(withoutPoster(given2))) && codesNamed(given2).length > 0;
+      surelyCoded = (given2) => /^(?:(?:\d{3}|\d)?[A-Z]{2,7}(?:\d?-[A-Z]{2,4})?-\d{3,7}|[A-Z]{1,3}\d[-_ ]?[A-Z]{2,4}[-_ ]\d{6,8})(?:-?C|ch|-?UC)?(?![A-Za-z0-9]|[-_. ]\d{2}[-_. ]\d{2})/.test(atStart(withoutPoster(given2))) && codesNamed(given2).length > 0;
     }
   });
 
@@ -44822,11 +44845,11 @@ ${`${url}
     unmatched: { name: "Your files without a match", group: UNMATCHED_GROUP }
   };
   var homeList = (id) => Object.hasOwn(HOME_LISTS, id) ? HOME_LISTS[id] : void 0;
-  var groupsOf = async (host, { viewer, state, now }) => ({ host, viewer, favourites: await state.favourites(), names: namesUntil(host, now + READ_MS2), vr: "held" });
+  var groupsOf2 = async (host, { viewer, state, now }) => ({ host, viewer, favourites: await state.favourites(), names: namesUntil(host, now + READ_MS2), vr: "held" });
   async function homeListName(host, asking2, id) {
     const list = homeList(id);
     if (!list) return null;
-    return list.name ?? (await groupById(await groupsOf(host, asking2), list.group))?.name ?? null;
+    return list.name ?? (await groupById(await groupsOf2(host, asking2), list.group))?.name ?? null;
   }
   var CRITERIA = { studio: "studios", performer: "performers", tag: "tags" };
   function narrowedBy(by) {
@@ -44848,7 +44871,7 @@ ${`${url}
       history: () => state.history(),
       understand: searchReader(host, void 0, reader),
       answerBy,
-      groups: await groupsOf(host, asking2),
+      groups: await groupsOf2(host, asking2),
       piecemeal: { of: "vela", rows: rowsInVela, atOnce }
     });
     return { finder, words: words6 };
