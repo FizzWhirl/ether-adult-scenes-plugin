@@ -44844,13 +44844,17 @@ ${`${url}
     { id: "title", label: "Title", direction: "ASC" },
     { id: "duration", label: "Longest", direction: "DESC" }
   ];
+  var FILTERS = [
+    { id: "all", label: "All" },
+    { id: "available", label: "Available", criteria: { organized: true } }
+  ];
   var HOME_LISTS = {
     latest: { name: "Latest Scenes" },
     trending: { group: TRENDING_GROUP, isOrdered: true },
     favourites: { name: "New from your favourites", group: FAVOURITES_GROUP, isOrdered: true },
-    ready: { name: "Ready to play", group: PREPARED_GROUP, isOrdered: true },
-    files: { name: "Your files with a match", group: MATCHED_GROUP },
-    unmatched: { name: "Your files without a match", group: UNMATCHED_GROUP }
+    ready: { name: "Ready to play", group: PREPARED_GROUP, isOrdered: true, isPlayable: true },
+    files: { name: "Your files with a match", group: MATCHED_GROUP, isPlayable: true },
+    unmatched: { name: "Your files without a match", group: UNMATCHED_GROUP, isPlayable: true }
   };
   var homeList = (id) => Object.hasOwn(HOME_LISTS, id) ? HOME_LISTS[id] : void 0;
   var groupsOf2 = async (host, { viewer, state, now }) => ({ host, viewer, favourites: await state.favourites(), names: namesUntil(host, now + READ_MS2), vr: "held" });
@@ -44893,16 +44897,23 @@ ${`${url}
     const sort = SORTS.find(({ id }) => id === said("sort")) ?? SORTS[0];
     const filter = { ...q ? { q } : {}, sort: sort.id, direction: sort.direction, page: at.page, per_page: PAGE5 };
     const sorts = homeList(by)?.isOrdered ? [] : SORTS.map(({ id, label }) => ({ id, label }));
+    const offered = homeList(by)?.isPlayable ? [] : FILTERS;
+    const filters = offered.map(({ id, label }) => ({ id, label }));
+    const cutTo = offered.find(({ id }) => id === said("only"))?.criteria;
+    const whyEmpty = async () => {
+      const why = q ? "words" : by === "" ? await whyNone(host, seen) : "none";
+      return cutTo && why !== "soon" && why !== "key" ? "available" : why;
+    };
     const show = async (items, next2, count3) => {
       const shows = items[0] ?? seen;
       if (cursor === "" && !shows && next2) return late();
-      const empty2 = cursor !== "" || items.length > 0 || next2 ? void 0 : q ? "words" : by === "" ? await whyNone(host, seen) : "none";
-      const first = cursor !== "" ? {} : { ...head2, of: "scene", sorts, ...shows ? { shows: cards([shows]), ...count3 ? { count: roughly(count3, "Scene") } : {} } : {}, ...empty2 ? { empty: empty2 } : {} };
+      const empty2 = cursor !== "" || items.length > 0 || next2 ? void 0 : await whyEmpty();
+      const first = cursor !== "" ? {} : { ...head2, of: "scene", sorts, filters, ...shows ? { shows: cards([shows]), ...count3 ? { count: roughly(count3, "Scene") } : {} } : {}, ...empty2 ? { empty: empty2 } : {} };
       const isSoon = empty2 === "soon";
       return answer4({ items: cards(items), ...first, ...next2 ? { next: next2 } : {} }, isSoon || next2 && items.length < PAGE5 ? SOON_SEC : KEPT_SEC, isSoon ? AGAIN_SEC : void 0);
     };
     try {
-      const { items, count: count3, more, hides } = await finder.find(filter, criteriaOf(by), { words: words6 });
+      const { items, count: count3, more, hides } = await finder.find(filter, { ...criteriaOf(by), ...cutTo }, { words: words6 });
       const isQuick = (Date.now() - now) * 2 < answerBy - now;
       const next2 = more ? cursorTo({ page: at.page + 1, atOnce: isQuick ? moreAtOnce(at) : at.atOnce }) : void 0;
       return await show(items, next2, hides || more && items.length < PAGE5 ? void 0 : count3);

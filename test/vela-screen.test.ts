@@ -3,10 +3,14 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
+import { sceneToItem } from "../src/catalogue/item.ts";
 import { KIND } from "../src/catalogue/kind.ts";
+import { TRENDING_KEY } from "../src/catalogue/trending.ts";
 import { sceneIndex } from "../src/index/scene-index.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 import { MOST_A_MINUTE } from "../src/javstash/minute.ts";
+import { writeReleases } from "../src/playback/availability.ts";
+import { ReleaseStore } from "../src/playback/store.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { runBackgroundWork, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 import { ask, credit, DAY, dayOf, first, HARBOUR, type Install, install, many, n3, QUAY, scene, T0, tag, titles, titlesOf, uuid, type Value } from "../src/testing/vela-install.ts";
@@ -29,6 +33,13 @@ async function whole(w: Install, args: Record<string, string> = {}, { most = 60,
   }
 }
 
+/** Something ready to play is found for a Scene, as a search finds it. */
+const madeAvailable = (w: Install, one: StashScene) => {
+  const store = new ReleaseStore(w.h);
+  const found = { title: "Harbour.1080p", infoHash: "a".repeat(40), cached: true };
+  return writeReleases(w.h, one.id, { cause: "search", scene: { item: sceneToItem(one, false) } }, () => store.update(one.id, () => ({ releases: [found], checkedAt: Date.now() })));
+};
+
 describe("Scenes in Vela", () => {
   it("lists every Scene of the index, those Ether does not hold too, a page at a time", withClock(T0, async () => {
     const w = await install(many(30, (n) => scene(n)));
@@ -46,6 +57,34 @@ describe("Scenes in Vela", () => {
     assert.deepEqual(await inOrder("title"), ["Anchor", "Mooring", "Wharf"]);
     assert.deepEqual(await inOrder("duration"), ["Mooring", "Wharf", "Anchor"]);
     assert.equal((await inOrder("trending")).length, 3);
+  }));
+
+  it("is cut down to the Available ones, in every order, for words and for a Studio, a Performer or a Tag", withClock(T0, async () => {
+    const at = (n: number) => scene(n, { ...(n % 2 ? { studio: QUAY, performers: [credit(5001, "Wren Alder")], tags: [tag(7001, "Outdoor")] } : {}) });
+    const w = await install(many(40, at));
+    for (const n of [5, 20, 33]) await madeAvailable(w, at(n));
+    await w.h.kv.put(TRENDING_KEY, JSON.stringify({ at: T0, tried: T0, ids: [33, 7, 5].map(uuid) }));
+    const listed = async (args: Record<string, string>) => (await whole(w, { only: "available", ...args })).shown;
+    const [five, twenty, other] = ["Harbour 005", "Harbour 020", "Harbour 033"];
+    for (const sort of ["date", "title"]) assert.deepEqual(await listed({ sort }), [five, twenty, other], sort);
+    assert.deepEqual(await listed({ sort: "duration" }), [other, twenty, five]);
+    assert.deepEqual(await listed({ sort: "trending" }), [other, five], "of the trending Scenes, in their order");
+    assert.deepEqual(await listed({ by: "trending" }), [other, five], "in the Group's own order");
+    for (const by of [`studio:${uuid(9002)}`, `performer:${uuid(5001)}`, `tag:${uuid(7001)}`]) assert.deepEqual(await listed({ by }), [five, other], by);
+    assert.deepEqual(await listed({ q: "quay films" }), [five, other]);
+    assert.equal((await first(w, { only: "available" })).value.count, "3 Scenes");
+    assert.equal((await listed({ only: "all" })).length, 40);
+  }));
+
+  it("offers Available where a list has others, and says so when there is none", withClock(T0, async () => {
+    const w = await install([scene(1)]);
+    await first(w);
+    const offered = async (args: Record<string, string>) => (await ask<Value & { filters: { id: string }[]; empty?: string }>(w, "scenes", args)).value;
+    for (const by of ["", "latest", "trending", `studio:${uuid(9001)}`]) assert.deepEqual((await offered({ by })).filters.map(({ id }) => id), ["all", "available"], by);
+    for (const by of ["ready", "files", "unmatched"]) assert.deepEqual((await offered({ by })).filters, [], by);
+    assert.equal((await offered({ only: "available" })).empty, "available");
+    assert.equal((await offered({ only: "available", q: "harbour" })).empty, "available");
+    assert.equal((await offered({ only: "available", by: "ready" })).empty, "none");
   }));
 
   it("searches as a Stash app does, and is narrowed by a Studio, a Performer or a Tag", withClock(T0, async () => {
