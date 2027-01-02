@@ -249,6 +249,11 @@ A Scene for which at least one Release or Local file has been found. A Scene tha
 in the Catalogue; it just has nothing to play yet.
 _Avoid_: playable, downloadable, in stock
 
+**Unavailable**:
+A Scene whose last search found nothing that plays, until a Release or a Local file is found. A Scene never
+searched for, or whose last search failed, is neither Available nor Unavailable. StashFlow shows it as a Tag.
+_Avoid_: missing, dead, broken
+
 **Hinted**:
 A Scene for which a Hint provider has supplied at least one Release hint. Says nothing about
 whether a file can be found. A Scene can be Hinted, Available, both, or neither.

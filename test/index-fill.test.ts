@@ -382,7 +382,7 @@ describe("the Scenes held in Ether, in the Scene index", () => {
     const marked = (key: string, value = "yes") => t.list({ facets: { [key]: [value] } });
     await writeScene(t.h, mine, { filters: await readFilters(t.h), local: new Set([mine.id]) });
     assert.deepEqual(await marked("localFile"), [mine.id]);
-    await rewriteHeld(t.h, mine.id, { available: true, local: false });
+    await rewriteHeld(t.h, mine.id, { available: "yes", local: false });
     assert.deepEqual(await marked("localFile"), []);
     assert.deepEqual(await marked("availability"), [mine.id]);
     const featuringMen = await (await sceneIndex(t.h).at()).page({ query: { facets: { featured: ["Person b"] } }, listed: ["FEMALE"], offset: 0, limit: 9 });
@@ -424,7 +424,7 @@ describe("the Scenes held in Ether, in the Scene index", () => {
     t.db.scenes = t.db.scenes.map((s) => (s.id === uuid(2) || s.id === uuid(11) ? { ...s, title: "Now this", updated: iso(t.now()) } : s));
     t.later(HOUR);
     await t.sync();
-    await rewriteHeld(t.h, uuid(3), { available: true });
+    await rewriteHeld(t.h, uuid(3), { available: "yes" });
     await keepStashDbScenes(t.h, [scene(12)], (await readFilters(t.h)), T0);
     await deleteScenes(t.h, [uuid(1)]);
     assert.deepEqual(await marked(), t.held());
@@ -452,7 +452,7 @@ describe("the Scenes held in Ether, in the Scene index", () => {
     const from = Date.now();
     noteCall(t.h, GRAPHQL);
     await writeScene(t.h, ofThePornDB(2), { filters });
-    await rewriteHeld(t.h, ofThePornDB(1).id, { available: true, local: false });
+    await rewriteHeld(t.h, ofThePornDB(1).id, { available: "yes", local: false });
     assert.ok(Date.now() - from <= 2_100, `waited ${Date.now() - from} ms for both`);
     assert.deepEqual(await t.list(), [ofThePornDB(1).id]);
     noteCall(t.h, WORK_JOB);
@@ -506,7 +506,7 @@ describe("the Scenes held in Ether, in the Scene index", () => {
       if (between || call !== "put" || key !== WRITING) return;
       between = true;
       await writeScene(other, scene(1), { filters, available: new Set([uuid(1)]) });
-      await rewriteHeld(other, uuid(3), { available: false, local: false });
+      await rewriteHeld(other, uuid(3), { available: "no", local: false });
       await deleteScenes(other, [uuid(4)]);
     });
     await indexStashDbScenes(walk, many(5));

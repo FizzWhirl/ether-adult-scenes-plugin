@@ -42,6 +42,19 @@ describe("a filter lists the same Scenes in every order", () => {
     await listedInEveryOrder({ list: ["FEMALE"], scenes, filter: { tags: { modifier: "EXCLUDES", value: ["t-Usual"] } }, want: ["Woman 20", "Woman 22", "Man 80", "Woman 44 and man 80"] });
   });
 
+  // The plugin's own Tag, which is a field of its own.
+  for (const [what, tags, want] of [
+    ["alone", { modifier: "INCLUDES", value: ["Unavailable"] }, ["Woman 20", "Man 80", "Woman 44, 5"]],
+    ["or another", { modifier: "INCLUDES", value: ["Unavailable", "t-Rare"] }, ["Woman 20", "Man 80", "Woman 44, 5", "Woman rare"]],
+    ["and another", { modifier: "INCLUDES_ALL", value: ["Unavailable", "t-Usual"] }, ["Woman 44, 5"]],
+    ["left out, beside another", { modifier: "INCLUDES_ALL", value: ["t-Few"], excludes: ["Unavailable"] }, ["Woman 22"]],
+  ] as const) {
+    it(`the Tag Unavailable, ${what}`, async () => {
+      const few = scenes.map((s) => (["Woman 20", "Woman 22"].includes(s.title!) ? tagged(s, "Few") : s.title === "Woman 44, 6" ? { ...tagged(s, "Rare"), title: "Woman rare" } : s));
+      await listedInEveryOrder({ list: ["FEMALE"], scenes: few, local: { unavailable: ["Woman 20", "Man 80", "Woman 44, 5"] }, filter: { tags }, want: [...want] });
+    });
+  }
+
   it("an Age in the Scene: the Featured Performers'", async () => {
     await listedInEveryOrder({ list: ["FEMALE"], scenes, filter: age("BETWEEN", 18, 29), want: ["Woman 20", "Woman 22"] });
   });

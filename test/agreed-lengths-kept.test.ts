@@ -78,7 +78,7 @@ describe("a length found for a Scene", () => {
     assert.equal(itemOf(h, ID).title, "Behind The Booty Again");
     assert.deepEqual([lengths(itemOf(h, ID)), await inIndex(h, ID)], [[1806, 30, 1806], 1806]);
     await indexStashDbScenes(h, db.scenes);
-    await rewriteHeld(h, ID, { available: true });
+    await rewriteHeld(h, ID, { available: "yes" });
     assert.deepEqual([lengths(itemOf(h, ID)), await inIndex(h, ID)], [[1806, 30, 1806], 1806]);
   });
 

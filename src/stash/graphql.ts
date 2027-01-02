@@ -27,7 +27,7 @@ import { thePornDBPerformer, thePornDBStudio, thePornDBTag, thePornDBTagNamed } 
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
 import { withArguments } from "./arguments.ts";
 import { indexCounts, type IndexCounts } from "./index-counts.ts";
-import { findPerformer, findRows, findStudio, findTag, heldTag, idsOfRow, keptRow, listSizes, MAX_DIRECTORY_PAGE, withPicture } from "./directory.ts";
+import { findPerformer, findRows, findStudio, findTag, heldTag, idsOfRow, keptRow, listSizes, MAX_DIRECTORY_PAGE, withPicture, unavailableTag } from "./directory.ts";
 import { javStashRows, listSources, type ListSources } from "./directory-details.ts";
 import { readJavStashKey } from "../javstash/key.ts";
 import { readThePornDBKey } from "../theporndb/key.ts";
@@ -36,12 +36,15 @@ import { studioLogos } from "./directory-rows.ts";
 import { searchReader } from "./name-reader.ts";
 import { javStashOf, NoCatalogueSource, nameLookup, noteNames, stashdbOf } from "./known-names.ts";
 import { isTagName, readTagIds, tagNamed, withTagIds } from "./tag-ids.ts";
+import { isUnavailable, meansUnavailable, UNAVAILABLE } from "./unavailable-tag.ts";
 import { stashIdOf } from "./stash-ids.ts";
 import { etherStateOf, PresetRefused, ViewerState, type Favourites, type Preset } from "./viewer-state.ts";
 import type { FindFilter, NameLookup } from "./scenes.ts";
 import { findScene } from "./scene-browse.ts";
 import type { IndexedPage } from "./index-list.ts";
 import { withPerformerPhotos } from "./performer-photos.ts";
+import { settle } from "../playback/availability.ts";
+import { lastFoundNothing, noticeText, playsNothing } from "../playback/notice.ts";
 import { mustSearch } from "../playback/search-wait.ts";
 import { notePageOpened } from "../work/viewer-asking.ts";
 import { sceneStreams, sharedTicketURL, storedReleases, ticketURL, onOwnPage, portraitOf, streamWhileSearched, toStashScene, withLocalFileDetails, withReleaseFile } from "./stash-scene.ts";
@@ -163,6 +166,13 @@ export interface GraphQLOptions {
  */
 const reportsPlay = (op: string, vars: Record<string, unknown>) =>
   op === "SceneAddPlay" || op === "SceneIncrementPlayCount" || (op === "SceneSaveActivity" && typeof vars.play_duration === "number" && vars.play_duration > 0);
+
+/** What a play's reports answer when it is not kept, by the Scene's plays so far. */
+const NOT_PLAYED: Record<string, (plays: number) => Record<string, unknown>> = {
+  SceneSaveActivity: () => ({ sceneSaveActivity: true }),
+  SceneAddPlay: (count) => ({ sceneAddPlay: { __typename: "HistoryMutationResult", count, history: [] } }),
+  SceneIncrementPlayCount: (sceneIncrementPlayCount) => ({ sceneIncrementPlayCount }),
+};
 
 /** A history or favourite answer, which needs a Viewer and a StashDB id. */
 type Personal = (state: ViewerState, id: string) => Promise<unknown>;
@@ -446,6 +456,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
     if (personal) {
       let id = String(vars.id ?? ((vars.input ?? {}) as { id?: unknown }).id ?? "");
       if (!state) return error("Sign in with an Ether token to save this.", "UNAUTHENTICATED");
+      if (op === "UpdateTagFavorite" && id === UNAVAILABLE) return error(`${UNAVAILABLE} is this plugin's own Tag, and cannot be starred.`, "READ_ONLY");
       if (op === "UpdateTagFavorite" && isTagName(id)) {
         const tag = await namedTag(host, id, options);
         if (tag.id === null) return error(tag.why ?? "This Tag was not starred: its Catalogue source did not answer. Try again shortly.", "NOT_FOUND");
@@ -456,6 +467,9 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       const now = options.now?.() ?? Date.now();
       const run = personal(vars, now, op === "UpdateTagFavorite" ? await idsOfRow(host, "tag", id).catch(() => [id]) : undefined);
       if (typeof run === "string") return error(run, "READ_ONLY");
+      // StashFlow counts a play of what says that there is none (`notice.ts`).
+      const unplayed = NOT_PLAYED[op];
+      if (unplayed && (await playsNothing(host, id).catch(() => false))) return { data: unplayed((await state.records([id]))[id]?.plays ?? 0) };
       const data = await run(state, id);
       // A Favourite's whole history is walked while any Viewer favours it: ThePornDB's
       // (`theporndb/favourites.ts`), and StashDB's or JAVStash's (`stashdb/history.ts`).
@@ -521,6 +535,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       if (rated !== undefined) given[id] ??= given[rated]!;
     };
     const tagById = async (given: string) => {
+      if (given === UNAVAILABLE) return unavailableTag(await counted());
       const shown = await tagOpened(given);
       return shown && isBarredTag(shown.name) ? null : shown;
     };
@@ -611,7 +626,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         // background (`asked.ts`), so the menu can offer them next time.
         const local = await localFileSources(host, item.id);
         if (local.length > 0) await askForReleases(host, item);
-        const chosen = options.kodi ? undefined : await chosenVersion(host, options.viewer, item.id);
+        const chosen = await chosenVersion(host, options.viewer, item.id);
         const ticket = await directTicket(host, item.id, chosen, options);
         // Kodi's add-on selects the streams on the Scene itself; it gets Direct alone, as before
         // (it plays `paths.stream`, or a stream labelled DASH).
@@ -622,8 +637,16 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         const first = options.kodi || localFirst ? null : await defaultRelease(host, item.id, options.away === true);
         // StashFlow plays this address. A ticket goes past the plugin, which keeps the player waiting while
         // a Scene is searched for first (`search-wait.ts`).
-        const plays = !options.kodi && (await mustSearch(host, item.id, options.now?.()).catch(() => false)) ? streamWhileSearched(item.id) : ticket;
-        const shown = toStashScene(item, states.get(item.id), plays, options.kodi, await namesShown(host));
+        // Nor does one where nothing was found, which says so there and on the page (`notice.ts`).
+        const now = options.now?.() ?? Date.now();
+        const notice = options.kodi ? null : await lastFoundNothing(host, item.id, now).catch(() => null);
+        const said = notice !== null && notice.until > now;
+        // One last searched for by 2.0.0 gets its Tag **Unavailable** here.
+        if (notice?.why === "none" && !isUnavailable(item)) await settle(host, item.id, "search", { item }).catch(() => null);
+        const plays = said || (!options.kodi && (await mustSearch(host, item.id, now).catch(() => false))) ? streamWhileSearched(item.id) : ticket;
+        const whole = toStashScene(item, states.get(item.id), plays, options.kodi, await namesShown(host));
+        // Its player would go to the place the Viewer left the Scene at, past the end of what it is given.
+        const shown = notice ? { ...whole, details: [noticeText(notice, now), whole.details].filter(Boolean).join("\n\n"), ...(said ? { resume_time: null } : {}) } : whole;
         const scene = (await filledIn(host, options.stashdb, [localFirst ? withLocalFileDetails(shown, localFirst) : withReleaseFile(shown, first)]))[0]!;
         // Birth dates, so StashFlow shows each Performer's age on the Scene's date (`births.ts`).
         const db = await stashdbOf(host, options.stashdb).catch(() => null);
@@ -631,7 +654,9 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         const births = await birthDates(host, db, { id: item.id, date: scene.date }, scene.performers.map((p) => p.id), Date.now(), shownThere.rows).catch(() => new Map<string, string | null>());
         if (births === "left out") return { data: { findScene: null } };
         const performers = shownThere.performers.map((p) => ({ ...p, birthdate: births.get(p.id) ?? null }));
-        return { data: { findScene: { ...scene, performers, sceneStreams: sceneStreams(item.id, ticket, releases, options.kodi ? [] : local, !options.kodi) } } };
+        // Kodi's add-on asks for a DASH stream of a file higher than its own resolution setting (`play`, `plugin.py`), and there is none.
+        const files = options.kodi ? scene.files.map((f) => ({ ...f, height: 0, width: 0 })) : scene.files;
+        return { data: { findScene: { ...scene, files, performers, sceneStreams: sceneStreams(item.id, ticket, releases, options.kodi ? [] : local, !options.kodi) } } };
       }
       case "SceneStreams":
       case "SceneStreamsForPlayer": {
@@ -677,6 +702,11 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
           return { data: { findTags: { __typename: "FindTagsResultType", count: tags.length, tags } } };
         }
         const { count, rows } = await listed("tag");
+        const { q, page } = (vars.filter ?? {}) as FindFilter;
+        if (meansUnavailable(q)) {
+          const own = (page ?? 1) === 1 ? [await unavailableTag(await counted())] : [];
+          return { data: { findTags: { __typename: "FindTagsResultType", count: count + 1, tags: [...own, ...rows] } } };
+        }
         return { data: { findTags: { __typename: "FindTagsResultType", count, tags: rows } } };
       }
       case "FindTag":

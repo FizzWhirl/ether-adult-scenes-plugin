@@ -284,7 +284,8 @@ export async function recheckStep(host: Host, now = Date.now()): Promise<Recheck
     try {
       // Not Available once nothing starts at once (a Local file keeps it).
       const item = await heldSceneItem(host, id);
-      if (item && (await settle(host, id, "recheck", { item })) === "no") counts.unmarked++;
+      const now = item && (await settle(host, id, "recheck", { item }));
+      if (now && now !== "yes") counts.unmarked++;
       await forgetRechecked(store, id);
     } catch {
       failed.push(id);

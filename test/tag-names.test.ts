@@ -13,6 +13,9 @@ import { isStashDbId } from "../src/catalogue/scene-id.ts";
 import type { HostFetchRequest } from "../src/host.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 import { handle } from "../src/plugin.ts";
+import { writeReleases } from "../src/playback/availability.ts";
+import type { Candidate } from "../src/playback/search.ts";
+import { ReleaseStore } from "../src/playback/store.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
@@ -22,6 +25,8 @@ import { runBackgroundWork, STASH_GRAPHQL, stashGraphQL, withClock } from "../sr
 import type { TpdbSite, TpdbTag } from "../src/theporndb/client.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { rememberThePornDBNames } from "../src/theporndb/names.ts";
+
+import { noteTagIds } from "../src/stash/tag-ids.ts";
 
 const T0 = Date.parse("2026-12-25T10:00:00Z");
 const solo: TpdbSite = { uuid: tpdbUuid(30300, 1), id: 30300, parent_id: null, network_id: null, name: "Solo Lounge", url: "https://sololounge.com" };
@@ -167,6 +172,48 @@ for (const keys of ["ThePornDB alone", "both keys"] as const) {
     }));
   });
 }
+
+describe("the Tag Unavailable", () => {
+  it("has the Scenes whose last search found nothing, beside other Tags, until one finds a Release", withClock(T0, async () => {
+    const w = await install("both keys");
+    const store = new ReleaseStore(w.h);
+    const heldAs = (title: string) => w.h.storedItems(KIND).find((i) => i.title === title)!;
+    const idOfScene = (title: string) => heldAs(title).id;
+    const searched = async (title: string, releases: Candidate[], more: object = {}) => {
+      const item = heldAs(title);
+      await writeReleases(w.h, item.id, { cause: "search", scene: { item } }, () => store.update(item.id, () => ({ releases, checkedAt: Date.now(), searchedAt: Date.now(), ...more })));
+      await runBackgroundWork(w);
+    };
+    await searched("Pool Party", []);
+    await searched("Old Party", [], { failed: true });
+    const list = async (tags: object, more: object = {}) => ((await stashGraphQL(w, "FindScenes", SCENES, { filter: { page: 1, per_page: 25, sort: "title", direction: "ASC" }, scene_filter: { tags, ...more } })).findScenes as { scenes: { title: string }[] }).scenes.map((s) => s.title).sort();
+    const everything = (await scenes(w)).map((s) => s.title).sort();
+    // One 2.0.0 searched for has it once its page is opened.
+    await store.update(idOfScene("Morning Light"), () => ({ releases: [], checkedAt: Date.now(), searchedAt: Date.now() }));
+    assert.deepEqual(await titles(w, "Unavailable"), ["Pool Party"]);
+    await stashGraphQL(w, "FindScene", "query FindScene($id: ID!) { findScene(id: $id) { id details } }", { id: idOfScene("Morning Light") });
+    await runBackgroundWork(w);
+    assert.deepEqual(await titles(w, "Unavailable"), ["Morning Light", "Pool Party"]);
+    await searched("Morning Light", [{ title: "t", infoHash: "cd".repeat(20), cached: true }]);
+    assert.deepEqual(await titles(w, "Unavailable"), ["Pool Party"]);
+    assert.equal(await idOnScene(w, "Pool Party", "Unavailable"), "Unavailable");
+    assert.ok(!(await scenes(w)).find((s) => s.title === "Old Party")!.tags.some((t) => t.name === "Unavailable"), "a failed search says nothing of it");
+    assert.deepEqual(await list({ value: ["Unavailable"], modifier: "EXCLUDES" }), everything.filter((t) => t !== "Pool Party"));
+    assert.deepEqual(await list({ value: [], excludes: ["Unavailable"], modifier: "INCLUDES" }), everything.filter((t) => t !== "Pool Party"));
+    assert.deepEqual(await list({ value: ["Unavailable", "Renamed Since"], modifier: "INCLUDES" }), ["Old Party", "Pool Party"]);
+    assert.deepEqual(await list({ value: ["Unavailable", OUTDOORS], modifier: "INCLUDES_ALL" }), ["Pool Party"]);
+    await noteTagIds(w.h, new Map([["Outdoor", OUTDOORS]]));
+    assert.deepEqual(await list({ value: ["Unavailable", OUTDOORS], modifier: "INCLUDES_ALL" }), ["Pool Party"], "a Tag known by two names");
+    assert.deepEqual(await list({ value: ["Unavailable", "Renamed Since"], modifier: "INCLUDES_ALL" }), []);
+    assert.ok((await list({ value: ["Unavailable"], modifier: "INCLUDES" }, { organized: false })).includes("Pool Party"), "it is not Available");
+    assert.deepEqual((await tagsTab(w, "unav")).map((t) => t.id), ["Unavailable"]);
+    assert.ok(!(await tagsTab(w, null)).some((t) => t.id === "Unavailable"));
+    assert.equal((await open(w, "Unavailable"))?.name, "Unavailable");
+    assert.match((await refusal(w, "UpdateTagFavorite", STAR, { id: "Unavailable", favorite: true }))!, /own Tag/);
+    await searched("Pool Party", [{ title: "t", infoHash: "ab".repeat(20), cached: true }]);
+    assert.deepEqual(await titles(w, "Unavailable"), []);
+  }));
+});
 
 describe("a Tag both sources have", () => {
   it("is StashDB's with both keys, by its name too, and ThePornDB's once StashDB's key is gone", withClock(T0, async () => {

@@ -248,8 +248,12 @@ different: StashFlow opens the next Scene there whether it is Available or not, 
 StashFlow gives up on a video that has not started within 5 seconds, and has no setting for it. The first Play of a Scene
 can take longer, while the plugin looks for a good Release. So the plugin keeps StashFlow waiting until a Release is found and
 opened. That takes 5 to 20 seconds for most Scenes, and up to a minute where the plugin has to look inside Packs. Leave the
-player open. If StashFlow shows an error, most often no Release was found that can play now. It can also be that Ether was too
-busy to answer in time, as just after it starts: play the Scene again.
+player open.
+
+When there is nothing to play, StashFlow shows a video that says so: nothing was found, or your indexers could not be
+searched. The Scene's page then says so above its description, with when Play searches again: an hour after nothing was
+found, two minutes after a search failed. The line goes away once a Release is found. If StashFlow shows an error instead, a
+Release was found but did not open in time, or Ether was too busy to answer, as just after it starts: play the Scene again.
 
 While StashFlow waits, a torrent your debrid service has cached is added to your account, as it would be when it plays.
 
@@ -282,7 +286,7 @@ What differs from StashFlow:
 - Kodi's search does not read names and ages as [StashFlow's does](#searching).
 - There are no markers and no Tag images. A Local Scene with an image beside its video shows a card with its
   title. In a very long list the last pictures can be blank.
-- There is one stream for each Scene. The lower-resolution option does nothing.
+- There is no menu of versions. The version you picked in StashFlow plays in Kodi too. The lower-resolution option does nothing.
 
 In Kodi 21.3, a list of 1,000 Scenes opened in about 9 seconds, and Play started in 6 to 13.
 
@@ -570,6 +574,9 @@ yet.
 - **These are refused:** resolution, codecs, path and other file filters; Performer tags; and Missing cover,
   details, studio code, director or URL.
 - **Organized** means Available.
+- **The Tag Unavailable** has the Scenes whose last search found nothing that plays. Type its name in the Tag filter to list them, or
+  to leave them out. It goes away once a Release is found. A Scene never searched for does not have it, and one last
+  searched for before you updated gets it when you open its page.
 - **Performer age** asks about Featured Performers, as [a search does](#ages). Every one must be in range,
   from 18 to 120. "Is set" lists Scenes where one's age is known, and "is empty" those where none is.
 - **A Performer filter on Scenes** can use age, hair or eye colour, ethnicity, country or breast type. An
@@ -653,7 +660,10 @@ menu, for example "2160p · 4.2 GB · Debrid".
   or **torrent** (one no debrid service is known to hold, which Ether may download).
 
 A Usenet Release found broken leaves the menu. A torrent that Play only tries, because Ether may not download it, is not
-listed. Ether's own apps list the same versions, and also those torrents, as **torrent**.
+listed.
+
+DeoVR and HereSphere offer up to five versions as qualities, once the Scene has been searched for. Vela, Jellyfin and Emby list
+them for about 15 minutes after a Play.
 
 ## Your own files
 
@@ -883,6 +893,7 @@ has no such limit, as lists are asked for it.
 - **Ages in the Scene**, **Hair colour**, **Eye colour**, **Ethnicity**, **Performer country**, **Breasts** and
   **Debut**, for the Featured Performers only.
 - **Available**, **Has a Local file**, **It is a Local Scene** and **Has Guessed details**.
+- **Unavailable**: the last search of the Scene found nothing that plays.
 
 ### Three Rules, worked
 

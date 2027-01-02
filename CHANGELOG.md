@@ -18,9 +18,15 @@ plugin can have your debrid service open a cached torrent while StashFlow waits 
   Ether's own apps, so you can go on with one.
 - Ether's own page for the library in Vela has a **History** tab, and rows of the scenes that are ready to play and of your own files. The
   rows of a studio or tag that changed each day are gone.
+- StashFlow says when there is nothing to play. It used to stop without a word; now it shows a video that says no working copy
+  was found, or that your indexers could not be searched. The scene's page says when Play searches again, above its description.
+  From Ether 0.4.3 on, Vela, Plex, Jellyfin and Emby are given the reason too.
+- A new tag, **Unavailable**, has the scenes that were searched for and not found. Filter by it in StashFlow to list them or leave them
+  out. Scenes not searched for yet don't have it.
 
 ### Fixed
 
+- Kodi plays the version you picked in StashFlow, and no longer fails on a scene when its add-on is set to a lower resolution.
 - The **Scenes** page in Vela no longer stops the plugin once it knows many scenes. Opening it after Ether had been idle could fail,
   close the plugin for StashFlow and Kodi too, and have Ether turn it off. Rows now show what they had last while they are brought up to date.
 - The first list in StashFlow, Kodi and Vela after Ether has been idle comes sooner.

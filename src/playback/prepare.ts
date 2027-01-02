@@ -32,7 +32,8 @@
 // `ReleaseStore.searched`).
 
 import { isLeftOut, NOT_HERE, onSceneItIsNow } from "./now-of.ts";
-import { writeReleases } from "./availability.ts";
+import { availabilityIn, NOTHING_FOUND } from "../catalogue/item.ts";
+import { settle, writeReleases } from "./availability.ts";
 import { readyProviders } from "../hints/providers.ts";
 import { exactNameQuery } from "../hints/scene-hints.ts";
 import type { Host, KindItemInput } from "../host.ts";
@@ -362,6 +363,8 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
     } catch (caught) {
       // The Hint provider's torrents wait for a search that ranks them (play-tiers decision 31).
       if (!savedOnly) await store.searched(item.id, { releases: [], checkedAt: now, searchedAt: now, failed: true });
+      // It no longer says that there is nothing to find.
+      if (availabilityIn(item.fields) === NOTHING_FOUND) await settle(host, item.id, "search", { item }).catch(() => undefined);
       await runs.delete(item.id);
       const message = caught instanceof Error ? caught.message : String(caught);
       return { done: true, progress: `${titleInLine(item.title)}: the indexers could not be searched. A Play a few minutes from now tries again.`, detail: `Could not search the indexers: ${message}` };

@@ -13,6 +13,7 @@ import type { AgesAsked, BrowseFacetAlt, KindBrowseQuery } from "../host.ts";
 import { asksNothing, dateRanges, idsOf, isSet, passes, rangesOf, UnsupportedFilter, withModifier, type DateCriterion, type IntCriterion, type StringCriterion } from "./criteria.ts";
 import { fieldSortName } from "./field-sort.ts";
 import { isTagName } from "./tag-ids.ts";
+import { UNAVAILABLE, UNAVAILABLE_FACET } from "./unavailable-tag.ts";
 import type { Watched, WatchedNumber } from "./viewer-state.ts";
 import { ALSO_NAMED } from "../index/terms.ts";
 import { tagFamilyIn, yearRange, type Understood } from "./understand.ts";
@@ -252,6 +253,17 @@ async function nameFacet(c: unknown, kind: "studio" | "tag", label: string, look
   return out;
 }
 
+/** A Tag criterion that names **Unavailable** (`unavailable-tag.ts`): how, and the criterion without it; null for any other. */
+function withoutUnavailable(c: unknown): { any: boolean; all: boolean; none: boolean; rest: object } | null {
+  const { modifier = "INCLUDES", excludes } = c as { modifier?: string; excludes?: unknown };
+  const [ids, left] = [idsOf(c), idsOf({ value: excludes })];
+  const [named, out] = [ids.includes(UNAVAILABLE), left.includes(UNAVAILABLE)];
+  if (!named && !out) return null;
+  const not = modifier === "EXCLUDES" || modifier === "NOT_EQUALS";
+  const others = (of: string[]) => of.filter((id) => id !== UNAVAILABLE);
+  return { any: named && modifier === "INCLUDES", all: named && !not && modifier !== "INCLUDES", none: out || (named && not), rest: { modifier, value: others(ids), excludes: others(left) } };
+}
+
 const add = (map: Record<string, string[]>, field: string, values: string[] | undefined) => {
   if (values?.length) map[field] = [...(map[field] ?? []), ...values];
 };
@@ -424,6 +436,22 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
         const criterion = withTwins
           ? { ...(c as object), value: await ctx.studioTwins!(idsOf(c)), excludes: await ctx.studioTwins!(idsOf({ value: (c as { excludes?: unknown }).excludes })) }
           : c;
+        // **Unavailable** is asked of another field; what is left of the criterion, of the Tags.
+        const asksUnavailable = key === "tags" ? withoutUnavailable(criterion) : null;
+        if (asksUnavailable) {
+          const { any, all, none, rest } = asksUnavailable;
+          const others = await nameFacet(rest, kind, key, ctx.names, ctx.otherTagNames);
+          if (any && others.any?.length) across.push([UNAVAILABLE_FACET, { field, values: others.any }]);
+          else if (any || all) across.push([UNAVAILABLE_FACET]);
+          else add(facets, field, others.any);
+          add(allFacets, field, others.all);
+          // Of two, all: the one left is asked as any of its names.
+          if (all) add(facets, field, others.any);
+          if (none) add(excludeFacets, UNAVAILABLE_FACET.field, UNAVAILABLE_FACET.values);
+          add(excludeFacets, field, others.none);
+          if (others.empty && !any) empty = true;
+          break;
+        }
         const named = await nameFacet(criterion, kind, key, ctx.names, ctx.otherTagNames);
         // A Studio's Scenes are its sub-studios' too, whatever `depth` says: StashDB and ThePornDB answer its
         // list so (`stashdb/lookups.ts`), and StashFlow's Studio page asks with none. A network's Scenes carry it as

@@ -22,6 +22,7 @@ import type { StashDB } from "../stashdb/client.ts";
 import { isQuotaError } from "../storage.ts";
 import { readThePornDBKey } from "../theporndb/key.ts";
 import { thePornDBTagIds } from "../theporndb/names.ts";
+import { UNAVAILABLE } from "./unavailable-tag.ts";
 import { instanceMemory } from "../instance-memory.ts";
 
 export const TAG_IDS_KEY = "stash/tag-ids";
@@ -201,7 +202,7 @@ export async function tagNamed(host: Host, db: StashDB | null, name: string, ask
 
 /** Scenes with their Tags' ids at their source (a Tag's id is its name until one is known). */
 export async function withTagIds<T extends { tags: { id: string; name: string }[] }>(host: Host, db: StashDB | null, scenes: T[], now = Date.now()): Promise<T[]> {
-  const names = scenes.flatMap((s) => s.tags.map((t) => t.name));
+  const names = scenes.flatMap((s) => s.tags.flatMap((t) => (t.name === UNAVAILABLE ? [] : [t.name])));
   if (names.length === 0) return scenes;
   const ids = await tagIds(host, db, names, now).catch(() => new Map<string, string>());
   return scenes.map((s) => ({ ...s, tags: s.tags.map((t) => ({ ...t, id: ids.get(t.name) ?? t.id })) }));

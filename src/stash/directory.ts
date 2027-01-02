@@ -12,6 +12,7 @@
 //
 // What no source has is answered empty: ratings, Tag images, Performer Tags, galleries and groups.
 
+import { UNAVAILABLE, UNAVAILABLE_FACET } from "./unavailable-tag.ts";
 import { isBarredTag } from "../catalogue/adults-only.ts";
 import type { NameKind } from "../catalogue/kind.ts";
 import { thePornDBNames } from "../theporndb/names.ts";
@@ -517,4 +518,10 @@ export async function withPicture<T extends { id: string; image_path: string | n
 export async function heldTag(name: string, why: string | null, indexed: IndexCounts) {
   const listed = await sceneCount(indexed, "tag", { id: name, name });
   return listed > 0 ? toStashTag(tagOf(name, name, why), listed) : null;
+}
+
+/** The Tag **Unavailable** (`unavailable-tag.ts`): its page, and its row in a list. */
+export async function unavailableTag(indexed: IndexCounts) {
+  const [scenes] = await indexed.any([[UNAVAILABLE_FACET]]);
+  return toStashTag(tagOf(UNAVAILABLE, UNAVAILABLE, "Nothing that plays was found when these Scenes were last searched for. Playing one searches again."), scenes!);
 }

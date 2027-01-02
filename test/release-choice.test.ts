@@ -220,10 +220,11 @@ describe("resolving a chosen Release", () => {
   it("says the chosen Release is gone when it is no longer stored (dropped, or searched again since)", async () => {
     const { host, ready } = hostWithScene([UHD, FHD]);
     await ready;
+    const gone = { sources: [], reasons: [CHOSEN_GONE], error: { code: "not_found", message: CHOSEN_GONE } };
     const a = (await resolve(host, { item, source: src(PLAIN) }, T)) as Answer;
-    assert.deepEqual(a, { sources: [], reasons: [CHOSEN_GONE] });
+    assert.deepEqual(a, gone);
     const stranger = (await resolve(host, { item, source: "kind:something-else" }, T)) as Answer;
-    assert.deepEqual(stranger, { sources: [], reasons: [CHOSEN_GONE] }, "Ether would find no source with that id anyway");
+    assert.deepEqual(stranger, gone, "Ether would find no source with that id anyway");
     const auto = (await resolve(host, { item }, T + RESOLUTION_MEMORY_MS + 1)) as Answer;
     assert.deepEqual(auto.sources.map((s) => s.id), [src(UHD), src(FHD)], "the ranked list, each with its stable id");
   });

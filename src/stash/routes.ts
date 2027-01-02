@@ -12,6 +12,7 @@ import { findScene } from "./scene-browse.ts";
 import { viewerOf } from "./viewer-state.ts";
 import { headerOf } from "../request-headers.ts";
 import { sweepEtherState } from "../rolling-window/ether-touches.ts";
+import { noticeReply } from "../playback/notice.ts";
 import { playReply } from "../playback/play-reply.ts";
 import { playWouldWait } from "../playback/resolve.ts";
 import { keptWaiting } from "../playback/search-wait.ts";
@@ -204,6 +205,11 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
         ? (await playWouldWait(host, item).catch(() => false)) && NOT_READY
         : await keptWaiting(host, item, Number(queryValue(request.query, "wait") ?? 0), (rounds) => `/scene/${encodeURIComponent(id)}/${NOT_AVAILABLE_STREAM}?wait=${rounds}`);
       if (waits) return waits;
+    }
+    // Nothing was found: it says so itself, as StashFlow would only stop (`notice.ts`). The parts after the first are asked for like a file's.
+    if (method === "GET" && source === undefined && isStashFlowPlayer(request.headers) && (item || !["", "bytes=0-"].includes(range))) {
+      const notice = await noticeReply(host, id, range);
+      if (notice) return notice;
     }
     return playReply(host, id, { origin, source, opening: !isNextSceneWarmUp(request.headers) });
   }

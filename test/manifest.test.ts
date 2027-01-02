@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
+import { availabilityFields, NOTHING_FOUND } from "../src/catalogue/item.ts";
 import { DECLARED_LIMITS } from "../src/limits.ts";
 import { ADAPTER_KEY, VR_ADAPTER_KEY, KIND_KEY } from "../src/plugin.ts";
 import { WORK_SCHEDULE } from "../src/work/routes.ts";
@@ -14,7 +15,7 @@ const ether = manifest.ether;
 // The kinds' shape at v1's fresh install (fields and search fields; docs/v1/spec.md). Ether
 // re-indexes every item when this differs, compared with only each field's `rules` blanked
 // (v0.3.28, indexShapeChanged), so a change here is a rewrite night the Owner schedules.
-// Since: `sceneType` (#12, ThePornDB's JAV titles and movies); the Studio as a search field (#151).
+// Since: `sceneType` (#12, ThePornDB's JAV titles and movies); the Studio as a search field (#151); `unavailable` (the Tag of that name).
 const installedShape = JSON.parse(await readFile(new URL("./fixtures/kind-shape-v1.json", import.meta.url), "utf8"));
 
 type Field = { key: string; rules?: boolean };
@@ -149,6 +150,12 @@ describe("manifest", () => {
       const fields = kind.fields.map(({ rules: _rules, ...rest }: Field) => rest);
       assert.deepEqual({ fields, searchFields: kind.browse.searchFields }, installedShape[kind.key], kind.key);
     }
+  });
+
+  // Ether refuses an item with a value that is not among them.
+  it("names every value that says whether a Scene is Available", () => {
+    const fields = ether.contributes.mediaKinds.find((k: { key: string }) => k.key === KIND_KEY).fields as { key: string; enum?: string[] }[];
+    for (const is of ["yes", "no", NOTHING_FOUND] as const) for (const [key, value] of Object.entries(availabilityFields(is))) assert.ok(fields.find((f) => f.key === key)?.enum?.includes(value as string), key);
   });
 
   it("hides the internal fields from Rules and facet pickers, and only those", () => {

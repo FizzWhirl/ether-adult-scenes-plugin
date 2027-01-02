@@ -424,8 +424,9 @@ export async function mergeIntoStashDB(host: Host, from: string, to: StashScene,
     const moving = await releases.get(from);
     if (moving?.agreedSec !== undefined) await noteAgreedLength(host.kv, to.id, moving.agreedSec);
     // Both Scenes' files and Releases will be its own.
-    const here = async (either: Promise<Set<string>>) => new Set((await either).size > 0 ? [to.id] : []);
-    const [local, available] = [await here(files.scenesWithFiles([from, to.id])), await here(releases.availability([from, to.id]))];
+    const here = (either: boolean) => new Set(either ? [to.id] : []);
+    const local = here((await files.scenesWithFiles([from, to.id])).size > 0);
+    const available = here([...(await releases.availability([from, to.id])).values()].includes("yes"));
     if ((await writeScenes(host, [to], { filters, local, available })).length === 0) throw new TwinNotWritten("Ether did not save StashDB's Scene");
     for (const r of await files.inLibraryFor(from)) {
       const next = movedRecord(r, from, to);

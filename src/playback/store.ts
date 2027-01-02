@@ -24,6 +24,7 @@
 // record's search part and keeps the rest (`Searched`), and `update` makes any other change. No
 // caller writes a whole record it read earlier.
 
+import { NOTHING_FOUND, type Availability } from "../catalogue/item.ts";
 import { fnvBucket } from "../fnv.ts";
 import type { Host, KvService } from "../host.ts";
 import type { WhyCounts } from "../matching/rule-f.ts";
@@ -136,6 +137,12 @@ export const bucketOf = (sceneId: string): string => RELEASES + fnvBucket(sceneI
 export function startsNow(record: { releases: Kept[] } | null | undefined): boolean {
   if (!record) return false;
   return record.releases.some((kept) => startsAtOnce(isRef(kept) ? stateOfRef(kept) : kept));
+}
+
+/** A Scene's Available by its Releases: one starts at once, or its last search found nothing that plays. */
+export function availabilityOf(record: { releases: Kept[]; checkedAt: number; searchedAt?: number; failed?: boolean } | null | undefined): Availability {
+  if (startsNow(record)) return "yes";
+  return record && foundNothing(record) ? NOTHING_FOUND : "no";
 }
 
 /**
@@ -273,8 +280,11 @@ export const NOTHING_FOUND_TTL_MS = 60 * 60 * 1000;
  * For how long from `now` a Play is told that nothing was found (ms), not searched for: 0 or less when it is searched for. Only a search
  * says so (`searchedAt`), and one that reached no indexer does not.
  */
-export const nothingFoundFor = (record: SceneReleases, now: number): number =>
-  record.releases.length === 0 && record.checkedAt > 0 && record.searchedAt !== undefined && !record.failed ? record.searchedAt + NOTHING_FOUND_TTL_MS - now : 0;
+export const nothingFoundFor = (record: SceneReleases, now: number): number => (foundNothing(record) ? record.searchedAt + NOTHING_FOUND_TTL_MS - now : 0);
+
+/** Whether the last search found nothing. */
+const foundNothing = <T extends { releases: unknown[]; checkedAt: number; searchedAt?: number; failed?: boolean }>(record: T): record is T & { searchedAt: number } =>
+  record.releases.length === 0 && record.checkedAt > 0 && record.searchedAt !== undefined && !record.failed;
 
 /** A record's Releases less those put aside at `now`. */
 export function notPutAside(record: SceneReleases, now: number): Candidate[] {
@@ -538,8 +548,8 @@ export class ReleaseStore {
     return total;
   }
 
-  /** Which of these Scenes are Available (`startsNow`), reading each bucket once. */
-  async availability(sceneIds: string[]): Promise<Set<string>> {
+  /** These Scenes' Available by their Releases, but for "no", reading each bucket once. */
+  async availability(sceneIds: string[]): Promise<Map<string, Availability>> {
     const byBucket = new Map<string, string[]>();
     for (const id of sceneIds) {
       const key = bucketOf(id);
@@ -547,7 +557,7 @@ export class ReleaseStore {
       if (list) list.push(id);
       else byBucket.set(key, [id]);
     }
-    const available = new Set<string>();
+    const found = new Map<string, Availability>();
     for (const key of await keysToRead(this.kv, RELEASES, [...byBucket.keys()])) {
       const ids = byBucket.get(key)!;
       // Most Scenes an import writes were never searched: a bucket that names none of them as a
@@ -561,8 +571,11 @@ export class ReleaseStore {
         continue;
       }
       if (!bucket || typeof bucket !== "object") continue;
-      for (const id of ids) if (startsNow(bucket[id])) available.add(id);
+      for (const id of ids) {
+        const is = availabilityOf(bucket[id]);
+        if (is !== "no") found.set(id, is);
+      }
     }
-    return available;
+    return found;
   }
 }

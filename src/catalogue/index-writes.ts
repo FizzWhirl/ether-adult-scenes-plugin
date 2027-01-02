@@ -97,7 +97,7 @@ export async function indexWalked(host: Host, source: CatalogueSourceName, scene
   const held = await markedHeld(host, ids);
   await index.put(source, (await withAgreedLengths(host.kv, scenes)).map((scene) => {
     const keys = titleKeys?.get(scene.id);
-    return { scene, fields: marksFrom({ held: held.has(scene.id), available: available.has(scene.id), localFile: local.has(scene.id) }), ...(keys ? { titleKeys: keys } : {}) };
+    return { scene, fields: marksFrom({ held: held.has(scene.id), available: available.get(scene.id), localFile: local.has(scene.id) }), ...(keys ? { titleKeys: keys } : {}) };
   }), mark);
 }
 export const indexStashDbScenes = (host: Host, scenes: RowScene[]): Promise<void> => indexWalked(host, "stashdb", scenes);

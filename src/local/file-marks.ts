@@ -11,9 +11,14 @@ export const LOCAL_SCENE_FIELD = "localScene";
 /** The details of a Local Scene that are Guessed (`details.ts`). */
 export const GUESSED_FIELD = "guessed";
 
+/** "yes" on a Scene whose last search found nothing that plays: StashFlow's Tag **Unavailable** (`stash/unavailable-tag.ts`), and the console's filter. */
+export const UNAVAILABLE_FIELD = "unavailable";
+
+const withoutUnavailable = ({ [UNAVAILABLE_FIELD]: _, ...fields }: Record<string, unknown> = {}) => fields;
+
 /** The item with its Local-file marks: Available, "has a Local file", and listed. */
 export function withLocalFile({ hidden: _, ...item }: KindItemInput): KindItemInput {
-  return { ...item, fields: { ...(item.fields ?? {}), availability: "yes", [LOCAL_FILE_FIELD]: "yes" } };
+  return { ...item, fields: { ...withoutUnavailable(item.fields), availability: "yes", [LOCAL_FILE_FIELD]: "yes" } };
 }
 
 /** Whether the item is hidden from every list (`hiddenFromLists`). */
@@ -26,5 +31,5 @@ export const isHiddenFromLists = (item: { fields?: Record<string, unknown> }): b
  * (`stash/rows-listed.ts`).
  */
 export function hiddenFromLists(item: KindItemInput): KindItemInput {
-  return { ...item, hidden: true, fields: { ...(item.fields ?? {}), availability: "no", [LOCAL_FILE_FIELD]: "no" } };
+  return { ...item, hidden: true, fields: { ...withoutUnavailable(item.fields), availability: "no", [LOCAL_FILE_FIELD]: "no" } };
 }
