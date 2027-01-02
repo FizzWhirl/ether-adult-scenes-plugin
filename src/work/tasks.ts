@@ -5,6 +5,7 @@ import { sceneIndexTask } from "../catalogue/index-task.ts";
 import { directoryTask } from "../directory/task.ts";
 import { lateScenesTask } from "../catalogue/late-task.ts";
 import { catalogueTask, javStashSyncTask } from "../catalogue/work-task.ts";
+import { typeTagsTask } from "../catalogue/type-tags-task.ts";
 import { picturesTask } from "../javstash/covers-task.ts";
 import { fetchAheadTask } from "../lookups/fetch-ahead.ts";
 import { namesTask } from "../javstash/names-task.ts";
@@ -27,4 +28,4 @@ import { vrListsTask } from "../vr/lists-task.ts";
 import { wordsTask } from "../words/work-task.ts";
 import type { Task } from "./task.ts";
 
-export const TASKS: readonly Task[] = [catalogueTask, javStashSyncTask, sceneIndexTask, thePornDBIndexTask, javStashIndexTask, thePornDBSyncTask, thePornDBMergeTask, thePornDBTask, stashDbLookupTask, fetchAheadTask, picturesTask, peoplePicturesTask, namesTask, directoryTask, vrListsTask, feedTask, recheckTask, localScanTask, preparedAheadTask, packFavouritesTask, thePornDBWideningTask, thePornDBPopularTask, thePornDBHistoryTask, stashDbHistoryTask, javStashHistoryTask, removalTask, wordsTask, lateScenesTask];
+export const TASKS: readonly Task[] = [catalogueTask, javStashSyncTask, sceneIndexTask, thePornDBIndexTask, javStashIndexTask, thePornDBSyncTask, thePornDBMergeTask, thePornDBTask, stashDbLookupTask, fetchAheadTask, picturesTask, peoplePicturesTask, namesTask, typeTagsTask, directoryTask, vrListsTask, feedTask, recheckTask, localScanTask, preparedAheadTask, packFavouritesTask, thePornDBWideningTask, thePornDBPopularTask, thePornDBHistoryTask, stashDbHistoryTask, javStashHistoryTask, removalTask, wordsTask, lateScenesTask];

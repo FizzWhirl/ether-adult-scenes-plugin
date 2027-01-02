@@ -27,7 +27,7 @@ import { thePornDBPerformer, thePornDBStudio, thePornDBTag, thePornDBTagNamed } 
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
 import { withArguments } from "./arguments.ts";
 import { indexCounts, type IndexCounts } from "./index-counts.ts";
-import { findPerformer, findRows, findStudio, findTag, heldTag, idsOfRow, keptRow, listSizes, MAX_DIRECTORY_PAGE, withPicture, unavailableTag } from "./directory.ts";
+import { findPerformer, findRows, findStudio, findTag, heldTag, idsOfRow, keptRow, listSizes, MAX_DIRECTORY_PAGE, withPicture, ownTagRows } from "./directory.ts";
 import { javStashRows, listSources, type ListSources } from "./directory-details.ts";
 import { readJavStashKey } from "../javstash/key.ts";
 import { readThePornDBKey } from "../theporndb/key.ts";
@@ -36,7 +36,7 @@ import { studioLogos } from "./directory-rows.ts";
 import { searchReader } from "./name-reader.ts";
 import { javStashOf, NoCatalogueSource, nameLookup, noteNames, stashdbOf } from "./known-names.ts";
 import { isTagName, readTagIds, tagNamed, withTagIds } from "./tag-ids.ts";
-import { isUnavailable, meansUnavailable, UNAVAILABLE } from "./unavailable-tag.ts";
+import { isOwnTag, isUnavailable } from "./own-tags.ts";
 import { stashIdOf } from "./stash-ids.ts";
 import { etherStateOf, PresetRefused, ViewerState, type Favourites, type Preset } from "./viewer-state.ts";
 import type { FindFilter, NameLookup } from "./scenes.ts";
@@ -456,7 +456,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
     if (personal) {
       let id = String(vars.id ?? ((vars.input ?? {}) as { id?: unknown }).id ?? "");
       if (!state) return error("Sign in with an Ether token to save this.", "UNAUTHENTICATED");
-      if (op === "UpdateTagFavorite" && id === UNAVAILABLE) return error(`${UNAVAILABLE} is this plugin's own Tag, and cannot be starred.`, "READ_ONLY");
+      if (op === "UpdateTagFavorite" && isOwnTag(id)) return error(`${id} is this plugin's own Tag, and cannot be starred.`, "READ_ONLY");
       if (op === "UpdateTagFavorite" && isTagName(id)) {
         const tag = await namedTag(host, id, options);
         if (tag.id === null) return error(tag.why ?? "This Tag was not starred: its Catalogue source did not answer. Try again shortly.", "NOT_FOUND");
@@ -535,7 +535,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       if (rated !== undefined) given[id] ??= given[rated]!;
     };
     const tagById = async (given: string) => {
-      if (given === UNAVAILABLE) return unavailableTag(await counted());
+      if (isOwnTag(given)) return (await ownTagRows(host, [given], await counted()))[0]!;
       const shown = await tagOpened(given);
       return shown && isBarredTag(shown.name) ? null : shown;
     };
@@ -702,11 +702,6 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
           return { data: { findTags: { __typename: "FindTagsResultType", count: tags.length, tags } } };
         }
         const { count, rows } = await listed("tag");
-        const { q, page } = (vars.filter ?? {}) as FindFilter;
-        if (meansUnavailable(q)) {
-          const own = (page ?? 1) === 1 ? [await unavailableTag(await counted())] : [];
-          return { data: { findTags: { __typename: "FindTagsResultType", count: count + 1, tags: [...own, ...rows] } } };
-        }
         return { data: { findTags: { __typename: "FindTagsResultType", count, tags: rows } } };
       }
       case "FindTag":

@@ -45,6 +45,7 @@ import { leftOutAsTwins } from "./index-held.ts";
 import { indexLeftOut } from "./index-writes.ts";
 import { availabilityFields, sceneToItem, withLength, type Availability } from "./item.ts";
 import { KIND, kindsOf } from "./kind.ts";
+import { withTypeTags } from "./scene-types.ts";
 import { ALONE_MS, forgetLate, lateScenes, noteHeld, noteLate, type LateScenes, type ToList } from "./late-scenes.ts";
 
 /** What the plugin's own stores say of the Scenes being written. */
@@ -305,4 +306,26 @@ export function isItemRejection(caught: unknown): boolean {
   // One with a field Ether does not take it names another way: `pluginitems: invalid item: item "<id>" field "featured": …`
   // (`limits.go`, seen 2026-12-28).
   return /kind item \\?"[^"\\]*\\?":|invalid item: item \\?"/.test(message);
+}
+
+/** Writes those of these held items whose Tags do not say their types yet (`type-tags.ts`), and says how many it wrote. The Scene index, which has more of a Scene than its item says, is left as it is, and upkeep need not look for what changed. One Ether refuses stays as it is. */
+export async function retagScenes(host: Host, held: (KindItemInput & { unavailable?: unknown })[]): Promise<number> {
+  const changed = held.flatMap(({ unavailable: _, ...item }) => {
+    const next = withTypeTags<KindItemInput>(item);
+    return next === item || String(next.fields?.tags) === String(item.fields?.tags) ? [] : [next];
+  });
+  if (changed.length === 0) return 0;
+  const write = async (items: KindItemInput[]) => void (await kindsOf(host).upsert(KIND, items));
+  const refused = (caught: unknown): void => {
+    if (!isItemRejection(caught)) throw caught;
+  };
+  try {
+    await write(changed);
+    return changed.length;
+  } catch (caught) {
+    refused(caught);
+  }
+  let written = 0;
+  for (const item of changed) await write([item]).then(() => void written++, refused);
+  return written;
 }

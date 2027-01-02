@@ -16,6 +16,7 @@ import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-thepornd
 import { credit, DAY, javs, type JavStashInstall, javStashInstall, list, maker, T0, tag, theirs, uuid } from "../src/testing/javstash-install.ts";
 import { STASH_GRAPHQL, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 import type { TpdbPerformer, TpdbSite } from "../src/theporndb/client.ts";
+import { JAV_TAG } from "../src/catalogue/type-tags.ts";
 
 type Kind = "Performers" | "Studios" | "Tags";
 interface Row {
@@ -91,7 +92,7 @@ describe("JAVStash's Performers, Studios and Tags with JAVStash alone", () => {
     assert.equal(w.site.asked.length, 10, "ten pages of 25 before Background work comes to any");
 
     assert.equal(await requests(w, async () => assert.equal((await page(w, "Studios")).rows[0]!.scene_count, 10)), 1);
-    assert.equal(await requests(w, async () => assert.equal((await page(w, "Tags")).count, 40)), 1);
+    assert.equal(await requests(w, async () => assert.equal((await page(w, "Tags")).count, 41)), 1);
     assert.equal(await requests(w, async () => {
       for (const kind of ["Studios", "Tags"] as const) await page(w, kind);
     }), 0);
@@ -251,7 +252,7 @@ describe("JAVStash's Performers, Studios and Tags with JAVStash alone", () => {
       const { data } = (typeof body === "string" ? JSON.parse(body) : body) as { data: Record<string, Record<string, Row[]>> };
       counts.push(data[`find${kind}`]![FIELDS[kind]]!.length);
     }
-    assert.deepEqual(counts, [150, 30, 40]);
+    assert.deepEqual(counts, [150, 30, 41]);
     assert.ok(w.site.asked.length <= 4, `${w.site.asked.length}: a request a hundred rows`);
   }));
 
@@ -498,7 +499,7 @@ describe("the number of Scenes beside a Performer, Studio or Tag", () => {
     w.db.details.performer = () => ({ aliases: ["Person 1"], urls: [{ url: `https://stashdb.org/performers/${SAKURA}` }] });
     await w.work();
     for (const [kind, criterion] of [["Performers", "performers"], ["Studios", "studios"], ["Tags", "tags"]] as const) {
-      const [row] = (await page(w, kind)).rows;
+      const row = (await page(w, kind)).rows.find((r) => r.id !== JAV_TAG);
       assert.equal(row!.scene_count, 4, kind);
       assert.equal((await list(w, {}, { [criterion]: { value: [row!.id], modifier: "INCLUDES" } })).count, 4, kind);
     }
@@ -716,7 +717,7 @@ describe("a title with a Performer under 18 on its date (ADR-0013), in JAVStash'
     for (const kind of ["Performers", "Studios", "Tags"] as const) for (const [id, n] of await rowsOf(kind)) assert.ok(![PERSON(2), javs(6002), javs(7002)].includes(String(id)) && Number(n) <= 5, `${kind}: ${id}, ${n}`);
     mock.timers.setTime(Date.now() + 60 * 60_000);
     await w.work();
-    for (const [kind, own] of [["Performers", PERSON(1)], ["Studios", javs(6001)], ["Tags", javs(7001)]] as const) assert.deepEqual(await rowsOf(kind), [[own, 5]], kind);
+    for (const [kind, own] of [["Performers", PERSON(1)], ["Studios", javs(6001)], ["Tags", javs(7001)]] as const) assert.deepEqual(await rowsOf(kind), [...(kind === "Tags" ? [[JAV_TAG, 5]] : []), [own, 5]], kind);
     assert.equal(w.site.asked.length, 0);
   }));
 });

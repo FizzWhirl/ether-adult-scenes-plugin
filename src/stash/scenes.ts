@@ -13,7 +13,7 @@ import type { AgesAsked, BrowseFacetAlt, KindBrowseQuery } from "../host.ts";
 import { asksNothing, dateRanges, idsOf, isSet, passes, rangesOf, UnsupportedFilter, withModifier, type DateCriterion, type IntCriterion, type StringCriterion } from "./criteria.ts";
 import { fieldSortName } from "./field-sort.ts";
 import { isTagName } from "./tag-ids.ts";
-import { UNAVAILABLE, UNAVAILABLE_FACET } from "./unavailable-tag.ts";
+import { UNAVAILABLE, UNAVAILABLE_FACET } from "./own-tags.ts";
 import type { Watched, WatchedNumber } from "./viewer-state.ts";
 import { ALSO_NAMED } from "../index/terms.ts";
 import { tagFamilyIn, yearRange, type Understood } from "./understand.ts";
@@ -253,7 +253,7 @@ async function nameFacet(c: unknown, kind: "studio" | "tag", label: string, look
   return out;
 }
 
-/** A Tag criterion that names **Unavailable** (`unavailable-tag.ts`): how, and the criterion without it; null for any other. */
+/** A Tag criterion that names **Unavailable** (`own-tags.ts`): how, and the criterion without it; null for any other. */
 function withoutUnavailable(c: unknown): { any: boolean; all: boolean; none: boolean; rest: object } | null {
   const { modifier = "INCLUDES", excludes } = c as { modifier?: string; excludes?: unknown };
   const [ids, left] = [idsOf(c), idsOf({ value: excludes })];

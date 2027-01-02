@@ -207,7 +207,7 @@ describe("the Tag Unavailable", () => {
     assert.deepEqual(await list({ value: ["Unavailable", "Renamed Since"], modifier: "INCLUDES_ALL" }), []);
     assert.ok((await list({ value: ["Unavailable"], modifier: "INCLUDES" }, { organized: false })).includes("Pool Party"), "it is not Available");
     assert.deepEqual((await tagsTab(w, "unav")).map((t) => t.id), ["Unavailable"]);
-    assert.ok(!(await tagsTab(w, null)).some((t) => t.id === "Unavailable"));
+    assert.equal((await tagsTab(w, null))[0]!.id, "Unavailable");
     assert.equal((await open(w, "Unavailable"))?.name, "Unavailable");
     assert.match((await refusal(w, "UpdateTagFavorite", STAR, { id: "Unavailable", favorite: true }))!, /own Tag/);
     await searched("Pool Party", [{ title: "t", infoHash: "ab".repeat(20), cached: true }]);

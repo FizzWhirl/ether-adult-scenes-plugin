@@ -23,6 +23,9 @@ plugin can have your debrid service open a cached torrent while StashFlow waits 
   From Ether 0.4.3 on, Vela, Plex, Jellyfin and Emby are given the reason too.
 - A new tag, **Unavailable**, has the scenes that were searched for and not found. Filter by it in StashFlow to list them or leave them
   out. Scenes not searched for yet don't have it.
+- Scenes can be separated by type: the new tags **Type: JAV**, **Type: Movie** and **Type: VR** are at the top of the tag list in
+  StashFlow, Kodi and Vela. StashFlow and Kodi have the VR one only while they show VR scenes. With
+  them you can also make a library of its own for a type in Ether. Scenes you already have get them in the background.
 
 ### Fixed
 

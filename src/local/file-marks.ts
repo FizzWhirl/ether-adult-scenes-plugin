@@ -11,7 +11,7 @@ export const LOCAL_SCENE_FIELD = "localScene";
 /** The details of a Local Scene that are Guessed (`details.ts`). */
 export const GUESSED_FIELD = "guessed";
 
-/** "yes" on a Scene whose last search found nothing that plays: StashFlow's Tag **Unavailable** (`stash/unavailable-tag.ts`), and the console's filter. */
+/** "yes" on a Scene whose last search found nothing that plays: StashFlow's Tag **Unavailable** (`stash/own-tags.ts`), and the console's filter. */
 export const UNAVAILABLE_FIELD = "unavailable";
 
 const withoutUnavailable = ({ [UNAVAILABLE_FIELD]: _, ...fields }: Record<string, unknown> = {}) => fields;

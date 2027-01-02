@@ -12,7 +12,7 @@
 //
 // What no source has is answered empty: ratings, Tag images, Performer Tags, galleries and groups.
 
-import { UNAVAILABLE, UNAVAILABLE_FACET } from "./unavailable-tag.ts";
+import { aboutOwnTag, facetOf, isOwnTag, OWN_TAGS, ownTagsMeant } from "./own-tags.ts";
 import { isBarredTag } from "../catalogue/adults-only.ts";
 import type { NameKind } from "../catalogue/kind.ts";
 import { thePornDBNames } from "../theporndb/names.ts";
@@ -24,6 +24,7 @@ import { performerFacts, studioFacts, tagFacts } from "../directory/facts.ts";
 import { Listed, type Ask, type Found } from "../directory/find.ts";
 import { KINDS, leaveOut, overTables, type Question, readTables, rowsFor, rowsScrolled } from "../directory/state.ts";
 import type { Host } from "../host.ts";
+import { instanceMemory } from "../instance-memory.ts";
 import { sha256Hex } from "../playback/sha256.ts";
 import type { DirectoryQuery, StashDB, StashPerformer, StashStudio, StashTag } from "../stashdb/client.ts";
 import { askStashDb } from "../stashdb/lookups.ts";
@@ -129,8 +130,20 @@ interface ListAnswer {
   rows: object[];
 }
 
-/** A page of the list of a kind. */
+/** The state of the index, and which of its Scenes are listed. */
+const markOf = ({ view, ask }: IndexCounts): string => `${view.mark} ${sha256Hex(JSON.stringify(ask)).slice(0, 12)}`;
+
+/** A page of the list of a kind. The first of the Tags begins with the plugin's own, those with a Scene listed. */
 export async function findRows(host: Host, kind: NameKind, asked: ListAsked, sources: ListSources): Promise<ListAnswer> {
+  const found = await sourcesRows(host, kind, asked, sources);
+  // Kodi asks for those with Scenes.
+  if (kind !== "tag" || Object.keys(asked.criteria).some((key) => key !== "scene_count")) return found;
+  const { keep = () => true } = countTests(asked.criteria);
+  const own = (await ownTagRows(host, ownTagsMeant(asked.filter.q), asked.mine.indexed)).filter((row) => row.scene_count > 0 && keep(row.scene_count));
+  return { count: found.count + own.length, rows: [...((asked.filter.page ?? 1) === 1 ? own : []), ...found.rows] };
+}
+
+async function sourcesRows(host: Host, kind: NameKind, asked: ListAsked, sources: ListSources): Promise<ListAnswer> {
   const until = Date.now() + FILL_BUDGET_MS;
   for (let isFirst = true; ; isFirst = false) {
     const found = await overTables(host, () => pageOf(host, kind, asked, sources, isFirst));
@@ -178,8 +191,8 @@ async function pageOf(host: Host, kind: NameKind, { filter, criteria, mine, show
   const seed = sort === "random" ? randomSeed(filter.sort!) : undefined;
   const question = [unpaged, criteria, shown, own, first, seed ?? null];
   if (own) await knownHere(host, kind, own, sources);
-  // What a row is counted of: the state of the index, and which of its Scenes are listed.
-  const asked: Question = { asked: question, first: page === 1, mark: `${mine.indexed.view.mark} ${sha256Hex(JSON.stringify(mine.indexed.ask)).slice(0, 12)}` };
+  // What a row is counted of.
+  const asked: Question = { asked: question, first: page === 1, mark: markOf(mine.indexed) };
   const { rows: all, but } = await rowsScrolled(host, kind, asked);
   const listed = new Listed(host, kind, all);
   if (listed.size === 0 && !own) return listNow(host, kind, { filter, criteria, mine, shown }, query, sources);
@@ -474,6 +487,7 @@ export async function findTag(host: Host, db: StashDB, id: string, mine: Mine) {
 
 /** One of a list as the lists know it, or by its kept name alone, with what `sources` add: none, while its own cannot be asked. Null when neither has it. */
 export function keptRow(host: Host, kind: NameKind, id: string, mine: Mine, sources = NONE_ASKED): Promise<StashRow | null> {
+  if (kind === "tag" && isOwnTag(id)) return ownTagRows(host, [id], mine.indexed).then(([row]) => row!);
   return overListed(host, kind, async (listed) => {
     const row = listed.shownBy(id);
     if (row !== -1 && listed.named(row).name !== "") return (await drawnRows(host, listed, [row], await scenesOf(listed, [row], mine), mine, sources))[0]!;
@@ -520,8 +534,12 @@ export async function heldTag(name: string, why: string | null, indexed: IndexCo
   return listed > 0 ? toStashTag(tagOf(name, name, why), listed) : null;
 }
 
-/** The Tag **Unavailable** (`unavailable-tag.ts`): its page, and its row in a list. */
-export async function unavailableTag(indexed: IndexCounts) {
-  const [scenes] = await indexed.any([[UNAVAILABLE_FACET]]);
-  return toStashTag(tagOf(UNAVAILABLE, UNAVAILABLE, "Nothing that plays was found when these Scenes were last searched for. Playing one searches again."), scenes!);
+/** The plugin's own Tags of these names (`own-tags.ts`), as their pages and a list have them. */
+export async function ownTagRows(host: Host, names: string[], indexed: IndexCounts) {
+  const last = countedLast(host);
+  const of = markOf(indexed);
+  // Half a second in a full index, and each page of a list has its count.
+  if (last.of !== of) Object.assign(last, { of, scenes: await indexed.any(OWN_TAGS.map((name) => [facetOf(name)])) });
+  return names.map((name) => toStashTag(tagOf(name, name, aboutOwnTag(name)), last.scenes[OWN_TAGS.indexOf(name)]!));
 }
+const countedLast = instanceMemory(() => ({ of: "", scenes: [] as number[] }));

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
 import type { NameKind } from "../src/catalogue/kind.ts";
+import { JAV_TAG } from "../src/catalogue/type-tags.ts";
 import { readTables } from "../src/directory/state.ts";
 import { blobsOf } from "../src/directory/table.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
@@ -65,6 +66,9 @@ const SHARED: Record<NameKind, string> = { performer: "Sakura Pier", studio: "Ha
 const star = (w: JavStashInstall, id: string, favorite: boolean) =>
   stashGraphQL(w, "UpdatePerformerFavorite", "mutation UpdatePerformerFavorite($id: ID!, $favorite: Boolean!) { performerUpdate(input: { id: $id, favorite: $favorite }) { id favorite } }", { id, favorite });
 
+/** The Tags of the plugin's own a list begins with: JAVStash's titles are JAV. */
+const ownOf = (kind: NameKind): number => (kind === "tag" ? 1 : 0);
+
 /** Kodi's own question for a list: no operation to go by, everything at once, those with Scenes. */
 async function inKodi(w: JavStashInstall, kind: NameKind): Promise<{ count: number; names: string[] }> {
   const [field, criterion, type] = { performer: ["performers", "performer_filter", "PerformerFilterType"], studio: ["studios", "studio_filter", "StudioFilterType"], tag: ["tags", "tag_filter", "TagFilterType"] }[kind];
@@ -79,14 +83,14 @@ describe("the lists of Performers, Studios and Tags", () => {
     it(`have everybody of ${sources.join(", ")} once, in StashFlow and Kodi`, withClock(T0, async () => {
       const w = await installed(sources);
       for (const kind of KINDS) {
-        const names = [SHARED[kind], ...sources.map((s) => OWN[s][kind])];
+        const names = [SHARED[kind], ...sources.map((s) => OWN[s][kind]), ...(kind === "tag" && sources.includes("javstash") ? [JAV_TAG] : [])];
         const byName = await listPage(w, kind, { sort: "name" });
         assert.deepEqual([byName.count, [...namesIn(byName)].sort()], [names.length, [...names].sort()], kind);
         assert.deepEqual(await inKodi(w, kind), { count: names.length, names: namesIn(byName) }, kind);
         const byScenes = await listPage(w, kind, { sort: "scenes_count", direction: "DESC" });
         // One a source, and in StashDB a second for two of them.
         assert.equal(byScenes.rows.find((r) => r.name === SHARED[kind])!.scene_count, sources.length + (sources.includes("stashdb") && kind !== "studio" ? 1 : 0), kind);
-        if (sources.length > 1) assert.equal(byScenes.rows[0]!.name, SHARED[kind], kind);
+        if (sources.length > 1) assert.equal(byScenes.rows.find((r) => r.name !== JAV_TAG)!.name, SHARED[kind], kind);
         const paged = [];
         for (let page = 1; page <= names.length; page++) paged.push(...(await listPage(w, kind, { sort: "name", per_page: 1, page })).rows);
         assert.deepEqual(paged, byName.rows, `${kind}, a page a row`);
@@ -191,7 +195,7 @@ describe("what a list asks and needs", () => {
     for (const kind of KINDS) {
       assert.ok((await readTables(w.h, kind)).before, kind);
       await lose(kind, false);
-      assert.equal((await listPage(w, kind)).count, 4, kind);
+      assert.equal((await listPage(w, kind)).count, 4 + ownOf(kind), kind);
     }
     for (const kind of KINDS) await lose(kind, true);
     for (const kind of KINDS) await listPage(w, kind);
@@ -201,7 +205,7 @@ describe("what a list asks and needs", () => {
     }
     for (const kind of KINDS) {
       const { count, rows } = await listPage(w, kind);
-      assert.deepEqual([count, rows.every((r) => r.name !== "" && r.scene_count > 0)], [4, true], kind);
+      assert.deepEqual([count, rows.every((r) => r.name !== "" && r.scene_count > 0)], [4 + ownOf(kind), true], kind);
     }
   }));
 
@@ -278,18 +282,18 @@ describe("whom no Scene is listed of any more", () => {
     w.settings["integration.theporndb.enabled"] = false;
     for (const kind of KINDS) {
       const { rows } = await listPage(w, kind, { sort: "name", per_page: 2 });
-      assert.deepEqual([rows.length, rows.some((r) => r.scene_count === 0)], [2, false], kind);
+      assert.deepEqual([rows.length, rows.some((r) => r.scene_count === 0)], [2 + ownOf(kind), false], kind);
     }
     const at = Date.now();
     await w.work(12);
     assert.ok(Date.now() - at < HOUR);
     for (const kind of KINDS) {
       const { count, rows } = await listPage(w, kind);
-      assert.deepEqual([count, rows.some((r) => r.name === OWN.theporndb[kind] || r.scene_count === 0)], [3, false], kind);
+      assert.deepEqual([count, rows.some((r) => r.name === OWN.theporndb[kind] || r.scene_count === 0)], [3 + ownOf(kind), false], kind);
     }
     w.settings["integration.theporndb.enabled"] = true;
     await w.work(40);
-    for (const kind of KINDS) assert.equal((await listPage(w, kind)).count, 4, kind);
+    for (const kind of KINDS) assert.equal((await listPage(w, kind)).count, 4 + ownOf(kind), kind);
   }));
 
   it("stays known while a source does not answer, with what is known here", withClock(T0, async () => {
@@ -297,7 +301,7 @@ describe("whom no Scene is listed of any more", () => {
     w.site.down = true;
     w.stashdb.scenes = [];
     w.theporndb.down = "context deadline exceeded";
-    for (const kind of KINDS) assert.equal((await listPage(w, kind)).count, 4, kind);
+    for (const kind of KINDS) assert.equal((await listPage(w, kind)).count, 4 + ownOf(kind), kind);
     assert.deepEqual(namesIn(await listPage(w, "performer", { q: "桜" })), ["Sakura Pier"]);
   }));
 });

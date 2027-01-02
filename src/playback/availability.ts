@@ -4,7 +4,7 @@
 // settles in the same step (decision 30, #163); Recheck, a Pack Match and its withdrawal, which
 // decide Available without a write of their own, call `settle` themselves.
 //
-// Of one that is not, its last search may have found nothing: the item's `unavailable`, which StashFlow's Tag of that name lists (`stash/unavailable-tag.ts`).
+// Of one that is not, its last search may have found nothing: the item's `unavailable`, which StashFlow's Tag of that name lists (`stash/own-tags.ts`).
 //
 // A Scene is Available while a stored Release starts at once (`startsAtOnce`, `readiness.ts`: a
 // cached torrent, a good NZB, or one a finished pass could not reach), or while it has a Local file

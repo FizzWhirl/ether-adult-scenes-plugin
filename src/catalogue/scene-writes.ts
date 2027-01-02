@@ -1,6 +1,7 @@
 // Every write of a Scene's item to Ether, and every removal of one, goes through here, so that the
 // Scene index follows (`index-writes.ts`), and its task knows whether any was written since its last upkeep
-// (`changedSince`): one time, written after a write once in each `SPAN_MS` by each Ether instance.
+// (`changedSince`): one time, written after a write once in each `SPAN_MS` by each Ether instance. But one: the
+// Tags of their types given to the Scenes held before there were any (`retagScenes`, `write-scenes.ts`), which neither need know.
 
 import type { Host, KindItemInput } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
@@ -11,6 +12,7 @@ import type { StashScene } from "../stashdb/client.ts";
 import { indexRemoved, indexWritten } from "./index-writes.ts";
 import { noteWrittenLater } from "./index-filling.ts";
 import { KIND, kindsOf } from "./kind.ts";
+import { withTypeTags } from "./scene-types.ts";
 
 const CHANGED_KEY = "catalogue/changed";
 const SPAN_MS = 5 * 60_000;
@@ -34,7 +36,7 @@ async function noteChange(host: Host): Promise<void> {
 /** These items as Ether is given them, whether they are written or only shown (`itemsToShow`): with what `upsertScenes` says goes with each. */
 export async function asWritten(host: Host, items: KindItemInput[], from: ReadonlyMap<string, StashScene>): Promise<KindItemInput[]> {
   const names = await namesShown(host);
-  return (await withEnglishAtHand(host, await withKeptCovers(host, items), from)).map((item) => itemNamedIn(item, names));
+  return (await withEnglishAtHand(host, await withKeptCovers(host, items), from)).map((item) => withTypeTags(itemNamedIn(item, names)));
 }
 
 /**

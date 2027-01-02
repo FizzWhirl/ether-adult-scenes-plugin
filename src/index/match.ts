@@ -2,6 +2,9 @@
 // together (`Plan`), then taken in each part. The rules are Ether's (`testing/ether-facets.ts` says them in full).
 
 import type { BrowseFacetAlt, Host, KindBrowseQuery } from "../host.ts";
+import { SCENE_TYPE_FIELD } from "../catalogue/item.ts";
+import { JAV_TAG, MOVIE_TAG, SOURCES_JAV_TAG, VR_TAG } from "../catalogue/type-tags.ts";
+import { VR_TAGS } from "../catalogue/vr.ts";
 import { etherShape, soughtWords, type SoughtWord } from "../browse/browse-match.ts";
 import { byPart, carried, codeTwins, NOWHERE, othersOf, twinsAmong, type ByPart, type Place } from "./carried.ts";
 import { AS_MARKED, chosen, type Chosen, chosenOf, isKept, listedAs, questionOf, withNamed } from "./chosen.ts";
@@ -25,6 +28,8 @@ type Atom =
   | { is: "words"; words: SoughtWord[] }
   /** The rows of JAVStash with all of them (`ALSO_NAMED`). */
   | { is: "alsoNamed"; words: SoughtWord[] }
+  /** Every row of a source. */
+  | { is: "source"; source: string }
   | { is: "not"; any: Atom[] };
 
 /** Rows that have one of each of `all`, and none of `none`. */
@@ -35,6 +40,8 @@ interface Plan {
   none: Atom[];
   /** Of `none`, what asks for a name. */
   leftOut: Atom[];
+  /** Of `none`, what asks for a type: a row listed for another is left out by that one's too, as it is found by it. */
+  typesOut: Atom[];
   /** What the answer is kept in memory by; none for a long list of ids, which is as quick to ask again. */
   key?: string;
 }
@@ -76,6 +83,13 @@ const clean = (values: string[] | undefined): string[] => [...new Set((values ??
 /** The genders whose looks show. */
 const shownGenders = (listed: string[]): string[] => LOOK_GENDERS.filter((g) => showsLooks(g, listed));
 
+/** What a Tag of the plugin's asks that says a type, as `typeTagsOf` (`catalogue/scene-types.ts`) has it of an item. */
+const TYPES: Record<string, () => Atom[]> = {
+  [JAV_TAG]: () => [{ is: "source", source: "javstash" }, { is: "term", term: termOf(SCENE_TYPE_FIELD, "JAV") }, { is: "term", term: termOf("tags", SOURCES_JAV_TAG) }],
+  [MOVIE_TAG]: () => [{ is: "term", term: termOf(SCENE_TYPE_FIELD, "Movie") }],
+  [VR_TAG]: () => [...VR_TAGS].map((name) => ({ is: "term", term: termOf("tags", name) })),
+};
+
 /** What each value of a field asks; null for a list with nothing in it the field can hold. */
 function atomsOf(field: string, values: string[], listed: string[]): Atom[] | null {
   const term = (f: string, v: string): Atom => ({ is: "term", term: termOf(f, v) });
@@ -99,6 +113,7 @@ function atomsOf(field: string, values: string[], listed: string[]): Atom[] | nu
       return [...genders.map((g) => term(forGender("featured", g), name)), ...(field === "performers" ? [term("performers", name)] : [])];
     });
   }
+  if (field === "tags") return values.flatMap((v) => (Object.hasOwn(TYPES, v) ? TYPES[v]!() : [term(field, v)]));
   if (field === ALSO_NAMED) return values.map((v) => ({ is: "alsoNamed", words: soughtWords(v).map(({ word }) => ({ word, starts: false })) }));
   if (field === "stashId") return [{ is: "ids", ids: values }];
   if (field === DEBUTS) {
@@ -129,7 +144,7 @@ const MANY_IDS = 50;
 function planOf(query: KindBrowseQuery, listed: string[] = []): Plan {
   const { query: text, excludeQuery, sort: _s, desc: _d, cursor: _c, limit: _l, total: _t, ...asked } = query;
   const q = etherShape(asked);
-  const plan: Plan = { all: [], named: [], none: [], leftOut: [] };
+  const plan: Plan = { all: [], named: [], none: [], leftOut: [], typesOut: [] };
   const must = (asked: { field: string; atoms: Atom[] }[]) => {
     plan.all.push(asked.flatMap(({ atoms }) => atoms));
     plan.named.push(asked.flatMap(({ field, atoms }) => (NAMED.has(field) ? atoms : [])));
@@ -146,6 +161,7 @@ function planOf(query: KindBrowseQuery, listed: string[] = []): Plan {
     const atoms = atomsOf(field, values, listed) ?? [];
     plan.none.push(...atoms);
     if (NAMED.has(field)) plan.leftOut.push(...atoms);
+    if (field === "tags") plan.typesOut.push(...values.flatMap((v) => (Object.hasOwn(TYPES, v) ? TYPES[v]!() : [])));
   }
   for (const [field, empty] of Object.entries(q.empty ?? {})) {
     if (empty) plan.none.push(...anyAtoms(field, listed));
@@ -188,6 +204,8 @@ function rowsOf(asked: Asked, atom: Atom): Rows {
       return part.range("year", atom.lo, atom.hi);
     case "alsoNamed":
       return state.entries[i]!.source === "javstash" && atom.words.length > 0 ? among(atom.words.map((w) => state.word(i, w).anywhere), [], n) : NONE;
+    case "source":
+      return state.entries[i]!.source === atom.source ? ALL : NONE;
     case "words":
       return among(atom.words.map((w) => state.word(i, w).anywhere), [], n);
     case "ids": {
@@ -374,6 +392,7 @@ export function matchesOf(host: Host, state: IndexState, ask: IndexAsk, withCode
   const { places, planned, keyIn, of: ofPart } = asked;
   const { plan, others } = planned(ask.query);
   const { back, out } = byIds(host, state, plan, places);
+  const ofType = plan.typesOut.length === 0 ? NOWHERE : carried(state, host, (i) => rowsIn(state, i, plan.typesOut, places));
   const heldOnly = ask.heldOnly ?? [];
   const names = idsNamed(ask);
   const titles = !isChosen(state, ask) ? AS_MARKED : names.length > 0 ? chosenOf(state, rowsNamed(state, names, places), heldOnly, ofPart) : chosenFor(host, state, ask, asked, plan);
@@ -392,7 +411,7 @@ export function matchesOf(host: Host, state: IndexState, ask: IndexAsk, withCode
     const of = ofPart(i);
     if (!of || part.n === 0) return { rows: NONE, count: 0 };
     const held = heldOnly.includes(state.entries[i]!.source);
-    const keys = [keyIn(i, plan, [...others, back, out, titles.back, titles.out]), ...of.map((p) => keyIn(i, p.plan, p.others))];
+    const keys = [keyIn(i, plan, [...others, back, out, ofType, titles.back, titles.out]), ...of.map((p) => keyIn(i, p.plan, p.others))];
     const question = keys.every((k) => k !== undefined) ? [...keys, held, [...heldOnly].sort().join(), Object.keys(ask.sources ?? {}).sort().join(), ask.everyRow ? "every" : withCodeTwins].join("|") : undefined;
     const found = isAll && of.length === 0 ? state.shown(i) : keptAnswer(host, state, i, question, () => {
       const sets = setsOf(state, i, plan, places, others);
@@ -400,7 +419,7 @@ export function matchesOf(host: Host, state: IndexState, ask: IndexAsk, withCode
       const { all, none } = sets;
       if (of.length > 0) all.push(union(of.map((p) => p.passing(i)), part.n));
       if (held) all.push(state.term(i, HELD_TERM));
-      return both(all, [...none, out.get(i) ?? NONE, unlisted(i)], part.n);
+      return both(all, [...none, out.get(i) ?? NONE, ofType.get(i) ?? NONE, unlisted(i)], part.n);
     });
     count += found.count;
     return found;
