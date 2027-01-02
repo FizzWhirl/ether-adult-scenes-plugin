@@ -1,7 +1,7 @@
 {
   "id": "community.fizzwhirl.adult-scenes",
   "name": "Adult Scenes",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "minEther": "0.4.2",
   "description": "Browse the Scenes of StashDB, ThePornDB and JAVStash in Stash apps (StashFlow, Kodi), Vela and VR players (DeoVR Classic, HereSphere). Plays them through Ether's sources and from your own folders. Adults only (18+).",
   "adult": true,
