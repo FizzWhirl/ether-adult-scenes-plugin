@@ -7,49 +7,42 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+Most scenes now start the first time you press Play in StashFlow, and you can see which ones have nothing to play.
+
 ### Before you update
 
-Ether asks you to approve one changed permission: **Sources** goes from "search and check" to "acquire and check". With it the
-plugin can have your debrid service open a cached torrent while StashFlow waits for it.
+Ether asks you to approve one change, shown as "Searches your indexers and opens sources through your debrid accounts". It lets
+your debrid service open a cached torrent while StashFlow waits. Your settings, keys and watch history stay as they are.
 
-### Added
+### New
 
-- The **Scenes** page in Vela starts with **Recently watched**: the scenes you played last in StashFlow or
-  Ether's own apps, so you can go on with one.
-- Ether's own page for the library in Vela has a **History** tab, and rows of the scenes that are ready to play and of your own files. The
-  rows of a studio or tag that changed each day are gone.
-- StashFlow says when there is nothing to play. It used to stop without a word; now it shows a video that says no working copy
-  was found, or that your indexers could not be searched. The scene's page says when Play searches again, above its description.
-  From Ether 0.4.3 on, Vela, Plex, Jellyfin and Emby are given the reason too.
-- A new tag, **Unavailable**, has the scenes that were searched for and not found. Filter by it in StashFlow to list them or leave them
-  out. Scenes not searched for yet don't have it.
-- Scenes can be separated by type: the new tags **Type: JAV**, **Type: Movie** and **Type: VR** are at the top of the tag list in
-  StashFlow, Kodi and Vela. StashFlow and Kodi have the VR one only while they show VR scenes. With
-  them you can also make a library of its own for a type in Ether. Scenes you already have get them in the background.
+- **Know when there is nothing to play.** StashFlow shows a short video saying that no working copy was found, or that your
+  indexers could not be searched. The scene's page says when Play will search again. From Ether 0.4.3, Vela, Plex, Jellyfin
+  and Emby are given the reason too.
+- **Filter out what you can't play.** The new **Unavailable** tag marks scenes that were searched for and not found. It goes away
+  once a copy turns up.
+- **Filter scenes by type.** Use the new tags **Type: JAV**, **Type: Movie** and **Type: VR** in StashFlow, Kodi and Vela. Scenes
+  you already have are tagged in the background within a few hours of updating. StashFlow and Kodi have the VR tag only while
+  they show VR scenes.
+- **Pick up where you left off in Vela.** The **Scenes** page starts with **Recently watched**. The library's own page has a
+  **History** tab, and rows for scenes ready to play and your own files.
 
-### Fixed
+### Faster
 
-- Kodi plays the version you picked in StashFlow, and no longer fails on a scene when its add-on is set to a lower resolution.
-- The **Scenes** page in Vela no longer stops the plugin once it knows many scenes. Opening it after Ether had been idle could fail,
-  close the plugin for StashFlow and Kodi too, and have Ether turn it off. Rows now show what they had last while they are brought up to date.
-- The first list in StashFlow, Kodi and Vela after Ether has been idle comes sooner.
-- Lists in StashFlow and Kodi load on a slow computer too. The first one could need more time than Ether gives it, and then failed
-  every time. Now the plugin finishes it in the background.
-- The first play of a scene in StashFlow now starts by itself in most cases when a copy is found that can play. StashFlow gives up on a
-  video after 5 seconds, so the plugin now keeps it waiting until a copy is found, checked and opened.
-- Finding a copy is quicker in every app. Your indexers are searched side by side, and a Usenet copy is checked before the plugin
-  looks inside packs.
-- Opening a scene in StashFlow and Kodi is quicker. A list now shows its scenes before Ether saves them, and the rows on a
-  scene's page have 12 scenes each.
-- Browsing and playing is quicker while the plugin is busy. Background work slows down while someone uses StashFlow, Kodi, a VR
-  player or Vela, and pauses while a scene is being looked for.
-- A scene starred, rated or put in a playlist only in Vela or another of Ether's own apps is no longer removed with the scenes
-  nobody touched. This needs Ether 0.4.3 or later.
-- More new releases, and files you add, are recognised as JAV titles: names with spaces in the code (`FC2 PPV 1234567`), a word joined
-  before it (`HD-ABC-123`), or a number that looks like a year (`ABC-2040`).
-- Play no longer takes a Caribbeancom Premium video for the ordinary Caribbeancom one with the same date and number.
-- Play no longer takes the second part of a JAV title named by its site and date (`011624_001-CD2`) for the whole title.
-- StashFlow 1.49 no longer makes a failed request each time it opens a scene whose video name has a `/` or `\` in it.
+- The first play in StashFlow starts by itself in most cases when a working copy is found.
+- Copies are found sooner in every app.
+- Lists and scene pages open sooner, also after Ether has been idle or while the plugin is busy.
+
+### Improved
+
+- Vela's **Scenes** page works with a large library. Opening it could stop the plugin for StashFlow and Kodi too, and have Ether
+  turn it off. If you turned the page off for that, you can turn it on again.
+- Lists in StashFlow and Kodi load on slower computers.
+- More JAV releases and files are recognised, such as `FC2 PPV 1234567`, `HD-ABC-123` and `ABC-2040`.
+- Play tells Caribbeancom and Caribbeancom Premium apart, and no longer takes part two of a JAV title for the whole.
+- Kodi plays the version you picked in StashFlow, and scenes play when its add-on is set to a lower resolution.
+- Scenes you starred, rated or added to a playlist only in Vela are kept. This needs Ether 0.4.3.
+- Works with StashFlow 1.49.
 
 ## [2.0.0] - 2026-12-31
 

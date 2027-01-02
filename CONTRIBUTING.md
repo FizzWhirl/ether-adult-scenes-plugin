@@ -126,7 +126,8 @@ date with main. Merging it tags the version and publishes it; closing it waits a
 version, anything else the patch. An automatic merge that mends the plugin for a current Ether or StashFlow is
 labelled `release-soon`, and is offered at once. `gh workflow run release-pr.yml -f now=true` asks without waiting. It can tag only
 while the `tag creation` ruleset leaves out `v*`; were that changed, its `tag` job fails and says to run the script below, which tags
-what was merged. The entry in Ether's Marketplace is updated by hand.
+what was merged. Ether's Marketplace finds a release itself: an hourly job there (`community.txt` in
+`braedonsaunders/ether-plugins`) opens a pull request for it, which its maintainer reads and merges.
 
 **By hand,** and for a major version, from the main checkout:
 
