@@ -8,6 +8,7 @@
 //   work is left the others, and Ether asks for the row again soon until it has them.
 
 import type { NameKind } from "../catalogue/kind.ts";
+import { isoDay } from "../catalogue/upcoming.ts";
 import type { Host } from "../host.ts";
 import type { Response } from "../http.ts";
 import { boundedBy } from "../lookups/answer-time.ts";
@@ -18,12 +19,16 @@ import { rowsInVela } from "../stash/rows-listed.ts";
 import { sceneFinder } from "../stash/scene-finder.ts";
 import type { FindFilter } from "../stash/scenes.ts";
 import { readingOf } from "../stash/search-words.ts";
+import { keepRow, keptRow } from "./kept-rows.ts";
 import { AGAIN_SEC, answer, askAgain, type Asking, cards, cursorTo, KEPT_SEC, late, moreAtOnce, namesUntil, PAGE, placeOf, READ_MS, roughly, SOON_SEC, whyNone } from "./asking.ts";
 
 /** Scenes a row of Home has at most: about three widths of a wide window. */
 const ROW = 16;
 /** What a row has for its answer. Vela asks for the rows together and draws none before the last has come. */
 const ROW_MS = 2_500;
+
+/** The newest Scenes are mostly of the last days, and the index finds those without going into every title (`fewReleased`, `index/match.ts`). */
+const LATEST_DAYS = [7, 60];
 
 const SORTS = [
   { id: "date", label: "Newest", direction: "DESC" },
@@ -122,12 +127,28 @@ export async function row(given: Host, asking: Asking): Promise<Response> {
   const name = await homeListName(host, asking, id);
   if (name === null) return answer({ items: [], empty: "none" }, KEPT_SEC);
   const { finder, words } = await finderOf(host, asking, "", answerBy, PAGE);
-  const page = await finder.find({ sort: "date", direction: "DESC", page: 1, per_page: ROW }, criteriaOf(id), { words, alone: true }).catch((caught: unknown) => {
+  const first = (criteria: Record<string, unknown>) => finder.find({ sort: "date", direction: "DESC", page: 1, per_page: ROW }, criteria, { words, alone: true });
+  const find = async () => {
+    for (const days of id === "latest" ? LATEST_DAYS : []) {
+      const page = await first({ date: { value: isoDay(asking.now - days * 86_400_000), modifier: "GREATER_THAN" } });
+      if (page.count >= ROW) return page;
+    }
+    return first(criteriaOf(id));
+  };
+  const page = await find().catch((caught: unknown) => {
     if (caught instanceof PageNotFoundYet) return { items: [], waits: true };
     throw caught;
   });
   const { items } = page;
   const empty = items.length > 0 ? undefined : page.waits ? "soon" : await whyNone(host, asking.seen);
-  const waits = page.waits || empty === "soon";
-  return answer({ name, items: cards(items), ...(empty ? { empty } : {}) }, waits ? SOON_SEC : KEPT_SEC, waits ? AGAIN_SEC : undefined);
+  if (page.waits || empty === "soon") return laterRow(given, asking.viewer, id, { name, items }, asking.now);
+  await keepRow(given.kv, asking.viewer, id, name, items.map((item) => item.id), asking.now);
+  return answer({ name, items: cards(items), ...(empty ? { empty } : {}) }, KEPT_SEC);
+}
+
+/** A row not all there yet, which Ether asks for again soon: as it was last, where it had more then. */
+export async function laterRow(host: Host, viewer: string, id: string, found: { name?: string; items: { id: string }[] }, now: number): Promise<Response> {
+  const kept = await keptRow(host.kv, viewer, id, now);
+  const [name, items] = kept && kept.ids.length > found.items.length ? [kept.name, kept.ids.map((one) => ({ id: one }))] : [found.name, found.items];
+  return answer({ ...(name === undefined ? {} : { name }), items: cards(items), ...(items.length > 0 ? {} : { empty: "soon" }) }, SOON_SEC, AGAIN_SEC);
 }

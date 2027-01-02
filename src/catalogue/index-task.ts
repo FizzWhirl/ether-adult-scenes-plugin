@@ -10,7 +10,7 @@
 // 3. **What changed on StashDB while it ran** is brought in by the sync, by its own streams from the walk's
 //    start on (`job.ts`, `Run.indexSince`), which then keeps the index in step.
 // 4. **Upkeep** (`SceneIndex.upkeep`): before each page of the walk, once an hour after, and as
-//    soon as Viewers' requests have left many small parts (`SceneIndex.crowded`), which do none of it themselves. With the first,
+//    soon as Viewers' requests have left many small parts (`SceneIndex.crowded`), which do none of it themselves, or a list unfinished (`SceneIndex.unfinished`). With the first,
 //    the titles of rows put before a Tag left a Scene out are settled (`SceneIndex.settleTagged`).
 //
 // The walk's pages, and how none is missed as StashDB's list moves under them, are `index-walk.ts`'s.
@@ -61,7 +61,7 @@ async function indexWanted(host: Host, now: number): Promise<Level | null> {
   const state = await readIndexFilling(host);
   // On an install with no Scene yet there is nothing to take in: a walk's first step says so.
   if (state.held === "in" ? await anyMissed(host) : await everWritten(host)) return UPKEEP;
-  if (await sceneIndex(host).crowded()) return UPKEEP;
+  if ((await sceneIndex(host).crowded()) || (await sceneIndex(host).unfinished())) return UPKEEP;
   if ((await stashDbWalkLeft(host, state)) && !(await javStashWalking(host)) && (await hasRoom(host))) return QUEUE;
   return (await upkeepDue(host, state, now)) ? UPKEEP : null;
 }

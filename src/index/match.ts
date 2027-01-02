@@ -4,7 +4,7 @@
 import type { BrowseFacetAlt, Host, KindBrowseQuery } from "../host.ts";
 import { etherShape, soughtWords, type SoughtWord } from "../browse/browse-match.ts";
 import { byPart, carried, codeTwins, NOWHERE, othersOf, twinsAmong, type ByPart, type Place } from "./carried.ts";
-import { AS_MARKED, chosen, chosenOf, listedAs, questionOf } from "./chosen.ts";
+import { AS_MARKED, chosen, type Chosen, chosenOf, isKept, listedAs, questionOf, withNamed } from "./chosen.ts";
 import { keptAnswers } from "./kept.ts";
 import { AS_ITS_ITEM, DEBUTS, LISTED_FIELDS, showsLooks, type ListedField } from "./row.ts";
 import { ALL, among, both, listed, NONE, overlap, tallyOf, toBits, union, type Counted, type Rows } from "./rows.ts";
@@ -312,12 +312,48 @@ function asking(host: Host, state: IndexState, ask: Omit<IndexAsk, "query">) {
 /** Of these rows, those a list has as another of their title: `chosen.ts`. */
 export const listedFor = (host: Host, state: IndexState, rows: Iterable<Place>, ask: Omit<IndexAsk, "query">): Map<number, Place> => listedAs(state, rows, ask.heldOnly ?? [], ask.sources ? asking(host, state, ask).of : null);
 
-const chosenFor = (host: Host, state: IndexState, ask: Omit<IndexAsk, "query">, of: ReturnType<typeof asking>["of"]) => {
-  const question = questionOf(ask);
-  return state.once(`chosen/${question.upTo}/${question.key}`, () => chosen(host, state, question, ask.heldOnly ?? [], of));
-};
-/** Works out what `chosen.ts` keeps of a list's question. */
-export const chooseFor = (host: Host, state: IndexState, ask: Omit<IndexAsk, "query">): void => void chosenFor(host, state, ask, asking(host, state, ask).of);
+/** The rows released as a question asks, where it asks for so few that they are soon gone into by themselves; null where it does not, or for too many. */
+function fewReleased(state: IndexState, { all }: Plan): ByPart | null {
+  const asked = all.flatMap((any) => (any.length === 1 && any[0]!.is === "released" ? [any[0]!] : []))[0];
+  if (!asked) return null;
+  const rows = new Map<number, Uint16Array>();
+  let most = MOST_BY_DAYS;
+  for (const [i, part] of state.parts.entries()) {
+    const { rows: own, count } = both([part.releasedFrom(asked.lo, asked.hi)], [], part.n);
+    if ((most -= count) < 0) return null;
+    if (count > 0) rows.set(i, listed(own, count, part.n));
+  }
+  return rows;
+}
+
+/**
+ * What a list asks of every title, which is kept (`chosen.ts`): without the queries that name Scenes, as those a Viewer touched are named. They change with
+ * each Scene played or starred, and say something of those Scenes' titles alone.
+ */
+export function askOfEvery(ask: Omit<IndexAsk, "query">): { every: Omit<IndexAsk, "query">; named: string[] } {
+  const all = Object.entries(ask.sources ?? {});
+  const named = new Set(all.flatMap(([, any]) => any!.flatMap(({ facets }) => clean(facets?.stashId))));
+  const rest = all.map(([source, any]) => [source, any!.filter(({ facets }) => clean(facets?.stashId).length === 0)] as const);
+  return named.size === 0 || rest.some(([, any]) => any.length === 0) ? { every: ask, named: [] } : { every: { ...ask, sources: Object.fromEntries(rest) }, named: [...named] };
+}
+/** Works out what `chosen.ts` keeps of a list's question (`askOfEvery`). */
+export function chooseFor(host: Host, state: IndexState, every: Omit<IndexAsk, "query">): Chosen {
+  const question = questionOf(every);
+  return state.once(`chosen/${question.upTo}/${question.key}`, () => chosen(host, state, question, every.heldOnly ?? [], asking(host, state, every).of));
+}
+function chosenFor(host: Host, state: IndexState, ask: Omit<IndexAsk, "query">, { places, of }: Pick<ReturnType<typeof asking>, "places" | "of">, plan: Plan): Chosen {
+  const { every, named } = askOfEvery(ask);
+  if (!isKept(host, state, questionOf(every))) {
+    // A list of a few days waits for no other title.
+    const some = fewReleased(state, plan);
+    if (some) return chosenOf(state, some, ask.heldOnly ?? [], of);
+  }
+  const kept = chooseFor(host, state, every);
+  return named.length === 0 ? kept : withNamed(state, kept, rowsNamed(state, named, places), ask.heldOnly ?? [], of);
+}
+
+/** Rows released in the days a list asks for that are gone into by themselves: two seconds of Ether's engine, where the whole takes ten. */
+const MOST_BY_DAYS = 2_500;
 
 /** Whether a list has some titles otherwise than the marks say. */
 const isChosen = (state: IndexState, { sources, everyRow }: IndexAsk): boolean => sources !== undefined && everyRow !== true && codeTwins(state).size > 0;
@@ -334,12 +370,13 @@ const rowsNamed = (state: IndexState, ids: string[], places: Places): ByPart => 
 
 /** `withCodeTwins`: with the rows listed for another of their product code. */
 export function matchesOf(host: Host, state: IndexState, ask: IndexAsk, withCodeTwins = false): Matches {
-  const { places, planned, keyIn, of: ofPart } = asking(host, state, ask);
+  const asked = asking(host, state, ask);
+  const { places, planned, keyIn, of: ofPart } = asked;
   const { plan, others } = planned(ask.query);
   const { back, out } = byIds(host, state, plan, places);
   const heldOnly = ask.heldOnly ?? [];
   const names = idsNamed(ask);
-  const titles = !isChosen(state, ask) ? AS_MARKED : names.length > 0 ? chosenOf(state, rowsNamed(state, names, places), heldOnly, ofPart) : chosenFor(host, state, ask, ofPart);
+  const titles = !isChosen(state, ask) ? AS_MARKED : names.length > 0 ? chosenOf(state, rowsNamed(state, names, places), heldOnly, ofPart) : chosenFor(host, state, ask, asked, plan);
   const isAll = plan.all.length + plan.none.length === 0 && heldOnly.length === 0 && !ask.everyRow && !withCodeTwins;
   /** The rows of a part this list has not, whatever they pass. */
   const unlisted = (i: number): Rows => {

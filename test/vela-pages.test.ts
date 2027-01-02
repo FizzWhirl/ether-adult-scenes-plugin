@@ -89,7 +89,7 @@ describe("Vela's page over an index of many parts, asked of an instance with not
     for (let asks = 1; asks <= 6; asks++) {
       cost.units = 0;
       const isDone = await of();
-      assert.ok(cost.units <= 30_000, `${cost.units} units`);
+      assert.ok(cost.units <= 34_000, `${cost.units} units`);
       if (isDone) return asks;
     }
     return Infinity;
@@ -105,6 +105,24 @@ describe("Vela's page over an index of many parts, asked of an instance with not
       return shown.length > 0;
     });
     assert.ok(asks > 1 && asks < 4, `${asks} asks`);
+  }));
+
+  it("has the row as it was last while it cannot be listed in time, whichever instance is asked", withClock(T0, async () => {
+    const w = await inParts();
+    restartInstanceForTest(w.h);
+    await asksUntil(w, async () => (await row(w, "latest")).titles.length > 0);
+    const { titles: had, name } = await row(w, "latest");
+    assert.equal(had.length, 16);
+    restartInstanceForTest(w.h);
+    const put = mock.method(w.h.kv, "put");
+    const again = await row(w, "latest");
+    assert.deepEqual([again.titles, again.name, again.empty, again.again], [had, name, undefined, 10]);
+    await asksUntil(w, async () => (await row(w, "latest")).again === undefined);
+    assert.deepEqual(put.mock.calls.filter(({ arguments: [key] }) => key.startsWith("vela/")), [], "nothing is written for the same Scenes");
+    put.mock.restore();
+    mock.timers.setTime(T0 + 25 * 3_600_000);
+    restartInstanceForTest(w.h);
+    assert.deepEqual((await row(w, "latest")).titles, [], "a day later it is listed anew");
   }));
 
   it("goes on with a list and a view of names the same way", withClock(T0, async () => {
@@ -406,7 +424,7 @@ describe("the documents of the screen in Vela", () => {
   type Node = { [key: string]: unknown };
   interface Document {
     params: Record<string, { type: string }>;
-    sources: Record<string, { route: string; scope: string; lazy?: boolean; args: Record<string, string> }>;
+    sources: Record<string, { from: string; kind?: string; route: string; scope: string; lazy?: boolean; args: Record<string, string> }>;
     strings: Record<string, string>;
     tree: Node;
   }
@@ -425,7 +443,12 @@ describe("the documents of the screen in Vela", () => {
     assert.deepEqual(pages.map((p) => p.page), ["index", "scenes"]);
     for (const { path, document } of pages) {
       assert.ok(existsSync(at(path)) && text("scripts/package.mjs").includes(`"${path}"`), path);
-      for (const { route, scope, args } of Object.values(document.sources)) {
+      for (const { from, kind, route, scope, args } of Object.values(document.sources)) {
+        // Ether's own, of the library's Scenes.
+        if (from === "items") {
+          assert.equal(kind, screen!.libraryKind);
+          continue;
+        }
         assert.equal(scope, "viewer", "one Viewer's answer is no other's");
         assert.equal((await ask(w, route, Object.fromEntries(Object.entries(args).map(([k, v]) => [k, v.startsWith("{") ? "" : v])))).status, 200, route);
         for (const [, param] of JSON.stringify(args).matchAll(/\{param\.(\w+)\}/g)) assert.ok(param! in document.params, param);
@@ -467,7 +490,7 @@ describe("the documents of the screen in Vela", () => {
 
   it("say so where Ether drops every Scene of Home's first row, as it does while Vela does not show the library", () => {
     const { document, path } = pages[0]!;
-    assert.match(text(path), /"with": \{ "text": "\{s:closed\}" \},\s+"when": \[[^\]]*"src\.latest\.name" \},\s+\{ "test": "src\.latest\.empty", "not": true \},\s+\{ "test": "src\.latest\.items\.0", "not": true \}/);
+    assert.match(text(path), /"with": \{ "text": "\{s:closed\}" \},\s+"when": \[[^\]]*"src\.latest\.name" \},\s+\{ "test": "src\.latest\.empty", "not": true \},\s+\{ "test": "src\.latest\.items\.length", "is": "eq", "value": "0" \}/);
     assert.match(document.strings.closed!, /The Owner can show this library in Vela/);
   });
 

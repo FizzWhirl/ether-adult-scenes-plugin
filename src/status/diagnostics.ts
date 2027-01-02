@@ -323,6 +323,7 @@ const PREFIXES: Record<string, string> = {
   "usenet/": "Usenet checks",
   "status/": "The Status and Diagnostics pages",
   "ether/": "Ether upgrade notes",
+  "vela/": "The page in Vela",
   "vr/": "VR players",
   "theporndb/": "ThePornDB's names, pairs, trailers and part of the Scene index",
   "stashdb/": "Favourites' histories on StashDB",

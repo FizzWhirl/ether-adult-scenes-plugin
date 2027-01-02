@@ -12,10 +12,16 @@ Ether it needs when that changes.
 Ether asks you to approve one changed permission: **Sources** goes from "search and check" to "acquire and check". With it the
 plugin can have your debrid service open a cached torrent while StashFlow waits for it.
 
+### Added
+
+- The **Scenes** page in Vela starts with **Recently watched**: the scenes you played last, so you can go on with one.
+- Ether's own page for the library in Vela has a **History** tab, and rows of the scenes that are ready to play and of your own files. The
+  rows of a studio or tag that changed each day are gone.
+
 ### Fixed
 
 - The **Scenes** page in Vela no longer stops the plugin once it knows many scenes. Opening it after Ether had been idle could fail,
-  close the plugin for StashFlow and Kodi too, and have Ether turn it off. A row that isn't ready now fills about ten seconds later.
+  close the plugin for StashFlow and Kodi too, and have Ether turn it off. Rows now show what they had last while they are brought up to date.
 - The first list in StashFlow, Kodi and Vela after Ether has been idle comes sooner.
 - The first play of a scene in StashFlow now starts by itself in most cases when a copy is found that can play. StashFlow gives up on a
   video after 5 seconds, so the plugin now keeps it waiting until a copy is found, checked and opened.

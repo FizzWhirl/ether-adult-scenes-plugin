@@ -19,7 +19,7 @@ import { MemoryHost } from "../src/testing/memory-host.ts";
 async function inSteps<T>(host: Host, units: number, of: (view: IndexView) => Promise<T>): Promise<{ answer: T; stops: number }> {
   for (let stops = 0; stops < 400; stops++) {
     try {
-      return { answer: await withinUnits(host, units + 20 * stops, async () => of(await sceneIndex(host).at())), stops };
+      return { answer: await withinUnits(host, { units: units + 20 * stops }, async () => of(await sceneIndex(host).at())), stops };
     } catch (caught) {
       if (!(caught instanceof PageNotFoundYet)) throw caught;
     }
@@ -76,7 +76,7 @@ describe("the Scene index read a few units at a time", () => {
       const leftOut = async () => [...(await (await sceneIndex(mine).at()).leftOutByAge([...barred, looked!.id])).keys()].sort();
       await (await sceneIndex(mine).at()).leftOutByAge([looked!.id]);
       await sceneIndex(anotherInstance(host)).put("stashdb", [{ ...changed!, title: "Anew" }]);
-      stopped = await withinUnits(mine, 20 * reads, leftOut).then(() => false, (caught: unknown) => caught instanceof PageNotFoundYet);
+      stopped = await withinUnits(mine, { units: 20 * reads }, leftOut).then(() => false, (caught: unknown) => caught instanceof PageNotFoundYet);
       assert.deepEqual(await leftOut(), barred.sort(), `after ${reads} reads`);
       assert.ok(barred.length > 10 && reads < 1_000);
     }

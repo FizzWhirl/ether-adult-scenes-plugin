@@ -297,7 +297,9 @@ on its Home. Then, in Ether:
 1. On the **Libraries** page, open **Scenes**, then its **Settings** tab.
 2. Under **Show in apps**, turn on **Vela**, and save. The other apps stay off.
 
-You get **Recommended**, **Library**, **Studios**, **Performers** and **Tags**. Search finds a title, Studio,
+You get **Recommended**, **Library**, **Studios**, **Performers**, **Tags** and **History**, which has what you watched in Ether's own
+apps, the last first. **Recommended** has rows of the Scenes you can continue, those ready to play, your own files, the newest and those
+added last. Search finds a title, Studio,
 Performer or Tag, also in Scenes Ether does not hold yet (see below). You can filter by Studio, Performer, Tag, year, Scene type, looks, Ages in the Scene,
 Available and your own files. Rules apply as they do in StashFlow. A Scene's page names its Studio, and
 whether it is a JAV title or a movie, in Vela 0.3.0 and later.
@@ -343,8 +345,8 @@ not: turn the switch off to have it back. Links on a Scene's page still open Eth
 
 The tabs at the top are:
 
-- **Home:** rows of the latest Scenes, the trending ones, the newest of [your favourites](#favourites-saved-filters-and-groups), those ready to play, and your own files, with and without a match. A row
-  shows only when it has Scenes for you. Choose its name to see them all. Words typed in the search find Scenes.
+- **Home:** rows of the Scenes you watched last, the latest Scenes, the trending ones, the newest of [your favourites](#favourites-saved-filters-and-groups), those ready to play, and your own files, with and without a match. A row
+  shows only when it has Scenes for you. Choose its name to see them all, except for **Recently watched**, which has your last 20. Words typed in the search find Scenes.
 - **Scenes:** every Scene, by newest, trending, title or longest.
 - **Performers**, **Studios** and **Tags:** those with most Scenes first, or by name, or your favourites first. Choose one for their Scenes.
 

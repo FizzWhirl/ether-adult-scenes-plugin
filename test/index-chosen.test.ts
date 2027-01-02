@@ -6,6 +6,8 @@ import { before, describe, it } from "node:test";
 
 import type { Host } from "../src/host.ts";
 import { sceneIndex, type IndexAsk, type IndexSource } from "../src/index/scene-index.ts";
+import { withinUnits } from "../src/index/units.ts";
+import { PageNotFoundYet } from "../src/stash/list-places.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { seeded } from "../src/testing/index-cases.ts";
@@ -171,6 +173,64 @@ describe("what one instance after another goes on from", () => {
     assert.ok((await agree(host, "without it")).includes(S(5)));
   });
 
+  /** Stops new instances, each with more reads than the one before, until one leaves what it found. */
+  async function leftUnfinished(host: MemoryHost): Promise<void> {
+    for (let units = 400; !(await sceneIndex(host).unfinished()); units += 20) {
+      assert.ok(units < 20_000, "one leaves it unfinished");
+      const { host: own } = instance(host);
+      await withinUnits(own, { units }, () => listed(own, ASK)).catch((caught) => assert.ok(caught instanceof PageNotFoundYet, String(caught)));
+    }
+  }
+
+  it("goes on from where one that was stopped had got to", async (t) => {
+    // No time passes, so that only reads are counted.
+    t.mock.timers.enable({ apis: ["Date"], now: TODAY * 1000 });
+    const host = await stored();
+    await leftUnfinished(host);
+    await agree(host, "after one that was stopped");
+  });
+
+  it("is finished by upkeep where a list was left unfinished", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: TODAY * 1000 });
+    const host = await stored();
+    await leftUnfinished(host);
+    const own = instance(host).host;
+    while (await sceneIndex(own).upkeep());
+    assert.equal(await sceneIndex(host).unfinished(), false);
+    await agree(host, "after upkeep");
+  });
+
+  it("is the same for lists that name Scenes besides, as those a Viewer touched, and those go by what they ask", async () => {
+    const random = seeded(20_270_102);
+    const pick = <X>(of: readonly X[]): X => of[Math.floor(random() * of.length)]!;
+    const host = await stored();
+    // The same Scenes, asked for by a Tag, which is no name.
+    const touched = new Set<string>();
+    const besides = (query: NonNullable<NonNullable<IndexAsk["sources"]>["stashdb"]>[number]) => {
+      const any = [...ASK.sources.stashdb, query];
+      return { sources: { stashdb: any, theporndb: any, held: any, javstash: any }, heldOnly: [] };
+    };
+    for (let turn = 0; turn < 120; turn++) {
+      const n = 1 + Math.floor(random() * 6);
+      const [id, source] = pick([[J(n), "javstash"], [S(n), "stashdb"], [T(n), "theporndb"]] as const);
+      if (random() < 0.8) {
+        const isTouched = random() < 0.5;
+        if (isTouched) touched.add(id);
+        else touched.delete(id);
+        const tags = [...(random() < 0.5 ? [HARBOUR] : []), ...(isTouched ? [{ id: "u", name: "Touched" }] : [])];
+        await sceneIndex(host).put(source, [{ scene: row(id, { code: random() < 0.75 ? `QUAY-${501 + (n % 4)}` : null, title: `Night ${n % 4}`, tags, release_date: day(pick([-9, -9, 9])) }), fields: random() < 0.3 ? PLAYED : {} }]);
+      } else {
+        touched.delete(id);
+        await sceneIndex(host).remove([id]);
+      }
+      if (touched.size === 0) continue;
+      const named = await listed(instance(host).host, besides({ facets: { stashId: [...touched] } }));
+      assert.deepEqual(named, await listed(instance(host, true).host, besides({ facets: { tags: ["Touched"] } })), `turn ${turn}`);
+    }
+    // One answer is kept for all that name some, and one for the Tag's.
+    assert.equal(Object.keys(JSON.parse((await host.kv.get("scene-index/chosen")) as string)).length, 2);
+  });
+
   it("is what one that works it all out finds, whatever is put, marked, taken out or merged", async () => {
     const random = seeded(20_261_230);
     const pick = <X>(of: readonly X[]): X => of[Math.floor(random() * of.length)]!;
@@ -187,6 +247,11 @@ describe("what one instance after another goes on from", () => {
       else if (what === "remove") await sceneIndex(host).remove([id]);
       else if (turn % 5 === 0) while (await sceneIndex(instance(host).host).upkeep());
       await agree(host, `turn ${turn}: ${what} ${id}`);
+      // A list of some days, by an instance that looks at those alone, and by one that has gone into every title.
+      const days = { facets: { released: [`${TODAY + pick([-12, -9, -5]) * DAY}..`] } };
+      const every = instance(host).host;
+      await listed(every, ASK);
+      assert.deepEqual(await listed(instance(host, true).host, ASK, days), await listed(every, ASK, days), `turn ${turn}: some days`);
     }
   });
 });
