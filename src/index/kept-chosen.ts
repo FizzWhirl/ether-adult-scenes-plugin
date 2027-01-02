@@ -30,6 +30,8 @@ interface Noted {
   ref: string;
   asked: number;
   parts: number[];
+  /** How many rows are still to be gone into (`Kept.left`). */
+  left?: number;
 }
 interface Stored {
   ask: Asked;
@@ -37,6 +39,7 @@ interface Stored {
   upTo?: number;
   parts: [number, string][];
   titles: [rows: number[], back: number[], out: number[]][];
+  left?: number[];
 }
 
 const readNoted = async (host: Host): Promise<Record<string, Noted>> => (await readJSON<Record<string, Noted>>(host.kv, KEY, (v) => typeof v === "object" && !Array.isArray(v))) ?? {};
@@ -45,21 +48,22 @@ const readStored = async (host: Host, ref: string): Promise<Stored> => JSON.pars
 const RULES = 1;
 const nameOf = (key: string): string => sha256Hex(`${RULES}/${key}`).slice(0, 32);
 
-function takeIn(host: Host, key: string, { rev, upTo, parts, titles }: Stored, noted: number): void {
-  const kept: Kept = { rev, upTo, parts: new Map(parts), titles: new Map(), back: new Map(), out: new Map(), unsaved: 0, noted };
+function takeIn(host: Host, key: string, { rev, upTo, parts, titles, left = [] }: Stored, noted: number): void {
+  const kept: Kept = { rev, upTo, parts: new Map(parts), titles: new Map(), back: new Map(), out: new Map(), left, unsaved: 0, noted };
   addTurned(kept, titles.map(([rows, back, out]): Turned => ({ rows, back, out })));
   keptOf(host).set(key, kept);
 }
 
-/** Before a list is asked of a state: takes in what another instance found, when this one has nothing to go on from. Never throws. */
+/** Before a list is asked of a state: takes in what another instance found, when this one has nothing to go on from or has got less far. Never throws. */
 export async function recallChosen(host: Host, state: IndexState, ask: Asked): Promise<void> {
   if (!host.cache) return;
   const { key } = questionOf(ask);
   try {
     const own = keptOf(host).get(key);
-    if (own && goesOnFrom(state, own)) return;
+    const left = own && goesOnFrom(state, own) ? own.left.length : Infinity;
+    if (left === 0) return;
     const noted = (await readNoted(host))[nameOf(key)];
-    if (!noted) return;
+    if (!noted || (noted.left ?? 0) >= left) return;
     const stored = await readStored(host, noted.ref);
     if (goesOnFrom(state, { rev: stored.rev, parts: new Map(stored.parts) })) takeIn(host, key, stored, noted.asked);
   } catch {
@@ -67,7 +71,7 @@ export async function recallChosen(host: Host, state: IndexState, ask: Asked): P
   }
 }
 
-/** After it: stores what was found for others, when that was much, and else now and then that it is still asked. Never throws. */
+/** After it, answered or stopped: stores what was found for others, when that was much, and else now and then that it is still asked. Never throws. */
 export async function keepChosen(host: Host, ask: Asked): Promise<void> {
   if (!host.cache) return;
   const { key } = questionOf(ask);
@@ -89,15 +93,16 @@ export async function keepChosen(host: Host, ask: Asked): Promise<void> {
 /** Whether it was stored: not when the cache or storage is full or busy, and then the next to ask stores it. */
 async function store(host: Host, { sources, heldOnly, listed }: Asked, key: string, kept: Kept, asked: number): Promise<boolean> {
   try {
-    const { rev, upTo, parts, titles } = kept;
+    const { rev, upTo, parts, titles, left } = kept;
     const stored: Stored = {
       ask: { sources: sources!, ...(heldOnly ? { heldOnly } : {}), ...(listed ? { listed } : {}) },
       rev, ...(upTo === undefined ? {} : { upTo }), parts: [...parts], titles: [...new Set(titles.values())].map(({ rows, back, out }) => [rows, back, out]),
+      ...(left.length > 0 ? { left } : {}),
     };
     const ref = blobRef(await host.cache!.put(LIBRARY_KEY, "chosen.json", { body: JSON.stringify(stored) }));
     if (!ref) return false;
     const all = await readNoted(host);
-    const next = Object.entries({ ...all, [nameOf(key)]: { ref, asked, parts: [...parts.keys()] } }).sort(([, a], [, b]) => b.asked - a.asked).slice(0, QUESTIONS);
+    const next = Object.entries({ ...all, [nameOf(key)]: { ref, asked, parts: [...parts.keys()], ...(left.length > 0 ? { left: left.length } : {}) } }).sort(([, a], [, b]) => b.asked - a.asked).slice(0, QUESTIONS);
     await host.kv.put(KEY, JSON.stringify(Object.fromEntries(next)));
     Object.assign(kept, { unsaved: 0, noted: asked });
     const refs = new Set(next.map(([, n]) => n.ref));
@@ -108,12 +113,15 @@ async function store(host: Host, { sources, heldOnly, listed }: Asked, key: stri
   }
 }
 
-/** Works out one of the questions lists ask for which much came since, or a merge left nothing to go on from; whether it did, and more may wait. */
+/** Whether a list still waits for one of them, as whoever asked for it could wait no longer. */
+export const isLeftUnfinished = async (host: Host): Promise<boolean> => Object.values(await readNoted(host)).some(({ left = 0 }) => left > 0);
+
+/** Works out one of the questions lists ask that was left unfinished, for which much came since, or a merge left nothing to go on from; whether it did, and more may wait. */
 export async function chooseAhead(host: Host, state: IndexState): Promise<boolean> {
   if (!host.cache) return false;
   const now = Date.now();
-  for (const [name, { ref, asked, parts }] of Object.entries(await readNoted(host).catch((): Record<string, Noted> => ({})))) {
-    if (now - asked >= ASKED_MS || codedSince(state, new Set(parts)) <= MOST_UNSAVED) continue;
+  for (const [name, { ref, asked, parts, left = 0 }] of Object.entries(await readNoted(host).catch((): Record<string, Noted> => ({})))) {
+    if (now - asked >= ASKED_MS || (left === 0 && codedSince(state, new Set(parts)) <= MOST_UNSAVED)) continue;
     const ask = await readStored(host, ref).then((stored) => stored.ask, () => null);
     const key = ask && questionOf(ask).key;
     if (!key || nameOf(key) !== name) continue;

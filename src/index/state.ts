@@ -420,7 +420,7 @@ export class IndexState {
   }
   /** `term` of a mark: the head says which a part has, so one it has not is no read. */
   withMark(i: number, mark: Term): Rows {
-    return this.parts[i]!.mayBeMarked(mark) || this.marked(i)?.byTerm.has(mark) ? this.term(i, mark) : NONE;
+    return this.parts[i]!.mayBeMarked(mark) || this.marked(i)?.byTerm.has(mark) ? this.term(i, mark, this.parts[i]!.withMark(mark)) : NONE;
   }
   /** Whether any row of a part may have a term. */
   hasTerm(i: number, term: Term): boolean {

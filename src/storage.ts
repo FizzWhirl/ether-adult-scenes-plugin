@@ -98,6 +98,7 @@
 // | `theporndb/popular`, `theporndb/popular/days` | ThePornDB's popular Scenes as that list has them, at most 500 ids; the days counted for it, two weeks of them (`theporndb/popular.ts`) | ~25 KB; ~2 KB a day as measured, at most 150 Scenes a day (~100 KB in all) |
 // | `words/misses`, `words/learned` | Searches waiting to be learned from, and learned words (`words/learned.ts`) | ~15 KB and ~30 KB, capped |
 // | `local/marked-scenes` | The Local Scenes that are VR Scenes by a file's name, once a VR player has asked (`local/store.ts`) | 40 bytes a Scene |
+// | `vela/rows/<viewer>/<row>` | The Scenes each row of the page in Vela had last (`vela/kept-rows.ts`) | at most 16 ids, under 1 KB, six keys a Viewer who opens it |
 // | `vr/viewers`, `vr/lists` | As which Viewers a VR player asked lately (`vr/viewers.ts`); the day's random VR Scenes and the Studios with most, and the last run for the lists (`vr/lists-record.ts`) | under 100 bytes a Viewer; ~3 KB |
 // | `damaged/<key>` | What a record's key held when it was no JSON or not of the record's shape, kept as the record is changed or dropped; a task's position keeps none (`kv-records.ts`) | none on a sound install; one a damaged key, the size of its value |
 // | `vr/lock-key` | The random key that VR players' codes are made with, once the Owner set a name and password (`vr/lock.ts`) | 44 bytes |

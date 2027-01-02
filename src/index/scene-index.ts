@@ -181,6 +181,8 @@ export interface SceneIndex {
   upkeep(): Promise<boolean>;
   /** Whether so many small parts wait that upkeep is to come before its hour: a Viewer's request leaves it all to Background work. In one read of storage. */
   crowded(): Promise<boolean>;
+  /** Whether a list waits for what of it was left unfinished (`kept-chosen.ts`): upkeep finishes it. */
+  unfinished(): Promise<boolean>;
   status(): Promise<IndexStatus>;
   /** `IndexStatus.begun`, in one read of storage. */
   begun(): Promise<string>;

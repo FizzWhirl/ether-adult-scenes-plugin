@@ -19,6 +19,7 @@
       "args": { "view": "{param.view}", "q": "{param.q}", "sort": "{param.sort}", "after": "{param.after}" },
       "paging": { "cursorParam": "after", "itemsKey": "items", "nextKey": "next" }
     },
+    "watched": { "from": "items", "kind": "scene", "sort": "lastViewed", "direction": "desc", "limit": 20, "lazy": true },
     "latest": { "from": "plugin", "route": "row", "scope": "viewer", "lazy": true, "args": {"of": "latest"} },
     "trending": { "from": "plugin", "route": "row", "scope": "viewer", "lazy": true, "args": {"of": "trending"} },
     "favourites": { "from": "plugin", "route": "row", "scope": "viewer", "lazy": true, "args": {"of": "favourites"} },
@@ -30,6 +31,7 @@
     "title": "Scenes",
     "seeAll": "See all",
     "watched": "Watched",
+    "recent": "Recently watched",
     "closed": "There are no Scenes here for you. The Owner can show this library in Vela, and choose who sees it.",
     "words": "Nothing matches “{arg.q}”. Try fewer words, or other ones.",
     "none": "There are no Scenes here yet.",
@@ -365,6 +367,32 @@
         }
       ]
     },
+    "rowWatched": {
+      "type": "box",
+      "children": [
+        {
+          "type": "use",
+          "template": "gutter",
+          "children": [{"type": "use", "template": "vela:heading", "with": {"text": "{s:recent}"}, "style": {"margin-bottom": "4px"}}]
+        },
+        {
+          "type": "shelf",
+          "over": "src.watched.items",
+          "as": "t",
+          "key": "{t.$key}",
+          "itemWidth": "auto",
+          "gap": "0px",
+          "style": { "padding": "8px $gutter" },
+          "small": { "padding": "8px 18px" },
+          "item": {
+            "type": "box",
+            "when": [{"test": "t.watch.lastViewedAt"}],
+            "style": { "width": "280px", "padding-right": "16px" },
+            "children": [{"type": "use", "template": "scene"}]
+          }
+        }
+      ]
+    },
     "skeletonRow": {
       "type": "box",
       "style": { "gap": "14px", "overflow": "hidden" },
@@ -458,6 +486,19 @@
               }
             ]
           }
+        ]
+      },
+      {
+        "type": "use",
+        "id": "watched",
+        "template": "rowWatched",
+        "needs": ["watched"],
+        "when": [
+          { "test": "src.browse.view", "is": "eq", "value": "{param.view|or:home}" },
+          { "test": "src.browse.view", "is": "eq", "value": "home" },
+          { "test": "param.q", "not": true },
+          { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
+          { "test": "src.watched.items.0.watch.lastViewedAt" }
         ]
       },
       {
@@ -622,7 +663,7 @@
           { "test": "src.browse.shows.length", "is": "ne", "value": "0" },
           { "test": "src.latest.name" },
           { "test": "src.latest.empty", "not": true },
-          { "test": "src.latest.items.0", "not": true }
+          { "test": "src.latest.items.length", "is": "eq", "value": "0" }
         ],
         "id": "rows-closed"
       },

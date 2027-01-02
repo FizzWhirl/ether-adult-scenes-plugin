@@ -18,15 +18,17 @@ import { withinUnits } from "../index/units.ts";
 import { headerOf } from "../request-headers.ts";
 import { PageNotFoundYet } from "../stash/list-places.ts";
 import { etherStateOf, viewerOf, ViewerState } from "../stash/viewer-state.ts";
-import { AGAIN_SEC, answer, type Asking, cards, KEPT_SEC, late, SOON_SEC } from "./asking.ts";
+import { answer, type Asking, cards, KEPT_SEC, late, SOON_SEC } from "./asking.ts";
 import { nameHead, namePage } from "./name-lists.ts";
-import { homeListName, narrowedBy, row, scenes } from "./scene-lists.ts";
+import { homeListName, laterRow, narrowedBy, row, scenes } from "./scene-lists.ts";
 
 export const SCREEN_SOURCES = "/ether/v1/screens/scenes/sources/";
 
 /** When the answer has to be on its way, of Ether's 4 s. */
 const ANSWER_MS = 3_600;
-/** What a source may spend of Ether's 40,000 units on time and on the index's reads (`index/units.ts`): the rest is for what else it asks of Ether. */
+/** When the last of the index is read for it: what was under way then is still finished, and kept for the next ask. */
+const READ_MS = 3_200;
+/** What a source may spend of Ether's 40,000 units on time and on the index's reads (`index/units.ts`): the rest is for that, and what else it asks of Ether. */
 const MOST_UNITS = 30_000;
 /** Held Scenes looked at for one the Viewer may see: more than one, as the plugin may leave the first out. */
 const LOOKED_AT = 5;
@@ -56,11 +58,11 @@ export async function screenSource(host: Host, route: string, body: Record<strin
   const source = Object.hasOwn(SOURCES, route) ? SOURCES[route] : undefined;
   if (!source) return pluginError(404, "no_source", `no source ${route}`);
   try {
-    return await withinUnits(host, MOST_UNITS, () => asked(host, route, source, viewer, body, headers, now));
+    return await withinUnits(host, { units: MOST_UNITS, until: now + READ_MS }, () => asked(host, route, source, viewer, body, headers, now));
   } catch (caught) {
     if (!(caught instanceof PageNotFoundYet)) throw caught;
     // Before the source had anything to say; Ether asks for a row again by itself.
-    return route === "row" ? answer({ items: [], empty: "soon" }, SOON_SEC, AGAIN_SEC) : late();
+    return route === "row" ? laterRow(host, viewer, String((body.args as { of?: unknown } | undefined)?.of ?? ""), { items: [] }, now) : late();
   }
 }
 

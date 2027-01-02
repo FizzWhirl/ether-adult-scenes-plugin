@@ -10,9 +10,9 @@ import { isBackgroundWork } from "../call-kind.ts";
 import { tellOfScenes } from "../directory/collect.ts";
 import type { Host } from "../host.ts";
 import { BlobGone, Unnamed } from "./bytes.ts";
-import { chooseAhead, keepChosen, recallChosen } from "./kept-chosen.ts";
+import { chooseAhead, isLeftUnfinished, keepChosen, recallChosen } from "./kept-chosen.ts";
 import { keepUnderAge, recallUnderAge } from "./kept-under-age.ts";
-import { countsOf, isOfEveryTitle, listedFor, matchesOf, valuesOf, type Matches } from "./match.ts";
+import { askOfEvery, countsOf, isOfEveryTitle, listedFor, matchesOf, valuesOf, type Matches } from "./match.ts";
 import { pageOf } from "./order.ts";
 import { contentOf, draftOf, markTerms, type Draft } from "./part-build.ts";
 import { beginAgain, deleteBlobs, deleteOldLists, inTurn, MaybeSwitched, readList, stateAt, switchTo, whileUpkeep, type PartsChange, type Read, type Turn } from "./part-list.ts";
@@ -85,6 +85,7 @@ export function durableIndex(host: Host, until = Infinity): SceneIndex {
       const state = await now();
       return (await keepUnderAge(host, state)) || chooseAhead(host, state);
     }),
+    unfinished: () => isLeftUnfinished(host),
     crowded: () => sound(host, Date.now() + READER_WAITS_MS, async () => {
       const { parts } = (await readList(host)).list;
       return parts.filter(isTiny).length > CROWDED && fullTier(parts) !== null;
@@ -124,11 +125,13 @@ function viewOf(host: Host, first: IndexState): IndexView {
   };
   /** Asks it of a list's rows. */
   const askList = <T>(asked: IndexAsk, of: (matches: Matches) => T, withCodeTwins = false): Promise<T> => ask(async () => {
-    const goesByAll = isOfEveryTitle(state, asked);
-    if (goesByAll) await recallChosen(host, state, asked);
-    const answer = of(matchesOf(host, state, asked, withCodeTwins));
-    if (goesByAll) await keepChosen(host, asked);
-    return answer;
+    const every = isOfEveryTitle(state, asked) ? askOfEvery(asked).every : null;
+    if (every) await recallChosen(host, state, every);
+    try {
+      return of(matchesOf(host, state, asked, withCodeTwins));
+    } finally {
+      if (every) await keepChosen(host, every);
+    }
   });
   return {
     get mark() {

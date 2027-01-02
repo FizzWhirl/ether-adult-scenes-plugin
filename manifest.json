@@ -228,7 +228,20 @@
                 "facet": "tags",
                 "order": "count",
                 "searchPlaceholder": "Search tags"
+              },
+              {
+                "key": "history",
+                "label": "History",
+                "kind": "view",
+                "sort": "lastViewed",
+                "direction": "desc",
+                "searchPlaceholder": "Search what you watched",
+                "filters": { "match": "all", "rules": [{ "field": "viewer", "op": "is", "value": { "history": true } }] }
               }
+            ],
+            "shelves": [
+              { "key": "ready", "label": "Ready to play", "sort": "released", "filters": { "availability": ["yes"] } },
+              { "key": "files", "label": "Your files", "sort": "added", "filters": { "localFile": ["yes"] } }
             ]
           },
           "levels": [

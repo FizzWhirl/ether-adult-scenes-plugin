@@ -70,6 +70,14 @@ export class Part {
     if (!own) this.kept.set(key, (own = read()));
     return own;
   }
+  /** The rows that have a mark, of what the part itself says: nearly every question asks for some of the few there are. */
+  withMark(mark: Term): Rows {
+    const key = `mark/${mark}`;
+    const own = this.kept.get(`${this.name}/${key}`) as Exclude<Rows, typeof ALL> | undefined;
+    if (own) return own;
+    const rows = this.terms.rows(mark);
+    return rows === ALL ? rows : this.whole(key, () => rows);
+  }
   private column(name: string, at: ColumnAt): Column {
     const [, , , base, unit] = at;
     return { raw: this.whole(name, () => readColumn(this.file, at).raw), base, unit };
