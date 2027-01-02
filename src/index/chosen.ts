@@ -19,7 +19,7 @@ import type { IndexAsk } from "./scene-index.ts";
 import type { HeldOnly, IndexState } from "./state.ts";
 import { TWIN_CODED } from "./terms.ts";
 import { titlesAt, type OfTitle } from "./titles.ts";
-import { spendRead } from "./units.ts";
+import { isShortOfUnits, spendRead } from "./units.ts";
 
 /** One of the queries a source's rows must pass one of, as its rows of a part: those that pass it, and those with a Tag or Studio it leaves out. */
 interface Choice {
@@ -73,7 +73,7 @@ export const keptOf = instanceMemory(() => new Map<string, Kept>());
 export const QUESTIONS = 12;
 /** For more rows than these the whole is asked again: a large part was written anew. */
 const MOST_ANEW = 2_000;
-/** Rows gone into at once: 300 ms of Ether's engine at most, which is what one that is stopped loses. */
+/** Rows gone into at once by one short of units: 300 ms of Ether's engine at most, which is what one that is stopped loses. Others go into all at once, as each round looks through every part. */
 const AT_ONCE = 100;
 const keyOf = (p: number, row: number): number => p * 65_536 + row;
 
@@ -171,12 +171,13 @@ export function chosen(host: Host, state: IndexState, { key, upTo }: Question, h
   const since = had ? sinceThen(state, had, upTo) : null;
   const from = since ?? everyPlace(state, heldOnly, of);
   const kept: Kept = since ? { ...fresh, titles: had!.titles, back: had!.back, out: had!.out, unsaved: had!.unsaved } : fresh;
+  const atOnce = isShortOfUnits(host) ? AT_ONCE : from.length;
   let done = 0;
   try {
-    for (; done < from.length; done += AT_ONCE) {
+    for (; done < from.length; done += atOnce) {
       // Counted for each, as those whose parts are in memory read nothing and take as long.
       spendRead(host);
-      addTurned(kept, turnedOf(state, from.slice(done, done + AT_ONCE), heldOnly, of));
+      addTurned(kept, turnedOf(state, from.slice(done, done + atOnce), heldOnly, of));
     }
   } finally {
     kept.left = from.slice(done).map(([i, row]) => keyOf(state.entries[i]!.p, row));

@@ -62,6 +62,14 @@ export async function withinUnits<T>(host: Host, { units, until = Infinity }: { 
   }
 }
 
+/** Whether whoever asks has units for a part of a long answer alone, and is to keep what it found of it. */
+export const isShortOfUnits = (host: Host): boolean => (spendingOf(host).now?.most ?? Infinity) < Infinity;
+
+/** Stops one whose time is over: for work that is long without a read. */
+export function stopIfLate(host: Host): void {
+  if (Date.now() > (spendingOf(host).now?.until ?? Infinity)) throw new PageNotFoundYet("further");
+}
+
 /** Counts a read about to be made. */
 export function spendRead(host: Host): void {
   const at = Date.now();

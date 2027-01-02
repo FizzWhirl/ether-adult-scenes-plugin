@@ -1787,12 +1787,15 @@
       delete spending.now;
     }
   }
+  function stopIfLate(host) {
+    if (Date.now() > (spendingOf(host).now?.until ?? Infinity)) throw new PageNotFoundYet("further");
+  }
   function spendRead(host) {
     const at = Date.now();
     const { now } = spendingOf(host);
     if (now && (at > now.until || ++now.reads * UNITS_A_READ + (at - now.since - now.waited) * UNITS_A_MS > now.most)) throw new PageNotFoundYet("further");
   }
-  var UNITS_A_READ, UNITS_A_MS, calls, spendingOf;
+  var UNITS_A_READ, UNITS_A_MS, calls, spendingOf, isShortOfUnits;
   var init_units = __esm({
     "src/index/units.ts"() {
       "use strict";
@@ -1801,6 +1804,7 @@
       [UNITS_A_READ, UNITS_A_MS] = [20, 10];
       calls = globalThis;
       spendingOf = instanceMemory(() => ({}));
+      isShortOfUnits = (host) => (spendingOf(host).now?.most ?? Infinity) < Infinity;
     }
   });
 
@@ -4757,6 +4761,9 @@
     const arrived = Math.min(startedAt, end - ETHER_DEADLINE_MS);
     return Math.min(end, arrived + STASHFLOW_WAITS_MS) - ANSWER_MARGIN_MS;
   }
+  function stoppedBy(header, startedAt) {
+    return Math.max((Date.parse(header ?? "") || startedAt + ETHER_DEADLINE_MS) - STORE_MS, startedAt + STORE_MS);
+  }
   function withHttp(host, http3) {
     const view = Object.create(host);
     Object.defineProperty(view, "http", { value: http3 });
@@ -4787,7 +4794,7 @@
     requestsOf.set(bounded, requests);
     return bounded;
   }
-  var STASHFLOW_WAITS_MS, ETHER_DEADLINE_MS, ANSWER_MARGIN_MS, KEEP_MS, WRITE_MS, SLOW_ASK_MS, LARGE_ASK_MS, requestsOf, requestsLeft;
+  var STASHFLOW_WAITS_MS, ETHER_DEADLINE_MS, ANSWER_MARGIN_MS, KEEP_MS, WRITE_MS, SLOW_ASK_MS, LARGE_ASK_MS, STORE_MS, requestsOf, requestsLeft;
   var init_answer_time = __esm({
     "src/lookups/answer-time.ts"() {
       "use strict";
@@ -4798,6 +4805,7 @@
       WRITE_MS = 30;
       SLOW_ASK_MS = 3e3;
       LARGE_ASK_MS = 3e3;
+      STORE_MS = 4e3;
       requestsOf = /* @__PURE__ */ new WeakMap();
       requestsLeft = (host) => requestsOf.get(host) ?? { left: Infinity };
     }
@@ -12502,11 +12510,12 @@ ${id.toLowerCase()}<`);
     const since = had ? sinceThen(state, had, upTo) : null;
     const from = since ?? everyPlace(state, heldOnly, of);
     const kept11 = since ? { ...fresh2, titles: had.titles, back: had.back, out: had.out, unsaved: had.unsaved } : fresh2;
+    const atOnce = isShortOfUnits(host) ? AT_ONCE : from.length;
     let done = 0;
     try {
-      for (; done < from.length; done += AT_ONCE) {
+      for (; done < from.length; done += atOnce) {
         spendRead(host);
-        addTurned(kept11, turnedOf(state, from.slice(done, done + AT_ONCE), heldOnly, of));
+        addTurned(kept11, turnedOf(state, from.slice(done, done + atOnce), heldOnly, of));
       }
     } finally {
       kept11.left = from.slice(done).map(([i, row3]) => keyOf6(state.entries[i].p, row3));
@@ -13158,14 +13167,15 @@ ${id.toLowerCase()}<`);
   async function chooseAhead(host, state) {
     if (!host.cache) return false;
     const now = Date.now();
-    for (const [name, noted3] of Object.entries(await readNoted(host).catch(() => ({})))) {
-      const { ref, asked: asked4, parts, left = 0 } = noted3;
-      if (!isAskedStill(noted3, now) || left === 0 && codedSince(state, new Set(parts)) <= MOST_UNSAVED) continue;
-      const ask4 = await readStored(host, ref).then((stored3) => stored3.ask, () => null);
+    const all = await readNoted(host).catch(() => ({}));
+    for (const [name, noted3] of Object.entries(all)) {
+      const { ref, asked: asked4, parts } = noted3;
+      if (!isAskedStill(noted3, now) || !isUnfinished(noted3) && codedSince(state, new Set(parts)) <= MOST_UNSAVED) continue;
+      const ask4 = await readStored(host, ref).then((stored3) => askOfEvery(stored3.ask).every, () => null);
       const key = ask4 && questionOf(ask4).key;
       if (!key || nameOf2(key) !== name) {
         await forget(host, name, ref).catch(() => void 0);
-        continue;
+        if (!key || noted3.rev !== void 0 || all[nameOf2(key)]) continue;
       }
       await recallChosen(host, state, ask4);
       chooseFor(host, state, ask4);
@@ -13174,7 +13184,7 @@ ${id.toLowerCase()}<`);
     }
     return false;
   }
-  var KEY3, MOST_UNSAVED, ASKED_MS, NOTED_MS, readNoted, readStored, RULES, nameOf2, isAskedStill, isLeftUnfinished;
+  var KEY3, MOST_UNSAVED, ASKED_MS, NOTED_MS, readNoted, readStored, RULES, nameOf2, isAskedStill, isUnfinished, isLeftUnfinished;
   var init_kept_chosen = __esm({
     "src/index/kept-chosen.ts"() {
       "use strict";
@@ -13193,7 +13203,8 @@ ${id.toLowerCase()}<`);
       RULES = 1;
       nameOf2 = (key) => sha256Hex(`${RULES}/${key}`).slice(0, 32);
       isAskedStill = ({ asked: asked4 }, now) => now - asked4 < ASKED_MS;
-      isLeftUnfinished = async (host) => Object.values(await readNoted(host)).some((noted3) => (noted3.left ?? 0) > 0 && isAskedStill(noted3, Date.now()));
+      isUnfinished = ({ left = 0, rev }) => left > 0 || rev === void 0;
+      isLeftUnfinished = async (host) => Object.values(await readNoted(host)).some((noted3) => isUnfinished(noted3) && isAskedStill(noted3, Date.now()));
     }
   });
 
@@ -14005,6 +14016,7 @@ ${id.toLowerCase()}<`);
       init_row();
       init_terms();
       init_in_order();
+      init_units();
       init_part_lists();
       yearStart = (y) => Date.UTC(y, 0, 1) / 1e3;
       FEW_ASKED = 64;
@@ -14014,6 +14026,7 @@ ${id.toLowerCase()}<`);
           this.texts = /* @__PURE__ */ new Map();
           this.titleBlocks = /* @__PURE__ */ new Map();
           this.studios = /* @__PURE__ */ new Map();
+          this.host = host;
           this.beside = new FileReader(host, { blobs: [blob], size: offset + length });
           this.head = JSON.parse(textOf(this.beside.read(offset, length)));
           this.n = this.head.n;
@@ -14378,6 +14391,7 @@ ${id.toLowerCase()}<`);
         findTwins(side, keys, hashes, found3) {
           const { count: count3, rows } = this.keysOf(side);
           if (count3 === 0) return;
+          stopIfLate(this.host);
           const list = this.twinHashes(side);
           const every = keys.length > FEW_ASKED ? this.twinRows(side) : null;
           for (let i = 0, at = lowerBoundOfSpread(list, hashes[0]); i < hashes.length && at < count3; ) {
@@ -14410,6 +14424,7 @@ ${id.toLowerCase()}<`);
           const out = /* @__PURE__ */ new Map();
           const { count: count3 } = this.keysOf(side);
           if (count3 === 0 || asked4.length === 0) return out;
+          stopIfLate(this.host);
           const [list, all] = [this.twinHashes(side), this.twinRows(side)];
           if (asked4.length > FEW_ASKED) {
             const wanted8 = new Uint8Array(this.n);
@@ -44162,6 +44177,7 @@ ${`${url}
 
   // src/stash/routes.ts
   init_answer_time();
+  init_units();
   init_scene_browse();
   init_viewer_state();
   init_request_headers();
@@ -44307,11 +44323,14 @@ ${`${url}
   var NOT_READY = json(503, { detail: "The video is not ready yet." });
   async function stashRoute(host, request, options = {}) {
     const { method, path } = request;
-    const answerBy = viewerAnswerBy(headerOf(request.headers, "x-ether-deadline"), Date.now());
+    const deadline = headerOf(request.headers, "x-ether-deadline");
+    const answerBy = viewerAnswerBy(deadline, Date.now());
     if ((path === "/graphql" || path === "/") && method === "POST") {
       const asked4 = parseBody(request.body);
-      if (!/^\s*mutation\b/.test(asked4.query ?? "")) noteViewerAsking(host);
-      const reply = await answer3(host, asked4, { viewer: viewerOf(request.headers), away: isAway(originHeader(request.headers)), answerBy, ...options });
+      const saves = /^\s*mutation\b/.test(asked4.query ?? "");
+      if (!saves) noteViewerAsking(host);
+      const answered2 = () => answer3(host, asked4, { viewer: viewerOf(request.headers), away: isAway(originHeader(request.headers)), answerBy, ...options });
+      const reply = await (saves ? answered2() : withinUnits(host, { units: Infinity, until: stoppedBy(deadline, Date.now()) }, answered2));
       await noteSetup(host, APP_SERVED);
       const viewer = viewerOf(request.headers);
       if (viewer) await sweepEtherState(host, viewer, answerBy);

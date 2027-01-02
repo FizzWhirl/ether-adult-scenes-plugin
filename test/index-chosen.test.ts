@@ -2,11 +2,14 @@
 // another found and stored (`src/index/kept-chosen.ts`), brought up to date.
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { before, describe, it } from "node:test";
 
 import type { Host } from "../src/host.ts";
+import { questionOf } from "../src/index/chosen.ts";
 import { sceneIndex, type IndexAsk, type IndexSource } from "../src/index/scene-index.ts";
 import { withinUnits } from "../src/index/units.ts";
+import { blobRef } from "../src/stash/images.ts";
 import { PageNotFoundYet } from "../src/stash/list-places.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
@@ -198,6 +201,39 @@ describe("what one instance after another goes on from", () => {
     while (await sceneIndex(own).upkeep());
     assert.equal(await sceneIndex(host).unfinished(), false);
     await agree(host, "after upkeep");
+  });
+
+  it("is finished by upkeep where a list's time was over, which has all its units and goes into every title at once", async (t) => {
+    const host = await stored();
+    const start = TODAY * 1000;
+    t.mock.timers.enable({ apis: ["Date"], now: start });
+    for (let most = 20; !(await sceneIndex(host).unfinished()); most++) {
+      assert.ok(most < 1_000, "one leaves it unfinished");
+      t.mock.timers.setTime(start);
+      const { host: own } = instance(host);
+      // A millisecond a read.
+      const { read } = own.cache!;
+      own.cache!.read = (...args) => (t.mock.timers.setTime(Date.now() + 1), read(...args));
+      await withinUnits(own, { units: Infinity, until: start + most }, () => listed(own, ASK)).catch((caught) => assert.ok(caught instanceof PageNotFoundYet, String(caught)));
+    }
+    while (await sceneIndex(instance(host).host).upkeep());
+    assert.equal(await sceneIndex(host).unfinished(), false);
+    await agree(host, "after upkeep");
+  });
+
+  it("is found anew by upkeep for what 2.0.0 kept by the Scenes a Viewer touched, before anyone asks", async () => {
+    const host = await stored();
+    const any = [...ASK.sources.stashdb, { facets: { stashId: [S(1_002)] } }];
+    const ask = { sources: { stashdb: any, theporndb: any, held: any, javstash: any } };
+    const ref = (await host.cache.put("adult-scenes", "chosen.json", { body: JSON.stringify({ ask, rev: 1, parts: [], titles: [] }) })) as unknown;
+    const name = createHash("sha256").update(`1/${questionOf(ask).key}`).digest("hex").slice(0, 32);
+    await host.kv.put("scene-index/chosen", JSON.stringify({ [name]: { ref: blobRef(ref as Parameters<typeof blobRef>[0]), asked: Date.now(), parts: [] } }));
+    assert.equal(await sceneIndex(host).unfinished(), true);
+    while (await sceneIndex(instance(host).host).upkeep());
+    assert.equal(await sceneIndex(host).unfinished(), false);
+    const noted = JSON.parse((await host.kv.get("scene-index/chosen")) as string) as Record<string, { rev?: number }>;
+    assert.deepEqual([Object.keys(noted).length, noted[name]], [1, undefined]);
+    await agree(host, "a list that is asked then");
   });
 
   it("is no work for upkeep any more where Ether's cache dropped it, or nobody asks for it", async (t) => {

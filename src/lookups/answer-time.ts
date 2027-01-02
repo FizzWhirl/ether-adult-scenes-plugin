@@ -42,6 +42,13 @@ export function viewerAnswerBy(header: string | undefined, startedAt: number): n
   return Math.min(end, arrived + STASHFLOW_WAITS_MS) - ANSWER_MARGIN_MS;
 }
 
+/** What is kept back from Ether's deadline for storing how far an answer got, and what one that waited for its turn until then has still: a short one is there by then. */
+const STORE_MS = 4_000;
+/** When an answer that is not there yet is to stop, though StashFlow waits no longer: what was found until then is stored, and Ether closes one that goes on past its deadline with all it found. */
+export function stoppedBy(header: string | undefined, startedAt: number): number {
+  return Math.max((Date.parse(header ?? "") || startedAt + ETHER_DEADLINE_MS) - STORE_MS, startedAt + STORE_MS);
+}
+
 /** The host with this HTTP. */
 export function withHttp(host: Host, http: Host["http"]): Host {
   const view = Object.create(host) as Host;
