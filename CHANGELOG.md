@@ -7,6 +7,8 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+## [2.1.0] - 2027-01-02
+
 Most scenes now start the first time you press Play in StashFlow, and you can see which ones have nothing to play.
 
 ### Before you update
