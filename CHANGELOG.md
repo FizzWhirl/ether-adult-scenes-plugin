@@ -47,6 +47,7 @@ plugin can have your debrid service open a cached torrent while StashFlow waits 
   nobody touched. This needs Ether 0.4.3 or later.
 - More new releases, and files you add, are recognised as JAV titles: names with spaces in the code (`FC2 PPV 1234567`), a word joined
   before it (`HD-ABC-123`), or a number that looks like a year (`ABC-2040`).
+- Play no longer takes a Caribbeancom Premium video for the ordinary Caribbeancom one with the same date and number.
 - Play no longer takes the second part of a JAV title named by its site and date (`011624_001-CD2`) for the whole title.
 - StashFlow 1.49 no longer makes a failed request each time it opens a scene whose video name has a `/` or `\` in it.
 

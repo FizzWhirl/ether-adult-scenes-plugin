@@ -137,16 +137,16 @@ const DATED_IN = /(?<!\d)(\d{6})([-_ ])(\d{2,3})(?!\d)/g;
 /** Without what a site puts before a name (`hhd800.com@SONE-718`). */
 const withoutPoster = (name: string): string => name.replace(/^[^@/]{1,40}\.[A-Za-z]{2,4}@/, "");
 
-/** Whether the word a name has beside a date and number is the site a code's ending is short for. */
-function isSite(word: string | undefined, ending: string): boolean {
-  if (!word) return false;
-  // A site's second one is named after it (`caribbeancompr`), and numbers its days alike.
-  const second = /pr$|premium$/;
-  if (second.test(word) !== second.test(ending)) return false;
-  const stem = ending.replace(second, "");
+/** A site's second one is named after it (`caribbeancompr`), and numbers its days alike. */
+const SECOND = /pr$|premium$/;
+/** Whether a word is the name of the site a code's ending is short for, or of its second one. */
+function isSiteOrSecond(word: string, ending: string): boolean {
+  const stem = ending.replace(SECOND, "");
   // Few letters begin many names (`mura`, Murakami): the site's has them twice over (`muramura`).
   return word === ending || word.startsWith(/\d/.test(stem) || stem.length >= 5 ? stem : stem + stem);
 }
+/** Whether the word a name has beside a date and number is the site a code's ending is short for. */
+const isSite = (word: string | undefined, ending: string): boolean => word !== undefined && SECOND.test(word) === SECOND.test(ending) && isSiteOrSecond(word, ending);
 
 const PART_NEXT = new RegExp(`^(?:${A_PART})`);
 /** What stands between a site and its number without naming another. */
@@ -164,8 +164,9 @@ function carriesDated(code: Dated, scene: SceneFacts, name: string, file: boolea
   };
   if (!file && own.some((m) => isPart(name.slice(m.index + m[0].length)))) return false;
   const studio = scene.studio?.trim() ?? "";
-  // Its Japanese name, not the start of another's.
-  if (/[^\x20-\x7e]/.test(studio) && name.split(studio).slice(1).some((after) => !/^[\p{L}ー]/u.test(after))) return true;
+  // Its Japanese name, not the start of another's (`カリビアンコム プレミアム`), and no word for the other of the two sites: of 140 names of a second one, 115 had the first's name.
+  const isOthers = wordsOf(name).some((word) => isSiteOrSecond(word, code.site) && !isSite(word, code.site));
+  if (!isOthers && /[^\x20-\x7e]/.test(studio) && name.replace(/[\s・]+(?=プレミアム)/g, "").split(studio).slice(1).some((after) => !/^[\p{L}ー]/u.test(after))) return true;
   return own.some((m) => {
     const [before, after] = [wordsOf(name.slice(0, m.index)).at(-1), wordsOf(name.slice(m.index + m[0].length))];
     return (isSite(before, code.site) && after[0] !== "premium") || isSite(after[0], code.site);
