@@ -19,7 +19,7 @@ interface KeptRow {
 const keyOf = (viewer: string, of: string) => `vela/rows/${viewer}/${of}`;
 const isKept = (v: KeptRow) => typeof v.name === "string" && Array.isArray(v.ids) && v.ids.every((id) => typeof id === "string") && Number.isFinite(v.at);
 
-export async function keptRow(kv: KvService, viewer: string, of: string, now: number): Promise<KeptRow | null> {
+export async function lastRow(kv: KvService, viewer: string, of: string, now: number): Promise<KeptRow | null> {
   const kept = await readJSON(kv, keyOf(viewer, of), isKept);
   return kept && now - kept.at < KEPT_MS ? kept : null;
 }

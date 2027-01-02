@@ -14,7 +14,8 @@ plugin can have your debrid service open a cached torrent while StashFlow waits 
 
 ### Added
 
-- The **Scenes** page in Vela starts with **Recently watched**: the scenes you played last, so you can go on with one.
+- The **Scenes** page in Vela starts with **Recently watched**: the scenes you played last in StashFlow or
+  Ether's own apps, so you can go on with one.
 - Ether's own page for the library in Vela has a **History** tab, and rows of the scenes that are ready to play and of your own files. The
   rows of a studio or tag that changed each day are gone.
 

@@ -4920,7 +4920,7 @@
         return null;
       }
     }
-    async function forget2(gone) {
+    async function forget3(gone) {
       for (const key of gone) await kv.delete(key);
     }
     return {
@@ -4942,10 +4942,10 @@
         const cooldownMs = longest(same6) || Math.min(2 * longest(rests), LONGEST_RETRY_AFTER_MS) || FIRST_COOLDOWN_MS;
         const mine = until2 > at && saysMs === null ? until2 : Math.max(until2, at + (saysMs ?? cooldownMs));
         if (mine > until2) await kv.put(`${of.restKey}${mine}_${cooldownMs}_${token()}`, "1");
-        if (mine > until2) await forget2(gone);
+        if (mine > until2) await forget3(gone);
         throw coolingDown(mine - at);
       },
-      answered: forget2
+      answered: forget3
     };
   }
   var FIRST_COOLDOWN_MS, YIELD_MS, NO_PACE, restsOf, lastOf, untilRested, token;
@@ -12454,8 +12454,12 @@ ${id.toLowerCase()}<`);
     change(kept11.back, turned2.flatMap(({ back }) => back), []);
     change(kept11.out, turned2.flatMap(({ out }) => out), []);
   }
+  function slotOf(host, state, key) {
+    const last = keptOf(host).get(key);
+    return last && last.rev > state.rev ? `earlier ${key}` : key;
+  }
   function isKept(host, state, { key }) {
-    const had = keptOf(host).get(key);
+    const had = keptOf(host).get(slotOf(host, state, key));
     return had !== void 0 && had.left.length === 0 && goesOnFrom(state, had);
   }
   function chosenOf(state, rows, heldOnly, of) {
@@ -12475,7 +12479,8 @@ ${id.toLowerCase()}<`);
   }
   function chosen(host, state, { key, upTo }, heldOnly, of) {
     const memory = keptOf(host);
-    const last = memory.get(key);
+    const slot = slotOf(host, state, key);
+    const last = memory.get(slot);
     const had = last && last.rev <= state.rev ? last : void 0;
     const fresh2 = { rev: state.rev, upTo, parts: new Map(state.entries.map(({ p, head: [blob] }) => [p, blob])), titles: /* @__PURE__ */ new Map(), back: /* @__PURE__ */ new Map(), out: /* @__PURE__ */ new Map(), left: [], unsaved: 0, noted: last?.noted ?? 0 };
     const since = had ? sinceThen(state, had, upTo) : null;
@@ -12490,10 +12495,8 @@ ${id.toLowerCase()}<`);
     } finally {
       kept11.left = from.slice(done).map(([i, row3]) => keyOf6(state.entries[i].p, row3));
       kept11.unsaved += from.length - kept11.left.length;
-      if (!last || had) {
-        memory.set(key, kept11);
-        if (memory.size > QUESTIONS) memory.delete(memory.keys().next().value);
-      }
+      memory.set(slot, kept11);
+      if (memory.size > QUESTIONS) memory.delete(memory.keys().next().value);
     }
     const here = (rows) => new Map([...rows].flatMap(([p, own]) => own.length > 0 ? [[state.indexOf(p), own]] : []));
     return { back: here(kept11.back), out: here(kept11.out) };
@@ -13062,6 +13065,10 @@ ${id.toLowerCase()}<`);
   });
 
   // src/index/kept-chosen.ts
+  async function forget(host, name, ref) {
+    const { [name]: noted3, ...others } = await readNoted(host);
+    if (noted3?.ref === ref) await host.kv.put(KEY3, JSON.stringify(others));
+  }
   function takeIn(host, key, { rev, upTo, parts, titles, left = [] }, noted3) {
     const kept11 = { rev, upTo, parts: new Map(parts), titles: /* @__PURE__ */ new Map(), back: /* @__PURE__ */ new Map(), out: /* @__PURE__ */ new Map(), left, unsaved: 0, noted: noted3 };
     addTurned(kept11, titles.map(([rows, back, out]) => ({ rows, back, out })));
@@ -13071,13 +13078,15 @@ ${id.toLowerCase()}<`);
     if (!host.cache) return;
     const { key } = questionOf(ask4);
     try {
-      const own = keptOf(host).get(key);
+      const slot = slotOf(host, state, key);
+      const own = keptOf(host).get(slot);
       const left = own && goesOnFrom(state, own) ? own.left.length : Infinity;
       if (left === 0) return;
       const noted3 = (await readNoted(host))[nameOf2(key)];
-      if (!noted3 || (noted3.left ?? 0) >= left) return;
-      const stored3 = await readStored(host, noted3.ref);
-      if (goesOnFrom(state, { rev: stored3.rev, parts: new Map(stored3.parts) })) takeIn(host, key, stored3, noted3.asked);
+      if (!noted3 || (noted3.left ?? 0) >= left || (noted3.rev ?? 0) > state.rev) return;
+      const stored3 = await readStored(host, noted3.ref).catch(() => null);
+      if (!stored3) await forget(host, nameOf2(key), noted3.ref);
+      else if (goesOnFrom(state, { rev: stored3.rev, parts: new Map(stored3.parts) })) takeIn(host, slot, stored3, noted3.asked);
     } catch {
     }
   }
@@ -13088,11 +13097,14 @@ ${id.toLowerCase()}<`);
     const now = Date.now();
     if (!kept11) return;
     if (kept11.unsaved > MOST_UNSAVED) return void await store(host, ask4, key, kept11, now);
-    if (now - kept11.noted < NOTED_MS) return;
-    kept11.noted = now;
+    const isStopped = kept11.left.length > 0;
+    if (!isStopped && now - kept11.noted < NOTED_MS) return;
     try {
       const all = await readNoted(host);
       const noted3 = all[nameOf2(key)];
+      if (isStopped && !noted3) return void await store(host, ask4, key, kept11, now);
+      if (now - kept11.noted < NOTED_MS) return;
+      kept11.noted = now;
       if (noted3) await host.kv.put(KEY3, JSON.stringify({ ...all, [nameOf2(key)]: { ...noted3, asked: now } }));
     } catch {
     }
@@ -13111,7 +13123,13 @@ ${id.toLowerCase()}<`);
       const ref = blobRef(await host.cache.put(LIBRARY_KEY, "chosen.json", { body: JSON.stringify(stored3) }));
       if (!ref) return false;
       const all = await readNoted(host);
-      const next2 = Object.entries({ ...all, [nameOf2(key)]: { ref, asked: asked4, parts: [...parts.keys()], ...left.length > 0 ? { left: left.length } : {} } }).sort(([, a], [, b]) => b.asked - a.asked).slice(0, QUESTIONS);
+      const other = all[nameOf2(key)];
+      if (other && (other.rev ?? 0) >= rev && (other.left ?? 0) < left.length) {
+        kept11.unsaved = 0;
+        await host.cache.delete(ref);
+        return true;
+      }
+      const next2 = Object.entries({ ...all, [nameOf2(key)]: { ref, asked: asked4, rev, parts: [...parts.keys()], ...left.length > 0 ? { left: left.length } : {} } }).sort(([, a], [, b]) => b.asked - a.asked).slice(0, QUESTIONS);
       await host.kv.put(KEY3, JSON.stringify(Object.fromEntries(next2)));
       Object.assign(kept11, { unsaved: 0, noted: asked4 });
       const refs = new Set(next2.map(([, n2]) => n2.ref));
@@ -13124,11 +13142,15 @@ ${id.toLowerCase()}<`);
   async function chooseAhead(host, state) {
     if (!host.cache) return false;
     const now = Date.now();
-    for (const [name, { ref, asked: asked4, parts, left = 0 }] of Object.entries(await readNoted(host).catch(() => ({})))) {
-      if (now - asked4 >= ASKED_MS || left === 0 && codedSince(state, new Set(parts)) <= MOST_UNSAVED) continue;
+    for (const [name, noted3] of Object.entries(await readNoted(host).catch(() => ({})))) {
+      const { ref, asked: asked4, parts, left = 0 } = noted3;
+      if (!isAskedStill(noted3, now) || left === 0 && codedSince(state, new Set(parts)) <= MOST_UNSAVED) continue;
       const ask4 = await readStored(host, ref).then((stored3) => stored3.ask, () => null);
       const key = ask4 && questionOf(ask4).key;
-      if (!key || nameOf2(key) !== name) continue;
+      if (!key || nameOf2(key) !== name) {
+        await forget(host, name, ref).catch(() => void 0);
+        continue;
+      }
       await recallChosen(host, state, ask4);
       chooseFor(host, state, ask4);
       const kept11 = keptOf(host).get(key);
@@ -13136,7 +13158,7 @@ ${id.toLowerCase()}<`);
     }
     return false;
   }
-  var KEY3, MOST_UNSAVED, ASKED_MS, NOTED_MS, readNoted, readStored, RULES, nameOf2, isLeftUnfinished;
+  var KEY3, MOST_UNSAVED, ASKED_MS, NOTED_MS, readNoted, readStored, RULES, nameOf2, isAskedStill, isLeftUnfinished;
   var init_kept_chosen = __esm({
     "src/index/kept-chosen.ts"() {
       "use strict";
@@ -13154,7 +13176,8 @@ ${id.toLowerCase()}<`);
       readStored = async (host, ref) => JSON.parse(blobText(await host.cache.open(ref)));
       RULES = 1;
       nameOf2 = (key) => sha256Hex(`${RULES}/${key}`).slice(0, 32);
-      isLeftUnfinished = async (host) => Object.values(await readNoted(host)).some(({ left = 0 }) => left > 0);
+      isAskedStill = ({ asked: asked4 }, now) => now - asked4 < ASKED_MS;
+      isLeftUnfinished = async (host) => Object.values(await readNoted(host)).some((noted3) => (noted3.left ?? 0) > 0 && isAskedStill(noted3, Date.now()));
     }
   });
 
@@ -22048,7 +22071,7 @@ ${id.toLowerCase()}<`);
     } catch {
       return [];
     }
-    const forget2 = (key) => Promise.resolve(host.kv.delete(key)).catch(() => void 0);
+    const forget3 = (key) => Promise.resolve(host.kv.delete(key)).catch(() => void 0);
     const kept11 = [];
     for (const key of keys) {
       let record;
@@ -22057,14 +22080,14 @@ ${id.toLowerCase()}<`);
       } catch {
         continue;
       }
-      if (!record || record.doneAt !== void 0 && now - record.doneAt > FORGET_AFTER_MS) await forget2(key);
+      if (!record || record.doneAt !== void 0 && now - record.doneAt > FORGET_AFTER_MS) await forget3(key);
       else kept11.push({ key, record });
     }
     await forgetFound(host, new Set(kept11.filter(({ record }) => record.doneAt === void 0 || now - record.doneAt < ASK_AGAIN_MS2).map(({ key }) => key)));
     if (kept11.length > MAX_ASKS) {
       const order2 = (r) => isOpen(r) ? [1, r.askedAt] : [0, r.doneAt];
       kept11.sort((a, b) => order2(a.record)[0] - order2(b.record)[0] || order2(a.record)[1] - order2(b.record)[1]);
-      for (const { key } of kept11.splice(0, kept11.length - MAX_ASKS)) await forget2(key);
+      for (const { key } of kept11.splice(0, kept11.length - MAX_ASKS)) await forget3(key);
     }
     const mine = `${ASK_PREFIX}${adapter.source}/`;
     return kept11.filter(({ key, record }) => key.startsWith(mine) && isOpen(record) && !(record.fetching && record.fetching.until > now)).sort(byTurn2(now));
@@ -42213,7 +42236,7 @@ ${phrase}`);
       return null;
     }
   }
-  async function forget(host, sceneId) {
+  async function forget2(host, sceneId) {
     if (await editingScene(host) === sceneId) await host.kv.delete(EDITING_KEY);
   }
   async function localSceneNow(host, id) {
@@ -42230,7 +42253,7 @@ ${phrase}`);
     if (!id) return { ok: false, result: fail2("Pick the Local Scene to change.") };
     const now = await localSceneNow(host, id);
     if (now.ok) return { ok: true, id, details: now.details };
-    await forget(host, id);
+    await forget2(host, id);
     return { ok: false, result: { toast: { text: now.reason, kind: "error" }, refresh: true } };
   }
   function editorValues(sceneId, d) {
@@ -44443,7 +44466,7 @@ ${`${url}
   var TIMED_MS = KEPT_MS4 / 4;
   var keyOf15 = (viewer, of) => `vela/rows/${viewer}/${of}`;
   var isKept2 = (v) => typeof v.name === "string" && Array.isArray(v.ids) && v.ids.every((id) => typeof id === "string") && Number.isFinite(v.at);
-  async function keptRow2(kv, viewer, of, now) {
+  async function lastRow(kv, viewer, of, now) {
     const kept11 = await readJSON(kv, keyOf15(viewer, of), isKept2);
     return kept11 && now - kept11.at < KEPT_MS4 ? kept11 : null;
   }
@@ -44544,7 +44567,7 @@ ${`${url}
     const find = async () => {
       for (const days of id === "latest" ? LATEST_DAYS : []) {
         const page2 = await first({ date: { value: isoDay(asking2.now - days * 864e5), modifier: "GREATER_THAN" } });
-        if (page2.count >= ROW) return page2;
+        if (page2.items.length >= ROW || page2.waits && page2.count >= ROW) return page2;
       }
       return first(criteriaOf(id));
     };
@@ -44559,7 +44582,8 @@ ${`${url}
     return answer4({ name, items: cards(items), ...empty2 ? { empty: empty2 } : {} }, KEPT_SEC);
   }
   async function laterRow(host, viewer, id, found3, now) {
-    const kept11 = await keptRow2(host.kv, viewer, id, now);
+    const kept11 = await lastRow(host.kv, viewer, id, now);
+    if (found3.name !== void 0 && found3.items.length > (kept11?.ids.length ?? 0)) await keepRow(host.kv, viewer, id, found3.name, found3.items.map((item) => item.id), now);
     const [name, items] = kept11 && kept11.ids.length > found3.items.length ? [kept11.name, kept11.ids.map((one2) => ({ id: one2 }))] : [found3.name, found3.items];
     return answer4({ ...name === void 0 ? {} : { name }, items: cards(items), ...items.length > 0 ? {} : { empty: "soon" } }, SOON_SEC, AGAIN_SEC);
   }
@@ -44567,7 +44591,7 @@ ${`${url}
   // src/vela/screen.ts
   var SCREEN_SOURCES = "/ether/v1/screens/scenes/sources/";
   var ANSWER_MS2 = 3600;
-  var READ_MS3 = 3200;
+  var LAST_READ_MS = 3200;
   var MOST_UNITS = 3e4;
   var LOOKED_AT2 = 5;
   var VIEWS = [
@@ -44591,7 +44615,7 @@ ${`${url}
     const source = Object.hasOwn(SOURCES2, route2) ? SOURCES2[route2] : void 0;
     if (!source) return pluginError(404, "no_source", `no source ${route2}`);
     try {
-      return await withinUnits(host, { units: MOST_UNITS, until: now + READ_MS3 }, () => asked3(host, route2, source, viewer, body, headers, now));
+      return await withinUnits(host, { units: MOST_UNITS, until: now + LAST_READ_MS }, () => asked3(host, route2, source, viewer, body, headers, now));
     } catch (caught) {
       if (!(caught instanceof PageNotFoundYet)) throw caught;
       return route2 === "row" ? laterRow(host, viewer, String(body.args?.of ?? ""), { items: [] }, now) : late();
@@ -44904,14 +44928,14 @@ ${`${url}
   init_vr();
   init_scene_browse();
   var MOST_TILES = 250;
-  var READ_MS4 = 500;
+  var READ_MS3 = 500;
   var MARKED_MS = 1e3;
   async function vrLists(host, viewer, answerBy) {
     await noteViewer(host, viewer, Date.now());
     const lists = [];
     const marked3 = await markedScenes(host, Date.now() + MARKED_MS).catch(() => []);
     for (const list of await listsOf(host, viewer, { held: true, marked: marked3 })) {
-      if (lists.length === MOST_LISTS2 || lists.length > 0 && Date.now() >= answerBy - READ_MS4) break;
+      if (lists.length === MOST_LISTS2 || lists.length > 0 && Date.now() >= answerBy - READ_MS3) break;
       const { ids, count: count3 } = await list.ids(0, LIST_SIZE);
       if (count3 > 0) lists.push({ name: list.name, scenes: [], list, count: count3, first: ids, at: 0 });
     }
