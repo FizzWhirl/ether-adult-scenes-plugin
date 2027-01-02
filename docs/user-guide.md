@@ -600,9 +600,10 @@ than one, and most have none.
 - **In Vela,** they are first under **Tags** on the **Scenes** page.
 - **In a Rule,** choose **Tags** and the type: see [Rules](#rules).
 
-**A library of its own for each type.** Every app that shows Ether's libraries can then have them apart. In Ether, make a collection of Scenes with the
+**A library of its own for each type.** In Ether, make a collection of Scenes with the
 rule **Genre** is **Type: JAV**, then a library from that collection, and choose its apps as for any library. Know its limits:
 
+- It is a workaround, not yet tested in Vela, Plex, Jellyfin or Emby. Its Scenes stay in the **Scenes** library too.
 - It holds the Scenes Ether has already, not the whole Catalogue, and at most 5,000 of them. Movies and VR fit well. A large
   type takes Ether a minute or more to gather, and a very large one may never finish.
 - It keeps to the Rules of the **Scenes** library. Hide JAV there and the JAV library is empty too.
