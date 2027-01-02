@@ -3954,12 +3954,15 @@
     return short(digits) === digits || label.length === 1 ? [written2] : [written2, `${label}-${short(digits)}`];
   }
   function codesIn(name) {
-    const start = atStart(name);
+    const start = atStart(name), inTag = name.replace(/^[\s[(【]+/, "");
     const dashed = [...name.matchAll(CODE)].map(([, label, group, digits]) => ({ label, group, digits }));
-    const apart = [...name.matchAll(GROUPED)].map(([, label, group, digits]) => ({ label, group: `${group}-`, digits }));
-    return [...dashed, ...apart.filter(({ digits }) => !dashed.some((c) => c.digits === digits))].filter(({ label, digits }) => {
-      const first = start.startsWith(`${label}-`);
-      return (first || !TECH_WORD.test(label.toLowerCase())) && (!YEAR_OR_SIZE.test(digits) || first && STARTS_LIKE_YEAR.test(start));
+    const loose = [...name.matchAll(GROUPED)].map(([, label, group, digits]) => ({ label, group: `${group}-`, digits, loose: true }));
+    const isHalf = (c) => c.group === "" && loose.some((l) => l.digits === c.digits && l.group === `${c.label}-`);
+    const whole3 = dashed.filter((c) => !isHalf(c));
+    return [...whole3, ...loose.filter(({ digits }) => !whole3.some((c) => c.digits === digits))].filter(({ label, digits }) => {
+      const isTech = TECH_WORD.test(label.toLowerCase());
+      if (YEAR_OR_SIZE.test(digits)) return !isTech && [start, inTag].some((text4) => text4.startsWith(`${label}-`) && STARTS_LIKE_YEAR.test(text4));
+      return !isTech || start.startsWith(`${label}-`);
     });
   }
   function isSite(word, ending) {
@@ -3973,7 +3976,11 @@
     const all = [...name.matchAll(DATED_IN)];
     const own = all.filter(([, day2, , number]) => day2 === code.day && number === code.number);
     if (own.length === 0 || own.length < all.length) return false;
-    if (!file && own.some((m) => PART_NEXT.test(name.slice(m.index + m[0].length)))) return false;
+    const isPart = (after2) => {
+      const [ending, word] = /^[-_. ]{1,3}([A-Za-z0-9]+)/.exec(after2) ?? [];
+      return PART_NEXT.test(ending && isSite(word.toLowerCase(), code.site) ? after2.slice(ending.length) : after2);
+    };
+    if (!file && own.some((m) => isPart(name.slice(m.index + m[0].length)))) return false;
     const studio = scene.studio?.trim() ?? "";
     if (/[^\x20-\x7e]/.test(studio) && name.split(studio).slice(1).some((after2) => !/^[\p{L}ー]/u.test(after2))) return true;
     return own.some((m) => {
@@ -3990,7 +3997,7 @@
     const start = `(?<![A-Za-z0-9])(?:${shop ? `(?:${shop})?${own}` : `${own}|(?:[A-Za-z]_)?\\d{1,4}${own}(?=\\d{5})`})`;
     const after2 = `(?!${TO_ANOTHER}${file ? "" : `|${A_PART}`})`;
     if (!new RegExp(`${start}${joined5}${JOINED_AFTER}${after2}`).test(name)) return false;
-    const numbers2 = [...name.matchAll(new RegExp(`(?<![A-Za-z0-9])(?:${shop ? `(?:${shop})?` : ""}${own})[-_]?(\\d{3,6})(?:[Cc][Hh]?|[Uu][Cc])?${ALONE}`, "g"))].map((m) => significant2(m[1]));
+    const numbers2 = [...name.matchAll(new RegExp(`(?<![A-Za-z0-9])(?:${shop ? `(?:${shop})?` : ""}${own})${groups ? "[-_ ]{0,2}" : "[-_]?"}(\\d{3,${groups ? 8 : 6}})(?:[Cc][Hh]?|[Uu][Cc])?${ALONE}`, "g"))].map((m) => significant2(m[1]));
     return label.length === 1 || numbers2.every((n2) => n2 === significant2(digits));
   }
   function namesAnother(code, name) {
@@ -3998,7 +4005,7 @@
     const own = `${code.shop}${code.label}`.replace(/[-_ ]/g, "").toLowerCase();
     const isOwn = (label) => label === own || code.shop !== "" && label === own.slice(3) || label === groupsOf(code)?.[0].toLowerCase();
     const read6 = (c) => [`${c.label}${c.group}`, pastWord(c) ?? ""].map((label) => label.replace(/-/g, "").toLowerCase());
-    return codesIn(name).some((c) => !(read6(c).some(isOwn) && significant2(c.digits) === significant2(code.digits)));
+    return codesIn(name).some((c) => read6(c).some(isOwn) ? significant2(c.digits) !== significant2(code.digits) : !c.loose);
   }
   function javSays(scene, given2, file = false) {
     const code = codeOf(scene);
@@ -4041,7 +4048,8 @@
       if (!read6 && one2) found3.push({ key: pairingCode(one2), spelled: [one2.toLowerCase()], words: [one2.toLowerCase()] });
     }
     const codes = found3.filter((c) => c !== null);
-    return codes.length > CODES_A_NAME ? [] : codes.filter((c, i) => codes.findIndex((o) => o.key === c.key) === i);
+    const each = codes.filter((c, i) => codes.findIndex((o) => o.key === c.key) === i);
+    return each.length > CODES_A_NAME ? [] : each;
   }
   var anyCase, DATED_CODE, codeOf, significant2, short, ALONE, JOINED_AFTER, A_PART, SIZE_OR_YEAR, TO_ANOTHER, atStart, CODE, GROUPED, YEAR_OR_SIZE, STARTS_LIKE_YEAR, pastWord, DATED_IN, withoutPoster, PART_NEXT, BESIDE, wordsOf, groupsOf, JAPANESE2, hasJavCode, CODES_A_NAME, YEAR, surelyCoded;
   var init_jav_name = __esm({
@@ -4063,7 +4071,7 @@
       CODE = new RegExp(`(?<![A-Za-z0-9])((?:\\d{3}|\\d)?[A-Za-z]{2,7}|[A-Za-z]{1,3}\\d(?:\\d|[A-Za-z]{2,4})?)-((?:[A-Za-z]{2,4}-?)?)(\\d{2,8})(?:[Cc][Hh]?|[Uu][Cc])?${ALONE}(?!\\.[A-Za-z]{2,3}@)`, "g");
       GROUPED = new RegExp(`(?<![A-Za-z0-9])([A-Za-z]{1,3}\\d)[-_ ]?([A-Za-z]{2,4})[-_ ]{1,2}(\\d{6,8})${ALONE}`, "g");
       YEAR_OR_SIZE = /^(?:(?:19|20)\d\d|1080|1440|2160)$/;
-      STARTS_LIKE_YEAR = /^\d{0,3}[A-Z]{2,7}-\d{4}(?![A-Za-z0-9]|[-_. ]\d{2}[-_. ]\d{2}(?!\d))/;
+      STARTS_LIKE_YEAR = /^\d{0,3}[A-Z]{2,7}-\d{4}(?:-?C|ch|-?UC)?(?![A-Za-z0-9]|[-_. ]\d{2}[-_. ]\d{2}(?!\d))/;
       pastWord = ({ label, group }) => group.endsWith("-") && !/\d$/.test(label) ? group.slice(0, -1) : null;
       DATED_IN = /(?<!\d)(\d{6})([-_ ])(\d{2,3})(?!\d)/g;
       withoutPoster = (name) => name.replace(/^[^@/]{1,40}\.[A-Za-z]{2,4}@/, "");
