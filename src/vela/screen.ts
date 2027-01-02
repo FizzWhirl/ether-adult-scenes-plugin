@@ -27,7 +27,7 @@ export const SCREEN_SOURCES = "/ether/v1/screens/scenes/sources/";
 /** When the answer has to be on its way, of Ether's 4 s. */
 const ANSWER_MS = 3_600;
 /** When the last of the index is read for it: what was under way then is still finished, and kept for the next ask. */
-const READ_MS = 3_200;
+const LAST_READ_MS = 3_200;
 /** What a source may spend of Ether's 40,000 units on time and on the index's reads (`index/units.ts`): the rest is for that, and what else it asks of Ether. */
 const MOST_UNITS = 30_000;
 /** Held Scenes looked at for one the Viewer may see: more than one, as the plugin may leave the first out. */
@@ -58,7 +58,7 @@ export async function screenSource(host: Host, route: string, body: Record<strin
   const source = Object.hasOwn(SOURCES, route) ? SOURCES[route] : undefined;
   if (!source) return pluginError(404, "no_source", `no source ${route}`);
   try {
-    return await withinUnits(host, { units: MOST_UNITS, until: now + READ_MS }, () => asked(host, route, source, viewer, body, headers, now));
+    return await withinUnits(host, { units: MOST_UNITS, until: now + LAST_READ_MS }, () => asked(host, route, source, viewer, body, headers, now));
   } catch (caught) {
     if (!(caught instanceof PageNotFoundYet)) throw caught;
     // Before the source had anything to say; Ether asks for a row again by itself.

@@ -17,6 +17,7 @@ import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { ViewerState } from "../src/stash/viewer-state.ts";
 import type { NameKind } from "../src/catalogue/kind.ts";
 import { javStashInstall } from "../src/testing/javstash-install.ts";
+import { isoDay } from "../src/catalogue/upcoming.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import type { TpdbPerformer, TpdbScene } from "../src/theporndb/client.ts";
@@ -237,6 +238,13 @@ describe("Home in Vela", () => {
     for (const of of ROWS) assert.deepEqual((await ask<Row>(w, "row", { of })).value, { items: [], shows: [] });
     for (const by of ["trending", `studio:${uuid(9001)}`]) assert.deepEqual((await ask<object>(w, "head", { by })).value, { items: [], shows: [] });
     assert.equal(w.sent, sent, "no source is asked for them");
+  }));
+
+  it("goes further back for its latest Scenes where a Rule hides most of the last days", withClock(T0, async () => {
+    const w = await installed([...many(20, (n) => scene(n, { release_date: isoDay(T0 - 3 * 86_400_000) })), ...many(40, (n) => scene(100 + n))]);
+    assert.ok((await row(w, "latest")).titles.every((t) => t <= "Harbour 020"));
+    w.rule = (item) => item.title! > "Harbour 012";
+    assert.deepEqual((await row(w, "latest")).titles, [...titles(20).slice(12), ...many(8, (n) => `Harbour ${100 + n}`)]);
   }));
 
   it("says why there is nothing yet: no key, or Scenes still to come", withClock(T0, async () => {

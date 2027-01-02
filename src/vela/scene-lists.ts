@@ -5,7 +5,7 @@
 // - **A grid** comes piecemeal (`Piecemeal`): Vela does not ask again by itself for a further page that failed, so an answer has the Scenes that are there, few
 //   or none, and a cursor for those after (`Place`).
 // - **A row** is not paged by Vela, and Home is opened often. So it is the list's first Scenes alone (`PageAsked.alone`), those that come in `ROW_MS`: Background
-//   work is left the others, and Ether asks for the row again soon until it has them.
+//   work is left the others, and Ether asks for the row again soon until it has them. Until then it is as it was last (`kept-rows.ts`).
 
 import type { NameKind } from "../catalogue/kind.ts";
 import { isoDay } from "../catalogue/upcoming.ts";
@@ -19,7 +19,7 @@ import { rowsInVela } from "../stash/rows-listed.ts";
 import { sceneFinder } from "../stash/scene-finder.ts";
 import type { FindFilter } from "../stash/scenes.ts";
 import { readingOf } from "../stash/search-words.ts";
-import { keepRow, keptRow } from "./kept-rows.ts";
+import { keepRow, lastRow } from "./kept-rows.ts";
 import { AGAIN_SEC, answer, askAgain, type Asking, cards, cursorTo, KEPT_SEC, late, moreAtOnce, namesUntil, PAGE, placeOf, READ_MS, roughly, SOON_SEC, whyNone } from "./asking.ts";
 
 /** Scenes a row of Home has at most: about three widths of a wide window. */
@@ -131,7 +131,8 @@ export async function row(given: Host, asking: Asking): Promise<Response> {
   const find = async () => {
     for (const days of id === "latest" ? LATEST_DAYS : []) {
       const page = await first({ date: { value: isoDay(asking.now - days * 86_400_000), modifier: "GREATER_THAN" } });
-      if (page.count >= ROW) return page;
+      // The count has those a Rule hides too.
+      if (page.items.length >= ROW || (page.waits && page.count >= ROW)) return page;
     }
     return first(criteriaOf(id));
   };
@@ -146,9 +147,10 @@ export async function row(given: Host, asking: Asking): Promise<Response> {
   return answer({ name, items: cards(items), ...(empty ? { empty } : {}) }, KEPT_SEC);
 }
 
-/** A row not all there yet, which Ether asks for again soon: as it was last, where it had more then. */
+/** A row not all there yet, which Ether asks for again soon: as it was last, where it had more then; else what it has is kept, as an instance that has read nothing may be asked next. */
 export async function laterRow(host: Host, viewer: string, id: string, found: { name?: string; items: { id: string }[] }, now: number): Promise<Response> {
-  const kept = await keptRow(host.kv, viewer, id, now);
+  const kept = await lastRow(host.kv, viewer, id, now);
+  if (found.name !== undefined && found.items.length > (kept?.ids.length ?? 0)) await keepRow(host.kv, viewer, id, found.name, found.items.map((item) => item.id), now);
   const [name, items] = kept && kept.ids.length > found.items.length ? [kept.name, kept.ids.map((one) => ({ id: one }))] : [found.name, found.items];
   return answer({ ...(name === undefined ? {} : { name }), items: cards(items), ...(items.length > 0 ? {} : { empty: "soon" }) }, SOON_SEC, AGAIN_SEC);
 }

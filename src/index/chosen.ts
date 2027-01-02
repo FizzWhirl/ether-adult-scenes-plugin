@@ -67,7 +67,7 @@ export interface Kept {
   /** When the store was last told that it is asked (ms). */
   noted: number;
 }
-/** By `Question.key`. */
+/** By `slotOf`. */
 export const keptOf = instanceMemory(() => new Map<string, Kept>());
 /** A Viewer's lists, their VR lists and those of the Scenes held ask one each. */
 export const QUESTIONS = 12;
@@ -124,9 +124,15 @@ export function addTurned(kept: Kept, turned: Turned[]): void {
   change(kept.out, turned.flatMap(({ out }) => out), []);
 }
 
+/** Where what was found for this state is kept: beside what is known of a later one, which Vela's further pages are not asked of, so that one that is stopped goes on too. */
+export function slotOf(host: Host, state: IndexState, key: string): string {
+  const last = keptOf(host).get(key);
+  return last && last.rev > state.rev ? `earlier ${key}` : key;
+}
+
 /** Whether what is asked of every title is found, but for the few that came since. */
 export function isKept(host: Host, state: IndexState, { key }: Question): boolean {
-  const had = keptOf(host).get(key);
+  const had = keptOf(host).get(slotOf(host, state, key));
   return had !== undefined && had.left.length === 0 && goesOnFrom(state, had);
 }
 
@@ -158,8 +164,8 @@ export function withNamed(state: IndexState, { back, out }: Chosen, rows: ByPart
 /** `key` and `upTo` say all that `of` and `heldOnly` go by. */
 export function chosen(host: Host, state: IndexState, { key, upTo }: Question, heldOnly: HeldOnly, of: ChoicesOf): Chosen {
   const memory = keptOf(host);
-  const last = memory.get(key);
-  // One asked of an earlier state is answered whole, and the later answer kept.
+  const slot = slotOf(host, state, key);
+  const last = memory.get(slot);
   const had = last && last.rev <= state.rev ? last : undefined;
   const fresh: Kept = { rev: state.rev, upTo, parts: new Map(state.entries.map(({ p, head: [blob] }) => [p, blob])), titles: new Map(), back: new Map(), out: new Map(), left: [], unsaved: 0, noted: last?.noted ?? 0 };
   const since = had ? sinceThen(state, had, upTo) : null;
@@ -175,10 +181,8 @@ export function chosen(host: Host, state: IndexState, { key, upTo }: Question, h
   } finally {
     kept.left = from.slice(done).map(([i, row]) => keyOf(state.entries[i]!.p, row));
     kept.unsaved += from.length - kept.left.length;
-    if (!last || had) {
-      memory.set(key, kept);
-      if (memory.size > QUESTIONS) memory.delete(memory.keys().next().value!);
-    }
+    memory.set(slot, kept);
+    if (memory.size > QUESTIONS) memory.delete(memory.keys().next().value!);
   }
   const here = (rows: RowsByNumber): ByPart => new Map([...rows].flatMap(([p, own]): [number, Uint16Array][] => (own.length > 0 ? [[state.indexOf(p)!, own]] : [])));
   return { back: here(kept.back), out: here(kept.out) };

@@ -200,6 +200,37 @@ describe("what one instance after another goes on from", () => {
     await agree(host, "after upkeep");
   });
 
+  it("is no work for upkeep any more where Ether's cache dropped it, or nobody asks for it", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: TODAY * 1000 });
+    const host = await stored();
+    await leftUnfinished(host);
+    t.mock.timers.setTime((TODAY + 15 * DAY) * 1000);
+    assert.equal(await sceneIndex(host).unfinished(), false, "two weeks on");
+    t.mock.timers.setTime(TODAY * 1000);
+    assert.equal(await sceneIndex(host).unfinished(), true);
+    const own = instance(host, true).host;
+    while (await sceneIndex(own).upkeep());
+    assert.equal(await sceneIndex(host).unfinished(), false, "dropped");
+  });
+
+  it("is got further with, ask by ask, for an earlier state of the index than the one asked before", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: TODAY * 1000 });
+    const host = await stored();
+    const { mark } = await sceneIndex(host).at();
+    const then = await listed(instance(host, true).host, ASK);
+    await sceneIndex(host).put("stashdb", [row(S(5), { code: null })]);
+    const own = instance(host, true).host;
+    assert.equal((await listed(own, ASK)).length, then.length + 1);
+    const page = async () => (await sceneIndex(own).at(mark)).page({ ...ASK, query: {}, offset: 0, limit: 10_000 });
+    for (let asks = 1; ; asks++) {
+      assert.ok(asks < 30, "it ends");
+      const found = await withinUnits(own, { units: 80 }, page).catch((caught) => assert.ok(caught instanceof PageNotFoundYet, String(caught)));
+      if (!found) continue;
+      assert.ok(asks > 1, "one ask is not enough");
+      return assert.deepEqual(found.ids.sort(), then);
+    }
+  });
+
   it("is the same for lists that name Scenes besides, as those a Viewer touched, and those go by what they ask", async () => {
     const random = seeded(20_270_102);
     const pick = <X>(of: readonly X[]): X => of[Math.floor(random() * of.length)]!;
