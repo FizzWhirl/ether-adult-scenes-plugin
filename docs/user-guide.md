@@ -988,7 +988,7 @@ fix.
 | "App unavailable", or every request answers 404 | Turn **Stash** on in Ether's **Apps**. |
 | Every request fails, or the reply is "invalid" | Check that the Stash URL ends in `/stash`, and that the authentication is **Bearer Token**. |
 | Scenes browse but nothing plays | Ether needs a working indexer, and a debrid service or Usenet provider. |
-| A Scene does not start in StashFlow | If it shows an error, [nothing was found that can play now](#when-a-scene-does-not-start). If it did find one, press **Play** again. |
+| A Scene does not start in StashFlow | Leave the player open: [the first Play can take up to a minute](#when-a-scene-does-not-start). If nothing was found, a short video says so. If an error shows instead, press **Play** again. |
 | Play says the indexers could not be searched | Each failed, or Ether paused it. Check them in Ether's **Sources**. A Play two minutes later searches again. |
 | StashDB's or JAVStash's newest Scenes are not imported | Press **Start importing** in **Plugin setup**. |
 | Lists lack older Scenes | The Scene index is still filling. **Status** says how far it is. |
